@@ -8,7 +8,7 @@ export interface OllamaOptions extends ModelPromptOptions {
 
 /**
  * Local Ollama Runner
- * First attempts fast streaming via HTTP API; falls back to CLI execution.
+ * Uses the HTTP API. Falls back to CLI only when the HTTP connection was refused.
  */
 export async function runOllama(
   prompt: string,
@@ -33,24 +33,25 @@ export async function runOllama(
       }),
     });
 
-    if (res.ok) {
-      const data = (await res.json()) as { response?: string };
-      const text = data.response ?? '';
-      options.onStdoutChunk?.(text);
-
-      return {
-        text,
-        runResult: {
-          exitCode: 0,
-          stdout: text,
-          stderr: '',
-          durationMs: Date.now() - startTime,
-        },
-      };
+    if (!res.ok) {
+      throw new Error(`Ollama returned HTTP ${res.status}.`);
     }
-  } catch (httpErr) {
+    const data = (await res.json()) as { response?: string };
+    const text = data.response ?? '';
+    options.onStdoutChunk?.(text);
+    return {
+      text,
+      runResult: {
+        exitCode: 0,
+        stdout: text,
+        stderr: '',
+        durationMs: Date.now() - startTime,
+      },
+    };
+  } catch (error) {
     if (options.signal?.aborted) throw new Error('Job canceled');
-    // HTTP fetch failed, fallback to CLI
+    const cause = (error as Error).cause as NodeJS.ErrnoException | undefined;
+    if (cause?.code !== 'ECONNREFUSED') throw error;
   }
 
   // Fallback to CLI: ollama run <model> "<prompt>"

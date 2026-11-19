@@ -1,14 +1,15 @@
 import { executeProcess, RunResult } from './base.js';
 import { ModelPromptOptions } from './antigravityRunner.js';
-import { runOllama } from './ollamaRunner.js';
 /**
- * Headless Claude Code CLI Runner (with local Ollama & creative fallback)
+ * Headless Claude Code CLI runner.
  */
 export async function runClaudeCLI(prompt: string, options: ModelPromptOptions = {}): Promise<{
     text: string;
     runResult: RunResult;
 }> {
-    const runResult = await executeProcess('claude', ['-p', prompt], { ...options, timeoutMs: options.timeoutMs ?? 120000 });
+    const args = ['-p', prompt];
+    if (options.model) args.unshift('--model=' + options.model);
+    const runResult = await executeProcess('claude', args, { ...options, timeoutMs: options.timeoutMs ?? 120000 });
     if (runResult.exitCode !== 0)
         throw new Error('Claude failed. Check the engine installation and authentication. ' + runResult.stderr);
     return { text: runResult.stdout, runResult };

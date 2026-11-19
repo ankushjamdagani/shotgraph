@@ -1,5 +1,4 @@
 import { executeProcess, RunOptions, RunResult } from './base.js';
-import { runOllama } from './ollamaRunner.js';
 export interface ModelPromptOptions extends RunOptions {
     systemPrompt?: string;
     temperature?: number;
@@ -9,13 +8,15 @@ export interface ModelPromptOptions extends RunOptions {
 const AGY_BIN_PATH = process.env.AGY_BIN_PATH || 'agy';
 /**
  * Headless Antigravity CLI Runner (Default Engine)
- * Runs non-interactively using `agy -p "<prompt>" --dangerously-skip-permissions`
+ * Runs non-interactively without bypassing CLI permissions.
  */
 export async function runAntigravityCLI(prompt: string, options: ModelPromptOptions = {}): Promise<{
     text: string;
     runResult: RunResult;
 }> {
-    const runResult = await executeProcess(AGY_BIN_PATH, ['-p', prompt], { ...options, timeoutMs: options.timeoutMs ?? 120000 });
+    const args = ['-p', prompt];
+    if (options.model) args.unshift('--model=' + options.model);
+    const runResult = await executeProcess(AGY_BIN_PATH, args, { ...options, timeoutMs: options.timeoutMs ?? 120000 });
     if (runResult.exitCode !== 0)
         throw new Error('Antigravity failed. Check the engine installation and authentication. ' + runResult.stderr);
     return { text: runResult.stdout, runResult };
