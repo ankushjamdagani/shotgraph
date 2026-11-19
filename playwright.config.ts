@@ -30,7 +30,7 @@ export default defineConfig({
   webServer: [
     {
       command: 'node --import tsx server/src/index.ts',
-      env: { PORT:'3131', STUDIO_HOME:process.cwd()+'/.tmp-e2e/registry', STUDIO_ORIGINS:'http://127.0.0.1:3100' },
+      env: { PORT:'3131', STUDIO_COMFYUI_URL:'http://127.0.0.1:3198', STUDIO_HOME:process.cwd()+'/.tmp-e2e/registry', STUDIO_ORIGINS:'http://127.0.0.1:3100' },
       url: 'http://127.0.0.1:3131/api/projects',
       reuseExistingServer: process.env.STUDIO_E2E_REUSE === '1',
       timeout: 15000,
