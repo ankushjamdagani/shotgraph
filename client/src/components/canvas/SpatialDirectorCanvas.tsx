@@ -1,5 +1,11 @@
+import { OverlayRenderPanel } from './hud/OverlayRenderPanel';
+import { DirectionPanel } from './hud/DirectionPanel';
+import { WorkingCutHud } from './hud/WorkingCutHud';
+import { ComfyGenerationPanel } from './hud/ComfyGenerationPanel';
+import { StoryboardFloatingHud } from './hud/StoryboardFloatingHud';
+import { SceneFloatingHud } from './hud/SceneFloatingHud';
 import { apiFetch } from '../../services/api';
-import React, { useMemo, useState, useCallback, useEffect, lazy, Suspense } from 'react';
+import React, { useMemo, useState, useCallback, useEffect, useRef, lazy, Suspense } from 'react';
 import {
   ReactFlow,
   Controls,
@@ -11,6 +17,7 @@ import {
   BackgroundVariant,
   MarkerType,
   useReactFlow,
+  useViewport,
   ReactFlowProvider,
   useNodesState,
   useEdgesState,
@@ -70,6 +77,7 @@ interface SpatialDirectorCanvasProps {
   onOpenDaVinciExport?: () => void;
   onOpenSubjectManager?: () => void;
   onOpenTasteMixer?: () => void;
+  onOpenAIProviders?: () => void;
   onOpenProjectSettings?: () => void;
 }
 
@@ -107,8 +115,9 @@ function SpatialDirectorCanvasInner({
   onOpenSubjectManager,
   onOpenTasteMixer,
   onOpenProjectSettings,
+  onOpenAIProviders,
 }: SpatialDirectorCanvasProps) {
-  const { fitView, zoomIn, zoomOut, flowToScreenPosition, screenToFlowPosition, setCenter } = useReactFlow();
+  const { fitView, zoomIn, zoomOut, screenToFlowPosition, setCenter, getViewport } = useReactFlow();
 
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
@@ -374,6 +383,7 @@ function SpatialDirectorCanvasInner({
         y: window.innerHeight / 2,
       });
 
+      const parent = parentId ? project.nodes[parentId] : undefined;
       const newId = `node_${stage}_${Math.random().toString(36).slice(2, 7)}`;
       const title =
         stage === 'script'
@@ -389,11 +399,13 @@ function SpatialDirectorCanvasInner({
       const newNode: VersionNode = {
         id: newId,
         parentId: parentId || null,
-        sceneId: project.scenes[0]?.id,
+        sceneId: parent?.sceneId ?? project.scenes[0]?.id,
+        shotId: parent?.stage === 'shot' ? parent.id : parent?.shotId,
         stage: stage as any,
         versionLabel: 'v1.0',
         title,
-        modelEngine: 'antigravity-cli',
+        modelEngine: parent?.modelEngine ?? 'antigravity-cli',
+        modelName: parent?.modelName,
         prompt: `Production prompt for ${title}`,
         position: center,
         artifacts: {},
@@ -403,27 +415,24 @@ function SpatialDirectorCanvasInner({
         },
       };
 
-      const updatedProject = {
-        ...project,
-        nodes: {
-          ...project.nodes,
-          [newId]: newNode,
-        },
-      };
-
-      onUpdateProject(updatedProject);
-      setActiveHudId(newId);
-      toast.success(`Created ${title}`);
-
       try {
-        await apiFetch(`/api/projects/${project.id}/nodes`, {
+        const response = await apiFetch(`/api/projects/${project.id}/nodes`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(newNode),
         });
-      } catch {}
+        const result = await response.json();
+        if (response.ok && result.project) {
+          onUpdateProject(result.project);
+          onSelectNode(newId);
+          setActiveHudId(newId);
+          toast.success(`Created ${title}`);
+        }
+      } catch {
+        // apiFetch reports the server error.
+      }
     },
-    [project, onUpdateProject, screenToFlowPosition]
+    [project, onUpdateProject, onSelectNode, screenToFlowPosition]
   );
 
   // Handle resizing node width
@@ -457,7 +466,6 @@ function SpatialDirectorCanvasInner({
       const posX = (sourceNode.position?.x || 100) + (sourceNode.width || 320) + 80;
       const posY = sourceNode.position?.y || 120;
       await handleAddNode(nextStage, { x: posX, y: posY }, sourceNodeId);
-      toast.success(`Created downstream ${nextStage} node`);
     },
     [project.nodes, handleAddNode]
   );
@@ -603,28 +611,13 @@ function SpatialDirectorCanvasInner({
         [edgeId]: newEdge,
       };
 
-      // Also set parentId if target had no parent
-      const updatedNodes = { ...project.nodes };
-      if (!updatedNodes[connection.target].parentId) {
-        updatedNodes[connection.target] = {
-          ...updatedNodes[connection.target],
-          parentId: connection.source,
-        };
-      }
-
-      const updatedProject = {
-        ...project,
-        nodes: updatedNodes,
-        edges: updatedEdges,
-      };
-
-      onUpdateProject(updatedProject);
-      toast.success('Connected nodes');
-
-      apiFetch(`/api/projects/${project.id}`, {
+      void apiFetch(`/api/projects/${project.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ nodes: updatedNodes, edges: updatedEdges }),
+        body: JSON.stringify({ edges: updatedEdges, revision: project.revision ?? 0 }),
+      }).then(async (response) => {
+        const result = await response.json();
+        if (response.ok && result.project) onUpdateProject(result.project);
       }).catch(() => {});
     },
     [project, onUpdateProject]
@@ -665,10 +658,27 @@ function SpatialDirectorCanvasInner({
     );
     const activeLineageSet = new Set(activeLineageList);
 
+    const activeSceneIds = new Set(project.scenes.filter(scene => scene.scriptId === project.activeScriptId).map(scene => scene.id));
+    const selectedTakeIds = new Set(project.scenes.filter(scene => activeSceneIds.has(scene.id))
+      .flatMap(scene => scene.shots?.flatMap(shot => [shot.videoTakeId, shot.threeDTakeId]) ?? []));
+    if (project.activeScriptId) {
+      const script = project.nodes[project.activeScriptId];
+      activeLineageSet.add(project.activeScriptId);
+      if (script?.parentId) {
+        activeLineageSet.add(script.parentId);
+        const ideaId = project.nodes[script.parentId]?.parentId;
+        if (ideaId) activeLineageSet.add(ideaId);
+      }
+      for (const node of Object.values(project.nodes)) {
+        if ((node.sceneId && activeSceneIds.has(node.sceneId)) || selectedTakeIds.has(node.id) ||
+          (node.type === 'director.working_cut' && node.parentId === script?.id)) activeLineageSet.add(node.id);
+      }
+    }
+
     // 1. Version Nodes
     Object.values(project.nodes).forEach((node) => {
       const isActiveCut = Boolean(
-        node.sceneId && project.activeCut[node.sceneId] === node.id
+        selectedTakeIds.has(node.id) || (node.sceneId && project.activeCut[node.sceneId] === node.id)
       );
 
       const stageKey = node.stage || 'ideation';
@@ -690,8 +700,19 @@ function SpatialDirectorCanvasInner({
           ? {
               id: node.id,
               title: node.title,
-              durationSec:
-                node.shotContextOverrides?.motionSpeed === 'slow_cinematic' ? 4.5 : 3.0,
+              durationSec: node.plannedDurationSec ?? 3,
+              onSaveThreeTake: node.shotId ? async (take: unknown) => {
+                const response = await apiFetch(`/api/projects/${project.id}/nodes/${node.shotId}/three-takes`, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify(take),
+                });
+                const result = await response.json();
+                if (response.ok && result.project) {
+                  onUpdateProject(result.project);
+                  toast.success('Editable 3D take saved');
+                }
+              } : undefined,
               initialMoveType:
                 node.shotContextOverrides?.cameraMovement?.toLowerCase().includes('orbit')
                   ? 'orbit'
@@ -780,10 +801,12 @@ function SpatialDirectorCanvasInner({
           },
         });
       });
-    } else {
-      // Fallback for legacy parent-child relationships
+    }
+    {
+      // Ownership links and shared references may coexist with explicit dependencies.
       Object.values(project.nodes).forEach((node) => {
-        if (node.parentId && project.nodes[node.parentId]) {
+        if (node.parentId && project.nodes[node.parentId] &&
+          !Object.values(project.edges ?? {}).some((edge) => edge.sourceNodeId === node.parentId && edge.targetNodeId === node.id)) {
           const isBothActive =
             activeLineageSet.has(node.parentId) && activeLineageSet.has(node.id);
           flowEdges.push({
@@ -793,6 +816,7 @@ function SpatialDirectorCanvasInner({
             animated: isBothActive,
             style: {
               stroke: isBothActive ? '#38BDF8' : 'var(--border-subtle)',
+              strokeDasharray: node.versionOfId === node.parentId ? '5 4' : undefined,
               strokeWidth: isBothActive ? 2.5 : 1.5,
               opacity: isBothActive ? 1 : 0.35,
             },
@@ -824,6 +848,17 @@ function SpatialDirectorCanvasInner({
           }
         }
       });
+    }
+
+    for (const cut of Object.values(project.nodes).filter((node) => node.type === 'director.working_cut')) {
+      for (const scene of Object.values(project.nodes).filter((node) =>
+        node.stage === 'scene' && node.parentId === cut.parentId)) {
+        flowEdges.push({
+          id: `scene-in-${cut.id}-${scene.id}`,
+          source: scene.id, target: cut.id,
+          style: { stroke: 'var(--border-control)', strokeDasharray: '4 4' },
+        });
+      }
     }
 
     // 2. Sticky Notes Nodes
@@ -894,40 +929,40 @@ function SpatialDirectorCanvasInner({
     setEdges(computedFlow.edges);
   }, [computedFlow, setNodes, setEdges]);
 
-  // Compute Viewport-Bounded Coordinates for active HUD
+  const canvasArea = useRef<HTMLDivElement>(null);
+  const viewport = useViewport();
   const activeHudPosition = useMemo(() => {
-    if (!activeHudId || !project.nodes[activeHudId]) return null;
-    const node = project.nodes[activeHudId];
-    const nodePos = node.position || { x: 300, y: 150 };
+    const area = canvasArea.current?.getBoundingClientRect();
+    const active = activeHudId ? nodes.find((node) => node.id === activeHudId) : undefined;
+    if (!area || !active) return null;
+    const width = Math.max(100, Math.min(370, area.width - 24));
+    const height = Math.min(480, area.height - 64);
+    const x = active.position.x * viewport.zoom + viewport.x;
+    const y = active.position.y * viewport.zoom + viewport.y;
+    const right = x + (active.measured?.width ?? 320) * viewport.zoom + 12;
+    const desiredLeft = right + width <= area.width - 12 ? right : x - width - 12;
+    return {
+      width, maxHeight: Math.max(100, height),
+      left: Math.max(12, Math.min(desiredLeft, area.width - width - 12)),
+      top: Math.max(52, Math.min(y, area.height - height - 12)),
+    };
+  }, [activeHudId, nodes, viewport]);
 
-    try {
-      const screenPos = flowToScreenPosition({ x: nodePos.x + 320, y: nodePos.y });
-      const hudWidth = 370;
-      const hudHeight = 440;
-      let posX = screenPos.x;
-      let posY = screenPos.y;
-
-      // Flip left if clipping right
-      if (posX + hudWidth > window.innerWidth - 20) {
-        posX = Math.max(20, screenPos.x - hudWidth - 340);
-      }
-      // Offset up if clipping bottom
-      if (posY + hudHeight > window.innerHeight - 80) {
-        posY = Math.max(70, window.innerHeight - hudHeight - 80);
-      }
-      if (posY < 70) posY = 70;
-
-      return { left: posX, top: posY };
-    } catch {
-      return { right: 20, top: 20 };
-    }
-  }, [activeHudId, project.nodes, flowToScreenPosition]);
-
-  useEffect(()=>{
-    if(!selectedNodeId)return;
-    const node=project.nodes[selectedNodeId];if(!node)return;
+  useEffect(() => {
+    if (!selectedNodeId) return;
+    const node = project.nodes[selectedNodeId];
+    if (!node) return;
     setActiveHudId(selectedNodeId);
-  },[selectedNodeId]);
+    if (node.stage !== 'scene' || !node.position) return;
+    const area = canvasArea.current?.getBoundingClientRect();
+    const { x, y, zoom } = getViewport();
+    if (!area) return;
+    const left = node.position.x * zoom + x;
+    const top = node.position.y * zoom + y;
+    if (zoom < 0.5 || left < 48 || top < 45 || left + 280 * zoom > area.width || top + 160 * zoom > area.height) {
+      void setCenter(node.position.x + 230, node.position.y + 95, { zoom: 0.74, duration: 320 });
+    }
+  }, [selectedNodeId, getViewport, setCenter]);
 
   // Render HUD for a given node
   const renderFloatingHudForNode = (nodeId: string) => {
@@ -948,23 +983,31 @@ function SpatialDirectorCanvasInner({
       onTogglePin: () => handleTogglePin(nodeId),
     };
 
+    if (node.type === 'director.working_cut') return <WorkingCutHud key={node.id} {...commonProps} />;
     switch (node.stage) {
+      case 'scene': {
+        const scene = project.scenes.find((item) => item.id === node.sceneId);
+        return scene ? <SceneFloatingHud key={scene.id + ':' + JSON.stringify(scene.shots)} {...commonProps} scene={scene} /> : null;
+      }
+      case 'story':
       case 'ideation':
         return <IdeaFloatingHud key={node.id} {...commonProps} />;
       case 'taste':
         return <TasteFloatingHud key={node.id} {...commonProps} />;
       case 'assets':
-        return <AssetFloatingHud key={node.id} {...commonProps} />;
+        return <div key={node.id}><AssetFloatingHud {...commonProps} /><DirectionPanel {...commonProps} /><ComfyGenerationPanel {...commonProps} onOpenAIProviders={onOpenAIProviders} /></div>;
       case 'script':
-        return <ScriptFloatingHud key={node.id} {...commonProps} />;
-      case 'shot':
+        return <div key={node.id}><ScriptFloatingHud {...commonProps} /><DirectionPanel {...commonProps} /></div>;
       case 'storyboard':
-        return <ShotFloatingHud key={node.id} {...commonProps} />;
+        return <StoryboardFloatingHud key={node.id} {...commonProps} />;
+      case 'shot':
+        return <div key={node.id}><ShotFloatingHud {...commonProps} /><DirectionPanel {...commonProps} /><ComfyGenerationPanel {...commonProps} onOpenAIProviders={onOpenAIProviders} /></div>;
       case 'footage':
       case 'motion':
         return <TakeFloatingHud key={node.id} {...commonProps} />;
-      case 'assembly':
       case 'vfx':
+        return <div key={node.id}><CompositionFloatingHud {...commonProps} onOpenDaVinciExport={onOpenDaVinciExport} /><OverlayRenderPanel {...commonProps} /></div>;
+      case 'assembly':
       case 'render':
         return (
           <CompositionFloatingHud
@@ -1029,12 +1072,12 @@ function SpatialDirectorCanvasInner({
         onAddNode={(stage) => handleAddNode(stage)}
         onZoomIn={zoomIn}
         onZoomOut={zoomOut}
-        onFitView={() => fitView({ duration: 600, padding: 0.2 })}
+        onFitView={() => { setActiveHudId(null); void fitView({ duration: 600, padding: 0.16 }); }}
         onBeautifyFlow={handleBeautifyFlow}
       />
 
       {/* Canvas Area */}
-      <div className="relative flex-1 min-h-0">
+      <div ref={canvasArea} className="relative flex-1 min-h-0">
         <AgentCursorOverlay agents={agents} />
 
         <nav aria-label="Production stages" className="absolute top-0 left-16 right-3 z-20 flex gap-2 overflow-x-auto py-2 bg-app/90">
@@ -1122,7 +1165,8 @@ function SpatialDirectorCanvasInner({
         {activeHudId && activeHudPosition && (
           <div
             aria-label="Selected node inspector"
-            className="studio-inspector absolute right-3 top-14 bottom-3 z-40 w-[370px] overflow-y-auto pointer-events-auto bg-surface border border-subtle rounded-lg"
+            style={activeHudPosition}
+            className="studio-inspector absolute z-40 overflow-y-auto pointer-events-auto bg-surface border border-subtle rounded-lg"
           >
             {renderFloatingHudForNode(activeHudId)}
           </div>

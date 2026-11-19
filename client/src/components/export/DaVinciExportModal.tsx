@@ -21,6 +21,7 @@ export const DaVinciExportModal: React.FC<DaVinciExportModalProps> = ({
   totalDurationSec,
 }) => {
   const [fps, setFps] = useState<number>(projectFps);
+  const [allowStale, setAllowStale] = useState(false);
   const [error, setError] = useState('');
   const [isExporting, setIsExporting] = useState(false);
   const [exportResult, setExportResult] = useState<any | null>(null);
@@ -41,11 +42,12 @@ export const DaVinciExportModal: React.FC<DaVinciExportModalProps> = ({
     setIsExporting(true);
     setError('');
     setExportResult(null);
+    setAllowStale(false);
     try {
       const res = await apiFetch('/api/export/davinci', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fps, projectId, revision }),
+        body: JSON.stringify({ fps, projectId, revision, allowStale }),
       });
       const data = await res.json();
       if (!res.ok || !data.success) throw new Error(data.error || 'Export failed');
@@ -79,6 +81,13 @@ export const DaVinciExportModal: React.FC<DaVinciExportModalProps> = ({
             <span>Project: <strong className="text-text-primary">{projectName}</strong></span>
             <span>Duration: <strong className="font-mono text-accent-primary">{totalDurationSec.toFixed(1)}s</strong></span>
           </div>
+
+          {error.includes('Confirm stale takes') && (
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={allowStale} onChange={(event) => setAllowStale(event.target.checked)} />
+              Use the selected stale takes
+            </label>
+          )}
 
           {/* Frame Rate Selector */}
           <div>

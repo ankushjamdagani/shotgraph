@@ -1,0 +1,46 @@
+import { useState } from 'react';
+import type { FilmProject, VersionNode } from '../../../types';
+import { apiFetch } from '../../../services/api';
+import { Button } from '../../ui/button';
+import { LayerFields } from './LayerFields';
+
+export function WorkingCutHud({ node, project, onUpdateProject, onClose }: {
+  node: VersionNode;
+  project: FilmProject;
+  onUpdateProject: (project: FilmProject) => void;
+  onClose: () => void;
+}) {
+  const [layers, setLayers] = useState(node.timelineLayers ?? []);
+  const [saving, setSaving] = useState(false);
+  const scenes = project.scenes.filter((scene) => scene.scriptId === node.parentId);
+  const duration = scenes.reduce((sum, scene) => sum + (scene.shots?.length
+    ? scene.shots.reduce((total, shot) => total + shot.durationSec, 0)
+    : scene.targetDurationSec), 0);
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      const response = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ timelineLayers: layers }),
+      });
+      const result = await response.json();
+      if (response.ok && result.project) onUpdateProject(result.project);
+    } finally {
+      setSaving(false);
+    }
+  };
+  return <section className="space-y-4 p-4 text-text-primary">
+    <header className="flex items-center justify-between">
+      <h2 className="font-semibold">{node.title}</h2>
+      <Button variant="quiet" onClick={onClose}>Close</Button>
+    </header>
+    <ol className="list-inside list-decimal text-sm text-text-muted">
+      {scenes.map((scene) => <li key={scene.id}>{scene.name}</li>)}
+    </ol>
+    {duration > 0 && <LayerFields project={project} layers={layers} duration={duration} onChange={setLayers} />}
+    <Button disabled={saving || layers.some((layer) => layer.offsetSec + layer.durationSec > duration)}
+      onClick={() => void save().catch(() => {})}>{saving ? 'Saving…' : 'Save cut layers'}</Button>
+  </section>;
+}

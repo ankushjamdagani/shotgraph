@@ -159,12 +159,15 @@ export class ProjectMigrationService {
         return 'creative.idea';
       case 'taste':
         return 'director.taste';
+      case 'story':
+      case 'scene':
+      case 'storyboard':
+        return stage;
       case 'script':
         return 'story.master_script';
       case 'assets':
         return 'asset.item';
       case 'shot':
-      case 'storyboard':
         return 'cinematography.shot';
       case 'footage':
       case 'motion':

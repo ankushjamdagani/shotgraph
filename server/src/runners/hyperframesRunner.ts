@@ -103,7 +103,7 @@ export class HyperFramesRunner {
     outputFilePath: string,
     renderOptions: RenderOptions = {}
   ): Promise<{ filePath: string; runResult: RunResult }> {
-    const args = ['hyperframes', 'render', compositionDir, '-o', outputFilePath];
+    const args = ['--no-install', 'hyperframes', 'render', compositionDir, '-o', outputFilePath];
 
     if (renderOptions.outputFormat) {
       args.push('--format', renderOptions.outputFormat);
@@ -114,6 +114,7 @@ export class HyperFramesRunner {
 
     const runResult = await executeProcess('npx', args, {
       cwd: compositionDir,
+      signal: renderOptions.signal,
       timeoutMs: renderOptions.timeoutMs ?? 300000, // 5 mins max
       onStdoutChunk: renderOptions.onStdoutChunk,
       onStderrChunk: renderOptions.onStderrChunk,

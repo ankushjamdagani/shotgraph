@@ -1,0 +1,184 @@
+import { useEffect, useState } from 'react';
+import type { FilmProject, VersionNode } from '../../../types';
+import { apiFetch } from '../../../services/api';
+import { Button } from '../../ui/button';
+import { Input, Textarea } from '../../ui/input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select';
+
+type Workflow = { id: string; name: string; kind: 'image' | 'video'; seed: boolean; reference: boolean };
+type Job = { id: string; startedAt: number; status: string; phase?: 'queued' | 'running' | 'unknown'; error?: string; media?: string };
+const statuses: Record<string, string> = {
+  preparing: 'Preparing the workflow and reference',
+  submitting: 'Submitting to ComfyUI',
+  waiting: 'Waiting for ComfyUI to finish',
+  complete: 'Generated file saved',
+  failed: 'Generation failed',
+};
+
+export function ComfyGenerationPanel({ node, project, onUpdateProject, onOpenAIProviders }: {
+  node: VersionNode;
+  project: FilmProject;
+  onUpdateProject: (project: FilmProject) => void;
+  onOpenAIProviders?: () => void;
+}) {
+  const kind = node.stage === 'shot' ? 'video' : 'image';
+  const endpoint = `/api/projects/${project.id}/comfy`;
+  const storage = `shotgraph-comfy:${project.id}:${node.id}`;
+  const [workflows, setWorkflows] = useState<Workflow[]>([]);
+  const [workflowId, setWorkflowId] = useState(() => localStorage.getItem(storage + ':workflow') ?? '');
+  const [jobId, setJobId] = useState(() => localStorage.getItem(storage + ':job') ?? '');
+  const [job, setJob] = useState<Job>();
+  const [prompt, setPrompt] = useState(node.prompt);
+  const [reference, setReference] = useState('');
+  const [seed, setSeed] = useState(0);
+  const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [elapsed, setElapsed] = useState(0);
+  const workflow = workflows.find((item) => item.id === workflowId);
+  const references = Object.values(project.nodes).filter((entry) =>
+    entry.stage === 'assets' && /\.(png|jpe?g|webp)$/i.test(entry.artifacts.mediaUrl ?? ''));
+  const busy = submitting || saving || Boolean(jobId && !job) || job?.status === 'waiting';
+
+  async function request(path: string, data?: unknown, signal?: AbortSignal) {
+    const response = await apiFetch(endpoint + path, {
+      errorToast: false, signal,
+      ...(data === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error ?? 'ComfyUI request failed.');
+    return result;
+  }
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void request('/workflows', undefined, controller.signal)
+      .then((data) => setWorkflows(data.workflows.filter((item: Workflow) => item?.kind === kind)))
+      .catch((failure) => { if (!controller.signal.aborted) setError(failure.message); });
+    return () => controller.abort();
+  }, [endpoint, kind]);
+
+  useEffect(() => {
+    if (jobId) return;
+    const controller = new AbortController();
+    void request('/nodes/' + node.id + '/latest', undefined, controller.signal).then((result) => {
+      if (controller.signal.aborted || !result.job) return;
+      setJob(result.job);
+      setJobId(result.job.id);
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [endpoint, jobId, node.id]);
+
+  useEffect(() => {
+    if (!jobId) return;
+    const controller = new AbortController();
+    let timer: number | undefined;
+    async function poll() {
+      try {
+        const result = await request('/jobs/' + jobId, undefined, controller.signal);
+        if (controller.signal.aborted) return;
+        setJob(result.job);
+        setError('');
+        if (['preparing', 'waiting'].includes(result.job.status)) timer = window.setTimeout(poll, 2000);
+      } catch (failure) {
+        if (controller.signal.aborted) return;
+        setError(failure instanceof Error ? failure.message : 'Lost connection to the generation service.');
+        timer = window.setTimeout(poll, 5000);
+      }
+    }
+    void poll();
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [endpoint, jobId]);
+
+  useEffect(() => {
+    if (!job || job.status !== 'waiting') return;
+    const update = () => setElapsed(Math.max(0, Math.floor((Date.now() - job.startedAt) / 1000)));
+    update();
+    const timer = window.setInterval(update, 1000);
+    return () => window.clearInterval(timer);
+  }, [job?.startedAt, job?.status]);
+
+  const start = async (fresh: boolean) => {
+    if (!workflow) return;
+    setSubmitting(true);
+    setError('');
+    try {
+      const result = await request('/jobs', { nodeId: node.id, workflowId, prompt, reference: reference || undefined, seed: workflow.seed ? seed : undefined, fresh });
+      setJob(result.job);
+      setJobId(result.job.id);
+      localStorage.setItem(storage + ':job', result.job.id);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Generation failed.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+  const attach = async () => {
+    setSaving(true);
+    setError('');
+    try {
+      const result = await request('/jobs/' + jobId + '/attach', {});
+      onUpdateProject(result.project);
+      setJob(undefined);
+      setJobId('');
+      localStorage.removeItem(storage + ':job');
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Could not save the variant.');
+    } finally {
+      setSaving(false);
+    }
+  };
+  const importWorkflow = async (file: File) => {
+    setError('');
+    try {
+      if (file.size > 1024 * 1024) throw new Error('Workflow files must be under 1 MB.');
+      const configuration = JSON.parse(await file.text());
+      if (configuration.kind !== kind) throw new Error(`Choose a configured ${kind} workflow.`);
+      const { workflow: saved } = await request('/workflows', configuration);
+      const option = { id: saved.id, name: saved.name, kind: saved.kind, seed: Boolean(saved.seed), reference: Boolean(saved.reference) };
+      setWorkflows((items) => [...items.filter((item) => item.id !== saved.id), option]);
+      setWorkflowId(saved.id);
+      localStorage.setItem(storage + ':workflow', saved.id);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Could not import the workflow.');
+    }
+  };
+
+  return <details className="space-y-3 border-t border-subtle p-4 text-text-primary" open={Boolean(jobId) || undefined}>
+    <summary className="cursor-pointer text-sm font-medium">Generate {kind} with ComfyUI</summary>
+    {onOpenAIProviders && <Button variant="quiet" onClick={onOpenAIProviders}>Set up ComfyUI</Button>}
+    <label className="block text-xs">
+      Import mapped workflow JSON
+      <Input type="file" accept=".json,application/json" disabled={busy} onChange={(event) => {
+        const file = event.target.files?.[0];
+        if (file) void importWorkflow(file);
+        event.target.value = '';
+      }} />
+    </label>
+    <Select value={workflowId} disabled={busy} onValueChange={(value) => {
+      setWorkflowId(value);
+      localStorage.setItem(storage + ':workflow', value);
+    }}>
+      <SelectTrigger aria-label="ComfyUI workflow" className="w-full"><SelectValue placeholder="Choose a workflow" /></SelectTrigger>
+      <SelectContent>{workflows.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}</SelectContent>
+    </Select>
+    {workflow && <>
+      <Textarea aria-label="Generation prompt" value={prompt} disabled={busy} onChange={(event) => setPrompt(event.target.value)} />
+      {workflow.reference && <Select value={reference} disabled={busy} onValueChange={setReference}>
+        <SelectTrigger aria-label="Reference image" className="w-full"><SelectValue placeholder="Choose a project image" /></SelectTrigger>
+        <SelectContent>{references.map((item) => <SelectItem key={item.id} value={item.artifacts.mediaUrl!}>{item.title}</SelectItem>)}</SelectContent>
+      </Select>}
+      {workflow.seed && <label className="block text-xs">Seed<Input type="number" min="0" step="1" value={seed} disabled={busy} onChange={(event) => setSeed(Number(event.target.value))} /></label>}
+      <div className="flex flex-wrap gap-2">
+        <Button disabled={busy || job?.status === 'submitting' || !prompt.trim() || (workflow.reference && !reference)} onClick={() => void start(false)}>Generate</Button>
+        <Button variant="quiet" disabled={busy || job?.status === 'submitting' || !prompt.trim() || (workflow.reference && !reference)} onClick={() => void start(true)}>Generate new variant</Button>
+      </div>
+    </>}
+    {(submitting || saving || job) && <p role="status" className="text-xs text-text-muted">
+      {submitting ? 'Preparing and submitting the request…' : saving ? 'Attaching the variant…' : job?.phase === 'queued' && job.status === 'waiting' ? 'Queued in ComfyUI' : job?.phase === 'running' && job.status === 'waiting' ? 'Generating in ComfyUI' : statuses[job?.status ?? '']}
+      {job?.status === 'waiting' && <span aria-hidden="true"> · {elapsed}s elapsed</span>}
+    </p>}
+    {job?.status === 'complete' && <Button disabled={saving} onClick={() => void attach()}>Save variant to canvas</Button>}
+    {(error || job?.error) && <p role="alert" className="text-xs text-danger">{error || job?.error}</p>}
+  </details>;
+}

@@ -2,6 +2,9 @@ import { apiFetch } from '../../../services/api';
 import React, { useState } from 'react';
 import { VersionNode, FilmProject } from '../../../types.js';
 import { Volume2, X, Check, Loader2, Headphones, Sparkles, ChevronDown, ChevronUp } from 'lucide-react';
+import { Input } from '../../ui/input';
+import { Button } from '../../ui/button';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select';
 import { toast } from '../../../services/toastService.js';
 
 interface ScriptFloatingHudProps {
@@ -19,6 +22,8 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
   onUpdateProject,
   onClose,
 }) => {
+  const [modelEngine, setModelEngine] = useState(node.modelEngine);
+  const [modelName, setModelName] = useState(node.modelName ?? '');
   const [dialogueText, setDialogueText] = useState(node.prompt || '');
   const [actionText, setActionText] = useState(node.artifacts?.textContent || '');
   const [selectedSpeaker, setSelectedSpeaker] = useState(
@@ -27,6 +32,41 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
   const [voicePreset, setVoicePreset] = useState('narrator_daniel');
   const [isSynthesizingVoice, setIsSynthesizingVoice] = useState(false);
   const [isSaved, setIsSaved] = useState(false);
+
+  const [generating, setGenerating] = useState(false);
+  const [generationError, setGenerationError] = useState('');
+  const generateScript = async () => {
+    const story = project.nodes[node.parentId ?? ''];
+    const context = story?.artifacts.textContent ?? story?.prompt ?? actionText ?? '';
+    if (!context.trim()) {
+      setGenerationError('Add story or scene context before generating.');
+      return;
+    }
+    setGenerating(true);
+    setGenerationError('');
+    try {
+      const response = await apiFetch('/api/skills/execute', {
+        errorToast: false,
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          skillId: 'skill-beat-scriptwriter', projectId: project.id,
+          modelEngine, modelName: modelName.trim() || undefined,
+          input: { selectedHook: context.slice(0, 4000), topicOrProduct: project.name, targetDurationSec: project.targetDurationSec },
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok || typeof result.result?.fullSpokenScript !== 'string') {
+        throw new Error(result.error || 'The engine did not return a script.');
+      }
+      setDialogueText(result.result.fullSpokenScript);
+      if (result.cached) toast.success('Reused the saved script draft');
+    } catch (error) {
+      setGenerationError(error instanceof Error ? error.message : 'Script generation failed.');
+    } finally {
+      setGenerating(false);
+    }
+  };
 
   // Earshot Foley & Acoustic Cues State
   const [isGeneratingFoley, setIsGeneratingFoley] = useState(false);
@@ -48,6 +88,8 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           prompt: dialogueText,
+          ...(modelEngine !== 'chatgpt' && { modelEngine }),
+          modelName,
           boundSubjectAnchorIds: [selectedSpeaker],
           artifacts: {
             ...node.artifacts,
@@ -57,13 +99,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
       });
       const data = await res.json();
       if (data.success && data.node) {
-        onUpdateProject({
-          ...project,
-          nodes: {
-            ...project.nodes,
-            [node.id]: data.node,
-          },
-        });
+        onUpdateProject(data.project);
         setIsSaved(true);
         toast.success('Script dialogue beat saved');
         setTimeout(() => setIsSaved(false), 2000);
@@ -186,6 +222,34 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
         </div>
       </div>
 
+      <div className="space-y-2">
+        <Select value={modelEngine} onValueChange={(value) => {
+          setModelEngine(value as VersionNode['modelEngine']);
+          setModelName('');
+        }}>
+          <SelectTrigger aria-label="Script language engine" className="w-full">
+            <SelectValue placeholder="Choose an engine" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="antigravity-cli">Antigravity</SelectItem>
+            <SelectItem value="claude-cli">Claude</SelectItem>
+            <SelectItem value="ollama">Ollama</SelectItem>
+            <SelectItem value="external">Manual</SelectItem>
+          </SelectContent>
+        </Select>
+        {modelEngine && modelEngine !== 'external' && (
+          <Input aria-label="Script model identifier" placeholder="Model identifier (optional)"
+            value={modelName} onChange={(event) => setModelName(event.target.value)} />
+        )}
+      </div>
+
+      {modelEngine && ['antigravity-cli', 'claude-cli', 'ollama'].includes(modelEngine) && (
+        <Button variant="quiet" disabled={generating} onClick={() => void generateScript()}>
+          {generating ? 'Drafting script…' : 'Draft script with AI'}
+        </Button>
+      )}
+      {generating && <p role="status" className="text-xs text-text-muted">Waiting for the language engine. Save the draft after reviewing it.</p>}
+      {generationError && <p role="alert" className="text-xs text-danger">{generationError}</p>}
       {/* Action & Scene Setting */}
       <div>
         <label className="block text-[10px] uppercase font-mono text-text-muted mb-1">

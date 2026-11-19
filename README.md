@@ -15,7 +15,7 @@ Create a project from the brief, optionally use guided story generation, and add
 
 The language engines are Antigravity (`agy` on PATH, override with `AGY_BIN_PATH`), Claude (`claude` on PATH), and local Ollama. Install/authenticate the engine you select. Unavailable engines and malformed responses produce errors; the app does not substitute generated-looking sample output. You can create a blank project without a language model.
 
-Export requires real footage for each scene. It produces FCPXML, a primary-video EDL, copied media, a manifest, and a style guide in a unique directory under `exports`. SRT is included only when transcript text is present. Keep the timeline beside its media folders. Real DaVinci/Blender import still needs manual verification in those applications.
+Export requires real footage for each scene. It produces FCPXML, a primary-video EDL, copied media, a manifest, and a style guide in a unique directory under `exports`. SRT is included only when transcript text is present. Keep the timeline beside its media folders. In DaVinci Resolve, import the timeline and, if clips appear offline, import the bundled audio and video files directly into the same Media Pool. The local Resolve 21 test linked the clips after direct media import. Blender execution still needs manual verification.
 
 ## Validation
 
@@ -46,3 +46,23 @@ npm run build-storybook    # static catalogue in client/storybook-static
 ```
 
 Storybook includes a theme toolbar, component states, accessibility checks and interaction examples. Projects is the first migrated screen; other screens move onto the system as they are reviewed.
+
+### ComfyUI image and video workflows
+
+Open **AI Providers** from Projects, the studio header, or a Shot or Asset node. Connect an existing loopback server, or use **Set up for me** on Apple Silicon to download and start a Shotgraph-managed ComfyUI runtime. Managed setup requires Git and uv on PATH, and uses loopback port 8190. Set `STUDIO_COMFYUI_URL` on the Shotgraph server to manage the address through the environment. Install the models and custom nodes required by your workflows in ComfyUI, then export each graph in API format.
+
+Managed runtime follow-up: verify that stopping the Shotgraph server with SIGTERM also stops ComfyUI and frees port 8190 for the next launch.
+
+On an Asset or Shot node, open **Generate with ComfyUI** and import a JSON file with these fields:
+
+| Field | Value |
+| --- | --- |
+| `name` | A label for the workflow picker |
+| `kind` | `image` for Asset nodes or `video` for Shot nodes |
+| `workflow` | The exported ComfyUI API graph object |
+| `prompt` | An object with `nodeId` and `input` identifying the prompt field |
+| `reference` | For video, the image-loading node ID and input name in the same object format |
+| `seed` | An optional seed node ID and input name in the same object format |
+| `outputNodeId` | The output node that saves the generated image or video |
+
+Choose a workflow and generate, then save the result as a variant. For image-to-video, choose an image already attached to an Asset node. Use **Generate new variant** to deliberately bypass reuse. A submitted job can be resumed by reopening the same node. If submission status is unknown, check ComfyUI before starting another job.

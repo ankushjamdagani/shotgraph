@@ -20,6 +20,9 @@ export interface ProjectSubjectAnchor {
 }
 
 export type ProductionStage =
+  | 'story'
+  | 'scene'
+  | 'previs'
   | 'ideation'    // 1. Premise, hooks, angles
   | 'taste'       // 2. STYLE.md, palette, lighting rules
   | 'script'      // 3. Master dialogue & scene breakdown
@@ -81,6 +84,8 @@ export interface UniversalGraphNode<TData = any, TArtifacts = any> {
   stage?: ProductionStage;
   stageOrder?: number;
   sceneId?: string;
+  plannedDurationSec?: number;
+  storyboardPanels?: Array<{ id: string; beat: string; notes: string; reference?: string }>;
   shotId?: string;
   subjectAnchorId?: string;
   modelEngine?: ModelEngine;
@@ -119,6 +124,9 @@ export interface UniversalGraphNode<TData = any, TArtifacts = any> {
 export interface VersionNode extends UniversalGraphNode {
   // Explicitly preserves legacy VersionNode contracts
   id: string;
+  versionOfId?: string;
+  timelineLayers?: ShotLayer[];
+  direction?: { mood?: string; look?: string; notes?: string };
   parentId: string | null;
   stage: ProductionStage;
   title: string;
@@ -141,6 +149,32 @@ export interface VersionNode extends UniversalGraphNode {
   };
 }
 
+export interface ShotLayer {
+  id: string;
+  nodeId: string;
+  kind: 'sound' | 'overlay';
+  offsetSec: number;
+  durationSec: number;
+}
+
+export interface SceneShot {
+  shotId: string;
+  durationSec: number;
+  trimStartSec: number;
+  videoTakeId?: string;
+  threeDTakeId?: string;
+  layers?: ShotLayer[];
+}
+
+export interface ProductionScene {
+  id: string;
+  name: string;
+  order: number;
+  targetDurationSec: number;
+  scriptId?: string;
+  shots?: SceneShot[];
+}
+
 export interface FilmProject {
   revision?: number;
   id: string;
@@ -149,12 +183,8 @@ export interface FilmProject {
   targetDurationSec: number;
   aspectRatio: '9:16' | '16:9' | '1:1' | '2.39:1';
   fps: number;
-  scenes: Array<{
-    id: string;
-    name: string;
-    order: number;
-    targetDurationSec: number;
-  }>;
+  scenes: ProductionScene[];
+  activeScriptId?: string;
   activeCut: Record<string, string>; // sceneId -> versionNodeId
   nodes: Record<string, VersionNode>;
   subjectAnchors?: ProjectSubjectAnchor[];

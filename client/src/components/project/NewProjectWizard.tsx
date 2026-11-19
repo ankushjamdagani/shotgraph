@@ -32,7 +32,6 @@ const VisualListTools = import.meta.env.DEV
   : null;
 
 const DRAFT_STORAGE_KEY = 'shotgraph_create_project_draft_v1';
-const AI_CLIENT_CACHE_KEY = 'shotgraph_ai_client_cache_v1';
 
 export type WizardWidth = 'compact' | 'balanced' | 'wide' | 'full';
 
@@ -42,28 +41,6 @@ export const WIZARD_WIDTH_CLASSES: Record<WizardWidth, string> = {
   wide: 'max-w-[1240px]',
   full: 'max-w-[1440px]',
 };
-
-function getCachedAIResponse<T>(key: string): T | null {
-  try {
-    const raw = sessionStorage.getItem(AI_CLIENT_CACHE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    const entry = parsed[key];
-    if (entry && Date.now() - entry.timestamp < 1000 * 60 * 60) {
-      return entry.data;
-    }
-  } catch {}
-  return null;
-}
-
-function setCachedAIResponse<T>(key: string, data: T) {
-  try {
-    const raw = sessionStorage.getItem(AI_CLIENT_CACHE_KEY);
-    const parsed = raw ? JSON.parse(raw) : {};
-    parsed[key] = { data, timestamp: Date.now() };
-    sessionStorage.setItem(AI_CLIENT_CACHE_KEY, JSON.stringify(parsed));
-  } catch {}
-}
 
 interface NewProjectWizardProps {
   isOpen: boolean;
@@ -110,6 +87,7 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
 }) => {
   // Restore draft state from localStorage on load
   const initialDraft = useRef(loadSavedDraft()).current;
+  const [draftId] = useState(() => initialDraft?.draftId ?? crypto.randomUUID());
   const draftActive = useRef(true);
 
   // Navigation & Variant
@@ -189,7 +167,14 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
 
   // Step 4: Story Directions & Ambient Loading
   const [isAmbientGenerating, setIsAmbientGenerating] = useState(false);
-  const [ambientStatus, setAmbientStatus] = useState('Directing camera optics...');
+  const [storyElapsed, setStoryElapsed] = useState(0);
+  useEffect(() => {
+    if (!isAmbientGenerating) return;
+    const started = Date.now();
+    setStoryElapsed(0);
+    const timer = window.setInterval(() => setStoryElapsed(Math.floor((Date.now() - started) / 1000)), 1000);
+    return () => window.clearInterval(timer);
+  }, [isAmbientGenerating]);
   const [selectedCards, setSelectedCards] = useState<Set<number>>(() => {
     if (
       Array.isArray(initialDraft?.selectedCards) &&
@@ -301,6 +286,7 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
     if (!draftActive.current) return;
     try {
       const draft = {
+        draftId,
         currentStep,
         furthestStep,
         title,
@@ -326,6 +312,7 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
       localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(draft));
     } catch {}
   }, [
+    draftId,
     currentStep,
     furthestStep,
     title,
@@ -356,7 +343,6 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
     moodGeneration.current?.abort();
     engineTest.current?.abort();
     try { localStorage.removeItem(DRAFT_STORAGE_KEY); } catch {}
-    try { sessionStorage.removeItem(AI_CLIENT_CACHE_KEY); } catch {}
     onClose();
   };
 
@@ -404,13 +390,6 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
     if (verifiedModel !== engine && !engineOverride) return;
     const textToAnalyze = premisePrompt.trim() || 'A high-impact cinematic film concept';
 
-    const cacheKey = `mood:${engine}:${textToAnalyze.toLowerCase()}`;
-    const cached = getCachedAIResponse<AIMoodOption[]>(cacheKey);
-    if (cached && cached.length > 0) {
-      setAiMoods(cached);
-      return;
-    }
-
     moodGeneration.current?.abort();
     const controller = new AbortController();
     moodGeneration.current = controller;
@@ -423,6 +402,7 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          draftId,
           prompt: textToAnalyze,
           modelEngine: engine,
         }),
@@ -431,7 +411,6 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
       if (controller.signal.aborted) return;
       if (res.ok && data.success && Array.isArray(data.moods) && data.moods.length > 0) {
         setAiMoods(data.moods);
-        setCachedAIResponse(cacheKey, data.moods);
       } else {
         setAiMoodError(data.error || 'Failed to extract mood with AI runner.');
       }
@@ -456,19 +435,8 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
     ): Promise<StoryVariation[]> => {
       const engine = engineOverride || selectedModel;
       const textBrief = prompt.trim() || title.trim() || 'A cinematic film concept';
-      const cacheKey = `story-concept-v3:${engine}:${selectedDuration}:${textBrief.toLowerCase()}:${(customMood || selectedMood || '').toLowerCase()}`;
-
-      const cached = getCachedAIResponse<StoryVariation[]>(cacheKey);
-      if (cached && cached.length > 0) {
-        setInitialVariations(cached);
-        setSelectedCards((prev) => new Set([cached.find(item => prev.has(item.id))?.id ?? cached[0].id]));
-        if (isUserExplicit) setIsAmbientGenerating(false);
-        return cached;
-      }
-
       if (isUserExplicit) {
         setIsAmbientGenerating(true);
-        setAmbientStatus('Generating story directions…');
       }
       setErrorMsg('');
       generation.current?.abort();
@@ -483,6 +451,7 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
             signal: controller.signal,
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
+              draftId,
               prompt: textBrief,
               duration: selectedDuration,
               modelEngine: engine,
@@ -519,7 +488,6 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
             }),
           );
           setInitialVariations(directions);
-          setCachedAIResponse(cacheKey, directions);
           setSelectedCards((prev) => new Set([directions.find(item => prev.has(item.id))?.id ?? directions[0].id]));
           return directions;
         } catch (error: any) {
@@ -536,7 +504,7 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
 
       return promise;
     },
-    [prompt, title, selectedDuration, selectedModel, customMood, selectedMood, customDirective],
+    [draftId, prompt, title, selectedDuration, selectedModel, customMood, selectedMood, customDirective],
   );
 
   // Ambient breathing generation
@@ -660,7 +628,7 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
           aspectRatio: selectedAspect,
           targetDurationSec: selectedDuration,
           basePresetId: presetMap[primaryAesthetic] || 'liquid_glass',
-          ideaPrompt: prompt.trim() || projectName,
+          ideaPrompt: emptyDAG ? undefined : prompt.trim() || projectName,
           emptyDAG,
           genesisConfig: {
             mood: selectedMood,
@@ -918,15 +886,15 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
                             className="flex min-h-[360px] sm:min-h-[420px] flex-col items-center justify-center text-center w-full mx-auto px-4 space-y-4 animate-in fade-in duration-300"
                           >
                             <div className="flex size-14 items-center justify-center rounded-2xl bg-card border border-subtle shadow-md">
-                              <Loader2 className="size-7 animate-spin text-accent-primary" />
+                              <Loader2 className="size-7 motion-safe:animate-spin text-accent-primary" />
                             </div>
                             <div className="space-y-1.5 max-w-sm">
-                              <p className="text-base font-semibold text-text-primary">{ambientStatus}</p>
+                              <p className="text-base font-semibold text-text-primary">Generating story directions…</p>
                               <p className="text-xs text-text-muted leading-relaxed">
-                                Exploring premises, characters, and distinct story directions.
+                                Waiting for the selected language engine.
                               </p>
                               <p className="text-[11px] text-text-muted/60 pt-1">
-                                You can create a blank project anytime while the engine is working.
+                                <span aria-hidden="true">{storyElapsed}s elapsed</span>
                               </p>
                             </div>
                           </div>

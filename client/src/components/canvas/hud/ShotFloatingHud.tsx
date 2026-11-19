@@ -22,6 +22,7 @@ export const ShotFloatingHud: React.FC<ShotFloatingHudProps> = ({
   const [copied, setCopied] = useState(false);
   const [activeSkills, setActiveSkills] = useState<string[]>(['video-director', 'take-one', 'rossark-motion']);
 
+  const plannedDuration = node.plannedDurationSec ?? project.scenes.find((scene) => scene.id === node.sceneId)?.targetDurationSec ?? 5;
   const overrides = node.shotContextOverrides || {};
   const lens = overrides.lensFocalLength || '35mm Anamorphic';
   const aperture = overrides.aperture || 'f/1.8';
@@ -42,21 +43,26 @@ export const ShotFloatingHud: React.FC<ShotFloatingHudProps> = ({
       });
       const data = await res.json();
       if (data.success && data.node) {
-        onUpdateProject({
-          ...project,
-          nodes: {
-            ...project.nodes,
-            [node.id]: data.node,
-          },
-        });
+        onUpdateProject(data.project);
       }
     } catch (e) {
       console.error(e);
     }
   };
 
+  const saveDuration = async (plannedDurationSec: number) => {
+    if (!Number.isFinite(plannedDurationSec) || plannedDurationSec <= 0 || plannedDurationSec === plannedDuration) return;
+    const response = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ plannedDurationSec }),
+    });
+    const result = await response.json();
+    if (response.ok && result.project) onUpdateProject(result.project);
+  };
+
   const srefUrl = project.masterStyleAnchorAssetUrl || 'assets/subjects/anya/three_quarter.png';
-  const richSynthesizedPrompt = `Cinematic video: ${node.prompt}, ${lens} lens at ${aperture}, camera: ${cameraMove.toLowerCase()}, warm morning dawn lighting, organic 16mm grain texture, editorial color palette #F5EFEB and #C2412D, motion: 3, duration: 5s, aspect: 9:16, resolution: 4k --sref ${srefUrl} --sw 100`;
+  const richSynthesizedPrompt = `Cinematic video: ${node.prompt}, ${lens} lens at ${aperture}, camera: ${cameraMove.toLowerCase()}, warm morning dawn lighting, organic 16mm grain texture, editorial color palette #F5EFEB and #C2412D, motion: 3, duration: ${plannedDuration}s, aspect: ${project.aspectRatio}, resolution: 4k --sref ${srefUrl} --sw 100`;
 
   const handleCopyPrompt = async () => {
     let textToCopy = richSynthesizedPrompt;
@@ -72,7 +78,7 @@ export const ShotFloatingHud: React.FC<ShotFloatingHudProps> = ({
       });
       const data = await res.json();
       if (data.success && data.enrichedPrompt) {
-        textToCopy = `Cinematic video: ${data.enrichedPrompt}, ${lens} at ${aperture}, ${cameraMove}, motion: 3, duration: 5s, aspect: ${project.aspectRatio || '9:16'} --sref ${srefUrl}`;
+        textToCopy = `Cinematic video: ${data.enrichedPrompt}, ${lens} at ${aperture}, ${cameraMove}, motion: 3, duration: ${plannedDuration}s, aspect: ${project.aspectRatio || '9:16'} --sref ${srefUrl}`;
       }
     } catch {}
 
@@ -83,6 +89,12 @@ export const ShotFloatingHud: React.FC<ShotFloatingHudProps> = ({
 
   return (
     <div className="w-88 rounded-2xl bg-surface/95 backdrop-blur-xl border border-subtle shadow-2xl p-4 text-text-primary space-y-3 z-30 select-none animate-in fade-in zoom-in-95 duration-150 ring-1 ring-subtle">
+      <label className="block text-xs text-text-muted">
+        Planned duration (s)
+        <input key={plannedDuration} type="number" min="0.01" step="0.01" defaultValue={plannedDuration}
+          className="ml-2 w-20 rounded-md border border-control bg-card p-1"
+          onBlur={(event) => void saveDuration(event.currentTarget.valueAsNumber).catch(() => {})} />
+      </label>
       {/* Header */}
       <div className="flex items-center justify-between border-b border-subtle pb-2">
         <div className="flex items-center gap-1.5">

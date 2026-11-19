@@ -1,3 +1,14 @@
+import { managedComfyStatus, runManagedComfy, shutdownManagedComfy, stopManagedComfy } from './services/managedComfy.js';
+import { connectComfyProvider, getAIProviders } from './services/aiProviders.js';
+import { HyperFramesRunner } from './runners/hyperframesRunner.js';
+import { getMediaJob, latestMediaJob, listWorkflows, saveWorkflow, startMediaJob, workflowSchema } from './services/comfyWorkflows.js';
+import { exportThreeSequence, threeTakeSchema } from './services/threeDelivery.js';
+import { activeWorkingCut, effectiveDirection, placeDirectorNode, ensureWorkingCut, productionSceneSchema, resolveVideoSequence, sceneShotSchema, shotLayerSchema } from './services/directorSequence.js';
+import { getDefaultPortsForType } from './services/graphEngine.js';
+import { ComfyClient } from './services/comfyClient.js';
+import { homedir } from 'node:os';
+import { GenerationCache } from './services/generationCache.js';
+import { runModelJson } from './runners/modelRunner.js';
 import { testModelConnection } from './services/modelConnection.js';
 import { importMedia, probeMedia } from './services/mediaService.js';
 import { z } from 'zod';
@@ -19,9 +30,6 @@ import {
   generateEarshotAudioCues,
   generateCookMontageRecipe,
 } from './skills/index.js';
-import { runAntigravityCLIJson } from './runners/antigravityRunner.js';
-import { runClaudeCLIJson } from './runners/claudeRunner.js';
-import { runOllama } from './runners/ollamaRunner.js';
 import { ProjectService, projectEvents, FilmProject, ProjectSubjectAnchor, SubjectVariant } from './services/projectService.js';
 import { ProjectRegistry, GlobalStylePreset } from './services/projectRegistry.js';
 import { VoiceService } from './services/voiceService.js';
@@ -272,14 +280,61 @@ server.post('/api/projects/create', async (req, reply) => {
   }
 });
 
-// Real AI Mood & Tone Analysis for Genesis Flow
-interface AICacheEntry<T> {
-  data: T;
-  timestamp: number;
-}
-const aiMoodCache = new Map<string, AICacheEntry<any>>();
-const aiStoryCache = new Map<string, AICacheEntry<any>>();
-const AI_CACHE_TTL_MS = 1000 * 60 * 60; // 1 hour
+const generationCache = new GenerationCache(
+  path.join(process.env.STUDIO_HOME || path.join(homedir(), '.studio'), 'generation-cache'),
+);
+const setupEngine = z.enum(['antigravity-cli', 'claude-cli', 'ollama']);
+const draftScope = z.string().uuid().optional();
+
+server.addHook('onClose', async () => shutdownManagedComfy());
+
+server.get('/api/ai/providers/comfyui/runtime', async () => ({ success: true, ...await managedComfyStatus() }));
+server.post('/api/ai/providers/comfyui/runtime', async (req, reply) => {
+  const peers = ['127.0.0.1', '::1', '::ffff:127.0.0.1'];
+  const origin = req.headers.origin;
+  const originHost = origin ? URL.canParse(origin) && new URL(origin).hostname : undefined;
+  if (!peers.includes(req.raw.socket.remoteAddress ?? '') ||
+      (origin && !['localhost', '127.0.0.1', '[::1]'].includes(originHost || ''))) {
+    return reply.code(403).send({ success: false, error: 'Managed setup is only available locally.' });
+  }
+  const { action } = z.object({ action: z.enum(['install', 'start', 'stop']) }).strict().parse(req.body);
+  try {
+    if (action === 'stop') stopManagedComfy();
+    else runManagedComfy(action);
+    return { success: true, ...await managedComfyStatus() };
+  } catch (error) {
+    return reply.code(409).send({ success: false, error: error instanceof Error ? error.message : 'ComfyUI setup failed.' });
+  }
+});
+
+server.get('/api/ai/providers', async () => ({ success: true, ...await getAIProviders() }));
+
+server.post('/api/ai/providers/comfyui/connect', async (req, reply) => {
+  const { endpoint } = z.object({ endpoint: z.string().url() }).strict().parse(req.body);
+  try {
+    return { success: true, ...await connectComfyProvider(endpoint, AbortSignal.timeout(5000)) };
+  } catch (error) {
+    return reply.code(502).send({
+      success: false,
+      error: (error as Error).message === 'fetch failed'
+        ? 'Could not reach ComfyUI. Check that the local server is running.'
+        : error instanceof Error ? error.message : 'ComfyUI connection failed.',
+    });
+  }
+});
+
+server.post('/api/ai/comfyui/inspect', async (req, reply) => {
+  const { endpoint } = z.object({ endpoint: z.string().url().optional() }).strict().parse(req.body);
+  try {
+    const nodes = await new ComfyClient(endpoint).inspect();
+    return { success: true, nodes };
+  } catch (error) {
+    return reply.code(502).send({
+      success: false,
+      error: error instanceof Error ? error.message : 'ComfyUI connection failed.',
+    });
+  }
+});
 
 server.post('/api/ai/test-connection', async (req, reply) => {
   const {modelEngine}=z.object({modelEngine:z.enum(['antigravity-cli','claude-cli','ollama','chatgpt'])}).strict().parse(req.body);
@@ -292,18 +347,11 @@ server.post('/api/ai/test-connection', async (req, reply) => {
 });
 
 server.post('/api/ai/suggest-moods', async (req, reply) => {
-  const { prompt, modelEngine = 'antigravity-cli' } = (req.body as any) || {};
-
-  if (!prompt || typeof prompt !== 'string' || !prompt.trim()) {
-    reply.status(400);
-    return { success: false, error: 'A film premise prompt is required to analyze moods.' };
-  }
-
-  const cacheKey = `${modelEngine}:${prompt.trim().toLowerCase()}`;
-  const cached = aiMoodCache.get(cacheKey);
-  if (cached && Date.now() - cached.timestamp < AI_CACHE_TTL_MS) {
-    return { success: true, ...cached.data, cached: true };
-  }
+  const { prompt, modelEngine, draftId } = z.object({
+    prompt: z.string().trim().min(1),
+    modelEngine: setupEngine.default('antigravity-cli'),
+    draftId: draftScope,
+  }).parse(req.body);
 
   const aiPrompt = `You are an award-winning cinematic director and film composer.
 Analyze this video film premise:
@@ -330,34 +378,19 @@ Return valid JSON with the exact structure:
 }`;
 
   try {
-    let resultData: any;
-    if (modelEngine === 'claude-cli') {
-      const res = await runClaudeCLIJson<{ moods: any[]; reasoning: string }>(aiPrompt, { timeoutMs: 45000 });
-      resultData = res.data;
-    } else if (modelEngine === 'ollama') {
-      const res = await runOllama(aiPrompt, { timeoutMs: 45000 });
-      const jsonMatch = res.text.match(/```(?:json)?\s*([\s\S]*?)\s*```/) || [null, res.text];
-      resultData = JSON.parse(jsonMatch[1] || res.text);
-    } else {
-      // Default: Antigravity CLI
-      const res = await runAntigravityCLIJson<{ moods: any[]; reasoning: string }>(aiPrompt, { timeoutMs: 45000 });
-      resultData = res.data;
-    }
-
-    if (!resultData || !Array.isArray(resultData.moods) || resultData.moods.length === 0) {
-      throw new Error('AI runner returned invalid mood structure.');
-    }
-
-    const outputData = {
-      moods: resultData.moods,
-      reasoning: resultData.reasoning || '',
-    };
-    aiMoodCache.set(cacheKey, { data: outputData, timestamp: Date.now() });
-
-    return {
-      success: true,
-      ...outputData,
-    };
+    const result = await generationCache.run(draftId, 'mood-v1', [modelEngine, aiPrompt], async () => {
+      const raw = await runModelJson<unknown>(aiPrompt, modelEngine, { timeoutMs: 45000 });
+      return z.object({
+        moods: z.array(z.object({
+          key: z.string().min(1),
+          title: z.string().min(1),
+          desc: z.string(),
+          isRecommended: z.boolean(),
+        })).min(1).max(4),
+        reasoning: z.string().optional().default(''),
+      }).parse(raw);
+    });
+    return { success: true, ...result.value, cached: result.cached, shared: result.shared };
   } catch (err: any) {
     reply.status(502);
     return {
@@ -368,23 +401,14 @@ Return valid JSON with the exact structure:
 });
 
 server.post('/api/ai/story-directions', async (req, reply) => {
-  const input = z.object({
+  const { draftId, ...input } = z.object({
     prompt: z.string().trim().min(1),
     duration: z.number().positive(),
-    modelEngine: z.enum(['antigravity-cli', 'claude-cli', 'ollama']),
+    modelEngine: setupEngine,
+    draftId: draftScope,
     mood: z.string().optional(),
     directive: z.string().optional(),
   }).parse(req.body);
-
-  const cacheKey = `${input.modelEngine}:${input.duration}:${input.prompt.toLowerCase()}:${(input.mood || '').toLowerCase()}:${(input.directive || '').toLowerCase()}`;
-  const cached = aiStoryCache.get(cacheKey);
-  if (cached && Date.now() - cached.timestamp < AI_CACHE_TTL_MS) {
-    return { success: true, directions: cached.data, cached: true };
-  }
-
-  const controller = new AbortController();
-  const cancel = () => { if (!reply.raw.writableEnded) controller.abort(); };
-  reply.raw.on('close', cancel);
 
   const prompt = `Suggest three distinct story concepts for this brief: ${JSON.stringify(input)}.
 This is ideation before scriptwriting. Describe the premise, central character or subject, main tension, and emotional promise in 60–90 words of flowing prose. Keep each concept suitable for the requested duration without dividing it into scenes or timestamps. Do not generate a script, dialogue, shot list, timed beats, scene breakdown, or production instructions. The script stage handles those later.
@@ -393,40 +417,33 @@ Return JSON with the exact structure:
 {"directions":[{"title":"short evocative title","summary":"one sentence premise under 120 characters","story":"one short paragraph describing the story concept","subject":"central subject","tension":"main tension","payoff":"emotional promise","pitch":"two sentence pitch","distinction":"what makes it different"}]}`;
 
   try {
-    const opts = { timeoutMs: 60000, signal: controller.signal };
-    const raw = input.modelEngine === 'claude-cli'
-      ? (await runClaudeCLIJson<any>(prompt, opts)).data
-      : input.modelEngine === 'ollama'
-        ? JSON.parse((await runOllama(prompt, opts)).text.replace(/```(?:json)?|```/g, ''))
-        : (await runAntigravityCLIJson<any>(prompt, opts)).data;
+    const result = await generationCache.run(draftId, 'story-v1', [input.modelEngine, prompt], async () => {
+      const raw = await runModelJson<unknown>(prompt, input.modelEngine, { timeoutMs: 60000 });
+      const parsed = z.object({
+        directions: z.array(z.object({
+          title: z.string().min(1),
+          summary: z.string().optional().default(''),
+          story: z.string().min(1),
+          subject: z.string().optional(),
+          tension: z.string().optional(),
+          payoff: z.string().optional(),
+          pitch: z.string().optional(),
+          distinction: z.string().optional(),
 
-    const parsed = z.object({
-      directions: z.array(z.object({
-        title: z.string().min(1),
-        summary: z.string().optional().default(''),
-        story: z.string().min(1),
-        subject: z.string().optional(),
-        tension: z.string().optional(),
-        payoff: z.string().optional(),
-        pitch: z.string().optional(),
-        distinction: z.string().optional(),
+        })).min(1).max(5),
+      }).parse(raw);
 
-      })).min(1).max(5),
-    }).parse(raw);
+      return parsed.directions.map((d) => ({
+        ...d,
+        title: d.title,
+        summary: d.summary || d.story.slice(0, 120),
+        story: d.story,
+      }));
 
-    const normalized = parsed.directions.map((d) => ({
-      ...d,
-      title: d.title,
-      summary: d.summary || d.story.slice(0, 120),
-      story: d.story,
-    }));
-
-    aiStoryCache.set(cacheKey, { data: normalized, timestamp: Date.now() });
-    return { success: true, directions: normalized };
+    });
+    return { success: true, directions: result.value, cached: result.cached, shared: result.shared };
   } catch (error: any) {
     return reply.code(502).send({ success: false, error: error.message || 'Generation failed. Retry or create a blank project.' });
-  } finally {
-    reply.raw.off('close', cancel);
   }
 });
 
@@ -474,7 +491,8 @@ server.patch('/api/projects/:id', async (req, reply) => {
     aspectRatio: z.enum(['9:16', '16:9', '1:1', '2.39:1']).optional(),
     targetDurationSec: z.number().positive().max(86400).optional(),
     fps: z.union([z.literal(24), z.literal(25), z.literal(29.97), z.literal(30), z.literal(60)]).optional(),
-    scenes: z.array(z.object({ id: z.string().min(1), name: z.string(), order: z.number(), targetDurationSec: z.number().positive() })).optional(),
+    scenes: z.array(productionSceneSchema).optional(),
+    activeScriptId: z.string().optional(),
     edges: z.record(z.any()).optional(),
     nodes: z.record(z.object({ id: z.string(), parentId: z.string().nullable(), sceneId: z.string().nullable().optional(), artifacts: z.record(z.any()), metadata: z.record(z.any()) }).passthrough()).optional(),
     activeCut: z.record(z.string()).optional(), stickyNotes: z.array(z.object({ id: z.string(), text: z.string(), color: z.enum(['yellow','cyan','rose','emerald']), position: z.object({x:z.number(), y:z.number()}), isPinned:z.boolean().optional() })).optional(),
@@ -486,12 +504,23 @@ server.patch('/api/projects/:id', async (req, reply) => {
   if (!project) return reply.code(404).send({ success: false, error: 'Project not found' });
   if (updates.revision !== undefined && updates.revision !== (project.revision || 0)) return reply.code(409).send({success:false,error:'Project changed. Reload before saving.'});
   Object.assign(project, updates);
+  if (updates.activeScriptId && project.nodes[updates.activeScriptId]?.stage === 'script') {
+    project.activeSinkNodeId = ensureWorkingCut(project, project.nodes[updates.activeScriptId]).id;
+  }
   if (updates.scenes) {
     for (const scene of project.scenes) {
-      if(!Object.values(project.nodes).some(node=>node.sceneId===scene.id)) {
+      if (!Object.values(project.nodes).some(node => node.sceneId === scene.id)) {
         const nodeId=`node_${nanoid(8)}`;
-        project.nodes[nodeId]={id:nodeId,parentId:null,sceneId:scene.id,title:scene.name,stage:'script',modelEngine:'external',prompt:'',versionLabel:'v1.0',artifacts:{},metadata:{createdAt:new Date().toISOString(),status:'idle'}};
-        project.activeCut[scene.id]=nodeId;
+        const stage = scene.shots ? 'scene' : 'script';
+        project.nodes[nodeId] = {
+          id: nodeId, parentId: scene.scriptId ?? null, sceneId: scene.id, title: scene.name, stage,
+          modelEngine: project.nodes[scene.scriptId ?? '']?.modelEngine ?? 'external',
+          prompt: '', versionLabel: 'v1.0', artifacts: {},
+          position: placeDirectorNode(project, stage),
+          metadata: { createdAt: new Date().toISOString(), status: 'idle' },
+          ...getDefaultPortsForType(stage),
+        };
+        if (!scene.shots) project.activeCut[scene.id] = nodeId;
       }
     }
   }
@@ -529,16 +558,35 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
 
   const nodeId = nodeData.id || `node_${nodeData.stage || 'node'}_${nanoid(6)}`;
   const stage = nodeData.stage || 'script';
+  const owner = project.nodes[nodeData.parentId];
+  const sceneId = owner?.sceneId ?? nodeData.sceneId ?? project.scenes[0]?.id;
+  const scene = project.scenes.find((item) => item.id === sceneId);
+  if (project.nodes[nodeId]) return reply.code(409).send({ success: false, error: 'Node already exists.' });
+  if ((stage === 'shot' || stage === 'storyboard') && !scene) {
+    return reply.code(400).send({ success: false, error: 'Add a scene before planning a shot.' });
+  }
+  const expectedParents: Record<string, string[]> = {
+    story: ['ideation'], storyboard: ['scene'], previs: ['shot'],
+  };
+  const validParents = expectedParents[stage] ?? (stage === 'shot' && scene?.shots ? ['scene', 'storyboard'] : undefined);
+  if (validParents && (!owner || !validParents.includes(owner.stage))) {
+    return reply.code(400).send({ success: false, error: `Add a ${stage} from ${validParents.join(' or ')}.` });
+  }
   const newNode = {
     id: nodeId,
     parentId: nodeData.parentId || null,
-    sceneId: nodeData.sceneId || project.scenes[0]?.id,
+    sceneId: stage === 'script' && owner?.stage === 'story' ? undefined : sceneId,
+    shotId: owner?.stage === 'shot' ? owner.id : owner?.shotId,
     stage,
+    plannedDurationSec: stage === 'shot' ? scene?.targetDurationSec : owner?.plannedDurationSec,
+    ...(stage === 'previs' ? { type: 'previs.threejs' } : {}),
+    ...getDefaultPortsForType(stage === 'previs' ? 'previs.threejs' : stage),
     versionLabel: nodeData.versionLabel || 'v1.0',
     title: nodeData.title || `New ${stage.charAt(0).toUpperCase() + stage.slice(1)}`,
     modelEngine: nodeData.modelEngine || 'antigravity-cli',
+    modelName: typeof nodeData.modelName === 'string' ? nodeData.modelName : undefined,
     prompt: nodeData.prompt || '',
-    position: nodeData.position || { x: 360, y: 180 },
+    position: placeDirectorNode(project, stage, nodeData.position),
     artifacts: nodeData.artifacts || {},
     metadata: {
       createdAt: new Date().toISOString(),
@@ -548,8 +596,195 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
   };
 
   project.nodes[nodeId] = newNode as any;
+  if (stage === 'script' && owner?.stage === 'story') {
+    project.activeScriptId = nodeId;
+    project.activeSinkNodeId = ensureWorkingCut(project, project.nodes[nodeId]).id;
+  }
+  if (stage === 'shot' && scene) {
+    scene.shots ??= [];
+    scene.shots.push({ shotId: nodeId, durationSec: scene.targetDurationSec, trimStartSec: 0 });
+  }
   await ProjectService.saveProject(project);
   return { success: true, node: newNode, project };
+});
+
+server.patch('/api/projects/:id/scenes/:sceneId/shots', async (req, reply) => {
+  const { id, sceneId } = req.params as { id: string; sceneId: string };
+  const { shots, revision } = z.object({
+    shots: z.array(sceneShotSchema),
+    revision: z.number().int().nonnegative(),
+  }).strict().parse(req.body);
+  const { project } = await resolveProjectRoot(id);
+  const scene = project?.scenes.find((candidate) => candidate.id === sceneId);
+  if (!project || !scene) return reply.code(404).send({ success: false, error: 'Scene not found.' });
+  if (revision !== (project.revision ?? 0)) {
+    return reply.code(409).send({ success: false, error: 'Project changed. Reload before editing the scene.' });
+  }
+  scene.shots = shots;
+  await ProjectService.saveProject(project);
+  return { success: true, project };
+});
+
+server.post('/api/projects/:id/nodes/:shotId/three-takes', async (req, reply) => {
+  const { id, shotId } = req.params as { id: string; shotId: string };
+  const { project } = await resolveProjectRoot(id);
+  const shot = project?.nodes[shotId];
+  if (!project || shot?.stage !== 'shot') return reply.code(404).send({ success: false, error: 'Shot not found.' });
+  const three = threeTakeSchema.parse(req.body);
+  const nodeId = 'node_' + nanoid(8);
+  const node = project.nodes[nodeId] = {
+    id: nodeId, parentId: shot.id, sceneId: shot.sceneId, shotId: shot.id,
+    stage: 'footage', type: 'take.threejs', modelEngine: 'external', title: shot.title + ' · 3D take',
+    versionLabel: '3D take', prompt: shot.prompt, position: placeDirectorNode(project, 'footage'),
+    artifacts: { metadata: { three, durationSec: three.durationSec } },
+    metadata: { createdAt: new Date().toISOString(), status: 'ready' },
+  };
+  await ProjectService.saveProject(project);
+  return { success: true, project, node };
+});
+
+server.post('/api/projects/:id/nodes/:nodeId/render-overlay', async (req, reply) => {
+  const { id, nodeId } = req.params as { id: string; nodeId: string };
+  const { composition } = z.object({ composition: z.string().trim().min(1).max(1000) }).strict().parse(req.body);
+  const { project, projectRoot } = await resolveProjectRoot(id);
+  const original = project?.nodes[nodeId];
+  if (!project || original?.stage !== 'vfx') {
+    return reply.code(404).send({ success: false, error: 'Create an effects node before rendering a composition.' });
+  }
+  const root = await fs.realpath(projectRoot);
+  const compositionRoot = await fs.realpath(containedPath(root, 'compositions'));
+  containedPath(root, compositionRoot);
+  const input = await fs.realpath(containedPath(compositionRoot, composition));
+  containedPath(compositionRoot, input);
+  const outputDirectory = containedPath(root, 'assets/overlays');
+  await fs.mkdir(outputDirectory, { recursive: true });
+  containedPath(root, await fs.realpath(outputDirectory));
+  const alternateId = 'node_' + nanoid(8);
+  const relative = `assets/overlays/${alternateId}.mp4`;
+  const output = containedPath(root, relative);
+  const controller = new AbortController();
+  const cancel = () => { if (!reply.raw.writableEnded) controller.abort(); };
+  reply.raw.on('close', cancel);
+  try {
+    await HyperFramesRunner.renderComposition(input, output, { signal: controller.signal, outputFormat: 'mp4' });
+    const info = await probeMedia(output);
+    if (!info.hasVideo || !Number.isFinite(info.duration) || info.duration <= 0) throw new Error('The renderer produced no playable video.');
+    const fresh = await ProjectService.loadProject(projectRoot);
+    if (!fresh.nodes[nodeId]) return reply.code(409).send({ success: false, error: 'The initiating effects node was removed.' });
+    const alternate: FilmProject['nodes'][string] = {
+      id: alternateId,
+      stage: 'vfx',
+      parentId: original.parentId,
+      versionOfId: original.id,
+      title: original.title + ' · Render',
+      sceneId: original.sceneId,
+      shotId: original.shotId,
+      position: placeDirectorNode(fresh, 'vfx'),
+      modelEngine: 'hyperframes',
+      versionLabel: 'Overlay',
+      prompt: original.prompt,
+      artifacts: { mediaUrl: relative, metadata: { composition, durationSec: info.duration, renderer: 'hyperframes' } },
+      metadata: { createdAt: new Date().toISOString(), status: 'ready' },
+    };
+    fresh.nodes[alternate.id] = alternate;
+    await ProjectService.saveProject(fresh);
+    return { success: true, project: fresh, node: alternate };
+  } finally {
+    reply.raw.off('close', cancel);
+  }
+});
+
+server.post('/api/export/threejs', async (req, reply) => {
+  const { projectId, allowStale } = z.object({ projectId: z.string(), allowStale: z.boolean().default(false) }).parse(req.body);
+  const { project } = await resolveProjectRoot(projectId);
+  if (!project) return reply.code(404).send({ success: false, error: 'Project not found.' });
+  try {
+    return { success: true, ...await exportThreeSequence(project, allowStale) };
+  } catch (error) {
+    return reply.code((error as { statusCode?: number }).statusCode ?? 500).send({
+      success: false, error: error instanceof Error ? error.message : 'Three.js export failed.',
+    });
+  }
+});
+
+server.get('/api/projects/:id/comfy/workflows', async (req, reply) => {
+  const { id } = req.params as { id: string };
+  const { project } = await resolveProjectRoot(id);
+  if (!project) return reply.code(404).send({ success: false, error: 'Project not found.' });
+  return { success: true, workflows: (await listWorkflows(project)).map((workflow) =>
+    workflow && { id: workflow.id, name: workflow.name, kind: workflow.kind, seed: Boolean(workflow.seed), reference: Boolean(workflow.reference) }) };
+});
+
+server.post('/api/projects/:id/comfy/workflows', async (req, reply) => {
+  const { id } = req.params as { id: string };
+  const { project } = await resolveProjectRoot(id);
+  if (!project) return reply.code(404).send({ success: false, error: 'Project not found.' });
+  const workflow = workflowSchema.parse(req.body);
+  return { success: true, workflow: await saveWorkflow(project, workflow) };
+});
+
+server.post('/api/projects/:id/comfy/jobs', async (req, reply) => {
+  const { id } = req.params as { id: string };
+  const { project } = await resolveProjectRoot(id);
+  if (!project) return reply.code(404).send({ success: false, error: 'Project not found.' });
+  const input = z.object({
+    nodeId: z.string().min(1), workflowId: z.string().min(1), prompt: z.string().trim().min(1).max(20000),
+    reference: z.string().optional(), seed: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
+    fresh: z.boolean().optional(),
+  }).strict().parse(req.body);
+  return { success: true, job: await startMediaJob(project, input) };
+});
+
+server.get('/api/projects/:id/comfy/nodes/:nodeId/latest', async (req, reply) => {
+  const { id, nodeId } = req.params as { id: string; nodeId: string };
+  const { project } = await resolveProjectRoot(id);
+  if (!project?.nodes[nodeId]) return reply.code(404).send({ success: false, error: 'Node not found.' });
+  const job = await latestMediaJob(project, nodeId);
+  return { success: true, job: job && !project.nodes['node_comfy_' + job.id] ? job : undefined };
+});
+
+server.get('/api/projects/:id/comfy/jobs/:jobId', async (req, reply) => {
+  const { id, jobId } = req.params as { id: string; jobId: string };
+  const { project } = await resolveProjectRoot(id);
+  if (!project) return reply.code(404).send({ success: false, error: 'Project not found.' });
+  return { success: true, job: await getMediaJob(project, jobId) };
+});
+
+server.post('/api/projects/:id/comfy/jobs/:jobId/attach', async (req, reply) => {
+  const { id, jobId } = req.params as { id: string; jobId: string };
+  const { project, projectRoot } = await resolveProjectRoot(id);
+  if (!project) return reply.code(404).send({ success: false, error: 'Project not found.' });
+  const job = await getMediaJob(project, jobId);
+  if (job.status !== 'complete' || !job.media) {
+    return reply.code(409).send({ success: false, error: 'Wait for the generated media before saving.' });
+  }
+  const nodeId = 'node_comfy_' + job.id;
+  const source = project.nodes[job.nodeId];
+  if (!source) return reply.code(409).send({ success: false, error: 'The initiating node was removed.' });
+  if (project.nodes[nodeId]) return { success: true, project, node: project.nodes[nodeId] };
+  const isVideo = source.stage === 'shot';
+  const mediaPath = containedPath(projectRoot, job.media);
+  containedPath(await fs.realpath(projectRoot), await fs.realpath(mediaPath));
+  const media = await probeMedia(mediaPath);
+  if (isVideo && !media.hasVideo) return reply.code(422).send({ success: false, error: 'ComfyUI did not return video.' });
+  const fresh = await ProjectService.loadProject(projectRoot);
+  if (!fresh.nodes[source.id]) return reply.code(409).send({ success: false, error: 'The initiating node was removed.' });
+  if (!fresh.nodes[nodeId]) {
+    fresh.nodes[nodeId] = {
+      id: nodeId, parentId: source.id, sceneId: source.sceneId, shotId: isVideo ? source.id : undefined,
+      subjectAnchorId: source.subjectAnchorId,
+      stage: isVideo ? 'footage' : 'assets', title: source.title + (isVideo ? ' · Take' : ' · Image variant'),
+      modelEngine: 'external', versionLabel: 'ComfyUI', prompt: job.prompt,
+      position: placeDirectorNode(fresh, isVideo ? 'footage' : 'assets'),
+      artifacts: {
+        mediaUrl: job.media,
+        metadata: { durationSec: media.duration, workflowId: job.workflowId, seed: job.seed, reference: job.reference, comfyPromptId: job.promptId },
+      },
+      metadata: { createdAt: new Date().toISOString(), status: 'ready' },
+    };
+    await ProjectService.saveProject(fresh);
+  }
+  return { success: true, project: fresh, node: fresh.nodes[nodeId] };
 });
 
 // Remove project from recent list (and optionally move to trash)
@@ -633,19 +868,30 @@ server.get('/api/skills', async () => {
 });
 
 server.post('/api/skills/execute', async (req, reply) => {
-  const { skillId, input, targetNodeId, modelEngine, projectId } = req.body as {
-    skillId: string;
-    input: any;
-    targetNodeId?: string;
-    modelEngine?: any;
-    projectId?: string;
-  };
+  const request = z.object({
+    skillId: z.string().min(1),
+    input: z.unknown(),
+    targetNodeId: z.string().min(1).optional(),
+    modelEngine: setupEngine.optional(),
+    modelName: z.string().trim().min(1).max(200).optional(),
+    projectId: z.string().optional(),
+    fresh: z.boolean().optional(),
+  }).parse(req.body);
+  const { skillId, input, targetNodeId, projectId } = request;
 
   const { projectRoot, project } = await resolveProjectRoot(projectId);
   if (!project) {
     reply.status(404);
     return { success: false, error: 'Project not found' };
   }
+
+  const target = targetNodeId ? project.nodes[targetNodeId] : undefined;
+  if (targetNodeId && !target) {
+    return reply.code(404).send({ success: false, error: 'Node not found' });
+  }
+  const nodeEngine = setupEngine.safeParse(target?.modelEngine);
+  const modelEngine = request.modelEngine ?? (nodeEngine.success ? nodeEngine.data : 'antigravity-cli');
+  const modelName = request.modelName ?? (modelEngine === target?.modelEngine ? target.modelName || undefined : undefined);
 
   const controller=new AbortController();const cancel=()=>{if(!reply.raw.writableEnded)controller.abort();};reply.raw.on('close',cancel);
   // Update agent status to working
@@ -667,10 +913,12 @@ server.post('/api/skills/execute', async (req, reply) => {
   );
 
   try {
-    const result = await SkillRegistry.execute(skillId, input, {
-      signal:controller.signal,
+    const cacheable = ['skill-beat-scriptwriter', 'skill-hook-generator'].includes(skillId);
+    const execution = () => SkillRegistry.execute(skillId, input, {
+      signal: cacheable && !request.fresh ? undefined : controller.signal,
       projectRoot,
-      modelEngine: modelEngine || 'antigravity-cli',
+      modelEngine,
+      modelName,
       styleGuideMd: project.styleMarkdown,
       styleTokensJson: project.styleTokens,
       onStdoutChunk: (chunk) => {
@@ -707,6 +955,13 @@ server.post('/api/skills/execute', async (req, reply) => {
       },
     });
 
+    const generated = cacheable
+      ? await generationCache.run(request.fresh ? undefined : project.id, 'skill-v1', [
+          skillId, input, modelEngine, modelName, project.styleMarkdown, project.styleTokens,
+        ], execution)
+      : { value: await execution(), cached: false };
+    const result = generated.value;
+
     if(controller.signal.aborted) throw new Error('Job canceled');
     reply.raw.off('close',cancel);
     // If a target node was specified, attach output artifacts
@@ -738,7 +993,7 @@ server.post('/api/skills/execute', async (req, reply) => {
       project.id
     );
 
-    return { success: true, result };
+    return { success: true, result, cached: generated.cached };
   } catch (err: any) {
     reply.raw.off('close',cancel);
     AgentManager.updatePresence(agentId, {
@@ -886,7 +1141,7 @@ server.delete('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
 // Update node attributes (position, colorTag, title, overrides)
 server.patch('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
   const { id, nodeId } = req.params as { id: string; nodeId: string };
-  const patch = z.object({ title:z.string().optional(), prompt:z.string().optional(), versionLabel:z.string().optional(), modelEngine:z.enum(['antigravity-cli','claude-cli','ollama','hyperframes','external']).optional(), artifacts:z.record(z.any()).optional(), metadata:z.record(z.any()).optional(), colorTag:z.string().optional(), width:z.number().positive().optional(), position:z.object({x:z.number(),y:z.number()}).optional(), shotContextOverrides:z.record(z.any()).optional(), vfxMetadata:z.record(z.any()).optional(), assetMetadata:z.record(z.any()).optional() }).strict().parse(req.body);
+  const patch = z.object({ title:z.string().optional(), prompt:z.string().optional(), versionLabel:z.string().optional(), modelEngine:z.enum(['antigravity-cli','claude-cli','ollama','hyperframes','external']).optional(), modelName:z.string().trim().max(200).optional(), storyboardPanels:z.array(z.object({id:z.string().min(1),beat:z.string(),notes:z.string(),reference:z.string().optional()})).optional(), plannedDurationSec:z.number().positive().optional(), timelineLayers:z.array(shotLayerSchema).optional(), direction:z.object({mood:z.string().trim().min(1).max(500).optional(),look:z.string().trim().min(1).max(500).optional(),notes:z.string().trim().min(1).max(2000).optional()}).strict().optional(), boundSubjectAnchorIds:z.array(z.string()).optional(), artifacts:z.record(z.any()).optional(), metadata:z.record(z.any()).optional(), colorTag:z.string().optional(), width:z.number().positive().optional(), position:z.object({x:z.number(),y:z.number()}).optional(), shotContextOverrides:z.record(z.any()).optional(), vfxMetadata:z.record(z.any()).optional(), assetMetadata:z.record(z.any()).optional() }).strict().parse(req.body);
   const { project } = await resolveProjectRoot(id);
   if (!project) {
     reply.status(404);
@@ -917,7 +1172,7 @@ server.post('/api/projects/:id/nodes/:nodeId/media', { bodyLimit: 512 * 1024 * 1
 });
 
 server.post('/api/export/davinci', async (req, reply) => {
-  const { projectId, fps: requestedFps, revision } = z.object({projectId:z.string().min(1), fps:z.number().optional(), revision:z.number().optional()}).parse(req.body);
+  const { projectId, fps: requestedFps, revision, allowStale } = z.object({projectId:z.string().min(1), fps:z.number().optional(), revision:z.number().optional(), allowStale:z.boolean().optional()}).parse(req.body);
   const { projectRoot, project } = await resolveProjectRoot(projectId);
   if (!project) return reply.code(404).send({success:false,error:'Project not found'});
   if (revision !== undefined && revision !== (project.revision || 0)) return reply.code(409).send({success:false,error:'Project changed. Reload before export.'});
@@ -926,27 +1181,56 @@ server.post('/api/export/davinci', async (req, reply) => {
   const sources: Array<{source:string;relative:string}> = [];
   const missing: string[] = [];
   let currentTime=0;
-  const add = async (relative:string|undefined, scene:any, track:string, duration:number, text?:string) => {
-    if (!relative) { if(track==='V1_footage') missing.push(`${scene.name}: select a take with imported video`); return; }
+  const add = async (relative:string|undefined, name:string, track:string, duration:number, text?:string, trimStartSec=0, offsetSec=0) => {
+    if (!relative) { if(track==='V1_footage') missing.push(`${name}: select a take with imported video`); return; }
     try {
       const source=containedPath(projectRoot,relative);
       containedPath(await fs.realpath(projectRoot),await fs.realpath(source));
       const info = await probeMedia(source);
-      if ((track==='V1_footage' && !info.hasVideo) || info.duration + 1/fps < duration) { missing.push(`${scene.name}: media is shorter than the scene or has no video`);return; }
+      if ((track==='V1_footage' && !info.hasVideo) || info.duration + 1/fps < duration + trimStartSec) { missing.push(`${name}: media is shorter than the scene or has no video`);return; }
       const filename=`${sources.length+1}_${path.basename(relative)}`;
       const bundled=`${track}/${filename}`;
       sources.push({source,relative:bundled});
-      clips.push({id:`clip_${sources.length}`,name:scene.name,relativeFilePath:bundled,startSec:currentTime,durationSec:duration,track,text,hasAudio:info.hasAudio});
-    } catch { missing.push(`${scene.name}: missing ${relative}`); }
+      clips.push({id:`clip_${sources.length}`,name,relativeFilePath:bundled,startSec:currentTime + offsetSec,durationSec:duration,sourceStartSec:trimStartSec,sourceDurationSec:info.duration,track,text,hasAudio:info.hasAudio});
+    } catch { missing.push(`${name}: missing ${relative}`); }
   };
-  for (const scene of project.scenes) {
-    const node=project.nodes[project.activeCut[scene.id]];
-    await add(node?.artifacts.mediaUrl,scene,'V1_footage',scene.targetDurationSec);
-    await add(node?.artifacts.alphaOverlayUrl,scene,'V2_overlay',scene.targetDurationSec);
-    await add(node?.artifacts.audioUrl,scene,'A1_dialogue',scene.targetDurationSec,node?.artifacts.metadata?.transcript);
-    currentTime+=scene.targetDurationSec;
+  const sequence = resolveVideoSequence(project);
+  for (const { take, title, durationSec, trimStartSec, layers } of sequence) {
+    if (take?.isStale && !allowStale) {
+      missing.push(`${title}: selected take is stale. Confirm stale takes before exporting.`);
+    }
+    await add(take?.artifacts.mediaUrl, title, 'V1_footage', durationSec, undefined, trimStartSec);
+    await add(take?.artifacts.alphaOverlayUrl, title, 'V2_overlay', durationSec);
+    await add(take?.artifacts.audioUrl, title, 'A1_dialogue', durationSec, take?.artifacts.metadata?.transcript);
+    for (const layer of layers) {
+      const source = project.nodes[layer.nodeId];
+      if (layer.kind === 'sound') {
+        await add(source.artifacts.audioUrl, source.title, 'A2_sfx', layer.durationSec, undefined, 0, layer.offsetSec);
+      } else {
+        await add(source.artifacts.alphaOverlayUrl ?? source.artifacts.mediaUrl, source.title, 'V2_overlay', layer.durationSec, undefined, 0, layer.offsetSec);
+      }
+    }
+    currentTime += durationSec;
   }
-  if (!project.scenes.length || missing.length) return reply.code(422).send({success:false,error:missing.join('; ') || 'Add at least one scene before exporting'});
+  const totalDuration = currentTime;
+  currentTime = 0;
+  for (const layer of activeWorkingCut(project)?.timelineLayers ?? []) {
+    const source = project.nodes[layer.nodeId];
+    if (!source || layer.offsetSec + layer.durationSec > totalDuration + 0.00001) {
+      missing.push('A working cut layer exceeds the sequence duration or has no source.');
+      continue;
+    }
+    const file = layer.kind === 'sound' ? source.artifacts.audioUrl : source.artifacts.alphaOverlayUrl ?? source.artifacts.mediaUrl;
+    if (!file) {
+      missing.push(`${source.title}: the working cut layer has no media.`);
+      continue;
+    }
+    await add(file, source.title, layer.kind === 'sound' ? 'A3_music' : 'V2_overlay', layer.durationSec, undefined, 0, layer.offsetSec);
+  }
+  currentTime = totalDuration;
+  if (!sequence.length || missing.length) {
+    return reply.code(422).send({ success: false, error: missing.join('; ') || 'Add at least one scene before exporting' });
+  }
   const dimensions:Record<string,[number,number]>={'9:16':[1080,1920],'16:9':[1920,1080],'1:1':[1080,1080],'2.39:1':[1920,804]};
   const [width,height]=dimensions[project.aspectRatio] || dimensions['16:9'];
   const result:any=await SkillRegistry.execute('skill-fcpxml-builder',{projectName:project.name,totalDurationSec:currentTime,fps,width,height,clips},{projectRoot});
@@ -957,6 +1241,7 @@ server.post('/api/export/davinci', async (req, reply) => {
     for (const file of sources) { const destination=path.join(staging,file.relative);await fs.mkdir(path.dirname(destination),{recursive:true});await fs.copyFile(file.source,destination); }
     await fs.writeFile(path.join(staging,'timeline.fcpxml'),result.fcpxmlContent);
     await fs.writeFile(path.join(staging,'timeline.edl'),result.edlContent);
+    await fs.writeFile(path.join(staging,'IMPORT.txt'), result.instructions + '\n');
     if(result.srtContent) await fs.writeFile(path.join(staging,'subtitles.srt'),result.srtContent);
     await fs.writeFile(path.join(staging,'STYLE_GUIDE.md'),project.styleMarkdown);
     await fs.writeFile(path.join(staging,'manifest.json'),JSON.stringify({projectId,revision:project.revision||0,fps,width,height,clips},null,2));
@@ -1236,18 +1521,17 @@ server.post('/api/projects/:id/nodes/:nodeId/synthesize-prompt', async (req, rep
 
   // Derive scene timing and continuity
   const scene = project.scenes.find((s) => s.id === node.sceneId);
-  const durationSec = scene?.targetDurationSec || 4;
+  const durationSec = node.plannedDurationSec ?? scene?.targetDurationSec ?? 4;
 
-  const sceneIndex = project.scenes.findIndex((s) => s.id === node.sceneId);
-  let continuityContext = '';
-  if (sceneIndex > 0) {
-    const prevScene = project.scenes[sceneIndex - 1];
-    continuityContext += `Incoming from ${prevScene.name}. `;
-  }
-  if (sceneIndex >= 0 && sceneIndex < project.scenes.length - 1) {
-    const nextScene = project.scenes[sceneIndex + 1];
-    continuityContext += `Transitioning into ${nextScene.name}.`;
-  }
+  const branchScenes = project.scenes.filter((item) => item.scriptId === scene?.scriptId);
+  const sceneIndex = branchScenes.findIndex((item) => item.id === node.sceneId);
+  const previousScene = branchScenes[sceneIndex - 1];
+  const nextScene = sceneIndex >= 0 ? branchScenes[sceneIndex + 1] : undefined;
+  const continuityContext = [
+    previousScene && `Incoming from ${previousScene.name}.`,
+    nextScene && `Transitioning into ${nextScene.name}.`,
+  ].filter(Boolean).join(' ');
+  const direction = effectiveDirection(project, node);
 
   // Collect bound subject anchors
   const boundAnchors = (project.subjectAnchors || [])
@@ -1285,7 +1569,7 @@ server.post('/api/projects/:id/nodes/:nodeId/synthesize-prompt', async (req, rep
     },
     {
       projectRoot,
-      styleGuideMd: project.styleMarkdown,
+      styleGuideMd: [project.styleMarkdown, ...Object.entries(direction).map(([field, value]) => `${field}: ${value}`)].join('\n'),
       styleTokensJson: project.styleTokens,
     }
   );

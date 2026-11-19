@@ -69,6 +69,7 @@ interface ProjectHubModalProps {
   isStandalonePage?: boolean;
   currentTheme?: StudioTheme;
   onThemeChange?: (theme: StudioTheme) => void;
+  onOpenAIProviders?: () => void;
 }
 
 type ViewMode = 'grid' | 'list';
@@ -366,6 +367,7 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
   isStandalonePage = false,
   currentTheme = 'film-lab-mono',
   onThemeChange,
+  onOpenAIProviders,
 }) => {
   const [backgroundStyles, setBackgroundStyles] =
     useState<ProjectBackgroundStyles>({ page: getPageBackground(), start: getDefaultStartAppearance(), panel: { borderBottomColor: 'transparent' } });
@@ -922,6 +924,7 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
             splitWorkspace && isStandalonePage && 'lg:pt-6',
           )}
         >
+          {onOpenAIProviders && <Button variant="quiet" onClick={onOpenAIProviders}>AI Providers</Button>}
           <div className={cn("flex min-w-0 flex-1 items-center", look.filters)}>
             <div className={cn("relative w-full max-w-[340px]", look.search)}>
               <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-text-muted" />

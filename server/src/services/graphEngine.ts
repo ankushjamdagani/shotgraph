@@ -112,6 +112,16 @@ export function getDefaultPortsForType(nodeType: string): {
       outputPorts['out_story'] = makePort('out_story', 'Story Context', 'story', 'output', 'urn:vs:story:v1', true);
       break;
 
+    case 'story':
+      inputPorts.in_idea = makePort('in_idea', 'Idea', 'story', 'input', 'urn:vs:story:v1');
+      outputPorts.out_story = makePort('out_story', 'Story', 'story', 'output', 'urn:vs:story:v1', true);
+      break;
+    case 'scene':
+    case 'storyboard':
+      inputPorts.in_story = makePort('in_story', 'Production context', 'story', 'input');
+      outputPorts.out_story = makePort('out_story', 'Visual context', 'story', 'output', 'urn:vs:scene-spec:v1', true);
+      break;
+
     case 'director.taste':
     case 'taste':
       inputPorts['in_story'] = makePort('in_story', 'Story In', 'story', 'input', 'urn:vs:story:v1');
@@ -136,7 +146,6 @@ export function getDefaultPortsForType(nodeType: string): {
 
     case 'cinematography.shot':
     case 'shot':
-    case 'storyboard':
       inputPorts['in_story'] = makePort('in_story', 'Scene Beat', 'story', 'input', 'urn:vs:scene-spec:v1');
       inputPorts['in_asset'] = makePort('in_asset', 'Subject Anchor', 'spatial_3d', 'input', 'urn:vs:gltf-mesh:v2', true);
       outputPorts['out_shot'] = makePort('out_shot', 'Shot Framing', 'story', 'output', 'urn:vs:shot-spec:v1', true);

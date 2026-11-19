@@ -1,3 +1,4 @@
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { TimelinePreview } from '../timeline/TimelinePreview';
 import { apiFetch } from '../../services/api';
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
@@ -103,25 +104,62 @@ export const BottomPlaybackDock: React.FC<BottomPlaybackDockProps> = ({
     }
   }, [project.id]);
 
+  const [threeExport, setThreeExport] = useState<{ pending: boolean; error?: string; folder?: string }>({ pending: false });
+  const deliverThree = async (allowStale = false) => {
+    setThreeExport({ pending: true });
+    try {
+      const response = await apiFetch('/api/export/threejs', {
+        errorToast: false,
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ projectId: project.id, allowStale }),
+      });
+      const result = await response.json();
+      setThreeExport(response.ok ? { pending: false, folder: result.folder } : { pending: false, error: result.error });
+    } catch (error) {
+      setThreeExport({ pending: false, error: error instanceof Error ? error.message : 'Three.js export failed.' });
+    }
+  };
+
+  const scriptBranches = Object.values(project.nodes).filter((node) =>
+    node.stage === 'script' && !node.sceneId);
+  const switchBranch = async (activeScriptId: string) => {
+    const response = await apiFetch(`/api/projects/${project.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ activeScriptId, revision: project.revision ?? 0 }),
+    });
+    const result = await response.json();
+    if (!response.ok || !result.project) return;
+    setCurrentSec(0);
+    setIsPlaying(false);
+    onUpdateProject?.(result.project);
+  };
+
   const fps = project.fps || 30;
-  const totalDuration = project.scenes.reduce((acc, s) => acc + s.targetDurationSec, 0) || 30;
+  const workingCut = Object.values(project.nodes).find((node) =>
+    node.type === 'director.working_cut' && node.parentId === project.activeScriptId);
+  const cutScenes = project.scenes.filter((scene) => scene.scriptId === project.activeScriptId);
+  const sceneDuration = (scene: FilmProject['scenes'][number]) =>
+    scene.shots?.length ? scene.shots.reduce((total, shot) => total + shot.durationSec, 0) : scene.targetDurationSec;
+  const totalDuration = cutScenes.reduce((total, scene) => total + sceneDuration(scene), 0) || 30;
 
   // Precompute scene time boundaries
   const sceneTimeRanges = useMemo(() => {
     let accumulated = 0;
-    return project.scenes.map((scene) => {
+    return project.scenes.filter((scene) => scene.scriptId === project.activeScriptId).map((scene) => {
       const startSec = accumulated;
-      accumulated += scene.targetDurationSec;
+      accumulated += sceneDuration(scene);
       return {
         scene,
         startSec,
         endSec: accumulated,
       };
     });
-  }, [project.scenes]);
+  }, [project.scenes, project.activeScriptId]);
 
   // Find currently active scene under playhead
-  let activeScene = project.scenes[0];
+  let activeScene = cutScenes[0];
   for (const range of sceneTimeRanges) {
     if (currentSec >= range.startSec && currentSec < range.endSec) {
       activeScene = range.scene;
@@ -130,7 +168,14 @@ export const BottomPlaybackDock: React.FC<BottomPlaybackDockProps> = ({
   }
 
   // Active cut node for current active scene
-  const activeCutNodeId = activeScene ? project.activeCut?.[activeScene.id] : null;
+  const sceneStart = sceneTimeRanges.find((range) => range.scene.id === activeScene?.id)?.startSec ?? 0;
+  let shotStart = sceneStart;
+  const selectedShot = activeScene?.shots?.find((shot) => {
+    if (currentSec < shotStart + shot.durationSec) return true;
+    shotStart += shot.durationSec;
+    return false;
+  });
+  const activeCutNodeId = activeScene?.shots?.length ? selectedShot?.videoTakeId : activeScene && project.activeCut?.[activeScene.id];
   const activeCutNode = activeCutNodeId ? project.nodes[activeCutNodeId] : null;
 
   // Frame-stepping controls
@@ -246,24 +291,20 @@ export const BottomPlaybackDock: React.FC<BottomPlaybackDockProps> = ({
       name: `Scene ${newOrder}: New Beat`,
       order: newOrder,
       targetDurationSec: 5,
+      scriptId: project.activeScriptId,
+      ...(project.activeScriptId ? { shots: [] } : {}),
     };
 
     const updatedScenes = [...project.scenes, newScene];
-    const updatedProject = {
-      ...project,
-      scenes: updatedScenes,
-    };
-
-    if (onUpdateProject) {
-      onUpdateProject(updatedProject);
-    }
-
     try {
-      await apiFetch(`/api/projects/${project.id}`, {
+      const response = await apiFetch(`/api/projects/${project.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ scenes: updatedScenes }),
       });
+      const result = await response.json();
+      if (!response.ok || !result.project) return;
+      onUpdateProject?.(result.project);
       toast.success(`Added ${newScene.name}`);
     } catch {
       // Local fallback
@@ -324,7 +365,9 @@ export const BottomPlaybackDock: React.FC<BottomPlaybackDockProps> = ({
 
   // Reorder Scene Left/Right
   const handleMoveScene = async (sceneIndex: number, direction: 'left' | 'right') => {
-    const targetIndex = direction === 'left' ? sceneIndex - 1 : sceneIndex + 1;
+    const branchIndex = cutScenes.indexOf(project.scenes[sceneIndex]);
+    const targetScene = cutScenes[branchIndex + (direction === 'left' ? -1 : 1)];
+    const targetIndex = project.scenes.indexOf(targetScene);
     if (targetIndex < 0 || targetIndex >= project.scenes.length) return;
 
     const newScenes = [...project.scenes];
@@ -358,8 +401,39 @@ export const BottomPlaybackDock: React.FC<BottomPlaybackDockProps> = ({
 
   return (
     <div className="studio-dock border-t border-subtle bg-surface/95 backdrop-blur-xl shrink-0 select-none shadow-2xl transition-all">
-      <div className="studio-transport flex items-center justify-between px-4 py-2 border-b border-subtle text-sm"><button onClick={()=>setShowPreview(prev=>!prev)} aria-expanded={showPreview}>{showPreview?'Hide preview':'Show preview'}</button>{activeCutNodeId&&onMediaDrop&&<label className="cursor-pointer px-3 py-1 rounded border border-subtle">Import active take<input aria-label="Import active take" className="sr-only" type="file" accept="video/*,audio/*" onChange={event=>{const file=event.target.files?.[0];if(file)onMediaDrop(activeCutNodeId,file);event.target.value='';}}/></label>}</div>
-      {showPreview&&<TimelinePreview project={project} node={activeCutNode} time={currentSec-(sceneTimeRanges.find(r=>r.scene.id===activeScene?.id)?.startSec||0)} playing={isPlaying} onPause={()=>setIsPlaying(false)} safeAreas={safeAreas}/>}
+      <div className="studio-transport flex flex-wrap items-center gap-2 border-b border-subtle px-4 py-2 text-xs">
+        {scriptBranches.length > 1 && (
+          <Select value={project.activeScriptId ?? ''} onValueChange={(value) => void switchBranch(value).catch(() => {})}>
+            <SelectTrigger aria-label="Working cut script branch" className="h-8 max-w-60"><SelectValue placeholder="Choose script branch" /></SelectTrigger>
+            <SelectContent>{scriptBranches.map((branch) => <SelectItem key={branch.id} value={branch.id}>{branch.title}</SelectItem>)}</SelectContent>
+          </Select>
+        )}
+        <button type="button" className="rounded-md border border-subtle px-2 py-1.5" onClick={() => setShowPreview(prev => !prev)} aria-expanded={showPreview}>
+          {showPreview ? 'Hide preview' : 'Show preview'}
+        </button>
+        {activeCutNodeId && onMediaDrop && <label className="cursor-pointer rounded-md border border-subtle px-2 py-1.5">
+          Import active take
+          <input aria-label="Import active take" className="sr-only" type="file" accept="video/*,audio/*"
+            onChange={event => {
+              const file = event.target.files?.[0];
+              if (file) onMediaDrop(activeCutNodeId, file);
+              event.target.value = '';
+            }} />
+        </label>}
+        {cutScenes.some((scene) => scene.shots?.length) && (
+          <button type="button" disabled={threeExport.pending} onClick={() => void deliverThree()}
+            className="ml-auto rounded-md border border-subtle px-2 py-1.5">
+            {threeExport.pending ? 'Exporting…' : 'Export Three.js sequence'}
+          </button>
+        )}
+        {(threeExport.error || threeExport.folder) && <div className="flex w-full flex-wrap items-center gap-2 text-text-muted">
+          {threeExport.error && <span role="alert">{threeExport.error}</span>}
+          {threeExport.error?.includes('confirm the stale') &&
+            <button type="button" onClick={() => void deliverThree(true)}>Export with stale 3D takes</button>}
+          {threeExport.folder && <span role="status">Three.js sequence saved to {threeExport.folder}</span>}
+        </div>}
+      </div>
+      {showPreview&&<TimelinePreview project={project} node={activeCutNode} time={currentSec - shotStart + (selectedShot?.trimStartSec ?? 0)} shotTime={currentSec - shotStart} layers={selectedShot?.layers} timelineLayers={workingCut?.timelineLayers} timelineTime={currentSec} playing={isPlaying} onPause={()=>setIsPlaying(false)} safeAreas={safeAreas}/>}
       {/* Precision DaVinci / Final Cut Transport Scrubber Track */}
       <div
         ref={scrubberTrackRef}
@@ -376,9 +450,9 @@ export const BottomPlaybackDock: React.FC<BottomPlaybackDockProps> = ({
         {/* Proportional Scene Blocks */}
         <div className="absolute inset-0 flex h-full">
           {sceneTimeRanges.map(({ scene }, idx) => {
-            const widthPct = (scene.targetDurationSec / (totalDuration || 1)) * 100;
+            const widthPct = (sceneDuration(scene) / (totalDuration || 1)) * 100;
             const isCurrentScene = activeScene?.id === scene.id;
-            const cutNodeId = project.activeCut?.[scene.id];
+            const cutNodeId = scene.shots?.length ? scene.shots[0].videoTakeId : project.activeCut?.[scene.id];
             const cutNode = cutNodeId ? project.nodes[cutNodeId] : null;
             const versionLabel = cutNode?.versionLabel || 'v1.0';
             const isLast = idx === sceneTimeRanges.length - 1;
@@ -605,7 +679,7 @@ export const BottomPlaybackDock: React.FC<BottomPlaybackDockProps> = ({
         <div className="px-4 pb-3 pt-1 border-t border-subtle flex items-center gap-2 overflow-x-auto text-[10px] font-mono">
           {sceneTimeRanges.map(({ scene, startSec, endSec }, idx) => {
             const isCurrentScene = activeScene?.id === scene.id;
-            const cutNodeId = project.activeCut?.[scene.id];
+            const cutNodeId = scene.shots?.length ? scene.shots[0].videoTakeId : project.activeCut?.[scene.id];
             const cutNode = cutNodeId ? project.nodes[cutNodeId] : null;
             const sceneNodes = getNodesForScene(scene.id);
             const waveformBars = (cutNode?.artifacts.metadata?.waveform || []).slice(0,20);
@@ -613,7 +687,7 @@ export const BottomPlaybackDock: React.FC<BottomPlaybackDockProps> = ({
             return (
               <React.Fragment key={scene.id}>
                 <div
-                  style={{ flex: Math.max(1, scene.targetDurationSec) }}
+                  style={{ flex: Math.max(1, sceneDuration(scene)) }}
                   onClick={() => handleSceneClick(scene, startSec)}
                   className={`group relative p-2.5 rounded-md border transition-all cursor-pointer min-w-[150px] flex flex-col justify-between overflow-hidden ${
                     isCurrentScene
@@ -650,7 +724,7 @@ export const BottomPlaybackDock: React.FC<BottomPlaybackDockProps> = ({
                       </span>
                       <span className="font-bold text-text-primary truncate">{scene.name}</span>
                     </div>
-                    <span className="text-text-muted shrink-0 ml-1 font-mono">{scene.targetDurationSec}s</span>
+                    <span className="text-text-muted shrink-0 ml-1 font-mono">{sceneDuration(scene)}s</span>
                   </div>
 
                   {/* Clip Timecode In / Out */}
@@ -664,6 +738,7 @@ export const BottomPlaybackDock: React.FC<BottomPlaybackDockProps> = ({
                     <div
                       onClick={(e) => {
                         e.stopPropagation();
+                        if (scene.shots) { onFocusScene?.(scene.id); return; }
                         setActiveCutDropdownSceneId(
                           activeCutDropdownSceneId === scene.id ? null : scene.id
                         );
@@ -675,7 +750,7 @@ export const BottomPlaybackDock: React.FC<BottomPlaybackDockProps> = ({
                       <span className="font-semibold px-1 py-0.2 rounded bg-surface border border-subtle text-[8px] text-text-primary">
                         {cutNode?.versionLabel || 'v1.0'}
                       </span>
-                      <span className="truncate">{cutNode?.title || 'Default'}</span>
+                      <span className="truncate">{scene.shots ? `${scene.shots.length} shots` : cutNode?.title || 'Default'}</span>
                     </div>
 
                     {/* Quick scene edit button */}
@@ -697,7 +772,7 @@ export const BottomPlaybackDock: React.FC<BottomPlaybackDockProps> = ({
                         <button
                           onClick={(e) => {
                             e.stopPropagation();
-                            handleMoveScene(idx, 'left');
+                            handleMoveScene(project.scenes.indexOf(scene), 'left');
                           }}
                           className="p-1 rounded hover:bg-subtle text-text-muted hover:text-text-primary active:scale-[0.97] transition-all"
                           title="Move scene left"
@@ -706,11 +781,11 @@ export const BottomPlaybackDock: React.FC<BottomPlaybackDockProps> = ({
                         </button>
                       )}
 
-                      {idx < project.scenes.length - 1 && (
+                      {idx < cutScenes.length - 1 && (
                         <button
                           onClick={(e) => {
                             e.stopPropagation();
-                            handleMoveScene(idx, 'right');
+                            handleMoveScene(project.scenes.indexOf(scene), 'right');
                           }}
                           className="p-1 rounded hover:bg-subtle text-text-muted hover:text-text-primary active:scale-[0.97] transition-all"
                           title="Move scene right"

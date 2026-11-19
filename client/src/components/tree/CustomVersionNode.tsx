@@ -34,15 +34,23 @@ interface NextStageOption {
 }
 
 const NEXT_STAGE_MAP: Record<string, NextStageOption[]> = {
-  ideation: [{ stage: 'script', label: 'Script Beat', icon: FileText }],
+  ideation: [{ stage: 'story', label: 'Story', icon: FileText }],
+  story: [{ stage: 'script', label: 'Script', icon: FileText }],
+  scene: [
+    { stage: 'storyboard', label: 'Add storyboard', icon: FileText },
+    { stage: 'shot', label: 'Plan shot', icon: Camera },
+  ],
   taste: [{ stage: 'script', label: 'Script Beat', icon: FileText }],
   script: [
     { stage: 'assets', label: 'Subject Anchor', icon: User },
     { stage: 'shot', label: 'Shot Framing', icon: Camera },
   ],
   assets: [{ stage: 'shot', label: 'Shot Framing', icon: Camera }],
-  shot: [{ stage: 'footage', label: 'Video Take', icon: Clapperboard }],
-  storyboard: [{ stage: 'footage', label: 'Video Take', icon: Clapperboard }],
+  shot: [
+    { stage: 'previs', label: 'Camera previs', icon: Camera },
+    { stage: 'footage', label: 'Video take', icon: Clapperboard },
+  ],
+  storyboard: [{ stage: 'shot', label: 'Plan shot', icon: Camera }],
   footage: [{ stage: 'vfx', label: 'VFX / Motion', icon: Sparkles }],
   motion: [{ stage: 'vfx', label: 'VFX / Motion', icon: Sparkles }],
   vfx: [{ stage: 'assembly', label: 'Active Cut', icon: Layers }],
@@ -123,8 +131,11 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({ data }) 
           label: 'Subject Anchor',
           icon: <User className="w-3.5 h-3.5 text-text-muted shrink-0" />,
         };
-      case 'shot':
+      case 'story':
+      case 'scene':
       case 'storyboard':
+        return { label: stage === 'storyboard' ? 'Storyboard' : stage === 'scene' ? 'Scene' : 'Story', icon: <FileText className="w-3.5 h-3.5 text-text-muted shrink-0" /> };
+      case 'shot':
         return {
           label: 'Shot & Optics',
           icon: <Camera className="w-3.5 h-3.5 text-text-muted shrink-0" />,
@@ -132,7 +143,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({ data }) 
       case 'footage':
       case 'motion':
         return {
-          label: 'Video Take',
+          label: node.type === 'take.threejs' ? 'Editable 3D Take' : 'Video Take',
           icon: <Clapperboard className="w-3.5 h-3.5 text-text-muted shrink-0" />,
         };
       case 'vfx':

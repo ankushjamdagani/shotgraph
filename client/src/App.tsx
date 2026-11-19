@@ -1,3 +1,4 @@
+import { AIProvidersDialog } from './components/settings/AIProvidersDialog';
 import { useDialog } from './components/common/useDialog';
 import { ProjectReview } from './components/project/ProjectReview';
 import { toast } from './services/toastService';
@@ -59,6 +60,9 @@ function App() {
   // Modals
   const [isProjectHubOpen, setIsProjectHubOpen] = useState(false);
   const [isNewProjectOpen, setIsNewProjectOpen] = useState(() => isCreateProjectRoute());
+  const [aiProvidersOpen, setAIProvidersOpen] = useState(false);
+  const openAIProviders = () => setAIProvidersOpen(true);
+  const aiProvidersDialog = <AIProvidersDialog open={aiProvidersOpen} onClose={() => setAIProvidersOpen(false)} />;
   const [isProjectSettingsOpen, setIsProjectSettingsOpen] = useState(false);
   const [isTasteMixerOpen, setIsTasteMixerOpen] = useState(false);
   const [isSubjectManagerOpen, setIsSubjectManagerOpen] = useState(false);
@@ -381,10 +385,12 @@ function App() {
         <ProjectHubModal
           isOpen={!isNewProjectOpen}
           isStandalonePage={true}
+          onOpenAIProviders={openAIProviders}
           onSelectProject={handleSelectProject}
           currentTheme={theme}
           onThemeChange={setTheme}
         />
+        {aiProvidersDialog}
         {isNewProjectOpen && (
           <Suspense fallback={null}>
             <NewProjectWizard
@@ -401,10 +407,27 @@ function App() {
     );
   }
 
-  const totalDuration =
-    project.scenes && project.scenes.length > 0
-      ? project.scenes.reduce((acc, s) => acc + s.targetDurationSec, 0)
-      : project.targetDurationSec || 30;
+  const branchScenes = project.scenes.filter((scene) => scene.scriptId === project.activeScriptId);
+  const totalDuration = branchScenes.length
+    ? branchScenes.reduce((total, scene) => total + (scene.shots?.length
+      ? scene.shots.reduce((duration, shot) => duration + shot.durationSec, 0)
+      : scene.targetDurationSec), 0)
+    : project.targetDurationSec;
+  const addFirstScene = async () => {
+    const response = await apiFetch(`/api/projects/${project.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        revision: project.revision ?? 0,
+        scenes: [...project.scenes, {
+          id: 'scene_' + crypto.randomUUID(), name: 'Scene 1', order: 1,
+          targetDurationSec: 5, scriptId: project.activeScriptId, shots: [],
+        }],
+      }),
+    });
+    const result = await response.json();
+    if (response.ok && result.project) updateProject(result.project);
+  };
 
   return (
     <div className={`flex flex-col h-screen w-screen bg-app text-text-primary overflow-hidden theme-${theme}`}>
@@ -459,6 +482,9 @@ function App() {
           {/* Theme Icon-Toggle: Light (Paper) & Dark (Film Lab) */}
           <ThemeToggle currentTheme={theme} onThemeChange={setTheme} className="w-7 h-7" />
 
+          <button type="button" onClick={openAIProviders}
+            className="h-7 rounded border border-subtle bg-card px-2.5 text-xs font-medium hover:bg-subtle">AI Providers</button>
+
           <button
             onClick={() => setIsProjectSettingsOpen(true)}
             className="flex items-center gap-1.5 px-2.5 h-7 rounded text-xs font-medium bg-card border border-subtle hover:bg-subtle text-text-primary transition active:scale-[0.98]"
@@ -499,13 +525,18 @@ function App() {
         </div>
       </header>
 
-      {!project.scenes.length && <div className="hidden md:flex px-4 py-2 border-b border-subtle text-sm gap-4 items-center"><span className="text-text-muted">Start with your brief, then add a scene to build the active cut.</span><button className="px-3 py-2 rounded bg-accent-primary text-app" onClick={async()=>{try{const response=await apiFetch(`/api/projects/${project.id}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:project.revision||0,scenes:[{id:`scene_${Date.now()}`,name:'Scene 1',order:1,targetDurationSec:5}]})});updateProject((await response.json()).project);}catch(error){toast.error((error as Error).message);}}}>Add first scene</button></div>}
+      {!branchScenes.length && <div className="hidden items-center gap-4 border-b border-subtle px-4 py-2 text-sm md:flex">
+        <span className="text-text-muted">Add a scene to plan shots and build the working cut.</span>
+        <button className="rounded bg-accent-primary px-3 py-2 text-app"
+          onClick={() => void addFirstScene().catch(() => {})}>Add first scene</button>
+      </div>}
       {/* Main Spatial Director Workspace */}
       <ProjectReview key={project.id} project={project}/>
       <main className="studio-main flex-1 flex flex-col overflow-hidden relative">
         <div className="flex-1 relative">
           <SpatialDirectorCanvas
             project={project}
+            onOpenAIProviders={openAIProviders}
             agents={agents}
             selectedNodeId={selectedNodeId}
             onSelectNode={setSelectedNodeId}
@@ -528,6 +559,11 @@ function App() {
             project={project}
             onUpdateProject={updateProject}
             onFocusScene={(sceneId) => {
+              const sceneNode = Object.values(project.nodes).find((node) => node.stage === 'scene' && node.sceneId === sceneId);
+              if (sceneNode) {
+                setSelectedNodeId(sceneNode.id);
+                return;
+              }
               const cutNodeId = project.activeCut?.[sceneId];
               if (cutNodeId && project.nodes[cutNodeId]) {
                 setSelectedNodeId(cutNodeId);
@@ -559,6 +595,8 @@ function App() {
         currentTheme={theme}
         onThemeChange={setTheme}
       />
+
+      {aiProvidersDialog}
 
       {/* Lazy Suspense Boundary for On-Demand Modals */}
       <Suspense fallback={null}>

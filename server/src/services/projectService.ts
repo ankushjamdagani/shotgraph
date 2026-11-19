@@ -1,3 +1,4 @@
+import { copyScriptScenes, placeDirectorNode } from './directorSequence.js';
 import { validateProject } from './projectValidation.js';
 import { EventEmitter } from 'node:events';
 export const projectEvents = new EventEmitter();
@@ -33,6 +34,9 @@ export interface ProjectSubjectAnchor {
 }
 
 export type ProductionStage =
+  | 'story'
+  | 'scene'
+  | 'previs'
   | 'ideation'    // 1. Premise, hooks, angles
   | 'taste'       // 2. STYLE.md, palette, lighting rules
   | 'script'      // 3. Master dialogue & scene breakdown
@@ -53,8 +57,13 @@ export interface VersionNode {
   outputPorts?: Record<string, TypedPortDefinition>;
   hash?: string;
   isDirty?: boolean;
+  versionOfId?: string;
+  timelineLayers?: ShotLayer[];
+  direction?: { mood?: string; look?: string; notes?: string };
   parentId: string | null;
   sceneId?: string; // Optional: populated for scene, shot, footage, vfx nodes
+  plannedDurationSec?: number;
+  storyboardPanels?: Array<{ id: string; beat: string; notes: string; reference?: string }>;
   shotId?: string; // Optional: links footage or vfx to a specific shot
   subjectAnchorId?: string; // Optional: populated for subject asset nodes
   versionLabel: string; // e.g. "v1", "v2-humorous"
@@ -110,6 +119,32 @@ export interface VersionNode {
   };
 }
 
+export interface ShotLayer {
+  id: string;
+  nodeId: string;
+  kind: 'sound' | 'overlay';
+  offsetSec: number;
+  durationSec: number;
+}
+
+export interface SceneShot {
+  shotId: string;
+  durationSec: number;
+  trimStartSec: number;
+  videoTakeId?: string;
+  threeDTakeId?: string;
+  layers?: ShotLayer[];
+}
+
+export interface ProductionScene {
+  id: string;
+  name: string;
+  order: number;
+  targetDurationSec: number;
+  scriptId?: string;
+  shots?: SceneShot[];
+}
+
 export interface FilmProject {
   revision?: number;
   id: string;
@@ -118,12 +153,8 @@ export interface FilmProject {
   targetDurationSec: number;
   aspectRatio: '9:16' | '16:9' | '1:1' | '2.39:1';
   fps: number;
-  scenes: Array<{
-    id: string;
-    name: string;
-    order: number;
-    targetDurationSec: number;
-  }>;
+  scenes: ProductionScene[];
+  activeScriptId?: string;
   activeCut: Record<string, string>; // sceneId -> versionNodeId
   nodes: Record<string, VersionNode>;
   subjectAnchors?: ProjectSubjectAnchor[];
@@ -254,7 +285,9 @@ export class ProjectService {
     const activeCut: Record<string, string> = {};
 
     let finalScenes = scenes;
-    if (options?.emptyDAG) {
+    if (options?.emptyDAG && !options.ideaPrompt?.trim()) {
+      finalScenes = [];
+    } else if (options?.emptyDAG) {
       finalScenes = []; // No scenes until scripted!
       const ideaPrompt =
         options?.ideaPrompt?.trim() ||
@@ -279,69 +312,25 @@ export class ProjectService {
         },
       };
     } else if (options?.genesisConfig?.branches && options.genesisConfig.branches.length > 0) {
-      // Genesis: Independent, detached root Idea nodes stacked vertically (No default scenes)
       finalScenes = [];
       const genConfig = options.genesisConfig;
-      const branches = genConfig.branches || [];
-
-      branches.forEach((branch, idx) => {
-        const nodeId = `node_idea_var_${idx + 1}`;
-        const conceptText = branch.story || branch.summary || (branch.beats && branch.beats.length > 0
-          ? branch.beats.map((b) => `${b.label}: ${b.text}`).join('\n\n')
-          : branch.title);
-
-        const fullDescription = `${conceptText}\n\nVisual Aesthetic: ${branch.aesthetic}${branch.customLook ? ` (${branch.customLook})` : ''}\nMood Energy: ${genConfig.mood || 'Adrenaline & Speed'}${genConfig.customMood ? `\nCustom Mood Notes: ${genConfig.customMood}` : ''}${genConfig.customSpecs?.trim() ? `\nExtra project instructions: ${genConfig.customSpecs.trim()}` : ''}${genConfig.referenceUrls?.length ? `\nReferences: ${genConfig.referenceUrls.join(', ')}` : ''}`;
-
-        initialNodes[nodeId] = {
-          id: nodeId,
-          parentId: null, // Fully detached independent root!
-          versionLabel: `v1.0 (Idea Branch ${idx + 1})`,
-          stage: 'ideation',
-          title: branch.title,
-          modelEngine: (genConfig.modelEngine as ModelEngineType) || 'antigravity-cli',
-          prompt: conceptText,
-          position: { x: 120, y: 120 + idx * 320 }, // Vertically stacked
-          artifacts: {
-            textContent: fullDescription,
-            metadata: {
-              genesisConfig: genConfig,
-              aesthetic: branch.aesthetic,
-              customLook: branch.customLook,
-              mood: genConfig.mood,
-              referenceUrls: genConfig.referenceUrls || [],
-              beats: branch.beats || [],
-            },
-          },
-          metadata: {
-            createdAt: new Date().toISOString(),
-            status: 'ready',
-          },
-        };
-
-        const tasteNodeId = `node_taste_var_${idx + 1}`;
-        initialNodes[tasteNodeId] = {
-          id: tasteNodeId,
-          parentId: nodeId,
-          versionLabel: `v1.0 (${branch.aesthetic})`,
-          stage: 'taste',
-          title: `${branch.aesthetic} DNA`,
-          modelEngine: (genConfig.modelEngine as ModelEngineType) || 'antigravity-cli',
-          prompt: `Visual Aesthetic: ${branch.aesthetic}${branch.customLook ? ` - ${branch.customLook}` : ''}\nLighting, color grading, and lens optics.`,
-          position: { x: 480, y: 120 + idx * 320 },
-          artifacts: {
-            textContent: `Style DNA: ${branch.aesthetic}\nCustom Look: ${branch.customLook || 'Standard Studio'}\nMood: ${genConfig.mood || 'Dynamic'}`,
-            metadata: {
-              aesthetic: branch.aesthetic,
-              customLook: branch.customLook,
-              mood: genConfig.mood,
-            },
-          },
-          metadata: {
-            createdAt: new Date().toISOString(),
-            status: 'ready',
-          },
-        };
-      });
+      const story = genConfig.branches![0];
+      const engine = genConfig.modelEngine ?? 'antigravity-cli';
+      const metadata = { createdAt: new Date().toISOString(), status: 'ready' as const };
+      const brief = options.ideaPrompt?.trim() || story.summary || story.title;
+      const narrative = story.story || story.summary || story.title;
+      initialNodes.node_idea_01 = {
+        id: 'node_idea_01', parentId: null, stage: 'ideation', title: name,
+        versionLabel: 'v1.0', modelEngine: engine, prompt: brief,
+        position: { x: 120, y: 120 }, artifacts: { textContent: brief }, metadata,
+      };
+      initialNodes.node_story_01 = {
+        id: 'node_story_01', parentId: 'node_idea_01', stage: 'story', title: story.title,
+        versionLabel: 'v1.0', modelEngine: engine, prompt: narrative,
+        position: { x: 520, y: 120 },
+        artifacts: { textContent: narrative, metadata: { genesisConfig: genConfig, aesthetic: story.aesthetic, mood: genConfig.mood } },
+        metadata: { ...metadata },
+      };
     } else {
       const ideaPrompt =
         options?.ideaPrompt?.trim() ||
@@ -699,6 +688,8 @@ export class ProjectService {
       ...parent,
       id: newNodeId,
       parentId: parentNodeId,
+      versionOfId: parentNodeId,
+      position: placeDirectorNode(project, parent.stage, parent.position),
       sceneId: parent.sceneId,
       shotId: parent.shotId,
       subjectAnchorId: parent.subjectAnchorId,
@@ -726,6 +717,7 @@ export class ProjectService {
       const input=newNode.inputPorts?.[edge.targetPortId];
       if(output && input && output.type===input.type){const id=`edge_${nanoid(8)}`;project.edges[id]={...edge,id,targetNodeId:newNodeId};}
     }
+    if (parent.stage === 'script') copyScriptScenes(project, parent, newNode);
     await this.saveProject(project);
 
     return newNode;
@@ -761,6 +753,19 @@ export class ProjectService {
     const parentId = target.parentId;
 
     // If requested, clean up generated media files from system
+    if (target.stage === 'script' && project.scenes.some((scene) => scene.scriptId === nodeId)) {
+      throw Object.assign(new Error('Remove the scenes in this branch before deleting its script.'), { statusCode: 409 });
+    }
+    if (project.activeScriptId === nodeId) project.activeScriptId = undefined;
+    for (const scene of project.scenes) {
+      scene.shots = scene.shots?.filter((shot) => shot.shotId !== nodeId).map((shot) => ({
+        ...shot,
+        videoTakeId: shot.videoTakeId === nodeId ? undefined : shot.videoTakeId,
+        threeDTakeId: shot.threeDTakeId === nodeId ? undefined : shot.threeDTakeId,
+        layers: shot.layers?.filter((layer) => layer.nodeId !== nodeId),
+      }));
+    }
+
     if (deleteFilesFromSystem) {
       const mediaFilesToDelete: string[] = [];
       if (target.artifacts?.mediaUrl) {
@@ -777,7 +782,13 @@ export class ProjectService {
       }
 
       const root = project.projectRoot || (project as any).path;
-      for (const relPath of mediaFilesToDelete) {
+      for (const relPath of new Set(mediaFilesToDelete)) {
+        const inUse = Object.values(project.nodes).some((node) => node.id !== nodeId &&
+          [node.artifacts.mediaUrl, node.artifacts.audioUrl, node.artifacts.alphaOverlayUrl,
+            node.assetMetadata?.styleReferenceAssetUrl].includes(relPath));
+        const subjectUses = project.subjectAnchors?.some((anchor) =>
+          anchor.variants.some((variant) => variant.mediaUrl === relPath));
+        if (inUse || subjectUses || project.masterStyleAnchorAssetUrl === relPath) continue;
         if (!relPath) continue;
         const absPath = containedPath(root, relPath);
         await moveToTrash(absPath);
@@ -786,6 +797,8 @@ export class ProjectService {
 
     // Re-link children to parent
     for (const node of Object.values(project.nodes)) {
+      node.timelineLayers = node.timelineLayers?.filter((layer) => layer.nodeId !== nodeId);
+      if (node.versionOfId === nodeId) node.versionOfId = target.versionOfId;
       if (node.parentId === nodeId) {
         node.parentId = parentId;
       }
@@ -825,6 +838,25 @@ export class ProjectService {
   ): Promise<VersionNode> {
     if (!project.nodes[nodeId]) {
       throw new Error(`Node "${nodeId}" not found in project.`);
+    }
+
+    const current = project.nodes[nodeId];
+    const planChanged = (current.stage === 'shot' || current.stage === 'script') && (
+      (patch.prompt !== undefined && patch.prompt !== current.prompt) ||
+      (patch.direction !== undefined && JSON.stringify(patch.direction) !== JSON.stringify(current.direction)) ||
+      (patch.artifacts?.textContent !== undefined && patch.artifacts.textContent !== current.artifacts.textContent) ||
+      (patch.plannedDurationSec !== undefined && patch.plannedDurationSec !== current.plannedDurationSec) ||
+      (patch.shotContextOverrides !== undefined &&
+        JSON.stringify(patch.shotContextOverrides) !== JSON.stringify(current.shotContextOverrides))
+    );
+    if (planChanged) {
+      const affectedScenes = new Set(project.scenes.filter((scene) => scene.scriptId === nodeId).map((scene) => scene.id));
+      for (const item of Object.values(project.nodes)) {
+        const changed = current.stage === 'shot' ? item.shotId === nodeId : item.sceneId && affectedScenes.has(item.sceneId);
+        if (!changed) continue;
+        item.isStale = true;
+        item.staleReason = current.stage === 'shot' ? 'The shot plan changed.' : 'The script changed.';
+      }
     }
 
     project.nodes[nodeId] = {

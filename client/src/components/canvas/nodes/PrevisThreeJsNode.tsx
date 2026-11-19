@@ -34,6 +34,7 @@ interface PrevisThreeJsNodeProps {
     initialMoveType?: 'push_in' | 'orbit' | 'crane' | 'dolly_zoom';
     isSelected?: boolean;
     onSelect?: (id: string) => void;
+    onSaveThreeTake?: (take: { scene: unknown; camera: unknown; durationSec: number }) => Promise<void>;
     onAnimaticRendered?: (nodeId: string, videoUrl: string) => void;
   };
 }
@@ -45,9 +46,10 @@ const PrevisThreeJsNodeComponent: React.FC<PrevisThreeJsNodeProps> = ({ data }) 
   const animFrameRef = useRef<number | null>(null);
 
   const [viewMode, setViewMode] = useState<'viewfinder' | 'god_view'>('viewfinder');
-  const [moveType, setMoveType] = useState<'push_in' | 'orbit' | 'crane' | 'dolly_zoom'>('push_in');
+  const [moveType, setMoveType] = useState<'push_in' | 'orbit' | 'crane' | 'dolly_zoom'>(data.initialMoveType ?? 'push_in');
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTimeSec, setCurrentTimeSec] = useState(0);
+  const [savingTake, setSavingTake] = useState(false);
   const [isRendering, setIsRendering] = useState(false);
   const [isCopiedBlender, setIsCopiedBlender] = useState(false);
 
@@ -171,6 +173,20 @@ const PrevisThreeJsNodeComponent: React.FC<PrevisThreeJsNodeProps> = ({ data }) 
       setIsRendering(false);
     }
   }, [id, durationSec, onAnimaticRendered]);
+
+  const saveThreeTake = async () => {
+    if (!sceneRef.current || !data.onSaveThreeTake) return;
+    setSavingTake(true);
+    try {
+      await data.onSaveThreeTake({
+        scene: sceneRef.current.toJSON(),
+        camera: trajectoryRef.current.keyframes,
+        durationSec,
+      });
+    } finally {
+      setSavingTake(false);
+    }
+  };
 
   // Copy Blender Python Script
   const handleCopyBlenderScript = useCallback(() => {
@@ -335,6 +351,11 @@ const PrevisThreeJsNodeComponent: React.FC<PrevisThreeJsNodeProps> = ({ data }) 
           Audio Sync (audio)
         </span>
       </div>
+
+      {data.onSaveThreeTake && <button type="button" disabled={savingTake} onClick={() => void saveThreeTake().catch(() => {})}
+        className="nodrag mt-2 rounded-md border border-subtle px-2 py-1 text-xs text-text-primary">
+        {savingTake ? 'Saving…' : 'Save as editable 3D take'}
+      </button>}
 
       {/* Typed Output Handles on Right */}
       <div className="group/port">

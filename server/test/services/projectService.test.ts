@@ -16,7 +16,7 @@ describe('ProjectService DAG and Folder Management', () => {
     tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'video_studio_test_'));
   });
 
-  it('preserves the selected prose concept in the idea node without generating scenes', async () => {
+  it('preserves the selected prose concept in a Story node linked to the Idea without generating scenes', async () => {
     const concept = 'A traveler reconnects with their hometown through an unexpected encounter.';
     const project = await ProjectService.initProject(tempDir, 'Story concept', {
       initGit: false,
@@ -24,10 +24,11 @@ describe('ProjectService DAG and Folder Management', () => {
     });
     expect(project.scenes).toEqual([]);
     const idea = Object.values(project.nodes).find(node => node.stage === 'ideation');
-    expect(idea?.prompt).toBe(concept);
-    expect(idea?.artifacts?.textContent).toContain(concept);
-    expect(idea?.artifacts?.textContent).toContain('Extra project instructions: Keep all dialogue in French.');
-    expect((await ProjectService.loadProject(tempDir)).nodes[idea!.id].prompt).toBe(concept);
+    const story = Object.values(project.nodes).find(node => node.stage === 'story');
+    expect(story?.parentId).toBe(idea?.id);
+    expect(story?.prompt).toBe(concept);
+    expect(story?.artifacts?.metadata?.genesisConfig.customSpecs).toBe('Keep all dialogue in French.');
+    expect((await ProjectService.loadProject(tempDir)).nodes[story!.id].prompt).toBe(concept);
   });
 
   it('duplicates project state and media independently without copying repository content', async () => {
