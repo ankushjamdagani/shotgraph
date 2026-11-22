@@ -17,7 +17,7 @@ export function arePortsCompatible(
   sourcePort?: TypedPortDefinition,
   targetPort?: TypedPortDefinition
 ): boolean {
-  if (!sourcePort || !targetPort) return true; // Permissive if untyped legacy ports
+  if (!sourcePort || !targetPort) return false;
   if (sourcePort.direction === targetPort.direction) return false; // Both input or both output
   if (sourcePort.type === targetPort.type) return true; // Direct type match
 
@@ -110,7 +110,6 @@ export function getDefaultPortsForType(nodeType: string): {
 
     case 'gen.video_take':
     case 'footage':
-    case 'motion':
       inputPorts['in_shot'] = makePort('in_shot', 'Shot Prompt', 'story', 'input', 'urn:vs:shot-spec:v1');
       inputPorts['in_spatial'] = makePort('in_spatial', 'Camera Matrix', 'spatial_3d', 'input', 'urn:vs:camera-matrix:v1');
       inputPorts['in_animatic'] = makePort('in_animatic', 'Animatic Reference', 'media', 'input', 'urn:vs:video-stream:v1');
@@ -130,7 +129,6 @@ export function getDefaultPortsForType(nodeType: string): {
 
     case 'sink.video_assembly':
     case 'assembly':
-    case 'render':
       inputPorts['in_media'] = makePort('in_media', 'Video Takes', 'media', 'input', 'urn:vs:video-stream:v1', true);
       inputPorts['in_audio'] = makePort('in_audio', 'Audio Stems', 'audio', 'input', 'urn:vs:audio-stem:v1', true);
       outputPorts['out_timeline'] = makePort('out_timeline', 'Conformed Timeline', 'code_spec', 'output', 'urn:vs:fcpxml:v1', true);

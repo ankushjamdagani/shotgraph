@@ -92,10 +92,10 @@ test('global Save includes an open Idea inspector', async ({ page, project, requ
   await expect(page.getByRole('status').filter({ hasText: 'All changes saved' })).toBeAttached();
 });
 
-test('save controls fit laptop widths in both themes', async ({ page, project }, info) => {
+test('footer status fits laptop widths in both themes', async ({ page, project }, info) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/?projectId=' + project.id);
-  const save = page.getByRole('button', { name: 'Save project', exact: true });
+  const save = page.getByRole('contentinfo', { name: 'Project status' });
   await expect(save).toBeVisible();
   await expect(page.getByRole('toolbar', { name: 'Canvas tools' })).toBeVisible();
   await page.screenshot({ path: info.outputPath('save-dark.png') });
@@ -104,7 +104,7 @@ test('save controls fit laptop widths in both themes', async ({ page, project },
   await expect(save).toBeVisible();
   await page.screenshot({ path: info.outputPath('save-light.png') });
   const box = await save.boundingBox();
-  expect(box!.x).toBeGreaterThan(0);
+  expect(box!.x).toBeGreaterThanOrEqual(0);
   expect(box!.x + box!.width).toBeLessThanOrEqual(1280);
 });
 

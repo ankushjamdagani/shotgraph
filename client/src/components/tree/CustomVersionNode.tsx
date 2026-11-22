@@ -18,7 +18,6 @@ import {
   Trash2,
   Edit2,
   Check,
-  Copy,
   AlertTriangle,
   RotateCw,
   Play,
@@ -33,6 +32,8 @@ interface CustomVersionNodeProps {
   data: {
     node: VersionNode;
     ports?: GraphPort[];
+    variantStatus?: string;
+    hasVariants?: boolean;
     onChangeWorkflow?: (id: string) => Promise<void>;
     onChangeEngine?: (engine: ModelEngine) => Promise<void>;
     projectId: string;
@@ -44,23 +45,20 @@ interface CustomVersionNodeProps {
     onToggleHud?: (nodeId: string) => void;
     onBranch: (nodeId: string) => void;
     onDelete?: (nodeId: string) => void;
-    onDuplicate?: () => void;
     onRename?: (nodeId: string, newTitle: string) => void;
     onColorTag?: (nodeId: string, color: VersionNode['colorTag']) => void;
-    onSetActiveCut: (sceneId: string, nodeId: string) => void;
     onMediaDrop: (nodeId: string, file: File) => void;
     onResyncStale?: (nodeId: string) => void;
     onResize?: (nodeId: string, width: number) => void;
     onAutoAddNextStage?: (nodeId: string, nextStage: string) => void;
     sceneCode?: string;
-    allowLegacyCut?: boolean;
     fps?: number;
     jobLabel?: string;
     onUseTake?: () => void;
     onChooseTake?: () => void;
     onReuseTake?: () => void;
     onPreview?: () => void;
-    shotRows?: readonly { id: string; title: string; duration: number; covered: boolean; outdated: boolean }[];
+    shotRows?: readonly { id: string; placementId?: string; title: string; duration: number; covered: boolean; outdated: boolean }[];
     onFocusShot?: (id: string) => void;
     versions?: readonly GraphVersion[];
     onSelectVersion?: (versionId: string) => void;
@@ -80,7 +78,6 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({ data }) 
     onDelete,
     onRename,
     onColorTag,
-    onSetActiveCut,
     onMediaDrop,
     onResyncStale,
     onResize,
@@ -88,7 +85,6 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({ data }) 
     sceneCode,
     versions,
     onSelectVersion,
-    allowLegacyCut = true,
     onUseTake,
     onChooseTake,
     onReuseTake,
@@ -136,7 +132,6 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({ data }) 
           icon: <Camera className="w-3.5 h-3.5 text-text-muted shrink-0" />,
         };
       case 'footage':
-      case 'motion':
         return {
           label: node.type === 'take.threejs' ? 'Editable 3D Take' : 'Video Take',
           icon: <Clapperboard className="w-3.5 h-3.5 text-text-muted shrink-0" />,
@@ -147,7 +142,6 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({ data }) 
           icon: <Sparkles className="w-3.5 h-3.5 text-text-muted shrink-0" />,
         };
       case 'assembly':
-      case 'render':
         return {
           label: 'Working Cut',
           icon: <Film className="w-3.5 h-3.5 text-text-muted shrink-0" />,
@@ -334,7 +328,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({ data }) 
           )}
           <div className="text-[10px] font-mono text-text-muted flex items-center justify-between mt-1">
             <span className="bg-white/[0.04] px-1.5 py-0.5 rounded border border-subtle text-text-primary tracking-wider">
-              {node.versionLabel}
+              {node.variantLabel ?? node.versionLabel}
             </span>
             {node.sceneId && (
               <span className="text-text-muted tracking-widest text-[9px] uppercase font-mono">
@@ -436,11 +430,11 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({ data }) 
         )}
 
         {node.stage === 'scene' && data.shotRows && data.shotRows.length > 0 && <div className="space-y-1 text-[10px]">
-          {data.shotRows.map(shot => <button type="button" key={shot.id}
+          {data.shotRows.map(shot => <button type="button" key={shot.placementId ?? shot.id}
             className="nodrag flex w-full gap-2 rounded px-1.5 py-1 text-left hover:bg-hover"
             onClick={event => { event.stopPropagation(); data.onFocusShot?.(shot.id); }}>
             <span className="min-w-0 flex-1 truncate">{shot.title}</span>
-            <span className="shrink-0 text-text-muted" title={shot.outdated ? 'Out of date' : shot.covered ? 'Take selected' : 'Needs take'}>{shot.duration}s</span>
+            <span className="shrink-0 text-text-muted" title={shot.outdated ? 'Out of date' : shot.covered ? 'Take selected' : 'Needs take'}>{Number(shot.duration.toFixed(2))}s</span>
           </button>)}
         </div>}
         {node.stage === 'storyboard' && panel && <div className="space-y-1 text-[10px]">
@@ -452,27 +446,24 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({ data }) 
         {data.onChangeEngine && <GraphNodeModel engine={node.modelEngine} model={node.modelName} onChange={data.onChangeEngine} />}
       </div>
 
-      <GraphNodePorts ports={data.ports} childrenTypes={nextStages}
+      <GraphNodePorts variants={data.hasVariants} ports={data.ports} childrenTypes={nextStages}
         onAdd={onAutoAddNextStage ? stage => onAutoAddNextStage(node.id, stage) : undefined} />
+      {data.variantStatus && <div className="px-3 py-1 text-xs text-text-muted" aria-label="Variant status">{data.variantStatus}</div>}
       <GraphNodeActions
               versions={versions ?? []}
               onSelectVersion={onSelectVersion ?? onSelect}
-              onCreateVariant={() => onBranch(node.id)}
+              onCreateVariant={node.stage === 'ideation' ? undefined : () => onBranch(node.id)}
               secondary={[
                 ...(onRename ? [{ label: 'Rename', icon: Edit2, run: () => { setTitleDraft(node.title); setIsEditingTitle(true); } }] : []),
-                ...(data.onDuplicate ? [{ label: 'Duplicate', icon: Copy, run: data.onDuplicate }] : []),
                 ...(onDelete ? [{ label: 'Delete', icon: Trash2, run: () => onDelete(node.id) }] : []),
               ]}
               actions={[
+                ...(data.hasVariants && !data.variantStatus?.includes('Active') ? [{ label: 'Use this variant', icon: Check, run: () => onSelectVersion?.(node.id) }] : []),
                 ...(data.onPreview ? [{ label: node.stage === 'scene' ? 'Play scene' : 'Preview', icon: Play, run: data.onPreview }] : []),
                 ...(panels.length > 1 ? [{ label: 'Next storyboard panel', icon: Layers, run: () => setPanelIndex(index => index + 1) }] : []),
                 ...(onChooseTake ? [{ label: 'Choose take', icon: Film, run: onChooseTake }] : []),
                 ...(onReuseTake ? [{ label: 'Reuse in another shot', icon: Layers, run: onReuseTake }] : []),
                 ...(onUseTake ? [{ label: 'Use in cut', icon: Check, run: onUseTake }] : []),
-                ...(allowLegacyCut && node.sceneId ? [{
-                  label: isActiveCut ? 'Active Cut' : 'Set as Active Cut',
-                  icon: Star, run: () => onSetActiveCut(node.sceneId!, node.id),
-                }] : []),
               ]}
       />
     </div>
@@ -501,6 +492,8 @@ export const CustomVersionNode = React.memo(CustomVersionNodeComponent, (prev, n
     prev.data.node.artifacts === next.data.node.artifacts &&
     prev.data.node.metadata === next.data.node.metadata &&
     prev.data.sceneCode === next.data.sceneCode &&
+    prev.data.variantStatus === next.data.variantStatus &&
+    prev.data.hasVariants === next.data.hasVariants &&
     prev.data.versions === next.data.versions
   );
 });

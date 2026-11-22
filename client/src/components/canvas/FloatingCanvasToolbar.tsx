@@ -1,12 +1,13 @@
-import { BoxSelect, Hand, Maximize2, MousePointer, Plus, RotateCcw, StickyNote, ZoomIn, ZoomOut } from 'lucide-react';
+import { BoxSelect, Maximize2, MousePointer, Plus, RotateCcw, StickyNote, ZoomIn, ZoomOut } from 'lucide-react';
 import { IconButton } from '../ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../ui/dropdown-menu';
 import { Tooltip } from '../ui/tooltip';
 import { rootGraphTypes } from './graph/graphCreation';
 
-export type CanvasToolMode = 'select' | 'marquee' | 'pan';
+export type CanvasToolMode = 'select' | 'marquee';
 
 interface FloatingCanvasToolbarProps {
+  hasIdea?: boolean;
   toolMode: CanvasToolMode;
   onSetToolMode: (mode: CanvasToolMode) => void;
   onAddStickyNote: () => void;
@@ -20,11 +21,10 @@ interface FloatingCanvasToolbarProps {
 const tools = [
   { mode: 'select', label: 'Select (V)', icon: MousePointer },
   { mode: 'marquee', label: 'Box select (S)', icon: BoxSelect },
-  { mode: 'pan', label: 'Pan (H)', icon: Hand },
 ] as const;
 
 export function FloatingCanvasToolbar({
-  toolMode, onSetToolMode, onAddStickyNote, onAddNode, onZoomIn, onZoomOut, onFitView, onResetZoom,
+  hasIdea, toolMode, onSetToolMode, onAddStickyNote, onAddNode, onZoomIn, onZoomOut, onFitView, onResetZoom,
 }: FloatingCanvasToolbarProps) {
   const viewActions = [
     { label: 'Zoom in', icon: ZoomIn, run: onZoomIn },
@@ -44,7 +44,7 @@ export function FloatingCanvasToolbar({
         <IconButton size="icon-sm" variant="quiet" label="Add node"><Plus /></IconButton>
       </DropdownMenuTrigger></Tooltip>
       <DropdownMenuContent side="right" align="start" className="graph-menu">
-        {rootGraphTypes.map(item => <DropdownMenuItem key={item.stage} onSelect={() => onAddNode(item.stage)}>{item.label}</DropdownMenuItem>)}
+        {rootGraphTypes.filter(item => item.stage !== 'ideation' || !hasIdea).map(item => <DropdownMenuItem key={item.stage} onSelect={() => onAddNode(item.stage)}>{item.label}</DropdownMenuItem>)}
       </DropdownMenuContent>
     </DropdownMenu>
     <Tooltip side="right" label="Add note (N)"><IconButton size="icon-sm" variant="quiet" label="Add note" draggable

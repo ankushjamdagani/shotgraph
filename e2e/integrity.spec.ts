@@ -52,20 +52,23 @@ test('real media import, frame-aligned export, and portable bundle', async ({ pa
     const source = path.join(scratch, 'source.mp4');
     execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=blue:s=320x180:r=30:d=3', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=3', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', source]);
     const scene = project.scenes[0];
-    const nodeId = project.activeCut[scene.id];
+    const nodeId = 'node_footage_01';
     const imported = await request.post(`/api/projects/${project.id}/nodes/${nodeId}/media?filename=test.mp4&start=0&duration=3`, { headers: { 'Content-Type': 'application/octet-stream' }, data: await fs.readFile(source) });
     expect(imported.ok(), await imported.text()).toBeTruthy();
     const { project: fresh } = await imported.json();
     expect(fresh.nodes[nodeId].artifacts.metadata.waveform.length).toBeGreaterThan(0);
     const playback = await request.get(`/api/projects/${project.id}/media/${fresh.nodes[nodeId].artifacts.mediaUrl}`);
     expect(playback.status()).toBe(200);
-    const patch = await request.patch(`/api/projects/${project.id}`, { data: { name: 'Film & "friends"', scenes: [scene], activeCut: { [scene.id]: nodeId } } });
+    const cutId = fresh.activeWorkingCutId;
+    const placed = await request.patch(`/api/projects/${project.id}/working-cuts/${cutId}`, { data: { revision: fresh.revision, cut: { ...fresh.workingCutSequence.cuts[cutId], scenes: [{ sceneId: scene.id, shots: [{ placementId: 'imported', shotId: 'node_shot_01', videoTakeId: nodeId, durationSec: 3, trimStartSec: 0 }] }] } } });
+    expect(placed.ok(), await placed.text()).toBeTruthy();
+    const patch = await request.patch(`/api/projects/${project.id}`, { data: { name: 'Film & "friends"' } });
     expect(patch.ok()).toBeTruthy();
     await page.goto(`/?projectId=${project.id}`);
-    await expect.poll(() => page.locator('.studio-dock video').evaluate((element: HTMLVideoElement) => element.videoWidth)).toBeGreaterThan(0);
-    await page.getByRole('button', { name: 'Play / Pause (Space)' }).click();
-    await expect.poll(() => page.locator('.studio-dock video').evaluate((element: HTMLVideoElement) => element.currentTime)).toBeGreaterThan(0.2);
-    await page.getByRole('button', { name: 'Play / Pause (Space)' }).click();
+    await expect.poll(() => page.getByLabel('Cut preview frame').locator('video').evaluate((element: HTMLVideoElement) => element.videoWidth)).toBeGreaterThan(0);
+    await page.getByRole('button', { name: 'Play', exact: true }).click();
+    await expect.poll(() => page.getByLabel('Cut preview frame').locator('video').evaluate((element: HTMLVideoElement) => element.currentTime)).toBeGreaterThan(0.2);
+    await page.getByRole('button', { name: 'Pause', exact: true }).click();
     for (const width of [1440, 1024, 390]) {
         await page.setViewportSize({ width, height: 900 });
         await page.screenshot({ path: info.outputPath(`studio-${width}-dark.png`), animations: 'disabled' });
@@ -73,7 +76,7 @@ test('real media import, frame-aligned export, and portable bundle', async ({ pa
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.getByTestId('theme-toggle').click();
     await expect(page.locator('html')).toHaveClass(/theme-paper-ink/);
-    await expect(page.locator('.studio-dock')).toHaveCSS('color', 'rgb(37, 37, 37)');
+    await expect(page.getByLabel('Cut preview frame')).toHaveCSS('color', 'rgb(255, 255, 255)');
     await page.screenshot({ path: info.outputPath('studio-1440-light.png'), animations: 'disabled' });
     const exported = await request.post('/api/export/davinci', { data: { projectId: project.id, fps: 29.97 } });
     expect(exported.ok(), await exported.text()).toBeTruthy();

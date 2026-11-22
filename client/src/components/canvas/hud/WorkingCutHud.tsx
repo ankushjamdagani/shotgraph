@@ -2,7 +2,6 @@ import { useHudDraft } from '../graph/HudDraftContext';
 import { updateWorkingCut, workingCutScenes } from '../workingCuts';
 import { useState } from 'react';
 import type { FilmProject, VersionNode } from '../../../types';
-import { apiFetch } from '../../../services/api';
 import { Button } from '../../ui/button';
 import { LayerFields } from './LayerFields';
 
@@ -12,11 +11,11 @@ export function WorkingCutHud({ node, project, onUpdateProject, onClose }: {
   onUpdateProject: (project: FilmProject) => void;
   onClose: () => void;
 }) {
-  const sequence = project.workingCutSequence?.cuts[node.id];
-  const [layers, setLayers] = useState(sequence?.layers ?? node.timelineLayers ?? []);
-  const [savedLayers, setSavedLayers] = useState(() => JSON.stringify(sequence?.layers ?? node.timelineLayers ?? []));
+  const sequence = project.workingCutSequence.cuts[node.id];
+  const [layers, setLayers] = useState(sequence?.layers ?? []);
+  const [savedLayers, setSavedLayers] = useState(() => JSON.stringify(sequence?.layers ?? []));
   const [saving, setSaving] = useState(false);
-  const scenes = sequence ? workingCutScenes(project, node.id) : project.scenes.filter((scene) => scene.scriptId === node.parentId);
+  const scenes = workingCutScenes(project, node.id);
   const duration = scenes.reduce((sum, scene) => sum + (scene.shots?.length
     ? scene.shots.reduce((total, shot) => total + shot.durationSec, 0)
     : scene.targetDurationSec), 0);
@@ -29,13 +28,6 @@ export function WorkingCutHud({ node, project, onUpdateProject, onClose }: {
         setSavedLayers(JSON.stringify(layers));
         return true;
       }
-      const response = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ timelineLayers: layers }),
-      });
-      const result = await response.json();
-      if (response.ok && result.project) { onUpdateProject(result.project); setSavedLayers(JSON.stringify(layers)); return true; }
       return false;
     } finally {
       setSaving(false);

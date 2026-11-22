@@ -6,6 +6,7 @@ import {
   ChevronDown,
   Edit2,
   Copy,
+  Save,
   Film,
   Settings,
   FolderOpen,
@@ -20,7 +21,7 @@ import { toast } from '../../services/toastService.js';
 
 interface ProjectNameMenuProps {
   project: FilmProject;
-  onSaveProject: () => void;
+  onSaveAs: () => void;
   onUpdateProject: (updated: FilmProject) => void;
   onSelectProject: (newProject: FilmProject) => void;
   onOpenProjectSettings: () => void;
@@ -32,7 +33,7 @@ interface ProjectNameMenuProps {
 
 export const ProjectNameMenu: React.FC<ProjectNameMenuProps> = ({
   project,
-  onSaveProject,
+  onSaveAs,
   onUpdateProject,
   onSelectProject,
   onOpenProjectSettings,
@@ -227,10 +228,6 @@ export const ProjectNameMenu: React.FC<ProjectNameMenuProps> = ({
       {/* DaVinci Resolve / macOS Style Dropdown Menu */}
       {isOpen && (
         <div data-testid="project-title-menu" className="absolute left-0 mt-1 w-full bg-surface/95 backdrop-blur-xl border border-subtle rounded-md shadow-2xl p-1 z-50 space-y-0.5 animate-in fade-in zoom-in-95 duration-100 ring-1 ring-subtle">
-          <button type="button" onClick={() => { setIsOpen(false); onSaveProject(); }}
-            className="flex w-full items-center gap-2 rounded px-3 py-2 text-left text-xs text-text-primary hover:bg-hover">
-            Save project
-          </button>
           {/* Header Info Banner */}
           <div className="px-3 py-1.5 border-b border-subtle bg-card/40 rounded-t-sm">
             <div className="flex items-center justify-between gap-2">
@@ -290,6 +287,11 @@ export const ProjectNameMenu: React.FC<ProjectNameMenuProps> = ({
               <span>Duplicate Project</span>
             </div>
             <span className="text-[10px] font-mono text-text-muted">⌘D</span>
+          </button>
+
+          <button type="button" onClick={() => { setIsOpen(false); onSaveAs(); }}
+            className="flex w-full items-center gap-2 rounded-sm px-2.5 py-1.5 text-left text-xs font-medium text-text-primary hover:bg-subtle">
+            <Save aria-hidden="true" className="size-3.5 text-text-muted" /><span>Save as…</span>
           </button>
 
           {/* Action 3: Export DaVinci Bundle */}

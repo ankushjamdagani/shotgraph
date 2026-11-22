@@ -23,7 +23,7 @@ test('a scene owns its shots and a script branch copies the working sequence', a
     const story = Object.values(project.nodes).find((node: any) => node.stage === 'story') as { id: string; parentId: string };
     expect(project.nodes[story.parentId].stage).toBe('ideation');
     const script = await add('script', story.id, 'First script');
-    const scene = { id: 'bridge', name: 'Bridge crossing', scriptId: script, order: 1, targetDurationSec: 4, shots: [] };
+    const scene = { id: 'bridge', name: 'Bridge crossing', scriptId: script, order: 1, targetDurationSec: 4 };
     const saved = await request.patch(api, { data: { scenes: [scene] } });
     expect(saved.ok(), await saved.text()).toBeTruthy();
     const sceneNode = Object.values((await saved.json()).project.nodes).find((node: any) => node.stage === 'scene') as { id: string };
@@ -68,7 +68,7 @@ test('a scene owns its shots and a script branch copies the working sequence', a
     const updated = await request.patch(`${api}/scenes/bridge/shots`, { data: { revision: snapshot.revision, shots } });
     expect(updated.ok(), await updated.text()).toBeTruthy();
     const { project: edited } = await updated.json();
-    const secondScene = { id: 'handoff', name: 'Package handoff', scriptId: script, order: 2, targetDurationSec: 2, shots: [] };
+    const secondScene = { id: 'handoff', name: 'Package handoff', scriptId: script, order: 2, targetDurationSec: 2 };
     const addedScene = await request.patch(api, { data: { revision: edited.revision, scenes: [...edited.scenes, secondScene] } });
     expect(addedScene.ok(), await addedScene.text()).toBeTruthy();
     const handoffNode = Object.values((await addedScene.json()).project.nodes).find((node: any) => node.stage === 'scene' && node.sceneId === 'handoff') as { id: string };
@@ -78,23 +78,45 @@ test('a scene owns its shots and a script branch copies the working sequence', a
       revision: handoffState.revision,
       shots: [{ shotId: handoff, durationSec: 2, trimStartSec: 0, videoTakeId: closeUp, threeDTakeId: threeSecond }],
     } });
-    expect(reused.ok(), await reused.text()).toBeTruthy();
+    expect(reused.status()).toBe(422);
+    const handoffVideo = await add('footage', handoff, 'Package take');
+    const importedHandoff = await request.post(`${api}/nodes/${handoffVideo}/media?filename=take.mp4&start=0&duration=5`, {
+      headers: { 'Content-Type': 'application/octet-stream' }, data: footage,
+    });
+    expect(importedHandoff.ok(), await importedHandoff.text()).toBeTruthy();
+    const threeHandoff = await makeThree(handoff);
+    const state = await (await request.get(api)).json();
+    const placed = await request.patch(`${api}/scenes/handoff/shots`, { data: {
+      revision: state.revision, shots: [{ shotId: handoff, durationSec: 2, trimStartSec: 0, videoTakeId: handoffVideo, threeDTakeId: threeHandoff }],
+    } });
+    expect(placed.ok(), await placed.text()).toBeTruthy();
 
     const branch = await request.post('/api/tree/branch', { data: {
       projectId: project.id, parentNodeId: script, versionLabel: 'Alternate', prompt: 'Alternate script',
     } });
     expect(branch.ok(), await branch.text()).toBeTruthy();
     const { project: branched, node: alternate } = await branch.json();
-    const copied = branched.scenes.find((item: any) => item.scriptId === alternate.id);
+    const copied = branched.workingCutSequence.cuts[branched.workingCutSequence.originalByScript[alternate.id]].scenes[0];
     expect(branched.activeScriptId).toBe(script);
     expect(copied.shots.map((shot: any) => shot.durationSec)).toEqual([2, 3.5]);
     expect(copied.shots[1].videoTakeId).not.toBe(video);
     expect(branched.nodes[copied.shots[1].videoTakeId].shotId).toBe(copied.shots[1].shotId);
-    expect(branched.scenes.find((item: any) => item.id === 'bridge').shots).toEqual(shots);
+    expect(branched.workingCutSequence.cuts[branched.workingCutSequence.originalByScript[script]].scenes[0].shots).toEqual(shots);
 
     const selected = await request.patch(api, { data: { activeScriptId: alternate.id, revision: branched.revision } });
     expect(selected.ok(), await selected.text()).toBeTruthy();
 
+    // Editable 3D delivery explicitly rejects layered video assemblies.
+    const layered3D = await request.post('/api/export/threejs', { data: { projectId: project.id } });
+    expect(layered3D.status()).toBe(422);
+    expect((await layered3D.json()).error).toContain('does not support');
+    const layeredProject = await (await request.get(api)).json();
+    const activeCutId = layeredProject.activeWorkingCutId;
+    const layeredCut = layeredProject.workingCutSequence.cuts[activeCutId];
+    const withoutLayers = await request.patch(`${api}/working-cuts/${activeCutId}`, { data: {
+      revision: layeredProject.revision, cut: { ...layeredCut, scenes: layeredCut.scenes.map((scene: any) => ({ ...scene, shots: scene.shots.map((shot: any) => ({ ...shot, layers: [] })) })) },
+    } });
+    expect(withoutLayers.ok(), await withoutLayers.text()).toBeTruthy();
     const exported = await request.post('/api/export/threejs', { data: { projectId: project.id } });
     expect(exported.ok(), await exported.text()).toBeTruthy();
     const { folder, durationSec } = await exported.json();
@@ -102,6 +124,9 @@ test('a scene owns its shots and a script branch copies the working sequence', a
     expect(durationSec).toBe(7.5);
     expect(sequence.shots.map((shot: any) => [shot.title, shot.trimStartSec])).toEqual([['Close-up', 0], ['Wide shot', 0.5], ['Package detail', 0]]);
 
+    const beforeRestore = await (await request.get(api)).json();
+    const restoreLayers = await request.patch(`${api}/working-cuts/${activeCutId}`, { data: { revision: beforeRestore.revision, cut: layeredCut } });
+    expect(restoreLayers.ok(), await restoreLayers.text()).toBeTruthy();
     const resolve = await request.post('/api/export/davinci', { data: { projectId: project.id } });
     expect(resolve.ok(), await resolve.text()).toBeTruthy();
     const bundle = await resolve.json();
@@ -119,7 +144,7 @@ test('a scene owns its shots and a script branch copies the working sequence', a
     expect((await request.post('/api/export/davinci', { data: { projectId: project.id, allowStale: true } })).ok()).toBeTruthy();
 
     await page.goto(`/?projectId=${project.id}`);
-    await expect(page.getByRole('combobox', { name: 'Working cut script branch' })).toContainText('Alternate');
+    await expect(page.getByRole('combobox', { name: 'Working cut script branch' })).toContainText('Variant B');
     await page.route('**/three-delivery/**', async (route) => {
       const relative = new URL(route.request().url()).pathname.slice('/three-delivery/'.length);
       await route.fulfill({ path: join(folder, relative) });

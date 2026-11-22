@@ -83,7 +83,10 @@ test('creates an image, reuses it for a video take, and recovers a queued job', 
       return (await response.json()).node;
     };
     const asset = await add('assets', 'Bridge reference');
-    const scenes = await request.patch(api, { data: { scenes: [{ id: 'bridge', name: 'Bridge', order: 1, targetDurationSec: 2, shots: [] }] } });
+    const idea = await add('ideation', 'A bridge crossing');
+    const story = await add('story', 'The crossing', idea.id);
+    const script = await add('script', 'Screenplay', story.id);
+    const scenes = await request.patch(api, { data: { scenes: [{ id: 'bridge', name: 'Bridge', scriptId: script.id, order: 1, targetDurationSec: 2 }] } });
     expect(scenes.ok(), await scenes.text()).toBeTruthy();
     const sceneNode = Object.values((await scenes.json()).project.nodes).find((node: any) => node.stage === 'scene') as { id: string };
     const shot = await add('shot', 'Cross the bridge', sceneNode.id);
@@ -163,7 +166,7 @@ test('creates an image, reuses it for a video take, and recovers a queued job', 
     } });
     expect(select.ok(), await select.text()).toBeTruthy();
     await page.goto(`/?projectId=${projectId}`);
-    await expect.poll(() => page.locator('.studio-dock video').evaluate((element: HTMLVideoElement) => element.videoWidth)).toBe(160);
+    await expect.poll(() => page.getByLabel('Cut preview frame').locator('video').evaluate((element: HTMLVideoElement) => element.videoWidth)).toBe(160);
   } finally {
     if (projectId) await request.post(`/api/projects/${projectId}/remove`, { data: { moveToTrash: false } });
     provider.closeAllConnections();

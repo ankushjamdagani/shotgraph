@@ -1,3 +1,6 @@
+import { workingCutScenes } from './components/canvas/workingCuts';
+import { ProjectHistoryPanel } from './components/project/ProjectHistoryPanel';
+import { SaveProjectAsDialog } from './components/project/SaveProjectAsDialog';
 import { ProjectSaveControls } from './components/ui/project-save-controls';
 import { ProjectEditingContext, useProjectSaveState } from './services/projectEditing';
 import { projectSaveState } from './services/projectSaveState';
@@ -18,7 +21,8 @@ import {
   navigateToProject,
 } from './utils/routes';
 import { SpatialDirectorCanvas } from './components/canvas/SpatialDirectorCanvas.js';
-import { BottomPlaybackDock } from './components/canvas/BottomPlaybackDock.js';
+import { ProductionAssemblyWorkspace } from './components/timeline/ProductionAssemblyWorkspace';
+
 import { CommandPalette } from './components/palette/CommandPalette.js';
 import { ProjectHubModal } from './components/project/ProjectHubModal.js';
 import { ProjectNameMenu } from './components/project/ProjectNameMenu.js';
@@ -61,6 +65,11 @@ function App() {
   const editor = projectSaveState(project?.id ?? '');
   const saveState = useProjectSaveState(project?.id ?? '');
   const navigationBypass = useRef(false);
+  const historyTransition = useRef(false);
+  const [historyBusy, setHistoryBusy] = useState(false);
+  const [historyEpoch, setHistoryEpoch] = useState(0);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [saveAsOpen, setSaveAsOpen] = useState(false);
   const [reviewLatest, setReviewLatest] = useState(false);
   const [blockedNavigation, setBlockedNavigation] = useState<(() => void) | null>(null);
   const saveProject = useCallback(async () => {
@@ -73,6 +82,32 @@ function App() {
       });
     });
   }, []);
+  const applyHistory = async (historyId: string, action: 'restore' | 'copy') => {
+    const current = projectRef.current;
+    if (!current || historyBusy) return;
+    setHistoryBusy(true);
+    try {
+      if (!await saveProject() || projectSaveState(current.id).hasUnsavedChanges()) {
+        throw new Error('Some current edits could not be saved. Review them before using this version.');
+      }
+      // Apply the historical state and reset editors together, rather than rebasing old HUD drafts onto it.
+      historyTransition.current = true;
+      const response = await apiFetch(`/api/projects/${current.id}/history/${historyId}/${action}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, errorToast: false,
+        body: JSON.stringify({ revision: projectRevision(current.id) }),
+      });
+      const result = await response.json();
+      if (action === 'copy') { setHistoryOpen(false); handleSelectProject(result.project); }
+      else {
+        projectRef.current = result.project;
+        setProject(result.project);
+        setSelectedNodeId(null);
+        setHistoryEpoch(value => value + 1);
+        setIsProjectSettingsOpen(false);setIsTasteMixerOpen(false);setIsSubjectManagerOpen(false);setTrimmerData(null);
+      }
+      if (action === 'copy') toast.success('Opened saved version as a new project');
+    } finally { historyTransition.current = false; setHistoryBusy(false); }
+  };
   const requestNavigation = useCallback(async (proceed: () => void) => {
     const current = projectRef.current;
     if (navigationBypass.current || !current || !projectSaveState(current.id).hasUnsavedChanges()) { proceed(); return; }
@@ -284,13 +319,13 @@ function App() {
         ws.onopen = async () => {
           attempts = 0; setConnection('Connected');
           try {const res = await apiFetch(`/api/projects/${project.id}`); const fresh = await res.json();
-          if (!disposed && fresh.id) setProject(previous => previous?.id === fresh.id && (previous?.revision ?? 0) <= (fresh.revision ?? 0) ? fresh : previous);}catch{if(!disposed)setConnection('Offline');}
+          if (!disposed && !historyTransition.current && fresh.id) setProject(previous => previous?.id === fresh.id && (previous?.revision ?? 0) <= (fresh.revision ?? 0) ? fresh : previous);}catch{if(!disposed)setConnection('Offline');}
         };
         ws.onmessage = (event) => {
           if (disposed) return;
           let msg; try {msg=JSON.parse(event.data);}catch{return;}
           if (msg.event === 'agent:presence') setAgents(prev => [...prev.filter(a=>a.agentId!==msg.data.agentId),msg.data]);
-          if (msg.event === 'state:timeline_sync') setProject(prev => prev ? {...prev,activeCut:{...prev.activeCut,...msg.data.activeCut}}:prev);
+          if (historyTransition.current && ['state:timeline_sync', 'project:updated'].includes(msg.event)) return;
           if (msg.event === 'project:updated') setProject(prev => prev?.id===msg.data.id && (prev?.revision||0)<=(msg.data.revision||0)?msg.data:prev);
         };
         ws.onclose = () => { if (!disposed) { setConnection('Reconnecting');setAgents([]);timer=setTimeout(connect,Math.min(15000,1000*2**attempts++)); } };
@@ -302,15 +337,16 @@ function App() {
   }, [project?.id]);
 
   useEffect(() => {
-    const saved = (event: Event) => { const next = (event as CustomEvent<FilmProject>).detail; setProject(prev => prev?.id===next.id && (prev?.revision||0)<=(next.revision||0)?next:prev); };
+    const saved = (event: Event) => { if (historyTransition.current) return; const next = (event as CustomEvent<FilmProject>).detail; setProject(prev => prev?.id===next.id && (prev?.revision||0)<=(next.revision||0)?next:prev); };
     window.addEventListener('studio:project-saved',saved);
     return () => window.removeEventListener('studio:project-saved',saved);
   }, []);
   useEffect(() => {
+    setSaveAsOpen(false);setHistoryOpen(false);
     setAgents([]);setTrimmerData(null);setIsProjectSettingsOpen(false);setIsTasteMixerOpen(false);
     setIsSubjectManagerOpen(false);setIsDaVinciExportOpen(false);setIsCmdPaletteOpen(false);setIsDeleteModalOpen(false);
   }, [project?.id]);
-  const updateProject = (updated: FilmProject) => setProject(prev => prev?.id === updated.id && (prev?.revision||0) > (updated.revision||0) ? prev : updated);
+  const updateProject = useCallback((updated: FilmProject) => setProject(prev => prev?.id === updated.id && (prev?.revision||0) > (updated.revision||0) ? prev : updated), []);
 
   const handleSelectProject = (newProject: FilmProject) => {
     void requestNavigation(() => {
@@ -346,7 +382,8 @@ function App() {
   const handleBranchNode = async (parentNodeId: string, scriptStart?: 'full' | 'script') => {
     if (!project) return;
     const parent = project.nodes[parentNodeId];
-    if (!parent) return;
+    if (!parent || parent.stage === 'ideation') return;
+    if (!await projectSaveState(project.id).save(async () => {})) return;
     if (parent.stage === 'script' && !scriptStart) { setScriptToBranch(parentNodeId); return; }
     const versionLabel = `v${Object.keys(project.nodes).length + 1}.0 Alternate`;
 
@@ -367,28 +404,13 @@ function App() {
       if (data.success) {
         setProject(data.project);
         setScriptToBranch(undefined);
-      }
+      } else toast.error(data.error || 'Could not create variant');
     } catch (err: any) {
       toast.error(`Branching failed: ${err.message}`);
     }
   };
 
-  const handleSetActiveCut = async (sceneId: string, nodeId: string) => {
-    if (!project) return;
-    try {
-      const res = await apiFetch('/api/tree/active-cut', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sceneId, nodeId, projectId: project.id }),
-      });
-      const data = await res.json();
-      if (data.success && project) {
-        setProject(data.project);
-      }
-    } catch (err: any) {
-      toast.error(`Setting active cut failed: ${err.message}`);
-    }
-  };
+
 
   const handleMediaDrop = (nodeId: string, file: File) => {
     const node = project?.nodes[nodeId];
@@ -458,7 +480,7 @@ function App() {
     );
   }
 
-  const branchScenes = project.scenes.filter((scene) => scene.scriptId === project.activeScriptId);
+  const branchScenes = workingCutScenes(project);
   const totalDuration = branchScenes.length
     ? branchScenes.reduce((total, scene) => total + (scene.shots?.length
       ? scene.shots.reduce((duration, shot) => duration + shot.durationSec, 0)
@@ -466,7 +488,7 @@ function App() {
     : project.targetDurationSec;
   return (
     <ProjectEditingContext.Provider value={editor}>
-    <div className={`flex flex-col h-screen w-screen bg-app text-text-primary overflow-hidden theme-${theme}`}>
+    <div inert={historyBusy || undefined} className={`flex flex-col h-screen w-screen bg-app text-text-primary overflow-hidden theme-${theme}`}>
 
       {/* Top Studio Navbar */}
       <header data-preserve-canvas-draft className="studio-header flex items-center justify-between px-4 h-12 bg-surface border-b border-subtle shrink-0 z-40 select-none">
@@ -502,7 +524,7 @@ function App() {
             project={project}
             onUpdateProject={updateProject}
             onSelectProject={(newProj) => handleSelectProject(newProj)}
-            onSaveProject={() => { void saveProject(); }}
+            onSaveAs={() => setSaveAsOpen(true)}
             onOpenProjectSettings={() => setIsProjectSettingsOpen(true)}
             onOpenDaVinciExport={() => setIsDaVinciExportOpen(true)}
             onOpenProjectsHub={() => void requestNavigation(handleExitToProjects)}
@@ -518,11 +540,7 @@ function App() {
           {/* Theme Icon-Toggle: Light (Paper) & Dark (Film Lab) */}
           <ThemeToggle currentTheme={theme} onThemeChange={setTheme} className="w-7 h-7" />
 
-          <ProjectSaveControls state={saveState} projectRoot={project.projectRoot}
-            onSave={() => { void saveProject(); }}
-            onReviewLatest={() => setReviewLatest(true)} />
           <div ref={setCanvasHistoryHost} />
-          {connection !== 'Connected' && <span role="status" className="text-xs text-text-muted">{connection === 'Reconnecting' ? 'Reconnecting live updates…' : connection}</span>}
 
           <button
             onClick={() => setIsProjectSettingsOpen(true)}
@@ -567,10 +585,11 @@ function App() {
 
       {/* Main Spatial Director Workspace */}
       <ProjectReview key={project.id} project={project}/>
-      <main className="studio-main flex-1 flex flex-col overflow-hidden relative">
-        <div className="flex-1 relative">
+      <div className="relative flex min-h-0 flex-1 overflow-hidden">
+      <main className="studio-main relative flex min-w-0 flex-1 flex-col overflow-hidden">
+        <ProductionAssemblyWorkspace key={project.id} project={project} onUpdateProject={updateProject} onSelectNode={setSelectedNodeId} selectedNodeId={selectedNodeId} timelineRequest={timelineRequest} safeAreas={safeAreas} onOpenDaVinciExport={() => setIsDaVinciExportOpen(true)}>
           <SpatialDirectorCanvas
-            key={project.id}
+            key={`${project.id}:${historyEpoch}`}
             historyHost={canvasHistoryHost}
             project={project}
             agents={agents}
@@ -579,45 +598,21 @@ function App() {
             onBranchNode={handleBranchNode}
             onTimelineRequest={setTimelineRequest}
             onUpdateProject={updateProject}
-            onSetActiveCut={handleSetActiveCut}
             onMediaDrop={handleMediaDrop}
             onOpenDaVinciExport={() => setIsDaVinciExportOpen(true)}
             onOpenProjectSettings={() => setIsProjectSettingsOpen(true)}
           />
-        </div>
+        </ProductionAssemblyWorkspace>
 
-        {/* Bottom Playback Scrubber Dock (Only rendered when concrete scenes exist) */}
-        {(project.scenes.length > 0 || project.activeStoryId || project.activeScriptId || project.workingCutSequence) && (
-          <BottomPlaybackDock
-            key={project.id}
-            timelineRequest={timelineRequest}
-            safeAreas={safeAreas}
-            onMediaDrop={handleMediaDrop}
-            project={project}
-            onUpdateProject={updateProject}
-            onFocusScene={(sceneId) => {
-              const sceneNode = Object.values(project.nodes).find((node) => node.stage === 'scene' && node.sceneId === sceneId);
-              if (sceneNode) {
-                setSelectedNodeId(sceneNode.id);
-                return;
-              }
-              const cutNodeId = project.activeCut?.[sceneId];
-              if (cutNodeId && project.nodes[cutNodeId]) {
-                setSelectedNodeId(cutNodeId);
-              } else {
-                const sceneNode = Object.values(project.nodes).find(
-                  (n) => n.sceneId === sceneId
-                );
-                if (sceneNode) {
-                  setSelectedNodeId(sceneNode.id);
-                }
-              }
-            }}
-            onSetActiveCut={handleSetActiveCut}
-            onOpenDaVinciExport={() => setIsDaVinciExportOpen(true)}
-          />
-        )}
       </main>
+      </div>
+      <ProjectSaveControls state={saveState} projectRoot={project.projectRoot} connection={connection}
+        historyOpen={historyOpen} onHistoryChange={open => { if (!historyBusy) setHistoryOpen(open); }}
+        historyContent={<ProjectHistoryPanel key={project.id} projectId={project.id} revision={project.revision ?? 0} busy={historyBusy} onClose={() => { if (!historyBusy) setHistoryOpen(false); }}
+          onRestore={id => applyHistory(id, 'restore')} onCopy={id => applyHistory(id, 'copy')} />}
+        onReviewLatest={() => setReviewLatest(true)} onRetry={() => { void saveProject(); }} />
+      {saveAsOpen && <SaveProjectAsDialog project={project} saveProject={saveProject} onClose={() => setSaveAsOpen(false)}
+        onSaved={copy => { setSaveAsOpen(false); handleSelectProject(copy); }} />}
 
       <Dialog open={!!scriptToBranch} onOpenChange={open => { if (!open) setScriptToBranch(undefined); }}>
         <DialogContent>

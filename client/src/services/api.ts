@@ -19,14 +19,14 @@ function isAuthoringWrite(url: string, method: string) {
     if (['GET', 'HEAD'].includes(method)) return false;
     if (/^\/api\/tree\/(branch|active-cut)$/.test(url)) return true;
     if (!/^\/api\/projects\/[^/]+(?:\/|$)/.test(url)) return false;
-    return !/\/(duplicate|remove|render-overlay|synthesize-[^/]+|previs-layout|workflows)(?:\/|$)/.test(url)
+    return !/\/(copy|restore|save-as|duplicate|remove|render-overlay|synthesize-[^/]+|previs-layout|workflows)(?:\/|$)/.test(url)
         && (!/\/comfy\/jobs(?:\/|$)/.test(url) || /\/attach$/.test(url));
 }
 
 /** Same-origin transport. Ordinary writes execute in order against acknowledged revisions. */
 export async function apiFetch(input: string, init: ApiRequestInit = {}): Promise<Response> {
     const { errorToast = true, ...requestInit } = init;
-    const url = input.replace(/^https?:\/\/(localhost|127\.0\.0\.1):3030/, '');
+    const url = input;
     const method = (init.method ?? 'GET').toUpperCase();
     const mutation = !['GET', 'HEAD'].includes(method);
     let projectId = url.match(/\/api\/projects\/([^/?]+)/)?.[1];

@@ -10,16 +10,20 @@ export type GraphPort = Pick<TypedPortDefinition, 'id' | 'name' | 'direction'> &
   growth?: boolean;
 };
 
-export function GraphNodePorts({ ports = [], childrenTypes, onAdd }: {
+export function GraphNodePorts({ ports = [], childrenTypes, onAdd, variants }: {
   ports?: readonly GraphPort[];
+  variants?: boolean;
   childrenTypes?: readonly { stage: string; label: string }[];
   onAdd?: (stage: string) => void;
 }) {
   const nodeId = useNodeId();
   const updateInternals = useUpdateNodeInternals();
-  const layout = ports.map(port => port.direction + port.id + port.connectable).join('|');
+  const layout = String(variants) + ports.map(port => port.direction + port.id + port.connectable).join('|');
   useEffect(() => { if (nodeId) updateInternals(nodeId); }, [nodeId, updateInternals, layout]);
-  return (['input', 'output'] as const).flatMap(direction => {
+  return <>{variants && <>
+    <Handle id="variant-in" title="Variant connection" type="target" position={Position.Top} isConnectable={false} className="!size-2 !bg-surface !border-text-muted" />
+    <Handle id="variant-out" title="Variant connection" type="source" position={Position.Bottom} isConnectable={false} className="!size-2 !bg-surface !border-text-muted" />
+  </>}{(['input', 'output'] as const).flatMap(direction => {
     const group = ports.filter(port => port.direction === direction);
     return group.map((port, index) => {
       const showPlus = port.growth && !!childrenTypes?.length && !!onAdd;
@@ -34,5 +38,5 @@ export function GraphNodePorts({ ports = [], childrenTypes, onAdd }: {
         {showPlus && <GraphNodeAdd options={childrenTypes!} onAdd={onAdd!} />}
       </Handle>;
     });
-  });
+  })}</>;
 }

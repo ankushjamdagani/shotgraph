@@ -84,6 +84,8 @@
 
 /* Shared semantic tokens. Components consume these through Tailwind. */
 :root {
+  --connection-online: #22a06b;
+  --connection-pending: #c69026;
   --text-secondary: var(--text-muted);
   --danger: #f18b96;
   --danger-solid: #bd3636;

@@ -19,7 +19,7 @@ export interface GraphAction {
 interface GraphNodeActionsProps {
   versions: readonly GraphVersion[];
   onSelectVersion: (id: string) => void;
-  onCreateVariant: () => void;
+  onCreateVariant?: () => void;
   actions?: readonly GraphAction[];
   secondary?: readonly GraphAction[];
 }
@@ -28,8 +28,8 @@ export function GraphNodeActions({ versions, onSelectVersion, onCreateVariant, a
   return <div role="group" aria-label="Node actions" className="graph-action-rail nodrag nopan"
     onClick={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}>
     {versions.length > 1 && <DropdownMenu>
-      <Tooltip label="Select version"><DropdownMenuTrigger asChild>
-        <IconButton size="icon-sm" className="!size-6" label="Select version"><Layers /></IconButton>
+      <Tooltip label="Choose variant"><DropdownMenuTrigger asChild>
+        <IconButton size="icon-sm" className="!size-6" label="Choose variant"><Layers /></IconButton>
       </DropdownMenuTrigger></Tooltip>
       <DropdownMenuContent side="right" align="start" className="graph-menu">
         {versions.map(({ id, label, status }) => (
@@ -39,9 +39,9 @@ export function GraphNodeActions({ versions, onSelectVersion, onCreateVariant, a
         ))}
       </DropdownMenuContent>
     </DropdownMenu>}
-    <Tooltip label="Create variant">
+    {onCreateVariant && <Tooltip label="Create variant">
       <IconButton size="icon-sm" className="!size-6" label="Create variant" onClick={onCreateVariant}><Copy /></IconButton>
-    </Tooltip>
+    </Tooltip>}
     {actions.map(({ label, icon: Icon, run }) => <Tooltip key={label} label={label}>
       <IconButton size="icon-sm" className="!size-6" label={label} onClick={run}><Icon /></IconButton>
     </Tooltip>)}

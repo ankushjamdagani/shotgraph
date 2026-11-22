@@ -154,8 +154,6 @@ input, textarea { caret-color: var(--accent-primary); }
 .studio-inspector { font-size: 13px; }
 .studio-inspector [class*="text-[9px]"], .studio-inspector [class*="text-[10px]"] { font-size: 11px; }
 .studio-inspector button { min-height: 28px; }
-.studio-dock { max-height: 55vh; overflow-y: auto; }
-.studio-transport { flex-wrap: wrap; row-gap: 8px; }
 @media (max-width: 767px) {
   .studio-main { display: none !important; }
   .studio-header { height: auto !important; min-height: 48px; padding: 8px; flex-wrap: wrap; gap: 8px; }

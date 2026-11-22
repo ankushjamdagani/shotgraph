@@ -17,13 +17,13 @@ export function SceneFloatingHud({ scene, project, onUpdateProject, onClose, pen
   onClose: () => void;
 }) {
   const [cutId] = useState(() => activeWorkingCutId(project));
-  const cut = project.workingCutSequence?.cuts[cutId ?? ''];
+  const cut = project.workingCutSequence.cuts[cutId ?? ''];
   const placement = cut?.scenes.find(item => item.sceneId === scene.id);
-  const [shots, setShots] = useState<SceneShot[]>(() => placement?.shots ?? scene.shots ?? []);
-  const [savedShots, setSavedShots] = useState(() => JSON.stringify(placement?.shots ?? scene.shots ?? []));
+  const [shots, setShots] = useState<SceneShot[]>(() => placement?.shots ?? []);
+  const [savedShots, setSavedShots] = useState(() => JSON.stringify(placement?.shots ?? []));
   const [confirmClose, setConfirmClose] = useState(false);
   const [saving, setSaving] = useState(false);
-  const takes = Object.values(project.nodes).filter((node) => node.stage === 'footage' || node.stage === 'motion');
+  const takes = Object.values(project.nodes).filter((node) => node.stage === 'footage');
   useEffect(() => {
     if (!pendingTake) return;
     const key = project.nodes[pendingTake.takeId]?.type === 'take.threejs' ? 'threeDTakeId' : 'videoTakeId';
@@ -76,7 +76,7 @@ export function SceneFloatingHud({ scene, project, onUpdateProject, onClose, pen
     return false;
   };
 
-  const guardedByCanvas = useHudDraft(JSON.stringify(shots) !== savedShots, save, { signature: JSON.stringify(shots), valid: (!cutId || Boolean(placement)) && shots.every(shot => Number.isFinite(shot.durationSec) && shot.durationSec > 0 && Number.isFinite(shot.trimStartSec) && shot.trimStartSec >= 0) });
+  const guardedByCanvas = useHudDraft(JSON.stringify(shots) !== savedShots, save, { signature: JSON.stringify(shots), valid: Boolean(placement) && shots.every(shot => Number.isFinite(shot.durationSec) && shot.durationSec > 0 && Number.isFinite(shot.trimStartSec) && shot.trimStartSec >= 0) });
 
   return <section className="space-y-4 p-4 text-text-primary">
     <header className="flex items-center justify-between gap-3">
@@ -102,7 +102,7 @@ export function SceneFloatingHud({ scene, project, onUpdateProject, onClose, pen
     {pendingTake && <p role="status" className="text-xs text-text-muted">The replacement is shorter than the current placement. Adjust timing before saving.</p>}
     {!shots.length && <p className="text-sm text-text-muted">Add a shot from this scene on the canvas.</p>}
     {shots.map((shot, index) => (
-      <fieldset key={shot.shotId} className="space-y-2 rounded-md border border-subtle p-3" disabled={saving}>
+      <fieldset key={shot.placementId ?? shot.shotId} className="space-y-2 rounded-md border border-subtle p-3" disabled={saving}>
         <legend className="px-1 text-sm">{project.nodes[shot.shotId]?.title ?? 'Shot'}</legend>
         <Select value={shot.shotId} onValueChange={(shotId) => update(index, { shotId, ...(cutId ? { videoTakeId: undefined, threeDTakeId: undefined } : {}) })}>
           <SelectTrigger aria-label="Shot version" className="w-full"><SelectValue /></SelectTrigger>

@@ -1,3 +1,5 @@
+import { useProjectEditor } from '../../services/projectEditing';
+import { projectRevision } from '../../services/api';
 import { useDialog } from '../common/useDialog';
 import { apiFetch } from '../../services/api';
 import React, { useState } from 'react';
@@ -20,6 +22,7 @@ export const DaVinciExportModal: React.FC<DaVinciExportModalProps> = ({
   projectName,
   totalDurationSec,
 }) => {
+  const editor = useProjectEditor();
   const [fps, setFps] = useState<number>(projectFps);
   const [allowStale, setAllowStale] = useState(false);
   const [error, setError] = useState('');
@@ -44,10 +47,11 @@ export const DaVinciExportModal: React.FC<DaVinciExportModalProps> = ({
     setExportResult(null);
     setAllowStale(false);
     try {
+      if (editor && !await editor.save(async () => {})) throw new Error('Save pending edits before exporting.');
       const res = await apiFetch('/api/export/davinci', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fps, projectId, revision, allowStale }),
+        body: JSON.stringify({ fps, projectId, revision: projectRevision(projectId) || revision, allowStale }),
       });
       const data = await res.json();
       if (!res.ok || !data.success) throw new Error(data.error || 'Export failed');

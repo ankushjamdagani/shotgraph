@@ -1,3 +1,4 @@
+import { activeWorkingCutId, updateWorkingCut } from '../workingCuts';
 import { apiFetch } from '../../../services/api';
 import React, { useState } from 'react';
 import { VersionNode, FilmProject } from '../../../types.js';
@@ -22,7 +23,11 @@ export const TakeFloatingHud: React.FC<TakeFloatingHudProps> = ({
   const [copied, setCopied] = useState(false);
   const [activeSkills, setActiveSkills] = useState(['take-one', 'video-director']);
 
-  const isActiveCut = node.sceneId ? project.activeCut[node.sceneId] === node.id : false;
+  const cutId = activeWorkingCutId(project);
+  const cut = project.workingCutSequence.cuts[cutId ?? ''];
+  const placements = cut?.scenes.flatMap(s => s.shots).filter(p => p.shotId === node.shotId) ?? [];
+  const key = node.type === 'take.threejs' ? 'threeDTakeId' : 'videoTakeId';
+  const isActiveCut = placements.some(p => p[key] === node.id);
 
   const handleCopyEnrichedPrompt = async () => {
     let basePrompt = node.prompt || 'Cinematic footage take';
@@ -49,30 +54,14 @@ export const TakeFloatingHud: React.FC<TakeFloatingHudProps> = ({
   };
 
   const handleMakeActiveCut = async () => {
-    if (!node.sceneId) return;
-    try {
-      const res = await apiFetch('/api/tree/active-cut', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          sceneId: node.sceneId,
-          nodeId: node.id,
-          projectId: project.id,
-        }),
-      });
-      const data = await res.json();
-      if (data.success) {
-        onUpdateProject({
-          ...project,
-          activeCut: {
-            ...project.activeCut,
-            [node.sceneId]: node.id,
-          },
-        });
-      }
-    } catch (e) {
-      console.error(e);
+    if (!cutId || !cut || placements.length !== 1) {
+      toast.warning(placements.length > 1 ? 'Choose the target shot placement in the timeline.' : 'Add this Shot to the Working Cut first.');
+      return;
     }
+    const next = structuredClone(cut);
+    next.scenes.flatMap(s => s.shots).find(p => p.placementId === placements[0].placementId && p.shotId === node.shotId)![key] = node.id;
+    try { onUpdateProject(await updateWorkingCut(project, cutId, { cut: next })); }
+    catch { /* The API reports save failures. */ }
   };
 
   return (
@@ -174,7 +163,7 @@ export const TakeFloatingHud: React.FC<TakeFloatingHudProps> = ({
         }`}
       >
         <Star className={`w-3.5 h-3.5 ${isActiveCut ? 'fill-app' : 'text-accent-primary'}`} />
-        <span>{isActiveCut ? '⭐ Currently Active Cut (Live Edit)' : 'Star as Active Cut'}</span>
+        <span>{isActiveCut ? 'Selected in Working Cut' : 'Use in cut'}</span>
       </button>
 
       {onMediaDrop && <label className="block p-3 rounded border border-dashed border-subtle text-center text-sm cursor-pointer"><Upload className="w-4 h-4 mx-auto mb-1"/>Import replacement video<input className="sr-only" aria-label="Import replacement video" type="file" accept="video/*" onChange={event=>{const file=event.target.files?.[0];if(file)onMediaDrop(node.id,file);event.target.value='';}}/></label>}

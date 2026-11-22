@@ -13,7 +13,6 @@ import {
   Eye,
   Film,
   Code,
-  Copy,
   Trash2,
   Check,
   Compass,
@@ -40,6 +39,8 @@ interface PrevisThreeJsNodeProps {
     isSelected?: boolean;
     sceneCode?: string;
     ports?: GraphPort[];
+    hasVariants?: boolean;
+    variantStatus?: string;
     modelEngine?: ModelEngine;
     modelName?: string;
     onChangeEngine?: (engine: ModelEngine) => Promise<void>;
@@ -51,7 +52,6 @@ interface PrevisThreeJsNodeProps {
     versions?: GraphVersion[];
     onEdit?: () => void;
     onBranch?: () => void;
-    onDuplicate?: () => void;
     onDelete?: () => void;
     colorTag?: VersionNode['colorTag'];
     onColorTag?: (color: VersionNode['colorTag']) => void;
@@ -417,11 +417,12 @@ const PrevisThreeJsNodeComponent: React.FC<PrevisThreeJsNodeProps> = ({ data }) 
         engine={data.modelEngine} model={data.modelName} onChange={data.onChangeEngine} />}
       {!data.inspector && data.onBranch && <GraphNodeActions versions={data.versions ?? []}
         onSelectVersion={versionId => data.onVersion?.(versionId)} onCreateVariant={data.onBranch}
+        actions={data.hasVariants && !data.variantStatus?.includes('Active') ? [{ label: 'Use this variant', icon: Check, run: () => data.onVersion?.(id) }] : []}
         secondary={[
-          ...(data.onDuplicate ? [{ label: 'Duplicate', icon: Copy, run: data.onDuplicate }] : []),
           ...(data.onDelete ? [{ label: 'Delete', icon: Trash2, run: data.onDelete }] : []),
         ]} />}
-      {!data.inspector && <GraphNodePorts ports={data.ports} />}
+      {data.variantStatus && <div className="px-3 py-1 text-xs text-text-muted">{data.variantStatus}</div>}
+      {!data.inspector && <GraphNodePorts variants={data.hasVariants} ports={data.ports} />}
     </div>
   );
 };

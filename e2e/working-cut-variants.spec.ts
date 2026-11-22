@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { BoxGeometry, Mesh, MeshBasicMaterial, Scene } from 'three';
 import { expect, test } from './fixtures';
 
-test('opts a project in and keeps alternate Working Cuts independent across playback and reload', async ({ request, page, scratch }, info) => {
+test('keeps alternate Working Cuts independent across playback and reload', async ({ request, page, scratch }, info) => {
   page.setDefaultTimeout(9000);
   const created = await request.post('/api/projects/create', { data: {
     name: 'Cut variant QA', path: scratch, emptyDAG: false, ideaPrompt: 'A courier waits on an empty platform.',
@@ -49,11 +49,8 @@ test('opts a project in and keeps alternate Working Cuts independent across play
     } });
     expect(saved.ok()).toBeTruthy();
     const before = await snapshot();
-    const enabled = await request.post(base + '/working-cuts/enable', { data: { revision: before.revision } });
-    expect(enabled.ok(), await enabled.text()).toBeTruthy();
-    const enabledProject = (await enabled.json()).project;
     const createdCut = await request.post(base + '/working-cuts', { data: {
-      revision: enabledProject.revision, sourceId: originalId, title: 'Festival Cut', start: 'copy',
+      revision: before.revision, sourceId: originalId, title: 'Festival Cut', start: 'copy',
     } });
     expect(createdCut.ok(), await createdCut.text()).toBeTruthy();
     const withVariant = (await createdCut.json()).project;
@@ -96,10 +93,9 @@ test('opts a project in and keeps alternate Working Cuts independent across play
     await expect(page.getByRole('alert').filter({ hasText: 'Missing coverage' })).toContainText('Platform wide');
     await expect(page.getByRole('button', { name: 'Open Resolve export' })).toBeDisabled();
     await page.keyboard.press('Escape');
-    await page.getByRole('button', { name: 'Edit scene placements' }).click();
-    await expect(page.getByText('Festival Cut', { exact: true }).last()).toBeVisible();
-    await expect(page.getByLabel('Cut duration (s)')).toHaveValue('2');
-    await page.getByRole('button', { name: 'Close', exact: true }).last().click();
+    await page.getByRole('button', { name: 'Select Platform wide', exact: true }).click();
+    await expect(page.getByRole('slider', { name: 'Trim Platform wide end', exact: true })).toHaveAttribute('aria-valuenow', '2');
+    await expect(page.getByLabel('Cut duration (s)')).toHaveCount(0);
     await page.getByRole('button', { name: 'Auto-arrange', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Undo auto-arrange', exact: true })).toBeEnabled();
     const arranged = await snapshot();

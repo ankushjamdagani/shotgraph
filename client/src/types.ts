@@ -28,13 +28,11 @@ export type ProductionStage =
   | 'script'      // 3. Master dialogue & scene breakdown
   | 'assets'      // 4. Characters, products, environment anchors
   | 'shot'        // 5. Storyboard framing, lens, camera motion & rich prompt
-  | 'storyboard'  // legacy alias for shot
+  | 'storyboard'  // Storyboard panels
   | 'footage'     // 6. Concrete rendered MP4 video takes & audio stems
-  | 'motion'      // legacy alias for footage
-  | 'voice'       // legacy alias for audio
+  | 'voice'       // Sound source
   | 'vfx'         // 7. Alpha channel motion graphics, kinetic text & visual effects (Track V2)
-  | 'assembly'    // 8. Final active cut timeline & DaVinci Resolve FCPXML bundle
-  | 'render';     // legacy alias for assembly
+  | 'assembly';   // Working Cut
 
 export type PortType =
   | 'story'         // Screenplay, dialogue, prompts, negative guards
@@ -79,7 +77,6 @@ export interface UniversalGraphNode<TData = any, TArtifacts = any> {
   status?: 'idle' | 'generating' | 'ready' | 'error';
   hash?: string;       // SHA256 of node config + input hashes
   isDirty?: boolean;  // Cache invalidation flag
-  // Backward compatibility with legacy VersionNode
   parentId?: string | null;
   stage?: ProductionStage;
   stageOrder?: number;
@@ -123,10 +120,10 @@ export interface UniversalGraphNode<TData = any, TArtifacts = any> {
 }
 
 export interface VersionNode extends UniversalGraphNode {
-  // Explicitly preserves legacy VersionNode contracts
   id: string;
+  variantFamilyId?: string;
+  variantLabel?: string;
   versionOfId?: string;
-  timelineLayers?: ShotLayer[];
   direction?: { mood?: string; look?: string; notes?: string };
   parentId: string | null;
   stage: ProductionStage;
@@ -153,12 +150,24 @@ export interface VersionNode extends UniversalGraphNode {
 export interface ShotLayer {
   id: string;
   nodeId: string;
-  kind: 'sound' | 'overlay';
+  kind: 'sound' | 'overlay' | 'text';
+  laneId?: string;
+  sourceStartSec?: number;
+  x?: number;
+  y?: number;
+  scale?: number;
+  opacity?: number;
+  volume?: number;
+  fadeInSec?: number;
+  fadeOutSec?: number;
   offsetSec: number;
   durationSec: number;
 }
 
+export interface AssemblyLane { id: string; name: string; kind: 'sound' | 'overlay' | 'text'; muted?: boolean; volume?: number }
+
 export interface SceneShot {
+  placementId?: string;
   shotId: string;
   durationSec: number;
   trimStartSec: number;
@@ -173,12 +182,12 @@ export interface ProductionScene {
   order: number;
   targetDurationSec: number;
   scriptId?: string;
-  shots?: SceneShot[];
 }
 
 export interface WorkingCut {
+  lanes?: AssemblyLane[];
   scriptId: string;
-  scenes: { sceneId: string; shots: SceneShot[]; legacyVideoTakeId?: string }[];
+  scenes: { sceneId: string; shots: SceneShot[] }[];
   layers: ShotLayer[];
 }
 
@@ -194,8 +203,10 @@ export interface FilmProject {
   activeStoryId?: string;
   activeScriptId?: string;
   activeWorkingCutId?: string;
-  workingCutSequence?: { version: 1; originalByScript: Record<string, string>; cuts: Record<string, WorkingCut> };
-  activeCut: Record<string, string>; // sceneId -> versionNodeId
+  variantChoices?: Record<string, Record<string, string>>;
+  variantSceneStates?: Record<string, Record<string, { sceneId: string; shots: SceneShot[] }>>;
+  variantShotStates?: Record<string, Record<string, SceneShot>>;
+  workingCutSequence: { version: 1; originalByScript: Record<string, string>; cuts: Record<string, WorkingCut> };
   nodes: Record<string, VersionNode>;
   subjectAnchors?: ProjectSubjectAnchor[];
   masterStyleAnchorAssetUrl?: string;

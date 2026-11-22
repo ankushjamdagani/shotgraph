@@ -6,7 +6,7 @@ import { apiFetch } from '../../services/api';
 import React, { useState } from 'react';
 import { FilmProject } from '../../types.js';
 import { StudioTheme } from '../ui-ux/ThemeCustomizer.js';
-import { X, Sliders, Type, Sparkles, ShieldAlert, Plus, Trash2 } from 'lucide-react';
+import { X, Sliders, Cpu, Type, Sparkles, ShieldAlert, Plus, Trash2 } from 'lucide-react';
 
 interface ProjectSettingsModalProps {
   isOpen: boolean;
@@ -176,8 +176,9 @@ export const ProjectSettingsModal: React.FC<ProjectSettingsModalProps> = ({
             <span>Taste & Style DNA</span>
           </button>
           <button type="button" onClick={() => setActiveTab('providers')}
-            className={`border-b-2 px-4 py-2 text-xs font-medium ${activeTab === 'providers' ? 'border-accent-primary text-text-primary' : 'border-transparent text-text-muted hover:text-text-primary'}`}>
-            AI Providers
+            className={`flex items-center gap-2 px-4 py-2 border-b-2 font-bold text-xs font-mono transition ${activeTab === 'providers' ? 'border-accent-primary text-text-primary' : 'border-transparent text-text-muted hover:text-text-primary'}`}>
+            <Cpu aria-hidden="true" className="w-3.5 h-3.5" />
+            <span>AI Providers</span>
           </button>
         </div>
 
