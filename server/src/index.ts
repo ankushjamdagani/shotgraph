@@ -1,3 +1,4 @@
+import { saveProjectPoint } from './services/projectSavePoints.js';
 import { previsLayoutSchema } from './services/previsLayout.js';
 import { applyGraphDeletion, previewGraphDeletion, trashGraphDeletionMedia } from './services/graphDeletion.js';
 import { createWorkingCutVariant, initializeOriginalWorkingCut, previewWorkingCutMigration, workingCutSchema } from './services/workingCutSequence.js';
@@ -461,6 +462,14 @@ server.get('/api/projects/:id', async (req, reply) => {
   }
   ensureProjectWatcher(project.projectRoot, project.id);
   return project;
+});
+
+server.post('/api/projects/:id/save', async (req, reply) => {
+  const { id } = req.params as { id: string };
+  const { revision } = z.object({ revision: z.number().int().nonnegative() }).strict().parse(req.body);
+  const entry = await ProjectRegistry.getProjectEntry(id);
+  if (!entry) return reply.code(404).send({ success: false, error: 'Project not found' });
+  return { success: true, ...await saveProjectPoint(entry.path, revision) };
 });
 
 server.post('/api/projects/:id/duplicate', async (req, reply) => {
