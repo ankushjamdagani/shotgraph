@@ -1,6 +1,6 @@
 # Auto-arrange proposal
 
-Arrange the ownership hierarchy left to right from Idea to Story to Script, then through Scenes, Shots and Takes. Give each Script draft its own open horizontal band. Place each Scene beside its ordered subtree, with its Shots in scene order and each Shot's Takes grouped directly beside it. Group Shot-owned Motion compositions alongside Takes; keep independent Videos downstream of the rendered sources they use.
+Arrange the ownership hierarchy left to right from Idea to Story to Script, then through Scenes, Shots and Takes. Give each Script draft its own open horizontal band. Place each Scene beside its ordered subtree, with its Shots in scene order and each Shot's Takes grouped directly beside it. Group Shot-owned Motion Takes alongside Video Takes. Place independent Motion downstream of its editable source Takes, and Video downstream of its rendered sources.
 
 1. Build the hierarchy from ownership. Use scene and shot order from the active cut where available, then use saved ownership order for unplaced items. Preserve sibling order across repeated runs. Within a shot, place the selected Take first, followed by alternates in their existing order.
 2. Size rows and columns from measured cards, including user-resized widths. Use each subtree's total height to reserve space before placing the next scene or draft. Align connector sides and leave enough room between columns for labels and bends.

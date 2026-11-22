@@ -143,7 +143,7 @@ Preview and Timeline are independent right/bottom docks, defaulting to preview r
 
 Shot selection has no form inspector. Reorder shots within a scene by dragging or hover/focus arrows; reorder scene groups by dragging their labels. Alt+Left/Right provides keyboard reordering. Trim through edge handles or one-frame arrow adjustments. Take selection, split-at-playhead and placement removal are available on each shot. Layer bodies move content; edge handles trim it; compact item controls own typography, transforms and mixing. Timing overruns have visible warnings and block delivery.
 
-The application uses independent Video nodes for clip assembly and Shot-owned Motion nodes for whole code compositions. Editor/Assembly workspace and Editor/Motion composition provide examples in both themes. See `docs/assembly-workspace.md` for data ownership, saving and delivery behavior.
+The application uses independent Video nodes for clip assembly and Shot-owned Motion Takes and independent downstream Motion compositions. Editor/Assembly workspace and Editor/Motion composition provide examples in both themes. See `docs/assembly-workspace.md` for data ownership, saving and delivery behavior.
 
 ## Node variants
 
@@ -154,7 +154,7 @@ Create variant keeps the existing selection. Choose variant or Use this variant 
 
 ## Video and Motion editing
 
-Video retains the preview and timeline docks for clip assembly, mixing and delivery. Motion opens a whole-composition inspector beside the stable graph: isolated preview, transport, timing and runtime settings, source files and inherited planning. It has no native object/keyframe manager. Remotion and web/Three.js scenes remain complete source projects. Rendered output stays on the same Motion node and feeds Video directly.
+Video retains the preview and timeline docks for clip assembly, mixing and delivery. Motion Take opens a source inspector for a Shot-owned web/Remotion project. Independent Motion opens the whole-composition inspector beside the stable graph: isolated preview, transport, ordered and trimmed source Takes, and output settings. It has no native object/keyframe manager. Remotion and web/Three.js scenes remain complete source projects. Rendered output stays on its Take or Motion composition node and feeds Video directly. Editor/Motion Take and Editor/Motion composition cover both themes.
 
 Variants share the existing wording and behavior: creation keeps selection, choosing one is explicit. Settings and source edits use the save coordinator; preview transport is local state. Errors and job progress remain inline, cancellation preserves previous output, and stale renders remain available for review.
 

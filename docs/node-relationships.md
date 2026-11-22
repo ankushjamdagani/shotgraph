@@ -9,9 +9,10 @@ Ownership describes where planning comes from and where a node belongs. Media/st
 | Script | Story | Scene |
 | Scene | Script | Storyboard, Shot |
 | Storyboard | Scene | Shot |
-| Shot | Scene or Storyboard | Take, Motion, Previs |
+| Shot | Scene or Storyboard | Video Take, Motion Take, Previs |
 | Take | Shot | None |
-| Motion | Shot | None |
+| Motion Take | Shot | None; feeds editable source to Motion |
+| Motion | Project root | None; references an ordered sequence of Motion Takes |
 | Previs | Shot | None |
 | Video | Project root | None; references rendered Takes and Motion outputs through its timeline |
 | Mood | Project root | None; connects to Script as a direction reference |
@@ -22,4 +23,4 @@ Ownership describes where planning comes from and where a node belongs. Media/st
 
 The graph Add menu exposes root Asset, Sound, and Effect nodes. These auxiliary stages do not currently enforce a single ownership parent in the generic node API. Imported subject/style anchors may retain a taste-node parent. These are current implementation details, not extra required production hierarchy.
 
-A Shot beneath a Storyboard retains the Scene identity. A Video can therefore derive Scene and Shot grouping from either rendered Take or Motion without a Script ownership edge. Rendering a Motion updates the same node rather than creating a Take.
+A Shot beneath a Storyboard retains the Scene identity. A Video can therefore derive Scene and Shot grouping from rendered Takes or the provenance retained by Motion outputs without a Script ownership edge. Rendering Motion updates that composition node rather than creating a Take. Motion Takes preserve the editable Shot-owned sources.

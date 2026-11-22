@@ -68,4 +68,4 @@ On an Asset or Shot node, open **Generate with ComfyUI** and import a JSON file 
 Choose a workflow and generate, then save the result as a variant. For image-to-video, choose an image already attached to an Asset node. Use **Generate new variant** to deliberately bypass reuse. A submitted job can be resumed by reopening the same node. If submission status is unknown, check ComfyUI before starting another job.
 
 
-Video nodes assemble clips, titles and audio independently of Scripts. Add Motion from a Shot to generate or import a complete Remotion or web/Three.js composition, inspect it, and render its MP4 on the same node. Video timelines consume Take and Motion outputs directly. See [the editor model](docs/assembly-workspace.md).
+Video nodes assemble clips, titles and audio independently of Scripts. Add a Motion Take from a Shot to generate or import editable Remotion or web/Three.js source. Connect selected Motion Takes to an independent Motion node to order, trim, inspect and render the whole composition. Video timelines consume rendered Takes and Motion outputs directly. See [the editor model](docs/assembly-workspace.md).
