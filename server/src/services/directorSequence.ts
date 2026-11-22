@@ -84,7 +84,7 @@ export function directionNodeValue(node: VersionNode | undefined): string | unde
 
 export function markDirectionChanges(project: FilmProject, before: Record<string, string>) {
   for (const take of Object.values(project.nodes)) {
-    if ((take.stage !== 'footage' && take.stage !== 'motion') || !take.shotId || !project.nodes[take.shotId]) continue;
+    if ((take.stage !== 'footage' && take.stage !== 'motion_take') || !take.shotId || !project.nodes[take.shotId]) continue;
     const current = JSON.stringify(effectiveDirection(project, project.nodes[take.shotId]));
     if (before[take.shotId] !== undefined && before[take.shotId] !== current &&
         (take.artifacts.metadata?.comfyPromptId || take.type === 'source.motion')) {
@@ -144,7 +144,7 @@ export function activeCutLayers(project: FilmProject) {
 
 const columns: Record<string, number> = {
   ideation: 120, story: 520, script: 920, scene: 1320, storyboard: 1720,
-  shot: 2120, assets: 2120, previs: 2520, footage: 2920, motion: 2920, voice: 2920,
+  shot: 2120, assets: 2120, previs: 2520, footage: 2920, motion_take: 2920, motion: 3320, voice: 2920,
   vfx: 3320, assembly: 3720,
 };
 

@@ -1,3 +1,4 @@
+import { syncMotionUsage } from './motionAssembly.js';
 import { syncAssemblyUsage } from './assembly.js';
 import { importMotionSource, motionRoot } from './motionSources.js';
 import { variantFamily, variantRoot, variantLabel } from '../domain/variantFamilies.js';
@@ -42,6 +43,7 @@ export type ProductionStage =
   | 'story'
   | 'scene'
   | 'motion'
+  | 'motion_take'
   | 'previs'
   | 'ideation'    // 1. Premise, hooks, angles
   | 'taste'       // 2. STYLE.md, palette, lighting rules
@@ -498,6 +500,7 @@ export class ProjectService {
       if ((existing.revision || 0) !== (project.revision || 0)) {
         throw Object.assign(new Error('This project changed in another session. Reload before saving.'), { statusCode: 409 });
       }
+      syncMotionUsage(project);
       syncAssemblyUsage(project);
       const projectV3 = readProjectFormat(project);
 
@@ -658,7 +661,7 @@ export class ProjectService {
     }
     project.nodes[newNodeId] = newNode;
     // A version alternative inherits the parent's upstream dependencies, not a cyclic peer link.
-    if(project.edges) for(const edge of Object.values(project.edges).filter(edge=>edge.targetNodeId===parentNodeId)) {
+    if(project.edges) for(const edge of Object.values(project.edges).filter(edge=>edge.targetNodeId===parentNodeId && !edge.id.startsWith('motion_usage:'))) {
       const output=project.nodes[edge.sourceNodeId]?.outputPorts?.[edge.sourcePortId];
       const input=newNode.inputPorts?.[edge.targetPortId];
       if(output && input && output.type===input.type){const id=`edge_${nanoid(8)}`;project.edges[id]={...edge,id,targetNodeId:newNodeId};}

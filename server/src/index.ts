@@ -1,3 +1,4 @@
+import { motionSequenceSchema, motionSegments, setMotionSequence, motionIdentity } from './services/motionAssembly.js';
 import { defaultMotionComposition, motionCompositionSchema } from './domain/motionComposition.js';
 import { motionNode, motionRoot, motionDescription, importMotionSource, updateMotionSource, writeMotionSource } from './services/motionSources.js';
 import { currentMotionJob, motionPreviewUrl, cancelMotionJob, startMotionJob, prepareMotion, renderMotion, shutdownMotionRuntime } from './services/motionRuntime.js';
@@ -635,7 +636,7 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
     return reply.code(400).send({ success: false, error: 'Add a scene before planning a shot.' });
   }
   const expectedParents: Record<string, string[]> = {
-    story: ['ideation'], scene: ['script'], storyboard: ['scene'], previs: ['shot'], shot: ['scene', 'storyboard'], footage: ['shot'], motion: ['shot'], script: ['story'],
+    story: ['ideation'], scene: ['script'], storyboard: ['scene'], previs: ['shot'], shot: ['scene', 'storyboard'], footage: ['shot'], motion_take: ['shot'], script: ['story'],
   };
   const validParents = expectedParents[stage];
   if (validParents && (!owner || !validParents.includes(owner.stage))) {
@@ -643,12 +644,12 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
   }
   const newNode = {
     id: nodeId,
-    parentId: stage === 'assembly' ? null : nodeData.parentId || null,
-    sceneId: directionType || ['ideation', 'story', 'assets', 'assembly'].includes(stage) || (stage === 'script' && owner?.stage === 'story') ? undefined : sceneId,
-    shotId: owner?.stage === 'shot' ? owner.id : owner?.shotId,
+    parentId: ['assembly', 'motion'].includes(stage) ? null : nodeData.parentId || null,
+    sceneId: directionType || ['ideation', 'story', 'assets', 'assembly', 'motion'].includes(stage) || (stage === 'script' && owner?.stage === 'story') ? undefined : sceneId,
+    shotId: ['assembly', 'motion'].includes(stage) ? undefined : owner?.stage === 'shot' ? owner.id : owner?.shotId,
     stage,
     plannedDurationSec: stage === 'shot' ? scene?.targetDurationSec : owner?.plannedDurationSec,
-    ...(directionType ? { type: directionType } : stage === 'assembly' ? { type: 'editor.video' } : stage === 'motion' ? { type: 'source.motion' } : stage === 'previs' ? { type: 'previs.threejs' } : {}),
+    ...(directionType ? { type: directionType } : stage === 'assembly' ? { type: 'editor.video' } : stage === 'motion_take' ? { type: 'source.motion' } : stage === 'motion' ? { type: 'editor.motion' } : stage === 'previs' ? { type: 'previs.threejs' } : {}),
     ...getDefaultPortsForType(directionType ?? (stage === 'previs' ? 'previs.threejs' : stage)),
     versionLabel: nodeData.versionLabel || 'v1.0',
     title: nodeData.title || `New ${stage.charAt(0).toUpperCase() + stage.slice(1)}`,
@@ -661,16 +662,17 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
         (directionType === 'direction.mood' ? ['Calm & reflective', 'Tense & mysterious'] : ['Editorial 35mm', 'Cyber Noir'])
           .map(title => ({ title, description: '' }));
       return { metadata: { options, selected: options[0]?.title } };
-    })() : stage === 'motion' ? { metadata: { motion: defaultMotionComposition(owner?.plannedDurationSec ?? 5, project.fps, project.aspectRatio) } } : nodeData.artifacts || {},
+    })() : ['motion', 'motion_take'].includes(stage) ? { metadata: { motion: defaultMotionComposition(stage === 'motion_take' ? owner?.plannedDurationSec ?? 5 : 1, project.fps, project.aspectRatio), ...(stage === 'motion' ? { motionSequence: [] } : {}) } } : nodeData.artifacts || {},
     metadata: {
       createdAt: new Date().toISOString(),
-      status: stage === 'motion' ? 'ready' : 'idle',
+      status: ['motion', 'motion_take'].includes(stage) ? 'ready' : 'idle',
       ...nodeData.metadata,
     },
   };
 
   project.nodes[nodeId] = newNode as any;
   initializeVariantIdentity(project.nodes, nodeId);
+  if (stage === 'motion' && owner?.type === 'source.motion') setMotionSequence(project, project.nodes[nodeId], [{ id: nanoid(12), takeId: owner.id, trimStartSec: 0, durationSec: owner.artifacts.metadata!.motion.durationSec }]);
   if (stage === 'assembly') { project.workingCutSequence.cuts[nodeId] = { lanes: [], scenes: [], layers: [] }; project.activeWorkingCutId ??= nodeId; }
   if (stage === 'story' && !project.activeStoryId) project.activeStoryId = nodeId;
   if (stage === 'scene' && owner?.stage === 'script' && sceneId) {
@@ -928,6 +930,31 @@ server.post('/api/projects/:id/nodes/:nodeId/previs-layout', async (req, reply) 
   }
 });
 
+server.patch('/api/projects/:id/nodes/:nodeId/motion/sequence', async (req, reply) => {
+  const { id, nodeId } = req.params as { id: string; nodeId: string };
+  const input = z.object({ revision: z.number().int(), sequence: motionSequenceSchema }).strict().parse(req.body);
+  const { project } = await resolveProjectRoot(id);
+  if (!project) return reply.code(404).send({ error: 'Project not found.' });
+  if (input.revision !== project.revision) return reply.code(409).send({ error: 'Project changed. Reload before composing.' });
+  const node = motionNode(project, nodeId);
+  if (node.type !== 'editor.motion') return reply.code(400).send({ error: 'Arrange Motion Takes in a downstream Motion node.' });
+  setMotionSequence(project, node, input.sequence);
+  await ProjectService.saveProject(project, undefined, { historyLabel: 'Edited Motion sequence' });
+  return { project };
+});
+server.post('/api/projects/:id/nodes/:nodeId/use-in-motion', async (req, reply) => {
+  const { id, nodeId } = req.params as { id: string; nodeId: string };
+  const input = z.object({ revision: z.number().int(), motionId: z.string() }).strict().parse(req.body);
+  const { project } = await resolveProjectRoot(id);
+  if (!project) return reply.code(404).send({ error: 'Project not found.' });
+  if (input.revision !== project.revision) return reply.code(409).send({ error: 'Project changed. Reload before connecting.' });
+  const take = motionNode(project, nodeId), node = motionNode(project, input.motionId);
+  if (take.type !== 'source.motion' || node.type !== 'editor.motion') return reply.code(400).send({ error: 'Connect a Motion Take to Motion.' });
+  setMotionSequence(project, node, [...motionSequenceSchema.parse(node.artifacts.metadata?.motionSequence), { id: nanoid(12), takeId: take.id, trimStartSec: 0, durationSec: take.artifacts.metadata!.motion.durationSec }]);
+  await ProjectService.saveProject(project, undefined, { historyLabel: 'Added Motion Take to composition' });
+  return { project };
+});
+
 server.get('/api/projects/:id/nodes/:nodeId/motion', async req => {
   const { id, nodeId } = req.params as { id: string; nodeId: string };
   const { project } = await resolveProjectRoot(id);
@@ -965,6 +992,23 @@ server.post('/api/projects/:id/nodes/:nodeId/motion/export', async req => {
   const { project } = await resolveProjectRoot(id);
   if (!project) throw Object.assign(new Error('Project not found.'), { statusCode: 404 });
   const node = motionNode(project, nodeId), composition = motionCompositionSchema.parse(node.artifacts.metadata!.motion);
+  if (node.type === 'editor.motion') {
+    const segments = motionSegments(project, node), destination = containedPath(project.projectRoot, 'exports/motion/' + nanoid(10));
+    await fs.mkdir(destination, { recursive: true });
+    try {
+      const sources = [];
+      for (const takeId of new Set(segments.map(s => s.takeId))) {
+        const take = motionNode(project, takeId), config = motionCompositionSchema.parse(take.artifacts.metadata?.motion);
+        const relative = await importMotionSource(project, motionRoot(project, take), config);
+        const folder = 'takes/' + nanoid(10); await fs.mkdir(path.join(destination, 'takes'), { recursive: true });
+        await fs.rename(containedPath(project.projectRoot, relative), path.join(destination, folder));
+        sources.push({ id: takeId, title: take.title, shotId: take.shotId, sceneId: take.sceneId, folder, composition: config });
+      }
+      await fs.writeFile(path.join(destination, 'shotgraph-motion.json'), JSON.stringify({ composition, sequence: segments, sources }, null, 2));
+      await fs.writeFile(path.join(destination, 'README.md'), '# Motion composition source\n\nshotgraph-motion.json records the ordered, trimmed sequence and each source runtime. The takes/ folders contain the complete editable source snapshots, not rendered clips. Each web source exposes render(t); each Remotion source exports its configured component. Install each source project’s declared dependencies to edit or run it independently.\n');
+      return { folder: destination };
+    } catch (error) { await fs.rm(destination, { recursive: true, force: true }); throw error; }
+  }
   const relative = await importMotionSource(project, motionRoot(project, node), composition);
   const destination = containedPath(project.projectRoot, 'exports/motion/' + nanoid(10));
   await fs.mkdir(path.dirname(destination), { recursive: true });
@@ -978,7 +1022,10 @@ server.patch('/api/projects/:id/nodes/:nodeId/motion', async (req, reply) => {
   const { project } = await resolveProjectRoot(id);
   if (!project) return reply.code(404).send({ error: 'Project not found.' });
   if (input.revision !== project.revision) return reply.code(409).send({ error: 'Project changed. Reload before saving.' });
-  updateMotionSource(motionNode(project, nodeId), input.composition);
+  const node = motionNode(project, nodeId);
+  if (node.type === 'editor.motion' && input.composition.runtime !== 'web') return reply.code(400).send({ error: 'Motion output combines its Takes through the composition runtime.' });
+  updateMotionSource(node, input.composition);
+  if (node.type === 'editor.motion') setMotionSequence(project, node, motionSequenceSchema.parse(node.artifacts.metadata?.motionSequence));
   await ProjectService.saveProject(project, undefined, { historyLabel: 'Edited Motion composition settings' });
   return { project };
 });
@@ -988,7 +1035,9 @@ server.post('/api/projects/:id/nodes/:nodeId/motion/import', async (req, reply) 
   const { project } = await resolveProjectRoot(id);
   if (!project) return reply.code(404).send({ error: 'Project not found.' });
   if (input.revision !== project.revision) return reply.code(409).send({ error: 'Project changed. Reload before importing.' });
-  const node = motionNode(project, nodeId), root = await importMotionSource(project, input.sourcePath, input.composition);
+  const node = motionNode(project, nodeId);
+  if (node.type !== 'source.motion') return reply.code(400).send({ error: 'Import source on a Motion Take.' });
+  const root = await importMotionSource(project, input.sourcePath, input.composition);
   updateMotionSource(node, input.composition, root);
   await ProjectService.saveProject(project, undefined, { historyLabel: 'Imported Motion source project' });
   return { project };
@@ -1001,7 +1050,9 @@ server.post('/api/projects/:id/nodes/:nodeId/motion/:action', async (req, reply)
   if (!project) return reply.code(404).send({ error: 'Project not found.' });
   if (input.revision !== project.revision) return reply.code(409).send({ error: 'Project changed. Reload before continuing.' });
   const node = motionNode(project, nodeId);
+  if (action === 'generate' && node.type !== 'source.motion') return reply.code(400).send({ error: 'Generate Motion Takes from a Shot. Add them to Motion to compose the result.' });
   if (action === 'generate' && !languageEngine.safeParse(node.modelEngine).success) return reply.code(400).send({ error: 'Choose a language model for this Motion node.' });
+  const inputIdentity = motionIdentity(project, node);
   const job = startMotionJob(project, nodeId, action as 'prepare' | 'render' | 'generate', async (job, signal) => {
     if (action === 'prepare') { await prepareMotion(project, nodeId, job, signal, input.install); return; }
     if (action === 'render') { await renderMotion(project, nodeId, job, signal); return; }
@@ -1016,7 +1067,7 @@ server.post('/api/projects/:id/nodes/:nodeId/motion/:action', async (req, reply)
       node.modelEngine, { cwd: project.projectRoot, model: node.modelName || undefined, signal }));
     signal.throwIfAborted();
     const fresh = await ProjectService.loadProject(project.projectRoot);
-    if (fresh.revision !== project.revision) throw new Error('The plan changed during generation. Generate again with the latest plan.');
+    if (motionIdentity(fresh, motionNode(fresh, nodeId)) !== inputIdentity) throw new Error('The plan or source changed during generation. Generate again with the latest plan.');
     const target = motionNode(fresh, nodeId), root = await writeMotionSource(fresh, result.files, result.composition);
     updateMotionSource(target, result.composition, root);
     await ProjectService.saveProject(fresh, undefined, { historyLabel: 'Generated Motion composition from Shot' });
@@ -1035,7 +1086,16 @@ server.post('/api/projects/:id/nodes/:nodeId/use-in-video', async (req, reply) =
   if (!project) return reply.code(404).send({ error: 'Project not found.' });
   if (revision !== project.revision) return reply.code(409).send({ error: 'Project changed. Reload before connecting.' });
   const source = project.nodes[nodeId], cut = project.workingCutSequence.cuts[videoId], shot = project.nodes[source?.shotId ?? ''];
-  if (!cut || !source?.artifacts.mediaUrl || !['footage', 'motion'].includes(source.stage) || shot?.stage !== 'shot' || !shot.sceneId)
+  if (cut && source?.type === 'editor.motion' && source.artifacts.mediaUrl) {
+    const segments = z.array(z.object({ shotId: z.string(), sceneId: z.string(), startSec: z.number().nonnegative(), durationSec: z.number().positive() })).parse(source.artifacts.metadata?.renderedMotionSegments);
+    for (const segment of segments) {
+      let scene = cut.scenes.find(item => item.sceneId === segment.sceneId);
+      if (!scene) { scene = { sceneId: segment.sceneId, shots: [] }; cut.scenes.push(scene); }
+      scene.shots.push({ placementId: nanoid(12), shotId: segment.shotId, videoTakeId: source.id, trimStartSec: segment.startSec, durationSec: segment.durationSec });
+    }
+    await ProjectService.saveProject(project); return { project };
+  }
+  if (!cut || !source?.artifacts.mediaUrl || !['footage', 'motion_take'].includes(source.stage) || shot?.stage !== 'shot' || !shot.sceneId)
     return reply.code(422).send({ error: 'Connect a rendered Take or Motion output to a Video.' });
   let scene = cut.scenes.find(item => item.sceneId === shot.sceneId);
   if (!scene) { scene = { sceneId: shot.sceneId, shots: [] }; cut.scenes.push(scene); }

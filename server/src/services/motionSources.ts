@@ -1,3 +1,4 @@
+import { motionSegments } from './motionAssembly.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
@@ -8,9 +9,13 @@ const excluded = new Set(['node_modules', '.git', '.studio', '.next', '.cache', 
 function allowed(name: string) { return !excluded.has(name) && !['.npmrc', '.pypirc'].includes(name) && !name.startsWith('.env') && !name.endsWith('.pem') && !name.endsWith('.key'); }
 export function motionNode(project: FilmProject, id: string) {
   const node = project.nodes[id];
+  if (node?.type === 'editor.motion') {
+    if (node.stage !== 'motion' || node.parentId !== null || node.sceneId || node.shotId) throw new Error('Motion must be an independent composition node.');
+    return node;
+  }
   if (node?.type !== 'source.motion') throw Object.assign(new Error('Motion node not found.'), { statusCode: 404 });
   const shot = project.nodes[node.shotId ?? ''];
-  if (shot?.stage !== 'shot' || node.parentId !== shot.id || node.sceneId !== shot.sceneId) throw Object.assign(new Error('Motion must belong to its planned Shot.'), { statusCode: 422 });
+  if (node.stage !== 'motion_take' || shot?.stage !== 'shot' || node.parentId !== shot.id || node.sceneId !== shot.sceneId) throw Object.assign(new Error('Motion Take must belong to its planned Shot.'), { statusCode: 422 });
   return node;
 }
 export function motionRoot(project: FilmProject, node: VersionNode) {
@@ -64,6 +69,7 @@ export async function writeMotionSource(project: FilmProject, files: Record<stri
 }
 export async function motionDescription(project: FilmProject, node: VersionNode) {
   const composition = motionCompositionSchema.parse(node.artifacts.metadata?.motion);
+  if (node.type === 'editor.motion') { const segments = motionSegments(project, node); return { composition, files: [], segments, beats: segments.map(s => ({ name: project.nodes[s.takeId].title, time: s.startSec })) }; }
   if (!node.artifacts.metadata?.motionSourceRoot) return { composition, files: [], beats: [] };
   const root = motionRoot(project, node), files = await sourceFiles(root), beats: { name: string; time: number }[] = [];
   try {

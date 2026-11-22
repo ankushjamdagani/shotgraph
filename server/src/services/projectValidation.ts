@@ -1,3 +1,4 @@
+import { motionSegments } from './motionAssembly.js';
 import { motionNode } from './motionSources.js';
 import { motionCompositionSchema } from '../domain/motionComposition.js';
 import { workingCutSequenceSchema, validateWorkingCutSequence } from './workingCutSequence.js';
@@ -12,12 +13,12 @@ export const projectSchema = z.object({
     targetDurationSec: z.number().positive(), aspectRatio: z.enum(['9:16', '16:9', '1:1', '2.39:1']),
     scenes: z.array(productionSceneSchema),
     activeScriptId: z.string().optional(),
-    schemaVersion: z.literal(3), edges: record, workingCutSequence: workingCutSequenceSchema, nodes: z.record(z.object({ id: z.string(), title: z.string(), stage: z.enum(['ideation', 'taste', 'story', 'script', 'scene', 'storyboard', 'shot', 'previs', 'motion', 'footage', 'assets', 'voice', 'vfx', 'assembly']), parentId: z.string().nullable().optional(), artifacts: record, metadata: z.object({ createdAt: z.string(), status: z.enum(['idle', 'generating', 'ready', 'error']) }).passthrough() }).passthrough()),
+    schemaVersion: z.literal(3), edges: record, workingCutSequence: workingCutSequenceSchema, nodes: z.record(z.object({ id: z.string(), title: z.string(), stage: z.enum(['ideation', 'taste', 'story', 'script', 'scene', 'storyboard', 'shot', 'previs', 'motion', 'motion_take', 'footage', 'assets', 'voice', 'vfx', 'assembly']), parentId: z.string().nullable().optional(), artifacts: record, metadata: z.object({ createdAt: z.string(), status: z.enum(['idle', 'generating', 'ready', 'error']) }).passthrough() }).passthrough()),
 }).passthrough();
 export function validateProject(project: FilmProject) {
     projectSchema.parse(project);
     validateDirectorSequence(project);
-    for (const node of Object.values(project.nodes)) if (node.type === 'source.motion') { motionNode(project, node.id); motionCompositionSchema.parse(node.artifacts.metadata?.motion); }
+    for (const node of Object.values(project.nodes)) if (node.type === 'source.motion' || node.type === 'editor.motion') { motionNode(project, node.id); motionCompositionSchema.parse(node.artifacts.metadata?.motion); if (node.type === 'editor.motion') motionSegments(project, node); }
     const error = (message: string) => { throw Object.assign(new Error(message), { statusCode: 400 }); };
     const ideas = Object.values(project.nodes).filter(n => n.stage === 'ideation');
     if (ideas.length > 1) error('A project has one Idea. Edit the existing Idea.');

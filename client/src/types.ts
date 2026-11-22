@@ -23,6 +23,7 @@ export type ProductionStage =
   | 'story'
   | 'scene'
   | 'motion'
+  | 'motion_take'
   | 'previs'
   | 'ideation'    // 1. Premise, hooks, angles
   | 'taste'       // 2. STYLE.md, palette, lighting rules

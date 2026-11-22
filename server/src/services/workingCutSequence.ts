@@ -28,7 +28,7 @@ export interface WorkingCutIssue {
 }
 
 function isVideoTake(node: VersionNode | undefined): node is VersionNode {
-  return Boolean(node && (node.stage === 'footage' || node.type === 'source.motion'));
+  return Boolean(node && (node.stage === 'footage' || node.type === 'source.motion' || node.type === 'editor.motion'));
 }
 
 export function validateWorkingCutSequence(project: FilmProject, sequence: WorkingCutSequence): WorkingCutIssue[] {
@@ -92,7 +92,8 @@ export function validateWorkingCutSequence(project: FilmProject, sequence: Worki
     if (!takeId) return;
     const take = project.nodes[takeId];
     const compatible = isVideoTake(take) && !!take?.artifacts.mediaUrl;
-    if (!take || !compatible || take.shotId !== placement.shotId || take.sceneId !== context.sceneId) {
+    const plannedSource = take?.type === 'editor.motion' ? take.artifacts.metadata?.renderedMotionSegments?.some((s: any) => s.shotId === placement.shotId && s.sceneId === context.sceneId) : take?.shotId === placement.shotId && take?.sceneId === context.sceneId;
+    if (!take || !compatible || !plannedSource) {
       issues.push({ ...context, nodeId: takeId, message: 'Select a ' + kind + ' Take owned by this Shot.' });
       return;
     }

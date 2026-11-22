@@ -1,3 +1,4 @@
+import { setMotionSequence } from './motionAssembly.js';
 import { syncAssemblyUsage } from './assembly.js';
 import type { FilmProject, SceneShot } from './projectService.js';
 import {
@@ -119,6 +120,12 @@ export function activateNodeVariant(
       placementId,
       ...(layers ? { layers } : {}),
     });
+  } else if (node.type === 'source.motion' && project.nodes[options.consumerId ?? '']?.type === 'editor.motion') {
+    const consumer = project.nodes[options.consumerId!];
+    const sequence = consumer.artifacts.metadata!.motionSequence;
+    const matching = sequence.filter((p: any) => ids.has(p.takeId) && (!options.placementId || p.id === options.placementId));
+    if (matching.length !== 1) fail('Choose a Motion placement before selecting its Take Variant.');
+    setMotionSequence(project, consumer, sequence.map((p: any) => p.id === matching[0].id ? { ...p, takeId: node.id, trimStartSec: 0, durationSec: Math.min(p.durationSec, node.artifacts.metadata!.motion.durationSec) } : p));
   } else if ((node.stage === 'footage' || node.type === 'source.motion')) {
     const placements = (cut?.scenes ?? [])
       .flatMap((s) => s.shots ?? [])

@@ -14,3 +14,9 @@ export function defaultMotionComposition(durationSec = 5, fps = 30, aspectRatio 
   return { runtime: 'web', entry: 'index.html', exportName: 'default', compositionId: 'Main', durationSec, fps, width, height, parameters: {} };
 }
 export interface MotionJob { id: string; nodeId: string; action: 'prepare' | 'render' | 'generate'; status: 'running' | 'complete' | 'failed' | 'cancelled'; progress: number; message: string; error?: string; previewUrl?: string; }
+
+export const motionSequenceSchema = z.array(z.object({
+  id: z.string().min(1), takeId: z.string().min(1),
+  trimStartSec: z.number().finite().nonnegative(), durationSec: z.number().finite().positive(),
+}).strict()).max(500);
+export type MotionPlacement = z.infer<typeof motionSequenceSchema>[number];

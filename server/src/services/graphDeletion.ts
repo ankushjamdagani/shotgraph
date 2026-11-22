@@ -1,3 +1,4 @@
+import { setMotionSequence } from './motionAssembly.js';
 import { posix } from 'node:path';
 import { realpath } from 'node:fs/promises';
 import type { FilmProject, VersionNode } from './projectService.js';
@@ -45,6 +46,7 @@ export function previewGraphDeletion(project: FilmProject, roots: readonly strin
       scene.shots.some(shot => removed.has(shot.shotId) || removed.has(shot.videoTakeId ?? '') ||
         shot.layers?.some(layer => removed.has(layer.nodeId)))))
     .map(([id]) => project.nodes[id]?.title ?? id);
+  cuts.push(...nodes.filter(n => n.type === 'editor.motion' && (removed.has(n.id) || n.artifacts.metadata?.motionSequence?.some((p: any) => removed.has(p.takeId)))).map(n => n.title));
   return {
     nodes: nodes.filter(node => removed.has(node.id)).map(({ id, title }) => ({ id, title })),
     sceneIds: [...sceneIds], cuts, eligible, retained,
@@ -74,6 +76,7 @@ export function applyGraphDeletion(project: FilmProject, impact: ReturnType<type
     }
     node.versionOfId = clean(node.versionOfId);
   }
+  for (const node of Object.values(project.nodes)) if (node.type === 'editor.motion') setMotionSequence(project, node, node.artifacts.metadata!.motionSequence.filter((p: any) => !removed.has(p.takeId)));
   project.edges = Object.fromEntries(Object.entries(project.edges ?? {}).filter(([, edge]) => !removed.has(edge.sourceNodeId) && !removed.has(edge.targetNodeId)));
 }
 
