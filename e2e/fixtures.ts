@@ -18,7 +18,14 @@ export const test = base.extend<{
     project: async ({ request, scratch }, use) => {
         const response = await request.post('/api/projects/create', { data: { name: 'Regression film', path: scratch, emptyDAG: false } });
         expect(response.ok()).toBeTruthy();
-        const { project } = await response.json();
+        let { project } = await response.json();
+        // Tests explicitly create a Video; production project creation does not.
+        const video = await request.post(`/api/projects/${project.id}/nodes`, { data: { stage: 'assembly', title: 'Video' } });
+        ({ project } = await video.json());
+        const videoId = project.activeWorkingCutId;
+        const updated = await request.patch(`/api/projects/${project.id}/working-cuts/${videoId}`, { data: { revision: project.revision, activate: true, cut: { lanes: [], layers: [], scenes: project.scenes.map((s: any) => ({ sceneId: s.id, shots: [] })) } } });
+        expect(updated.ok(), await updated.text()).toBeTruthy();
+        ({ project } = await updated.json());
         await use(project);
         await request.post(`/api/projects/${project.id}/remove`, { data: { moveToTrash: false } });
     },

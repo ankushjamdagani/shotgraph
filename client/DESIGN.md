@@ -143,10 +143,17 @@ Preview and Timeline are independent right/bottom docks, defaulting to preview r
 
 Shot selection has no form inspector. Reorder shots within a scene by dragging or hover/focus arrows; reorder scene groups by dragging their labels. Alt+Left/Right provides keyboard reordering. Trim through edge handles or one-frame arrow adjustments. Take selection, split-at-playhead and placement removal are available on each shot. Layer bodies move content; edge handles trim it; compact item controls own typography, transforms and mixing. Timing overruns have visible warnings and block delivery.
 
-The application uses real Working Cuts and graph source nodes. Editor/Assembly workspace retains explicit sample prototypes in both themes. Development can restore the legacy dock with `?assembly=legacy`. See `docs/assembly-workspace.md` for data ownership, saving and delivery behavior.
+The application uses independent Video nodes for clip assembly and Shot-owned Motion nodes for whole code compositions. Editor/Assembly workspace and Editor/Motion composition provide examples in both themes. See `docs/assembly-workspace.md` for data ownership, saving and delivery behavior.
 
 ## Node variants
 
 A project has one editable Idea. Alternatives use a stable variant family identity and separate A/B/C labels, while saved revisions remain history. Story treatments from project creation are one family. Top/bottom handles and dashed vertical links identify alternatives; left/right handles retain production dependencies. Only the selected alternative receives the visible upstream ownership connection. Each branch keeps its descendants.
 
 Create variant keeps the existing selection. Choose variant or Use this variant switches the relevant branch, cut, placement, or consuming reference. Multiple placements and shared references require a target choice. Scene switches replace a slot and restore its shot sequence on return; shot switches preserve placement identity and attached layers while restoring variant-specific take and trim choices. Node duplication is unavailable. Graph/Variant families documents both themes.
+
+
+## Video and Motion editing
+
+Video retains the preview and timeline docks for clip assembly, mixing and delivery. Motion opens a whole-composition inspector beside the stable graph: isolated preview, transport, timing and runtime settings, source files and inherited planning. It has no native object/keyframe manager. Remotion and web/Three.js scenes remain complete source projects. Rendered output stays on the same Motion node and feeds Video directly.
+
+Variants share the existing wording and behavior: creation keeps selection, choosing one is explicit. Settings and source edits use the save coordinator; preview transport is local state. Errors and job progress remain inline, cancellation preserves previous output, and stale renders remain available for review.

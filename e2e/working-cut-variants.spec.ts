@@ -1,10 +1,9 @@
 import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { BoxGeometry, Mesh, MeshBasicMaterial, Scene } from 'three';
 import { expect, test } from './fixtures';
 
-test('keeps alternate Working Cuts independent across playback and reload', async ({ request, page, scratch }, info) => {
+test('keeps alternate Videos independent across playback and reload', async ({ request, page, scratch }, info) => {
   page.setDefaultTimeout(9000);
   const created = await request.post('/api/projects/create', { data: {
     name: 'Cut variant QA', path: scratch, emptyDAG: false, ideaPrompt: 'A courier waits on an empty platform.',
@@ -34,18 +33,14 @@ test('keeps alternate Working Cuts independent across playback and reload', asyn
     const imported = await request.post(base + '/nodes/' + take.id + '/media?filename=platform.mp4&start=0&duration=5',
       { headers: { 'Content-Type': 'application/octet-stream' }, data: await readFile(rawVideo) });
     expect(imported.ok(), await imported.text()).toBeTruthy();
-    const scene3D = new Scene();
-    scene3D.add(new Mesh(new BoxGeometry(), new MeshBasicMaterial({ color: 'gold' })));
-    const stored3D = await request.post(base + '/nodes/' + shot.id + '/three-takes', { data: {
-      scene: scene3D.toJSON(), durationSec: 5,
-      camera: [{ timeSec: 0, position: [2, 2, 5], target: [0, 0, 0], fov: 45 }],
-    } });
-    expect(stored3D.ok(), await stored3D.text()).toBeTruthy();
-    const take3D = (await stored3D.json()).node;
+    const videoNode = await node('assembly', '', 'Original Video');
+    const beforeVideo = await snapshot();
+    const membership = await request.patch(base + '/working-cuts/' + videoNode.id, { data: { revision: beforeVideo.revision, activate: true, cut: { scenes: [{ sceneId: scene.sceneId, shots: [] }], layers: [] } } });
+    expect(membership.ok(), await membership.text()).toBeTruthy();
     const initial = await snapshot();
     const originalId = initial.activeSinkNodeId;
     const saved = await request.patch(base + '/scenes/' + scene.sceneId + '/shots', { data: {
-      revision: initial.revision, shots: [{ shotId: shot.id, trimStartSec: 0, durationSec: 3, videoTakeId: take.id, threeDTakeId: take3D.id }],
+      revision: initial.revision, shots: [{ shotId: shot.id, trimStartSec: 0, durationSec: 3, videoTakeId: take.id }],
     } });
     expect(saved.ok()).toBeTruthy();
     const before = await snapshot();
@@ -58,14 +53,14 @@ test('keeps alternate Working Cuts independent across playback and reload', asyn
     expect(withVariant.activeWorkingCutId).toBe(originalId);
     const changed = await request.patch(base + '/scenes/' + scene.sceneId + '/shots', { data: {
       cutId: variantId, revision: withVariant.revision,
-      shots: [{ shotId: shot.id, trimStartSec: 1, durationSec: 2, threeDTakeId: take3D.id }],
+      shots: [{ shotId: shot.id, trimStartSec: 1, durationSec: 2 }],
     } });
     expect(changed.ok(), await changed.text()).toBeTruthy();
     const complete = await snapshot();
     expect(complete.workingCutSequence.cuts[originalId].scenes[0].shots[0].durationSec).toBe(3);
     expect(complete.workingCutSequence.cuts[variantId].scenes[0].shots[0]).toMatchObject({ trimStartSec: 1, durationSec: 2 });
     await page.goto('/?projectId=' + project.id);
-    const cut = page.getByRole('combobox', { name: 'Active Working Cut' });
+    const cut = page.getByRole('combobox', { name: 'Active Video' });
     await cut.click();
     await page.getByRole('option', { name: 'Festival Cut' }).click();
     await expect(cut).toContainText('Festival Cut');
@@ -117,12 +112,6 @@ test('keeps alternate Working Cuts independent across playback and reload', asyn
     const delivery = await request.post('/api/export/davinci', { data: { projectId: project.id } });
     expect(delivery.status()).toBe(422);
     expect((await delivery.json()).error).toContain('Platform wide');
-    const threeExport = await request.post('/api/export/threejs', { data: { projectId: project.id } });
-    expect(threeExport.ok(), await threeExport.text()).toBeTruthy();
-    const { folder } = await threeExport.json();
-    const sequence = JSON.parse(await readFile(join(folder, 'sequence.json'), 'utf8'));
-    expect(sequence.shots[0]).toMatchObject({ durationSec: 2, trimStartSec: 1 });
-
     const destination = await node('scene', script.id, 'Rooftop');
     const destinationShot = await node('shot', destination.id, 'Rooftop take owner');
     const beforeReuse = await snapshot();

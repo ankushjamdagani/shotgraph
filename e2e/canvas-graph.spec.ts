@@ -66,12 +66,7 @@ test.describe('Spatial Director Canvas & Composable DAG', () => {
     await expect.poll(async () => (await note.boundingBox())!.x).toBeGreaterThan(noteBefore.x + 50);
     await expect.poll(notePosition).not.toEqual(originalPosition);
 
-    // 6. Assert Blender and DaVinci export buttons are present in dock
-    const davinciBtn = page.getByRole('button', { name: /Export DaVinci/i }).first();
-    await expect(davinciBtn).toBeVisible();
-
-    const blenderBtn = page.getByRole('button', { name: /Blender/i }).first();
-    await expect(blenderBtn).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Review delivery', exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Projects', exact: true }).click();
     await expect(page).toHaveURL(url => !url.searchParams.has('projectId'));
   });
@@ -111,7 +106,7 @@ test('creates a Script from the Story edge, configures its engine and drags the 
     await page.getByRole('button', { name: 'Find node', exact: true }).click();
     const find = page.getByRole('textbox', { name: 'Find node' });
     await find.fill('New Screenplay Beat');
-    await expect(page.locator('.react-flow__node.graph-search-match')).toHaveCount(2);
+    await expect(page.locator('.react-flow__node.graph-search-match')).toHaveCount(1);
     await expect(page.getByRole('button', { name: 'New Screenplay Beat', exact: true })).toHaveCount(0);
     await find.press('Enter');
     await find.press('Escape');
@@ -148,7 +143,8 @@ test('creates a Script from the Story edge, configures its engine and drags the 
     await expect(card.getByRole('combobox', { name: 'Model' })).toHaveValue('codex-cli');
     await expect(card).toBeVisible();
     await page.getByRole('button', { name: /Fit canvas to screen/i }).click();
-    await expect(page.locator('.react-flow__node').filter({ hasText: 'Working cut' }).first()).toBeInViewport();
+    await expect(card).toBeInViewport();
+    await expect(page.locator('[data-node-stage="assembly"]')).toHaveCount(0);
     await page.screenshot({ path: info.outputPath('canvas-controls.png'), animations: 'disabled' });
     await page.getByRole('button', { name: 'Reset zoom to 100%' }).click();
     await expect.poll(() => page.locator('.react-flow__viewport').evaluate(element =>
@@ -176,9 +172,8 @@ test('creates a Script from the Story edge, configures its engine and drags the 
     await page.getByRole('menuitem', { name: 'Add shot' }).click();
     const shotCard = page.locator('[data-node-stage="shot"]');
     await expect(shotCard).toBeVisible();
-    const shotAt = (await shotCard.boundingBox())!;
-    expect(Math.abs(shotAt.x - (sceneAt.x + sceneAt.width + 56))).toBeLessThan(2);
-    expect(Math.abs(shotAt.y - sceneAt.y)).toBeLessThan(2);
+    await expect.poll(async () => { const [child, owner] = await Promise.all([shotCard.boundingBox(), sceneCard.boundingBox()]); const zoom = await page.locator('.react-flow__viewport').evaluate(el => new DOMMatrixReadOnly(getComputedStyle(el).transform).a); return Math.abs(child!.x - (owner!.x + owner!.width + 56 * zoom)); }).toBeLessThan(2);
+    await expect.poll(async () => { const [child, owner] = await Promise.all([shotCard.boundingBox(), sceneCard.boundingBox()]); return Math.abs(child!.y - owner!.y); }).toBeLessThan(2);
     await page.screenshot({ path: info.outputPath('child-adjacent.png'), animations: 'disabled' });
     const current = await (await request.get(base)).json();
     const shot = Object.values(current.nodes as Record<string, { id: string; stage: string }>).find(node => node.stage === 'shot')!;
@@ -203,10 +198,8 @@ test('creates a Script from the Story edge, configures its engine and drags the 
     const inspector = page.getByRole('region', { name: 'Selected node inspector' });
     await inspector.getByRole('button', { name: 'Generate 3D layout' }).click();
     await expect(inspector.getByText('Review the layout', { exact: false })).toBeVisible();
-    const takeSaved = page.waitForResponse(response => response.url().endsWith('/three-takes') && response.ok());
-    await inspector.getByRole('button', { name: 'Save as editable 3D take' }).click();
-    const { node } = await (await takeSaved).json();
-    expect(JSON.stringify(node.artifacts.metadata.three.scene)).toContain('Station desk');
+    await expect(inspector.getByRole('button', { name: 'Save as 3D animation' })).toHaveCount(0);
+    expect(Object.values((await (await request.get(base)).json()).nodes).filter((node: any) => node.type === 'source.motion')).toHaveLength(0);
     await page.locator('.react-flow__pane').click({ position: { x: 300, y: 52 } });
     await expect(inspector).toHaveCount(0);
     await expect(page.locator('.graph-card-selected')).toHaveCount(0);
