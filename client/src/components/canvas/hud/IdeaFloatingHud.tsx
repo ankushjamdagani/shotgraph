@@ -2,7 +2,7 @@ import { useHudDraft } from '../graph/HudDraftContext';
 import { apiFetch } from '../../../services/api';
 import React, { useState } from 'react';
 import { VersionNode, FilmProject } from '../../../types.js';
-import { Lightbulb, Copy, Check, X, Sparkles } from 'lucide-react';
+import { Lightbulb, Copy, Check, X } from 'lucide-react';
 
 interface IdeaFloatingHudProps {
   node: VersionNode;
@@ -49,7 +49,7 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
     }
     return false;
   };
-  useHudDraft((promptText !== (node.prompt || '') || thesisText !== (node.artifacts?.textContent || '')), handleSaveIdea);
+  useHudDraft((promptText !== (node.prompt || '') || thesisText !== (node.artifacts?.textContent || '')), handleSaveIdea, { signature: JSON.stringify({ promptText, thesisText }) });
 
   const handleCopy = () => {
     navigator.clipboard.writeText(`Idea Premise:\n${promptText}\n\nThesis:\n${thesisText}`);
@@ -148,13 +148,7 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
           <span>{copied ? 'Copied' : 'Copy Premise'}</span>
         </button>
 
-        <button
-          onClick={handleSaveIdea}
-          className="px-4 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-black font-bold text-xs font-mono flex items-center gap-1.5 shadow-md transition"
-        >
-          {isSaved ? <Check className="w-3.5 h-3.5" /> : <Sparkles className="w-3.5 h-3.5 fill-black" />}
-          <span>{isSaved ? 'Saved to Project' : 'Commit Idea ⚡'}</span>
-        </button>
+        <span className="text-xs text-text-muted">{isSaved ? 'Saved to project' : 'Changes save automatically'}</span>
       </div>
     </div>
   );

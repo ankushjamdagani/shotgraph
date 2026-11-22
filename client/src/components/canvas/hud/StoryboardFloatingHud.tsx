@@ -37,7 +37,7 @@ export function StoryboardFloatingHud({ node, project, onUpdateProject, onClose 
     }
     return false;
   };
-  useHudDraft(JSON.stringify(panels) !== JSON.stringify(node.storyboardPanels ?? []), save);
+  useHudDraft(JSON.stringify(panels) !== JSON.stringify(node.storyboardPanels ?? []), save, { signature: JSON.stringify(panels) });
   return <section className="space-y-4 p-4 text-text-primary">
     <header className="flex items-center justify-between">
       <h2 className="font-semibold">{node.title}</h2>
@@ -56,7 +56,7 @@ export function StoryboardFloatingHud({ node, project, onUpdateProject, onClose 
     </fieldset>)}
     <div className="flex gap-2">
       <Button variant="quiet" disabled={saving} onClick={() => setPanels((items) => [...items, { id: crypto.randomUUID(), beat: '', notes: '' }])}>Add panel</Button>
-      <Button disabled={saving} onClick={() => void save().catch(() => {})}>{saving ? 'Saving…' : 'Save storyboard'}</Button>
+      <span className="text-xs text-text-muted">{saving ? 'Saving…' : 'Changes save automatically'}</span>
     </div>
   </section>;
 }

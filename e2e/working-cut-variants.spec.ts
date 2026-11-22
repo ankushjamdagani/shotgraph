@@ -84,11 +84,11 @@ test('opts a project in and keeps alternate Working Cuts independent across play
     await sceneCard.getByRole('button', { name: 'Configure', exact: true }).click();
     const inspector = page.getByRole('region', { name: 'Selected node inspector' });
     await expect(inspector.getByText('Festival Cut', { exact: true })).toBeVisible();
-    await inspector.getByLabel('Cut duration (s)').fill('2.25');
+    await inspector.getByLabel('Cut duration (s)').fill('0');
     await page.locator('.react-flow__pane').click({ position: { x: 250, y: 65 } });
     const closeReview = page.getByRole('dialog', { name: 'Save editor changes?' });
     await closeReview.getByRole('button', { name: 'Stay', exact: true }).click();
-    await expect(inspector.getByLabel('Cut duration (s)')).toHaveValue('2.25');
+    await expect(inspector.getByLabel('Cut duration (s)')).toHaveValue('0');
     await page.locator('.react-flow__pane').click({ position: { x: 250, y: 65 } });
     await closeReview.getByRole('button', { name: 'Discard', exact: true }).click();
     await expect(inspector).toHaveCount(0);

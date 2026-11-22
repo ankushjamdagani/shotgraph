@@ -1,65 +1,91 @@
 import { toast } from './toastService';
+import { projectSaveState } from './projectSaveState';
 const revisions = new Map<string, number>();
+export function projectRevision(projectId: string) { return revisions.get(projectId) ?? 0; }
 let tokenPromise: Promise<string> | null = null;
 export function sessionToken(): Promise<string> {
     return tokenPromise ||= fetch('/api/session').then(async (response) => {
-        if (!response.ok)
-            throw new Error('Studio service is unavailable');
+        if (!response.ok) throw new Error('Studio service is unavailable');
         return (await response.json()).token;
     }).catch(error => { tokenPromise = null; throw error; });
 }
 export type ApiRequestInit = RequestInit & { errorToast?: boolean };
+export class ApiError extends Error {
+    constructor(message: string, readonly status: number) { super(message); }
+}
 
-/** Same-origin transport with a per-server session token for mutations. */
+/** Long-running jobs stay outside the authoring write queue. */
+function isAuthoringWrite(url: string, method: string) {
+    if (['GET', 'HEAD'].includes(method)) return false;
+    if (/^\/api\/tree\/(branch|active-cut)$/.test(url)) return true;
+    if (!/^\/api\/projects\/[^/]+(?:\/|$)/.test(url)) return false;
+    return !/\/(duplicate|remove|render-overlay|synthesize-[^/]+|previs-layout|workflows)(?:\/|$)/.test(url)
+        && (!/\/comfy\/jobs(?:\/|$)/.test(url) || /\/attach$/.test(url));
+}
+
+/** Same-origin transport. Ordinary writes execute in order against acknowledged revisions. */
 export async function apiFetch(input: string, init: ApiRequestInit = {}): Promise<Response> {
     const { errorToast = true, ...requestInit } = init;
     const url = input.replace(/^https?:\/\/(localhost|127\.0\.0\.1):3030/, '');
-    const headers = new Headers(init.headers);
-    if (init.method && !['GET', 'HEAD'].includes(init.method.toUpperCase()))
-        headers.set('x-studio-token', await sessionToken());
+    const method = (init.method ?? 'GET').toUpperCase();
+    const mutation = !['GET', 'HEAD'].includes(method);
     let projectId = url.match(/\/api\/projects\/([^/?]+)/)?.[1];
-    if (init.body && typeof init.body === 'string') {
-        try {
-            projectId ||= JSON.parse(init.body).projectId;
-        }
-        catch { }
+    let body: any;
+    if (typeof init.body === 'string') {
+        try { body = JSON.parse(init.body); projectId ||= body.projectId; } catch { /* Non-JSON bodies are unchanged. */ }
     }
-    if (projectId && revisions.has(projectId) && init.method)
-        headers.set('x-project-revision', String(revisions.get(projectId)));
-    const response = await fetch(url, { ...requestInit, headers });
-    if (response.status === 401)
-        tokenPromise = null;
-    if (!response.ok) {
-        const data = await response.json().catch(() => ({}));
-        if (init.method) {
-            if (errorToast) toast.error(data.error || 'Changes could not be saved');
-            if (projectId) {
-                const current = await fetch(`/api/projects/${projectId}`).then(r => r.ok ? r.json() : null).catch(() => null);
-                if (current?.id) {
-                    revisions.set(current.id, current.revision || 0);
-                    window.dispatchEvent(new CustomEvent('studio:project-saved', { detail: current }));
+    const tracked = Boolean(projectId && isAuthoringWrite(url, method));
+    const state = tracked ? projectSaveState(projectId!) : undefined;
+    const enqueuedRevision = projectId ? revisions.get(projectId) : undefined;
+    const send = async () => {
+        let sentRevision: string | null = null;
+        let sentBody = requestInit.body;
+        try {
+            if (state?.getSnapshot().status === 'conflict') throw new ApiError('Project changed elsewhere. Review the latest project before saving.', 409);
+            const headers = new Headers(init.headers);
+            if (mutation) headers.set('x-studio-token', await sessionToken());
+            const revision = projectId ? revisions.get(projectId) : undefined;
+            if (mutation && revision !== undefined && !headers.has('x-project-revision')) headers.set('x-project-revision', String(revision));
+            sentRevision = headers.get('x-project-revision');
+            // Rebase only the revision of a request queued behind our own writes.
+            const requestBody = tracked && !new Headers(init.headers).has('x-project-revision') && body && body.revision === enqueuedRevision && revision !== undefined
+                ? JSON.stringify({ ...body, revision }) : requestInit.body;
+            sentBody = requestBody;
+            const response = await fetch(url, { ...requestInit, body: requestBody, headers });
+            if (response.status === 401) tokenPromise = null;
+            const data = response.headers.get('content-type')?.includes('application/json')
+                ? await response.clone().json().catch(() => null) : null;
+            if (!response.ok || data?.success === false) {
+                const message = data?.error || `Request failed (${response.status})`;
+                throw new ApiError(message, response.status);
+            }
+            const project = data?.project || (data?.id && data?.nodes ? data : null);
+            if (project) {
+                revisions.set(project.id, Math.max(revisions.get(project.id) ?? 0, project.revision ?? 0));
+                if (state) state.acknowledge();
+                if (mutation && typeof window !== 'undefined') {
+                    window.dispatchEvent(new CustomEvent('studio:project-saved', { detail: project }));
                 }
             }
+            return response;
+        } catch (error) {
+            const message = error instanceof Error ? error.message : 'Changes could not be saved';
+            if (state) {
+                const retry = (method === 'PATCH' || /^\/api\/projects\/[^/]+\/save$/.test(url)) && sentRevision !== null && !(error instanceof ApiError && error.status === 409)
+                    ? async () => {
+                        const headers = new Headers(init.headers);
+                        headers.set('x-project-revision', sentRevision!);
+                        await apiFetch(input, { ...init, headers, body: sentBody, errorToast: false });
+                    } : undefined;
+                state.fail(message, error instanceof ApiError && error.status === 409, retry);
+            }
+            if (mutation && errorToast) toast.error(message);
+            // Never replace project state with a fresh GET after failure: drafts still belong to the user.
+            throw error;
         }
-        throw new Error(data.error || `Request failed (${response.status})`);
-    }
-    if (response.headers.get('content-type')?.includes('application/json')) {
-        const data = await response.clone().json().catch(() => null);
-        const project = data?.project || (data?.id && data?.nodes ? data : null);
-        if (project)
-            revisions.set(project.id, project.revision || 0);
-    }
-    if (init.method && !['GET', 'HEAD'].includes(init.method.toUpperCase()) && response.headers.get('content-type')?.includes('application/json')) {
-        const result = await response.clone().json().catch(() => null);
-        if (result?.project)
-            window.dispatchEvent(new CustomEvent('studio:project-saved', { detail: result.project }));
-    }
-    return response;
+    };
+    return state ? state.enqueue(send) : send();
 }
 export async function apiJson<T = any>(url: string, init?: ApiRequestInit): Promise<T> {
-    const response = await apiFetch(url, init);
-    const data = await response.json();
-    if (!response.ok || data.success === false)
-        throw new Error(data.error || `Request failed (${response.status})`);
-    return data;
+    return (await apiFetch(url, init)).json();
 }

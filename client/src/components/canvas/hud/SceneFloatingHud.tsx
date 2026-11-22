@@ -68,7 +68,6 @@ export function SceneFloatingHud({ scene, project, onUpdateProject, onClose, pen
       if (response.ok && result.project) {
         onUpdateProject(result.project);
         setSavedShots(JSON.stringify(shots));
-        toast.success('Scene updated');
         return true;
       }
     } finally {
@@ -77,7 +76,7 @@ export function SceneFloatingHud({ scene, project, onUpdateProject, onClose, pen
     return false;
   };
 
-  const guardedByCanvas = useHudDraft(JSON.stringify(shots) !== savedShots, save);
+  const guardedByCanvas = useHudDraft(JSON.stringify(shots) !== savedShots, save, { signature: JSON.stringify(shots), valid: (!cutId || Boolean(placement)) && shots.every(shot => Number.isFinite(shot.durationSec) && shot.durationSec > 0 && Number.isFinite(shot.trimStartSec) && shot.trimStartSec >= 0) });
 
   return <section className="space-y-4 p-4 text-text-primary">
     <header className="flex items-center justify-between gap-3">
@@ -145,8 +144,6 @@ export function SceneFloatingHud({ scene, project, onUpdateProject, onClose, pen
         </div>
       </fieldset>
     ))}
-    <Button disabled={saving || (cutId ? !placement : !shots.length) || shots.some((shot) => shot.durationSec <= 0 || shot.trimStartSec < 0)} onClick={() => void save().catch(() => {})}>
-      {saving ? 'Saving…' : 'Save scene'}
-    </Button>
+    <p className="text-xs text-text-muted">{saving ? 'Saving…' : 'Changes save automatically'}</p>
   </section>;
 }

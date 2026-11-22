@@ -1,11 +1,12 @@
+import { Button } from '../ui/button';
+import { useHudDraft } from '../canvas/graph/HudDraftContext';
 import { AIProvidersPanel } from '../settings/AIProvidersDialog';
 import { useDialog } from '../common/useDialog';
 import { apiFetch } from '../../services/api';
 import React, { useState } from 'react';
 import { FilmProject } from '../../types.js';
 import { StudioTheme } from '../ui-ux/ThemeCustomizer.js';
-import { X, Sliders, Type, Save, Sparkles, ShieldAlert, Plus, Trash2 } from 'lucide-react';
-import { toast } from '../../services/toastService.js';
+import { X, Sliders, Type, Sparkles, ShieldAlert, Plus, Trash2 } from 'lucide-react';
 
 interface ProjectSettingsModalProps {
   isOpen: boolean;
@@ -48,8 +49,13 @@ export const ProjectSettingsModal: React.FC<ProjectSettingsModalProps> = ({
   const [newConstraint, setNewConstraint] = useState('');
 
   const dialogRef = useDialog(isOpen, onClose);
-  if (!isOpen) return null;
 
+  const values = { name, aspectRatio, targetDurationSec: Number(targetDurationSec), fps: Number(fps), styleMarkdown,
+    basePresetId, accentColor, cutPacing, constraints };
+  const signature = JSON.stringify(values);
+  const [savedSignature, setSavedSignature] = useState(signature);
+  const valid = Boolean(name.trim()) && Number.isFinite(Number(targetDurationSec)) && Number(targetDurationSec) > 0
+    && Number(targetDurationSec) <= 86400 && [24, 25, 29.97, 30, 60].includes(Number(fps));
   const handleSaveGeneral = async () => {
     setIsSaving(true);
     try {
@@ -86,20 +92,23 @@ export const ProjectSettingsModal: React.FC<ProjectSettingsModalProps> = ({
       });
 
       const data = await res.json().catch(() => ({}));
-      if (res.ok) {
-        onUpdateProject(data.project || updatedProject);
-        toast.success('Project settings saved successfully');
-        onClose();
+      if (res.ok && data.project) {
+        onUpdateProject(data.project);
+        setSavedSignature(signature);
+        return true;
       } else {
         throw new Error(data.error || 'Settings could not be saved. Your edits are still here.');
       }
     } catch (err: any) {
       console.error('Error saving project settings:', err);
-      toast.error('Failed to save project settings');
+      return false;
     } finally {
       setIsSaving(false);
     }
+    return false;
   };
+  useHudDraft(isOpen && signature !== savedSignature, handleSaveGeneral, { signature, valid });
+  if (!isOpen) return null;
 
   return (
     <div ref={dialogRef} aria-label="Project Settings"
@@ -179,9 +188,12 @@ export const ProjectSettingsModal: React.FC<ProjectSettingsModalProps> = ({
             <div className="space-y-4">
               {/* Project Name */}
               <div className="space-y-1.5">
-                <label className="text-xs font-bold text-text-muted uppercase font-mono">Project Name</label>
+                <label className="text-xs font-bold text-text-muted uppercase font-mono" htmlFor="project-settings-name">Project Name</label>
                 <input
+                  id="project-settings-name"
                   type="text"
+                  required
+                  aria-invalid={!name.trim() || undefined}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   className="w-full px-3 py-2 bg-card border border-subtle rounded text-xs text-text-primary focus:outline-none focus:border-accent-primary transition"
@@ -219,13 +231,16 @@ export const ProjectSettingsModal: React.FC<ProjectSettingsModalProps> = ({
               {/* Target Duration & FPS Grid */}
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-text-muted uppercase font-mono">
+                  <label htmlFor="project-settings-duration" className="text-xs font-bold text-text-muted uppercase font-mono">
                     Target Duration (Seconds)
                   </label>
                   <input
                     type="number"
-                    min={3}
-                    max={600}
+                    id="project-settings-duration"
+                    min={0.01}
+                    max={86400}
+                    step="any"
+                    aria-invalid={(!Number.isFinite(Number(targetDurationSec)) || Number(targetDurationSec) <= 0) || undefined}
                     value={targetDurationSec}
                     onChange={(e) => setTargetDurationSec(Number(e.target.value))}
                     className="w-full px-3 py-2 bg-card border border-subtle rounded text-xs text-text-primary font-mono focus:outline-none focus:border-accent-primary transition"
@@ -427,26 +442,9 @@ export const ProjectSettingsModal: React.FC<ProjectSettingsModalProps> = ({
         </div>
 
         {/* Footer */}
-        {activeTab !== 'providers' && <div className="flex items-center justify-between px-6 py-4 border-t border-subtle bg-card/60">
-          <div className="text-[11px] font-mono text-text-muted">
-            Theme changes apply immediately. Click Save to persist general specs.
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={onClose}
-              className="px-4 py-2 rounded text-xs font-semibold text-text-muted hover:text-text-primary transition"
-            >
-              Cancel
-            </button>
-            <button
-              onClick={handleSaveGeneral}
-              disabled={isSaving}
-              className="px-4 py-2 rounded bg-accent-primary hover:opacity-90 text-app font-bold text-xs flex items-center gap-1.5 shadow-lg transition"
-            >
-              <Save className="w-3.5 h-3.5" />
-              <span>{isSaving ? 'Saving...' : 'Save Settings'}</span>
-            </button>
-          </div>
+        {activeTab !== 'providers' && <div className="flex items-center justify-between gap-4 border-t border-subtle bg-card/60 px-6 py-4">
+          <p className="text-xs text-text-muted">{isSaving ? 'Saving…' : 'Project changes save automatically. Invalid fields stay open for correction.'}</p>
+          <Button variant="secondary" borderTone="subtle" onClick={onClose}>Close</Button>
         </div>}
       </div>
     </div>

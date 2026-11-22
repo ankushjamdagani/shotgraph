@@ -2,7 +2,6 @@ import { useHudDraft } from '../graph/HudDraftContext';
 import { useState } from 'react';
 import type { FilmProject, VersionNode } from '../../../types';
 import { apiFetch } from '../../../services/api';
-import { Button } from '../../ui/button';
 import { Input, Textarea } from '../../ui/input';
 
 export function DirectionPanel({ node, project, onUpdateProject }: {
@@ -27,7 +26,7 @@ export function DirectionPanel({ node, project, onUpdateProject }: {
       setSaving(false);
     }
   };
-  useHudDraft(JSON.stringify(direction) !== JSON.stringify(node.direction ?? {}), save);
+  useHudDraft(JSON.stringify(Object.fromEntries(Object.entries(direction).filter(([, value]) => value?.trim()))) !== JSON.stringify(node.direction ?? {}), save, { signature: JSON.stringify(direction) });
   return <details className="space-y-2 border-t border-subtle p-4 text-text-primary">
     <summary className="cursor-pointer text-sm font-medium">{node.stage === 'script' ? 'Branch direction' : 'Direction overrides'}</summary>
     <label className="block text-xs">Mood<Input maxLength={500} value={direction.mood ?? ''} placeholder="Inherit mood"
@@ -36,6 +35,6 @@ export function DirectionPanel({ node, project, onUpdateProject }: {
       onChange={(event) => setDirection({ ...direction, look: event.target.value })} /></label>
     <label className="block text-xs">Notes<Textarea maxLength={2000} value={direction.notes ?? ''} placeholder="Inherit notes"
       onChange={(event) => setDirection({ ...direction, notes: event.target.value })} /></label>
-    <Button variant="quiet" disabled={saving} onClick={() => void save().catch(() => {})}>{saving ? 'Saving…' : 'Save direction'}</Button>
+    <p className="text-xs text-text-muted">{saving ? 'Saving…' : 'Changes save automatically'}</p>
   </details>;
 }

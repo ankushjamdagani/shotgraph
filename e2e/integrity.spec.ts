@@ -29,7 +29,7 @@ test('settings trap focus, close with Escape, and persist model commands', async
     await settings.click();
     const dialog = page.getByRole('dialog', { name: 'Project Settings' });
     await expect(dialog).toBeVisible();
-    await dialog.getByRole('button', { name: 'Save Settings' }).focus();
+    await dialog.getByRole('button', { name: 'Close', exact: true }).focus();
     await page.keyboard.press('Tab');
     expect(await dialog.evaluate(el => el.contains(document.activeElement))).toBe(true);
     await page.keyboard.press('Escape');

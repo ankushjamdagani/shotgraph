@@ -1,3 +1,4 @@
+import { useHudDraft } from '../canvas/graph/HudDraftContext';
 import { apiFetch } from '../../services/api';
 import React, { useState, useRef, useEffect } from 'react';
 import {
@@ -19,6 +20,7 @@ import { toast } from '../../services/toastService.js';
 
 interface ProjectNameMenuProps {
   project: FilmProject;
+  onSaveProject: () => void;
   onUpdateProject: (updated: FilmProject) => void;
   onSelectProject: (newProject: FilmProject) => void;
   onOpenProjectSettings: () => void;
@@ -30,6 +32,7 @@ interface ProjectNameMenuProps {
 
 export const ProjectNameMenu: React.FC<ProjectNameMenuProps> = ({
   project,
+  onSaveProject,
   onUpdateProject,
   onSelectProject,
   onOpenProjectSettings,
@@ -62,7 +65,7 @@ export const ProjectNameMenu: React.FC<ProjectNameMenuProps> = ({
 
   // Sync draft when project.name changes
   useEffect(() => {
-    setNameDraft(project.name);
+    if (!isRenaming) setNameDraft(project.name);
   }, [project.name]);
 
   // Focus input when renaming
@@ -78,7 +81,6 @@ export const ProjectNameMenu: React.FC<ProjectNameMenuProps> = ({
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         setIsOpen(false);
         setIsSubmenuOpen(false);
-        setIsRenaming(false);
       }
     };
     if (isOpen) {
@@ -120,10 +122,8 @@ export const ProjectNameMenu: React.FC<ProjectNameMenuProps> = ({
 
   const handleCommitRename = async () => {
     const trimmed = nameDraft.trim();
-    if (!trimmed || trimmed === project.name) {
-      setIsRenaming(false);
-      return;
-    }
+    if (!trimmed) return false;
+    if (trimmed === project.name) { setIsRenaming(false); return true; }
     try {
       const res = await apiFetch(`/api/projects/${project.id}`, {
         method: 'PATCH',
@@ -134,36 +134,24 @@ export const ProjectNameMenu: React.FC<ProjectNameMenuProps> = ({
       if (data.success && data.project) {
         onUpdateProject(data.project);
         toast.success(`Project renamed to "${trimmed}"`);
-      } else {
-        onUpdateProject({ ...project, name: trimmed });
       }
-    } catch {
-      onUpdateProject({ ...project, name: trimmed });
-    } finally {
       setIsRenaming(false);
+      return true;
+    } catch {
+      // Keep the entered title available for correction and retry.
+      return false;
     }
   };
+  useHudDraft(isRenaming && nameDraft !== project.name, handleCommitRename, { valid: Boolean(nameDraft.trim()) });
 
   const handleDuplicate = async () => {
     setIsOpen(false);
     toast.info('Duplicating project...');
     try {
-      const copyName = `${project.name} (Copy)`;
-      const copyPath = `${project.projectRoot}_copy_${Date.now().toString(36)}`;
-      const res = await apiFetch('/api/projects/create', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: copyName,
-          path: copyPath,
-          aspectRatio: project.aspectRatio,
-          targetDurationSec: project.targetDurationSec,
-          emptyDAG: false,
-        }),
-      });
+      const res = await apiFetch(`/api/projects/${project.id}/duplicate`, { method: 'POST' });
       const data = await res.json();
       if (data.success && data.project) {
-        toast.success(`Created duplicate: "${copyName}"`);
+        toast.success(`Created duplicate: "${data.project.name}"`);
         onSelectProject(data.project);
       } else {
         toast.error('Failed to duplicate project');
@@ -196,6 +184,9 @@ export const ProjectNameMenu: React.FC<ProjectNameMenuProps> = ({
           <Folder className="w-3.5 h-3.5 text-amber-400/90 shrink-0" />
           <input
             ref={renameInputRef}
+            aria-label="Project name"
+            required
+            aria-invalid={!nameDraft.trim() || undefined}
             type="text"
             value={nameDraft}
             onChange={(e) => setNameDraft(e.target.value)}
@@ -236,6 +227,10 @@ export const ProjectNameMenu: React.FC<ProjectNameMenuProps> = ({
       {/* DaVinci Resolve / macOS Style Dropdown Menu */}
       {isOpen && (
         <div data-testid="project-title-menu" className="absolute left-0 mt-1 w-full bg-surface/95 backdrop-blur-xl border border-subtle rounded-md shadow-2xl p-1 z-50 space-y-0.5 animate-in fade-in zoom-in-95 duration-100 ring-1 ring-subtle">
+          <button type="button" onClick={() => { setIsOpen(false); onSaveProject(); }}
+            className="flex w-full items-center gap-2 rounded px-3 py-2 text-left text-xs text-text-primary hover:bg-hover">
+            Save project
+          </button>
           {/* Header Info Banner */}
           <div className="px-3 py-1.5 border-b border-subtle bg-card/40 rounded-t-sm">
             <div className="flex items-center justify-between gap-2">

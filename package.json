@@ -23,14 +23,15 @@
     "dev": "npm --workspace=server run dev & npm --workspace=client run dev",
     "build": "npm --workspace=server run build && npm --workspace=client run build",
     "check": "npm --workspace=server run check && npm --workspace=client run check",
-    "test": "npm --workspace=server test",
+    "test": "npm --workspace=server test && npm run test:client",
     "test:e2e": "playwright test",
     "ast-grep": "ast-grep",
     "repomix": "repomix",
     "rtk": "rtk",
     "graphify": "graphify",
     "storybook": "npm --workspace=client run storybook",
-    "build-storybook": "npm --workspace=client run build-storybook"
+    "build-storybook": "npm --workspace=client run build-storybook",
+    "test:client": "vitest run --config client/vitest.config.ts"
   },
   "devDependencies": {
     "@ast-grep/cli": "^0.51.2",

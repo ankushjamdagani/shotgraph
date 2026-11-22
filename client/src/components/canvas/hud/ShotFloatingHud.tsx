@@ -1,5 +1,4 @@
 import { useHudDraft } from '../graph/HudDraftContext';
-import { Button } from '../../ui/button';
 import { apiFetch } from '../../../services/api';
 import React, { useState } from 'react';
 import { VersionNode, FilmProject } from '../../../types.js';
@@ -47,7 +46,7 @@ export const ShotFloatingHud: React.FC<ShotFloatingHudProps> = ({
       return true;
     } finally { setSavingPlan(false); }
   };
-  useHudDraft(dirty, savePlan);
+  useHudDraft(dirty, savePlan, { signature: JSON.stringify({ plannedDuration, overrides }), valid: Number.isFinite(plannedDuration) && plannedDuration > 0 });
 
   const srefUrl = project.masterStyleAnchorAssetUrl || 'assets/subjects/anya/three_quarter.png';
   const richSynthesizedPrompt = `Cinematic video: ${node.prompt}, ${lens} lens at ${aperture}, camera: ${cameraMove.toLowerCase()}, warm morning dawn lighting, organic 16mm grain texture, editorial color palette #F5EFEB and #C2412D, motion: 3, duration: ${plannedDuration}s, aspect: ${project.aspectRatio}, resolution: 4k --sref ${srefUrl} --sw 100`;
@@ -83,7 +82,7 @@ export const ShotFloatingHud: React.FC<ShotFloatingHudProps> = ({
           className="ml-2 w-20 rounded-md border border-control bg-card p-1"
           onChange={(event) => setPlannedDuration(event.currentTarget.valueAsNumber || 0)} />
       </label>
-      <Button size="sm" loading={savingPlan} disabled={!dirty || plannedDuration <= 0} onClick={() => void savePlan().catch(() => {})}>Save shot plan</Button>
+      <p className="text-xs text-text-muted">{plannedDuration <= 0 ? 'Enter a duration greater than zero.' : savingPlan ? 'Saving…' : 'Changes save automatically'}</p>
       {/* Header */}
       <div className="flex items-center justify-between border-b border-subtle pb-2">
         <div className="flex items-center gap-1.5">

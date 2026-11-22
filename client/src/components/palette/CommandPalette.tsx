@@ -6,6 +6,7 @@ import { Film, Sliders, GitBranch, Cpu, ShieldAlert, Sparkles, Settings } from '
 interface CommandPaletteProps {
   isOpen: boolean;
   onClose: () => void;
+  onSaveProject?: () => void;
   onOpenProjectSettings?: () => void;
   onOpenTasteMixer: () => void;
   onOpenDaVinciExport: () => void;
@@ -17,6 +18,7 @@ interface CommandPaletteProps {
 export const CommandPalette: React.FC<CommandPaletteProps> = ({
   isOpen,
   onClose,
+  onSaveProject,
   onOpenProjectSettings,
   onOpenTasteMixer,
   onOpenDaVinciExport,
@@ -56,6 +58,10 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             </Command.Empty>
 
             <Command.Group heading="Studio Actions" className="text-[10px] font-bold text-text-muted px-2 py-1 font-mono uppercase">
+              {onSaveProject && <Command.Item onSelect={() => { onSaveProject(); onClose(); }}
+                className="flex cursor-pointer items-center gap-2 rounded-lg p-2 text-text-primary hover:bg-card">
+                Save project
+              </Command.Item>}
               {onOpenProjectSettings && (
                 <Command.Item
                   onSelect={() => {

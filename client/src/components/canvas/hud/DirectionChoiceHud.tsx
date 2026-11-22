@@ -36,7 +36,7 @@ export function DirectionChoiceHud({ node, project, onUpdateProject, onClose }: 
       setBusy(false);
     }
   };
-  useHudDraft(selected !== (node.artifacts.metadata?.selected ?? '') || notes !== (node.direction?.notes ?? ''), save);
+  useHudDraft(selected !== (node.artifacts.metadata?.selected ?? '') || notes !== (node.direction?.notes ?? ''), save, { signature: JSON.stringify({ selected, notes }) });
   return <section className="space-y-3 p-4">
     <header className="flex items-start justify-between gap-2"><div>
       <h2 className="font-semibold">{node.title}</h2>
@@ -56,6 +56,6 @@ export function DirectionChoiceHud({ node, project, onUpdateProject, onClose }: 
       <Textarea value={notes} onChange={event => setNotes(event.target.value)} />
     </label>
     {scripts.length > 0 && <p className="text-xs text-text-muted">Used by {scripts.map(edge => project.nodes[edge.targetNodeId]?.title).filter(Boolean).join(', ')}</p>}
-    <Button loading={busy} onClick={() => void save()}>Save {kind.toLowerCase()}</Button>
+    <p className="text-xs text-text-muted">{busy ? 'Saving…' : 'Changes save automatically'}</p>
   </section>;
 }

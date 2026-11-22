@@ -1,3 +1,6 @@
+import { ProjectSaveControls } from './components/ui/project-save-controls';
+import { ProjectEditingContext, useProjectSaveState } from './services/projectEditing';
+import { projectSaveState } from './services/projectSaveState';
 import type { TimelineRequest } from './components/canvas/workingCuts';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from './components/ui/dialog';
 import { Button } from './components/ui/button';
@@ -5,7 +8,7 @@ import { AIProvidersDialog } from './components/settings/AIProvidersDialog';
 import { useDialog } from './components/common/useDialog';
 import { ProjectReview } from './components/project/ProjectReview';
 import { toast } from './services/toastService';
-import { apiFetch, sessionToken } from './services/api';
+import { apiFetch, sessionToken, projectRevision } from './services/api';
 import { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import { FilmProject, AgentPresence } from './types.js';
 import {
@@ -53,6 +56,29 @@ import {
 
 function App() {
   const [project, setProject] = useState<FilmProject | null>(null);
+  const projectRef = useRef(project);
+  projectRef.current = project;
+  const editor = projectSaveState(project?.id ?? '');
+  const saveState = useProjectSaveState(project?.id ?? '');
+  const navigationBypass = useRef(false);
+  const [reviewLatest, setReviewLatest] = useState(false);
+  const [blockedNavigation, setBlockedNavigation] = useState<(() => void) | null>(null);
+  const saveProject = useCallback(async () => {
+    const current = projectRef.current;
+    if (!current) return false;
+    return projectSaveState(current.id).save(async () => {
+      await apiFetch(`/api/projects/${current.id}/save`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, errorToast: false,
+        body: JSON.stringify({ revision: projectRevision(current.id) }),
+      });
+    });
+  }, []);
+  const requestNavigation = useCallback(async (proceed: () => void) => {
+    const current = projectRef.current;
+    if (navigationBypass.current || !current || !projectSaveState(current.id).hasUnsavedChanges()) { proceed(); return; }
+    if (await saveProject() && !projectSaveState(current.id).hasUnsavedChanges()) proceed();
+    else setBlockedNavigation(() => proceed);
+  }, [saveProject]);
   const [isLoadingProject, setIsLoadingProject] = useState<boolean>(false);
   const loadSequence = useRef(0);
   const [canvasHistoryHost, setCanvasHistoryHost] = useState<HTMLDivElement | null>(null);
@@ -63,7 +89,6 @@ function App() {
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
 
   // Modals
-  const [returnToProjects, setReturnToProjects] = useState(false);
   const [isNewProjectOpen, setIsNewProjectOpen] = useState(() => isCreateProjectRoute());
   const [aiProvidersOpen, setAIProvidersOpen] = useState(false);
   const openAIProviders = () => setAIProvidersOpen(true);
@@ -111,6 +136,23 @@ function App() {
       localStorage.setItem('studio_theme', theme);
     } catch {}
   }, [theme]);
+
+  useEffect(() => {
+    const beforeUnload = (event: BeforeUnloadEvent) => {
+      if (!projectRef.current || !projectSaveState(projectRef.current.id).hasUnsavedChanges()) return;
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    const saveKey = (event: KeyboardEvent) => {
+      if (projectRef.current && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's' && !event.altKey) {
+        event.preventDefault();
+        void saveProject();
+      }
+    };
+    window.addEventListener('beforeunload', beforeUnload);
+    window.addEventListener('keydown', saveKey);
+    return () => { window.removeEventListener('beforeunload', beforeUnload); window.removeEventListener('keydown', saveKey); };
+  }, [saveProject]);
 
   // Load project by ID (only when requested via query param or user selection)
   const loadProjectById = useCallback(async (projectId: string) => {
@@ -161,43 +203,40 @@ function App() {
   // Support browser Back/Forward navigation
   useEffect(() => {
     const handlePopState = () => {
-      const urlParams = new URLSearchParams(window.location.search);
-      const pid = urlParams.get('projectId');
-      if (isCreateProjectRoute()) {
-        setIsNewProjectOpen(true);
-      } else {
-        setIsNewProjectOpen(false);
-        if (pid) {
-          loadProjectById(pid);
-        } else {
-          ++loadSequence.current;
-          setSelectedNodeId(null);
-          setProject(null);
+      const requested = window.location.pathname + window.location.search;
+      const current = projectRef.current;
+      if (current) window.history.replaceState({}, '', `/?projectId=${encodeURIComponent(current.id)}`);
+      void requestNavigation(() => {
+        window.history.replaceState({}, '', requested);
+        const pid = new URLSearchParams(window.location.search).get('projectId');
+        if (isCreateProjectRoute()) setIsNewProjectOpen(true);
+        else {
+          setIsNewProjectOpen(false);
+          if (pid) void loadProjectById(pid);
+          else { ++loadSequence.current; setSelectedNodeId(null); setProject(null); }
         }
-      }
+      });
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
-  }, [loadProjectById]);
+  }, [loadProjectById, requestNavigation]);
 
   // Custom route change events (e.g. from studio navigation)
   useEffect(() => {
     const handleRouteChange = (e: Event) => {
       const detail = (e as CustomEvent).detail;
-      if (detail?.route === 'create') {
-        setIsNewProjectOpen(true);
-      } else if (detail?.route === 'hub') {
-        setIsNewProjectOpen(false);
-        setProject(null);
-        setSelectedNodeId(null);
-      } else if (detail?.route === 'editor' && detail?.projectId) {
-        setIsNewProjectOpen(false);
-        loadProjectById(detail.projectId);
-      }
+      void requestNavigation(() => {
+        if (detail?.route === 'create') setIsNewProjectOpen(true);
+        else if (detail?.route === 'hub') {
+          setIsNewProjectOpen(false); setProject(null); setSelectedNodeId(null);
+        } else if (detail?.route === 'editor' && detail?.projectId) {
+          setIsNewProjectOpen(false); void loadProjectById(detail.projectId);
+        }
+      });
     };
     window.addEventListener('studio:route-change', handleRouteChange);
     return () => window.removeEventListener('studio:route-change', handleRouteChange);
-  }, [loadProjectById]);
+  }, [loadProjectById, requestNavigation]);
 
   // Global Keyboard Shortcuts (Cmd+N for New Project, Cmd+O for Project Hub, Cmd+K for Command Palette, Cmd+, for Settings, Cmd+E for DaVinci Export)
   useEffect(() => {
@@ -205,12 +244,11 @@ function App() {
       if (e.defaultPrevented || document.querySelector('[aria-modal=true]')) return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'n') {
         e.preventDefault();
-        navigateToCreateProject();
-        setIsNewProjectOpen(true);
+        void requestNavigation(() => { navigateToCreateProject(); setIsNewProjectOpen(true); });
       }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'o') {
         e.preventDefault();
-        if (project?.id) setReturnToProjects(true);
+        if (project?.id) void requestNavigation(handleExitToProjects);
       }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
@@ -218,7 +256,7 @@ function App() {
       }
       if ((e.metaKey || e.ctrlKey) && e.key === ',') {
         e.preventDefault();
-        setIsProjectSettingsOpen((prev) => !prev);
+        setIsProjectSettingsOpen(true);
       }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'e') {
         e.preventDefault();
@@ -227,7 +265,7 @@ function App() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [project?.id]);
+  }, [project?.id, requestNavigation]);
 
   // Connect to Scoped AG-UI WebSocket
   useEffect(() => {
@@ -275,15 +313,19 @@ function App() {
   const updateProject = (updated: FilmProject) => setProject(prev => prev?.id === updated.id && (prev?.revision||0) > (updated.revision||0) ? prev : updated);
 
   const handleSelectProject = (newProject: FilmProject) => {
+    void requestNavigation(() => {
     ++loadSequence.current;
+    projectRef.current = newProject;
     setProject(newProject);
     const firstNode = Object.keys(newProject.nodes)[0] || null;
     setSelectedNodeId(firstNode);
     setIsNewProjectOpen(false);
     navigateToProject(newProject.id);
+    });
   };
 
   const handleExitToProjects = () => {
+    projectRef.current = null;
     ++loadSequence.current;
     setSelectedNodeId(null);
     setProject(null);
@@ -423,6 +465,7 @@ function App() {
       : scene.targetDurationSec), 0)
     : project.targetDurationSec;
   return (
+    <ProjectEditingContext.Provider value={editor}>
     <div className={`flex flex-col h-screen w-screen bg-app text-text-primary overflow-hidden theme-${theme}`}>
 
       {/* Top Studio Navbar */}
@@ -430,7 +473,7 @@ function App() {
         <div className="flex items-center gap-3">
           {/* Logo & Return to Projects Page button */}
           <button
-            onClick={() => setReturnToProjects(true)}
+            onClick={() => void requestNavigation(handleExitToProjects)}
             className="flex items-center gap-2 px-2 py-1 -ml-1 rounded hover:bg-card/70 transition group active:scale-[0.98]"
             title="Shotgraph — Return to Projects (⌘O)"
           >
@@ -446,7 +489,7 @@ function App() {
 
           {/* All Projects Hub Link */}
           <button
-            onClick={() => setReturnToProjects(true)}
+            onClick={() => void requestNavigation(handleExitToProjects)}
             className="flex items-center gap-1.5 px-2.5 h-7 rounded text-xs font-medium text-text-muted hover:text-text-primary hover:bg-card border border-transparent hover:border-subtle transition active:scale-[0.98]"
             title="Go to Projects (⌘O)"
           >
@@ -459,13 +502,13 @@ function App() {
             project={project}
             onUpdateProject={updateProject}
             onSelectProject={(newProj) => handleSelectProject(newProj)}
+            onSaveProject={() => { void saveProject(); }}
             onOpenProjectSettings={() => setIsProjectSettingsOpen(true)}
             onOpenDaVinciExport={() => setIsDaVinciExportOpen(true)}
-            onOpenProjectsHub={() => setReturnToProjects(true)}
+            onOpenProjectsHub={() => void requestNavigation(handleExitToProjects)}
             onDeleteProject={() => setIsDeleteModalOpen(true)}
             onOpenNewProject={() => {
-              navigateToCreateProject();
-              setIsNewProjectOpen(true);
+              void requestNavigation(() => { navigateToCreateProject(); setIsNewProjectOpen(true); });
             }}
           />
         </div>
@@ -475,6 +518,9 @@ function App() {
           {/* Theme Icon-Toggle: Light (Paper) & Dark (Film Lab) */}
           <ThemeToggle currentTheme={theme} onThemeChange={setTheme} className="w-7 h-7" />
 
+          <ProjectSaveControls state={saveState} projectRoot={project.projectRoot}
+            onSave={() => { void saveProject(); }}
+            onReviewLatest={() => setReviewLatest(true)} />
           <div ref={setCanvasHistoryHost} />
           {connection !== 'Connected' && <span role="status" className="text-xs text-text-muted">{connection === 'Reconnecting' ? 'Reconnecting live updates…' : connection}</span>}
 
@@ -602,7 +648,7 @@ function App() {
         {isProjectSettingsOpen && (
           <ProjectSettingsModal
             isOpen={isProjectSettingsOpen}
-            onClose={() => setIsProjectSettingsOpen(false)}
+            onClose={() => { void requestNavigation(() => setIsProjectSettingsOpen(false)); }}
             project={project}
             onUpdateProject={updateProject}
             currentTheme={theme}
@@ -661,6 +707,7 @@ function App() {
 
       {/* Command Palette */}
       <CommandPalette
+        onSaveProject={() => { void saveProject(); }}
         isOpen={isCmdPaletteOpen}
         onClose={() => setIsCmdPaletteOpen(false)}
         onOpenProjectSettings={() => setIsProjectSettingsOpen(true)}
@@ -677,13 +724,29 @@ function App() {
         onToggleSafeAreas={() => setSafeAreas(prev=>!prev)}
       />
 
-      <Dialog open={returnToProjects} onOpenChange={setReturnToProjects}>
+      <Dialog open={Boolean(blockedNavigation)} onOpenChange={open => { if (!open) setBlockedNavigation(null); }}>
         <DialogContent>
-          <DialogTitle>Return to Projects?</DialogTitle>
-          <DialogDescription>Saved project changes will be here when you return. Unsaved editor changes will be discarded.</DialogDescription>
-          <div className="mt-4 flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setReturnToProjects(false)}>Stay</Button>
-            <Button onClick={() => { setReturnToProjects(false); handleExitToProjects(); }}>Go to Projects</Button>
+          <DialogTitle>Unsaved project changes</DialogTitle>
+          <DialogDescription>Some changes could not be saved. Return to the editor to fix them, or discard unsaved changes and leave. Changes already saved remain in the project.</DialogDescription>
+          <div className="mt-4 flex flex-wrap justify-end gap-2">
+            <Button variant="secondary" onClick={() => setBlockedNavigation(null)}>Return to editor</Button>
+            <Button variant="destructive" disabled={saveState.pending > 0} onClick={() => {
+              const proceed = blockedNavigation;
+              editor.clearFailure();
+              setBlockedNavigation(null);
+              navigationBypass.current = true;
+              try { proceed?.(); } finally { navigationBypass.current = false; }
+            }}>Discard unsaved changes and leave</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={reviewLatest} onOpenChange={setReviewLatest}>
+        <DialogContent>
+          <DialogTitle>Project changed elsewhere</DialogTitle>
+          <DialogDescription>Your edits remain open. Open the latest saved project in another tab to compare before reapplying them. Reloading this tab discards its unsaved drafts.</DialogDescription>
+          <div className="mt-4 flex flex-wrap justify-end gap-2">
+            <Button variant="secondary" onClick={() => setReviewLatest(false)}>Keep editing drafts</Button>
+            <Button onClick={() => window.open(`/?projectId=${encodeURIComponent(project.id)}`, '_blank', 'noopener')}>Open latest in new tab</Button>
           </div>
         </DialogContent>
       </Dialog>
@@ -753,6 +816,7 @@ function App() {
       )}
 
     </div>
+    </ProjectEditingContext.Provider>
   );
 }
 

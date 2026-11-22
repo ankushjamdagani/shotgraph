@@ -154,7 +154,20 @@ function SpatialDirectorCanvasInner({
   const [savingHud, setSavingHud] = useState(false);
   const guardHudClose = useCallback((id: string, proceed: () => void) => {
     if (![...hudDrafts.current.get(id)?.values() ?? []].some(draft => draft.dirty())) proceed();
-    else setCloseHudReview({ id, proceed });
+    else {
+      void (async () => {
+        const dirty = [...hudDrafts.current.get(id)?.values() ?? []].filter(draft => draft.dirty());
+        try {
+          for (const draft of dirty) {
+            if (!await draft.save()) { setCloseHudReview({ id, proceed }); return; }
+          }
+          // Let draft baselines and refs reflect their acknowledged saves before closing.
+          await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+          if ([...hudDrafts.current.get(id)?.values() ?? []].some(draft => draft.dirty())) setCloseHudReview({ id, proceed });
+          else proceed();
+        } catch { setCloseHudReview({ id, proceed }); }
+      })();
+    }
   }, []);
   const openHud = useCallback((id: string) => {
     const show = () => setActiveHudId(id);
@@ -552,19 +565,19 @@ function SpatialDirectorCanvasInner({
   }, [project, onUpdateProject, screenToFlowPosition, availablePosition]);
 
   const handleUpdateStickyNote = useCallback(
-    (noteId: string, text: string, color: StickyColor) => {
-      const updatedNotes = (project.stickyNotes || []).map((n) =>
-        n.id === noteId ? { ...n, text, color } : n
-      );
-      onUpdateProject({ ...project, stickyNotes: updatedNotes });
-
-      apiFetch(`/api/projects/${project.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+    async (noteId: string, text: string, color: StickyColor) => {
+      const current = projectRef.current;
+      const updatedNotes = (current.stickyNotes || []).map(note =>
+        note.id === noteId ? { ...note, text, color } : note);
+      const response = await apiFetch(`/api/projects/${current.id}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ stickyNotes: updatedNotes }),
-      }).catch(() => {});
-    },
-    [project, onUpdateProject]
+      });
+      const result = await response.json();
+      projectRef.current = result.project;
+      onUpdateProject(result.project);
+      return true;
+    }, [onUpdateProject]
   );
 
   const handleDeleteStickyNote = useCallback(

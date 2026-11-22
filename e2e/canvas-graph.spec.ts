@@ -73,12 +73,6 @@ test.describe('Spatial Director Canvas & Composable DAG', () => {
     const blenderBtn = page.getByRole('button', { name: /Blender/i }).first();
     await expect(blenderBtn).toBeVisible();
     await page.getByRole('button', { name: 'Projects', exact: true }).click();
-    const confirmExit = page.getByRole('dialog', { name: 'Return to Projects?' });
-    await expect(confirmExit).toBeVisible();
-    await confirmExit.getByRole('button', { name: 'Stay', exact: true }).click();
-    await expect(title).toBeVisible();
-    await page.getByRole('button', { name: 'Projects', exact: true }).click();
-    await confirmExit.getByRole('button', { name: 'Go to Projects', exact: true }).click();
     await expect(page).toHaveURL(url => !url.searchParams.has('projectId'));
   });
 });

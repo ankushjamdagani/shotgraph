@@ -1,8 +1,8 @@
 import { useHudDraft } from '../graph/HudDraftContext';
 import { apiFetch } from '../../../services/api';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { VersionNode, FilmProject } from '../../../types.js';
-import { Volume2, X, Check, Loader2, Headphones, Sparkles, ChevronDown, ChevronUp } from 'lucide-react';
+import { Volume2, X, Loader2, Headphones, Sparkles, ChevronDown, ChevronUp } from 'lucide-react';
 import { Input } from '../../ui/input';
 import { Button } from '../../ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select';
@@ -23,11 +23,17 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
 }) => {
   const [modelEngine, setModelEngine] = useState(node.modelEngine);
   const [modelName, setModelName] = useState(node.modelName ?? '');
-  useEffect(() => { setModelEngine(node.modelEngine); setModelName(node.modelName ?? ''); }, [node.modelEngine, node.modelName]);
+  const previousModel = useRef({ engine: node.modelEngine, name: node.modelName ?? '' });
+  useEffect(() => {
+    const previous = previousModel.current;
+    setModelEngine(current => current === previous.engine ? node.modelEngine : current);
+    setModelName(current => current === previous.name ? node.modelName ?? '' : current);
+    previousModel.current = { engine: node.modelEngine, name: node.modelName ?? '' };
+  }, [node.modelEngine, node.modelName]);
   const [dialogueText, setDialogueText] = useState(node.prompt || '');
   const [actionText, setActionText] = useState(node.artifacts?.textContent || '');
   const [selectedSpeaker, setSelectedSpeaker] = useState(
-    node.boundSubjectAnchorIds?.[0] || 'subj_anya'
+    node.boundSubjectAnchorIds?.[0] || ''
   );
   const [voicePreset, setVoicePreset] = useState('narrator_daniel');
   const [isSynthesizingVoice, setIsSynthesizingVoice] = useState(false);
@@ -90,7 +96,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
           prompt: dialogueText,
           ...(modelEngine !== 'chatgpt' && { modelEngine }),
           modelName,
-          boundSubjectAnchorIds: [selectedSpeaker],
+          boundSubjectAnchorIds: selectedSpeaker ? [selectedSpeaker] : [],
           artifacts: {
             ...node.artifacts,
             textContent: actionText,
@@ -101,7 +107,6 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
       if (data.success && data.node) {
         onUpdateProject(data.project);
         setIsSaved(true);
-        toast.success('Script dialogue beat saved');
         setTimeout(() => setIsSaved(false), 2000);
         return true;
       }
@@ -111,7 +116,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
     }
     return false;
   };
-  useHudDraft((dialogueText !== (node.prompt || '') || actionText !== (node.artifacts?.textContent || '') || modelEngine !== node.modelEngine || modelName !== (node.modelName ?? '')), handleSaveBeat);
+  useHudDraft((dialogueText !== (node.prompt || '') || actionText !== (node.artifacts?.textContent || '') || modelEngine !== node.modelEngine || modelName !== (node.modelName ?? '') || selectedSpeaker !== (node.boundSubjectAnchorIds?.[0] || '')), handleSaveBeat, { signature: JSON.stringify({ dialogueText, actionText, modelEngine, modelName, selectedSpeaker }) });
 
   const handleSynthesizeKokoro = async () => {
     const textToSpeak = dialogueText.trim() || actionText.trim();
@@ -397,13 +402,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
 
       {/* Action Triggers */}
       <div className="pt-2 border-t border-subtle flex items-center justify-between">
-        <button
-          onClick={handleSaveBeat}
-          className="px-3 py-1.5 rounded-lg bg-card hover:bg-subtle/50 text-text-primary border border-subtle text-xs font-bold font-mono transition flex items-center gap-1"
-        >
-          {isSaved ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : null}
-          <span>{isSaved ? 'Saved' : 'Save Beat'}</span>
-        </button>
+        <span className="text-xs text-text-muted">{isSaved ? 'Saved' : 'Changes save automatically'}</span>
 
         <button
           onClick={handleSynthesizeKokoro}

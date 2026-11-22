@@ -1,3 +1,4 @@
+import { useHudDraft } from '../canvas/graph/HudDraftContext';
 import React, { useState, useEffect } from 'react';
 import { NodeProps } from '@xyflow/react';
 import { Trash2, CheckSquare, Square } from 'lucide-react';
@@ -8,7 +9,7 @@ export interface StickyNoteData {
   id: string;
   text?: string;
   color?: StickyColor;
-  onUpdateNote?: (id: string, text: string, color: StickyColor) => void;
+  onUpdateNote?: (id: string, text: string, color: StickyColor) => Promise<boolean>;
   onDeleteNote?: (id: string) => void;
 }
 
@@ -43,24 +44,27 @@ const COLOR_STYLES: Record<
 };
 
 export const StickyNoteNode: React.FC<NodeProps<any>> = ({ id, data, selected }) => {
-  const [text, setText] = useState<string>(data.text || 'Director Note: Add feedback or reference links...');
+  const [text, setText] = useState<string>(data.text ?? '');
   const [color, setColor] = useState<StickyColor>(data.color || 'yellow');
   const [isEditing, setIsEditing] = useState<boolean>(false);
 
   useEffect(() => {
-    if (data.text !== undefined) setText(data.text);
+    if (!isEditing && data.text !== undefined) setText(data.text);
     if (data.color !== undefined) setColor(data.color);
   }, [data.text, data.color]);
 
-  const handleCommit = (newText: string, newColor: StickyColor) => {
-    if (data.onUpdateNote) {
-      data.onUpdateNote(id, newText, newColor);
-    }
+  const handleCommit = async (newText: string, newColor: StickyColor) => {
+    if (!data.onUpdateNote) return false;
+    try { return await data.onUpdateNote(id, newText, newColor); }
+    catch { return false; }
   };
+  useHudDraft(text !== (data.text ?? '') || color !== (data.color ?? 'yellow'), () => handleCommit(text, color), {
+    signature: JSON.stringify({ text, color }),
+  });
 
   const handleColorChange = (newColor: StickyColor) => {
     setColor(newColor);
-    handleCommit(text, newColor);
+    void handleCommit(text, newColor);
   };
 
   const handleToggleCheckbox = (lineIndex: number) => {
@@ -73,7 +77,7 @@ export const StickyNoteNode: React.FC<NodeProps<any>> = ({ id, data, selected })
       }
       const updated = lines.join('\n');
       setText(updated);
-      handleCommit(updated, color);
+      void handleCommit(updated, color);
     }
   };
 
@@ -186,17 +190,18 @@ export const StickyNoteNode: React.FC<NodeProps<any>> = ({ id, data, selected })
         <div className="space-y-2">
           <textarea
             autoFocus
+            aria-label="Director note"
             rows={5}
             value={text}
             onChange={(e) => setText(e.target.value)}
             onBlur={() => {
               setIsEditing(false);
-              handleCommit(text, color);
+              void handleCommit(text, color);
             }}
             className="nodrag w-full bg-transparent text-xs p-1 rounded-lg border border-black/15 dark:border-white/15 focus:outline-none resize-none leading-relaxed font-sans"
             placeholder="Type notes (supports - [ ] checklist, - bullets, # headers)..."
           />
-          <div className="text-[10px] opacity-60 font-mono text-right">Click away to save</div>
+          <div className="text-[10px] opacity-60 font-mono text-right">Changes save automatically</div>
         </div>
       ) : (
         <div className="min-h-[90px]">{renderMarkdown()}</div>

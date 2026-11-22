@@ -1,0 +1,93 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+vi.mock('./toastService', () => ({ toast: { error: vi.fn() } }));
+afterEach(() => { vi.unstubAllGlobals(); vi.resetModules(); });
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+describe('project mutation transport', () => {
+  it('sends queued writes with the latest acknowledged revision', async () => {
+    const seen: { revision: string | null; bodyRevision: number }[] = [];
+    let revision = 10;
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/session') return json({ token: 'test-token' });
+      if (!init?.method) return json({ id: 'queue-test', nodes: {}, revision });
+      seen.push({ revision: new Headers(init.headers).get('x-project-revision'), bodyRevision: JSON.parse(init.body as string).revision });
+      return json({ project: { id: 'queue-test', nodes: {}, revision: ++revision } });
+    }));
+    const { apiFetch } = await import('./api');
+    await apiFetch('/api/projects/queue-test');
+    await Promise.all([
+      apiFetch('/api/projects/queue-test', { method: 'PATCH', body: JSON.stringify({ name: 'First', revision: 10 }) }),
+      apiFetch('/api/projects/queue-test', { method: 'PATCH', body: JSON.stringify({ fps: 24, revision: 10 }) }),
+    ]);
+    expect(seen).toEqual([{ revision: '10', bodyRevision: 10 }, { revision: '11', bodyRevision: 11 }]);
+  });
+  it('does not reload or emit a saved event after a failed mutation', async () => {
+    const fetch = vi.fn(async (url: string) => url === '/api/session' ? json({ token: 'test-token' }) : json({ error: 'Changed elsewhere' }, 409));
+    const dispatchEvent = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    vi.stubGlobal('window', { dispatchEvent });
+    const { apiFetch } = await import('./api');
+    const { projectSaveState } = await import('./projectSaveState');
+    await expect(apiFetch('/api/projects/conflict-test', { method: 'PATCH', errorToast: false, body: '{}' })).rejects.toMatchObject({ status: 409 });
+    expect(fetch.mock.calls.filter(([url]) => url !== '/api/session')).toHaveLength(1);
+    expect(dispatchEvent).not.toHaveBeenCalled();
+    expect(projectSaveState('conflict-test').getSnapshot().status).toBe('conflict');
+  });
+  it('does not count an executing generation job as a pending authoring write', async () => {
+    let finish!: () => void;
+    const gate = new Promise<void>(resolve => { finish = resolve; });
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url === '/api/session') return json({ token: 'test-token' });
+      await gate;
+      return json({ success: true, jobId: 'job' });
+    }));
+    const { apiFetch } = await import('./api');
+    const { projectSaveState } = await import('./projectSaveState');
+    const job = apiFetch('/api/projects/job-test/comfy/jobs', { method: 'POST', body: '{}' });
+    expect(projectSaveState('job-test').getSnapshot().pending).toBe(0);
+    finish();
+    await job;
+  });
+  it('retries a failed PATCH with its original revision and refuses an intervening edit', async () => {
+    let serverRevision = 4;
+    let first = true;
+    const sent: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/session') return json({ token: 'test-token' });
+      if (!init?.method) return json({ id: 'retry-test', nodes: {}, revision: serverRevision });
+      const expected = new Headers(init.headers).get('x-project-revision')!;
+      sent.push(expected);
+      if (first) { first = false; return json({ error: 'Drive unavailable' }, 503); }
+      if (Number(expected) !== serverRevision) return json({ error: 'Changed elsewhere' }, 409);
+      return json({ project: { id: 'retry-test', nodes: {}, revision: ++serverRevision } });
+    }));
+    const { apiFetch } = await import('./api');
+    const { projectSaveState } = await import('./projectSaveState');
+    await apiFetch('/api/projects/retry-test');
+    await expect(apiFetch('/api/projects/retry-test', { method: 'PATCH', body: JSON.stringify({ name: 'Draft', revision: 4 }), errorToast: false })).rejects.toThrow();
+    serverRevision = 5;
+    await apiFetch('/api/projects/retry-test');
+    const checkpoint = vi.fn(async () => {});
+    expect(await projectSaveState('retry-test').save(checkpoint)).toBe(false);
+    expect(sent).toEqual(['4', '4']);
+    expect(checkpoint).not.toHaveBeenCalled();
+    expect(projectSaveState('retry-test').getSnapshot().status).toBe('conflict');
+  });
+  it('allows an explicit Save to retry a failed direct PATCH without an inspector', async () => {
+    let first = true;
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/session') return json({ token: 'test-token' });
+      if (!init?.method) return json({ id: 'direct-retry', nodes: {}, revision: 2 });
+      if (first) { first = false; return json({ error: 'Drive unavailable' }, 503); }
+      return json({ project: { id: 'direct-retry', nodes: {}, revision: 3 } });
+    }));
+    const { apiFetch } = await import('./api');
+    const { projectSaveState } = await import('./projectSaveState');
+    await apiFetch('/api/projects/direct-retry');
+    await expect(apiFetch('/api/projects/direct-retry', { method: 'PATCH', body: '{}', errorToast: false })).rejects.toThrow();
+    const checkpoint = vi.fn(async () => {});
+    expect(await projectSaveState('direct-retry').save(checkpoint)).toBe(true);
+    expect(checkpoint).toHaveBeenCalledOnce();
+    expect(projectSaveState('direct-retry').getSnapshot().status).toBe('saved');
+  });
+
+});

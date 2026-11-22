@@ -1,3 +1,4 @@
+import { useHudDraft } from '../graph/HudDraftContext';
 import { apiFetch } from '../../../services/api';
 import React, { useState } from 'react';
 import { VersionNode, FilmProject } from '../../../types.js';
@@ -24,6 +25,8 @@ export const TasteFloatingHud: React.FC<TasteFloatingHudProps> = ({
     project.styleOverrides?.lightingMood || 'Warm Morning Dawn'
   );
   const [isSaved, setIsSaved] = useState(false);
+  const signature = JSON.stringify({ selectedPreset, grainIntensity, lightingMood });
+  const [savedSignature, setSavedSignature] = useState(signature);
 
   const presets = [
     {
@@ -69,13 +72,17 @@ export const TasteFloatingHud: React.FC<TasteFloatingHudProps> = ({
       const data = await res.json();
       if (data.success && data.project) {
         onUpdateProject(data.project);
+        setSavedSignature(signature);
         setIsSaved(true);
         setTimeout(() => setIsSaved(false), 2000);
+        return true;
       }
     } catch (err) {
       console.error('Failed to update taste DNA:', err);
     }
+    return false;
   };
+  useHudDraft(signature !== savedSignature, handleSaveTaste, { signature });
 
   return (
     <div className="w-96 rounded-2xl bg-surface/95 backdrop-blur-xl border border-cyan-500/80 shadow-2xl p-4 text-text-primary space-y-3.5 z-30 select-none animate-in fade-in zoom-in-95 duration-150">

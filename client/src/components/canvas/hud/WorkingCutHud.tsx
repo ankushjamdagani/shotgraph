@@ -41,7 +41,7 @@ export function WorkingCutHud({ node, project, onUpdateProject, onClose }: {
       setSaving(false);
     }
   };
-  useHudDraft(JSON.stringify(layers) !== savedLayers, save);
+  useHudDraft(JSON.stringify(layers) !== savedLayers, save, { signature: JSON.stringify(layers), valid: layers.every(layer => layer.offsetSec >= 0 && layer.durationSec > 0 && layer.offsetSec + layer.durationSec <= duration) });
 
   return <section className="space-y-4 p-4 text-text-primary">
     <header className="flex items-center justify-between">
@@ -52,7 +52,6 @@ export function WorkingCutHud({ node, project, onUpdateProject, onClose }: {
       {scenes.map((scene) => <li key={scene.id}>{scene.name}</li>)}
     </ol>
     {duration > 0 && <LayerFields project={project} layers={layers} duration={duration} onChange={setLayers} />}
-    <Button disabled={saving || layers.some((layer) => layer.offsetSec + layer.durationSec > duration)}
-      onClick={() => void save().catch(() => {})}>{saving ? 'Saving…' : 'Save cut layers'}</Button>
+    <p className="text-xs text-text-muted">{saving ? 'Saving…' : 'Changes save automatically'}</p>
   </section>;
 }
