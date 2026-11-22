@@ -1,16 +1,32 @@
+import { createPortal } from 'react-dom';
+import { IconButton } from '../ui/button';
+import { Tooltip } from '../ui/tooltip';
+import { Search, Undo2, Redo2 } from 'lucide-react';
+import { DraggableGraphMinimap } from './graph/DraggableGraphMinimap';
+import { graphPorts, isGraphConnectionValid } from './graph/graphPorts';
+import { nodeLanguageEngines } from './graph/GraphNodeControls';
+import { TimelinePreview } from '../timeline/TimelinePreview';
+import { HudDraftContext, type HudDraft } from './graph/HudDraftContext';
+import { graphChildren, rootGraphTypes } from './graph/graphCreation';
+import { DirectionChoiceHud, type DirectionOption } from './hud/DirectionChoiceHud';
+import { describeJob, ProjectJobs, type ProjectJob } from './ProjectJobs';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog';
+import { Button } from '../ui/button';
+import { arrangeGraphNodes, type GraphPosition } from './graph/arrangeGraphNodes';
+import { GraphLayoutActions } from './graph/GraphLayoutActions';
+import { Input } from '../ui/input';
+import { activeWorkingCutId, updateWorkingCut, workingCutScenes, type TimelineRequest } from './workingCuts';
 import { OverlayRenderPanel } from './hud/OverlayRenderPanel';
 import { DirectionPanel } from './hud/DirectionPanel';
 import { WorkingCutHud } from './hud/WorkingCutHud';
 import { ComfyGenerationPanel } from './hud/ComfyGenerationPanel';
 import { StoryboardFloatingHud } from './hud/StoryboardFloatingHud';
 import { SceneFloatingHud } from './hud/SceneFloatingHud';
-import { apiFetch } from '../../services/api';
+import { apiFetch, apiJson } from '../../services/api';
 import React, { useMemo, useState, useCallback, useEffect, useRef, lazy, Suspense } from 'react';
 import {
   ReactFlow,
-  Controls,
   Background,
-  MiniMap,
   Node,
   Edge,
   Connection,
@@ -33,9 +49,6 @@ import { FilmProject, AgentPresence, VersionNode, GraphEdge } from '../../types.
 import {
   wouldCreateCycle,
   getActiveLineageNodeIds,
-  arePortsCompatible,
-  getDefaultPortsForType,
-  PORT_COLOR_MAP,
 } from '../../utils/graphTopology.js';
 import { IdeaFloatingHud } from './hud/IdeaFloatingHud.js';
 import { TasteFloatingHud } from './hud/TasteFloatingHud.js';
@@ -46,8 +59,6 @@ import { TakeFloatingHud } from './hud/TakeFloatingHud.js';
 import { CompositionFloatingHud } from './hud/CompositionFloatingHud.js';
 import {
   Sparkles,
-  Compass,
-  User,
   Sliders,
   Trash2,
   Layers,
@@ -56,8 +67,6 @@ import {
   FileAudio,
   Loader2,
   X,
-  FileText,
-  Camera,
   GitBranch,
   Star,
   StickyNote,
@@ -69,15 +78,14 @@ interface SpatialDirectorCanvasProps {
   project: FilmProject;
   agents: AgentPresence[];
   selectedNodeId: string | null;
-  onSelectNode: (nodeId: string) => void;
+  onSelectNode: (nodeId: string | null) => void;
   onBranchNode: (nodeId: string) => void;
+  onTimelineRequest?: (request: TimelineRequest) => void;
   onUpdateProject: (updated: FilmProject) => void;
   onSetActiveCut: (sceneId: string, nodeId: string) => void;
   onMediaDrop: (nodeId: string, file: File) => void;
   onOpenDaVinciExport?: () => void;
-  onOpenSubjectManager?: () => void;
-  onOpenTasteMixer?: () => void;
-  onOpenAIProviders?: () => void;
+  historyHost?: HTMLElement | null;
   onOpenProjectSettings?: () => void;
 }
 
@@ -108,16 +116,16 @@ function SpatialDirectorCanvasInner({
   selectedNodeId,
   onSelectNode,
   onBranchNode,
+  onTimelineRequest,
   onUpdateProject,
   onSetActiveCut,
   onMediaDrop,
   onOpenDaVinciExport,
-  onOpenSubjectManager,
-  onOpenTasteMixer,
   onOpenProjectSettings,
-  onOpenAIProviders,
+  historyHost,
 }: SpatialDirectorCanvasProps) {
-  const { fitView, zoomIn, zoomOut, screenToFlowPosition, setCenter, getViewport } = useReactFlow();
+  const viewport = useViewport();
+  const { fitView, zoomIn, zoomOut, zoomTo, screenToFlowPosition, setCenter, getViewport, getNode, getNodes } = useReactFlow();
 
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
@@ -127,9 +135,49 @@ function SpatialDirectorCanvasInner({
 
   // Active in-place floating HUD node ID
   const [activeHudId, setActiveHudId] = useState<string | null>(null);
-  const [pinnedHudIds, setPinnedHudIds] = useState<Set<string>>(new Set());
 
+  const hudDrafts = useRef(new Map<string, Map<string, HudDraft>>());
+  const hudRegisters = useRef(new Map<string, (key: string, draft: HudDraft | undefined) => void>());
+  const registerFor = (id: string) => {
+    if (!hudRegisters.current.has(id)) {
+      hudRegisters.current.set(id, (key, draft) => {
+        const fields = hudDrafts.current.get(id) ?? new Map<string, HudDraft>();
+        if (draft) fields.set(key, draft);
+        else fields.delete(key);
+        if (fields.size) hudDrafts.current.set(id, fields);
+        else hudDrafts.current.delete(id);
+      });
+    }
+    return hudRegisters.current.get(id)!;
+  };
+  const [closeHudReview, setCloseHudReview] = useState<{ id: string; proceed: () => void }>();
+  const [savingHud, setSavingHud] = useState(false);
+  const guardHudClose = useCallback((id: string, proceed: () => void) => {
+    if (![...hudDrafts.current.get(id)?.values() ?? []].some(draft => draft.dirty())) proceed();
+    else setCloseHudReview({ id, proceed });
+  }, []);
+  const openHud = useCallback((id: string) => {
+    const show = () => setActiveHudId(id);
+    if (activeHudId && activeHudId !== id) guardHudClose(activeHudId, show);
+    else show();
+  }, [activeHudId, guardHudClose]);
   // Node deletion confirmation state
+  const [deleteImpact, setDeleteImpact] = useState<{
+    roots: string[]; revision: number; nodes: { id: string; title: string }[];
+    cuts: string[]; retained: { file: string; usedBy: string[] }[]; eligible: string[]; edgeCount: number; blocker?: string;
+  }>();
+  const [deleteError, setDeleteError] = useState('');
+  const [selectedGraphIds, setSelectedGraphIds] = useState<string[]>([]);
+  const reviewDeletion = async (roots: string[]) => {
+    const revision = project.revision ?? 0;
+    const response = await apiFetch(`/api/projects/${project.id}/graph-deletion`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ nodeIds: roots, revision, action: 'preview' }),
+    });
+    if (!response.ok) return;
+    setDeleteError('');
+    setDeleteImpact({ ...(await response.json()).impact, roots, revision });
+  };
   const [nodeToDelete, setNodeToDelete] = useState<VersionNode | null>(null);
   const [isDeletingNode, setIsDeletingNode] = useState(false);
 
@@ -144,6 +192,17 @@ function SpatialDirectorCanvasInner({
   } | null>(null);
 
   // Handle Growth Quick-Picker State (spawning downstream node on handle drag)
+  const reconnectingShot = useRef<string | undefined>(undefined);
+  const [developStory, setDevelopStory] = useState<{ nodeId: string; point?: { x: number; y: number } }>();
+  const [generateStory, setGenerateStory] = useState(false);
+  const [storyEngine, setStoryEngine] = useState<(typeof nodeLanguageEngines)[number][0]>('antigravity-cli');
+  const [storyIdeas, setStoryIdeas] = useState<{ title: string; story: string }[]>([]);
+  const [generatingStory, setGeneratingStory] = useState(false);
+  const [storyError, setStoryError] = useState('');
+  const storyDraft = useRef(crypto.randomUUID());
+  const closeDevelopStory = () => {
+    setDevelopStory(undefined); setGenerateStory(false); setStoryIdeas([]); setStoryError('');
+  };
   const [growthPicker, setGrowthPicker] = useState<{
     sourceNodeId: string;
     screenX: number;
@@ -152,14 +211,15 @@ function SpatialDirectorCanvasInner({
     flowY: number;
   } | null>(null);
 
-  // Toggle HUD open/close for a node
-  const handleToggleHud = useCallback((nodeId: string) => {
-    setActiveHudId((prev) => (prev === nodeId ? null : nodeId));
-  }, []);
+  const handleToggleHud = useCallback((id: string) => {
+    if (activeHudId === id) guardHudClose(id, () => setActiveHudId(null));
+    else openHud(id);
+  }, [activeHudId, guardHudClose, openHud]);
 
   // Escape key closes menus or active floating HUD or delete modal
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
       if (e.key === 'Escape') {
         if (contextMenu) {
           setContextMenu(null);
@@ -167,26 +227,14 @@ function SpatialDirectorCanvasInner({
           setGrowthPicker(null);
         } else if (nodeToDelete) {
           setNodeToDelete(null);
-        } else if (activeHudId) {
-          setActiveHudId(null);
+        } else if (activeHudId && !closeHudReview) {
+          guardHudClose(activeHudId, () => setActiveHudId(null));
         }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [activeHudId, nodeToDelete, contextMenu, growthPicker]);
-
-  const handleTogglePin = useCallback((nodeId: string) => {
-    setPinnedHudIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(nodeId)) {
-        next.delete(nodeId);
-      } else {
-        next.add(nodeId);
-      }
-      return next;
-    });
-  }, []);
+  }, [activeHudId, nodeToDelete, contextMenu, growthPicker, closeHudReview, guardHudClose]);
 
   // Prompt node deletion modal
   const handleDeleteNode = useCallback(
@@ -215,11 +263,6 @@ function SpatialDirectorCanvasInner({
         if (data.success && data.project) {
           onUpdateProject(data.project);
           if (activeHudId === nodeToDelete.id) setActiveHudId(null);
-          setPinnedHudIds((prev) => {
-            const next = new Set(prev);
-            next.delete(nodeToDelete.id);
-            return next;
-          });
           setNodeToDelete(null);
           toast.success(
             deleteFilesFromSystem ? 'Node deleted and files moved to Trash' : 'Node removed from DAG'
@@ -272,62 +315,26 @@ function SpatialDirectorCanvasInner({
           body: JSON.stringify({ colorTag }),
         });
         const data = await res.json();
-        if (data.success && data.node) {
-          onUpdateProject({
-            ...project,
-            nodes: {
-              ...project.nodes,
-              [nodeId]: data.node,
-            },
-          });
-          toast.success(`Color tag updated`);
+        if (res.ok && data.project) {
+          onUpdateProject(data.project);
+          toast.success('Color tag updated');
         }
       } catch (err) {
         console.error('Failed to tag color:', err);
       }
     },
-    [project, onUpdateProject]
+    [project.id, onUpdateProject]
   );
 
-  // Re-sync stale node prompt
-  const handleResyncStale = useCallback(
-    async (nodeId: string) => {
-      const target = project.nodes[nodeId];
-      if (!target) return;
-      toast.info('Re-syncing contextual prompt from upstream...');
-      try {
-        const res = await apiFetch(
-          `/api/projects/${project.id}/nodes/${nodeId}/synthesize-prompt`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ targetPlatform: target.modelEngine || 'runway' }),
-          }
-        );
-        const data = await res.json();
-        if (data.success && data.node) {
-          onUpdateProject({
-            ...project,
-            nodes: {
-              ...project.nodes,
-              [nodeId]: {
-                ...data.node,
-                isStale: false,
-                staleReason: undefined,
-              },
-            },
-          });
-          toast.success('Node prompt re-synced with upstream changes');
-        }
-      } catch (err) {
-        console.error('Failed to re-sync node:', err);
-        toast.error('Re-sync failed');
-      }
-    },
-    [project, onUpdateProject]
-  );
+  const [upstreamReview, setUpstreamReview] = useState<{ nodeId: string; shotId: string; changes: { field: string; previous?: unknown; current?: unknown }[] }>();
+  const handleResyncStale = useCallback(async (nodeId: string) => {
+    const response = await apiFetch(`/api/projects/${project.id}/nodes/${nodeId}/upstream-review`);
+    if (response.ok) {
+      const { shotId, changes } = await response.json();
+      setUpstreamReview({ nodeId, shotId, changes });
+    }
+  }, [project.id]);
 
-  // Drag stop on node
   const handleNodeDragStop = useCallback(
     async (_event: any, node: Node) => {
       // Check if it's a sticky note
@@ -363,11 +370,12 @@ function SpatialDirectorCanvasInner({
       });
 
       try {
-        await apiFetch(`/api/projects/${project.id}/nodes/${node.id}`, {
+        const response = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ position: node.position }),
         });
+        if (response.ok) onUpdateProject((await response.json()).project);
       } catch (err) {
         console.error('Failed to persist node position:', err);
       }
@@ -375,17 +383,37 @@ function SpatialDirectorCanvasInner({
     [project, onUpdateProject]
   );
 
+  const availablePosition = useCallback((point: { x: number; y: number }) => {
+    const { x } = point;
+    const occupied = getNodes();
+    const free = (y: number) => occupied.every(node =>
+      x >= node.position.x + (node.measured?.width ?? 265) + 18 ||
+      x + 340 <= node.position.x ||
+      y >= node.position.y + (node.measured?.height ?? 160) + 18 ||
+      y + 184 <= node.position.y
+    );
+    if (free(point.y)) return point;
+    for (let offset = 200; ; offset += 200) {
+      if (free(point.y + offset)) return { x, y: point.y + offset };
+      if (free(point.y - offset)) return { x, y: point.y - offset };
+    }
+  }, [getNodes]);
+
+  const justCreatedNode = useRef<string | undefined>(undefined);
+
   // Handle adding a new node to canvas
   const handleAddNode = useCallback(
-    async (stage: string, customPos?: { x: number; y: number }, parentId?: string) => {
-      const center = customPos || screenToFlowPosition({
+    async (stage: string, customPos?: { x: number; y: number }, parentId?: string, story?: { title: string; story: string }) => {
+      const directionType = stage === 'direction.mood' || stage === 'direction.look' ? stage : undefined;
+      const nodeStage = directionType ? 'taste' : stage;
+      const center = customPos ?? availablePosition(screenToFlowPosition({
         x: window.innerWidth / 2,
         y: window.innerHeight / 2,
-      });
+      }));
 
       const parent = parentId ? project.nodes[parentId] : undefined;
       const newId = `node_${stage}_${Math.random().toString(36).slice(2, 7)}`;
-      const title =
+      const title = story?.title ?? (directionType ? (directionType === 'direction.mood' ? 'Mood' : 'Visual Look') :
         stage === 'script'
           ? 'New Screenplay Beat'
           : stage === 'shot'
@@ -394,21 +422,22 @@ function SpatialDirectorCanvasInner({
           ? 'New Subject Anchor'
           : stage === 'footage'
           ? 'New Video Take'
-          : `New ${stage.charAt(0).toUpperCase() + stage.slice(1)}`;
+          : `New ${stage.charAt(0).toUpperCase() + stage.slice(1)}`);
 
       const newNode: VersionNode = {
         id: newId,
         parentId: parentId || null,
         sceneId: parent?.sceneId ?? project.scenes[0]?.id,
         shotId: parent?.stage === 'shot' ? parent.id : parent?.shotId,
-        stage: stage as any,
+        stage: nodeStage as VersionNode['stage'],
+        ...(directionType ? { type: directionType } : {}),
         versionLabel: 'v1.0',
         title,
         modelEngine: parent?.modelEngine ?? 'antigravity-cli',
         modelName: parent?.modelName,
-        prompt: `Production prompt for ${title}`,
+        prompt: story?.story ?? '',
         position: center,
-        artifacts: {},
+        artifacts: story ? { textContent: story.story } : {},
         metadata: {
           createdAt: new Date().toISOString(),
           status: 'idle',
@@ -424,15 +453,15 @@ function SpatialDirectorCanvasInner({
         const result = await response.json();
         if (response.ok && result.project) {
           onUpdateProject(result.project);
+          justCreatedNode.current = newId;
           onSelectNode(newId);
-          setActiveHudId(newId);
           toast.success(`Created ${title}`);
         }
       } catch {
         // apiFetch reports the server error.
       }
     },
-    [project, onUpdateProject, onSelectNode, screenToFlowPosition]
+    [project, onUpdateProject, onSelectNode, screenToFlowPosition, availablePosition]
   );
 
   // Handle resizing node width
@@ -448,40 +477,68 @@ function SpatialDirectorCanvasInner({
         },
       });
       try {
-        await apiFetch(`/api/projects/${project.id}/nodes/${nodeId}`, {
+        const response = await apiFetch(`/api/projects/${project.id}/nodes/${nodeId}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ width }),
         });
+        if (response.ok) onUpdateProject((await response.json()).project);
       } catch {}
     },
     [project, onUpdateProject]
   );
+
+  const configureNode = useCallback(async (nodeId: string, patch: Partial<VersionNode>) => {
+    try {
+      const response = await apiFetch(`/api/projects/${project.id}/nodes/${nodeId}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch),
+      });
+      if (response.ok) onUpdateProject((await response.json()).project);
+    } catch {}
+  }, [project.id, onUpdateProject]);
+
+  const duplicateNode = useCallback(async (parentNodeId: string) => {
+    const node = project.nodes[parentNodeId];
+    if (!node) return;
+    try {
+      const response = await apiFetch('/api/tree/branch', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ parentNodeId, projectId: project.id, versionLabel: 'v1.0',
+          prompt: node.prompt, modelEngine: node.modelEngine, duplicate: true, scriptStart: 'script' }),
+      });
+      if (response.ok) onUpdateProject((await response.json()).project);
+    } catch {}
+  }, [project, onUpdateProject]);
 
   // Handle auto-adding next stage node
   const handleAutoAddNextStage = useCallback(
     async (sourceNodeId: string, nextStage: string) => {
       const sourceNode = project.nodes[sourceNodeId];
       if (!sourceNode) return;
-      const posX = (sourceNode.position?.x || 100) + (sourceNode.width || 320) + 80;
-      const posY = sourceNode.position?.y || 120;
-      await handleAddNode(nextStage, { x: posX, y: posY }, sourceNodeId);
+      const card = getNode(sourceNodeId);
+      const origin = card?.position ?? sourceNode.position ?? { x: 100, y: 120 };
+      const point = availablePosition({ x: origin.x + (card?.measured?.width ?? sourceNode.width ?? 265) + 56, y: origin.y });
+      if (nextStage === 'story') {
+        setStoryEngine(nodeLanguageEngines.find(([id]) => id === sourceNode.modelEngine)?.[0] ?? 'antigravity-cli');
+        setDevelopStory({ nodeId: sourceNodeId, point });
+      }
+      else await handleAddNode(nextStage, point, sourceNodeId);
     },
-    [project.nodes, handleAddNode]
+    [project.nodes, handleAddNode, getNode, availablePosition]
   );
 
   // Sticky Note Operations
-  const handleAddStickyNote = useCallback(() => {
-    const center = screenToFlowPosition({
+  const handleAddStickyNote = useCallback((position?: { x: number; y: number }) => {
+    const center = position ?? screenToFlowPosition({
       x: window.innerWidth / 2,
       y: window.innerHeight / 2,
     });
     const newNote = {
       id: `note_${Math.random().toString(36).slice(2, 7)}`,
-      text: '## Director Note\n- [ ] Check audio stem mix\n- [ ] Review character style parity\n- Pacing timing punch',
+      text: '## Note',
       color: 'yellow' as StickyColor,
       isPinned: false,
-      position: { x: center.x - 120, y: center.y - 80 },
+      position: position ?? availablePosition({ x: center.x - 120, y: center.y - 80 }),
     };
     const updatedNotes = [...(project.stickyNotes || []), newNote];
     onUpdateProject({ ...project, stickyNotes: updatedNotes });
@@ -492,12 +549,12 @@ function SpatialDirectorCanvasInner({
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ stickyNotes: updatedNotes }),
     }).catch(() => {});
-  }, [project, onUpdateProject, screenToFlowPosition]);
+  }, [project, onUpdateProject, screenToFlowPosition, availablePosition]);
 
   const handleUpdateStickyNote = useCallback(
-    (noteId: string, text: string, color: StickyColor, isPinned: boolean) => {
+    (noteId: string, text: string, color: StickyColor) => {
       const updatedNotes = (project.stickyNotes || []).map((n) =>
-        n.id === noteId ? { ...n, text, color, isPinned } : n
+        n.id === noteId ? { ...n, text, color } : n
       );
       onUpdateProject({ ...project, stickyNotes: updatedNotes });
 
@@ -526,41 +583,158 @@ function SpatialDirectorCanvasInner({
   );
 
   // Beautify Flow Auto-Layout
-  const handleBeautifyFlow = useCallback(async () => {
-    const stageYTrackers: Record<string, number> = {};
-    const updatedNodes = { ...project.nodes };
-
-    Object.values(updatedNodes).forEach((node) => {
-      const stageKey = node.stage || 'ideation';
-      const defaultX = STAGE_DEFAULT_X[stageKey] || 60;
-      const currentY = stageYTrackers[stageKey] ?? 100;
-
-      node.position = {
-        x: defaultX,
-        y: currentY,
-      };
-
-      stageYTrackers[stageKey] = currentY + 280;
+  const [directionLink, setDirectionLink] = useState<{ sourceId: string; scriptId: string; remove?: boolean }>();
+  const saveDirectionLink = async (change: { sourceId: string; scriptId: string; remove?: boolean; replace?: boolean }) => {
+    const latest = projectRef.current;
+    const response = await apiFetch(`/api/projects/${latest.id}/direction-links`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...change, revision: latest.revision ?? 0 }),
     });
+    if (response.ok) {
+      onUpdateProject((await response.json()).project);
+      setDirectionLink(undefined);
+      setEdgeInfo(undefined);
+    }
+  };
+  type LayoutChange = { before: Record<string, GraphPosition>; after: Record<string, GraphPosition> };
+  const [layoutHistory, setLayoutHistory] = useState<{ undo: LayoutChange[]; redo: LayoutChange[] }>({ undo: [], redo: [] });
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [nodeQuery, setNodeQuery] = useState('');
+  const query = nodeQuery.trim().toLowerCase();
+  const matchingNodeIds = useMemo(() => new Set(query ? Object.values(project.nodes)
+    .filter(node => (node.title + ' ' + node.stage).toLowerCase().includes(query)).map(node => node.id) : []), [project.nodes, query]);
 
-    onUpdateProject({
-      ...project,
-      nodes: updatedNodes,
+  const [layoutBusy, setLayoutBusy] = useState(false);
+  const saveLayout = async (positions: Record<string, GraphPosition>) => {
+    const updated = Object.fromEntries(Object.entries(project.nodes).map(([id, item]) =>
+      [id, positions[id] ? { ...item, position: positions[id] } : item]));
+    const response = await apiFetch(`/api/projects/${project.id}`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ nodes: updated, revision: project.revision ?? 0 }),
     });
-
-    toast.success('Auto-aligned spatial DAG flow');
-
-    setTimeout(() => {
-      fitView({ duration: 800, padding: 0.2 });
-    }, 50);
-  }, [project, onUpdateProject, fitView]);
+    const result = await response.json();
+    if (!response.ok || !result.project) return false;
+    onUpdateProject(result.project);
+    return true;
+  };
+  const handleBeautifyFlow = async () => {
+    if (layoutBusy) return;
+    const graphNodes = nodes.filter(node => project.nodes[node.id]);
+    const selected = graphNodes.filter(node => node.selected);
+    const moving = selected.length ? selected : graphNodes;
+    if (!moving.length) return;
+    const size = (node: Node) => ({ width: node.measured?.width ?? project.nodes[node.id]?.width ?? 280,
+      height: node.measured?.height ?? 170 });
+    const orderByScene = new Map(workingCutScenes(project).map((scene, index) => [scene.id, index]));
+    const storedOrder = new Map(project.scenes.map(scene => [scene.id, scene.order]));
+    const placements = workingCutScenes(project).flatMap(scene => scene.shots ?? []);
+    const orderByShot = new Map(workingCutScenes(project).flatMap(scene =>
+      scene.shots?.map((shot, index) => [shot.shotId, index] as const) ?? []));
+    const chosenTakes = new Set(placements.flatMap(shot => [shot.videoTakeId, shot.threeDTakeId]));
+    const order = (node: VersionNode) => node.stage === 'scene'
+      ? orderByScene.get(node.sceneId ?? '') ?? 1000 + (storedOrder.get(node.sceneId ?? '') ?? 0)
+      : node.stage === 'shot' ? orderByShot.get(node.id) ?? 1000
+        : node.stage === 'footage' || node.stage === 'motion' ? (chosenTakes.has(node.id) ? 0 : 1000)
+          : node.stage === 'assembly' || node.stage === 'render' ? 2000 : 0;
+    const ranks: Record<string, number> = {
+      ideation: 0, story: 1, taste: 1, script: 2, scene: 3, assets: 3, storyboard: 4,
+      shot: 5, previs: 6, motion: 7, footage: 7, voice: 7, vfx: 8, assembly: 9, render: 10,
+    };
+    const ordered = [...moving].sort((a, b) => order(project.nodes[a.id]) - order(project.nodes[b.id]));
+    const movingIds = new Set(moving.map(node => node.id));
+    const fixed = nodes.filter(node => !movingIds.has(node.id)).map(node => ({ ...node.position, ...size(node) }));
+    const origin = selected.length ? {
+      x: Math.min(...selected.map(node => node.position.x)),
+      y: Math.min(...selected.map(node => node.position.y)),
+    } : { x: 0, y: 0 };
+    const positions = arrangeGraphNodes(ordered.map(node => {
+      const version = project.nodes[node.id];
+      return { id: node.id, parentId: version.parentId, column: ranks[version.stage] ?? 8,
+        order: ['ideation', 'story', 'script'].includes(version.stage) ? -1 : order(version), ...size(node) };
+    }), fixed, origin);
+    const moved = Object.fromEntries(Object.entries(positions).filter(([id, position]) => {
+      const current = graphNodes.find(node => node.id === id)?.position;
+      return !current || current.x !== position.x || current.y !== position.y;
+    }));
+    if (!Object.keys(moved).length) return;
+    setLayoutBusy(true);
+    try {
+      if (await saveLayout(moved)) {
+        const before = Object.fromEntries(moving.filter(node => moved[node.id]).map(node => [node.id, node.position]));
+        setLayoutHistory(history => ({ undo: [...history.undo.slice(-19), { before, after: moved }], redo: [] }));
+        toast.success('Graph arranged');
+      }
+    } finally { setLayoutBusy(false); }
+  };
+  const replayLayout = async (direction: 'undo' | 'redo') => {
+    if (layoutBusy) return;
+    const change = layoutHistory[direction].at(-1);
+    if (!change) return;
+    const expected = direction === 'undo' ? change.after : change.before;
+    if (Object.entries(expected).some(([id, position]) => {
+      const current = project.nodes[id]?.position;
+      return !current || current.x !== position.x || current.y !== position.y;
+    })) {
+      toast.warning('This layout changed after it was saved.');
+      return;
+    }
+    setLayoutBusy(true);
+    try {
+      if (await saveLayout(direction === 'undo' ? change.before : change.after)) {
+        setLayoutHistory(history => direction === 'undo'
+          ? { undo: history.undo.slice(0, -1), redo: [...history.redo, change] }
+          : { undo: [...history.undo, change], redo: history.redo.slice(0, -1) });
+      }
+    } finally { setLayoutBusy(false); }
+  };
+  useEffect(() => {
+    const keyboard = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey ||
+          document.querySelector('[aria-modal="true"]') ||
+          (event.target instanceof HTMLElement && event.target.closest('input, textarea, select, button, [contenteditable]'))) return;
+      switch (event.key.toLowerCase()) {
+        case 'v': setToolMode('select'); break;
+        case 's': setToolMode('marquee'); break;
+        case 'h': setToolMode('pan'); break;
+        case 'n': handleAddStickyNote(); break;
+        case 'b': void handleBeautifyFlow().catch(() => {}); break;
+      }
+    };
+    window.addEventListener('keydown', keyboard);
+    return () => window.removeEventListener('keydown', keyboard);
+  });
+  const jumpToNode = (id: string) => {
+    const node = getNode(id);
+    const saved = project.nodes[id];
+    if (!node && !saved) return;
+    const position = node?.position ?? saved.position ?? { x: STAGE_DEFAULT_X[saved.stage] ?? 60, y: 120 };
+    void setCenter(position.x + (node?.measured?.width ?? saved?.width ?? 240) / 2,
+      position.y + (node?.measured?.height ?? 140) / 2, { zoom: Math.max(.65, getViewport().zoom), duration: 220 });
+    onSelectNode(id);
+  };
 
   // Handle direct typed wire connections
   const handleConnect = useCallback(
     (connection: Connection) => {
-      if (!connection.source || !connection.target) return;
+      if (!connection.source || !connection.target || !isGraphConnectionValid(project, connection)) return;
       if (connection.source === connection.target) {
         toast.error('Cannot connect node to itself');
+        return;
+      }
+
+      const source = project.nodes[connection.source];
+      const target = project.nodes[connection.target];
+      if (source?.type === 'direction.mood' || source?.type === 'direction.look') {
+        if (target?.stage !== 'script') {
+          toast.warning('Connect Mood or Visual Look to a Script.');
+          return;
+        }
+        const kind = source.type === 'direction.mood' ? 'direction_mood' : 'direction_look';
+        const existing = Object.values(project.edges ?? {}).find(edge => edge.targetNodeId === target.id && edge.type === kind);
+        const change = { sourceId: source.id, scriptId: target.id };
+        if (existing?.sourceNodeId === source.id) return;
+        if (existing) setDirectionLink(change);
+        else void saveDirectionLink(change).catch(() => {});
         return;
       }
 
@@ -568,31 +742,6 @@ function SpatialDirectorCanvasInner({
       if (wouldCreateCycle(connection.source, connection.target, project.edges || {})) {
         toast.error('Connection rejected: would create a circular dependency loop');
         return;
-      }
-
-      // 2. Port compatibility check
-      const sourceNode = project.nodes[connection.source];
-      const targetNode = project.nodes[connection.target];
-      if (sourceNode && targetNode) {
-        const sourcePorts =
-          sourceNode.outputPorts ||
-          getDefaultPortsForType(sourceNode.type || sourceNode.stage).outputPorts;
-        const targetPorts =
-          targetNode.inputPorts ||
-          getDefaultPortsForType(targetNode.type || targetNode.stage).inputPorts;
-        const sourcePort = connection.sourceHandle
-          ? sourcePorts[connection.sourceHandle]
-          : Object.values(sourcePorts)[0];
-        const targetPort = connection.targetHandle
-          ? targetPorts[connection.targetHandle]
-          : Object.values(targetPorts)[0];
-
-        if (sourcePort && targetPort && !arePortsCompatible(sourcePort, targetPort)) {
-          toast.warning(
-            `Port mismatch: ${sourcePort.name} (${sourcePort.type}) cannot directly feed into ${targetPort.name} (${targetPort.type})`
-          );
-          return;
-        }
       }
 
       // 3. Create explicit typed edge
@@ -626,23 +775,88 @@ function SpatialDirectorCanvasInner({
   // Connect End Handle Growth Spawning (when handle is dropped on empty canvas)
   const handleConnectEnd = useCallback(
     (event: MouseEvent | TouchEvent, connectionState: any) => {
-      if (!connectionState.isValid && connectionState.fromNode) {
-        const mouseEvent = event as MouseEvent;
-        const flowPos = screenToFlowPosition({ x: mouseEvent.clientX, y: mouseEvent.clientY });
+      if (!connectionState.isValid && !connectionState.toNode && connectionState.fromNode && connectionState.fromHandle?.type === 'source' && graphChildren[project.nodes[connectionState.fromNode.id]?.stage]?.length) {
+        const pointer = 'changedTouches' in event ? event.changedTouches[0] : event;
+        if (!pointer) return;
+        const flowPos = screenToFlowPosition({ x: pointer.clientX, y: pointer.clientY });
         setGrowthPicker({
           sourceNodeId: connectionState.fromNode.id,
-          screenX: mouseEvent.clientX,
-          screenY: mouseEvent.clientY,
+          screenX: pointer.clientX,
+          screenY: pointer.clientY,
           flowX: flowPos.x,
           flowY: flowPos.y,
         });
       }
     },
-    [screenToFlowPosition]
+    [screenToFlowPosition, project.nodes]
   );
+
+  const [previewTakeId, setPreviewTakeId] = useState<string>();
+  const [previewPlaying, setPreviewPlaying] = useState(false);
+  const [projectJobs, setProjectJobs] = useState<ProjectJob[]>([]);
+  const [cutVariantSource, setCutVariantSource] = useState<string>();
+  const [cutVariantTitle, setCutVariantTitle] = useState('');
+  const [chooseTakeFor, setChooseTakeFor] = useState<string>();
+  const [reuseTake, setReuseTake] = useState<string>();
+  const [edgeInfo, setEdgeInfo] = useState<{ source: string; target: string; label: string; sceneNodeId?: string; sourceId?: string; targetId?: string; asset?: { sourceId: string; shotId: string }; direction?: { sourceId: string; scriptId: string } }>();
+  const [shotMove, setShotMove] = useState<{ shotId: string; sceneId: string }>();
+  const [edgeError, setEdgeError] = useState('');
+  const [relationBusy, setRelationBusy] = useState(false);
+  const [pendingTake, setPendingTake] = useState<{ nodeId: string; shotId: string; takeId: string }>();
+  const projectRef = useRef(project);
+  projectRef.current = project;
+  const applyTake = async (take: VersionNode) => {
+    const current = projectRef.current;
+    const cutId = activeWorkingCutId(current);
+    const cut = current.workingCutSequence?.cuts[cutId ?? ''];
+    const scene = cut?.scenes.find(item => item.sceneId === take.sceneId);
+    const placement = scene?.shots.find(item => item.shotId === take.shotId);
+    if (!cutId || !cut || !scene || !placement) {
+      toast.warning('Place this Shot in the active Working Cut first.');
+      return;
+    }
+    const field = take.type === 'take.threejs' ? 'threeDTakeId' : 'videoTakeId';
+    const duration = take.artifacts.metadata?.durationSec;
+    if (typeof duration === 'number' && placement.trimStartSec + placement.durationSec > duration + 0.00001) {
+      const node = Object.values(current.nodes).find(item => item.stage === 'scene' && item.sceneId === scene.sceneId);
+      if (node) {
+        setChooseTakeFor(undefined);
+        setPendingTake({ nodeId: node.id, shotId: placement.shotId, takeId: take.id });
+        openHud(node.id);
+        onSelectNode(node.id);
+      }
+      return;
+    }
+    const prior = placement[field];
+    if (prior === take.id) return;
+    const update = (source: NonNullable<FilmProject['workingCutSequence']>['cuts'][string], value?: string) => ({
+      ...source, scenes: source.scenes.map(item => item.sceneId === scene.sceneId ? {
+        ...item, legacyVideoTakeId: undefined,
+        shots: item.shots.map(shot => shot.shotId === placement.shotId ? { ...shot, [field]: value } : shot),
+      } : item),
+    });
+    const saved = await updateWorkingCut(current, cutId, { cut: update(cut, take.id) });
+    projectRef.current = saved;
+    onUpdateProject(saved);
+    setChooseTakeFor(undefined);
+    toast.success('Take placed in ' + (current.nodes[cutId]?.title ?? 'the cut'), undefined, 6000, {
+      label: 'Undo',
+      onClick: async () => {
+        const latest = projectRef.current;
+        const latestCut = latest.workingCutSequence?.cuts[cutId];
+        const selected = latestCut?.scenes.find(item => item.sceneId === scene.sceneId)?.shots.find(shot => shot.shotId === placement.shotId);
+        if (!latestCut || selected?.[field] !== take.id) throw new Error('This placement changed after the take was selected.');
+        onUpdateProject(await updateWorkingCut(latest, cutId, { cut: update(latestCut, prior) }));
+      },
+    });
+  };
 
   // Build ReactFlow Nodes and Edges
   const computedFlow = useMemo(() => {
+    const activeCutId = activeWorkingCutId(project);
+    const cutScenes = workingCutScenes(project);
+    const activeScenePlacement = new Map(cutScenes.map(scene => [scene.id, scene]));
+    const focusedScene = project.nodes[selectedNodeId ?? '']?.sceneId;
     const flowNodes: Node[] = [];
     const flowEdges: Edge[] = [];
 
@@ -658,8 +872,8 @@ function SpatialDirectorCanvasInner({
     );
     const activeLineageSet = new Set(activeLineageList);
 
-    const activeSceneIds = new Set(project.scenes.filter(scene => scene.scriptId === project.activeScriptId).map(scene => scene.id));
-    const selectedTakeIds = new Set(project.scenes.filter(scene => activeSceneIds.has(scene.id))
+    const activeSceneIds = new Set(cutScenes.map(scene => scene.id));
+    const selectedTakeIds = new Set(cutScenes
       .flatMap(scene => scene.shots?.flatMap(shot => [shot.videoTakeId, shot.threeDTakeId]) ?? []));
     if (project.activeScriptId) {
       const script = project.nodes[project.activeScriptId];
@@ -678,7 +892,7 @@ function SpatialDirectorCanvasInner({
     // 1. Version Nodes
     Object.values(project.nodes).forEach((node) => {
       const isActiveCut = Boolean(
-        selectedTakeIds.has(node.id) || (node.sceneId && project.activeCut[node.sceneId] === node.id)
+        selectedTakeIds.has(node.id) || cutScenes.some(scene => scene.legacyVideoTakeId === node.id)
       );
 
       const stageKey = node.stage || 'ideation';
@@ -696,11 +910,35 @@ function SpatialDirectorCanvasInner({
         type: isPrevis ? 'previsThreeJs' : 'customVersion',
         position,
         draggable: toolMode !== 'pan',
+        className: query ? (matchingNodeIds.has(node.id) ? 'graph-search-match' : 'graph-search-muted') : undefined,
         data: isPrevis
           ? {
               id: node.id,
               title: node.title,
               durationSec: node.plannedDurationSec ?? 3,
+              modelEngine: node.modelEngine,
+              modelName: node.modelName,
+              onChangeEngine: (modelEngine: VersionNode['modelEngine']) => configureNode(node.id, { modelEngine, modelName: '' }),
+              onGenerateLayout: async () => {
+                const result = await apiJson<{ layout: unknown }>(`/api/projects/${project.id}/nodes/${node.id}/previs-layout`, { method: 'POST' });
+                return result.layout;
+              },
+              sceneCode: (() => {
+                const scene = project.scenes.find(item => item.id === node.sceneId);
+                if (!scene) return undefined;
+                const index = project.scenes.filter(item => item.scriptId === scene.scriptId).findIndex(item => item.id === scene.id);
+                return (project.nodes[scene.scriptId ?? '']?.title.split(/\s+/).slice(0, 3).map(word => word[0]).join('').toUpperCase() || 'SC')
+                  + ' · ' + String(index + 1).padStart(2, '0');
+              })(),
+              onEdit: () => handleToggleHud(node.id),
+              onBranch: () => onBranchNode(node.id),
+              onDuplicate: () => void duplicateNode(node.id),
+              onDelete: () => project.workingCutSequence ? void reviewDeletion([node.id]).catch(() => {}) : handleDeleteNode(node.id),
+              colorTag: node.colorTag,
+              onColorTag: (color: VersionNode['colorTag']) => void handleColorTagNode(node.id, color),
+              onVersion: jumpToNode,
+              versions: Object.values(project.nodes).filter(item => item.id === node.id || item.versionOfId === node.id || item.id === node.versionOfId)
+                .map(item => ({ id: item.id, label: item.title })),
               onSaveThreeTake: node.shotId ? async (take: unknown) => {
                 const response = await apiFetch(`/api/projects/${project.id}/nodes/${node.shotId}/three-takes`, {
                   method: 'POST',
@@ -737,23 +975,137 @@ function SpatialDirectorCanvasInner({
             }
           : {
               node,
+              onChangeEngine: ['ideation', 'script'].includes(node.stage)
+                ? (modelEngine: VersionNode['modelEngine']) => configureNode(node.id, { modelEngine, modelName: '' }) : undefined,
+              onChangeWorkflow: ['shot', 'assets'].includes(node.stage)
+                ? (comfyWorkflowId: string) => configureNode(node.id, { comfyWorkflowId }) : undefined,
               projectId: project.id,
               isActiveCut,
-              isSelected: selectedNodeId === node.id,
-              isHudOpen: activeHudId === node.id || pinnedHudIds.has(node.id),
-              isDimmed: !isNodeActiveLineage,
-              onSelect: (nodeId: string) => {
-                onSelectNode(nodeId);
-                if (project.nodes[nodeId]?.stage === 'assembly') {
-                  onUpdateProject({ ...project, activeSinkNodeId: nodeId });
+              isSelected: selectedNodeId === node.id || edgeInfo?.sourceId === node.id || edgeInfo?.targetId === node.id,
+              isHudOpen: activeHudId === node.id,
+              isDimmed: focusedScene ? node.sceneId !== focusedScene : !isNodeActiveLineage,
+              sceneCode: node.sceneId ? (() => {
+                const scene = project.scenes.find(item => item.id === node.sceneId);
+                if (!scene) return undefined;
+                const branch = project.nodes[scene.scriptId ?? '']?.title ?? 'Scene';
+                const code = branch.split(/\s+/).filter(Boolean).slice(0, 3).map(word => word[0].toUpperCase()).join('');
+                const index = project.scenes.filter(item => item.scriptId === scene.scriptId).findIndex(item => item.id === scene.id);
+                return code + ' · ' + String(index + 1).padStart(2, '0');
+              })() : undefined,
+              versions: node.type === 'direction.mood' || node.type === 'direction.look'
+                ? ((node.artifacts.metadata?.options ?? []) as DirectionOption[]).map(option => ({
+                  id: option.title, label: option.title, status: option.title === node.artifacts.metadata?.selected ? 'Selected' : undefined,
+                }))
+                : Object.values(project.nodes).filter(candidate => {
+                const root = (item: VersionNode) => {
+                  let current = item;
+                  const seen = new Set<string>();
+                  while (current.versionOfId && project.nodes[current.versionOfId] && !seen.has(current.id)) {
+                    seen.add(current.id);
+                    current = project.nodes[current.versionOfId];
+                  }
+                  return current.id;
+                };
+                return candidate.id === node.id || (candidate.stage === node.stage &&
+                  (root(candidate) === root(node) || ((node.stage === 'story' || node.stage === 'script') && candidate.parentId === node.parentId)));
+              }).map(candidate => ({ id: candidate.id, label: candidate.title, status: candidate.id === activeCutId || candidate.id === project.activeScriptId ? 'Active' : selectedTakeIds.has(candidate.id) ? 'In cut' : undefined })),
+              onSelectVersion: async (id: string) => {
+                if (node.type === 'direction.mood' || node.type === 'direction.look') {
+                  const selected = node.artifacts.metadata?.selected;
+                  if (selected === id) return;
+                  const select = async (value: string) => {
+                    const current = projectRef.current;
+                    const response = await apiFetch(`/api/projects/${current.id}/direction/${node.id}`, {
+                      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ revision: current.revision ?? 0, selected: value }),
+                    });
+                    if (!response.ok) return false;
+                    const next = (await response.json()).project;
+                    projectRef.current = next;
+                    onUpdateProject(next);
+                    return true;
+                  };
+                  if (await select(id)) toast.success('Direction updated', undefined, 6000, {
+                    label: 'Undo', onClick: async () => {
+                      if (selected && projectRef.current.nodes[node.id]?.artifacts.metadata?.selected === id) await select(selected);
+                    },
+                  });
+                  return;
                 }
+                const candidate = project.nodes[id];
+                if (project.workingCutSequence?.cuts[id]) {
+                  onUpdateProject(await updateWorkingCut(project, id, { activate: true }));
+                } else if (candidate.stage === 'story' || candidate.stage === 'script') {
+                  const response = await apiFetch(`/api/projects/${project.id}`, {
+                    method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ revision: project.revision ?? 0, ...(candidate.stage === 'story' ? { activeStoryId: id } : { activeScriptId: id }) }),
+                  });
+                  const result = await response.json();
+                  if (response.ok) {
+                    const beforeStory = project.activeStoryId;
+                    const beforeScript = project.activeScriptId;
+                    const beforeCut = activeWorkingCutId(project);
+                    onUpdateProject(result.project);
+                    if (beforeCut || beforeStory || beforeScript) toast.success('Selection changed', undefined, 6000, {
+                      label: 'Undo', onClick: async () => {
+                        const latest = projectRef.current;
+                        if (latest.activeScriptId !== result.project.activeScriptId || latest.activeStoryId !== result.project.activeStoryId ||
+                            activeWorkingCutId(latest) !== activeWorkingCutId(result.project)) return;
+                        if (beforeCut && latest.workingCutSequence?.cuts[beforeCut]) {
+                          onUpdateProject(await updateWorkingCut(latest, beforeCut, { activate: true }));
+                          return;
+                        }
+                        const restore = await apiFetch(`/api/projects/${latest.id}`, {
+                          method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ revision: latest.revision ?? 0, ...(beforeScript ? { activeScriptId: beforeScript } : { activeStoryId: beforeStory }) }),
+                        });
+                        if (restore.ok) onUpdateProject((await restore.json()).project);
+                      },
+                    });
+                  }
+                }
+                jumpToNode(id);
               },
+              onSelect: onSelectNode,
               onToggleHud: handleToggleHud,
-              onBranch: onBranchNode,
-              onDelete: handleDeleteNode,
+              onBranch: (id: string) => {
+                if (project.workingCutSequence?.cuts[id]) {
+                  setCutVariantSource(id); setCutVariantTitle(''); setEdgeError('');
+                } else onBranchNode(id);
+              },
+              onDelete: project.workingCutSequence ? (id: string) => void reviewDeletion([id]).catch(() => {}) : handleDeleteNode,
+              onDuplicate: node.type === 'director.working_cut' ? undefined : () => void duplicateNode(node.id),
               onRename: handleRenameNode,
               onColorTag: handleColorTagNode,
               onSetActiveCut,
+              allowLegacyCut: !project.workingCutSequence,
+              fps: project.fps,
+              onFocusShot: jumpToNode,
+              shotRows: node.stage === 'scene' ? (activeScenePlacement.get(node.sceneId ?? '')?.shots ?? []).map(shot => ({
+                id: shot.shotId, title: project.nodes[shot.shotId]?.title ?? 'Shot', duration: shot.durationSec,
+                covered: Boolean(shot.videoTakeId || shot.threeDTakeId),
+                outdated: Boolean(project.nodes[shot.videoTakeId ?? '']?.isStale || project.nodes[shot.threeDTakeId ?? '']?.isStale),
+              })) : undefined,
+              onPreview: node.stage === 'scene' && node.sceneId && activeScenePlacement.get(node.sceneId)?.shots?.some(shot => shot.videoTakeId || shot.threeDTakeId)
+                ? () => onTimelineRequest?.({ sceneId: node.sceneId, play: true })
+                : (node.stage === 'footage' || node.stage === 'motion') && (node.artifacts.mediaUrl || node.type === 'take.threejs')
+                  ? () => { setPreviewTakeId(node.id); setPreviewPlaying(false); }
+                  : node.stage === 'shot' ? () => {
+                    const shot = activeScenePlacement.get(node.sceneId ?? '')?.shots?.find(item => item.shotId === node.id);
+                    const preferred = localStorage.getItem('shotgraph-preview:' + project.id) === 'three' ? shot?.threeDTakeId : shot?.videoTakeId;
+                    const takeId = preferred ?? shot?.videoTakeId ?? shot?.threeDTakeId;
+                    if (takeId) { setPreviewTakeId(takeId); setPreviewPlaying(false); }
+                    else toast.info('Choose a Take for this Shot first.');
+                  } : undefined,
+              jobLabel: (() => {
+                const job = projectJobs.find(item => item.nodeId === node.id);
+                return job && !project.nodes['node_comfy_' + job.id] ? describeJob(job) : undefined;
+              })(),
+              onReuseTake: node.shotId && (node.stage === 'footage' || node.stage === 'motion') &&
+                (node.artifacts.mediaUrl || node.type === 'take.threejs') ? () => { setEdgeError(''); setReuseTake(node.id); } : undefined,
+              onChooseTake: project.workingCutSequence && node.stage === 'shot' ? () => setChooseTakeFor(node.id) : undefined,
+              onUseTake: project.workingCutSequence && node.shotId && (node.type === 'take.threejs' || node.artifacts.mediaUrl) &&
+                  (node.stage === 'footage' || node.stage === 'motion') ? () => void applyTake(node).catch(() => {}) : undefined,
               onMediaDrop,
               onResyncStale: handleResyncStale,
               onResize: handleResizeNode,
@@ -769,23 +1121,24 @@ function SpatialDirectorCanvasInner({
         const targetNode = project.nodes[edge.targetNodeId];
         if (!sourceNode || !targetNode) return;
 
-        const isBothActive =
+        const isBothActive = focusedScene ? sourceNode.sceneId === focusedScene || targetNode.sceneId === focusedScene :
           activeLineageSet.has(edge.sourceNodeId) && activeLineageSet.has(edge.targetNodeId);
 
-        const defaultPorts = getDefaultPortsForType(sourceNode.type || sourceNode.stage);
-        const sourcePort =
-          (sourceNode.outputPorts || defaultPorts.outputPorts)[edge.sourcePortId];
-        const portColor = sourcePort
-          ? PORT_COLOR_MAP[sourcePort.type] || '#A1A1AA'
-          : '#A1A1AA';
-
-        const strokeColor = isBothActive ? portColor || '#38BDF8' : '#52525B';
+        const strokeColor = isBothActive ? 'var(--text-muted)' : 'var(--border-control)';
         const strokeWidth = isBothActive ? 2.5 : 1.5;
         const opacity = isBothActive ? 1 : 0.35;
 
         flowEdges.push({
           id: edge.id,
           source: edge.sourceNodeId,
+          ...(edge.type === 'direction_mood' || edge.type === 'direction_look' ? {
+            label: edge.type === 'direction_mood' ? 'Mood' : 'Visual Look',
+            labelBgPadding: [5, 3], labelBgBorderRadius: 3,
+            labelStyle: { fill: 'var(--text-primary)' },
+            labelBgStyle: { fill: 'var(--bg-surface)' },
+            data: { relationship: edge.type === 'direction_mood' ? 'Mood reference' : 'Visual Look reference' },
+            reconnectable: false,
+          } : {}),
           sourceHandle: edge.sourcePortId,
           target: edge.targetNodeId,
           targetHandle: edge.targetPortId,
@@ -794,6 +1147,7 @@ function SpatialDirectorCanvasInner({
             stroke: strokeColor,
             strokeWidth,
             opacity,
+            ...(edge.type === 'asset_binding' || edge.type?.startsWith('direction_') ? { strokeDasharray: '5 4' } : {}),
           },
           markerEnd: {
             type: MarkerType.ArrowClosed,
@@ -807,10 +1161,12 @@ function SpatialDirectorCanvasInner({
       Object.values(project.nodes).forEach((node) => {
         if (node.parentId && project.nodes[node.parentId] &&
           !Object.values(project.edges ?? {}).some((edge) => edge.sourceNodeId === node.parentId && edge.targetNodeId === node.id)) {
-          const isBothActive =
+          const isBothActive = focusedScene ? node.sceneId === focusedScene :
             activeLineageSet.has(node.parentId) && activeLineageSet.has(node.id);
           flowEdges.push({
             id: `e-${node.parentId}-${node.id}`,
+            reconnectable: Boolean(project.workingCutSequence && node.stage === 'shot') ? 'source' : false,
+            data: { relationship: 'Ownership', shotId: node.stage === 'shot' ? node.id : undefined },
             source: node.parentId,
             target: node.id,
             animated: isBothActive,
@@ -852,11 +1208,15 @@ function SpatialDirectorCanvasInner({
 
     for (const cut of Object.values(project.nodes).filter((node) => node.type === 'director.working_cut')) {
       for (const scene of Object.values(project.nodes).filter((node) =>
-        node.stage === 'scene' && node.parentId === cut.parentId)) {
+        node.stage === 'scene' && (project.workingCutSequence
+          ? project.workingCutSequence.cuts[cut.id]?.scenes.some(item => item.sceneId === node.sceneId)
+          : node.parentId === cut.parentId))) {
         flowEdges.push({
           id: `scene-in-${cut.id}-${scene.id}`,
-          source: scene.id, target: cut.id,
-          style: { stroke: 'var(--border-control)', strokeDasharray: '4 4' },
+          source: cut.id, target: scene.id,
+          reconnectable: false,
+          data: { relationship: 'Cut membership' },
+          style: { stroke: focusedScene === scene.sceneId ? 'var(--text-primary)' : 'var(--border-control)', strokeDasharray: '2 4' },
         });
       }
     }
@@ -867,12 +1227,11 @@ function SpatialDirectorCanvasInner({
         id: note.id,
         type: 'stickyNote',
         position: note.position,
-        draggable: !note.isPinned && toolMode !== 'pan',
+        draggable: toolMode !== 'pan',
         data: {
           id: note.id,
           text: note.text,
           color: note.color,
-          isPinned: note.isPinned,
           onUpdateNote: handleUpdateStickyNote,
           onDeleteNote: handleDeleteStickyNote,
         },
@@ -902,12 +1261,17 @@ function SpatialDirectorCanvasInner({
       });
     }
 
+    const ports = graphPorts(project, flowEdges);
+    for (const node of flowNodes) if (ports.has(node.id)) node.data.ports = ports.get(node.id);
     return { nodes: flowNodes, edges: flowEdges };
   }, [
     project,
     selectedNodeId,
+    edgeInfo,
+    matchingNodeIds,
+    query,
+    projectJobs,
     activeHudId,
-    pinnedHudIds,
     toolMode,
     onSelectNode,
     handleToggleHud,
@@ -920,39 +1284,50 @@ function SpatialDirectorCanvasInner({
     onMediaDrop,
     handleResizeNode,
     handleAutoAddNextStage,
+    configureNode,
+    duplicateNode,
     handleUpdateStickyNote,
     handleDeleteStickyNote,
   ]);
 
   useEffect(() => {
-    setNodes(computedFlow.nodes);
+    setNodes(previous => {
+      const byId = new Map(previous.map(node => [node.id, node]));
+      return computedFlow.nodes.map(node => {
+        const existing = byId.get(node.id);
+        return existing ? { ...node, selected: existing.selected, measured: existing.measured } : node;
+      });
+    });
     setEdges(computedFlow.edges);
   }, [computedFlow, setNodes, setEdges]);
 
   const canvasArea = useRef<HTMLDivElement>(null);
-  const viewport = useViewport();
-  const activeHudPosition = useMemo(() => {
+
+  const hudPosition = (nodeId: string) => {
     const area = canvasArea.current?.getBoundingClientRect();
-    const active = activeHudId ? nodes.find((node) => node.id === activeHudId) : undefined;
+    const active = nodes.find((node) => node.id === nodeId);
     if (!area || !active) return null;
     const width = Math.max(100, Math.min(370, area.width - 24));
     const height = Math.min(480, area.height - 64);
     const x = active.position.x * viewport.zoom + viewport.x;
     const y = active.position.y * viewport.zoom + viewport.y;
-    const right = x + (active.measured?.width ?? 320) * viewport.zoom + 12;
+    const right = x + (active.measured?.width ?? 320) * viewport.zoom + 52;
     const desiredLeft = right + width <= area.width - 12 ? right : x - width - 12;
     return {
       width, maxHeight: Math.max(100, height),
       left: Math.max(12, Math.min(desiredLeft, area.width - width - 12)),
       top: Math.max(52, Math.min(y, area.height - height - 12)),
     };
-  }, [activeHudId, nodes, viewport]);
+  };
 
   useEffect(() => {
     if (!selectedNodeId) return;
+    if (justCreatedNode.current === selectedNodeId) {
+      justCreatedNode.current = undefined;
+      return;
+    }
     const node = project.nodes[selectedNodeId];
     if (!node) return;
-    setActiveHudId(selectedNodeId);
     if (node.stage !== 'scene' || !node.position) return;
     const area = canvasArea.current?.getBoundingClientRect();
     const { x, y, zoom } = getViewport();
@@ -968,40 +1343,45 @@ function SpatialDirectorCanvasInner({
   const renderFloatingHudForNode = (nodeId: string) => {
     const node = project.nodes[nodeId];
     if (!node) return null;
-    const isPinned = pinnedHudIds.has(nodeId);
 
     const commonProps = {
       node,
       project,
       onUpdateProject,
       onMediaDrop,
-      onClose: () => {
+      onClose: () => guardHudClose(nodeId, () => {
+        setPendingTake(current => current?.nodeId === nodeId ? undefined : current);
         if (activeHudId === nodeId) setActiveHudId(null);
-        if (pinnedHudIds.has(nodeId)) handleTogglePin(nodeId);
-      },
-      isPinned,
-      onTogglePin: () => handleTogglePin(nodeId),
+      }),
     };
 
+    if (node.type === 'previs.threejs' || node.stage === 'previs') {
+      const flow = nodes.find(item => item.id === nodeId);
+      return flow ? <div key={node.id} className="p-2">
+        <div className="flex justify-end"><Button size="sm" variant="quiet" onClick={commonProps.onClose}>Close</Button></div>
+        <PrevisThreeJsNode data={{ ...flow.data, inspector: true, onSelect: undefined }} />
+      </div> : null;
+    }
     if (node.type === 'director.working_cut') return <WorkingCutHud key={node.id} {...commonProps} />;
     switch (node.stage) {
       case 'scene': {
         const scene = project.scenes.find((item) => item.id === node.sceneId);
-        return scene ? <SceneFloatingHud key={scene.id + ':' + JSON.stringify(scene.shots)} {...commonProps} scene={scene} /> : null;
+        return scene ? <SceneFloatingHud key={project.workingCutSequence ? scene.id : scene.id + ':' + JSON.stringify(scene.shots)} {...commonProps} scene={scene} pendingTake={pendingTake?.nodeId === node.id ? pendingTake : undefined} /> : null;
       }
       case 'story':
       case 'ideation':
         return <IdeaFloatingHud key={node.id} {...commonProps} />;
       case 'taste':
+        if (node.type === 'direction.mood' || node.type === 'direction.look') return <DirectionChoiceHud key={node.id} {...commonProps} />;
         return <TasteFloatingHud key={node.id} {...commonProps} />;
       case 'assets':
-        return <div key={node.id}><AssetFloatingHud {...commonProps} /><DirectionPanel {...commonProps} /><ComfyGenerationPanel {...commonProps} onOpenAIProviders={onOpenAIProviders} /></div>;
+        return <div key={node.id}><AssetFloatingHud {...commonProps} /><DirectionPanel {...commonProps} /><ComfyGenerationPanel {...commonProps} /></div>;
       case 'script':
         return <div key={node.id}><ScriptFloatingHud {...commonProps} /><DirectionPanel {...commonProps} /></div>;
       case 'storyboard':
         return <StoryboardFloatingHud key={node.id} {...commonProps} />;
       case 'shot':
-        return <div key={node.id}><ShotFloatingHud {...commonProps} /><DirectionPanel {...commonProps} /><ComfyGenerationPanel {...commonProps} onOpenAIProviders={onOpenAIProviders} /></div>;
+        return <div key={node.id}><ShotFloatingHud {...commonProps} /><DirectionPanel {...commonProps} /><ComfyGenerationPanel {...commonProps} /></div>;
       case 'footage':
       case 'motion':
         return <TakeFloatingHud key={node.id} {...commonProps} />;
@@ -1021,213 +1401,459 @@ function SpatialDirectorCanvasInner({
     }
   };
 
+  useEffect(() => {
+    const dismissOnOutside = (event: PointerEvent) => {
+      if (event.button !== 0 || !(event.target instanceof Element)) return;
+      const target = event.target;
+      if (!target.closest('[data-canvas-actions]') && searchOpen && !nodeQuery.trim()) {
+        setSearchOpen(false);
+        setNodeQuery('');
+      }
+      if (target.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [data-canvas-overlay], .studio-inspector')) return;
+      const id = target.closest('.react-flow__node[data-id]')?.getAttribute('data-id');
+      const isNodeAction = id && project.nodes[id] && target.closest('button, select, input, [role="button"]');
+      if (isNodeAction) {
+        if (selectedNodeId !== id) onSelectNode(id);
+        return;
+      }
+      if (target.closest('[data-canvas-actions], [role="toolbar"], .react-flow__minimap, .react-flow__edge')) return;
+      setContextMenu(null);
+      setGrowthPicker(null);
+      const finish = () => {
+        if (activeHudId && activeHudId !== id) setActiveHudId(null);
+        if (!id) {
+          if (selectedNodeId) onSelectNode(null);
+          setNodes(previous => previous.some(node => node.selected)
+            ? previous.map(node => node.selected ? { ...node, selected: false } : node) : previous);
+        } else if (project.nodes[id]) onSelectNode(id);
+      };
+      if (activeHudId && activeHudId !== id) {
+        // Header dialogs manage their own confirmation. Keep a dirty editor intact behind them.
+        if (target.closest('[data-preserve-canvas-draft]') &&
+            [...hudDrafts.current.get(activeHudId)?.values() ?? []].some(draft => draft.dirty())) return;
+        guardHudClose(activeHudId, finish);
+      }
+      else finish();
+    };
+    document.addEventListener('pointerdown', dismissOnOutside, true);
+    return () => document.removeEventListener('pointerdown', dismissOnOutside, true);
+  }, [activeHudId, guardHudClose, nodeQuery, onSelectNode, project.nodes, searchOpen, selectedNodeId, setNodes]);
+
+  const activeHudPosition = activeHudId ? hudPosition(activeHudId) : undefined;
+
   return (
     <div className="relative w-full h-full bg-app overflow-hidden select-none flex flex-col">
-      {/* Top Floating Mini-Nav Strip */}
-      <div className="relative mx-4 my-2 shrink-0 self-start z-20 flex items-center gap-2 bg-surface/90 backdrop-blur-md px-3 py-1.5 rounded-xl border border-subtle shadow-xl text-xs font-mono">
-        <span className="text-text-primary font-bold flex items-center gap-1.5">
-          <Compass className="w-3.5 h-3.5 text-accent-primary" />
-          <span>Spatial Canvas</span>
-        </span>
-        <span className="text-subtle">|</span>
-        <span className="text-text-muted">{Object.keys(project.nodes).length} Nodes</span>
-
-        <button
-          onClick={handleBeautifyFlow}
-          className="ml-2 px-2 py-0.5 rounded text-[10px] font-bold bg-card hover:bg-subtle border border-subtle text-text-primary flex items-center gap-1 transition"
-          title="Auto-align and resolve overlapping nodes (B)"
-        >
-          <Sparkles className="w-3 h-3 text-amber-400" />
-          <span>Beautify Flow</span>
-        </button>
-
-        {onOpenSubjectManager && (
-          <button
-            onClick={onOpenSubjectManager}
-            className="px-2 py-0.5 rounded text-[10px] font-bold bg-card hover:bg-subtle border border-subtle text-text-muted hover:text-text-primary flex items-center gap-1 transition"
-            title="Manage Subject Consistency Anchors"
-          >
-            <User className="w-3 h-3 text-purple-400" />
-            <span>Subjects</span>
-          </button>
-        )}
-
-        {onOpenTasteMixer && (
-          <button
-            onClick={onOpenTasteMixer}
-            className="px-2 py-0.5 rounded text-[10px] font-bold bg-card hover:bg-subtle border border-subtle text-text-muted hover:text-text-primary flex items-center gap-1 transition"
-            title="Director Taste DNA Settings"
-          >
-            <Sliders className="w-3 h-3 text-cyan-400" />
-            <span>Taste DNA</span>
-          </button>
-        )}
-      </div>
-
+      {historyHost && createPortal(
+        <div className="flex items-center gap-0.5" aria-label="Layout history" role="group">
+          <Tooltip label="Undo auto-arrange"><IconButton size="icon-sm" label="Undo auto-arrange"
+            disabled={layoutBusy || !layoutHistory.undo.length} onClick={() => void replayLayout('undo').catch(() => {})}><Undo2 /></IconButton></Tooltip>
+          <Tooltip label="Redo auto-arrange"><IconButton size="icon-sm" label="Redo auto-arrange"
+            disabled={layoutBusy || !layoutHistory.redo.length} onClick={() => void replayLayout('redo').catch(() => {})}><Redo2 /></IconButton></Tooltip>
+        </div>, historyHost)}
       {/* FLOATING LEFT-SIDE VERTICAL TOOLBAR */}
       <FloatingCanvasToolbar
         toolMode={toolMode}
         onSetToolMode={setToolMode}
-        onAddStickyNote={handleAddStickyNote}
+        onAddStickyNote={() => handleAddStickyNote()}
         onAddNode={(stage) => handleAddNode(stage)}
         onZoomIn={zoomIn}
         onZoomOut={zoomOut}
-        onFitView={() => { setActiveHudId(null); void fitView({ duration: 600, padding: 0.16 }); }}
-        onBeautifyFlow={handleBeautifyFlow}
+        onResetZoom={() => { void zoomTo(1, { duration: 180 }); }}
+        onFitView={() => { void fitView({ duration: 600, padding: 0.16 }); }}
       />
 
       {/* Canvas Area */}
-      <div ref={canvasArea} className="relative flex-1 min-h-0">
+      <Dialog open={!!closeHudReview} onOpenChange={open => { if (!open && !savingHud) setCloseHudReview(undefined); }}>
+        <DialogContent>
+          <DialogTitle>Save editor changes?</DialogTitle>
+          <DialogDescription>{project.nodes[closeHudReview?.id ?? '']?.title} has unsaved changes.</DialogDescription>
+          <div className="flex flex-wrap gap-2">
+            <Button loading={savingHud} onClick={async () => {
+              if (!closeHudReview) return;
+              setSavingHud(true);
+              try {
+                const dirty = [...hudDrafts.current.get(closeHudReview.id)?.values() ?? []].filter(draft => draft.dirty());
+                for (const draft of dirty) if (!await draft.save()) return;
+                closeHudReview.proceed();
+                setCloseHudReview(undefined);
+              } catch {} finally { setSavingHud(false); }
+            }}>Save</Button>
+            <Button variant="secondary" disabled={savingHud} onClick={() => { closeHudReview?.proceed(); setCloseHudReview(undefined); }}>Discard</Button>
+            <Button variant="quiet" disabled={savingHud} onClick={() => setCloseHudReview(undefined)}>Stay</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={!!developStory} onOpenChange={open => { if (!open && !generatingStory) closeDevelopStory(); }}>
+        <DialogContent>
+          <DialogTitle>Develop story</DialogTitle>
+          <DialogDescription>Write a story or generate alternatives from the Idea brief.</DialogDescription>
+          {generateStory ? <>
+            <label className="grid gap-1 text-sm">Language engine
+              <select value={storyEngine} onChange={event => setStoryEngine(event.target.value as typeof storyEngine)}
+                className="rounded-md border border-control bg-card p-2">
+                <option value="antigravity-cli">Antigravity</option>
+                <option value="codex-cli">Codex CLI</option><option value="claude-cli">Claude Code</option><option value="ollama">Ollama</option>
+              </select>
+            </label>
+            {storyError && <p role="alert" className="text-sm text-danger">{storyError}</p>}
+            <div className="max-h-56 space-y-2 overflow-auto">
+              {storyIdeas.map(option => <div key={option.title} className="space-y-1 rounded-md border border-subtle p-2">
+                <strong>{option.title}</strong><p className="text-xs text-text-muted">{option.story}</p>
+                <Button size="sm" variant="secondary" onClick={async () => {
+                  if (!developStory) return;
+                  await handleAddNode('story', developStory.point, developStory.nodeId, option);
+                  closeDevelopStory();
+                }}>Add story</Button>
+              </div>)}
+            </div>
+            <Button loading={generatingStory} onClick={async () => {
+              if (!developStory) return;
+              const prompt = project.nodes[developStory.nodeId]?.prompt?.trim();
+              if (!prompt) { setStoryError('Edit the Idea first and add a brief.'); return; }
+              setGeneratingStory(true); setStoryError('');
+              try {
+                const response = await apiFetch('/api/ai/story-directions', {
+                  method: 'POST', headers: { 'Content-Type': 'application/json' }, errorToast: false,
+                  body: JSON.stringify({ prompt, duration: project.targetDurationSec, modelEngine: storyEngine, draftId: storyDraft.current }),
+                });
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.error);
+                setStoryIdeas(data.directions);
+              } catch (error) { setStoryError((error as Error).message); }
+              finally { setGeneratingStory(false); }
+            }}>{generatingStory ? 'Generating story ideas…' : 'Generate alternatives'}</Button>
+          </> : <div className="flex gap-2">
+            <Button onClick={() => { if (developStory) void handleAddNode('story', developStory.point, developStory.nodeId); closeDevelopStory(); }}>Write story</Button>
+            <Button variant="secondary" onClick={() => setGenerateStory(true)}>Generate story</Button>
+          </div>}
+        </DialogContent>
+      </Dialog>
+      <Dialog open={!!deleteImpact} onOpenChange={open => { if (!open && !relationBusy) setDeleteImpact(undefined); }}>
+        <DialogContent>
+          <DialogTitle>Review graph deletion</DialogTitle>
+          <DialogDescription>{deleteImpact?.nodes.length ?? 0} graph items and {deleteImpact?.edgeCount ?? 0} connections will be removed.</DialogDescription>
+          <div className="max-h-56 space-y-2 overflow-auto text-sm">
+            {deleteImpact?.nodes.map(node => <p key={node.id}>{node.title}</p>)}
+            {deleteImpact?.cuts.length ? <p>Affected cuts: {deleteImpact.cuts.join(', ')}</p> : null}
+            {deleteImpact?.retained.map(file => <p key={file.file}>Keep {file.file}{file.usedBy.length ? ' · Used by ' + file.usedBy.join(', ') : ''}</p>)}
+          </div>
+          {(deleteImpact?.blocker || deleteError) && <p role="alert" className="text-danger">{deleteImpact?.blocker || deleteError}</p>}
+          <div className="flex flex-wrap gap-2">
+            {(['remove', 'trash'] as const).map(action => <Button key={action} variant={action === 'trash' ? 'destructive' : 'secondary'}
+              disabled={relationBusy || !!deleteImpact?.blocker || (action === 'trash' && !deleteImpact?.eligible.length)}
+              onClick={async () => {
+                if (!deleteImpact) return;
+                setRelationBusy(true);
+                try {
+                  const response = await apiFetch(`/api/projects/${project.id}/graph-deletion`, {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' }, errorToast: false,
+                    body: JSON.stringify({ nodeIds: deleteImpact.roots, revision: deleteImpact.revision, action }),
+                  });
+                  const result = await response.json();
+                  if (!response.ok) throw new Error(result.error);
+                  onUpdateProject(result.project);
+                  setDeleteImpact(undefined);
+                  if (result.failed?.length) toast.warning('Some media could not move to Trash: ' + result.failed.join(', '));
+                } catch (error) { setDeleteError((error as Error).message); }
+                finally { setRelationBusy(false); }
+              }}>{action === 'trash' ? 'Remove and Trash eligible media' : 'Remove graph items only'}</Button>)}
+          </div>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={!!directionLink} onOpenChange={open => { if (!open) setDirectionLink(undefined); }}>
+        <DialogContent>
+          <DialogTitle>Replace direction connection?</DialogTitle>
+          <DialogDescription>{project.nodes[directionLink?.sourceId ?? '']?.title} will supply direction to {project.nodes[directionLink?.scriptId ?? '']?.title}.</DialogDescription>
+          <Button onClick={() => directionLink && void saveDirectionLink({ ...directionLink, replace: true }).catch(() => {})}>Replace connection</Button>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={!!upstreamReview} onOpenChange={open => { if (!open && !relationBusy) setUpstreamReview(undefined); }}>
+        <DialogContent>
+          <DialogTitle>Review upstream changes</DialogTitle>
+          <DialogDescription>{project.nodes[upstreamReview?.nodeId ?? '']?.staleReason ?? 'Compare the saved generation inputs with the current plan.'}</DialogDescription>
+          <div className="max-h-56 space-y-2 overflow-y-auto text-xs">
+            {upstreamReview?.changes.map(change => <div key={change.field} className="rounded-md border border-subtle p-2">
+              <strong>{change.field}</strong>
+              <p className="break-words text-text-muted">Previously: {change.previous === undefined ? 'Not recorded' : JSON.stringify(change.previous)}</p>
+              <p className="break-words">Now: {change.current === undefined ? 'None' : JSON.stringify(change.current)}</p>
+            </div>)}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button loading={relationBusy} onClick={async () => {
+              if (!upstreamReview) return;
+              setRelationBusy(true);
+              try {
+                const response = await apiFetch(`/api/projects/${project.id}/nodes/${upstreamReview.shotId}/synthesize-prompt`, { method: 'POST' });
+                if (response.ok) { onUpdateProject((await response.json()).project); setUpstreamReview(undefined); }
+              } finally { setRelationBusy(false); }
+            }}>Update planned prompt</Button>
+            <Button variant="secondary" onClick={() => {
+              if (!upstreamReview) return;
+              jumpToNode(upstreamReview.shotId); openHud(upstreamReview.shotId); setUpstreamReview(undefined);
+            }}>Open generation settings</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={!!edgeInfo} onOpenChange={open => { if (!open) setEdgeInfo(undefined); }}>
+        <DialogContent>
+          <DialogTitle>{edgeInfo?.label}</DialogTitle>
+          <DialogDescription>{edgeInfo?.source} → {edgeInfo?.target}</DialogDescription>
+          {edgeInfo?.sceneNodeId && <Button onClick={() => {
+            jumpToNode(edgeInfo.sceneNodeId!);
+            document.querySelector<HTMLElement>('[aria-label="Timeline playhead"]')?.focus();
+            setEdgeInfo(undefined);
+          }}>Open in timeline</Button>}
+          {edgeInfo?.asset && <Button variant="secondary" onClick={async () => {
+            const response = await apiFetch(`/api/projects/${project.id}/asset-references/remove`, {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ ...edgeInfo.asset, revision: project.revision ?? 0 }),
+            });
+            if (response.ok) { onUpdateProject((await response.json()).project); setEdgeInfo(undefined); }
+          }}>Remove Asset reference</Button>}
+          {edgeInfo?.direction && <Button variant="secondary" onClick={() => {
+            if (edgeInfo.direction) void saveDirectionLink({ ...edgeInfo.direction, remove: true }).catch(() => {});
+          }}>Remove reference</Button>}
+          {edgeError && <p role="alert" className="text-danger">{edgeError}</p>}
+        </DialogContent>
+      </Dialog>
+      <Dialog open={!!shotMove} onOpenChange={open => { if (!open && !relationBusy) setShotMove(undefined); }}>
+        <DialogContent>
+          <DialogTitle>Move Shot to another Scene</DialogTitle>
+          <DialogDescription>{project.nodes[shotMove?.shotId ?? '']?.title} will move to {project.scenes.find(item => item.id === shotMove?.sceneId)?.name}. Its Takes stay with it. Remove the old placements and leave it unplaced.</DialogDescription>
+          <ul className="text-sm">
+            {Object.entries(project.workingCutSequence?.cuts ?? {}).filter(([, cut]) =>
+              cut.scenes.some(item => item.shots.some(shot => shot.shotId === shotMove?.shotId)))
+              .map(([id]) => <li key={id}>{project.nodes[id]?.title}</li>)}
+          </ul>
+          {edgeError && <p role="alert" className="text-danger">{edgeError}</p>}
+          <Button loading={relationBusy} onClick={async () => {
+            if (!shotMove) return;
+            setRelationBusy(true);
+            try {
+              const result = await apiFetch(`/api/projects/${project.id}/shots/${shotMove.shotId}/move`, {
+                method: 'POST', headers: { 'Content-Type': 'application/json' }, errorToast: false,
+                body: JSON.stringify({ sceneId: shotMove.sceneId, revision: project.revision ?? 0 }),
+              });
+              const data = await result.json();
+              if (!result.ok) throw new Error(data.error);
+              onUpdateProject(data.project);
+              setShotMove(undefined);
+            } catch (error) { setEdgeError((error as Error).message); }
+            finally { setRelationBusy(false); }
+          }}>Move Shot</Button>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={!!reuseTake} onOpenChange={open => { if (!open && !relationBusy) setReuseTake(undefined); }}>
+        <DialogContent>
+          <DialogTitle>Reuse Take in another Shot</DialogTitle>
+          <DialogDescription>The destination gets its own Take and shares the existing media file.</DialogDescription>
+          <div className="grid max-h-56 gap-1 overflow-y-auto">
+            {Object.values(project.nodes).filter(node => node.stage === 'shot' && node.id !== project.nodes[reuseTake ?? '']?.shotId)
+              .map(node => <Button key={node.id} variant="secondary" disabled={relationBusy} onClick={async () => {
+                setRelationBusy(true);
+                try {
+                  const result = await apiFetch(`/api/projects/${project.id}/nodes/${reuseTake}/reuse-take`, {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' }, errorToast: false,
+                    body: JSON.stringify({ shotId: node.id, revision: project.revision ?? 0 }),
+                  });
+                  const data = await result.json();
+                  if (!result.ok) throw new Error(data.error);
+                  onUpdateProject(data.project);
+                  setReuseTake(undefined);
+                } catch (error) { setEdgeError((error as Error).message); }
+                finally { setRelationBusy(false); }
+              }}>{node.title}</Button>)}
+          </div>
+          {edgeError && <p role="alert" className="text-danger">{edgeError}</p>}
+        </DialogContent>
+      </Dialog>
+      <Dialog open={!!previewTakeId} onOpenChange={open => { if (!open) { setPreviewTakeId(undefined); setPreviewPlaying(false); } }}>
+        <DialogContent>
+          <DialogTitle>{project.nodes[previewTakeId ?? '']?.title}</DialogTitle>
+          <DialogDescription>Source Take preview</DialogDescription>
+          {previewTakeId && <TimelinePreview project={project} node={project.nodes[previewTakeId]} time={0}
+            mode={project.nodes[previewTakeId]?.type === 'take.threejs' ? 'three' : 'video'}
+            playing={previewPlaying} onPause={() => setPreviewPlaying(false)} safeAreas={false} />}
+          {project.nodes[previewTakeId ?? '']?.type !== 'take.threejs' && <Button onClick={() => setPreviewPlaying(value => !value)}>
+            {previewPlaying ? 'Pause' : 'Play'}
+          </Button>}
+        </DialogContent>
+      </Dialog>
+      <Dialog open={!!cutVariantSource} onOpenChange={open => { if (!open && !relationBusy) setCutVariantSource(undefined); }}>
+        <DialogContent>
+          <DialogTitle>Create Working Cut variant</DialogTitle>
+          <DialogDescription>{project.nodes[cutVariantSource ?? '']?.title}</DialogDescription>
+          <label className="grid gap-1 text-sm">Cut name<Input value={cutVariantTitle} onChange={event => setCutVariantTitle(event.target.value)} /></label>
+          {edgeError && <p role="alert" className="text-danger">{edgeError}</p>}
+          <div className="flex gap-2">{(['copy', 'empty'] as const).map(start => <Button key={start}
+            variant={start === 'copy' ? 'primary' : 'secondary'} disabled={relationBusy || !cutVariantTitle.trim()} onClick={async () => {
+              setRelationBusy(true);
+              try {
+                const response = await apiFetch(`/api/projects/${project.id}/working-cuts`, {
+                  method: 'POST', headers: { 'Content-Type': 'application/json' }, errorToast: false,
+                  body: JSON.stringify({ sourceId: cutVariantSource, revision: project.revision ?? 0, start, title: cutVariantTitle.trim() }),
+                });
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.error);
+                onUpdateProject(data.project); setCutVariantSource(undefined);
+              } catch (error) { setEdgeError((error as Error).message); }
+              finally { setRelationBusy(false); }
+            }}>{start === 'copy' ? 'Copy current cut' : 'Start empty'}</Button>)}</div>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={!!chooseTakeFor} onOpenChange={open => { if (!open) setChooseTakeFor(undefined); }}>
+        <DialogContent>
+          <DialogTitle>Choose take</DialogTitle>
+          <DialogDescription>{project.nodes[activeWorkingCutId(project) ?? '']?.title ?? 'Active Working Cut'}</DialogDescription>
+          <div className="grid gap-2">
+            {Object.values(project.nodes).filter(take => take.shotId === chooseTakeFor &&
+              (take.stage === 'footage' || take.stage === 'motion') && (take.artifacts.mediaUrl || take.type === 'take.threejs'))
+              .map(take => <Button key={take.id} variant="secondary" onClick={() => void applyTake(take).catch(() => {})}>
+                {take.title} · {take.type === 'take.threejs' ? 'Editable 3D' : 'Video'}{take.isStale ? ' · Out of date' : ''}
+              </Button>)}
+          </div>
+        </DialogContent>
+      </Dialog>
+      <div ref={canvasArea} className="relative min-h-0 flex-1"
+        onDragOverCapture={event => {
+          if (event.dataTransfer.types.includes('application/x-shotgraph-note')) {
+            event.preventDefault();
+            event.dataTransfer.dropEffect = 'copy';
+          }
+        }}
+        onDropCapture={event => {
+          if (!event.dataTransfer.types.includes('application/x-shotgraph-note')) return;
+          event.preventDefault();
+          event.stopPropagation();
+          handleAddStickyNote(screenToFlowPosition({ x: event.clientX, y: event.clientY }));
+        }}>
         <AgentCursorOverlay agents={agents} />
-
-        <nav aria-label="Production stages" className="absolute top-0 left-16 right-3 z-20 flex gap-2 overflow-x-auto py-2 bg-app/90">
-          {['ideation','taste','script','assets','shot','footage','vfx','assembly'].map((stage,index)=>{
-            const targets=Object.values(project.nodes).filter(node=>node.stage===stage);
-            return <button key={stage} disabled={!targets.length} className="shrink-0 px-3 py-2 border border-subtle rounded text-xs text-text-primary bg-surface disabled:opacity-40" onClick={()=>{const node=targets[0];onSelectNode(node.id);setActiveHudId(node.id);setCenter((node.position?.x||STAGE_DEFAULT_X[stage])+150,(node.position?.y||120)+100,{zoom:0.85,duration:250});}}>{index+1}. {({ideation:'Idea',taste:'Style',script:'Script',assets:'Subjects',shot:'Shots',footage:'Takes',vfx:'Effects',assembly:'Assembly'} as Record<string,string>)[stage]}</button>;
-          })}
-        </nav>
+        <div data-canvas-actions aria-label="Canvas actions" role="group" className="absolute right-4 top-3 z-30 flex max-w-[calc(100%-5rem)] items-center gap-1">
+          {searchOpen && <Input autoFocus aria-label="Find node" placeholder="Find node" value={nodeQuery}
+            className="h-8 w-32 sm:w-44" onChange={event => setNodeQuery(event.target.value)}
+            onKeyDown={event => {
+              if (event.key === 'Escape') { event.stopPropagation(); setNodeQuery(''); setSearchOpen(false); }
+              if (event.key === 'Enter' && matchingNodeIds.size) jumpToNode(matchingNodeIds.values().next().value!);
+            }} />}
+          <Tooltip label={searchOpen ? 'Close search' : 'Find node'}><IconButton size="icon-sm"
+            label={searchOpen ? 'Close search' : 'Find node'} aria-expanded={searchOpen}
+            onClick={() => { if (searchOpen) setNodeQuery(''); setSearchOpen(!searchOpen); }}><Search /></IconButton></Tooltip>
+          <ProjectJobs key={project.id} project={project} onJobs={setProjectJobs} onOpenNode={id => { jumpToNode(id); openHud(id); }} />
+          {selectedGraphIds.length > 1 && <Button size="sm" variant="secondary" onClick={() => void reviewDeletion(selectedGraphIds).catch(() => {})}>Delete selected</Button>}
+          <GraphLayoutActions onArrange={() => void handleBeautifyFlow().catch(() => {})} />
+        </div>
         <ReactFlow
+          onFocusCapture={event => {
+            if (!(event.target instanceof Element && event.target.closest('button, input, select'))) return;
+            const id = event.target.closest('.react-flow__node[data-id]')?.getAttribute('data-id');
+            if (id && project.nodes[id] && selectedNodeId !== id) onSelectNode(id);
+          }}
           nodes={nodes}
           edges={edges}
           nodeTypes={nodeTypes}
           onNodesChange={onNodesChange}
+          onSelectionChange={({ nodes: selected }) => {
+            const ids = selected.filter(node => project.nodes[node.id]).map(node => node.id);
+            setSelectedGraphIds(previous => previous.length === ids.length && previous.every((id, i) => id === ids[i]) ? previous : ids);
+          }}
           onEdgesChange={onEdgesChange}
           onNodeDragStop={handleNodeDragStop}
-          onPaneClick={() => {
-            setActiveHudId(null);
-            setContextMenu(null);
-            setGrowthPicker(null);
+          onNodeDoubleClick={(event, node) => {
+            if (project.nodes[node.id] && !(event.target instanceof Element && event.target.closest('button,input,select,.react-flow__handle,[role="menuitem"]'))) openHud(node.id);
           }}
+          zoomOnDoubleClick={false}
+          onPaneClick={() => { setContextMenu(null); setGrowthPicker(null); }}
+          isValidConnection={connection => reconnectingShot.current
+            ? connection.target === reconnectingShot.current && project.nodes[connection.source]?.stage === 'scene'
+              && project.nodes[connection.source]?.sceneId !== project.nodes[connection.target]?.sceneId
+            : isGraphConnectionValid(project, connection)}
+          onReconnectStart={(_event, edge) => { reconnectingShot.current = edge.target; }}
+          onReconnectEnd={() => { reconnectingShot.current = undefined; }}
           onConnect={handleConnect}
           onConnectEnd={handleConnectEnd}
-          onPaneContextMenu={(e) => {
-            e.preventDefault();
-            const flowPos = screenToFlowPosition({ x: e.clientX, y: e.clientY });
-            setContextMenu({
-              type: 'canvas',
-              screenX: e.clientX,
-              screenY: e.clientY,
-              flowX: flowPos.x,
-              flowY: flowPos.y,
+          onEdgeClick={(_event, edge) => {
+            setEdgeError('');
+            const source = project.nodes[edge.source], target = project.nodes[edge.target];
+            if (!source || !target) return;
+            const cut = edge.data?.relationship === 'Cut membership';
+            const membership = cut ? project.workingCutSequence?.cuts[source.id]?.scenes.findIndex(item => item.sceneId === target.sceneId) : undefined;
+            setEdgeInfo({
+              source: source.title, target: target.title,
+              label: cut && membership !== undefined && membership >= 0 ? 'Cut membership · Scene ' + (membership + 1) :
+                typeof edge.data?.relationship === 'string' ? edge.data.relationship : 'Reference',
+              sceneNodeId: cut ? target.id : undefined,
+              sourceId: source.id, targetId: target.id,
+              asset: source.stage === 'assets' && target.stage === 'shot' ? { sourceId: source.id, shotId: target.id } : undefined,
+              direction: project.edges?.[edge.id]?.type?.startsWith('direction_') ? { sourceId: source.id, scriptId: target.id } : undefined,
             });
           }}
-          onNodeContextMenu={(e, node) => {
-            e.preventDefault();
-            e.stopPropagation();
-            setContextMenu({
-              type: 'node',
-              screenX: e.clientX,
-              screenY: e.clientY,
-              flowX: node.position.x,
-              flowY: node.position.y,
-              nodeId: node.id,
-            });
+          onReconnect={(edge, connection) => {
+            const source = project.nodes[connection.source ?? ''], shot = project.nodes[edge.target];
+            if (!project.workingCutSequence || source?.stage !== 'scene' || !source.sceneId ||
+                shot?.stage !== 'shot' || source.sceneId === shot.sceneId || connection.target !== edge.target) {
+              toast.warning('Reconnect the Shot to a different Scene.');
+              return;
+            }
+            setEdgeError('');
+            setShotMove({ shotId: shot.id, sceneId: source.sceneId });
           }}
-          defaultViewport={{x:60,y:24,zoom:0.8}}
-          style={{position:'absolute',top:48,height:'calc(100% - 48px)'}}
-          minZoom={0.15}
-          maxZoom={1.5}
-          panOnDrag={toolMode === 'pan' || toolMode === 'select'}
+          onPaneContextMenu={(event) => {
+            event.preventDefault();
+            const point = screenToFlowPosition({ x: event.clientX, y: event.clientY });
+            setContextMenu({ type: 'canvas', screenX: event.clientX, screenY: event.clientY, flowX: point.x, flowY: point.y });
+          }}
+          onNodeContextMenu={(event, node) => {
+            event.preventDefault();
+            event.stopPropagation();
+            if (project.nodes[node.id]) onSelectNode(node.id);
+            setContextMenu({ type: 'node', screenX: event.clientX, screenY: event.clientY, flowX: node.position.x, flowY: node.position.y, nodeId: node.id });
+          }}
+          fitView
+          fitViewOptions={{ padding: .18, maxZoom: .85 }}
+          style={{ position: 'absolute', inset: 0 }}
+          minZoom={.35}
+          maxZoom={1.75}
+          panOnDrag={toolMode !== 'marquee'}
           selectionOnDrag={toolMode === 'marquee'}
           selectNodesOnDrag={toolMode === 'marquee'}
           className="bg-app canvas-dots"
         >
           <Background variant={BackgroundVariant.Dots} gap={24} size={1} color="var(--dot-color)" />
-          <Controls className="!bg-surface !border-subtle !text-text-primary !rounded-xl overflow-hidden" />
-          <MiniMap
-            onNodeClick={(_e, clickedNode) => {
-              if (clickedNode && clickedNode.position) {
-                setCenter(clickedNode.position.x + (clickedNode.width || 320) / 2, clickedNode.position.y + 100, {
-                  duration: 500,
-                });
-                onSelectNode(clickedNode.id);
-              }
-            }}
-            nodeColor={(n: any) =>
-              n.data?.isActiveCut
-                ? '#EAB308'
-                : n.data?.node?.stage === 'assets'
-                ? '#8B5CF6'
-                : n.data?.node?.stage === 'script'
-                ? '#10B981'
-                : n.data?.node?.stage === 'shot'
-                ? '#06B6D4'
-                : n.type === 'stickyNote'
-                ? '#F59E0B'
-                : '#71717A'
-            }
-            maskColor="rgba(0, 0, 0, 0.75)"
-            className="!bg-surface !border-subtle rounded-xl overflow-hidden shadow-2xl cursor-pointer"
-          />
+          <DraggableGraphMinimap />
         </ReactFlow>
-
-        {/* VIEWPORT-BOUNDED ACTIVE HUD (Floats adjacent to selected node) */}
         {activeHudId && activeHudPosition && (
-          <div
-            aria-label="Selected node inspector"
-            style={activeHudPosition}
-            className="studio-inspector absolute z-40 overflow-y-auto pointer-events-auto bg-surface border border-subtle rounded-lg"
-          >
-            {renderFloatingHudForNode(activeHudId)}
+          <div key={activeHudId} role="region" aria-label="Selected node inspector" style={activeHudPosition}
+            className="studio-inspector absolute z-40 overflow-y-auto pointer-events-auto bg-surface border border-subtle rounded-lg">
+            <HudDraftContext.Provider value={registerFor(activeHudId)}>{renderFloatingHudForNode(activeHudId)}</HudDraftContext.Provider>
           </div>
         )}
 
         {/* CONTEXT MENUS (Canvas & Node) */}
         {contextMenu && (
           <div
-            style={{ left: contextMenu.screenX, top: contextMenu.screenY }}
+            data-canvas-overlay
+            style={{ left: Math.min(contextMenu.screenX, window.innerWidth - 232), top: Math.min(contextMenu.screenY, window.innerHeight - 230) }}
             onClick={(e) => e.stopPropagation()}
-            className="fixed z-50 w-56 bg-surface border border-subtle rounded-2xl shadow-2xl p-1.5 space-y-1 animate-scale-in text-xs font-mono"
+            className="fixed z-50 w-56 bg-surface border border-subtle rounded-2xl shadow-2xl p-1.5 space-y-1 animate-scale-in text-xs font-medium"
           >
             {contextMenu.type === 'canvas' ? (
               <>
-                <div className="text-[10px] font-bold text-text-muted px-2 py-1 uppercase">
-                  Add to Canvas
+                <div className="group/add relative">
+                  <button type="button" className="w-full rounded p-2 text-left hover:bg-hover focus:bg-hover">Add node <span aria-hidden className="float-right">›</span></button>
+                  <div className={`absolute top-0 hidden w-44 group-hover/add:block group-focus-within/add:block ${contextMenu.screenX > window.innerWidth - 435 ? 'right-full pr-1' : 'left-full pl-1'}`}>
+                    <div className="rounded-lg border border-subtle bg-surface p-1">
+                      {rootGraphTypes.map(item => <Button key={item.stage} variant="quiet" className="w-full justify-start"
+                        onClick={() => {
+                          void handleAddNode(item.stage, { x: contextMenu.flowX, y: contextMenu.flowY });
+                          setContextMenu(null);
+                        }}>{item.label}</Button>)}
+                    </div>
+                  </div>
                 </div>
-                <button
-                  onClick={() => {
-                    handleAddNode('script', { x: contextMenu.flowX, y: contextMenu.flowY });
-                    setContextMenu(null);
-                  }}
-                  className="w-full flex items-center gap-2 p-2 rounded-xl text-text-primary hover:bg-card hover:text-accent-primary transition text-left"
-                >
-                  <FileText className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>Add Screenplay Beat</span>
-                </button>
-                <button
-                  onClick={() => {
-                    handleAddNode('shot', { x: contextMenu.flowX, y: contextMenu.flowY });
-                    setContextMenu(null);
-                  }}
-                  className="w-full flex items-center gap-2 p-2 rounded-xl text-text-primary hover:bg-card hover:text-accent-primary transition text-left"
-                >
-                  <Camera className="w-3.5 h-3.5 text-sky-400" />
-                  <span>Add Shot & Optics</span>
-                </button>
-                <button
-                  onClick={() => {
-                    handleAddNode('assets', { x: contextMenu.flowX, y: contextMenu.flowY });
-                    setContextMenu(null);
-                  }}
-                  className="w-full flex items-center gap-2 p-2 rounded-xl text-text-primary hover:bg-card hover:text-accent-primary transition text-left"
-                >
-                  <User className="w-3.5 h-3.5 text-purple-400" />
-                  <span>Add Subject Anchor</span>
-                </button>
-                <button
-                  onClick={() => {
-                    handleAddNode('footage', { x: contextMenu.flowX, y: contextMenu.flowY });
-                    setContextMenu(null);
-                  }}
-                  className="w-full flex items-center gap-2 p-2 rounded-xl text-text-primary hover:bg-card hover:text-accent-primary transition text-left"
-                >
-                  <Video className="w-3.5 h-3.5 text-amber-400" />
-                  <span>Add Video Take</span>
-                </button>
                 <div className="h-[1px] bg-subtle my-1" />
                 <button
                   onClick={() => {
-                    handleAddStickyNote();
+                    handleAddStickyNote({ x: contextMenu.flowX, y: contextMenu.flowY });
                     setContextMenu(null);
                   }}
                   className="w-full flex items-center gap-2 p-2 rounded-xl text-text-primary hover:bg-card hover:text-accent-primary transition text-left"
@@ -1237,13 +1863,13 @@ function SpatialDirectorCanvasInner({
                 </button>
                 <button
                   onClick={() => {
-                    handleBeautifyFlow();
+                    void handleBeautifyFlow().catch(() => {});
                     setContextMenu(null);
                   }}
                   className="w-full flex items-center gap-2 p-2 rounded-xl text-text-primary hover:bg-card hover:text-accent-primary transition text-left"
                 >
                   <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-                  <span>Auto-Align Canvas</span>
+                  <span>Auto-arrange</span>
                 </button>
                 {onOpenProjectSettings && (
                   <button
@@ -1261,31 +1887,26 @@ function SpatialDirectorCanvasInner({
             ) : (
               <>
                 <div className="text-[10px] font-bold text-text-muted px-2 py-1 uppercase truncate">
-                  Node: {contextMenu.nodeId}
+                  {project.nodes[contextMenu.nodeId ?? '']?.title ?? 'Node'}
                 </div>
                 {contextMenu.nodeId && (
                   <>
                     <button
                       onClick={() => {
-                        handleToggleHud(contextMenu.nodeId!);
-                        setContextMenu(null);
-                      }}
-                      className="w-full flex items-center gap-2 p-2 rounded-xl text-text-primary hover:bg-card transition text-left"
-                    >
-                      <Compass className="w-3.5 h-3.5 text-accent-primary" />
-                      <span>Inspect in HUD</span>
-                    </button>
-                    <button
-                      onClick={() => {
-                        onBranchNode(contextMenu.nodeId!);
+                        const id = contextMenu.nodeId!;
+                        if (project.workingCutSequence?.cuts[id]) {
+                          setCutVariantSource(id); setCutVariantTitle(''); setEdgeError('');
+                        } else onBranchNode(id);
                         setContextMenu(null);
                       }}
                       className="w-full flex items-center gap-2 p-2 rounded-xl text-text-primary hover:bg-card transition text-left"
                     >
                       <GitBranch className="w-3.5 h-3.5 text-sky-400" />
-                      <span>Branch Parallel Version</span>
+                      <span>Create variant</span>
                     </button>
-                    {project.nodes[contextMenu.nodeId]?.sceneId && (
+                    {project.nodes[contextMenu.nodeId]?.type !== 'director.working_cut' && <Button variant="quiet" className="w-full justify-start"
+                      onClick={() => { void duplicateNode(contextMenu.nodeId!); setContextMenu(null); }}>Duplicate node</Button>}
+                    {!project.workingCutSequence && project.nodes[contextMenu.nodeId]?.sceneId && (
                       <button
                         onClick={() => {
                           const n = project.nodes[contextMenu.nodeId!];
@@ -1306,12 +1927,18 @@ function SpatialDirectorCanvasInner({
                       className="w-full flex items-center gap-2 p-2 rounded-xl text-text-primary hover:bg-card transition text-left"
                     >
                       <RotateCw className="w-3.5 h-3.5 text-amber-400" />
-                      <span>Re-sync Upstream Prompt</span>
+                      <span>Review upstream changes</span>
                     </button>
                     <div className="h-[1px] bg-subtle my-1" />
                     <button
                       onClick={() => {
-                        handleDeleteNode(contextMenu.nodeId!);
+                        if (selectedGraphIds.length > 1 && selectedGraphIds.includes(contextMenu.nodeId!)) {
+                          void reviewDeletion(selectedGraphIds).catch(() => {});
+                        } else if (project.workingCutSequence) {
+                          void reviewDeletion([contextMenu.nodeId!]).catch(() => {});
+                        } else {
+                          handleDeleteNode(contextMenu.nodeId!);
+                        }
                         setContextMenu(null);
                       }}
                       className="w-full flex items-center gap-2 p-2 rounded-xl text-red-400 hover:bg-red-500/10 transition text-left"
@@ -1328,54 +1955,18 @@ function SpatialDirectorCanvasInner({
 
         {/* HANDLE-BASED TREE GROWTH PICKER (Triggered when dragging handle to empty canvas) */}
         {growthPicker && (
-          <div
-            style={{ left: growthPicker.screenX, top: growthPicker.screenY }}
-            onClick={(e) => e.stopPropagation()}
-            className="fixed z-50 w-52 bg-surface border border-subtle rounded-2xl shadow-2xl p-2 space-y-1 animate-scale-in text-xs font-mono"
-          >
-            <div className="text-[10px] font-bold text-text-muted px-2 py-1 uppercase">
-              Connect New Stage
-            </div>
-            <button
-              onClick={() => {
-                handleAddNode('shot', { x: growthPicker.flowX, y: growthPicker.flowY }, growthPicker.sourceNodeId);
+          <div data-canvas-overlay data-testid="canvas-node-drop-menu" style={{ left: Math.min(growthPicker.screenX, window.innerWidth - 184), top: Math.min(growthPicker.screenY, window.innerHeight - 96) }}
+            className="fixed z-50 w-44 space-y-1 rounded-md border border-subtle bg-surface p-1">
+            {(graphChildren[project.nodes[growthPicker.sourceNodeId]?.stage] ?? []).map(option => <Button key={option.stage}
+              variant="quiet" className="w-full justify-start" onClick={() => {
+                const point = { x: growthPicker.flowX, y: growthPicker.flowY };
+                if (option.stage === 'story') {
+                  setStoryEngine(nodeLanguageEngines.find(([id]) => id === project.nodes[growthPicker.sourceNodeId]?.modelEngine)?.[0] ?? 'antigravity-cli');
+                  setDevelopStory({ nodeId: growthPicker.sourceNodeId, point });
+                }
+                else void handleAddNode(option.stage, point, growthPicker.sourceNodeId);
                 setGrowthPicker(null);
-              }}
-              className="w-full flex items-center gap-2 p-2 rounded-xl text-text-primary hover:bg-card hover:text-accent-primary transition text-left"
-            >
-              <Camera className="w-3.5 h-3.5 text-sky-400" />
-              <span>Add Shot Optics</span>
-            </button>
-            <button
-              onClick={() => {
-                handleAddNode('footage', { x: growthPicker.flowX, y: growthPicker.flowY }, growthPicker.sourceNodeId);
-                setGrowthPicker(null);
-              }}
-              className="w-full flex items-center gap-2 p-2 rounded-xl text-text-primary hover:bg-card hover:text-accent-primary transition text-left"
-            >
-              <Video className="w-3.5 h-3.5 text-amber-400" />
-              <span>Add Video Take</span>
-            </button>
-            <button
-              onClick={() => {
-                handleAddNode('script', { x: growthPicker.flowX, y: growthPicker.flowY }, growthPicker.sourceNodeId);
-                setGrowthPicker(null);
-              }}
-              className="w-full flex items-center gap-2 p-2 rounded-xl text-text-primary hover:bg-card hover:text-accent-primary transition text-left"
-            >
-              <FileText className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Add Script Beat</span>
-            </button>
-            <button
-              onClick={() => {
-                handleAddNode('assets', { x: growthPicker.flowX, y: growthPicker.flowY }, growthPicker.sourceNodeId);
-                setGrowthPicker(null);
-              }}
-              className="w-full flex items-center gap-2 p-2 rounded-xl text-text-primary hover:bg-card hover:text-accent-primary transition text-left"
-            >
-              <User className="w-3.5 h-3.5 text-purple-400" />
-              <span>Add Subject Anchor</span>
-            </button>
+              }}>{option.label}</Button>)}
           </div>
         )}
       </div>

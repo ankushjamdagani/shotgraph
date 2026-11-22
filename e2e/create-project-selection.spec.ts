@@ -44,7 +44,7 @@ test('creation keeps exactly one story through look, review and submission, and 
   expect(payload.aspectRatio).toBe('1:1');
   expect(payload.targetDurationSec).toBe(60);
   expect(payload.genesisConfig.customSpecs).toBe('Keep all dialogue in French.');
-  expect(payload.genesisConfig.branches).toHaveLength(1);
+  expect(payload.genesisConfig.branches.map((branch: { title: string }) => branch.title)).toEqual(['Third story', 'First story', 'Second story']);
   expect(payload.genesisConfig.branches[0].title).toBe('Third story');
   expect(payload.genesisConfig.branches[0].story).toContain('chance encounter');
   expect(payload.genesisConfig.branches[0]).not.toHaveProperty('beats');

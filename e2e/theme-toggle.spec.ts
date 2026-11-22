@@ -11,7 +11,7 @@ test.describe('Theme Toggle (Light: Paper & Dark: Film Lab)', () => {
     await expect(themeDropdownMenu).toHaveCount(0);
 
     // 2. Verify icon-toggle button exists on Projects Hub
-    const toggleBtn = page.getByTestId('theme-toggle');
+    const toggleBtn = page.getByRole('region', { name: 'Start a project' }).getByTestId('theme-toggle');
     await expect(toggleBtn).toBeVisible();
 
     // 3. Initial theme should be film-lab-mono (dark)

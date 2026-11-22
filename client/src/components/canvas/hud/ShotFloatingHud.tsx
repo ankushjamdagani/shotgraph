@@ -1,3 +1,5 @@
+import { useHudDraft } from '../graph/HudDraftContext';
+import { Button } from '../../ui/button';
 import { apiFetch } from '../../../services/api';
 import React, { useState } from 'react';
 import { VersionNode, FilmProject } from '../../../types.js';
@@ -8,8 +10,6 @@ interface ShotFloatingHudProps {
   project: FilmProject;
   onUpdateProject: (updated: FilmProject) => void;
   onClose: () => void;
-  isPinned?: boolean;
-  onTogglePin?: () => void;
 }
 
 export const ShotFloatingHud: React.FC<ShotFloatingHudProps> = ({
@@ -22,44 +22,32 @@ export const ShotFloatingHud: React.FC<ShotFloatingHudProps> = ({
   const [copied, setCopied] = useState(false);
   const [activeSkills, setActiveSkills] = useState<string[]>(['video-director', 'take-one', 'rossark-motion']);
 
-  const plannedDuration = node.plannedDurationSec ?? project.scenes.find((scene) => scene.id === node.sceneId)?.targetDurationSec ?? 5;
-  const overrides = node.shotContextOverrides || {};
+  const baselineDuration = node.plannedDurationSec ?? project.scenes.find(scene => scene.id === node.sceneId)?.targetDurationSec ?? 5;
+  const [plannedDuration, setPlannedDuration] = useState(baselineDuration);
+  const [overrides, setOverrides] = useState(node.shotContextOverrides ?? {});
+  const [savingPlan, setSavingPlan] = useState(false);
   const lens = overrides.lensFocalLength || '35mm Anamorphic';
   const aperture = overrides.aperture || 'f/1.8';
   const cameraMove = overrides.cameraMovement || 'Slow Push-In Z-Axis';
+  const dirty = plannedDuration !== baselineDuration ||
+    JSON.stringify(overrides) !== JSON.stringify(node.shotContextOverrides ?? {});
+  const handleUpdateOverride = (field: string, value: string) => setOverrides(previous => ({ ...previous, [field]: value }));
 
-  const handleUpdateOverride = async (field: string, val: string) => {
-    const updatedOverrides = {
-      ...overrides,
-      [field]: val,
-    };
+  const savePlan = async () => {
+    if (!Number.isFinite(plannedDuration) || plannedDuration <= 0) return false;
+    setSavingPlan(true);
     try {
-      const res = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          shotContextOverrides: updatedOverrides,
-        }),
+      const response = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ plannedDurationSec: plannedDuration, shotContextOverrides: overrides }),
       });
-      const data = await res.json();
-      if (data.success && data.node) {
-        onUpdateProject(data.project);
-      }
-    } catch (e) {
-      console.error(e);
-    }
+      const result = await response.json();
+      if (!response.ok) return false;
+      onUpdateProject(result.project);
+      return true;
+    } finally { setSavingPlan(false); }
   };
-
-  const saveDuration = async (plannedDurationSec: number) => {
-    if (!Number.isFinite(plannedDurationSec) || plannedDurationSec <= 0 || plannedDurationSec === plannedDuration) return;
-    const response = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ plannedDurationSec }),
-    });
-    const result = await response.json();
-    if (response.ok && result.project) onUpdateProject(result.project);
-  };
+  useHudDraft(dirty, savePlan);
 
   const srefUrl = project.masterStyleAnchorAssetUrl || 'assets/subjects/anya/three_quarter.png';
   const richSynthesizedPrompt = `Cinematic video: ${node.prompt}, ${lens} lens at ${aperture}, camera: ${cameraMove.toLowerCase()}, warm morning dawn lighting, organic 16mm grain texture, editorial color palette #F5EFEB and #C2412D, motion: 3, duration: ${plannedDuration}s, aspect: ${project.aspectRatio}, resolution: 4k --sref ${srefUrl} --sw 100`;
@@ -91,10 +79,11 @@ export const ShotFloatingHud: React.FC<ShotFloatingHudProps> = ({
     <div className="w-88 rounded-2xl bg-surface/95 backdrop-blur-xl border border-subtle shadow-2xl p-4 text-text-primary space-y-3 z-30 select-none animate-in fade-in zoom-in-95 duration-150 ring-1 ring-subtle">
       <label className="block text-xs text-text-muted">
         Planned duration (s)
-        <input key={plannedDuration} type="number" min="0.01" step="0.01" defaultValue={plannedDuration}
+        <input type="number" min="0.01" step="0.01" value={plannedDuration || ''}
           className="ml-2 w-20 rounded-md border border-control bg-card p-1"
-          onBlur={(event) => void saveDuration(event.currentTarget.valueAsNumber).catch(() => {})} />
+          onChange={(event) => setPlannedDuration(event.currentTarget.valueAsNumber || 0)} />
       </label>
+      <Button size="sm" loading={savingPlan} disabled={!dirty || plannedDuration <= 0} onClick={() => void savePlan().catch(() => {})}>Save shot plan</Button>
       {/* Header */}
       <div className="flex items-center justify-between border-b border-subtle pb-2">
         <div className="flex items-center gap-1.5">

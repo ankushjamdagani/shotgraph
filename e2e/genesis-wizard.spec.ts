@@ -180,10 +180,9 @@ test.describe('Genesis Wizard Project Creation Flow', () => {
 test('waits for the background engine after Brief and allows retry', async ({page}) => {
   let finishTest!: () => void;
   const gate = new Promise<void>(resolve => { finishTest = resolve; });
-  let calls = 0;
+  let retry = false;
   await page.route('**/api/ai/test-connection', async route => {
-    calls++;
-    if (calls === 1) { await gate; await route.fulfill({status:502,json:{success:false,error:'Engine unavailable'}}); }
+    if (!retry) { await gate; await route.fulfill({status:502,json:{success:false,error:'Engine unavailable'}}); }
     else await route.fulfill({json:{success:true,engine:'antigravity-cli'}});
   });
   await page.route('**/api/ai/story-directions', async route => {
@@ -195,6 +194,7 @@ test('waits for the background engine after Brief and allows retry', async ({pag
   await expect(page.getByRole('status').filter({hasText:'Checking the creative engine'})).toBeVisible();
   finishTest();
   await expect(page.getByRole('alert')).toContainText('Engine unavailable');
+  retry = true;
   await page.getByRole('button',{name:'Retry connection'}).click();
   await expect(page.getByRole('alert')).toHaveCount(0);
   await page.getByRole('button',{name:'Generate story directions',exact:true}).click();

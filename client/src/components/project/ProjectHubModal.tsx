@@ -1,3 +1,4 @@
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../ui/dropdown-menu';
 import { ProjectsEmpty, type ProjectsEmptyVariant } from '../ui/projects-empty';
 import { CollectionSort, type CollectionSortValue } from '../ui/collection-sort';
 import { ProjectNameCue } from '../ui/collection';
@@ -924,7 +925,10 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
             splitWorkspace && isStandalonePage && 'lg:pt-6',
           )}
         >
-          {onOpenAIProviders && <Button variant="quiet" onClick={onOpenAIProviders}>AI Providers</Button>}
+          {onOpenAIProviders && <DropdownMenu>
+            <DropdownMenuTrigger asChild><Button variant="quiet">Settings</Button></DropdownMenuTrigger>
+            <DropdownMenuContent align="start"><DropdownMenuItem onSelect={onOpenAIProviders}>AI Providers</DropdownMenuItem></DropdownMenuContent>
+          </DropdownMenu>}
           <div className={cn("flex min-w-0 flex-1 items-center", look.filters)}>
             <div className={cn("relative w-full max-w-[340px]", look.search)}>
               <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-text-muted" />

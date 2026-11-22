@@ -192,3 +192,78 @@ input, textarea { caret-color: var(--accent-primary); }
 [data-sonner-toast][data-styled='true'] [data-button]:hover { background: var(--bg-hover); }
 
 [data-sonner-toast][data-styled='true'] [data-title] { font-size: 13px; font-weight: 600; line-height: 1.5; }
+
+.graph-action-rail {
+  position: absolute;
+  left: 100%;
+  top: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-left: 12px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.group:hover > .graph-action-rail,
+.group:focus-within > .graph-action-rail,
+.graph-card-selected > .graph-action-rail,
+.react-flow__node.selected .graph-action-rail {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.graph-model-select,
+.graph-model-trigger {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+}
+
+.graph-model-chevron {
+  visibility: hidden;
+}
+
+.group:hover .graph-model-select,
+.group:focus-within .graph-model-select,
+.react-flow__node.selected .graph-model-select,
+.graph-card-selected .graph-model-select {
+  appearance: auto;
+}
+
+.group:hover .graph-model-select,
+.group:focus-within .graph-model-select,
+.group:hover .graph-model-trigger,
+.group:focus-within .graph-model-trigger,
+.react-flow__node.selected :is(.graph-model-select, .graph-model-trigger),
+.graph-card-selected :is(.graph-model-select, .graph-model-trigger) {
+  border-color: var(--border-subtle);
+  background: var(--bg-card);
+}
+
+.group:hover .graph-model-chevron,
+.group:focus-within .graph-model-chevron,
+.react-flow__node.selected .graph-model-chevron,
+.graph-card-selected .graph-model-chevron {
+  visibility: visible;
+}
+
+.react-flow__node.graph-search-match {
+  outline: 2px solid var(--focus-ring, #38bdf8);
+  outline-offset: 4px;
+  border-radius: 5px;
+}
+
+.react-flow__node.graph-search-muted {
+  opacity: .42;
+}
+
+.graph-card-selected .graph-node-configure {
+  opacity: 1;
+}
+
+.graph-menu [role="menuitem"] {
+  font-size: .75rem;
+  font-weight: 500;
+}

@@ -1,3 +1,4 @@
+import { useHudDraft } from '../graph/HudDraftContext';
 import { useState } from 'react';
 import type { FilmProject, VersionNode } from '../../../types';
 import { apiFetch } from '../../../services/api';
@@ -20,11 +21,13 @@ export function DirectionPanel({ node, project, onUpdateProject }: {
         body: JSON.stringify({ direction: Object.fromEntries(Object.entries(direction).filter(([, value]) => value?.trim())) }),
       });
       const result = await response.json();
-      if (response.ok && result.project) onUpdateProject(result.project);
+      if (response.ok && result.project) { onUpdateProject(result.project); return true; }
+      return false;
     } finally {
       setSaving(false);
     }
   };
+  useHudDraft(JSON.stringify(direction) !== JSON.stringify(node.direction ?? {}), save);
   return <details className="space-y-2 border-t border-subtle p-4 text-text-primary">
     <summary className="cursor-pointer text-sm font-medium">{node.stage === 'script' ? 'Branch direction' : 'Direction overrides'}</summary>
     <label className="block text-xs">Mood<Input maxLength={500} value={direction.mood ?? ''} placeholder="Inherit mood"

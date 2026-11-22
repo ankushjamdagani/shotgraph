@@ -86,11 +86,14 @@ test('a scene owns its shots and a script branch copies the working sequence', a
     expect(branch.ok(), await branch.text()).toBeTruthy();
     const { project: branched, node: alternate } = await branch.json();
     const copied = branched.scenes.find((item: any) => item.scriptId === alternate.id);
-    expect(branched.activeScriptId).toBe(alternate.id);
+    expect(branched.activeScriptId).toBe(script);
     expect(copied.shots.map((shot: any) => shot.durationSec)).toEqual([2, 3.5]);
     expect(copied.shots[1].videoTakeId).not.toBe(video);
     expect(branched.nodes[copied.shots[1].videoTakeId].shotId).toBe(copied.shots[1].shotId);
     expect(branched.scenes.find((item: any) => item.id === 'bridge').shots).toEqual(shots);
+
+    const selected = await request.patch(api, { data: { activeScriptId: alternate.id, revision: branched.revision } });
+    expect(selected.ok(), await selected.text()).toBeTruthy();
 
     const exported = await request.post('/api/export/threejs', { data: { projectId: project.id } });
     expect(exported.ok(), await exported.text()).toBeTruthy();

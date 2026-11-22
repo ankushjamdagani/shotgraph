@@ -8,8 +8,6 @@ interface TasteFloatingHudProps {
   project: FilmProject;
   onUpdateProject: (updated: FilmProject) => void;
   onClose: () => void;
-  isPinned?: boolean;
-  onTogglePin?: () => void;
 }
 
 export const TasteFloatingHud: React.FC<TasteFloatingHudProps> = ({

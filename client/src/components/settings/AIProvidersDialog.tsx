@@ -8,14 +8,13 @@ type ProviderStatus = { pending?: boolean; message?: string; error?: boolean };
 type Runtime = { supported: boolean; installed: boolean; phase: string; release: string; directory: string; endpoint: string; failure?: string };
 type Settings = { comfyEndpoint: string; managedByEnvironment: boolean; warning?: string };
 
-export function AIProvidersDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function AIProvidersPanel({ projectId }: { projectId?: string }) {
   const [settings, setSettings] = useState<Settings>();
   const [runtime, setRuntime] = useState<Runtime>();
   const [confirmInstall, setConfirmInstall] = useState(false);
   const [endpoint, setEndpoint] = useState('');
   const [status, setStatus] = useState<Record<string, ProviderStatus>>({});
   useEffect(() => {
-    if (!open) return;
     const controller = new AbortController();
     void apiJson<Settings>('/api/ai/providers', { signal: controller.signal }).then((data) => {
       setSettings(data);
@@ -24,10 +23,9 @@ export function AIProvidersDialog({ open, onClose }: { open: boolean; onClose: (
       if (!controller.signal.aborted) setStatus((previous) => ({ ...previous, comfy: { error: true, message: error.message } }));
     });
     return () => controller.abort();
-  }, [open]);
+  }, []);
 
   useEffect(() => {
-    if (!open) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     const poll = async () => {
@@ -43,7 +41,7 @@ export function AIProvidersDialog({ open, onClose }: { open: boolean; onClose: (
     };
     void poll();
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [open]);
+  }, []);
 
   useEffect(() => {
     if (runtime?.phase === 'ready') {
@@ -84,10 +82,23 @@ export function AIProvidersDialog({ open, onClose }: { open: boolean; onClose: (
       </p>
       : null;
   };
-  return <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
-    <DialogContent>
-      <DialogTitle>AI Providers</DialogTitle>
-      <DialogDescription>Connect local providers for use across Shotgraph projects.</DialogDescription>
+  const [importStatus, setImportStatus] = useState<ProviderStatus>();
+  const importWorkflow = async (file: File) => {
+    if (!projectId) return;
+    setImportStatus({ pending: true, message: 'Importing workflow…' });
+    try {
+      if (file.size > 1024 * 1024) throw new Error('Workflow files must be under 1 MB.');
+      const configuration = JSON.parse(await file.text());
+      const { workflow } = await apiJson<{ workflow: { name: string } }>(`/api/projects/${projectId}/comfy/workflows`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(configuration), errorToast: false,
+      });
+      setImportStatus({ message: workflow.name + ' is ready to select on an Asset or Shot.' });
+    } catch (error) {
+      setImportStatus({ error: true, message: error instanceof Error ? error.message : 'Could not import the workflow.' });
+    }
+  };
+
+  return <div>
       <section className="mt-6 space-y-3">
         <h3 className="text-sm font-semibold">ComfyUI</h3>
         <p className="text-sm text-text-muted">Connect a running ComfyUI server for image and video workflows.</p>
@@ -101,7 +112,7 @@ export function AIProvidersDialog({ open, onClose }: { open: boolean; onClose: (
         {settings?.managedByEnvironment && <p className="text-xs text-text-muted">The server environment sets this address.</p>}
         {settings?.warning && <p role="alert" className="text-sm text-danger">{settings.warning}</p>}
         <Button disabled={!settings || !endpoint.trim() || status.comfy?.pending}
-          onClick={() => void check('comfy', '/api/ai/providers/comfyui/connect', { endpoint: endpoint.trim() }, 'ComfyUI is reachable. You can import a workflow on an Asset or Shot node.')}>
+          onClick={() => void check('comfy', '/api/ai/providers/comfyui/connect', { endpoint: endpoint.trim() }, 'ComfyUI is reachable. You can import a workflow in project settings.')}>
           {settings?.managedByEnvironment ? 'Check connection' : 'Connect and save'}
         </Button>
         {feedback('comfy')}
@@ -127,10 +138,20 @@ export function AIProvidersDialog({ open, onClose }: { open: boolean; onClose: (
           {runtime.phase === 'ready' && <p role="status" className="text-sm text-text-muted">Managed runtime is running.</p>}
           {runtime.failure && <p role="alert" className="break-words text-sm text-danger">{runtime.failure}</p>}
         </div>}
+        {projectId && <label className="block space-y-1 text-xs text-text-muted">
+          <span>Import mapped workflow JSON</span>
+          <Input type="file" accept=".json,application/json" disabled={importStatus?.pending} onChange={event => {
+            const file = event.target.files?.[0];
+            if (file) void importWorkflow(file);
+            event.target.value = '';
+          }} />
+        </label>}
+        {importStatus?.message && <p role={importStatus.error ? 'alert' : 'status'}
+          className={importStatus.error ? 'text-sm text-danger' : 'text-sm text-text-muted'}>{importStatus.message}</p>}
       </section>
       <section className="mt-6 space-y-3 border-t border-subtle pt-5">
         <h3 className="text-sm font-semibold">Language engines</h3>
-        {([['antigravity-cli', 'Antigravity'], ['claude-cli', 'Claude'], ['ollama', 'Ollama']] as const).map(([key, name]) =>
+        {([['antigravity-cli', 'Antigravity'], ['codex-cli', 'Codex CLI'], ['claude-cli', 'Claude'], ['ollama', 'Ollama']] as const).map(([key, name]) =>
           <div key={key}>
             <div className="flex items-center justify-between gap-3">
               <span className="text-sm">{name}</span>
@@ -142,6 +163,15 @@ export function AIProvidersDialog({ open, onClose }: { open: boolean; onClose: (
             {feedback(key)}
           </div>)}
       </section>
+  </div>;
+}
+
+export function AIProvidersDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  return <Dialog open={open} onOpenChange={next => { if (!next) onClose(); }}>
+    <DialogContent>
+      <DialogTitle>Settings</DialogTitle>
+      <DialogDescription>AI providers for Shotgraph projects</DialogDescription>
+      {open && <AIProvidersPanel />}
     </DialogContent>
   </Dialog>;
 }

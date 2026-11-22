@@ -1,3 +1,4 @@
+import { useHudDraft } from '../graph/HudDraftContext';
 import { useState } from 'react';
 import type { FilmProject, VersionNode } from '../../../types';
 import { apiFetch } from '../../../services/api';
@@ -30,11 +31,13 @@ export function StoryboardFloatingHud({ node, project, onUpdateProject, onClose 
         body: JSON.stringify({ storyboardPanels: panels }),
       });
       const result = await response.json();
-      if (response.ok && result.project) onUpdateProject(result.project);
+      if (response.ok && result.project) { onUpdateProject(result.project); return true; }
     } finally {
       setSaving(false);
     }
+    return false;
   };
+  useHudDraft(JSON.stringify(panels) !== JSON.stringify(node.storyboardPanels ?? []), save);
   return <section className="space-y-4 p-4 text-text-primary">
     <header className="flex items-center justify-between">
       <h2 className="font-semibold">{node.title}</h2>

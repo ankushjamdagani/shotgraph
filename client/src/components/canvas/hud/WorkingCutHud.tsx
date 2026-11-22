@@ -1,3 +1,5 @@
+import { useHudDraft } from '../graph/HudDraftContext';
+import { updateWorkingCut, workingCutScenes } from '../workingCuts';
 import { useState } from 'react';
 import type { FilmProject, VersionNode } from '../../../types';
 import { apiFetch } from '../../../services/api';
@@ -10,9 +12,11 @@ export function WorkingCutHud({ node, project, onUpdateProject, onClose }: {
   onUpdateProject: (project: FilmProject) => void;
   onClose: () => void;
 }) {
-  const [layers, setLayers] = useState(node.timelineLayers ?? []);
+  const sequence = project.workingCutSequence?.cuts[node.id];
+  const [layers, setLayers] = useState(sequence?.layers ?? node.timelineLayers ?? []);
+  const [savedLayers, setSavedLayers] = useState(() => JSON.stringify(sequence?.layers ?? node.timelineLayers ?? []));
   const [saving, setSaving] = useState(false);
-  const scenes = project.scenes.filter((scene) => scene.scriptId === node.parentId);
+  const scenes = sequence ? workingCutScenes(project, node.id) : project.scenes.filter((scene) => scene.scriptId === node.parentId);
   const duration = scenes.reduce((sum, scene) => sum + (scene.shots?.length
     ? scene.shots.reduce((total, shot) => total + shot.durationSec, 0)
     : scene.targetDurationSec), 0);
@@ -20,17 +24,25 @@ export function WorkingCutHud({ node, project, onUpdateProject, onClose }: {
   const save = async () => {
     setSaving(true);
     try {
+      if (sequence) {
+        onUpdateProject(await updateWorkingCut(project, node.id, { cut: { ...sequence, layers } }));
+        setSavedLayers(JSON.stringify(layers));
+        return true;
+      }
       const response = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ timelineLayers: layers }),
       });
       const result = await response.json();
-      if (response.ok && result.project) onUpdateProject(result.project);
+      if (response.ok && result.project) { onUpdateProject(result.project); setSavedLayers(JSON.stringify(layers)); return true; }
+      return false;
     } finally {
       setSaving(false);
     }
   };
+  useHudDraft(JSON.stringify(layers) !== savedLayers, save);
+
   return <section className="space-y-4 p-4 text-text-primary">
     <header className="flex items-center justify-between">
       <h2 className="font-semibold">{node.title}</h2>

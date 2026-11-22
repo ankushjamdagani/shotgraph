@@ -8,8 +8,6 @@ interface AssetFloatingHudProps {
   project: FilmProject;
   onUpdateProject: (updated: FilmProject) => void;
   onClose: () => void;
-  isPinned?: boolean;
-  onTogglePin?: () => void;
 }
 
 export const AssetFloatingHud: React.FC<AssetFloatingHudProps> = ({

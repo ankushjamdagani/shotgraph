@@ -1,3 +1,4 @@
+import { useHudDraft } from '../graph/HudDraftContext';
 import { apiFetch } from '../../../services/api';
 import React, { useState } from 'react';
 import { VersionNode, FilmProject } from '../../../types.js';
@@ -8,8 +9,6 @@ interface IdeaFloatingHudProps {
   project: FilmProject;
   onUpdateProject: (updated: FilmProject) => void;
   onClose: () => void;
-  isPinned?: boolean;
-  onTogglePin?: () => void;
 }
 
 export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
@@ -40,20 +39,17 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
       });
       const data = await res.json();
       if (data.success && data.node) {
-        onUpdateProject({
-          ...project,
-          nodes: {
-            ...project.nodes,
-            [node.id]: data.node,
-          },
-        });
+        onUpdateProject(data.project);
         setIsSaved(true);
         setTimeout(() => setIsSaved(false), 2000);
+        return true;
       }
     } catch (err) {
       console.error('Failed to update idea:', err);
     }
+    return false;
   };
+  useHudDraft((promptText !== (node.prompt || '') || thesisText !== (node.artifacts?.textContent || '')), handleSaveIdea);
 
   const handleCopy = () => {
     navigator.clipboard.writeText(`Idea Premise:\n${promptText}\n\nThesis:\n${thesisText}`);

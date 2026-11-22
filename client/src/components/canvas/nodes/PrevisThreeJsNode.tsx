@@ -1,5 +1,9 @@
+import { GraphNodeModel, graphColor, nodeLanguageEngines } from '../graph/GraphNodeControls';
+import type { ModelEngine, VersionNode } from '../../../types';
+import { GraphNodePorts, type GraphPort } from '../graph/GraphNodePorts';
+import { GraphNodeHeaderActions } from '../graph/GraphNodeHeaderActions';
+import { GraphNodeActions, type GraphVersion } from '../graph/GraphNodeActions';
 import React, { useRef, useEffect, useState, useCallback } from 'react';
-import { Handle, Position } from '@xyflow/react';
 import * as THREE from 'three';
 import {
   Camera,
@@ -9,11 +13,12 @@ import {
   Eye,
   Film,
   Code,
+  Copy,
+  Trash2,
   Check,
   Compass,
   Sliders,
 } from 'lucide-react';
-import { PORT_COLOR_MAP } from '../../../utils/graphTopology.js';
 import {
   CameraSplineTrajectory,
   createDefaultTrajectory,
@@ -33,6 +38,24 @@ interface PrevisThreeJsNodeProps {
     durationSec?: number;
     initialMoveType?: 'push_in' | 'orbit' | 'crane' | 'dolly_zoom';
     isSelected?: boolean;
+    sceneCode?: string;
+    ports?: GraphPort[];
+    modelEngine?: ModelEngine;
+    modelName?: string;
+    onChangeEngine?: (engine: ModelEngine) => Promise<void>;
+    onGenerateLayout?: () => Promise<{ objects: {
+      name: string; shape: 'box' | 'sphere' | 'cylinder'; color: string;
+      position: [number, number, number]; size: [number, number, number];
+    }[] }>;
+    inspector?: boolean;
+    versions?: GraphVersion[];
+    onEdit?: () => void;
+    onBranch?: () => void;
+    onDuplicate?: () => void;
+    onDelete?: () => void;
+    colorTag?: VersionNode['colorTag'];
+    onColorTag?: (color: VersionNode['colorTag']) => void;
+    onVersion?: (id: string) => void;
     onSelect?: (id: string) => void;
     onSaveThreeTake?: (take: { scene: unknown; camera: unknown; durationSec: number }) => Promise<void>;
     onAnimaticRendered?: (nodeId: string, videoUrl: string) => void;
@@ -50,6 +73,9 @@ const PrevisThreeJsNodeComponent: React.FC<PrevisThreeJsNodeProps> = ({ data }) 
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTimeSec, setCurrentTimeSec] = useState(0);
   const [savingTake, setSavingTake] = useState(false);
+  const [generatingLayout, setGeneratingLayout] = useState(false);
+  const [layoutError, setLayoutError] = useState('');
+  const [layoutReady, setLayoutReady] = useState(false);
   const [isRendering, setIsRendering] = useState(false);
   const [isCopiedBlender, setIsCopiedBlender] = useState(false);
 
@@ -58,6 +84,42 @@ const PrevisThreeJsNodeComponent: React.FC<PrevisThreeJsNodeProps> = ({ data }) 
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const trajectoryRef = useRef<CameraSplineTrajectory>(createDefaultTrajectory(moveType, durationSec));
+
+  const generateLayout = async () => {
+    const scene = sceneRef.current;
+    if (!data.onGenerateLayout || !scene) return;
+    setGeneratingLayout(true);
+    setLayoutError('');
+    try {
+      const { objects } = await data.onGenerateLayout();
+      if (sceneRef.current !== scene) return;
+      const previous = scene.getObjectByName('Generated layout');
+      if (previous) {
+        previous.traverse(object => {
+          if (object instanceof THREE.Mesh) { object.geometry.dispose(); object.material.dispose(); }
+        });
+        scene.remove(previous);
+      }
+      const group = new THREE.Group();
+      group.name = 'Generated layout';
+      for (const object of objects) {
+        const geometry = object.shape === 'sphere' ? new THREE.SphereGeometry(.5, 16, 12)
+          : object.shape === 'cylinder' ? new THREE.CylinderGeometry(.5, .5, 1, 16) : new THREE.BoxGeometry(1, 1, 1);
+        const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: object.color }));
+        mesh.name = object.name;
+        mesh.position.set(...object.position);
+        mesh.scale.set(...object.size);
+        group.add(mesh);
+      }
+      scene.add(group);
+      if (cameraRef.current) rendererRef.current?.render(scene, cameraRef.current);
+      setLayoutReady(true);
+    } catch (error) {
+      setLayoutError(error instanceof Error ? error.message : 'Could not generate a 3D layout.');
+    } finally {
+      setGeneratingLayout(false);
+    }
+  };
 
   // Initialize Three.js scene
   useEffect(() => {
@@ -89,6 +151,15 @@ const PrevisThreeJsNodeComponent: React.FC<PrevisThreeJsNodeProps> = ({ data }) 
     return () => {
       if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
       renderer.dispose();
+      scene.traverse(object => {
+        if (!(object instanceof THREE.Mesh)) return;
+        object.geometry.dispose();
+        const materials = Array.isArray(object.material) ? object.material : [object.material];
+        materials.forEach(material => material.dispose());
+      });
+      sceneRef.current = null;
+      cameraRef.current = null;
+      rendererRef.current = null;
     };
   }, []);
 
@@ -208,32 +279,35 @@ const PrevisThreeJsNodeComponent: React.FC<PrevisThreeJsNodeProps> = ({ data }) 
   }, []);
 
   return (
-    <div className="relative min-w-[340px] rounded-xl border border-purple-500/40 bg-[#0E0B16]/95 backdrop-blur-md p-3 shadow-2xl transition hover:border-purple-400">
+    <div className={`group relative w-[320px] rounded-lg border border-subtle bg-card p-3 text-text-primary ${data.isSelected ? 'graph-card-selected' : ''}`}
+      style={{ borderInlineStartColor: graphColor(data.colorTag), borderInlineStartWidth: graphColor(data.colorTag) ? 3 : undefined }}
+      onClick={() => data.onSelect?.(id)}>
       {/* Header */}
-      <div className="flex items-center justify-between pb-2 border-b border-purple-500/20 mb-2">
+      <div className="flex items-center justify-between gap-1 border-b border-subtle pb-2 mb-2">
         <div className="flex items-center gap-2">
-          <div className="p-1 rounded bg-purple-500/20 text-purple-400">
+          <div className="p-1 text-text-muted">
             <Camera className="w-3.5 h-3.5" />
           </div>
           <div>
-            <h4 className="text-xs font-semibold text-purple-200">{title}</h4>
-            <span className="text-[10px] text-purple-400/80 font-mono">Three.js Previs Viewfinder</span>
+            <h4 className="text-xs font-semibold text-text-primary">{title}</h4>
+            <span className="text-[11px] text-text-muted">Previs{data.sceneCode ? ' · ' + data.sceneCode : ''}</span>
           </div>
         </div>
 
+        {!data.inspector && <GraphNodeHeaderActions onEdit={data.onEdit} colorTag={data.colorTag} onColorTag={data.onColorTag} />}
         {/* View Mode Toggle */}
-        <button
+        {data.inspector && <button
           onClick={() => setViewMode(viewMode === 'viewfinder' ? 'god_view' : 'viewfinder')}
-          className="flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-mono border border-purple-500/30 bg-purple-900/30 text-purple-200 hover:bg-purple-800/40 transition"
+          className="nodrag flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-mono border border-purple-500/30 bg-purple-900/30 text-purple-200 hover:bg-purple-800/40 transition"
         >
           {viewMode === 'viewfinder' ? <Eye className="w-3 h-3" /> : <Compass className="w-3 h-3" />}
           <span>{viewMode === 'viewfinder' ? 'Viewfinder' : 'God View'}</span>
-        </button>
+        </button>}
       </div>
 
       {/* 3D WebGL Canvas */}
       <div className="relative rounded-lg overflow-hidden border border-white/10 bg-black aspect-video mb-2.5">
-        <canvas ref={canvasRef} className="w-full h-full block" />
+        <canvas ref={canvasRef} className="nodrag w-full h-full block" />
 
         {/* Viewfinder crosshairs overlay */}
         {viewMode === 'viewfinder' && (
@@ -278,6 +352,7 @@ const PrevisThreeJsNodeComponent: React.FC<PrevisThreeJsNodeProps> = ({ data }) 
         </span>
       </div>
 
+      {data.inspector && <>
       {/* Camera Trajectory Selector */}
       <div className="grid grid-cols-4 gap-1 mb-2.5">
         {(['push_in', 'orbit', 'crane', 'dolly_zoom'] as const).map((type) => (
@@ -325,64 +400,28 @@ const PrevisThreeJsNodeComponent: React.FC<PrevisThreeJsNodeProps> = ({ data }) 
         </button>
       </div>
 
-      {/* Typed Input Handles on Left */}
-      <div className="group/port">
-        <Handle
-          type="target"
-          position={Position.Left}
-          id="in_shot"
-          style={{ top: '35%', backgroundColor: PORT_COLOR_MAP.story }}
-          className="!w-2.5 !h-2.5 !border !border-black transition-transform hover:!scale-150 !z-30 after:absolute after:-inset-2 after:content-[''] cursor-crosshair"
-        />
-        <span className="absolute left-3.5 top-[35%] -translate-y-1/2 hidden group-hover/port:inline-block z-50 px-1.5 py-0.5 rounded text-[9px] font-mono whitespace-nowrap bg-zinc-900 border border-white/20 text-white shadow-xl pointer-events-none">
-          Shot Spec (story)
-        </span>
-      </div>
-
-      <div className="group/port">
-        <Handle
-          type="target"
-          position={Position.Left}
-          id="in_audio"
-          style={{ top: '65%', backgroundColor: PORT_COLOR_MAP.audio }}
-          className="!w-2.5 !h-2.5 !border !border-black transition-transform hover:!scale-150 !z-30 after:absolute after:-inset-2 after:content-[''] cursor-crosshair"
-        />
-        <span className="absolute left-3.5 top-[65%] -translate-y-1/2 hidden group-hover/port:inline-block z-50 px-1.5 py-0.5 rounded text-[9px] font-mono whitespace-nowrap bg-zinc-900 border border-white/20 text-white shadow-xl pointer-events-none">
-          Audio Sync (audio)
-        </span>
-      </div>
-
+      {data.onGenerateLayout && nodeLanguageEngines.some(([engine]) => engine === data.modelEngine) && <div className="mt-2 space-y-1">
+        <button type="button" disabled={generatingLayout} onClick={() => void generateLayout()}
+          className="rounded-md border border-subtle px-2 py-1 text-xs">
+          {generatingLayout ? 'Generating 3D layout…' : 'Generate 3D layout'}
+        </button>
+        {layoutError && <p role="alert" className="text-xs text-danger">{layoutError}</p>}
+        {layoutReady && <p className="text-xs text-text-muted">Review the layout, then save it as an editable 3D take.</p>}
+      </div>}
       {data.onSaveThreeTake && <button type="button" disabled={savingTake} onClick={() => void saveThreeTake().catch(() => {})}
         className="nodrag mt-2 rounded-md border border-subtle px-2 py-1 text-xs text-text-primary">
         {savingTake ? 'Saving…' : 'Save as editable 3D take'}
       </button>}
-
-      {/* Typed Output Handles on Right */}
-      <div className="group/port">
-        <Handle
-          type="source"
-          position={Position.Right}
-          id="out_media"
-          style={{ top: '35%', backgroundColor: PORT_COLOR_MAP.media }}
-          className="!w-2.5 !h-2.5 !border !border-black transition-transform hover:!scale-150 !z-30 after:absolute after:-inset-2 after:content-[''] cursor-crosshair"
-        />
-        <span className="absolute right-3.5 top-[35%] -translate-y-1/2 hidden group-hover/port:inline-block z-50 px-1.5 py-0.5 rounded text-[9px] font-mono whitespace-nowrap bg-zinc-900 border border-white/20 text-white shadow-xl pointer-events-none">
-          Animatic MP4 (media)
-        </span>
-      </div>
-
-      <div className="group/port">
-        <Handle
-          type="source"
-          position={Position.Right}
-          id="out_spatial"
-          style={{ top: '65%', backgroundColor: PORT_COLOR_MAP.spatial_3d }}
-          className="!w-2.5 !h-2.5 !border !border-black transition-transform hover:!scale-150 !z-30 after:absolute after:-inset-2 after:content-[''] cursor-crosshair"
-        />
-        <span className="absolute right-3.5 top-[65%] -translate-y-1/2 hidden group-hover/port:inline-block z-50 px-1.5 py-0.5 rounded text-[9px] font-mono whitespace-nowrap bg-zinc-900 border border-white/20 text-white shadow-xl pointer-events-none">
-          Camera Matrix (spatial_3d)
-        </span>
-      </div>
+      </>}
+      {data.modelEngine && data.onChangeEngine && <GraphNodeModel
+        engine={data.modelEngine} model={data.modelName} onChange={data.onChangeEngine} />}
+      {!data.inspector && data.onBranch && <GraphNodeActions versions={data.versions ?? []}
+        onSelectVersion={versionId => data.onVersion?.(versionId)} onCreateVariant={data.onBranch}
+        secondary={[
+          ...(data.onDuplicate ? [{ label: 'Duplicate', icon: Copy, run: data.onDuplicate }] : []),
+          ...(data.onDelete ? [{ label: 'Delete', icon: Trash2, run: data.onDelete }] : []),
+        ]} />}
+      {!data.inspector && <GraphNodePorts ports={data.ports} />}
     </div>
   );
 };

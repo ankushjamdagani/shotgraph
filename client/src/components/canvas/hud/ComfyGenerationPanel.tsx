@@ -1,3 +1,4 @@
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../../ui/dialog';
 import { useEffect, useState } from 'react';
 import type { FilmProject, VersionNode } from '../../../types';
 import { apiFetch } from '../../../services/api';
@@ -15,17 +16,17 @@ const statuses: Record<string, string> = {
   failed: 'Generation failed',
 };
 
-export function ComfyGenerationPanel({ node, project, onUpdateProject, onOpenAIProviders }: {
+export function ComfyGenerationPanel({ node, project, onUpdateProject }: {
   node: VersionNode;
   project: FilmProject;
   onUpdateProject: (project: FilmProject) => void;
-  onOpenAIProviders?: () => void;
 }) {
   const kind = node.stage === 'shot' ? 'video' : 'image';
   const endpoint = `/api/projects/${project.id}/comfy`;
   const storage = `shotgraph-comfy:${project.id}:${node.id}`;
   const [workflows, setWorkflows] = useState<Workflow[]>([]);
-  const [workflowId, setWorkflowId] = useState(() => localStorage.getItem(storage + ':workflow') ?? '');
+  const [workflowId, setWorkflowId] = useState(() => node.comfyWorkflowId ?? localStorage.getItem(storage + ':workflow') ?? '');
+  useEffect(() => { if (node.comfyWorkflowId) setWorkflowId(node.comfyWorkflowId); }, [node.comfyWorkflowId]);
   const [jobId, setJobId] = useState(() => localStorage.getItem(storage + ':job') ?? '');
   const [job, setJob] = useState<Job>();
   const [prompt, setPrompt] = useState(node.prompt);
@@ -35,6 +36,15 @@ export function ComfyGenerationPanel({ node, project, onUpdateProject, onOpenAIP
   const [submitting, setSubmitting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [elapsed, setElapsed] = useState(0);
+  const [review, setReview] = useState<{ workflowName: string; prompt: string; reference?: string; seed?: number; cachedJob?: Job }>();
+  const inputs = { nodeId: node.id, workflowId, prompt, reference: reference || undefined, seed: workflowId ? seed : undefined };
+  const reviewGeneration = async () => {
+    setSubmitting(true);
+    setError('');
+    try { setReview((await request('/jobs/review', inputs)).review); }
+    catch (error) { setError((error as Error).message); }
+    finally { setSubmitting(false); }
+  };
   const workflow = workflows.find((item) => item.id === workflowId);
   const references = Object.values(project.nodes).filter((entry) =>
     entry.stage === 'assets' && /\.(png|jpe?g|webp)$/i.test(entry.artifacts.mediaUrl ?? ''));
@@ -63,6 +73,7 @@ export function ComfyGenerationPanel({ node, project, onUpdateProject, onOpenAIP
     const controller = new AbortController();
     void request('/nodes/' + node.id + '/latest', undefined, controller.signal).then((result) => {
       if (controller.signal.aborted || !result.job) return;
+      setReview(undefined);
       setJob(result.job);
       setJobId(result.job.id);
     }).catch(() => {});
@@ -128,37 +139,19 @@ export function ComfyGenerationPanel({ node, project, onUpdateProject, onOpenAIP
       setSaving(false);
     }
   };
-  const importWorkflow = async (file: File) => {
-    setError('');
-    try {
-      if (file.size > 1024 * 1024) throw new Error('Workflow files must be under 1 MB.');
-      const configuration = JSON.parse(await file.text());
-      if (configuration.kind !== kind) throw new Error(`Choose a configured ${kind} workflow.`);
-      const { workflow: saved } = await request('/workflows', configuration);
-      const option = { id: saved.id, name: saved.name, kind: saved.kind, seed: Boolean(saved.seed), reference: Boolean(saved.reference) };
-      setWorkflows((items) => [...items.filter((item) => item.id !== saved.id), option]);
-      setWorkflowId(saved.id);
-      localStorage.setItem(storage + ':workflow', saved.id);
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'Could not import the workflow.');
+  const chooseWorkflow = async (id: string) => {
+    const response = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ comfyWorkflowId: id }),
+    });
+    if (response.ok) {
+      setWorkflowId(id);
+      onUpdateProject((await response.json()).project);
     }
   };
-
   return <details className="space-y-3 border-t border-subtle p-4 text-text-primary" open={Boolean(jobId) || undefined}>
     <summary className="cursor-pointer text-sm font-medium">Generate {kind} with ComfyUI</summary>
-    {onOpenAIProviders && <Button variant="quiet" onClick={onOpenAIProviders}>Set up ComfyUI</Button>}
-    <label className="block text-xs">
-      Import mapped workflow JSON
-      <Input type="file" accept=".json,application/json" disabled={busy} onChange={(event) => {
-        const file = event.target.files?.[0];
-        if (file) void importWorkflow(file);
-        event.target.value = '';
-      }} />
-    </label>
-    <Select value={workflowId} disabled={busy} onValueChange={(value) => {
-      setWorkflowId(value);
-      localStorage.setItem(storage + ':workflow', value);
-    }}>
+    {!workflows.length && <p className="text-xs text-text-muted">Import a workflow in Settings → AI Providers.</p>}
+    <Select value={workflowId} disabled={busy} onValueChange={(value) => void chooseWorkflow(value).catch(() => {})}>
       <SelectTrigger aria-label="ComfyUI workflow" className="w-full"><SelectValue placeholder="Choose a workflow" /></SelectTrigger>
       <SelectContent>{workflows.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}</SelectContent>
     </Select>
@@ -170,10 +163,31 @@ export function ComfyGenerationPanel({ node, project, onUpdateProject, onOpenAIP
       </Select>}
       {workflow.seed && <label className="block text-xs">Seed<Input type="number" min="0" step="1" value={seed} disabled={busy} onChange={(event) => setSeed(Number(event.target.value))} /></label>}
       <div className="flex flex-wrap gap-2">
-        <Button disabled={busy || job?.status === 'submitting' || !prompt.trim() || (workflow.reference && !reference)} onClick={() => void start(false)}>Generate</Button>
-        <Button variant="quiet" disabled={busy || job?.status === 'submitting' || !prompt.trim() || (workflow.reference && !reference)} onClick={() => void start(true)}>Generate new variant</Button>
+        <Button disabled={busy || job?.status === 'submitting' || !prompt.trim() || (workflow.reference && !reference)} onClick={() => void reviewGeneration()}>Generate</Button>
+        <Button variant="quiet" disabled={busy || job?.status === 'submitting' || !prompt.trim() || (workflow.reference && !reference)} onClick={() => void reviewGeneration()}>Review new variant</Button>
       </div>
     </>}
+    <Dialog open={!!review} onOpenChange={open => { if (!open && !submitting) setReview(undefined); }}>
+      <DialogContent>
+        <DialogTitle>Review generation</DialogTitle>
+        <DialogDescription>{review?.workflowName} · ComfyUI. An estimated cost is unavailable.</DialogDescription>
+        <p className="max-h-40 overflow-y-auto whitespace-pre-wrap text-sm">{review?.prompt}</p>
+        {review?.reference && <p className="break-all text-xs text-text-muted">Reference: {review.reference}</p>}
+        {review?.seed !== undefined && <p className="text-xs text-text-muted">Seed: {review.seed}</p>}
+        {error && <p role="alert" className="text-xs text-danger">{error}</p>}
+        <div className="flex flex-wrap gap-2">
+          {review?.cachedJob ? <>
+            <Button disabled={submitting} onClick={() => {
+              if (!review.cachedJob) return;
+              setJob(review.cachedJob); setJobId(review.cachedJob.id);
+              localStorage.setItem(storage + ':job', review.cachedJob.id);
+              setReview(undefined);
+            }}>Use existing result</Button>
+            <Button variant="secondary" disabled={submitting} onClick={() => void start(true)}>Generate new variant</Button>
+          </> : <Button loading={submitting} onClick={() => void start(false)}>Start generation</Button>}
+        </div>
+      </DialogContent>
+    </Dialog>
     {(submitting || saving || job) && <p role="status" className="text-xs text-text-muted">
       {submitting ? 'Preparing and submitting the request…' : saving ? 'Attaching the variant…' : job?.phase === 'queued' && job.status === 'waiting' ? 'Queued in ComfyUI' : job?.phase === 'running' && job.status === 'waiting' ? 'Generating in ComfyUI' : statuses[job?.status ?? '']}
       {job?.status === 'waiting' && <span aria-hidden="true"> · {elapsed}s elapsed</span>}

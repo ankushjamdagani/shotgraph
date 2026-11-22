@@ -1,5 +1,6 @@
+import { useHudDraft } from '../graph/HudDraftContext';
 import { apiFetch } from '../../../services/api';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { VersionNode, FilmProject } from '../../../types.js';
 import { Volume2, X, Check, Loader2, Headphones, Sparkles, ChevronDown, ChevronUp } from 'lucide-react';
 import { Input } from '../../ui/input';
@@ -12,8 +13,6 @@ interface ScriptFloatingHudProps {
   project: FilmProject;
   onUpdateProject: (updated: FilmProject) => void;
   onClose: () => void;
-  isPinned?: boolean;
-  onTogglePin?: () => void;
 }
 
 export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
@@ -24,6 +23,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
 }) => {
   const [modelEngine, setModelEngine] = useState(node.modelEngine);
   const [modelName, setModelName] = useState(node.modelName ?? '');
+  useEffect(() => { setModelEngine(node.modelEngine); setModelName(node.modelName ?? ''); }, [node.modelEngine, node.modelName]);
   const [dialogueText, setDialogueText] = useState(node.prompt || '');
   const [actionText, setActionText] = useState(node.artifacts?.textContent || '');
   const [selectedSpeaker, setSelectedSpeaker] = useState(
@@ -50,7 +50,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          skillId: 'skill-beat-scriptwriter', projectId: project.id,
+          skillId: 'skill-beat-scriptwriter', projectId: project.id, targetNodeId: node.id,
           modelEngine, modelName: modelName.trim() || undefined,
           input: { selectedHook: context.slice(0, 4000), topicOrProduct: project.name, targetDurationSec: project.targetDurationSec },
         }),
@@ -103,12 +103,15 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
         setIsSaved(true);
         toast.success('Script dialogue beat saved');
         setTimeout(() => setIsSaved(false), 2000);
+        return true;
       }
     } catch (err: any) {
       console.error('Failed to update script beat:', err);
       toast.error('Failed to save script beat');
     }
+    return false;
   };
+  useHudDraft((dialogueText !== (node.prompt || '') || actionText !== (node.artifacts?.textContent || '') || modelEngine !== node.modelEngine || modelName !== (node.modelName ?? '')), handleSaveBeat);
 
   const handleSynthesizeKokoro = async () => {
     const textToSpeak = dialogueText.trim() || actionText.trim();
@@ -232,6 +235,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="antigravity-cli">Antigravity</SelectItem>
+            <SelectItem value="codex-cli">Codex CLI</SelectItem>
             <SelectItem value="claude-cli">Claude</SelectItem>
             <SelectItem value="ollama">Ollama</SelectItem>
             <SelectItem value="external">Manual</SelectItem>
@@ -243,7 +247,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
         )}
       </div>
 
-      {modelEngine && ['antigravity-cli', 'claude-cli', 'ollama'].includes(modelEngine) && (
+      {modelEngine && ['antigravity-cli', 'codex-cli', 'claude-cli', 'ollama'].includes(modelEngine) && (
         <Button variant="quiet" disabled={generating} onClick={() => void generateScript()}>
           {generating ? 'Drafting script…' : 'Draft script with AI'}
         </Button>

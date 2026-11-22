@@ -10,8 +10,6 @@ interface TakeFloatingHudProps {
   onUpdateProject: (updated: FilmProject) => void;
   onClose: () => void;
   onMediaDrop?: (nodeId:string,file:File)=>void;
-  isPinned?: boolean;
-  onTogglePin?: () => void;
 }
 
 export const TakeFloatingHud: React.FC<TakeFloatingHudProps> = ({

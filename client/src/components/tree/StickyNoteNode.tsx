@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { NodeProps } from '@xyflow/react';
-import { Pin, Trash2, CheckSquare, Square } from 'lucide-react';
+import { Trash2, CheckSquare, Square } from 'lucide-react';
 
 export type StickyColor = 'yellow' | 'cyan' | 'rose' | 'emerald';
 
@@ -8,8 +8,7 @@ export interface StickyNoteData {
   id: string;
   text?: string;
   color?: StickyColor;
-  isPinned?: boolean;
-  onUpdateNote?: (id: string, text: string, color: StickyColor, isPinned: boolean) => void;
+  onUpdateNote?: (id: string, text: string, color: StickyColor) => void;
   onDeleteNote?: (id: string) => void;
 }
 
@@ -46,30 +45,22 @@ const COLOR_STYLES: Record<
 export const StickyNoteNode: React.FC<NodeProps<any>> = ({ id, data, selected }) => {
   const [text, setText] = useState<string>(data.text || 'Director Note: Add feedback or reference links...');
   const [color, setColor] = useState<StickyColor>(data.color || 'yellow');
-  const [isPinned, setIsPinned] = useState<boolean>(Boolean(data.isPinned));
   const [isEditing, setIsEditing] = useState<boolean>(false);
 
   useEffect(() => {
     if (data.text !== undefined) setText(data.text);
     if (data.color !== undefined) setColor(data.color);
-    if (data.isPinned !== undefined) setIsPinned(Boolean(data.isPinned));
-  }, [data.text, data.color, data.isPinned]);
+  }, [data.text, data.color]);
 
-  const handleCommit = (newText: string, newColor: StickyColor, newPinned: boolean) => {
+  const handleCommit = (newText: string, newColor: StickyColor) => {
     if (data.onUpdateNote) {
-      data.onUpdateNote(id, newText, newColor, newPinned);
+      data.onUpdateNote(id, newText, newColor);
     }
   };
 
   const handleColorChange = (newColor: StickyColor) => {
     setColor(newColor);
-    handleCommit(text, newColor, isPinned);
-  };
-
-  const handleTogglePin = () => {
-    const nextPin = !isPinned;
-    setIsPinned(nextPin);
-    handleCommit(text, color, nextPin);
+    handleCommit(text, newColor);
   };
 
   const handleToggleCheckbox = (lineIndex: number) => {
@@ -82,7 +73,7 @@ export const StickyNoteNode: React.FC<NodeProps<any>> = ({ id, data, selected })
       }
       const updated = lines.join('\n');
       setText(updated);
-      handleCommit(updated, color, isPinned);
+      handleCommit(updated, color);
     }
   };
 
@@ -149,15 +140,15 @@ export const StickyNoteNode: React.FC<NodeProps<any>> = ({ id, data, selected })
 
   return (
     <div
-      onDoubleClick={() => setIsEditing(true)}
-      className={`group w-64 min-h-[160px] rounded-md p-4 shadow-xl border backdrop-blur-md transition-all duration-150 select-none ${
+      onDoubleClick={event => { if (!(event.target instanceof Element && event.target.closest('button, textarea, a'))) setIsEditing(true); }}
+      className={`group w-64 min-h-[160px] rounded-md p-4 border cursor-grab active:cursor-grabbing backdrop-blur-md transition-all duration-150 select-none ${
         activeStyle.container
-      } ${selected ? 'ring-2 ring-accent-primary shadow-2xl scale-[1.01]' : ''}`}
+      } ${selected ? 'ring-2 ring-accent-primary' : ''}`}
     >
       {/* Top Toolbar */}
       <div className="flex items-center justify-between pb-2 border-b border-black/10 dark:border-white/10 mb-2.5">
         {/* Color Palette Dots */}
-        <div className="flex items-center gap-1.5">
+        <div className="nodrag flex items-center gap-1.5">
           {(['yellow', 'cyan', 'rose', 'emerald'] as StickyColor[]).map((c) => (
             <button
               key={c}
@@ -175,26 +166,13 @@ export const StickyNoteNode: React.FC<NodeProps<any>> = ({ id, data, selected })
 
         {/* Action Buttons */}
         <div className="flex items-center gap-1">
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              handleTogglePin();
-            }}
-            className={`p-1 rounded-lg transition ${
-              isPinned ? 'text-amber-500 bg-amber-500/20' : 'opacity-50 hover:opacity-100 hover:bg-black/10 dark:hover:bg-white/10'
-            }`}
-            title={isPinned ? 'Unpin note (Locked)' : 'Pin note to lock position'}
-          >
-            <Pin className="w-3.5 h-3.5" />
-          </button>
-
           {data.onDeleteNote && (
             <button
               onClick={(e) => {
                 e.stopPropagation();
                 data.onDeleteNote(id);
               }}
-              className="p-1 rounded-lg opacity-50 hover:opacity-100 hover:text-red-500 hover:bg-black/10 dark:hover:bg-white/10 transition"
+              className="nodrag p-1 rounded-lg opacity-50 hover:opacity-100 hover:text-red-500 hover:bg-black/10 dark:hover:bg-white/10 transition"
               title="Delete sticky note"
             >
               <Trash2 className="w-3.5 h-3.5" />
@@ -213,15 +191,15 @@ export const StickyNoteNode: React.FC<NodeProps<any>> = ({ id, data, selected })
             onChange={(e) => setText(e.target.value)}
             onBlur={() => {
               setIsEditing(false);
-              handleCommit(text, color, isPinned);
+              handleCommit(text, color);
             }}
-            className="w-full bg-transparent text-xs p-1 rounded-lg border border-black/15 dark:border-white/15 focus:outline-none resize-none leading-relaxed font-sans"
+            className="nodrag w-full bg-transparent text-xs p-1 rounded-lg border border-black/15 dark:border-white/15 focus:outline-none resize-none leading-relaxed font-sans"
             placeholder="Type notes (supports - [ ] checklist, - bullets, # headers)..."
           />
           <div className="text-[10px] opacity-60 font-mono text-right">Click away to save</div>
         </div>
       ) : (
-        <div className="min-h-[90px] cursor-text">{renderMarkdown()}</div>
+        <div className="min-h-[90px]">{renderMarkdown()}</div>
       )}
     </div>
   );

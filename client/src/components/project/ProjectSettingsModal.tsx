@@ -1,3 +1,4 @@
+import { AIProvidersPanel } from '../settings/AIProvidersDialog';
 import { useDialog } from '../common/useDialog';
 import { apiFetch } from '../../services/api';
 import React, { useState } from 'react';
@@ -12,18 +13,20 @@ interface ProjectSettingsModalProps {
   project: FilmProject;
   onUpdateProject: (updated: FilmProject) => void;
   currentTheme?: StudioTheme;
+  initialTab?: SettingsTab;
   onThemeChange?: (theme: StudioTheme) => void;
 }
 
-type SettingsTab = 'general' | 'typography' | 'taste';
+type SettingsTab = 'general' | 'typography' | 'taste' | 'providers';
 
 export const ProjectSettingsModal: React.FC<ProjectSettingsModalProps> = ({
   isOpen,
   onClose,
   project,
   onUpdateProject,
+  initialTab = 'general',
 }) => {
-  const [activeTab, setActiveTab] = useState<SettingsTab>('general');
+  const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
 
   // Form State
   const [name, setName] = useState(project.name);
@@ -163,10 +166,15 @@ export const ProjectSettingsModal: React.FC<ProjectSettingsModalProps> = ({
             <Sparkles className="w-3.5 h-3.5 text-amber-400" />
             <span>Taste & Style DNA</span>
           </button>
+          <button type="button" onClick={() => setActiveTab('providers')}
+            className={`border-b-2 px-4 py-2 text-xs font-medium ${activeTab === 'providers' ? 'border-accent-primary text-text-primary' : 'border-transparent text-text-muted hover:text-text-primary'}`}>
+            AI Providers
+          </button>
         </div>
 
         {/* Body Content */}
         <div className="flex-1 p-6 overflow-y-auto space-y-6">
+          {activeTab === 'providers' && <AIProvidersPanel projectId={project.id} />}
           {activeTab === 'general' && (
             <div className="space-y-4">
               {/* Project Name */}
@@ -419,7 +427,7 @@ export const ProjectSettingsModal: React.FC<ProjectSettingsModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between px-6 py-4 border-t border-subtle bg-card/60">
+        {activeTab !== 'providers' && <div className="flex items-center justify-between px-6 py-4 border-t border-subtle bg-card/60">
           <div className="text-[11px] font-mono text-text-muted">
             Theme changes apply immediately. Click Save to persist general specs.
           </div>
@@ -439,7 +447,7 @@ export const ProjectSettingsModal: React.FC<ProjectSettingsModalProps> = ({
               <span>{isSaving ? 'Saving...' : 'Save Settings'}</span>
             </button>
           </div>
-        </div>
+        </div>}
       </div>
     </div>
   );

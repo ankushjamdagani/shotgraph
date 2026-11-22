@@ -65,8 +65,9 @@ test('creates an image, reuses it for a video take, and recovers a queued job', 
   let projectId: string | undefined;
   try {
     await page.goto('/');
-    await page.getByRole('button', { name: 'AI Providers' }).click();
-    const providers = page.getByRole('dialog', { name: 'AI Providers' });
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'AI Providers' }).click();
+    const providers = page.getByRole('dialog', { name: 'Settings' });
     await expect(providers.getByLabel('Local server URL')).toHaveValue('http://127.0.0.1:3198');
     await providers.getByRole('button', { name: 'Check connection' }).click();
     await expect(providers.getByRole('status')).toContainText('ComfyUI is reachable');
@@ -87,7 +88,7 @@ test('creates an image, reuses it for a video take, and recovers a queued job', 
     const sceneNode = Object.values((await scenes.json()).project.nodes).find((node: any) => node.stage === 'scene') as { id: string };
     const shot = await add('shot', 'Cross the bridge', sceneNode.id);
     const configure = async (kind: 'image' | 'video') => {
-      const response = await request.post(api + '/comfy/workflows', { data: {
+      const configuration = {
         name: kind === 'image' ? 'Image fixture' : 'Video fixture', kind,
         workflow: {
           text: { class_type: 'Prompt', inputs: { text: '', seed: 0 } },
@@ -98,7 +99,23 @@ test('creates an image, reuses it for a video take, and recovers a queued job', 
         seed: { nodeId: 'text', input: 'seed' },
         reference: kind === 'video' ? { nodeId: 'load', input: 'image' } : undefined,
         outputNodeId: 'save',
-      } });
+      };
+      if (kind === 'video') {
+        await page.goto(`/?projectId=${projectId}`);
+        await page.getByRole('button', { name: 'Settings', exact: true }).click();
+        const settings = page.getByRole('dialog', { name: 'Project Settings' });
+        await settings.getByRole('button', { name: 'AI Providers', exact: true }).click();
+        await expect(settings.getByRole('button', { name: 'Test Codex CLI' })).toBeVisible();
+        const saved = page.waitForResponse(response => response.url().endsWith('/comfy/workflows') && response.request().method() === 'POST');
+        await settings.getByLabel('Import mapped workflow JSON').setInputFiles({
+          name: 'workflow.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(configuration)),
+        });
+        const response = await saved;
+        expect(response.ok(), await response.text()).toBeTruthy();
+        await expect(settings.getByText('Video fixture is ready', { exact: false })).toBeVisible();
+        return (await response.json()).workflow.id as string;
+      }
+      const response = await request.post(api + '/comfy/workflows', { data: configuration });
       expect(response.ok(), await response.text()).toBeTruthy();
       return (await response.json()).workflow.id as string;
     };
@@ -115,7 +132,17 @@ test('creates an image, reuses it for a video take, and recovers a queued job', 
     const imageJob = await start({ nodeId: asset.id, workflowId: await configure('image'), prompt: 'Blue bridge' });
     const reference = await attach(imageJob.id);
     expect(reference.artifacts.mediaUrl).toMatch(/\.png$/);
-    const input = { nodeId: shot.id, workflowId: await configure('video'), prompt: 'Camera moves forward', reference: reference.artifacts.mediaUrl };
+    const videoWorkflow = await configure('video');
+    await page.goto(`/?projectId=${projectId}`);
+    await page.getByRole('button', { name: 'Find node', exact: true }).click();
+    const find = page.getByRole('textbox', { name: 'Find node' });
+    await find.fill('Cross the bridge');
+    await find.press('Enter');
+    const workflow = page.locator(`[data-id="${shot.id}"]`).getByRole('button', { name: 'Video model workflow' });
+    await workflow.click();
+    await page.getByRole('menuitem', { name: 'Video fixture' }).click();
+    await expect.poll(async () => (await (await request.get(api)).json()).nodes[shot.id].comfyWorkflowId).toBe(videoWorkflow);
+    const input = { nodeId: shot.id, workflowId: videoWorkflow, prompt: 'Camera moves forward', reference: reference.artifacts.mediaUrl };
     const take = await start(input);
     const queued = await (await request.get(`${api}/comfy/jobs/${take.id}`)).json();
     expect(queued.job.phase).toBe('queued');

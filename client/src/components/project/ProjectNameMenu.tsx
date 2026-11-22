@@ -74,7 +74,7 @@ export const ProjectNameMenu: React.FC<ProjectNameMenuProps> = ({
 
   // Click outside listener
   useEffect(() => {
-    const handleOutside = (e: MouseEvent) => {
+    const handleOutside = (e: PointerEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         setIsOpen(false);
         setIsSubmenuOpen(false);
@@ -82,9 +82,9 @@ export const ProjectNameMenu: React.FC<ProjectNameMenuProps> = ({
       }
     };
     if (isOpen) {
-      document.addEventListener('mousedown', handleOutside);
+      document.addEventListener('pointerdown', handleOutside);
     }
-    return () => document.removeEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('pointerdown', handleOutside);
   }, [isOpen]);
 
   // Global & In-Menu Keyboard Shortcuts
@@ -217,15 +217,13 @@ export const ProjectNameMenu: React.FC<ProjectNameMenuProps> = ({
       ) : (
         <button
           onClick={() => setIsOpen(!isOpen)}
-          className="flex items-center gap-2 px-2.5 h-7 rounded bg-card hover:bg-subtle/70 border border-subtle text-text-primary transition group shadow-xs active:scale-[0.98]"
-          title="Project Options (⌘O)"
+          className="flex w-48 max-w-[32vw] items-center gap-2 px-2.5 h-7 rounded bg-card hover:bg-subtle/70 border border-subtle text-text-primary transition group shadow-xs active:scale-[0.98]"
+          title="Project options"
+          aria-expanded={isOpen}
         >
           <Folder className="w-3.5 h-3.5 text-amber-400/90 shrink-0" />
-          <span className="text-xs font-semibold text-text-primary transition truncate max-w-[190px]">
+          <span className="text-xs font-semibold text-text-primary transition min-w-0 flex-1 truncate text-left">
             {project.name}
-          </span>
-          <span className="px-1.5 py-0.2 rounded text-[10px] font-mono bg-app text-text-muted border border-subtle">
-            {project.aspectRatio} • {totalDuration}s
           </span>
           <ChevronDown
             className={`w-3 h-3 text-text-muted group-hover:text-text-primary transition-transform duration-150 ${
@@ -237,7 +235,7 @@ export const ProjectNameMenu: React.FC<ProjectNameMenuProps> = ({
 
       {/* DaVinci Resolve / macOS Style Dropdown Menu */}
       {isOpen && (
-        <div className="absolute left-0 mt-1 w-68 bg-surface/95 backdrop-blur-xl border border-subtle rounded-md shadow-2xl p-1 z-50 space-y-0.5 animate-in fade-in zoom-in-95 duration-100 ring-1 ring-subtle">
+        <div data-testid="project-title-menu" className="absolute left-0 mt-1 w-full bg-surface/95 backdrop-blur-xl border border-subtle rounded-md shadow-2xl p-1 z-50 space-y-0.5 animate-in fade-in zoom-in-95 duration-100 ring-1 ring-subtle">
           {/* Header Info Banner */}
           <div className="px-3 py-1.5 border-b border-subtle bg-card/40 rounded-t-sm">
             <div className="flex items-center justify-between gap-2">

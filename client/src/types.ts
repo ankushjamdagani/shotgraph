@@ -1,4 +1,4 @@
-export type ModelEngine = 'antigravity-cli' | 'claude-cli' | 'ollama' | 'hyperframes' | 'external' | 'chatgpt';
+export type ModelEngine = 'antigravity-cli' | 'codex-cli' | 'claude-cli' | 'ollama' | 'hyperframes' | 'external' | 'chatgpt';
 
 export interface SubjectVariant {
   id: string;
@@ -60,7 +60,7 @@ export interface GraphEdge {
   sourcePortId: string;
   targetNodeId: string;
   targetPortId: string;
-  type?: 'primary' | 'asset_binding' | 'effect_feed' | 'camera_control' | 'audio_sync';
+  type?: 'primary' | 'asset_binding' | 'effect_feed' | 'camera_control' | 'audio_sync' | 'direction_mood' | 'direction_look';
 }
 
 export interface UniversalGraphNode<TData = any, TArtifacts = any> {
@@ -90,6 +90,7 @@ export interface UniversalGraphNode<TData = any, TArtifacts = any> {
   subjectAnchorId?: string;
   modelEngine?: ModelEngine;
   modelName?: string;
+  comfyWorkflowId?: string;
   prompt?: string;
   boundSubjectAnchorIds?: string[];
   colorTag?: 'default' | 'white' | 'blue' | 'purple' | 'emerald' | 'amber';
@@ -175,6 +176,12 @@ export interface ProductionScene {
   shots?: SceneShot[];
 }
 
+export interface WorkingCut {
+  scriptId: string;
+  scenes: { sceneId: string; shots: SceneShot[]; legacyVideoTakeId?: string }[];
+  layers: ShotLayer[];
+}
+
 export interface FilmProject {
   revision?: number;
   id: string;
@@ -184,7 +191,10 @@ export interface FilmProject {
   aspectRatio: '9:16' | '16:9' | '1:1' | '2.39:1';
   fps: number;
   scenes: ProductionScene[];
+  activeStoryId?: string;
   activeScriptId?: string;
+  activeWorkingCutId?: string;
+  workingCutSequence?: { version: 1; originalByScript: Record<string, string>; cuts: Record<string, WorkingCut> };
   activeCut: Record<string, string>; // sceneId -> versionNodeId
   nodes: Record<string, VersionNode>;
   subjectAnchors?: ProjectSubjectAnchor[];

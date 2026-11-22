@@ -50,3 +50,12 @@ export function DropdownMenuRadioItem({className,children,...props}:React.Compon
     {children}<Primitive.ItemIndicator className="absolute right-2.5"><Check/></Primitive.ItemIndicator>
   </Primitive.RadioItem>;
 }
+
+export const DropdownMenuSub = Primitive.Sub;
+export function DropdownMenuSubTrigger(props: React.ComponentProps<typeof Primitive.SubTrigger>) {
+  return <Primitive.SubTrigger className="flex items-center gap-2 rounded-md px-3 py-2 text-sm outline-none focus:bg-hover [&_svg]:size-4" {...props} />;
+}
+export function DropdownMenuSubContent(props: React.ComponentProps<typeof Primitive.SubContent>) {
+  return <Primitive.Portal><Primitive.SubContent sideOffset={5}
+    className="z-[60] min-w-40 rounded-lg border border-subtle bg-surface p-1 text-text-primary shadow-dialog" {...props} /></Primitive.Portal>;
+}

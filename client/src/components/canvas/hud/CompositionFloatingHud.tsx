@@ -10,8 +10,6 @@ interface CompositionFloatingHudProps {
   onUpdateProject?: (updated: FilmProject) => void;
   onClose: () => void;
   onOpenDaVinciExport?: () => void;
-  isPinned?: boolean;
-  onTogglePin?: () => void;
 }
 
 export const CompositionFloatingHud: React.FC<CompositionFloatingHudProps> = ({

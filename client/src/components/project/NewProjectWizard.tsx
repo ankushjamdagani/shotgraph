@@ -10,8 +10,8 @@ import { ReferenceLinks } from '../ui/reference-links';
 import { SetupReview } from '../ui/setup-review';
 import type { VisualListVariant } from '../ui/visual-choice-list';
 import { StoryDeck, type StoryPresentationVariant } from '../ui/story-deck';
-import { LookPicker } from '../ui/look-picker';
-import { MoodPicker } from '../ui/mood-picker';
+import { LookPicker, visualLooks } from '../ui/look-picker';
+import { presetMoods, MoodPicker } from '../ui/mood-picker';
 import { ProjectTitleField } from '../ui/project-title-field';
 import { SetupActions, type SetupActionsVariant } from '../ui/setup-actions';
 import { StepIndicator, type StepIndicatorVariant } from '../ui/step-indicator';
@@ -604,7 +604,8 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
       'Cyber Noir': 'liquid_glass',
     };
 
-    const branchesData = chosenStoryIds.map((cardId) => {
+    const branchOrder = [...chosenStoryIds, ...allVariations.map(item => item.id).filter(id => !chosenStoryIds.includes(id))];
+    const branchesData = branchOrder.map((cardId) => {
       const v = allVariations.find((item) => item.id === cardId);
       return {
         id: cardId,
@@ -632,6 +633,9 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
           emptyDAG,
           genesisConfig: {
             mood: selectedMood,
+            moodOptions: [...presetMoods.map(option => ({ title: option.label, description: option.description })),
+              ...aiMoods.map(option => ({ title: option.title, description: option.desc }))],
+            lookOptions: visualLooks.map(option => ({ title: option.value, description: option.description })),
             customMood: selectedMood === 'Custom prompt' ? customMood : '',
             modelEngine: selectedModel,
             directorDirective: customDirective,

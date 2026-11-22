@@ -1,3 +1,6 @@
+import type { TimelineRequest } from './components/canvas/workingCuts';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from './components/ui/dialog';
+import { Button } from './components/ui/button';
 import { AIProvidersDialog } from './components/settings/AIProvidersDialog';
 import { useDialog } from './components/common/useDialog';
 import { ProjectReview } from './components/project/ProjectReview';
@@ -52,13 +55,15 @@ function App() {
   const [project, setProject] = useState<FilmProject | null>(null);
   const [isLoadingProject, setIsLoadingProject] = useState<boolean>(false);
   const loadSequence = useRef(0);
+  const [canvasHistoryHost, setCanvasHistoryHost] = useState<HTMLDivElement | null>(null);
   const [connection, setConnection] = useState('Connecting');
   const [safeAreas, setSafeAreas] = useState(false);
   const [agents, setAgents] = useState<AgentPresence[]>([]);
+  const [timelineRequest, setTimelineRequest] = useState<TimelineRequest>();
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
 
   // Modals
-  const [isProjectHubOpen, setIsProjectHubOpen] = useState(false);
+  const [returnToProjects, setReturnToProjects] = useState(false);
   const [isNewProjectOpen, setIsNewProjectOpen] = useState(() => isCreateProjectRoute());
   const [aiProvidersOpen, setAIProvidersOpen] = useState(false);
   const openAIProviders = () => setAIProvidersOpen(true);
@@ -205,7 +210,7 @@ function App() {
       }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'o') {
         e.preventDefault();
-        setIsProjectHubOpen((prev) => !prev);
+        if (project?.id) setReturnToProjects(true);
       }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
@@ -233,7 +238,7 @@ function App() {
     let timer: ReturnType<typeof setTimeout>;
     let attempts = 0;
     const connect = async () => {
-      setConnection('Connecting');
+      setConnection(previous => previous === 'Reconnecting' ? previous : 'Connecting');
       try {
         const token = await sessionToken();
         if (disposed) return;
@@ -241,7 +246,7 @@ function App() {
         ws.onopen = async () => {
           attempts = 0; setConnection('Connected');
           try {const res = await apiFetch(`/api/projects/${project.id}`); const fresh = await res.json();
-          if (!disposed) setProject(fresh);}catch{if(!disposed)setConnection('Offline');}
+          if (!disposed && fresh.id) setProject(previous => previous?.id === fresh.id && (previous?.revision ?? 0) <= (fresh.revision ?? 0) ? fresh : previous);}catch{if(!disposed)setConnection('Offline');}
         };
         ws.onmessage = (event) => {
           if (disposed) return;
@@ -295,9 +300,12 @@ function App() {
     }
   };
 
-  const handleBranchNode = async (parentNodeId: string) => {
+  const [scriptToBranch, setScriptToBranch] = useState<string>();
+  const handleBranchNode = async (parentNodeId: string, scriptStart?: 'full' | 'script') => {
     if (!project) return;
     const parent = project.nodes[parentNodeId];
+    if (!parent) return;
+    if (parent.stage === 'script' && !scriptStart) { setScriptToBranch(parentNodeId); return; }
     const versionLabel = `v${Object.keys(project.nodes).length + 1}.0 Alternate`;
 
     try {
@@ -306,6 +314,7 @@ function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           parentNodeId,
+          scriptStart,
           versionLabel,
           prompt: `Iterate on: ${parent.prompt}`,
           modelEngine: parent.modelEngine,
@@ -315,7 +324,7 @@ function App() {
       const data = await res.json();
       if (data.success) {
         setProject(data.project);
-        setSelectedNodeId(data.node.id);
+        setScriptToBranch(undefined);
       }
     } catch (err: any) {
       toast.error(`Branching failed: ${err.message}`);
@@ -413,31 +422,15 @@ function App() {
       ? scene.shots.reduce((duration, shot) => duration + shot.durationSec, 0)
       : scene.targetDurationSec), 0)
     : project.targetDurationSec;
-  const addFirstScene = async () => {
-    const response = await apiFetch(`/api/projects/${project.id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        revision: project.revision ?? 0,
-        scenes: [...project.scenes, {
-          id: 'scene_' + crypto.randomUUID(), name: 'Scene 1', order: 1,
-          targetDurationSec: 5, scriptId: project.activeScriptId, shots: [],
-        }],
-      }),
-    });
-    const result = await response.json();
-    if (response.ok && result.project) updateProject(result.project);
-  };
-
   return (
     <div className={`flex flex-col h-screen w-screen bg-app text-text-primary overflow-hidden theme-${theme}`}>
-      <div role="status" className="studio-connection px-4 py-1 text-xs bg-surface text-text-muted border-b border-subtle">{connection} · Project connection</div>
+
       {/* Top Studio Navbar */}
-      <header className="studio-header flex items-center justify-between px-4 h-12 bg-surface border-b border-subtle shrink-0 z-40 select-none">
+      <header data-preserve-canvas-draft className="studio-header flex items-center justify-between px-4 h-12 bg-surface border-b border-subtle shrink-0 z-40 select-none">
         <div className="flex items-center gap-3">
           {/* Logo & Return to Projects Page button */}
           <button
-            onClick={handleExitToProjects}
+            onClick={() => setReturnToProjects(true)}
             className="flex items-center gap-2 px-2 py-1 -ml-1 rounded hover:bg-card/70 transition group active:scale-[0.98]"
             title="Shotgraph — Return to Projects (⌘O)"
           >
@@ -453,7 +446,7 @@ function App() {
 
           {/* All Projects Hub Link */}
           <button
-            onClick={handleExitToProjects}
+            onClick={() => setReturnToProjects(true)}
             className="flex items-center gap-1.5 px-2.5 h-7 rounded text-xs font-medium text-text-muted hover:text-text-primary hover:bg-card border border-transparent hover:border-subtle transition active:scale-[0.98]"
             title="Go to Projects (⌘O)"
           >
@@ -468,7 +461,7 @@ function App() {
             onSelectProject={(newProj) => handleSelectProject(newProj)}
             onOpenProjectSettings={() => setIsProjectSettingsOpen(true)}
             onOpenDaVinciExport={() => setIsDaVinciExportOpen(true)}
-            onOpenProjectsHub={() => setIsProjectHubOpen(true)}
+            onOpenProjectsHub={() => setReturnToProjects(true)}
             onDeleteProject={() => setIsDeleteModalOpen(true)}
             onOpenNewProject={() => {
               navigateToCreateProject();
@@ -482,8 +475,8 @@ function App() {
           {/* Theme Icon-Toggle: Light (Paper) & Dark (Film Lab) */}
           <ThemeToggle currentTheme={theme} onThemeChange={setTheme} className="w-7 h-7" />
 
-          <button type="button" onClick={openAIProviders}
-            className="h-7 rounded border border-subtle bg-card px-2.5 text-xs font-medium hover:bg-subtle">AI Providers</button>
+          <div ref={setCanvasHistoryHost} />
+          {connection !== 'Connected' && <span role="status" className="text-xs text-text-muted">{connection === 'Reconnecting' ? 'Reconnecting live updates…' : connection}</span>}
 
           <button
             onClick={() => setIsProjectSettingsOpen(true)}
@@ -518,6 +511,7 @@ function App() {
           <button
             onClick={() => setIsCmdPaletteOpen(true)}
             className="w-7 h-7 flex items-center justify-center rounded bg-card border border-subtle text-text-muted hover:text-text-primary hover:bg-subtle transition active:scale-[0.98]"
+            data-canvas-overlay
             title="Command Palette (⌘K)"
           >
             <CmdIcon className="w-3.5 h-3.5" />
@@ -525,35 +519,32 @@ function App() {
         </div>
       </header>
 
-      {!branchScenes.length && <div className="hidden items-center gap-4 border-b border-subtle px-4 py-2 text-sm md:flex">
-        <span className="text-text-muted">Add a scene to plan shots and build the working cut.</span>
-        <button className="rounded bg-accent-primary px-3 py-2 text-app"
-          onClick={() => void addFirstScene().catch(() => {})}>Add first scene</button>
-      </div>}
       {/* Main Spatial Director Workspace */}
       <ProjectReview key={project.id} project={project}/>
       <main className="studio-main flex-1 flex flex-col overflow-hidden relative">
         <div className="flex-1 relative">
           <SpatialDirectorCanvas
+            key={project.id}
+            historyHost={canvasHistoryHost}
             project={project}
-            onOpenAIProviders={openAIProviders}
             agents={agents}
             selectedNodeId={selectedNodeId}
             onSelectNode={setSelectedNodeId}
             onBranchNode={handleBranchNode}
+            onTimelineRequest={setTimelineRequest}
             onUpdateProject={updateProject}
             onSetActiveCut={handleSetActiveCut}
             onMediaDrop={handleMediaDrop}
             onOpenDaVinciExport={() => setIsDaVinciExportOpen(true)}
-            onOpenSubjectManager={() => setIsSubjectManagerOpen(true)}
-            onOpenTasteMixer={() => setIsTasteMixerOpen(true)}
             onOpenProjectSettings={() => setIsProjectSettingsOpen(true)}
           />
         </div>
 
         {/* Bottom Playback Scrubber Dock (Only rendered when concrete scenes exist) */}
-        {project.scenes && project.scenes.length > 0 && (
+        {(project.scenes.length > 0 || project.activeStoryId || project.activeScriptId || project.workingCutSequence) && (
           <BottomPlaybackDock
+            key={project.id}
+            timelineRequest={timelineRequest}
             safeAreas={safeAreas}
             onMediaDrop={handleMediaDrop}
             project={project}
@@ -582,21 +573,16 @@ function App() {
         )}
       </main>
 
-      {/* DaVinci-Style Project Hub Modal (Cmd+O when in editor) */}
-      <ProjectHubModal
-        isOpen={isProjectHubOpen}
-        onClose={() => setIsProjectHubOpen(false)}
-        currentProjectId={project.id}
-        onSelectProject={(newProj) => {
-          handleSelectProject(newProj);
-          setIsProjectHubOpen(false);
-        }}
-        isStandalonePage={false}
-        currentTheme={theme}
-        onThemeChange={setTheme}
-      />
-
-      {aiProvidersDialog}
+      <Dialog open={!!scriptToBranch} onOpenChange={open => { if (!open) setScriptToBranch(undefined); }}>
+        <DialogContent>
+          <DialogTitle>Create Script variant</DialogTitle>
+          <DialogDescription>Choose whether to copy the existing scene and cut placements along with the screenplay.</DialogDescription>
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={() => scriptToBranch && void handleBranchNode(scriptToBranch, 'full')}>Copy whole branch</Button>
+            <Button variant="secondary" onClick={() => scriptToBranch && void handleBranchNode(scriptToBranch, 'script')}>Copy screenplay only</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {/* Lazy Suspense Boundary for On-Demand Modals */}
       <Suspense fallback={null}>
@@ -690,6 +676,17 @@ function App() {
         }}
         onToggleSafeAreas={() => setSafeAreas(prev=>!prev)}
       />
+
+      <Dialog open={returnToProjects} onOpenChange={setReturnToProjects}>
+        <DialogContent>
+          <DialogTitle>Return to Projects?</DialogTitle>
+          <DialogDescription>Saved project changes will be here when you return. Unsaved editor changes will be discarded.</DialogDescription>
+          <div className="mt-4 flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setReturnToProjects(false)}>Stay</Button>
+            <Button onClick={() => { setReturnToProjects(false); handleExitToProjects(); }}>Go to Projects</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {/* Active Project Delete / Remove Confirmation Modal */}
       {isDeleteModalOpen && (
