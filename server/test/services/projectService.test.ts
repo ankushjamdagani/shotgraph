@@ -31,6 +31,17 @@ describe('ProjectService DAG and Folder Management', () => {
     expect((await ProjectService.loadProject(tempDir)).nodes[story!.id].prompt).toBe(concept);
   });
 
+  it('rejects unsupported project formats without converting or rewriting them', async () => {
+    const project = await ProjectService.initProject(tempDir, 'Current format', { initGit: false, emptyDAG: true });
+    const file = path.join(tempDir, '.studio', 'project.json');
+    for (const unsupported of [ { ...project, schemaVersion: 2 }, { ...project, workingCutSequence: undefined } ]) {
+      const contents = JSON.stringify(unsupported);
+      await fs.writeFile(file, contents);
+      await expect(ProjectService.loadProject(tempDir)).rejects.toMatchObject({ statusCode: 422 });
+      expect(await fs.readFile(file, 'utf8')).toBe(contents);
+    }
+  });
+
   it('duplicates project state and media independently without copying repository content', async () => {
     const sourceRoot = path.join(tempDir, 'source');
     const source = await ProjectService.initProject(sourceRoot, 'Original', { initGit: false });
@@ -69,7 +80,8 @@ describe('ProjectService DAG and Folder Management', () => {
     expect(project.nodes['node_idea_01']).toBeDefined();
     expect(project.nodes['node_idea_01'].stage).toBe('ideation');
     expect(project.nodes['node_taste_01'].stage).toBe('taste');
-    expect(Object.keys(project.nodes).length).toBe(11);
+    expect(project.workingCutSequence.cuts[project.activeWorkingCutId!]).toBeDefined();
+    expect(project.schemaVersion).toBe(3);
     expect(project.styleMarkdown).toContain('PROJECT STYLE GUIDE');
 
     // Verify subdirectories exist
@@ -84,7 +96,8 @@ describe('ProjectService DAG and Folder Management', () => {
 
   it('branches an existing version node into a new parallel DAG node', async () => {
     const project = await ProjectService.initProject(tempDir, 'Branch Test');
-    const parentNodeId = Object.keys(project.nodes)[0];
+    const parentNodeId = 'node_scene_01_v1';
+    await expect(ProjectService.branchVersionNode(project, 'node_idea_01', 'B', 'Alternative')).rejects.toThrow('one Idea');
 
     const newNode = await ProjectService.branchVersionNode(
       project,
@@ -94,8 +107,9 @@ describe('ProjectService DAG and Folder Management', () => {
       'claude-cli'
     );
 
-    expect(newNode.parentId).toBe(parentNodeId);
-    expect(newNode.versionLabel).toBe('v2.0 (Humorous Hook)');
+    expect(newNode.parentId).toBe(project.nodes[parentNodeId].parentId);
+    expect(newNode.versionOfId).toBe(parentNodeId);
+    expect(newNode.versionLabel).toBe('Variant B');
     expect(newNode.modelEngine).toBe('claude-cli');
     expect(project.nodes[newNode.id]).toBeDefined();
 
@@ -104,38 +118,10 @@ describe('ProjectService DAG and Folder Management', () => {
     expect(reloaded.nodes[newNode.id]).toBeDefined();
   });
 
-  it('updates the active timeline cut mapping for a scene', async () => {
-    const project = await ProjectService.initProject(tempDir, 'Cut Test');
-    const sceneId = 'scene_01';
-    const newNode = await ProjectService.branchVersionNode(
-      project,
-      project.activeCut[sceneId],
-      'v2.0 Alternate',
-      'Alternate cut'
-    );
-
-    await ProjectService.setActiveCutNode(project, sceneId, newNode.id);
-    expect(project.activeCut[sceneId]).toBe(newNode.id);
-
-    const reloaded = await ProjectService.loadProject(tempDir);
-    expect(reloaded.activeCut[sceneId]).toBe(newNode.id);
-  });
-
-  it('deletes a version node from DAG and re-parents downstream children', async () => {
-    const project = await ProjectService.initProject(tempDir, 'Delete Node DAG Test');
-    const childNode = await ProjectService.branchVersionNode(
-      project,
-      'node_scene_01_v1',
-      'v2.0 Test Child',
-      'Test child prompt'
-    );
-    expect(childNode.parentId).toBe('node_scene_01_v1');
-
-    // Delete node_scene_01_v1 without deleting files
-    const updated = await ProjectService.deleteVersionNode(project, 'node_scene_01_v1', false);
-    expect(updated.nodes['node_scene_01_v1']).toBeUndefined();
-    // childNode parentId should be re-parented to node_scene_01_v1's parent (node_idea_01)
-    expect(updated.nodes[childNode.id].parentId).toBe('node_idea_01');
+  it('protects a script owning scenes and its original Working Cut', async () => {
+    const project = await ProjectService.initProject(tempDir, 'Protected branch');
+    await expect(ProjectService.deleteVersionNode(project, 'node_scene_01_v1')).rejects.toThrow('Remove the scenes');
+    await expect(ProjectService.deleteVersionNode(project, project.activeWorkingCutId!)).rejects.toThrow('original Working Cut');
   });
 
   it('deletes a version node and purges associated media files from system when deleteFilesFromSystem=true', async () => {

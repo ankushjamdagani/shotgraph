@@ -26,6 +26,9 @@ export interface GraphEdge {
 }
 
 export interface UniversalGraphNode<TData = any, TArtifacts = any> {
+  variantFamilyId?: string;
+  variantLabel?: string;
+  versionOfId?: string;
   id: string;
   type?: string;
   title: string;
@@ -55,35 +58,7 @@ export interface UniversalGraphNode<TData = any, TArtifacts = any> {
   };
 }
 
-export interface StudioProjectGraph {
-  activeStoryId?: string;
-  activeScriptId?: string;
-  schemaVersion: 3;
-  id: string;
-  name: string;
-  projectRoot: string;
-  nodes: Record<string, UniversalGraphNode>;
-  edges: Record<string, GraphEdge>;
-  activeSinkNodeId: string;
-  activePathNodeIds?: string[];
-  targetDurationSec: number;
-  aspectRatio: '9:16' | '16:9' | '1:1' | '2.39:1';
-  fps: number;
-  scenes: Array<{
-    id: string;
-    name: string;
-    order: number;
-    targetDurationSec: number;
-  }>;
-  activeCut: Record<string, string>;
-  styleMarkdown: string;
-  styleTokens: Record<string, any>;
-  basePresetId?: string;
-  styleOverrides?: Record<string, any>;
-  additionalConstraints?: string[];
-  subjectAnchors?: any[];
-  stickyNotes?: any[];
-}
+export type StudioProjectGraph = import('./projectService.js').FilmProject;
 
 export function getDefaultPortsForType(nodeType: string): {
   inputPorts: Record<string, TypedPortDefinition>;
@@ -171,7 +146,6 @@ export function getDefaultPortsForType(nodeType: string): {
 
     case 'gen.video_take':
     case 'footage':
-    case 'motion':
       inputPorts['in_shot'] = makePort('in_shot', 'Shot Prompt', 'story', 'input', 'urn:vs:shot-spec:v1');
       inputPorts['in_spatial'] = makePort('in_spatial', 'Camera Matrix', 'spatial_3d', 'input', 'urn:vs:camera-matrix:v1');
       inputPorts['in_animatic'] = makePort('in_animatic', 'Animatic Reference', 'media', 'input', 'urn:vs:video-stream:v1');
@@ -191,7 +165,6 @@ export function getDefaultPortsForType(nodeType: string): {
 
     case 'sink.video_assembly':
     case 'assembly':
-    case 'render':
       inputPorts['in_media'] = makePort('in_media', 'Video Takes', 'media', 'input', 'urn:vs:video-stream:v1', true);
       inputPorts['in_audio'] = makePort('in_audio', 'Audio Stems', 'audio', 'input', 'urn:vs:audio-stem:v1', true);
       outputPorts['out_timeline'] = makePort('out_timeline', 'Conformed Timeline', 'code_spec', 'output', 'urn:vs:fcpxml:v1', true);
@@ -242,7 +215,7 @@ export function wouldCreateCycle(
 }
 
 export function getTopologicalOrder(
-  nodes: Record<string, UniversalGraphNode>,
+  nodes: Record<string, { id: string }>,
   edges: Record<string, GraphEdge>
 ): string[] {
   const inDegree = new Map<string, number>();
@@ -286,7 +259,7 @@ export function getTopologicalOrder(
 
 export function getActiveLineageNodeIds(
   activeSinkId: string,
-  nodes: Record<string, UniversalGraphNode>,
+  nodes: Record<string, { id: string }>,
   edges: Record<string, GraphEdge>
 ): string[] {
   if (!activeSinkId || !nodes[activeSinkId]) {

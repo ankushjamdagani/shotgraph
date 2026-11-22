@@ -1,3 +1,5 @@
+import { variantFamily, variantRoot, variantLabel } from '../domain/variantFamilies.js';
+import { recordProjectHistory, readProjectHistorySnapshot, describeProjectChange, describeProjectChangeDetail } from './projectHistory.js';
 import { initializeOriginalWorkingCut, removeDeletedCutReferences, type WorkingCutSequence } from './workingCutSequence.js';
 import { copyScriptScenes, ensureWorkingCut, placeDirectorNode } from './directorSequence.js';
 import { validateProject } from './projectValidation.js';
@@ -10,8 +12,8 @@ import { exec } from 'child_process';
 import { promisify } from 'util';
 import { nanoid } from 'nanoid';
 import { ProjectRegistry, GlobalStylePreset } from './projectRegistry.js';
-import { ProjectMigrationService } from './projectMigrationService.js';
-import { GraphEdge, TypedPortDefinition, StudioProjectGraph } from './graphEngine.js';
+import { readProjectFormat } from './projectFormat.js';
+import { GraphEdge, TypedPortDefinition, getDefaultPortsForType, getActiveLineageNodeIds } from './graphEngine.js';
 
 const execAsync = promisify(exec);
 
@@ -43,13 +45,11 @@ export type ProductionStage =
   | 'script'      // 3. Master dialogue & scene breakdown
   | 'assets'      // 4. Characters, products, environment anchors
   | 'shot'        // 5. Storyboard framing, lens, camera motion & rich prompt
-  | 'storyboard'  // legacy alias for shot
+  | 'storyboard'  // Storyboard panels
   | 'footage'     // 6. Concrete rendered MP4 video takes & audio stems
-  | 'motion'      // legacy alias for footage
-  | 'voice'       // legacy alias for audio
+  | 'voice'       // Sound source
   | 'vfx'         // 7. Alpha channel motion graphics, kinetic text & visual effects (Track V2)
-  | 'assembly'    // 8. Final active cut timeline & DaVinci Resolve FCPXML bundle
-  | 'render';     // legacy alias for assembly
+  | 'assembly';   // Working Cut
 
 export interface VersionNode {
   id: string;
@@ -58,8 +58,9 @@ export interface VersionNode {
   outputPorts?: Record<string, TypedPortDefinition>;
   hash?: string;
   isDirty?: boolean;
+  variantFamilyId?: string;
+  variantLabel?: string;
   versionOfId?: string;
-  timelineLayers?: ShotLayer[];
   direction?: { mood?: string; look?: string; notes?: string };
   parentId: string | null;
   sceneId?: string; // Optional: populated for scene, shot, footage, vfx nodes
@@ -124,12 +125,24 @@ export interface VersionNode {
 export interface ShotLayer {
   id: string;
   nodeId: string;
-  kind: 'sound' | 'overlay';
+  kind: 'sound' | 'overlay' | 'text';
+  laneId?: string;
+  sourceStartSec?: number;
+  x?: number;
+  y?: number;
+  scale?: number;
+  opacity?: number;
+  volume?: number;
+  fadeInSec?: number;
+  fadeOutSec?: number;
   offsetSec: number;
   durationSec: number;
 }
 
+export interface AssemblyLane { id: string; name: string; kind: 'sound' | 'overlay' | 'text'; muted?: boolean; volume?: number }
+
 export interface SceneShot {
+  placementId?: string;
   shotId: string;
   durationSec: number;
   trimStartSec: number;
@@ -144,7 +157,6 @@ export interface ProductionScene {
   order: number;
   targetDurationSec: number;
   scriptId?: string;
-  shots?: SceneShot[];
 }
 
 export interface FilmProject {
@@ -159,8 +171,10 @@ export interface FilmProject {
   activeStoryId?: string;
   activeScriptId?: string;
   activeWorkingCutId?: string;
-  workingCutSequence?: WorkingCutSequence;
-  activeCut: Record<string, string>; // sceneId -> versionNodeId
+  variantChoices?: Record<string, Record<string, string>>;
+  variantSceneStates?: Record<string, Record<string, { sceneId: string; shots: SceneShot[] }>>;
+  variantShotStates?: Record<string, Record<string, SceneShot>>;
+  workingCutSequence: WorkingCutSequence;
   nodes: Record<string, VersionNode>;
   subjectAnchors?: ProjectSubjectAnchor[];
   masterStyleAnchorAssetUrl?: string; // Designates project-wide style reference
@@ -289,7 +303,6 @@ export class ProjectService {
 
     // Create complete 8-stage video production DAG starting from Idea (or blank if emptyDAG requested)
     const initialNodes: Record<string, VersionNode> = {};
-    const activeCut: Record<string, string> = {};
 
     let finalScenes = scenes;
     if (options?.emptyDAG && !options.ideaPrompt?.trim()) {
@@ -360,207 +373,26 @@ export class ProjectService {
         };
       }
     } else {
-      const ideaPrompt =
-        options?.ideaPrompt?.trim() ||
-        `Launch concept for "${name}": High-energy premise with dynamic visual storytelling, rhythmic pacing, and cinematic punch.`;
-
-      // 1. Stage: Ideation Root Node
-      initialNodes['node_idea_01'] = {
-        id: 'node_idea_01',
-        parentId: null,
-        versionLabel: 'v1.0 (Premise)',
-        stage: 'ideation',
-        title: 'Idea Concept & Thesis',
-        modelEngine: 'antigravity-cli',
-        prompt: ideaPrompt,
-        position: { x: 60, y: 120 },
-        artifacts: {
-          textContent: `Core Premise: ${ideaPrompt}\n\nAudience: Modern creative professionals & trendsetters\nPacing: Fast hook (0-3s), narrative immersion (3-20s), high-impact CTA (20-30s).`,
-        },
-        metadata: {
-          createdAt: new Date().toISOString(),
-          status: 'ready',
-        },
+      const metadata = { createdAt: new Date().toISOString(), status: 'idle' as const };
+      const add = (id: string, stage: ProductionStage, parentId: string | null, title: string, fields: Partial<VersionNode> = {}) => {
+        initialNodes[id] = { id, stage, parentId, title, versionLabel: 'Variant A', modelEngine: 'external',
+          prompt: '', artifacts: {}, metadata: { ...metadata }, ...fields };
       };
-
-    // 2. Stage: Taste & Style DNA Node
-    initialNodes['node_taste_01'] = {
-      id: 'node_taste_01',
-      parentId: 'node_idea_01',
-      versionLabel: 'v1.0 (Director Taste)',
-      stage: 'taste',
-      title: 'Visual Identity & Film DNA',
-      modelEngine: 'antigravity-cli',
-      prompt: 'Editorial 35mm aesthetic, Kodak Portra 400 warmth, balanced daylight, subtle organic halation, restrained palette #F5EFEB and #C2412D.',
-      position: { x: 60, y: 380 },
-      artifacts: {
-        textContent: 'Visual Signature: Editorial grain with natural skin tones, soft anamorphic roll-off, and architectural lighting.',
-      },
-      metadata: {
-        createdAt: new Date().toISOString(),
-        status: 'ready',
-      },
-    };
-
-    // 3. Stage: Scene 1 Master Script Node
-    initialNodes['node_scene_01_v1'] = {
-      id: 'node_scene_01_v1',
-      parentId: 'node_idea_01',
-      sceneId: 'scene_01',
-      versionLabel: 'v1.0 (Hook Script)',
-      stage: 'script',
-      title: 'Scene 1: The Hook Screenplay',
-      modelEngine: 'antigravity-cli',
-      prompt: 'Opening hook: High-stakes confrontation of the core premise within first 3 seconds.',
-      position: { x: 420, y: 120 },
-      boundSubjectAnchorIds: ['subj_lead'],
-      artifacts: {
-        textContent: 'Look closely. Everything you thought was impossible about video creation just changed.',
-      },
-      metadata: {
-        createdAt: new Date().toISOString(),
-        status: 'ready',
-      },
-    };
-
-    // 4. Stage: Subject Consistency Anchor
-    initialNodes['node_asset_01'] = {
-      id: 'node_asset_01',
-      parentId: 'node_taste_01',
-      versionLabel: 'v1.0 (Master Anchor)',
-      stage: 'assets',
-      title: 'Lead Presenter (Style Anchor)',
-      modelEngine: 'antigravity-cli',
-      prompt: 'Photorealistic character turnaround of charismatic lead presenter in bespoke modern attire, 35mm portrait, natural daylight.',
-      position: { x: 780, y: 120 },
-      subjectAnchorId: 'subj_lead',
-      assetMetadata: {
-        isMasterStyleAnchor: true,
-        turnaroundAngle: 'three_quarter',
-        styleReferenceAssetUrl: 'assets/subjects/lead/three_quarter.png',
-      },
-      artifacts: {
-        mediaUrl: 'assets/subjects/lead/three_quarter.png',
-      },
-      metadata: {
-        createdAt: new Date().toISOString(),
-        status: 'ready',
-      },
-    };
-
-    // 5. Stage: Shot Director & Optics
-    initialNodes['node_shot_01'] = {
-      id: 'node_shot_01',
-      parentId: 'node_scene_01_v1',
-      sceneId: 'scene_01',
-      versionLabel: 'v1.0 (Framing)',
-      stage: 'shot',
-      title: 'Shot 1.1: Slow Push-In Z',
-      modelEngine: 'external',
-      prompt: 'Medium close-up, subject turns to camera with focused gaze, anamorphic 35mm at f/1.8, warm morning lighting.',
-      position: { x: 1140, y: 120 },
-      boundSubjectAnchorIds: ['subj_lead'],
-      shotContextOverrides: {
-        lensFocalLength: '35mm Anamorphic',
-        aperture: 'f/1.8',
-        cameraMovement: 'Slow Push-In Z-Axis',
-      },
-      artifacts: {},
-      metadata: {
-        createdAt: new Date().toISOString(),
-        status: 'ready',
-      },
-    };
-
-    // 6. Stage: Video Take Candidate
-    initialNodes['node_footage_01'] = {
-      id: 'node_footage_01',
-      parentId: 'node_shot_01',
-      sceneId: 'scene_01',
-      versionLabel: 'v1.0 (Active Cut)',
-      stage: 'footage',
-      title: 'Take 1: Runway Gen-3 4K',
-      modelEngine: 'external',
-      prompt: 'Cinematic 4K 24fps live cut, organic grain, high fidelity',
-      position: { x: 1500, y: 120 },
-      artifacts: {
-        mediaUrl: 'assets/video_clips/scene_01_take_01.mp4',
-      },
-      metadata: {
-        createdAt: new Date().toISOString(),
-        status: 'ready',
-      },
-    };
-    activeCut['scene_01'] = 'node_footage_01';
-
-    // 7. Stage: VFX & Overlays
-    initialNodes['node_vfx_01'] = {
-      id: 'node_vfx_01',
-      parentId: 'node_footage_01',
-      sceneId: 'scene_01',
-      versionLabel: 'v1.0 (Kinetic VFX)',
-      stage: 'vfx',
-      title: 'VFX: Kinetic Title & Stat Badge',
-      modelEngine: 'antigravity-cli',
-      prompt: 'Clean typography overlay with motion blur, tracking with camera push-in',
-      position: { x: 1860, y: 120 },
-      vfxMetadata: {
-        overlayType: 'kinetic_text',
-        inPointSec: 0.5,
-        durationSec: 2.0,
-        blendMode: 'screen',
-      },
-      artifacts: {
-        textContent: '01 // THE PARADIGM SHIFT',
-      },
-      metadata: {
-        createdAt: new Date().toISOString(),
-        status: 'ready',
-      },
-    };
-
-    // 8. Stage: Master Timeline Assembly (NLE)
-    initialNodes['node_assembly_01'] = {
-      id: 'node_assembly_01',
-      parentId: 'node_vfx_01',
-      versionLabel: 'v1.0 (Master Cut)',
-      stage: 'assembly',
-      title: 'Master Timeline Assembly (NLE)',
-      modelEngine: 'antigravity-cli',
-      prompt: 'Full multi-track timeline assembly ready for DaVinci Resolve export',
-      position: { x: 2220, y: 120 },
-      artifacts: {},
-      metadata: {
-        createdAt: new Date().toISOString(),
-        status: 'ready',
-      },
-    };
-
-    // For remaining scenes (Scene 2, 3, etc.), create connected script beats branching from Idea
-    scenes.slice(1).forEach((scene, idx) => {
-      const nodeId = `node_${scene.id}_v1`;
-      initialNodes[nodeId] = {
-        id: nodeId,
-        parentId: 'node_idea_01',
-        sceneId: scene.id,
-        versionLabel: `v1.0 (${scene.name})`,
-        stage: 'script',
-        title: `${scene.name} v1`,
-        modelEngine: 'antigravity-cli',
-        prompt: `Screenplay beat for ${scene.name} of ${name}`,
-        position: { x: 420, y: 360 + idx * 240 },
-        boundSubjectAnchorIds: ['subj_lead'],
-        artifacts: {
-          textContent: `Screenplay narrative for ${scene.name}. Target duration: ${scene.targetDurationSec}s.`,
-        },
-        metadata: {
-          createdAt: new Date().toISOString(),
-          status: 'idle',
-        },
-      };
-      activeCut[scene.id] = nodeId;
-    });
-  }
+      add('node_idea_01', 'ideation', null, 'Idea Concept & Thesis', { prompt: options?.ideaPrompt ?? name, position: { x: 120, y: 120 } });
+      add('node_story_01', 'story', 'node_idea_01', name, { position: { x: 520, y: 120 } });
+      add('node_taste_01', 'taste', null, 'Visual Look', { type: 'direction.look', position: { x: 120, y: 400 } });
+      add('node_scene_01_v1', 'script', 'node_story_01', 'Screenplay', { position: { x: 920, y: 120 } });
+      add('node_asset_01', 'assets', null, 'Lead Presenter', { position: { x: 1720, y: 450 } });
+      finalScenes = scenes.map((scene, index) => {
+        const sceneNodeId = 'node_scene_' + (index + 1);
+        const shotId = index === 0 ? 'node_shot_01' : 'node_shot_' + (index + 1);
+        add(sceneNodeId, 'scene', 'node_scene_01_v1', scene.name, { sceneId: scene.id, position: { x: 1320, y: 120 + index * 310 } });
+        add(shotId, 'shot', sceneNodeId, 'Shot ' + (index + 1), { sceneId: scene.id, position: { x: 1720, y: 120 + index * 310 } });
+        return { ...scene, scriptId: 'node_scene_01_v1' };
+      });
+      add('node_footage_01', 'footage', 'node_shot_01', 'Take 1', { sceneId: scenes[0].id, shotId: 'node_shot_01', position: { x: 2120, y: 120 } });
+      add('node_vfx_01', 'vfx', null, 'Effect', { position: { x: 2520, y: 450 } });
+    }
 
     const basePresetId = options?.basePresetId || 'liquid_glass';
     const basePreset = await ProjectRegistry.getStylePreset(basePresetId);
@@ -575,7 +407,7 @@ export class ProjectService {
       fps,
       scenes: finalScenes,
       activeStoryId: initialNodes.node_story_01?.id,
-      activeCut,
+      schemaVersion: 3, edges: {}, workingCutSequence: { version: 1, originalByScript: {}, cuts: {} },
       nodes: initialNodes,
       subjectAnchors: [],
       basePresetId,
@@ -585,7 +417,36 @@ export class ProjectService {
       styleTokens: resolvedStyle.tokens,
     };
 
-    const project = ProjectMigrationService.migrateProjectV2toV3(initialProject) as FilmProject;
+    const project = initialProject;
+    for (const node of Object.values(project.nodes)) {
+      node.type ??= node.stage;
+      Object.assign(node, getDefaultPortsForType(node.type));
+      const family = variantFamily(project.nodes, node.id);
+      node.variantFamilyId = family[0]?.id ?? node.id;
+      node.variantLabel = variantLabel(family.indexOf(node));
+      if (family[0]?.id !== node.id) node.versionOfId = family[0].id;
+      if (node.parentId) {
+        const parent = project.nodes[node.parentId];
+        const output = Object.values(parent.outputPorts ?? getDefaultPortsForType(parent.type ?? parent.stage).outputPorts).find(p => p.type === 'story');
+        const input = Object.values(node.inputPorts ?? {}).find(p => p.type === 'story');
+        if (output && input) {
+          const id = 'edge_' + nanoid(8);
+          project.edges![id] = { id, sourceNodeId: parent.id, targetNodeId: node.id, sourcePortId: output.id, targetPortId: input.id, type: 'primary' };
+        }
+      }
+    }
+    for (const script of Object.values(project.nodes).filter(n => n.stage === 'script')) {
+      const cut = ensureWorkingCut(project, script);
+      initializeOriginalWorkingCut(project, script.id, cut.id);
+      project.workingCutSequence.cuts[cut.id].scenes = project.scenes.filter(s => s.scriptId === script.id).map(s => ({ sceneId: s.id, shots: [] }));
+      project.activeScriptId ??= script.id;
+    }
+    if (project.activeScriptId) {
+      project.activeWorkingCutId = project.workingCutSequence.originalByScript[project.activeScriptId];
+      project.activeSinkNodeId = project.activeWorkingCutId;
+    }
+    project.activePathNodeIds = getActiveLineageNodeIds(project.activeSinkNodeId ?? '', project.nodes, project.edges!);
+    validateProject(project);
 
     // Save project state files
     await fs.writeFile(
@@ -615,7 +476,9 @@ export class ProjectService {
       const data = await fs.readFile(projectJsonPath, 'utf-8');
       const raw = JSON.parse(data);
       if (!raw || typeof raw.id !== 'string' || typeof raw.name !== 'string' || !raw.nodes || !Array.isArray(raw.scenes)) throw new Error('Invalid project state');
-      const project = ProjectMigrationService.migrateProjectV2toV3(raw) as FilmProject;
+      const project = readProjectFormat(raw);
+
+
       project.subjectAnchors = project.subjectAnchors || [];
       // Read-only operations such as copying must preserve the source recency.
       if (options.trackOpened !== false) await ProjectRegistry.registerProject(projectRoot, project, {
@@ -635,18 +498,25 @@ export class ProjectService {
   /**
    * Persists project state to disk.
    */
-  static async saveProject(project: FilmProject, afterPersist?: () => Promise<void>): Promise<void> {
+  static async saveProject(project: FilmProject, afterPersist?: () => Promise<void>, options: { beforePersist?: (existing: FilmProject) => Promise<void>; historyLabel?: string; historyDetail?: string; restoredFromId?: string } = {}): Promise<void> {
     await serialized(project.projectRoot, async () => {
       const projectJsonPath = path.join(project.projectRoot, '.studio', 'project.json');
       const existing = JSON.parse(await fs.readFile(projectJsonPath, 'utf8'));
       if ((existing.revision || 0) !== (project.revision || 0)) {
         throw Object.assign(new Error('This project changed in another session. Reload before saving.'), { statusCode: 409 });
       }
-      const projectV3 = ProjectMigrationService.migrateProjectV2toV3(project) as FilmProject;
-      validateProject(projectV3, existing);
+      const projectV3 = readProjectFormat(project);
+
+
       projectV3.revision = (existing.revision || 0) + 1;
+      await options.beforePersist?.(existing);
       await atomicWrite(`${projectJsonPath}.bak`, JSON.stringify(existing, null, 2));
       await atomicWrite(projectJsonPath, JSON.stringify(projectV3, null, 2));
+      // A history failure must not turn an already committed project edit into a failed mutation.
+      try {
+        await recordProjectHistory(existing, 'Previous project state', 'automatic');
+        await recordProjectHistory(projectV3, options.historyLabel ?? describeProjectChange(existing, projectV3), 'automatic', options.historyDetail ?? describeProjectChangeDetail(existing, projectV3), options.restoredFromId);
+      } catch { console.warn('Project saved, but its history entry could not be recorded.'); }
       Object.assign(project, projectV3);
       projectEvents.emit('saved', structuredClone(projectV3));
       if (afterPersist) await afterPersist();
@@ -659,16 +529,45 @@ export class ProjectService {
   }
 
   /** Copy managed project content into a new sibling folder without sharing media. */
-  static async duplicateProject(sourceRoot: string): Promise<FilmProject> {
+  static async duplicateProject(sourceRoot: string, options: { name?: string; destination?: string; revision?: number; historyId?: string } = {}): Promise<FilmProject> {
     return serialized(sourceRoot, async () => {
-      const source = await this.loadProject(sourceRoot, { trackOpened: false });
-      const destination = await fs.mkdtemp(path.join(path.dirname(sourceRoot), `${path.basename(sourceRoot)}-copy-`));
+      const current = await this.loadProject(sourceRoot, { trackOpened: false });
+      const source = options.historyId ? readProjectFormat(await readProjectHistorySnapshot(current, options.historyId)) : current;
+      if (options.historyId) validateProject(source);
+      if (options.revision !== undefined && options.revision !== (current.revision ?? 0)) {
+        throw Object.assign(new Error('The project changed. Save it again before creating a copy.'), { statusCode: 409 });
+      }
+      let destination: string;
+      if (options.destination) {
+        destination = path.resolve(options.destination);
+        const relative = path.relative(path.resolve(sourceRoot), destination);
+        if (!relative || (!relative.startsWith('..' + path.sep) && relative !== '..' && !path.isAbsolute(relative))) {
+          throw Object.assign(new Error('Choose a new folder outside the source project.'), { statusCode: 400 });
+        }
+        await fs.mkdir(path.dirname(destination), { recursive: true });
+        const realSource = await fs.realpath(sourceRoot);
+        const realParent = await fs.realpath(path.dirname(destination));
+        const realDestination = path.join(realParent, path.basename(destination));
+        const realRelative = path.relative(realSource, realDestination);
+        if (!realRelative || (!realRelative.startsWith('..' + path.sep) && realRelative !== '..' && !path.isAbsolute(realRelative))) {
+          throw Object.assign(new Error('Choose a new folder outside the source project.'), { statusCode: 400 });
+        }
+        destination = realDestination;
+        try { await fs.mkdir(destination); }
+        catch (error) {
+          if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw Object.assign(new Error('That folder already exists. Choose a new project folder.'), { statusCode: 409 });
+          throw error;
+        }
+      } else destination = await fs.mkdtemp(path.join(path.dirname(sourceRoot), `${path.basename(sourceRoot)}-copy-`));
       try {
         const copy: FilmProject = structuredClone(source);
         copy.id = `project_${nanoid(12)}`;
-        copy.name = `${source.name.slice(0, 195)} copy`;
+        copy.name = options.name ?? `${source.name.slice(0, 195)} copy`;
         copy.projectRoot = destination;
         copy.revision = 0;
+        if (options.historyId) {
+          for (const node of Object.values(copy.nodes)) if (node.metadata.status === 'generating') node.metadata.status = 'idle';
+        }
         // Only managed content belongs to a project; never copy a containing app,
         // repository history, exports, or a symlink to unrelated local files.
         for (const name of ['raw_footage', 'assets', 'compositions', 'STYLE.md']) {
@@ -706,36 +605,43 @@ export class ProjectService {
     versionLabel: string,
     prompt: string,
     modelEngine?: VersionNode['modelEngine'],
-    scriptStart: 'full' | 'script' = 'full',
-    duplicate = false
+    scriptStart: 'full' | 'script' = 'full'
   ): Promise<VersionNode> {
     const parent = project.nodes[parentNodeId];
     if (!parent) {
       throw new Error(`Parent node "${parentNodeId}" not found in project DAG.`);
     }
 
+    if (parent.stage === 'ideation') throw Object.assign(new Error('A project has one Idea. Edit the existing Idea.'), { statusCode: 400 });
+    if (parent.type === 'director.working_cut') throw Object.assign(new Error('Create Working Cut variants through the Working Cut flow.'), { statusCode: 400 });
+    const family = variantFamily(project.nodes, parent.id);
+    let index = family.length;
+    while (family.some(n => n.variantLabel === variantLabel(index))) index++;
+    const label = variantLabel(index);
     const prefix = parent.sceneId || parent.stage || 'node';
     const newNodeId = `node_${prefix}_${nanoid(6)}`;
     const newNode: VersionNode = {
       ...parent,
       id: newNodeId,
-      parentId: duplicate || project.activeStoryId || project.workingCutSequence ? parent.parentId : parentNodeId,
-      versionOfId: duplicate ? undefined : parentNodeId,
-      position: placeDirectorNode(project, parent.stage, parent.position),
+      parentId: parent.parentId,
+      versionOfId: variantFamily(project.nodes, parentNodeId)[0].id,
+      variantFamilyId: variantRoot(project.nodes, parentNodeId),
+      variantLabel: label,
+      position: { x: parent.position?.x ?? 120, y: Math.max(...variantFamily(project.nodes, parent.id).map(n => n.position?.y ?? 120)) + 300 },
       sceneId: parent.sceneId,
       shotId: parent.shotId,
       subjectAnchorId: parent.subjectAnchorId,
-      versionLabel,
+      versionLabel: label,
       stage: parent.stage,
       stageOrder: parent.stageOrder,
-      title: duplicate ? parent.title + ' copy' : `${parent.title} (${versionLabel})`,
+      title: variantFamily(project.nodes, parent.id)[0].title.replace(/ \(Variant [A-Z]+\)$/, '') + ` (${label})`,
       modelEngine: modelEngine || parent.modelEngine,
       prompt,
       boundSubjectAnchorIds: parent.boundSubjectAnchorIds ? [...parent.boundSubjectAnchorIds] : undefined,
       shotContextOverrides: parent.shotContextOverrides ? { ...parent.shotContextOverrides } : undefined,
       assetMetadata: parent.assetMetadata ? { ...parent.assetMetadata } : undefined,
       vfxMetadata: parent.vfxMetadata ? { ...parent.vfxMetadata } : undefined,
-      artifacts: { ...parent.artifacts },
+      artifacts: structuredClone(parent.artifacts),
       metadata: {
         createdAt: new Date().toISOString(),
         status: 'idle',
@@ -746,11 +652,11 @@ export class ProjectService {
       newNode.artifacts = structuredClone(parent.artifacts);
       newNode.artifacts.metadata = { ...newNode.artifacts.metadata, projectDefault: false };
     }
-    if (parent.stage === 'scene' && parent.sceneId && (project.activeStoryId || project.workingCutSequence)) {
+    if (parent.stage === 'scene' && parent.sceneId) {
       const scene = project.scenes.find(item => item.id === parent.sceneId);
       if (scene) {
         newNode.sceneId = 'scene_' + nanoid(8);
-        project.scenes.push({ ...scene, id: newNode.sceneId, name: newNode.title, order: project.scenes.length + 1, shots: [] });
+        project.scenes.push({ ...scene, id: newNode.sceneId, name: newNode.title, order: project.scenes.length + 1 });
       }
     }
     project.nodes[newNodeId] = newNode;
@@ -773,22 +679,6 @@ export class ProjectService {
   }
 
   /**
-   * Sets the active version node for a scene in the timeline cut.
-   */
-  static async setActiveCutNode(
-    project: FilmProject,
-    sceneId: string,
-    nodeId: string
-  ): Promise<void> {
-    if (!project.scenes.some(scene=>scene.id===sceneId) || project.nodes[nodeId]?.sceneId !== sceneId) throw new Error('Select a node belonging to this scene');
-    if (!project.nodes[nodeId]) {
-      throw new Error(`Node "${nodeId}" does not exist in project DAG.`);
-    }
-    project.activeCut[sceneId] = nodeId;
-    await this.saveProject(project);
-  }
-
-  /**
    * Deletes a node and safely re-parents downstream child edges.
    * If deleteFilesFromSystem is true, also deletes or trashes any associated media artifacts on disk.
    */
@@ -806,22 +696,14 @@ export class ProjectService {
       throw Object.assign(new Error('Remove the scenes in this branch before deleting its script.'), { statusCode: 409 });
     }
     const sequence = project.workingCutSequence;
-    if (sequence && Object.values(sequence.originalByScript).includes(nodeId)) {
+    if (Object.values(sequence.originalByScript).includes(nodeId)) {
       throw Object.assign(new Error('The original Working Cut is required by its Script.'), { statusCode: 409 });
     }
-    if (sequence && target.stage === 'script' && Object.values(sequence.cuts).some(cut => cut.scriptId === nodeId)) {
+    if (target.stage === 'script' && Object.values(sequence.cuts).some(cut => cut.scriptId === nodeId)) {
       throw Object.assign(new Error('Remove the Script’s variants and use the branch deletion action.'), { statusCode: 409 });
     }
     if (project.activeScriptId === nodeId) project.activeScriptId = undefined;
     removeDeletedCutReferences(project, nodeId);
-    for (const scene of project.scenes) {
-      scene.shots = scene.shots?.filter((shot) => shot.shotId !== nodeId).map((shot) => ({
-        ...shot,
-        videoTakeId: shot.videoTakeId === nodeId ? undefined : shot.videoTakeId,
-        threeDTakeId: shot.threeDTakeId === nodeId ? undefined : shot.threeDTakeId,
-        layers: shot.layers?.filter((layer) => layer.nodeId !== nodeId),
-      }));
-    }
 
     if (deleteFilesFromSystem) {
       const mediaFilesToDelete: string[] = [];
@@ -838,7 +720,7 @@ export class ProjectService {
         mediaFilesToDelete.push(target.assetMetadata.styleReferenceAssetUrl);
       }
 
-      const root = project.projectRoot || (project as any).path;
+      const root = project.projectRoot;
       for (const relPath of new Set(mediaFilesToDelete)) {
         const inUse = Object.values(project.nodes).some((node) => node.id !== nodeId &&
           [node.artifacts.mediaUrl, node.artifacts.audioUrl, node.artifacts.alphaOverlayUrl,
@@ -854,26 +736,9 @@ export class ProjectService {
 
     // Re-link children to parent
     for (const node of Object.values(project.nodes)) {
-      node.timelineLayers = node.timelineLayers?.filter((layer) => layer.nodeId !== nodeId);
       if (node.versionOfId === nodeId) node.versionOfId = target.versionOfId;
       if (node.parentId === nodeId) {
         node.parentId = parentId;
-      }
-    }
-
-    // Clean up activeCut if target was the active cut
-    for (const [sceneId, activeId] of Object.entries(project.activeCut)) {
-      if (activeId === nodeId) {
-        const sibling = Object.values(project.nodes).find(
-          (n) => n.sceneId === sceneId && n.id !== nodeId
-        );
-        if (sibling) {
-          project.activeCut[sceneId] = sibling.id;
-        } else if (parentId && project.nodes[parentId]) {
-          project.activeCut[sceneId] = parentId;
-        } else {
-          delete project.activeCut[sceneId];
-        }
       }
     }
 

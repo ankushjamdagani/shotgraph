@@ -12,7 +12,7 @@ export async function probeMedia(file: string) {
     const data = JSON.parse(run.stdout);
     return { duration: Number(data.format?.duration || 0), hasVideo: data.streams.some((s: any) => s.codec_type === 'video'), hasAudio: data.streams.some((s: any) => s.codec_type === 'audio') };
 }
-export async function importMedia(root: string, bytes: Buffer, filename: string, start: number, duration: number) {
+export async function importMedia(root: string, bytes: Buffer, filename: string, start: number, duration: number, options: { preserveAlpha?: boolean } = {}) {
     const id = crypto.randomUUID();
     const ext = path.extname(filename).toLowerCase();
     if (!['.mp4', '.mov', '.webm', '.mkv', '.wav', '.mp3', '.m4a', '.png', '.jpg', '.jpeg', '.webp'].includes(ext))
@@ -24,11 +24,11 @@ export async function importMedia(root: string, bytes: Buffer, filename: string,
     const image = ['.png', '.jpg', '.jpeg', '.webp'].includes(ext);
     if (!image && (!Number.isFinite(info.duration) || start < 0 || duration <= 0 || start + duration > info.duration + 0.1))
         throw Object.assign(new Error('Trim exceeds source duration. The original file was retained.'), { statusCode: 400 });
-    const relative = image ? `raw_footage/${id}${ext}` : `assets/${info.hasVideo ? 'video_clips' : 'voice'}/${id}.${info.hasVideo ? 'mp4' : 'wav'}`;
+    const relative = image ? `raw_footage/${id}${ext}` : `assets/${info.hasVideo ? 'video_clips' : 'voice'}/${id}.${info.hasVideo ? options.preserveAlpha ? 'webm' : 'mp4' : 'wav'}`;
     const output = containedPath(root, relative);
     await fs.mkdir(path.dirname(output), { recursive: true });
     if (!image) {
-        const args = ['-y', '-ss', String(start), '-i', source, '-t', String(duration), ...(info.hasVideo ? ['-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-movflags', '+faststart'] : ['-vn', '-c:a', 'pcm_s16le']), output];
+        const args = ['-y', '-ss', String(start), '-i', source, '-t', String(duration), ...(info.hasVideo ? options.preserveAlpha ? ['-c:v', 'libvpx-vp9', '-pix_fmt', 'yuva420p', '-auto-alt-ref', '0', '-c:a', 'libopus'] : ['-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-movflags', '+faststart'] : ['-vn', '-c:a', 'pcm_s16le']), output];
         const run = await executeProcess('ffmpeg', args, { timeoutMs: 180000 });
         if (run.exitCode)
             throw new Error('Trim failed. The original file was retained.');

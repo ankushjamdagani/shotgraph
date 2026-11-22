@@ -28,7 +28,7 @@ export function previewGraphDeletion(project: FilmProject, roots: readonly strin
       sceneIds.add(scene.id); changed = true;
     }
   }
-  const protectedCut = Object.entries(project.workingCutSequence?.originalByScript ?? {})
+  const protectedCut = Object.entries(project.workingCutSequence.originalByScript ?? {})
     .find(([scriptId, cutId]) => removed.has(cutId) && !removed.has(scriptId));
   const candidates = new Set(nodes.filter(node => removed.has(node.id)).flatMap(mediaPaths));
   const eligible: string[] = [];
@@ -41,9 +41,9 @@ export function previewGraphDeletion(project: FilmProject, roots: readonly strin
       retained.push({ file, usedBy });
     else eligible.push(file);
   }
-  const cuts = Object.entries(project.workingCutSequence?.cuts ?? {}).filter(([id, cut]) =>
+  const cuts = Object.entries(project.workingCutSequence.cuts ?? {}).filter(([id, cut]) =>
     removed.has(id) || cut.layers.some(layer => removed.has(layer.nodeId)) ||
-    cut.scenes.some(scene => sceneIds.has(scene.sceneId) || removed.has(scene.legacyVideoTakeId ?? '') ||
+    cut.scenes.some(scene => sceneIds.has(scene.sceneId) ||
       scene.shots.some(shot => removed.has(shot.shotId) || removed.has(shot.videoTakeId ?? '') || removed.has(shot.threeDTakeId ?? '') ||
         shot.layers?.some(layer => removed.has(layer.nodeId)))))
     .map(([id]) => project.nodes[id]?.title ?? id);
@@ -59,7 +59,7 @@ export function applyGraphDeletion(project: FilmProject, impact: ReturnType<type
   const removed = new Set(impact.nodes.map(node => node.id));
   const removedScenes = new Set(impact.sceneIds);
   const sequence = project.workingCutSequence;
-  if (sequence) {
+  {
     for (const id of removed) delete sequence.originalByScript[id];
     for (const id of removed) removeDeletedCutReferences(project, id);
     for (const cut of Object.values(sequence.cuts)) cut.scenes = cut.scenes.filter(scene => !removedScenes.has(scene.sceneId));
@@ -72,21 +72,13 @@ export function applyGraphDeletion(project: FilmProject, impact: ReturnType<type
   project.activeSinkNodeId = clean(project.activeSinkNodeId) ?? project.activeWorkingCutId;
   project.activePathNodeIds = undefined;
   project.scenes = project.scenes.filter(scene => !removedScenes.has(scene.id));
-  for (const scene of project.scenes) {
-    scene.shots = scene.shots?.filter(shot => !removed.has(shot.shotId)).map(shot => ({
-      ...shot, videoTakeId: clean(shot.videoTakeId), threeDTakeId: clean(shot.threeDTakeId),
-      layers: shot.layers?.filter(layer => !removed.has(layer.nodeId)),
-    }));
-  }
   for (const node of Object.values(project.nodes)) {
     if (removed.has(node.id)) {
       delete project.nodes[node.id];
       continue;
     }
     node.versionOfId = clean(node.versionOfId);
-    node.timelineLayers = node.timelineLayers?.filter(layer => !removed.has(layer.nodeId));
   }
-  project.activeCut = Object.fromEntries(Object.entries(project.activeCut).filter(([sceneId, nodeId]) => !removedScenes.has(sceneId) && !removed.has(nodeId)));
   project.edges = Object.fromEntries(Object.entries(project.edges ?? {}).filter(([, edge]) => !removed.has(edge.sourceNodeId) && !removed.has(edge.targetNodeId)));
 }
 

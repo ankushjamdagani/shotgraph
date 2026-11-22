@@ -54,7 +54,6 @@ export type HumanApprovalResponse = z.infer<typeof HumanApprovalResponseSchema>;
 // 4. Studio State Synchronization
 export const TimelineCutSyncSchema = z.object({
   projectId: z.string(),
-  activeCut: z.record(z.string(), z.string()), // sceneId -> versionNodeId
   playheadSec: z.number(),
   isPlaying: z.boolean(),
   updatedBy: z.string(),

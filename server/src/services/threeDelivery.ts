@@ -1,3 +1,4 @@
+import { activeCutLayers } from './directorSequence.js';
 import { activeCutScenes } from './directorSequence.js';
 import { cp, mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -111,6 +112,7 @@ const playerPage = `<!doctype html>
 
 export async function exportThreeSequence(project: FilmProject, allowStale: boolean) {
   const problems: string[] = [];
+  if (activeCutLayers(project).length || activeCutScenes(project).some(scene => scene.shots?.some(shot => shot.layers?.length))) problems.push('Editable 3D delivery does not support text, audio, or overlay lanes. Use video delivery or remove these layers from a separate cut.');
   const shots = [];
   for (const scene of activeCutScenes(project)) {
     if (!scene.shots?.length) problems.push(`${scene.name}: add at least one shot.`);

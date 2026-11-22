@@ -1,3 +1,4 @@
+import { initializeVariantIdentity } from '../domain/variantFamilies.js';
 import { nanoid } from 'nanoid';
 import { z } from 'zod';
 import { getDefaultPortsForType } from './graphEngine.js';
@@ -6,11 +7,21 @@ import type { FilmProject, ShotLayer, VersionNode } from './projectService.js';
 export const shotLayerSchema = z.object({
   id: z.string().min(1),
   nodeId: z.string().min(1),
-  kind: z.enum(['sound', 'overlay']),
+  kind: z.enum(['sound', 'overlay', 'text']),
+  laneId: z.string().min(1).optional(),
+  sourceStartSec: z.number().finite().nonnegative().optional(),
+  x: z.number().finite().min(0).max(100).optional(),
+  y: z.number().finite().min(0).max(100).optional(),
+  scale: z.number().finite().min(.1).max(4).optional(),
+  opacity: z.number().finite().min(0).max(1).optional(),
+  volume: z.number().finite().min(0).max(1).optional(),
+  fadeInSec: z.number().finite().nonnegative().optional(),
+  fadeOutSec: z.number().finite().nonnegative().optional(),
   offsetSec: z.number().nonnegative(),
   durationSec: z.number().positive(),
 });
 export const sceneShotSchema = z.object({
+  placementId: z.string().min(1).optional(),
   shotId: z.string().min(1),
   durationSec: z.number().positive(),
   trimStartSec: z.number().nonnegative(),
@@ -25,7 +36,6 @@ export const productionSceneSchema = z.object({
   order: z.number(),
   targetDurationSec: z.number().positive(),
   scriptId: z.string().min(1).optional(),
-  shots: z.array(sceneShotSchema).optional(),
 });
 
 export function validateDirectorSequence(project: FilmProject) {
@@ -39,35 +49,6 @@ export function validateDirectorSequence(project: FilmProject) {
     if (scene.scriptId && project.nodes[scene.scriptId]?.stage !== 'script') {
       fail('A scene must belong to an existing script branch.');
     }
-    const seen = new Set<string>();
-    for (const placement of scene.shots ?? []) {
-      const shot = project.nodes[placement.shotId];
-      if (shot?.stage !== 'shot' || shot.sceneId !== scene.id) {
-        fail('A scene can only place its own shots.');
-      }
-      if (seen.has(placement.shotId)) fail('Create another shot to reuse a take in this scene.');
-      seen.add(placement.shotId);
-      if (placement.videoTakeId) {
-        const take = project.nodes[placement.videoTakeId];
-        if (take?.type === 'take.threejs' || (take?.stage !== 'footage' && take?.stage !== 'motion')) {
-          fail('Select a video take for this shot.');
-        }
-      }
-      const layerIds = new Set<string>();
-      for (const layer of placement.layers ?? []) {
-        const node = project.nodes[layer.nodeId];
-        const media = layer.kind === 'sound' ? node?.artifacts.audioUrl : node?.artifacts.alphaOverlayUrl ?? node?.artifacts.mediaUrl;
-        if (!media) fail('Select a layer with a compatible media file.');
-        if (layerIds.has(layer.id) || layer.offsetSec + layer.durationSec > placement.durationSec + 0.00001) {
-          fail('Shot layers need a unique ID and must fit within the shot.');
-        }
-        layerIds.add(layer.id);
-      }
-      if (placement.threeDTakeId) {
-        const take = project.nodes[placement.threeDTakeId];
-        if (take?.type !== 'take.threejs') fail('Select an editable 3D take for this shot.');
-      }
-    }
   }
 }
 
@@ -77,7 +58,7 @@ export function resolveVideoSequence(project: FilmProject) {
     if (!scene.shots?.length) {
       return [{
         title: scene.name,
-        take: project.nodes[scene.legacyVideoTakeId ?? (project.workingCutSequence ? '' : project.activeCut[scene.id])],
+        take: undefined,
         trimStartSec: 0,
         durationSec: scene.targetDurationSec,
         layers: [] as ShotLayer[],
@@ -103,7 +84,7 @@ export function directionNodeValue(node: VersionNode | undefined): string | unde
 
 export function markDirectionChanges(project: FilmProject, before: Record<string, string>) {
   for (const take of Object.values(project.nodes)) {
-    if ((take.stage !== 'footage' && take.stage !== 'motion') || !take.shotId || !project.nodes[take.shotId]) continue;
+    if ((take.stage !== 'footage') || !take.shotId || !project.nodes[take.shotId]) continue;
     const current = JSON.stringify(effectiveDirection(project, project.nodes[take.shotId]));
     if (before[take.shotId] !== undefined && before[take.shotId] !== current &&
         (take.artifacts.metadata?.comfyPromptId || take.type === 'take.threejs')) {
@@ -143,30 +124,22 @@ export function effectiveDirection(project: FilmProject, target: VersionNode) {
 }
 
 export function activeWorkingCut(project: FilmProject) {
-  if (project.workingCutSequence) {
-    const id = project.activeWorkingCutId ?? project.workingCutSequence.originalByScript[project.activeScriptId ?? ''];
-    return id ? project.nodes[id] : undefined;
-  }
-  return Object.values(project.nodes).find((node) =>
-    node.type === 'director.working_cut' && node.parentId === project.activeScriptId);
+  const id = project.activeWorkingCutId ?? project.workingCutSequence.originalByScript[project.activeScriptId ?? ''];
+  return id ? project.nodes[id] : undefined;
 }
 
 export function activeCutScenes(project: FilmProject) {
   const cutId = activeWorkingCut(project)?.id;
-  if (!project.workingCutSequence) {
-    return project.scenes.filter(scene => scene.scriptId === project.activeScriptId)
-      .map(scene => ({ ...scene, legacyVideoTakeId: project.activeCut[scene.id] }));
-  }
   const cut = project.workingCutSequence.cuts[cutId ?? ''];
-  return (cut?.scenes ?? []).flatMap(({ sceneId, shots, legacyVideoTakeId }) => {
+  return (cut?.scenes ?? []).flatMap(({ sceneId, shots }) => {
     const scene = project.scenes.find(candidate => candidate.id === sceneId);
-    return scene ? [{ ...scene, shots, legacyVideoTakeId }] : [];
+    return scene ? [{ ...scene, shots }] : [];
   });
 }
 
 export function activeCutLayers(project: FilmProject) {
   const cut = activeWorkingCut(project);
-  return project.workingCutSequence ? project.workingCutSequence.cuts[cut?.id ?? '']?.layers ?? [] : cut?.timelineLayers ?? [];
+  return project.workingCutSequence.cuts[cut?.id ?? '']?.layers ?? [];
 }
 
 const columns: Record<string, number> = {
@@ -197,7 +170,7 @@ export function ensureWorkingCut(project: FilmProject, script: VersionNode) {
     node.type === 'director.working_cut' && node.parentId === script.id);
   if (current) return current;
   const id = 'node_' + nanoid(8);
-  return project.nodes[id] = {
+  const cut = project.nodes[id] = {
     id, parentId: script.id, stage: 'assembly', type: 'director.working_cut',
     title: 'Working cut · ' + script.title, versionLabel: 'v1.0', modelEngine: 'external',
     prompt: '', artifacts: {},
@@ -205,6 +178,8 @@ export function ensureWorkingCut(project: FilmProject, script: VersionNode) {
     ...getDefaultPortsForType('assembly'),
     metadata: { status: 'idle', createdAt: new Date().toISOString() },
   };
+  initializeVariantIdentity(project.nodes, id);
+  return cut;
 }
 
 export function copyScriptScenes(project: FilmProject, original: VersionNode, branch: VersionNode) {
@@ -219,6 +194,7 @@ export function copyScriptScenes(project: FilmProject, original: VersionNode, br
     copy.sceneId = sceneIds.get(node.sceneId!);
     copy.parentId = remap(node.parentId) ?? null;
     copy.versionOfId = remap(node.versionOfId) ?? undefined;
+    copy.variantFamilyId = remap(node.variantFamilyId) ?? undefined;
     copy.shotId = remap(node.shotId) ?? undefined;
     const position = node.position && original.position && branch.position
       ? { x: node.position.x + branch.position.x - original.position.x, y: node.position.y + branch.position.y - original.position.y }
@@ -239,27 +215,17 @@ export function copyScriptScenes(project: FilmProject, original: VersionNode, br
       ...scene,
       id,
       scriptId: branch.id,
-      shots: scene.shots?.map((shot) => ({
-        ...shot,
-        shotId: remap(shot.shotId)!,
-        videoTakeId: remap(shot.videoTakeId) ?? undefined,
-        threeDTakeId: remap(shot.threeDTakeId) ?? undefined,
-        layers: shot.layers?.map((layer) => ({ ...layer, nodeId: remap(layer.nodeId)! })),
-      })),
+
     });
-    const legacyTake = project.activeCut[scene.id];
-    if (legacyTake) project.activeCut[id] = remap(legacyTake)!;
   }
   const sequence = project.workingCutSequence;
   const originalId = sequence?.originalByScript[original.id];
-  const originalCut = originalId ? project.nodes[originalId] : Object.values(project.nodes).find(node =>
-    node.type === 'director.working_cut' && node.parentId === original.id);
+  const originalCut = project.nodes[originalId];
   const cut = ensureWorkingCut(project, branch);
   if (originalCut) {
     cut.artifacts = structuredClone(originalCut.artifacts);
-    cut.timelineLayers = originalCut.timelineLayers?.map((layer) => ({ ...layer, nodeId: remap(layer.nodeId)! }));
   }
-  if (sequence) {
+  {
     sequence.originalByScript[branch.id] = cut.id;
     const copied = new Map<string, string>();
     if (originalId) copied.set(originalId, cut.id);
@@ -278,9 +244,9 @@ export function copyScriptScenes(project: FilmProject, original: VersionNode, br
       }
       sequence.cuts[targetId] = {
         scriptId: branch.id,
+        lanes: structuredClone(source.lanes ?? []),
         scenes: source.scenes.map(scene => ({
           sceneId: sceneIds.get(scene.sceneId)!,
-          legacyVideoTakeId: remap(scene.legacyVideoTakeId) ?? undefined,
           shots: scene.shots.map(shot => ({
             ...shot, shotId: remap(shot.shotId)!,
             videoTakeId: remap(shot.videoTakeId) ?? undefined,
@@ -294,6 +260,7 @@ export function copyScriptScenes(project: FilmProject, original: VersionNode, br
     for (const [sourceId, targetId] of copied) {
       const sourceParent = project.nodes[sourceId]?.versionOfId;
       project.nodes[targetId].versionOfId = sourceParent ? copied.get(sourceParent) : undefined;
+      project.nodes[targetId].variantFamilyId = cut.id;
     }
     sequence.cuts[cut.id] ??= { scriptId: branch.id, scenes: [], layers: [] };
   }

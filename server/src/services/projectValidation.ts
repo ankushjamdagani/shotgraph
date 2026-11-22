@@ -1,4 +1,4 @@
-import { validateWorkingCutSequence } from './workingCutSequence.js';
+import { workingCutSequenceSchema, validateWorkingCutSequence } from './workingCutSequence.js';
 import { productionSceneSchema, validateDirectorSequence } from './directorSequence.js';
 import { z } from 'zod';
 import { wouldCreateCycle } from './graphEngine.js';
@@ -10,13 +10,15 @@ export const projectSchema = z.object({
     targetDurationSec: z.number().positive(), aspectRatio: z.enum(['9:16', '16:9', '1:1', '2.39:1']),
     scenes: z.array(productionSceneSchema),
     activeScriptId: z.string().optional(),
-    activeCut: z.record(z.string()), nodes: z.record(z.object({ id: z.string(), title: z.string(), stage: z.string().min(1), parentId: z.string().nullable().optional(), artifacts: record, metadata: z.object({ createdAt: z.string(), status: z.enum(['idle', 'generating', 'ready', 'error']) }).passthrough() }).passthrough()),
+    schemaVersion: z.literal(3), edges: record, workingCutSequence: workingCutSequenceSchema, nodes: z.record(z.object({ id: z.string(), title: z.string(), stage: z.enum(['ideation', 'taste', 'story', 'script', 'scene', 'storyboard', 'shot', 'previs', 'footage', 'assets', 'voice', 'vfx', 'assembly']), parentId: z.string().nullable().optional(), artifacts: record, metadata: z.object({ createdAt: z.string(), status: z.enum(['idle', 'generating', 'ready', 'error']) }).passthrough() }).passthrough()),
 }).passthrough();
-export function validateProject(project: FilmProject, previous?: FilmProject) {
+export function validateProject(project: FilmProject) {
     projectSchema.parse(project);
     validateDirectorSequence(project);
     const error = (message: string) => { throw Object.assign(new Error(message), { statusCode: 400 }); };
-    if (project.workingCutSequence) {
+    const ideas = Object.values(project.nodes).filter(n => n.stage === 'ideation');
+    if (ideas.length > 1) error('A project has one Idea. Edit the existing Idea.');
+    {
         const issues = validateWorkingCutSequence(project, project.workingCutSequence);
         if (issues.length) throw Object.assign(new Error(issues[0].message), { statusCode: 422, issues });
         if (project.activeWorkingCutId && project.workingCutSequence.cuts[project.activeWorkingCutId]?.scriptId !== project.activeScriptId)
@@ -36,9 +38,6 @@ export function validateProject(project: FilmProject, previous?: FilmProject) {
             current = project.nodes[current.parentId];
         }
     }
-    for (const [sceneId, nodeId] of Object.entries(project.activeCut))
-        if (!project.scenes.some(s => s.id === sceneId) || !project.nodes[nodeId])
-            error('Active cut must reference an existing scene and node');
     const directorStages: Record<string, string[]> = {
         story: ['ideation'],
         scene: ['script'],
@@ -55,19 +54,15 @@ export function validateProject(project: FilmProject, previous?: FilmProject) {
             error('Graph cycles are not allowed');
         const output = source.outputPorts?.[edge.sourcePortId];
         const input = target.inputPorts?.[edge.targetPortId];
-        const old = previous?.edges?.[id];
-        const unchanged = old && old.sourceNodeId === edge.sourceNodeId && old.targetNodeId === edge.targetNodeId && old.sourcePortId === edge.sourcePortId && old.targetPortId === edge.targetPortId;
-        if (previous?.schemaVersion === 3 && !unchanged && (!output || !input || output.type !== input.type))
+        if (!output || !input || output.type !== input.type)
             error('Edge ports are missing or incompatible');
-        if (!unchanged && input?.type === 'story' && directorStages[target.stage]) {
-            const directorTarget = target.stage !== 'shot' ||
-                project.scenes.some((scene) => scene.id === target.sceneId && scene.shots);
-            if (directorTarget && !directorStages[target.stage].includes(source.stage))
+        if (input?.type === 'story' && directorStages[target.stage]) {
+            if (!directorStages[target.stage].includes(source.stage))
                 error(`A ${target.stage} accepts context from ${directorStages[target.stage].join(' or ')}.`);
-            if (directorTarget && target.sceneId && source.sceneId && target.sceneId !== source.sceneId)
+            if (target.sceneId && source.sceneId && target.sceneId !== source.sceneId)
                 error('This connection crosses scene ownership. Use a shared asset or take reference instead.');
         }
-        if (!unchanged && input) {
+        if (input) {
             const samePort = Object.values(project.edges ?? {}).filter(
                 (other) => other.id !== id && other.targetNodeId === edge.targetNodeId && other.targetPortId === edge.targetPortId,
             );

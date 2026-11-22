@@ -35,3 +35,37 @@ describe('explicit project save points', () => {
     await expect(fs.access(path.join(root, '.studio', 'history', 'last-explicit-save.json'))).rejects.toThrow();
   });
 });
+
+it('lists automatic edits and explicit saves without duplicate revisions, including legacy snapshots', async () => {
+  const { listProjectHistory } = await import('../../src/services/projectHistory.js');
+  const { root, project } = await fixture();
+  project.name = 'A new title';
+  await ProjectService.saveProject(project);
+  let history = await listProjectHistory(project);
+  expect(history[0]).toMatchObject({ revision: project.revision, label: 'Renamed project', kind: 'automatic', detail: 'Save fixture → A new title' });
+  expect(history).toHaveLength(2);
+  const editTime = history[0].savedAt;
+  await saveProjectPoint(root, project.revision ?? 0);
+  history = await listProjectHistory(project);
+  expect(history).toHaveLength(2);
+  expect(history[0].kind).toBe('manual');
+  expect(history[0].savedAt).toBe(editTime);
+  await fs.rm(path.join(root, '.studio/history', history[0].id + '.meta.json'));
+  expect((await listProjectHistory(project))[0]).toMatchObject({ revision: project.revision, kind: 'manual' });
+});
+
+it('saves an independent named copy and refuses existing and nested destinations', async () => {
+  const { root, project } = await fixture();
+  await fs.writeFile(path.join(root, 'assets', 'take.mp4'), 'source media');
+  const destination = path.join(root, '..', path.basename(root) + '-save-as');
+  roots.push(destination);
+  const copy = await ProjectService.duplicateProject(root, { name: 'Alternate film', destination, revision: project.revision ?? 0 });
+  expect(copy.id).not.toBe(project.id);
+  expect(copy.name).toBe('Alternate film');
+  expect(copy.projectRoot).toBe(await fs.realpath(destination));
+  await fs.writeFile(path.join(destination, 'assets', 'take.mp4'), 'copy changed');
+  expect(await fs.readFile(path.join(root, 'assets', 'take.mp4'), 'utf8')).toBe('source media');
+  await expect(ProjectService.duplicateProject(root, { destination })).rejects.toMatchObject({ statusCode: 409 });
+  expect(await fs.readFile(path.join(destination, 'assets', 'take.mp4'), 'utf8')).toBe('copy changed');
+  await expect(ProjectService.duplicateProject(root, { destination: path.join(root, 'nested') })).rejects.toMatchObject({ statusCode: 400 });
+});
