@@ -108,9 +108,16 @@ export function getDefaultPortsForType(nodeType: string): {
       outputPorts['out_code'] = makePort('out_code', 'Blender / Three.js Code', 'code_spec', 'output', 'urn:vs:code-spec:v1', true);
       break;
 
-    case 'motion':
+    case 'motion_take':
     case 'source.motion':
       inputPorts['in_shot'] = makePort('in_shot', 'Shot', 'story', 'input', 'urn:vs:shot-spec:v1');
+      outputPorts['out_code'] = makePort('out_code', 'Editable Motion Take', 'code_spec', 'output', 'urn:vs:motion-composition:v1', true);
+      outputPorts['out_media'] = makePort('out_media', 'Rendered Motion Take', 'media', 'output', 'urn:vs:video-stream:v1', true);
+      break;
+
+    case 'motion':
+    case 'editor.motion':
+      inputPorts['in_code'] = makePort('in_code', 'Motion Takes', 'code_spec', 'input', 'urn:vs:motion-composition:v1', true);
       outputPorts['out_media'] = makePort('out_media', 'Rendered Motion', 'media', 'output', 'urn:vs:video-stream:v1', true);
       break;
 

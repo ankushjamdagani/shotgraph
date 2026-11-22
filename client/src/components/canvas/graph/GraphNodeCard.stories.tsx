@@ -26,7 +26,7 @@ export const Card: Story = {
 const sampleTitles: Record<GraphNodeKind, string> = {
   idea: 'The last delivery', story: 'Night Courier', script: 'The Long Way',
   scene: 'Station Arrival', storyboard: 'Arrival boards', shot: 'Platform wide',
-  motion: 'Product reveal', previs: 'Camera blocking', take: 'Rain on platform', asset: 'Courier jacket',
+  motionTake: 'Reveal source', motion: 'Product reveal', previs: 'Camera blocking', take: 'Rain on platform', asset: 'Courier jacket',
   mood: 'Quiet dread', look: 'Warm tungsten', sound: 'Platform hum', effect: 'Departure board',
   workingCut: 'The Long Way Cut',
 };
@@ -113,5 +113,5 @@ export const HoverActions: Story = {
 };
 
 
-export const MotionPaper: Story = { args: { kind: 'motion', title: 'Product reveal', summary: 'Shot 1 · Whole composition' }, globals: { theme: 'light' } };
-export const MotionFilmLab: Story = { args: { kind: 'motion', title: 'Product reveal', summary: 'Shot 1 · Whole composition' }, globals: { theme: 'dark' } };
+export const MotionPaper: Story = { args: { kind: 'motion', title: 'Product reveal', summary: '2 Motion Takes · Complete composition' }, globals: { theme: 'light' } };
+export const MotionFilmLab: Story = { args: { kind: 'motion', title: 'Product reveal', summary: '2 Motion Takes · Complete composition' }, globals: { theme: 'dark' } };

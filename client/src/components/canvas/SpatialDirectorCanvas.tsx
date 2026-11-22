@@ -98,7 +98,7 @@ const STAGE_DEFAULT_X: Record<string, number> = {
   shot: 1140,
   storyboard: 1140,
   footage: 1500,
-  motion: 1500,
+  motion_take: 1500, motion: 1900,
   vfx: 1860,
   assembly: 2220,
   render: 2220,
@@ -375,7 +375,7 @@ function SpatialDirectorCanvasInner({
       const parent = parentId ? project.nodes[parentId] : undefined;
       const newId = `node_${stage}_${Math.random().toString(36).slice(2, 7)}`;
       const title = story?.title ?? (directionType ? (directionType === 'direction.mood' ? 'Mood' : 'Visual Look') :
-        stage === 'assembly' ? 'New Video' : stage === 'motion' ? 'New Motion' : stage === 'script'
+        stage === 'assembly' ? 'New Video' : stage === 'motion' ? 'New Motion' : stage === 'motion_take' ? 'New Motion Take' : stage === 'script'
           ? 'New Screenplay Beat'
           : stage === 'shot'
           ? 'New Shot Optics'
@@ -586,7 +586,7 @@ function SpatialDirectorCanvasInner({
           : node.stage === 'assembly' ? 2000 : 0;
     const ranks: Record<string, number> = {
       ideation: 0, story: 1, taste: 1, script: 2, scene: 3, assets: 3, storyboard: 4,
-      shot: 5, previs: 6, motion: 7, footage: 7, voice: 7, vfx: 8, assembly: 9, render: 10,
+      shot: 5, previs: 6, motion_take: 7, motion: 8, footage: 7, voice: 7, vfx: 8, assembly: 9, render: 10,
     };
     const ordered = [...moving].sort((a, b) => order(project.nodes[a.id]) - order(project.nodes[b.id]));
     const movingIds = new Set(moving.map(node => node.id));
@@ -685,7 +685,14 @@ function SpatialDirectorCanvasInner({
         return;
       }
 
-      if (target?.type === 'editor.video' && (source?.stage === 'footage' || source?.type === 'source.motion')) {
+      if (source?.type === 'source.motion' && target?.type === 'editor.motion') {
+        void apiJson<{ project: FilmProject }>(`/api/projects/${project.id}/nodes/${source.id}/use-in-motion`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ motionId: target.id, revision: project.revision ?? 0 }),
+        }).then(result => onUpdateProject(result.project)).catch(() => {});
+        return;
+      }
+      if (target?.type === 'editor.video' && (source?.stage === 'footage' || source?.type === 'source.motion' || source?.type === 'editor.motion')) {
         void apiJson<{ project: FilmProject }>(`/api/projects/${project.id}/nodes/${source.id}/use-in-video`, {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ videoId: target.id, revision: project.revision ?? 0 }),
@@ -829,7 +836,7 @@ function SpatialDirectorCanvasInner({
     try {
       if (projectEditor && !await projectEditor.save(async () => {})) return;
       const current = projectRef.current;
-      if (current.nodes[id]?.type === 'source.motion') { onSelectNode(id); return; }
+      if (current.nodes[id]?.type === 'source.motion' || current.nodes[id]?.type === 'editor.motion') { onSelectNode(id); return; }
       if (!target) {
         const node = current.nodes[id];
         const familyIds = new Set(variantFamily(current.nodes, id).map(n => n.id));
@@ -1310,7 +1317,7 @@ function SpatialDirectorCanvasInner({
       </div> : null;
     }
     if (node.type?.startsWith('assembly.')) return <div className="space-y-3 p-3 text-sm"><h3 className="font-semibold">{node.title}</h3>{node.artifacts.textContent !== undefined && <p className="whitespace-pre-wrap">{node.artifacts.textContent}</p>}<p className="text-xs text-text-muted">Edit this content and its placement in the timeline.</p><Button size="sm" variant="secondary" onClick={() => { onSelectNode(node.id); window.dispatchEvent(new CustomEvent('studio:assembly-select', { detail: node.id })); }}>Show in timeline</Button><Button size="sm" variant="quiet" onClick={commonProps.onClose}>Close</Button></div>;
-    if (node.type === 'source.motion') return <div className="space-y-3 p-3 text-sm"><h3 className="font-semibold">{node.title}</h3><p>Inspect the complete composition, its source, and rendered output.</p><Button onClick={() => { onSelectNode(node.id); commonProps.onClose(); }}>Open Motion inspector</Button></div>;
+    if (node.type === 'source.motion' || node.type === 'editor.motion') return <div className="space-y-3 p-3 text-sm"><h3 className="font-semibold">{node.title}</h3><p>Inspect the complete composition, its source, and rendered output.</p><Button onClick={() => { onSelectNode(node.id); commonProps.onClose(); }}>Open {node.type === 'source.motion' ? 'Motion Take' : 'Motion'} inspector</Button></div>;
     if (node.type === 'editor.video') return <WorkingCutHud key={node.id} {...commonProps} />;
     switch (node.stage) {
       case 'scene': {
@@ -1357,7 +1364,7 @@ function SpatialDirectorCanvasInner({
         setNodeQuery('');
       }
       if (target.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-canvas-overlay], .studio-inspector')) return;
-      if (!canvasArea.current?.contains(target)) return;
+      if (!canvasArea.current?.contains(target) || target.closest('.react-flow__handle')) return;
       const id = target.closest('.react-flow__node[data-id]')?.getAttribute('data-id');
       const isNodeAction = id && project.nodes[id] && target.closest('button, select, input, [role="button"]');
       if (isNodeAction) {
@@ -1701,7 +1708,7 @@ function SpatialDirectorCanvasInner({
         </div>
         <ReactFlow
           onFocusCapture={event => {
-            if (!(event.target instanceof Element && event.target.closest('button, input, select'))) return;
+            if (!(event.target instanceof Element && event.target.closest('button, input, select')) || event.target.closest('.react-flow__handle')) return;
             const id = event.target.closest('.react-flow__node[data-id]')?.getAttribute('data-id');
             if (id && project.nodes[id] && selectedNodeId !== id) onSelectNode(id);
           }}

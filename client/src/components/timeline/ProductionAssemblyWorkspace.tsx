@@ -1,3 +1,4 @@
+import { MotionAssemblyWorkspace } from './MotionAssemblyWorkspace';
 import { createPortal } from 'react-dom';
 import { MotionWorkspace } from './MotionWorkspace';
 import { variantFamily, variantRoot } from '../../../../server/src/domain/variantFamilies';
@@ -51,7 +52,9 @@ export function ProductionAssemblyWorkspace(props: {
   const graph = <EditorGraphSlot host={canvasHost} />;
   return <>
     {createPortal(props.children, canvasHost)}
-    {selected?.type === 'source.motion'
+    {selected?.type === 'editor.motion'
+      ? <MotionAssemblyWorkspace key={selected.id} project={props.project} node={selected} onUpdateProject={props.onUpdateProject} onSelectNode={props.onSelectNode}>{graph}</MotionAssemblyWorkspace>
+      : selected?.type === 'source.motion'
       ? <MotionWorkspace key={selected.id} project={props.project} node={selected} onUpdateProject={props.onUpdateProject} onSelectNode={props.onSelectNode}>{graph}</MotionWorkspace>
       : <CutWorkspace key={props.project.id + ':' + cutId} {...props} cutId={cutId}>{graph}</CutWorkspace>}
   </>;

@@ -27,12 +27,13 @@ function allowsReference(source: VersionNode, target: VersionNode, output: Typed
   const kind = directionKind(source);
   if (kind) return target.stage === 'script' && output.id === 'out_style' && input.id === kind;
   if (input.id === 'in_mood' || input.id === 'in_look' || !arePortsCompatible(output, input)) return false;
-  return (source.stage === 'assets' && input.id === 'in_asset')
+  return (source.type === 'source.motion' && target.type === 'editor.motion' && output.type === 'code_spec' && input.id === 'in_code')
+    || (source.stage === 'assets' && input.id === 'in_asset')
     || (output.type === 'style' && input.id === 'in_style')
     || (output.type === 'audio' && input.type === 'audio')
     || (source.stage === 'previs' && target.stage === 'footage' && ['in_spatial', 'in_animatic'].includes(input.id))
     || (source.stage === 'shot' && target.shotId === source.id && input.id === 'in_spatial')
-    || (output.type === 'media' && target.type === 'editor.video' && !!source.artifacts.mediaUrl && (source.stage === 'footage' || source.type === 'source.motion'))
+    || (output.type === 'media' && target.type === 'editor.video' && !!source.artifacts.mediaUrl && (source.stage === 'footage' || source.type === 'source.motion' || source.type === 'editor.motion'))
     || (output.type === 'media' && target.stage === 'vfx' && input.type === 'media');
 }
 
@@ -71,7 +72,7 @@ export function graphPorts(project: FilmProject, edges: Edge[]) {
     const ports: GraphPort[] = [];
     const declared = [...inputs, ...outputs];
     const { input, output } = connected(node.id);
-    const growth = graphChildren[node.stage]?.length ? outputs.find(port => port.type === 'story') : undefined;
+    const growth = graphChildren[node.stage]?.length ? outputs.find(port => port.type === 'story' || node.stage === 'motion_take' && port.type === 'code_spec') : undefined;
     for (const port of declared) {
       const usedHere = (port.direction === 'input' ? input : output).has(port.id);
       const connectable = port === growth || definitions.some(({ node: other, inputs, outputs }) => {

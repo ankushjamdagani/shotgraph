@@ -133,8 +133,10 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({ data }) 
           label: 'Shot',
           icon: <Camera className="w-3.5 h-3.5 text-text-muted shrink-0" />,
         };
+      case 'motion_take':
+        return { label: 'Motion Take', icon: <Clapperboard className="w-3.5 h-3.5 text-text-muted shrink-0" /> };
       case 'motion':
-        return { label: 'Motion', icon: <Camera className="w-3.5 h-3.5 text-text-muted shrink-0" /> };
+        return { label: 'Motion', icon: <Layers className="w-3.5 h-3.5 text-text-muted shrink-0" /> };
       case 'footage':
         return {
           label: node.type === 'source.motion' ? 'Motion' : 'Video Take',
@@ -185,7 +187,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({ data }) 
   const stage = getStageDesign(node.stage);
   const kind = ({
     ideation: 'idea', story: 'story', script: 'script', scene: 'scene', storyboard: 'storyboard',
-    shot: 'shot', footage: 'take', motion: 'motion', assets: 'asset', taste: 'look', voice: 'sound',
+    shot: 'shot', footage: 'take', motion_take: 'motionTake', motion: 'motion', assets: 'asset', taste: 'look', voice: 'sound',
     vfx: 'effect', assembly: 'workingCut', render: 'workingCut',
   } as Record<string, GraphNodeKind>)[node.type === 'direction.mood' ? 'mood' : node.stage] ?? (node.type === 'direction.mood' ? 'mood' : undefined);
   const isMasterAnchor = node.assetMetadata?.isMasterStyleAnchor;
@@ -345,6 +347,8 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({ data }) 
         {(node.type === 'direction.mood' || node.type === 'direction.look') &&
           <DirectionNodeChoices kind={node.type === 'direction.mood' ? 'mood' : 'look'}
             options={node.artifacts.metadata?.options ?? []} selected={node.artifacts.metadata?.selected} onChoose={data.onChooseDirection} />}
+        {node.type === 'editor.motion' && <p className="text-xs text-text-muted">{node.artifacts.metadata?.motionSequence?.length ?? 0} Motion Takes · {Number(node.artifacts.metadata?.motion?.durationSec ?? 0).toFixed(2)}s</p>}
+        {node.type === 'source.motion' && <p className="text-xs text-text-muted">Editable {node.artifacts.metadata?.motion?.runtime === 'remotion' ? 'Remotion' : 'web'} source · {Number(node.artifacts.metadata?.motion?.durationSec ?? 0).toFixed(2)}s</p>}
         {/* BESPOKE CONTENT BASED ON STAGE */}
         {/* 1. Asset Anchor: Precision Studio Portrait Monitor */}
         {node.stage === 'assets' && (

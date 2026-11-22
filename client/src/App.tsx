@@ -484,7 +484,7 @@ function App() {
     if (id === selectedNodeId) return;
     if (id && project.nodes[id]?.type === 'editor.video' && project.activeWorkingCutId !== id) {
       void editor.save(async () => {}).then(async saved => { if (!saved) return; const current = await updateWorkingCut(project, id, { activate: true }); updateProject(current); setSelectedNodeId(id); }).catch(() => {});
-    } else if (project.nodes[selectedNodeId ?? '']?.type === 'source.motion' || project.nodes[id ?? '']?.type === 'source.motion') {
+    } else if (['source.motion', 'editor.motion'].includes(project.nodes[selectedNodeId ?? '']?.type ?? '') || ['source.motion', 'editor.motion'].includes(project.nodes[id ?? '']?.type ?? '')) {
       void editor.save(async () => {}).then(saved => { if (saved) setSelectedNodeId(id); }).catch(() => {});
     } else setSelectedNodeId(id);
   };
