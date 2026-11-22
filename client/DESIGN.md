@@ -125,6 +125,28 @@ Review settings use the shared ProjectSettingsFields pattern: separate Format an
 
 The main brief uses ProjectIdeaInput, a dedicated primary-input pattern with no visible Description label and an accessible Project idea name. Its DEV-only Idea input comparisons are Framed canvas (approved default), Original (retained comparison), Open canvas, Editorial page, Focus prompt and Compact composer; these are independent of the smaller setup-field treatments. All variants preserve the same value, reference-link extraction and helper text. Step headings and content center together vertically when they fit; taller content begins at the top of the scroll region, keeping the body footer fixed. Split compositions retain their introduction in the left pane and center the right-hand content.
 
-## Project save controls
+## Project saving and history
 
-The editor header uses a neutral small Save project button with a quiet live status. Detailed status text appears at wide desktop widths; the status icon retains its accessible name and location/error tooltip at narrower widths. Save project also appears in the project menu and command palette and responds to Cmd/Ctrl+S inside editors. Status distinguishes saved, saving, unsaved, invalid, failed, and conflicting changes. Generation progress remains separate. The Project/Save controls stories cover these states in both themes.
+The header keeps the project dropdown and layout Undo/Redo; there is no Save project button or save status in the header. The dropdown begins with its project summary. Save as follows Duplicate Project and uses the shared small icon treatment; History is accessed only from the footer. Cmd/Ctrl+S and the command palette retain explicit saving.
+
+A flat 24px footer status bar sits below the canvas and timeline. It shows saved, saving, unsaved, invalid, failed, or conflicting state, the full project path, and labeled connection dots. History opens a bounded Radix popover above the footer without resizing the canvas.
+
+History is a position selector. Clicking a row returns the whole saved project to the state after that edit; the popover stays open and marks that row Current. Newer entries remain selectable, so moving forward works the same way. Each move first saves current drafts and preserves later states. Internal restore transactions stay out of the edit list, and the selected position survives reloads. No revision numbers or revision-detail screens appear. Recent timestamps use Just now, minutes/hours ago, Yesterday, and days ago; older items use calendar dates. The exact timestamp is available on hover, and relative labels refresh while the popover is open. A secondary row menu retains Open as new project. Busy moves disable other actions, and failures preserve the selected position with inline feedback.
+
+The AI Providers settings tab shares the icon size, spacing, font weight, monospace label, and active underline of the other settings tabs.
+
+Save as uses a Radix dialog with a project name, new destination path, optional native parent-folder picker, inline errors, and a busy state. It saves open authoring changes before copying managed media and opens the new independent project. Existing destination folders are preserved. Project/Status bar and Project/History list stories cover the shared states in both themes.
+
+## Assembly workspace
+
+Preview and Timeline are independent right/bottom docks, defaulting to preview right and timeline bottom. Dock and internal split separators support pointer/keyboard resizing; placement, collapse and sizes persist locally. The status bar stays outside the workspace. Add and Zoom live in the Timeline header. The ruler is sticky vertically; current time and lane labels remain anchored horizontally. Headers wrap at narrow dock widths without losing placement controls.
+
+Shot selection has no form inspector. Reorder shots within a scene by dragging or hover/focus arrows; reorder scene groups by dragging their labels. Alt+Left/Right provides keyboard reordering. Trim through edge handles or one-frame arrow adjustments. Take selection, split-at-playhead and placement removal are available on each shot. Layer bodies move content; edge handles trim it; compact item controls own typography, transforms and mixing. Timing overruns have visible warnings and block delivery.
+
+The application uses real Working Cuts and graph source nodes. Editor/Assembly workspace retains explicit sample prototypes in both themes. Development can restore the legacy dock with `?assembly=legacy`. See `docs/assembly-workspace.md` for data ownership, saving and delivery behavior.
+
+## Node variants
+
+A project has one editable Idea. Alternatives use a stable variant family identity and separate A/B/C labels, while saved revisions remain history. Story treatments from project creation are one family. Top/bottom handles and dashed vertical links identify alternatives; left/right handles retain production dependencies. Only the selected alternative receives the visible upstream ownership connection. Each branch keeps its descendants.
+
+Create variant keeps the existing selection. Choose variant or Use this variant switches the relevant branch, cut, placement, or consuming reference. Multiple placements and shared references require a target choice. Scene switches replace a slot and restore its shot sequence on return; shot switches preserve placement identity and attached layers while restoring variant-specific take and trim choices. Node duplication is unavailable. Graph/Variant families documents both themes.
