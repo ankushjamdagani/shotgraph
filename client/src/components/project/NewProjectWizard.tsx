@@ -254,6 +254,8 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
   // Submission state
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  useEffect(() => { if (errorMsg) toast.error(errorMsg); }, [errorMsg]);
+  useEffect(() => { if (engineError) toast.error(engineError); }, [engineError]);
 
   // Input Refs for Auto-Focus
   const promptInputRef = useRef<HTMLTextAreaElement | null>(null);
@@ -510,12 +512,14 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
   // Ambient breathing generation
   const triggerAmbientGeneration = async () => {
     const run = ++navigationRun.current;
+    advanceToStep(4);
     setWaitingForEngine(true);
+    setIsAmbientGenerating(true);
+    enginePromise.current = testEngine();
     const ready = await enginePromise.current;
     if (run !== navigationRun.current) return;
     setWaitingForEngine(false);
-    if (!ready) return;
-    advanceToStep(4);
+    if (!ready) { setIsAmbientGenerating(false); return; }
     setIsAmbientGenerating(true);
     try { await fetchStoryDirections(true); }
     catch (error) { if (run === navigationRun.current) setErrorMsg((error as Error).message); }
@@ -740,8 +744,11 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
     else advanceToStep(currentStep + 1);
   };
 
+  // Reattach to the same draft request: the server shares running work and persists successes.
   useEffect(() => {
-    enginePromise.current = testEngine();
+    if (initialDraft?.currentStep === 4 && !allVariations.length) {
+      void fetchStoryDirections(true).catch(() => {});
+    }
   }, []);
 
   const stepIntroduction = (
@@ -839,28 +846,8 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
                   </div>
                   }
                 >
-                  {waitingForEngine && <p role="status" className="flex items-center gap-2 px-4 py-3 text-sm text-text-muted"><Loader2 className="size-4 animate-spin" />Checking the creative engine…</p>}
-                  {engineError && <div role="alert" className="px-4 py-3 text-sm text-danger">{engineError}<Button variant="quiet" onClick={() => { enginePromise.current = testEngine(); }}>Retry connection</Button></div>}
-                  {/* Error Alert Box */}
-                  {errorMsg && (
-                    <div
-                      role="alert"
-                      className="w-full mx-auto px-2 sm:px-4 pb-2 shrink-0"
-                    >
-                      <div className="rounded-md border border-danger p-3 break-words text-xs sm:text-sm text-danger">
-                        {errorMsg}
-                        {currentStep === 4 && (
-                          <Button
-                            variant="ghost"
-                            onClick={triggerAmbientGeneration}
-                            className="mt-2 text-xs"
-                          >
-                            Retry generation
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-                  )}
+                  {currentStep === 4 && allVariations.length > 0 && !isAmbientGenerating && (errorMsg || engineError) &&
+                    <div className="px-4 py-2"><Button variant="secondary" onClick={() => void triggerAmbientGeneration()}>Retry story directions</Button></div>}
 
                   {/* Scrollable Stage Area (Only the step content scrolls) */}
                   <div
@@ -893,7 +880,7 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
                               <Loader2 className="size-7 motion-safe:animate-spin text-accent-primary" />
                             </div>
                             <div className="space-y-1.5 max-w-sm">
-                              <p className="text-base font-semibold text-text-primary">Generating story directions…</p>
+                              <p className="text-base font-semibold text-text-primary">{waitingForEngine ? 'Checking the creative engine…' : 'Generating story directions…'}</p>
                               <p className="text-xs text-text-muted leading-relaxed">
                                 Waiting for the selected language engine.
                               </p>
@@ -901,6 +888,11 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
                                 <span aria-hidden="true">{storyElapsed}s elapsed</span>
                               </p>
                             </div>
+                          </div>
+                        ) : allVariations.length === 0 ? (
+                          <div className="flex min-h-80 flex-col items-center justify-center gap-4 px-4 text-center">
+                            <p className="text-sm text-text-muted">Your story directions aren’t available yet.</p>
+                            <Button onClick={() => void triggerAmbientGeneration()}>{errorMsg || engineError ? 'Retry story directions' : 'Get story directions'}</Button>
                           </div>
                         ) : (
                           <div className="w-full mx-auto px-2">

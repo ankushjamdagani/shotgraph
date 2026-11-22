@@ -193,11 +193,10 @@ test('waits for the background engine after Brief and allows retry', async ({pag
   await page.getByRole('button',{name:'Generate story directions',exact:true}).click();
   await expect(page.getByRole('status').filter({hasText:'Checking the creative engine'})).toBeVisible();
   finishTest();
-  await expect(page.getByRole('alert')).toContainText('Engine unavailable');
+  await expect(page.getByRole('heading', {name: 'Find your story direction.'})).toBeVisible();
+  await expect(page.locator('[data-sonner-toast][data-type=error]')).toContainText('Engine unavailable');
   retry = true;
-  await page.getByRole('button',{name:'Retry connection'}).click();
-  await expect(page.getByRole('alert')).toHaveCount(0);
-  await page.getByRole('button',{name:'Generate story directions',exact:true}).click();
+  await page.getByRole('button',{name:'Retry story directions'}).click();
   await expect(page.getByRole('radiogroup',{name:'Story directions'})).toBeVisible();
   await expect(page.getByRole('button',{name:'Continue',exact:true})).toBeEnabled();
 });
@@ -244,4 +243,30 @@ test('closing discards the creation draft and reopening starts fresh', async ({p
   expect(await page.evaluate(()=>localStorage.getItem('shotgraph_create_project_draft_v1'))).toBeNull();
   await page.goto('/projects/new');
   await expect(page.getByLabel('Project title',{exact:true})).toHaveCount(0);
+});
+
+test('reload reconnects pending directions and preserves a successful response', async ({ page }) => {
+  let calls = 0;
+  let complete!: () => void;
+  const pending = new Promise<void>(resolve => { complete = resolve; });
+  await page.route('**/api/ai/test-connection', route => route.fulfill({json:{success:true,engine:'antigravity-cli'}}));
+  const drafts: string[] = [];
+  await page.route('**/api/ai/story-directions', async route => {
+    calls++;
+    drafts.push(route.request().postDataJSON().draftId);
+    await pending;
+    await route.fulfill({json:{success:true,directions:[{title:'Recovered original',story:'The original successful concept.'}]}}).catch(() => {});
+  });
+  await page.goto('/projects/new');
+  await page.getByRole('button', {name:'Generate story directions',exact:true}).click();
+  await expect.poll(() => calls).toBe(1);
+  await page.reload();
+  await expect.poll(() => calls).toBe(2);
+  expect(new Set(drafts).size).toBe(1);
+  await expect(page.getByText('0 of 0')).toHaveCount(0);
+  complete();
+  await expect(page.getByRole('heading', {name:'Recovered original',exact:true})).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('heading', {name:'Recovered original',exact:true})).toBeVisible();
+  expect(calls).toBe(2);
 });
