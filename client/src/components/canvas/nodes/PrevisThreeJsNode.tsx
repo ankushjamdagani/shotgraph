@@ -57,7 +57,7 @@ interface PrevisThreeJsNodeProps {
     onColorTag?: (color: VersionNode['colorTag']) => void;
     onVersion?: (id: string) => void;
     onSelect?: (id: string) => void;
-    onSaveThreeTake?: (take: { scene: unknown; camera: unknown; durationSec: number }) => Promise<void>;
+
     onAnimaticRendered?: (nodeId: string, videoUrl: string) => void;
   };
 }
@@ -72,7 +72,6 @@ const PrevisThreeJsNodeComponent: React.FC<PrevisThreeJsNodeProps> = ({ data }) 
   const [moveType, setMoveType] = useState<'push_in' | 'orbit' | 'crane' | 'dolly_zoom'>(data.initialMoveType ?? 'push_in');
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTimeSec, setCurrentTimeSec] = useState(0);
-  const [savingTake, setSavingTake] = useState(false);
   const [generatingLayout, setGeneratingLayout] = useState(false);
   const [layoutError, setLayoutError] = useState('');
   const [layoutReady, setLayoutReady] = useState(false);
@@ -245,20 +244,6 @@ const PrevisThreeJsNodeComponent: React.FC<PrevisThreeJsNodeProps> = ({ data }) 
     }
   }, [id, durationSec, onAnimaticRendered]);
 
-  const saveThreeTake = async () => {
-    if (!sceneRef.current || !data.onSaveThreeTake) return;
-    setSavingTake(true);
-    try {
-      await data.onSaveThreeTake({
-        scene: sceneRef.current.toJSON(),
-        camera: trajectoryRef.current.keyframes,
-        durationSec,
-      });
-    } finally {
-      setSavingTake(false);
-    }
-  };
-
   // Copy Blender Python Script
   const handleCopyBlenderScript = useCallback(() => {
     const script = generateBlenderCameraScript(trajectoryRef.current.keyframes);
@@ -406,12 +391,8 @@ const PrevisThreeJsNodeComponent: React.FC<PrevisThreeJsNodeProps> = ({ data }) 
           {generatingLayout ? 'Generating 3D layout…' : 'Generate 3D layout'}
         </button>
         {layoutError && <p role="alert" className="text-xs text-danger">{layoutError}</p>}
-        {layoutReady && <p className="text-xs text-text-muted">Review the layout, then save it as an editable 3D take.</p>}
+        {layoutReady && <p className="text-xs text-text-muted">Review the layout before using it as a generation reference.</p>}
       </div>}
-      {data.onSaveThreeTake && <button type="button" disabled={savingTake} onClick={() => void saveThreeTake().catch(() => {})}
-        className="nodrag mt-2 rounded-md border border-subtle px-2 py-1 text-xs text-text-primary">
-        {savingTake ? 'Saving…' : 'Save as editable 3D take'}
-      </button>}
       </>}
       {data.modelEngine && data.onChangeEngine && <GraphNodeModel
         engine={data.modelEngine} model={data.modelName} onChange={data.onChangeEngine} />}

@@ -45,7 +45,7 @@ const warningArgs = {
     ),
     lanes: ['Text', 'Music', 'Station ambience', 'Overlays'],
   },
-  toolbar: <span>Working cut · Timing review</span>,
+  toolbar: <span>Video · Timing review</span>,
 };
 export const TimingWarningPaper: Story = {
   args: warningArgs,

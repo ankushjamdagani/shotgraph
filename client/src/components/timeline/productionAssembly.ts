@@ -106,10 +106,7 @@ export function readAssembly(
         `${scene.sceneId}:${index}:${placement.shotId}`;
       const take = project.nodes[placement.videoTakeId ?? ''];
       const videoDuration = take?.artifacts.metadata?.durationSec;
-      const threeDuration =
-        project.nodes[placement.threeDTakeId ?? '']?.artifacts.metadata
-          ?.durationSec;
-      const durations = [videoDuration, threeDuration].filter(
+      const durations = [videoDuration].filter(
         (v): v is number => typeof v === 'number' && Number.isFinite(v),
       );
       doc.shots.push({
@@ -123,10 +120,8 @@ export function readAssembly(
         trimStart: placement.trimStartSec,
         take: take?.title ?? 'Choose take',
         takeId: placement.videoTakeId,
-        threeTakeId: placement.threeDTakeId,
         sourceDuration: durations.length ? Math.min(...durations) : undefined,
         videoSourceDuration: videoDuration,
-        threeSourceDuration: threeDuration,
       });
       doc.items.push(
         ...(placement.layers ?? []).map((layer) => layerItem(layer, id)),
@@ -191,7 +186,6 @@ export function writeAssembly(
           trimStartSec: s.trimStart ?? 0,
           durationSec: s.duration,
           videoTakeId: s.takeId,
-          threeDTakeId: s.threeTakeId,
           layers: doc.items.filter((i) => i.shotId === s.id).map(layer),
         }));
       return {

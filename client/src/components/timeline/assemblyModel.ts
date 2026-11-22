@@ -3,10 +3,8 @@ export interface AssemblyShot {
   nodeId?: string;
   sceneId?: string;
   takeId?: string;
-  threeTakeId?: string;
   sourceDuration?: number;
   videoSourceDuration?: number;
-  threeSourceDuration?: number;
   plannedSceneDuration?: number;
   placeholder?: boolean;
   scene: string;

@@ -32,6 +32,7 @@ function allowsReference(source: VersionNode, target: VersionNode, output: Typed
     || (output.type === 'audio' && input.type === 'audio')
     || (source.stage === 'previs' && target.stage === 'footage' && ['in_spatial', 'in_animatic'].includes(input.id))
     || (source.stage === 'shot' && target.shotId === source.id && input.id === 'in_spatial')
+    || (output.type === 'media' && target.type === 'editor.video' && !!source.artifacts.mediaUrl && (source.stage === 'footage' || source.type === 'source.motion'))
     || (output.type === 'media' && target.stage === 'vfx' && input.type === 'media');
 }
 

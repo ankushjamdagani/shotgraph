@@ -1,0 +1,16 @@
+import type { Meta, StoryObj } from '@storybook/react-vite';
+import { MotionWorkspace } from './MotionWorkspace';
+import { defaultMotionComposition } from '../../../../server/src/domain/motionComposition';
+import type { FilmProject, VersionNode } from '../../types';
+const composition = defaultMotionComposition(5, 30);
+const node: VersionNode = { id: 'motion', position: { x: 0, y: 0 }, type: 'source.motion', stage: 'motion', parentId: 'shot', shotId: 'shot', sceneId: 'scene', title: 'Product reveal', variantLabel: 'Variant A', prompt: 'Reveal the product through a spiral of light.', versionLabel: 'Variant A', modelEngine: 'claude-cli', artifacts: { metadata: { motion: composition } }, metadata: { createdAt: '', status: 'ready' } };
+const shot: VersionNode = { ...node, id: 'shot', type: 'shot', stage: 'shot', parentId: null, title: 'Hero reveal', prompt: 'Slow reveal with a pause before the title.' };
+const project: FilmProject = { id: 'sample', name: 'Product film', projectRoot: '/example', fps: 30, targetDurationSec: 5, aspectRatio: '16:9', styleMarkdown: '', styleTokens: {}, scenes: [{ id: 'scene', name: 'Opening', order: 1, targetDurationSec: 5 }], nodes: { motion: node, shot }, workingCutSequence: { version: 1, cuts: {} } };
+const meta = { title: 'Editor/Motion composition', component: MotionWorkspace, args: { project, node, onUpdateProject: () => {}, onSelectNode: () => {}, initialDescription: { composition, files: [], beats: [] }, children: <div className="flex size-full items-center justify-center bg-app text-text-muted">Production graph</div> }, parameters: { layout: 'fullscreen' }, decorators: [(Story) => <div className="h-screen"><Story /></div>] } satisfies Meta<typeof MotionWorkspace>;
+export default meta;
+type Story = StoryObj<typeof meta>;
+export const EmptyPaper: Story = { globals: { theme: 'light' } };
+export const EmptyFilmLab: Story = { globals: { theme: 'dark' } };
+const rendering = { composition, files: [{ path: 'index.html', size: 1200 }], beats: [{ name: 'Reveal', time: 2.5 }], job: { id: 'render', nodeId: node.id, action: 'render' as const, status: 'running' as const, progress: 0.45, message: 'Rendering composition…' } };
+export const RenderingPaper: Story = { args: { initialDescription: rendering }, globals: { theme: 'light' } };
+export const RenderingFilmLab: Story = { args: { initialDescription: rendering }, globals: { theme: 'dark' } };

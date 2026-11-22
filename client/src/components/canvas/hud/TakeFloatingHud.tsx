@@ -26,7 +26,7 @@ export const TakeFloatingHud: React.FC<TakeFloatingHudProps> = ({
   const cutId = activeWorkingCutId(project);
   const cut = project.workingCutSequence.cuts[cutId ?? ''];
   const placements = cut?.scenes.flatMap(s => s.shots).filter(p => p.shotId === node.shotId) ?? [];
-  const key = node.type === 'take.threejs' ? 'threeDTakeId' : 'videoTakeId';
+  const key = 'videoTakeId';
   const isActiveCut = placements.some(p => p[key] === node.id);
 
   const handleCopyEnrichedPrompt = async () => {
@@ -55,7 +55,7 @@ export const TakeFloatingHud: React.FC<TakeFloatingHudProps> = ({
 
   const handleMakeActiveCut = async () => {
     if (!cutId || !cut || placements.length !== 1) {
-      toast.warning(placements.length > 1 ? 'Choose the target shot placement in the timeline.' : 'Add this Shot to the Working Cut first.');
+      toast.warning(placements.length > 1 ? 'Choose the target shot placement in the timeline.' : 'Add this Shot to the Video first.');
       return;
     }
     const next = structuredClone(cut);
@@ -163,7 +163,7 @@ export const TakeFloatingHud: React.FC<TakeFloatingHudProps> = ({
         }`}
       >
         <Star className={`w-3.5 h-3.5 ${isActiveCut ? 'fill-app' : 'text-accent-primary'}`} />
-        <span>{isActiveCut ? 'Selected in Working Cut' : 'Use in cut'}</span>
+        <span>{isActiveCut ? 'Selected in Video' : 'Use in cut'}</span>
       </button>
 
       {onMediaDrop && <label className="block p-3 rounded border border-dashed border-subtle text-center text-sm cursor-pointer"><Upload className="w-4 h-4 mx-auto mb-1"/>Import replacement video<input className="sr-only" aria-label="Import replacement video" type="file" accept="video/*" onChange={event=>{const file=event.target.files?.[0];if(file)onMediaDrop(node.id,file);event.target.value='';}}/></label>}

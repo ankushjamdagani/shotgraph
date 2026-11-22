@@ -14,13 +14,14 @@ export const graphNodeTypes = {
   storyboard: { label: 'Storyboard', width: 232, icon: PanelsTopLeft },
   shot: { label: 'Shot', width: 200, icon: ScanLine },
   previs: { label: 'Previs', width: 200, icon: Box },
+  motion: { label: 'Motion', width: 206, icon: Box },
   take: { label: 'Take', width: 174, icon: Film },
   asset: { label: 'Asset', width: 206, icon: Image },
   mood: { label: 'Mood', width: 184, icon: AudioLines },
   look: { label: 'Visual Look', width: 206, icon: Palette },
   sound: { label: 'Sound', width: 176, icon: Volume2 },
   effect: { label: 'Effect', width: 184, icon: Layers },
-  workingCut: { label: 'Working Cut', width: 232, icon: Scissors },
+  workingCut: { label: 'Video', width: 232, icon: Scissors },
 } as const;
 
 export type GraphNodeKind = keyof typeof graphNodeTypes;

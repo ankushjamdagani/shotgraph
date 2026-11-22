@@ -131,9 +131,11 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({ data }) 
           label: 'Shot',
           icon: <Camera className="w-3.5 h-3.5 text-text-muted shrink-0" />,
         };
+      case 'motion':
+        return { label: 'Motion', icon: <Camera className="w-3.5 h-3.5 text-text-muted shrink-0" /> };
       case 'footage':
         return {
-          label: node.type === 'take.threejs' ? 'Editable 3D Take' : 'Video Take',
+          label: node.type === 'source.motion' ? 'Motion' : 'Video Take',
           icon: <Clapperboard className="w-3.5 h-3.5 text-text-muted shrink-0" />,
         };
       case 'vfx':
@@ -143,7 +145,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({ data }) 
         };
       case 'assembly':
         return {
-          label: 'Working Cut',
+          label: 'Video',
           icon: <Film className="w-3.5 h-3.5 text-text-muted shrink-0" />,
         };
       default:
@@ -181,7 +183,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({ data }) 
   const stage = getStageDesign(node.stage);
   const kind = ({
     ideation: 'idea', story: 'story', script: 'script', scene: 'scene', storyboard: 'storyboard',
-    shot: 'shot', footage: 'take', motion: 'take', assets: 'asset', taste: 'look', voice: 'sound',
+    shot: 'shot', footage: 'take', motion: 'motion', assets: 'asset', taste: 'look', voice: 'sound',
     vfx: 'effect', assembly: 'workingCut', render: 'workingCut',
   } as Record<string, GraphNodeKind>)[node.type === 'direction.mood' ? 'mood' : node.stage] ?? (node.type === 'direction.mood' ? 'mood' : undefined);
   const isMasterAnchor = node.assetMetadata?.isMasterStyleAnchor;

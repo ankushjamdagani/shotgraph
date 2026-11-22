@@ -1,4 +1,4 @@
-import { workingCutScenes } from './components/canvas/workingCuts';
+import { workingCutScenes, updateWorkingCut } from './components/canvas/workingCuts';
 import { ProjectHistoryPanel } from './components/project/ProjectHistoryPanel';
 import { SaveProjectAsDialog } from './components/project/SaveProjectAsDialog';
 import { ProjectSaveControls } from './components/ui/project-save-controls';
@@ -480,6 +480,14 @@ function App() {
     );
   }
 
+  const selectEditorNode = (id: string | null) => {
+    if (id === selectedNodeId) return;
+    if (id && project.nodes[id]?.type === 'editor.video' && project.activeWorkingCutId !== id) {
+      void editor.save(async () => {}).then(async saved => { if (!saved) return; const current = await updateWorkingCut(project, id, { activate: true }); updateProject(current); setSelectedNodeId(id); }).catch(() => {});
+    } else if (project.nodes[selectedNodeId ?? '']?.type === 'source.motion' || project.nodes[id ?? '']?.type === 'source.motion') {
+      void editor.save(async () => {}).then(saved => { if (saved) setSelectedNodeId(id); }).catch(() => {});
+    } else setSelectedNodeId(id);
+  };
   const branchScenes = workingCutScenes(project);
   const totalDuration = branchScenes.length
     ? branchScenes.reduce((total, scene) => total + (scene.shots?.length
@@ -587,14 +595,14 @@ function App() {
       <ProjectReview key={project.id} project={project}/>
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
       <main className="studio-main relative flex min-w-0 flex-1 flex-col overflow-hidden">
-        <ProductionAssemblyWorkspace key={project.id} project={project} onUpdateProject={updateProject} onSelectNode={setSelectedNodeId} selectedNodeId={selectedNodeId} timelineRequest={timelineRequest} safeAreas={safeAreas} onOpenDaVinciExport={() => setIsDaVinciExportOpen(true)}>
+        <ProductionAssemblyWorkspace key={project.id} project={project} onUpdateProject={updateProject} onSelectNode={selectEditorNode} selectedNodeId={selectedNodeId} timelineRequest={timelineRequest} safeAreas={safeAreas} onOpenDaVinciExport={() => setIsDaVinciExportOpen(true)}>
           <SpatialDirectorCanvas
             key={`${project.id}:${historyEpoch}`}
             historyHost={canvasHistoryHost}
             project={project}
             agents={agents}
             selectedNodeId={selectedNodeId}
-            onSelectNode={setSelectedNodeId}
+            onSelectNode={selectEditorNode}
             onBranchNode={handleBranchNode}
             onTimelineRequest={setTimelineRequest}
             onUpdateProject={updateProject}

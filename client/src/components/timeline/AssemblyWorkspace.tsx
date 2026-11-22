@@ -124,7 +124,7 @@ interface WorkspaceProps {
   ) => ReactNode;
   takeOptions?: (
     shot: AssemblyDocument['shots'][number],
-  ) => { id: string; title: string; duration?: number; three?: boolean }[];
+  ) => { id: string; title: string; duration?: number }[];
   toolbar?: ReactNode;
   addOptions?: ReactNode;
 }
@@ -594,7 +594,7 @@ export function AssemblyWorkspace({
             </>
           )}
           <span className="ml-auto text-xs text-text-muted">
-            {name === 'preview' ? 'Working cut' : null}
+            {name === 'preview' ? 'Video' : null}
           </span>
           {name === 'timeline' && !collapsed && (
             <>
@@ -1038,7 +1038,6 @@ export function AssemblyWorkspace({
                                       id: title,
                                       title,
                                       duration: undefined as number | undefined,
-                                      three: false,
                                     }),
                                   )
                                 ).map((take) => (
@@ -1055,44 +1054,17 @@ export function AssemblyWorkspace({
                                           shot.id === s.id
                                             ? {
                                                 ...shot,
-                                                ...(take.three
-                                                  ? {
-                                                      threeTakeId: take.id,
-                                                      threeSourceDuration:
-                                                        take.duration,
-                                                    }
-                                                  : {
-                                                      take: take.title,
-                                                      takeId: take.id,
-                                                      videoSourceDuration:
-                                                        take.duration,
-                                                    }),
-                                                sourceDuration: (() => {
-                                                  const durations = [
-                                                    take.duration,
-                                                    take.three
-                                                      ? shot.videoSourceDuration
-                                                      : shot.threeSourceDuration,
-                                                  ].filter(
-                                                    (v): v is number =>
-                                                      typeof v === 'number' &&
-                                                      Number.isFinite(v),
-                                                  );
-                                                  return durations.length
-                                                    ? Math.min(...durations)
-                                                    : undefined;
-                                                })(),
+                                                take: take.title, takeId: take.id,
+                                                videoSourceDuration: take.duration, sourceDuration: take.duration,
                                               }
                                             : shot,
                                         ),
                                       )
                                     }
                                   >
-                                    {take.three ? '3D · ' : ''}
+
                                     {take.title}
-                                    {(take.three
-                                      ? s.threeTakeId
-                                      : (s.takeId ?? s.take)) === take.id
+                                    {(s.takeId ?? s.take) === take.id
                                       ? ' · selected'
                                       : ''}
                                   </DropdownMenuItem>

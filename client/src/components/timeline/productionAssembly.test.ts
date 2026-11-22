@@ -34,7 +34,6 @@ const project = {
   },
 } as unknown as FilmProject;
 const cut: WorkingCut = {
-  scriptId: 'script',
   lanes: [
     { id: 'titles', name: 'Titles', kind: 'text', muted: false, volume: 1 },
   ],

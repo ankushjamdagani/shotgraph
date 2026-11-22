@@ -23,10 +23,10 @@ export function SceneFloatingHud({ scene, project, onUpdateProject, onClose, pen
   const [savedShots, setSavedShots] = useState(() => JSON.stringify(placement?.shots ?? []));
   const [confirmClose, setConfirmClose] = useState(false);
   const [saving, setSaving] = useState(false);
-  const takes = Object.values(project.nodes).filter((node) => node.stage === 'footage');
+  const takes = Object.values(project.nodes).filter((node) => (node.stage === 'footage' || node.type === 'source.motion') && !!node.artifacts.mediaUrl);
   useEffect(() => {
     if (!pendingTake) return;
-    const key = project.nodes[pendingTake.takeId]?.type === 'take.threejs' ? 'threeDTakeId' : 'videoTakeId';
+    const key = 'videoTakeId';
     setShots(items => items.map(item => item.shotId === pendingTake.shotId ? { ...item, [key]: pendingTake.takeId } : item));
   }, [pendingTake]);
   const shotFamily = (id: string) => {
@@ -104,7 +104,7 @@ export function SceneFloatingHud({ scene, project, onUpdateProject, onClose, pen
     {shots.map((shot, index) => (
       <fieldset key={shot.placementId ?? shot.shotId} className="space-y-2 rounded-md border border-subtle p-3" disabled={saving}>
         <legend className="px-1 text-sm">{project.nodes[shot.shotId]?.title ?? 'Shot'}</legend>
-        <Select value={shot.shotId} onValueChange={(shotId) => update(index, { shotId, ...(cutId ? { videoTakeId: undefined, threeDTakeId: undefined } : {}) })}>
+        <Select value={shot.shotId} onValueChange={(shotId) => update(index, { shotId, ...(cutId ? { videoTakeId: undefined } : {}) })}>
           <SelectTrigger aria-label="Shot version" className="w-full"><SelectValue /></SelectTrigger>
           <SelectContent>
             {Object.values(project.nodes).filter((item) =>
@@ -117,16 +117,7 @@ export function SceneFloatingHud({ scene, project, onUpdateProject, onClose, pen
           <SelectTrigger aria-label="Video take" className="w-full"><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value="none">No video take</SelectItem>
-            {takes.filter((take) => take.type !== 'take.threejs' && (cutId ? take.shotId === shot.shotId && take.sceneId === scene.id : take.shotId === shot.shotId || take.artifacts.mediaUrl)).map((take) => (
-              <SelectItem key={take.id} value={take.id}>{take.title}{take.isStale ? ' (stale)' : ''}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Select value={shot.threeDTakeId ?? 'none'} onValueChange={(value) => update(index, { threeDTakeId: value === 'none' ? undefined : value })}>
-          <SelectTrigger aria-label="Editable 3D take" className="w-full"><SelectValue /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="none">No editable 3D take</SelectItem>
-            {takes.filter((take) => take.type === 'take.threejs' && (!cutId || (take.shotId === shot.shotId && take.sceneId === scene.id))).map((take) => (
+            {takes.filter((take) => (cutId ? take.shotId === shot.shotId && take.sceneId === scene.id : take.shotId === shot.shotId || take.artifacts.mediaUrl)).map((take) => (
               <SelectItem key={take.id} value={take.id}>{take.title}{take.isStale ? ' (stale)' : ''}</SelectItem>
             ))}
           </SelectContent>

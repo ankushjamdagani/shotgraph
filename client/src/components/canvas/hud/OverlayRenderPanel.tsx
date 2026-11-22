@@ -24,7 +24,7 @@ export function OverlayRenderPanel({ node, project, onUpdateProject }: {
       const result = await response.json();
       if (response.ok && result.project) {
         onUpdateProject(result.project);
-        setMessage('Render saved as a variant. Add it as an overlay on a shot or the working cut.');
+        setMessage('Render saved as a variant. Add it as an overlay on a shot or the video.');
       }
     } finally {
       setRendering(false);

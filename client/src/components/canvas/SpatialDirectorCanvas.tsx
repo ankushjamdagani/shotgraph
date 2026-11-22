@@ -375,7 +375,7 @@ function SpatialDirectorCanvasInner({
       const parent = parentId ? project.nodes[parentId] : undefined;
       const newId = `node_${stage}_${Math.random().toString(36).slice(2, 7)}`;
       const title = story?.title ?? (directionType ? (directionType === 'direction.mood' ? 'Mood' : 'Visual Look') :
-        stage === 'script'
+        stage === 'assembly' ? 'New Video' : stage === 'motion' ? 'New Motion' : stage === 'script'
           ? 'New Screenplay Beat'
           : stage === 'shot'
           ? 'New Shot Optics'
@@ -415,7 +415,7 @@ function SpatialDirectorCanvasInner({
         if (response.ok && result.project) {
           onUpdateProject(result.project);
           justCreatedNode.current = newId;
-          onSelectNode(newId);
+          if (stage !== 'assembly') onSelectNode(newId);
           toast.success(`Created ${title}`);
         }
       } catch {
@@ -578,7 +578,7 @@ function SpatialDirectorCanvasInner({
     const placements = workingCutScenes(project).flatMap(scene => scene.shots ?? []);
     const orderByShot = new Map(workingCutScenes(project).flatMap(scene =>
       scene.shots?.map((shot, index) => [shot.shotId, index] as const) ?? []));
-    const chosenTakes = new Set(placements.flatMap(shot => [shot.videoTakeId, shot.threeDTakeId]));
+    const chosenTakes = new Set(placements.flatMap(shot => [shot.videoTakeId]));
     const order = (node: VersionNode) => node.stage === 'scene'
       ? orderByScene.get(node.sceneId ?? '') ?? 1000 + (storedOrder.get(node.sceneId ?? '') ?? 0)
       : node.stage === 'shot' ? orderByShot.get(node.id) ?? 1000
@@ -685,6 +685,14 @@ function SpatialDirectorCanvasInner({
         return;
       }
 
+      if (target?.type === 'editor.video' && (source?.stage === 'footage' || source?.type === 'source.motion')) {
+        void apiJson<{ project: FilmProject }>(`/api/projects/${project.id}/nodes/${source.id}/use-in-video`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ videoId: target.id, revision: project.revision ?? 0 }),
+        }).then(result => onUpdateProject(result.project)).catch(() => {});
+        return;
+      }
+
       // 1. Cycle detection
       if (wouldCreateCycle(connection.source, connection.target, project.edges || {})) {
         toast.error('Connection rejected: would create a circular dependency loop');
@@ -762,7 +770,7 @@ function SpatialDirectorCanvasInner({
     const scene = cut?.scenes.find(item => item.sceneId === take.sceneId);
     const placement = scene?.shots.find(item => item.shotId === take.shotId);
     if (!cutId || !cut || !scene || !placement) {
-      toast.warning('Place this Shot in the active Working Cut first.');
+      toast.warning('Place this Shot in the active Video first.');
       return;
     }
     if (scene.shots.filter(item => item.shotId === take.shotId).length > 1) {
@@ -771,7 +779,7 @@ function SpatialDirectorCanvasInner({
       onSelectNode(take.shotId ?? take.id);
       setChooseTakeFor(undefined); return;
     }
-    const field = take.type === 'take.threejs' ? 'threeDTakeId' : 'videoTakeId';
+    const field = 'videoTakeId';
     const duration = take.artifacts.metadata?.durationSec;
     if (typeof duration === 'number' && placement.trimStartSec + placement.durationSec > duration + 0.00001) {
       const node = Object.values(current.nodes).find(item => item.stage === 'scene' && item.sceneId === scene.sceneId);
@@ -809,7 +817,7 @@ function SpatialDirectorCanvasInner({
 
   const startNodeVariant = async (id: string) => {
     if (project.nodes[id]?.stage === 'ideation') return;
-    if (project.nodes[id]?.type !== 'director.working_cut') { onBranchNode(id); return; }
+    if (project.nodes[id]?.type !== 'editor.video') { onBranchNode(id); return; }
     try {
       if (projectEditor && !await projectEditor.save(async () => {})) return;
       setCutVariantSource(id); setCutVariantTitle(''); setEdgeError('');
@@ -821,6 +829,7 @@ function SpatialDirectorCanvasInner({
     try {
       if (projectEditor && !await projectEditor.save(async () => {})) return;
       const current = projectRef.current;
+      if (current.nodes[id]?.type === 'source.motion') { onSelectNode(id); return; }
       if (!target) {
         const node = current.nodes[id];
         const familyIds = new Set(variantFamily(current.nodes, id).map(n => n.id));
@@ -870,7 +879,7 @@ function SpatialDirectorCanvasInner({
       const explicit = family.some(n => n.id === preferred) ? preferred : undefined;
       const used = family.filter(n => Object.values(project.edges ?? {}).some(edge => edge.sourceNodeId === n.id && !edge.id.startsWith('assembly_usage:') && edge.type && edge.type !== 'primary' && (edge.targetNodeId === project.activeScriptId || cutScenes.some(scene => scene.id === project.nodes[edge.targetNodeId]?.sceneId))) || n.id === project.activeStoryId || n.id === project.activeScriptId || n.id === activeCutId ||
         cutScenes.some(scene => scene.id === n.sceneId && n.stage === 'scene' || scene.shots?.some(shot =>
-          shot.shotId === n.id || shot.videoTakeId === n.id || shot.threeDTakeId === n.id || shot.layers?.some(layer => layer.nodeId === n.id))) ||
+          shot.shotId === n.id || shot.videoTakeId === n.id || shot.layers?.some(layer => layer.nodeId === n.id))) ||
         project.workingCutSequence.cuts[activeCutId ?? '']?.layers.some(layer => layer.nodeId === n.id));
       return used.length ? used.some(n => n.id === id) : id === (explicit ?? family[0]?.id);
     };
@@ -891,7 +900,7 @@ function SpatialDirectorCanvasInner({
 
     const activeSceneIds = new Set(cutScenes.map(scene => scene.id));
     const selectedTakeIds = new Set(cutScenes
-      .flatMap(scene => scene.shots?.flatMap(shot => [shot.videoTakeId, shot.threeDTakeId]) ?? []));
+      .flatMap(scene => scene.shots?.flatMap(shot => [shot.videoTakeId]) ?? []));
     if (project.activeScriptId) {
       const script = project.nodes[project.activeScriptId];
       activeLineageSet.add(project.activeScriptId);
@@ -902,7 +911,7 @@ function SpatialDirectorCanvasInner({
       }
       for (const node of Object.values(project.nodes)) {
         if ((node.sceneId && activeSceneIds.has(node.sceneId)) || selectedTakeIds.has(node.id) ||
-          (node.type === 'director.working_cut' && node.parentId === script?.id)) activeLineageSet.add(node.id);
+          (node.type === 'editor.video' && node.parentId === script?.id)) activeLineageSet.add(node.id);
       }
     }
 
@@ -956,18 +965,6 @@ function SpatialDirectorCanvasInner({
               versions: versionsOf(node.id),
               hasVariants: familyOf(node.id).length > 1,
               variantStatus: familyOf(node.id).length > 1 ? (node.variantLabel ?? variantLabel(familyOf(node.id).findIndex(n => n.id === node.id))) + (familyActive(node.id) ? ' · Active' : '') : undefined,
-              onSaveThreeTake: node.shotId ? async (take: unknown) => {
-                const response = await apiFetch(`/api/projects/${project.id}/nodes/${node.shotId}/three-takes`, {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify(take),
-                });
-                const result = await response.json();
-                if (response.ok && result.project) {
-                  onUpdateProject(result.project);
-                  toast.success('Editable 3D take saved');
-                }
-              } : undefined,
               initialMoveType:
                 node.shotContextOverrides?.cameraMovement?.toLowerCase().includes('orbit')
                   ? 'orbit'
@@ -1023,17 +1020,17 @@ function SpatialDirectorCanvasInner({
               onFocusShot: jumpToNode,
               shotRows: node.stage === 'scene' ? (activeScenePlacement.get(node.sceneId ?? '')?.shots ?? []).map(shot => ({
                 id: shot.shotId, placementId: shot.placementId, title: project.nodes[shot.shotId]?.title ?? 'Shot', duration: shot.durationSec,
-                covered: Boolean(shot.videoTakeId || shot.threeDTakeId),
-                outdated: Boolean(project.nodes[shot.videoTakeId ?? '']?.isStale || project.nodes[shot.threeDTakeId ?? '']?.isStale),
+                covered: Boolean(shot.videoTakeId),
+                outdated: Boolean(project.nodes[shot.videoTakeId ?? '']?.isStale),
               })) : undefined,
-              onPreview: node.stage === 'scene' && node.sceneId && activeScenePlacement.get(node.sceneId)?.shots?.some(shot => shot.videoTakeId || shot.threeDTakeId)
+              onPreview: node.stage === 'scene' && node.sceneId && activeScenePlacement.get(node.sceneId)?.shots?.some(shot => shot.videoTakeId)
                 ? () => onTimelineRequest?.({ sceneId: node.sceneId, play: true })
-                : (node.stage === 'footage') && (node.artifacts.mediaUrl || node.type === 'take.threejs')
+                : (node.stage === 'footage' || node.type === 'source.motion') && node.artifacts.mediaUrl
                   ? () => { setPreviewTakeId(node.id); setPreviewPlaying(false); }
                   : node.stage === 'shot' ? () => {
                     const shot = activeScenePlacement.get(node.sceneId ?? '')?.shots?.find(item => item.shotId === node.id);
-                    const preferred = localStorage.getItem('shotgraph-preview:' + project.id) === 'three' ? shot?.threeDTakeId : shot?.videoTakeId;
-                    const takeId = preferred ?? shot?.videoTakeId ?? shot?.threeDTakeId;
+                    const preferred = shot?.videoTakeId;
+                    const takeId = preferred ?? shot?.videoTakeId;
                     if (takeId) { setPreviewTakeId(takeId); setPreviewPlaying(false); }
                     else toast.info('Choose a Take for this Shot first.');
                   } : undefined,
@@ -1041,11 +1038,11 @@ function SpatialDirectorCanvasInner({
                 const job = projectJobs.find(item => item.nodeId === node.id);
                 return job && !project.nodes['node_comfy_' + job.id] ? describeJob(job) : undefined;
               })(),
-              onReuseTake: node.shotId && (node.stage === 'footage') &&
-                (node.artifacts.mediaUrl || node.type === 'take.threejs') ? () => { setEdgeError(''); setReuseTake(node.id); } : undefined,
+              onReuseTake: node.shotId && (node.stage === 'footage' || node.type === 'source.motion') &&
+                node.artifacts.mediaUrl ? () => { setEdgeError(''); setReuseTake(node.id); } : undefined,
               onChooseTake: node.stage === 'shot' ? () => setChooseTakeFor(node.id) : undefined,
-              onUseTake: project.workingCutSequence && node.shotId && (node.type === 'take.threejs' || node.artifacts.mediaUrl) &&
-                  (node.stage === 'footage') ? () => void applyTake(node).catch(() => {}) : undefined,
+              onUseTake: project.workingCutSequence && node.shotId && node.artifacts.mediaUrl &&
+                  (node.stage === 'footage' || node.type === 'source.motion') ? () => void applyTake(node).catch(() => {}) : undefined,
               onMediaDrop,
               onResyncStale: handleResyncStale,
               onResize: handleResizeNode,
@@ -1146,19 +1143,6 @@ function SpatialDirectorCanvasInner({
           }
         }
       });
-    }
-
-    for (const cut of Object.values(project.nodes).filter((node) => node.type === 'director.working_cut')) {
-      for (const scene of Object.values(project.nodes).filter((node) =>
-        node.stage === 'scene' && project.workingCutSequence.cuts[cut.id]?.scenes.some(item => item.sceneId === node.sceneId))) {
-        flowEdges.push({
-          id: `scene-in-${cut.id}-${scene.id}`,
-          source: cut.id, target: scene.id,
-          reconnectable: false,
-          data: { relationship: 'Cut membership' },
-          style: { stroke: focusedScene === scene.sceneId ? 'var(--text-primary)' : 'var(--border-control)', strokeDasharray: '2 4' },
-        });
-      }
     }
 
     // 2. Sticky Notes Nodes
@@ -1317,7 +1301,8 @@ function SpatialDirectorCanvasInner({
       </div> : null;
     }
     if (node.type?.startsWith('assembly.')) return <div className="space-y-3 p-3 text-sm"><h3 className="font-semibold">{node.title}</h3>{node.artifacts.textContent !== undefined && <p className="whitespace-pre-wrap">{node.artifacts.textContent}</p>}<p className="text-xs text-text-muted">Edit this content and its placement in the timeline.</p><Button size="sm" variant="secondary" onClick={() => { onSelectNode(node.id); window.dispatchEvent(new CustomEvent('studio:assembly-select', { detail: node.id })); }}>Show in timeline</Button><Button size="sm" variant="quiet" onClick={commonProps.onClose}>Close</Button></div>;
-    if (node.type === 'director.working_cut') return <WorkingCutHud key={node.id} {...commonProps} />;
+    if (node.type === 'source.motion') return <div className="space-y-3 p-3 text-sm"><h3 className="font-semibold">{node.title}</h3><p>Inspect the complete composition, its source, and rendered output.</p><Button onClick={() => { onSelectNode(node.id); commonProps.onClose(); }}>Open Motion inspector</Button></div>;
+    if (node.type === 'editor.video') return <WorkingCutHud key={node.id} {...commonProps} />;
     switch (node.stage) {
       case 'scene': {
         const scene = project.scenes.find((item) => item.id === node.sceneId);
@@ -1362,7 +1347,8 @@ function SpatialDirectorCanvasInner({
         setSearchOpen(false);
         setNodeQuery('');
       }
-      if (target.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [data-canvas-overlay], .studio-inspector')) return;
+      if (target.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-canvas-overlay], .studio-inspector')) return;
+      if (!canvasArea.current?.contains(target)) return;
       const id = target.closest('.react-flow__node[data-id]')?.getAttribute('data-id');
       const isNodeAction = id && project.nodes[id] && target.closest('button, select, input, [role="button"]');
       if (isNodeAction) {
@@ -1634,16 +1620,16 @@ function SpatialDirectorCanvasInner({
           <DialogTitle>{project.nodes[previewTakeId ?? '']?.title}</DialogTitle>
           <DialogDescription>Source Take preview</DialogDescription>
           {previewTakeId && <TimelinePreview project={project} node={project.nodes[previewTakeId]} time={0}
-            mode={project.nodes[previewTakeId]?.type === 'take.threejs' ? 'three' : 'video'}
+            mode="video"
             playing={previewPlaying} onPause={() => setPreviewPlaying(false)} safeAreas={false} />}
-          {project.nodes[previewTakeId ?? '']?.type !== 'take.threejs' && <Button onClick={() => setPreviewPlaying(value => !value)}>
+          {<Button onClick={() => setPreviewPlaying(value => !value)}>
             {previewPlaying ? 'Pause' : 'Play'}
           </Button>}
         </DialogContent>
       </Dialog>
       <Dialog open={!!cutVariantSource} onOpenChange={open => { if (!open && !relationBusy) setCutVariantSource(undefined); }}>
         <DialogContent>
-          <DialogTitle>Create Working Cut variant</DialogTitle>
+          <DialogTitle>Create Video variant</DialogTitle>
           <DialogDescription>{project.nodes[cutVariantSource ?? '']?.title}</DialogDescription>
           <label className="grid gap-1 text-sm">Cut name<Input value={cutVariantTitle} onChange={event => setCutVariantTitle(event.target.value)} /></label>
           {edgeError && <p role="alert" className="text-danger">{edgeError}</p>}
@@ -1666,12 +1652,12 @@ function SpatialDirectorCanvasInner({
       <Dialog open={!!chooseTakeFor} onOpenChange={open => { if (!open) setChooseTakeFor(undefined); }}>
         <DialogContent>
           <DialogTitle>Choose take</DialogTitle>
-          <DialogDescription>{project.nodes[activeWorkingCutId(project) ?? '']?.title ?? 'Active Working Cut'}</DialogDescription>
+          <DialogDescription>{project.nodes[activeWorkingCutId(project) ?? '']?.title ?? 'Active Video'}</DialogDescription>
           <div className="grid gap-2">
             {Object.values(project.nodes).filter(take => take.shotId === chooseTakeFor &&
-              (take.stage === 'footage') && (take.artifacts.mediaUrl || take.type === 'take.threejs'))
+              (take.stage === 'footage' || take.type === 'source.motion') && take.artifacts.mediaUrl)
               .map(take => <Button key={take.id} variant="secondary" onClick={() => void applyTake(take).catch(() => {})}>
-                {take.title} · {take.type === 'take.threejs' ? 'Editable 3D' : 'Video'}{take.isStale ? ' · Out of date' : ''}
+                {take.title} · {take.type === 'source.motion' ? 'Motion' : 'Video'}{take.isStale ? ' · Out of date' : ''}
               </Button>)}
           </div>
         </DialogContent>

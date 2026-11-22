@@ -1,8 +1,7 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FilmProject } from '../../types';
 import { itemStart, shotStart } from './assemblyModel';
 import { mediaUrl, type AssemblyDocument } from './productionAssembly';
-const ThreePreview = lazy(() => import('./TimelineThreePreview'));
 function TimedMedia({
   src,
   time,
@@ -76,7 +75,6 @@ export function AssemblyPreview({
   time,
   playing,
   onPause,
-  mode = 'video',
   safeAreas = false,
 }: {
   project: FilmProject;
@@ -84,7 +82,6 @@ export function AssemblyPreview({
   time: number;
   playing: boolean;
   onPause: () => void;
-  mode?: 'video' | 'three';
   safeAreas?: boolean;
 }) {
   const [error, setError] = useState('');
@@ -96,7 +93,7 @@ export function AssemblyPreview({
     ) ?? (time > 0 ? doc.shots.at(-1) : undefined);
   const take =
     project.nodes[
-      (mode === 'three' ? active?.threeTakeId : active?.takeId) ?? ''
+      active?.takeId ?? ''
     ];
   const local = active
     ? Math.min(active.duration, time - shotStart(doc.shots, active.id)) +
@@ -104,7 +101,7 @@ export function AssemblyPreview({
     : 0;
   useEffect(() => {
     setError('');
-  }, [take?.id, mode]);
+  }, [take?.id]);
   const fail = () => {
     setError('Media could not play. Check or replace its source.');
     onPause();
@@ -151,11 +148,7 @@ export function AssemblyPreview({
           containerType: 'inline-size',
         }}
       >
-        {mode === 'three' && take?.artifacts.metadata?.three ? (
-          <Suspense fallback={<p>Loading 3D…</p>}>
-            <ThreePreview take={take.artifacts.metadata.three} time={local} />
-          </Suspense>
-        ) : take?.artifacts.mediaUrl ? (
+        {take?.artifacts.mediaUrl ? (
           <TimedMedia
             key={take.id}
             src={mediaUrl(project.id, take.artifacts.mediaUrl)}
@@ -170,7 +163,7 @@ export function AssemblyPreview({
         ) : (
           <p className="absolute inset-0 flex items-center justify-center px-4 text-center text-xs text-neutral-300">
             {active
-              ? `Choose a ${mode === 'three' ? '3D' : 'video'} take for ${active.name}`
+              ? `Choose a video take for ${active.name}`
               : 'Add a scene and shot to this cut'}
           </p>
         )}

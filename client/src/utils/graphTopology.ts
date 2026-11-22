@@ -108,6 +108,12 @@ export function getDefaultPortsForType(nodeType: string): {
       outputPorts['out_code'] = makePort('out_code', 'Blender / Three.js Code', 'code_spec', 'output', 'urn:vs:code-spec:v1', true);
       break;
 
+    case 'motion':
+    case 'source.motion':
+      inputPorts['in_shot'] = makePort('in_shot', 'Shot', 'story', 'input', 'urn:vs:shot-spec:v1');
+      outputPorts['out_media'] = makePort('out_media', 'Rendered Motion', 'media', 'output', 'urn:vs:video-stream:v1', true);
+      break;
+
     case 'gen.video_take':
     case 'footage':
       inputPorts['in_shot'] = makePort('in_shot', 'Shot Prompt', 'story', 'input', 'urn:vs:shot-spec:v1');
@@ -127,6 +133,7 @@ export function getDefaultPortsForType(nodeType: string): {
       outputPorts['out_asset'] = makePort('out_asset', 'Subject Geometry & Prompt', 'spatial_3d', 'output', 'urn:vs:gltf-mesh:v2', true);
       break;
 
+    case 'editor.video':
     case 'sink.video_assembly':
     case 'assembly':
       inputPorts['in_media'] = makePort('in_media', 'Video Takes', 'media', 'input', 'urn:vs:video-stream:v1', true);

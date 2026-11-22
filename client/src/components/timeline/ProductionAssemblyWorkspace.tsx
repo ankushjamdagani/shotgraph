@@ -1,7 +1,10 @@
+import { createPortal } from 'react-dom';
+import { MotionWorkspace } from './MotionWorkspace';
 import { variantFamily, variantRoot } from '../../../../server/src/domain/variantFamilies';
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
@@ -29,13 +32,7 @@ import {
   DialogDescription,
 } from '../ui/dialog';
 import { DropdownMenuItem } from '../ui/dropdown-menu';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '../ui/select';
+
 
 export function ProductionAssemblyWorkspace(props: {
   project: FilmProject;
@@ -47,16 +44,24 @@ export function ProductionAssemblyWorkspace(props: {
   safeAreas?: boolean;
   onOpenDaVinciExport?: () => void;
 }) {
+  // The graph remains mounted while editor types/Variants change. Only its slot moves.
+  const [canvasHost] = useState(() => { const host = document.createElement('div'); host.className = 'relative flex min-h-0 min-w-0 flex-1 size-full'; return host; });
   const cutId = activeWorkingCutId(props.project);
-  // A cut switch remounts the controller only after registered drafts have flushed.
-  return (
-    <CutWorkspace
-      key={props.project.id + ':' + props.project.activeScriptId + ':' + cutId}
-      {...props}
-      cutId={cutId}
-    />
-  );
+  const selected = props.project.nodes[props.selectedNodeId ?? ''];
+  const graph = <EditorGraphSlot host={canvasHost} />;
+  return <>
+    {createPortal(props.children, canvasHost)}
+    {selected?.type === 'source.motion'
+      ? <MotionWorkspace key={selected.id} project={props.project} node={selected} onUpdateProject={props.onUpdateProject} onSelectNode={props.onSelectNode}>{graph}</MotionWorkspace>
+      : <CutWorkspace key={props.project.id + ':' + cutId} {...props} cutId={cutId}>{graph}</CutWorkspace>}
+  </>;
 }
+function EditorGraphSlot({ host }: { host: HTMLDivElement }) {
+  const slot = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { slot.current?.appendChild(host); return () => { host.remove(); }; }, [host]);
+  return <div ref={slot} className="relative flex size-full min-h-0 min-w-0 flex-1" />;
+}
+
 function CutWorkspace({
   project,
   cutId,
@@ -94,8 +99,6 @@ function CutWorkspace({
   const [importing, setImporting] = useState(false);
   const [picker, setPicker] = useState<'audio' | 'overlay'>();
   const [deliveryReview, setDeliveryReview] = useState(false);
-  const [deliveryResult, setDeliveryResult] = useState('');
-  const [mode, setMode] = useState<'video' | 'three'>('video');
   const [, render] = useState(0);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const valid = () =>
@@ -247,14 +250,13 @@ function CutWorkspace({
   const flush = async () => (editor ? editor.save(async () => {}) : save());
   const addShot = (nodeId: string) => {
     const current = latest.current;
-    const choices = current.variantChoices?.[cutId ?? current.activeScriptId ?? 'project'] ?? {};
+    const choices = current.variantChoices?.[cutId ?? 'project'] ?? {};
     nodeId = choices[variantRoot(current.nodes, nodeId)] ?? nodeId;
     const node = current.nodes[nodeId];
     if (!node?.sceneId) return;
-    const preferred = Object.values(choices).map(id => current.nodes[id]).filter(n => n?.shotId === nodeId && ['footage'].includes(n.stage));
-    const video = preferred.find(n => n.type !== 'take.threejs');
-    const three = preferred.find(n => n.type === 'take.threejs');
-    const durations = [video, three].map(n => Number(n?.artifacts.metadata?.durationSec)).filter(n => n > 0);
+    const preferred = Object.values(choices).map(id => current.nodes[id]).filter(n => n?.shotId === nodeId && (n.stage === 'footage' || n.type === 'source.motion'));
+    const video = preferred.find(n => !!n.artifacts.mediaUrl);
+    const durations = [video].map(n => Number(n?.artifacts.metadata?.durationSec)).filter(n => n > 0);
     const shot = {
       id: crypto.randomUUID(),
       nodeId,
@@ -264,10 +266,9 @@ function CutWorkspace({
         'Scene',
       name: node.title,
       duration: Math.min(node.plannedDurationSec ?? 3, ...durations),
-      take: video?.title ?? three?.title ?? 'Choose take',
-      takeId: video?.id, threeTakeId: three?.id,
+      take: video?.title ?? 'Choose take',
+      takeId: video?.id,
       videoSourceDuration: video?.artifacts.metadata?.durationSec,
-      threeSourceDuration: three?.artifacts.metadata?.durationSec,
       trimStart: 0,
     };
     const placeholderIndex = draft.current.shots.findIndex(
@@ -412,37 +413,17 @@ function CutWorkspace({
   };
   const coverage = draft.current.shots.map((shot) => {
     const node =
-      project.nodes[(mode === 'video' ? shot.takeId : shot.threeTakeId) ?? ''];
+      project.nodes[shot.takeId ?? ''];
     return {
       name: shot.name,
       missing:
-        mode === 'video'
-          ? !node?.artifacts.mediaUrl
-          : !node?.artifacts.metadata?.three,
+        !node?.artifacts.mediaUrl,
       stale: !!node?.isStale,
     };
   });
   const warnings = draft.current.items.filter((item) =>
     overruns(draft.current.shots, item),
   );
-  const exportThree = async () => {
-    if (!(await flush())) return;
-    try {
-      const result = await apiJson<{ folder: string }>('/api/export/threejs', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          projectId: project.id,
-          revision: latest.current.revision,
-          allowStale: coverage.some((c) => c.stale),
-        }),
-      });
-      setDeliveryResult('3D sequence exported to ' + result.folder);
-      setDeliveryReview(false);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '3D delivery failed.');
-    }
-  };
   return (
     <div
       className="relative flex min-h-0 flex-1 flex-col"
@@ -497,14 +478,12 @@ function CutWorkspace({
                 (n) =>
                   n.shotId === shot.nodeId &&
                   n.sceneId === shot.sceneId &&
-                  (n.type === 'take.threejs' ||
-                    ['footage'].includes(n.stage)),
+                  (n.stage === 'footage' || n.type === 'source.motion') && !!n.artifacts.mediaUrl,
               )
               .map((n) => ({
                 id: n.id,
                 title: n.title,
                 duration: n.artifacts.metadata?.durationSec,
-                three: n.type === 'take.threejs',
               }))
           }
           renderPreview={(doc, time, playing, pause) => (
@@ -514,75 +493,15 @@ function CutWorkspace({
               time={time}
               playing={playing}
               onPause={pause}
-              mode={mode}
               safeAreas={safeAreas}
             />
           )}
           toolbar={
             <>
-              {Object.values(project.nodes).filter(
-                (n) => n.stage === 'script' && !n.sceneId,
-              ).length > 1 && (
-                <Select
-                  value={project.activeScriptId ?? ''}
-                  onValueChange={async (activeScriptId) => {
-                    if (!(await flush())) return;
-                    try {
-                      const result = await apiJson<{ project: FilmProject }>(
-                        `/api/projects/${project.id}`,
-                        {
-                          method: 'PATCH',
-                          headers: { 'Content-Type': 'application/json' },
-                          body: JSON.stringify({
-                            activeScriptId,
-                            revision: latest.current.revision,
-                          }),
-                        },
-                      );
-                      onUpdateProject(result.project);
-                    } catch (cause) {
-                      setError(String(cause));
-                    }
-                  }}
-                >
-                  <SelectTrigger
-                    aria-label="Working cut script branch"
-                    className="h-7 max-w-48"
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {Object.values(project.nodes)
-                      .filter((n) => n.stage === 'script' && !n.sceneId)
-                      .map((n) => (
-                        <SelectItem key={n.id} value={n.id}>
-                          {n.title}
-                        </SelectItem>
-                      ))}
-                  </SelectContent>
-                </Select>
-              )}
               <WorkingCutControls
                 project={project}
                 onChange={onUpdateProject}
               />
-              {base && (
-                <Select
-                  value={mode}
-                  onValueChange={(v) => setMode(v as 'video' | 'three')}
-                >
-                  <SelectTrigger
-                    aria-label="Preview format"
-                    className="h-7 w-28"
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="video">Video</SelectItem>
-                    <SelectItem value="three">Editable 3D</SelectItem>
-                  </SelectContent>
-                </Select>
-              )}
               {base && (
                 <Button
                   size="sm"
@@ -596,9 +515,7 @@ function CutWorkspace({
               )}
               {!base && (
                 <span>
-                  {project.activeScriptId
-                    ? 'No Working Cut selected.'
-                    : 'Select a script to begin assembly.'}
+                  Create a Video and connect rendered Takes or Motion outputs to begin assembly.
                 </span>
               )}
             </>
@@ -623,7 +540,6 @@ function CutWorkspace({
                 {project.scenes
                   .filter(
                     (s) =>
-                      s.scriptId === base.scriptId &&
                       !base.scenes.some((p) => {
                         const sceneNode = Object.values(project.nodes).find(n => n.stage === 'scene' && n.sceneId === s.id);
                         return sceneNode ? variantFamily(project.nodes, sceneNode.id).some(n => n.sceneId === p.sceneId) : p.sceneId === s.id;
@@ -644,29 +560,12 @@ function CutWorkspace({
           {children}
         </AssemblyWorkspace>
       </div>
-      {deliveryResult && (
-        <p role="status" className="px-3 text-xs text-text-muted">
-          {deliveryResult}
-        </p>
-      )}
       <Dialog open={deliveryReview} onOpenChange={setDeliveryReview}>
         <DialogContent>
           <DialogTitle>Review delivery</DialogTitle>
           <DialogDescription>
-            Check the active Working Cut before export.
+            Check the active Video before export.
           </DialogDescription>
-          <Select
-            value={mode}
-            onValueChange={(v) => setMode(v as 'video' | 'three')}
-          >
-            <SelectTrigger aria-label="Delivery format">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="video">Video · DaVinci Resolve</SelectItem>
-              <SelectItem value="three">Editable Three.js</SelectItem>
-            </SelectContent>
-          </Select>
           {coverage.some((c) => c.missing) && (
             <div role="alert" className="text-sm text-danger">
               Missing coverage
@@ -689,30 +588,20 @@ function CutWorkspace({
               This cut contains out-of-date takes. Exporting confirms their use.
             </p>
           )}
-          {mode === 'three' && draft.current.items.length > 0 && (
-            <p role="alert" className="text-sm text-danger">
-              Editable 3D delivery does not support text, audio, or overlays.
-              Use video delivery.
-            </p>
-          )}
           <Button
             disabled={
               !coverage.length ||
               coverage.some((c) => c.missing) ||
-              warnings.length > 0 ||
-              (mode === 'three' && draft.current.items.length > 0)
+              warnings.length > 0
             }
             onClick={async () => {
-              if (mode === 'three') await exportThree();
-              else if (await flush()) {
+              if (await flush()) {
                 setDeliveryReview(false);
                 onOpenDaVinciExport?.();
               }
             }}
           >
-            {mode === 'video'
-              ? 'Open Resolve export'
-              : 'Export editable Three.js'}
+            Open Resolve export
           </Button>
         </DialogContent>
       </Dialog>
