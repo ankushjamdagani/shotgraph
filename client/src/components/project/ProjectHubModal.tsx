@@ -385,6 +385,7 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
     useState<ProjectRegistryEntry | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  useEffect(() => { if (errorMsg) toast.error(errorMsg); }, [errorMsg]);
   const [projectToRename, setProjectToRename] =
     useState<ProjectRegistryEntry | null>(null);
   const [newName, setNewName] = useState('');
@@ -480,7 +481,7 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
     try {
       const { project: copy }: { project: FilmProject } = await (
         await apiFetch(`/api/projects/${encodeURIComponent(p.id)}/duplicate`, {
-          method: 'POST',
+          method: 'POST', errorToast: false,
         })
       ).json();
       const entries: ProjectRegistryEntry[] = await (
@@ -574,12 +575,12 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
     setErrorMsg('');
     try {
       const res = await apiFetch('/api/projects/pick-directory', {
-        method: 'POST',
+        method: 'POST', errorToast: false,
       });
       const data = await res.json();
       if (data.path) {
         const openRes = await apiFetch('/api/projects/open', {
-          method: 'POST',
+          method: 'POST', errorToast: false,
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ path: data.path }),
         });
@@ -616,7 +617,7 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
 
     try {
       const res = await apiFetch(`/api/projects/${target.id}/remove`, {
-        method: 'POST',
+        method: 'POST', errorToast: false,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ moveToTrash }),
       });
@@ -650,7 +651,7 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
               label: 'Undo',
               onClick: async () => {
                 await apiFetch('/api/projects/open', {
-                  method: 'POST',
+                  method: 'POST', errorToast: false,
                   headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify({ path: removed.path }),
                 });
@@ -980,14 +981,6 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
           look.results,
         )}
       >
-        {errorMsg && !projectToDelete && (
-          <p
-            role="alert"
-            className="mb-5 rounded-md border border-danger bg-surface p-3 text-sm text-danger"
-          >
-            {errorMsg}
-          </p>
-        )}
         {isLoading && !projects.length ? (
           <div
             role="status"
@@ -1199,11 +1192,6 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
               The project folder, footage, and assets will move to Finder Trash.
               You can restore them until Trash is emptied.
             </AlertDialogDescription>
-            {errorMsg && (
-              <p role="alert" className="mt-3 text-sm text-danger">
-                {errorMsg}
-              </p>
-            )}
           </div>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={isDeleting}>Cancel</AlertDialogCancel>

@@ -1,3 +1,4 @@
+import { toast } from '../../services/toastService';
 import { variantFamily } from '../../../../server/src/domain/variantFamilies';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { MotionComposition, MotionJob } from '../../../../server/src/domain/motionComposition';
@@ -25,6 +26,7 @@ export function MotionWorkspace({ project, node, children, onUpdateProject, onSe
   const [preview, setPreview] = useState(''), [ready, setReady] = useState(false), [playing, setPlaying] = useState(false), [time, setTime] = useState(0);
   const [folder, setFolder] = useState(''), [file, setFile] = useState(''), [content, setContent] = useState(''), [fileBaseline, setFileBaseline] = useState('');
   const [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false);
+  useEffect(() => { if (error) toast.error(error); }, [error]);
   const frame = useRef<HTMLIFrameElement>(null), latest = useRef(project); latest.current = project;
   const editor = useProjectEditor(), route = `/api/projects/${project.id}/nodes/${node.id}/motion`;
   let parsed = composition, valid = true;
@@ -47,6 +49,7 @@ export function MotionWorkspace({ project, node, children, onUpdateProject, onSe
   useHudDraft(content !== fileBaseline, saveFile, { signature: file + content });
 
   useEffect(() => { if (signature === baseline && serialize(initial) !== baseline) { setComposition(initial); setParameters(JSON.stringify(initial.parameters, null, 2)); setBaseline(serialize(initial)); } }, [initial, baseline, signature]);
+  useEffect(() => { if (job?.error) toast.error(job.error); }, [job?.id, job?.error]);
   const load = async () => { const result = initialDescription ?? await apiJson<Description>(route, { errorToast: false }); setDescription(result); setJob(result.job); setPreview(result.job?.previewUrl ?? ''); return result; };
   useEffect(() => { void load().catch(e => setError(e.message)); }, [route, node.artifacts.metadata?.motionSourceRoot, node.artifacts.metadata?.motion]);
   useEffect(() => {
@@ -107,8 +110,8 @@ export function MotionWorkspace({ project, node, children, onUpdateProject, onSe
         </div>
         <div className="my-3 flex items-center gap-3"><Button size="sm" variant="secondary" disabled={!ready} onClick={() => { send(playing ? 'pause' : 'play'); setPlaying(!playing); }}>{playing ? 'Pause' : 'Play'}</Button><input aria-label="Motion time" type="range" min="0" max={composition.durationSec} step={1 / composition.fps} value={time} disabled={!ready} className="min-w-0 flex-1" onChange={e => { const t = Number(e.target.value); setTime(t); send('seek', t); }} /><output className="tabular-nums">{time.toFixed(2)}s</output></div>
         {!!description?.beats.length && <div className="mb-3 flex flex-wrap gap-1">{description.beats.map((beat, i) => <Button size="sm" variant="ghost" key={i} disabled={!ready} onClick={() => { setTime(beat.time); send('seek', beat.time); }}>{beat.name} · {beat.time}s</Button>)}</div>}
-        {job && <div role="status" className="mb-3 space-y-2"><p>{job.message}</p>{job.status === 'running' && <><progress aria-label="Motion progress" value={job.progress} max="1" className="w-full" /><Button size="sm" variant="secondary" onClick={() => void apiJson(route + '/job', { method: 'DELETE' })}>Cancel</Button></>}{job.error && <p role="alert" className="text-danger">{job.error}</p>}</div>}
-        {error && <p role="alert" className="mb-3 text-danger">{error}</p>}{notice && <p role="status" className="mb-3 break-words text-text-muted">{notice}</p>}
+        {job && <div role="status" className="mb-3 space-y-2"><p>{job.message}</p>{job.status === 'running' && <><progress aria-label="Motion progress" value={job.progress} max="1" className="w-full" /><Button size="sm" variant="secondary" onClick={() => void apiJson(route + '/job', { method: 'DELETE' })}>Cancel</Button></>}</div>}
+        {notice && <p role="status" className="mb-3 break-words text-text-muted">{notice}</p>}
         {node.artifacts.mediaUrl && <section className="mb-4 space-y-2"><h3 className="font-semibold">Rendered output {node.isStale ? '· Out of date' : ''}</h3><video controls src={mediaUrl(project.id, node.artifacts.mediaUrl)} className="w-full rounded" /><p className="text-text-muted">Use this Motion node directly in a Video timeline.</p></section>}
         <details open className="border-t border-border-subtle py-3"><summary className="cursor-pointer font-semibold">Composition</summary><fieldset disabled={running} className="mt-3 space-y-3">
           <label className="grid gap-1">Runtime<Select value={composition.runtime} onValueChange={v => patch({ runtime: v as MotionComposition['runtime'] })}><SelectTrigger aria-label="Motion runtime"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="web">Web / Three.js</SelectItem><SelectItem value="remotion">Remotion</SelectItem></SelectContent></Select></label>

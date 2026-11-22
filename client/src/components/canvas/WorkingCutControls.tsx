@@ -1,5 +1,6 @@
 import { useProjectEditor } from '../../services/projectEditing';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { toast } from '../../services/toastService';
 import { apiJson, projectRevision } from '../../services/api';
 import type { FilmProject } from '../../types';
 import { Button } from '../ui/button';
@@ -14,6 +15,7 @@ export function WorkingCutControls({ project, onChange }: { project: FilmProject
   const [title, setTitle] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  useEffect(() => { if (error) toast.error(error); }, [error]);
   const cutId = activeWorkingCutId(project);
   const variants = Object.entries(project.workingCutSequence.cuts);
 
@@ -45,14 +47,12 @@ export function WorkingCutControls({ project, onChange }: { project: FilmProject
         <SelectTrigger aria-label="Active Video" className="h-8 max-w-60 whitespace-nowrap [&>span]:truncate"><SelectValue placeholder="Choose a cut" /></SelectTrigger>
         <SelectContent>{variants.map(([id]) => <SelectItem key={id} value={id}>{project.nodes[id]?.title ?? id}</SelectItem>)}</SelectContent>
       </Select>}
-      {cutId && <Button size="sm" variant="secondary" onClick={() => { setError(undefined); setTitle(''); setDialog('variant'); }}>New cut variant</Button>}
-    {error && !dialog && <span role="alert">{error}</span>}
+      {cutId && <Button size="sm" variant="secondary" onClick={() => { setError(undefined); setTitle(''); setDialog('variant'); }}>New Video variant</Button>}
     <Dialog open={!!dialog} onOpenChange={open => { if (!open && !busy) setDialog(undefined); }}>
       <DialogContent>
         <DialogTitle>Create a Video variant</DialogTitle>
         <DialogDescription>Choose what to copy. The current cut stays active.</DialogDescription>
         {dialog === 'variant' && <label className="grid gap-1 text-sm">Cut name<Input value={title} onChange={event => setTitle(event.target.value)} /></label>}
-        {error && <p role="alert" className="text-sm text-danger">{error}</p>}
         <div className="flex flex-wrap gap-2">
             <Button disabled={busy || !title.trim()} onClick={() => void create('copy')}>Copy current cut</Button>
             <Button disabled={busy || !title.trim()} variant="secondary" onClick={() => void create('empty')}>Start empty</Button>
