@@ -17,6 +17,20 @@ export class AgentManager {
       },
     ],
     [
+      'codex-writer',
+      {
+        agentId: 'codex-writer',
+        name: 'Codex CLI',
+        modelEngine: 'codex-cli',
+        color: '#60A5FA',
+        activeNodeId: null,
+        targetTimelineBlockId: null,
+        status: 'idle',
+        activityMessage: 'Ready for story and screenplay generation',
+        updatedAt: Date.now(),
+      },
+    ],
+    [
       'claude-motion',
       {
         agentId: 'claude-motion',

@@ -1,3 +1,4 @@
+import { runModelJson } from '../../src/runners/modelRunner.js';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import * as base from '../../src/runners/base.js';
 import { executeProcess } from '../../src/runners/base.js';
@@ -43,6 +44,23 @@ describe('Antigravity CLI Runner', () => {
   run.mockRejectedValue(new Error('Engine offline'));
   await expect(runAntigravityCLIJson('test')).rejects.toThrow('offline');
  });
+});
+
+describe('Codex CLI model routing', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('dispatches the selected model in read-only mode and parses its final agent message', async () => {
+    const run = vi.spyOn(base, 'executeProcess').mockResolvedValue({
+      exitCode: 0, durationMs: 1, stderr: '',
+      stdout: [
+        '{"type":"thread.started"}',
+        JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: '{"title":"The Annex"}' } }),
+        '{"type":"turn.completed"}',
+      ].join('\n'),
+    });
+    await expect(runModelJson('Draft a story', 'codex-cli', { model: 'example-model' })).resolves.toEqual({ title: 'The Annex' });
+    expect(run).toHaveBeenCalledWith('codex', expect.arrayContaining(['--sandbox', 'read-only', '--model', 'example-model', '--json']), expect.anything());
+  });
 });
 
 describe('MediaRunner Silence Detection', () => {
