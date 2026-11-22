@@ -30,17 +30,15 @@ function fixture(): FilmProject {
     nodes: {
       script: node('script', 'script'),
       cut: node('cut', 'assembly', {
-        type: 'director.working_cut',
-        parentId: 'script',
+        type: 'editor.video',
+        parentId: null,
       }),
       shot: node('shot', 'shot', { sceneId: 'scene' }),
     },
     workingCutSequence: {
       version: 1,
-      originalByScript: { script: 'cut' },
       cuts: {
         cut: {
-          scriptId: 'script',
           scenes: [
             {
               sceneId: 'scene',

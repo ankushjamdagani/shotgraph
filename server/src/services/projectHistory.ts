@@ -31,7 +31,7 @@ export function describeProjectChange(before: FilmProject, after: FilmProject): 
   if (JSON.stringify(before.stickyNotes) !== JSON.stringify(after.stickyNotes)) return 'Updated notes';
   if (JSON.stringify(before.workingCutSequence) !== JSON.stringify(after.workingCutSequence)
     || JSON.stringify(before.scenes) !== JSON.stringify(after.scenes)
-    || before.activeWorkingCutId !== after.activeWorkingCutId) return 'Updated working cut';
+    || before.activeWorkingCutId !== after.activeWorkingCutId) return 'Updated video';
   return 'Updated project settings';
 }
 export function describeProjectChangeDetail(before: FilmProject, after: FilmProject): string {

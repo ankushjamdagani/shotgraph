@@ -22,6 +22,7 @@ export interface ProjectSubjectAnchor {
 export type ProductionStage =
   | 'story'
   | 'scene'
+  | 'motion'
   | 'previs'
   | 'ideation'    // 1. Premise, hooks, angles
   | 'taste'       // 2. STYLE.md, palette, lighting rules
@@ -32,7 +33,7 @@ export type ProductionStage =
   | 'footage'     // 6. Concrete rendered MP4 video takes & audio stems
   | 'voice'       // Sound source
   | 'vfx'         // 7. Alpha channel motion graphics, kinetic text & visual effects (Track V2)
-  | 'assembly';   // Working Cut
+  | 'assembly';   // Video
 
 export type PortType =
   | 'story'         // Screenplay, dialogue, prompts, negative guards
@@ -172,7 +173,6 @@ export interface SceneShot {
   durationSec: number;
   trimStartSec: number;
   videoTakeId?: string;
-  threeDTakeId?: string;
   layers?: ShotLayer[];
 }
 
@@ -186,7 +186,6 @@ export interface ProductionScene {
 
 export interface WorkingCut {
   lanes?: AssemblyLane[];
-  scriptId: string;
   scenes: { sceneId: string; shots: SceneShot[] }[];
   layers: ShotLayer[];
 }
@@ -206,7 +205,7 @@ export interface FilmProject {
   variantChoices?: Record<string, Record<string, string>>;
   variantSceneStates?: Record<string, Record<string, { sceneId: string; shots: SceneShot[] }>>;
   variantShotStates?: Record<string, Record<string, SceneShot>>;
-  workingCutSequence: { version: 1; originalByScript: Record<string, string>; cuts: Record<string, WorkingCut> };
+  workingCutSequence: { version: 1; cuts: Record<string, WorkingCut> };
   nodes: Record<string, VersionNode>;
   subjectAnchors?: ProjectSubjectAnchor[];
   masterStyleAnchorAssetUrl?: string;

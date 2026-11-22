@@ -47,9 +47,7 @@ export function variantFamily<T extends VariantNode>(
         (['footage'].includes(node.stage) &&
           !!node.shotId &&
           other.shotId === node.shotId &&
-          other.sceneId === node.sceneId) ||
-        (node.type === 'director.working_cut' &&
-          other.parentId === node.parentId)),
+          other.sceneId === node.sceneId)),
   );
 }
 export function variantLabel(index: number): string {

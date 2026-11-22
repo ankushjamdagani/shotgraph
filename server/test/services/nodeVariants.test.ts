@@ -79,10 +79,8 @@ function fixture(): FilmProject {
     ],
     workingCutSequence: {
       version: 1,
-      originalByScript: { script: 'cut' },
       cuts: {
         cut: {
-          scriptId: 'script',
           layers: [
             {
               id: 'audio',
@@ -108,7 +106,6 @@ function fixture(): FilmProject {
           ],
         },
         other: {
-          scriptId: 'script',
           layers: [
             {
               id: 'audio',
@@ -214,7 +211,7 @@ test('returning to a story restores its selected script and cut', () => {
   p.nodes.otherCut = {
     ...p.nodes.script,
     id: 'otherCut',
-    type: 'director.working_cut',
+    type: 'editor.video',
     stage: 'assembly',
     parentId: 'script',
   };

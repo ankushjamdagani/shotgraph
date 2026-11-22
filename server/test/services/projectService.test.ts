@@ -80,7 +80,8 @@ describe('ProjectService DAG and Folder Management', () => {
     expect(project.nodes['node_idea_01']).toBeDefined();
     expect(project.nodes['node_idea_01'].stage).toBe('ideation');
     expect(project.nodes['node_taste_01'].stage).toBe('taste');
-    expect(project.workingCutSequence.cuts[project.activeWorkingCutId!]).toBeDefined();
+    expect(project.workingCutSequence.cuts).toEqual({});
+    expect(project.activeWorkingCutId).toBeUndefined();
     expect(project.schemaVersion).toBe(3);
     expect(project.styleMarkdown).toContain('PROJECT STYLE GUIDE');
 
@@ -118,10 +119,10 @@ describe('ProjectService DAG and Folder Management', () => {
     expect(reloaded.nodes[newNode.id]).toBeDefined();
   });
 
-  it('protects a script owning scenes and its original Working Cut', async () => {
+  it('protects a script owning scenes without creating a Video', async () => {
     const project = await ProjectService.initProject(tempDir, 'Protected branch');
     await expect(ProjectService.deleteVersionNode(project, 'node_scene_01_v1')).rejects.toThrow('Remove the scenes');
-    await expect(ProjectService.deleteVersionNode(project, project.activeWorkingCutId!)).rejects.toThrow('original Working Cut');
+    expect(project.activeWorkingCutId).toBeUndefined();
   });
 
   it('deletes a version node and purges associated media files from system when deleteFilesFromSystem=true', async () => {

@@ -28,8 +28,6 @@ export function previewGraphDeletion(project: FilmProject, roots: readonly strin
       sceneIds.add(scene.id); changed = true;
     }
   }
-  const protectedCut = Object.entries(project.workingCutSequence.originalByScript ?? {})
-    .find(([scriptId, cutId]) => removed.has(cutId) && !removed.has(scriptId));
   const candidates = new Set(nodes.filter(node => removed.has(node.id)).flatMap(mediaPaths));
   const eligible: string[] = [];
   const retained: { file: string; usedBy: string[] }[] = [];
@@ -44,14 +42,13 @@ export function previewGraphDeletion(project: FilmProject, roots: readonly strin
   const cuts = Object.entries(project.workingCutSequence.cuts ?? {}).filter(([id, cut]) =>
     removed.has(id) || cut.layers.some(layer => removed.has(layer.nodeId)) ||
     cut.scenes.some(scene => sceneIds.has(scene.sceneId) ||
-      scene.shots.some(shot => removed.has(shot.shotId) || removed.has(shot.videoTakeId ?? '') || removed.has(shot.threeDTakeId ?? '') ||
+      scene.shots.some(shot => removed.has(shot.shotId) || removed.has(shot.videoTakeId ?? '') ||
         shot.layers?.some(layer => removed.has(layer.nodeId)))))
     .map(([id]) => project.nodes[id]?.title ?? id);
   return {
     nodes: nodes.filter(node => removed.has(node.id)).map(({ id, title }) => ({ id, title })),
     sceneIds: [...sceneIds], cuts, eligible, retained,
     edgeCount: Object.values(project.edges ?? {}).filter(edge => removed.has(edge.sourceNodeId) || removed.has(edge.targetNodeId)).length,
-    ...(protectedCut ? { blocker: 'Delete the Script with its original Working Cut, or remove a cut variant.' } : {}),
   };
 }
 
@@ -60,15 +57,13 @@ export function applyGraphDeletion(project: FilmProject, impact: ReturnType<type
   const removedScenes = new Set(impact.sceneIds);
   const sequence = project.workingCutSequence;
   {
-    for (const id of removed) delete sequence.originalByScript[id];
     for (const id of removed) removeDeletedCutReferences(project, id);
     for (const cut of Object.values(sequence.cuts)) cut.scenes = cut.scenes.filter(scene => !removedScenes.has(scene.sceneId));
   }
   const clean = (id?: string) => id && !removed.has(id) ? id : undefined;
   project.activeScriptId = clean(project.activeScriptId);
   project.activeStoryId = clean(project.activeStoryId);
-  project.activeWorkingCutId = project.activeScriptId
-    ? clean(project.activeWorkingCutId) ?? sequence?.originalByScript[project.activeScriptId] : undefined;
+  project.activeWorkingCutId = clean(project.activeWorkingCutId) ?? Object.keys(sequence.cuts)[0];
   project.activeSinkNodeId = clean(project.activeSinkNodeId) ?? project.activeWorkingCutId;
   project.activePathNodeIds = undefined;
   project.scenes = project.scenes.filter(scene => !removedScenes.has(scene.id));

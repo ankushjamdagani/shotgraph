@@ -103,7 +103,7 @@ export function applyAssemblySources(
   project.workingCutSequence!.cuts[cutId] = cut;
   syncAssemblyUsage(project);
 }
-/** Ownership and usage point toward sources, keeping graph edges acyclic. */
+/** Rendered sources feed independent Videos; planning ownership remains separate. */
 export function syncAssemblyUsage(project: FilmProject) {
   project.edges ??= {};
   for (const [id, edge] of Object.entries(project.edges))
@@ -111,6 +111,14 @@ export function syncAssemblyUsage(project: FilmProject) {
   for (const [cutId, cut] of Object.entries(
     project.workingCutSequence.cuts ?? {},
   )) {
+    for (const placement of cut.scenes.flatMap(scene => scene.shots)) {
+      const source = project.nodes[placement.videoTakeId ?? ''], video = project.nodes[cutId];
+      if (!source?.artifacts.mediaUrl || !video) continue;
+      source.outputPorts = { ...source.outputPorts, out_media: { id: 'out_media', name: 'Rendered output', direction: 'output', type: 'media', schemaUri: 'urn:vs:video-stream:v1', allowMultiple: true } };
+      video.inputPorts = { ...video.inputPorts, in_media: { id: 'in_media', name: 'Rendered sources', direction: 'input', type: 'media', schemaUri: 'urn:vs:video-stream:v1', allowMultiple: true } };
+      const id = `assembly_usage:${source.id}:${cutId}`;
+      project.edges[id] = { id, sourceNodeId: source.id, sourcePortId: 'out_media', targetNodeId: cutId, targetPortId: 'in_media', type: 'primary' };
+    }
     const usages = [
       ...cut.layers.map((layer) => ({ ownerId: cutId, layer })),
       ...cut.scenes.flatMap((scene) =>

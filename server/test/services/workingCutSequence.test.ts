@@ -11,23 +11,23 @@ function project(): FilmProject {
     id: 'project', name: 'Night Courier', projectRoot: '/project', schemaVersion: 3, edges: {},
     fps: 24, targetDurationSec: 10, aspectRatio: '16:9', styleMarkdown: '', styleTokens: {},
     activeScriptId: 'script', activeWorkingCutId: 'cut',
-    scenes: [{ id: 'station', name: 'Station Arrival', scriptId: 'script', order: 0, targetDurationSec: 5 }],
+    scenes: [{ id: 'station', name: 'Station Arrival',  order: 0, targetDurationSec: 5 }],
     nodes: Object.fromEntries([
-      node('script', 'script'), node('cut', 'assembly', { type: 'director.working_cut', parentId: 'script' }),
+      node('script', 'script'), node('cut', 'assembly', { type: 'editor.video', parentId: null }),
       node('shot', 'shot', { sceneId: 'station' }),
-      node('take', 'footage', { sceneId: 'station', shotId: 'shot' }),
-      node('alternate', 'footage', { sceneId: 'station', shotId: 'shot', artifacts: { metadata: { durationSec: 6 } } }),
-      node('three', 'footage', { type: 'take.threejs', sceneId: 'station', shotId: 'shot' }),
+      node('take', 'footage', { sceneId: 'station', shotId: 'shot', artifacts: { mediaUrl: 'clip.mp4' } }),
+      node('alternate', 'footage', { sceneId: 'station', shotId: 'shot', artifacts: { mediaUrl: 'alt.mp4', metadata: { durationSec: 6 } } }),
+      node('three', 'footage', { type: 'animation.threejs', sceneId: 'station', shotId: 'shot', artifacts: { mediaUrl: 'clip.mp4' } }),
     ].map(n => [n.id, n])),
-    workingCutSequence: { version: 1, originalByScript: { script: 'cut' }, cuts: {
-      cut: { scriptId: 'script', lanes: [], layers: [], scenes: [{ sceneId: 'station', shots: [
-        { placementId: 'slot', shotId: 'shot', trimStartSec: 1, durationSec: 3, videoTakeId: 'take', threeDTakeId: 'three' },
+    workingCutSequence: { version: 1, cuts: {
+      cut: {  lanes: [], layers: [], scenes: [{ sceneId: 'station', shots: [
+        { placementId: 'slot', shotId: 'shot', trimStartSec: 1, durationSec: 3, videoTakeId: 'take' },
       ] }] },
     } },
   };
 }
 
-test('two variants preserve independent edits and both output selections through save/reload', () => {
+test('two variants preserve independent edits and video selections through save/reload', () => {
   const source = project();
   const sequence = source.workingCutSequence;
   source.nodes.variant = { ...source.nodes.cut, id: 'variant' };
@@ -35,9 +35,9 @@ test('two variants preserve independent edits and both output selections through
   Object.assign(variant.scenes[0].shots[0], { videoTakeId: 'alternate', trimStartSec: 2 });
   const saved = workingCutSequenceSchema.parse(JSON.parse(JSON.stringify(sequence)));
   expect(validateWorkingCutSequence(source, saved)).toEqual([]);
-  expect(saved.cuts.cut.scenes[0].shots[0]).toMatchObject({ videoTakeId: 'take', threeDTakeId: 'three', trimStartSec: 1 });
-  expect(saved.cuts.variant.scenes[0].shots[0]).toMatchObject({ videoTakeId: 'alternate', threeDTakeId: 'three', trimStartSec: 2 });
-  expect(createWorkingCutVariant(variant, 'empty')).toEqual({ scriptId: 'script', lanes: [], scenes: [], layers: [] });
+  expect(saved.cuts.cut.scenes[0].shots[0]).toMatchObject({ videoTakeId: 'take', trimStartSec: 1 });
+  expect(saved.cuts.variant.scenes[0].shots[0]).toMatchObject({ videoTakeId: 'alternate', trimStartSec: 2 });
+  expect(createWorkingCutVariant(variant, 'empty')).toEqual({  lanes: [], scenes: [], layers: [] });
 });
 test('rejects foreign takes and trims beyond source duration', () => {
   const p = project();

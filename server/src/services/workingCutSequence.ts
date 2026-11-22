@@ -7,17 +7,15 @@ const cutSceneSchema = z.object({
   shots: z.array(sceneShotSchema),
 });
 export const workingCutSchema = z.object({
-  scriptId: z.string().min(1),
   lanes: z.array(z.object({ id: z.string().min(1), name: z.string().trim().min(1).max(100), kind: z.enum(['sound', 'overlay', 'text']), muted: z.boolean().optional(), volume: z.number().min(0).max(1).optional() })).optional(),
   scenes: z.array(cutSceneSchema),
   layers: z.array(shotLayerSchema),
-});
+}).strict();
 
 export const workingCutSequenceSchema = z.object({
   version: z.literal(1),
-  originalByScript: z.record(z.string().min(1)),
   cuts: z.record(workingCutSchema),
-});
+}).strict();
 
 export type WorkingCutSequence = z.infer<typeof workingCutSequenceSchema>;
 export type WorkingCut = z.infer<typeof workingCutSchema>;
@@ -30,7 +28,7 @@ export interface WorkingCutIssue {
 }
 
 function isVideoTake(node: VersionNode | undefined): node is VersionNode {
-  return Boolean(node && node.type !== 'take.threejs' && (node.stage === 'footage'));
+  return Boolean(node && (node.stage === 'footage' || node.type === 'source.motion'));
 }
 
 export function validateWorkingCutSequence(project: FilmProject, sequence: WorkingCutSequence): WorkingCutIssue[] {
@@ -41,25 +39,9 @@ export function validateWorkingCutSequence(project: FilmProject, sequence: Worki
     return shape.error.issues.map(issue => ({ message: issue.path.join('.') + ': ' + issue.message }));
   }
 
-  for (const script of Object.values(project.nodes).filter(node => node.stage === 'script')) {
-    if (!sequence.originalByScript[script.id]) issues.push({ nodeId: script.id, message: 'Every Script requires an original Working Cut.' });
-  }
-
-  for (const [scriptId, cutId] of Object.entries(sequence.originalByScript)) {
-    if (sequence.cuts[cutId]?.scriptId !== scriptId) {
-      issues.push({ cutId, nodeId: scriptId, message: 'The original cut must belong to its Script.' });
-    }
-  }
-
   for (const [cutId, cut] of Object.entries(sequence.cuts)) {
     const cutNode = project.nodes[cutId];
-    if (project.nodes[cut.scriptId]?.stage !== 'script' ||
-        cutNode?.type !== 'director.working_cut' || cutNode.parentId !== cut.scriptId) {
-      issues.push({ cutId, message: 'A Working Cut must belong to an existing Script.' });
-    }
-    if (!sequence.originalByScript[cut.scriptId]) {
-      issues.push({ cutId, message: 'The Script must identify an original Working Cut.' });
-    }
+    if (cutNode?.type !== 'editor.video' || cutNode.parentId !== null) issues.push({ cutId, message: 'A Video is an independent assembly node.' });
     const seenScenes = new Set<string>();
     const placementIds = new Set<string>();
     const laneIds = new Set<string>();
@@ -82,8 +64,8 @@ export function validateWorkingCutSequence(project: FilmProject, sequence: Worki
     let duration = 0;
     for (const { sceneId, shots } of cut.scenes) {
       const scene = scenes.get(sceneId);
-      if (!scene || scene.scriptId !== cut.scriptId || seenScenes.has(sceneId)) {
-        issues.push({ cutId, sceneId, message: 'The cut must include each Scene at most once, from its own Script.' });
+      if (!scene || seenScenes.has(sceneId)) {
+        issues.push({ cutId, sceneId, message: 'The cut must include each Scene at most once, from the project.' });
       }
       seenScenes.add(sceneId);
       duration += shots.length ? shots.reduce((sum, shot) => sum + shot.durationSec, 0) : (scene?.targetDurationSec ?? 0);
@@ -98,7 +80,6 @@ export function validateWorkingCutSequence(project: FilmProject, sequence: Worki
         }
         seenShots.add(placement.placementId ?? shotId);
         validateTake(placement, placement.videoTakeId, 'video', context);
-        validateTake(placement, placement.threeDTakeId, '3D', context);
         validateLayers(placement.layers ?? [], placement.durationSec, context);
       }
     }
@@ -107,10 +88,10 @@ export function validateWorkingCutSequence(project: FilmProject, sequence: Worki
 
   return issues;
 
-  function validateTake(placement: SceneShot, takeId: string | undefined, kind: 'video' | '3D', context: WorkingCutIssueContext) {
+  function validateTake(placement: SceneShot, takeId: string | undefined, kind: 'video', context: WorkingCutIssueContext) {
     if (!takeId) return;
     const take = project.nodes[takeId];
-    const compatible = kind === 'video' ? isVideoTake(take) : take?.type === 'take.threejs';
+    const compatible = isVideoTake(take) && !!take?.artifacts.mediaUrl;
     if (!take || !compatible || take.shotId !== placement.shotId || take.sceneId !== context.sceneId) {
       issues.push({ ...context, nodeId: takeId, message: 'Select a ' + kind + ' Take owned by this Shot.' });
       return;
@@ -138,14 +119,7 @@ export function validateWorkingCutSequence(project: FilmProject, sequence: Worki
 type WorkingCutIssueContext = Omit<WorkingCutIssue, 'message' | 'nodeId'>;
 
 export function createWorkingCutVariant(source: WorkingCut, start: 'copy' | 'empty'): WorkingCut {
-  return start === 'copy' ? structuredClone(source) : { scriptId: source.scriptId, lanes: [], scenes: [], layers: [] };
-}
-
-export function initializeOriginalWorkingCut(project: FilmProject, scriptId: string, cutId: string) {
-  const sequence = project.workingCutSequence;
-  if (sequence.originalByScript[scriptId]) return;
-  sequence.originalByScript[scriptId] = cutId;
-  sequence.cuts[cutId] = { scriptId, lanes: [], scenes: [], layers: [] };
+  return start === 'copy' ? structuredClone(source) : { lanes: [], scenes: [], layers: [] };
 }
 
 export function removeDeletedCutReferences(project: FilmProject, nodeId: string) {
@@ -157,13 +131,12 @@ export function removeDeletedCutReferences(project: FilmProject, nodeId: string)
       scene.shots = scene.shots.filter(shot => shot.shotId !== nodeId);
       for (const shot of scene.shots) {
         if (shot.videoTakeId === nodeId) delete shot.videoTakeId;
-        if (shot.threeDTakeId === nodeId) delete shot.threeDTakeId;
         if (shot.layers) shot.layers = shot.layers.filter(layer => layer.nodeId !== nodeId);
       }
     }
   }
   if (project.activeWorkingCutId === nodeId) {
-    project.activeWorkingCutId = project.activeScriptId ? sequence.originalByScript[project.activeScriptId] : undefined;
+    project.activeWorkingCutId = Object.keys(sequence.cuts)[0];
   }
 }
 

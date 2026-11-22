@@ -1,7 +1,9 @@
+import { syncAssemblyUsage } from './assembly.js';
+import { importMotionSource, motionRoot } from './motionSources.js';
 import { variantFamily, variantRoot, variantLabel } from '../domain/variantFamilies.js';
 import { recordProjectHistory, readProjectHistorySnapshot, describeProjectChange, describeProjectChangeDetail } from './projectHistory.js';
-import { initializeOriginalWorkingCut, removeDeletedCutReferences, type WorkingCutSequence } from './workingCutSequence.js';
-import { copyScriptScenes, ensureWorkingCut, placeDirectorNode } from './directorSequence.js';
+import { removeDeletedCutReferences, type WorkingCutSequence } from './workingCutSequence.js';
+import { copyScriptScenes, placeDirectorNode } from './directorSequence.js';
 import { validateProject } from './projectValidation.js';
 import { EventEmitter } from 'node:events';
 export const projectEvents = new EventEmitter();
@@ -39,6 +41,7 @@ export interface ProjectSubjectAnchor {
 export type ProductionStage =
   | 'story'
   | 'scene'
+  | 'motion'
   | 'previs'
   | 'ideation'    // 1. Premise, hooks, angles
   | 'taste'       // 2. STYLE.md, palette, lighting rules
@@ -49,7 +52,7 @@ export type ProductionStage =
   | 'footage'     // 6. Concrete rendered MP4 video takes & audio stems
   | 'voice'       // Sound source
   | 'vfx'         // 7. Alpha channel motion graphics, kinetic text & visual effects (Track V2)
-  | 'assembly';   // Working Cut
+  | 'assembly';   // Video
 
 export interface VersionNode {
   id: string;
@@ -147,7 +150,6 @@ export interface SceneShot {
   durationSec: number;
   trimStartSec: number;
   videoTakeId?: string;
-  threeDTakeId?: string;
   layers?: ShotLayer[];
 }
 
@@ -407,7 +409,7 @@ export class ProjectService {
       fps,
       scenes: finalScenes,
       activeStoryId: initialNodes.node_story_01?.id,
-      schemaVersion: 3, edges: {}, workingCutSequence: { version: 1, originalByScript: {}, cuts: {} },
+      schemaVersion: 3, edges: {}, workingCutSequence: { version: 1, cuts: {} },
       nodes: initialNodes,
       subjectAnchors: [],
       basePresetId,
@@ -435,16 +437,7 @@ export class ProjectService {
         }
       }
     }
-    for (const script of Object.values(project.nodes).filter(n => n.stage === 'script')) {
-      const cut = ensureWorkingCut(project, script);
-      initializeOriginalWorkingCut(project, script.id, cut.id);
-      project.workingCutSequence.cuts[cut.id].scenes = project.scenes.filter(s => s.scriptId === script.id).map(s => ({ sceneId: s.id, shots: [] }));
-      project.activeScriptId ??= script.id;
-    }
-    if (project.activeScriptId) {
-      project.activeWorkingCutId = project.workingCutSequence.originalByScript[project.activeScriptId];
-      project.activeSinkNodeId = project.activeWorkingCutId;
-    }
+    project.activeScriptId ??= Object.values(project.nodes).find(node => node.stage === 'script')?.id;
     project.activePathNodeIds = getActiveLineageNodeIds(project.activeSinkNodeId ?? '', project.nodes, project.edges!);
     validateProject(project);
 
@@ -505,6 +498,7 @@ export class ProjectService {
       if ((existing.revision || 0) !== (project.revision || 0)) {
         throw Object.assign(new Error('This project changed in another session. Reload before saving.'), { statusCode: 409 });
       }
+      syncAssemblyUsage(project);
       const projectV3 = readProjectFormat(project);
 
 
@@ -613,7 +607,7 @@ export class ProjectService {
     }
 
     if (parent.stage === 'ideation') throw Object.assign(new Error('A project has one Idea. Edit the existing Idea.'), { statusCode: 400 });
-    if (parent.type === 'director.working_cut') throw Object.assign(new Error('Create Working Cut variants through the Working Cut flow.'), { statusCode: 400 });
+    if (parent.type === 'editor.video') throw Object.assign(new Error('Create Video variants through the Video flow.'), { statusCode: 400 });
     const family = variantFamily(project.nodes, parent.id);
     let index = family.length;
     while (family.some(n => n.variantLabel === variantLabel(index))) index++;
@@ -648,6 +642,9 @@ export class ProjectService {
       },
     };
 
+    if (parent.type === 'source.motion' && parent.artifacts.metadata?.motionSourceRoot) {
+      newNode.artifacts.metadata!.motionSourceRoot = await importMotionSource(project, motionRoot(project, parent), parent.artifacts.metadata!.motion);
+    }
     if (parent.type === 'direction.mood' || parent.type === 'direction.look') {
       newNode.artifacts = structuredClone(parent.artifacts);
       newNode.artifacts.metadata = { ...newNode.artifacts.metadata, projectDefault: false };
@@ -667,11 +664,8 @@ export class ProjectService {
       if(output && input && output.type===input.type){const id=`edge_${nanoid(8)}`;project.edges[id]={...edge,id,targetNodeId:newNodeId};}
     }
     if (parent.stage === 'script') {
-      if (scriptStart === 'full') copyScriptScenes(project, parent, newNode);
-      else {
-        const cut = ensureWorkingCut(project, newNode);
-        initializeOriginalWorkingCut(project, newNode.id, cut.id);
-      }
+      if (scriptStart === 'full') await copyScriptScenes(project, parent, newNode);
+
     }
     await this.saveProject(project);
 
@@ -696,12 +690,6 @@ export class ProjectService {
       throw Object.assign(new Error('Remove the scenes in this branch before deleting its script.'), { statusCode: 409 });
     }
     const sequence = project.workingCutSequence;
-    if (Object.values(sequence.originalByScript).includes(nodeId)) {
-      throw Object.assign(new Error('The original Working Cut is required by its Script.'), { statusCode: 409 });
-    }
-    if (target.stage === 'script' && Object.values(sequence.cuts).some(cut => cut.scriptId === nodeId)) {
-      throw Object.assign(new Error('Remove the Script’s variants and use the branch deletion action.'), { statusCode: 409 });
-    }
     if (project.activeScriptId === nodeId) project.activeScriptId = undefined;
     removeDeletedCutReferences(project, nodeId);
 

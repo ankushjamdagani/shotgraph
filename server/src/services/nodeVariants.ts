@@ -5,11 +5,9 @@ import {
   variantRoot,
 } from '../domain/variantFamilies.js';
 import {
-  ensureWorkingCut,
   captureShotDirection,
   markDirectionChanges,
 } from './directorSequence.js';
-import { initializeOriginalWorkingCut } from './workingCutSequence.js';
 
 function fail(message: string): never {
   throw Object.assign(new Error(message), { statusCode: 400 });
@@ -20,11 +18,6 @@ export function rememberVariantContext(project: FilmProject) {
     project.variantChoices[project.activeStoryId] ??= {};
     project.variantChoices[project.activeStoryId].script =
       project.activeScriptId;
-  }
-  if (project.activeScriptId && project.activeWorkingCutId) {
-    project.variantChoices[project.activeScriptId] ??= {};
-    project.variantChoices[project.activeScriptId].workingCut =
-      project.activeWorkingCutId;
   }
 }
 export function activateNodeVariant(
@@ -40,8 +33,7 @@ export function activateNodeVariant(
   const family = variantFamily(project.nodes, nodeId);
   const ids = new Set(family.map((n) => n.id));
   const cutId =
-    project.activeWorkingCutId ??
-    project.workingCutSequence.originalByScript[project.activeScriptId ?? ''];
+    project.activeWorkingCutId;
   const cut = project.workingCutSequence.cuts[cutId ?? ''];
   const scope =
     options.consumerId ?? cutId ?? project.activeScriptId ?? 'project';
@@ -57,11 +49,6 @@ export function activateNodeVariant(
       scripts.find((n) => n.id === project.variantChoices?.[node.id]?.script) ??
       scripts[0];
     project.activeScriptId = selected?.id;
-    project.activeWorkingCutId = selected
-      ? (project.variantChoices?.[selected.id]?.workingCut ??
-        project.workingCutSequence.originalByScript[selected.id])
-      : undefined;
-    project.activeSinkNodeId = project.activeWorkingCutId;
   } else if (node.stage === 'script') {
     project.activeScriptId = node.id;
     if (project.nodes[node.parentId ?? '']?.stage === 'story')
@@ -70,17 +57,7 @@ export function activateNodeVariant(
       project.variantChoices[node.parentId] ??= {};
       project.variantChoices[node.parentId].script = node.id;
     }
-    const original = ensureWorkingCut(project, node).id;
-    initializeOriginalWorkingCut(project, node.id, original);
-    project.activeWorkingCutId =
-      project.variantChoices[node.id]?.workingCut ??
-      project.workingCutSequence.originalByScript[node.id];
-    project.activeSinkNodeId = project.activeWorkingCutId;
   } else if (project.workingCutSequence.cuts[nodeId]) {
-    const next = project.workingCutSequence.cuts[nodeId];
-    project.activeScriptId = next.scriptId;
-    const script = project.nodes[next.scriptId];
-    if (script?.parentId) project.activeStoryId = script.parentId;
     project.activeWorkingCutId = nodeId;
     project.activeSinkNodeId = nodeId;
   } else if (node.stage === 'scene') {
@@ -142,7 +119,7 @@ export function activateNodeVariant(
       placementId,
       ...(layers ? { layers } : {}),
     });
-  } else if (node.stage === 'footage') {
+  } else if ((node.stage === 'footage' || node.type === 'source.motion')) {
     const placements = (cut?.scenes ?? [])
       .flatMap((s) => s.shots ?? [])
       .filter(
@@ -159,8 +136,7 @@ export function activateNodeVariant(
         'Choose the shot placement in the timeline before selecting this take.',
       );
     const placement = placements[0];
-    if (node.type === 'take.threejs') placement.threeDTakeId = node.id;
-    else placement.videoTakeId = node.id;
+    placement.videoTakeId = node.id;
     const duration = Number(node.artifacts.metadata?.durationSec);
     if (duration > 0) {
       placement.trimStartSec = Math.min(
