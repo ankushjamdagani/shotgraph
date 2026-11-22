@@ -1,5 +1,5 @@
 import { apiJson } from '../../../services/api';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ChevronDown, Plus, Slash } from 'lucide-react';
 import type { ModelEngine, VersionNode } from '../../../types';
 import { IconButton } from '../../ui/button';
@@ -14,16 +14,24 @@ export function GraphNodeAdd({ options, onAdd }: {
   options: readonly { stage: string; label: string }[];
   onAdd: (stage: string) => void;
 }) {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
   const single = options.length === 1 ? options[0] : undefined;
   const label = single?.label ?? 'Add child node';
   return <span className="nodrag nopan absolute inset-0 grid place-items-center" onClick={event => event.stopPropagation()}>
     {single ? <Tooltip label={label}>
       <IconButton size="icon-sm" className="!size-5 !min-h-0 !min-w-0 !rounded-full border border-subtle bg-card !p-0" label={label} onClick={() => onAdd(single.stage)}><Plus /></IconButton>
-    </Tooltip> : <DropdownMenu>
-      <Tooltip label={label}><DropdownMenuTrigger asChild>
-        <IconButton size="icon-sm" className="!size-5 !min-h-0 !min-w-0 !rounded-full border border-subtle bg-card !p-0" label={label}><Plus /></IconButton>
-      </DropdownMenuTrigger></Tooltip>
-      <DropdownMenuContent side="right" align="start" onClick={event => event.stopPropagation()}>
+    </Tooltip> : <DropdownMenu open={open} onOpenChange={setOpen}>
+      <Tooltip label={label}><DropdownMenuTrigger asChild><span className="contents" tabIndex={-1}>
+        <IconButton size="icon-sm" className="!size-5 !min-h-0 !min-w-0 !rounded-full border border-subtle bg-card !p-0" ref={trigger} label={label} aria-haspopup="menu" aria-expanded={open}
+          onPointerDown={event => {
+            // Keep the pointer gesture on the growth handle. Opening the
+            // dropdown on pointer-down would cancel React Flow’s mouse drag.
+            event.stopPropagation();
+          }}
+          onClick={() => setOpen(value => !value)}><Plus /></IconButton>
+      </span></DropdownMenuTrigger></Tooltip>
+      <DropdownMenuContent side="right" align="start" onCloseAutoFocus={event => { event.preventDefault(); trigger.current?.focus(); }} onClick={event => event.stopPropagation()}>
         {options.map(option => <DropdownMenuItem key={option.stage} onSelect={() => onAdd(option.stage)}>{option.label}</DropdownMenuItem>)}
       </DropdownMenuContent>
     </DropdownMenu>}
