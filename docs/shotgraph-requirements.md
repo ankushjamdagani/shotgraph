@@ -1,10 +1,10 @@
 # Shotgraph product requirements
 
-**Draft for review · 19 November 2026**
+**Draft for review · Updated 20 November 2026**
 
 Shotgraph is a local-first visual studio for developing and producing AI-assisted videos. Start with an idea, a script, references or an empty project. Develop the story, write a script, plan scenes, storyboards, and shots, test in a rough preview before actual generation (threejs or blender), and generate or import the material you want to use. Keep alternatives visible as branches throughout the work. Assemble a cut for DaVinci Resolve, or produce a different deliverable such as a Three.js scene, motion graphic, animation, or Blender scene.
 
-The largest mismatch is in the studio after project creation. The current implementation has graph editing, previews, and a Resolve-oriented export path, but it still treats storyboard as a shot alias, selects footage primarily at scene level, and gives video assembly a more complete path than the other intended outputs. The approved Projects and New Project screens can serve as the design baseline while the studio workflow is reviewed.
+The approved Projects and New Project screens provide the design baseline. The [director graph behavior review](graph-action-parity.md) records the current editor, the agreed changes, and the checks required before adopting them on the project page.
 
 ## 1. The intended workflow
 
@@ -12,9 +12,11 @@ The largest mismatch is in the studio after project creation. The current implem
 2. **Develop the script.** Expand the story into a versioned script with action, dialogue or narration, and beats. Use those beats to develop scenes. Allow manual edits and scene creation. Show an empty canvas for an empty project and an idea node for a guided project. Show the timeline when scenes exist.
 3. **Plan the visual sequence.** Use an optional storyboard to work out visual beats before shot planning. Define one or more shots per scene with framing, camera movement, duration, and asset references. A creator who already knows the shots can go straight to planning them.
 4. **Test and produce.** Optionally make a low-poly Three.js previs or animatic to check camera work, staging, and timing before spending time on final production. Generate assets and takes where the selected tool supports it, or copy a context-rich prompt and bring the result back. Recordings and existing footage are equally valid material.
-5. **Review and deliver.** Choose which versions make the active output. For a video, arrange the chosen takes, dialogue, and overlays, review timing, then hand off the cut and media to Resolve. For another output, choose its own endpoint and handoff. Every route should make the next action and the inputs it depends on apparent.
+5. **Review and deliver.** The timeline shows the active Working Cut of the selected Script, including ordered Scenes, Shot placements, selected Takes and trims, and timed layers. Video and editable 3D delivery use the same editorial sequence and check coverage separately.
 
-This is an example of a video path. A graphic or editable 3D scene can use a shorter or different graph. Branching remains available inside the project even though guided creation selects one story.
+The creative workflow is shared across delivery formats. Guided creation selects an initial Story and carries its alternatives onto the canvas as separate Story nodes under the Idea.
+
+Scenes own Shots, and Shots own Takes. Each Working Cut belongs to one Script and has visible membership links to its included Scenes. Cut variants share the creative nodes and source media while keeping scene order, shot placements, take selections, trims, and cut-wide layers independent. The Scene editor and Shot take picker write placements for the active cut. A changed creative input can mark a Take and its affected placements out of date across cuts. Selecting a different Take changes only the active cut.
 
 ## 2. Requirements and acceptance criteria
 
@@ -80,9 +82,9 @@ This is an example of a video path. A graphic or editable 3D scene can use a sho
 
 ## 4. Decisions for review
 
-1. **First workflow to validate.** Proposed walkthrough: two scenes, one with two shots, one storyboard, a camera previs, an alternative take, shared subject anchors, and a Resolve import. Which non-video output should the same test project deliver first?
+1. **First workflow to validate.** Use two Script drafts and two cuts of one draft, with multiple Scenes and Shots, alternate Takes, storyboard and previs, and shared assets. Exercise both Resolve video and editable Three.js delivery.
 2. **Where a branch starts.** Setup selects one story. Can the creator later add a second independent idea root as well as branch the selected story, or should all creative versions share the first idea root?
-3. **Style inheritance.** Proposed model is reusable preset → project baseline → branch override → local shot or asset override. Confirm which controls belong to Mood, Look, and project settings, and whether «taste» is internal terminology or a user-facing editor.
+3. **Style inheritance.** Mood and Visual Look are separate node types. Each node selects one option. A Script can reference one node of each type or inherit the project default. Several Scripts can reference the same node. Put visual preset controls such as palette, lighting and grain in the Visual Look HUD.
 4. **Storyboard and previs.** Confirm the minimum editable storyboard contents and whether the first previs needs geometry and camera playback, an exportable animatic, or both. Confirm the permitted direct paths for raw footage, motion graphics, and 3D work.
 5. **Provider and output depth.** Confirm which engines must work in the first review and which media types need native generation. Confirm what constitutes a finished Three.js, Blender, motion graphics, or animation output and which specialist integrations are needed to achieve it.
 6. **Operating scope.** Confirm whether desktop authoring with mobile review is sufficient. Local folder ownership and no mandatory API keys are established. Hosted authoring, PWA offline behavior, production migration, and exact concurrency limits need separate decisions. The Codex revamp chat explicitly waived backward compatibility for that revamp.
