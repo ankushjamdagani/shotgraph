@@ -17,8 +17,8 @@ export const graphNodeTypes = {
   motion: { label: 'Motion', width: 206, icon: Box },
   take: { label: 'Take', width: 174, icon: Film },
   asset: { label: 'Asset', width: 206, icon: Image },
-  mood: { label: 'Mood', width: 184, icon: AudioLines },
-  look: { label: 'Visual Look', width: 206, icon: Palette },
+  mood: { label: 'Mood', width: 248, icon: AudioLines },
+  look: { label: 'Visual Look', width: 248, icon: Palette },
   sound: { label: 'Sound', width: 176, icon: Volume2 },
   effect: { label: 'Effect', width: 184, icon: Layers },
   workingCut: { label: 'Video', width: 232, icon: Scissors },
@@ -56,20 +56,20 @@ export function GraphNodeCard({
       } : undefined}
       style={{ width: width ?? defaultWidth }}
       className={cn(
-        'group relative rounded-lg border border-control bg-card text-text-primary',
+        'group relative rounded-xl border border-subtle bg-card text-text-primary',
         selected && 'border-focus ring-1 ring-focus',
         onSelect && 'cursor-pointer',
         className,
       )}
     >
-      <header className="flex items-center justify-between gap-1 px-2 pt-1">
+      <header className="flex items-center justify-between gap-1 px-3 pt-2">
         <span className="flex min-w-0 items-center gap-1.5 text-xs text-text-muted">
           <Icon aria-hidden="true" className="size-3.5 shrink-0" />
           {label}
         </span>
         <GraphNodeHeaderActions onEdit={onEdit} />
       </header>
-      <div className="px-2.5 pb-2 pt-1">
+      <div className="px-3 pb-3 pt-2">
         <div className="flex items-baseline justify-between gap-1.5">
           {onSelect ? (
             <button type="button" aria-pressed={selected ?? false} onClick={onSelect} className="min-w-0 truncate rounded-sm text-left text-sm font-semibold focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus" title={title}>{title}</button>

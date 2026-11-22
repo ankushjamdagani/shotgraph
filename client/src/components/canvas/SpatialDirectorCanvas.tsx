@@ -994,6 +994,15 @@ function SpatialDirectorCanvasInner({
               onChangeWorkflow: ['shot', 'assets'].includes(node.stage)
                 ? (comfyWorkflowId: string) => configureNode(node.id, { comfyWorkflowId }) : undefined,
               projectId: project.id,
+              onChooseDirection: async (selected: string) => {
+                const current = projectRef.current;
+                const result = await apiJson<{ project: FilmProject }>(`/api/projects/${current.id}/direction/${node.id}`, {
+                  method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ revision: projectRevision(current.id) || current.revision || 0, selected, notes: current.nodes[node.id]?.direction?.notes ?? '' }),
+                });
+                projectRef.current = result.project;
+                onUpdateProject(result.project);
+              },
               isActiveCut,
               isSelected: selectedNodeId === node.id || edgeInfo?.sourceId === node.id || edgeInfo?.targetId === node.id,
               isHudOpen: activeHudId === node.id,

@@ -1,3 +1,4 @@
+import { DirectionNodeChoices } from '../canvas/graph/DirectionNodeChoices';
 import { GraphNodeModel, GraphNodeWorkflow, graphColor } from '../canvas/graph/GraphNodeControls';
 import { GraphNodeHeaderActions } from '../canvas/graph/GraphNodeHeaderActions';
 import { graphChildren } from '../canvas/graph/graphCreation';
@@ -37,6 +38,7 @@ interface CustomVersionNodeProps {
     onChangeWorkflow?: (id: string) => Promise<void>;
     onChangeEngine?: (engine: ModelEngine) => Promise<void>;
     projectId: string;
+    onChooseDirection?: (title: string) => Promise<void>;
     isActiveCut: boolean;
     isSelected: boolean;
     isHudOpen?: boolean;
@@ -205,7 +207,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({ data }) 
           onMediaDrop(node.id, e.dataTransfer.files[0]);
         }
       }}
-      className={`group ${isSelected ? 'graph-card-selected' : ''} relative rounded bg-surface transition-all duration-150 cursor-grab active:cursor-grabbing border ${
+      className={`group ${isSelected ? 'graph-card-selected' : ''} relative overflow-visible rounded-xl bg-surface transition-colors duration-150 cursor-grab active:cursor-grabbing border ${
         isDimmed ? 'opacity-65 hover:opacity-100' : 'opacity-100'
       } ${getNodeBorderState()} ${
         isDragOver ? 'ring-2 ring-emerald-400/80 bg-emerald-950/20' : ''
@@ -237,7 +239,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({ data }) 
       )}
 
       {/* DISCIPLINED GRAPHITE STAGE HEADER */}
-      <div className="px-3 py-1.5 bg-card border-b border-subtle flex items-center justify-between">
+      <div className="px-3 py-2 rounded-t-xl border-b border-subtle flex items-center justify-between">
         <div className="flex items-center gap-1.5 min-w-0">
           {stage.icon}
           <span className="text-[11px] font-medium text-text-muted truncate">
@@ -318,7 +320,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({ data }) 
             </div>
           ) : (
             <div className="flex items-baseline justify-between gap-1.5">
-              <div className="flex min-w-0 items-center gap-1.5 text-[13px] font-semibold text-text-primary">
+              <div className="flex min-w-0 items-center gap-1.5 text-sm font-semibold tracking-tight text-text-primary">
                 <span className="truncate">{node.title}</span>
               </div>
               {sceneCode && (
@@ -340,6 +342,9 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({ data }) 
           </div>
         </div>
 
+        {(node.type === 'direction.mood' || node.type === 'direction.look') &&
+          <DirectionNodeChoices kind={node.type === 'direction.mood' ? 'mood' : 'look'}
+            options={node.artifacts.metadata?.options ?? []} selected={node.artifacts.metadata?.selected} onChoose={data.onChooseDirection} />}
         {/* BESPOKE CONTENT BASED ON STAGE */}
         {/* 1. Asset Anchor: Precision Studio Portrait Monitor */}
         {node.stage === 'assets' && (
@@ -425,7 +430,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({ data }) 
         )}
 
         {/* Fallback Text excerpt for Ideation/Taste/VFX */}
-        {['ideation', 'taste', 'vfx', 'assembly', 'render'].includes(node.stage) && (
+        {['ideation', 'taste', 'vfx', 'assembly', 'render'].includes(node.stage) && !node.type?.startsWith('direction.') && (
           <div className="bg-card rounded-lg p-2.5 border border-subtle text-[10px] text-text-primary line-clamp-2 leading-relaxed">
             {node.artifacts?.textContent || node.prompt || 'Awaiting generation prompt...'}
           </div>

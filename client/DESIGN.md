@@ -157,3 +157,9 @@ Create variant keeps the existing selection. Choose variant or Use this variant 
 Video retains the preview and timeline docks for clip assembly, mixing and delivery. Motion opens a whole-composition inspector beside the stable graph: isolated preview, transport, timing and runtime settings, source files and inherited planning. It has no native object/keyframe manager. Remotion and web/Three.js scenes remain complete source projects. Rendered output stays on the same Motion node and feeds Video directly.
 
 Variants share the existing wording and behavior: creation keeps selection, choosing one is explicit. Settings and source edits use the save coordinator; preview transport is local state. Errors and job progress remain inline, cancellation preserves previous output, and stale renders remain available for review.
+
+## Graph browsing and creation recovery
+
+Graph nodes use a 12px silhouette, quiet type headers, and readable titles. Mood and Visual Look nodes expose a horizontal, snapping image carousel inside the node. Browsing is local; clicking an image explicitly saves that choice. Previous/next controls remain keyboard accessible. The minimap keeps its canvas drag behavior and adds a top-left resize handle with arrow-key resizing.
+
+The Story step owns engine verification and generation loading. Reloading an unfinished draft reattaches with the same draft identity and inputs, recovering shared in-flight work or the server's persisted successful result. Failed recovery offers Retry story directions; an empty deck never displays a zero-of-zero counter. Operational failures use Sonner toasts; recovery actions remain in context.

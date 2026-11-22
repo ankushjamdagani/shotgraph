@@ -33,6 +33,18 @@ test.describe('Spatial Director Canvas & Composable DAG', () => {
     await page.mouse.up();
     await expect.poll(async () => (await minimap.boundingBox())!.x).toBeLessThan(mapBounds.x - 50);
 
+    const resizeHandle = page.getByRole('button', {name:'Resize minimap'});
+    await resizeHandle.focus();
+    const originalWidth = (await minimap.boundingBox())!.width;
+    await resizeHandle.press('ArrowLeft');
+    await expect.poll(async () => (await minimap.boundingBox())!.width).toBe(originalWidth + 20);
+    const handle = (await resizeHandle.boundingBox())!;
+    await page.mouse.move(handle.x + 10, handle.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(handle.x - 50, handle.y - 30, {steps:6});
+    await page.mouse.up();
+    await expect.poll(async () => (await minimap.boundingBox())!.width).toBeGreaterThan(originalWidth + 60);
+
     // 5. Assert Bottom Playback Dock exists with SMPTE timecode
     const dockTimecode = page.locator('text=/00:00:00/').first();
     await expect(dockTimecode).toBeVisible();
@@ -206,4 +218,42 @@ test('creates a Script from the Story edge, configures its engine and drags the 
   } finally {
     await request.delete(base);
   }
+});
+
+test('direction nodes show inline visual options and save their selection', async ({page,project,request}, testInfo) => {
+  const created = await request.post(`/api/projects/${project.id}/nodes`, {data:{stage:'taste',type:'direction.mood',title:'Emotional direction',position:{x:120,y:750}}});
+  expect(created.ok()).toBeTruthy();
+  const data = await created.json();
+  const node = Object.values(data.project.nodes).find((n:any) => n.type === 'direction.mood') as any;
+  await page.goto(`/?projectId=${project.id}`);
+  await page.getByRole('button',{name:'Reset zoom to 100%'}).click();
+  const card = page.locator(`.react-flow__node[data-id="${node.id}"]`);
+  await expect(card.getByLabel('Mood options')).toBeVisible();
+  await card.getByRole('button',{name:'Next option',exact:true}).click();
+  const choice = card.getByRole('button',{name:`Choose ${node.artifacts.metadata.options[1].title}`,exact:true});
+  await choice.click();
+  await expect(choice).toHaveAttribute('aria-pressed','true');
+  await expect.poll(async () => (await (await request.get(`/api/projects/${project.id}`)).json()).nodes[node.id].artifacts.metadata.selected).toBe(node.artifacts.metadata.options[1].title);
+  await card.screenshot({path:testInfo.outputPath('nodes-dark.png')});
+  await page.evaluate(() => localStorage.setItem('studio_theme','paper-ink'));
+  await page.reload();
+  await expect(page.locator(`.react-flow__node[data-id="${node.id}"]`).getByLabel('Mood options')).toBeVisible();
+  await expect.poll(() => page.locator(`.react-flow__node[data-id="${node.id}"]`).getByLabel('Mood options').evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+  await page.getByRole('button', {name:'Find node',exact:true}).click();
+  const search = page.getByRole('textbox', {name:'Find node'});
+  await search.fill('Emotional direction');
+  await search.press('Enter');
+  // Let the authored 320ms focus animation finish before the visual capture.
+  await page.waitForTimeout(400);
+  await page.locator(`.react-flow__node[data-id="${node.id}"]`).screenshot({path:testInfo.outputPath('nodes-light.png')});
+});
+
+test('unreadable project errors appear in a toast without replacing the project list', async ({page,project}) => {
+  await page.route(`**/api/projects/${project.id}`, route => route.fulfill({status:422,json:{error:'Project could not be read. Original files were preserved.'}}));
+  await page.goto('/');
+  const entry = page.locator(`#project-card-${project.id}`).getByRole('button',{name:`Open ${project.name}`,exact:true});
+  await entry.click();
+  await expect(page.locator('[data-sonner-toast][data-type=error]')).toContainText('Project could not be read');
+  await expect(page.getByRole('alert').filter({hasText:'Project could not be read'})).toHaveCount(0);
+  await expect(entry).toBeVisible();
 });
