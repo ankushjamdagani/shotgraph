@@ -1,4 +1,5 @@
-import { copyScriptScenes, placeDirectorNode } from './directorSequence.js';
+import { initializeOriginalWorkingCut, removeDeletedCutReferences, type WorkingCutSequence } from './workingCutSequence.js';
+import { copyScriptScenes, ensureWorkingCut, placeDirectorNode } from './directorSequence.js';
 import { validateProject } from './projectValidation.js';
 import { EventEmitter } from 'node:events';
 export const projectEvents = new EventEmitter();
@@ -70,8 +71,9 @@ export interface VersionNode {
   stage: ProductionStage;
   stageOrder?: number; // 1 to 8 for horizontal layout
   title: string;
-  modelEngine: 'antigravity-cli' | 'claude-cli' | 'ollama' | 'hyperframes' | 'external' | 'chatgpt';
+  modelEngine: 'antigravity-cli' | 'codex-cli' | 'claude-cli' | 'ollama' | 'hyperframes' | 'external' | 'chatgpt';
   modelName?: string;
+  comfyWorkflowId?: string;
   prompt: string;
   boundSubjectAnchorIds?: string[];
   position?: { x: number; y: number }; // 2D freeform spatial coordinates
@@ -154,7 +156,10 @@ export interface FilmProject {
   aspectRatio: '9:16' | '16:9' | '1:1' | '2.39:1';
   fps: number;
   scenes: ProductionScene[];
+  activeStoryId?: string;
   activeScriptId?: string;
+  activeWorkingCutId?: string;
+  workingCutSequence?: WorkingCutSequence;
   activeCut: Record<string, string>; // sceneId -> versionNodeId
   nodes: Record<string, VersionNode>;
   subjectAnchors?: ProjectSubjectAnchor[];
@@ -187,7 +192,7 @@ export interface GenesisBranchConfig {
   beats?: Array<{ label: string; text: string }>;
 }
 
-export type ModelEngineType = 'antigravity-cli' | 'claude-cli' | 'ollama' | 'hyperframes' | 'external' | 'chatgpt';
+export type ModelEngineType = 'antigravity-cli' | 'codex-cli' | 'claude-cli' | 'ollama' | 'hyperframes' | 'external' | 'chatgpt';
 
 export interface GenesisProjectConfig {
   mood?: string;
@@ -197,6 +202,8 @@ export interface GenesisProjectConfig {
   branches?: GenesisBranchConfig[];
   referenceUrls?: string[];
   customSpecs?: string;
+  moodOptions?: Array<{ title: string; description: string }>;
+  lookOptions?: Array<{ title: string; description: string }>;
 }
 
 export interface ProjectInitOptions {
@@ -318,19 +325,40 @@ export class ProjectService {
       const engine = genConfig.modelEngine ?? 'antigravity-cli';
       const metadata = { createdAt: new Date().toISOString(), status: 'ready' as const };
       const brief = options.ideaPrompt?.trim() || story.summary || story.title;
-      const narrative = story.story || story.summary || story.title;
       initialNodes.node_idea_01 = {
         id: 'node_idea_01', parentId: null, stage: 'ideation', title: name,
         versionLabel: 'v1.0', modelEngine: engine, prompt: brief,
         position: { x: 120, y: 120 }, artifacts: { textContent: brief }, metadata,
       };
-      initialNodes.node_story_01 = {
-        id: 'node_story_01', parentId: 'node_idea_01', stage: 'story', title: story.title,
-        versionLabel: 'v1.0', modelEngine: engine, prompt: narrative,
-        position: { x: 520, y: 120 },
-        artifacts: { textContent: narrative, metadata: { genesisConfig: genConfig, aesthetic: story.aesthetic, mood: genConfig.mood } },
-        metadata: { ...metadata },
-      };
+      genConfig.branches!.forEach((branch, index) => {
+        const id = 'node_story_' + String(index + 1).padStart(2, '0');
+        const narrative = branch.story || branch.summary || branch.title;
+        initialNodes[id] = {
+          id, parentId: 'node_idea_01', stage: 'story', title: branch.title,
+          versionLabel: 'v1.0', modelEngine: engine, prompt: narrative,
+          position: { x: 520, y: 120 + index * 220 },
+          artifacts: { textContent: narrative, metadata: {
+            genesisConfig: { ...genConfig, branches: [branch] }, aesthetic: branch.aesthetic, mood: genConfig.mood,
+          } },
+          metadata: { ...metadata },
+        };
+      });
+      const directions = [
+        { kind: 'mood', title: 'Mood', selected: genConfig.customMood || genConfig.mood, options: genConfig.moodOptions },
+        { kind: 'look', title: 'Visual Look', selected: story.customLook || story.aesthetic, options: genConfig.lookOptions },
+      ];
+      for (const [index, direction] of directions.entries()) {
+        if (!direction.selected) continue;
+        const id = 'node_direction_' + direction.kind;
+        const options = direction.options ?? [];
+        initialNodes[id] = {
+          id, parentId: null, type: 'direction.' + direction.kind, stage: 'taste', title: direction.title,
+          versionLabel: 'v1.0', modelEngine: 'external', prompt: '', position: { x: 120, y: 390 + index * 180 },
+          artifacts: { metadata: { selected: direction.selected, projectDefault: true,
+            options: options.some(option => option.title === direction.selected) ? options : [{ title: direction.selected, description: '' }, ...options] } },
+          metadata: { ...metadata },
+        };
+      }
     } else {
       const ideaPrompt =
         options?.ideaPrompt?.trim() ||
@@ -546,6 +574,7 @@ export class ProjectService {
       aspectRatio,
       fps,
       scenes: finalScenes,
+      activeStoryId: initialNodes.node_story_01?.id,
       activeCut,
       nodes: initialNodes,
       subjectAnchors: [],
@@ -606,7 +635,7 @@ export class ProjectService {
   /**
    * Persists project state to disk.
    */
-  static async saveProject(project: FilmProject): Promise<void> {
+  static async saveProject(project: FilmProject, afterPersist?: () => Promise<void>): Promise<void> {
     await serialized(project.projectRoot, async () => {
       const projectJsonPath = path.join(project.projectRoot, '.studio', 'project.json');
       const existing = JSON.parse(await fs.readFile(projectJsonPath, 'utf8'));
@@ -620,6 +649,7 @@ export class ProjectService {
       await atomicWrite(projectJsonPath, JSON.stringify(projectV3, null, 2));
       Object.assign(project, projectV3);
       projectEvents.emit('saved', structuredClone(projectV3));
+      if (afterPersist) await afterPersist();
       if (project.styleMarkdown) await atomicWrite(path.join(project.projectRoot, 'STYLE.md'), project.styleMarkdown);
       await ProjectRegistry.registerProject(project.projectRoot, project, {
         basePresetId: project.basePresetId, styleOverrides: project.styleOverrides,
@@ -675,7 +705,9 @@ export class ProjectService {
     parentNodeId: string,
     versionLabel: string,
     prompt: string,
-    modelEngine?: VersionNode['modelEngine']
+    modelEngine?: VersionNode['modelEngine'],
+    scriptStart: 'full' | 'script' = 'full',
+    duplicate = false
   ): Promise<VersionNode> {
     const parent = project.nodes[parentNodeId];
     if (!parent) {
@@ -687,8 +719,8 @@ export class ProjectService {
     const newNode: VersionNode = {
       ...parent,
       id: newNodeId,
-      parentId: parentNodeId,
-      versionOfId: parentNodeId,
+      parentId: duplicate || project.activeStoryId || project.workingCutSequence ? parent.parentId : parentNodeId,
+      versionOfId: duplicate ? undefined : parentNodeId,
       position: placeDirectorNode(project, parent.stage, parent.position),
       sceneId: parent.sceneId,
       shotId: parent.shotId,
@@ -696,7 +728,7 @@ export class ProjectService {
       versionLabel,
       stage: parent.stage,
       stageOrder: parent.stageOrder,
-      title: `${parent.title} (${versionLabel})`,
+      title: duplicate ? parent.title + ' copy' : `${parent.title} (${versionLabel})`,
       modelEngine: modelEngine || parent.modelEngine,
       prompt,
       boundSubjectAnchorIds: parent.boundSubjectAnchorIds ? [...parent.boundSubjectAnchorIds] : undefined,
@@ -710,6 +742,17 @@ export class ProjectService {
       },
     };
 
+    if (parent.type === 'direction.mood' || parent.type === 'direction.look') {
+      newNode.artifacts = structuredClone(parent.artifacts);
+      newNode.artifacts.metadata = { ...newNode.artifacts.metadata, projectDefault: false };
+    }
+    if (parent.stage === 'scene' && parent.sceneId && (project.activeStoryId || project.workingCutSequence)) {
+      const scene = project.scenes.find(item => item.id === parent.sceneId);
+      if (scene) {
+        newNode.sceneId = 'scene_' + nanoid(8);
+        project.scenes.push({ ...scene, id: newNode.sceneId, name: newNode.title, order: project.scenes.length + 1, shots: [] });
+      }
+    }
     project.nodes[newNodeId] = newNode;
     // A version alternative inherits the parent's upstream dependencies, not a cyclic peer link.
     if(project.edges) for(const edge of Object.values(project.edges).filter(edge=>edge.targetNodeId===parentNodeId)) {
@@ -717,7 +760,13 @@ export class ProjectService {
       const input=newNode.inputPorts?.[edge.targetPortId];
       if(output && input && output.type===input.type){const id=`edge_${nanoid(8)}`;project.edges[id]={...edge,id,targetNodeId:newNodeId};}
     }
-    if (parent.stage === 'script') copyScriptScenes(project, parent, newNode);
+    if (parent.stage === 'script') {
+      if (scriptStart === 'full') copyScriptScenes(project, parent, newNode);
+      else {
+        const cut = ensureWorkingCut(project, newNode);
+        initializeOriginalWorkingCut(project, newNode.id, cut.id);
+      }
+    }
     await this.saveProject(project);
 
     return newNode;
@@ -756,7 +805,15 @@ export class ProjectService {
     if (target.stage === 'script' && project.scenes.some((scene) => scene.scriptId === nodeId)) {
       throw Object.assign(new Error('Remove the scenes in this branch before deleting its script.'), { statusCode: 409 });
     }
+    const sequence = project.workingCutSequence;
+    if (sequence && Object.values(sequence.originalByScript).includes(nodeId)) {
+      throw Object.assign(new Error('The original Working Cut is required by its Script.'), { statusCode: 409 });
+    }
+    if (sequence && target.stage === 'script' && Object.values(sequence.cuts).some(cut => cut.scriptId === nodeId)) {
+      throw Object.assign(new Error('Remove the Script’s variants and use the branch deletion action.'), { statusCode: 409 });
+    }
     if (project.activeScriptId === nodeId) project.activeScriptId = undefined;
+    removeDeletedCutReferences(project, nodeId);
     for (const scene of project.scenes) {
       scene.shots = scene.shots?.filter((shot) => shot.shotId !== nodeId).map((shot) => ({
         ...shot,

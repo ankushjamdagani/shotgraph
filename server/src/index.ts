@@ -1,9 +1,12 @@
+import { previsLayoutSchema } from './services/previsLayout.js';
+import { applyGraphDeletion, previewGraphDeletion, trashGraphDeletionMedia } from './services/graphDeletion.js';
+import { createWorkingCutVariant, initializeOriginalWorkingCut, previewWorkingCutMigration, workingCutSchema } from './services/workingCutSequence.js';
 import { managedComfyStatus, runManagedComfy, shutdownManagedComfy, stopManagedComfy } from './services/managedComfy.js';
 import { connectComfyProvider, getAIProviders } from './services/aiProviders.js';
 import { HyperFramesRunner } from './runners/hyperframesRunner.js';
-import { getMediaJob, latestMediaJob, listWorkflows, saveWorkflow, startMediaJob, workflowSchema } from './services/comfyWorkflows.js';
+import { getMediaJob, mediaGenerationPlan, inspectMediaJob, listMediaJobs, requestJobCancellation, latestMediaJob, listWorkflows, saveWorkflow, startMediaJob, workflowSchema } from './services/comfyWorkflows.js';
 import { exportThreeSequence, threeTakeSchema } from './services/threeDelivery.js';
-import { activeWorkingCut, effectiveDirection, placeDirectorNode, ensureWorkingCut, productionSceneSchema, resolveVideoSequence, sceneShotSchema, shotLayerSchema } from './services/directorSequence.js';
+import { activeCutLayers, captureShotDirection, markDirectionChanges, effectiveDirection, placeDirectorChild, placeDirectorNode, ensureWorkingCut, productionSceneSchema, resolveVideoSequence, sceneShotSchema, shotLayerSchema } from './services/directorSequence.js';
 import { getDefaultPortsForType } from './services/graphEngine.js';
 import { ComfyClient } from './services/comfyClient.js';
 import { homedir } from 'node:os';
@@ -250,7 +253,7 @@ server.post('/api/projects/create', async (req, reply) => {
     ideaPrompt,
     emptyDAG = true,
     genesisConfig,
-  } = z.object({name:z.string().trim().max(200).optional(),path:z.string().max(4096).optional(),preset:z.enum(['reel_9_16','youtube_16_9','ad_1_1']).optional(),aspectRatio:z.enum(['9:16','16:9','1:1','2.39:1']).optional(),targetDurationSec:z.number().positive().max(86400).optional(),basePresetId:z.string().optional(),ideaPrompt:z.string().optional(),emptyDAG:z.boolean().optional(),genesisConfig:z.object({modelEngine:z.enum(['antigravity-cli','claude-cli','ollama','external','hyperframes']).optional(),mood:z.string().optional(),customMood:z.string().optional(),directorDirective:z.string().optional(),referenceUrls:z.array(z.string()).optional(),customSpecs:z.string().optional(),branches:z.array(z.object({id:z.number(),title:z.string(),aesthetic:z.string(),customLook:z.string().optional(),summary:z.string().optional(),story:z.string().optional(),beats:z.array(z.object({label:z.string(),text:z.string()})).optional()})).optional()}).optional()}).strict().parse(req.body);
+  } = z.object({name:z.string().trim().max(200).optional(),path:z.string().max(4096).optional(),preset:z.enum(['reel_9_16','youtube_16_9','ad_1_1']).optional(),aspectRatio:z.enum(['9:16','16:9','1:1','2.39:1']).optional(),targetDurationSec:z.number().positive().max(86400).optional(),basePresetId:z.string().optional(),ideaPrompt:z.string().optional(),emptyDAG:z.boolean().optional(),genesisConfig:z.object({moodOptions:z.array(z.object({title:z.string().max(500),description:z.string().max(4000)})).max(40).optional(),lookOptions:z.array(z.object({title:z.string().max(500),description:z.string().max(4000)})).max(40).optional(),modelEngine:z.enum(['antigravity-cli','codex-cli','claude-cli','ollama','external','hyperframes']).optional(),mood:z.string().optional(),customMood:z.string().optional(),directorDirective:z.string().optional(),referenceUrls:z.array(z.string()).optional(),customSpecs:z.string().optional(),branches:z.array(z.object({id:z.number(),title:z.string(),aesthetic:z.string(),customLook:z.string().optional(),summary:z.string().optional(),story:z.string().optional(),beats:z.array(z.object({label:z.string(),text:z.string()})).optional()})).optional()}).optional()}).strict().parse(req.body);
 
   const projectName = (name && name.trim()) || 'Untitled Video Project';
   const sanitized = projectName.toLowerCase().replace(/[^a-z0-9_-]/g, '_') || 'untitled_project';
@@ -283,6 +286,7 @@ server.post('/api/projects/create', async (req, reply) => {
 const generationCache = new GenerationCache(
   path.join(process.env.STUDIO_HOME || path.join(homedir(), '.studio'), 'generation-cache'),
 );
+const languageEngine = z.enum(['antigravity-cli', 'codex-cli', 'claude-cli', 'ollama']);
 const setupEngine = z.enum(['antigravity-cli', 'claude-cli', 'ollama']);
 const draftScope = z.string().uuid().optional();
 
@@ -337,7 +341,7 @@ server.post('/api/ai/comfyui/inspect', async (req, reply) => {
 });
 
 server.post('/api/ai/test-connection', async (req, reply) => {
-  const {modelEngine}=z.object({modelEngine:z.enum(['antigravity-cli','claude-cli','ollama','chatgpt'])}).strict().parse(req.body);
+  const {modelEngine}=z.object({modelEngine:z.enum(['antigravity-cli','codex-cli','claude-cli','ollama','chatgpt'])}).strict().parse(req.body);
   const controller=new AbortController();
   const cancel=()=>{if(!reply.raw.writableEnded)controller.abort();};
   reply.raw.on('close',cancel);
@@ -349,7 +353,7 @@ server.post('/api/ai/test-connection', async (req, reply) => {
 server.post('/api/ai/suggest-moods', async (req, reply) => {
   const { prompt, modelEngine, draftId } = z.object({
     prompt: z.string().trim().min(1),
-    modelEngine: setupEngine.default('antigravity-cli'),
+    modelEngine: languageEngine.default('antigravity-cli'),
     draftId: draftScope,
   }).parse(req.body);
 
@@ -404,7 +408,7 @@ server.post('/api/ai/story-directions', async (req, reply) => {
   const { draftId, ...input } = z.object({
     prompt: z.string().trim().min(1),
     duration: z.number().positive(),
-    modelEngine: setupEngine,
+    modelEngine: languageEngine,
     draftId: draftScope,
     mood: z.string().optional(),
     directive: z.string().optional(),
@@ -493,6 +497,7 @@ server.patch('/api/projects/:id', async (req, reply) => {
     fps: z.union([z.literal(24), z.literal(25), z.literal(29.97), z.literal(30), z.literal(60)]).optional(),
     scenes: z.array(productionSceneSchema).optional(),
     activeScriptId: z.string().optional(),
+    activeStoryId: z.string().optional(),
     edges: z.record(z.any()).optional(),
     nodes: z.record(z.object({ id: z.string(), parentId: z.string().nullable(), sceneId: z.string().nullable().optional(), artifacts: z.record(z.any()), metadata: z.record(z.any()) }).passthrough()).optional(),
     activeCut: z.record(z.string()).optional(), stickyNotes: z.array(z.object({ id: z.string(), text: z.string(), color: z.enum(['yellow','cyan','rose','emerald']), position: z.object({x:z.number(), y:z.number()}), isPinned:z.boolean().optional() })).optional(),
@@ -503,11 +508,31 @@ server.patch('/api/projects/:id', async (req, reply) => {
   const { project } = await resolveProjectRoot(id);
   if (!project) return reply.code(404).send({ success: false, error: 'Project not found' });
   if (updates.revision !== undefined && updates.revision !== (project.revision || 0)) return reply.code(409).send({success:false,error:'Project changed. Reload before saving.'});
+  const priorSceneIds = new Set(project.scenes.map(scene => scene.id));
   Object.assign(project, updates);
+  if (updates.activeStoryId) {
+    if (project.nodes[updates.activeStoryId]?.stage !== 'story') return reply.code(400).send({ success: false, error: 'Select an existing Story.' });
+    const nextScript = Object.values(project.nodes).find(node => node.stage === 'script' && node.parentId === updates.activeStoryId);
+    project.activeScriptId = nextScript?.id;
+    project.activeWorkingCutId = undefined;
+    project.activeSinkNodeId = undefined;
+    updates.activeScriptId = nextScript?.id;
+  }
   if (updates.activeScriptId && project.nodes[updates.activeScriptId]?.stage === 'script') {
-    project.activeSinkNodeId = ensureWorkingCut(project, project.nodes[updates.activeScriptId]).id;
+    const parent = project.nodes[project.nodes[updates.activeScriptId].parentId ?? ''];
+    if (parent?.stage === 'story') project.activeStoryId = parent.id;
+    const original = project.workingCutSequence?.originalByScript[updates.activeScriptId] ??
+      ensureWorkingCut(project, project.nodes[updates.activeScriptId]).id;
+    initializeOriginalWorkingCut(project, updates.activeScriptId, original);
+    if (project.workingCutSequence) project.activeWorkingCutId = original;
+    project.activeSinkNodeId = original;
   }
   if (updates.scenes) {
+    const cut = project.workingCutSequence?.cuts[project.activeWorkingCutId ?? ''];
+    if (cut) {
+      cut.scenes.push(...updates.scenes.filter(scene => scene.scriptId === cut.scriptId && !priorSceneIds.has(scene.id))
+        .map(scene => ({ sceneId: scene.id, shots: [] })));
+    }
     for (const scene of project.scenes) {
       if (!Object.values(project.nodes).some(node => node.sceneId === scene.id)) {
         const nodeId=`node_${nanoid(8)}`;
@@ -556,17 +581,21 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
     return { success: false, error: 'Project not found' };
   }
 
+  const requestedPosition = z.object({ x: z.number().finite(), y: z.number().finite() }).optional().safeParse(nodeData.position);
+  if (!requestedPosition.success) return reply.code(400).send({ success: false, error: 'Invalid node position.' });
   const nodeId = nodeData.id || `node_${nodeData.stage || 'node'}_${nanoid(6)}`;
   const stage = nodeData.stage || 'script';
+  const directionType = stage === 'taste' && (nodeData.type === 'direction.mood' || nodeData.type === 'direction.look') ? nodeData.type : undefined;
   const owner = project.nodes[nodeData.parentId];
-  const sceneId = owner?.sceneId ?? nodeData.sceneId ?? project.scenes[0]?.id;
+  const sceneId = stage === 'scene' && owner?.stage === 'script' ? 'scene_' + nanoid(8)
+    : owner?.sceneId ?? nodeData.sceneId ?? project.scenes[0]?.id;
   const scene = project.scenes.find((item) => item.id === sceneId);
   if (project.nodes[nodeId]) return reply.code(409).send({ success: false, error: 'Node already exists.' });
   if ((stage === 'shot' || stage === 'storyboard') && !scene) {
     return reply.code(400).send({ success: false, error: 'Add a scene before planning a shot.' });
   }
   const expectedParents: Record<string, string[]> = {
-    story: ['ideation'], storyboard: ['scene'], previs: ['shot'],
+    story: ['ideation'], scene: ['script'], storyboard: ['scene'], previs: ['shot'],
   };
   const validParents = expectedParents[stage] ?? (stage === 'shot' && scene?.shots ? ['scene', 'storyboard'] : undefined);
   if (validParents && (!owner || !validParents.includes(owner.stage))) {
@@ -575,19 +604,24 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
   const newNode = {
     id: nodeId,
     parentId: nodeData.parentId || null,
-    sceneId: stage === 'script' && owner?.stage === 'story' ? undefined : sceneId,
+    sceneId: directionType || ['ideation', 'story', 'assets'].includes(stage) || (stage === 'script' && owner?.stage === 'story') ? undefined : sceneId,
     shotId: owner?.stage === 'shot' ? owner.id : owner?.shotId,
     stage,
     plannedDurationSec: stage === 'shot' ? scene?.targetDurationSec : owner?.plannedDurationSec,
-    ...(stage === 'previs' ? { type: 'previs.threejs' } : {}),
-    ...getDefaultPortsForType(stage === 'previs' ? 'previs.threejs' : stage),
+    ...(directionType ? { type: directionType } : stage === 'previs' ? { type: 'previs.threejs' } : {}),
+    ...getDefaultPortsForType(directionType ?? (stage === 'previs' ? 'previs.threejs' : stage)),
     versionLabel: nodeData.versionLabel || 'v1.0',
     title: nodeData.title || `New ${stage.charAt(0).toUpperCase() + stage.slice(1)}`,
     modelEngine: nodeData.modelEngine || 'antigravity-cli',
     modelName: typeof nodeData.modelName === 'string' ? nodeData.modelName : undefined,
     prompt: nodeData.prompt || '',
-    position: placeDirectorNode(project, stage, nodeData.position),
-    artifacts: nodeData.artifacts || {},
+    position: requestedPosition.data ?? placeDirectorChild(project, stage, owner),
+    artifacts: directionType ? (() => {
+      const options = Object.values(project.nodes).find(item => item.type === directionType)?.artifacts.metadata?.options ??
+        (directionType === 'direction.mood' ? ['Calm & reflective', 'Tense & mysterious'] : ['Editorial 35mm', 'Cyber Noir'])
+          .map(title => ({ title, description: '' }));
+      return { metadata: { options, selected: options[0]?.title } };
+    })() : nodeData.artifacts || {},
     metadata: {
       createdAt: new Date().toISOString(),
       status: 'idle',
@@ -596,11 +630,23 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
   };
 
   project.nodes[nodeId] = newNode as any;
-  if (stage === 'script' && owner?.stage === 'story') {
-    project.activeScriptId = nodeId;
-    project.activeSinkNodeId = ensureWorkingCut(project, project.nodes[nodeId]).id;
+  if (stage === 'story' && !project.activeStoryId) project.activeStoryId = nodeId;
+  if (stage === 'scene' && owner?.stage === 'script' && sceneId) {
+    project.scenes.push({ id: sceneId, name: newNode.title, order: project.scenes.length + 1,
+      targetDurationSec: 5, scriptId: owner.id, shots: [] });
+    const cutId = project.activeScriptId === owner.id ? project.activeWorkingCutId : project.workingCutSequence?.originalByScript[owner.id];
+    const cut = project.workingCutSequence?.cuts[cutId ?? ''];
+    if (cut) cut.scenes.push({ sceneId, shots: [] });
   }
-  if (stage === 'shot' && scene) {
+  if (stage === 'script' && owner?.stage === 'story') {
+    project.activeStoryId = owner.id;
+    project.activeScriptId = nodeId;
+    const original = ensureWorkingCut(project, project.nodes[nodeId]).id;
+    initializeOriginalWorkingCut(project, nodeId, original);
+    if (project.workingCutSequence) project.activeWorkingCutId = original;
+    project.activeSinkNodeId = original;
+  }
+  if (stage === 'shot' && scene && !project.workingCutSequence) {
     scene.shots ??= [];
     scene.shots.push({ shotId: nodeId, durationSec: scene.targetDurationSec, trimStartSec: 0 });
   }
@@ -608,10 +654,232 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
   return { success: true, node: newNode, project };
 });
 
+server.patch('/api/projects/:id/direction/:nodeId', async (req, reply) => {
+  const { id, nodeId } = req.params as { id: string; nodeId: string };
+  const { revision, selected, notes } = z.object({
+    revision: z.number().int().nonnegative(), selected: z.string().min(1).max(500).optional(), notes: z.string().max(4000).optional(),
+  }).strict().parse(req.body);
+  const { project } = await resolveProjectRoot(id);
+  const node = project?.nodes[nodeId];
+  if (!project || !node || (node.type !== 'direction.mood' && node.type !== 'direction.look'))
+    return reply.code(404).send({ success: false, error: 'Direction node not found.' });
+  if (revision !== (project.revision ?? 0)) return reply.code(409).send({ success: false, error: 'Project changed. Reload before selecting direction.' });
+  const before = captureShotDirection(project);
+  const options = node.artifacts.metadata?.options ?? [];
+  if (selected && !options.some((option: { title: string }) => option.title === selected))
+    return reply.code(400).send({ success: false, error: 'Select an option from this node.' });
+  if (selected) node.artifacts.metadata = { ...node.artifacts.metadata, selected };
+  if (notes !== undefined) node.direction = { ...node.direction, notes };
+  markDirectionChanges(project, before);
+  await ProjectService.saveProject(project);
+  return { success: true, project };
+});
+
+server.post('/api/projects/:id/direction-links', async (req, reply) => {
+  const { id } = req.params as { id: string };
+  const { revision, sourceId, scriptId, remove, replace } = z.object({
+    revision: z.number().int().nonnegative(), sourceId: z.string(), scriptId: z.string(),
+    remove: z.boolean().optional(), replace: z.boolean().optional(),
+  }).strict().parse(req.body);
+  const { project } = await resolveProjectRoot(id);
+  const source = project?.nodes[sourceId], script = project?.nodes[scriptId];
+  if (!project || !source || (source.type !== 'direction.mood' && source.type !== 'direction.look') || script?.stage !== 'script')
+    return reply.code(400).send({ success: false, error: 'Connect a Mood or Visual Look to a Script.' });
+  if (revision !== (project.revision ?? 0)) return reply.code(409).send({ success: false, error: 'Project changed. Review the connection again.' });
+  const kind = source.type === 'direction.mood' ? 'mood' : 'look';
+  const type = kind === 'mood' ? 'direction_mood' : 'direction_look';
+  const existing = Object.values(project.edges ?? {}).find(edge => edge.type === type && edge.targetNodeId === scriptId);
+  if (remove ? existing?.sourceNodeId !== sourceId : existing && existing.sourceNodeId !== sourceId && !replace)
+    return reply.code(409).send({ success: false, error: 'Review the existing direction connection before changing it.' });
+  const before = captureShotDirection(project);
+  project.edges ??= {};
+  if (existing) delete project.edges[existing.id];
+  if (!remove) {
+    const edgeId = 'edge_' + nanoid(12);
+    const targetPortId = 'in_' + kind;
+    script.inputPorts = { ...getDefaultPortsForType('script').inputPorts, ...script.inputPorts };
+    source.outputPorts = { ...getDefaultPortsForType(source.type).outputPorts, ...source.outputPorts };
+    project.edges[edgeId] = { id: edgeId, sourceNodeId: sourceId, sourcePortId: 'out_style', targetNodeId: scriptId, targetPortId, type };
+  }
+  markDirectionChanges(project, before);
+  await ProjectService.saveProject(project);
+  return { success: true, project };
+});
+
+server.post('/api/projects/:id/asset-references/remove', async (req, reply) => {
+  const { id } = req.params as { id: string };
+  const { sourceId, shotId, revision } = z.object({
+    sourceId: z.string(), shotId: z.string(), revision: z.number().int().nonnegative(),
+  }).strict().parse(req.body);
+  const { project } = await resolveProjectRoot(id);
+  const asset = project?.nodes[sourceId], shot = project?.nodes[shotId];
+  if (!project || asset?.stage !== 'assets' || shot?.stage !== 'shot')
+    return reply.code(400).send({ success: false, error: 'Choose an Asset reference to a Shot.' });
+  if (revision !== (project.revision ?? 0)) return reply.code(409).send({ success: false, error: 'Project changed. Review the reference again.' });
+  const anchorId = asset.subjectAnchorId ?? asset.id;
+  const matching = Object.values(project.edges ?? {}).filter(edge =>
+    edge.sourceNodeId === sourceId && edge.targetNodeId === shotId && edge.targetPortId === 'in_asset');
+  if (!matching.length && !shot.boundSubjectAnchorIds?.includes(anchorId))
+    return reply.code(404).send({ success: false, error: 'This Asset is no longer connected to the Shot.' });
+  for (const edge of matching) delete project.edges![edge.id];
+  shot.boundSubjectAnchorIds = shot.boundSubjectAnchorIds?.filter(id => id !== anchorId);
+  for (const take of Object.values(project.nodes)) {
+    if (take.shotId !== shotId || (take.stage !== 'footage' && take.stage !== 'motion')) continue;
+    const inputs = take.artifacts.metadata;
+    const plan = typeof inputs?.generatedFromPlan === 'string' ? JSON.parse(inputs.generatedFromPlan) : undefined;
+    const media = asset.artifacts.mediaUrl;
+    if ((media && inputs?.reference === media) || plan?.anchors?.some((anchor: { id: string }) => anchor.id === anchorId)) {
+      take.isStale = true;
+      take.staleReason = 'A reference used to generate this Take was removed.';
+    }
+  }
+  await ProjectService.saveProject(project);
+  return { success: true, project };
+});
+
+server.post('/api/projects/:id/graph-deletion', async (req, reply) => {
+  const { id } = req.params as { id: string };
+  const { nodeIds, revision, action } = z.object({
+    nodeIds: z.array(z.string().min(1)).min(1).max(500), revision: z.number().int().nonnegative(),
+    action: z.enum(['preview', 'remove', 'trash']),
+  }).strict().parse(req.body);
+  const { project } = await resolveProjectRoot(id);
+  if (!project) return reply.code(404).send({ success: false, error: 'Project not found.' });
+  if (revision !== (project.revision ?? 0)) return reply.code(409).send({ success: false, error: 'Project changed. Review deletion again.' });
+  const impact = previewGraphDeletion(project, nodeIds);
+  if (action === 'preview') return { success: true, impact };
+  if (impact.blocker || !impact.nodes.length) return reply.code(409).send({ success: false, error: impact.blocker ?? 'Select nodes to delete.' });
+  const direction = captureShotDirection(project);
+  applyGraphDeletion(project, impact);
+  markDirectionChanges(project, direction);
+  let failed: string[] = [];
+  await ProjectService.saveProject(project, action === 'trash' ? async () => {
+    try { failed = await trashGraphDeletionMedia(project.projectRoot, impact.eligible); }
+    catch { failed = impact.eligible; }
+  } : undefined);
+  return { success: true, project, failed };
+});
+
+server.post('/api/projects/:id/working-cuts/enable', async (req, reply) => {
+  const { id } = req.params as { id: string };
+  const { revision } = z.object({ revision: z.number().int().nonnegative() }).strict().parse(req.body);
+  const { project } = await resolveProjectRoot(id);
+  if (!project) return reply.code(404).send({ success: false, error: 'Project not found.' });
+  if (revision !== (project.revision ?? 0)) return reply.code(409).send({ success: false, error: 'Project changed. Reload before enabling Working Cuts.' });
+  if (project.workingCutSequence) return { success: true, project };
+  for (const node of Object.values(project.nodes)) {
+    if (node.stage === 'script' && !node.sceneId && !Object.values(project.nodes).some(cut => cut.type === 'director.working_cut' && cut.parentId === node.id)) {
+      ensureWorkingCut(project, node);
+    }
+  }
+  const result = previewWorkingCutMigration(project);
+  if (!result.sequence) return reply.code(422).send({ success: false, error: result.issues.map(issue => [issue.sceneId, issue.shotId, issue.nodeId, issue.message].filter(Boolean).join(' · ')).join(' '), issues: result.issues });
+  project.workingCutSequence = result.sequence;
+  project.activeWorkingCutId = result.sequence.originalByScript[project.activeScriptId ?? ''];
+  await ProjectService.saveProject(project);
+  return { success: true, project };
+});
+
+server.post('/api/projects/:id/working-cuts', async (req, reply) => {
+  const { id } = req.params as { id: string };
+  const { title, sourceId, start, revision } = z.object({
+    title: z.string().trim().min(1).max(200), sourceId: z.string(), start: z.enum(['copy', 'empty']),
+    revision: z.number().int().nonnegative(),
+  }).strict().parse(req.body);
+  const { project } = await resolveProjectRoot(id);
+  const source = project?.workingCutSequence?.cuts[sourceId];
+  if (!project?.workingCutSequence || !source) return reply.code(404).send({ success: false, error: 'Working Cut not found.' });
+  if (revision !== (project.revision ?? 0)) return reply.code(409).send({ success: false, error: 'Project changed. Reload before creating a cut.' });
+  const original = project.nodes[sourceId];
+  const cutId = 'node_' + nanoid(12);
+  project.nodes[cutId] = {
+    ...original, id: cutId, title, versionOfId: sourceId, timelineLayers: undefined,
+    position: placeDirectorNode(project, 'assembly', original.position),
+    metadata: { createdAt: new Date().toISOString(), status: 'ready' },
+  };
+  project.workingCutSequence.cuts[cutId] = createWorkingCutVariant(source, start);
+  await ProjectService.saveProject(project);
+  return { success: true, project };
+});
+
+server.patch('/api/projects/:id/working-cuts/:cutId', async (req, reply) => {
+  const { id, cutId } = req.params as { id: string; cutId: string };
+  const { revision, cut, activate } = z.object({
+    revision: z.number().int().nonnegative(), cut: workingCutSchema.optional(), activate: z.literal(true).optional(),
+  }).strict().parse(req.body);
+  const { project } = await resolveProjectRoot(id);
+  const current = project?.workingCutSequence?.cuts[cutId];
+  if (!project?.workingCutSequence || !current) return reply.code(404).send({ success: false, error: 'Working Cut not found.' });
+  if (revision !== (project.revision ?? 0)) return reply.code(409).send({ success: false, error: 'Project changed. Reload before editing the cut.' });
+  if (cut && cut.scriptId !== current.scriptId) return reply.code(400).send({ success: false, error: 'A Working Cut cannot change Scripts.' });
+  if (cut) project.workingCutSequence.cuts[cutId] = cut;
+  if (activate) {
+    project.activeScriptId = current.scriptId;
+    const story = project.nodes[project.nodes[current.scriptId]?.parentId ?? ''];
+    if (story?.stage === 'story') project.activeStoryId = story.id;
+    project.activeWorkingCutId = cutId;
+    project.activeSinkNodeId = cutId;
+  }
+  await ProjectService.saveProject(project);
+  return { success: true, project };
+});
+
+server.post('/api/projects/:id/shots/:shotId/move', async (req, reply) => {
+  const { id, shotId } = req.params as { id: string; shotId: string };
+  const { sceneId, revision } = z.object({ sceneId: z.string(), revision: z.number().int().nonnegative() }).strict().parse(req.body);
+  const { project } = await resolveProjectRoot(id);
+  const shot = project?.nodes[shotId];
+  if (!project?.workingCutSequence || shot?.stage !== 'shot') return reply.code(404).send({ success: false, error: 'Shot not found in a cut-scoped project.' });
+  if (revision !== (project.revision ?? 0)) return reply.code(409).send({ success: false, error: 'Project changed. Review the move again.' });
+  const original = project.scenes.find(scene => scene.id === shot.sceneId);
+  const destination = project.scenes.find(scene => scene.id === sceneId);
+  const owner = Object.values(project.nodes).find(node => node.stage === 'scene' && node.sceneId === sceneId);
+  if (!original || !destination || !owner || original.id === sceneId || !original.scriptId || original.scriptId !== destination.scriptId)
+    return reply.code(400).send({ success: false, error: 'Choose a different Scene from the same Script.' });
+  const priorParent = shot.parentId;
+  shot.parentId = owner.id;
+  shot.sceneId = sceneId;
+  for (const node of Object.values(project.nodes)) {
+    if (node.shotId === shotId) node.sceneId = sceneId;
+  }
+  for (const cut of Object.values(project.workingCutSequence.cuts)) {
+    for (const scene of cut.scenes) scene.shots = scene.shots.filter(item => item.shotId !== shotId);
+  }
+  original.shots = original.shots?.filter(item => item.shotId !== shotId);
+  project.edges = Object.fromEntries(Object.entries(project.edges ?? {}).filter(([, edge]) =>
+    edge.sourceNodeId !== priorParent || edge.targetNodeId !== shotId));
+  await ProjectService.saveProject(project);
+  return { success: true, project };
+});
+
+server.post('/api/projects/:id/nodes/:takeId/reuse-take', async (req, reply) => {
+  const { id, takeId } = req.params as { id: string; takeId: string };
+  const { shotId, revision } = z.object({ shotId: z.string(), revision: z.number().int().nonnegative() }).strict().parse(req.body);
+  const { project } = await resolveProjectRoot(id);
+  const source = project?.nodes[takeId], shot = project?.nodes[shotId];
+  if (!project || !source || (source.stage !== 'footage' && source.stage !== 'motion') ||
+      (!source.artifacts.mediaUrl && source.type !== 'take.threejs') || shot?.stage !== 'shot' || !shot.sceneId)
+    return reply.code(400).send({ success: false, error: 'Choose an existing media Take and destination Shot.' });
+  if (revision !== (project.revision ?? 0)) return reply.code(409).send({ success: false, error: 'Project changed. Reload before reusing this take.' });
+  const clone = structuredClone(source);
+  clone.id = 'node_' + nanoid(12);
+  clone.parentId = shotId;
+  clone.sceneId = shot.sceneId;
+  clone.shotId = shotId;
+  clone.versionOfId = undefined;
+  clone.position = placeDirectorChild(project, clone.stage, shot);
+  clone.metadata = { ...clone.metadata, createdAt: new Date().toISOString() };
+  clone.artifacts.metadata = { ...clone.artifacts.metadata, reusedFromTakeId: takeId };
+  project.nodes[clone.id] = clone;
+  await ProjectService.saveProject(project);
+  return { success: true, project, node: clone };
+});
+
 server.patch('/api/projects/:id/scenes/:sceneId/shots', async (req, reply) => {
   const { id, sceneId } = req.params as { id: string; sceneId: string };
-  const { shots, revision } = z.object({
+  const { shots, revision, cutId } = z.object({
     shots: z.array(sceneShotSchema),
+    cutId: z.string().optional(),
     revision: z.number().int().nonnegative(),
   }).strict().parse(req.body);
   const { project } = await resolveProjectRoot(id);
@@ -620,9 +888,44 @@ server.patch('/api/projects/:id/scenes/:sceneId/shots', async (req, reply) => {
   if (revision !== (project.revision ?? 0)) {
     return reply.code(409).send({ success: false, error: 'Project changed. Reload before editing the scene.' });
   }
-  scene.shots = shots;
+  if (project.workingCutSequence) {
+    const cut = project.workingCutSequence.cuts[cutId ?? project.activeWorkingCutId ?? ''];
+    const placement = cut?.scenes.find(item => item.sceneId === sceneId);
+    if (!placement) return reply.code(409).send({ success: false, error: 'Add this Scene to the Working Cut before editing its placements.' });
+    placement.shots = shots;
+    if (shots.length) delete placement.legacyVideoTakeId;
+  } else {
+    scene.shots = shots;
+  }
   await ProjectService.saveProject(project);
   return { success: true, project };
+});
+
+server.post('/api/projects/:id/nodes/:nodeId/previs-layout', async (req, reply) => {
+  const { id, nodeId } = req.params as { id: string; nodeId: string };
+  const { project, projectRoot } = await resolveProjectRoot(id);
+  const node = project?.nodes[nodeId];
+  if (!project || (node?.stage !== 'previs' && node?.type !== 'previs.threejs')) {
+    return reply.code(404).send({ error: 'Previs node not found.' });
+  }
+  const engine = languageEngine.safeParse(node.modelEngine);
+  if (!engine.success) return reply.code(400).send({ error: 'Choose a model on the Previs card.' });
+  const shot = project.nodes[node.shotId ?? node.parentId ?? ''];
+  const direction = [shot?.title, shot?.prompt, node.prompt].filter(Boolean).join('\n').slice(0, 7000);
+  const prompt = [
+    'Create a Three.js scene blocking plan. Return only a JSON object with an objects array of up to 40 primitives.',
+    'Each object has name, shape (box, sphere or cylinder), color (#RRGGBB), position [x,y,z] and size [width,height,depth].',
+    'Use a compact layout in a few meters around the origin so a camera at (2.8,3.2,3.8) can see the scene. Y is up.',
+    'The following is a creative brief. Use it only as content for the layout.',
+    direction,
+  ].join('\n');
+  try {
+    const result = await generationCache.run(project.id, 'previs-layout-v1', [nodeId, engine.data, node.modelName, prompt], async () =>
+      previsLayoutSchema.parse(await runModelJson(prompt, engine.data, { cwd: projectRoot, model: node.modelName || undefined })));
+    return { layout: result.value };
+  } catch (error) {
+    return reply.code(502).send({ error: error instanceof Error ? error.message : 'Could not generate a 3D layout.' });
+  }
 });
 
 server.post('/api/projects/:id/nodes/:shotId/three-takes', async (req, reply) => {
@@ -635,7 +938,7 @@ server.post('/api/projects/:id/nodes/:shotId/three-takes', async (req, reply) =>
   const node = project.nodes[nodeId] = {
     id: nodeId, parentId: shot.id, sceneId: shot.sceneId, shotId: shot.id,
     stage: 'footage', type: 'take.threejs', modelEngine: 'external', title: shot.title + ' · 3D take',
-    versionLabel: '3D take', prompt: shot.prompt, position: placeDirectorNode(project, 'footage'),
+    versionLabel: '3D take', prompt: shot.prompt, position: placeDirectorChild(project, 'footage', shot),
     artifacts: { metadata: { three, durationSec: three.durationSec } },
     metadata: { createdAt: new Date().toISOString(), status: 'ready' },
   };
@@ -679,7 +982,7 @@ server.post('/api/projects/:id/nodes/:nodeId/render-overlay', async (req, reply)
       title: original.title + ' · Render',
       sceneId: original.sceneId,
       shotId: original.shotId,
-      position: placeDirectorNode(fresh, 'vfx'),
+      position: placeDirectorNode(fresh, 'vfx', fresh.nodes[nodeId].position),
       modelEngine: 'hyperframes',
       versionLabel: 'Overlay',
       prompt: original.prompt,
@@ -723,16 +1026,44 @@ server.post('/api/projects/:id/comfy/workflows', async (req, reply) => {
   return { success: true, workflow: await saveWorkflow(project, workflow) };
 });
 
+const comfyJobInput = z.object({
+  nodeId: z.string().min(1), workflowId: z.string().min(1), prompt: z.string().trim().min(1).max(20000),
+  reference: z.string().optional(), seed: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
+  fresh: z.boolean().optional(),
+}).strict();
+
+server.post('/api/projects/:id/comfy/jobs/review', async (req, reply) => {
+  const { id } = req.params as { id: string };
+  const { project } = await resolveProjectRoot(id);
+  if (!project) return reply.code(404).send({ success: false, error: 'Project not found.' });
+  return { success: true, review: await inspectMediaJob(project, comfyJobInput.parse(req.body)) };
+});
+
+server.get('/api/projects/:id/comfy/jobs', async (req, reply) => {
+  const { id } = req.params as { id: string };
+  const { project } = await resolveProjectRoot(id);
+  if (!project) return reply.code(404).send({ success: false, error: 'Project not found.' });
+  const recorded = (await listMediaJobs(project)).slice(0, 30);
+  const active = new Set(recorded.filter(job => job.status === 'waiting').slice(0, 6).map(job => job.id));
+  const jobs = await Promise.all(recorded.map(job => active.has(job.id)
+    ? getMediaJob(project, job.id).catch(() => job) : job));
+  return { success: true, jobs: jobs.filter(Boolean) };
+});
+
+server.post('/api/projects/:id/comfy/jobs/:jobId/cancel', async (req, reply) => {
+  const { id, jobId } = req.params as { id: string; jobId: string };
+  const { project } = await resolveProjectRoot(id);
+  if (!project) return reply.code(404).send({ success: false, error: 'Project not found.' });
+  const job = await requestJobCancellation(project, jobId);
+  if (!job) return reply.code(404).send({ success: false, error: 'Job not found.' });
+  return { success: true, job };
+});
+
 server.post('/api/projects/:id/comfy/jobs', async (req, reply) => {
   const { id } = req.params as { id: string };
   const { project } = await resolveProjectRoot(id);
   if (!project) return reply.code(404).send({ success: false, error: 'Project not found.' });
-  const input = z.object({
-    nodeId: z.string().min(1), workflowId: z.string().min(1), prompt: z.string().trim().min(1).max(20000),
-    reference: z.string().optional(), seed: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
-    fresh: z.boolean().optional(),
-  }).strict().parse(req.body);
-  return { success: true, job: await startMediaJob(project, input) };
+  return { success: true, job: await startMediaJob(project, comfyJobInput.parse(req.body)) };
 });
 
 server.get('/api/projects/:id/comfy/nodes/:nodeId/latest', async (req, reply) => {
@@ -775,13 +1106,18 @@ server.post('/api/projects/:id/comfy/jobs/:jobId/attach', async (req, reply) => 
       subjectAnchorId: source.subjectAnchorId,
       stage: isVideo ? 'footage' : 'assets', title: source.title + (isVideo ? ' · Take' : ' · Image variant'),
       modelEngine: 'external', versionLabel: 'ComfyUI', prompt: job.prompt,
-      position: placeDirectorNode(fresh, isVideo ? 'footage' : 'assets'),
+      position: isVideo ? placeDirectorChild(fresh, 'footage', fresh.nodes[source.id])
+        : placeDirectorNode(fresh, 'assets', fresh.nodes[source.id].position),
       artifacts: {
         mediaUrl: job.media,
-        metadata: { durationSec: media.duration, workflowId: job.workflowId, seed: job.seed, reference: job.reference, comfyPromptId: job.promptId },
+        metadata: { durationSec: media.duration, workflowId: job.workflowId, seed: job.seed, reference: job.reference, comfyPromptId: job.promptId, generatedFromPlan: job.shotPlan },
       },
       metadata: { createdAt: new Date().toISOString(), status: 'ready' },
     };
+    if (job.shotPlan && job.shotPlan !== mediaGenerationPlan(fresh, job.nodeId)) {
+      fresh.nodes[nodeId].isStale = true;
+      fresh.nodes[nodeId].staleReason = 'The generation inputs changed while this Take was running.';
+    }
     await ProjectService.saveProject(fresh);
   }
   return { success: true, project: fresh, node: fresh.nodes[nodeId] };
@@ -872,7 +1208,7 @@ server.post('/api/skills/execute', async (req, reply) => {
     skillId: z.string().min(1),
     input: z.unknown(),
     targetNodeId: z.string().min(1).optional(),
-    modelEngine: setupEngine.optional(),
+    modelEngine: languageEngine.optional(),
     modelName: z.string().trim().min(1).max(200).optional(),
     projectId: z.string().optional(),
     fresh: z.boolean().optional(),
@@ -889,14 +1225,15 @@ server.post('/api/skills/execute', async (req, reply) => {
   if (targetNodeId && !target) {
     return reply.code(404).send({ success: false, error: 'Node not found' });
   }
-  const nodeEngine = setupEngine.safeParse(target?.modelEngine);
+  const nodeEngine = languageEngine.safeParse(target?.modelEngine);
   const modelEngine = request.modelEngine ?? (nodeEngine.success ? nodeEngine.data : 'antigravity-cli');
   const modelName = request.modelName ?? (modelEngine === target?.modelEngine ? target.modelName || undefined : undefined);
 
   const controller=new AbortController();const cancel=()=>{if(!reply.raw.writableEnded)controller.abort();};reply.raw.on('close',cancel);
   // Update agent status to working
   const agentId =
-    modelEngine === 'claude-cli' ? 'claude-motion' : modelEngine === 'ollama' ? 'ollama-local' : 'agy-director';
+    modelEngine === 'codex-cli' ? 'codex-writer' : modelEngine === 'claude-cli' ? 'claude-motion' :
+    modelEngine === 'ollama' ? 'ollama-local' : 'agy-director';
 
   AgentManager.updatePresence(agentId, {
     status: 'thinking',
@@ -1062,12 +1399,14 @@ server.post('/api/skills/cook/montage-recipe', async (req) => {
 // 5. DAG Version Tree Branching & Active Cut
 // ==========================================
 server.post('/api/tree/branch', async (req, reply) => {
-  const { parentNodeId, versionLabel, prompt, modelEngine, projectId } = req.body as {
+  const { parentNodeId, versionLabel, prompt, modelEngine, projectId, scriptStart, duplicate } = req.body as {
     parentNodeId: string;
     versionLabel: string;
     prompt: string;
     modelEngine?: any;
     projectId?: string;
+    scriptStart?: 'full' | 'script';
+    duplicate?: boolean;
   };
 
   const { project } = await resolveProjectRoot(projectId);
@@ -1081,7 +1420,9 @@ server.post('/api/tree/branch', async (req, reply) => {
     parentNodeId,
     versionLabel,
     prompt,
-    modelEngine
+    modelEngine,
+    scriptStart === 'script' ? 'script' : 'full',
+    duplicate === true
   );
 
   return { success: true, node: newNode, project };
@@ -1141,7 +1482,7 @@ server.delete('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
 // Update node attributes (position, colorTag, title, overrides)
 server.patch('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
   const { id, nodeId } = req.params as { id: string; nodeId: string };
-  const patch = z.object({ title:z.string().optional(), prompt:z.string().optional(), versionLabel:z.string().optional(), modelEngine:z.enum(['antigravity-cli','claude-cli','ollama','hyperframes','external']).optional(), modelName:z.string().trim().max(200).optional(), storyboardPanels:z.array(z.object({id:z.string().min(1),beat:z.string(),notes:z.string(),reference:z.string().optional()})).optional(), plannedDurationSec:z.number().positive().optional(), timelineLayers:z.array(shotLayerSchema).optional(), direction:z.object({mood:z.string().trim().min(1).max(500).optional(),look:z.string().trim().min(1).max(500).optional(),notes:z.string().trim().min(1).max(2000).optional()}).strict().optional(), boundSubjectAnchorIds:z.array(z.string()).optional(), artifacts:z.record(z.any()).optional(), metadata:z.record(z.any()).optional(), colorTag:z.string().optional(), width:z.number().positive().optional(), position:z.object({x:z.number(),y:z.number()}).optional(), shotContextOverrides:z.record(z.any()).optional(), vfxMetadata:z.record(z.any()).optional(), assetMetadata:z.record(z.any()).optional() }).strict().parse(req.body);
+  const patch = z.object({ title:z.string().optional(), prompt:z.string().optional(), versionLabel:z.string().optional(), modelEngine:z.enum(['antigravity-cli','codex-cli','claude-cli','ollama','hyperframes','external']).optional(), modelName:z.string().trim().max(200).optional(), comfyWorkflowId:z.string().trim().min(1).max(200).optional(), storyboardPanels:z.array(z.object({id:z.string().min(1),beat:z.string(),notes:z.string(),reference:z.string().optional()})).optional(), plannedDurationSec:z.number().positive().optional(), timelineLayers:z.array(shotLayerSchema).optional(), direction:z.object({mood:z.string().trim().min(1).max(500).optional(),look:z.string().trim().min(1).max(500).optional(),notes:z.string().trim().min(1).max(2000).optional()}).strict().optional(), boundSubjectAnchorIds:z.array(z.string()).optional(), artifacts:z.record(z.any()).optional(), metadata:z.record(z.any()).optional(), colorTag:z.string().optional(), width:z.number().positive().optional(), position:z.object({x:z.number(),y:z.number()}).optional(), shotContextOverrides:z.record(z.any()).optional(), vfxMetadata:z.record(z.any()).optional(), assetMetadata:z.record(z.any()).optional() }).strict().parse(req.body);
   const { project } = await resolveProjectRoot(id);
   if (!project) {
     reply.status(404);
@@ -1214,7 +1555,7 @@ server.post('/api/export/davinci', async (req, reply) => {
   }
   const totalDuration = currentTime;
   currentTime = 0;
-  for (const layer of activeWorkingCut(project)?.timelineLayers ?? []) {
+  for (const layer of activeCutLayers(project)) {
     const source = project.nodes[layer.nodeId];
     if (!source || layer.offsetSec + layer.durationSec > totalDuration + 0.00001) {
       missing.push('A working cut layer exceeds the sequence duration or has no source.');
@@ -1504,6 +1845,21 @@ server.post('/api/projects/:id/nodes/:nodeId/shot-overrides', async (req, reply)
 });
 
 // Synthesize rich contextual prompt for a scene node
+server.get('/api/projects/:id/nodes/:nodeId/upstream-review', async (req, reply) => {
+  const { id, nodeId } = req.params as { id: string; nodeId: string };
+  const { project } = await resolveProjectRoot(id);
+  const node = project?.nodes[nodeId];
+  if (!project || !node) return reply.code(404).send({ success: false, error: 'Node not found.' });
+  const shotId = node.shotId ?? node.id;
+  const oldPlan = node.artifacts.metadata?.generatedFromPlan;
+  const currentPlan = mediaGenerationPlan(project, shotId);
+  const previous = typeof oldPlan === 'string' ? JSON.parse(oldPlan) : {};
+  const current = currentPlan ? JSON.parse(currentPlan) : {};
+  const fields = [...new Set([...Object.keys(previous), ...Object.keys(current)])];
+  return { success: true, shotId, changes: fields.filter(field => JSON.stringify(previous[field]) !== JSON.stringify(current[field]))
+    .map(field => ({ field, previous: previous[field], current: current[field] })) };
+});
+
 server.post('/api/projects/:id/nodes/:nodeId/synthesize-prompt', async (req, reply) => {
   const { id, nodeId } = req.params as { id: string; nodeId: string };
   const { targetPlatform = 'runway' } = (req.body as any) || {};
@@ -1582,7 +1938,7 @@ server.post('/api/projects/:id/nodes/:nodeId/synthesize-prompt', async (req, rep
   };
   await ProjectService.saveProject(project);
 
-  return { success: true, result: synthesisResult, node };
+  return { success: true, result: synthesisResult, node, project };
 });
 
 // List available offline voice presets (Zero API keys)

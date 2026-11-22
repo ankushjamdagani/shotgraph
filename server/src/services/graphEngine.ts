@@ -22,7 +22,7 @@ export interface GraphEdge {
   sourcePortId: string;
   targetNodeId: string;
   targetPortId: string;
-  type?: 'primary' | 'asset_binding' | 'effect_feed' | 'camera_control' | 'audio_sync';
+  type?: 'primary' | 'asset_binding' | 'effect_feed' | 'camera_control' | 'audio_sync' | 'direction_mood' | 'direction_look';
 }
 
 export interface UniversalGraphNode<TData = any, TArtifacts = any> {
@@ -56,6 +56,8 @@ export interface UniversalGraphNode<TData = any, TArtifacts = any> {
 }
 
 export interface StudioProjectGraph {
+  activeStoryId?: string;
+  activeScriptId?: string;
   schemaVersion: 3;
   id: string;
   name: string;
@@ -122,6 +124,10 @@ export function getDefaultPortsForType(nodeType: string): {
       outputPorts.out_story = makePort('out_story', 'Visual context', 'story', 'output', 'urn:vs:scene-spec:v1', true);
       break;
 
+    case 'direction.mood':
+    case 'direction.look':
+      outputPorts.out_style = makePort('out_style', nodeType === 'direction.mood' ? 'Mood' : 'Visual Look', 'style', 'output', undefined, true);
+      break;
     case 'director.taste':
     case 'taste':
       inputPorts['in_story'] = makePort('in_story', 'Story In', 'story', 'input', 'urn:vs:story:v1');
@@ -133,6 +139,8 @@ export function getDefaultPortsForType(nodeType: string): {
     case 'script':
       inputPorts['in_story'] = makePort('in_story', 'Story In', 'story', 'input', 'urn:vs:story:v1');
       inputPorts['in_style'] = makePort('in_style', 'Style In', 'style', 'input', 'urn:vs:style:v1');
+      inputPorts.in_mood = makePort('in_mood', 'Mood', 'style', 'input');
+      inputPorts.in_look = makePort('in_look', 'Visual Look', 'style', 'input');
       outputPorts['out_story'] = makePort('out_story', 'Screenplay Beats', 'story', 'output', 'urn:vs:screenplay:v1', true);
       outputPorts['out_audio'] = makePort('out_audio', 'Spoken Stem', 'audio', 'output', 'urn:vs:audio-stem:v1', true);
       break;

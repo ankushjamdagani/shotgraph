@@ -47,6 +47,8 @@ export type MediaJob = {
   promptId?: string;
   media?: string;
   error?: string;
+  cancellationRequested?: boolean;
+  shotPlan?: string;
 };
 
 async function client(endpoint?: string) { return new ComfyClient(endpoint ?? (await getAIProviders()).comfyEndpoint); }
@@ -88,13 +90,24 @@ export async function listWorkflows(project: FilmProject) {
     .map((file) => readJson<Workflow>(join(base, file))));
 }
 
-const pending = new Map<string, Promise<MediaJob>>();
+const pending = new Map<string, Promise<MediaJob | undefined>>();
 const fileFor = (project: FilmProject, id: string) =>
   join(directory(project), 'job-' + z.string().regex(/^[a-f0-9]{64}$/).parse(id) + '.json');
 
-export async function startMediaJob(project: FilmProject, input: {
-  nodeId: string; workflowId: string; prompt: string; reference?: string; seed?: number; fresh?: boolean;
-}) {
+type MediaJobInput = { nodeId: string; workflowId: string; prompt: string; reference?: string; seed?: number; fresh?: boolean };
+
+export function mediaGenerationPlan(project: FilmProject, nodeId: string) {
+  const target = project.nodes[nodeId];
+  if (!target) return undefined;
+  const style = effectiveDirection(project, target);
+  const anchors = (project.subjectAnchors ?? []).filter(anchor => target.boundSubjectAnchorIds?.includes(anchor.id))
+    .map(anchor => ({ id: anchor.id, variant: anchor.activeVariantId, description: anchor.coreDescription }));
+  return JSON.stringify({
+    brief: target.prompt, duration: target.plannedDurationSec, camera: target.shotContextOverrides, direction: style, anchors,
+  });
+}
+
+async function prepareMediaJob(project: FilmProject, input: MediaJobInput) {
   const workflow = (await listWorkflows(project)).find((item) => item?.id === input.workflowId);
   const target = project.nodes[input.nodeId];
   if (!workflow || !target || (workflow.kind === 'image' ? target.stage !== 'assets' : target.stage !== 'shot')) {
@@ -116,10 +129,30 @@ export async function startMediaJob(project: FilmProject, input: {
   const seed = input.seed ?? 0;
   const newSeed = input.fresh && workflow.seed ? Math.floor(Math.random() * 2 ** 32) : seed;
   const { comfyEndpoint } = await getAIProviders();
-  const id = hash([input.nodeId, workflow.id, comfyEndpoint, prompt, referenceHash, newSeed, input.fresh ? randomUUID() : undefined]);
+  const shotPlan = mediaGenerationPlan(project, input.nodeId);
+  const id = hash([input.nodeId, workflow.id, comfyEndpoint, prompt, referenceHash, newSeed, shotPlan, input.fresh ? randomUUID() : undefined]);
+  return { id, workflow, prompt, referenceBytes, referencePath, newSeed, comfyEndpoint, shotPlan };
+}
+
+export async function inspectMediaJob(project: FilmProject, input: MediaJobInput) {
+  const { id, workflow, prompt } = await prepareMediaJob(project, { ...input, fresh: false });
+  const job = await readJson<MediaJob>(fileFor(project, id));
+  const cached = job?.status === 'complete' && job.media &&
+    await stat(containedPath(project.projectRoot, job.media)).then(file => file.isFile(), () => false);
+  return {
+    workflowName: workflow.name, prompt, reference: input.reference, seed: workflow.seed ? input.seed ?? 0 : undefined,
+    cachedJob: cached ? job : undefined,
+  };
+}
+
+export async function startMediaJob(project: FilmProject, input: MediaJobInput) {
+  const { id, workflow, prompt, referenceBytes, referencePath, newSeed, comfyEndpoint, shotPlan } = await prepareMediaJob(project, input);
   const path = fileFor(project, id);
   const existingPending = pending.get(path);
-  if (existingPending) return existingPending;
+  if (existingPending) {
+    const result = await existingPending;
+    if (result) return result;
+  }
   const run = (async (): Promise<MediaJob> => {
     const existing = await readJson<MediaJob>(path);
     if (existing && existing.status !== 'failed') {
@@ -129,7 +162,7 @@ export async function startMediaJob(project: FilmProject, input: {
       }
     }
     const job: MediaJob = { id, nodeId: input.nodeId, workflowId: workflow.id, prompt,
-      reference: input.reference, seed: workflow.seed ? newSeed : undefined, status: 'preparing', startedAt: Date.now(), endpoint: comfyEndpoint };
+      reference: input.reference, seed: workflow.seed ? newSeed : undefined, status: 'preparing', startedAt: Date.now(), endpoint: comfyEndpoint, shotPlan };
     await writeJson(path, job);
     const comfy = await client(job.endpoint);
     const graph = structuredClone(workflow.workflow);
@@ -159,7 +192,7 @@ export async function startMediaJob(project: FilmProject, input: {
   finally { pending.delete(path); }
 }
 
-export async function latestMediaJob(project: FilmProject, nodeId: string) {
+export async function listMediaJobs(project: FilmProject) {
   const root = directory(project);
   const files = await readdir(root).catch((error: NodeJS.ErrnoException) => {
     if (error.code === 'ENOENT') return [];
@@ -167,14 +200,37 @@ export async function latestMediaJob(project: FilmProject, nodeId: string) {
   });
   const jobs = await Promise.all(files.filter((file) => /^job-[a-f0-9]{64}\.json$/.test(file))
     .map((file) => readJson<MediaJob>(join(root, file))));
-  return jobs.filter((job): job is MediaJob => job?.nodeId === nodeId)
-    .sort((left, right) => right.startedAt - left.startedAt)[0];
+  return jobs.filter((job): job is MediaJob => !!job)
+    .sort((left, right) => right.startedAt - left.startedAt);
+}
+
+export async function latestMediaJob(project: FilmProject, nodeId: string) {
+  return (await listMediaJobs(project)).find(job => job.nodeId === nodeId);
+}
+
+export async function requestJobCancellation(project: FilmProject, id: string) {
+  const path = fileFor(project, id);
+  while (pending.has(path)) await pending.get(path);
+  const write = (async () => {
+    const job = await readJson<MediaJob>(path);
+    if (!job || job.status !== 'waiting') return job;
+    job.cancellationRequested = true;
+    await writeJson(path, job);
+    return job;
+  })();
+  pending.set(path, write);
+  try { return await write; }
+  finally { pending.delete(path); }
 }
 
 export async function getMediaJob(project: FilmProject, id: string) {
   const path = fileFor(project, id);
   const current = pending.get(path);
-  if (current) return current;
+  if (current) {
+    const job = await current;
+    if (!job) throw Object.assign(new Error('Generation job not found.'), { statusCode: 404 });
+    return job;
+  }
   const poll = (async () => {
     const job = await readJson<MediaJob>(path);
     if (job?.status === 'preparing') {

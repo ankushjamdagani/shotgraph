@@ -1,3 +1,4 @@
+import { validateWorkingCutSequence } from './workingCutSequence.js';
 import { productionSceneSchema, validateDirectorSequence } from './directorSequence.js';
 import { z } from 'zod';
 import { wouldCreateCycle } from './graphEngine.js';
@@ -15,6 +16,12 @@ export function validateProject(project: FilmProject, previous?: FilmProject) {
     projectSchema.parse(project);
     validateDirectorSequence(project);
     const error = (message: string) => { throw Object.assign(new Error(message), { statusCode: 400 }); };
+    if (project.workingCutSequence) {
+        const issues = validateWorkingCutSequence(project, project.workingCutSequence);
+        if (issues.length) throw Object.assign(new Error(issues[0].message), { statusCode: 422, issues });
+        if (project.activeWorkingCutId && project.workingCutSequence.cuts[project.activeWorkingCutId]?.scriptId !== project.activeScriptId)
+            error('The active Working Cut must belong to the active Script.');
+    }
     if (new Set(project.scenes.map(s => s.id)).size !== project.scenes.length)
         error('Scene IDs must be unique');
     for (const [id, node] of Object.entries(project.nodes)) {

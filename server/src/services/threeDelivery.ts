@@ -1,3 +1,4 @@
+import { activeCutScenes } from './directorSequence.js';
 import { cp, mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
@@ -111,7 +112,7 @@ const playerPage = `<!doctype html>
 export async function exportThreeSequence(project: FilmProject, allowStale: boolean) {
   const problems: string[] = [];
   const shots = [];
-  for (const scene of project.scenes.filter((item) => item.scriptId === project.activeScriptId)) {
+  for (const scene of activeCutScenes(project)) {
     if (!scene.shots?.length) problems.push(`${scene.name}: add at least one shot.`);
     for (const shot of scene.shots ?? []) {
       const title = project.nodes[shot.shotId]?.title ?? scene.name;
