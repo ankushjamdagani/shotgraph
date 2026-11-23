@@ -1,0 +1,28 @@
+import {test,expect} from './fixtures';
+import {emptyTimeline} from '../server/src/domain/timeline';
+import {execFileSync} from 'node:child_process';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+
+test('MP4 audio stays unfaded at zero and preserves explicitly configured fades',async({request,project,scratch})=>{
+ test.setTimeout(90000);
+ const base='/api/projects/'+project.id,id=project.activeWorkingCutId;
+ const state=async()=>(await request.get(base)).json();
+ const save=async(document:any)=>{const r=await request.patch(base+'/timelines/'+id,{data:{revision:(await state()).revision,document}});expect(r.ok(),await r.text()).toBeTruthy();};
+ await save(emptyTimeline('video',10,16,16));
+ const tone=path.join(scratch,'tone.wav');execFileSync('ffmpeg',['-v','error','-f','lavfi','-i','sine=frequency=440:sample_rate=48000:duration=1',tone]);
+ const imported=await request.post(base+'/timelines/'+id+'/import?filename=tone.wav&duration=1&as=layer',{headers:{'Content-Type':'application/octet-stream'},data:await fs.readFile(tone)});expect(imported.ok(),await imported.text()).toBeTruthy();
+ const render=async()=>{
+  const r=await request.post(base+'/timelines/'+id+'/export',{data:{revision:(await state()).revision}});expect(r.ok(),await r.text()).toBeTruthy();
+  await expect.poll(async()=>(await(await request.get(base+'/timelines/'+id+'/status')).json()).job?.status,{timeout:60000}).not.toBe('running');
+  const status=await(await request.get(base+'/timelines/'+id+'/status')).json();expect(status.job.status,JSON.stringify(status.job)).toBe('complete');
+  const output=path.join(scratch,(await state()).nodes[id].artifacts.mediaUrl);
+  const samples=execFileSync('ffmpeg',['-v','error','-i',output,'-vn','-ac','1','-ar','48000','-f','f32le','pipe:1']);
+  return(start:number,end:number)=>{let sum=0,count=0;for(let i=Math.round(start*48000);i<Math.round(end*48000);i++){sum+=samples.readFloatLE(i*4)**2;count++;}return Math.sqrt(sum/count);};
+ };
+ const flat=await render(),middle=flat(.45,.55);
+ expect(middle).toBeGreaterThan(.04);expect(flat(.02,.12)/middle).toBeGreaterThan(.9);expect(flat(.02,.12)/middle).toBeLessThan(1.1);expect(flat(.88,.98)/middle).toBeGreaterThan(.9);
+ const document=(await state()).timelines[id];document.layers[0].fadeInFrames=3;document.layers[0].fadeOutFrames=3;await save(document);
+ const faded=await render();expect(faded(.02,.12)).toBeLessThan(faded(.45,.55)*.5);expect(faded(.88,.98)).toBeLessThan(faded(.45,.55)*.5);
+});
+

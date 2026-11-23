@@ -191,7 +191,12 @@ async function renderAudio(project: FilmProject, nodeId: string, doc: TimelineDo
         const audio = output + '.wav', args = ['-v', 'error', '-y'];
         for (const e of entries)
             args.push('-i', audioFiles.get(e.id)!);
-        const filters = entries.map((e, i) => `[${i}:a]atrim=start=${e.source}:duration=${e.duration},asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo,volume=${e.volume},afade=t=in:st=0:d=${e.fadeIn},afade=t=out:st=${Math.max(0, e.duration - e.fadeOut)}:d=${e.fadeOut},adelay=${Math.round(e.start * 1000)}|${Math.round(e.start * 1000)}[a${i}]`);
+        const filters = entries.map((e, i) => {
+            // In FFmpeg, d=0 falls back to a sample-count fade rather than disabling it.
+            const fadeIn = e.fadeIn > 0 ? `,afade=t=in:st=0:d=${e.fadeIn}` : '';
+            const fadeOut = e.fadeOut > 0 ? `,afade=t=out:st=${Math.max(0, e.duration - e.fadeOut)}:d=${e.fadeOut}` : '';
+            return `[${i}:a]atrim=start=${e.source}:duration=${e.duration},asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo,volume=${e.volume}${fadeIn}${fadeOut},adelay=${Math.round(e.start * 1000)}|${Math.round(e.start * 1000)}[a${i}]`;
+        });
         filters.push(entries.map((_, i) => `[a${i}]`).join('') + `amix=inputs=${entries.length}:normalize=0,apad,atrim=duration=${framesToSeconds(timelineFrames(doc), doc.fps)}[mix]`);
         args.push('-filter_complex', filters.join(';'), '-map', '[mix]', '-c:a', 'pcm_s16le', audio);
         temporary.push(audio);
