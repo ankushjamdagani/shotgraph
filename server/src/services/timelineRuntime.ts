@@ -285,14 +285,14 @@ export async function exportTimelineSources(project: FilmProject, nodeId: string
             }
             else {
                 const assets: Record<string, string> = {};
-                for (const [kind, file] of Object.entries({ media: n.artifacts.mediaUrl, audio: n.artifacts.audioUrl, alpha: n.artifacts.alphaOverlayUrl })) {
+                for (const [kind, file] of Object.entries({ media: n.artifacts.mediaUrl, audio: n.artifacts.audioUrl, alpha: n.artifacts.alphaOverlayUrl, original: n.artifacts.metadata?.sourceFile as string|undefined })) {
                     if (!file)
                         continue;
                     const target = randomUUID() + path.extname(file);
                     await fs.copyFile(containedPath(project.projectRoot, file), path.join(destination, target));
                     assets[kind] = target;
                 }
-                sources.push({ id, title: n.title, artifacts: { textContent: n.artifacts.textContent, metadata: n.artifacts.metadata, ...assets }, shotId: n.shotId, sceneId: n.sceneId });
+                sources.push({ id, title: n.title, artifacts: { textContent: n.artifacts.textContent, metadata: {...n.artifacts.metadata,sourceFile:assets.original}, ...assets }, shotId: n.shotId, sceneId: n.sceneId });
             }
         }
         await fs.writeFile(path.join(destination, 'timeline.json'), JSON.stringify({ document: doc, sources }, null, 2));

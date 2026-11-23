@@ -1612,7 +1612,7 @@ server.post('/api/projects/:id/timelines/:cutId/import', { bodyLimit: 512 * 1024
   const nodeId = 'node_' + nanoid(12);
   const kind: 'overlay' | 'sound' = media.hasVideo || media.image ? 'overlay' : 'sound';
   const node = createAssemblyNode(project, cutId, nodeId, kind, query.filename, placement?.shotId);
-  node.artifacts = { [kind === 'sound' ? 'audioUrl' : 'mediaUrl']: media.relative, ...(kind === 'overlay' && !media.image ? { alphaOverlayUrl: media.source } : {}), metadata: { durationSec: media.duration, image: media.image, waveform: media.waveform, sourceFile: media.source } };
+  node.artifacts = { [kind === 'sound' ? 'audioUrl' : 'mediaUrl']: media.relative, ...(kind === 'overlay' && !media.image ? { alphaOverlayUrl: media.relative } : {}), metadata: { durationSec: media.duration, image: media.image, waveform: media.waveform, sourceFile: media.source } };
   cut.lanes ??= [];
   const lane = cut.lanes.find(l => l.id === query.laneId && l.kind === kind) ?? { id: 'lane_' + nanoid(10), name: kind === 'sound' ? 'Audio' : 'Overlays', kind, volume: 1, muted: false };
   if (!cut.lanes.some(l => l.id === lane.id)) cut.lanes.push(lane);

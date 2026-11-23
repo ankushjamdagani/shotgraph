@@ -244,3 +244,18 @@ test('delivery preserves overlay alpha/position and renders audio gain and fades
     await rm(root, { recursive: true, force: true });
   }
 }, 30000);
+
+test('editable export includes managed media and originals with portable manifest paths',async()=>{
+  const fs=await import('node:fs/promises'),os=await import('node:os'),path=await import('node:path');
+  const {exportTimelineSources}=await import('../../src/services/timelineRuntime.js');
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),'timeline-sources-'));
+  try{
+    const p=fixture();p.projectRoot=root;await fs.mkdir(path.join(root,'assets'));await fs.mkdir(path.join(root,'raw_footage'));
+    await fs.writeFile(path.join(root,'assets/clip.webm'),'managed');await fs.writeFile(path.join(root,'raw_footage/original.mov'),'original');
+    p.nodes.media={id:'media',title:'Imported',type:'assembly.overlay',artifacts:{mediaUrl:'assets/clip.webm',metadata:{sourceFile:'raw_footage/original.mov'}}} as any;
+    p.timelines.cut.sequence=[{id:'media-slot',sourceId:'media',sourceStartSec:0,frames:30,volume:1}];
+    const folder=await exportTimelineSources(p,'cut'),manifest=JSON.parse(await fs.readFile(path.join(folder,'timeline.json'),'utf8'));
+    const source=manifest.sources[0].artifacts;expect(source.metadata.sourceFile).toBe(source.original);
+    expect(await fs.readFile(path.join(folder,source.media),'utf8')).toBe('managed');expect(await fs.readFile(path.join(folder,source.original),'utf8')).toBe('original');expect(manifest.document.sequence[0].id).toBe('media-slot');
+  }finally{await fs.rm(root,{recursive:true,force:true});}
+});
