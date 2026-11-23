@@ -126,8 +126,7 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
             job?: MotionJob;
             folder?: string;
         }>(route + '/' + action, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision: projectRevision(project.id) || latest.current.revision || 0 }) });
-        if (result.job)
-            setJob(result.job);
+        if (result.job){setJob(result.job);if(result.job.previewUrl)setPreview(result.job.previewUrl);}
         if (result.folder)
             toast.success('Editable composition exported to ' + result.folder);
     }
@@ -174,13 +173,13 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
         preparedKey.current = sourceKey;
         void apiJson<{
             job: MotionJob;
-        }>(route + '/prepare', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision: projectRevision(project.id) || latest.current.revision || 0 }) }).then(value => setJob(value.job)).catch(() => { });
+        }>(route + '/prepare', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision: projectRevision(project.id) || latest.current.revision || 0 }) }).then(value => {setJob(value.job);if(value.job.previewUrl)setPreview(value.job.previewUrl);}).catch(() => { });
     }, [sourceKey, project.revision, signature, job?.status]);
     const running = busy || job?.status === 'running';
     const roots = Object.keys(project.timelines).filter(id => project.timelines[id].kind === adapter.kind);
     const configControls = <><Button size="sm" variant="quiet" disabled={!node} onClick={() => setSettingsOpen(true)}>Output settings</Button><Button size="sm" variant="secondary" disabled={!node || running || !valid} onClick={() => void run('prepare')}>Prepare preview</Button><Button size="sm" disabled={!node || running || !valid || !timelineFrames(document)} onClick={() => void run('export')}>Export MP4</Button><Button size="sm" variant="quiet" disabled={!node || running} onClick={() => void run('source-export')}>Export sources</Button></>;
     return <div className="flex size-full min-h-0 flex-col bg-app" data-testid="timeline-editor-workspace" data-editor-kind={adapter.kind}>
-  {job && <div role="status" className="flex flex-wrap items-center gap-3 border-b border-subtle px-3 py-1 text-xs text-text-muted"><span>{job.message}</span>{job.status === 'running' && <><progress aria-label="Export progress" value={job.progress} max="1" className="w-32"/><Button size="sm" variant="quiet" onClick={() => void apiJson(route + '/job', { method: 'DELETE' }).catch(() => { })}>Cancel</Button></>}</div>}
+  {node && <div role="status" className="flex h-10 min-w-0 shrink-0 items-center gap-3 border-b border-subtle px-3 py-1 text-xs text-text-muted"><span className="truncate">{job?.message??'Timeline'}</span>{job?.status === 'running' && <><progress aria-label="Export progress" value={job.progress} max="1" className="w-32"/><Button size="sm" variant="quiet" onClick={() => void apiJson(route + '/job', { method: 'DELETE' }).catch(() => { })}>Cancel</Button></>}</div>}
   <AssemblyWorkspace key={node?.id + ':' + epoch} kind={adapter.kind} canEdit={!!node && !busy && !(job?.status === 'running' && job.action === 'render')} initial={view} production fps={frameRate(settings.fps)} onChange={changed} onEditing={setEditing} selectedSource={selectedNodeId} onSelectSource={onSelectNode} onImport={importFile} onPickSource={setPicker} request={request} takeOptions={shot => editorSources(project, adapter, shot.nodeId).map(n => ({ id: n.id, title: n.title, duration: adapter.duration(n) }))} renderPreview={(draft, time, playing, pause) => { let live = document; try {
         live = writeAssembly(project, { ...(base ?? document), ...settings }, draft).cut;
     }
