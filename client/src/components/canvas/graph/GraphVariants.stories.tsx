@@ -10,23 +10,21 @@ import { GraphNodeCard } from './GraphNodeCard';
 import { GraphNodePorts } from './GraphNodePorts';
 import { GraphNodeActions } from './GraphNodeActions';
 
-function VariantCard({ data }: NodeProps) {
+function VariantCard({ id, data }: NodeProps) {
   const idea = data.idea === true;
   return (
     <div className="relative">
       <GraphNodeCard
         kind={idea ? 'idea' : 'story'}
         title={String(data.title)}
+        hasVariants={!idea}
+        isActiveVariant={!idea && String(data.status).includes('Active')}
+        versionLabel={!idea ? String(data.status).split(' · ')[0] : undefined}
+        versions={data.versions as any}
+        onSelectVersion={data.select as (id: string) => void}
+        onActivateVariant={!idea && data.select ? () => (data.select as (id: string) => void)(id) : undefined}
         actions={
           <GraphNodeActions
-            versions={
-              (data.versions ?? []) as {
-                id: string;
-                label: string;
-                status?: string;
-              }[]
-            }
-            onSelectVersion={data.select as (id: string) => void}
             onCreateVariant={idea ? undefined : (data.create as () => void)}
           />
         }
