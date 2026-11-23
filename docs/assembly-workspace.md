@@ -6,7 +6,7 @@ The production paths are `Shot → Video Take → Video → Export` and `Shot �
 
 Project schema 4 stores `timelines[nodeId]`. Both editors use the same strict frame-based document: output dimensions/FPS, a linear sequence of stable placement IDs, compatible tracks and independently timed layers. Source trims remain in original source seconds. Scene labels are a derived contiguous view, so A/B/A ordering remains A/B/A. Earlier project formats are unsupported; there are no migration readers.
 
-Main Video placements reference footage or imported visual media. Main Motion placements reference editable Motion Takes. Both accept audio, visual layers and native titles; Motion additionally accepts native Motion layers. Sources remain reusable. Derived usage edges point from source to consuming editor. A source can appear more than once without sharing placement timing.
+Main Video placements reference footage or imported visual media. Main Motion placements reference editable Motion Takes. Video Takes can be connected before generation or import; pending placements show a preview message and block export until media exists. Both accept audio, visual layers and native titles; Motion additionally accepts native Motion layers. Sources remain reusable. Derived usage edges point from source to consuming editor. A source can appear more than once without sharing placement timing.
 
 Attached layers follow their placement when reordered. Global layers retain absolute frame positions. Source text and typography are source properties; timing, transform, opacity, clip gain, fades and track mixing belong to the timeline.
 

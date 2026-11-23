@@ -1080,7 +1080,7 @@ server.post('/api/projects/:id/nodes/:nodeId/use-in-video', async (req, reply) =
   if (!project) return reply.code(404).send({ error: 'Project not found.' });
   if (revision !== project.revision) return reply.code(409).send({ error: 'Project changed. Reload before connecting.' });
   const source=project.nodes[nodeId],doc=project.timelines[videoId],shot=project.nodes[source?.shotId??''];
-  if(doc?.kind!=='video'||source?.stage!=='footage'||!source.artifacts.mediaUrl||shot?.stage!=='shot')return reply.code(422).send({error:'Connect a rendered Video Take to Video. Import exported Motion as ordinary media.'});
+  if(doc?.kind!=='video'||source?.stage!=='footage'||shot?.stage!=='shot')return reply.code(422).send({error:'Connect a Video Take to Video. Import exported Motion as ordinary media.'});
   doc.sequence=doc.sequence.filter(c=>c.shotId||c.sourceId||c.sceneId!==shot.sceneId);
   doc.sequence.push({id:nanoid(12),sourceId:source.id,shotId:shot.id,sceneId:shot.sceneId,sourceStartSec:0,frames:Math.max(1,secondsToFrames(Number(source.artifacts.metadata?.durationSec)||shot.plannedDurationSec||5,doc.fps)),volume:1});await ProjectService.saveProject(project);return{project};
 });

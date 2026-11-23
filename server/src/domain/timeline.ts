@@ -161,7 +161,7 @@ export function replaceTimelineScenes(doc: TimelineDocument, groups: {
 }
 export interface TimelineSource {
     id: string;
-    kind: 'motion' | 'video' | 'image' | 'audio' | 'text';
+    kind: 'motion' | 'video' | 'image' | 'audio' | 'text' | 'pending';
     url?: string;
     audioUrl?: string;
     width?: number;

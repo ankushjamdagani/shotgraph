@@ -57,8 +57,7 @@ export async function prepareTimeline(project: FilmProject, nodeId: string, job:
         }
         else {
             const file = node.artifacts.alphaOverlayUrl ?? node.artifacts.mediaUrl ?? node.artifacts.audioUrl;
-            if (!file)
-                continue;
+            if (!file){if(node.stage==='footage')sources.push({id,kind:'pending',text:node.title+' — generate or import video to preview this Take.'});continue;}
             const image = node.artifacts.metadata?.image === true || /\.(png|jpe?g|webp|svg)$/i.test(file), audio = !node.artifacts.mediaUrl && !node.artifacts.alphaOverlayUrl;
             sources.push({ id, kind: image ? 'image' : audio ? 'audio' : 'video', url: register(file), audioUrl: !audio && node.artifacts.audioUrl ? register(node.artifacts.audioUrl) : undefined });
         }
@@ -214,6 +213,8 @@ export async function renderTimeline(project: FilmProject, nodeId: string, job: 
         throw new Error('Add content before exporting.');
     if (doc.sequence.some(c => !c.sourceId))
         throw new Error('Choose a Take for every planned placement before exporting.');
+    const pending=doc.sequence.find(c=>c.sourceId&&project.nodes[c.sourceId]?.stage==='footage'&&!project.nodes[c.sourceId].artifacts.mediaUrl);
+    if(pending)throw new Error(project.nodes[pending.sourceId!].title+': generate or import video before exporting.');
     const signature = await contentIdentity(project, nodeId), ready = await prepareTimeline(project, nodeId, job, signal), folder = containedPath(project.projectRoot, 'assets/exports');
     await fs.mkdir(folder, { recursive: true });
     const output = path.join(folder, randomUUID() + '.mp4');

@@ -189,7 +189,7 @@ async function render(frame: number, playing = false, capture = false) {
             continue;
         const key = 'clip:' + clip.id, r = resource(key, clip.sourceId);
         used.add(key);
-        position(r, 50, 50, 1, clip.opacity, clip.index, false);
+        position(r, 50, 50, 1, clip.opacity, clip.index, r.source.kind==='pending');
         r.wrapper.style.mixBlendMode = 'plus-lighter';
         work.push(draw(r, clip.time, playing, clip.gain, capture));
     }

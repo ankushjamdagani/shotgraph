@@ -1024,7 +1024,7 @@ function SpatialDirectorCanvasInner({
               onReuseTake: node.shotId && node.stage === 'footage' &&
                 node.artifacts.mediaUrl ? () => { setEdgeError(''); setReuseTake(node.id); } : undefined,
               onChooseTake: node.stage === 'shot' ? () => setChooseTakeFor(node.id) : undefined,
-              onUseTake: project.timelines && node.shotId && node.artifacts.mediaUrl &&
+              onUseTake: project.timelines && node.shotId &&
                   node.stage === 'footage' ? () => void applyTake(node).catch(() => {}) : undefined,
               onMediaDrop,
               onResyncStale: handleResyncStale,
