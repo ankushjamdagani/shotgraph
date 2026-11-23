@@ -1,6 +1,6 @@
 import { renderAsciiPanelFrame } from './ascii-panel-frames';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
-type AsciiStyle = CSSProperties & {
+export type AsciiStyle = CSSProperties & {
   '--welcome-ascii-kind'?: string;
   '--welcome-ascii-depth'?: number;
   '--welcome-motion'?: string;
@@ -8,7 +8,7 @@ type AsciiStyle = CSSProperties & {
 };
 
 /** Frame-by-frame ASCII video; no movement of the artwork container. */
-export function AsciiArt({ appearance, exclusionStyle = 'hard' }: { appearance?: CSSProperties; exclusionStyle?: 'hard' | 'soft' }) {
+export function AsciiArt({ appearance, exclusionStyle = 'hard', className }: { appearance?: AsciiStyle; exclusionStyle?: 'hard' | 'soft'; className?: string }) {
   const style = appearance as AsciiStyle | undefined;
   const kind = style?.['--welcome-ascii-kind'];
   const gradientId = useId();
@@ -62,8 +62,8 @@ export function AsciiArt({ appearance, exclusionStyle = 'hard' }: { appearance?:
     return () => cancelAnimationFrame(request);
   }, [kind, animated]);
   if (!kind) return null;
-  const columns = Math.max(40, Math.floor(bounds.width / 7));
-  const rowCount = Math.max(30, Math.floor(bounds.height / 11));
+  const columns = Math.max(30, Math.floor((bounds.width || 320) / 7));
+  const rowCount = Math.max(4, Math.floor((bounds.height || 60) / 11));
   const cellWidth = bounds.width / columns, cellHeight = bounds.height / rowCount;
   const source = renderAsciiPanelFrame(kind, time, columns, rowCount);
   const rows = Array.from({length:rowCount}, (_, rowIndex) => Array.from({length:columns}, (_, col) => {
@@ -73,8 +73,8 @@ export function AsciiArt({ appearance, exclusionStyle = 'hard' }: { appearance?:
     return excluded && !softExclusions ? ' ' : source[rowIndex]?.[col] ?? ' ';
   }).join(''));
   const phase = Math.sin(time * (style?.['--welcome-color-speed'] ?? 3) / 20) * 36;
-  const color = (offset:number) => 'hsl(calc(var(--collection-art-hue,215) + ' + (phase+offset).toFixed(2) + ') 76% var(--collection-art-lightness,46%))';
-  return <svg ref={layer} aria-hidden="true" data-ascii-layer data-placement="panel" data-frame={time.toFixed(2)} viewBox={`0 0 ${bounds.width} ${bounds.height}`} className="pointer-events-none absolute inset-0 -z-10 size-full font-mono text-[7.5px]" style={{ opacity: style?.['--welcome-ascii-depth'] ?? .85, fontSize: cellWidth / .6 }}>
+  const color = (offset:number) => 'hsl(calc(var(--collection-art-hue,215) + ' + (phase+offset).toFixed(2) + ') var(--collection-art-saturation,76%) var(--collection-art-lightness,46%))';
+  return <svg ref={layer} aria-hidden="true" data-ascii-layer data-placement="panel" data-frame={time.toFixed(2)} viewBox={`0 0 ${bounds.width} ${bounds.height}`} className={`pointer-events-none absolute inset-0 -z-10 size-full font-mono text-[7.5px] ${className ?? ''}`} style={{ opacity: style?.['--welcome-ascii-depth'] ?? .85, fontSize: cellWidth / .6 }}>
     <defs>
       {softExclusions && <>
         <filter id={blurId} x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="28"/></filter>
