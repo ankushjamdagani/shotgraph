@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { ReactFlow, ReactFlowProvider, type NodeProps, type Node } from '@xyflow/react';
 import { GraphNodePorts } from './GraphNodePorts';
+import { GraphNodeCard } from './GraphNodeCard';
 import { getDefaultPortsForType } from '../../../utils/graphTopology';
 import { AssetGroupFrame } from '../frames/AssetGroupFrame';
 
@@ -14,9 +15,18 @@ type PortNode = Node<{title:string;kind:string},'ports'>;
 function PortCard({data}:NodeProps<PortNode>){
   const {inputPorts,outputPorts}=getDefaultPortsForType(data.kind);
   const ports=[...Object.values(inputPorts),...Object.values(outputPorts)].map(port=>({...port,connectable:true}));
-  return <div className="relative h-28 w-60 rounded-lg border border-subtle bg-card p-4 text-text-primary">
-    <strong className="text-sm">{data.title}</strong><p className="mt-2 text-xs text-text-muted">Drag + to connect</p><GraphNodePorts ports={ports}/>
-  </div>;
+  return (
+    <div className="relative">
+      <GraphNodeCard
+        stage={data.kind}
+        title={data.title}
+        versionLabel="Variant A"
+        ports={<GraphNodePorts ports={ports}/>}
+      >
+        <p className="text-[11px] text-text-muted">Drag + to connect</p>
+      </GraphNodeCard>
+    </div>
+  );
 }
 const nodeTypes={ports:PortCard,assets:AssetGroupFrame};
 function Examples(){
