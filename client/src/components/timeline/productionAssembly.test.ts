@@ -1,4 +1,5 @@
-import {emptyTimeline,layerFrames} from '../../../../server/src/domain/timeline';
+import {reconcileAssemblyTransitions} from './assemblyModel';
+import {emptyTimeline,layerFrames,timelineIssues,frameRate} from '../../../../server/src/domain/timeline';
 import { describe, expect, it } from 'vitest';
 import type { FilmProject, WorkingCut } from '../../types';
 import {
@@ -96,4 +97,36 @@ it('keeps transition handles valid when splitting or removing a placement',()=>{
  expect(splitAssembly(doc,'second',.5,30)).toBe(doc);expect(splitAssembly(doc,'placement',5.5,30)).toBe(doc);
  const split=splitAssembly(doc,'placement',3,30);expect(split.shots[0].transition).toBeUndefined();expect(split.shots[1].transition?.duration).toBe(1);
  expect(removeAssemblyShot(doc,'second').shots[0].transition).toBeUndefined();
+});
+
+it('fits reordered transitions to their new neighbors without mutating the previous edit',()=>{
+  const source={...cut,layers:[],sequence:[
+    {...cut.sequence[0],id:'a',frames:48,transition:{kind:'dissolve' as const,frames:12}},
+    {...cut.sequence[0],id:'b',frames:48},
+    {...cut.sequence[0],id:'c',frames:6},
+  ],fps:24};
+  const view=readAssembly(project,source);
+  const reordered=reconcileAssemblyTransitions([view.shots[0],view.shots[2],view.shots[1]],24);
+  const saved=writeAssembly(project,source,{...view,shots:reordered}).cut;
+  expect(saved.sequence.map(c=>c.id)).toEqual(['a','c','b']);
+  expect(saved.sequence[0].transition?.frames).toBe(5);
+  expect(timelineIssues(saved)).toEqual([]);
+  expect(view.shots[0].transition?.duration).toBe(.5);
+  const terminal=reconcileAssemblyTransitions([view.shots[1],view.shots[2],view.shots[0]],24);
+  expect(terminal.at(-1)?.transition).toBeUndefined();
+  expect(writeAssembly(project,source,{...view,shots:terminal}).cut.sequence.at(-1)?.transition).toBeUndefined();
+});
+
+it('keeps incoming and outgoing transitions within the same clip, including NTSC output',()=>{
+  for(const fps of [24,frameRate(29.97)]){
+    const original=readAssembly(project,cut).shots[0];
+    const shots=[{...original,id:'a',duration:48/fps,transition:{kind:'dissolve' as const,duration:12/fps}},
+      {...original,id:'b',duration:20/fps,transition:{kind:'fade-black' as const,duration:12/fps}},
+      {...original,id:'c',duration:48/fps}];
+    const normalized=reconcileAssemblyTransitions(shots,fps);
+    expect(normalized[0].transition?.duration).toBeCloseTo(12/fps);
+    expect(normalized[1].transition?.duration).toBeCloseTo(8/fps);
+    const saved=writeAssembly(project,{...cut,fps:fps===24?24:29.97},{...readAssembly(project,cut),items:[],shots:normalized}).cut;
+    expect(timelineIssues(saved)).toEqual([]);
+  }
 });

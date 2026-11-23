@@ -50,7 +50,7 @@ import {
   type AssemblyDocument,
 } from './productionAssembly';
 import {
-  assemblyDuration,assemblyGroups,snapTime,
+  assemblyDuration,assemblyGroups,snapTime,reconcileAssemblyTransitions,
   sampleShots,
   sampleItems,
   shotStart,
@@ -280,7 +280,7 @@ export function AssemblyWorkspace({
       const [shot] = next.splice(from, 1);
       next.splice(to, 0, shot);
       setNotice(`${shot.name} moved to position ${to + 1}.`);
-      return next;
+      return reconcileAssemblyTransitions(next, fps);
     });
   const trimShot = (
     id: string,
@@ -320,7 +320,7 @@ export function AssemblyWorkspace({
   const sceneGroups=assemblyGroups(shots);
   const [snapping,setSnapping]=useState(true);
   const snap=(value:number,exclude?:string)=>snapTime(value,fps,snapping?[time,...shots.filter(s=>s.id!==exclude).flatMap(s=>[shotStart(shots,s.id),shotStart(shots,s.id)+s.duration]),...items.filter(i=>i.id!==exclude).flatMap(i=>[itemStart(shots,i),itemStart(shots,i)+i.duration])]:[],.08);
-  const moveScene=(from:string,to:string)=>setShots(all=>{const groups=assemblyGroups(all),a=groups.findIndex(g=>g.key===from),b=groups.findIndex(g=>g.key===to);if(a<0||b<0)return all;const [group]=groups.splice(a,1);groups.splice(b,0,group);return groups.flatMap(g=>g.shots);});
+  const moveScene=(from:string,to:string)=>setShots(all=>{const groups=assemblyGroups(all),a=groups.findIndex(g=>g.key===from),b=groups.findIndex(g=>g.key===to);if(a<0||b<0)return all;const [group]=groups.splice(a,1);groups.splice(b,0,group);return reconcileAssemblyTransitions(groups.flatMap(g=>g.shots),fps);});
   const selectedItem = items.find((i) => i.id === selected);
   const selectedShot =
     shots.find((s) => s.id === (selectedItem?.shotId || selected)) ||

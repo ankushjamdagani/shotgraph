@@ -55,3 +55,14 @@ export const TimingWarningFilmLab: Story = {
   args: warningArgs,
   globals: { theme: 'dark' },
 };
+
+const transitionArgs = {
+  production: true,
+  initial: {
+    ...emptyAssembly,
+    shots: sampleShots.map((shot,index)=>({...shot,duration:index===2?.25:2,transition:index===0?{kind:'dissolve' as const,duration:.5}:undefined})),
+  },
+  toolbar: <span>Video · Transition reorder</span>,
+};
+export const TransitionsPaper: Story = { args: transitionArgs, globals: { theme: 'light' } };
+export const TransitionsFilmLab: Story = { args: transitionArgs, globals: { theme: 'dark' } };

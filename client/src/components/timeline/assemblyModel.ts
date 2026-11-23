@@ -140,3 +140,22 @@ export function overruns(shots: AssemblyShot[], item: AssemblyItem) {
 export function assemblyDuration(shots:AssemblyShot[],items:AssemblyItem[]=[]){return shots.length?shots.reduce((sum,s,index)=>sum+s.duration-(index<shots.length-1?s.transition?.duration??0:0),0):Math.max(0,...items.filter(i=>!i.shotId).map(i=>i.start+i.duration));}
 export function assemblyGroups(shots:AssemblyShot[]){const groups:{key:string;scene:string;shots:AssemblyShot[]}[]=[];for(const shot of shots){let group=groups.at(-1);const scene=shot.sceneId??shot.scene;if(!group||group.scene!==scene){group={key:shot.id,scene,shots:[]};groups.push(group);}group.shots.push(shot);}return groups;}
 export function snapTime(value:number,fps:number,targets:number[],threshold=.08){const nearest=targets.reduce((best,t)=>Math.abs(t-value)<Math.abs(best-value)?t:best,Infinity);return Math.round((Math.abs(nearest-value)<=threshold?nearest:value)*fps)/fps;}
+
+/** Preserve transitions after a reorder, fitting both overlaps into each clip. */
+export function reconcileAssemblyTransitions(shots: AssemblyShot[], fps: number): AssemblyShot[] {
+  let incoming = 0;
+  return shots.map((shot, index) => {
+    const next = shots[index + 1];
+    const frames = Math.max(1, Math.round(shot.duration * fps));
+    const nextFrames = next ? Math.max(1, Math.round(next.duration * fps)) : 0;
+    const available = Math.max(0, Math.min(frames - 1, frames - incoming, nextFrames - 1));
+    const outgoing = shot.transition && next
+      ? Math.min(Math.max(1, Math.round(shot.transition.duration * fps)), available)
+      : 0;
+    incoming = outgoing;
+    if (!shot.transition) return shot;
+    if (!outgoing) return { ...shot, transition: undefined };
+    const duration = outgoing / fps;
+    return duration === shot.transition.duration ? shot : { ...shot, transition: { ...shot.transition, duration } };
+  });
+}
