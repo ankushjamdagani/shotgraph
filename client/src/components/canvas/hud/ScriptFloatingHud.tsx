@@ -2,9 +2,21 @@ import { useHudDraft } from '../graph/HudDraftContext';
 import { apiFetch } from '../../../services/api';
 import React, { useEffect, useRef, useState } from 'react';
 import { VersionNode, FilmProject } from '../../../types.js';
-import { Volume2, X, Loader2, Headphones, Sparkles, ChevronDown, ChevronUp } from 'lucide-react';
+import {
+  Volume2,
+  X,
+  Loader2,
+  Headphones,
+  Sparkles,
+  ChevronDown,
+  ChevronUp,
+  FileText,
+  Copy,
+  Check,
+  ArrowRight,
+  Compass,
+} from 'lucide-react';
 import { Input } from '../../ui/input';
-import { Button } from '../../ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select';
 import { toast } from '../../../services/toastService.js';
 
@@ -13,6 +25,7 @@ interface ScriptFloatingHudProps {
   project: FilmProject;
   onUpdateProject: (updated: FilmProject) => void;
   onClose: () => void;
+  onAutoAddNextStage?: (nodeId: string, nextStage: string) => void;
 }
 
 export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
@@ -20,34 +33,56 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
   project,
   onUpdateProject,
   onClose,
+  onAutoAddNextStage,
 }) => {
   const [modelEngine, setModelEngine] = useState(node.modelEngine);
   const [modelName, setModelName] = useState(node.modelName ?? '');
   const previousModel = useRef({ engine: node.modelEngine, name: node.modelName ?? '' });
+
   useEffect(() => {
     const previous = previousModel.current;
-    setModelEngine(current => current === previous.engine ? node.modelEngine : current);
-    setModelName(current => current === previous.name ? node.modelName ?? '' : current);
+    setModelEngine((current) => (current === previous.engine ? node.modelEngine : current));
+    setModelName((current) => (current === previous.name ? (node.modelName ?? '') : current));
     previousModel.current = { engine: node.modelEngine, name: node.modelName ?? '' };
   }, [node.modelEngine, node.modelName]);
+
   const [dialogueText, setDialogueText] = useState(node.prompt || '');
   const [actionText, setActionText] = useState(node.artifacts?.textContent || '');
   const [selectedSpeaker, setSelectedSpeaker] = useState(
     node.boundSubjectAnchorIds?.[0] || ''
   );
-  const [voicePreset, setVoicePreset] = useState('narrator_daniel');
+  const [voicePreset, setVoicePreset] = useState(
+    node.artifacts?.metadata?.voicePreset || 'narrator_daniel'
+  );
   const [isSynthesizingVoice, setIsSynthesizingVoice] = useState(false);
   const [isSaved, setIsSaved] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  // Direction Overrides State
+  const [showDirection, setShowDirection] = useState(false);
+  const [direction, setDirection] = useState(node.direction ?? {});
 
   const [generating, setGenerating] = useState(false);
   const [generationError, setGenerationError] = useState('');
+
   const generateScript = async () => {
-    const story = project.nodes[node.parentId ?? ''];
-    const context = story?.artifacts.textContent ?? story?.prompt ?? actionText ?? '';
+    // Check direct parent, or inspect incoming graph edges
+    const incomingEdge = Object.values(project.edges ?? {}).find((e) => e.targetNodeId === node.id);
+    const parentNode =
+      project.nodes[node.parentId ?? ''] ??
+      (incomingEdge ? project.nodes[incomingEdge.sourceNodeId] : undefined);
+    const context =
+      parentNode?.artifacts?.textContent ??
+      parentNode?.prompt ??
+      actionText ??
+      '';
+
     if (!context.trim()) {
       setGenerationError('Add story or scene context before generating.');
+      toast.warning('Please enter story context or connect a parent Story node.');
       return;
     }
+
     setGenerating(true);
     setGenerationError('');
     try {
@@ -56,9 +91,16 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          skillId: 'skill-beat-scriptwriter', projectId: project.id, targetNodeId: node.id,
-          modelEngine, modelName: modelName.trim() || undefined,
-          input: { selectedHook: context.slice(0, 4000), topicOrProduct: project.name, targetDurationSec: project.targetDurationSec },
+          skillId: 'skill-beat-scriptwriter',
+          projectId: project.id,
+          targetNodeId: node.id,
+          modelEngine,
+          modelName: modelName.trim() || undefined,
+          input: {
+            selectedHook: context.slice(0, 4000),
+            topicOrProduct: project.name,
+            targetDurationSec: project.targetDurationSec || 30,
+          },
         }),
       });
       const result = await response.json();
@@ -66,9 +108,15 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
         throw new Error(result.error || 'The engine did not return a script.');
       }
       setDialogueText(result.result.fullSpokenScript);
-      if (result.cached) toast.success('Reused the saved script draft');
+      if (result.result.beats?.[0]?.visualDescription) {
+        setActionText(result.result.beats[0].visualDescription);
+      }
+      if (result.cached) toast.success('Reused saved script draft');
+      else toast.success('Script drafted by AI engine');
     } catch (error) {
-      setGenerationError(error instanceof Error ? error.message : 'Script generation failed.');
+      const message = error instanceof Error ? error.message : 'Script generation failed.';
+      setGenerationError(message);
+      toast.error(message);
     } finally {
       setGenerating(false);
     }
@@ -89,6 +137,9 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
 
   const handleSaveBeat = async () => {
     try {
+      const cleanDirection = Object.fromEntries(
+        Object.entries(direction).filter(([, val]) => val?.trim())
+      );
       const res = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
@@ -97,9 +148,16 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
           ...(modelEngine !== 'chatgpt' && { modelEngine }),
           modelName,
           boundSubjectAnchorIds: selectedSpeaker ? [selectedSpeaker] : [],
+          direction: cleanDirection,
           artifacts: {
             ...node.artifacts,
             textContent: actionText,
+            metadata: {
+              ...(node.artifacts?.metadata || {}),
+              voicePreset,
+              speakerCast: selectedSpeaker,
+              foleyPlan: audioPlan,
+            },
           },
         }),
       });
@@ -116,7 +174,27 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
     }
     return false;
   };
-  useHudDraft((dialogueText !== (node.prompt || '') || actionText !== (node.artifacts?.textContent || '') || modelEngine !== node.modelEngine || modelName !== (node.modelName ?? '') || selectedSpeaker !== (node.boundSubjectAnchorIds?.[0] || '')), handleSaveBeat, { signature: JSON.stringify({ dialogueText, actionText, modelEngine, modelName, selectedSpeaker }) });
+
+  const isDirty =
+    dialogueText !== (node.prompt || '') ||
+    actionText !== (node.artifacts?.textContent || '') ||
+    modelEngine !== node.modelEngine ||
+    modelName !== (node.modelName ?? '') ||
+    selectedSpeaker !== (node.boundSubjectAnchorIds?.[0] || '') ||
+    voicePreset !== (node.artifacts?.metadata?.voicePreset || 'narrator_daniel') ||
+    JSON.stringify(direction) !== JSON.stringify(node.direction ?? {});
+
+  useHudDraft(isDirty, handleSaveBeat, {
+    signature: JSON.stringify({
+      dialogueText,
+      actionText,
+      modelEngine,
+      modelName,
+      selectedSpeaker,
+      voicePreset,
+      direction,
+    }),
+  });
 
   const handleSynthesizeKokoro = async () => {
     const textToSpeak = dialogueText.trim() || actionText.trim();
@@ -160,7 +238,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
   };
 
   const handleGenerateFoley = async () => {
-    const sceneDesc = actionText.trim() || dialogueText.trim() || 'Anya in architectural studio space';
+    const sceneDesc = actionText.trim() || dialogueText.trim() || 'Cinematic character in evocative space';
     setIsGeneratingFoley(true);
     try {
       const res = await apiFetch('/api/skills/earshot/audio-cues', {
@@ -178,7 +256,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
         setShowFoleyDetails(true);
         toast.success(`Earshot generated ${data.audioPlan.foleyCues?.length || 0} foley cues & ambience bed`);
 
-        // Save into node artifacts metadata
+        // Synchronize with node artifacts
         const updatedArtifacts = {
           ...node.artifacts,
           metadata: {
@@ -190,17 +268,20 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ artifacts: updatedArtifacts }),
-        }).then((r) => r.json()).then((d) => {
-          if (d.success && d.node) {
-            onUpdateProject({
-              ...project,
-              nodes: {
-                ...project.nodes,
-                [node.id]: d.node,
-              },
-            });
-          }
-        }).catch(() => {});
+        })
+          .then((r) => r.json())
+          .then((d) => {
+            if (d.success && d.node) {
+              onUpdateProject({
+                ...project,
+                nodes: {
+                  ...project.nodes,
+                  [node.id]: d.node,
+                },
+              });
+            }
+          })
+          .catch(() => {});
       } else {
         toast.error('Could not generate Earshot foley cues');
       }
@@ -212,90 +293,125 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
     }
   };
 
-  return (
-    <div className="w-88 rounded-2xl bg-surface/95 backdrop-blur-xl border border-subtle shadow-2xl p-4 text-text-primary space-y-3 z-30 select-none animate-in fade-in zoom-in-95 duration-150 ring-1 ring-subtle">
-      {/* Header */}
-      <div className="flex items-center justify-between border-b border-subtle pb-2">
-        <div className="flex items-center gap-1.5">
-          <span className="text-xs font-bold font-mono text-accent-primary">Screenplay & Voiceover HUD</span>
-          <span className="text-[9px] px-1.5 py-0.2 rounded bg-card text-accent-primary border border-subtle font-mono font-bold">
-            IN-PLACE
-          </span>
-        </div>
-        <div className="flex items-center gap-1">
+  const handleCopyScript = () => {
+    const text = `DIALOGUE: "${dialogueText}"\nACTION: ${actionText}\nSPEAKER: ${selectedSpeaker || 'Narrator'} (Voice: ${voicePreset})`;
+    navigator.clipboard.writeText(text);
+    setCopied(true);
+    toast.success('Script beat copied');
+    setTimeout(() => setCopied(false), 2000);
+  };
 
-          <button onClick={onClose} className="p-1 rounded text-text-muted hover:text-text-primary transition">
-            <X className="w-3.5 h-3.5" />
+  return (
+    <div className="w-92 rounded-2xl bg-zinc-950/95 backdrop-blur-xl border border-emerald-400/40 shadow-2xl p-4 text-text-primary space-y-3 z-30 select-none animate-in fade-in zoom-in-95 duration-150 ring-1 ring-emerald-400/20">
+      {/* HUD Header */}
+      <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
+        <div className="flex items-center gap-2">
+          <div className="flex size-6 items-center justify-center rounded-md bg-emerald-400/15 border border-emerald-400/30 text-emerald-400">
+            <FileText className="size-3.5" />
+          </div>
+          <div>
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs font-bold font-sans text-emerald-300">Screenplay & Voiceover HUD</span>
+              <span className="text-[9px] px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-mono font-bold">
+                STAGE 3
+              </span>
+            </div>
+            <p className="text-[9.5px] text-zinc-400 font-mono">Dialogue lines & vocal stem synthesis</p>
+          </div>
+        </div>
+        <button
+          onClick={onClose}
+          className="p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/10 transition"
+          title="Close HUD"
+        >
+          <X className="w-3.5 h-3.5" />
+        </button>
+      </div>
+
+      {/* Model Engine Selector & AI Scriptwriter */}
+      <div className="rounded-xl border border-white/10 bg-zinc-900/60 p-2.5 space-y-2">
+        <div className="flex items-center justify-between">
+          <span className="text-[9px] font-mono uppercase text-zinc-400 font-bold">Script Language Engine</span>
+          <button
+            type="button"
+            disabled={generating}
+            onClick={() => void generateScript()}
+            className="flex items-center gap-1 text-[9px] font-mono text-emerald-400 hover:text-emerald-300 transition disabled:opacity-50"
+          >
+            {generating ? <Loader2 className="size-2.5 animate-spin" /> : <Sparkles className="size-2.5" />}
+            <span>{generating ? 'Drafting…' : 'Draft with AI'}</span>
           </button>
         </div>
-      </div>
+        <div className="grid grid-cols-2 gap-1.5">
+          <Select
+            value={modelEngine}
+            onValueChange={(value) => {
+              setModelEngine(value as VersionNode['modelEngine']);
+              setModelName('');
+            }}
+          >
+            <SelectTrigger aria-label="Script language engine" className="h-7 text-[10px] bg-zinc-900 border-white/10 text-zinc-200">
+              <SelectValue placeholder="Choose engine" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="antigravity-cli">Antigravity CLI</SelectItem>
+              <SelectItem value="codex-cli">Codex CLI</SelectItem>
+              <SelectItem value="claude-cli">Claude</SelectItem>
+              <SelectItem value="ollama">Ollama</SelectItem>
+              <SelectItem value="external">Manual / None</SelectItem>
+            </SelectContent>
+          </Select>
 
-      <div className="space-y-2">
-        <Select value={modelEngine} onValueChange={(value) => {
-          setModelEngine(value as VersionNode['modelEngine']);
-          setModelName('');
-        }}>
-          <SelectTrigger aria-label="Script language engine" className="w-full">
-            <SelectValue placeholder="Choose an engine" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="antigravity-cli">Antigravity</SelectItem>
-            <SelectItem value="codex-cli">Codex CLI</SelectItem>
-            <SelectItem value="claude-cli">Claude</SelectItem>
-            <SelectItem value="ollama">Ollama</SelectItem>
-            <SelectItem value="external">Manual</SelectItem>
-          </SelectContent>
-        </Select>
-        {modelEngine && modelEngine !== 'external' && (
-          <Input aria-label="Script model identifier" placeholder="Model identifier (optional)"
-            value={modelName} onChange={(event) => setModelName(event.target.value)} />
-        )}
-      </div>
-
-      {modelEngine && ['antigravity-cli', 'codex-cli', 'claude-cli', 'ollama'].includes(modelEngine) && (
-        <Button variant="quiet" disabled={generating} onClick={() => void generateScript()}>
-          {generating ? 'Drafting script…' : 'Draft script with AI'}
-        </Button>
-      )}
-      {generating && <p role="status" className="text-xs text-text-muted">Waiting for the language engine. Save the draft after reviewing it.</p>}
-      {generationError && <p role="alert" className="text-xs text-danger">{generationError}</p>}
-      {/* Action & Scene Setting */}
-      <div>
-        <label className="block text-[10px] uppercase font-mono text-text-muted mb-1">
-          Scene Visual Action
-        </label>
-        <textarea
-          rows={2}
-          value={actionText}
-          onChange={(e) => setActionText(e.target.value)}
-          placeholder="e.g. Anya walks across concrete atrium in morning light..."
-          className="w-full p-2 rounded-xl bg-card border border-subtle text-xs text-text-primary placeholder:text-text-muted/60 focus:outline-none focus:border-accent-primary font-mono resize-none leading-relaxed"
-        />
+          <Input
+            aria-label="Script model identifier"
+            placeholder="Model ID (optional)"
+            value={modelName}
+            onChange={(event) => setModelName(event.target.value)}
+            className="h-7 text-[10px] bg-zinc-900 border-white/10 text-zinc-200"
+          />
+        </div>
+        {generationError && <p role="alert" className="text-[9px] text-red-400 font-mono">{generationError}</p>}
       </div>
 
       {/* Spoken Dialogue Line */}
       <div>
-        <label className="block text-[10px] uppercase font-mono text-text-muted mb-1">
-          Spoken Dialogue / Voiceover Line
-        </label>
+        <div className="flex items-center justify-between text-[10px] uppercase font-mono text-zinc-400 mb-1">
+          <span className="text-emerald-300 font-bold">Spoken Dialogue / Voiceover Line</span>
+          <span>{dialogueText.length} chars</span>
+        </div>
         <textarea
           rows={2}
           value={dialogueText}
           onChange={(e) => setDialogueText(e.target.value)}
           placeholder="e.g. 'Style isn't what is added. It's what cannot be stripped away.'"
-          className="w-full p-2 rounded-xl bg-card border border-subtle text-xs text-accent-primary placeholder:text-text-muted/60 focus:outline-none focus:border-accent-primary font-mono resize-none leading-relaxed italic"
+          className="w-full p-2.5 rounded-xl bg-zinc-900/80 border border-white/10 text-xs text-emerald-200 placeholder:text-zinc-500 focus:outline-none focus:border-emerald-400 focus:ring-1 focus:ring-emerald-400/30 font-sans italic resize-none leading-relaxed transition"
+        />
+      </div>
+
+      {/* Scene Visual Action */}
+      <div>
+        <div className="flex items-center justify-between text-[10px] uppercase font-mono text-zinc-400 mb-1">
+          <span className="text-emerald-300 font-bold">Scene Visual Action</span>
+        </div>
+        <textarea
+          rows={2}
+          value={actionText}
+          onChange={(e) => setActionText(e.target.value)}
+          placeholder="e.g. Anya walks across concrete atrium in morning light..."
+          className="w-full p-2 rounded-xl bg-zinc-900/80 border border-white/10 text-xs text-zinc-200 placeholder:text-zinc-500 focus:outline-none focus:border-emerald-400 focus:ring-1 focus:ring-emerald-400/30 font-mono resize-none leading-relaxed transition"
         />
       </div>
 
       {/* Speaker Casting & Voice Artist Selection */}
       <div className="grid grid-cols-2 gap-2">
         <div>
-          <label className="block text-[10px] uppercase font-mono text-text-muted mb-1">Speaker Cast</label>
+          <label className="block text-[9px] uppercase font-mono text-zinc-400 mb-1 font-bold">Speaker Cast</label>
           <select
             value={selectedSpeaker}
             onChange={(e) => setSelectedSpeaker(e.target.value)}
-            className="w-full p-1.5 rounded-lg bg-card border border-subtle text-xs text-text-primary font-mono focus:outline-none focus:border-accent-primary cursor-pointer truncate"
+            className="w-full p-1.5 rounded-lg bg-zinc-900 border border-white/10 text-xs text-zinc-200 font-mono focus:outline-none focus:border-emerald-400 cursor-pointer truncate"
           >
+            <option value="">(Auto Narrator)</option>
             {subjects.length > 0 ? (
               subjects.map((s) => (
                 <option key={s.id} value={s.id}>
@@ -306,20 +422,20 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
               <>
                 <option value="subj_anya">Anya</option>
                 <option value="subj_marcus">Marcus</option>
-                <option value="narrator">Narrator</option>
+                <option value="narrator">Lead Narrator</option>
               </>
             )}
           </select>
         </div>
 
         <div>
-          <label className="block text-[10px] uppercase font-mono text-text-muted mb-1">Voice Artist</label>
+          <label className="block text-[9px] uppercase font-mono text-zinc-400 mb-1 font-bold">Voice Artist</label>
           <select
             value={voicePreset}
             onChange={(e) => setVoicePreset(e.target.value)}
-            className="w-full p-1.5 rounded-lg bg-card border border-subtle text-xs text-text-primary font-mono focus:outline-none focus:border-accent-primary cursor-pointer truncate"
+            className="w-full p-1.5 rounded-lg bg-zinc-900 border border-white/10 text-xs text-zinc-200 font-mono focus:outline-none focus:border-emerald-400 cursor-pointer truncate"
           >
-            <option value="narrator_daniel">Daniel (Doc)</option>
+            <option value="narrator_daniel">Daniel (Doc Voice)</option>
             <option value="presenter_eddy">Eddy (US Lead)</option>
             <option value="presenter_flo">Flo (Narrative)</option>
             <option value="presenter_aman">Aman (Global)</option>
@@ -327,15 +443,15 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
         </div>
       </div>
 
-      {/* Earshot Foley Sound Design (Leonxlnx/earshot + explainroo) */}
-      <div className="p-2.5 rounded-xl bg-card border border-subtle space-y-2">
+      {/* Earshot Foley Sound Design */}
+      <div className="p-2.5 rounded-xl bg-zinc-900/60 border border-white/10 space-y-2">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-1.5">
-            <Headphones className="w-3.5 h-3.5 text-accent-primary" />
-            <span className="text-[10px] font-bold font-mono text-text-primary uppercase tracking-wide">
+            <Headphones className="w-3.5 h-3.5 text-emerald-400" />
+            <span className="text-[10px] font-bold font-mono text-zinc-200 uppercase tracking-wide">
               Earshot Foley Engine
             </span>
-            <span className="text-[8px] px-1 py-0.2 rounded bg-surface text-accent-primary font-mono border border-subtle">
+            <span className="text-[8px] px-1 py-0.2 rounded bg-zinc-800 text-emerald-400 font-mono border border-white/5">
               v1.0
             </span>
           </div>
@@ -343,7 +459,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
             type="button"
             onClick={handleGenerateFoley}
             disabled={isGeneratingFoley}
-            className="px-2 py-0.5 rounded-md bg-accent-primary/10 hover:bg-accent-primary/20 text-accent-primary text-[10px] font-mono font-bold flex items-center gap-1 transition"
+            className="px-2 py-0.5 rounded-md bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 text-[10px] font-mono font-bold flex items-center gap-1 transition disabled:opacity-50"
           >
             {isGeneratingFoley ? (
               <Loader2 className="w-3 h-3 animate-spin" />
@@ -356,14 +472,14 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
 
         {audioPlan ? (
           <div className="space-y-1.5 text-[9px] font-mono">
-            <div className="p-1.5 rounded-lg bg-surface/80 border border-subtle text-text-muted">
-              <span className="text-text-primary font-bold">Bed:</span> {audioPlan.ambienceBed}
+            <div className="p-1.5 rounded-lg bg-zinc-900/90 border border-white/5 text-zinc-300">
+              <span className="text-emerald-400 font-bold">Bed:</span> {audioPlan.ambienceBed}
             </div>
 
             <button
               type="button"
               onClick={() => setShowFoleyDetails(!showFoleyDetails)}
-              className="w-full flex items-center justify-between text-text-muted hover:text-text-primary pt-0.5"
+              className="w-full flex items-center justify-between text-zinc-400 hover:text-zinc-200 pt-0.5"
             >
               <span>{audioPlan.foleyCues?.length || 0} Foley Hitpoints</span>
               {showFoleyDetails ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
@@ -372,17 +488,17 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
             {showFoleyDetails && audioPlan.foleyCues && (
               <div className="max-h-24 overflow-y-auto space-y-1 pr-1">
                 {audioPlan.foleyCues.map((c: any, i: number) => (
-                  <div key={i} className="p-1 rounded bg-surface/50 border border-subtle/50 flex items-center justify-between">
-                    <span className="text-accent-primary font-bold">{c.timecode}</span>
-                    <span className="text-text-primary truncate mx-1">{c.soundType}</span>
-                    <span className="text-[8px] text-text-muted shrink-0">{c.intensity}</span>
+                  <div key={i} className="p-1 rounded bg-zinc-900/60 border border-white/5 flex items-center justify-between">
+                    <span className="text-emerald-400 font-bold">{c.timecode}</span>
+                    <span className="text-zinc-200 truncate mx-1">{c.soundType}</span>
+                    <span className="text-[8px] text-zinc-400 shrink-0">{c.intensity}</span>
                   </div>
                 ))}
               </div>
             )}
           </div>
         ) : (
-          <div className="text-[9px] font-mono text-text-muted/70 italic">
+          <div className="text-[9px] font-mono text-zinc-500 italic">
             Procedural acoustic scene analysis & cut-synced foley cues ready to generate.
           </div>
         )}
@@ -390,8 +506,8 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
 
       {/* Audio Stem Preview Player if Generated */}
       {audioSrc && (
-        <div className="p-2.5 rounded-xl bg-card border border-subtle space-y-1.5 animate-in fade-in">
-          <div className="flex items-center justify-between text-[11px] font-mono text-text-muted">
+        <div className="p-2.5 rounded-xl bg-zinc-900/80 border border-emerald-400/30 space-y-1.5 animate-in fade-in">
+          <div className="flex items-center justify-between text-[11px] font-mono">
             <span className="flex items-center gap-1 text-emerald-400 font-bold">
               <Volume2 className="w-3.5 h-3.5" /> Spoken Stem Ready
             </span>
@@ -400,22 +516,100 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
         </div>
       )}
 
-      {/* Action Triggers */}
-      <div className="pt-2 border-t border-subtle flex items-center justify-between">
-        <span className="text-xs text-text-muted">{isSaved ? 'Saved' : 'Changes save automatically'}</span>
-
+      {/* Integrated Direction Overrides (Mood / Look / Notes) */}
+      <div className="rounded-xl border border-white/5 bg-zinc-900/40 p-2 space-y-2">
         <button
-          onClick={handleSynthesizeKokoro}
-          disabled={isSynthesizingVoice || (!dialogueText.trim() && !actionText.trim())}
-          className="px-3 py-1.5 rounded-xl bg-accent-primary hover:opacity-90 disabled:opacity-50 text-app font-bold text-xs flex items-center gap-1.5 shadow-md transition font-mono"
+          type="button"
+          onClick={() => setShowDirection(!showDirection)}
+          className="w-full flex items-center justify-between text-[9.5px] font-mono text-zinc-400 hover:text-zinc-200"
         >
-          {isSynthesizingVoice ? (
-            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-          ) : (
-            <Volume2 className="w-3.5 h-3.5" />
-          )}
-          <span>{isSynthesizingVoice ? 'Synthesizing...' : 'Generate Voice 🔊'}</span>
+          <span className="flex items-center gap-1.5">
+            <Compass className="size-3 text-emerald-400" />
+            <span className="uppercase font-bold">Direction Overrides (Mood & Look)</span>
+          </span>
+          {showDirection ? <ChevronUp className="size-3" /> : <ChevronDown className="size-3" />}
         </button>
+
+        {showDirection && (
+          <div className="space-y-1.5 pt-1 text-[10px] font-mono">
+            <div>
+              <label className="text-zinc-400 block mb-0.5">Atmospheric Mood</label>
+              <input
+                type="text"
+                value={direction.mood ?? ''}
+                placeholder="e.g. Electric dusk, tension high..."
+                onChange={(e) => setDirection({ ...direction, mood: e.target.value })}
+                className="w-full rounded bg-zinc-900 border border-white/10 px-2 py-1 text-zinc-200 focus:border-emerald-400 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="text-zinc-400 block mb-0.5">Visual Look & Grade</label>
+              <input
+                type="text"
+                value={direction.look ?? ''}
+                placeholder="e.g. 35mm anamorphic, tungsten glow..."
+                onChange={(e) => setDirection({ ...direction, look: e.target.value })}
+                className="w-full rounded bg-zinc-900 border border-white/10 px-2 py-1 text-zinc-200 focus:border-emerald-400 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="text-zinc-400 block mb-0.5">Director Notes</label>
+              <input
+                type="text"
+                value={direction.notes ?? ''}
+                placeholder="e.g. Emphasize silence before the line..."
+                onChange={(e) => setDirection({ ...direction, notes: e.target.value })}
+                className="w-full rounded bg-zinc-900 border border-white/10 px-2 py-1 text-zinc-200 focus:border-emerald-400 focus:outline-none"
+              />
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Action Triggers Footer */}
+      <div className="pt-2 border-t border-white/10 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={handleCopyScript}
+            className="px-2 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-zinc-300 hover:text-white text-[10px] font-mono font-medium flex items-center gap-1 border border-white/10 transition active:scale-95"
+            title="Copy Dialogue line"
+          >
+            {copied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3 text-emerald-400" />}
+            <span>{copied ? 'Copied' : 'Copy'}</span>
+          </button>
+
+          {onAutoAddNextStage && (
+            <button
+              type="button"
+              onClick={() => onAutoAddNextStage(node.id, 'scene')}
+              className="px-2 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 text-[10px] font-mono font-medium flex items-center gap-1 border border-emerald-500/30 transition active:scale-95"
+              title="Add Scene from Script"
+            >
+              <span>+ Scene</span>
+              <ArrowRight className="size-2.5" />
+            </button>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2">
+          <span className="text-[10px] font-mono text-zinc-400">
+            {isSaved ? '✓ Saved' : 'Auto-saves'}
+          </span>
+
+          <button
+            onClick={handleSynthesizeKokoro}
+            disabled={isSynthesizingVoice || (!dialogueText.trim() && !actionText.trim())}
+            className="px-2.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-black font-bold text-[10px] flex items-center gap-1.5 shadow-md transition font-mono active:scale-95"
+          >
+            {isSynthesizingVoice ? (
+              <Loader2 className="w-3 h-3 animate-spin" />
+            ) : (
+              <Volume2 className="w-3 h-3" />
+            )}
+            <span>{isSynthesizingVoice ? 'Synthesizing…' : 'Voice Stem'}</span>
+          </button>
+        </div>
       </div>
     </div>
   );

@@ -1,229 +1,627 @@
+import { useState } from 'react';
 import { useHudDraft } from '../graph/HudDraftContext';
 import { apiFetch } from '../../../services/api';
-import React, { useState } from 'react';
-import { VersionNode, FilmProject } from '../../../types.js';
-import { Copy, Check, X, Sparkles } from 'lucide-react';
+import type { FilmProject, VersionNode } from '../../../types';
+import { toast } from '../../../services/toastService';
+import {
+  Camera,
+  X,
+  Copy,
+  Check,
+  Sparkles,
+  Sliders,
+  Film,
+  ArrowRight,
+  Eye,
+  Aperture,
+  Compass,
+  RotateCw,
+  MoveRight,
+  MoveLeft,
+  ChevronUp,
+  Lock,
+  Activity,
+  Zap,
+  Loader2,
+  Clock,
+  Layers,
+} from 'lucide-react';
 
-interface ShotFloatingHudProps {
+export interface ShotFloatingHudProps {
   node: VersionNode;
   project: FilmProject;
   onUpdateProject: (updated: FilmProject) => void;
   onClose: () => void;
+  onAutoAddNextStage?: (nodeId: string, nextStage: string) => void;
 }
 
-export const ShotFloatingHud: React.FC<ShotFloatingHudProps> = ({
+export function ShotFloatingHud({
   node,
   project,
   onUpdateProject,
   onClose,
-}) => {
+  onAutoAddNextStage,
+}: ShotFloatingHudProps) {
+  const [tab, setTab] = useState<'optics' | 'prompt' | 'direction'>('optics');
   const [platform, setPlatform] = useState<'runway' | 'kling' | 'comfyui' | 'luma'>('runway');
   const [copied, setCopied] = useState(false);
-  const [activeSkills, setActiveSkills] = useState<string[]>(['video-director', 'take-one', 'rossark-motion']);
+  const [isEnriching, setIsEnriching] = useState(false);
+  const [activeSkills, setActiveSkills] = useState<string[]>([
+    'video-director',
+    'take-one',
+    'rossark-motion',
+  ]);
 
-  const baselineDuration = node.plannedDurationSec ?? project.scenes.find(scene => scene.id === node.sceneId)?.targetDurationSec ?? 5;
-  const [plannedDuration, setPlannedDuration] = useState(baselineDuration);
-  const [overrides, setOverrides] = useState(node.shotContextOverrides ?? {});
+  const baselineDuration =
+    node.plannedDurationSec ??
+    project.scenes.find((scene) => scene.id === node.sceneId)?.targetDurationSec ??
+    4.0;
+  const [plannedDuration, setPlannedDuration] = useState<number>(baselineDuration);
+  const [overrides, setOverrides] = useState<Record<string, string>>(
+    (node.shotContextOverrides as Record<string, string>) ?? {},
+  );
+  const [direction, setDirection] = useState<Record<string, string>>(
+    (node.direction as Record<string, string>) ?? {},
+  );
   const [savingPlan, setSavingPlan] = useState(false);
-  const lens = overrides.lensFocalLength || '35mm Anamorphic';
+  const [isSaved, setIsSaved] = useState(false);
+
+  const lens = overrides.lensFocalLength || '35mm Cinematic Natural';
   const aperture = overrides.aperture || 'f/1.8';
   const cameraMove = overrides.cameraMovement || 'Slow Push-In Z-Axis';
-  const dirty = plannedDuration !== baselineDuration ||
-    JSON.stringify(overrides) !== JSON.stringify(node.shotContextOverrides ?? {});
-  const handleUpdateOverride = (field: string, value: string) => setOverrides(previous => ({ ...previous, [field]: value }));
+  const shutter = overrides.shutterAngle || '180° Cinema Standard';
+  const elevation = overrides.elevation || 'Eye Level';
+  const aspectRatio = overrides.aspectRatio || project.aspectRatio || '2.39:1 Anamorphic';
+  const lightingStyle = overrides.lightingStyle || 'Warm Morning Rim';
+
+  const dirty =
+    plannedDuration !== baselineDuration ||
+    JSON.stringify(overrides) !== JSON.stringify(node.shotContextOverrides ?? {}) ||
+    JSON.stringify(direction) !== JSON.stringify(node.direction ?? {});
+
+  const handleUpdateOverride = (field: string, value: string) => {
+    setOverrides((prev) => ({ ...prev, [field]: value }));
+  };
+
+  const handleUpdateDirection = (field: string, value: string) => {
+    setDirection((prev) => ({ ...prev, [field]: value }));
+  };
 
   const savePlan = async () => {
     if (!Number.isFinite(plannedDuration) || plannedDuration <= 0) return false;
     setSavingPlan(true);
     try {
       const response = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}`, {
-        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ plannedDurationSec: plannedDuration, shotContextOverrides: overrides }),
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          plannedDurationSec: plannedDuration,
+          shotContextOverrides: overrides,
+          direction: Object.fromEntries(
+            Object.entries(direction).filter(([, val]) => val?.trim()),
+          ),
+        }),
       });
       const result = await response.json();
       if (!response.ok) return false;
       onUpdateProject(result.project);
+      setIsSaved(true);
+      setTimeout(() => setIsSaved(false), 2000);
       return true;
-    } finally { setSavingPlan(false); }
+    } finally {
+      setSavingPlan(false);
+    }
   };
-  useHudDraft(dirty, savePlan, { signature: JSON.stringify({ plannedDuration, overrides }), valid: Number.isFinite(plannedDuration) && plannedDuration > 0 });
+
+  useHudDraft(dirty, savePlan, {
+    signature: JSON.stringify({ plannedDuration, overrides, direction }),
+    valid: Number.isFinite(plannedDuration) && plannedDuration > 0,
+  });
 
   const srefUrl = project.masterStyleAnchorAssetUrl || 'assets/subjects/anya/three_quarter.png';
-  const richSynthesizedPrompt = `Cinematic video: ${node.prompt}, ${lens} lens at ${aperture}, camera: ${cameraMove.toLowerCase()}, warm morning dawn lighting, organic 16mm grain texture, editorial color palette #F5EFEB and #C2412D, motion: 3, duration: ${plannedDuration}s, aspect: ${project.aspectRatio}, resolution: 4k --sref ${srefUrl} --sw 100`;
+  const richSynthesizedPrompt = `Cinematic video: ${node.prompt || 'Cinematic sequence'}, ${lens} at ${aperture}, shutter ${shutter}, ${cameraMove.toLowerCase()}, ${elevation.toLowerCase()} perspective, ${lightingStyle.toLowerCase()} lighting, continuous organic 16mm grain texture, editorial color palette #F5EFEB and #C2412D, motion: 3, duration: ${plannedDuration}s, aspect: ${aspectRatio} --sref ${srefUrl} --sw 100`;
 
   const handleCopyPrompt = async () => {
-    let textToCopy = richSynthesizedPrompt;
+    navigator.clipboard.writeText(richSynthesizedPrompt);
+    setCopied(true);
+    toast.success('Prompt copied to clipboard!');
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  const handleEnrichPrompt = async () => {
+    setIsEnriching(true);
     try {
       const res = await apiFetch('/api/skills/enrich-prompt', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          prompt: node.prompt,
+          prompt: node.prompt || 'Cinematic shot',
           stage: 'shot',
           activeSkillIds: activeSkills,
         }),
       });
       const data = await res.json();
       if (data.success && data.enrichedPrompt) {
-        textToCopy = `Cinematic video: ${data.enrichedPrompt}, ${lens} at ${aperture}, ${cameraMove}, motion: 3, duration: ${plannedDuration}s, aspect: ${project.aspectRatio || '9:16'} --sref ${srefUrl}`;
+        const enrichedText = `Cinematic video: ${data.enrichedPrompt}, ${lens} at ${aperture}, shutter ${shutter}, ${cameraMove.toLowerCase()}, ${elevation.toLowerCase()}, ${lightingStyle.toLowerCase()}, motion: 3, duration: ${plannedDuration}s, aspect: ${aspectRatio} --sref ${srefUrl}`;
+        navigator.clipboard.writeText(enrichedText);
+        setCopied(true);
+        toast.success('AI Enriched prompt generated & copied!');
+        setTimeout(() => setCopied(false), 2000);
+      } else {
+        handleCopyPrompt();
       }
-    } catch {}
-
-    navigator.clipboard.writeText(textToCopy);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    } catch {
+      handleCopyPrompt();
+    } finally {
+      setIsEnriching(false);
+    }
   };
 
-  return (
-    <div className="w-88 rounded-2xl bg-surface/95 backdrop-blur-xl border border-subtle shadow-2xl p-4 text-text-primary space-y-3 z-30 select-none animate-in fade-in zoom-in-95 duration-150 ring-1 ring-subtle">
-      <label className="block text-xs text-text-muted">
-        Planned duration (s)
-        <input type="number" min="0.01" step="0.01" value={plannedDuration || ''}
-          className="ml-2 w-20 rounded-md border border-control bg-card p-1"
-          onChange={(event) => setPlannedDuration(event.currentTarget.valueAsNumber || 0)} />
-      </label>
-      <p className="text-xs text-text-muted">{plannedDuration <= 0 ? 'Enter a duration greater than zero.' : savingPlan ? 'Saving…' : 'Changes save automatically'}</p>
-      {/* Header */}
-      <div className="flex items-center justify-between border-b border-subtle pb-2">
-        <div className="flex items-center gap-1.5">
-          <span className="text-xs font-bold font-mono text-accent-primary">Shot Director & Optics HUD</span>
-          <span className="text-[9px] px-1.5 py-0.2 rounded bg-card text-accent-primary border border-subtle font-mono font-bold">
-            ATTACHED
-          </span>
-        </div>
-        <div className="flex items-center gap-1">
+  const cameraMotions = [
+    { id: 'Slow Push-In Z-Axis', label: 'Push-In Z', icon: MoveRight },
+    { id: 'Dynamic Pull-Out Z', label: 'Pull-Out Z', icon: MoveLeft },
+    { id: 'Orbit 360 Parallax', label: 'Orbit 360', icon: RotateCw },
+    { id: 'Truck Left Dolly', label: 'Truck Left', icon: MoveLeft },
+    { id: 'Truck Right Dolly', label: 'Truck Right', icon: MoveRight },
+    { id: 'Boom Crane Up', label: 'Crane Boom', icon: ChevronUp },
+    { id: 'Static Locked-off', label: 'Static Lock', icon: Lock },
+    { id: 'Handheld Kinetic', label: 'Handheld', icon: Activity },
+  ];
 
-          <button onClick={onClose} className="p-1 rounded text-text-muted hover:text-text-primary transition">
-            <X className="w-3.5 h-3.5" />
+  const lensPresets = [
+    { id: '18mm Ultra-Wide', label: '18mm Ultra' },
+    { id: '24mm Wide Establishing', label: '24mm Wide' },
+    { id: '35mm Cinematic Natural', label: '35mm Prime' },
+    { id: '50mm Portrait Crisp', label: '50mm Crisp' },
+    { id: '85mm Telephoto', label: '85mm Tele' },
+    { id: '135mm Compression', label: '135mm Tight' },
+  ];
+
+  const aperturePresets = ['f/1.4', 'f/1.8', 'f/2.8', 'f/4.0', 'f/8.0'];
+
+  return (
+    <div className="w-[420px] max-h-[85vh] flex flex-col rounded-2xl bg-zinc-950/95 border border-indigo-500/40 shadow-2xl backdrop-blur-xl text-zinc-100 z-30 select-none overflow-hidden animate-in fade-in zoom-in-95 duration-150 ring-1 ring-indigo-500/20">
+      {/* Header */}
+      <div className="px-4 py-3 border-b border-zinc-800/80 bg-indigo-500/10 flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <div className="p-1.5 rounded-lg bg-indigo-500/20 border border-indigo-400/30 text-indigo-300">
+            <Camera className="w-4 h-4" />
+          </div>
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] font-mono uppercase tracking-wider text-indigo-400 font-semibold">
+                Stage 6 · Shot
+              </span>
+              <span className="text-[9px] px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 font-mono">
+                {lens.split(' ')[0]} · {aperture}
+              </span>
+            </div>
+            <h3 className="text-xs font-bold text-zinc-100 font-mono">Camera Director & Optics HUD</h3>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <span className="text-[10px] text-zinc-400 font-mono">
+            {savingPlan ? 'Saving…' : isSaved ? '✓ Saved' : dirty ? 'Unsaved' : 'Saved'}
+          </span>
+          <button
+            onClick={onClose}
+            className="p-1 rounded-lg text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/60 transition"
+          >
+            <X className="w-4 h-4" />
           </button>
         </div>
       </div>
 
-      {/* Camera Motion Trajectory (rossark-motion / huashu-motion inspired) */}
-      <div>
-        <label className="block text-[10px] uppercase font-mono text-text-muted mb-1.5">
-          Camera Motion Trajectory (rossark-motion)
-        </label>
-        <div className="grid grid-cols-2 gap-1.5 text-xs font-mono">
-          {[
-            { id: 'Slow Push-In Z-Axis', label: '➡️ Push-In Z' },
-            { id: 'Orbit 360 Parallax', label: '🔄 Orbit 360' },
-            { id: 'Truck Left Dolly', label: '⬅️ Truck Left' },
-            { id: 'Boom Crane Up', label: '⬆️ Boom Crane' },
-          ].map((m) => (
-            <button
-              key={m.id}
-              onClick={() => handleUpdateOverride('cameraMovement', m.id)}
-              className={`p-2 rounded-lg border text-left transition ${
-                cameraMove === m.id
-                  ? 'bg-card border-accent-primary text-text-primary font-bold ring-1 ring-accent-primary/40'
-                  : 'bg-card border-subtle text-text-muted hover:text-text-primary hover:border-text-muted/40'
-              }`}
-            >
-              {m.label}
-            </button>
-          ))}
-        </div>
+      {/* Navigation Tabs */}
+      <div className="flex items-center border-b border-zinc-800/80 bg-zinc-900/40 px-3 py-1.5 gap-1">
+        <button
+          onClick={() => setTab('optics')}
+          className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-mono transition ${
+            tab === 'optics'
+              ? 'bg-indigo-600 text-white shadow-sm font-semibold'
+              : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/40'
+          }`}
+        >
+          <Sliders className="w-3.5 h-3.5" />
+          Optics & Rig
+        </button>
+        <button
+          onClick={() => setTab('prompt')}
+          className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-mono transition ${
+            tab === 'prompt'
+              ? 'bg-indigo-600 text-white shadow-sm font-semibold'
+              : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/40'
+          }`}
+        >
+          <Sparkles className="w-3.5 h-3.5" />
+          Prompt & Skills
+        </button>
+        <button
+          onClick={() => setTab('direction')}
+          className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-mono transition ${
+            tab === 'direction'
+              ? 'bg-indigo-600 text-white shadow-sm font-semibold'
+              : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/40'
+          }`}
+        >
+          <Eye className="w-3.5 h-3.5" />
+          Direction
+        </button>
       </div>
 
-      {/* Optics Controls */}
-      <div className="grid grid-cols-2 gap-2 text-xs">
-        <div>
-          <label className="block text-[10px] uppercase font-mono text-text-muted mb-1">Focal Length</label>
-          <select
-            value={lens}
-            onChange={(e) => handleUpdateOverride('lensFocalLength', e.target.value)}
-            className="w-full p-2 rounded-lg bg-card border border-subtle text-xs text-text-primary font-mono focus:outline-none focus:border-accent-primary"
-          >
-            <option value="24mm Wide">24mm (Wide Establishing)</option>
-            <option value="35mm Anamorphic">35mm (Cinematic Natural)</option>
-            <option value="50mm Portrait">50mm (Portrait Crisp)</option>
-            <option value="85mm Macro">85mm (Compressed Detail)</option>
-          </select>
-        </div>
-        <div>
-          <label className="block text-[10px] uppercase font-mono text-text-muted mb-1">Aperture</label>
-          <select
-            value={aperture}
-            onChange={(e) => handleUpdateOverride('aperture', e.target.value)}
-            className="w-full p-2 rounded-lg bg-card border border-subtle text-xs text-text-primary font-mono focus:outline-none focus:border-accent-primary"
-          >
-            <option value="f/1.4">f/1.4 (Dreamy Bokeh)</option>
-            <option value="f/1.8">f/1.8 (Soft Defocus)</option>
-            <option value="f/2.8">f/2.8 (Sharp Subject)</option>
-            <option value="f/4">f/4 (Deep Field)</option>
-          </select>
-        </div>
-      </div>
+      {/* Scrollable Content Body */}
+      <div className="flex-1 overflow-y-auto p-4 space-y-4 text-xs font-mono custom-scrollbar">
+        {tab === 'optics' && (
+          <>
+            {/* Planned Duration & Aspect Ratio Row */}
+            <div className="grid grid-cols-2 gap-3 bg-zinc-900/60 p-3 rounded-xl border border-zinc-800/60">
+              <div>
+                <label className="text-[10px] text-zinc-400 uppercase tracking-wider block mb-1 flex items-center gap-1">
+                  <Clock className="w-3 h-3 text-indigo-400" /> Planned Duration
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    min="0.5"
+                    max="60"
+                    step="0.5"
+                    value={plannedDuration}
+                    onChange={(e) => setPlannedDuration(parseFloat(e.target.value) || 1.0)}
+                    className="w-20 px-2 py-1 bg-zinc-950 border border-zinc-700 rounded-lg text-xs font-mono text-zinc-100 focus:outline-none focus:border-indigo-400"
+                  />
+                  <span className="text-zinc-400 text-xs font-mono">seconds</span>
+                </div>
+              </div>
 
-      {/* Creative Skills Injection (huashu, rossark, take-one, video-director) */}
-      <div>
-        <label className="block text-[10px] uppercase font-mono text-text-muted mb-1.5 flex items-center justify-between">
-          <span className="flex items-center gap-1">
-            <Sparkles className="w-3 h-3 text-accent-primary" /> Creative Suite Skills
-          </span>
-          <span className="text-[9px] text-accent-primary font-mono">Auto-Injected</span>
-        </label>
-        <div className="flex flex-wrap gap-1 text-[10px] font-mono">
-          {[
-            { id: 'video-director', label: '🎬 Video Director' },
-            { id: 'take-one', label: '🎯 Take-One Pin' },
-            { id: 'rossark-motion', label: '🎥 Rossark Flow' },
-            { id: 'huashu-motion', label: '⚡ Huashu Spring' },
-          ].map((skill) => {
-            const isActive = activeSkills.includes(skill.id);
-            return (
-              <button
-                key={skill.id}
-                type="button"
-                onClick={() => {
-                  setActiveSkills((prev) =>
-                    isActive ? prev.filter((id) => id !== skill.id) : [...prev, skill.id]
+              <div>
+                <label className="text-[10px] text-zinc-400 uppercase tracking-wider block mb-1 flex items-center gap-1">
+                  <Film className="w-3 h-3 text-indigo-400" /> Aspect Ratio
+                </label>
+                <select
+                  value={aspectRatio}
+                  onChange={(e) => handleUpdateOverride('aspectRatio', e.target.value)}
+                  className="w-full px-2 py-1 bg-zinc-950 border border-zinc-700 rounded-lg text-xs font-mono text-zinc-100 focus:outline-none focus:border-indigo-400"
+                >
+                  <option value="2.39:1 Anamorphic">2.39:1 Anamorphic</option>
+                  <option value="16:9 Cinema">16:9 Widescreen</option>
+                  <option value="9:16 Vertical">9:16 Vertical Reel</option>
+                  <option value="4:3 Academy">4:3 Academy</option>
+                  <option value="1:1 Square">1:1 Square</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Camera Motion Trajectory */}
+            <div>
+              <label className="text-[10px] text-zinc-400 uppercase tracking-wider block mb-1.5 flex items-center justify-between">
+                <span className="flex items-center gap-1">
+                  <Compass className="w-3 h-3 text-indigo-400" /> Camera Motion Trajectory
+                </span>
+                <span className="text-[9px] text-indigo-300 font-mono">3D Vector</span>
+              </label>
+              <div className="grid grid-cols-2 gap-1.5">
+                {cameraMotions.map((m) => {
+                  const Icon = m.icon;
+                  const isSelected = cameraMove === m.id;
+                  return (
+                    <button
+                      key={m.id}
+                      onClick={() => handleUpdateOverride('cameraMovement', m.id)}
+                      className={`flex items-center gap-2 p-2 rounded-lg border text-left transition ${
+                        isSelected
+                          ? 'bg-indigo-950/80 border-indigo-500 text-indigo-200 font-semibold ring-1 ring-indigo-500/50 shadow-[0_0_12px_rgba(99,102,241,0.2)]'
+                          : 'bg-zinc-900/60 border-zinc-800 text-zinc-400 hover:text-zinc-200 hover:border-zinc-700'
+                      }`}
+                    >
+                      <Icon
+                        className={`w-3.5 h-3.5 shrink-0 ${isSelected ? 'text-indigo-400' : 'text-zinc-500'}`}
+                      />
+                      <span className="truncate text-xs">{m.label}</span>
+                    </button>
                   );
-                }}
-                className={`px-2 py-1 rounded-md border text-[10px] transition ${
-                  isActive
-                    ? 'bg-accent-primary/10 border-accent-primary text-accent-primary font-bold'
-                    : 'bg-card border-subtle text-text-muted hover:text-text-primary'
-                }`}
+                })}
+              </div>
+            </div>
+
+            {/* Lens Focal Length Presets */}
+            <div>
+              <label className="text-[10px] text-zinc-400 uppercase tracking-wider block mb-1.5 flex items-center justify-between">
+                <span className="flex items-center gap-1">
+                  <Aperture className="w-3 h-3 text-indigo-400" /> Lens Focal Length
+                </span>
+                <span className="text-[9px] text-indigo-300 font-mono">{lens}</span>
+              </label>
+              <div className="grid grid-cols-3 gap-1.5">
+                {lensPresets.map((lp) => {
+                  const isSelected = lens === lp.id;
+                  return (
+                    <button
+                      key={lp.id}
+                      onClick={() => handleUpdateOverride('lensFocalLength', lp.id)}
+                      className={`py-1.5 px-2 rounded-lg border text-center transition ${
+                        isSelected
+                          ? 'bg-indigo-950/80 border-indigo-500 text-indigo-200 font-semibold ring-1 ring-indigo-500/50'
+                          : 'bg-zinc-900/60 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      {lp.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Aperture & Depth of Field */}
+            <div>
+              <label className="text-[10px] text-zinc-400 uppercase tracking-wider block mb-1.5 flex items-center justify-between">
+                <span className="flex items-center gap-1">
+                  <Sliders className="w-3 h-3 text-indigo-400" /> Aperture & Depth of Field
+                </span>
+                <span className="text-[9px] text-indigo-300 font-mono">DOF Control</span>
+              </label>
+              <div className="grid grid-cols-5 gap-1">
+                {aperturePresets.map((ap) => {
+                  const isSelected = aperture === ap;
+                  return (
+                    <button
+                      key={ap}
+                      onClick={() => handleUpdateOverride('aperture', ap)}
+                      className={`py-1.5 rounded-lg border text-center transition ${
+                        isSelected
+                          ? 'bg-indigo-950/80 border-indigo-500 text-indigo-200 font-bold ring-1 ring-indigo-500/50'
+                          : 'bg-zinc-900/60 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      {ap}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Shutter Angle & Elevation Row */}
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="text-[10px] text-zinc-400 uppercase tracking-wider block mb-1">
+                  Shutter Angle
+                </label>
+                <select
+                  value={shutter}
+                  onChange={(e) => handleUpdateOverride('shutterAngle', e.target.value)}
+                  className="w-full px-2 py-1.5 bg-zinc-900 border border-zinc-800 rounded-lg text-xs font-mono text-zinc-100 focus:outline-none focus:border-indigo-400"
+                >
+                  <option value="180° Cinema Standard">180° Standard</option>
+                  <option value="90° Action Crisp">90° Action / Crisp</option>
+                  <option value="45° Strobe Kinetic">45° Strobe Kinetic</option>
+                  <option value="360° Dream Blur">360° Dream Blur</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="text-[10px] text-zinc-400 uppercase tracking-wider block mb-1">
+                  Camera Elevation
+                </label>
+                <select
+                  value={elevation}
+                  onChange={(e) => handleUpdateOverride('elevation', e.target.value)}
+                  className="w-full px-2 py-1.5 bg-zinc-900 border border-zinc-800 rounded-lg text-xs font-mono text-zinc-100 focus:outline-none focus:border-indigo-400"
+                >
+                  <option value="Eye Level">Eye Level</option>
+                  <option value="Low Angle Hero">Low Angle Hero</option>
+                  <option value="High Angle Vulnerable">High Angle</option>
+                  <option value="Dutch Tilt 15°">Dutch Tilt 15°</option>
+                  <option value="Bird's Eye Overhead">Bird's Eye</option>
+                  <option value="Worm's Eye Ground">Worm's Eye</option>
+                </select>
+              </div>
+            </div>
+          </>
+        )}
+
+        {tab === 'prompt' && (
+          <>
+            {/* Target Platform Tabs */}
+            <div>
+              <label className="text-[10px] text-zinc-400 uppercase tracking-wider block mb-1.5">
+                Target Render Platform
+              </label>
+              <div className="grid grid-cols-4 gap-1 bg-zinc-900/80 p-1 rounded-xl border border-zinc-800">
+                {(['runway', 'kling', 'luma', 'comfyui'] as const).map((p) => {
+                  const isSelected = platform === p;
+                  return (
+                    <button
+                      key={p}
+                      onClick={() => setPlatform(p)}
+                      className={`py-1 rounded-lg text-center font-mono uppercase text-[10px] transition ${
+                        isSelected
+                          ? 'bg-indigo-600 text-white font-bold shadow'
+                          : 'text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      {p}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Creative Skills Auto-Injection */}
+            <div>
+              <label className="text-[10px] text-zinc-400 uppercase tracking-wider block mb-1.5 flex items-center justify-between">
+                <span className="flex items-center gap-1">
+                  <Zap className="w-3 h-3 text-indigo-400" /> Active Video Skills
+                </span>
+                <span className="text-[9px] text-indigo-300 font-mono">Auto-Injected</span>
+              </label>
+              <div className="grid grid-cols-2 gap-1.5">
+                {[
+                  { id: 'video-director', label: '🎬 Video Director' },
+                  { id: 'take-one', label: '🎯 Take-One Pin' },
+                  { id: 'rossark-motion', label: '🎥 Rossark Flow' },
+                  { id: 'huashu-motion', label: '⚡ Huashu Spring' },
+                ].map((sk) => {
+                  const isActive = activeSkills.includes(sk.id);
+                  return (
+                    <button
+                      key={sk.id}
+                      onClick={() =>
+                        setActiveSkills((prev) =>
+                          isActive ? prev.filter((id) => id !== sk.id) : [...prev, sk.id],
+                        )
+                      }
+                      className={`py-1 px-2 rounded-lg border text-left text-xs transition ${
+                        isActive
+                          ? 'bg-indigo-950/60 border-indigo-500/80 text-indigo-300 font-semibold'
+                          : 'bg-zinc-900/60 border-zinc-800 text-zinc-400 hover:text-zinc-300'
+                      }`}
+                    >
+                      {sk.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Synthesized Prompt Preview */}
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="text-[10px] text-zinc-400 uppercase tracking-wider flex items-center gap-1">
+                  <Sparkles className="w-3 h-3 text-indigo-400" /> Synthesized Video Prompt
+                </label>
+                <span className="text-[9px] text-zinc-500 font-mono">--sref continuity</span>
+              </div>
+              <div className="p-3 bg-zinc-950 rounded-xl border border-zinc-800 text-zinc-300 text-xs leading-relaxed font-mono select-text break-words">
+                {richSynthesizedPrompt}
+              </div>
+            </div>
+
+            {/* Prompt Action Buttons */}
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                onClick={handleEnrichPrompt}
+                disabled={isEnriching}
+                className="flex-1 py-2 px-3 rounded-xl bg-indigo-600/30 border border-indigo-400/50 hover:bg-indigo-600/50 text-indigo-200 font-semibold text-xs flex items-center justify-center gap-1.5 transition"
               >
-                {skill.label}
+                {isEnriching ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
+                )}
+                <span>{isEnriching ? 'Synthesizing…' : 'AI Enrich Prompt'}</span>
               </button>
-            );
-          })}
-        </div>
+
+              <button
+                onClick={handleCopyPrompt}
+                className="flex-1 py-2 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs flex items-center justify-center gap-1.5 shadow-lg shadow-indigo-600/30 transition"
+              >
+                {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                <span>{copied ? 'Copied!' : `Copy for ${platform.toUpperCase()}`}</span>
+              </button>
+            </div>
+          </>
+        )}
+
+        {tab === 'direction' && (
+          <>
+            {/* Lighting Style */}
+            <div>
+              <label className="text-[10px] text-zinc-400 uppercase tracking-wider block mb-1">
+                Lighting & Color Atmosphere
+              </label>
+              <select
+                value={lightingStyle}
+                onChange={(e) => handleUpdateOverride('lightingStyle', e.target.value)}
+                className="w-full px-2 py-1.5 bg-zinc-900 border border-zinc-800 rounded-lg text-xs font-mono text-zinc-100 focus:outline-none focus:border-indigo-400"
+              >
+                <option value="Warm Morning Rim">Warm Morning Rim (Dawn)</option>
+                <option value="High Contrast Noir">High Contrast Noir</option>
+                <option value="Soft Studio Key">Soft Studio Key & Fill</option>
+                <option value="Moody Golden Hour">Moody Golden Hour Sun</option>
+                <option value="Neon Cyberpunk Rim">Neon Rim & Low Key</option>
+                <option value="Diffused Overcast">Diffused Overcast Cool</option>
+              </select>
+            </div>
+
+            {/* Mood Override */}
+            <div>
+              <label className="text-[10px] text-zinc-400 uppercase tracking-wider block mb-1">
+                Mood Override
+              </label>
+              <input
+                type="text"
+                maxLength={500}
+                placeholder="e.g. Tense, contemplative, breathtaking discovery"
+                value={direction.mood ?? ''}
+                onChange={(e) => handleUpdateDirection('mood', e.target.value)}
+                className="w-full px-2 py-1.5 bg-zinc-900 border border-zinc-800 rounded-lg text-xs font-mono text-zinc-100 focus:outline-none focus:border-indigo-400 placeholder:text-zinc-600"
+              />
+            </div>
+
+            {/* Look Override */}
+            <div>
+              <label className="text-[10px] text-zinc-400 uppercase tracking-wider block mb-1">
+                Visual Look & Palette
+              </label>
+              <input
+                type="text"
+                maxLength={500}
+                placeholder="e.g. 16mm grain, muted sage green, tungsten interior"
+                value={direction.look ?? ''}
+                onChange={(e) => handleUpdateDirection('look', e.target.value)}
+                className="w-full px-2 py-1.5 bg-zinc-900 border border-zinc-800 rounded-lg text-xs font-mono text-zinc-100 focus:outline-none focus:border-indigo-400 placeholder:text-zinc-600"
+              />
+            </div>
+
+            {/* Continuity & Director Notes */}
+            <div>
+              <label className="text-[10px] text-zinc-400 uppercase tracking-wider block mb-1">
+                Director Continuity Notes
+              </label>
+              <textarea
+                rows={3}
+                maxLength={2000}
+                placeholder="Key continuity details, eye-line match, speed ramp or focal rack notes..."
+                value={direction.notes ?? ''}
+                onChange={(e) => handleUpdateDirection('notes', e.target.value)}
+                className="w-full px-2 py-1.5 bg-zinc-900 border border-zinc-800 rounded-lg text-xs font-mono text-zinc-100 focus:outline-none focus:border-indigo-400 placeholder:text-zinc-600 resize-none"
+              />
+            </div>
+          </>
+        )}
       </div>
 
-      {/* Target Platform Tabs */}
-      <div>
-        <label className="block text-[10px] uppercase font-mono text-text-muted mb-1">
-          Generation Target Platform
-        </label>
-        <div className="flex items-center gap-1 bg-card p-1 rounded-lg border border-subtle text-[10px] font-mono">
-          {(['runway', 'kling', 'comfyui', 'luma'] as const).map((p) => (
-            <button
-              key={p}
-              onClick={() => setPlatform(p)}
-              className={`flex-1 py-1 rounded text-center transition ${
-                platform === p
-                  ? 'bg-accent-primary text-app font-bold'
-                  : 'text-text-muted hover:text-text-primary'
-              }`}
-            >
-              {p.toUpperCase()}
-            </button>
-          ))}
+      {/* Footer Downstream Pipeline Actions */}
+      <div className="p-3 border-t border-zinc-800/80 bg-zinc-900/60 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 text-[10px] text-zinc-400 font-mono">
+          <Layers className="w-3.5 h-3.5 text-indigo-400" />
+          <span>Next Stage:</span>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {onAutoAddNextStage && (
+            <>
+              <button
+                onClick={() => onAutoAddNextStage(node.id, 'previs')}
+                className="px-2.5 py-1.5 rounded-lg bg-amber-500/15 border border-amber-400/30 hover:bg-amber-500/25 text-amber-300 font-semibold text-xs flex items-center gap-1 transition"
+                title="Create 3D Previs Node from this Shot"
+              >
+                <span>+ 3D Previs</span>
+                <ArrowRight className="w-3 h-3" />
+              </button>
+
+              <button
+                onClick={() => onAutoAddNextStage(node.id, 'footage')}
+                className="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs flex items-center gap-1 shadow transition"
+                title="Generate Video Take from this Shot"
+              >
+                <span>+ Video Take</span>
+                <ArrowRight className="w-3 h-3" />
+              </button>
+            </>
+          )}
         </div>
       </div>
-
-      {/* Rich Prompt Copy Button */}
-      <button
-        onClick={handleCopyPrompt}
-        className="w-full py-2 px-3 rounded-xl bg-accent-primary hover:opacity-90 text-app font-bold text-xs flex items-center justify-center gap-1.5 shadow-lg transition font-mono"
-      >
-        {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-        <span>{copied ? 'Copied with --sref Continuity!' : `Copy for ${platform.toUpperCase()}`}</span>
-      </button>
     </div>
   );
-};
+}
