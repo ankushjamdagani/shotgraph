@@ -4,6 +4,7 @@ import {
   Background, Handle, MiniMap, NodeResizer, Position, ReactFlow, ReactFlowProvider,
   useEdgesState, useNodesState, useReactFlow, type Edge, type Node, type NodeProps,
 } from '@xyflow/react';
+import { GraphOutputHandle } from './GraphOutputHandle';
 import { GraphLayoutActions } from './GraphLayoutActions';
 import { GraphNodeCard, graphNodeTypes, type GraphNodeKind } from './GraphNodeCard';
 import { arrangeGraphNodes, type GraphPosition } from './arrangeGraphNodes';
@@ -40,7 +41,7 @@ function DemoCard({ data, selected, width }: NodeProps<DemoNode>) {
       <GraphNodeCard kind={data.kind} title={data.title} sceneCode={data.sceneCode} width={width}
         selected={selected}
       />
-      <Handle type="source" position={Position.Right} isConnectable={false} className="!bg-text-muted" />
+      <GraphOutputHandle isConnectable={false} />
     </>
   );
 }

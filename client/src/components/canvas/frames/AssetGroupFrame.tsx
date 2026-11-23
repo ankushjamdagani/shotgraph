@@ -1,7 +1,6 @@
 import React from 'react';
-import { Handle, Position } from '@xyflow/react';
+import { GraphOutputHandle } from '../graph/GraphOutputHandle';
 import { Users, Package } from 'lucide-react';
-import { PORT_COLOR_MAP } from '../../../utils/graphTopology.js';
 
 interface AssetGroupFrameProps {
   data: {
@@ -52,13 +51,7 @@ export const AssetGroupFrame: React.FC<AssetGroupFrameProps> = ({ data }) => {
 
       {/* Cascading Output Handle on Right */}
       <div className="group/port">
-        <Handle
-          type="source"
-          position={Position.Right}
-          id="out_asset_cascade"
-          style={{ backgroundColor: PORT_COLOR_MAP.spatial_3d }}
-          className="!w-3 !h-3 !border-2 !border-black transition-transform hover:!scale-150 !z-30"
-        />
+        <GraphOutputHandle id="out_asset_cascade" data-port-id="out_asset_cascade" title="Cascade Asset Bundle" aria-label="Cascade Asset Bundle" />
         <span className="absolute right-4 top-1/2 -translate-y-1/2 hidden group-hover/port:inline-block z-50 px-2 py-0.5 rounded text-[10px] font-mono whitespace-nowrap bg-purple-950 border border-purple-500/40 text-purple-200 shadow-xl pointer-events-none">
           Cascade Asset Bundle (spatial_3d)
         </span>

@@ -80,3 +80,15 @@ test('clicking and dragging the + creates children without warnings, including m
   await page.reload();
   await expect(page.locator('[data-node-stage="shot"]')).toHaveCount(1);
 });
+
+
+test('every right-edge connection uses a plus in both themes',async({page,project},info)=>{
+ await page.goto('/?projectId='+project.id);
+ const handles=page.locator('.react-flow__handle-right.source');
+ await expect(handles.first()).toBeVisible();
+ for(const handle of await handles.all())await expect(handle.locator('svg.lucide-plus')).toHaveCount(1);
+ await page.screenshot({path:info.outputPath('output-plus-dark.png')});
+ await page.getByTestId('theme-toggle').click();
+ for(const handle of await handles.all())await expect(handle.locator('svg.lucide-plus')).toHaveCount(1);
+ await page.screenshot({path:info.outputPath('output-plus-light.png')});
+});

@@ -11,7 +11,7 @@ test('Video Takes connect before generation and after importing media',async({pa
  const connect=async(targetId:string)=>{
   await page.getByRole('button',{name:'Find node',exact:true}).click();const search=page.getByRole('textbox',{name:'Find node'});await search.fill(take.title);await search.press('Enter');
   const source=page.locator(`.react-flow__node[data-id="${take.id}"] [data-port-id="out_media"]`),target=page.locator(`.react-flow__node[data-id="${targetId}"] [data-port-id="in_media"]`);
-  await expect(source).toBeVisible();await expect(target).toBeVisible();await source.hover();const a=(await source.boundingBox())!,b=(await target.boundingBox())!;
+  await expect(source).toBeVisible();await expect(source.locator('svg.lucide-plus')).toHaveCount(1);await expect(target).toBeVisible();await source.hover();const a=(await source.boundingBox())!,b=(await target.boundingBox())!;
   await page.mouse.move(a.x+a.width/2,a.y+a.height/2);await page.mouse.down();await page.mouse.move(b.x+b.width/2,b.y+b.height/2,{steps:16});await page.mouse.up();
   await expect.poll(async()=>(await state()).timelines[targetId].sequence.some((c:any)=>c.sourceId===take.id)).toBe(true);
   await expect(page.locator(`.react-flow__edge[data-id="assembly_usage:${take.id}:${targetId}"]`)).toHaveCount(1);
