@@ -40,6 +40,7 @@ client/storybook-static/
 
 # Design prototypes
 prototype/
+!client/src/components/canvas/prototype/
 
 # Export artifacts & test screenshots
 exports/screenshots/
