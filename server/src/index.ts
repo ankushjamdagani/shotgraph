@@ -638,20 +638,20 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
     return reply.code(400).send({ success: false, error: 'Add a scene before planning a shot.' });
   }
   const expectedParents: Record<string, string[]> = {
-    story: ['ideation'], scene: ['script'], storyboard: ['scene'], previs: ['shot'], shot: ['scene', 'storyboard'], footage: ['shot'], motion_take: ['shot'], script: ['story'],
+    story: ['ideation'], scene: ['script'], storyboard: ['scene'], previs: ['shot'], shot: ['scene', 'storyboard'], footage: ['shot'], motion_take: ['shot'], script: ['story'], motion: ['motion_take'], assembly: ['footage', 'vfx'], export: ['assembly', 'motion'],
   };
   const validParents = expectedParents[stage];
-  if (validParents && (!owner || !validParents.includes(owner.stage))) {
+  if (validParents && (['motion', 'assembly', 'export'].includes(stage) ? owner && !validParents.includes(owner.stage) : (!owner || !validParents.includes(owner.stage)))) {
     return reply.code(400).send({ success: false, error: `Add a ${stage} from ${validParents.join(' or ')}.` });
   }
   const newNode = {
     id: nodeId,
-    parentId: ['assembly', 'motion'].includes(stage) ? null : nodeData.parentId || null,
-    sceneId: directionType || ['ideation', 'story', 'assets', 'assembly', 'motion'].includes(stage) || (stage === 'script' && owner?.stage === 'story') ? undefined : sceneId,
-    shotId: ['assembly', 'motion'].includes(stage) ? undefined : owner?.stage === 'shot' ? owner.id : owner?.shotId,
+    parentId: nodeData.parentId || (owner ? owner.id : null),
+    sceneId: directionType || ['ideation', 'story', 'assets'].includes(stage) || (stage === 'script' && owner?.stage === 'story') ? undefined : sceneId || owner?.sceneId,
+    shotId: owner?.stage === 'shot' ? owner.id : owner?.shotId,
     stage,
     plannedDurationSec: stage === 'shot' ? scene?.targetDurationSec : owner?.plannedDurationSec,
-    ...(directionType ? { type: directionType } : stage === 'assembly' ? { type: 'editor.video' } : stage === 'motion_take' ? { type: 'source.motion' } : stage === 'motion' ? { type: 'editor.motion' } : stage === 'previs' ? { type: 'previs.threejs' } : {}),
+    ...(directionType ? { type: directionType } : stage === 'assembly' ? { type: 'editor.video' } : stage === 'motion_take' ? { type: 'source.motion' } : stage === 'motion' ? { type: 'editor.motion' } : stage === 'export' ? { type: 'sink.export' } : stage === 'previs' ? { type: 'previs.threejs' } : {}),
     ...getDefaultPortsForType(directionType ?? (stage === 'previs' ? 'previs.threejs' : stage)),
     versionLabel: nodeData.versionLabel || 'v1.0',
     title: nodeData.title || `New ${stage.charAt(0).toUpperCase() + stage.slice(1)}`,
@@ -678,7 +678,44 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
     const config=defaultMotionComposition(1,project.fps,project.aspectRatio);
     const doc=emptyTimeline(stage==='motion'?'motion':'video',config.fps,config.width,config.height);project.timelines[nodeId]=doc;
     if(stage==='assembly')project.activeWorkingCutId??=nodeId;
-    if(stage==='motion'&&owner?.type==='source.motion')doc.sequence.push({id:nanoid(12),sourceId:owner.id,shotId:owner.shotId,sceneId:owner.sceneId,sourceStartSec:0,frames:Math.max(1,secondsToFrames(owner.artifacts.metadata!.motion.durationSec,doc.fps)),volume:1});
+    project.edges ??= {};
+    if(stage==='motion'&&owner?.type==='source.motion'){
+      doc.sequence.push({id:nanoid(12),sourceId:owner.id,shotId:owner.shotId,sceneId:owner.sceneId,sourceStartSec:0,frames:Math.max(1,secondsToFrames(owner.artifacts.metadata!.motion.durationSec,doc.fps)),volume:1});
+      const edgeId = `edge_${nanoid(8)}`;
+      project.edges[edgeId] = {
+        id: edgeId,
+        sourceNodeId: owner.id,
+        targetNodeId: nodeId,
+        sourcePortId: 'out_code',
+        targetPortId: 'in_code',
+        type: 'primary',
+      };
+    }
+    if(stage==='assembly'&&owner?.stage==='footage'){
+      const durationSec = Number(owner.artifacts?.metadata?.durationSec) || owner.plannedDurationSec || 4.0;
+      doc.sequence.push({id:nanoid(12),sourceId:owner.id,shotId:owner.shotId,sceneId:owner.sceneId,sourceStartSec:0,frames:Math.max(1,secondsToFrames(durationSec,doc.fps)),volume:1});
+      const edgeId = `edge_${nanoid(8)}`;
+      project.edges[edgeId] = {
+        id: edgeId,
+        sourceNodeId: owner.id,
+        targetNodeId: nodeId,
+        sourcePortId: 'out_media',
+        targetPortId: 'in_media',
+        type: 'primary',
+      };
+    }
+  }
+  if (stage === 'export' && owner) {
+    project.edges ??= {};
+    const edgeId = `edge_${nanoid(8)}`;
+    project.edges[edgeId] = {
+      id: edgeId,
+      sourceNodeId: owner.id,
+      targetNodeId: nodeId,
+      sourcePortId: owner.stage === 'assembly' ? 'out_timeline' : 'out_bundle',
+      targetPortId: owner.stage === 'assembly' ? 'in_timeline' : 'in_code',
+      type: 'primary',
+    };
   }
   if (stage === 'story' && !project.activeStoryId) project.activeStoryId = nodeId;
   if (stage === 'scene' && owner?.stage === 'script' && sceneId) {
@@ -1584,7 +1621,7 @@ server.delete('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
 // Update node attributes (position, colorTag, title, overrides)
 server.patch('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
   const { id, nodeId } = req.params as { id: string; nodeId: string };
-  const patch = z.object({ title:z.string().optional(), prompt:z.string().optional(), versionLabel:z.string().optional(), modelEngine:z.enum(['antigravity-cli','codex-cli','claude-cli','ollama','hyperframes','external']).optional(), modelName:z.string().trim().max(200).optional(), comfyWorkflowId:z.string().trim().min(1).max(200).optional(), storyboardPanels:z.array(z.object({id:z.string().min(1),beat:z.string(),notes:z.string(),reference:z.string().optional()})).optional(), plannedDurationSec:z.number().positive().optional(), direction:z.object({mood:z.string().trim().min(1).max(500).optional(),look:z.string().trim().min(1).max(500).optional(),notes:z.string().trim().min(1).max(2000).optional()}).strict().optional(), boundSubjectAnchorIds:z.array(z.string()).optional(), artifacts:z.record(z.any()).optional(), metadata:z.record(z.any()).optional(), colorTag:z.string().optional(), width:z.number().positive().optional(), position:z.object({x:z.number(),y:z.number()}).optional(), shotContextOverrides:z.record(z.any()).optional(), vfxMetadata:z.record(z.any()).optional(), assetMetadata:z.record(z.any()).optional() }).strict().parse(req.body);
+  const patch = z.object({ title:z.string().optional(), prompt:z.string().optional(), versionLabel:z.string().optional(), modelEngine:z.enum(['antigravity-cli','codex-cli','claude-cli','ollama','hyperframes','external']).optional(), modelName:z.string().trim().max(200).optional(), comfyWorkflowId:z.string().trim().min(1).max(200).optional(), storyboardPanels:z.array(z.object({id:z.string().min(1),beat:z.string(),notes:z.string(),reference:z.string().optional(),duration:z.number().optional(),camera:z.string().optional(),label:z.string().optional()})).optional(), plannedDurationSec:z.number().positive().optional(), direction:z.object({mood:z.string().trim().min(1).max(500).optional(),look:z.string().trim().min(1).max(500).optional(),notes:z.string().trim().min(1).max(2000).optional()}).strict().optional(), boundSubjectAnchorIds:z.array(z.string()).optional(), artifacts:z.record(z.any()).optional(), metadata:z.record(z.any()).optional(), colorTag:z.string().optional(), width:z.number().positive().optional(), position:z.object({x:z.number(),y:z.number()}).optional(), shotContextOverrides:z.record(z.any()).optional(), vfxMetadata:z.record(z.any()).optional(), assetMetadata:z.record(z.any()).optional() }).strict().parse(req.body);
   const { project } = await resolveProjectRoot(id);
   if (!project) {
     reply.status(404);

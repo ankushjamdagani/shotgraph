@@ -12,7 +12,7 @@ export const projectSchema = z.object({
     targetDurationSec: z.number().positive(), aspectRatio: z.enum(['9:16', '16:9', '1:1', '2.39:1']),
     scenes: z.array(productionSceneSchema),
     activeScriptId: z.string().optional(),
-    schemaVersion: z.literal(4), edges: record, timelines: workingCutSequenceSchema, nodes: z.record(z.object({ id: z.string(), title: z.string(), stage: z.enum(['ideation', 'taste', 'story', 'script', 'scene', 'storyboard', 'shot', 'previs', 'motion', 'motion_take', 'footage', 'assets', 'voice', 'vfx', 'assembly']), parentId: z.string().nullable().optional(), artifacts: record, metadata: z.object({ createdAt: z.string(), status: z.enum(['idle', 'generating', 'ready', 'error']) }).passthrough() }).passthrough()),
+    schemaVersion: z.literal(4), edges: record, timelines: workingCutSequenceSchema, nodes: z.record(z.object({ id: z.string(), title: z.string(), stage: z.enum(['ideation', 'taste', 'story', 'script', 'scene', 'storyboard', 'shot', 'previs', 'motion', 'motion_take', 'footage', 'assets', 'voice', 'vfx', 'assembly', 'export']), parentId: z.string().nullable().optional(), artifacts: record, metadata: z.object({ createdAt: z.string(), status: z.enum(['idle', 'generating', 'ready', 'error']) }).passthrough() }).passthrough()),
 }).passthrough();
 export function validateProject(project: FilmProject) {
     projectSchema.parse(project);

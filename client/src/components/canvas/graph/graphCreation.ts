@@ -1,8 +1,6 @@
 export const rootGraphTypes = [
   { stage: 'ideation', label: 'Idea' },
   { stage: 'assets', label: 'Asset' },
-  { stage: 'assembly', label: 'Video' },
-  { stage: 'motion', label: 'Motion' },
   { stage: 'direction.mood', label: 'Mood' },
   { stage: 'direction.look', label: 'Visual Look' },
   { stage: 'voice', label: 'Sound' },
@@ -17,4 +15,8 @@ export const graphChildren: Record<string, { stage: string; label: string }[]> =
   storyboard: [{ stage: 'shot', label: 'Add shot' }],
   motion_take: [{ stage: 'motion', label: 'Compose Motion' }],
   shot: [{ stage: 'footage', label: 'Add take' }, { stage: 'motion_take', label: 'Add Motion Take' }, { stage: 'previs', label: 'Add previs' }],
+  footage: [{ stage: 'assembly', label: 'Assemble Video' }],
+  vfx: [{ stage: 'assembly', label: 'Add to Video' }],
+  assembly: [{ stage: 'export', label: 'Export Master' }],
+  motion: [{ stage: 'export', label: 'Export Deliverable' }],
 };

@@ -35,7 +35,8 @@ export type ProductionStage =
   | 'footage'     // 6. Concrete rendered MP4 video takes & audio stems
   | 'voice'       // Sound source
   | 'vfx'         // 7. Alpha channel motion graphics, kinetic text & visual effects (Track V2)
-  | 'assembly';   // Video
+  | 'assembly'   // Video
+  | 'export';     // 8. Multi-format distribution master & delivery bundle
 
 export type PortType =
   | 'story'         // Screenplay, dialogue, prompts, negative guards
@@ -85,7 +86,7 @@ export interface UniversalGraphNode<TData = any, TArtifacts = any> {
   stageOrder?: number;
   sceneId?: string;
   plannedDurationSec?: number;
-  storyboardPanels?: Array<{ id: string; beat: string; notes: string; reference?: string }>;
+  storyboardPanels?: Array<{ id: string; beat: string; notes: string; reference?: string; duration?: number; camera?: string; label?: string }>;
   shotId?: string;
   subjectAnchorId?: string;
   modelEngine?: ModelEngine;
@@ -103,6 +104,10 @@ export interface UniversalGraphNode<TData = any, TArtifacts = any> {
     cameraMovement?: string;
     motionSpeed?: 'slow_cinematic' | 'normal' | 'high_energy' | 'time_lapse';
     continuityNotes?: string;
+    shutterAngle?: string;
+    elevation?: string;
+    aspectRatio?: string;
+    lightingStyle?: string;
   };
   assetMetadata?: {
     isMasterStyleAnchor?: boolean;

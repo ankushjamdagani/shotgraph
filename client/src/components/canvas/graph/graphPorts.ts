@@ -36,7 +36,8 @@ function allowsReference(source: VersionNode, target: VersionNode, output: Typed
     || (source.stage === 'previs' && target.stage === 'footage' && ['in_spatial', 'in_animatic'].includes(input.id))
     || (source.stage === 'shot' && target.shotId === source.id && input.id === 'in_spatial')
     || (output.type === 'media' && target.type === 'editor.video' && (source.stage === 'footage' || source.type === 'assembly.overlay' && !!source.artifacts.mediaUrl))
-    || (output.type === 'media' && target.stage === 'vfx' && input.type === 'media');
+    || (output.type === 'media' && target.stage === 'vfx' && input.type === 'media')
+    || (target.stage === 'export' && (source.stage === 'assembly' || source.stage === 'motion'));
 }
 
 export function isGraphConnectionValid(project: FilmProject, connection: Pick<Edge, 'source' | 'target' | 'sourceHandle' | 'targetHandle'>) {

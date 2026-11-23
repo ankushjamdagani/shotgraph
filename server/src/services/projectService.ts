@@ -54,7 +54,8 @@ export type ProductionStage =
   | 'footage'     // 6. Concrete rendered MP4 video takes & audio stems
   | 'voice'       // Sound source
   | 'vfx'         // 7. Alpha channel motion graphics, kinetic text & visual effects (Track V2)
-  | 'assembly';   // Video
+  | 'assembly'   // Video
+  | 'export';     // 8. Multi-format distribution master & delivery bundle
 
 export interface VersionNode {
   id: string;
@@ -70,7 +71,7 @@ export interface VersionNode {
   parentId: string | null;
   sceneId?: string; // Optional: populated for scene, shot, footage, vfx nodes
   plannedDurationSec?: number;
-  storyboardPanels?: Array<{ id: string; beat: string; notes: string; reference?: string }>;
+  storyboardPanels?: Array<{ id: string; beat: string; notes: string; reference?: string; duration?: number; camera?: string; label?: string }>;
   shotId?: string; // Optional: links footage or vfx to a specific shot
   subjectAnchorId?: string; // Optional: populated for subject asset nodes
   versionLabel: string; // e.g. "v1", "v2-humorous"
@@ -94,6 +95,10 @@ export interface VersionNode {
     cameraMovement?: string;
     motionSpeed?: 'slow_cinematic' | 'normal' | 'high_energy' | 'time_lapse';
     continuityNotes?: string;
+    shutterAngle?: string;
+    elevation?: string;
+    aspectRatio?: string;
+    lightingStyle?: string;
   };
   assetMetadata?: {
     isMasterStyleAnchor?: boolean;
