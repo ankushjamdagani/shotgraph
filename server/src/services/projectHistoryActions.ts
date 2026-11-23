@@ -36,7 +36,7 @@ export async function previewProjectHistory(root: string, historyId: string) {
   const nodes = changedEntities(current.nodes, snapshot.nodes);
   if (nodes) changes.push(`${nodes} node${nodes === 1 ? '' : 's'} added, removed, or changed`);
   if (JSON.stringify(current.scenes) !== JSON.stringify(snapshot.scenes)
-    || JSON.stringify(current.workingCutSequence) !== JSON.stringify(snapshot.workingCutSequence)) changes.push('Scene order, shot placements, or take selections differ');
+    || JSON.stringify(current.timelines) !== JSON.stringify(snapshot.timelines)) changes.push('Scene order, shot placements, or take selections differ');
   if (JSON.stringify(current.edges) !== JSON.stringify(snapshot.edges)) changes.push('Graph connections differ');
   if (JSON.stringify(current.stickyNotes) !== JSON.stringify(snapshot.stickyNotes)) changes.push('Director notes differ');
   if (JSON.stringify(current.styleTokens) !== JSON.stringify(snapshot.styleTokens)

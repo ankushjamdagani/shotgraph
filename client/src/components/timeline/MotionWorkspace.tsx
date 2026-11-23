@@ -15,7 +15,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 
 interface Description { composition: MotionComposition; files: { path: string; size: number }[]; beats: { name: string; time: number }[]; job?: MotionJob }
 const serialize = (v: unknown) => JSON.stringify(v, (_k, e) => e && typeof e === 'object' && !Array.isArray(e) ? Object.fromEntries(Object.entries(e).sort(([a], [b]) => a.localeCompare(b))) : e);
-export function MotionWorkspace({ project, node, children, onUpdateProject, onSelectNode, initialDescription }: {
+export function MotionWorkspace({ project, node, children, onUpdateProject, onSelectNode, initialDescription, returnToEditor }: {
+  returnToEditor?:()=>void;
   project: FilmProject; node: VersionNode; children: ReactNode; initialDescription?: Description;
   onUpdateProject: (project: FilmProject) => void; onSelectNode: (id: string) => void;
 }) {
@@ -98,7 +99,7 @@ export function MotionWorkspace({ project, node, children, onUpdateProject, onSe
   const patch = (value: Partial<MotionComposition>) => setComposition(c => ({ ...c, ...value }));
   return <div className="flex size-full min-h-0 flex-col bg-app" data-testid="motion-workspace">
     <div className="flex min-h-11 flex-wrap items-center gap-3 border-b border-border-subtle px-4 py-2 text-sm">
-      <strong>Motion Take · {node.title}</strong>
+      <>{returnToEditor&&<Button size="sm" variant="quiet" onClick={returnToEditor}>Back to timeline</Button>}</><strong>Motion Take · {node.title}</strong>
       {family.length > 1 && <Select value={node.id} onValueChange={id => { void (async () => { if (!editor || await editor.save(async () => {})) onSelectNode(id); })(); }}><SelectTrigger aria-label="Motion Variant" className="w-36"><SelectValue /></SelectTrigger><SelectContent>{family.map(n => <SelectItem key={n.id} value={n.id}>{n.variantLabel}</SelectItem>)}</SelectContent></Select>}
 <span className="text-text-muted">{node.variantLabel ?? 'Variant A'} · {scene?.name} / {shot?.title}</span>
       <div className="ml-auto flex flex-wrap gap-2"><Select value={node.modelEngine} disabled={running} onValueChange={value => void changeEngine(value)}><SelectTrigger aria-label="Motion model" className="h-8 w-40"><SelectValue /></SelectTrigger><SelectContent>{!nodeLanguageEngines.some(([engine]) => engine === node.modelEngine) && <SelectItem value={node.modelEngine} disabled>Choose a language model</SelectItem>}{nodeLanguageEngines.map(([engine, name]) => <SelectItem key={engine} value={engine}>{name}</SelectItem>)}</SelectContent></Select><Button size="sm" disabled={running || !valid} onClick={() => void run('generate')}>Generate from Shot</Button><Button size="sm" variant="secondary" disabled={running || !description?.files.length || !valid} onClick={() => void run('prepare')}>Prepare preview</Button><Button size="sm" disabled={running || !description?.files.length || !valid} onClick={() => void run('render')}>Render output</Button></div>

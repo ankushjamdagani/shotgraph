@@ -347,7 +347,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({ data }) 
         {(node.type === 'direction.mood' || node.type === 'direction.look') &&
           <DirectionNodeChoices kind={node.type === 'direction.mood' ? 'mood' : 'look'}
             options={node.artifacts.metadata?.options ?? []} selected={node.artifacts.metadata?.selected} onChoose={data.onChooseDirection} />}
-        {node.type === 'editor.motion' && <p className="text-xs text-text-muted">{node.artifacts.metadata?.motionSequence?.length ?? 0} Motion Takes · {Number(node.artifacts.metadata?.motion?.durationSec ?? 0).toFixed(2)}s</p>}
+        {node.type === 'editor.motion' && <p className="text-xs text-text-muted">Editable composition timeline</p>}
         {node.type === 'source.motion' && <p className="text-xs text-text-muted">Editable {node.artifacts.metadata?.motion?.runtime === 'remotion' ? 'Remotion' : 'web'} source · {Number(node.artifacts.metadata?.motion?.durationSec ?? 0).toFixed(2)}s</p>}
         {/* BESPOKE CONTENT BASED ON STAGE */}
         {/* 1. Asset Anchor: Precision Studio Portrait Monitor */}

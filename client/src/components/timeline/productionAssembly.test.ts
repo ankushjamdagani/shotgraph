@@ -1,3 +1,4 @@
+import {emptyTimeline,layerFrames} from '../../../../server/src/domain/timeline';
 import { describe, expect, it } from 'vitest';
 import type { FilmProject, WorkingCut } from '../../types';
 import {
@@ -33,36 +34,8 @@ const project = {
     },
   },
 } as unknown as FilmProject;
-const cut: WorkingCut = {
-  lanes: [
-    { id: 'titles', name: 'Titles', kind: 'text', muted: false, volume: 1 },
-  ],
-  scenes: [
-    {
-      sceneId: 'scene',
-      shots: [
-        {
-          placementId: 'placement',
-          shotId: 'shot',
-          trimStartSec: 2,
-          durationSec: 6,
-          videoTakeId: 'take',
-          layers: [
-            {
-              id: 'title',
-              nodeId: 'text',
-              kind: 'text',
-              laneId: 'titles',
-              offsetSec: 1,
-              durationSec: 4,
-            },
-          ],
-        },
-      ],
-    },
-  ],
-  layers: [],
-};
+const cut:WorkingCut={...emptyTimeline('video',30),lanes:[{id:'titles',name:'Titles',kind:'text',muted:false,volume:1}],sequence:[{id:'placement',shotId:'shot',sceneId:'scene',sourceId:'take',sourceStartSec:2,frames:180,volume:1}],layers:[]};
+cut.layers.push(layerFrames(cut,{id:'title',nodeId:'text',kind:'text',laneId:'titles',offsetSec:1,durationSec:4},'placement'));
 describe('production assembly', () => {
   it('round trips real sources, placement identity, lanes and timing', () => {
     const doc = readAssembly(project, cut);
@@ -72,7 +45,7 @@ describe('production assembly', () => {
       text: 'Hello',
       shotId: 'placement',
     });
-    expect(result.cut.scenes[0].shots[0]).toMatchObject(cut.scenes[0].shots[0]);
+    expect(result.cut.sequence[0]).toMatchObject(cut.sequence[0]);
     expect(result.cut.lanes).toEqual(cut.lanes);
     expect(result.sources[0]).toMatchObject({
       id: 'text',
@@ -95,7 +68,7 @@ describe('production assembly', () => {
     ]);
     const result = writeAssembly(project, cut, doc);
     expect(result.sources).toHaveLength(1);
-    expect(result.cut.scenes[0].shots).toHaveLength(2);
+    expect(result.cut.sequence).toHaveLength(2);
   });
   it('ignores splits at boundaries and frame-snaps valid splits', () => {
     const doc = readAssembly(project, cut);
@@ -115,5 +88,12 @@ it('removing the last placement retains an empty scene and its planned duration 
   const saved = writeAssembly(project, cut, doc).cut;
   const restored = readAssembly(project, saved);
   expect(restored.shots[0].duration).toBe(doc.shots[0].duration);
-  expect(saved.scenes[0].shots).toEqual([]);
+  expect(saved.sequence[0].sourceId).toBeUndefined();
+});
+
+it('keeps transition handles valid when splitting or removing a placement',()=>{
+ const doc=readAssembly(project,cut);doc.shots.push({...doc.shots[0],id:'second'});doc.shots[0].transition={kind:'dissolve',duration:1};
+ expect(splitAssembly(doc,'second',.5,30)).toBe(doc);expect(splitAssembly(doc,'placement',5.5,30)).toBe(doc);
+ const split=splitAssembly(doc,'placement',3,30);expect(split.shots[0].transition).toBeUndefined();expect(split.shots[1].transition?.duration).toBe(1);
+ expect(removeAssemblyShot(doc,'second').shots[0].transition).toBeUndefined();
 });

@@ -1,3 +1,6 @@
+import {timelineScenes} from '../../../../../server/src/domain/timeline';
+import {ActiveTimelineContext} from '../../timeline/activeTimeline';
+import {useContext} from 'react';
 import { useHudDraft } from '../graph/HudDraftContext';
 import { activeWorkingCutId } from '../workingCuts';
 import { useEffect, useState } from 'react';
@@ -16,14 +19,15 @@ export function SceneFloatingHud({ scene, project, onUpdateProject, onClose, pen
   onUpdateProject: (project: FilmProject) => void;
   onClose: () => void;
 }) {
-  const [cutId] = useState(() => activeWorkingCutId(project));
-  const cut = project.workingCutSequence.cuts[cutId ?? ''];
-  const placement = cut?.scenes.find(item => item.sceneId === scene.id);
+  const visibleTimeline=useContext(ActiveTimelineContext);
+  const [cutId]=useState(()=>visibleTimeline??activeWorkingCutId(project));
+  const cut = project.timelines[cutId ?? ''];
+  const placement = (cut?timelineScenes(cut):[]).find(item=>item.sceneId===scene.id);
   const [shots, setShots] = useState<SceneShot[]>(() => placement?.shots ?? []);
   const [savedShots, setSavedShots] = useState(() => JSON.stringify(placement?.shots ?? []));
   const [confirmClose, setConfirmClose] = useState(false);
   const [saving, setSaving] = useState(false);
-  const takes = Object.values(project.nodes).filter((node) => (node.stage === 'footage' || node.type === 'source.motion') && !!node.artifacts.mediaUrl);
+  const takes = Object.values(project.nodes).filter((node) => cut?.kind==='motion'?node.type==='source.motion':node.stage==='footage'&&!!node.artifacts.mediaUrl);
   useEffect(() => {
     if (!pendingTake) return;
     const key = 'videoTakeId';

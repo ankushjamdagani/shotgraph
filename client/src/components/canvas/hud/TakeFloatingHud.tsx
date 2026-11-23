@@ -24,9 +24,9 @@ export const TakeFloatingHud: React.FC<TakeFloatingHudProps> = ({
   const [activeSkills, setActiveSkills] = useState(['take-one', 'video-director']);
 
   const cutId = activeWorkingCutId(project);
-  const cut = project.workingCutSequence.cuts[cutId ?? ''];
-  const placements = cut?.scenes.flatMap(s => s.shots).filter(p => p.shotId === node.shotId) ?? [];
-  const key = 'videoTakeId';
+  const cut = project.timelines[cutId ?? ''];
+  const placements = cut?.sequence.filter(p => p.shotId === node.shotId) ?? [];
+  const key='sourceId';
   const isActiveCut = placements.some(p => p[key] === node.id);
 
   const handleCopyEnrichedPrompt = async () => {
@@ -59,7 +59,7 @@ export const TakeFloatingHud: React.FC<TakeFloatingHudProps> = ({
       return;
     }
     const next = structuredClone(cut);
-    next.scenes.flatMap(s => s.shots).find(p => p.placementId === placements[0].placementId && p.shotId === node.shotId)![key] = node.id;
+    next.sequence.find(p=>p.id===placements[0].id&&p.shotId===node.shotId)![key] = node.id;
     try { onUpdateProject(await updateWorkingCut(project, cutId, { cut: next })); }
     catch { /* The API reports save failures. */ }
   };

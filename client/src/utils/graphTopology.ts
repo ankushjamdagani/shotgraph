@@ -118,7 +118,9 @@ export function getDefaultPortsForType(nodeType: string): {
     case 'motion':
     case 'editor.motion':
       inputPorts['in_code'] = makePort('in_code', 'Motion Takes', 'code_spec', 'input', 'urn:vs:motion-composition:v1', true);
-      outputPorts['out_media'] = makePort('out_media', 'Rendered Motion', 'media', 'output', 'urn:vs:video-stream:v1', true);
+      inputPorts['in_media']=makePort('in_media','Visual layers','media','input','urn:vs:timeline-source:v1',true);
+      inputPorts['in_audio']=makePort('in_audio','Audio','audio','input','urn:vs:timeline-source:v1',true);
+      inputPorts['in_text']=makePort('in_text','Titles','story','input','urn:vs:timeline-source:v1',true);
       break;
 
     case 'gen.video_take':
@@ -145,6 +147,7 @@ export function getDefaultPortsForType(nodeType: string): {
     case 'assembly':
       inputPorts['in_media'] = makePort('in_media', 'Video Takes', 'media', 'input', 'urn:vs:video-stream:v1', true);
       inputPorts['in_audio'] = makePort('in_audio', 'Audio Stems', 'audio', 'input', 'urn:vs:audio-stem:v1', true);
+      inputPorts['in_text']=makePort('in_text','Titles','story','input','urn:vs:timeline-source:v1',true);
       outputPorts['out_timeline'] = makePort('out_timeline', 'Conformed Timeline', 'code_spec', 'output', 'urn:vs:fcpxml:v1', true);
       break;
 

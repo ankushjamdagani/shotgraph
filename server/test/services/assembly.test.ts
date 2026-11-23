@@ -1,3 +1,4 @@
+import {emptyTimeline,layerFrames} from '../../src/domain/timeline.js';
 import { expect, test } from 'vitest';
 import { applyAssemblySources } from '../../src/services/assembly.js';
 import {
@@ -35,27 +36,14 @@ function fixture(): FilmProject {
       }),
       shot: node('shot', 'shot', { sceneId: 'scene' }),
     },
-    workingCutSequence: {
-      version: 1,
-      cuts: {
-        cut: {
-          scenes: [
-            {
-              sceneId: 'scene',
-              shots: [{ placementId: 'slot', shotId: 'shot', durationSec: 6, trimStartSec: 0 }],
-            },
-          ],
-          layers: [],
-        },
-      },
-    },
+    timelines:{cut:{...emptyTimeline('video',30,1920,1080),sequence:[{id:'slot',shotId:'shot',sceneId:'scene',sourceStartSec:0,frames:180,volume:1}]}},
   } as unknown as FilmProject;
 }
 test('native sources and usage links are created with the cut and overrun warnings are saveable', () => {
   const project = fixture();
-  const cut = project.workingCutSequence!.cuts.cut;
-  cut.lanes = [{ id: 'text-lane', kind: 'text', name: 'Titles' }];
-  cut.scenes[0].shots[0].layers = [
+  const cut = project.timelines.cut;
+  cut.lanes=[{id:'text-lane',kind:'text',name:'Titles',muted:false,volume:1}];
+  cut.layers = [layerFrames(cut,
     {
       id: 'layer',
       nodeId: 'title',
@@ -63,7 +51,7 @@ test('native sources and usage links are created with the cut and overrun warnin
       laneId: 'text-lane',
       offsetSec: 5,
       durationSec: 2,
-    },
+    },'slot')
   ];
   applyAssemblySources(project, 'cut', cut, [
     {
@@ -81,28 +69,23 @@ test('native sources and usage links are created with the cut and overrun warnin
     artifacts: { textContent: 'Hello' },
   });
   expect(Object.values(project.edges!)).toContainEqual(
-    expect.objectContaining({ sourceNodeId: 'shot', targetNodeId: 'title' }),
+    expect.objectContaining({ sourceNodeId:'title',targetNodeId:'cut' }),
   );
   expect(
-    validateWorkingCutSequence(project, project.workingCutSequence!),
+    validateWorkingCutSequence(project, project.timelines),
   ).toEqual([]);
   expect(assemblyWarnings(project, cut)).toHaveLength(1);
 });
 test('split placements may share a source; duplicate placement IDs are rejected', () => {
   const project = fixture();
-  const cut = project.workingCutSequence!.cuts.cut;
-  cut.scenes[0].shots.push({
-    ...cut.scenes[0].shots[0],
-    placementId: 'second',
-    trimStartSec: 3,
-    durationSec: 3,
-  });
+  const cut = project.timelines.cut;
+  cut.sequence.push({...cut.sequence[0],id:'second',sourceStartSec:3,frames:90});
   expect(
-    validateWorkingCutSequence(project, project.workingCutSequence!),
+    validateWorkingCutSequence(project, project.timelines),
   ).toEqual([]);
-  cut.scenes[0].shots[1].placementId = cut.scenes[0].shots[0].placementId;
+  cut.sequence[1].id=cut.sequence[0].id;
   expect(
-    validateWorkingCutSequence(project, project.workingCutSequence!).length,
+    validateWorkingCutSequence(project, project.timelines).length,
   ).toBeGreaterThan(0);
 });
 test('title materialization escapes user text and uses stored visual controls', () => {
@@ -152,7 +135,7 @@ test('delivery preserves overlay alpha/position and renders audio gain and fades
       id: 'picture',
       artifacts: { mediaUrl: 'assets/picture.png', metadata: { image: true } },
     };
-    const cut = project.workingCutSequence!.cuts.cut;
+    const cut = project.timelines.cut;
     const visual = await materializeAssemblyLayer(
       project,
       cut,
@@ -207,7 +190,7 @@ test('delivery preserves overlay alpha/position and renders audio gain and fades
       id: 'tone',
       artifacts: { audioUrl: 'assets/tone.wav' },
     };
-    cut.lanes = [{ id: 'music', name: 'Music', kind: 'sound', volume: 0.5 }];
+    cut.lanes = [{ id: 'music', name: 'Music', kind: 'sound', volume: 0.5,muted:false }];
     const audio = await materializeAssemblyLayer(
       project,
       cut,

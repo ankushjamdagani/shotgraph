@@ -1,0 +1,308 @@
+import { assemblyWarnings } from './workingCutSequence.js';
+import fs from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { build } from 'esbuild';
+import { chromium } from 'playwright';
+import { ProjectService, type FilmProject } from './projectService.js';
+import { containedPath } from './fileSafety.js';
+import { probeMedia } from './mediaService.js';
+import { prepareMotion, renderMotion, command } from './motionRuntime.js';
+import { motionIdentity } from './motionAssembly.js';
+import { motionRoot, sourceSignature, importMotionSource } from './motionSources.js';
+import { timelineSchema, timelineFrames, framesToSeconds, clipStarts, timelineIssues, type TimelineDocument, type TimelineSource } from '../domain/timeline.js';
+import type { MotionJob } from '../domain/motionComposition.js';
+interface Prepared {
+    url: string;
+    server: http.Server;
+    signature: string;
+    root: string;
+    document: TimelineDocument;
+    sources: TimelineSource[];
+}
+const prepared = new Map<string, Prepared>();
+const key = (projectId: string, nodeId: string) => projectId + ':' + nodeId;
+export function timelinePreviewUrl(project: FilmProject, nodeId: string) { const value = prepared.get(key(project.id, nodeId)); return value?.signature === sourceIdentity(project, nodeId) ? value.url : undefined; }
+function sourceIdentity(project: FilmProject, nodeId: string) { const doc = project.timelines[nodeId]; return JSON.stringify([...new Set([...doc.sequence.flatMap(c => c.sourceId ? [c.sourceId] : []), ...doc.layers.map(l => l.nodeId)])].sort().map(id => { const n = project.nodes[id]; return n?.type === 'source.motion' ? motionIdentity(project, n) : [id, n?.artifacts]; })); }
+async function contentIdentity(project: FilmProject, nodeId: string) { const doc = project.timelines[nodeId], ids = [...new Set([...doc.sequence.flatMap(c => c.sourceId ? [c.sourceId] : []), ...doc.layers.map(l => l.nodeId)])]; return JSON.stringify([motionIdentity(project, project.nodes[nodeId]), await Promise.all(ids.map(async (id) => { const n = project.nodes[id]; if (n?.type === 'source.motion' && n.artifacts.metadata?.motionSourceRoot)
+        return sourceSignature(motionRoot(project, n), n.artifacts.metadata.motion); const files = [n?.artifacts.mediaUrl, n?.artifacts.audioUrl, n?.artifacts.alphaOverlayUrl].filter((p): p is string => !!p); return Promise.all(files.map(async (f) => { const stat = await fs.stat(containedPath(project.projectRoot, f)); return [f, stat.size, stat.mtimeMs]; })); }))]); }
+export async function prepareTimeline(project: FilmProject, nodeId: string, job: MotionJob, signal: AbortSignal): Promise<Prepared> {
+    const doc = timelineSchema.parse(project.timelines[nodeId]), signature = sourceIdentity(project, nodeId), cacheKey = key(project.id, nodeId), old = prepared.get(cacheKey);
+    if (old?.signature === signature) {
+        job.previewUrl = old.url;
+        return old;
+    }
+    const root = containedPath(project.projectRoot, '.studio/timeline-runtime/' + randomUUID());
+    await fs.mkdir(root, { recursive: true });
+    const assets = new Map<string, string>(), sources: TimelineSource[] = [];
+    const register = (file: string) => { const url = '/asset/' + assets.size; assets.set(url, containedPath(project.projectRoot, file)); return url; };
+    const ids = [...new Set([...doc.sequence.flatMap(c => c.sourceId ? [c.sourceId] : []), ...doc.layers.map(l => l.nodeId)])];
+    for (const id of ids) {
+        signal.throwIfAborted();
+        const node = project.nodes[id];
+        if (!node)
+            continue;
+        job.message = 'Preparing ' + node.title + '…';
+        if (node.type === 'source.motion') {
+            const value = await prepareMotion(project, id, { ...job, nodeId: id }, signal);
+            sources.push({ id, kind: 'motion', url: value.url, width: value.composition.width, height: value.composition.height });
+        }
+        else if (node.type === 'assembly.text') {
+            sources.push({ id, kind: 'text', text: node.artifacts.textContent ?? '', ...node.artifacts.metadata?.textStyle });
+        }
+        else {
+            const file = node.artifacts.alphaOverlayUrl ?? node.artifacts.mediaUrl ?? node.artifacts.audioUrl;
+            if (!file)
+                continue;
+            const image = node.artifacts.metadata?.image === true || /\.(png|jpe?g|webp|svg)$/i.test(file), audio = !node.artifacts.mediaUrl && !node.artifacts.alphaOverlayUrl;
+            sources.push({ id, kind: image ? 'image' : audio ? 'audio' : 'video', url: register(file), audioUrl: !audio && node.artifacts.audioUrl ? register(node.artifacts.audioUrl) : undefined });
+        }
+    }
+    let repository = path.dirname(fileURLToPath(import.meta.url));
+    while (true) {
+        try {
+            await fs.access(path.join(repository, 'client/src/components/timeline/timelinePlayer.ts'));
+            break;
+        }
+        catch {
+            const parent = path.dirname(repository);
+            if (parent === repository)
+                throw new Error('Timeline player source could not be located.');
+            repository = parent;
+        }
+    }
+    const player = path.join(root, 'player.js');
+    await build({ entryPoints: [path.join(repository, 'client/src/components/timeline/timelinePlayer.ts')], outfile: player, bundle: true, platform: 'browser', format: 'iife', logLevel: 'silent' });
+    const safe = (value: unknown) => JSON.stringify(value).replace(/</g, '\u003c');
+    const html = '<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000}</style></head><body><script>window.__TIMELINE_SETUP=' + safe({ document: doc, sources }) + '</script><script src="/player.js"></script></body></html>';
+    const server = http.createServer(async (req, res) => {
+        res.setHeader('Access-Control-Allow-Origin', '*');
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        if (!['GET', 'HEAD'].includes(req.method ?? '')) {
+            res.writeHead(405).end();
+            return;
+        }
+        const url = (req.url ?? '/').split('?')[0];
+        if (url === '/') {
+            res.setHeader('Content-Type', 'text/html');
+            res.end(html);
+            return;
+        }
+        if (url === '/player.js') {
+            res.setHeader('Content-Type', 'text/javascript');
+            try {
+                res.end(await fs.readFile(player));
+            }
+            catch {
+                res.writeHead(404).end();
+            }
+            return;
+        }
+        const file = assets.get(url);
+        if (!file) {
+            res.writeHead(404).end();
+            return;
+        }
+        try {
+            const real = await fs.realpath(file);
+            containedPath(await fs.realpath(project.projectRoot), real);
+            const stat = await fs.stat(real);
+            const ext = path.extname(file).toLowerCase(), mime = ({ '.mp4': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.svg': 'image/svg+xml' } as Record<string, string>)[ext] ?? 'application/octet-stream';
+            res.setHeader('Content-Type', mime);
+            res.setHeader('Accept-Ranges', 'bytes');
+            const range = req.headers.range?.match(/^bytes=(\d+)-(\d*)$/);
+            const start = range ? Number(range[1]) : 0, end = range && range[2] ? Math.min(stat.size - 1, Number(range[2])) : stat.size - 1;
+            if (start > end || start >= stat.size) {
+                res.writeHead(416).end();
+                return;
+            }
+            if (range) {
+                res.statusCode = 206;
+                res.setHeader('Content-Range', `bytes ${start}-${end}/${stat.size}`);
+            }
+            res.setHeader('Content-Length', end - start + 1);
+            createReadStream(real, { start, end }).on('error', () => res.destroy()).pipe(res);
+        }
+        catch {
+            res.writeHead(404).end();
+        }
+    });
+    await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
+    server.unref();
+    const value = { url: `http://127.0.0.1:${(server.address() as {
+            port: number;
+        }).port}/`, server, root, signature, document: doc, sources };
+    prepared.set(cacheKey, value);
+    old?.server.close();
+    job.previewUrl = value.url;
+    job.message = 'Timeline preview ready.';
+    return value;
+}
+async function renderAudio(project: FilmProject, nodeId: string, doc: TimelineDocument, output: string, job: MotionJob, signal: AbortSignal) {
+    const starts = clipStarts(doc), temporary: string[] = [], audioFiles = new Map<string, string | undefined>();
+    const ids = [...new Set([...doc.sequence.flatMap(c => c.sourceId ? [c.sourceId] : []), ...doc.layers.filter(l => l.kind !== 'text').map(l => l.nodeId)])];
+    try {
+        for (const id of ids) {
+            const node = project.nodes[id];
+            if (!node)
+                continue;
+            let file: string | undefined;
+            if (node.type === 'source.motion') {
+                job.message = 'Rendering native audio: ' + node.title;
+                const rendered = await renderMotion(project, id, { ...job, nodeId: id }, signal, false);
+                temporary.push(rendered!);
+                file = rendered;
+            }
+            else {
+                const relative = node.artifacts.audioUrl ?? node.artifacts.mediaUrl ?? node.artifacts.alphaOverlayUrl;
+                if (relative && !node.artifacts.metadata?.image)
+                    file = containedPath(project.projectRoot, relative);
+            }
+            if (file && (await probeMedia(file)).hasAudio)
+                audioFiles.set(id, file);
+        }
+        const entries: {
+            id: string;
+            start: number;
+            duration: number;
+            source: number;
+            volume: number;
+            fadeIn: number;
+            fadeOut: number;
+        }[] = [];
+        doc.sequence.forEach((c, index) => { if (c.sourceId && audioFiles.has(c.sourceId))
+            entries.push({ id: c.sourceId, start: framesToSeconds(starts[index], doc.fps), duration: framesToSeconds(c.frames, doc.fps), source: c.sourceStartSec, volume: c.volume, fadeIn: framesToSeconds(index > 0 ? doc.sequence[index - 1].transition?.frames ?? 0 : 0, doc.fps), fadeOut: framesToSeconds(c.transition?.frames ?? 0, doc.fps) }); });
+        for (const l of doc.layers) {
+            const lane = doc.lanes.find(t => t.id === l.laneId);
+            if (!lane || lane.muted || !audioFiles.has(l.nodeId))
+                continue;
+            const index = l.attachmentId ? doc.sequence.findIndex(c => c.id === l.attachmentId) : -1, start = (index < 0 ? 0 : starts[index]) + l.startFrame, available = index < 0 ? timelineFrames(doc) - l.startFrame : doc.sequence[index].frames - l.startFrame;
+            const frames = Math.max(0, Math.min(l.frames, available));
+            if (frames)
+                entries.push({ id: l.nodeId, start: framesToSeconds(start, doc.fps), duration: framesToSeconds(frames, doc.fps), source: l.sourceStartSec, volume: l.volume * lane.volume, fadeIn: framesToSeconds(l.fadeInFrames, doc.fps), fadeOut: framesToSeconds(l.fadeOutFrames, doc.fps) });
+        }
+        if (!entries.length)
+            return;
+        const audio = output + '.wav', args = ['-v', 'error', '-y'];
+        for (const e of entries)
+            args.push('-i', audioFiles.get(e.id)!);
+        const filters = entries.map((e, i) => `[${i}:a]atrim=start=${e.source}:duration=${e.duration},asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo,volume=${e.volume},afade=t=in:st=0:d=${e.fadeIn},afade=t=out:st=${Math.max(0, e.duration - e.fadeOut)}:d=${e.fadeOut},adelay=${Math.round(e.start * 1000)}|${Math.round(e.start * 1000)}[a${i}]`);
+        filters.push(entries.map((_, i) => `[a${i}]`).join('') + `amix=inputs=${entries.length}:normalize=0,apad,atrim=duration=${framesToSeconds(timelineFrames(doc), doc.fps)}[mix]`);
+        args.push('-filter_complex', filters.join(';'), '-map', '[mix]', '-c:a', 'pcm_s16le', audio);
+        temporary.push(audio);
+        await command('ffmpeg', args, project.projectRoot, signal, line => { job.message = line; });
+        const mux = output + '.mux.mp4';
+        temporary.push(mux);
+        await command('ffmpeg', ['-v', 'error', '-y', '-i', output, '-i', audio, '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy', '-c:a', 'aac', '-t', String(framesToSeconds(timelineFrames(doc), doc.fps)), '-movflags', '+faststart', mux], project.projectRoot, signal, line => { job.message = line; });
+        await fs.rename(mux, output);
+    }
+    finally {
+        await Promise.all(temporary.map(file => fs.rm(file, { force: true })));
+    }
+}
+export async function renderTimeline(project: FilmProject, nodeId: string, job: MotionJob, signal: AbortSignal) {
+    const doc = timelineSchema.parse(project.timelines[nodeId]), issues = [...timelineIssues(doc), ...assemblyWarnings(project, doc).map(i => i.message)];
+    if (issues.length)
+        throw new Error(issues[0]);
+    if (!timelineFrames(doc))
+        throw new Error('Add content before exporting.');
+    if (doc.sequence.some(c => !c.sourceId))
+        throw new Error('Choose a Take for every planned placement before exporting.');
+    const signature = await contentIdentity(project, nodeId), ready = await prepareTimeline(project, nodeId, job, signal), folder = containedPath(project.projectRoot, 'assets/exports');
+    await fs.mkdir(folder, { recursive: true });
+    const output = path.join(folder, randomUUID() + '.mp4');
+    const browser = await chromium.launch({ headless: true });
+    const stop = () => { void browser.close(); };
+    signal.addEventListener('abort', stop, { once: true });
+    try {
+        const page = await browser.newPage({ viewport: { width: doc.width, height: doc.height }, deviceScaleFactor: 1 });
+        await page.goto(ready.url);
+        await page.waitForFunction(() => (window as any).__TIMELINE_READY === true, undefined, { timeout: 60000 });
+        // The prepared source catalog may be reused while timing changes. Capture always installs this exact saved document.
+        await page.evaluate(document => window.dispatchEvent(new MessageEvent('message', { source: window.parent, data: { channel: 'shotgraph-timeline', type: 'document', document } })), doc);
+        const ffmpeg = spawn('ffmpeg', ['-v', 'error', '-y', '-f', 'image2pipe', '-framerate', doc.fps === 29.97 ? '30000/1001' : String(doc.fps), '-i', 'pipe:0', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2', '-movflags', '+faststart', output], { signal, stdio: ['pipe', 'ignore', 'pipe'] });
+        ffmpeg.stdin.on('error', () => { });
+        let errors = '';
+        ffmpeg.stderr.on('data', chunk => { errors = (errors + chunk).slice(-8000); });
+        const completion = new Promise<void>((resolve, reject) => { ffmpeg.on('error', reject); ffmpeg.on('close', code => code === 0 ? resolve() : reject(new Error(errors || 'Encoding failed.'))); });
+        void completion.catch(() => { });
+        try {
+            const count = timelineFrames(doc);
+            for (let frame = 0; frame < count; frame++) {
+                signal.throwIfAborted();
+                await page.evaluate(async (f) => { await (window as any).__TIMELINE_RENDER(f); }, frame);
+                const png = await page.screenshot({ type: 'png' });
+                if (!ffmpeg.stdin.write(png))
+                    await once(ffmpeg.stdin, 'drain');
+                job.progress = .8 * (frame + 1) / count;
+                job.message = `Exporting frame ${frame + 1} of ${count}…`;
+            }
+            ffmpeg.stdin.end();
+            await completion;
+        }
+        catch (e) {
+            ffmpeg.kill('SIGTERM');
+            throw e;
+        }
+        await renderAudio(project, nodeId, doc, output, job, signal);
+        signal.throwIfAborted();
+        const fresh = await ProjectService.loadProject(project.projectRoot);
+        if (await contentIdentity(fresh, nodeId) !== signature)
+            throw new Error('Timeline or source changed during export. Previous output was preserved; export again.');
+        const node = fresh.nodes[nodeId];
+        node.artifacts = { ...node.artifacts, mediaUrl: path.relative(fresh.projectRoot, output).split(path.sep).join('/'), metadata: { ...node.artifacts.metadata, durationSec: framesToSeconds(timelineFrames(doc), doc.fps), renderInputIdentity: motionIdentity(fresh, node), output: { width: doc.width, height: doc.height, fps: doc.fps } } };
+        node.isStale = false;
+        delete node.staleReason;
+        await ProjectService.saveProject(fresh, undefined, { historyLabel: `Exported ${doc.kind === 'motion' ? 'Motion' : 'Video'} MP4` });
+        job.message = 'MP4 export ready.';
+    }
+    catch (e) {
+        await fs.rm(output, { force: true });
+        throw e;
+    }
+    finally {
+        signal.removeEventListener('abort', stop);
+        await browser.close();
+    }
+}
+export async function exportTimelineSources(project: FilmProject, nodeId: string) {
+    const doc = project.timelines[nodeId], destination = containedPath(project.projectRoot, 'exports/composition/' + randomUUID());
+    await fs.mkdir(destination, { recursive: true });
+    const sources: unknown[] = [];
+    try {
+        for (const id of new Set([...doc.sequence.flatMap(c => c.sourceId ? [c.sourceId] : []), ...doc.layers.map(l => l.nodeId)])) {
+            const n = project.nodes[id];
+            if (n.type === 'source.motion') {
+                const relative = await importMotionSource(project, motionRoot(project, n), n.artifacts.metadata!.motion), folder = 'source-' + randomUUID();
+                await fs.rename(containedPath(project.projectRoot, relative), path.join(destination, folder));
+                sources.push({ id, title: n.title, kind: 'motion', folder, composition: n.artifacts.metadata!.motion, shotId: n.shotId, sceneId: n.sceneId });
+            }
+            else {
+                const assets: Record<string, string> = {};
+                for (const [kind, file] of Object.entries({ media: n.artifacts.mediaUrl, audio: n.artifacts.audioUrl, alpha: n.artifacts.alphaOverlayUrl })) {
+                    if (!file)
+                        continue;
+                    const target = randomUUID() + path.extname(file);
+                    await fs.copyFile(containedPath(project.projectRoot, file), path.join(destination, target));
+                    assets[kind] = target;
+                }
+                sources.push({ id, title: n.title, artifacts: { textContent: n.artifacts.textContent, metadata: n.artifacts.metadata, ...assets }, shotId: n.shotId, sceneId: n.sceneId });
+            }
+        }
+        await fs.writeFile(path.join(destination, 'timeline.json'), JSON.stringify({ document: doc, sources }, null, 2));
+        await fs.writeFile(path.join(destination, 'README.md'), '# Editable composition\n\nThe manifest records frame-based timing, source trims, tracks, layers and transitions. Source folders retain complete editable web/Remotion projects; media and title sources are included separately. Install each source project’s declared dependencies to edit or run it independently.\n');
+        return destination;
+    }
+    catch (e) {
+        await fs.rm(destination, { recursive: true, force: true });
+        throw e;
+    }
+}
+export function shutdownTimelineRuntime() { for (const r of prepared.values())
+    r.server.close(); prepared.clear(); }

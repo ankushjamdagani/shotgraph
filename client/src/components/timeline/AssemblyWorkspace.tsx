@@ -50,6 +50,7 @@ import {
   type AssemblyDocument,
 } from './productionAssembly';
 import {
+  assemblyDuration,assemblyGroups,snapTime,
   sampleShots,
   sampleItems,
   shotStart,
@@ -79,10 +80,10 @@ const defaults: Layout = {
   previewCollapsed: false,
   timelineCollapsed: false,
 };
-function readLayout(): Layout {
+function readLayout(kind:string): Layout {
   try {
     const saved = JSON.parse(
-      localStorage.getItem('shotgraph:assembly-layout') || '{}',
+      localStorage.getItem('shotgraph:timeline-layout:'+kind) || '{}',
     );
     return {
       preview: saved.preview === 'bottom' ? 'bottom' : 'right',
@@ -104,6 +105,7 @@ function readLayout(): Layout {
 const clock = (t: number, fps = 30) =>
   `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(Math.floor(t % 60)).padStart(2, '0')}:${String(Math.floor(t * fps) % Math.round(fps)).padStart(2, '0')}`;
 interface WorkspaceProps {
+  kind?:'video'|'motion';
   request?: import('../canvas/workingCuts').TimelineRequest;
   children?: ReactNode;
   initial?: AssemblyDocument;
@@ -129,6 +131,7 @@ interface WorkspaceProps {
   addOptions?: ReactNode;
 }
 export function AssemblyWorkspace({
+  kind='video',
   request,
   children,
   initial,
@@ -146,7 +149,7 @@ export function AssemblyWorkspace({
   toolbar,
   addOptions,
 }: WorkspaceProps) {
-  const [layout, setLayout] = useState(readLayout);
+  const [layout, setLayout] = useState(()=>readLayout(kind));
   const initialDoc = initial ?? {
     ...emptyAssembly,
     shots: sampleShots,
@@ -270,8 +273,7 @@ export function AssemblyWorkspace({
       if (
         from < 0 ||
         to < 0 ||
-        from === to ||
-        all[from].sceneId !== all[to].sceneId
+        from === to
       )
         return all;
       const next = [...all];
@@ -292,19 +294,21 @@ export function AssemblyWorkspace({
         if (!canEdit || s.id !== id || s.placeholder) return s;
         const duration = initialDuration ?? s.duration;
         const trim = initialTrim ?? s.trimStart ?? 0;
-        const frames = Math.round(delta * fps) / fps;
+        const minimum=Math.max(1/fps,(all[all.findIndex(v=>v.id===id)-1]?.transition?.duration??0)+(s.transition?.duration??0)+1/fps);
+        const boundary=shotStart(all,s.id)+(edge==='end'?duration:0);
+        const frames = initialDuration!==undefined&&snapping?snapTime(boundary+delta,fps,[time,...all.filter(v=>v.id!==id).flatMap(v=>[shotStart(all,v.id),shotStart(all,v.id)+v.duration])],.08)-boundary:Math.round(delta*fps)/fps;
         if (edge === 'end')
           return {
             ...s,
             duration: Math.max(
-              1 / fps,
+              minimum,
               Math.min(
                 s.sourceDuration === undefined ? 120 : s.sourceDuration - trim,
                 duration + frames,
               ),
             ),
           };
-        const applied = Math.max(-trim, Math.min(duration - 1 / fps, frames));
+        const applied = Math.max(-trim, Math.min(duration - minimum, frames));
         return {
           ...s,
           trimStart: trim + applied,
@@ -312,7 +316,11 @@ export function AssemblyWorkspace({
         };
       }),
     );
-  const total = shots.reduce((sum, s) => sum + s.duration, 0);
+  const total = assemblyDuration(shots,items);
+  const sceneGroups=assemblyGroups(shots);
+  const [snapping,setSnapping]=useState(true);
+  const snap=(value:number,exclude?:string)=>snapTime(value,fps,snapping?[time,...shots.filter(s=>s.id!==exclude).flatMap(s=>[shotStart(shots,s.id),shotStart(shots,s.id)+s.duration]),...items.filter(i=>i.id!==exclude).flatMap(i=>[itemStart(shots,i),itemStart(shots,i)+i.duration])]:[],.08);
+  const moveScene=(from:string,to:string)=>setShots(all=>{const groups=assemblyGroups(all),a=groups.findIndex(g=>g.key===from),b=groups.findIndex(g=>g.key===to);if(a<0||b<0)return all;const [group]=groups.splice(a,1);groups.splice(b,0,group);return groups.flatMap(g=>g.shots);});
   const selectedItem = items.find((i) => i.id === selected);
   const selectedShot =
     shots.find((s) => s.id === (selectedItem?.shotId || selected)) ||
@@ -375,7 +383,7 @@ export function AssemblyWorkspace({
     ) || shots[shots.length - 1];
   useEffect(() => {
     try {
-      localStorage.setItem('shotgraph:assembly-layout', JSON.stringify(layout));
+      localStorage.setItem('shotgraph:timeline-layout:'+kind, JSON.stringify(layout));
     } catch {
       /* Layout remains usable when storage is unavailable. */
     }
@@ -564,6 +572,7 @@ export function AssemblyWorkspace({
           <h2 className="text-xs font-semibold">
             {name === 'preview' ? 'Preview' : 'Timeline'}
           </h2>
+          {name==='timeline'&&<Button size="sm" variant="quiet" aria-pressed={snapping} onClick={()=>setSnapping(v=>!v)}>Snap</Button>}
           {name === 'timeline' && items.some((i) => overruns(shots, i)) && (
             <span
               role="status"
@@ -594,7 +603,7 @@ export function AssemblyWorkspace({
             </>
           )}
           <span className="ml-auto text-xs text-text-muted">
-            {name === 'preview' ? 'Video' : null}
+            {name === 'preview' ? (kind==='motion'?'Motion':'Video') : null}
           </span>
           {name === 'timeline' && !collapsed && (
             <>
@@ -843,85 +852,15 @@ export function AssemblyWorkspace({
                       Scenes
                     </span>
                     <div className="flex flex-1">
-                      {[...new Set(shots.map((s) => s.sceneId ?? s.scene))].map(
-                        (sceneId) => {
-                          const group = shots.filter(
-                            (s) => (s.sceneId ?? s.scene) === sceneId,
-                          );
-                          return (
-                            <button
-                              key={sceneId}
-                              draggable
-                              className="min-w-0 cursor-grab truncate border-r border-subtle px-2 text-left text-xs text-text-muted focus-visible:ring-1 focus-visible:ring-focus"
-                              style={{
-                                width: `${(group.reduce((sum, s) => sum + s.duration, 0) / (total || 1)) * 100}%`,
-                              }}
-                              aria-label={`Move scene ${group[0]?.scene}`}
-                              onDragStart={(e) => {
-                                dragScene.current = sceneId;
-                                e.dataTransfer.setData('text/plain', sceneId);
-                              }}
-                              onDragOver={(e) => {
-                                if (dragScene.current) e.preventDefault();
-                              }}
-                              onDrop={(e) => {
-                                e.preventDefault();
-                                const from = dragScene.current;
-                                if (!from || from === sceneId) return;
-                                const groups = [
-                                  ...new Set(
-                                    shots.map((s) => s.sceneId ?? s.scene),
-                                  ),
-                                ];
-                                groups.splice(groups.indexOf(from), 1);
-                                groups.splice(groups.indexOf(sceneId), 0, from);
-                                setShots((all) =>
-                                  groups.flatMap((id) =>
-                                    all.filter(
-                                      (s) => (s.sceneId ?? s.scene) === id,
-                                    ),
-                                  ),
-                                );
-                                dragScene.current = undefined;
-                              }}
-                              onDragEnd={() => {
-                                dragScene.current = undefined;
-                              }}
-                              onKeyDown={(e) => {
-                                if (
-                                  !e.altKey ||
-                                  !['ArrowLeft', 'ArrowRight'].includes(e.key)
-                                )
-                                  return;
-                                e.preventDefault();
-                                const groups = [
-                                  ...new Set(
-                                    shots.map((s) => s.sceneId ?? s.scene),
-                                  ),
-                                ];
-                                const index = groups.indexOf(sceneId),
-                                  target =
-                                    index + (e.key === 'ArrowLeft' ? -1 : 1);
-                                if (target < 0 || target >= groups.length)
-                                  return;
-                                [groups[index], groups[target]] = [
-                                  groups[target],
-                                  groups[index],
-                                ];
-                                setShots((all) =>
-                                  groups.flatMap((id) =>
-                                    all.filter(
-                                      (s) => (s.sceneId ?? s.scene) === id,
-                                    ),
-                                  ),
-                                );
-                              }}
-                            >
-                              {group[0]?.scene}
-                            </button>
-                          );
-                        },
-                      )}
+                      {sceneGroups.map((group,index)=>{
+                        const start=shotStart(shots,group.shots[0].id),end=index<sceneGroups.length-1?shotStart(shots,sceneGroups[index+1].shots[0].id):total;
+                        return <button key={group.key} draggable className="min-w-0 truncate border-r border-subtle px-2 text-left text-xs text-text-muted focus-visible:ring-1 focus-visible:ring-focus" style={{width:`${((end-start)/(total||1))*100}%`}} aria-label={`Move scene ${group.shots[0].scene}`}
+                          onDragStart={event=>{dragScene.current=group.key;event.dataTransfer.setData('text/plain',group.key);}}
+                          onDragOver={event=>{if(dragScene.current)event.preventDefault();}}
+                          onDrop={event=>{event.preventDefault();if(dragScene.current)moveScene(dragScene.current,group.key);dragScene.current=undefined;}}
+                          onDragEnd={()=>{dragScene.current=undefined;}}
+                          onKeyDown={event=>{if(!event.altKey||!['ArrowLeft','ArrowRight'].includes(event.key))return;event.preventDefault();const target=sceneGroups[index+(event.key==='ArrowLeft'?-1:1)];if(target)moveScene(group.key,target.key);}}>{group.shots[0].scene}</button>;
+                      })}
                     </div>
                   </div>
                   <div className="flex border-b border-subtle">
@@ -933,9 +872,9 @@ export function AssemblyWorkspace({
                       {shots.map((s, index) => (
                         <div
                           key={s.id}
-                          className={`group relative min-w-0 rounded-sm border ${selected === s.id ? 'border-control bg-card' : 'border-subtle bg-app'}`}
+                          className={`group absolute inset-y-1 min-w-0 rounded-sm border ${selected === s.id ? 'border-control bg-card' : 'border-subtle bg-app'}`}
                           style={{
-                            width: `${(s.duration / (total || 1)) * 100}%`,
+                            left:`${(shotStart(shots,s.id)/(total||1))*100}%`,width: `${(s.duration / (total || 1)) * 100}%`,zIndex:selected===s.id?15:index,
                           }}
                           onDragOver={(e) => {
                             if (dragShot.current && dragShot.current !== s.id) {
@@ -953,6 +892,7 @@ export function AssemblyWorkspace({
                           <button
                             draggable
                             aria-label={`Select ${s.name}`}
+                            style={{paddingLeft:index>0&&shots[index-1].transition?`calc(${100*shots[index-1].transition!.duration/s.duration}% + 12px)`:undefined}}
                             className="flex h-full w-full cursor-grab flex-col justify-center overflow-hidden px-3 text-left text-xs outline-none focus-visible:ring-1 focus-visible:ring-focus active:cursor-grabbing"
                             onClick={() => {
                               setSelected(s.id);
@@ -1000,7 +940,7 @@ export function AssemblyWorkspace({
                               size="icon-sm"
                               label={`Move ${s.name} left`}
                               disabled={
-                                !index || shots[index - 1].sceneId !== s.sceneId
+                                !index
                               }
                               onClick={() =>
                                 moveShot(s.id, shots[index - 1].id)
@@ -1012,8 +952,7 @@ export function AssemblyWorkspace({
                               size="icon-sm"
                               label={`Move ${s.name} right`}
                               disabled={
-                                index === shots.length - 1 ||
-                                shots[index + 1]?.sceneId !== s.sceneId
+                                index === shots.length - 1
                               }
                               onClick={() =>
                                 moveShot(s.id, shots[index + 1].id)
@@ -1101,6 +1040,7 @@ export function AssemblyWorkspace({
                               <Scissors />
                             </IconButton>
                           </div>
+                          {s.transition&&<span className="pointer-events-none absolute inset-y-0 right-0 border-l border-subtle bg-hover" style={{width:`${100*s.transition.duration/s.duration}%`}} title={`${s.transition.kind} · ${s.transition.duration.toFixed(2)}s`}/>}
                           {(['start', 'end'] as const).map((edge) => (
                             <div
                               key={edge}
@@ -1131,7 +1071,7 @@ export function AssemblyWorkspace({
                                   trimShot(
                                     s.id,
                                     edge,
-                                    (e.key === 'ArrowLeft' ? -1 : 1) / 30,
+                                    (e.key === 'ArrowLeft' ? -1 : 1) / fps,
                                   );
                                 }
                               }}
@@ -1356,7 +1296,7 @@ export function AssemblyWorkspace({
                                               ...item,
                                               start: Math.max(
                                                 0,
-                                                g.start + delta,
+                                                snap(g.start + delta + shotStart(shots,item.shotId),g.id)-shotStart(shots,item.shotId),
                                               ),
                                             };
                                           if (g.edge === 'end')
@@ -1497,6 +1437,23 @@ export function AssemblyWorkspace({
                   ))}
                 </div>
               </div>
+              {selectedShot&&!selectedItem&&<div className="max-h-[42%] shrink-0 overflow-y-auto border-t border-subtle p-3" inert={!canEdit||undefined}>
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><h3 className="text-xs font-semibold">{selectedShot.name}</h3><Button size="sm" variant="quiet" disabled={!selectedShot.takeId} onClick={()=>onSelectSource?.(selectedShot.takeId!)}>Inspect source</Button></div>
+                <div className="grid gap-2" style={{gridTemplateColumns:'repeat(auto-fit,minmax(120px,1fr))'}}>
+                {number('Clip volume (%)',selectedShot.volume??100,volume=>setShots(all=>all.map(s=>s.id===selectedShot.id?{...s,volume}:s)),0,100)}
+                <label className="text-xs text-text-muted">Transition to next
+                  <Select value={selectedShot.transition?.kind??'cut'} disabled={shots.at(-1)?.id===selectedShot.id} onValueChange={value=>{
+                    setShots(all=>all.map((shot,index)=>{
+                      if(shot.id!==selectedShot.id)return shot;
+                      if(value==='cut')return{...shot,transition:undefined};
+                      const duration=Math.max(1/fps,Math.floor(Math.min(.5,shot.duration/3,(all[index+1]?.duration??shot.duration)/3)*fps)/fps);
+                      return{...shot,transition:{kind:value as 'dissolve'|'fade-black',duration}};
+                    }));
+                  }}><SelectTrigger aria-label="Transition to next"><SelectValue/></SelectTrigger><SelectContent><SelectItem value="cut">Cut</SelectItem><SelectItem value="dissolve">Cross-dissolve</SelectItem><SelectItem value="fade-black">Fade through black</SelectItem></SelectContent></Select>
+                </label>
+                {selectedShot.transition&&number('Transition duration (s)',selectedShot.transition.duration,duration=>setShots(all=>all.map(s=>s.id===selectedShot.id?{...s,transition:{...s.transition!,duration:Math.round(duration*fps)/fps}}:s)),1/fps,Math.min(selectedShot.duration,shots[shots.findIndex(s=>s.id===selectedShot.id)+1]?.duration??selectedShot.duration)-1/fps)}
+                </div>
+              </div>}
               {selectedItem && (
                 <div
                   className="max-h-[42%] shrink-0 overflow-y-auto border-t border-subtle p-3"
@@ -1715,7 +1672,8 @@ export function AssemblyWorkspace({
                               (opacity) => patch({ opacity }),
                             )}
                           </>
-                        ) : (
+                        ) : null}
+                        {selectedItem.kind !== 'text' && (
                           <>
                             {number(
                               'Volume (%)',

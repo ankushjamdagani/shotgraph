@@ -1,3 +1,4 @@
+import {layerSeconds,layerFrames,timelineFrames,framesToSeconds} from '../../../../../server/src/domain/timeline';
 import { useHudDraft } from '../graph/HudDraftContext';
 import { updateWorkingCut, workingCutScenes } from '../workingCuts';
 import { useState } from 'react';
@@ -11,20 +12,18 @@ export function WorkingCutHud({ node, project, onUpdateProject, onClose }: {
   onUpdateProject: (project: FilmProject) => void;
   onClose: () => void;
 }) {
-  const sequence = project.workingCutSequence.cuts[node.id];
-  const [layers, setLayers] = useState(sequence?.layers ?? []);
-  const [savedLayers, setSavedLayers] = useState(() => JSON.stringify(sequence?.layers ?? []));
+  const sequence = project.timelines[node.id];
+  const [layers, setLayers] = useState(sequence?sequence.layers.filter(l=>!l.attachmentId).map(l=>layerSeconds(sequence,l)):[]);
+  const [savedLayers, setSavedLayers] = useState(() => JSON.stringify(sequence?sequence.layers.filter(l=>!l.attachmentId).map(l=>layerSeconds(sequence,l)):[]));
   const [saving, setSaving] = useState(false);
   const scenes = workingCutScenes(project, node.id);
-  const duration = scenes.reduce((sum, scene) => sum + (scene.shots?.length
-    ? scene.shots.reduce((total, shot) => total + shot.durationSec, 0)
-    : scene.targetDurationSec), 0);
+  const duration=sequence?framesToSeconds(timelineFrames(sequence),sequence.fps):0;
 
   const save = async () => {
     setSaving(true);
     try {
       if (sequence) {
-        onUpdateProject(await updateWorkingCut(project, node.id, { cut: { ...sequence, layers } }));
+        onUpdateProject(await updateWorkingCut(project, node.id, { cut: {...sequence,layers:[...sequence.layers.filter(l=>l.attachmentId),...layers.map(l=>layerFrames(sequence,l))]} }));
         setSavedLayers(JSON.stringify(layers));
         return true;
       }

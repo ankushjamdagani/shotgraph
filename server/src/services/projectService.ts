@@ -3,7 +3,7 @@ import { syncAssemblyUsage } from './assembly.js';
 import { importMotionSource, motionRoot } from './motionSources.js';
 import { variantFamily, variantRoot, variantLabel } from '../domain/variantFamilies.js';
 import { recordProjectHistory, readProjectHistorySnapshot, describeProjectChange, describeProjectChangeDetail } from './projectHistory.js';
-import { removeDeletedCutReferences, type WorkingCutSequence } from './workingCutSequence.js';
+import { removeDeletedCutReferences, type WorkingCut } from './workingCutSequence.js';
 import { copyScriptScenes, placeDirectorNode } from './directorSequence.js';
 import { validateProject } from './projectValidation.js';
 import { EventEmitter } from 'node:events';
@@ -178,7 +178,7 @@ export interface FilmProject {
   variantChoices?: Record<string, Record<string, string>>;
   variantSceneStates?: Record<string, Record<string, { sceneId: string; shots: SceneShot[] }>>;
   variantShotStates?: Record<string, Record<string, SceneShot>>;
-  workingCutSequence: WorkingCutSequence;
+  timelines: Record<string, WorkingCut>;
   nodes: Record<string, VersionNode>;
   subjectAnchors?: ProjectSubjectAnchor[];
   masterStyleAnchorAssetUrl?: string; // Designates project-wide style reference
@@ -411,7 +411,7 @@ export class ProjectService {
       fps,
       scenes: finalScenes,
       activeStoryId: initialNodes.node_story_01?.id,
-      schemaVersion: 3, edges: {}, workingCutSequence: { version: 1, cuts: {} },
+      schemaVersion: 4, edges: {}, timelines: {},
       nodes: initialNodes,
       subjectAnchors: [],
       basePresetId,
@@ -660,8 +660,9 @@ export class ProjectService {
       }
     }
     project.nodes[newNodeId] = newNode;
+    if(project.timelines[parentNodeId])project.timelines[newNodeId]=structuredClone(project.timelines[parentNodeId]);
     // A version alternative inherits the parent's upstream dependencies, not a cyclic peer link.
-    if(project.edges) for(const edge of Object.values(project.edges).filter(edge=>edge.targetNodeId===parentNodeId && !edge.id.startsWith('motion_usage:'))) {
+    if(project.edges) for(const edge of Object.values(project.edges).filter(edge=>edge.targetNodeId===parentNodeId && !edge.id.startsWith('assembly_usage:'))) {
       const output=project.nodes[edge.sourceNodeId]?.outputPorts?.[edge.sourcePortId];
       const input=newNode.inputPorts?.[edge.targetPortId];
       if(output && input && output.type===input.type){const id=`edge_${nanoid(8)}`;project.edges[id]={...edge,id,targetNodeId:newNodeId};}
@@ -692,7 +693,6 @@ export class ProjectService {
     if (target.stage === 'script' && project.scenes.some((scene) => scene.scriptId === nodeId)) {
       throw Object.assign(new Error('Remove the scenes in this branch before deleting its script.'), { statusCode: 409 });
     }
-    const sequence = project.workingCutSequence;
     if (project.activeScriptId === nodeId) project.activeScriptId = undefined;
     removeDeletedCutReferences(project, nodeId);
 

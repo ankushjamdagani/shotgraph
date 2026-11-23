@@ -29,7 +29,7 @@ export function describeProjectChange(before: FilmProject, after: FilmProject): 
   if (changed.length) return `Updated ${changed.length} nodes`;
   if (JSON.stringify(before.edges) !== JSON.stringify(after.edges)) return 'Updated connections';
   if (JSON.stringify(before.stickyNotes) !== JSON.stringify(after.stickyNotes)) return 'Updated notes';
-  if (JSON.stringify(before.workingCutSequence) !== JSON.stringify(after.workingCutSequence)
+  if (JSON.stringify(before.timelines) !== JSON.stringify(after.timelines)
     || JSON.stringify(before.scenes) !== JSON.stringify(after.scenes)
     || before.activeWorkingCutId !== after.activeWorkingCutId) return 'Updated video';
   return 'Updated project settings';

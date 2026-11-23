@@ -1,3 +1,5 @@
+import {ActiveTimelineContext} from '../timeline/activeTimeline';
+import {useContext} from 'react';
 import { variantFamily, variantRoot, variantLabel } from '../../../../server/src/domain/variantFamilies';
 import { useProjectEditor } from '../../services/projectEditing';
 import { createPortal } from 'react-dom';
@@ -692,12 +694,16 @@ function SpatialDirectorCanvasInner({
         }).then(result => onUpdateProject(result.project)).catch(() => {});
         return;
       }
-      if (target?.type === 'editor.video' && (source?.stage === 'footage' || source?.type === 'source.motion' || source?.type === 'editor.motion')) {
+      if (target?.type === 'editor.video' && (source?.stage === 'footage')) {
         void apiJson<{ project: FilmProject }>(`/api/projects/${project.id}/nodes/${source.id}/use-in-video`, {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ videoId: target.id, revision: project.revision ?? 0 }),
         }).then(result => onUpdateProject(result.project)).catch(() => {});
         return;
+      }
+
+      if(target?.type==='editor.video'||target?.type==='editor.motion'){
+        void apiJson<{project:FilmProject}>(`/api/projects/${project.id}/timelines/${target.id}/place-source`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:projectRevision(project.id)||project.revision||0,sourceId:source.id,kind:'layer'})}).then(result=>onUpdateProject(result.project)).catch(()=>{});return;
       }
 
       // 1. Cycle detection
@@ -765,6 +771,7 @@ function SpatialDirectorCanvasInner({
   const [edgeError, setEdgeError] = useState('');
   const [relationBusy, setRelationBusy] = useState(false);
   const [pendingTake, setPendingTake] = useState<{ nodeId: string; shotId: string; takeId: string }>();
+  const activeTimelineId=useContext(ActiveTimelineContext);
   const projectRef = useRef(project);
   projectRef.current = project;
   const projectEditor = useProjectEditor();
@@ -773,53 +780,13 @@ function SpatialDirectorCanvasInner({
     const current = await apiJson<FilmProject>(`/api/projects/${projectRef.current.id}`);
     projectRef.current = current;
     const cutId = activeWorkingCutId(current);
-    const cut = current.workingCutSequence.cuts[cutId ?? ''];
-    const scene = cut?.scenes.find(item => item.sceneId === take.sceneId);
-    const placement = scene?.shots.find(item => item.shotId === take.shotId);
-    if (!cutId || !cut || !scene || !placement) {
-      toast.warning('Place this Shot in the active Video first.');
-      return;
-    }
-    if (scene.shots.filter(item => item.shotId === take.shotId).length > 1) {
-      toast.warning('This Shot has multiple placements. Choose a Take on the target timeline block.');
-      onTimelineRequest?.({ sceneId: scene.sceneId, play: false });
-      onSelectNode(take.shotId ?? take.id);
-      setChooseTakeFor(undefined); return;
-    }
-    const field = 'videoTakeId';
-    const duration = take.artifacts.metadata?.durationSec;
-    if (typeof duration === 'number' && placement.trimStartSec + placement.durationSec > duration + 0.00001) {
-      const node = Object.values(current.nodes).find(item => item.stage === 'scene' && item.sceneId === scene.sceneId);
-      if (node) {
-        setChooseTakeFor(undefined);
-        setPendingTake({ nodeId: node.id, shotId: placement.shotId, takeId: take.id });
-        openHud(node.id);
-        onSelectNode(node.id);
-      }
-      return;
-    }
-    const prior = placement[field];
-    if (prior === take.id) return;
-    const update = (source: NonNullable<FilmProject['workingCutSequence']>['cuts'][string], value?: string) => ({
-      ...source, scenes: source.scenes.map(item => item.sceneId === scene.sceneId ? {
-        ...item,
-        shots: item.shots.map(shot => (shot.placementId ?? shot.shotId) === (placement.placementId ?? placement.shotId) ? { ...shot, [field]: value } : shot),
-      } : item),
-    });
-    const saved = await updateWorkingCut(current, cutId, { cut: update(cut, take.id) });
-    projectRef.current = saved;
-    onUpdateProject(saved);
-    setChooseTakeFor(undefined);
-    toast.success('Take placed in ' + (current.nodes[cutId]?.title ?? 'the cut'), undefined, 6000, {
-      label: 'Undo',
-      onClick: async () => {
-        const latest = projectRef.current;
-        const latestCut = latest.workingCutSequence.cuts[cutId];
-        const selected = latestCut?.scenes.find(item => item.sceneId === scene.sceneId)?.shots.find(shot => shot.shotId === placement.shotId);
-        if (!latestCut || selected?.[field] !== take.id) throw new Error('This placement changed after the take was selected.');
-        onUpdateProject(await updateWorkingCut(latest, cutId, { cut: update(latestCut, prior) }));
-      },
-    });
+    const cut = current.timelines[cutId ?? ''];
+    const placements=cut?.sequence.filter(c=>c.shotId===take.shotId)??[];
+    if(!cutId||!cut||placements.length!==1){toast.warning('Choose the target placement in the Video timeline.');return;}
+    const placement=placements[0],prior=placement.sourceId;
+    const update=(source:FilmProject['timelines'][string],value?:string)=>({...source,sequence:source.sequence.map(c=>c.id===placement.id?{...c,sourceId:value}:c)});
+    const saved=await updateWorkingCut(current,cutId,{cut:update(cut,take.id)});projectRef.current=saved;onUpdateProject(saved);setChooseTakeFor(undefined);
+    toast.success('Take selected.',undefined,6000,{label:'Undo',onClick:async()=>{const latest=projectRef.current,doc=latest.timelines[cutId];if(doc.sequence.find(c=>c.id===placement.id)?.sourceId!==take.id)throw new Error('This placement changed after selection.');onUpdateProject(await updateWorkingCut(latest,cutId,{cut:update(doc,prior)}));}});
   };
 
   const startNodeVariant = async (id: string) => {
@@ -851,8 +818,8 @@ function SpatialDirectorCanvasInner({
         if (!['story', 'script', 'scene', 'shot', 'footage', 'motion', 'assembly', 'render'].includes(node.stage) && consumers.length) {
           setVariantTarget({ id, choices: consumers.map(consumerId => ({ consumerId, label: current.nodes[consumerId]?.title ?? consumerId })) }); return;
         }
-        const cut = current.workingCutSequence.cuts[activeWorkingCutId(current) ?? ''];
-        const layers = [...(cut?.layers ?? []), ...(cut?.scenes.flatMap(scene => scene.shots.flatMap(shot => shot.layers ?? [])) ?? [])].filter(layer => familyIds.has(layer.nodeId));
+        const cut = current.timelines[activeWorkingCutId(current) ?? ''];
+        const layers = (cut?.layers??[]).filter(layer => familyIds.has(layer.nodeId));
         if (layers.length > 1) { setVariantTarget({ id, choices: layers.map((layer, index) => ({placementId: layer.id, label: `Timeline placement ${index + 1}`})) }); return; }
       }
       const response = await apiFetch(`/api/projects/${current.id}/nodes/${id}/activate-variant`, {
@@ -871,8 +838,8 @@ function SpatialDirectorCanvasInner({
 
   // Build ReactFlow Nodes and Edges
   const computedFlow = useMemo(() => {
-    const activeCutId = activeWorkingCutId(project);
-    const cutScenes = workingCutScenes(project);
+    const activeCutId=activeTimelineId??activeWorkingCutId(project);
+    const cutScenes=workingCutScenes(project,activeCutId);
     const activeScenePlacement = new Map(cutScenes.map(scene => [scene.id, scene]));
     const focusedScene = project.nodes[selectedNodeId ?? '']?.sceneId;
     const flowNodes: Node[] = [];
@@ -887,7 +854,7 @@ function SpatialDirectorCanvasInner({
       const used = family.filter(n => Object.values(project.edges ?? {}).some(edge => edge.sourceNodeId === n.id && !edge.id.startsWith('assembly_usage:') && edge.type && edge.type !== 'primary' && (edge.targetNodeId === project.activeScriptId || cutScenes.some(scene => scene.id === project.nodes[edge.targetNodeId]?.sceneId))) || n.id === project.activeStoryId || n.id === project.activeScriptId || n.id === activeCutId ||
         cutScenes.some(scene => scene.id === n.sceneId && n.stage === 'scene' || scene.shots?.some(shot =>
           shot.shotId === n.id || shot.videoTakeId === n.id || shot.layers?.some(layer => layer.nodeId === n.id))) ||
-        project.workingCutSequence.cuts[activeCutId ?? '']?.layers.some(layer => layer.nodeId === n.id));
+        project.timelines[activeCutId ?? '']?.layers.some(layer => layer.nodeId === n.id));
       return used.length ? used.some(n => n.id === id) : id === (explicit ?? family[0]?.id);
     };
     const versionsOf = (id: string) => familyOf(id).map((item, index) => ({ id: item.id,
@@ -895,7 +862,7 @@ function SpatialDirectorCanvasInner({
 
     // Calculate active lineage
     const activeSinkId =
-      project.activeSinkNodeId ||
+      activeTimelineId || project.activeSinkNodeId ||
       Object.keys(project.nodes).find((id) => project.nodes[id].stage === 'assembly') ||
       '';
     const activeLineageList = getActiveLineageNodeIds(
@@ -1041,7 +1008,7 @@ function SpatialDirectorCanvasInner({
               })) : undefined,
               onPreview: node.stage === 'scene' && node.sceneId && activeScenePlacement.get(node.sceneId)?.shots?.some(shot => shot.videoTakeId)
                 ? () => onTimelineRequest?.({ sceneId: node.sceneId, play: true })
-                : (node.stage === 'footage' || node.type === 'source.motion') && node.artifacts.mediaUrl
+                : node.stage === 'footage' && node.artifacts.mediaUrl
                   ? () => { setPreviewTakeId(node.id); setPreviewPlaying(false); }
                   : node.stage === 'shot' ? () => {
                     const shot = activeScenePlacement.get(node.sceneId ?? '')?.shots?.find(item => item.shotId === node.id);
@@ -1054,11 +1021,11 @@ function SpatialDirectorCanvasInner({
                 const job = projectJobs.find(item => item.nodeId === node.id);
                 return job && !project.nodes['node_comfy_' + job.id] ? describeJob(job) : undefined;
               })(),
-              onReuseTake: node.shotId && (node.stage === 'footage' || node.type === 'source.motion') &&
+              onReuseTake: node.shotId && node.stage === 'footage' &&
                 node.artifacts.mediaUrl ? () => { setEdgeError(''); setReuseTake(node.id); } : undefined,
               onChooseTake: node.stage === 'shot' ? () => setChooseTakeFor(node.id) : undefined,
-              onUseTake: project.workingCutSequence && node.shotId && node.artifacts.mediaUrl &&
-                  (node.stage === 'footage' || node.type === 'source.motion') ? () => void applyTake(node).catch(() => {}) : undefined,
+              onUseTake: project.timelines && node.shotId && node.artifacts.mediaUrl &&
+                  node.stage === 'footage' ? () => void applyTake(node).catch(() => {}) : undefined,
               onMediaDrop,
               onResyncStale: handleResyncStale,
               onResize: handleResizeNode,
@@ -1223,6 +1190,7 @@ function SpatialDirectorCanvasInner({
     return { nodes: flowNodes, edges: flowEdges };
   }, [
     project,
+    activeTimelineId,
     selectedNodeId,
     edgeInfo,
     matchingNodeIds,
@@ -1577,8 +1545,8 @@ function SpatialDirectorCanvasInner({
           <DialogTitle>Move Shot to another Scene</DialogTitle>
           <DialogDescription>{project.nodes[shotMove?.shotId ?? '']?.title} will move to {project.scenes.find(item => item.id === shotMove?.sceneId)?.name}. Its Takes stay with it. Remove the old placements and leave it unplaced.</DialogDescription>
           <ul className="text-sm">
-            {Object.entries(project.workingCutSequence.cuts ?? {}).filter(([, cut]) =>
-              cut.scenes.some(item => item.shots.some(shot => shot.shotId === shotMove?.shotId)))
+            {Object.entries(project.timelines ?? {}).filter(([, cut]) =>
+              cut.sequence.some(clip=>clip.shotId===shotMove?.shotId))
               .map(([id]) => <li key={id}>{project.nodes[id]?.title}</li>)}
           </ul>
           {edgeError && <p role="alert" className="text-danger">{edgeError}</p>}
@@ -1653,7 +1621,7 @@ function SpatialDirectorCanvasInner({
             variant={start === 'copy' ? 'primary' : 'secondary'} disabled={relationBusy || !cutVariantTitle.trim()} onClick={async () => {
               setRelationBusy(true);
               try {
-                const response = await apiFetch(`/api/projects/${project.id}/working-cuts`, {
+                const response = await apiFetch(`/api/projects/${project.id}/timelines`, {
                   method: 'POST', headers: { 'Content-Type': 'application/json' }, errorToast: false,
                   body: JSON.stringify({ sourceId: cutVariantSource, revision: project.revision ?? 0, start, title: cutVariantTitle.trim() }),
                 });
@@ -1671,7 +1639,7 @@ function SpatialDirectorCanvasInner({
           <DialogDescription>{project.nodes[activeWorkingCutId(project) ?? '']?.title ?? 'Active Video'}</DialogDescription>
           <div className="grid gap-2">
             {Object.values(project.nodes).filter(take => take.shotId === chooseTakeFor &&
-              (take.stage === 'footage' || take.type === 'source.motion') && take.artifacts.mediaUrl)
+              take.stage === 'footage' && take.artifacts.mediaUrl)
               .map(take => <Button key={take.id} variant="secondary" onClick={() => void applyTake(take).catch(() => {})}>
                 {take.title} · {take.type === 'source.motion' ? 'Motion' : 'Video'}{take.isStale ? ' · Out of date' : ''}
               </Button>)}
@@ -1742,7 +1710,7 @@ function SpatialDirectorCanvasInner({
             const source = project.nodes[edge.source], target = project.nodes[edge.target];
             if (!source || !target) return;
             const cut = edge.data?.relationship === 'Cut membership';
-            const membership = cut ? project.workingCutSequence.cuts[source.id]?.scenes.findIndex(item => item.sceneId === target.sceneId) : undefined;
+            const membership = cut ? project.timelines[source.id]?.sequence.findIndex(item=>item.sceneId===target.sceneId) : undefined;
             setEdgeInfo({
               source: source.title, target: target.title,
               label: cut && membership !== undefined && membership >= 0 ? 'Cut membership · Scene ' + (membership + 1) :

@@ -1,3 +1,4 @@
+import type { TimelineDocument } from '../../server/src/domain/timeline';
 export type ModelEngine = 'antigravity-cli' | 'codex-cli' | 'claude-cli' | 'ollama' | 'hyperframes' | 'external' | 'chatgpt';
 
 export interface SubjectVariant {
@@ -185,11 +186,7 @@ export interface ProductionScene {
   scriptId?: string;
 }
 
-export interface WorkingCut {
-  lanes?: AssemblyLane[];
-  scenes: { sceneId: string; shots: SceneShot[] }[];
-  layers: ShotLayer[];
-}
+export type WorkingCut = TimelineDocument;
 
 export interface FilmProject {
   revision?: number;
@@ -206,7 +203,7 @@ export interface FilmProject {
   variantChoices?: Record<string, Record<string, string>>;
   variantSceneStates?: Record<string, Record<string, { sceneId: string; shots: SceneShot[] }>>;
   variantShotStates?: Record<string, Record<string, SceneShot>>;
-  workingCutSequence: { version: 1; cuts: Record<string, WorkingCut> };
+  timelines: Record<string, TimelineDocument>;
   nodes: Record<string, VersionNode>;
   subjectAnchors?: ProjectSubjectAnchor[];
   masterStyleAnchorAssetUrl?: string;

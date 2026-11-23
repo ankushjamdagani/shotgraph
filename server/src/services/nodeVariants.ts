@@ -1,228 +1,114 @@
-import { setMotionSequence } from './motionAssembly.js';
 import { syncAssemblyUsage } from './assembly.js';
-import type { FilmProject, SceneShot } from './projectService.js';
-import {
-  variantFamily,
-  variantRoot,
-} from '../domain/variantFamilies.js';
-import {
-  captureShotDirection,
-  markDirectionChanges,
-} from './directorSequence.js';
-
-function fail(message: string): never {
-  throw Object.assign(new Error(message), { statusCode: 400 });
-}
+import { timelineScenes, replaceTimelineScenes, secondsToFrames, framesToSeconds } from '../domain/timeline.js';
+import type { FilmProject } from './projectService.js';
+import { variantFamily, variantRoot } from '../domain/variantFamilies.js';
+import { captureShotDirection, markDirectionChanges } from './directorSequence.js';
+function fail(message: string): never { throw Object.assign(new Error(message), { statusCode: 400 }); }
 export function rememberVariantContext(project: FilmProject) {
-  project.variantChoices ??= {};
-  if (project.activeStoryId && project.activeScriptId) {
-    project.variantChoices[project.activeStoryId] ??= {};
-    project.variantChoices[project.activeStoryId].script =
-      project.activeScriptId;
-  }
+    project.variantChoices ??= {};
+    if (project.activeStoryId && project.activeScriptId) {
+        project.variantChoices[project.activeStoryId] ??= {};
+        project.variantChoices[project.activeStoryId].script = project.activeScriptId;
+    }
 }
-export function activateNodeVariant(
-  project: FilmProject,
-  nodeId: string,
-  options: { placementId?: string; consumerId?: string } = {},
-) {
-  const node = project.nodes[nodeId];
-  if (!node || node.stage === 'ideation')
-    fail('The project has one Idea; edit it instead of selecting a variant.');
-  rememberVariantContext(project);
-  const previousDirection = captureShotDirection(project);
-  const family = variantFamily(project.nodes, nodeId);
-  const ids = new Set(family.map((n) => n.id));
-  const cutId =
-    project.activeWorkingCutId;
-  const cut = project.workingCutSequence.cuts[cutId ?? ''];
-  const scope =
-    options.consumerId ?? cutId ?? project.activeScriptId ?? 'project';
-  const root = variantRoot(project.nodes, nodeId);
-  project.variantChoices ??= {};
-  project.variantChoices[scope] ??= {};
-  if (node.stage === 'story') {
-    project.activeStoryId = node.id;
-    const scripts = Object.values(project.nodes).filter(
-      (n) => n.stage === 'script' && n.parentId === node.id,
-    );
-    const selected =
-      scripts.find((n) => n.id === project.variantChoices?.[node.id]?.script) ??
-      scripts[0];
-    project.activeScriptId = selected?.id;
-  } else if (node.stage === 'script') {
-    project.activeScriptId = node.id;
-    if (project.nodes[node.parentId ?? '']?.stage === 'story')
-      project.activeStoryId = node.parentId!;
-    if (node.parentId) {
-      project.variantChoices[node.parentId] ??= {};
-      project.variantChoices[node.parentId].script = node.id;
+export function activateNodeVariant(project: FilmProject, nodeId: string, options: {
+    placementId?: string;
+    consumerId?: string;
+} = {}) {
+    const node = project.nodes[nodeId];
+    if (!node || node.stage === 'ideation')
+        fail('The project has one Idea; edit it instead of selecting a variant.');
+    rememberVariantContext(project);
+    const before = captureShotDirection(project), family = variantFamily(project.nodes, nodeId), ids = new Set(family.map(n => n.id));
+    const timelineId = options.consumerId ?? project.activeWorkingCutId, doc = project.timelines[timelineId ?? ''], scope = timelineId ?? project.activeScriptId ?? 'project', root = variantRoot(project.nodes, nodeId);
+    project.variantChoices ??= {};
+    project.variantChoices[scope] ??= {};
+    if (node.stage === 'story') {
+        project.activeStoryId = node.id;
+        const scripts = Object.values(project.nodes).filter(n => n.stage === 'script' && n.parentId === node.id);
+        project.activeScriptId = (scripts.find(n => n.id === project.variantChoices?.[node.id]?.script) ?? scripts[0])?.id;
     }
-  } else if (project.workingCutSequence.cuts[nodeId]) {
-    project.activeWorkingCutId = nodeId;
-    project.activeSinkNodeId = nodeId;
-  } else if (node.stage === 'scene') {
-    const scenes = new Set(family.map((n) => n.sceneId));
-    const entries =
-      cut?.scenes ?? [];
-    const entry = entries.find((s) => scenes.has(s.sceneId));
-    if (!node.sceneId) fail('This scene has no scene identity.');
-    if (!entry) {
-      project.variantChoices[scope][root] = nodeId;
-      return;
-    }
-    if (!cut) {
-      project.variantChoices[project.activeScriptId ?? 'project'] ??= {};
-      project.variantChoices[project.activeScriptId ?? 'project'][root] =
-        nodeId;
-      return;
-    }
-    project.variantSceneStates ??= {};
-    const states = (project.variantSceneStates[cutId!] ??= {});
-    states[entry.sceneId] = structuredClone(entry);
-    const saved = states[node.sceneId] ?? {
-      sceneId: node.sceneId,
-      shots: [],
-    };
-    cut.scenes[cut.scenes.indexOf(entry)] = structuredClone(saved);
-  } else if (node.stage === 'shot') {
-    const scenes =
-      cut?.scenes ?? [];
-    const placements = scenes
-      .flatMap((s) => s.shots)
-      .filter(
-        (s) =>
-          ids.has(s.shotId) &&
-          (!options.placementId || s.placementId === options.placementId),
-      );
-    if (!placements.length) {
-      project.variantChoices[scope][root] = nodeId;
-      return;
-    }
-    if (placements.length !== 1)
-      fail('Choose a timeline placement to switch this shot variant.');
-    const placement = placements[0];
-    const key = placement.placementId ?? root;
-    project.variantShotStates ??= {};
-    const states = (project.variantShotStates[scope] ??= {});
-    states[key + ':' + placement.shotId] = structuredClone(placement);
-    const saved: SceneShot = states[key + ':' + nodeId] ?? {
-      shotId: nodeId,
-      durationSec: placement.durationSec,
-      trimStartSec: 0,
-    };
-    const placementId = placement.placementId;
-    const layers = placement.layers;
-    Object.keys(placement).forEach(
-      (k) => delete (placement as unknown as Record<string, unknown>)[k],
-    );
-    Object.assign(placement, structuredClone(saved), {
-      placementId,
-      ...(layers ? { layers } : {}),
-    });
-  } else if (node.type === 'source.motion' && project.nodes[options.consumerId ?? '']?.type === 'editor.motion') {
-    const consumer = project.nodes[options.consumerId!];
-    const sequence = consumer.artifacts.metadata!.motionSequence;
-    const matching = sequence.filter((p: any) => ids.has(p.takeId) && (!options.placementId || p.id === options.placementId));
-    if (matching.length !== 1) fail('Choose a Motion placement before selecting its Take Variant.');
-    setMotionSequence(project, consumer, sequence.map((p: any) => p.id === matching[0].id ? { ...p, takeId: node.id, trimStartSec: 0, durationSec: Math.min(p.durationSec, node.artifacts.metadata!.motion.durationSec) } : p));
-  } else if ((node.stage === 'footage' || node.type === 'source.motion')) {
-    const placements = (cut?.scenes ?? [])
-      .flatMap((s) => s.shots ?? [])
-      .filter(
-        (s) =>
-          s.shotId === node.shotId &&
-          (!options.placementId || s.placementId === options.placementId),
-      );
-    if (!placements.length) {
-      project.variantChoices[scope][root] = nodeId;
-      return;
-    }
-    if (placements.length !== 1)
-      fail(
-        'Choose the shot placement in the timeline before selecting this take.',
-      );
-    const placement = placements[0];
-    placement.videoTakeId = node.id;
-    const duration = Number(node.artifacts.metadata?.durationSec);
-    if (duration > 0) {
-      placement.trimStartSec = Math.min(
-        placement.trimStartSec,
-        Math.max(0, duration - 1 / project.fps),
-      );
-      placement.durationSec = Math.min(
-        placement.durationSec,
-        duration - placement.trimStartSec,
-      );
-    }
-  } else {
-    // Only current-cut placements or an explicit consumer change. Other uses retain their source.
-    const layers = [
-      ...(cut?.layers ?? []),
-      ...(cut?.scenes.flatMap((s) => s.shots.flatMap((p) => p.layers ?? [])) ??
-        []),
-    ];
-    for (const layer of layers)
-      if (
-        !options.consumerId &&
-        ids.has(layer.nodeId) &&
-        (!options.placementId || layer.id === options.placementId)
-      )
-        layer.nodeId = node.id;
-    if (
-      !options.consumerId &&
-      (node.type === 'direction.mood' || node.type === 'direction.look') &&
-      family.some((n) => n.artifacts.metadata?.projectDefault)
-    ) {
-      for (const sibling of family) {
-        sibling.artifacts.metadata ??= {};
-        sibling.artifacts.metadata.projectDefault = sibling.id === node.id;
-      }
-    }
-    if (options.consumerId) {
-      if (!project.nodes[options.consumerId])
-        fail('Choose an existing consumer.');
-      let changed = false;
-      for (const edge of Object.values(project.edges ?? {})) {
-        if (
-          ids.has(edge.sourceNodeId) &&
-          edge.targetNodeId === options.consumerId &&
-          edge.sourceNodeId !== node.id
-        ) {
-          edge.sourceNodeId = node.id;
-          changed = true;
+    else if (node.stage === 'script') {
+        project.activeScriptId = node.id;
+        if (node.parentId) {
+            project.activeStoryId = node.parentId;
+            project.variantChoices[node.parentId] ??= {};
+            project.variantChoices[node.parentId].script = node.id;
         }
-      }
-      if (changed) {
-        const affected = new Set([options.consumerId]);
-        let grew = true;
-        while (grew) {
-          grew = false;
-          for (const candidate of Object.values(project.nodes)) {
-            if (affected.has(candidate.id)) continue;
-            if (
-              (candidate.parentId && affected.has(candidate.parentId)) ||
-              Object.values(project.edges ?? {}).some(
-                (edge) =>
-                  affected.has(edge.sourceNodeId) &&
-                  edge.targetNodeId === candidate.id,
-              )
-            ) {
-              affected.add(candidate.id);
-              grew = true;
+    }
+    else if (project.timelines[nodeId]) {
+        if (project.timelines[nodeId].kind === 'video')
+            project.activeWorkingCutId = nodeId;
+        project.activeSinkNodeId = nodeId;
+    }
+    else if (node.stage === 'scene' && doc) {
+        if (!node.sceneId)
+            fail('This scene has no identity.');
+        const sceneIds = new Set(family.map(n => n.sceneId)), groups = timelineScenes(doc), index = groups.findIndex(s => sceneIds.has(s.sceneId));
+        if (index >= 0) {
+            project.variantSceneStates ??= {};
+            const states = project.variantSceneStates[timelineId!] ??= {};
+            states[groups[index].sceneId] = structuredClone(groups[index]);
+            groups[index] = structuredClone(states[node.sceneId] ?? { sceneId: node.sceneId, shots: [] });
+            replaceTimelineScenes(doc, groups, id => project.scenes.find(s => s.id === id)?.targetDurationSec ?? 5);
+        }
+    }
+    else if (node.stage === 'shot' && doc) {
+        const matches = doc.sequence.filter(c => ids.has(c.shotId ?? '') && (!options.placementId || c.id === options.placementId));
+        if (matches.length > 1)
+            fail('Choose a timeline placement to switch this Shot Variant.');
+        const c = matches[0];
+        if (c) {
+            project.variantShotStates ??= {};
+            const states = project.variantShotStates[scope] ??= {};
+            states[c.id + ':' + c.shotId] = { placementId: c.id, shotId: c.shotId!, videoTakeId: c.sourceId, durationSec: framesToSeconds(c.frames, doc.fps), trimStartSec: c.sourceStartSec };
+            const saved = states[c.id + ':' + node.id];
+            c.shotId = node.id;
+            c.sceneId = node.sceneId;
+            c.sourceId = saved?.videoTakeId;
+            c.sourceStartSec = saved?.trimStartSec ?? 0;
+            if (saved)
+                c.frames = Math.max(1, secondsToFrames(saved.durationSec, doc.fps));
+        }
+    }
+    else if ((node.stage === 'footage' || node.type === 'source.motion') && doc) {
+        if ((doc.kind === 'motion') !== (node.type === 'source.motion'))
+            fail('Select a Take compatible with this editor.');
+        const matches = doc.sequence.filter(c => (ids.has(c.sourceId ?? '') || c.shotId === node.shotId) && (!options.placementId || c.id === options.placementId));
+        if (matches.length > 1)
+            fail('Choose a timeline placement before selecting its Take Variant.');
+        if (matches[0]) {
+            const c = matches[0], duration = node.type === 'source.motion' ? node.artifacts.metadata?.motion?.durationSec : node.artifacts.metadata?.durationSec;
+            c.sourceId = node.id;
+            if (typeof duration === 'number') {
+                c.sourceStartSec = Math.min(c.sourceStartSec, Math.max(0, duration - 1 / doc.fps));
+                c.frames = Math.max(1, Math.min(c.frames, secondsToFrames(duration - c.sourceStartSec, doc.fps)));
             }
-          }
         }
-        for (const id of affected) {
-          project.nodes[id].isStale = true;
-          project.nodes[id].staleReason =
-            'A selected input variant changed. Review before regenerating.';
-        }
-      }
     }
-  }
-  project.variantChoices[scope][root] = nodeId;
-  rememberVariantContext(project);
-  syncAssemblyUsage(project);
-  markDirectionChanges(project, previousDirection);
+    else {
+        if (doc)
+            for (const l of doc.layers)
+                if (ids.has(l.nodeId) && (!options.placementId || l.id === options.placementId))
+                    l.nodeId = node.id;
+        if ((node.type === 'direction.mood' || node.type === 'direction.look') && family.some(n => n.artifacts.metadata?.projectDefault))
+            for (const member of family) {
+                member.artifacts.metadata ??= {};
+                member.artifacts.metadata.projectDefault = member.id === node.id;
+            }
+        if (options.consumerId && !doc) {
+            if (!project.nodes[options.consumerId])
+                fail('Choose an existing consumer.');
+            for (const edge of Object.values(project.edges ?? {}))
+                if (ids.has(edge.sourceNodeId) && edge.targetNodeId === options.consumerId) {
+                    edge.sourceNodeId = node.id;
+                    project.nodes[options.consumerId].isStale = true;
+                    project.nodes[options.consumerId].staleReason = 'A selected source Variant changed. Review the planning.';
+                }
+        }
+    }
+    project.variantChoices[scope][root] = node.id;
+    rememberVariantContext(project);
+    syncAssemblyUsage(project);
+    markDirectionChanges(project, before);
 }

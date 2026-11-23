@@ -1,5 +1,4 @@
-import { motionSegments, motionIdentity } from './motionAssembly.js';
-import { motionAssemblyHtml } from './motionAssemblyPreview.js';
+import { motionIdentity } from './motionAssembly.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import http from 'node:http';
@@ -27,7 +26,7 @@ const key = (projectId: string, nodeId: string) => projectId + ':' + nodeId;
 const mime: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.woff2': 'font/woff2', '.woff': 'font/woff', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.mp4': 'video/mp4' };
 // The bridge exposes transport only. The iframe never receives a project token or filesystem API.
 function webBridge(config: MotionComposition) {
-  return `(()=>{window.__CAPTURE = true; window.__SIM_CONFIG = ${JSON.stringify({ ...config.parameters, duration: config.durationSec, fps: config.fps }).replace(/</g, '\\u003c')};
+  return `(()=>{window.__CAPTURE = true; window.__SIM_CONFIG = ${JSON.stringify({ ...config.parameters, duration: config.durationSec, fps: config.fps }).replace(/</g, '\u003c')};
   let playing=false, time=0, previous=performance.now(), ready=false;
   const audio=${config.audioFile ? `new Audio(${JSON.stringify('/' + config.audioFile)})` : 'null'};
   const render = async t => { const fn=window.SIM?.render || window.renderFrame || window.render; if(typeof fn!=='function') return false; await fn(t); return true; };
@@ -35,15 +34,16 @@ function webBridge(config: MotionComposition) {
   const send = (type,extra={}) => parent.postMessage({channel:'shotgraph-motion',type,...extra},'*');
   addEventListener('error',e=>send('error',{message:e.message}));
   addEventListener('message',async e=>{if(e.source!==parent||e.data?.channel!=='shotgraph-motion')return;
-    if(e.data.type==='seek'){try{time=Math.max(0,Math.min(${config.durationSec},Number(e.data.time)||0));await window.__SHOTGRAPH_RENDER(time);if(audio)audio.currentTime=time;send('seeked',{requestId:e.data.requestId,time});}catch(error){send('error',{requestId:e.data.requestId,message:error.message});}}
+    if(e.data.type==='seek'){try{time=Math.max(0,Math.min(${config.durationSec},Number(e.data.time)||0));await window.__SHOTGRAPH_RENDER(time);if(audio&&Math.abs(audio.currentTime-time)>.08)audio.currentTime=time;send('seeked',{requestId:e.data.requestId,time});}catch(error){send('error',{requestId:e.data.requestId,message:error.message});}}
     if(e.data.type==='play'){window.__SHOTGRAPH_PLAY?.();playing=true;previous=performance.now();if(audio){audio.currentTime=time;audio.play().catch(()=>{});}}
+    if(e.data.type==='volume'){const gain=Math.max(0,Math.min(1,Number(e.data.volume)||0));if(audio)audio.volume=gain;document.querySelectorAll('audio,video').forEach(media=>{media.volume=gain;});}
     if(e.data.type==='pause'){window.__SHOTGRAPH_PAUSE?.();playing=false;audio?.pause();}
   });
   let checking=false;const timer=setInterval(async()=>{if(checking)return;checking=true;try{if(await render(time)){clearInterval(timer);ready=true;send('ready');}}catch(error){clearInterval(timer);send('error',{message:error.message});}finally{checking=false;}},50);
   setTimeout(()=>{if(!ready){clearInterval(timer);send('error',{message:'This page does not expose a deterministic render(t) function.'});}},30000);
   const tick=async now=>{if(playing&&ready){time+=(now-previous)/1000;if(time>=${config.durationSec}){time=0;if(audio)audio.currentTime=0;}try{await render(time)}catch(error){send('error',{message:error.message})}send('time',{time});}previous=now;requestAnimationFrame(tick);};requestAnimationFrame(tick);})();`;
 }
-function command(cmd: string, args: string[], cwd: string, signal: AbortSignal, message: (line: string) => void): Promise<void> {
+export function command(cmd: string, args: string[], cwd: string, signal: AbortSignal, message: (line: string) => void): Promise<void> {
   return new Promise((resolve, reject) => {
     const child = spawn(cmd, args, { cwd, signal, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, CI: '1' } });
     let output = '';
@@ -71,7 +71,6 @@ export function startMotionJob(project: FilmProject, nodeId: string, action: Mot
 }
 export async function prepareMotion(project: FilmProject, nodeId: string, job: MotionJob, signal: AbortSignal, install = false) {
   const node = motionNode(project, nodeId), config = node.artifacts.metadata!.motion as MotionComposition;
-  if (node.type === 'editor.motion') return prepareMotionAssembly(project, nodeId, job, signal, install);
   const root = motionRoot(project, node), signature = await sourceSignature(root, config);
   const cacheKey = key(project.id, nodeId), old = prepared.get(cacheKey);
   if (old?.signature === signature && !install) { job.previewUrl = old.url; return old; }
@@ -88,10 +87,10 @@ export async function prepareMotion(project: FilmProject, nodeId: string, job: M
       await fs.writeFile(playerEntry, `import React,{useRef,useState} from ${JSON.stringify(require.resolve('react'))};
         import {createRoot} from ${JSON.stringify(require.resolve('react-dom/client'))}; import {Player} from ${JSON.stringify(require.resolve('@remotion/player'))};
         import * as Entry from ${JSON.stringify(entry)}; const Component=Entry[${JSON.stringify(config.exportName)}];if(!Component)throw new Error('The selected component export does not exist. Choose the composition component module, not registerRoot().');
-        function Preview(){const ref=useRef(null);React.useEffect(()=>{const handler=async e=>{if(e.source!==parent||e.data?.channel!=='shotgraph-motion')return;if(e.data.type==='seek'){ref.current?.seekTo(Math.round(e.data.time*${config.fps}));await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));parent.postMessage({channel:'shotgraph-motion',type:'seeked',requestId:e.data.requestId},'*');}if(e.data.type==='play')ref.current?.play();if(e.data.type==='pause')ref.current?.pause();};addEventListener('message',handler);parent.postMessage({channel:'shotgraph-motion',type:'ready'},'*');const tick=()=>parent.postMessage({channel:'shotgraph-motion',type:'time',time:(ref.current?.getCurrentFrame()??0)/${config.fps}},'*');const timer=setInterval(tick,100);return()=>{removeEventListener('message',handler);clearInterval(timer);}},[]);return <Player ref={ref} component={Component} inputProps={${JSON.stringify(config.parameters)}} durationInFrames={${Math.ceil(config.durationSec * config.fps)}} compositionWidth={${config.width}} compositionHeight={${config.height}} fps={${config.fps}} style={{width:'100%',height:'100%'}} controls={false} loop/>;}
+        function Preview(){const ref=useRef(null);React.useEffect(()=>{const handler=async e=>{if(e.source!==parent||e.data?.channel!=='shotgraph-motion')return;if(e.data.type==='seek'){ref.current?.seekTo(Math.round(e.data.time*${config.fps}));await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));parent.postMessage({channel:'shotgraph-motion',type:'seeked',requestId:e.data.requestId},'*');}if(e.data.type==='play')ref.current?.play();if(e.data.type==='volume')ref.current?.setVolume(Math.max(0,Math.min(1,e.data.volume)));if(e.data.type==='pause')ref.current?.pause();};addEventListener('message',handler);parent.postMessage({channel:'shotgraph-motion',type:'ready'},'*');const tick=()=>parent.postMessage({channel:'shotgraph-motion',type:'time',time:(ref.current?.getCurrentFrame()??0)/${config.fps}},'*');const timer=setInterval(tick,100);return()=>{removeEventListener('message',handler);clearInterval(timer);}},[]);return <Player ref={ref} component={Component} inputProps={${JSON.stringify(config.parameters)}} durationInFrames={${Math.ceil(config.durationSec * config.fps)}} compositionWidth={${config.width}} compositionHeight={${config.height}} fps={${config.fps}} style={{width:'100%',height:'100%'}} controls={false} loop/>;}
         addEventListener('error',e=>parent.postMessage({channel:'shotgraph-motion',type:'error',message:e.message},'*'));createRoot(document.getElementById('root')).render(<Preview/>);`);
       await build({ ...options, entryPoints: [playerEntry], outfile: path.join(buildRoot, 'player.js') });
-      html = '<!doctype html><html><head><meta charset="utf-8"><style>html,body,#root{margin:0;width:100%;height:100%;overflow:hidden;background:#000}</style><link rel="stylesheet" href="/player.css"></head><body><div id="root"></div><script type="module" src="/player.js"></script></body></html>';
+      html = '<!doctype html><html><head><meta charset="utf-8"><style>html,body,#root{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}</style><link rel="stylesheet" href="/player.css"></head><body><div id="root"></div><script type="module" src="/player.js"></script></body></html>';
       rendererEntry = path.join(buildRoot, 'render.tsx');
       await fs.writeFile(rendererEntry, `import React from 'react';import {registerRoot,Composition} from 'remotion';import * as Entry from ${JSON.stringify(entry)};const Component=Entry[${JSON.stringify(config.exportName)}];registerRoot(()=> <Composition id=${JSON.stringify(config.compositionId)} component={Component} durationInFrames={${Math.ceil(config.durationSec * config.fps)}} width={${config.width}} height={${config.height}} fps={${config.fps}} defaultProps={${JSON.stringify(config.parameters)}}/>);`);
     } else {
@@ -135,7 +134,6 @@ export async function prepareMotion(project: FilmProject, nodeId: string, job: M
 }
 function planningSignature(project: FilmProject, nodeId: string) {
   const node = motionNode(project, nodeId);
-  if (node.type === 'editor.motion') return motionIdentity(project, node);
   const shot = project.nodes[node.shotId!], ancestors: unknown[] = [];
   let current = shot;
   while (current) {
@@ -153,9 +151,7 @@ export async function renderMotion(project: FilmProject, nodeId: string, job: Mo
   let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
   try {
     job.message = 'Rendering composition…';
-    if (project.nodes[nodeId].type === 'editor.motion') {
-      await renderMotionAssembly(project, nodeId, config, output, job, signal);
-    } else if (config.runtime === 'remotion') {
+    if (config.runtime === 'remotion') {
       await fs.mkdir(path.join(ready.root, 'public'), { recursive: true });
       const serveUrl = await bundle({ entryPoint: ready.rendererEntry!, publicDir: path.join(ready.root, 'public'), webpackOverride: webpack => ({ ...webpack, resolve: { ...webpack.resolve, alias: { ...webpack.resolve?.alias, react: path.dirname(require.resolve('react/package.json')), 'react-dom': path.dirname(require.resolve('react-dom/package.json')), remotion: path.dirname(require.resolve('remotion/package.json')) }, modules: ['node_modules', path.join(ready.root, 'node_modules'), path.dirname(path.dirname(path.dirname(require.resolve('esbuild'))))] } }) });
       signal.throwIfAborted();
@@ -192,54 +188,11 @@ export async function renderMotion(project: FilmProject, nodeId: string, job: Mo
     if (planningSignature(fresh, nodeId) !== plan) throw new Error('The Shot plan changed while rendering. Existing output was preserved; review the composition against the new plan.');
     if (latestSignature !== ready.signature) throw new Error('The Motion source changed while rendering. Existing output was preserved; render again.');
     if (!attach) return output;
-    node.artifacts = { ...node.artifacts, mediaUrl: path.relative(fresh.projectRoot, output).split(path.sep).join('/'), metadata: { ...node.artifacts.metadata, durationSec: media.duration, renderSourceSignature: ready.signature, renderSource: config, ...(node.type === 'editor.motion' ? { renderInputIdentity: motionIdentity(fresh, node), renderedMotionSegments: motionSegments(fresh, node) } : {}) } };
+    node.artifacts = { ...node.artifacts, mediaUrl: path.relative(fresh.projectRoot, output).split(path.sep).join('/'), metadata: { ...node.artifacts.metadata, durationSec: media.duration, renderSourceSignature: ready.signature, renderSource: config } };
     node.isStale = false; delete node.staleReason; node.metadata.status = 'ready';
     syncAssemblyUsage(fresh); await ProjectService.saveProject(fresh, undefined, { historyLabel: 'Rendered Motion composition' }); job.message = 'Rendered output is ready on this node.'; return output;
   } catch (error) { await fs.rm(output, { force: true }); throw error; }
   finally { await browser?.close(); }
 }
-async function motionContentSignature(project: FilmProject, nodeId: string): Promise<string> {
-  const node = motionNode(project, nodeId);
-  if (node.type !== 'editor.motion') return sourceSignature(motionRoot(project, node), node.artifacts.metadata!.motion);
-  return JSON.stringify([motionIdentity(project, node), await Promise.all(motionSegments(project, node).map(s => motionContentSignature(project, s.takeId)))]);
-}
-async function prepareMotionAssembly(project: FilmProject, nodeId: string, job: MotionJob, signal: AbortSignal, install: boolean): Promise<Prepared> {
-  const node = motionNode(project, nodeId), segments = motionSegments(project, node), config = node.artifacts.metadata!.motion as MotionComposition;
-  if (!segments.length) throw new Error('Add a Motion Take to this composition first.');
-  const signature = await motionContentSignature(project, nodeId), cacheKey = key(project.id, nodeId), old = prepared.get(cacheKey);
-  if (old?.signature === signature && !install) { job.previewUrl = old.url; return old; }
-  const previews: Record<string, { url: string; width: number; height: number }> = {};
-  for (const takeId of new Set(segments.map(s => s.takeId))) { signal.throwIfAborted(); const source = await prepareMotion(project, takeId, { ...job, nodeId: takeId }, signal, install); previews[takeId] = { url: source.url, width: source.composition.width, height: source.composition.height }; }
-  const buildRoot = containedPath(project.projectRoot, '.studio/motion-runtime/' + randomUUID()); await fs.mkdir(buildRoot, { recursive: true });
-  const html = motionAssemblyHtml(config, segments, previews), bridge = webBridge(config);
-  const server = http.createServer((req, res) => {
-    res.setHeader('Access-Control-Allow-Origin', '*'); res.setHeader('Cache-Control', 'no-store');
-    if (!['GET', 'HEAD'].includes(req.method ?? '')) { res.writeHead(405).end(); return; }
-    if (req.url?.split('?')[0] === '/__motion-bridge.js') { res.setHeader('Content-Type', 'text/javascript'); res.end(bridge); }
-    else { res.setHeader('Content-Type', 'text/html'); res.end(html); }
-  });
-  await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); }); server.unref();
-  const value: Prepared = { signature, identity: motionIdentity(project, node), server, url: `http://127.0.0.1:${(server.address() as {port:number}).port}/`, root: buildRoot, buildRoot, composition: config };
-  prepared.set(cacheKey, value); old?.server.close(); job.previewUrl = value.url; job.message = 'Whole Motion composition ready.'; return value;
-}
-async function renderMotionAssembly(project: FilmProject, nodeId: string, config: MotionComposition, output: string, job: MotionJob, signal: AbortSignal) {
-  const segments = motionSegments(project, project.nodes[nodeId]), files = new Map<string, string>();
-  const pieces: string[] = [];
-  try {
-    for (const takeId of new Set(segments.map(s => s.takeId))) {
-      job.message = 'Rendering Motion Take: ' + project.nodes[takeId].title;
-      files.set(takeId, (await renderMotion(project, takeId, { ...job, nodeId: takeId }, signal, false))!);
-    }
-    for (let i = 0; i < segments.length; i++) {
-      const segment = segments[i], source = files.get(segment.takeId)!, media = await probeMedia(source), piece = output + '.' + i + '.mp4'; pieces.push(piece);
-      const args = ['-v','error','-y','-ss',String(segment.trimStartSec),'-i',source];
-      if (!media.hasAudio) args.push('-f','lavfi','-i','anullsrc=r=48000:cl=stereo');
-      args.push('-t',String(segment.durationSec),'-map','0:v:0','-map',media.hasAudio ? '0:a:0' : '1:a:0','-vf',`scale=${config.width}:${config.height}:force_original_aspect_ratio=decrease,pad=${config.width}:${config.height}:(ow-iw)/2:(oh-ih)/2,fps=${config.fps},setsar=1`,'-c:v','libx264','-pix_fmt','yuv420p','-c:a','aac','-ar','48000','-ac','2',piece);
-      await command('ffmpeg', args, project.projectRoot, signal, line => { job.message = line; }); job.progress = (i + 1) / (segments.length + 1);
-    }
-    const list = output + '.txt'; pieces.push(list);
-    await fs.writeFile(list, pieces.slice(0,-1).map((file, i) => `file '${path.basename(file)}'\nduration ${segments[i].durationSec}`).join('\n'));
-    await command('ffmpeg',['-v','error','-y','-f','concat','-safe','0','-i',list,'-c:v','copy','-c:a','aac','-t',String(config.durationSec),'-movflags','+faststart',output],project.projectRoot,signal,line=>{job.message=line;});
-  } finally { await Promise.all([...files.values(), ...pieces].map(file => fs.rm(file, { force: true }))); }
-}
+async function motionContentSignature(project:FilmProject,nodeId:string){const node=motionNode(project,nodeId);return sourceSignature(motionRoot(project,node),node.artifacts.metadata!.motion);}
 export function shutdownMotionRuntime() { for (const job of jobs.values()) job.controller.abort(); for (const runtime of prepared.values()) runtime.server.close(); prepared.clear(); }

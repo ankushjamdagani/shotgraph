@@ -1,3 +1,4 @@
+import {timelineScenes,layerSeconds,framesToSeconds} from '../domain/timeline.js';
 import { importMotionSource, motionRoot } from './motionSources.js';
 import { initializeVariantIdentity } from '../domain/variantFamilies.js';
 import { nanoid } from 'nanoid';
@@ -52,26 +53,9 @@ export function validateDirectorSequence(project: FilmProject) {
   }
 }
 
-export function resolveVideoSequence(project: FilmProject) {
-  const scenes = activeCutScenes(project);
-  return scenes.flatMap((scene) => {
-    if (!scene.shots?.length) {
-      return [{
-        title: scene.name,
-        take: undefined,
-        trimStartSec: 0,
-        durationSec: scene.targetDurationSec,
-        layers: [] as ShotLayer[],
-      }];
-    }
-    return scene.shots.map((shot) => ({
-      title: project.nodes[shot.shotId]?.title ?? scene.name,
-      take: shot.videoTakeId ? project.nodes[shot.videoTakeId] : undefined,
-      trimStartSec: shot.trimStartSec,
-      durationSec: shot.durationSec,
-      layers: shot.layers ?? [],
-    }));
-  });
+export function resolveVideoSequence(project:FilmProject){
+ const doc=project.timelines[project.activeWorkingCutId??''];if(!doc)return[];
+ return doc.sequence.map(c=>({title:project.nodes[c.shotId??c.sourceId??'']?.title??'Scene',take:project.nodes[c.sourceId??''],trimStartSec:c.sourceStartSec,durationSec:framesToSeconds(c.frames,doc.fps),layers:doc.layers.filter(l=>l.attachmentId===c.id).map(l=>layerSeconds(doc,l))}));
 }
 
 export function directionNodeValue(node: VersionNode | undefined): string | undefined {
@@ -130,8 +114,8 @@ export function activeWorkingCut(project: FilmProject) {
 
 export function activeCutScenes(project: FilmProject) {
   const cutId = activeWorkingCut(project)?.id;
-  const cut = project.workingCutSequence.cuts[cutId ?? ''];
-  return (cut?.scenes ?? []).flatMap(({ sceneId, shots }) => {
+  const cut = project.timelines[cutId ?? ''];
+  return (cut ? timelineScenes(cut) : []).flatMap(({ sceneId, shots }) => {
     const scene = project.scenes.find(candidate => candidate.id === sceneId);
     return scene ? [{ ...scene, shots }] : [];
   });
@@ -139,7 +123,7 @@ export function activeCutScenes(project: FilmProject) {
 
 export function activeCutLayers(project: FilmProject) {
   const cut = activeWorkingCut(project);
-  return project.workingCutSequence.cuts[cut?.id ?? '']?.layers ?? [];
+  const doc=project.timelines[cut?.id??''];return doc?doc.layers.filter(l=>!l.attachmentId).map(l=>layerSeconds(doc,l)):[];
 }
 
 const columns: Record<string, number> = {

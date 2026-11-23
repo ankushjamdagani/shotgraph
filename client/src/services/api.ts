@@ -19,6 +19,7 @@ function isAuthoringWrite(url: string, method: string) {
     if (['GET', 'HEAD'].includes(method)) return false;
     if (/^\/api\/tree\/(branch|active-cut)$/.test(url)) return true;
     if (!/^\/api\/projects\/[^/]+(?:\/|$)/.test(url)) return false;
+    if (/\/timelines\/[^/]+\/(prepare|export|source-export|job)(?:\/|$)/.test(url)) return false;
     return !/\/(copy|restore|save-as|duplicate|remove|render-overlay|synthesize-[^/]+|previs-layout|workflows)(?:\/|$)/.test(url)
         && (!/\/comfy\/jobs(?:\/|$)/.test(url) || /\/attach$/.test(url));
 }

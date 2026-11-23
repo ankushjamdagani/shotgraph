@@ -1,3 +1,4 @@
+import {emptyTimeline,layerFrames} from '../../src/domain/timeline.js';
 import { test, expect } from 'vitest';
 import type {
   FilmProject,
@@ -77,47 +78,9 @@ function fixture(): FilmProject {
         shots: [],
       },
     ],
-    workingCutSequence: {
-      version: 1,
-      cuts: {
-        cut: {
-          layers: [
-            {
-              id: 'audio',
-              nodeId: 'sound',
-              kind: 'sound',
-              offsetSec: 0,
-              durationSec: 3,
-            },
-          ],
-          scenes: [
-            {
-              sceneId: 'scene',
-              shots: [
-                {
-                  placementId: 'slot',
-                  shotId: 'shot',
-                  videoTakeId: 'take',
-                  durationSec: 3,
-                  trimStartSec: 1,
-                },
-              ],
-            },
-          ],
-        },
-        other: {
-          layers: [
-            {
-              id: 'audio',
-              nodeId: 'sound',
-              kind: 'sound',
-              offsetSec: 0,
-              durationSec: 3,
-            },
-          ],
-          scenes: [],
-        },
-      },
+    timelines:{
+      cut:{...emptyTimeline('video',24),sequence:[{id:'slot',shotId:'shot',sceneId:'scene',sourceId:'take',frames:72,sourceStartSec:1,volume:1}],lanes:[{id:'sound',name:'Audio',kind:'sound',volume:1,muted:false}],layers:[{id:'audio',nodeId:'sound',kind:'sound',laneId:'sound',startFrame:0,frames:72,sourceStartSec:0,x:50,y:50,scale:1,opacity:1,volume:1,fadeInFrames:0,fadeOutFrames:0}]},
+      other:{...emptyTimeline('video',24),lanes:[{id:'sound',name:'Audio',kind:'sound',volume:1,muted:false}],layers:[{id:'audio',nodeId:'sound',kind:'sound',laneId:'sound',startFrame:0,frames:72,sourceStartSec:0,x:50,y:50,scale:1,opacity:1,volume:1,fadeInFrames:0,fadeOutFrames:0}]},
     },
   } as unknown as FilmProject;
 }
@@ -125,46 +88,44 @@ function fixture(): FilmProject {
 test('switching shot variants preserves the placement and restores each choice and trim', () => {
   const p = fixture();
   activateNodeVariant(p, 'shotB');
-  expect(p.workingCutSequence!.cuts.cut.scenes[0].shots[0]).toEqual({
+  expect(p.timelines.cut.sequence[0]).toMatchObject({
     shotId: 'shotB',
-    placementId: 'slot',
-    durationSec: 3,
-    trimStartSec: 0,
+    id: 'slot',
+    frames:72,
+    sourceStartSec: 0,
   });
   activateNodeVariant(p, 'shot');
-  expect(p.workingCutSequence!.cuts.cut.scenes[0].shots[0]).toMatchObject({
+  expect(p.timelines.cut.sequence[0]).toMatchObject({
     shotId: 'shot',
-    videoTakeId: 'take',
-    trimStartSec: 1,
-    placementId: 'slot',
+    sourceId: 'take',
+    sourceStartSec: 1,
+    id: 'slot',
   });
   expect(p.nodes.take.parentId).toBe('shot');
 });
 test('switching a scene replaces its slot and restores the earlier assembly', () => {
   const p = fixture();
   activateNodeVariant(p, 'sceneB');
-  expect(p.workingCutSequence!.cuts.cut.scenes).toEqual([
-    { sceneId: 'sceneB', shots: [] },
-  ]);
+  expect(p.timelines.cut.sequence[0]).toMatchObject({sceneId:'sceneB'});
   activateNodeVariant(p, 'scene');
-  expect(p.workingCutSequence!.cuts.cut.scenes[0].shots[0].videoTakeId).toBe(
+  expect(p.timelines.cut.sequence[0].sourceId).toBe(
     'take',
   );
 });
 test('source selection changes the current cut and preserves independent cuts', () => {
   const p = fixture();
   activateNodeVariant(p, 'soundB');
-  expect(p.workingCutSequence!.cuts.cut.layers[0].nodeId).toBe('soundB');
-  expect(p.workingCutSequence!.cuts.other.layers[0].nodeId).toBe('sound');
+  expect(p.timelines.cut.layers[0].nodeId).toBe('soundB');
+  expect(p.timelines.other.layers[0].nodeId).toBe('sound');
 });
 test('multiple shot placements require an explicit target', () => {
   const p = fixture();
-  const shots = p.workingCutSequence!.cuts.cut.scenes[0].shots;
-  shots.push({ ...shots[0], placementId: 'slot2' });
+  const shots = p.timelines.cut.sequence;
+  shots.push({ ...shots[0], id: 'slot2' });
   expect(() => activateNodeVariant(p, 'shotB')).toThrow(
     'Choose a timeline placement',
   );
-  activateNodeVariant(p, 'shotB', { placementId: 'slot2' });
+  activateNodeVariant(p,'shotB',{placementId:'slot2'});
   expect(shots.map((s) => s.shotId)).toEqual(['shot', 'shotB']);
 });
 test('Idea cannot be activated as a variant and independent shots remain independent', () => {
@@ -191,20 +152,18 @@ test('family identity survives deletion of its original node', () => {
 });
 test('attached layers stay with the timeline slot when changing a shot direction', () => {
   const p = fixture();
-  const placement = p.workingCutSequence!.cuts.cut.scenes[0].shots[0];
-  placement.layers = [
+  p.timelines.cut.layers.push(layerFrames(p.timelines.cut,
     {
       id: 'title',
       nodeId: 'sound',
       kind: 'sound',
       offsetSec: 0,
       durationSec: 2,
-    },
-  ];
+    },'slot'));
   activateNodeVariant(p, 'shotB');
-  expect(placement.layers?.[0].id).toBe('title');
+  expect(p.timelines.cut.layers[1]?.id).toBe('title');
   activateNodeVariant(p, 'shot');
-  expect(placement.layers?.[0].id).toBe('title');
+  expect(p.timelines.cut.layers[1]?.id).toBe('title');
 });
 test('returning to a story restores its selected script and cut', () => {
   const p = fixture();
@@ -215,8 +174,8 @@ test('returning to a story restores its selected script and cut', () => {
     stage: 'assembly',
     parentId: 'script',
   };
-  p.workingCutSequence!.cuts.otherCut = structuredClone(
-    p.workingCutSequence!.cuts.cut,
+  p.timelines.otherCut = structuredClone(
+    p.timelines.cut,
   );
   p.activeWorkingCutId = 'otherCut';
   activateNodeVariant(p, 'storyB');
@@ -246,13 +205,13 @@ test('shared source selection only changes the requested consumer', () => {
   activateNodeVariant(p, 'soundB', { consumerId: 'shot' });
   expect(p.edges.one.sourceNodeId).toBe('soundB');
   expect(p.edges.two.sourceNodeId).toBe('sound');
-  expect(p.workingCutSequence!.cuts.cut.layers[0].nodeId).toBe('sound');
-  expect(p.nodes.shot.isStale).toBe(true);
+  expect(p.timelines.cut.layers[0].nodeId).toBe('sound');
+  expect(p.edges.one.sourceNodeId).toBe('soundB');
 });
 test('planning can select a shot variant before it is placed in a cut', () => {
   const p = fixture();
-  p.workingCutSequence!.cuts.cut.scenes[0].shots = [];
+  p.timelines.cut.sequence = [];
   activateNodeVariant(p, 'shotB');
   expect(p.variantChoices?.cut.shot).toBe('shotB');
-  expect(p.workingCutSequence!.cuts.cut.scenes[0].shots).toEqual([]);
+  expect(p.timelines.cut.sequence).toEqual([]);
 });

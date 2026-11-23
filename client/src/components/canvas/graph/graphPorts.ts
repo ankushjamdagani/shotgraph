@@ -30,10 +30,12 @@ function allowsReference(source: VersionNode, target: VersionNode, output: Typed
   return (source.type === 'source.motion' && target.type === 'editor.motion' && output.type === 'code_spec' && input.id === 'in_code')
     || (source.stage === 'assets' && input.id === 'in_asset')
     || (output.type === 'style' && input.id === 'in_style')
-    || (output.type === 'audio' && input.type === 'audio')
+    || (output.type==='audio'&&input.type==='audio')
+    || ((target.type==='editor.video'||target.type==='editor.motion')&&source.type==='assembly.text'&&input.id==='in_text')
+    || ((target.type==='editor.video'||target.type==='editor.motion')&&source.type==='assembly.overlay'&&input.type==='media')
     || (source.stage === 'previs' && target.stage === 'footage' && ['in_spatial', 'in_animatic'].includes(input.id))
     || (source.stage === 'shot' && target.shotId === source.id && input.id === 'in_spatial')
-    || (output.type === 'media' && target.type === 'editor.video' && !!source.artifacts.mediaUrl && (source.stage === 'footage' || source.type === 'source.motion' || source.type === 'editor.motion'))
+    || (output.type === 'media' && target.type === 'editor.video' && !!source.artifacts.mediaUrl && (source.stage === 'footage' || source.type === 'assembly.overlay'))
     || (output.type === 'media' && target.stage === 'vfx' && input.type === 'media');
 }
 

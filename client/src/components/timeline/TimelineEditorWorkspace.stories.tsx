@@ -1,0 +1,12 @@
+import type {Meta,StoryObj} from '@storybook/react-vite';
+import {TimelineEditorWorkspace} from './TimelineEditorWorkspace';
+import {emptyTimeline} from '../../../../server/src/domain/timeline';
+import type {FilmProject} from '../../types';
+const project={id:'demo',name:'Timeline',fps:30,revision:0,scenes:[],nodes:{video:{id:'video',title:'Video Variant A',type:'editor.video',artifacts:{},metadata:{status:'ready'}},motion:{id:'motion',title:'Motion Variant A',type:'editor.motion',artifacts:{},metadata:{status:'ready'}}},timelines:{video:emptyTimeline('video'),motion:emptyTimeline('motion')}} as unknown as FilmProject;
+const meta={title:'Editor/Production timeline',component:TimelineEditorWorkspace,parameters:{layout:'fullscreen'},decorators:[Story=><div className="h-[900px]"><Story/></div>],args:{project,node:project.nodes.video,children:<div className="p-6 text-text-muted">Production graph</div>,onUpdateProject:()=>{},onSelectNode:()=>{},initialStatus:{}}} satisfies Meta<typeof TimelineEditorWorkspace>;
+export default meta;
+type Story=StoryObj<typeof meta>;
+export const VideoDark:Story={globals:{theme:'dark'}};
+export const VideoLight:Story={globals:{theme:'light'}};
+export const MotionDark:Story={args:{node:project.nodes.motion},globals:{theme:'dark'}};
+export const MotionLight:Story={args:{node:project.nodes.motion},globals:{theme:'light'}};

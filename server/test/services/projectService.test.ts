@@ -34,7 +34,7 @@ describe('ProjectService DAG and Folder Management', () => {
   it('rejects unsupported project formats without converting or rewriting them', async () => {
     const project = await ProjectService.initProject(tempDir, 'Current format', { initGit: false, emptyDAG: true });
     const file = path.join(tempDir, '.studio', 'project.json');
-    for (const unsupported of [ { ...project, schemaVersion: 2 }, { ...project, workingCutSequence: undefined } ]) {
+    for (const unsupported of [ { ...project, schemaVersion: 2 }, { ...project, timelines: undefined } ]) {
       const contents = JSON.stringify(unsupported);
       await fs.writeFile(file, contents);
       await expect(ProjectService.loadProject(tempDir)).rejects.toMatchObject({ statusCode: 422 });
@@ -80,9 +80,9 @@ describe('ProjectService DAG and Folder Management', () => {
     expect(project.nodes['node_idea_01']).toBeDefined();
     expect(project.nodes['node_idea_01'].stage).toBe('ideation');
     expect(project.nodes['node_taste_01'].stage).toBe('taste');
-    expect(project.workingCutSequence.cuts).toEqual({});
+    expect(project.timelines).toEqual({});
     expect(project.activeWorkingCutId).toBeUndefined();
-    expect(project.schemaVersion).toBe(3);
+    expect(project.schemaVersion).toBe(4);
     expect(project.styleMarkdown).toContain('PROJECT STYLE GUIDE');
 
     // Verify subdirectories exist

@@ -32,7 +32,7 @@ export function createAssemblyNode(
     type: `assembly.${kind}`,
     title,
     stage: kind === 'sound' ? 'voice' : 'vfx',
-    parentId: owner.id,
+    parentId: shotId ? owner.id : null,
     sceneId: owner.sceneId,
     shotId,
     position: placeDirectorNode(project, kind === 'sound' ? 'voice' : 'vfx', {
@@ -63,15 +63,9 @@ export function applyAssemblySources(
   sources: TextSource[],
 ) {
   for (const source of sources) {
-    const placement = cut.scenes
-      .flatMap((s) => s.shots)
-      .find((p) => p.layers?.some((l) => l.nodeId === source.id));
-    const used = placement || cut.layers.some((l) => l.nodeId === source.id);
-    if (!used)
-      throw Object.assign(
-        new Error('Text sources must be placed in this cut.'),
-        { statusCode: 400 },
-      );
+    const placement = cut.layers.find(l=>l.nodeId===source.id)?.attachmentId;
+    const used = cut.layers.some(l=>l.nodeId===source.id);
+    if(!used)throw Object.assign(new Error('Text sources must be placed in this timeline.'),{statusCode:400});
     const existing = project.nodes[source.id];
     if (existing && existing.type !== 'assembly.text')
       throw Object.assign(
@@ -86,7 +80,7 @@ export function applyAssemblySources(
         source.id,
         'text',
         source.text.slice(0, 80) || 'Text',
-        placement?.shotId,
+        cut.sequence.find(c=>c.id===placement)?.shotId,
       );
     node.title = source.text.slice(0, 80) || 'Text';
     node.artifacts.textContent = source.text;
@@ -100,68 +94,22 @@ export function applyAssemblySources(
       },
     };
   }
-  project.workingCutSequence!.cuts[cutId] = cut;
+  project.timelines[cutId] = cut;
   syncAssemblyUsage(project);
 }
-/** Rendered sources feed independent Videos; planning ownership remains separate. */
-export function syncAssemblyUsage(project: FilmProject) {
-  project.edges ??= {};
-  for (const [id, edge] of Object.entries(project.edges))
-    if (id.startsWith('assembly_usage:')) delete project.edges[id];
-  for (const [cutId, cut] of Object.entries(
-    project.workingCutSequence.cuts ?? {},
-  )) {
-    for (const placement of cut.scenes.flatMap(scene => scene.shots)) {
-      const source = project.nodes[placement.videoTakeId ?? ''], video = project.nodes[cutId];
-      if (!source?.artifacts.mediaUrl || !video) continue;
-      source.outputPorts = { ...source.outputPorts, out_media: { id: 'out_media', name: 'Rendered output', direction: 'output', type: 'media', schemaUri: 'urn:vs:video-stream:v1', allowMultiple: true } };
-      video.inputPorts = { ...video.inputPorts, in_media: { id: 'in_media', name: 'Rendered sources', direction: 'input', type: 'media', schemaUri: 'urn:vs:video-stream:v1', allowMultiple: true } };
-      const id = `assembly_usage:${source.id}:${cutId}`;
-      project.edges[id] = { id, sourceNodeId: source.id, sourcePortId: 'out_media', targetNodeId: cutId, targetPortId: 'in_media', type: 'primary' };
-    }
-    const usages = [
-      ...cut.layers.map((layer) => ({ ownerId: cutId, layer })),
-      ...cut.scenes.flatMap((scene) =>
-        scene.shots.flatMap((shot) =>
-          (shot.layers ?? []).map((layer) => ({ ownerId: shot.shotId, layer })),
-        ),
-      ),
-    ];
-    for (const { ownerId, layer } of usages) {
-      const owner = project.nodes[ownerId],
-        source = project.nodes[layer.nodeId];
-      if (!owner || !source || !source.type?.startsWith('assembly.')) continue;
-      owner.outputPorts = {
-        ...owner.outputPorts,
-        out_assembly: {
-          id: 'out_assembly',
-          name: 'Assembly content',
-          direction: 'output',
-          type: 'story',
-          schemaUri: 'urn:vs:assembly-source:v1',
-          allowMultiple: true,
-        },
-      };
-      source.inputPorts = {
-        ...source.inputPorts,
-        in_owner: {
-          id: 'in_owner',
-          name: 'Used by',
-          direction: 'input',
-          type: 'story',
-          schemaUri: 'urn:vs:assembly-source:v1',
-          allowMultiple: true,
-        },
-      };
-      const id = `assembly_usage:${ownerId}:${source.id}`;
-      project.edges[id] = {
-        id,
-        sourceNodeId: ownerId,
-        targetNodeId: source.id,
-        sourcePortId: 'out_assembly',
-        targetPortId: 'in_owner',
-        type: 'asset_binding',
-      };
-    }
+/** Usage is derived from the canonical timeline, including editable Motion layers. */
+export function syncAssemblyUsage(project:FilmProject){
+ project.edges??={};for(const id of Object.keys(project.edges))if(id.startsWith('assembly_usage:')||id.startsWith('motion_usage:'))delete project.edges[id];
+ for(const [editorId,doc] of Object.entries(project.timelines)){
+  const editor=project.nodes[editorId];if(!editor)continue;
+  const ids=new Set([...doc.sequence.flatMap(c=>c.sourceId?[c.sourceId]:[]),...doc.layers.map(l=>l.nodeId)]);
+  for(const sourceId of ids){
+   const source=project.nodes[sourceId];if(!source)continue;
+   const code=source.type==='source.motion';const sound=!!source.artifacts.audioUrl&&!source.artifacts.mediaUrl;const text=source.type==='assembly.text';
+   const portId=code?'out_code':sound?'out_audio':text?'out_text':'out_media';const type=code?'code_spec':sound?'audio':text?'story':'media';const input=code?'in_code':sound?'in_audio':text?'in_text':'in_media';
+   source.outputPorts={...source.outputPorts,[portId]:{id:portId,name:code?'Editable Motion Take':'Timeline content',type,schemaUri:'urn:vs:timeline-source:v1',direction:'output',allowMultiple:true}};
+   editor.inputPorts={...editor.inputPorts,[input]:{id:input,name:code?'Motion Takes':'Timeline content',type,schemaUri:'urn:vs:timeline-source:v1',direction:'input',allowMultiple:true}};
+   const id=`assembly_usage:${sourceId}:${editorId}`;project.edges[id]={id,sourceNodeId:sourceId,sourcePortId:portId,targetNodeId:editorId,targetPortId:input,type:'primary'};
   }
+ }
 }
