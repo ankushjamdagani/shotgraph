@@ -1736,12 +1736,12 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
                 prev === "viewfinder" ? "god_view" : "viewfinder",
               ),
           },
-          ...(onAutoAddNextStage
+          ...(onAutoAddNextStage && node.shotId
             ? [
                 {
                   label: "Add Take",
                   icon: Film,
-                  run: () => onAutoAddNextStage(node.id, "footage"),
+                  run: () => onAutoAddNextStage(node.shotId!, "footage"),
                 },
               ]
             : []),

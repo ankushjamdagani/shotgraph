@@ -53,7 +53,7 @@ export const TakeFloatingHud: React.FC<TakeFloatingHudProps> = ({
     4.0;
   const [plannedDuration, setPlannedDuration] = useState<number>(baselineDuration);
   const [modelEngine, setModelEngine] = useState<ModelEngine>(
-    node.modelEngine || 'kling-v1.5',
+    node.modelEngine || 'external',
   );
   const [motionBucket, setMotionBucket] = useState<number>(
     Number(node.artifacts?.metadata?.motionBucket ?? 6),
@@ -175,7 +175,7 @@ export const TakeFloatingHud: React.FC<TakeFloatingHudProps> = ({
   };
 
   const handleMakeActiveCut = async () => {
-    if (!cutId || !cut || placements.length === 0) {
+    if (!cutId || !cut || placements.length !== 1) {
       toast.warning(
         placements.length > 1
           ? 'Choose the target shot placement in the timeline.'
@@ -504,16 +504,18 @@ export const TakeFloatingHud: React.FC<TakeFloatingHudProps> = ({
                 Generation Model Engine
               </label>
               <div className="grid grid-cols-2 gap-2">
-                {[
-                  { id: 'kling-v1.5', label: 'Kling 1.5 Pro' },
-                  { id: 'runway-gen3', label: 'Runway Gen-3' },
-                  { id: 'luma-dream-machine', label: 'Luma Dream' },
-                  { id: 'comfyui-wan2.1', label: 'ComfyUI Wan2.1' },
-                ].map((engine) => (
+                {([
+                  { id: 'antigravity-cli', label: 'Antigravity CLI' },
+                  { id: 'codex-cli', label: 'Codex CLI' },
+                  { id: 'claude-cli', label: 'Claude CLI' },
+                  { id: 'ollama', label: 'Ollama' },
+                  { id: 'hyperframes', label: 'HyperFrames' },
+                  { id: 'external', label: 'External' },
+                ] as const).map((engine) => (
                   <button
                     key={engine.id}
                     type="button"
-                    onClick={() => setModelEngine(engine.id as ModelEngine)}
+                    onClick={() => setModelEngine(engine.id)}
                     className={`p-2 rounded-xl border text-center font-mono text-xs font-semibold transition ${
                       modelEngine === engine.id
                         ? 'bg-rose-500/15 border-rose-500/40 text-rose-300'

@@ -122,6 +122,7 @@ export const VideoFloatingHud: React.FC<VideoFloatingHudProps> = ({
           </span>
           <button
             onClick={onClose}
+            aria-label="Close inspector"
             className="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition"
           >
             <X className="size-4" />

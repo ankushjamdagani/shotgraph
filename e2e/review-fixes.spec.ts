@@ -14,9 +14,45 @@ async function inspect(page: Page, title: string, id: string) {
   await find.fill(title); await find.press('Enter'); await find.press('Escape');
   const card = page.locator(`.react-flow__node[data-id="${id}"]`);
   await card.hover();
-  await card.getByRole('button', { name: 'Configure', exact: true }).click();
+  await card.getByRole('button', { name: 'Open HUD', exact: true }).click();
   return page.getByRole('region', { name: 'Selected node inspector' });
 }
+
+test('Asset Studio saves directly to asset nodes consecutively', async ({ page, request, project }) => {
+  const asset = Object.values(project.nodes).find((node: any) => node.stage === 'assets') as any;
+  await page.goto('/?projectId=' + project.id);
+  await page.getByRole('button', { name: 'Find node', exact: true }).click();
+  const search = page.getByRole('textbox', { name: 'Find node' });
+  await search.fill(asset.title); await search.press('Enter'); await search.press('Escape');
+  const openHud = page.locator(`.react-flow__node[data-id="${asset.id}"]`).getByRole('button', { name: 'Open HUD', exact: true });
+  await openHud.focus();
+  await openHud.press('Enter');
+  const hud = page.getByRole('region', { name: 'Selected node inspector' });
+  const description = hud.getByPlaceholder('e.g. Female tech founder, early 30s, sharp features, short dark hair, natural studio makeup, minimalist professional demeanor');
+  for (const prompt of ['Lead presenter in a blue jacket', 'Lead presenter in a green jacket']) {
+    await description.fill(prompt);
+    const saved = page.waitForResponse(r => r.url().endsWith(`/api/projects/${project.id}/nodes/${asset.id}`) && r.request().method() === 'PATCH');
+    await description.press('Tab');
+    const response = await saved;
+    expect(response.ok(), await response.text()).toBeTruthy();
+    const data = await response.json();
+    expect(data.project.revision).toBeGreaterThan(project.revision);
+    expect(data.project.nodes[asset.id]).toMatchObject({ id: asset.id, prompt });
+    expect(data.project).not.toHaveProperty('subjectAnchors');
+  }
+  const current = await (await request.get(`/api/projects/${project.id}`)).json();
+  expect(current.nodes[asset.id].prompt).toBe('Lead presenter in a green jacket');
+  expect(current).not.toHaveProperty('subjectAnchors');
+  const binding = await request.patch(`/api/projects/${project.id}/nodes/node_shot_01`, {
+    data: { boundAssetIds: [asset.id] },
+  });
+  expect(binding.ok(), await binding.text()).toBeTruthy();
+  const synthesis = await request.post(`/api/projects/${project.id}/nodes/node_shot_01/synthesize-prompt`, {
+    data: { targetPlatform: 'runway' },
+  });
+  expect(synthesis.ok(), await synthesis.text()).toBeTruthy();
+  expect(JSON.stringify(await synthesis.json())).toContain('Lead presenter in a green jacket');
+});
 
 test('Video and Motion exports survive saving and reloading with declared ports', async ({ request, project }) => {
   const motionTake = (await add(request, project.id, 'motion_take', 'node_shot_01', 'Motion Take')).node;
@@ -79,14 +115,14 @@ test('montage uses selected BPM and Export writes an actual source folder', asyn
   const { node: delivery } = await add(request, project.id, 'export', video.id, 'Review Delivery');
   await page.goto('/?projectId=' + project.id);
   let hud = await inspect(page, video.title, video.id);
-  await hud.getByRole('button', { name: 'AI Montage Cook' }).click();
+  await hud.getByRole('button', { name: 'Montage Rhythm' }).click();
   await hud.getByRole('slider').fill('90');
   const cooking = page.waitForResponse(r => r.url().endsWith('/api/skills/cook/montage-recipe'));
   await hud.getByRole('button', { name: 'Generate Rhythm Recipe' }).click();
   const response = await cooking;
   expect(response.request().postDataJSON()).toMatchObject({ bpm: 90, projectName: project.name });
   await expect(hud.getByRole('region', { name: 'Montage recipe' })).toContainText('90 BPM');
-  await hud.getByRole('button', { name: 'Close', exact: true }).click();
+  await hud.getByRole('button', { name: 'Close inspector', exact: true }).click();
   hud = await inspect(page, delivery.title, delivery.id);
   const exporting = page.waitForResponse(r => r.url().endsWith(`/timelines/${video.id}/source-export`));
   await hud.getByRole('button', { name: 'Export source folder' }).click();
@@ -96,4 +132,68 @@ test('montage uses selected BPM and Export writes an actual source folder', asyn
   await expect(hud).toContainText(folder);
   expect((await fs.readdir(folder)).length).toBeGreaterThan(0);
   await expect(hud.getByRole('button', { name: 'Copy Cloud Review Link' })).toHaveCount(0);
+});
+
+for (const stage of ['previs', 'shot'] as const) {
+  test(`${stage} card adds a Take under the Shot`, async ({ page, request, project }) => {
+    const source = stage === 'previs'
+      ? (await add(request, project.id, 'previs', 'node_shot_01', 'Card Previs')).node
+      : project.nodes.node_shot_01;
+    await page.goto('/?projectId=' + project.id);
+    await page.getByRole('button', { name: 'Find node', exact: true }).click();
+    const search = page.getByRole('textbox', { name: 'Find node' });
+    await search.fill(source.title); await search.press('Enter'); await search.press('Escape');
+    const card = page.locator(`.react-flow__node[data-id="${source.id}"]`);
+    const created = page.waitForResponse(r => r.url().endsWith(`/api/projects/${project.id}/nodes`) && r.request().method() === 'POST');
+    const action = card.getByRole('button', { name: 'Add Take', exact: true });
+    await action.focus();
+    await action.press('Enter');
+    const response = await created;
+    expect(response.ok(), await response.text()).toBeTruthy();
+    expect((await response.json()).node.parentId).toBe('node_shot_01');
+  });
+}
+
+test('every Take engine option saves and persists', async ({ page, request, project }) => {
+  const { node: take } = await add(request, project.id, 'footage', 'node_shot_01', 'Engine Take');
+  await page.goto('/?projectId=' + project.id);
+  const hud = await inspect(page, take.title, take.id);
+  await hud.getByRole('button', { name: 'Prompt & AI', exact: true }).click();
+  for (const [label, engine] of [
+    ['Codex CLI', 'codex-cli'], ['Claude CLI', 'claude-cli'], ['Ollama', 'ollama'],
+    ['HyperFrames', 'hyperframes'], ['External', 'external'], ['Antigravity CLI', 'antigravity-cli'],
+  ]) {
+    await hud.getByRole('button', { name: label, exact: true }).click();
+    await expect.poll(async () => (await (await request.get(`/api/projects/${project.id}`)).json()).nodes[take.id].modelEngine).toBe(engine);
+  }
+  await page.reload();
+  const savedHud = await inspect(page, take.title, take.id);
+  await savedHud.getByRole('button', { name: 'Prompt & AI', exact: true }).click();
+  await expect(savedHud.getByRole('button', { name: 'Antigravity CLI', exact: true })).toHaveClass(/bg-rose-500\/15/);
+});
+
+test('a Take cannot silently replace the first of repeated Shot placements', async ({ page, request, project }) => {
+  const { node: take } = await add(request, project.id, 'footage', 'node_shot_01', 'Repeated Shot Take');
+  const base = `/api/projects/${project.id}`;
+  const current = await (await request.get(base)).json();
+  const cutId = current.activeWorkingCutId, doc = structuredClone(current.timelines[cutId]);
+  doc.sequence = [
+    { id: 'first', shotId: 'node_shot_01', sceneId: current.nodes.node_shot_01.sceneId, sourceStartSec: 0, frames: 30, volume: 1 },
+    { id: 'second', shotId: 'node_shot_01', sceneId: current.nodes.node_shot_01.sceneId, sourceStartSec: 0, frames: 30, volume: 1 },
+  ];
+  const update = await request.patch(`${base}/timelines/${cutId}`, { data: { revision: current.revision, document: doc } });
+  expect(update.ok(), await update.text()).toBeTruthy();
+  await page.goto('/?projectId=' + project.id);
+  const hud = await inspect(page, take.title, take.id);
+  await hud.getByRole('button', { name: 'Make Timeline Hero Cut', exact: true }).click();
+  await expect(page.getByText('Choose the target shot placement in the timeline.', { exact: true })).toBeVisible();
+  const saved = await (await request.get(base)).json();
+  expect(saved.timelines[cutId].sequence.map((clip: { sourceId?: string }) => clip.sourceId)).toEqual([undefined, undefined]);
+  const single = { ...saved.timelines[cutId], sequence: [saved.timelines[cutId].sequence[0]] };
+  const changed = await request.patch(`${base}/timelines/${cutId}`, { data: { revision: saved.revision, document: single } });
+  expect(changed.ok(), await changed.text()).toBeTruthy();
+  await page.reload();
+  const singleHud = await inspect(page, take.title, take.id);
+  await singleHud.getByRole('button', { name: 'Make Timeline Hero Cut', exact: true }).click();
+  await expect.poll(async () => (await (await request.get(base)).json()).timelines[cutId].sequence[0].sourceId).toBe(take.id);
 });
