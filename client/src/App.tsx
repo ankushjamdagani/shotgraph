@@ -19,7 +19,10 @@ import {
   navigateToCreateProject,
   navigateToProjectsHub,
   navigateToProject,
+  isPrototypesRoute,
+  navigateToPrototypes,
 } from './utils/routes';
+import { NodePrototypesPage } from './components/canvas/prototype/NodePrototypesPage';
 import { SpatialDirectorCanvas } from './components/canvas/SpatialDirectorCanvas.js';
 import { ProductionAssemblyWorkspace } from './components/timeline/ProductionAssemblyWorkspace';
 
@@ -56,6 +59,7 @@ import {
   User,
   Settings,
   Trash2,
+  Sparkles,
 } from 'lucide-react';
 
 function App() {
@@ -71,6 +75,7 @@ function App() {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [saveAsOpen, setSaveAsOpen] = useState(false);
   const [reviewLatest, setReviewLatest] = useState(false);
+  const [isPrototypesOpen, setIsPrototypesOpen] = useState(isPrototypesRoute());
   const [blockedNavigation, setBlockedNavigation] = useState<(() => void) | null>(null);
   const saveProject = useCallback(async () => {
     const current = projectRef.current;
@@ -227,7 +232,9 @@ function App() {
   useEffect(() => {
     const urlParams = new URLSearchParams(window.location.search);
     const initialProjectId = urlParams.get('projectId');
-    if (isCreateProjectRoute()) {
+    if (isPrototypesRoute()) {
+      setIsPrototypesOpen(true);
+    } else if (isCreateProjectRoute()) {
       setIsNewProjectOpen(true);
     } else if (initialProjectId) {
       loadProjectById(initialProjectId);
@@ -244,8 +251,13 @@ function App() {
       void requestNavigation(() => {
         window.history.replaceState({}, '', requested);
         const pid = new URLSearchParams(window.location.search).get('projectId');
-        if (isCreateProjectRoute()) setIsNewProjectOpen(true);
-        else {
+        if (isPrototypesRoute()) {
+          setIsPrototypesOpen(true);
+        } else if (isCreateProjectRoute()) {
+          setIsPrototypesOpen(false);
+          setIsNewProjectOpen(true);
+        } else {
+          setIsPrototypesOpen(false);
           setIsNewProjectOpen(false);
           if (pid) void loadProjectById(pid);
           else { ++loadSequence.current; setSelectedNodeId(null); setProject(null); }
@@ -261,11 +273,20 @@ function App() {
     const handleRouteChange = (e: Event) => {
       const detail = (e as CustomEvent).detail;
       void requestNavigation(() => {
-        if (detail?.route === 'create') setIsNewProjectOpen(true);
-        else if (detail?.route === 'hub') {
-          setIsNewProjectOpen(false); setProject(null); setSelectedNodeId(null);
+        if (detail?.route === 'prototypes') {
+          setIsPrototypesOpen(true);
+        } else if (detail?.route === 'create') {
+          setIsPrototypesOpen(false);
+          setIsNewProjectOpen(true);
+        } else if (detail?.route === 'hub') {
+          setIsPrototypesOpen(false);
+          setIsNewProjectOpen(false);
+          setProject(null);
+          setSelectedNodeId(null);
         } else if (detail?.route === 'editor' && detail?.projectId) {
-          setIsNewProjectOpen(false); void loadProjectById(detail.projectId);
+          setIsPrototypesOpen(false);
+          setIsNewProjectOpen(false);
+          void loadProjectById(detail.projectId);
         }
       });
     };
@@ -451,6 +472,18 @@ function App() {
     }
   };
 
+  // Root view: When on prototypes route, show Node Prototypes Page
+  if (isPrototypesOpen) {
+    return (
+      <NodePrototypesPage
+        onClose={() => {
+          setIsPrototypesOpen(false);
+          navigateToProjectsHub();
+        }}
+      />
+    );
+  }
+
   // Root view: When on root (no project loaded), show Projects Page or Genesis Wizard directly!
   if (!project) {
     return (
@@ -549,6 +582,15 @@ function App() {
           <ThemeToggle currentTheme={theme} onThemeChange={setTheme} className="w-7 h-7" />
 
           <div ref={setCanvasHistoryHost} />
+
+          <button
+            onClick={() => void requestNavigation(navigateToPrototypes)}
+            className="flex items-center gap-1.5 px-2.5 h-7 rounded text-xs font-semibold bg-amber-400/15 border border-amber-400/30 text-amber-300 hover:bg-amber-400/25 transition active:scale-[0.98]"
+            title="Node Redesign Prototypes Lab"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+            <span>Prototypes</span>
+          </button>
 
           <button
             onClick={() => setIsProjectSettingsOpen(true)}

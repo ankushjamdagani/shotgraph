@@ -2,6 +2,28 @@
  * Shotgraph routing helpers for Studio and Genesis Project Creation flow.
  */
 
+export const isPrototypesRoute = (): boolean => {
+  if (typeof window === 'undefined') return false;
+  const path = window.location.pathname;
+  const search = new URLSearchParams(window.location.search);
+  return (
+    path === '/prototypes' ||
+    search.get('route') === 'prototypes' ||
+    search.get('flow') === 'prototypes' ||
+    search.get('view') === 'prototypes'
+  );
+};
+
+export const navigateToPrototypes = () => {
+  if (typeof window === 'undefined') return;
+  const url = new URL(window.location.href);
+  url.searchParams.set('route', 'prototypes');
+  window.history.pushState({}, '', url.toString());
+  window.dispatchEvent(
+    new CustomEvent('studio:route-change', { detail: { route: 'prototypes' } }),
+  );
+};
+
 export const isCreateProjectRoute = (): boolean => {
   if (typeof window === 'undefined') return false;
   const path = window.location.pathname;

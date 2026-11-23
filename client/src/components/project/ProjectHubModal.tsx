@@ -6,7 +6,7 @@ import { ProjectStartPanel } from '../ui/project-start-panel';
 import { getCollectionLayout, getCollectionListStyle, getCardHoverStyle } from '../ui/collection-appearance';
 import { getPageBackground, getDefaultStartAppearance, type ProjectBackgroundStyles } from '../ui/page-background';
 import { useDialog } from '../common/useDialog';
-import { navigateToCreateProject } from '../../utils/routes';
+import { navigateToCreateProject, navigateToPrototypes } from '../../utils/routes';
 import {
   Button,
   IconButton,
@@ -51,6 +51,7 @@ import {
   LayoutGrid,
   List,
   ArrowUpRight,
+  Sparkles,
 } from 'lucide-react';
 import { ProjectRegistryEntry, FilmProject } from '../../types';
 import { StudioTheme } from '../ui-ux/ThemeCustomizer';
@@ -897,6 +898,14 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
                 onThemeChange={onThemeChange}
               />
             )}
+            <Button
+              variant="secondary"
+              onClick={navigateToPrototypes}
+              className="border-amber-400/30 text-amber-300 hover:bg-amber-400/10 font-medium"
+            >
+              <Sparkles />
+              Node Prototypes
+            </Button>
             <Button onClick={handleOpenWizard}>
               <Plus />
               New Project
