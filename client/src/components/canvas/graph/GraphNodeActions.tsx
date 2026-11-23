@@ -1,4 +1,4 @@
-import { Copy, Ellipsis, Layers, type LucideIcon } from 'lucide-react';
+import { Copy, Ellipsis, type LucideIcon } from 'lucide-react';
 import { IconButton } from '../../ui/button';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
@@ -17,28 +17,16 @@ export interface GraphAction {
 }
 
 interface GraphNodeActionsProps {
-  versions: readonly GraphVersion[];
-  onSelectVersion: (id: string) => void;
+  versions?: readonly GraphVersion[];
+  onSelectVersion?: (id: string) => void;
   onCreateVariant?: () => void;
   actions?: readonly GraphAction[];
   secondary?: readonly GraphAction[];
 }
 
-export function GraphNodeActions({ versions, onSelectVersion, onCreateVariant, actions = [], secondary = [] }: GraphNodeActionsProps) {
+export function GraphNodeActions({ onCreateVariant, actions = [], secondary = [] }: GraphNodeActionsProps) {
   return <div role="group" aria-label="Node actions" className="graph-action-rail nodrag nopan"
     onClick={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}>
-    {versions.length > 1 && <DropdownMenu>
-      <Tooltip label="Choose variant"><DropdownMenuTrigger asChild>
-        <IconButton size="icon-sm" className="!size-6" label="Choose variant"><Layers /></IconButton>
-      </DropdownMenuTrigger></Tooltip>
-      <DropdownMenuContent side="right" align="start" className="graph-menu">
-        {versions.map(({ id, label, status }) => (
-          <DropdownMenuItem key={id} onSelect={() => onSelectVersion(id)}>
-            <span>{label}</span>{status && <span className="ml-auto pl-2 text-text-muted">{status}</span>}
-          </DropdownMenuItem>
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>}
     {onCreateVariant && <Tooltip label="Create variant">
       <IconButton size="icon-sm" className="!size-6" label="Create variant" onClick={onCreateVariant}><Copy /></IconButton>
     </Tooltip>}
