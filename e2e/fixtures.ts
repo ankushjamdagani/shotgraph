@@ -1,3 +1,4 @@
+import {replaceTimelineScenes} from '../server/src/domain/timeline';
 import { test as base, expect } from '@playwright/test';
 import path from 'node:path';
 import fs from 'node:fs/promises';
@@ -23,7 +24,7 @@ export const test = base.extend<{
         const video = await request.post(`/api/projects/${project.id}/nodes`, { data: { stage: 'assembly', title: 'Video' } });
         ({ project } = await video.json());
         const videoId = project.activeWorkingCutId;
-        const updated = await request.patch(`/api/projects/${project.id}/working-cuts/${videoId}`, { data: { revision: project.revision, activate: true, cut: { lanes: [], layers: [], scenes: project.scenes.map((s: any) => ({ sceneId: s.id, shots: [] })) } } });
+        const updated = await request.patch(`/api/projects/${project.id}/timelines/${videoId}`, { data: { revision: project.revision, activate: true, document: replaceTimelineScenes(structuredClone(project.timelines[videoId]),project.scenes.map((scene:any)=>({sceneId:scene.id,shots:[]}))) } });
         expect(updated.ok(), await updated.text()).toBeTruthy();
         ({ project } = await updated.json());
         await use(project);

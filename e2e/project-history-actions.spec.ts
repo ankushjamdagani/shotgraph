@@ -18,7 +18,7 @@ test('selecting history moves backward and forward, persists the current marker,
   await expect(page.locator('header').getByRole('button', { name: project.name, exact: true })).toBeVisible();
   await expect(history).toBeVisible();
   await expect(older).toHaveAttribute('aria-current', 'step');
-  await expect(history.getByRole('listitem')).toHaveCount(2);
+  await expect(history.getByRole('listitem')).toHaveCount(saved.entries.length);
   await page.screenshot({ path: info.outputPath('history-position.png') });
   await page.reload();
   await footer.getByRole('button', { name: 'History', exact: true }).click();
@@ -29,7 +29,7 @@ test('selecting history moves backward and forward, persists the current marker,
   await expect(newer).toHaveAttribute('aria-current', 'step');
   const latest = await (await request.get(base)).json();
   expect(latest.revision).toBeGreaterThan(updated.project.revision);
-  await expect(history.getByRole('listitem')).toHaveCount(2);
+  await expect(history.getByRole('listitem')).toHaveCount(saved.entries.length);
 });
 
 test('a historical version opens as a separate project from its secondary action', async ({ page, project, request }) => {
@@ -42,7 +42,7 @@ test('a historical version opens as a separate project from its secondary action
     await page.getByRole('contentinfo', { name: 'Project status' }).getByRole('button', { name: 'History', exact: true }).click();
     const history = page.getByRole('dialog', { name: 'Project history' });
     const row = history.locator('li').filter({ has: page.locator(`[data-history-id="${first.savePoint.id}"]`) });
-    await row.getByRole('button', { name: 'More actions for Saved project', exact: true }).click();
+    await row.getByRole('button', { name: /^More actions for / }).click();
     const response = page.waitForResponse(response => response.url().includes('/history/') && response.url().endsWith('/copy'));
     await page.getByRole('menuitem', { name: 'Open as new project', exact: true }).click();
     const result = await response;

@@ -1,3 +1,4 @@
+import {timelineScenes,replaceTimelineScenes} from '../server/src/domain/timeline';
 import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -35,7 +36,7 @@ test('keeps alternate Videos independent across playback and reload', async ({ r
     expect(imported.ok(), await imported.text()).toBeTruthy();
     const videoNode = await node('assembly', '', 'Original Video');
     const beforeVideo = await snapshot();
-    const membership = await request.patch(base + '/working-cuts/' + videoNode.id, { data: { revision: beforeVideo.revision, activate: true, cut: { scenes: [{ sceneId: scene.sceneId, shots: [] }], layers: [] } } });
+    const membership = await request.patch(base + '/timelines/' + videoNode.id, { data: { revision: beforeVideo.revision, activate: true, document: replaceTimelineScenes(structuredClone(beforeVideo.timelines[videoNode.id]),[{sceneId:scene.sceneId,shots:[]}]) } });
     expect(membership.ok(), await membership.text()).toBeTruthy();
     const initial = await snapshot();
     const originalId = initial.activeSinkNodeId;
@@ -44,7 +45,7 @@ test('keeps alternate Videos independent across playback and reload', async ({ r
     } });
     expect(saved.ok()).toBeTruthy();
     const before = await snapshot();
-    const createdCut = await request.post(base + '/working-cuts', { data: {
+    const createdCut = await request.post(base + '/timelines', { data: {
       revision: before.revision, sourceId: originalId, title: 'Festival Cut', start: 'copy',
     } });
     expect(createdCut.ok(), await createdCut.text()).toBeTruthy();
@@ -57,8 +58,8 @@ test('keeps alternate Videos independent across playback and reload', async ({ r
     } });
     expect(changed.ok(), await changed.text()).toBeTruthy();
     const complete = await snapshot();
-    expect(complete.workingCutSequence.cuts[originalId].scenes[0].shots[0].durationSec).toBe(3);
-    expect(complete.workingCutSequence.cuts[variantId].scenes[0].shots[0]).toMatchObject({ trimStartSec: 1, durationSec: 2 });
+    expect(timelineScenes(complete.timelines[originalId])[0].shots[0].durationSec).toBe(3);
+    expect(timelineScenes(complete.timelines[variantId])[0].shots[0]).toMatchObject({ trimStartSec: 1, durationSec: 2 });
     await page.goto('/?projectId=' + project.id);
     const cut = page.getByRole('combobox', { name: 'Active Video' });
     await cut.click();
@@ -84,10 +85,6 @@ test('keeps alternate Videos independent across playback and reload', async ({ r
     await page.locator('.react-flow__pane').click({ position: { x: 250, y: 65 } });
     await closeReview.getByRole('button', { name: 'Discard', exact: true }).click();
     await expect(inspector).toHaveCount(0);
-    await page.getByRole('button', { name: 'Review delivery' }).click();
-    await expect(page.getByRole('alert').filter({ hasText: 'Missing coverage' })).toContainText('Platform wide');
-    await expect(page.getByRole('button', { name: 'Open Resolve export' })).toBeDisabled();
-    await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Select Platform wide', exact: true }).click();
     await expect(page.getByRole('slider', { name: 'Trim Platform wide end', exact: true })).toHaveAttribute('aria-valuenow', '2');
     await expect(page.getByLabel('Cut duration (s)')).toHaveCount(0);
@@ -134,7 +131,7 @@ test('keeps alternate Videos independent across playback and reload', async ({ r
     const afterMove = (await moved.json()).project;
     expect(afterMove.nodes[shot.id]).toMatchObject({ parentId: destination.id, sceneId: destination.sceneId });
     for (const id of [variantId, originalId]) {
-      expect(afterMove.workingCutSequence.cuts[id].scenes.flatMap((item: { shots: { shotId: string }[] }) => item.shots)
+      expect(timelineScenes(afterMove.timelines[id]).flatMap((item: { shots: { shotId: string }[] }) => item.shots)
         .some((item: { shotId: string }) => item.shotId === shot.id)).toBe(false);
     }
   } finally {

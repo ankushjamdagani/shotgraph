@@ -2,7 +2,7 @@ import { test, expect } from './fixtures';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-test('Motion inspects a whole web scene, renders on the same node and feeds an independent Video', async ({ page, request, project, scratch }, info) => {
+test('Motion inspects a whole web scene, renders on the same node and cannot feed Video directly', async ({ page, request, project, scratch }, info) => {
   test.setTimeout(120000);
   const base = '/api/projects/' + project.id;
   const state = async () => (await request.get(base)).json();
@@ -40,11 +40,7 @@ test('Motion inspects a whole web scene, renders on the same node and feeds an i
   expect(rendered.nodes[node.id].artifacts.mediaUrl).toMatch(/\.mp4$/);
   expect((await fs.stat(path.join(scratch, rendered.nodes[node.id].artifacts.mediaUrl))).size).toBeGreaterThan(500);
   expect(rendered.nodes[node.id].parentId).toBe('node_shot_01');
-  const connected = await request.post(base + `/nodes/${node.id}/use-in-video`, { data: { revision: rendered.revision, videoId: project.activeWorkingCutId } }); expect(connected.ok(), await connected.text()).toBeTruthy();
-  const connectedState = (await connected.json()).project;
-  expect(connectedState.nodes[project.activeWorkingCutId].parentId).toBeNull();
-  expect(connectedState.workingCutSequence.cuts[project.activeWorkingCutId].scenes.flatMap((s: any) => s.shots)[0].videoTakeId).toBe(node.id);
-  expect(Object.values(connectedState.edges).some((e: any) => e.sourceNodeId === node.id && e.targetNodeId === project.activeWorkingCutId)).toBeTruthy();
+  const connected = await request.post(base + `/nodes/${node.id}/use-in-video`, { data: { revision: rendered.revision, videoId: project.activeWorkingCutId } }); expect(connected.status()).toBe(422);
   const branched = await request.post('/api/tree/branch', { data: { projectId: project.id, parentNodeId: node.id, versionLabel: 'Variant B', prompt: 'Variant' } });
   expect(branched.ok(), await branched.text()).toBeTruthy(); const variant = (await branched.json()).node;
   const current = await state();
@@ -76,72 +72,51 @@ test('Remotion composition source previews and renders without creating a Take',
 
 test('project creation and Script variants do not create or own Videos', async ({ request, scratch }) => {
   const response = await request.post('/api/projects/create', { data: { name: 'No automatic Video', path: path.join(scratch, 'independent'), emptyDAG: false } }); const { project } = await response.json();
-  expect(project.workingCutSequence.cuts).toEqual({}); expect(project.activeWorkingCutId).toBeUndefined();
+  expect(project.timelines).toEqual({}); expect(project.activeWorkingCutId).toBeUndefined();
   const created = await request.post(`/api/projects/${project.id}/nodes`, { data: { stage: 'assembly', parentId: project.activeScriptId, title: 'Independent Video' } }); const current = (await created.json()).project;
   expect(current.nodes[current.activeWorkingCutId].parentId).toBeNull();
   const branched = await request.post('/api/tree/branch', { data: { projectId: project.id, parentNodeId: project.activeScriptId, versionLabel: 'Variant B', prompt: 'Alternative' } }); expect(branched.ok(), await branched.text()).toBeTruthy();
-  const final = (await branched.json()).project; expect(Object.keys(final.workingCutSequence.cuts)).toEqual([current.activeWorkingCutId]);
+  const final = (await branched.json()).project; expect(Object.keys(final.timelines)).toEqual([current.activeWorkingCutId]);
 });
 
-test('Motion composes editable web and Remotion Takes, renders audio/video and feeds Video with planning provenance', async ({page,request,project,scratch}, info) => {
-  test.setTimeout(180000);
-  const { execFile } = await import('node:child_process');
-  const { promisify } = await import('node:util');
-  const exec = promisify(execFile);
-  const base='/api/projects/'+project.id, state=async()=> (await request.get(base)).json();
-  const web=path.join(scratch,'web-input'), remotion=path.join(scratch,'remotion-input');
-  await fs.mkdir(web);await fs.mkdir(remotion);
-  await fs.writeFile(path.join(web,'index.html'), '<!doctype html><html><head></head><body style="margin:0;background:#df3423;color:white;font:24px sans-serif"><div id="label"></div><script>window.render=t=>document.querySelector("#label").textContent="Web "+t.toFixed(2)</script></body></html>');
-  await exec('ffmpeg',['-v','error','-f','lavfi','-i','sine=frequency=440:duration=0.6',path.join(web,'tone.wav')]);
-  await fs.writeFile(path.join(remotion,'Scene.tsx'), 'import React from "react";import {AbsoluteFill,useCurrentFrame} from "remotion";export const Scene=()=> <AbsoluteFill style={{background:"#1641ac",color:"white",fontSize:24}}>Remotion {useCurrentFrame()}</AbsoluteFill>;');
-  const createTake=async(title:string,shotId:string,sourcePath:string,config:any,y:number)=>{
-    const response=await request.post(base+'/nodes',{data:{stage:'motion_take',parentId:shotId,title,position:{x:500,y}}});expect(response.ok(),await response.text()).toBeTruthy();const {node}=await response.json();
-    const imported=await request.post(base+`/nodes/${node.id}/motion/import`,{data:{revision:(await state()).revision,sourcePath,composition:{durationSec:0.6,fps:10,width:160,height:90,parameters:{},...config}}});expect(imported.ok(),await imported.text()).toBeTruthy();return node;
-  };
-  const first=await createTake('Red reveal','node_shot_01',web,{runtime:'web',entry:'index.html',audioFile:'tone.wav'},800);
-  const second=await createTake('Blue resolve','node_shot_2',remotion,{runtime:'remotion',entry:'Scene.tsx',exportName:'Scene'},1100);
-  expect(Object.values((await state()).nodes).filter((n:any)=>n.type==='editor.motion')).toHaveLength(0);
-  const created=await request.post(base+'/nodes',{data:{stage:'motion',parentId:project.activeScriptId,title:'Complete Motion',position:{x:1000,y:800}}});expect(created.ok(),await created.text()).toBeTruthy();const {node:motion}=await created.json();
-  expect(motion.parentId).toBeNull();expect(motion.shotId).toBeUndefined();expect(motion.type).toBe('editor.motion');
-  const outputSettings=await request.patch(base+`/nodes/${motion.id}/motion`,{data:{revision:(await state()).revision,composition:{...motion.artifacts.metadata.motion,width:160,height:90,fps:10}}});expect(outputSettings.ok(),await outputSettings.text()).toBeTruthy();
-  await page.goto('/?projectId='+project.id);
-  await page.getByRole('button',{name:'Fit canvas to screen'}).click();
-  const sourceHandle=page.locator(`.react-flow__node[data-id="${first.id}"] [data-port-id="out_code"]`), targetHandle=page.locator(`.react-flow__node[data-id="${motion.id}"] [data-port-id="in_code"]`);
-  await sourceHandle.hover();
-  const start=(await sourceHandle.boundingBox())!, end=(await targetHandle.boundingBox())!;
-  await page.mouse.move(start.x+start.width/2,start.y+start.height/2);await page.mouse.down();
-  await page.mouse.move(end.x+end.width/2,end.y+end.height/2,{steps:12});await page.mouse.up();
-  await expect.poll(async()=> (await state()).nodes[motion.id].artifacts.metadata.motionSequence.length).toBe(1);
-  await expect(page.locator(`[data-id="motion_usage:${first.id}:${motion.id}"]`)).toHaveCount(1);
-  await page.getByRole('button',{name:'Find node',exact:true}).click();const search=page.getByRole('textbox',{name:'Find node'});await search.fill('Complete Motion');await search.press('Enter');
-  const workspace=page.getByTestId('motion-assembly-workspace');await expect(workspace).toBeVisible();
-  await workspace.getByRole('combobox',{name:'Add Motion Take'}).click();await page.getByRole('option',{name:/Blue resolve/}).click();
-  await expect(workspace.getByTestId('motion-placement')).toHaveCount(2);
-  await workspace.getByLabel('Source start 1',{exact:true}).fill('0.1');await workspace.getByLabel('Duration 1',{exact:true}).fill('0.3');await workspace.getByLabel('Duration 2',{exact:true}).fill('0.3');
-  await workspace.getByRole('button',{name:'Prepare composition'}).click();
-  await expect(workspace.getByRole('slider',{name:'Composition time'})).toBeEnabled({timeout:60000});
-  const preview=page.frameLocator('iframe[title="Whole Motion preview"]');
-  await expect(preview.frameLocator(`iframe[title="Motion Take ${first.id}"]`).locator('#label')).toHaveText('Web 0.10');
-  await workspace.getByRole('slider',{name:'Composition time'}).fill('0.4');
-  await expect(preview.frameLocator(`iframe[title="Motion Take ${second.id}"]`).getByText('Remotion 1',{exact:true})).toBeVisible();
-  const bounds = (await workspace.locator('iframe[title="Whole Motion preview"]').boundingBox())!;
-  expect(bounds.height).toBeCloseTo(bounds.width * 9 / 16,0);
-  await page.screenshot({path:info.outputPath('whole-motion-dark.png')});
-  await page.getByTestId('theme-toggle').click();await page.setViewportSize({width:1366,height:900});
-  await page.screenshot({path:info.outputPath('whole-motion-light.png')});
-  const count=Object.keys((await state()).nodes).length;
-  await workspace.getByRole('button',{name:'Render Motion',exact:true}).click();
-  await expect.poll(async()=> { const j=(await (await request.get(base+`/nodes/${motion.id}/motion`)).json()).job; return j?.action === 'render' ? j.status : 'running'; },{timeout:90000}).not.toBe('running');
-  const description=await (await request.get(base+`/nodes/${motion.id}/motion`)).json();expect(description.job.status,JSON.stringify(description.job)).toBe('complete');
-  let current=await state();expect(Object.keys(current.nodes)).toHaveLength(count);expect(current.nodes[first.id].artifacts.mediaUrl).toBeUndefined();
-  const output=path.join(scratch,current.nodes[motion.id].artifacts.mediaUrl);const {stdout}=await exec('ffprobe',['-v','error','-show_format','-show_streams','-of','json',output]);const probe=JSON.parse(stdout);
-  expect(probe.streams.some((s:any)=>s.codec_type==='audio')).toBeTruthy();expect(Number(probe.format.duration)).toBeCloseTo(0.6,1);
-  const connected=await request.post(base+`/nodes/${motion.id}/use-in-video`,{data:{revision:current.revision,videoId:project.activeWorkingCutId}});expect(connected.ok(),await connected.text()).toBeTruthy();
-  current=(await connected.json()).project;const placements=current.workingCutSequence.cuts[project.activeWorkingCutId].scenes.flatMap((s:any)=>s.shots);
-  expect(placements.map((p:any)=>[p.shotId,p.videoTakeId,p.trimStartSec])).toEqual([['node_shot_01',motion.id,0],['node_shot_2',motion.id,0.3]]);
-  const exported=await request.post(base+`/nodes/${motion.id}/motion/export`);expect(exported.ok(),await exported.text()).toBeTruthy();const {folder}=await exported.json();
-  const manifest=JSON.parse(await fs.readFile(path.join(folder,'shotgraph-motion.json'),'utf8'));expect(manifest.sources).toHaveLength(2);expect(manifest.sequence[1].shotId).toBe('node_shot_2');
-  expect(await fs.readFile(path.join(folder,manifest.sources[0].folder,'index.html'),'utf8')).toContain('window.render');
-  const edit=await request.put(base+`/nodes/${first.id}/motion/file`,{data:{revision:current.revision,file:'index.html',content:'<html><head></head><body><script>window.render=t=>{}</script></body></html>'}});expect(edit.ok(),await edit.text()).toBeTruthy();
-  current=(await edit.json()).project;expect(current.nodes[motion.id].isStale).toBeTruthy();expect(current.nodes[motion.id].artifacts.mediaUrl).toBeTruthy();
+test('shared Motion timeline preserves native sources, transitions, audio, Variants and direct MP4 export',async({page,request,project,scratch},info)=>{
+ test.setTimeout(180000);
+ const {execFileSync}=await import('node:child_process');
+ const base='/api/projects/'+project.id,state=async()=> (await request.get(base)).json();
+ const create=async(stage:string,title:string,parentId?:string)=>{const r=await request.post(base+'/nodes',{data:{stage,title,parentId}});expect(r.ok(),await r.text()).toBeTruthy();return(await r.json()).node;};
+ const web=path.join(scratch,'native-web');await fs.mkdir(web);
+ await fs.writeFile(path.join(web,'index.html'),'<html><body style="margin:0;background:transparent"><div id="shape" style="position:absolute;inset:20%;background:red"></div><script>window.render=t=>document.querySelector("#shape").dataset.time=t.toFixed(2)</script></body></html>');
+ execFileSync('ffmpeg',['-v','error','-f','lavfi','-i','sine=frequency=440:duration=1',path.join(web,'tone.wav')]);
+ const remotion=path.join(scratch,'native-remotion');await fs.mkdir(remotion);
+ await fs.writeFile(path.join(remotion,'Scene.tsx'),'import React from "react";import {AbsoluteFill,useCurrentFrame} from "remotion";export const Scene=()=> <AbsoluteFill style={{background:"blue"}} data-frame={useCurrentFrame()}/>;');
+ const takes=[];
+ for(const [title,shotId,sourcePath,composition]of [
+  ['Native red','node_shot_01',web,{runtime:'web',entry:'index.html',audioFile:'tone.wav'}],
+  ['Native blue','node_shot_2',remotion,{runtime:'remotion',entry:'Scene.tsx',exportName:'Scene'}],
+ ]as const){const n=await create('motion_take',title,shotId);takes.push(n);const r=await request.post(base+`/nodes/${n.id}/motion/import`,{data:{revision:(await state()).revision,sourcePath,composition:{...composition,durationSec:1,fps:10,width:160,height:90,parameters:{}}}});expect(r.ok(),await r.text()).toBeTruthy();}
+ const motion=await create('motion','Complete Motion');let current=await state();
+ const document={...current.timelines[motion.id],fps:10,width:160,height:90,sequence:takes.map((n,i)=>({id:'clip'+i,sourceId:n.id,shotId:n.shotId,sceneId:n.sceneId,sourceStartSec:0,frames:6,volume:.5,...(!i?{transition:{kind:'dissolve',frames:2}}:{})}))};
+ const save=await request.patch(base+`/timelines/${motion.id}`,{data:{revision:current.revision,document}});expect(save.ok(),await save.text()).toBeTruthy();
+ const action=async(type:string)=>{const r=await request.post(base+`/timelines/${motion.id}/${type}`,{data:{revision:(await state()).revision}});expect(r.ok(),await r.text()).toBeTruthy();await expect.poll(async()=> (await(await request.get(base+`/timelines/${motion.id}/status`)).json()).job.status,{timeout:90000}).not.toBe('running');const status=await(await request.get(base+`/timelines/${motion.id}/status`)).json();expect(status.job.status,JSON.stringify(status.job)).toBe('complete');return status;};
+ const status=await action('prepare');await page.goto(status.previewUrl);
+ await page.waitForFunction(()=> (window as any).__TIMELINE_READY);
+ await page.evaluate(async()=>await(window as any).__TIMELINE_RENDER(5));
+ await expect(page.frameLocator(`iframe[title="${takes[0].id}"]`).locator('#shape')).toHaveAttribute('data-time','0.50');
+ await page.screenshot({path:info.outputPath('motion-dissolve.png')});
+ const layered={...document,lanes:[{id:'overlay',name:'Native overlay',kind:'overlay',muted:false,volume:1}],layers:[{id:'native-overlay',nodeId:takes[0].id,kind:'overlay',laneId:'overlay',startFrame:0,frames:10,sourceStartSec:0,x:50,y:50,scale:1,opacity:1,volume:0,fadeInFrames:0,fadeOutFrames:0}]};
+ await page.evaluate(async document=>{window.dispatchEvent(new MessageEvent('message',{source:window.parent,data:{channel:'shotgraph-timeline',type:'document',document}}));await(window as any).__TIMELINE_RENDER(8);},layered);
+ const alpha=execFileSync('ffmpeg',['-v','error','-i','pipe:0','-frames:v','1','-f','rawvideo','-pix_fmt','rgb24','pipe:1'],{input:await page.screenshot(),maxBuffer:16*1024*1024});const viewport=page.viewportSize()!,sample=(x:number,y:number)=> (y*viewport.width+x)*3;const middle=sample(Math.floor(viewport.width/2),Math.floor(viewport.height/2));expect(alpha[middle]).toBeGreaterThan(230);const corner=sample(Math.floor(viewport.width/2-viewport.width*.4),Math.floor(viewport.height/2));expect(alpha[corner+2]).toBeGreaterThan(230);
+
+ await action('export');current=await state();
+ expect(current.nodes[takes[0].id].artifacts.mediaUrl).toBeUndefined();expect(current.nodes[takes[1].id].artifacts.mediaUrl).toBeUndefined();
+ const output=path.join(scratch,current.nodes[motion.id].artifacts.mediaUrl);
+ const probe=JSON.parse(execFileSync('ffprobe',['-v','error','-show_format','-show_streams','-of','json',output],{encoding:'utf8'}));expect(Number(probe.format.duration)).toBeCloseTo(1,1);expect(probe.streams.some((s:any)=>s.codec_type==='audio')).toBeTruthy();
+ const pixels=execFileSync('ffmpeg',['-v','error','-i',output,'-vf','select=eq(n\\,5)','-frames:v','1','-f','rawvideo','-pix_fmt','rgb24','pipe:1']);const center=(45*160+80)*3;expect(pixels[center]).toBeGreaterThan(90);expect(pixels[center+2]).toBeGreaterThan(90);
+ const exportSources=await request.post(base+`/timelines/${motion.id}/source-export`,{data:{revision:current.revision}});expect(exportSources.ok(),await exportSources.text()).toBeTruthy();const {folder}=await exportSources.json();const manifest=JSON.parse(await fs.readFile(path.join(folder,'timeline.json'),'utf8'));expect(manifest.document.sequence[0].transition.frames).toBe(2);expect(manifest.sources).toHaveLength(2);
+ const variant=await request.post(base+'/timelines',{data:{revision:current.revision,sourceId:motion.id,start:'copy',title:'Alternate Motion'}});expect(variant.ok(),await variant.text()).toBeTruthy();
+ await page.goto('/?projectId='+project.id);await page.getByRole('button',{name:'Find node',exact:true}).click();const search=page.getByRole('textbox',{name:'Find node'});await search.fill('Complete Motion');await search.press('Enter');await page.locator(`.react-flow__node[data-id="${motion.id}"]`).click();
+ const workspace=page.getByTestId('timeline-editor-workspace');await expect(workspace).toHaveAttribute('data-editor-kind','motion');await expect(workspace.getByRole('button',{name:'Export MP4',exact:true})).toBeVisible();await expect(workspace.getByRole('button',{name:'Snap',exact:true})).toBeVisible();
+ await page.screenshot({path:info.outputPath('shared-motion-dark.png')});await page.getByTestId('theme-toggle').click();await page.setViewportSize({width:1366,height:900});await page.screenshot({path:info.outputPath('shared-motion-light.png')});
+ await page.reload();await expect(workspace).toHaveAttribute('data-editor-kind','motion');
+ const forbidden=await request.post(base+`/nodes/${motion.id}/use-in-video`,{data:{revision:(await state()).revision,videoId:project.activeWorkingCutId}});expect(forbidden.status()).toBe(422);
 });

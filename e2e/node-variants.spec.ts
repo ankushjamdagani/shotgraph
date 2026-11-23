@@ -1,3 +1,4 @@
+import {timelineScenes,replaceTimelineScenes} from '../server/src/domain/timeline';
 import { test, expect } from './fixtures';
 
 test('node families retain independent branches and show only the selected upstream choice', async ({
@@ -89,7 +90,9 @@ test('node families retain independent branches and show only the selected upstr
   const scene = await node('scene', script.id, 'Scene 01');
   const shot = await node('shot', scene.id, 'Shot 01');
   const take = await node('footage', shot.id, 'Take A');
+  const editor=await node('assembly','','Video');
   let current = await snapshot();
+  const membership=await request.patch(base+'/timelines/'+editor.id,{data:{revision:current.revision,activate:true,document:replaceTimelineScenes(structuredClone(current.timelines[editor.id]),[{sceneId:scene.sceneId,shots:[]}])}});expect(membership.ok(),await membership.text()).toBeTruthy();current=await snapshot();
   const saved = await request.patch(
     base + '/scenes/' + scene.sceneId + '/shots',
     {
@@ -111,7 +114,7 @@ test('node families retain independent branches and show only the selected upstr
   const alternative = await branch(shot.id);
   current = await snapshot();
   const cutId = current.activeWorkingCutId;
-  expect(current.workingCutSequence.cuts[cutId].scenes[0].shots).toHaveLength(
+  expect(timelineScenes(current.timelines[cutId])[0].shots).toHaveLength(
     1,
   );
   await page.goto('/?projectId=' + p.id);
@@ -130,7 +133,7 @@ test('node families retain independent branches and show only the selected upstr
   await expect
     .poll(
       async () =>
-        (await snapshot()).workingCutSequence.cuts[cutId].scenes[0].shots[0]
+        timelineScenes((await snapshot()).timelines[cutId])[0].shots[0]
           .shotId,
     )
     .toBe(alternative.id);
@@ -165,17 +168,17 @@ test('node families retain independent branches and show only the selected upstr
   await page.screenshot({ path: info.outputPath('node-variants-paper.png') });
   current = await activate(shot.id);
   expect(
-    current.workingCutSequence.cuts[cutId].scenes[0].shots[0].videoTakeId,
+    timelineScenes(current.timelines[cutId])[0].shots[0].videoTakeId,
   ).toBe(take.id);
   const sceneAlternative = await branch(scene.id);
   current = await activate(sceneAlternative.id);
-  expect(current.workingCutSequence.cuts[cutId].scenes).toHaveLength(1);
-  expect(current.workingCutSequence.cuts[cutId].scenes[0].sceneId).toBe(
+  expect(timelineScenes(current.timelines[cutId])).toHaveLength(1);
+  expect(timelineScenes(current.timelines[cutId])[0].sceneId).toBe(
     sceneAlternative.sceneId,
   );
   current = await activate(scene.id);
   expect(
-    current.workingCutSequence.cuts[cutId].scenes[0].shots[0].videoTakeId,
+    timelineScenes(current.timelines[cutId])[0].shots[0].videoTakeId,
   ).toBe(take.id);
   current = await activate('node_story_02');
   expect(current.activeStoryId).toBe('node_story_02');

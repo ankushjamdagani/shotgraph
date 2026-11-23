@@ -1,3 +1,4 @@
+import {timelineScenes,replaceTimelineScenes} from '../server/src/domain/timeline';
 import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -50,13 +51,13 @@ test('a scene owns its shots and Script variants preserve the independent Video'
     expect(importedAudio.ok(), await importedAudio.text()).toBeTruthy();
     const videoNode = await add('assembly', '', 'Crossing Video');
     const beforeVideo = await (await request.get(api)).json();
-    const placedScene = await request.patch(`${api}/working-cuts/${videoNode}`, { data: { revision: beforeVideo.revision, cut: { scenes: [{ sceneId: 'bridge', shots: [] }], layers: [] } } });
+    const placedScene = await request.patch(`${api}/timelines/${videoNode}`, { data: { revision: beforeVideo.revision, document: replaceTimelineScenes(structuredClone(beforeVideo.timelines[videoNode]),[{sceneId:'bridge',shots:[]}]) } });
     expect(placedScene.ok(), await placedScene.text()).toBeTruthy();
     const snapshot = await (await request.get(api)).json();
     const shots = [
       { shotId: second, durationSec: 2, trimStartSec: 0, videoTakeId: closeUp },
       { shotId: first, durationSec: 3.5, trimStartSec: 0.5, videoTakeId: video,
-        layers: [{ id: 'foley', nodeId: foley, kind: 'sound', offsetSec: 0.25, durationSec: 1 }] },
+        layers: [{ id: 'foley', nodeId: foley, kind: 'sound', offsetSec: 8/30, durationSec: 1 }] },
     ];
     const updated = await request.patch(`${api}/scenes/bridge/shots`, { data: { revision: snapshot.revision, shots } });
     expect(updated.ok(), await updated.text()).toBeTruthy();
@@ -67,8 +68,8 @@ test('a scene owns its shots and Script variants preserve the independent Video'
     const handoffNode = Object.values((await addedScene.json()).project.nodes).find((node: any) => node.stage === 'scene' && node.sceneId === 'handoff') as { id: string };
     const handoff = await add('shot', handoffNode.id, 'Package detail');
     const beforeHandoff = await (await request.get(api)).json();
-    const currentCut = beforeHandoff.workingCutSequence.cuts[videoNode];
-    const handoffScene = await request.patch(`${api}/working-cuts/${videoNode}`, { data: { revision: beforeHandoff.revision, cut: { ...currentCut, scenes: [...currentCut.scenes, { sceneId: 'handoff', shots: [] }] } } });
+    const currentCut = beforeHandoff.timelines[videoNode];
+    const handoffScene = await request.patch(`${api}/timelines/${videoNode}`, { data: { revision: beforeHandoff.revision, document: replaceTimelineScenes(structuredClone(currentCut),[...timelineScenes(currentCut),{sceneId:'handoff',shots:[]}]) } });
     expect(handoffScene.ok(), await handoffScene.text()).toBeTruthy();
     const handoffState = await (await request.get(api)).json();
     const reused = await request.patch(`${api}/scenes/handoff/shots`, { data: {
@@ -93,8 +94,8 @@ test('a scene owns its shots and Script variants preserve the independent Video'
     expect(branch.ok(), await branch.text()).toBeTruthy();
     const { project: branched, node: alternate } = await branch.json();
     expect(branched.activeScriptId).toBe(script);
-    expect(Object.keys(branched.workingCutSequence.cuts)).toEqual([videoNode]);
-    expect(branched.workingCutSequence.cuts[videoNode].scenes[0].shots).toEqual(shots);
+    expect(Object.keys(branched.timelines)).toEqual([videoNode]);
+    expect(timelineScenes(branched.timelines[videoNode])[0].shots).toMatchObject(shots);
     expect(branched.scenes.some((s: any) => s.scriptId === alternate.id)).toBeTruthy();
     const selected = await request.patch(api, { data: { activeScriptId: alternate.id, revision: branched.revision } });
     expect(selected.ok(), await selected.text()).toBeTruthy();
@@ -105,7 +106,7 @@ test('a scene owns its shots and Script variants preserve the independent Video'
     const bundle = await resolve.json();
     const cut = await readFile(join(bundle.bundlePath, 'timeline.fcpxml'), 'utf8');
     expect(cut).toContain('name="Close-up" lane="1" offset="0/30s" start="0/30s" duration="60/30s"');
-    expect(cut).toContain('name="Bridge creak" lane="-2" offset="68/30s"');
+    expect(cut).toContain('name="Bridge creak" lane="-3" offset="68/30s"');
     expect(cut).toContain('name="Wide shot" lane="1" offset="60/30s" start="15/30s" duration="105/30s"');
 
     await page.goto(`/?projectId=${project.id}`);

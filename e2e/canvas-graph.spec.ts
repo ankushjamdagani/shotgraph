@@ -78,7 +78,7 @@ test.describe('Spatial Director Canvas & Composable DAG', () => {
     await expect.poll(async () => (await note.boundingBox())!.x).toBeGreaterThan(noteBefore.x + 50);
     await expect.poll(notePosition).not.toEqual(originalPosition);
 
-    await expect(page.getByRole('button', { name: 'Review delivery', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'DaVinci handoff', exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Projects', exact: true }).click();
     await expect(page).toHaveURL(url => !url.searchParams.has('projectId'));
   });

@@ -5,7 +5,7 @@ test.describe('External Production Tool Bridges (DaVinci & Blender)', () => {
     await page.goto(`/?projectId=${project.id}`);
 
     // Find and click Export DaVinci button in the bottom dock
-    const davinciBtn = page.getByRole('button', { name: /Export DaVinci/i }).first();
+    const davinciBtn = page.getByRole('button', { name: 'DaVinci handoff', exact:true }).first();
     await expect(davinciBtn).toBeVisible({ timeout: 15000 });
     await davinciBtn.click();
 

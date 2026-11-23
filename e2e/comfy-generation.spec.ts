@@ -160,13 +160,11 @@ test('creates an image, reuses it for a video take, and recovers a queued job', 
     expect(uploads).toBe(1);
     expect(usedReference).toBeTruthy();
 
-    const current = await (await request.get(api)).json();
-    const select = await request.patch(api + '/scenes/bridge/shots', { data: {
-      revision: current.revision, shots: [{ shotId: shot.id, videoTakeId: saved.id, durationSec: 2, trimStartSec: 0 }],
-    } });
+    const createdVideo=await request.post(api+'/nodes',{data:{stage:'assembly',title:'Video'}});expect(createdVideo.ok(),await createdVideo.text()).toBeTruthy();const {node:video,project:current}=await createdVideo.json();
+    const select=await request.post(api+'/nodes/'+saved.id+'/use-in-video',{data:{revision:current.revision,videoId:video.id}});
     expect(select.ok(), await select.text()).toBeTruthy();
     await page.goto(`/?projectId=${projectId}`);
-    await expect.poll(() => page.getByLabel('Cut preview frame').locator('video').evaluate((element: HTMLVideoElement) => element.videoWidth)).toBe(160);
+    await expect.poll(() => page.frameLocator('iframe[title="Timeline composition preview"]').locator('video').evaluate((element: HTMLVideoElement) => element.videoWidth)).toBe(160);
   } finally {
     if (projectId) await request.post(`/api/projects/${projectId}/remove`, { data: { moveToTrash: false } });
     provider.closeAllConnections();

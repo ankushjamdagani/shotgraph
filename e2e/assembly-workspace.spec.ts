@@ -1,3 +1,4 @@
+import {timelineScenes,replaceTimelineScenes} from '../server/src/domain/timeline';
 import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -64,7 +65,9 @@ async function setupAssembly(request: APIRequestContext, scratch: string) {
     },
   );
   expect(imported.ok(), await imported.text()).toBeTruthy();
+  const rootVideo=await add('assembly','','Video');
   let current = await snapshot();
+  const membership=await request.patch(base+'/timelines/'+rootVideo.id,{data:{revision:current.revision,activate:true,document:replaceTimelineScenes({...structuredClone(current.timelines[rootVideo.id]),width:90,height:160},[{sceneId:scene.sceneId,shots:[]}])}});expect(membership.ok(),await membership.text()).toBeTruthy();current=await snapshot();
   const placements = await request.patch(
     base + '/scenes/' + scene.sceneId + '/shots',
     {
@@ -114,7 +117,7 @@ test('real assembly saves text sources, trim, split, undo, audio lanes and deliv
   await expect
     .poll(
       async () =>
-        (await snapshot()).workingCutSequence.cuts[cutId].scenes[0].shots[0]
+        timelineScenes((await snapshot()).timelines[cutId])[0].shots[0]
           .durationSec,
     )
     .toBeCloseTo(4 - 1 / 30);
@@ -142,7 +145,7 @@ test('real assembly saves text sources, trim, split, undo, audio lanes and deliv
   expect(
     Object.values(current.edges).some(
       (e: any) =>
-        e.targetNodeId === textSource.id && e.sourceNodeId === shot.id,
+        e.sourceNodeId === textSource.id && e.targetNodeId === cutId,
     ),
   ).toBeTruthy();
   await page
@@ -160,12 +163,12 @@ test('real assembly saves text sources, trim, split, undo, audio lanes and deliv
   await expect
     .poll(
       async () =>
-        (await snapshot()).workingCutSequence.cuts[cutId].scenes[0].shots
+        timelineScenes((await snapshot()).timelines[cutId])[0].shots
           .length,
     )
     .toBe(2);
   current = await snapshot();
-  const split = current.workingCutSequence.cuts[cutId].scenes[0].shots;
+  const split = timelineScenes(current.timelines[cutId])[0].shots;
   expect(split[0].shotId).toBe(split[1].shotId);
   expect(split[0].placementId).not.toBe(split[1].placementId);
   expect(split[1].trimStartSec).toBe(2);
@@ -175,7 +178,7 @@ test('real assembly saves text sources, trim, split, undo, audio lanes and deliv
   await expect
     .poll(
       async () =>
-        (await snapshot()).workingCutSequence.cuts[cutId].scenes[0].shots
+        timelineScenes((await snapshot()).timelines[cutId])[0].shots
           .length,
     )
     .toBe(1);
@@ -185,7 +188,7 @@ test('real assembly saves text sources, trim, split, undo, audio lanes and deliv
   await expect
     .poll(
       async () =>
-        (await snapshot()).workingCutSequence.cuts[cutId].scenes[0].shots
+        timelineScenes((await snapshot()).timelines[cutId])[0].shots
           .length,
     )
     .toBe(2);
@@ -228,12 +231,18 @@ test('real assembly saves text sources, trim, split, undo, audio lanes and deliv
   await expect
     .poll(async () => {
       const state = await snapshot();
-      return state.workingCutSequence.cuts[cutId].lanes.some(
+      return state.timelines[cutId].lanes.some(
         (l: any) => l.kind === 'sound' && l.volume === 0.8,
       );
     })
     .toBeTruthy();
   current = await snapshot();
+  await expect.poll(async()=> (await(await request.get(base+'/timelines/'+cutId+'/status')).json()).job?.status).not.toBe('running');
+  const rendered=await request.post(base+'/timelines/'+cutId+'/export',{data:{revision:current.revision}});expect(rendered.ok(),await rendered.text()).toBeTruthy();
+  await expect.poll(async()=> (await(await request.get(base+'/timelines/'+cutId+'/status')).json()).job?.status,{timeout:90000}).not.toBe('running');
+  const job=(await(await request.get(base+'/timelines/'+cutId+'/status')).json()).job;expect(job.status,JSON.stringify(job)).toBe('complete');
+  current=await snapshot();const previousOutput=current.nodes[cutId].artifacts.mediaUrl;expect(previousOutput).toMatch(/\.mp4$/);
+  const cancelled=await request.post(base+'/timelines/'+cutId+'/export',{data:{revision:current.revision}});expect(cancelled.ok(),await cancelled.text()).toBeTruthy();await request.delete(base+'/timelines/'+cutId+'/job');await expect.poll(async()=> (await(await request.get(base+'/timelines/'+cutId+'/status')).json()).job?.status).toBe('cancelled');expect((await snapshot()).nodes[cutId].artifacts.mediaUrl).toBe(previousOutput);
   const exported = await request.post('/api/export/davinci', {
     data: { projectId: project.id, revision: current.revision },
   });
@@ -287,12 +296,12 @@ test('real assembly saves text sources, trim, split, undo, audio lanes and deliv
   await expect
     .poll(async () =>
       page
-        .locator('[aria-label="Cut preview frame"] video')
+        .frameLocator('iframe[title="Timeline composition preview"]').locator('video')
         .first()
         .evaluate((video) => (video as HTMLVideoElement).currentTime),
     )
     .toBeCloseTo(0.5, 1);
-  const frameBounds = await page.getByLabel('Cut preview frame', { exact: true }).boundingBox();
+  const frameBounds = await page.locator('iframe[title="Timeline composition preview"]').boundingBox();
   const [aspectWidth, aspectHeight] = project.aspectRatio.split(':').map(Number);
   expect(frameBounds!.width / frameBounds!.height).toBeCloseTo(aspectWidth / aspectHeight, 2);
   await page.screenshot({
@@ -321,7 +330,7 @@ test('failed edits remain recoverable and overruns save with warnings while deli
     name: 'Trim Platform end',
     exact: true,
   });
-  const route = '**/working-cuts/' + cutId;
+  const route = '**/timelines/' + cutId;
   await page.route(route, (handler) =>
     handler.fulfill({
       status: 503,
@@ -333,22 +342,20 @@ test('failed edits remain recoverable and overruns save with warnings while deli
   await trim.press('ArrowLeft');
   await expect(
     page
-      .getByRole('alert')
-      .filter({ hasText: 'Temporary assembly save failure.' }),
+      .getByRole('status').filter({hasText:'Couldn’t save'}),
   ).toBeVisible();
   expect(
-    (await snapshot()).workingCutSequence.cuts[cutId].scenes[0].shots[0]
+    timelineScenes((await snapshot()).timelines[cutId])[0].shots[0]
       .durationSec,
   ).toBe(4);
   await page.unroute(route);
   await page
-    .getByRole('alert')
     .getByRole('button', { name: 'Retry', exact: true })
     .click();
   await expect
     .poll(
       async () =>
-        (await snapshot()).workingCutSequence.cuts[cutId].scenes[0].shots[0]
+        timelineScenes((await snapshot()).timelines[cutId])[0].shots[0]
           .durationSec,
     )
     .toBeCloseTo(4 - 1 / 30);
@@ -365,7 +372,7 @@ test('failed edits remain recoverable and overruns save with warnings while deli
   await expect
     .poll(
       async () =>
-        (await snapshot()).workingCutSequence.cuts[cutId].scenes[0].shots[0]
+        timelineScenes((await snapshot()).timelines[cutId])[0].shots[0]
           .layers?.[0]?.durationSec,
     )
     .toBe(8);
@@ -379,7 +386,7 @@ test('failed edits remain recoverable and overruns save with warnings while deli
     page.getByRole('status').filter({ hasText: 'Timing warning' }),
   ).toBeVisible();
   const savedDuration =
-    current.workingCutSequence.cuts[cutId].scenes[0].shots[0].durationSec;
+    timelineScenes(current.timelines[cutId])[0].shots[0].durationSec;
   await page.route(route, (handler) =>
     handler.fulfill({
       status: 409,
@@ -390,11 +397,11 @@ test('failed edits remain recoverable and overruns save with warnings while deli
   await trim.focus();
   await trim.press('ArrowLeft');
   await expect(
-    page.getByRole('alert').filter({ hasText: 'Project changed elsewhere.' }),
+    page.getByRole('status',{name:/Project changed elsewhere/}),
   ).toBeVisible();
   current = await snapshot();
   expect(
-    current.workingCutSequence.cuts[cutId].scenes[0].shots[0].durationSec,
+    timelineScenes(current.timelines[cutId])[0].shots[0].durationSec,
   ).toBe(savedDuration);
   await request.post(base + '/remove', { data: { moveToTrash: false } });
 });

@@ -1,3 +1,4 @@
+import {replaceTimelineScenes} from '../server/src/domain/timeline';
 import { test, expect } from './fixtures';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -5,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 test('unknown IDs do not initialize projects and stale settings are rejected', async ({ request, project }) => {
     const missing = await request.get('/api/projects/does-not-exist-regression');
     expect(missing.status()).toBe(404);
-    const save = await request.patch(`/api/projects/${project.id}`, { data: { revision: 0, name: 'Saved', styleOverrides: { palette: { accent: '#00aabb' } }, additionalConstraints: ['Keep subject visible'] } });
+    const save = await request.patch(`/api/projects/${project.id}`, { data: { revision: project.revision, name: 'Saved', styleOverrides: { palette: { accent: '#00aabb' } }, additionalConstraints: ['Keep subject visible'] } });
     expect(save.ok()).toBeTruthy();
     const reload = await (await request.get(`/api/projects/${project.id}`)).json();
     expect(reload.name).toBe('Saved');
@@ -15,7 +16,7 @@ test('unknown IDs do not initialize projects and stale settings are rejected', a
 });
 test('export failure stays an error and sends the visible project', async ({ page, project }) => {
     await page.goto(`/?projectId=${project.id}`);
-    await page.getByRole('button', { name: /Export DaVinci/i }).click();
+    await page.getByRole('button', { name: 'DaVinci handoff', exact:true }).click();
     let body: any;
     await page.route('**/api/export/davinci', async (route) => { body = route.request().postDataJSON(); await route.fulfill({ status: 422, json: { success: false, error: 'Missing footage regression' } }); });
     await page.getByRole('button', { name: 'Export DaVinci Bundle' }).click();
@@ -60,14 +61,14 @@ test('real media import, frame-aligned export, and portable bundle', async ({ pa
     const playback = await request.get(`/api/projects/${project.id}/media/${fresh.nodes[nodeId].artifacts.mediaUrl}`);
     expect(playback.status()).toBe(200);
     const cutId = fresh.activeWorkingCutId;
-    const placed = await request.patch(`/api/projects/${project.id}/working-cuts/${cutId}`, { data: { revision: fresh.revision, cut: { ...fresh.workingCutSequence.cuts[cutId], scenes: [{ sceneId: scene.id, shots: [{ placementId: 'imported', shotId: 'node_shot_01', videoTakeId: nodeId, durationSec: 3, trimStartSec: 0 }] }] } } });
+    const placed = await request.patch(`/api/projects/${project.id}/timelines/${cutId}`, { data: { revision: fresh.revision, document: replaceTimelineScenes(structuredClone(fresh.timelines[cutId]),[{sceneId:scene.id,shots:[{placementId:'imported',shotId:'node_shot_01',videoTakeId:nodeId,durationSec:3,trimStartSec:0}]}]) } });
     expect(placed.ok(), await placed.text()).toBeTruthy();
     const patch = await request.patch(`/api/projects/${project.id}`, { data: { name: 'Film & "friends"' } });
     expect(patch.ok()).toBeTruthy();
     await page.goto(`/?projectId=${project.id}`);
-    await expect.poll(() => page.getByLabel('Cut preview frame').locator('video').evaluate((element: HTMLVideoElement) => element.videoWidth)).toBeGreaterThan(0);
+    await expect.poll(() => page.frameLocator('iframe[title="Timeline composition preview"]').locator('video').evaluate((element: HTMLVideoElement) => element.videoWidth)).toBeGreaterThan(0);
     await page.getByRole('button', { name: 'Play', exact: true }).click();
-    await expect.poll(() => page.getByLabel('Cut preview frame').locator('video').evaluate((element: HTMLVideoElement) => element.currentTime)).toBeGreaterThan(0.2);
+    await expect.poll(() => page.frameLocator('iframe[title="Timeline composition preview"]').locator('video').evaluate((element: HTMLVideoElement) => element.currentTime)).toBeGreaterThan(0.2);
     await page.getByRole('button', { name: 'Pause', exact: true }).click();
     for (const width of [1440, 1024, 390]) {
         await page.setViewportSize({ width, height: 900 });
@@ -76,7 +77,7 @@ test('real media import, frame-aligned export, and portable bundle', async ({ pa
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.getByTestId('theme-toggle').click();
     await expect(page.locator('html')).toHaveClass(/theme-paper-ink/);
-    await expect(page.getByLabel('Cut preview frame')).toHaveCSS('color', 'rgb(255, 255, 255)');
+    await expect(page.locator('iframe[title="Timeline composition preview"]')).toBeVisible();
     await page.screenshot({ path: info.outputPath('studio-1440-light.png'), animations: 'disabled' });
     const exported = await request.post('/api/export/davinci', { data: { projectId: project.id, fps: 29.97 } });
     expect(exported.ok(), await exported.text()).toBeTruthy();

@@ -1,7 +1,7 @@
 import { test, expect } from './fixtures';
 const shortcut = process.platform === 'darwin' ? 'Meta+s' : 'Control+s';
 
-test('moves save status into a thin footer and exposes an updating durable history list', async ({ page, project }, info) => {
+test('moves save status into a thin footer and exposes an updating durable history list', async ({ page, project, request }, info) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/?projectId=' + project.id);
   const header = page.locator('header.studio-header');
@@ -27,10 +27,11 @@ test('moves save status into a thin footer and exposes an updating durable histo
   const history = page.getByRole('dialog', { name: 'Project history' });
   expect((await page.locator('main.studio-main').boundingBox())!.width).toBe(canvasWidth);
   expect((await history.boundingBox())!.height).toBeLessThan(500);
-  await expect(history.getByText('No saved history yet.', { exact: false })).toBeVisible();
-  await page.keyboard.press(shortcut);
-  await expect(history.getByRole('listitem')).toHaveCount(1);
-  await expect(history.getByText('Saved project', { exact: true })).toBeVisible();
+  const before=(await(await request.get('/api/projects/'+project.id+'/history')).json()).entries.length;
+  await expect(history.getByRole('listitem')).toHaveCount(before);
+  const save=page.waitForResponse(response=>response.url().endsWith('/save')&&response.request().method()==='POST');
+  await page.keyboard.press(shortcut);expect((await save).ok()).toBeTruthy();
+  await expect(history.getByRole('listitem')).toHaveCount(before);
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('textbox', { name: 'Project Name', exact: true }).fill('History title');
   await expect(header.getByRole('button', { name: 'History title', exact: true })).toBeAttached();
