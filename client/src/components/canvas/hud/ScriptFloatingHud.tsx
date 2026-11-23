@@ -49,7 +49,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
   const [dialogueText, setDialogueText] = useState(node.prompt || '');
   const [actionText, setActionText] = useState(node.artifacts?.textContent || '');
   const [selectedSpeaker, setSelectedSpeaker] = useState(
-    node.boundSubjectAnchorIds?.[0] || ''
+    node.boundAssetIds?.[0] || ''
   );
   const [voicePreset, setVoicePreset] = useState(
     node.artifacts?.metadata?.voicePreset || 'narrator_daniel'
@@ -127,7 +127,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
   const [audioPlan, setAudioPlan] = useState<any>(node.artifacts?.metadata?.foleyPlan || null);
   const [showFoleyDetails, setShowFoleyDetails] = useState(false);
 
-  const subjects = project.subjectAnchors || [];
+  const assets = Object.values(project.nodes).filter(n => n.stage === 'assets');
 
   const audioSrc = node.artifacts?.audioUrl
     ? `/api/projects/${project.id}/media/${node.artifacts.audioUrl}`
@@ -147,7 +147,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
           prompt: dialogueText,
           ...(modelEngine !== 'chatgpt' && { modelEngine }),
           modelName,
-          boundSubjectAnchorIds: selectedSpeaker ? [selectedSpeaker] : [],
+          boundAssetIds: selectedSpeaker ? [selectedSpeaker] : [],
           direction: cleanDirection,
           artifacts: {
             ...node.artifacts,
@@ -180,7 +180,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
     actionText !== (node.artifacts?.textContent || '') ||
     modelEngine !== node.modelEngine ||
     modelName !== (node.modelName ?? '') ||
-    selectedSpeaker !== (node.boundSubjectAnchorIds?.[0] || '') ||
+    selectedSpeaker !== (node.boundAssetIds?.[0] || '') ||
     voicePreset !== (node.artifacts?.metadata?.voicePreset || 'narrator_daniel') ||
     JSON.stringify(direction) !== JSON.stringify(node.direction ?? {});
 
@@ -412,18 +412,14 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
             className="w-full p-1.5 rounded-lg bg-zinc-900 border border-white/10 text-xs text-zinc-200 font-mono focus:outline-none focus:border-emerald-400 cursor-pointer truncate"
           >
             <option value="">(Auto Narrator)</option>
-            {subjects.length > 0 ? (
-              subjects.map((s) => (
+            {assets.length > 0 ? (
+              assets.map((s) => (
                 <option key={s.id} value={s.id}>
-                  {s.name}
+                  {s.title}
                 </option>
               ))
             ) : (
-              <>
-                <option value="subj_anya">Anya</option>
-                <option value="subj_marcus">Marcus</option>
-                <option value="narrator">Lead Narrator</option>
-              </>
+              null
             )}
           </select>
         </div>

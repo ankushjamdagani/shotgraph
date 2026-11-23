@@ -1,22 +1,12 @@
 import type { TimelineDocument } from '../../server/src/domain/timeline';
 export type ModelEngine = 'antigravity-cli' | 'codex-cli' | 'claude-cli' | 'ollama' | 'hyperframes' | 'external' | 'chatgpt';
 
-export interface SubjectVariant {
+export interface AssetVariant {
   id: string;
   label: string; // e.g. "Formal Charcoal Blazer (Default)", "Casual Black Tee"
   promptDescription: string;
-  mediaUrl?: string; // e.g. "assets/subjects/anya/var_01.png"
+  mediaUrl?: string; // e.g. "assets/library/anya/var_01.png"
   isDefault: boolean;
-  createdAt: number;
-}
-
-export interface ProjectSubjectAnchor {
-  id: string;
-  name: string; // e.g. "Anya - Lead Presenter"
-  category: 'character' | 'product' | 'environment' | 'prop';
-  coreDescription: string; // Base physical traits, face, hair, materials
-  variants: SubjectVariant[];
-  activeVariantId: string;
   createdAt: number;
 }
 
@@ -88,12 +78,11 @@ export interface UniversalGraphNode<TData = any, TArtifacts = any> {
   plannedDurationSec?: number;
   storyboardPanels?: Array<{ id: string; beat: string; notes: string; reference?: string; duration?: number; camera?: string; label?: string }>;
   shotId?: string;
-  subjectAnchorId?: string;
   modelEngine?: ModelEngine;
   modelName?: string;
   comfyWorkflowId?: string;
   prompt?: string;
-  boundSubjectAnchorIds?: string[];
+  boundAssetIds?: string[];
   colorTag?: 'default' | 'white' | 'blue' | 'purple' | 'emerald' | 'amber';
   isPinned?: boolean;
   isStale?: boolean;
@@ -113,6 +102,9 @@ export interface UniversalGraphNode<TData = any, TArtifacts = any> {
     isMasterStyleAnchor?: boolean;
     styleReferenceAssetUrl?: string;
     turnaroundAngle?: 'portrait' | 'three_quarter' | 'full_body' | 'macro_detail';
+    category?: 'character' | 'product' | 'environment' | 'prop';
+    variants?: AssetVariant[];
+    activeVariantId?: string;
   };
   vfxMetadata?: {
     overlayType?: 'kinetic_text' | 'ui_mockup' | 'callout_badge' | 'atmospheric_vfx';
@@ -210,7 +202,6 @@ export interface FilmProject {
   variantShotStates?: Record<string, Record<string, SceneShot>>;
   timelines: Record<string, TimelineDocument>;
   nodes: Record<string, VersionNode>;
-  subjectAnchors?: ProjectSubjectAnchor[];
   masterStyleAnchorAssetUrl?: string;
   basePresetId?: string;
   styleOverrides?: Record<string, any>;

@@ -38,7 +38,7 @@ export const AssetGroupFrame: React.FC<AssetGroupFrameProps> = ({ data }) => {
       {/* Asset metrics badge */}
       <div className="flex items-center gap-2 text-[11px] text-zinc-300 mb-2">
         <span className="flex items-center gap-1 bg-black/40 px-2 py-0.5 rounded border border-white/5">
-          <Users className="w-3 h-3 text-purple-400" /> {characterCount} cast
+          <Users className="w-3 h-3 text-purple-400" /> {characterCount} characters
         </span>
         <span className="flex items-center gap-1 bg-black/40 px-2 py-0.5 rounded border border-white/5">
           <Package className="w-3 h-3 text-amber-400" /> {productCount} props
@@ -46,7 +46,7 @@ export const AssetGroupFrame: React.FC<AssetGroupFrameProps> = ({ data }) => {
       </div>
 
       <p className="text-[10px] text-zinc-400 leading-tight">
-        Connect this handle to a <strong className="text-purple-300">Scene Beat</strong> to automatically cascade all cast & props down to all shots in that scene.
+        Connect this handle to a <strong className="text-purple-300">Scene Beat</strong> to automatically cascade all characters & props down to all shots in that scene.
       </p>
 
       {/* Cascading Output Handle on Right */}

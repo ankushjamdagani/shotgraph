@@ -100,10 +100,10 @@ export function mediaGenerationPlan(project: FilmProject, nodeId: string) {
   const target = project.nodes[nodeId];
   if (!target) return undefined;
   const style = effectiveDirection(project, target);
-  const anchors = (project.subjectAnchors ?? []).filter(anchor => target.boundSubjectAnchorIds?.includes(anchor.id))
-    .map(anchor => ({ id: anchor.id, variant: anchor.activeVariantId, description: anchor.coreDescription }));
+  const assets = Object.values(project.nodes).filter(asset => asset.stage === 'assets' && target.boundAssetIds?.includes(asset.id))
+    .map(asset => ({ id: asset.id, description: asset.prompt, metadata: asset.assetMetadata, media: asset.artifacts.mediaUrl }));
   return JSON.stringify({
-    brief: target.prompt, duration: target.plannedDurationSec, camera: target.shotContextOverrides, direction: style, anchors,
+    brief: target.prompt, duration: target.plannedDurationSec, camera: target.shotContextOverrides, direction: style, assets,
   });
 }
 

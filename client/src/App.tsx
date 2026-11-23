@@ -42,9 +42,7 @@ const DaVinciExportModal = lazy(() =>
 const MediaTrimmerModal = lazy(() =>
   import('./components/trimmer/MediaTrimmerModal.js').then((m) => ({ default: m.MediaTrimmerModal }))
 );
-const SubjectManagerModal = lazy(() =>
-  import('./components/project/SubjectManagerModal.js').then((m) => ({ default: m.SubjectManagerModal }))
-);
+
 const NewProjectWizard = lazy(() =>
   import('./components/project/NewProjectWizard.js').then((m) => ({ default: m.NewProjectWizard }))
 );
@@ -56,7 +54,6 @@ import {
   Command as CmdIcon,
   Video,
   LayoutGrid,
-  User,
   Settings,
   Trash2,
   Sparkles,
@@ -108,7 +105,7 @@ function App() {
         setProject(result.project);
         setSelectedNodeId(null);
         setHistoryEpoch(value => value + 1);
-        setIsProjectSettingsOpen(false);setIsTasteMixerOpen(false);setIsSubjectManagerOpen(false);setTrimmerData(null);
+        setIsProjectSettingsOpen(false);setIsTasteMixerOpen(false);setTrimmerData(null);
       }
       if (action === 'copy') toast.success('Opened saved version as a new project');
     } finally { historyTransition.current = false; setHistoryBusy(false); }
@@ -135,7 +132,6 @@ function App() {
   const aiProvidersDialog = <AIProvidersDialog open={aiProvidersOpen} onClose={() => setAIProvidersOpen(false)} />;
   const [isProjectSettingsOpen, setIsProjectSettingsOpen] = useState(false);
   const [isTasteMixerOpen, setIsTasteMixerOpen] = useState(false);
-  const [isSubjectManagerOpen, setIsSubjectManagerOpen] = useState(false);
   const [isDaVinciExportOpen, setIsDaVinciExportOpen] = useState(false);
   const [isCmdPaletteOpen, setIsCmdPaletteOpen] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
@@ -365,7 +361,7 @@ function App() {
   useEffect(() => {
     setSaveAsOpen(false);setHistoryOpen(false);
     setAgents([]);setTrimmerData(null);setIsProjectSettingsOpen(false);setIsTasteMixerOpen(false);
-    setIsSubjectManagerOpen(false);setIsDaVinciExportOpen(false);setIsCmdPaletteOpen(false);setIsDeleteModalOpen(false);
+    setIsDaVinciExportOpen(false);setIsCmdPaletteOpen(false);setIsDeleteModalOpen(false);
   }, [project?.id]);
   const updateProject = useCallback((updated: FilmProject) => setProject(prev => prev?.id === updated.id && (prev?.revision||0) > (updated.revision||0) ? prev : updated), []);
 
@@ -602,18 +598,6 @@ function App() {
           </button>
 
           <button
-            onClick={() => setIsSubjectManagerOpen(true)}
-            className="flex items-center gap-1.5 px-2.5 h-7 rounded text-xs font-medium bg-card border border-subtle hover:bg-subtle text-text-primary transition active:scale-[0.98]"
-            title="Subjects"
-          >
-            <User className="w-3.5 h-3.5 text-text-muted" />
-            <span>Subjects</span>
-            <span className="px-1.5 py-0.2 rounded text-[10px] font-mono bg-app text-text-muted border border-subtle">
-              {project.subjectAnchors?.length || 0}
-            </span>
-          </button>
-
-          <button
             onClick={() => setIsDaVinciExportOpen(true)}
             className="flex items-center gap-1.5 px-2.5 h-7 rounded text-xs font-bold bg-accent-primary text-app hover:opacity-90 shadow-xs transition active:scale-[0.98]"
             title="Export DaVinci (⌘E)"
@@ -711,15 +695,7 @@ function App() {
           />
         )}
 
-        {/* Project Subject Anchors & Asset Manager Modal */}
-        {isSubjectManagerOpen && (
-          <SubjectManagerModal
-            isOpen={isSubjectManagerOpen}
-            onClose={() => setIsSubjectManagerOpen(false)}
-            project={project}
-            onUpdateProject={updateProject}
-          />
-        )}
+
 
         {/* DaVinci Multi-Track Export Modal */}
         {isDaVinciExportOpen && (

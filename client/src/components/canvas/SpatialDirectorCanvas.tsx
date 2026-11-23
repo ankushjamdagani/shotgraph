@@ -37,9 +37,7 @@ import {
   workingCutScenes,
   type TimelineRequest,
 } from "./workingCuts";
-import { DirectionPanel } from "./hud/DirectionPanel";
 
-import { ComfyGenerationPanel } from "./hud/ComfyGenerationPanel";
 import { StoryboardFloatingHud } from "./hud/StoryboardFloatingHud";
 import { SceneFloatingHud } from "./hud/SceneFloatingHud";
 import { apiFetch, apiJson, projectRevision } from "../../services/api";
@@ -529,7 +527,7 @@ function SpatialDirectorCanvasInner({
                   : stage === "shot"
                     ? "New Shot Optics"
                     : stage === "assets"
-                      ? "New Subject Anchor"
+                      ? "New Asset"
                       : stage === "footage"
                         ? "New Video Take"
                         : `New ${stage.charAt(0).toUpperCase() + stage.slice(1)}`);
@@ -556,6 +554,26 @@ function SpatialDirectorCanvasInner({
           status: "idle",
         },
       };
+
+      if (nodeStage === "assets") {
+        const defaultVarId = `var_${Date.now()}`;
+        newNode.assetMetadata = {
+          isMasterStyleAnchor: !project.masterStyleAnchorAssetUrl,
+          styleReferenceAssetUrl: project.masterStyleAnchorAssetUrl,
+          turnaroundAngle: "three_quarter",
+          category: "character",
+          variants: [
+            {
+              id: defaultVarId,
+              label: "Default Visual",
+              promptDescription: "",
+              isDefault: true,
+              createdAt: Date.now(),
+            },
+          ],
+          activeVariantId: defaultVarId,
+        };
+      }
 
       try {
         const response = await apiFetch(`/api/projects/${project.id}/nodes`, {
@@ -999,6 +1017,78 @@ function SpatialDirectorCanvasInner({
 
       const source = project.nodes[connection.source];
       const target = project.nodes[connection.target];
+
+      if (connection.source === "frame_asset_group_main") {
+        if (!target || (target.stage !== "scene" && target.stage !== "shot")) {
+          toast.warning("Connect Asset Cascade to a Scene or Shot.");
+          return;
+        }
+        const assetAnchorIds = [
+          ...Object.values(project.nodes)
+            .filter((n) => n.stage === "assets")
+            .map((n) => n.id),
+        ];
+        const uniqueAnchorIds = Array.from(new Set(assetAnchorIds.filter(Boolean)));
+        if (uniqueAnchorIds.length === 0) {
+          toast.warning("No assets to cascade.");
+          return;
+        }
+
+        const targetNodesToUpdate: VersionNode[] = [];
+        if (target.stage === "scene") {
+          const currentBound = target.boundAssetIds || [];
+          const merged = Array.from(new Set([...currentBound, ...uniqueAnchorIds]));
+          targetNodesToUpdate.push({ ...target, boundAssetIds: merged });
+
+          for (const n of Object.values(project.nodes)) {
+            if (n.stage === "shot" && ((target.sceneId && n.sceneId === target.sceneId) || n.parentId === target.id)) {
+              const shotBound = n.boundAssetIds || [];
+              const shotMerged = Array.from(new Set([...shotBound, ...uniqueAnchorIds]));
+              targetNodesToUpdate.push({ ...n, boundAssetIds: shotMerged });
+            }
+          }
+        } else if (target.stage === "shot") {
+          const currentBound = target.boundAssetIds || [];
+          const merged = Array.from(new Set([...currentBound, ...uniqueAnchorIds]));
+          targetNodesToUpdate.push({ ...target, boundAssetIds: merged });
+        }
+
+        const updatedNodes = { ...project.nodes };
+        for (const updatedNode of targetNodesToUpdate) {
+          updatedNodes[updatedNode.id] = updatedNode;
+          void apiFetch(`/api/projects/${project.id}/nodes/${updatedNode.id}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ boundAssetIds: updatedNode.boundAssetIds }),
+          }).catch(() => {});
+        }
+        onUpdateProject({ ...project, nodes: updatedNodes });
+        toast.success(`Cascaded ${uniqueAnchorIds.length} assets to ${target.title}`);
+        return;
+      }
+
+      if (source?.stage === "assets" && (target?.stage === "shot" || target?.stage === "scene")) {
+        const anchorId = source.id;
+        const currentBound = target.boundAssetIds || [];
+        if (!currentBound.includes(anchorId)) {
+          const merged = [...currentBound, anchorId];
+          const updatedTarget = { ...target, boundAssetIds: merged };
+          void apiFetch(`/api/projects/${project.id}/nodes/${target.id}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ boundAssetIds: merged }),
+          }).catch(() => {});
+          onUpdateProject({
+            ...project,
+            nodes: {
+              ...project.nodes,
+              [target.id]: updatedTarget,
+            },
+          });
+          toast.success(`Bound ${source.title} to ${target.title}`);
+        }
+        return;
+      }
       if (
         source?.type === "direction.mood" ||
         source?.type === "direction.look"
@@ -1827,16 +1917,16 @@ function SpatialDirectorCanvasInner({
           });
         }
 
-        // Bound Subject Anchor edges (Violet)
+        // Bound Asset edges (Violet)
         if (
-          node.boundSubjectAnchorIds &&
-          node.boundSubjectAnchorIds.length > 0
+          node.boundAssetIds &&
+          node.boundAssetIds.length > 0
         ) {
-          for (const anchorId of node.boundSubjectAnchorIds) {
+          for (const anchorId of node.boundAssetIds) {
             const anchorNode = Object.values(project.nodes).find(
               (n) =>
                 n.stage === "assets" &&
-                (n.subjectAnchorId === anchorId || n.id === anchorId),
+                n.id === anchorId,
             );
             if (anchorNode && anchorNode.id !== node.id) {
               flowEdges.push({
@@ -1872,15 +1962,12 @@ function SpatialDirectorCanvasInner({
       });
     });
 
-    // 3. Asset Group Frame (if project has subject anchors)
-    const subjectAnchors = project.subjectAnchors || [];
-    if (subjectAnchors.length > 0) {
-      const charCount = subjectAnchors.filter(
-        (a) => a.category === "character",
-      ).length;
-      const prodCount = subjectAnchors.filter(
-        (a) => a.category === "product" || a.category === "prop",
-      ).length;
+    // 3. Asset Group Frame
+    const assetNodes = Object.values(project.nodes).filter(n => n.stage === 'assets');
+    const totalAssetCount = assetNodes.length;
+    if (totalAssetCount > 0) {
+      const charCount = assetNodes.filter(n => !n.assetMetadata?.category || n.assetMetadata.category === 'character').length;
+      const prodCount = assetNodes.filter(n => ['product', 'prop'].includes(n.assetMetadata?.category || '')).length;
 
       flowNodes.push({
         id: "frame_asset_group_main",
@@ -1889,8 +1976,8 @@ function SpatialDirectorCanvasInner({
         draggable: true,
         data: {
           id: "frame_asset_group_main",
-          title: "Hero Cast & Props Frame",
-          assetCount: subjectAnchors.length,
+          title: "Assets",
+          assetCount: totalAssetCount,
           characterCount: charCount,
           productCount: prodCount,
           isSelected: selectedNodeId === "frame_asset_group_main",
@@ -2136,8 +2223,8 @@ function SpatialDirectorCanvasInner({
         if (node.type === "direction.mood" || node.type === "direction.look")
           return <DirectionChoiceHud key={node.id} {...commonProps} />;
         return <TasteFloatingHud key={node.id} {...commonProps} />;
-      case 'assets':
-        return <div key={node.id}><AssetFloatingHud {...commonProps} /><DirectionPanel {...commonProps} /><ComfyGenerationPanel {...commonProps} /></div>;
+      case "assets":
+        return <AssetFloatingHud key={node.id} {...commonProps} />;
       case 'script':
         return <ScriptFloatingHud key={node.id} {...commonProps} onAutoAddNextStage={handleAutoAddNextStage} />;
       case 'storyboard':

@@ -1,6 +1,6 @@
 import { apiFetch } from '../../services/api';
 import React, { useState, useEffect, useMemo } from 'react';
-import { VersionNode, FilmProject, ModelEngine, ProjectSubjectAnchor } from '../../types.js';
+import { VersionNode, FilmProject, ModelEngine } from '../../types.js';
 import {
   Sparkles,
   Copy,
@@ -26,7 +26,7 @@ interface A2UIInspectorProps {
   onUpdateProject?: (updated: FilmProject) => void;
   onUpdatePrompt: (nodeId: string, newPrompt: string) => void;
   onExecuteSkill: (skillId: string, modelEngine: ModelEngine, input: any) => Promise<void>;
-  onOpenSubjectManager?: () => void;
+  onOpenAssets?: () => void;
   onMediaDrop?: (nodeId: string, file: File) => void;
   streamingLog: string;
 }
@@ -37,7 +37,7 @@ export const A2UIInspector: React.FC<A2UIInspectorProps> = ({
   onUpdateProject,
   onUpdatePrompt,
   onExecuteSkill,
-  onOpenSubjectManager,
+  onOpenAssets,
   onMediaDrop,
   streamingLog,
 }) => {
@@ -68,9 +68,9 @@ export const A2UIInspector: React.FC<A2UIInspectorProps> = ({
   const aperture = overrides.aperture || 'f/1.8';
   const cameraMove = overrides.cameraMovement || 'slow_dolly_in';
   const motionSpeed = overrides.motionSpeed || 'slow_cinematic';
-  const boundAnchorIds = node?.boundSubjectAnchorIds || [];
+  const boundAnchorIds = node?.boundAssetIds || [];
 
-  const projectSubjects: ProjectSubjectAnchor[] = project?.subjectAnchors || [];
+  const projectAssets = Object.values(project?.nodes || {}).filter(n => n.stage === 'assets');
 
   // Update prompt on node change
   useEffect(() => {
@@ -91,7 +91,7 @@ export const A2UIInspector: React.FC<A2UIInspectorProps> = ({
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            subjectName: node.title,
+            assetName: node.title,
             coreDescription: node.prompt,
             turnaroundAngle: node.assetMetadata?.turnaroundAngle || 'portrait',
             targetPlatform: platform === 'flux' || platform === 'comfyui' ? platform : 'midjourney',
@@ -183,7 +183,7 @@ export const A2UIInspector: React.FC<A2UIInspectorProps> = ({
   const handleToggleMasterStyleAnchor = async () => {
     if (!project || !node) return;
     const isCurrentlyAnchor = node.assetMetadata?.isMasterStyleAnchor;
-    const newAssetUrl = isCurrentlyAnchor ? undefined : (node.artifacts.mediaUrl || `assets/subjects/${node.id}.png`);
+    const newAssetUrl = isCurrentlyAnchor ? undefined : (node.artifacts.mediaUrl || `assets/library/${node.id}.png`);
 
     try {
       const res = await apiFetch(`/api/projects/${project.id}/assets/master-style-anchor`, {
@@ -200,19 +200,19 @@ export const A2UIInspector: React.FC<A2UIInspectorProps> = ({
     }
   };
 
-  // Toggle bound subject anchor
-  const handleToggleAnchor = async (subjectId: string) => {
+  // Toggle bound asset
+  const handleToggleAnchor = async (assetId: string) => {
     if (!project || !node) return;
-    const currentBound = node.boundSubjectAnchorIds || [];
-    const newBound = currentBound.includes(subjectId)
-      ? currentBound.filter((id) => id !== subjectId)
-      : [...currentBound, subjectId];
+    const currentBound = node.boundAssetIds || [];
+    const newBound = currentBound.includes(assetId)
+      ? currentBound.filter((id) => id !== assetId)
+      : [...currentBound, assetId];
 
     try {
-      const res = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}/subject-bindings`, {
-        method: 'POST',
+      const res = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}`, {
+        method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ subjectAnchorIds: newBound }),
+        body: JSON.stringify({ boundAssetIds: newBound }),
       });
       const data = await res.json();
       if (data.success && onUpdateProject) {
@@ -226,7 +226,7 @@ export const A2UIInspector: React.FC<A2UIInspectorProps> = ({
         setTimeout(() => triggerSynthesize(targetPlatform), 100);
       }
     } catch (err) {
-      console.error('Failed to toggle subject anchor binding:', err);
+      console.error('Failed to toggle asset binding:', err);
     }
   };
 
@@ -297,7 +297,7 @@ export const A2UIInspector: React.FC<A2UIInspectorProps> = ({
         <div className="flex items-center justify-between mb-1.5">
           <span className="text-[11px] font-bold text-sky-400 uppercase tracking-wider flex items-center gap-1.5">
             {isAssetMode ? <User className="w-3.5 h-3.5 text-purple-400" /> : isVfxMode ? <Wand2 className="w-3.5 h-3.5 text-orange-400" /> : <Camera className="w-3.5 h-3.5 text-sky-400" />}
-            {isAssetMode ? 'Subject Asset Studio' : isVfxMode ? 'VFX & Overlay Compositor' : 'Shot Director & Inspector'}
+            {isAssetMode ? 'Asset Studio' : isVfxMode ? 'VFX & Overlay Compositor' : 'Shot Director & Inspector'}
           </span>
           <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-slate-800 text-slate-300">
             {node.versionLabel}
@@ -419,7 +419,7 @@ export const A2UIInspector: React.FC<A2UIInspectorProps> = ({
               <Upload className="w-5 h-5 mx-auto mb-1.5 text-purple-400" />
               <div className="text-xs font-semibold text-slate-200">Drop Generated PNG Turnaround Here</div>
               <p className="text-[10px] text-slate-400 mt-0.5">
-                Automatically attaches to this version and preserves into <code className="font-mono text-slate-300">assets/subjects/</code>.
+                Automatically attaches to this version and preserves into <code className="font-mono text-slate-300">assets/library/</code>.
               </p>
             </div>
           </div>
@@ -621,32 +621,32 @@ export const A2UIInspector: React.FC<A2UIInspectorProps> = ({
                 <div className="flex items-center justify-between mb-1.5">
                   <label className="text-[10px] uppercase font-mono text-slate-400 flex items-center gap-1">
                     <User className="w-3 h-3 text-sky-400" />
-                    Bound Subject Anchors
+                    Bound Assets
                   </label>
-                  {onOpenSubjectManager && (
+                  {onOpenAssets && (
                     <button
-                      onClick={onOpenSubjectManager}
+                      onClick={onOpenAssets}
                       className="text-[10px] font-mono text-sky-400 hover:text-sky-300 transition flex items-center gap-0.5"
                     >
-                      Manage Roster <ChevronRight className="w-2.5 h-2.5" />
+                      Manage Assets <ChevronRight className="w-2.5 h-2.5" />
                     </button>
                   )}
                 </div>
 
-                {projectSubjects.length === 0 ? (
+                {projectAssets.length === 0 ? (
                   <div className="p-2 rounded-lg bg-[#0A0D14] border border-dashed border-slate-800 text-[11px] text-slate-400 text-center">
-                    No subjects defined.{' '}
-                    {onOpenSubjectManager && (
-                      <button onClick={onOpenSubjectManager} className="text-sky-400 underline">
-                        Add project anchors
+                    No assets defined.{' '}
+                    {onOpenAssets && (
+                      <button onClick={onOpenAssets} className="text-sky-400 underline">
+                        Add assets
                       </button>
                     )}
                   </div>
                 ) : (
                   <div className="flex flex-wrap gap-1.5">
-                    {projectSubjects.map((sub) => {
+                    {projectAssets.map((sub) => {
                       const isBound = boundAnchorIds.includes(sub.id);
-                      const activeVar = sub.variants.find((v) => v.id === sub.activeVariantId) || sub.variants[0];
+                      const activeVar = sub.assetMetadata?.variants?.find((v) => v.id === sub.assetMetadata?.activeVariantId) || sub.assetMetadata?.variants?.[0];
                       return (
                         <button
                           key={sub.id}
@@ -658,7 +658,7 @@ export const A2UIInspector: React.FC<A2UIInspectorProps> = ({
                           }`}
                         >
                           <span className={`w-1.5 h-1.5 rounded-full ${isBound ? 'bg-sky-400' : 'bg-slate-600'}`} />
-                          <span>{sub.name}</span>
+                          <span>{sub.title}</span>
                           {activeVar && <span className="text-[9px] opacity-75">({activeVar.label})</span>}
                         </button>
                       );

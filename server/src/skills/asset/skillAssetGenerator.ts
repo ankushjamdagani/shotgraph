@@ -4,7 +4,7 @@ import * as fs from 'fs/promises';
 import { SkillDefinition, SkillExecutionContext } from '../core/types.js';
 
 export const AssetGeneratorInputSchema = z.object({
-  subjectName: z.string(),
+  assetName: z.string(),
   category: z.enum(['character', 'product', 'environment', 'prop']).default('character'),
   coreDescription: z.string(),
   variantLabel: z.string().optional().default('Turnaround Portrait'),
@@ -14,7 +14,7 @@ export const AssetGeneratorInputSchema = z.object({
     .default('portrait'),
   masterStyleAnchorAssetUrl: z.string().optional(),
   targetPlatform: z.enum(['midjourney', 'flux', 'comfyui', 'generic']).optional().default('midjourney'),
-  subjectId: z.string().optional(),
+  assetId: z.string().optional(),
   variantId: z.string().optional(),
 });
 export type AssetGeneratorInput = z.infer<typeof AssetGeneratorInputSchema>;
@@ -32,7 +32,7 @@ export type AssetGeneratorOutput = z.infer<typeof AssetGeneratorOutputSchema>;
 
 export const skillAssetGenerator: SkillDefinition<AssetGeneratorInput, AssetGeneratorOutput> = {
   id: 'skill-asset-generator',
-  name: 'Subject Asset & Style Parity Generator',
+  name: 'Asset & Style Parity Generator',
   description:
     'Generates visual character and product turnaround prompts locked with the project Master Style Anchor (--sref), STYLE.md DNA, and Two-Layer Negative Guards.',
   version: '1.0.0',
@@ -125,7 +125,7 @@ export const skillAssetGenerator: SkillDefinition<AssetGeneratorInput, AssetGene
 
     // 5. Build Synthesized Prompt
     const subjectPrefix = input.category === 'product' ? 'Hero product turnaround' : 'Character turnaround portrait';
-    const coreIdentity = `${subjectPrefix} of ${input.subjectName}: ${input.coreDescription}`;
+    const coreIdentity = `${subjectPrefix} of ${input.assetName}: ${input.coreDescription}`;
     const variantSpec = input.variantLabel ? ` (${input.variantLabel})` : '';
 
     const synthesizedPrompt = `${coreIdentity}${variantSpec}, ${angleDetails.desc}, ${angleDetails.lens} at ${angleDetails.aperture}, ${lighting}, color tones influenced by ${palette.background} and ${palette.accent}, ${textureStyle}`;
@@ -133,9 +133,9 @@ export const skillAssetGenerator: SkillDefinition<AssetGeneratorInput, AssetGene
     const fullString = `${synthesizedPrompt} --ar 1:1 --style raw --v 6.1 --no ${negativeGuards}${srefFlag}`;
 
     // Target storage path
-    const safeSubjectId = input.subjectId || input.subjectName.toLowerCase().replace(/[^a-z0-9]/g, '_');
+    const safeAssetId = input.assetId || input.assetName.toLowerCase().replace(/[^a-z0-9]/g, '_');
     const safeVariantId = input.variantId || 'var_01';
-    const suggestedAssetPath = `assets/subjects/${safeSubjectId}/${safeVariantId}.png`;
+    const suggestedAssetPath = `assets/library/${safeAssetId}/${safeVariantId}.png`;
 
     return {
       synthesizedPrompt,

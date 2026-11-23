@@ -153,14 +153,14 @@ describe('Atomic Skill Swarm Suite', () => {
         motionSpeed: 'slow_cinematic',
         continuityContext: 'Incoming from wide laboratory reveal at 00:03',
         spokenVoiceover: 'Everything you touch transforms in real time.',
-        subjectAnchors: [
+        assets: [
           {
             id: 'subj_anya',
             name: 'Anya - Lead Presenter',
             coreDescription: 'Early 30s female tech founder, sharp features, short dark hair',
             variantLabel: 'Charcoal Blazer',
             variantDescription: 'Tailored charcoal wool blazer with collarless silk shirt',
-            mediaUrl: 'assets/subjects/subj_anya/var_01.png',
+            mediaUrl: 'assets/library/subj_anya/var_01.png',
           },
         ],
       },
@@ -183,7 +183,7 @@ describe('Atomic Skill Swarm Suite', () => {
     expect(richOut.finalPrompt).toContain('camera: push in slowly');
     expect(richOut.finalPrompt).toContain('duration: 5s');
     // Check reference image preservation
-    expect(richOut.referenceImageUrls).toContain('assets/subjects/subj_anya/var_01.png');
+    expect(richOut.referenceImageUrls).toContain('assets/library/subj_anya/var_01.png');
 
     // Check Kling platform detail with two-layer negative guards
     const kling = richOut.allPlatformPrompts['kling'];
@@ -265,7 +265,7 @@ describe('Atomic Skill Swarm Suite', () => {
     const girlAsset: any = await SkillRegistry.execute(
       'skill-asset-generator',
       {
-        subjectName: 'Anya - Lead Presenter',
+        assetName: 'Anya - Lead Presenter',
         category: 'character',
         coreDescription: 'Early 30s female tech founder, sharp features, short dark hair',
         variantLabel: 'Formal Charcoal Blazer',
@@ -289,11 +289,11 @@ describe('Atomic Skill Swarm Suite', () => {
     expect(girlAsset.negativeGuards).toContain('distorted hands'); // 2-layer negative guard
 
     // 2. Generate Second Asset (Boy / Marcus) WITH Anya as Master Style Anchor (--sref)
-    const anyaAnchorUrl = 'assets/subjects/anya/var_01.png';
+    const anyaAnchorUrl = 'assets/library/anya/var_01.png';
     const boyAsset: any = await SkillRegistry.execute(
       'skill-asset-generator',
       {
-        subjectName: 'Marcus - Chief Architect',
+        assetName: 'Marcus - Chief Architect',
         category: 'character',
         coreDescription: 'Late 30s male engineer, strong jawline, neat dark beard',
         variantLabel: 'Studio Turnaround',

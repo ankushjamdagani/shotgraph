@@ -7,6 +7,7 @@ import { removeDeletedCutReferences } from './workingCutSequence.js';
 const mediaPaths = (node: VersionNode) => [
   node.artifacts.mediaUrl, node.artifacts.audioUrl, node.artifacts.alphaOverlayUrl,
   node.assetMetadata?.styleReferenceAssetUrl,
+  ...(node.assetMetadata?.variants || []).map(variant => variant.mediaUrl),
 ].filter((file): file is string => !!file).map(file => posix.normalize(file));
 
 export function previewGraphDeletion(project: FilmProject, roots: readonly string[]) {
@@ -33,7 +34,6 @@ export function previewGraphDeletion(project: FilmProject, roots: readonly strin
   const retained: { file: string; usedBy: string[] }[] = [];
   for (const file of candidates) {
     const usedBy = nodes.filter(node => !removed.has(node.id) && mediaPaths(node).includes(file)).map(node => node.title);
-    usedBy.push(...(project.subjectAnchors ?? []).filter(anchor => anchor.variants.some(variant => variant.mediaUrl && posix.normalize(variant.mediaUrl) === file)).map(anchor => anchor.name));
     if (project.masterStyleAnchorAssetUrl && posix.normalize(project.masterStyleAnchorAssetUrl) === file) usedBy.push('Project style reference');
     if (usedBy.length || !/^(?:assets|raw_footage)\//.test(file) || file.split('/').includes('..'))
       retained.push({ file, usedBy });
@@ -68,6 +68,7 @@ export function applyGraphDeletion(project: FilmProject, impact: ReturnType<type
       continue;
     }
     node.versionOfId = clean(node.versionOfId);
+    node.boundAssetIds = node.boundAssetIds?.filter(id => !removed.has(id));
   }
   project.edges = Object.fromEntries(Object.entries(project.edges ?? {}).filter(([, edge]) => !removed.has(edge.sourceNodeId) && !removed.has(edge.targetNodeId)));
 }

@@ -66,6 +66,7 @@ export function getDefaultPortsForType(nodeType: string): {
     case 'scene':
     case 'storyboard':
       inputPorts.in_story = makePort('in_story', 'Production context', 'story', 'input');
+      inputPorts.in_asset = makePort('in_asset', 'Bound Assets', 'spatial_3d', 'input', 'urn:vs:asset-bundle:v1', true);
       outputPorts.out_story = makePort('out_story', 'Visual context', 'story', 'output', 'urn:vs:scene-spec:v1', true);
       break;
 
@@ -94,7 +95,7 @@ export function getDefaultPortsForType(nodeType: string): {
     case 'cinematography.shot':
     case 'shot':
       inputPorts['in_story'] = makePort('in_story', 'Scene Beat', 'story', 'input', 'urn:vs:scene-spec:v1');
-      inputPorts['in_asset'] = makePort('in_asset', 'Subject Anchor', 'spatial_3d', 'input', 'urn:vs:gltf-mesh:v2', true);
+      inputPorts['in_asset'] = makePort('in_asset', 'Asset', 'spatial_3d', 'input', 'urn:vs:gltf-mesh:v2', true);
       outputPorts['out_shot'] = makePort('out_shot', 'Shot Framing', 'story', 'output', 'urn:vs:shot-spec:v1', true);
       outputPorts['out_spatial'] = makePort('out_spatial', 'Camera Rig', 'spatial_3d', 'output', 'urn:vs:camera-spline:v1', true);
       break;
@@ -141,7 +142,11 @@ export function getDefaultPortsForType(nodeType: string): {
 
     case 'asset.item':
     case 'assets':
-      outputPorts['out_asset'] = makePort('out_asset', 'Subject Geometry & Prompt', 'spatial_3d', 'output', 'urn:vs:gltf-mesh:v2', true);
+      outputPorts['out_asset'] = makePort('out_asset', 'Asset Geometry & Prompt', 'spatial_3d', 'output', 'urn:vs:gltf-mesh:v2', true);
+      break;
+
+    case 'assetGroupFrame':
+      outputPorts['out_asset_cascade'] = makePort('out_asset_cascade', 'Cascade Asset Bundle', 'spatial_3d', 'output', 'urn:vs:asset-bundle:v1', true);
       break;
 
     case 'editor.video':

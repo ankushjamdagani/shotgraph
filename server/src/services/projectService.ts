@@ -20,22 +20,12 @@ import { GraphEdge, TypedPortDefinition, getDefaultPortsForType, getActiveLineag
 
 const execAsync = promisify(exec);
 
-export interface SubjectVariant {
+export interface AssetVariant {
   id: string;
   label: string; // e.g. "Formal Charcoal Blazer (Default)", "Casual Black Tee"
   promptDescription: string;
-  mediaUrl?: string; // e.g. "assets/subjects/anya/var_01.png"
+  mediaUrl?: string; // e.g. "assets/library/anya/var_01.png"
   isDefault: boolean;
-  createdAt: number;
-}
-
-export interface ProjectSubjectAnchor {
-  id: string;
-  name: string; // e.g. "Anya - Lead Presenter"
-  category: 'character' | 'product' | 'environment' | 'prop';
-  coreDescription: string; // Base physical traits, face, hair, materials
-  variants: SubjectVariant[];
-  activeVariantId: string;
   createdAt: number;
 }
 
@@ -73,7 +63,6 @@ export interface VersionNode {
   plannedDurationSec?: number;
   storyboardPanels?: Array<{ id: string; beat: string; notes: string; reference?: string; duration?: number; camera?: string; label?: string }>;
   shotId?: string; // Optional: links footage or vfx to a specific shot
-  subjectAnchorId?: string; // Optional: populated for subject asset nodes
   versionLabel: string; // e.g. "v1", "v2-humorous"
   stage: ProductionStage;
   stageOrder?: number; // 1 to 8 for horizontal layout
@@ -82,7 +71,7 @@ export interface VersionNode {
   modelName?: string;
   comfyWorkflowId?: string;
   prompt: string;
-  boundSubjectAnchorIds?: string[];
+  boundAssetIds?: string[];
   position?: { x: number; y: number }; // 2D freeform spatial coordinates
   width?: number; // Custom resized width in px (default 320)
   colorTag?: 'default' | 'white' | 'blue' | 'purple' | 'emerald' | 'amber';
@@ -104,6 +93,9 @@ export interface VersionNode {
     isMasterStyleAnchor?: boolean;
     styleReferenceAssetUrl?: string; // e.g. points to Anya var_01.png
     turnaroundAngle?: 'portrait' | 'three_quarter' | 'full_body' | 'macro_detail';
+    category?: 'character' | 'product' | 'environment' | 'prop';
+    variants?: AssetVariant[];
+    activeVariantId?: string;
   };
   vfxMetadata?: {
     overlayType?: 'kinetic_text' | 'ui_mockup' | 'callout_badge' | 'atmospheric_vfx';
@@ -185,7 +177,6 @@ export interface FilmProject {
   variantShotStates?: Record<string, Record<string, SceneShot>>;
   timelines: Record<string, WorkingCut>;
   nodes: Record<string, VersionNode>;
-  subjectAnchors?: ProjectSubjectAnchor[];
   masterStyleAnchorAssetUrl?: string; // Designates project-wide style reference
   basePresetId?: string;
   styleOverrides?: Record<string, any>;
@@ -259,7 +250,7 @@ export class ProjectService {
       '.studio',
       'raw_footage',
       'references',
-      'assets/subjects',
+      'assets/library',
       'assets/voice',
       'assets/sfx',
       'assets/music',
@@ -418,7 +409,6 @@ export class ProjectService {
       activeStoryId: initialNodes.node_story_01?.id,
       schemaVersion: 4, edges: {}, timelines: {},
       nodes: initialNodes,
-      subjectAnchors: [],
       basePresetId,
       styleOverrides: {},
       additionalConstraints: [],
@@ -479,7 +469,6 @@ export class ProjectService {
       const project = readProjectFormat(raw);
 
 
-      project.subjectAnchors = project.subjectAnchors || [];
       // Read-only operations such as copying must preserve the source recency.
       if (options.trackOpened !== false) await ProjectRegistry.registerProject(projectRoot, project, {
         basePresetId: project.basePresetId,
@@ -632,14 +621,13 @@ export class ProjectService {
       position: { x: parent.position?.x ?? 120, y: Math.max(...variantFamily(project.nodes, parent.id).map(n => n.position?.y ?? 120)) + 300 },
       sceneId: parent.sceneId,
       shotId: parent.shotId,
-      subjectAnchorId: parent.subjectAnchorId,
       versionLabel: label,
       stage: parent.stage,
       stageOrder: parent.stageOrder,
       title: variantFamily(project.nodes, parent.id)[0].title.replace(/ \(Variant [A-Z]+\)$/, '') + ` (${label})`,
       modelEngine: modelEngine || parent.modelEngine,
       prompt,
-      boundSubjectAnchorIds: parent.boundSubjectAnchorIds ? [...parent.boundSubjectAnchorIds] : undefined,
+      boundAssetIds: parent.boundAssetIds ? [...parent.boundAssetIds] : undefined,
       shotContextOverrides: parent.shotContextOverrides ? { ...parent.shotContextOverrides } : undefined,
       assetMetadata: parent.assetMetadata ? { ...parent.assetMetadata } : undefined,
       vfxMetadata: parent.vfxMetadata ? { ...parent.vfxMetadata } : undefined,
@@ -721,9 +709,9 @@ export class ProjectService {
         const inUse = Object.values(project.nodes).some((node) => node.id !== nodeId &&
           [node.artifacts.mediaUrl, node.artifacts.audioUrl, node.artifacts.alphaOverlayUrl,
             node.assetMetadata?.styleReferenceAssetUrl].includes(relPath));
-        const subjectUses = project.subjectAnchors?.some((anchor) =>
-          anchor.variants.some((variant) => variant.mediaUrl === relPath));
-        if (inUse || subjectUses || project.masterStyleAnchorAssetUrl === relPath) continue;
+        const variantUses = Object.values(project.nodes).some(node => node.id !== nodeId &&
+          node.assetMetadata?.variants?.some(variant => variant.mediaUrl === relPath));
+        if (inUse || variantUses || project.masterStyleAnchorAssetUrl === relPath) continue;
         if (!relPath) continue;
         const absPath = containedPath(root, relPath);
         await moveToTrash(absPath);
@@ -742,6 +730,7 @@ export class ProjectService {
     if(project.activeSinkNodeId===nodeId)project.activeSinkNodeId=undefined;
     project.activePathNodeIds=undefined;
     delete project.nodes[nodeId];
+    for (const node of Object.values(project.nodes)) node.boundAssetIds = node.boundAssetIds?.filter(id => id !== nodeId);
     await this.saveProject(project);
     return project;
   }

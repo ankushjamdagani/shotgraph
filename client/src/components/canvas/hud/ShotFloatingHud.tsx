@@ -118,7 +118,7 @@ export function ShotFloatingHud({
     valid: Number.isFinite(plannedDuration) && plannedDuration > 0,
   });
 
-  const srefUrl = project.masterStyleAnchorAssetUrl || 'assets/subjects/anya/three_quarter.png';
+  const srefUrl = project.masterStyleAnchorAssetUrl || 'assets/library/anya/three_quarter.png';
   const richSynthesizedPrompt = `Cinematic video: ${node.prompt || 'Cinematic sequence'}, ${lens} at ${aperture}, shutter ${shutter}, ${cameraMove.toLowerCase()}, ${elevation.toLowerCase()} perspective, ${lightingStyle.toLowerCase()} lighting, continuous organic 16mm grain texture, editorial color palette #F5EFEB and #C2412D, motion: 3, duration: ${plannedDuration}s, aspect: ${aspectRatio} --sref ${srefUrl} --sw 100`;
 
   const handleCopyPrompt = async () => {

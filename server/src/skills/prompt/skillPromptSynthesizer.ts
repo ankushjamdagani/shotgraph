@@ -25,7 +25,7 @@ export const PromptSynthesizerInputSchema = z.object({
     .default('slow_cinematic'),
   spokenVoiceover: z.string().optional(),
   continuityContext: z.string().optional(), // Incoming/outgoing transition notes
-  subjectAnchors: z
+  assets: z
     .array(
       z.object({
         id: z.string(),
@@ -193,12 +193,12 @@ export const skillPromptSynthesizer: SkillDefinition<PromptSynthesizerInput, Pro
       new Set([...layer1AestheticNegatives, ...layer2ArtifactNegatives])
     ).join(', ');
 
-    // 4. Project Subject Anchors Assembly
-    let subjectAnchorPromptText = '';
+    // 4. Assets Assembly
+    let assetPromptText = '';
     const referenceImageUrls: string[] = [];
 
-    if (input.subjectAnchors && input.subjectAnchors.length > 0) {
-      const descriptions = input.subjectAnchors.map((anchor) => {
+    if (input.assets && input.assets.length > 0) {
+      const descriptions = input.assets.map((anchor) => {
         if (anchor.mediaUrl) {
           referenceImageUrls.push(anchor.mediaUrl);
         }
@@ -208,7 +208,7 @@ export const skillPromptSynthesizer: SkillDefinition<PromptSynthesizerInput, Pro
         }
         return desc;
       });
-      subjectAnchorPromptText = `featuring ${descriptions.join('; ')}. `;
+      assetPromptText = `featuring ${descriptions.join('; ')}. `;
     }
 
     // Continuity and Audio Voiceover injection
@@ -247,7 +247,7 @@ export const skillPromptSynthesizer: SkillDefinition<PromptSynthesizerInput, Pro
     const allPlatformPrompts: Record<string, PlatformPromptDetail> = {};
 
     // A. Runway Gen-3
-    const runwayCore = `Cinematic video: ${subjectAnchorPromptText}${enrichedConcept}, ${shotTypeLabel}, ${moveDetails.narrative}, ${lightingAndLens}, color palette influenced by ${palette.background} and ${palette.accent}, ${styleKeywords}.${continuityText}`;
+    const runwayCore = `Cinematic video: ${assetPromptText}${enrichedConcept}, ${shotTypeLabel}, ${moveDetails.narrative}, ${lightingAndLens}, color palette influenced by ${palette.background} and ${palette.accent}, ${styleKeywords}.${continuityText}`;
     const runwayParams = `${moveDetails.runwayTag}, motion: ${motionInfo.runwayMotion}, duration: ${runwayDuration}, aspect: ${input.aspectRatio}, resolution: 4k`;
     allPlatformPrompts['runway'] = {
       platform: 'Runway Gen-3',
@@ -259,7 +259,7 @@ export const skillPromptSynthesizer: SkillDefinition<PromptSynthesizerInput, Pro
     };
 
     // B. Kling 1.5 / Pro
-    const klingCore = `Shot of ${subjectAnchorPromptText}${enrichedConcept}, ${shotTypeLabel}, ${moveDetails.narrative}, ${lightingAndLens}, color tones of ${palette.accent}, ${styleKeywords}.${spokenText}`;
+    const klingCore = `Shot of ${assetPromptText}${enrichedConcept}, ${shotTypeLabel}, ${moveDetails.narrative}, ${lightingAndLens}, color tones of ${palette.accent}, ${styleKeywords}.${spokenText}`;
     const klingFull = `${klingCore}\n${moveDetails.klingTag}, Quality: Pro Mode, Duration: ${runwayDuration}\nNegative: ${combinedNegativeGuards}`;
     allPlatformPrompts['kling'] = {
       platform: 'Kling 1.5 / Pro',
@@ -272,7 +272,7 @@ export const skillPromptSynthesizer: SkillDefinition<PromptSynthesizerInput, Pro
     };
 
     // C. Luma Dream Machine
-    const lumaCore = `${subjectAnchorPromptText}${enrichedConcept}, ${shotTypeLabel}, physical camera trajectory with ${moveDetails.narrative}, ${lightingAndLens}, consistent palette (${palette.background}, ${palette.accent}), seamless temporal continuity, ultra-detailed 4k.${continuityText}`;
+    const lumaCore = `${assetPromptText}${enrichedConcept}, ${shotTypeLabel}, physical camera trajectory with ${moveDetails.narrative}, ${lightingAndLens}, consistent palette (${palette.background}, ${palette.accent}), seamless temporal continuity, ultra-detailed 4k.${continuityText}`;
     allPlatformPrompts['luma'] = {
       platform: 'Luma Dream Machine',
       prompt: lumaCore,
@@ -283,7 +283,7 @@ export const skillPromptSynthesizer: SkillDefinition<PromptSynthesizerInput, Pro
     };
 
     // D. Minimax / Hailuo
-    const minimaxPrompt = `A high-end cinematic take of ${subjectAnchorPromptText}${enrichedConcept}. The shot is framed as a ${shotTypeLabel} captured on a ${lens} lens at ${aperture}. ${moveDetails.narrative} with a ${motionInfo.label}. The scene is illuminated by ${lightingAndLens}, with color harmony balanced around ${palette.accent} and ${palette.background}. Motion remains stable, temporally coherent, and free of anatomical or perspective distortion.${continuityText}`;
+    const minimaxPrompt = `A high-end cinematic take of ${assetPromptText}${enrichedConcept}. The shot is framed as a ${shotTypeLabel} captured on a ${lens} lens at ${aperture}. ${moveDetails.narrative} with a ${motionInfo.label}. The scene is illuminated by ${lightingAndLens}, with color harmony balanced around ${palette.accent} and ${palette.background}. Motion remains stable, temporally coherent, and free of anatomical or perspective distortion.${continuityText}`;
     allPlatformPrompts['minimax'] = {
       platform: 'Minimax / Hailuo',
       prompt: minimaxPrompt,
@@ -293,7 +293,7 @@ export const skillPromptSynthesizer: SkillDefinition<PromptSynthesizerInput, Pro
     };
 
     // E. Local ComfyUI / AnimateDiff / SVD
-    const comfyPositive = `${subjectAnchorPromptText}${enrichedConcept}, ${shotTypeLabel}, ${lens}, ${aperture}, ${moveDetails.label}, ${lightingAndLens}, ${styleKeywords}, palette ${palette.accent}`;
+    const comfyPositive = `${assetPromptText}${enrichedConcept}, ${shotTypeLabel}, ${lens}, ${aperture}, ${moveDetails.label}, ${lightingAndLens}, ${styleKeywords}, palette ${palette.accent}`;
     const comfyFull = `Prompt: ${comfyPositive}\nNegative: ${combinedNegativeGuards}\n[ComfyUI Settings]: Width=${dims.width}, Height=${dims.height}, Frames=${totalFrames}, FPS=${fps}, CFG=7.5, MotionBucket=127`;
     allPlatformPrompts['comfyui'] = {
       platform: 'Local ComfyUI',
@@ -313,7 +313,7 @@ export const skillPromptSynthesizer: SkillDefinition<PromptSynthesizerInput, Pro
     };
 
     // F. Flux (Still Keyframe)
-    const fluxPrompt = `${subjectAnchorPromptText}${input.shotConcept}, ${shotTypeLabel}, ${lightingAndLens}, colors centered around ${palette.accent}, ${styleKeywords}, photorealistic 8k detail, pristine focus`;
+    const fluxPrompt = `${assetPromptText}${input.shotConcept}, ${shotTypeLabel}, ${lightingAndLens}, colors centered around ${palette.accent}, ${styleKeywords}, photorealistic 8k detail, pristine focus`;
     allPlatformPrompts['flux'] = {
       platform: 'Flux (Still Keyframe)',
       prompt: fluxPrompt,
@@ -323,7 +323,7 @@ export const skillPromptSynthesizer: SkillDefinition<PromptSynthesizerInput, Pro
     };
 
     // G. Midjourney (Still Keyframe)
-    const mjPrompt = `${subjectAnchorPromptText}${input.shotConcept}, ${shotTypeLabel}, ${lightingAndLens}, color palette inspired by ${palette.background} and ${palette.accent}, ${styleKeywords} ${dims.flag} --style raw --v 6.1`;
+    const mjPrompt = `${assetPromptText}${input.shotConcept}, ${shotTypeLabel}, ${lightingAndLens}, color palette inspired by ${palette.background} and ${palette.accent}, ${styleKeywords} ${dims.flag} --style raw --v 6.1`;
     allPlatformPrompts['midjourney'] = {
       platform: 'Midjourney v6.1',
       prompt: mjPrompt,
@@ -358,8 +358,8 @@ export const skillPromptSynthesizer: SkillDefinition<PromptSynthesizerInput, Pro
         `Camera Motion: ${moveDetails.label}`,
         `Duration: ${duration}s (${totalFrames} frames @ ${fps}fps)`,
         `Guards: Two-Layer Negative Defense Active`,
-        ...(input.subjectAnchors && input.subjectAnchors.length > 0
-          ? [`Subject Anchors: ${input.subjectAnchors.map((a) => a.name).join(', ')}`]
+        ...(input.assets && input.assets.length > 0
+          ? [`Assets: ${input.assets.map((a) => a.name).join(', ')}`]
           : []),
       ],
       copyableFullString: active.fullString,

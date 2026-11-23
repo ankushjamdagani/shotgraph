@@ -9,7 +9,6 @@ export interface ActionContext {
   onSelectNode: (nodeId: string) => void;
   onOpenProjectSettings?: () => void;
   onOpenDaVinciExport?: () => void;
-  onOpenSubjectManager?: () => void;
   onOpenTasteMixer?: () => void;
   fitView?: () => void;
   zoomIn?: () => void;
@@ -95,17 +94,6 @@ studioActionRegistry.register({
   keywords: ['export', 'fcpxml', 'davinci', 'timeline'],
   execute: (ctx) => {
     if (ctx.onOpenDaVinciExport) ctx.onOpenDaVinciExport();
-  },
-});
-
-studioActionRegistry.register({
-  id: 'project.subjects',
-  title: 'Manage Subject Consistency Anchors',
-  description: 'Configure character turnarounds, faces, and product style anchors',
-  category: 'project',
-  keywords: ['character', 'subject', 'turnaround', 'consistency'],
-  execute: (ctx) => {
-    if (ctx.onOpenSubjectManager) ctx.onOpenSubjectManager();
   },
 });
 

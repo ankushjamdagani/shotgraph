@@ -140,7 +140,7 @@ export const TakeFloatingHud: React.FC<TakeFloatingHudProps> = ({
     valid: Number.isFinite(plannedDuration) && plannedDuration > 0,
   });
 
-  const srefUrl = project.masterStyleAnchorAssetUrl || 'assets/subjects/anya/three_quarter.png';
+  const srefUrl = project.masterStyleAnchorAssetUrl || 'assets/library/anya/three_quarter.png';
   const richSynthesizedPrompt = `${promptDraft}, ${coverageType.toLowerCase()} coverage, motion rate ${motionBucket}, 4K ProRes 4444 XQ, natural film grain, seed ${seed} --sref ${srefUrl} --sw 100`;
 
   const handleCopyEnrichedPrompt = () => {
