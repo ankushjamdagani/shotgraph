@@ -1,3 +1,7 @@
+import { useProjectEditor } from '../../../services/projectEditing';
+import { useSkillGeneration } from '../../../services/useSkillGeneration';
+import { GenerationFeedback } from '../../ui/generation-feedback';
+import type { FilmProject as ResultProject } from '../../../types';
 import { useHudDraft } from '../graph/HudDraftContext';
 import { apiFetch } from '../../../services/api';
 import React, { useState } from 'react';
@@ -33,7 +37,9 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
   );
   const [copied, setCopied] = useState(false);
   const [isSaved, setIsSaved] = useState(false);
-  const [isGenerating, setIsGenerating] = useState(false);
+  const generation = useSkillGeneration(node.modelEngine, 'story');
+  const isGenerating = generation.running;
+  const editor = useProjectEditor();
 
   const handleSaveStory = async () => {
     try {
@@ -88,65 +94,17 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
   };
 
   const handleGenerateStoryArc = async () => {
-    // Locate parent idea context from parentId or graph edges
-    const incomingEdge = Object.values(project.edges ?? {}).find((e) => e.targetNodeId === node.id);
-    const parentNode = project.nodes[node.parentId ?? ''] ?? (incomingEdge ? project.nodes[incomingEdge.sourceNodeId] : undefined);
-    const ideaContext = parentNode?.prompt ?? parentNode?.artifacts?.textContent ?? loglineText;
-
-    if (!ideaContext.trim()) {
-      toast.warning('Please enter a premise or connect from an Idea node first.');
-      return;
-    }
-
-    setIsGenerating(true);
-    try {
-      const response = await apiFetch('/api/skills/execute', {
-        errorToast: false,
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          skillId: 'skill-prompt-synthesizer',
-          projectId: project.id,
-          targetNodeId: node.id,
-          modelEngine: node.modelEngine,
-          modelName: node.modelName?.trim() || undefined,
-          input: {
-            userIntent: `Generate a compelling cinematic narrative arc for: "${ideaContext}". Target structure: ${structure}, pacing: ${pacing}, target runtime: ${durationSec}s. Include Act I: Inciting Incident, Act II: Conflict Escalation & Midpoint Reversal, Act III: Climax & Resonant Aftermath.`,
-            stage: 'story',
-          },
-        }),
-      });
-      const result = await response.json();
-      if (response.ok && result.result?.prompt) {
-        setSynopsisText(result.result.prompt);
-        if (!loglineText.trim()) {
-          setLoglineText(ideaContext.slice(0, 160));
-        }
-        toast.success('Generated narrative arc from premise');
-      } else {
-        // Fallback procedural structured template if skill is in offline demo mode
-        const generatedArc = `ACT I (SETUP & HOOK):
-• Inciting Incident: ${ideaContext.slice(0, 120)}...
-• Stakes established immediately within opening 5s.
-
-ACT II (CONFRONTATION & MIDPOINT ESCALATION):
-• Complication forces protagonist into high-friction obstacle.
-• Unexpected midpoint shift flips the perceived dynamic.
-
-ACT III (CLIMAX & RESOLUTION):
-• Decisive visual resolution delivers the core thematic payoff.`;
-        setSynopsisText(generatedArc);
-        if (!loglineText.trim()) {
-          setLoglineText(ideaContext.slice(0, 160));
-        }
-        toast.success('Drafted narrative structure');
-      }
-    } catch {
-      const fallbackArc = `ACT I: Setup - ${ideaContext.slice(0, 100)}\nACT II: Conflict escalation and midpoint reversal.\nACT III: Climax and conclusive thematic resolution.`;
-      setSynopsisText(fallbackArc);
-      toast.info('Drafted story outline');
-    } finally {
-      setIsGenerating(false);
+    if (editor && !await editor.save(async () => {})) return;
+    if (!loglineText.trim()) { toast.warning('Add a Story premise before generating.'); return; }
+    const result = await generation.run<{ result: { synopsis: string }; project?: ResultProject }>({
+      skillId: 'skill-story-arc', projectId: project.id, targetNodeId: node.id,
+      modelEngine: node.modelEngine, modelName: node.modelName?.trim() || undefined,
+      input: { premise: loglineText, synopsis: synopsisText, structure, pacing, durationSec },
+    });
+    if (result?.result?.synopsis) {
+      if (result.project) onUpdateProject(result.project);
+      setSynopsisText(result.result.synopsis);
+      toast.success('Generated narrative arc for this Story');
     }
   };
 
@@ -184,6 +142,7 @@ ACT III (CLIMAX & RESOLUTION):
           <span>{loglineText.length} chars</span>
         </div>
         <textarea
+          disabled={isGenerating}
           value={loglineText}
           onChange={(e) => setLoglineText(e.target.value)}
           rows={2}
@@ -192,6 +151,7 @@ ACT III (CLIMAX & RESOLUTION):
         />
       </div>
 
+      <GenerationFeedback {...generation} onStop={generation.stop} />
       {/* Narrative Arc & Act Breakdown */}
       <div>
         <div className="flex items-center justify-between text-[10px] uppercase font-mono text-zinc-400 mb-1">
@@ -203,10 +163,11 @@ ACT III (CLIMAX & RESOLUTION):
             className="flex items-center gap-1 text-[9px] font-mono text-sky-400 hover:text-sky-300 transition disabled:opacity-50"
           >
             {isGenerating ? <Loader2 className="size-2.5 animate-spin" /> : <Sparkles className="size-2.5" />}
-            <span>{isGenerating ? 'Drafting…' : 'Generate Arc'}</span>
+            <span>{isGenerating ? 'Drafting…' : generation.error ? 'Retry Arc' : 'Generate Arc'}</span>
           </button>
         </div>
         <textarea
+          disabled={isGenerating}
           value={synopsisText}
           onChange={(e) => setSynopsisText(e.target.value)}
           rows={4}

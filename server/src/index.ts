@@ -2,7 +2,7 @@ import { videoDeliveryIssue } from './domain/timelineSummary.js';
 import { availableVideoSource, videoSourceDuration } from './domain/videoSources.js';
 import { validateRenderedVideoSource } from './services/renderedVideoSource.js';
 import { promptReferences } from './services/promptReferences.js';
-import { generationBudget, generationFailure } from './services/generationPolicy.js';
+import { generationBudget, generationFailure, skillGenerationTask } from './services/generationPolicy.js';
 import { effectiveShotAspectRatio } from './domain/aspectRatio.js';
 import { attachSkillResult } from './services/skillAttachment.js';
 import {prepareTimeline,renderTimeline,timelinePreviewUrl,exportTimelineSources,shutdownTimelineRuntime} from './services/timelineRuntime.js';
@@ -660,7 +660,7 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
     sceneId: directionType || ['ideation', 'story', 'assets', 'assembly', 'motion'].includes(stage) || (stage === 'script' && owner?.stage === 'story') ? undefined : sceneId || owner?.sceneId,
     shotId: ['assembly', 'motion'].includes(stage) ? undefined : owner?.stage === 'shot' ? owner.id : owner?.shotId,
     stage,
-    plannedDurationSec: stage === 'shot' ? scene?.targetDurationSec : owner?.plannedDurationSec,
+    plannedDurationSec: stage === 'shot' ? scene?.targetDurationSec : owner?.plannedDurationSec ?? (stage === 'scene' ? project.targetDurationSec : undefined),
     ...(directionType ? { type: directionType } : stage === 'assembly' ? { type: 'editor.video' } : stage === 'motion_take' ? { type: 'source.motion' } : stage === 'motion' ? { type: 'editor.motion' } : stage === 'export' ? { type: 'sink.export' } : stage === 'previs' ? { type: 'previs.threejs' } : {}),
     ...getDefaultPortsForType(directionType ?? (stage === 'previs' ? 'previs.threejs' : stage)),
     versionLabel: nodeData.versionLabel || 'v1.0',
@@ -714,7 +714,7 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
   if (stage === 'story' && !project.activeStoryId) project.activeStoryId = nodeId;
   if (stage === 'scene' && owner?.stage === 'script' && sceneId) {
     project.scenes.push({ id: sceneId, name: newNode.title, order: project.scenes.length + 1,
-      targetDurationSec: 5, scriptId: owner.id });
+      targetDurationSec: newNode.plannedDurationSec ?? project.targetDurationSec, scriptId: owner.id });
   }
   if (stage === 'script' && owner?.stage === 'story') {
     project.activeStoryId = owner.id;
@@ -1097,9 +1097,9 @@ server.post('/api/projects/:id/nodes/:nodeId/motion/:action', async (req, reply)
     while (ancestor) { planning.ancestors.push({ stage: ancestor.stage, title: ancestor.title, prompt: ancestor.prompt, text: ancestor.artifacts.textContent, ...(ancestor.stage === 'script' ? { spokenDialogue: ancestor.prompt, visualAction: ancestor.artifacts.textContent } : {}), storyboardPanels: ancestor.storyboardPanels, direction: ancestor.direction }); ancestor = project.nodes[ancestor.parentId ?? '']; }
     job.provider = node.modelEngine; job.timeoutMs = generationBudget('motion', node.modelEngine);
     job.message = 'Generating a complete composition from the Shot plan…';
-    const generated = await generationCache.run(project.id, 'motion-source-v3', [node.modelEngine, node.modelName, node.prompt, planning], async () => { const candidate = z.object({ composition: motionCompositionSchema, files: z.record(z.string()) }).strict().parse(await runModelJson(
+    const generated = await generationCache.run(project.id, 'motion-source-v4', [node.modelEngine, node.modelName, node.prompt, planning], async () => { const candidate = z.object({ composition: motionCompositionSchema, files: z.record(z.string()) }).strict().parse(await runModelJson(
       'Create a complete motion graphics composition following this production plan: ' + JSON.stringify(planning) + '\nMotion direction: ' + node.prompt +
-      '\nReturn JSON only: {composition:{runtime:"web",entry:"index.html",exportName:"default",compositionId:"Main",durationSec:number,fps:number,width:1280,height:720,parameters:{}},files:{"index.html":"complete HTML source"}}. Use a self-contained HTML composition with deterministic window.render(t) where t is absolute seconds. Set window.__CAPTURE mode to disable autonomous playback. Render the whole scene, typography, effects and transitions. No placeholders. You may use Three.js via a module import. Duration follows the Shot plan. Do not access local files, environment variables or external services.',
+      '\nReturn JSON only: {composition:{runtime:"web",entry:"index.html",exportName:"default",compositionId:"Main",durationSec:number,fps:number,width:1280,height:720,parameters:{}},files:{"index.html":"complete HTML source"}}. Use a self-contained HTML composition with deterministic window.render(t) where t is absolute seconds. Set window.__CAPTURE mode to disable autonomous playback. Render the whole scene, typography, effects and transitions. No placeholders. The full-frame canvas must have exactly one data-shotgraph-root attribute; keep that root aligned at (0,0) at the declared output width and height at every frame. Animate children, never translate or scale the root. Use a single centering strategy: do not combine flex centering with translate(-50%,-50%). You may use Three.js via a module import. Duration follows the Shot plan. Do not access local files, environment variables or external services.',
       node.modelEngine, { cwd: project.projectRoot, model: node.modelName || undefined, signal, timeoutMs: job.timeoutMs }));
       await validateGeneratedMotion(project, nodeId, candidate.composition, candidate.files, job, signal);
       return candidate;
@@ -1371,6 +1371,11 @@ server.get('/api/skills', async () => {
   }));
 });
 
+server.get('/api/skills/generation-budget', async (req) => {
+  const input = z.object({ task: z.enum(['story', 'script']), provider: languageEngine }).parse(req.query);
+  return { timeoutMs: generationBudget(input.task, input.provider) };
+});
+
 server.post('/api/skills/execute', async (req, reply) => {
   const request = z.object({
     skillId: z.string().min(1),
@@ -1397,6 +1402,7 @@ server.post('/api/skills/execute', async (req, reply) => {
   const modelEngine = request.modelEngine ?? (nodeEngine.success ? nodeEngine.data : 'antigravity-cli');
   const modelName = request.modelName ?? (modelEngine === target?.modelEngine ? target.modelName || undefined : undefined);
 
+  const startedAt = Date.now(), requestId = nanoid(12), timeoutMs = generationBudget(skillGenerationTask(skillId), modelEngine);
   const controller=new AbortController();const cancel=()=>{if(!reply.raw.writableEnded)controller.abort();};reply.raw.on('close',cancel);
   // Update agent status to working
   const agentId =
@@ -1418,9 +1424,10 @@ server.post('/api/skills/execute', async (req, reply) => {
   );
 
   try {
-    const cacheable = ['skill-beat-scriptwriter', 'skill-hook-generator'].includes(skillId);
+    const cacheable = ['skill-story-arc', 'skill-beat-scriptwriter', 'skill-hook-generator'].includes(skillId);
     const execution = () => SkillRegistry.execute(skillId, input, {
       signal: cacheable && !request.fresh ? undefined : controller.signal,
+      timeoutMs,
       projectRoot,
       modelEngine,
       modelName,
@@ -1493,7 +1500,7 @@ server.post('/api/skills/execute', async (req, reply) => {
       return reply.code(409).send({ success: false, error: attachment.message, result, cached: generated.cached, attachment });
     }
     return {
-      success: true, result, cached: generated.cached,
+      success: true, result, cached: generated.cached, diagnostics: { requestId, provider: modelEngine, timeoutMs, elapsedMs: Date.now() - startedAt },
       attachment: attachment && {
         status: attachment.status,
         message: attachment.status === 'conflict' ? attachment.message : undefined,
@@ -1502,10 +1509,11 @@ server.post('/api/skills/execute', async (req, reply) => {
     };
   } catch (err: any) {
     reply.raw.off('close',cancel);
+    const failure = generationFailure(err, modelEngine, Date.now() - startedAt);
     AgentManager.updatePresence(agentId, {
       status: 'error',
       activeNodeId: null,
-      activityMessage: `Error: ${err.message}`,
+      activityMessage: failure.message,
     });
 
     broadcastAGUI(
@@ -1517,7 +1525,7 @@ server.post('/api/skills/execute', async (req, reply) => {
     );
 
     reply.status(err.statusCode || 500);
-    return { success: false, error: err.message };
+    return { success: false, error: failure.message, diagnostics: { ...failure, requestId, timeoutMs } };
   }
 });
 

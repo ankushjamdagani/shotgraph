@@ -6,6 +6,9 @@ afterEach(() => vi.unstubAllEnvs());
 describe('generation policy', () => {
   it('supports task and provider budgets while rejecting invalid limits', () => {
     expect(generationBudget('story', 'codex-cli')).toBe(180000);
+    expect(generationBudget('script', 'antigravity-cli')).toBe(300000);
+    vi.stubEnv('STUDIO_SCRIPT_ANTIGRAVITY_CLI_TIMEOUT_MS', '420000');
+    expect(generationBudget('script', 'antigravity-cli')).toBe(420000);
     expect(generationBudget('motion', 'codex-cli')).toBe(600000);
     vi.stubEnv('STUDIO_MOTION_TIMEOUT_MS', '800000');
     expect(generationBudget('motion', 'codex-cli')).toBe(800000);

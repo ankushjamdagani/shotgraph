@@ -3,6 +3,7 @@ import { skillTasteAnalyzer } from './taste/skillTasteAnalyzer.js';
 import { skillTasteMixer } from './taste/skillTasteMixer.js';
 import { skillHookGenerator } from './ideation/skillHookGenerator.js';
 import { skillBeatScriptwriter } from './script/skillBeatScriptwriter.js';
+import { skillStoryArc } from './story/skillStoryArc.js';
 import { skillPromptSynthesizer } from './prompt/skillPromptSynthesizer.js';
 import { skillAssetGenerator } from './asset/skillAssetGenerator.js';
 import { skillFCPXMLBuilder } from './export/skillFCPXMLBuilder.js';
@@ -12,6 +13,7 @@ export function initializeSkills() {
   SkillRegistry.register(skillTasteMixer);
   SkillRegistry.register(skillHookGenerator);
   SkillRegistry.register(skillBeatScriptwriter);
+  SkillRegistry.register(skillStoryArc);
   SkillRegistry.register(skillPromptSynthesizer);
   SkillRegistry.register(skillAssetGenerator);
   SkillRegistry.register(skillFCPXMLBuilder);

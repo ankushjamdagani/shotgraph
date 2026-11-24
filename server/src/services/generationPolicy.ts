@@ -1,11 +1,15 @@
 import { ZodError } from 'zod';
 import { ProcessTimeoutError } from '../runners/base.js';
 
-export function generationBudget(task: 'story' | 'motion', provider: string) {
+export type GenerationTask = 'story' | 'script' | 'motion';
+export function skillGenerationTask(skillId: string): GenerationTask {
+  return skillId === 'skill-beat-scriptwriter' ? 'script' : 'story';
+}
+export function generationBudget(task: GenerationTask, provider: string) {
   const prefix = `STUDIO_${task.toUpperCase()}`;
   const raw = process.env[`${prefix}_${provider.toUpperCase().replace(/[^A-Z0-9]/g, '_')}_TIMEOUT_MS`] ?? process.env[`${prefix}_TIMEOUT_MS`];
   const value = Number(raw);
-  return Number.isFinite(value) && value >= 1000 && value <= 1800000 ? value : task === 'story' ? 180000 : 600000;
+  return Number.isFinite(value) && value >= 1000 && value <= 1800000 ? value : task === 'motion' ? 600000 : task === 'script' ? 300000 : 180000;
 }
 export function generationFailure(error: unknown, provider: string, elapsedMs: number) {
   const code = error instanceof Error && (error as any).code === 'SOURCE_INVALID' ? 'SOURCE_INVALID' : error instanceof Error && ((error as any).statusCode === 409 || /plan or source changed during generation/i.test(error.message)) ? 'ATTACHMENT_CONFLICT' : error instanceof ProcessTimeoutError ? 'TIMEOUT' : error instanceof ZodError ? 'SCHEMA_REJECTED'

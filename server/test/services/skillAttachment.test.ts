@@ -15,6 +15,14 @@ describe('generation result attachment', () => {
   afterEach(async () => { vi.restoreAllMocks(); await fs.rm(root, { recursive: true, force: true }); });
   const output = { fullSpokenScript: 'Happy birthday.', beats: [] };
 
+  it('attaches a Story synopsis without replacing its selected premise', async () => {
+    const premise = original.nodes.node_story_01.prompt;
+    expect(await attachSkillResult(original, 'node_story_01', { synopsis: 'The kid and dog reunite beneath the neon sky.' })).toMatchObject({ status: 'attached' });
+    const node = (await ProjectService.loadProject(root)).nodes.node_story_01;
+    expect(node.prompt).toBe(premise);
+    expect(node.artifacts.textContent).toBe('The kid and dog reunite beneath the neon sky.');
+  });
+
   it('preserves unrelated edits and target presentation edits made during generation', async () => {
     const latest = await ProjectService.loadProject(root);
     latest.nodes.node_idea_01.position = { x: 456, y: 789 };

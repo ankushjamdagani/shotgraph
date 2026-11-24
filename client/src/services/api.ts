@@ -11,7 +11,7 @@ export function sessionToken(): Promise<string> {
 }
 export type ApiRequestInit = RequestInit & { errorToast?: boolean };
 export class ApiError extends Error {
-    constructor(message: string, readonly status: number) { super(message); }
+    constructor(message: string, readonly status: number, readonly diagnostics?: unknown) { super(message); }
 }
 
 /** Long-running jobs stay outside the authoring write queue. */
@@ -58,7 +58,7 @@ export async function apiFetch(input: string, init: ApiRequestInit = {}): Promis
                 ? await response.clone().json().catch(() => null) : null;
             if (!response.ok || data?.success === false) {
                 const message = data?.error || `Request failed (${response.status})`;
-                throw new ApiError(message, response.status);
+                throw new ApiError(message, response.status, data?.diagnostics);
             }
             const project = data?.project || (data?.id && data?.nodes ? data : null);
             if (project) {

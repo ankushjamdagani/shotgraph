@@ -1,3 +1,5 @@
+import { useSkillGeneration } from '../../../services/useSkillGeneration';
+import { GenerationFeedback } from '../../ui/generation-feedback';
 import { SCRIPT_TEXT_FORMAT, scriptVisualAction } from '../../../../../server/src/domain/scriptText';
 import { useProjectEditor } from '../../../services/projectEditing';
 import { useHudDraft } from '../graph/HudDraftContext';
@@ -65,7 +67,8 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
   const [showDirection, setShowDirection] = useState(false);
   const [direction, setDirection] = useState(node.direction ?? {});
 
-  const [generating, setGenerating] = useState(false);
+  const generation = useSkillGeneration(modelEngine, 'script');
+  const generating = generation.running;
   const [generationError, setGenerationError] = useState('');
 
   const generateScript = async () => {
@@ -75,9 +78,9 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
       project.nodes[node.parentId ?? ''] ??
       (incomingEdge ? project.nodes[incomingEdge.sourceNodeId] : undefined);
     const context =
-      parentNode?.artifacts?.textContent ??
-      parentNode?.prompt ??
-      actionText ??
+      parentNode?.artifacts?.textContent ||
+      parentNode?.prompt ||
+      actionText ||
       '';
 
     if (!context.trim()) {
@@ -86,40 +89,18 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
       return;
     }
 
-    setGenerating(true);
+    if (editor && !await editor.save(async () => {})) return;
     setGenerationError('');
-    try {
-      const response = await apiFetch('/api/skills/execute', {
-        errorToast: false,
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          skillId: 'skill-beat-scriptwriter',
-          projectId: project.id,
-          targetNodeId: node.id,
-          modelEngine,
-          modelName: modelName.trim() || undefined,
-          input: {
-            selectedHook: context.slice(0, 4000),
-            topicOrProduct: project.name,
-            targetDurationSec: project.targetDurationSec || 30,
-          },
-        }),
-      });
-      const result = await response.json();
-      if (!response.ok || typeof result.result?.fullSpokenScript !== 'string') {
-        throw new Error(result.error || 'The engine did not return a script.');
-      }
+    const result = await generation.run<{ result: { fullSpokenScript: string; beats: Parameters<typeof scriptVisualAction>[0] }; project?: FilmProject; cached?: boolean }>({
+      skillId: 'skill-beat-scriptwriter', projectId: project.id, targetNodeId: node.id,
+      modelEngine, modelName: modelName.trim() || undefined,
+      input: { selectedHook: context.slice(0, 4000), topicOrProduct: project.name, targetDurationSec: node.plannedDurationSec ?? project.targetDurationSec ?? 30 },
+    });
+    if (result?.result) {
+      if (result.project) onUpdateProject(result.project);
       setDialogueText(result.result.fullSpokenScript);
       setActionText(scriptVisualAction(result.result.beats));
-      if (result.cached) toast.success('Reused saved script draft');
-      else toast.success('Script drafted by AI engine');
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'Script generation failed.';
-      setGenerationError(message);
-      toast.error(message);
-    } finally {
-      setGenerating(false);
+      toast.success(result.cached ? 'Reused saved script draft' : 'Script drafted by AI engine');
     }
   };
 
@@ -325,6 +306,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
         </button>
       </div>
 
+      <GenerationFeedback {...generation} onStop={generation.stop} />
       {/* Model Engine Selector & AI Scriptwriter */}
       <div className="rounded-xl border border-white/10 bg-zinc-900/60 p-2.5 space-y-2">
         <div className="flex items-center justify-between">
@@ -336,7 +318,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
             className="flex items-center gap-1 text-[9px] font-mono text-emerald-400 hover:text-emerald-300 transition disabled:opacity-50"
           >
             {generating ? <Loader2 className="size-2.5 animate-spin" /> : <Sparkles className="size-2.5" />}
-            <span>{generating ? 'Drafting…' : 'Draft with AI'}</span>
+            <span>{generating ? 'Drafting…' : generation.error ? 'Retry script' : 'Draft with AI'}</span>
           </button>
         </div>
         <div className="grid grid-cols-2 gap-1.5">
@@ -378,6 +360,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
         </div>
         <textarea
           rows={2}
+          disabled={generating}
           value={dialogueText}
           onChange={(e) => setDialogueText(e.target.value)}
           placeholder="e.g. 'Style isn't what is added. It's what cannot be stripped away.'"
@@ -392,6 +375,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
         </div>
         <textarea
           rows={2}
+          disabled={generating}
           value={actionText}
           onChange={(e) => setActionText(e.target.value)}
           placeholder="e.g. Anya walks across concrete atrium in morning light..."

@@ -32,6 +32,7 @@ export async function attachSkillResult(original: FilmProject, targetId: string,
       return { status: 'conflict' as const, message: 'Generation finished, but its inputs or destination changed. Your edits were preserved. Review the result and regenerate before applying it.' };
     }
     const node = latest.nodes[targetId];
+    if (typeof result.synopsis === 'string' && node.stage === 'story') node.artifacts.textContent = result.synopsis;
     if (result.fullSpokenScript) {
       if (node.stage === 'script') {
         node.prompt = result.fullSpokenScript;
