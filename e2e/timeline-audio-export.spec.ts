@@ -26,3 +26,89 @@ test('MP4 audio stays unfaded at zero and preserves explicitly configured fades'
  const faded=await render();expect(faded(.02,.12)).toBeLessThan(faded(.45,.55)*.5);expect(faded(.88,.98)).toBeLessThan(faded(.45,.55)*.5);
 });
 
+test('generated voice take node exports cleanly with and without fades', async ({ request, project, scratch }) => {
+  test.setTimeout(90000);
+  const { createServer } = await import('node:http');
+  const samples24k = Math.floor(24000 * 1.0);
+  const pcm = Buffer.alloc(samples24k * 2);
+  for (let i = 0; i < samples24k; i++) {
+    pcm.writeInt16LE(Math.round(Math.sin((2 * Math.PI * 440 * i) / 24000) * 14000), i * 2);
+  }
+  const mockGemini = createServer((_req, res) => {
+    res.setHeader('Content-Type', 'application/json');
+    res.end(
+      JSON.stringify({
+        candidates: [{ finishReason: 'STOP', content: { parts: [{ inlineData: { mimeType: 'audio/L16;codec=pcm;rate=24000', data: pcm.toString('base64') } }] } }],
+      }),
+    );
+  });
+  await new Promise<void>((resolve) => mockGemini.listen(3199, '127.0.0.1', resolve));
+
+  try {
+    const base = '/api/projects/' + project.id;
+    const cutId = project.activeWorkingCutId;
+    const state = async () => (await request.get(base)).json();
+    const saveCut = async (document: any) => {
+      const r = await request.patch(base + '/timelines/' + cutId, { data: { revision: (await state()).revision, document } });
+      expect(r.ok(), await r.text()).toBeTruthy();
+    };
+    await saveCut(emptyTimeline('video', 10, 16, 16));
+
+    const createdVoice = await request.post(base + '/voice-nodes', {
+      data: { revision: (await state()).revision, manualText: 'Voice take fixture line.' },
+    });
+    expect(createdVoice.ok(), await createdVoice.text()).toBeTruthy();
+    const voiceId = (await createdVoice.json()).node.id;
+
+    const gen = await request.post(base + `/voice-nodes/${voiceId}/generations`, {
+      data: { revision: (await state()).revision, requestId: 'e2e-take-fixture', mode: 'full' },
+    });
+    expect(gen.ok(), await gen.text()).toBeTruthy();
+    const jobId = (await gen.json()).job.id;
+
+    await expect
+      .poll(async () => (await (await request.get(base + `/voice-nodes/${voiceId}/generations/${jobId}`)).json()).job.status, { timeout: 15000 })
+      .toBe('complete');
+
+    const placed = await request.post(base + `/timelines/${cutId}/place-source`, {
+      data: { revision: (await state()).revision, sourceId: voiceId, kind: 'layer' },
+    });
+    expect(placed.ok(), await placed.text()).toBeTruthy();
+
+    const renderRms = async () => {
+      const r = await request.post(base + '/timelines/' + cutId + '/export', { data: { revision: (await state()).revision } });
+      expect(r.ok(), await r.text()).toBeTruthy();
+      await expect.poll(async () => (await (await request.get(base + '/timelines/' + cutId + '/status')).json()).job?.status, { timeout: 60000 }).not.toBe('running');
+      const status = await (await request.get(base + '/timelines/' + cutId + '/status')).json();
+      expect(status.job.status, JSON.stringify(status.job)).toBe('complete');
+      const output = path.join(scratch, (await state()).nodes[cutId].artifacts.mediaUrl);
+      const samples = execFileSync('ffmpeg', ['-v', 'error', '-i', output, '-vn', '-ac', '1', '-ar', '48000', '-f', 'f32le', 'pipe:1']);
+      return (start: number, end: number) => {
+        let sum = 0;
+        let count = 0;
+        for (let i = Math.round(start * 48000); i < Math.round(end * 48000); i++) {
+          sum += samples.readFloatLE(i * 4) ** 2;
+          count++;
+        }
+        return Math.sqrt(sum / count);
+      };
+    };
+
+    const flat = await renderRms();
+    const mid = flat(0.45, 0.55);
+    expect(mid).toBeGreaterThan(0.04);
+    expect(flat(0.02, 0.12) / mid).toBeGreaterThan(0.9);
+    expect(flat(0.88, 0.98) / mid).toBeGreaterThan(0.9);
+
+    const doc = (await state()).timelines[cutId];
+    doc.layers[0].fadeInFrames = 3;
+    doc.layers[0].fadeOutFrames = 3;
+    await saveCut(doc);
+    const faded = await renderRms();
+    expect(faded(0.02, 0.12)).toBeLessThan(faded(0.45, 0.55) * 0.5);
+    expect(faded(0.88, 0.98)).toBeLessThan(faded(0.45, 0.55) * 0.5);
+  } finally {
+    await new Promise<void>((resolve) => mockGemini.close(() => resolve()));
+  }
+});
+
