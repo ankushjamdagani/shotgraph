@@ -18,6 +18,8 @@ export function videoDeliveryIssue(project: SummaryProject) {
   const doc = project.timelines[project.activeWorkingCutId ?? ''];
   if (!doc || doc.kind !== 'video') return { code: 'NO_VIDEO', message: 'Create a Video editor and add your Shots or rendered media before exporting.' };
   if (!doc.sequence.length) return { code: 'NO_PLACEMENTS', message: 'Add Shots or rendered media to the Video timeline before exporting.' };
-  if (doc.sequence.some(clip => !clip.sourceId)) return { code: 'NO_SELECTED_TAKE', message: 'Choose a Take for each Shot placement in the Video timeline before exporting.' };
-  if (doc.sequence.some(clip => !project.nodes[clip.sourceId!]?.artifacts.mediaUrl)) return { code: 'NO_MEDIA', message: 'Generate, render, or import video for every selected Take before exporting.' };
+  const unassigned = doc.sequence.filter(clip => !clip.sourceId);
+  if (unassigned.length) return { code: 'NO_SELECTED_TAKE', message: `Choose a Take for ${unassigned.map(clip => project.nodes[clip.shotId ?? '']?.title ?? 'an unassigned placement').join(', ')} in the Video timeline before exporting.` };
+  const missingMedia = doc.sequence.filter(clip => !project.nodes[clip.sourceId!]?.artifacts.mediaUrl);
+  if (missingMedia.length) return { code: 'NO_MEDIA', message: `Generate, render, or import video for ${missingMedia.map(clip => project.nodes[clip.sourceId!]?.title ?? project.nodes[clip.shotId ?? '']?.title ?? 'the missing source').join(', ')} before exporting.` };
 }

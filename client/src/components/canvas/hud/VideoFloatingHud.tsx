@@ -89,12 +89,12 @@ export const VideoFloatingHud: React.FC<VideoFloatingHudProps> = ({
   };
 
   return (
-    <div className="w-[440px] rounded-2xl bg-zinc-950/95 backdrop-blur-xl border border-amber-500/30 shadow-[0_16px_48px_rgba(0,0,0,0.8),0_0_24px_rgba(245,158,11,0.15)] text-text-primary space-y-3 p-4 z-40 select-none animate-in fade-in zoom-in-95 duration-150">
+    <div className="w-[440px] rounded-2xl bg-card border border-subtle shadow-xl text-text-primary space-y-3 p-4 z-40 select-none animate-in fade-in zoom-in-95 duration-150">
       {/* HEADER */}
-      <div className="flex items-center justify-between border-b border-white/[0.08] pb-2.5">
+      <div className="flex items-center justify-between border-b border-subtle pb-2.5">
         <div className="flex items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-400/15 px-2.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider text-amber-300">
-            <Star className="size-3 fill-current text-amber-400" />
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-subtle bg-app px-2.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider text-text-primary">
+            <Star className="size-3 fill-current text-text-muted" />
             <span>MASTER VIDEO CUT</span>
           </span>
           <span className="text-[10px] font-mono text-zinc-400">
@@ -109,7 +109,7 @@ export const VideoFloatingHud: React.FC<VideoFloatingHudProps> = ({
           <button
             onClick={onClose}
             aria-label="Close inspector"
-            className="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition"
+            className="p-1 rounded-lg text-text-muted hover:text-text-primary hover:bg-app transition"
           >
             <X className="size-4" />
           </button>
@@ -117,14 +117,14 @@ export const VideoFloatingHud: React.FC<VideoFloatingHudProps> = ({
       </div>
 
       {/* TABS */}
-      <div className="flex rounded-xl bg-black/60 p-1 border border-white/5 font-mono text-[10px]">
+      <div className="flex rounded-xl bg-app p-1 border border-subtle font-mono text-[10px]">
         <button
           onClick={() => setTab('timeline')}
           className={cn(
             'flex-1 py-1.5 rounded-lg flex items-center justify-center gap-1.5 transition font-semibold',
             tab === 'timeline'
-              ? 'bg-amber-400/20 text-amber-300 border border-amber-400/30 font-bold'
-              : 'text-zinc-400 hover:text-white',
+              ? 'bg-card text-text-primary border border-subtle font-bold'
+              : 'text-text-muted hover:text-text-primary',
           )}
         >
           <Film className="size-3" />
@@ -136,8 +136,8 @@ export const VideoFloatingHud: React.FC<VideoFloatingHudProps> = ({
           className={cn(
             'flex-1 py-1.5 rounded-lg flex items-center justify-center gap-1.5 transition font-semibold',
             tab === 'pacing'
-              ? 'bg-amber-400/20 text-amber-300 border border-amber-400/30 font-bold'
-              : 'text-zinc-400 hover:text-white',
+              ? 'bg-card text-text-primary border border-subtle font-bold'
+              : 'text-text-muted hover:text-text-primary',
           )}
         >
           <Scissors className="size-3" />
@@ -149,8 +149,8 @@ export const VideoFloatingHud: React.FC<VideoFloatingHudProps> = ({
           className={cn(
             'flex-1 py-1.5 rounded-lg flex items-center justify-center gap-1.5 transition font-semibold',
             tab === 'delivery'
-              ? 'bg-amber-400/20 text-amber-300 border border-amber-400/30 font-bold'
-              : 'text-zinc-400 hover:text-white',
+              ? 'bg-card text-text-primary border border-subtle font-bold'
+              : 'text-text-muted hover:text-text-primary',
           )}
         >
           <Download className="size-3" />
@@ -227,7 +227,7 @@ export const VideoFloatingHud: React.FC<VideoFloatingHudProps> = ({
       </div>}
 
       {/* FOOTER */}
-      <div className="border-t border-white/[0.08] pt-2 flex items-center justify-between text-[10px] font-mono text-zinc-500">
+      <div className="border-t border-subtle pt-2 flex items-center justify-between text-[10px] font-mono text-zinc-500">
         <span>Stage 10 of 10 · Master Sequence Assembly</span>
         <span className="text-amber-400 font-bold">{summary?.missingCount ? `${summary.missingCount} placements need media` : summary?.rows.length ? 'Sources attached; verify delivery' : 'No placements'}</span>
       </div>

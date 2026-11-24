@@ -8,6 +8,9 @@ it('reports actual placements and separates missing Video, placements, Takes and
   expect(videoDeliveryIssue(project)?.code).toBe('NO_PLACEMENTS');
   project.timelines.video.sequence.push({ id: 'clip', frames: 50, sourceStartSec: 0, volume: 1 });
   expect(videoDeliveryIssue(project)?.code).toBe('NO_SELECTED_TAKE');
+  project.nodes.shot = { id: 'shot', stage: 'shot', title: 'Birthday close-up', parentId: 'scene', artifacts: {} };
+  project.timelines.video.sequence[0].shotId = 'shot';
+  expect(videoDeliveryIssue(project)?.message).toContain('Birthday close-up');
   project.nodes.take = { id: 'take', stage: 'footage', title: 'Birthday', artifacts: {}, parentId: null };
   project.timelines.video.sequence[0].sourceId = 'take';
   expect(videoDeliveryIssue(project)?.code).toBe('NO_MEDIA');
