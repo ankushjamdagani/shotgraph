@@ -47,3 +47,11 @@ export const EmptyTakeDark: Story = { args: { data: takeData }, globals: { theme
 export const TakeMeasuredFormat: Story = { args: { data: { ...takeData, node: {
   ...takeData.node, artifacts: { mediaUrl: 'example.mp4', metadata: { video: { mediaUrl: 'example.mp4', codec: 'h264', width: 320, height: 240, fps: 25, durationSec: 1.2 } } },
 } } } };
+
+const motionData = {
+  ...meta.args.data,
+  node: { ...meta.args.data.node, stage: 'motion_take' as const, type: 'source.motion', title: 'Motion Take', prompt: '', artifacts: { metadata: { motion: { runtime: 'web', entry: 'index.html', durationSec: 5, fps: 30, width: 720, height: 1280 } } } },
+};
+export const MotionWithoutSource: Story = { args: { data: motionData }, globals: { theme: 'light' } };
+export const MotionWithoutSourceDark: Story = { args: { data: motionData }, globals: { theme: 'dark' } };
+export const MotionRemotionSource: Story = { args: { data: { ...motionData, node: { ...motionData.node, artifacts: { metadata: { motion: { runtime: 'remotion', entry: 'Scene.tsx', exportName: 'Scene', durationSec: 2, fps: 24, width: 1280, height: 720 }, motionSourceRoot: 'compositions/motion/example' } } } } } };

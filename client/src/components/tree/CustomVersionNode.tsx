@@ -1,3 +1,4 @@
+import { motionTakeInfo } from '../../../../server/src/domain/motionTakeInfo';
 import { takeMediaInfo } from '../../../../server/src/domain/mediaInfo';
 import { effectiveShotAspectRatio } from '../../../../server/src/domain/aspectRatio';
 import React, { useState, useMemo, useRef, useEffect } from "react";
@@ -317,11 +318,9 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
 
     // 2. Motion Take: Remotion TSX Procedural Easing Viewport (Emerald #10b981)
     if (node.stage === "motion_take" || node.type === "source.motion") {
-      const duration =
-        node.artifacts?.metadata?.durationSec ||
-        (node.artifacts?.metadata as any)?.motion?.durationSec ||
-        node.plannedDurationSec ||
-        3.0;
+      const composition = motionTakeInfo(node.artifacts.metadata);
+      const rendered = takeMediaInfo(node.artifacts);
+      const duration = composition.durationSec ?? 3;
       const progress0to1 = Math.min(1, motionElapsedSec / (duration || 1));
       const springValue = isMotionPlaying
         ? Math.sin(progress0to1 * Math.PI * 4) * Math.exp(-progress0to1 * 3)
@@ -354,10 +353,10 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
                         : "bg-emerald-500",
                     )}
                   />
-                  <span>REMOTION TSX</span>
+                  <span>{composition.runtimeLabel}</span>
                 </span>
                 <span className="rounded bg-black/80 backdrop-blur-md px-1.5 py-0.5 border border-white/10 text-zinc-300">
-                  {duration.toFixed(1)}s · 60 FPS
+                  {composition.settingsLabel}
                 </span>
               </div>
 
@@ -371,11 +370,10 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
                 >
                   <div className="flex items-center gap-1.5 font-mono text-[8.5px] text-emerald-300">
                     <Sparkles className="size-2.5 text-emerald-400 animate-spin" />
-                    <span className="font-bold">spring()</span>
-                    <span className="text-zinc-500">{`{ damping: 12, mass: 0.5 }`}</span>
+                    <span className="font-bold">Placeholder preview</span>
                   </div>
                   <div className="text-[10px] font-extrabold text-white tracking-wide truncate max-w-[200px] mt-0.5">
-                    {node.prompt || "Kinetic Title Easing Take"}
+                    Open Motion editor to preview source
                   </div>
                 </div>
               </div>
@@ -383,10 +381,10 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
               {/* Viewport Footer Telemetry */}
               <div className="flex items-center justify-between z-10 text-[8px] font-mono text-zinc-400">
                 <span className="bg-black/80 px-1.5 py-0.5 rounded border border-white/10">
-                  PHYSICS: BOUNCY
+                  {composition.sourceLabel}
                 </span>
                 <span className="bg-black/80 px-1.5 py-0.5 rounded border border-emerald-500/30 text-emerald-300 font-bold">
-                  REACT CANVAS
+                  {composition.dimensionsLabel}
                 </span>
               </div>
             </div>
@@ -411,11 +409,14 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
 
               <div className="flex items-center justify-between font-mono text-[8px] text-zinc-500">
                 <span>00:00.0</span>
-                <span className="text-emerald-400/80 font-bold">SPRING HARMONIC</span>
-                <span>00:0{duration.toFixed(1)}</span>
+                <span className="text-emerald-400/80 font-bold">Placeholder animation</span>
+                <span>{composition.durationSec ? `${composition.durationSec}s configured` : 'Duration unknown'}</span>
               </div>
             </div>
           </div>
+          <p className="text-[10px] text-text-muted">
+            {rendered.hasSource ? `${node.isStale ? 'Previous render' : 'Rendered file'}: ${rendered.formatLabel} · ${rendered.fpsLabel} · ${rendered.durationLabel}` : 'Not rendered'}
+          </p>
         </div>
       );
     }
@@ -1825,7 +1826,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
     ...(node.stage === "motion_take" || node.type === "source.motion"
       ? [
           {
-            label: isMotionPlaying ? "Pause Motion" : "Play Motion",
+            label: isMotionPlaying ? "Pause placeholder" : "Play placeholder",
             icon: isMotionPlaying ? Pause : Play,
             run: () => setIsMotionPlaying((prev) => !prev),
           },

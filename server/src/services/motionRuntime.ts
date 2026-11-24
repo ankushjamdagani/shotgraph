@@ -188,7 +188,8 @@ export async function renderMotion(project: FilmProject, nodeId: string, job: Mo
     if (planningSignature(fresh, nodeId) !== plan) throw new Error('The Shot plan changed while rendering. Existing output was preserved; review the composition against the new plan.');
     if (latestSignature !== ready.signature) throw new Error('The Motion source changed while rendering. Existing output was preserved; render again.');
     if (!attach) return output;
-    node.artifacts = { ...node.artifacts, mediaUrl: path.relative(fresh.projectRoot, output).split(path.sep).join('/'), metadata: { ...node.artifacts.metadata, durationSec: media.duration, renderSourceSignature: ready.signature, renderSource: config } };
+    const mediaUrl = path.relative(fresh.projectRoot, output).split(path.sep).join('/');
+    node.artifacts = { ...node.artifacts, mediaUrl, metadata: { ...node.artifacts.metadata, video: media.video ? { ...media.video, mediaUrl } : undefined, durationSec: media.duration, renderSourceSignature: ready.signature, renderSource: config } };
     node.isStale = false; delete node.staleReason; node.metadata.status = 'ready';
     syncAssemblyUsage(fresh); await ProjectService.saveProject(fresh, undefined, { historyLabel: 'Rendered Motion composition' }); job.message = 'Rendered output is ready on this node.'; return output;
   } catch (error) { await fs.rm(output, { force: true }); throw error; }
