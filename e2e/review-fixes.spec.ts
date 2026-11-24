@@ -70,6 +70,11 @@ test('Video and Motion exports survive saving and reloading with declared ports'
 test('Previs creates a Video Take owned by its Shot', async ({ page, request, project }) => {
   const previs = (await add(request, project.id, 'previs', 'node_shot_01', 'Review Previs')).node;
   await page.goto('/?projectId=' + project.id);
+  const card = page.locator(`.react-flow__node[data-id="${previs.id}"]`);
+  await expect(card).toBeVisible();
+  await expect(page.getByText('Studio Exception Caught', { exact: true })).toHaveCount(0);
+  await page.reload();
+  await expect(card).toBeVisible();
   const hud = await inspect(page, previs.title, previs.id);
   const created = page.waitForResponse(r => r.url().endsWith(`/api/projects/${project.id}/nodes`) && r.request().method() === 'POST');
   await hud.getByRole('button', { name: '+ Video Take', exact: true }).click();

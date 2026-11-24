@@ -1561,10 +1561,6 @@ function SpatialDirectorCanvasInner({
       const position = node.position || { x: defaultX, y: defaultY };
       const isNodeActiveLineage =
         activeLineageSet.size === 0 || activeLineageSet.has(node.id);
-      const isPrevis =
-        node.type === "previs.threejs" ||
-        node.stage === ("previs" as any) ||
-        node.id.includes("previs");
 
       flowNodes.push({
         id: node.id,
@@ -1576,231 +1572,155 @@ function SpatialDirectorCanvasInner({
             ? "graph-search-match"
             : "graph-search-muted"
           : undefined,
-        data: isPrevis
-          ? {
-              id: node.id,
-              title: node.title,
-              durationSec: node.plannedDurationSec ?? 3,
-              modelEngine: node.modelEngine,
-              modelName: node.modelName,
-              onChangeEngine: (modelEngine: VersionNode["modelEngine"]) =>
-                configureNode(node.id, { modelEngine, modelName: "" }),
-              onGenerateLayout: async () => {
-                const result = await apiJson<{ layout: unknown }>(
-                  `/api/projects/${project.id}/nodes/${node.id}/previs-layout`,
-                  { method: "POST" },
-                );
-                return result.layout;
+        data: {
+          node,
+          onChangeEngine: ["ideation", "script", "previs"].includes(node.stage)
+            ? (modelEngine: VersionNode["modelEngine"]) =>
+                configureNode(node.id, { modelEngine, modelName: "" })
+            : undefined,
+          onChangeWorkflow: ["shot", "assets"].includes(node.stage)
+            ? (comfyWorkflowId: string) =>
+                configureNode(node.id, { comfyWorkflowId })
+            : undefined,
+          projectId: project.id,
+          onChooseDirection: async (selected: string) => {
+            const current = projectRef.current;
+            const result = await apiJson<{ project: FilmProject }>(
+              `/api/projects/${current.id}/direction/${node.id}`,
+              {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  revision:
+                    projectRevision(current.id) || current.revision || 0,
+                  selected,
+                  notes: current.nodes[node.id]?.direction?.notes ?? "",
+                }),
               },
-              sceneCode: (() => {
+            );
+            projectRef.current = result.project;
+            onUpdateProject(result.project);
+          },
+          isActiveCut,
+          isSelected:
+            selectedNodeId === node.id ||
+            edgeInfo?.sourceId === node.id ||
+            edgeInfo?.targetId === node.id,
+          isHudOpen: activeHudId === node.id,
+          isDimmed: focusedScene
+            ? node.sceneId !== focusedScene
+            : !isNodeActiveLineage,
+          sceneCode: node.sceneId
+            ? (() => {
                 const scene = project.scenes.find(
                   (item) => item.id === node.sceneId,
                 );
                 if (!scene) return undefined;
+                const branch =
+                  project.nodes[scene.scriptId ?? ""]?.title ?? "Scene";
+                const code = branch
+                  .split(/\s+/)
+                  .filter(Boolean)
+                  .slice(0, 3)
+                  .map((word) => word[0].toUpperCase())
+                  .join("");
                 const index = project.scenes
                   .filter((item) => item.scriptId === scene.scriptId)
                   .findIndex((item) => item.id === scene.id);
-                return (
-                  (project.nodes[scene.scriptId ?? ""]?.title
-                    .split(/\s+/)
-                    .slice(0, 3)
-                    .map((word) => word[0])
-                    .join("")
-                    .toUpperCase() || "SC") +
-                  " · " +
-                  String(index + 1).padStart(2, "0")
-                );
-              })(),
-              onEdit: () => handleToggleHud(node.id),
-              onBranch: () => void startNodeVariant(node.id),
-              onDelete: () => void reviewDeletion([node.id]).catch(() => {}),
-              colorTag: node.colorTag,
-              onColorTag: (color: VersionNode["colorTag"]) =>
-                void handleColorTagNode(node.id, color),
-              onVersion: activateVariant,
-              versions: versionsOf(node.id),
-              hasVariants: familyOf(node.id).length > 1,
-              variantStatus:
-                familyOf(node.id).length > 1
-                  ? (node.variantLabel ??
-                      variantLabel(
-                        familyOf(node.id).findIndex((n) => n.id === node.id),
-                      )) + (familyActive(node.id) ? " · Active" : "")
-                  : undefined,
-              initialMoveType: node.shotContextOverrides?.cameraMovement
-                ?.toLowerCase()
-                .includes("orbit")
-                ? "orbit"
-                : node.shotContextOverrides?.cameraMovement
-                      ?.toLowerCase()
-                      .includes("crane")
-                  ? "crane"
-                  : "push_in",
-              isSelected: selectedNodeId === node.id,
-              onSelect: onSelectNode,
-              onAnimaticRendered: (nodeId: string, videoUrl: string) => {
-                const updatedNodes = {
-                  ...project.nodes,
-                  [nodeId]: {
-                    ...project.nodes[nodeId],
-                    artifacts: {
-                      ...project.nodes[nodeId]?.artifacts,
-                      mediaUrl: videoUrl,
-                    },
-                  },
-                };
-                onUpdateProject({ ...project, nodes: updatedNodes });
-              },
-            }
-          : {
-              node,
-              onChangeEngine: ["ideation", "script"].includes(node.stage)
-                ? (modelEngine: VersionNode["modelEngine"]) =>
-                    configureNode(node.id, { modelEngine, modelName: "" })
-                : undefined,
-              onChangeWorkflow: ["shot", "assets"].includes(node.stage)
-                ? (comfyWorkflowId: string) =>
-                    configureNode(node.id, { comfyWorkflowId })
-                : undefined,
-              projectId: project.id,
-              onChooseDirection: async (selected: string) => {
-                const current = projectRef.current;
-                const result = await apiJson<{ project: FilmProject }>(
-                  `/api/projects/${current.id}/direction/${node.id}`,
-                  {
-                    method: "PATCH",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
-                      revision:
-                        projectRevision(current.id) || current.revision || 0,
-                      selected,
-                      notes: current.nodes[node.id]?.direction?.notes ?? "",
-                    }),
-                  },
-                );
-                projectRef.current = result.project;
-                onUpdateProject(result.project);
-              },
-              isActiveCut,
-              isSelected:
-                selectedNodeId === node.id ||
-                edgeInfo?.sourceId === node.id ||
-                edgeInfo?.targetId === node.id,
-              isHudOpen: activeHudId === node.id,
-              isDimmed: focusedScene
-                ? node.sceneId !== focusedScene
-                : !isNodeActiveLineage,
-              sceneCode: node.sceneId
-                ? (() => {
-                    const scene = project.scenes.find(
-                      (item) => item.id === node.sceneId,
-                    );
-                    if (!scene) return undefined;
-                    const branch =
-                      project.nodes[scene.scriptId ?? ""]?.title ?? "Scene";
-                    const code = branch
-                      .split(/\s+/)
-                      .filter(Boolean)
-                      .slice(0, 3)
-                      .map((word) => word[0].toUpperCase())
-                      .join("");
-                    const index = project.scenes
-                      .filter((item) => item.scriptId === scene.scriptId)
-                      .findIndex((item) => item.id === scene.id);
-                    return code + " · " + String(index + 1).padStart(2, "0");
-                  })()
-                : undefined,
-              versions: node.stage === "ideation" ? [] : versionsOf(node.id),
-              hasVariants:
-                node.stage !== "ideation" && familyOf(node.id).length > 1,
-              variantStatus:
-                node.stage !== "ideation" && familyOf(node.id).length > 1
-                  ? (node.variantLabel ??
-                      variantLabel(
-                        familyOf(node.id).findIndex((n) => n.id === node.id),
-                      )) + (familyActive(node.id) ? " · Active" : "")
-                  : undefined,
-              onSelectVersion: activateVariant,
-              onSelect: onSelectNode,
-              onToggleHud: handleToggleHud,
-              onBranch: (id: string) => void startNodeVariant(id),
-              onDelete: (id: string) =>
-                void reviewDeletion([id]).catch(() => {}),
-              onRename: handleRenameNode,
-              onColorTag: handleColorTagNode,
-              fps: project.fps,
-              onFocusShot: jumpToNode,
-              onOpenDaVinciExport,
-              shotRows:
-                node.stage === "scene"
-                  ? (
-                      activeScenePlacement.get(node.sceneId ?? "")?.shots ?? []
-                    ).map((shot) => ({
-                      id: shot.shotId,
-                      placementId: shot.placementId,
-                      title: project.nodes[shot.shotId]?.title ?? "Shot",
-                      duration: shot.durationSec,
-                      covered: Boolean(shot.videoTakeId),
-                      outdated: Boolean(
-                        project.nodes[shot.videoTakeId ?? ""]?.isStale,
-                      ),
-                    }))
-                  : undefined,
-              onPreview:
-                node.stage === "scene" &&
-                node.sceneId &&
-                activeScenePlacement
-                  .get(node.sceneId)
-                  ?.shots?.some((shot) => shot.videoTakeId)
-                  ? () =>
-                      onTimelineRequest?.({ sceneId: node.sceneId, play: true })
-                  : node.stage === "footage" && node.artifacts.mediaUrl
-                    ? () => {
-                        setPreviewTakeId(node.id);
-                        setPreviewPlaying(false);
-                      }
-                    : node.stage === "shot"
-                      ? () => {
-                          const shot = activeScenePlacement
-                            .get(node.sceneId ?? "")
-                            ?.shots?.find((item) => item.shotId === node.id);
-                          const preferred = shot?.videoTakeId;
-                          const takeId = preferred ?? shot?.videoTakeId;
-                          if (takeId) {
-                            setPreviewTakeId(takeId);
-                            setPreviewPlaying(false);
-                          } else
-                            toast.info("Choose a Take for this Shot first.");
-                        }
-                      : undefined,
-              jobLabel: (() => {
-                const job = projectJobs.find((item) => item.nodeId === node.id);
-                return job && !project.nodes["node_comfy_" + job.id]
-                  ? describeJob(job)
-                  : undefined;
-              })(),
-              onReuseTake:
-                node.shotId &&
-                node.stage === "footage" &&
-                node.artifacts.mediaUrl
+                return code + " · " + String(index + 1).padStart(2, "0");
+              })()
+            : undefined,
+          versions: node.stage === "ideation" ? [] : versionsOf(node.id),
+          hasVariants:
+            node.stage !== "ideation" && familyOf(node.id).length > 1,
+          variantStatus:
+            node.stage !== "ideation" && familyOf(node.id).length > 1
+              ? (node.variantLabel ??
+                  variantLabel(
+                    familyOf(node.id).findIndex((n) => n.id === node.id),
+                  )) + (familyActive(node.id) ? " · Active" : "")
+              : undefined,
+          onSelectVersion: activateVariant,
+          onSelect: onSelectNode,
+          onToggleHud: handleToggleHud,
+          onBranch: (id: string) => void startNodeVariant(id),
+          onDelete: (id: string) =>
+            void reviewDeletion([id]).catch(() => {}),
+          onRename: handleRenameNode,
+          onColorTag: handleColorTagNode,
+          fps: project.fps,
+          onFocusShot: jumpToNode,
+          onOpenDaVinciExport,
+          shotRows:
+            node.stage === "scene"
+              ? (
+                  activeScenePlacement.get(node.sceneId ?? "")?.shots ?? []
+                ).map((shot) => ({
+                  id: shot.shotId,
+                  placementId: shot.placementId,
+                  title: project.nodes[shot.shotId]?.title ?? "Shot",
+                  duration: shot.durationSec,
+                  covered: Boolean(shot.videoTakeId),
+                  outdated: Boolean(
+                    project.nodes[shot.videoTakeId ?? ""]?.isStale,
+                  ),
+                }))
+              : undefined,
+          onPreview:
+            node.stage === "scene" &&
+            node.sceneId &&
+            activeScenePlacement
+              .get(node.sceneId)
+              ?.shots?.some((shot) => shot.videoTakeId)
+              ? () =>
+                  onTimelineRequest?.({ sceneId: node.sceneId, play: true })
+              : node.stage === "footage" && node.artifacts.mediaUrl
+                ? () => {
+                    setPreviewTakeId(node.id);
+                    setPreviewPlaying(false);
+                  }
+                : node.stage === "shot"
                   ? () => {
-                      setEdgeError("");
-                      setReuseTake(node.id);
+                      const shot = activeScenePlacement
+                        .get(node.sceneId ?? "")
+                        ?.shots?.find((item) => item.shotId === node.id);
+                      const preferred = shot?.videoTakeId;
+                      const takeId = preferred ?? shot?.videoTakeId;
+                      if (takeId) {
+                        setPreviewTakeId(takeId);
+                        setPreviewPlaying(false);
+                      } else
+                        toast.info("Choose a Take for this Shot first.");
                     }
                   : undefined,
-              onChooseTake:
-                node.stage === "shot"
-                  ? () => setChooseTakeFor(node.id)
-                  : undefined,
-              onUseTake:
-                project.timelines && node.shotId && node.stage === "footage"
-                  ? () => void applyTake(node).catch(() => {})
-                  : undefined,
-              onMediaDrop,
-              onResyncStale: handleResyncStale,
-              onResize: handleResizeNode,
-              onAutoAddNextStage: handleAutoAddNextStage,
-            },
+          jobLabel: (() => {
+            const job = projectJobs.find((item) => item.nodeId === node.id);
+            return job && !project.nodes["node_comfy_" + job.id]
+              ? describeJob(job)
+              : undefined;
+          })(),
+          onReuseTake:
+            node.shotId &&
+            node.stage === "footage" &&
+            node.artifacts.mediaUrl
+              ? () => {
+                  setEdgeError("");
+                  setReuseTake(node.id);
+                }
+              : undefined,
+          onChooseTake:
+            node.stage === "shot"
+              ? () => setChooseTakeFor(node.id)
+              : undefined,
+          onUseTake:
+            project.timelines && node.shotId && node.stage === "footage"
+              ? () => void applyTake(node).catch(() => {})
+              : undefined,
+          onMediaDrop,
+          onResyncStale: handleResyncStale,
+          onResize: handleResizeNode,
+          onAutoAddNextStage: handleAutoAddNextStage,
+        } satisfies React.ComponentProps<typeof CustomVersionNode>["data"],
       });
     });
 
