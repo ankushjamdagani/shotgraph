@@ -1024,7 +1024,8 @@ server.get('/api/projects/:id/nodes/:nodeId/motion/file', async req => {
   if (!project) throw Object.assign(new Error('Project not found.'), { statusCode: 404 });
   const node = motionNode(project, nodeId), description = await motionDescription(project, node);
   const selected = description.files.find(item => item.path === file);
-  if (!selected || selected.size > 1024 * 1024) throw Object.assign(new Error('Choose a source file smaller than 1 MB.'), { statusCode: 400 });
+  if (!selected) throw Object.assign(new Error('The source file is unavailable. Restore it and retry loading.'), { statusCode: 404 });
+  if (selected.size > 1024 * 1024) throw Object.assign(new Error('Choose a source file smaller than 1 MB.'), { statusCode: 400 });
   return { content: await fs.readFile(containedPath(motionRoot(project, node), file), 'utf8') };
 });
 server.put('/api/projects/:id/nodes/:nodeId/motion/file', async (req, reply) => {

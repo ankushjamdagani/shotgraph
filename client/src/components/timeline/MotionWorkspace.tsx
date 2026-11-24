@@ -1,3 +1,4 @@
+import { SourceFileEditor } from './SourceFileEditor';
 import { FixedCompositionPreview } from './FixedCompositionPreview';
 import { toast } from '../../services/toastService';
 import { variantFamily } from '../../../../server/src/domain/variantFamilies';
@@ -27,11 +28,28 @@ export function MotionWorkspace({ project, node, children, onUpdateProject, onSe
   const [description, setDescription] = useState<Description>(), [job, setJob] = useState<MotionJob>();
   const [preview, setPreview] = useState(''), [ready, setReady] = useState(false), [playing, setPlaying] = useState(false), [time, setTime] = useState(0);
   const [folder, setFolder] = useState(''), [file, setFile] = useState(''), [content, setContent] = useState(''), [fileBaseline, setFileBaseline] = useState('');
+  const [fileLoading, setFileLoading] = useState(false), [fileError, setFileError] = useState('');
+  const fileRequest = useRef<AbortController | undefined>(undefined);
   const [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   useEffect(() => { if (error) toast.error(error); }, [error]);
   const frame = useRef<HTMLIFrameElement>(null), latest = useRef(project); latest.current = project;
   const editor = useProjectEditor(), route = `/api/projects/${project.id}/nodes/${node.id}/motion`;
+  useEffect(() => () => fileRequest.current?.abort(), [route]);
+  const openFile = async (path: string) => {
+    if (content !== fileBaseline) { setError('Save the current source file before opening another.'); return; }
+    fileRequest.current?.abort();
+    const request = new AbortController(); fileRequest.current = request;
+    setFile(path); setContent(''); setFileBaseline(''); setFileError(''); setFileLoading(true);
+    try {
+      const result = await apiJson<{ content: string }>(route + '/file?file=' + encodeURIComponent(path), { signal: request.signal, errorToast: false });
+      if (fileRequest.current !== request || request.signal.aborted) return;
+      setContent(result.content); setFileBaseline(result.content);
+    } catch (failure) {
+      if (fileRequest.current !== request || request.signal.aborted) return;
+      setFileError(failure instanceof Error ? failure.message : 'Could not load source file.');
+    } finally { if (fileRequest.current === request) setFileLoading(false); }
+  };
   let parsed = composition, valid = true;
   try { parsed = motionCompositionSchema.parse({ ...composition, parameters: JSON.parse(parameters) }); } catch { valid = false; }
   const signature = serialize(parsed) + (valid ? '' : parameters);
@@ -43,6 +61,7 @@ export function MotionWorkspace({ project, node, children, onUpdateProject, onSe
   };
   useHudDraft(signature !== baseline, save, { signature, valid });
   const saveFile = async () => {
+    if (fileLoading || fileError) return false;
     if (content === fileBaseline) return true;
     try {
       const result = await apiJson<{ project: FilmProject }>(route + '/file', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision: projectRevision(project.id) || latest.current.revision || 0, file, content }), errorToast: false });
@@ -106,7 +125,7 @@ export function MotionWorkspace({ project, node, children, onUpdateProject, onSe
       onUpdateProject(result.project);
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not change model.'); }
   };
-  const running = busy || refreshing || job?.status === 'running';
+  const running = busy || refreshing || fileLoading || job?.status === 'running';
   const shot = project.nodes[node.shotId!], scene = project.scenes.find(s => s.id === shot?.sceneId);
   const patch = (value: Partial<MotionComposition>) => setComposition(c => ({ ...c, ...value }));
   return <div className="flex size-full min-h-0 flex-col bg-app" data-testid="motion-workspace">
@@ -136,8 +155,8 @@ export function MotionWorkspace({ project, node, children, onUpdateProject, onSe
           <Button size="sm" variant="secondary" disabled={!valid || signature === baseline} onClick={() => void save()}>Save settings</Button>
         </fieldset></details>
         <details className="border-t border-border-subtle py-3"><summary className="cursor-pointer font-semibold">Source project</summary><div className="mt-3 space-y-3"><p className="text-text-muted">Import a project folder. A separate editable source snapshot is kept for each Variant. Web scenes expose SIM.render(t), renderFrame(t), or render(t). Remotion uses the exported composition component.</p><Button size="sm" variant="secondary" disabled={running || !description?.files.length} onClick={() => void exportSource()}>Export source project</Button><Input aria-label="Source project folder" placeholder="/absolute/path/to/composition" value={folder} onChange={e => setFolder(e.target.value)} /><Button size="sm" variant="secondary" disabled={running || !folder.trim() || !valid} onClick={() => void run('import', { sourcePath: folder.trim(), composition: parsed })}>Import source folder</Button><Button size="sm" variant="secondary" disabled={running || !description?.files.some(f => f.path === 'package.json')} onClick={() => void run('prepare', { install: true })}>Install dependencies & prepare</Button>
-          {!!description?.files.length && <Select value={file} onValueChange={value => { if (content !== fileBaseline) { setError('Save the current source file before opening another.'); return; } setFile(value); void apiJson<{ content: string }>(route + '/file?file=' + encodeURIComponent(value), { errorToast: false }).then(r => { setContent(r.content); setFileBaseline(r.content); }).catch(e => setError(e.message)); }}><SelectTrigger aria-label="Source file"><SelectValue placeholder="Inspect a source file" /></SelectTrigger><SelectContent>{description.files.map(f => <SelectItem key={f.path} value={f.path}>{f.path}</SelectItem>)}</SelectContent></Select>}
-          {file && <div className="space-y-2"><textarea aria-label="Source code" value={content} onChange={e => setContent(e.target.value)} disabled={running} className="h-80 w-full rounded border border-border-subtle bg-app p-3 font-mono text-xs" /><Button size="sm" variant="secondary" disabled={running || content === fileBaseline} onClick={() => void saveFile()}>Save source</Button></div>}
+          {!!description?.files.length && <Select value={file} onValueChange={value => void openFile(value)}><SelectTrigger aria-label="Source file"><SelectValue placeholder="Inspect a source file" /></SelectTrigger><SelectContent>{description.files.map(f => <SelectItem key={f.path} value={f.path}>{f.path}</SelectItem>)}</SelectContent></Select>}
+          {file && <SourceFileEditor value={content} loading={fileLoading} error={fileError} disabled={busy || refreshing || job?.status === 'running'} dirty={content !== fileBaseline} onChange={setContent} onRetry={() => void openFile(file)} onSave={() => void saveFile()} />}
         </div></details>
         <details className="border-t border-border-subtle py-3"><summary className="cursor-pointer font-semibold">Inherited planning</summary><div className="mt-3 space-y-2"><p>{scene?.name} · {shot?.title}</p><p className="whitespace-pre-wrap text-text-muted">{shot?.prompt}</p>{shot?.shotContextOverrides && <pre className="whitespace-pre-wrap text-xs">{JSON.stringify(shot.shotContextOverrides, null, 2)}</pre>}<p className="whitespace-pre-wrap">{node.prompt}</p></div></details>
       </aside>
