@@ -79,3 +79,20 @@ describe('Timeout cleanup',()=>{
   await vi.waitFor(()=>expect(()=>process.kill(pid,0)).toThrow(),{timeout:2500,interval:50});
  },5000);
 });
+
+
+describe('Redacted process failures', () => {
+  it('never includes command arguments or private prompts in a timeout', async () => {
+    try {
+      await executeProcess('node', ['-e', 'setInterval(()=>{},1000)', 'PRIVATE BIRTHDAY NARRATION'], { timeoutMs: 50 });
+      throw new Error('Expected a timeout');
+    } catch (error: any) {
+      expect(error.code).toBe('PROCESS_TIMEOUT');
+      expect(error.provider).toBe('node');
+      expect(error.timeoutMs).toBe(50);
+      expect(error.elapsedMs).toBeGreaterThanOrEqual(40);
+      expect(error.message).not.toContain('PRIVATE');
+      expect(error.message).not.toContain('setInterval');
+    }
+  });
+});

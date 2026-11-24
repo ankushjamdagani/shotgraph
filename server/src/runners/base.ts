@@ -1,4 +1,13 @@
+import { basename } from 'node:path';
 import { spawn, ChildProcess } from 'child_process';
+
+export class ProcessTimeoutError extends Error {
+  readonly code = 'PROCESS_TIMEOUT';
+  constructor(readonly provider: string, readonly timeoutMs: number, readonly elapsedMs: number) {
+    super(`${provider} timed out after ${timeoutMs}ms. Retry or increase the generation time budget.`);
+    this.name = 'ProcessTimeoutError';
+  }
+}
 
 export interface RunOptions {
   cwd?: string;
@@ -65,7 +74,7 @@ export async function executeProcess(
     timer = setTimeout(() => {
       stopped = true;
       terminate();
-      reject(new Error(`Process "${command} ${args.join(' ')}" timed out after ${timeoutMs}ms`));
+      reject(new ProcessTimeoutError(basename(command), timeoutMs, Date.now() - startTime));
     }, timeoutMs);
 
     proc.stdout?.on('data', (data: Buffer) => {

@@ -11,7 +11,7 @@ export async function runClaudeCLI(prompt: string, options: ModelPromptOptions =
     if (options.model) args.unshift('--model=' + options.model);
     const runResult = await executeProcess('claude', args, { ...options, timeoutMs: options.timeoutMs ?? 120000 });
     if (runResult.exitCode !== 0)
-        throw new Error('Claude failed. Check the engine installation and authentication. ' + runResult.stderr);
+        throw new Error('Claude failed. Check the engine installation and authentication.');
     return { text: runResult.stdout, runResult };
 }
 export async function runClaudeCLIJson<T>(prompt: string, options: ModelPromptOptions = {}): Promise<{

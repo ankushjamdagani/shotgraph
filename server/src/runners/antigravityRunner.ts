@@ -18,7 +18,7 @@ export async function runAntigravityCLI(prompt: string, options: ModelPromptOpti
     if (options.model) args.unshift('--model=' + options.model);
     const runResult = await executeProcess(AGY_BIN_PATH, args, { ...options, timeoutMs: options.timeoutMs ?? 120000 });
     if (runResult.exitCode !== 0)
-        throw new Error('Antigravity failed. Check the engine installation and authentication. ' + runResult.stderr);
+        throw new Error('Antigravity failed. Check the engine installation and authentication.');
     return { text: runResult.stdout, runResult };
 }
 export async function runAntigravityCLIJson<T>(prompt: string, options: ModelPromptOptions = {}): Promise<{
