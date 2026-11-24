@@ -1437,7 +1437,7 @@ server.post('/api/skills/execute', async (req, reply) => {
 
     const generated = cacheable
       ? await generationCache.run(request.fresh ? undefined : project.id, 'skill-v1', [
-          skillId, input, modelEngine, modelName, project.styleMarkdown, project.styleTokens,
+          skillId, SkillRegistry.get(skillId)?.version, input, modelEngine, modelName, project.styleMarkdown, project.styleTokens,
         ], execution)
       : { value: await execution(), cached: false };
     const result = generated.value;

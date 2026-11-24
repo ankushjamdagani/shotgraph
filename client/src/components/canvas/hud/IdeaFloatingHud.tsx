@@ -114,7 +114,7 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
       const toneMap: Record<string, string> = {
         high_energy: 'punchy_bold',
         cinematic: 'curiosity_gap',
-        conversational: 'contrarian',
+        conversational: 'conversational',
         suspense: 'curiosity_gap',
       };
 
@@ -131,9 +131,10 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
           input: {
             topicOrProduct: project.name || 'Creative Short Film',
             coreValueProp: snapshot.promptText.trim() || 'A compelling cinematic narrative hook',
+            narrativeThesis: snapshot.thesisText.trim(),
             targetAudience: snapshot.audience,
             tone: toneMap[snapshot.tone] || 'punchy_bold',
-            aspectRatio: '9:16',
+            aspectRatio: project.aspectRatio,
           },
         }),
       });
@@ -275,6 +276,7 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
             onChange={(e) => setAudience(e.target.value)}
             className="w-full p-1.5 rounded-lg bg-zinc-900 border border-white/10 text-[10px] text-zinc-200 focus:border-amber-400 focus:outline-none cursor-pointer"
           >
+            <option value="personal_family">Personal / Family & Friends</option>
             <option value="creative_pro">Creative Pros & Innovators</option>
             <option value="gen_z">TikTok / Gen Z (Ultra Fast)</option>
             <option value="b2b_saas">High-Intent B2B Buyers</option>

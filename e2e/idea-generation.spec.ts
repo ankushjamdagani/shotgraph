@@ -17,6 +17,9 @@ for (const scenario of ['unchanged', 'local edit', 'attachment conflict']) {
         onScreenText: 'Happy birthday', sfxCue: 'gentle', retentionAngle: 'A shared history',
       }] } } });
     });
+    const aspectRatio = scenario === 'unchanged' ? '16:9' : scenario === 'local edit' ? '2.39:1' : '1:1';
+    const settings = await request.patch(`/api/projects/${project.id}`, { data: { aspectRatio } });
+    expect(settings.ok(), await settings.text()).toBeTruthy();
     await page.goto('/?projectId=' + project.id);
     await page.getByRole('button', { name: 'Find node', exact: true }).click();
     const find = page.getByRole('textbox', { name: 'Find node' });
@@ -28,10 +31,18 @@ for (const scenario of ['unchanged', 'local edit', 'attachment conflict']) {
     const thesis = page.getByPlaceholder('Key audience takeaway, core problem, emotional arc...');
     await premise.fill("Wife's birthday. Friends of 10 years and wife of 2 years");
     await thesis.fill('Celebrate friendship and marriage.');
+    const hud = page.getByRole('region', { name: 'Selected node inspector' });
+    await hud.getByRole('combobox').nth(0).selectOption('personal_family');
+    await hud.getByRole('combobox').nth(1).selectOption('conversational');
     await page.getByRole('button', { name: 'Generate Hooks', exact: true }).click();
     await expect.poll(() => persisted).toBeTruthy();
     expect(persisted.nodes[idea.id].prompt).toBe(captured.input.coreValueProp);
     expect(persisted.nodes[idea.id].artifacts.textContent).toBe('Celebrate friendship and marriage.');
+    expect(captured.input).toMatchObject({
+      narrativeThesis: 'Celebrate friendship and marriage.', targetAudience: 'personal_family',
+      tone: 'conversational', aspectRatio,
+    });
+    expect(persisted.nodes[idea.id].artifacts.metadata).toMatchObject({ audience: 'personal_family', tone: 'conversational' });
     if (editDuringGeneration) {
       await premise.fill('Keep my revised birthday premise');
       await expect.poll(async () => (await (await request.get(`/api/projects/${project.id}`)).json()).nodes[idea.id].prompt).toBe('Keep my revised birthday premise');
