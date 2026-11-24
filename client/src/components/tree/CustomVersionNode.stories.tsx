@@ -55,3 +55,14 @@ const motionData = {
 export const MotionWithoutSource: Story = { args: { data: motionData }, globals: { theme: 'light' } };
 export const MotionWithoutSourceDark: Story = { args: { data: motionData }, globals: { theme: 'dark' } };
 export const MotionRemotionSource: Story = { args: { data: { ...motionData, node: { ...motionData.node, artifacts: { metadata: { motion: { runtime: 'remotion', entry: 'Scene.tsx', exportName: 'Scene', durationSec: 2, fps: 24, width: 1280, height: 720 }, motionSourceRoot: 'compositions/motion/example' } } } } } };
+
+const actualTimeline = {
+  kind: 'video' as const, width: 720, height: 1280, fps: 30, durationSec: 5,
+  rows: [{ id: 'birthday-placement', title: 'Birthday wish', source: 'Choose a Take', durationSec: 5, attached: false, stale: false }],
+  layerCount: 0, missingCount: 1, staleCount: 0,
+};
+const videoData = { ...meta.args.data, timelineSummary: actualTimeline,
+  node: { ...meta.args.data.node, stage: 'assembly' as const, type: 'editor.video', title: 'Birthday Video' } };
+export const VideoWithMissingMedia: Story = { args: { data: videoData }, globals: { theme: 'light' } };
+export const VideoWithMissingMediaDark: Story = { args: { data: videoData }, globals: { theme: 'dark' } };
+export const DeliveryTimelineSettings: Story = { args: { data: { ...videoData, node: { ...videoData.node, stage: 'export', type: 'sink.export', title: 'Birthday delivery' } } } };

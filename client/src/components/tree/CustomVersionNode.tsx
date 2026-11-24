@@ -1,3 +1,5 @@
+import { TimelineNodeSummary } from '../canvas/graph/TimelineNodeSummary';
+import type { TimelineSummary } from '../../../../server/src/domain/timelineSummary';
 import { motionTakeInfo } from '../../../../server/src/domain/motionTakeInfo';
 import { takeMediaInfo } from '../../../../server/src/domain/mediaInfo';
 import { effectiveShotAspectRatio } from '../../../../server/src/domain/aspectRatio';
@@ -60,6 +62,8 @@ interface CustomVersionNodeProps {
     onChangeEngine?: (engine: ModelEngine) => Promise<void>;
     projectId: string;
     projectAspectRatio?: string;
+    effectiveAspectRatio?: string;
+    timelineSummary?: TimelineSummary;
     onChooseDirection?: (title: string) => Promise<void>;
     isActiveCut: boolean;
     isSelected: boolean;
@@ -177,22 +181,6 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
     }, intervalMs);
     return () => clearInterval(interval);
   }, [isVfxPlaying, node.vfxMetadata?.durationSec, node.artifacts?.metadata]);
-
-  const [isAssemblyPlaying, setIsAssemblyPlaying] = useState(false);
-  const [assemblyElapsedSec, setAssemblyElapsedSec] = useState(0);
-
-  useEffect(() => {
-    if (!isAssemblyPlaying) return;
-    const duration = node.plannedDurationSec || 15.0;
-    const intervalMs = 50;
-    const interval = setInterval(() => {
-      setAssemblyElapsedSec((prev) => {
-        const next = prev + intervalMs / 1000;
-        return next >= duration ? 0 : next;
-      });
-    }, intervalMs);
-    return () => clearInterval(interval);
-  }, [isAssemblyPlaying, node.plannedDurationSec]);
 
   const [isMotionPlaying, setIsMotionPlaying] = useState(false);
   const [motionElapsedSec, setMotionElapsedSec] = useState(0);
@@ -421,145 +409,8 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
       );
     }
 
-    // Motion Composition: Composed Multi-Track Timeline Viewport (Teal #14b8a6)
-    if (node.stage === "motion" || node.type === "editor.motion") {
-      const duration = node.plannedDurationSec || 6.0;
-      const progress0to1 = Math.min(1, motionElapsedSec / (duration || 1));
-
-      return (
-        <div className="space-y-2.5">
-          {/* Composed Motion Viewport */}
-          <div className="relative overflow-hidden rounded-lg border border-teal-500/30 bg-black/80">
-            <div className="relative h-32 w-full overflow-hidden bg-gradient-to-tr from-teal-950/70 via-zinc-950 to-zinc-900 flex flex-col justify-between p-2.5 select-none">
-              {/* Scrub ribbon */}
-              {isMotionPlaying && (
-                <div className="absolute top-0 inset-x-0 h-1 bg-black/60 z-20 overflow-hidden">
-                  <div
-                    className="h-full bg-gradient-to-r from-teal-400 via-cyan-300 to-teal-500 shadow-[0_0_8px_rgba(20,184,166,0.8)] transition-all duration-75"
-                    style={{ width: `${progress0to1 * 100}%` }}
-                  />
-                </div>
-              )}
-
-              {/* Viewport Header */}
-              <div className="flex items-center justify-between z-10 text-[8.5px] font-mono">
-                <span className="rounded bg-black/80 backdrop-blur-md px-2 py-0.5 border border-teal-400/40 text-teal-300 font-bold flex items-center gap-1">
-                  <span
-                    className={cn(
-                      "size-1.5 rounded-full",
-                      isMotionPlaying ? "bg-teal-400 animate-pulse" : "bg-teal-500",
-                    )}
-                  />
-                  <span>MOTION MASTER</span>
-                </span>
-                <span className="rounded bg-black/80 backdrop-blur-md px-1.5 py-0.5 border border-white/10 text-zinc-300">
-                  {duration.toFixed(1)}s · 60 FPS
-                </span>
-              </div>
-
-              {/* Layered Multi-Take Motion Blocks */}
-              <div className="my-auto space-y-1 w-full px-1 z-10">
-                <div className="flex items-center gap-1.5">
-                  <span className="font-mono text-[7px] text-teal-400 w-5 shrink-0">M1</span>
-                  <div className="h-3 flex-1 rounded-xs bg-teal-500/30 border border-teal-400/40 flex items-center px-1 text-[7.5px] font-mono text-teal-200 truncate">
-                    LowerThird.tsx [spring]
-                  </div>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="font-mono text-[7px] text-cyan-400 w-5 shrink-0">M2</span>
-                  <div className="h-3 w-3/4 rounded-xs bg-cyan-500/30 border border-cyan-400/40 flex items-center px-1 text-[7.5px] font-mono text-cyan-200 truncate ml-4">
-                    CalloutBadge.tsx [stagger]
-                  </div>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="font-mono text-[7px] text-emerald-400 w-5 shrink-0">M3</span>
-                  <div className="h-3 w-1/2 rounded-xs bg-emerald-500/30 border border-emerald-400/40 flex items-center px-1 text-[7.5px] font-mono text-emerald-200 truncate ml-10">
-                    ParticleField.tsx [canvas]
-                  </div>
-                </div>
-              </div>
-
-              {/* Viewport Footer */}
-              <div className="flex items-center justify-between z-10 text-[8px] font-mono text-zinc-400">
-                <span className="bg-black/80 px-1.5 py-0.5 rounded border border-white/10">
-                  3 MOTION TRACKS
-                </span>
-                <span className="bg-black/80 px-1.5 py-0.5 rounded border border-teal-500/30 text-teal-300 font-bold">
-                  4K REMOTION BUNDLE
-                </span>
-              </div>
-            </div>
-
-            {/* Scrubber Ribbon */}
-            <div className="border-t border-white/10 bg-black/90 px-2 py-1.5 space-y-1">
-              <div className="relative h-3 w-full bg-zinc-900 rounded overflow-hidden flex items-center px-1">
-                <div className="absolute inset-0 flex justify-between items-center px-2 pointer-events-none opacity-25">
-                  {Array.from({ length: 12 }).map((_, i) => (
-                    <div key={i} className="h-1.5 w-px bg-teal-400" />
-                  ))}
-                </div>
-                <div
-                  className="absolute left-0 top-0 bottom-0 bg-teal-500/30 transition-all duration-75"
-                  style={{ width: `${progress0to1 * 100}%` }}
-                />
-                <div
-                  className="absolute top-0 bottom-0 w-1 bg-teal-400 shadow-[0_0_8px_rgba(20,184,166,0.8)] transition-all duration-75 z-10"
-                  style={{ left: `${progress0to1 * 100}%` }}
-                />
-              </div>
-
-              <div className="flex items-center justify-between font-mono text-[8px] text-zinc-500">
-                <span>00:00.0</span>
-                <span className="text-teal-400/80 font-bold">COMPOSITION RUNTIME</span>
-                <span>00:0{duration.toFixed(1)}</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      );
-    }
-
-    // Export Master Terminal Viewport (Violet #8b5cf6)
-    if (node.stage === "export" || node.type === "sink.export") {
-      return (
-        <div className="space-y-2.5">
-          <div className="rounded-lg border border-violet-500/30 bg-black/80 p-2.5 space-y-2">
-            <div className="flex items-center justify-between font-mono text-[8.5px]">
-              <span className="rounded bg-violet-500/20 px-2 py-0.5 border border-violet-400/40 text-violet-300 font-bold flex items-center gap-1">
-                <Download className="size-2.5 text-violet-400" />
-                <span>DELIVERY TERMINAL</span>
-              </span>
-              <span className="text-zinc-400">4 PACKAGES READY</span>
-            </div>
-
-            {/* Destination Package Grid */}
-            <div className="grid grid-cols-2 gap-1.5 font-mono text-[8px]">
-              <div className="p-1.5 rounded-md bg-zinc-900/80 border border-violet-500/20 flex flex-col justify-between">
-                <span className="text-violet-300 font-bold">ProRes 422 HQ</span>
-                <span className="text-[7px] text-zinc-400">4K DCI · Archive Master</span>
-              </div>
-              <div className="p-1.5 rounded-md bg-zinc-900/80 border border-violet-500/20 flex flex-col justify-between">
-                <span className="text-violet-300 font-bold">Web H.264 MP4</span>
-                <span className="text-[7px] text-zinc-400">4K 60fps · -14 LUFS</span>
-              </div>
-              <div className="p-1.5 rounded-md bg-zinc-900/80 border border-violet-500/20 flex flex-col justify-between">
-                <span className="text-violet-300 font-bold">9:16 Shorts/Reels</span>
-                <span className="text-[7px] text-zinc-400">1080×1920 Vertical Crop</span>
-              </div>
-              <div className="p-1.5 rounded-md bg-zinc-900/80 border border-violet-500/20 flex flex-col justify-between">
-                <span className="text-violet-300 font-bold">DaVinci FCPXML</span>
-                <span className="text-[7px] text-zinc-400">Timeline & Media Relink</span>
-              </div>
-            </div>
-
-            <div className="pt-1 border-t border-white/5 flex items-center justify-between text-[8px] font-mono text-zinc-500">
-              <span>Rec.709 · Stereo 48kHz</span>
-              <span className="text-violet-400 font-bold">Ready to Package</span>
-            </div>
-          </div>
-        </div>
-      );
-    }
+    if (node.stage === 'motion' || node.type === 'editor.motion') return <TimelineNodeSummary summary={data.timelineSummary} />;
+    if (node.stage === 'export' || node.type === 'sink.export') return <TimelineNodeSummary summary={data.timelineSummary} delivery />;
 
     // 3. Asset Studio Portrait Monitor
     if (node.stage === "assets") {
@@ -756,7 +607,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
               <div className="border-t border-white/5 bg-black/40 px-2.5 py-1.5 text-[9.5px] font-sans text-zinc-400 flex items-center justify-between">
                 <span className="truncate">{activePanel.notes}</span>
                 <span className="font-mono text-[8px] text-zinc-500 uppercase shrink-0 ml-1.5">
-                  2.39:1
+                  {data.effectiveAspectRatio ?? data.projectAspectRatio ?? 'Ratio unknown'}
                 </span>
               </div>
             )}
@@ -773,7 +624,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
               {totalDuration}s ANIMATIC
             </span>
             <span>·</span>
-            <span className="text-blue-300 font-bold">2.39:1</span>
+            <span className="text-blue-300 font-bold">{data.effectiveAspectRatio ?? data.projectAspectRatio ?? 'Ratio unknown'}</span>
           </div>
         </div>
       );
@@ -984,7 +835,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
             isPlaying={isPrevisPlaying}
             lensLabel={lens}
             apertureLabel={aperture}
-            aspectRatio="2.39:1"
+            aspectRatio={data.effectiveAspectRatio ?? data.projectAspectRatio ?? "16:9"}
           />
 
           {/* Telemetry Strip */}
@@ -1428,161 +1279,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
       );
     }
 
-    // 10. Assembly / Master Cut (Pin 9 Hero Monitor, Pin 8 Segmented Timeline, Pin 3 Ribbon)
-    if (node.stage === "assembly") {
-      const duration = node.plannedDurationSec || 15.0;
-      const progress0to1 = Math.min(1, assemblyElapsedSec / (duration || 1));
-      const hasMedia = Boolean(node.artifacts?.mediaUrl);
-      const mediaSrc =
-        hasMedia && data.projectId
-          ? `/api/projects/${data.projectId}/media/${node.artifacts!.mediaUrl!.replace(/^\//, "")}`
-          : null;
-
-      // Timecode calculations (24 fps)
-      const totalFrames = Math.round(assemblyElapsedSec * 24);
-      const ff = String(totalFrames % 24).padStart(2, "0");
-      const ss = String(Math.floor(assemblyElapsedSec) % 60).padStart(2, "0");
-      const mm = String(Math.floor(assemblyElapsedSec / 60)).padStart(2, "0");
-      const timecode = `00:${mm}:${ss}:${ff}`;
-
-      return (
-        <div className="space-y-2.5">
-          {/* Master Monitor Viewport (Pin 9 Edge-to-Edge Hero) */}
-          <div className="relative w-full aspect-video rounded-xl overflow-hidden bg-zinc-950 border border-amber-400/40 group/viewport shadow-inner">
-            <div className="absolute inset-0 bg-gradient-to-tr from-amber-950/70 via-zinc-950 to-zinc-900 flex items-center justify-center overflow-hidden">
-              {mediaSrc ? (
-                <video
-                  src={mediaSrc}
-                  className="size-full object-cover"
-                  playsInline
-                  loop
-                  muted
-                />
-              ) : (
-                <img
-                  src="/look-previews/cyber-noir.jpg"
-                  alt={node.title}
-                  className={cn(
-                    "size-full object-cover opacity-60 transition-transform duration-500",
-                    isAssemblyPlaying && "scale-105",
-                  )}
-                  onError={(e) => {
-                    (e.target as HTMLElement).style.display = "none";
-                  }}
-                />
-              )}
-              <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/40" />
-            </div>
-
-            {/* Play/Pause Trigger Overlay */}
-            <div
-              onClick={(e) => {
-                e.stopPropagation();
-                setIsAssemblyPlaying((p) => !p);
-              }}
-              className="absolute inset-0 flex items-center justify-center cursor-pointer z-20 group/play"
-            >
-              <div
-                className={cn(
-                  "size-11 rounded-full border flex items-center justify-center transition shadow-2xl backdrop-blur-md",
-                  isAssemblyPlaying
-                    ? "bg-amber-500/20 border-amber-400/50 text-white opacity-0 hover:opacity-100"
-                    : "bg-black/60 border-amber-400/70 text-amber-300 group-hover/play:scale-110",
-                )}
-              >
-                {isAssemblyPlaying ? (
-                  <Pause className="size-4" />
-                ) : (
-                  <Play className="size-4 fill-current ml-0.5" />
-                )}
-              </div>
-            </div>
-
-            {/* Top Telemetry Overlay */}
-            <div className="absolute top-2.5 inset-x-3 flex items-center justify-between z-20 font-mono text-[9px]">
-              <div className="flex items-center gap-1.5 bg-black/75 backdrop-blur-md px-2 py-0.5 rounded-full border border-amber-400/40 text-amber-300">
-                <span
-                  className={cn(
-                    "size-1.5 rounded-full",
-                    isAssemblyPlaying
-                      ? "bg-amber-400 animate-pulse"
-                      : "bg-amber-500",
-                  )}
-                />
-                <span className="font-bold">MASTER TIMELINE</span>
-                <span className="text-zinc-500">·</span>
-                <span>24 FPS</span>
-              </div>
-
-              <div className="bg-black/75 backdrop-blur-md px-2 py-0.5 rounded-full border border-white/10 text-zinc-300 font-bold">
-                {timecode}
-              </div>
-            </div>
-
-            {/* Bottom Format & Master Tag */}
-            <div className="absolute bottom-2.5 inset-x-3 flex items-center justify-between z-20 font-mono text-[8.5px]">
-              <span className="bg-black/75 backdrop-blur-md px-2 py-0.5 rounded-full border border-white/10 text-zinc-400">
-                3840×2160 · ProRes 422 HQ
-              </span>
-
-              <span className="bg-amber-950/80 backdrop-blur-md px-2 py-0.5 rounded-full border border-amber-400/40 text-amber-300 font-bold">
-                CONFORMED · {duration.toFixed(1)}s
-              </span>
-            </div>
-          </div>
-
-          {/* Multi-Scene Segmented Timeline Strip (Pin 8) */}
-          <div className="space-y-1">
-            <div className="flex items-center justify-between font-mono text-[8px] text-zinc-400 px-0.5">
-              <span className="text-amber-300 font-bold uppercase tracking-wider">
-                Timeline Tracks
-              </span>
-              <span>3 Scenes Conformed</span>
-            </div>
-
-            {/* Track V1 Clip Blocks */}
-            <div className="grid grid-cols-12 gap-0.5 h-4 w-full rounded overflow-hidden bg-black/80 border border-white/10 p-0.5">
-              <div className="col-span-3 rounded-xs bg-purple-500/40 border border-purple-400/40 flex items-center px-1 text-[7.5px] font-mono text-purple-200 truncate">
-                SC.01
-              </div>
-              <div className="col-span-4 rounded-xs bg-blue-500/40 border border-blue-400/40 flex items-center px-1 text-[7.5px] font-mono text-blue-200 truncate">
-                SC.02
-              </div>
-              <div className="col-span-5 rounded-xs bg-indigo-500/40 border border-indigo-400/40 flex items-center px-1 text-[7.5px] font-mono text-indigo-200 truncate">
-                SC.03
-              </div>
-            </div>
-
-            {/* Tape Deck Scrubber Ribbon (Pin 3) */}
-            <div className="relative h-3.5 w-full bg-black/80 rounded-md border border-white/10 overflow-hidden flex items-center px-1">
-              <div className="absolute inset-0 flex justify-between items-center px-2 pointer-events-none opacity-30">
-                {Array.from({ length: 16 }).map((_, i) => (
-                  <div key={i} className="h-2 w-px bg-amber-400" />
-                ))}
-              </div>
-              <div
-                className="absolute left-0 top-0 bottom-0 bg-amber-500/30 transition-all duration-75"
-                style={{ width: `${progress0to1 * 100}%` }}
-              />
-              <div
-                className="absolute top-0 bottom-0 w-1 bg-amber-400 shadow-[0_0_8px_rgba(245,158,11,0.9)] transition-all duration-75 z-10"
-                style={{ left: `${progress0to1 * 100}%` }}
-              />
-            </div>
-
-            <div className="flex items-center justify-between font-mono text-[8px] text-zinc-500 px-0.5">
-              <span>00:00:00:00</span>
-              <span className="text-amber-400/80 font-bold">
-                REC.709 · STEREO
-              </span>
-              <span>
-                00:00:{Math.floor(duration).toString().padStart(2, "0")}:00
-              </span>
-            </div>
-          </div>
-        </div>
-      );
-    }
+    if (node.stage === 'assembly' || node.type === 'editor.video') return <TimelineNodeSummary summary={data.timelineSummary} />;
 
     if (["taste", "render"].includes(node.stage)) {
       return (
@@ -1604,6 +1301,8 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
     node.plannedDurationSec,
     data.projectId,
     data.projectAspectRatio,
+    data.effectiveAspectRatio,
+    data.timelineSummary,
     data.fps,
     data.onChooseDirection,
     data.shotRows,
@@ -1623,8 +1322,6 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
     isVfxPlaying,
     vfxElapsedSec,
     node.vfxMetadata,
-    isAssemblyPlaying,
-    assemblyElapsedSec,
     isMotionPlaying,
     motionElapsedSec,
   ]);
@@ -1799,9 +1496,9 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
     ...(node.stage === "assembly"
       ? [
           {
-            label: isAssemblyPlaying ? "Pause Cut" : "Play Master Cut",
-            icon: isAssemblyPlaying ? Pause : Play,
-            run: () => setIsAssemblyPlaying((prev) => !prev),
+            label: "Open Video timeline",
+            icon: Play,
+            run: () => onSelect(node.id),
           },
           ...(onOpenDaVinciExport
             ? [
@@ -1844,9 +1541,9 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
     ...(node.stage === "motion" || node.type === "editor.motion"
       ? [
           {
-            label: isMotionPlaying ? "Pause Composition" : "Play Composition",
+            label: "Open Motion timeline",
             icon: isMotionPlaying ? Pause : Play,
-            run: () => setIsMotionPlaying((prev) => !prev),
+            run: () => onSelect(node.id),
           },
           ...(onAutoAddNextStage
             ? [
@@ -2035,10 +1732,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
                         (isSimulatingCamera
                           ? "border-indigo-400/80 bg-indigo-500/25 text-indigo-200 shadow-[0_0_8px_rgba(99,102,241,0.3)] animate-pulse"
                           : "hover:border-indigo-400/40 hover:text-indigo-200"),
-                      node.stage === "assembly" &&
-                        (isAssemblyPlaying
-                          ? "border-amber-400/80 bg-amber-500/25 text-amber-200 shadow-[0_0_8px_rgba(245,158,11,0.3)] animate-pulse"
-                          : "hover:border-amber-400/50 hover:text-amber-200"),
+                      node.stage === "assembly" && "hover:border-amber-400/50 hover:text-amber-200",
                       node.stage === "vfx" &&
                         (isVfxPlaying
                           ? "border-cyan-400/80 bg-cyan-500/25 text-cyan-200 shadow-[0_0_8px_rgba(34,211,238,0.3)] animate-pulse"
@@ -2174,6 +1868,8 @@ export const CustomVersionNode = React.memo(
       prev.data.node.artifacts === next.data.node.artifacts &&
       prev.data.node.metadata === next.data.node.metadata &&
       prev.data.projectAspectRatio === next.data.projectAspectRatio &&
+      prev.data.effectiveAspectRatio === next.data.effectiveAspectRatio &&
+      prev.data.timelineSummary === next.data.timelineSummary &&
       prev.data.sceneCode === next.data.sceneCode &&
       prev.data.variantStatus === next.data.variantStatus &&
       prev.data.hasVariants === next.data.hasVariants &&

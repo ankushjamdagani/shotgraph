@@ -1,3 +1,4 @@
+import { apiJson } from './services/api';
 import { workingCutScenes, updateWorkingCut } from './components/canvas/workingCuts';
 import { ProjectHistoryPanel } from './components/project/ProjectHistoryPanel';
 import { SaveProjectAsDialog } from './components/project/SaveProjectAsDialog';
@@ -707,6 +708,17 @@ function App() {
             revision={project.revision}
             projectName={project.name}
             totalDurationSec={totalDuration}
+            onOpenVideo={() => { void (async () => {
+              if (!await editor.save(async () => {})) return;
+              const current = projectRef.current;
+              if (!current) return;
+              let id = current.activeWorkingCutId ?? Object.keys(current.timelines).find(id => current.timelines[id].kind === 'video');
+              if (!id) {
+                const result = await apiJson<{project: FilmProject; node: FilmProject['nodes'][string]}>(`/api/projects/${current.id}/nodes`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ stage: 'assembly', title: 'Video' }) });
+                updateProject(result.project); id = result.node.id;
+              }
+              if (id) selectEditorNode(id); setIsDaVinciExportOpen(false);
+            })().catch(error => toast.error(error.message)); }}
           />
         )}
 

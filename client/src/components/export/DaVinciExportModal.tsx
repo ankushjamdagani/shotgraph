@@ -13,6 +13,7 @@ interface DaVinciExportModalProps {
   revision?: number;
   projectName: string;
   totalDurationSec: number;
+  onOpenVideo?: () => void;
 }
 
 export const DaVinciExportModal: React.FC<DaVinciExportModalProps> = ({
@@ -21,6 +22,7 @@ export const DaVinciExportModal: React.FC<DaVinciExportModalProps> = ({
   projectId, projectFps, revision,
   projectName,
   totalDurationSec,
+  onOpenVideo,
 }) => {
   const editor = useProjectEditor();
   const [fps, setFps] = useState<number>(projectFps);
@@ -119,7 +121,7 @@ export const DaVinciExportModal: React.FC<DaVinciExportModalProps> = ({
             Creates FCPXML and EDL timelines. Exports the active video takes, attached overlays and dialogue into a portable media bundle.
             Missing footage blocks export. Subtitles are included only when transcript text is available.
           </div>
-          {error && <p role="alert" className="text-sm text-red-500">{error}</p>}
+          {error && <div className="space-y-2"><p role="alert" className="text-sm text-red-500">{error}</p>{onOpenVideo && <button onClick={onOpenVideo} className="text-sm underline">Create or open Video editor</button>}</div>}
           {exportResult && (
             <div className="p-3 rounded bg-emerald-950/40 border border-emerald-600/50 text-xs text-emerald-300 space-y-1">
               <div className="flex items-center gap-1.5 font-bold">

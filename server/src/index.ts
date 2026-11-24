@@ -1,3 +1,4 @@
+import { videoDeliveryIssue } from './domain/timelineSummary.js';
 import { availableVideoSource, videoSourceDuration } from './domain/videoSources.js';
 import { validateRenderedVideoSource } from './services/renderedVideoSource.js';
 import { promptReferences } from './services/promptReferences.js';
@@ -1695,6 +1696,8 @@ server.post('/api/export/davinci', async (req, reply) => {
   const { projectRoot, project } = await resolveProjectRoot(projectId);
   if (!project) return reply.code(404).send({success:false,error:'Project not found'});
   if (revision !== undefined && revision !== (project.revision || 0)) return reply.code(409).send({success:false,error:'Project changed. Reload before export.'});
+  const deliveryIssue = videoDeliveryIssue(project);
+  if (deliveryIssue) return reply.code(422).send({ success: false, error: deliveryIssue.message, code: deliveryIssue.code, action: 'open_video' });
   const deliveryCut = project.timelines[project.activeWorkingCutId ?? ''];
   if (deliveryCut) {
     const warnings = assemblyWarnings(project, deliveryCut);
@@ -1753,7 +1756,7 @@ server.post('/api/export/davinci', async (req, reply) => {
   }
   currentTime = totalDuration;
   if ((!sequence.length && !baked) || missing.length) {
-    return reply.code(422).send({ success: false, error: missing.join('; ') || 'Add at least one scene before exporting' });
+    return reply.code(422).send({ success: false, error: missing.join('; ') || 'Add Shots or rendered media to the Video timeline before exporting.' });
   }
   const dimensions:Record<string,[number,number]>={'9:16':[1080,1920],'16:9':[1920,1080],'1:1':[1080,1080],'2.39:1':[1920,804]};
   const [width,height]=deliveryCut?[deliveryCut.width,deliveryCut.height]:dimensions[project.aspectRatio] || dimensions['16:9'];

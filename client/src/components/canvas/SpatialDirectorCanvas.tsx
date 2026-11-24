@@ -1,3 +1,5 @@
+import { timelineSummary } from '../../../../server/src/domain/timelineSummary';
+import { effectiveShotAspectRatio } from '../../../../server/src/domain/aspectRatio';
 import { availableVideoSource } from '../../../../server/src/domain/videoSources';
 import { ActiveTimelineContext } from "../timeline/activeTimeline";
 import { useContext } from "react";
@@ -1585,6 +1587,8 @@ function SpatialDirectorCanvasInner({
             : undefined,
           projectId: project.id,
           projectAspectRatio: project.aspectRatio,
+          effectiveAspectRatio: effectiveShotAspectRatio(node.shotContextOverrides?.aspectRatio ?? project.nodes[node.shotId ?? '']?.shotContextOverrides?.aspectRatio, project.aspectRatio),
+          timelineSummary: timelineSummary(project, node.stage === 'export' ? node.parentId ?? Object.values(project.edges ?? {}).find(edge => edge.targetNodeId === node.id)?.sourceNodeId ?? '' : node.id),
           onChooseDirection: async (selected: string) => {
             const current = projectRef.current;
             const result = await apiJson<{ project: FilmProject }>(
@@ -2099,6 +2103,7 @@ function SpatialDirectorCanvasInner({
           key={node.id}
           {...commonProps}
           onOpenDaVinciExport={onOpenDaVinciExport}
+          onOpenTimeline={() => { onSelectNode(node.id); commonProps.onClose(); onTimelineRequest?.({ play: true }); }}
         />
       );
     switch (node.stage) {
