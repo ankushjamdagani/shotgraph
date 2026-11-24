@@ -519,6 +519,7 @@ export function SceneFloatingHud({
                       type="number"
                       min={0}
                       step={0.1}
+                      aria-label="Trim start (s)"
                       value={shot.trimStartSec}
                       onChange={(e) => updateShot(index, { trimStartSec: Number(e.target.value) || 0 })}
                       className="w-full rounded bg-zinc-900 border border-white/10 px-1.5 py-0.5 text-zinc-200"
@@ -530,8 +531,9 @@ export function SceneFloatingHud({
                       type="number"
                       min={0.1}
                       step={0.1}
+                      aria-label="Cut duration (s)"
                       value={shot.durationSec}
-                      onChange={(e) => updateShot(index, { durationSec: Number(e.target.value) || 1 })}
+                      onChange={(e) => updateShot(index, { durationSec: Number(e.target.value) })}
                       className="w-full rounded bg-zinc-900 border border-white/10 px-1.5 py-0.5 text-zinc-200"
                     />
                   </div>

@@ -74,9 +74,9 @@ test('keeps alternate Videos independent across playback and reload', async ({ r
     await find.press('Enter');
     const sceneCard = page.locator('.react-flow__node[data-id="' + scene.id + '"]');
     await sceneCard.hover();
-    await sceneCard.getByRole('button', { name: 'Configure', exact: true }).click();
+    await sceneCard.getByRole('button', { name: 'Open HUD', exact: true }).click();
     const inspector = page.getByRole('region', { name: 'Selected node inspector' });
-    await expect(inspector.getByText('Festival Cut', { exact: true })).toBeVisible();
+    await expect(inspector.getByText('Cut Duration (s)', { exact: true })).toBeVisible();
     await inspector.getByLabel('Cut duration (s)').fill('0');
     await page.locator('.react-flow__pane').click({ position: { x: 250, y: 65 } });
     const closeReview = page.getByRole('dialog', { name: 'Save editor changes?' });
