@@ -1,0 +1,51 @@
+import { isDeepStrictEqual } from 'node:util';
+import { ProjectService, type FilmProject } from './projectService.js';
+
+// Presentation edits and other nodes do not invalidate a target's generated output.
+function attachmentBasis(project: FilmProject, targetId: string) {
+  const target = project.nodes[targetId];
+  if (!target) return undefined;
+  const inputs: Record<string, unknown> = {};
+  const visit = (id: string) => {
+    if (id in inputs) return;
+    const node = project.nodes[id];
+    if (!node) { inputs[id] = null; return; }
+    const { position, title, colorTag, metadata, ...content } = node;
+    inputs[id] = content;
+    if (node.parentId) visit(node.parentId);
+    for (const edge of Object.values(project.edges ?? {})) {
+      if (edge.targetNodeId === id) visit(edge.sourceNodeId);
+    }
+  };
+  visit(targetId);
+  return { inputs, styleMarkdown: project.styleMarkdown, styleTokens: project.styleTokens,
+    name: project.name, aspectRatio: project.aspectRatio, fps: project.fps, targetDurationSec: project.targetDurationSec };
+}
+
+/** Re-read after generation; every retry still uses the normal revision guard. */
+export async function attachSkillResult(original: FilmProject, targetId: string, result: any) {
+  const basis = attachmentBasis(original, targetId);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const latest = await ProjectService.loadProject(original.projectRoot, { trackOpened: false });
+    if (!basis || !isDeepStrictEqual(basis, attachmentBasis(latest, targetId))) {
+      return { status: 'conflict' as const, message: 'Generation finished, but its inputs or destination changed. Your edits were preserved. Review the result and regenerate before applying it.' };
+    }
+    const node = latest.nodes[targetId];
+    if (result.fullSpokenScript) {
+      node.artifacts.textContent = result.fullSpokenScript;
+      node.artifacts.scriptBeats = result.beats;
+    }
+    if (result.styleMarkdown) {
+      latest.styleMarkdown = result.styleMarkdown;
+      if (result.palette) latest.styleTokens = result;
+    }
+    node.metadata.status = 'ready';
+    try {
+      await ProjectService.saveProject(latest);
+      return { status: 'attached' as const, project: latest };
+    } catch (error: any) {
+      if (error.statusCode !== 409) throw error;
+    }
+  }
+  return { status: 'conflict' as const, message: 'Generation finished while the project was being edited. Your result is available for review; wait for saves to finish and regenerate before applying it.' };
+}

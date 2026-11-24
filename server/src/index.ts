@@ -1,3 +1,4 @@
+import { attachSkillResult } from './services/skillAttachment.js';
 import {prepareTimeline,renderTimeline,timelinePreviewUrl,exportTimelineSources,shutdownTimelineRuntime} from './services/timelineRuntime.js';
 import {emptyTimeline,timelineSchema,timelineScenes,timelineFrames,replaceTimelineScenes,secondsToFrames,framesToSeconds,layerFrames,layerSeconds} from './domain/timeline.js';
 import { motionIdentity } from './services/motionAssembly.js';
@@ -1443,20 +1444,9 @@ server.post('/api/skills/execute', async (req, reply) => {
 
     if(controller.signal.aborted) throw new Error('Job canceled');
     reply.raw.off('close',cancel);
-    // If a target node was specified, attach output artifacts
-    if (targetNodeId && project.nodes[targetNodeId]) {
-      const node = project.nodes[targetNodeId];
-      if ((result as any).fullSpokenScript) {
-        node.artifacts.textContent = (result as any).fullSpokenScript;
-        node.artifacts.scriptBeats = (result as any).beats;
-      }
-      if ((result as any).styleMarkdown) {
-        project.styleMarkdown = (result as any).styleMarkdown;
-        project.styleTokens = (result as any).palette ? (result as Record<string, any>) : project.styleTokens;
-      }
-      node.metadata.status = 'ready';
-      await ProjectService.saveProject(project);
-    }
+    const attachment = targetNodeId
+      ? await attachSkillResult(project, targetNodeId, result)
+      : undefined;
 
     AgentManager.updatePresence(agentId, {
       status: 'idle',
@@ -1472,7 +1462,19 @@ server.post('/api/skills/execute', async (req, reply) => {
       project.id
     );
 
-    return { success: true, result, cached: generated.cached };
+    // The Hook HUD supports reviewing unattached results. Older callers must still
+    // receive a conflict so they cannot apply stale generated fields locally.
+    if (attachment?.status === 'conflict' && skillId !== 'skill-hook-generator') {
+      return reply.code(409).send({ success: false, error: attachment.message, result, cached: generated.cached, attachment });
+    }
+    return {
+      success: true, result, cached: generated.cached,
+      attachment: attachment && {
+        status: attachment.status,
+        message: attachment.status === 'conflict' ? attachment.message : undefined,
+      },
+      project: attachment?.status === 'attached' ? attachment.project : undefined,
+    };
   } catch (err: any) {
     reply.raw.off('close',cancel);
     AgentManager.updatePresence(agentId, {

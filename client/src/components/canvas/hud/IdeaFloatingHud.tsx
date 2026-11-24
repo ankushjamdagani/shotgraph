@@ -1,6 +1,7 @@
 import { useHudDraft } from '../graph/HudDraftContext';
 import { apiFetch } from '../../../services/api';
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
+import { useProjectEditor } from '../../../services/projectEditing';
 import { VersionNode, FilmProject } from '../../../types.js';
 import { Lightbulb, Copy, Check, X, Sparkles, Loader2, ArrowRight } from 'lucide-react';
 import { toast } from '../../../services/toastService.js';
@@ -41,6 +42,13 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
   );
   const [isGenerating, setIsGenerating] = useState(false);
   const [hookCandidates, setHookCandidates] = useState<HookCandidate[]>([]);
+
+  const editor = useProjectEditor();
+  const draft = { promptText, thesisText, audience, tone };
+  const currentDraft = useRef(draft);
+  currentDraft.current = draft;
+  const generatedFrom = useRef<string | undefined>(undefined);
+  const attachmentConflict = useRef(false);
 
   const handleSaveIdea = async () => {
     try {
@@ -93,8 +101,16 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
   };
 
   const handleGenerateHooks = async () => {
+    setHookCandidates([]);
     setIsGenerating(true);
     try {
+      if (!await (editor ? editor.save(async () => {}) : handleSaveIdea())) {
+        toast.error('Save your Idea changes before generating hooks.');
+        return;
+      }
+      const snapshot = currentDraft.current;
+      generatedFrom.current = JSON.stringify(snapshot);
+      attachmentConflict.current = false;
       const toneMap: Record<string, string> = {
         high_energy: 'punchy_bold',
         cinematic: 'curiosity_gap',
@@ -114,9 +130,9 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
           modelName: node.modelName?.trim() || undefined,
           input: {
             topicOrProduct: project.name || 'Creative Short Film',
-            coreValueProp: promptText.trim() || 'A compelling cinematic narrative hook',
-            targetAudience: audience,
-            tone: toneMap[tone] || 'punchy_bold',
+            coreValueProp: snapshot.promptText.trim() || 'A compelling cinematic narrative hook',
+            targetAudience: snapshot.audience,
+            tone: toneMap[snapshot.tone] || 'punchy_bold',
             aspectRatio: '9:16',
           },
         }),
@@ -125,29 +141,18 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
       const result = await response.json();
       if (response.ok && result.result?.candidates?.length) {
         setHookCandidates(result.result.candidates);
+        attachmentConflict.current = result.attachment?.status === 'conflict';
+        if (attachmentConflict.current) {
+          toast.warning(result.attachment.message);
+          return;
+        }
+        if (JSON.stringify(currentDraft.current) !== generatedFrom.current) {
+          toast.warning('Hooks are ready for review. Your Idea changed during generation; regenerate before applying them.');
+          return;
+        }
         toast.success(`Generated ${result.result.candidates.length} retention hooks`);
       } else {
-        // Fallback procedural hooks
-        const mockCandidates: HookCandidate[] = [
-          {
-            id: 'hook_1',
-            spokenWords: 'Most creators overlook the single detail that changes everything.',
-            visualAction: 'Extreme macro zoom on relic as analog frequency spikes.',
-            onScreenText: 'THE UNSEEN DETAIL',
-            sfxCue: 'punch_in_subtle',
-            retentionAngle: 'Immediate pattern interrupt with mystery tension.',
-          },
-          {
-            id: 'hook_2',
-            spokenWords: 'What happens when an abandoned relay starts transmitting back?',
-            visualAction: 'Rapid handheld camera dash through industrial corridor.',
-            onScreenText: 'SIGNAL DETECTED.',
-            sfxCue: 'glitch_pulse',
-            retentionAngle: 'Curiosity gap challenging viewer assumptions.',
-          },
-        ];
-        setHookCandidates(mockCandidates);
-        toast.info('Drafted hook angles');
+        throw new Error('The engine returned no hooks. Try generating again.');
       }
     } catch {
       toast.error('Could not generate hooks with engine');
@@ -157,6 +162,10 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
   };
 
   const handleSelectHook = (hook: HookCandidate) => {
+    if (attachmentConflict.current || JSON.stringify(currentDraft.current) !== generatedFrom.current) {
+      toast.warning('Your Idea changed. These hooks remain available for review; regenerate before applying one.');
+      return;
+    }
     setPromptText(`${hook.spokenWords} (${hook.visualAction})`);
     setThesisText(`Hook text: "${hook.onScreenText}" · Sound: ${hook.sfxCue} · Retention Angle: ${hook.retentionAngle}`);
     setHookCandidates([]);
