@@ -15,6 +15,7 @@ export class GenerationCache {
     task: string,
     effectiveInputs: unknown,
     generate: () => Promise<T>,
+    options: { fresh?: boolean } = {},
   ): Promise<{ value: T; cached: boolean; shared: boolean }> {
     if (!scope) return { value: await generate(), cached: false, shared: false };
 
@@ -27,7 +28,7 @@ export class GenerationCache {
       return { ...result, value: result.value as T, shared: true };
     }
 
-    const job = this.loadOrGenerate(key, generate);
+    const job = this.loadOrGenerate(key, generate, options.fresh);
     this.pending.set(key, job);
     try {
       return await job;
@@ -36,10 +37,10 @@ export class GenerationCache {
     }
   }
 
-  private async loadOrGenerate<T>(key: string, generate: () => Promise<T>) {
+  private async loadOrGenerate<T>(key: string, generate: () => Promise<T>, fresh = false) {
     const file = join(this.directory, key + '.json');
     try {
-      const entry = JSON.parse(await readFile(file, 'utf8')) as { value?: T };
+      const entry = fresh ? {} : JSON.parse(await readFile(file, 'utf8')) as { value?: T };
       if (entry && entry.value !== undefined) {
         return { value: entry.value, cached: true, shared: false };
       }

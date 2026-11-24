@@ -1067,7 +1067,7 @@ server.post('/api/projects/:id/nodes/:nodeId/motion/import', async (req, reply) 
 server.post('/api/projects/:id/nodes/:nodeId/motion/:action', async (req, reply) => {
   const { id, nodeId, action } = req.params as { id: string; nodeId: string; action: string };
   if (!['prepare', 'render', 'generate'].includes(action)) return reply.code(404).send({ error: 'Unknown Motion action.' });
-  const input = z.object({ revision: z.number().int(), install: z.boolean().optional() }).strict().parse(req.body);
+  const input = z.object({ revision: z.number().int(), install: z.boolean().optional(), fresh: z.boolean().optional() }).strict().parse(req.body);
   const { project } = await resolveProjectRoot(id);
   if (!project) return reply.code(404).send({ error: 'Project not found.' });
   if (input.revision !== project.revision) return reply.code(409).send({ error: 'Project changed. Reload before continuing.' });
@@ -1084,10 +1084,10 @@ server.post('/api/projects/:id/nodes/:nodeId/motion/:action', async (req, reply)
     while (ancestor) { planning.ancestors.push({ stage: ancestor.stage, title: ancestor.title, prompt: ancestor.prompt, text: ancestor.artifacts.textContent, ...(ancestor.stage === 'script' ? { spokenDialogue: ancestor.prompt, visualAction: ancestor.artifacts.textContent } : {}), storyboardPanels: ancestor.storyboardPanels, direction: ancestor.direction }); ancestor = project.nodes[ancestor.parentId ?? '']; }
     job.provider = node.modelEngine; job.timeoutMs = generationBudget('motion', node.modelEngine);
     job.message = 'Generating a complete composition from the Shot plan…';
-    const generated = await generationCache.run(project.id, 'motion-source-v2', [node.modelEngine, node.modelName, planning], async () => z.object({ composition: motionCompositionSchema, files: z.record(z.string()) }).strict().parse(await runModelJson(
+    const generated = await generationCache.run(project.id, 'motion-source-v2', [node.modelEngine, node.modelName, node.prompt, planning], async () => z.object({ composition: motionCompositionSchema, files: z.record(z.string()) }).strict().parse(await runModelJson(
       'Create a complete motion graphics composition following this production plan: ' + JSON.stringify(planning) + '\nMotion direction: ' + node.prompt +
       '\nReturn JSON only: {composition:{runtime:"web",entry:"index.html",exportName:"default",compositionId:"Main",durationSec:number,fps:number,width:1280,height:720,parameters:{}},files:{"index.html":"complete HTML source"}}. Use a self-contained HTML composition with deterministic window.render(t) where t is absolute seconds. Set window.__CAPTURE mode to disable autonomous playback. Render the whole scene, typography, effects and transitions. No placeholders. You may use Three.js via a module import. Duration follows the Shot plan. Do not access local files, environment variables or external services.',
-      node.modelEngine, { cwd: project.projectRoot, model: node.modelName || undefined, signal, timeoutMs: job.timeoutMs })));
+      node.modelEngine, { cwd: project.projectRoot, model: node.modelName || undefined, signal, timeoutMs: job.timeoutMs })), { fresh: input.fresh });
     const result = generated.value;
     signal.throwIfAborted();
     const fresh = await ProjectService.loadProject(project.projectRoot);

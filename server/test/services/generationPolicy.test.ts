@@ -19,6 +19,7 @@ describe('generation policy', () => {
     expect(generationFailure(new Error('invalid JSON'), 'codex-cli', 1).code).toBe('INVALID_JSON');
     const parsed = z.string().safeParse(42);
     expect(generationFailure(parsed.success ? null : parsed.error, 'codex-cli', 1).code).toBe('SCHEMA_REJECTED');
+    expect(generationFailure(new Error('The plan or source changed during generation.'), 'codex-cli', 1).code).toBe('ATTACHMENT_CONFLICT');
     expect(generationFailure(new Error('PRIVATE PROMPT'), 'codex-cli', 1).message).not.toContain('PRIVATE');
   });
 });

@@ -45,3 +45,16 @@ test('a failed job can be retried and is never reused as a result', async () => 
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test('fresh generation replaces a cached result and remains recoverable on retry', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'shotgraph-cache-fresh-'));
+  try {
+    const cache = new GenerationCache(directory), scope = randomUUID();
+    await cache.run(scope, 'motion', ['plan', 'first direction'], async () => 'first');
+    expect((await cache.run(scope, 'motion', ['plan', 'first direction'], async () => 'second', { fresh: true })).value).toBe('second');
+    const unexpected = vi.fn(async () => 'unexpected');
+    expect((await new GenerationCache(directory).run(scope, 'motion', ['plan', 'first direction'], unexpected)).value).toBe('second');
+    expect(unexpected).not.toHaveBeenCalled();
+    expect((await cache.run(scope, 'motion', ['plan', 'different direction'], async () => 'different')).value).toBe('different');
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
