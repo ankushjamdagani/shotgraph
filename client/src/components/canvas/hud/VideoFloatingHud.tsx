@@ -53,6 +53,14 @@ export const VideoFloatingHud: React.FC<VideoFloatingHudProps> = ({
   const summary = timelineSummary(project, node.id);
   const totalDurationSec = summary?.durationSec ?? 0;
 
+  const formatTimecode = (seconds: number) => {
+    const hrs = Math.floor(seconds / 3600);
+    const mins = Math.floor((seconds % 3600) / 60);
+    const secs = Math.floor(seconds % 60);
+    const frames = Math.floor((seconds % 1) * fps);
+    return `${hrs.toString().padStart(2, '0')}:${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}:${frames.toString().padStart(2, '0')}`;
+  };
+
   const handleGenerateCookRecipe = async () => {
     setIsCooking(true);
     try {

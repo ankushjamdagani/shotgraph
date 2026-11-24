@@ -9,7 +9,7 @@ async function hud(page: any, id: string, title: string) {
   return page.getByRole('region', { name: 'Selected node inspector' });
 }
 
-test('Video HUD shows real timeline data instead of sample scene names or fake coverage', async ({ page, project }) => {
+test('Video HUD shows real timeline data instead of sample scene names or fake coverage', async ({ page, project }, info) => {
   await page.goto('/?projectId=' + project.id);
   const inspector = await hud(page, project.activeWorkingCutId, project.nodes[project.activeWorkingCutId].title);
   await expect(inspector).toContainText('placements');
@@ -17,4 +17,12 @@ test('Video HUD shows real timeline data instead of sample scene names or fake c
   await expect(inspector).not.toContainText('100% Pipeline Coverage');
   await expect(inspector.getByRole('button', { name: 'Play Sequence', exact: true })).toHaveCount(0);
   await expect(inspector.getByRole('button', { name: 'Play in Video timeline', exact: true })).toBeVisible();
+  for (const theme of ['dark', 'light']) {
+    await expect(inspector).toContainText('720 × 1280');
+    await page.screenshot({ path: info.outputPath(`video-hud-${theme}.png`) });
+    if (theme === 'dark') await page.getByTestId('theme-toggle').click();
+  }
+  await inspector.getByRole('button', { name: 'Play in Video timeline', exact: true }).click();
+  await expect(inspector).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Assembly timeline' })).toBeVisible();
 });

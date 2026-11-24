@@ -2,6 +2,8 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import type { FilmProject, VersionNode } from '../../../types';
 import { ExportFloatingHud } from './ExportFloatingHud';
 import { MotionFloatingHud } from './MotionFloatingHud';
+import { VideoFloatingHud } from './VideoFloatingHud';
+import { emptyTimeline } from '../../../../../server/src/domain/timeline';
 
 const node: VersionNode = {
   id: 'delivery', type: 'sink.export', stage: 'export', title: 'Film delivery',
@@ -29,3 +31,10 @@ export const MotionTakePaper: Story = {
   render: () => <MotionFloatingHud node={motion} project={project} onClose={() => {}} onUpdateProject={() => {}} onOpenEditor={() => {}} onAutoAddNextStage={() => {}} />,
 };
 export const MotionTakeFilmLab: Story = { ...MotionTakePaper, globals: { theme: 'dark' } };
+
+const video = { ...node, id: 'video', stage: 'assembly' as const, type: 'editor.video', title: 'Birthday Video' };
+const videoProject: FilmProject = { ...project, nodes: { ...project.nodes, video }, activeWorkingCutId: video.id,
+  timelines: { video: emptyTimeline('video', 30, 720, 1280) } };
+export const VideoEmptyPaper: Story = { globals: { theme: 'light' },
+  render: () => <VideoFloatingHud node={video} project={videoProject} onClose={() => {}} onOpenTimeline={() => {}} /> };
+export const VideoEmptyFilmLab: Story = { ...VideoEmptyPaper, globals: { theme: 'dark' } };
