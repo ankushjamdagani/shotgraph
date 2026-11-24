@@ -31,6 +31,7 @@ function allowsReference(source: VersionNode, target: VersionNode, output: Typed
   return (source.type === 'source.motion' && target.type === 'editor.motion' && output.type === 'code_spec' && input.id === 'in_code')
     || (source.stage === 'assets' && input.id === 'in_asset')
     || (output.id === 'out_asset_cascade' && (input.id === 'in_asset' || input.type === 'spatial_3d'))
+    || (source.stage === 'script' && target.type === 'gen.voice' && output.type === 'story' && input.id === 'in_story')
     || (output.type === 'style' && input.id === 'in_style')
     || (output.type==='audio'&&input.type==='audio')
     || ((target.type==='editor.video'||target.type==='editor.motion')&&source.type==='assembly.text'&&input.id==='in_text')

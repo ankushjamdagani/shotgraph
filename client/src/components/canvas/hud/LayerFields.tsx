@@ -1,3 +1,4 @@
+import { resolveSelectedVoiceTake } from '../../../../../server/src/domain/voiceContracts';
 import type { FilmProject, ShotLayer } from '../../../types';
 import { Button } from '../../ui/button';
 import { Input } from '../../ui/input';
@@ -11,7 +12,14 @@ export function LayerFields({ project, layers, duration, onChange }: {
 }) {
   const sources = Object.values(project.nodes).flatMap((node) => {
     const options: { id: string; nodeId: string; kind: ShotLayer['kind']; title: string }[] = [];
-    if (node.artifacts.audioUrl) options.push({ id: 'sound:' + node.id, nodeId: node.id, kind: 'sound', title: node.title + ' (sound)' });
+    if (node.type === 'gen.voice') {
+      const take = resolveSelectedVoiceTake(project.nodes, node.id);
+      if (take?.artifacts.audioUrl) {
+        options.push({ id: 'sound:' + take.id, nodeId: take.id, kind: 'sound', title: take.title + ' (voice)' });
+      }
+    } else if (node.stage !== 'script' && node.artifacts.audioUrl) {
+      options.push({ id: 'sound:' + node.id, nodeId: node.id, kind: 'sound', title: node.title + ' (sound)' });
+    }
     if (node.artifacts.alphaOverlayUrl || (node.stage === 'vfx' && node.artifacts.mediaUrl)) {
       options.push({ id: 'overlay:' + node.id, nodeId: node.id, kind: 'overlay', title: node.title + ' (overlay)' });
     }

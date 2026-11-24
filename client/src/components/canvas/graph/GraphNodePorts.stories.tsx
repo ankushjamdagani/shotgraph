@@ -9,7 +9,7 @@ const cases = [
   ['Idea','ideation'],['Mood','taste'],['Story','story'],['Script','script'],
   ['Scene','scene'],['Storyboard','storyboard'],['Shot','shot'],['Previs','previs'],
   ['Video Take','gen.video_take'],['Motion Take','source.motion'],['Motion','editor.motion'],['Video','editor.video'],
-  ['Assets','asset.item'],['Voice','voice'],['VFX','vfx'],['Titles','assembly.text'],
+  ['Assets','asset.item'],['Voice','gen.voice'],['Sound','source.audio'],['VFX','vfx'],['Titles','assembly.text'],
 ];
 type PortNode = Node<{title:string;kind:string},'ports'>;
 function PortCard({data}:NodeProps<PortNode>){

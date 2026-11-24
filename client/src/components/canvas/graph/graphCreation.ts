@@ -3,14 +3,15 @@ export const rootGraphTypes = [
   { stage: 'assets', label: 'Asset' },
   { stage: 'direction.mood', label: 'Mood' },
   { stage: 'direction.look', label: 'Visual Look' },
-  { stage: 'voice', label: 'Sound' },
+  { stage: 'voice', label: 'Voice' },
+  { stage: 'sound', label: 'Sound' },
   { stage: 'vfx', label: 'Effect' },
 ] as const;
 
 export const graphChildren: Record<string, { stage: string; label: string }[]> = {
   ideation: [{ stage: 'story', label: 'Develop story' }],
   story: [{ stage: 'script', label: 'Add script' }],
-  script: [{ stage: 'scene', label: 'Add scene' }],
+  script: [{ stage: 'scene', label: 'Add scene' }, { stage: 'voice', label: 'Add Voice' }],
   scene: [{ stage: 'shot', label: 'Add shot' }, { stage: 'storyboard', label: 'Add storyboard' }],
   storyboard: [{ stage: 'shot', label: 'Add shot' }],
   motion_take: [{ stage: 'motion', label: 'Compose Motion' }],

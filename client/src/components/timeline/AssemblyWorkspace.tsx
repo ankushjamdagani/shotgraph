@@ -120,6 +120,8 @@ interface WorkspaceProps {
   selectedSource?: string | null;
   onImport?: (file: File, placementId?: string) => Promise<void>;
   onPickSource?: (kind: 'audio' | 'overlay') => void;
+  audioOptions?: { id: string; title: string; duration?: number }[];
+  onReplaceAudio?: (layerId: string, replacementNodeId: string) => void;
   renderPreview?: (
     doc: AssemblyDocument,
     time: number,
@@ -148,6 +150,8 @@ export function AssemblyWorkspace({
   selectedSource,
   onImport,
   onPickSource,
+  audioOptions,
+  onReplaceAudio,
   renderPreview,
   takeOptions,
   toolbar,
@@ -1499,6 +1503,39 @@ export function AssemblyWorkspace({
                             'repeat(auto-fit, minmax(110px, 1fr))',
                         }}
                       >
+                        {selectedItem.kind === 'audio' &&
+                          audioOptions &&
+                          audioOptions.length > 0 &&
+                          onReplaceAudio && (
+                            <label className="col-span-2 min-w-0 text-xs text-text-muted">
+                              Audio source / take
+                              <Select
+                                value={selectedItem.nodeId ?? ''}
+                                onValueChange={(value) => {
+                                  if (value && value !== selectedItem.nodeId) {
+                                    onReplaceAudio(selectedItem.id, value);
+                                  }
+                                }}
+                              >
+                                <SelectTrigger
+                                  aria-label="Replace placed audio take"
+                                  className="mt-1 h-7 w-full min-w-0 [&>span]:truncate"
+                                >
+                                  <SelectValue placeholder="Choose audio take" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  {audioOptions.map((opt) => (
+                                    <SelectItem key={opt.id} value={opt.id}>
+                                      {opt.title}
+                                      {typeof opt.duration === 'number'
+                                        ? ` (${opt.duration.toFixed(2)}s)`
+                                        : ''}
+                                    </SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                            </label>
+                          )}
                         {selectedItem.kind === 'audio' &&
                           number(
                             'Lane volume (%)',

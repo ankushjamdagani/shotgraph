@@ -179,7 +179,6 @@ function ScriptNodePlaygroundContent({ onBack }: ScriptNodePlaygroundProps) {
           textContent: activeVariant.actionBeat,
           audioUrl: activeVariant.audioStemReady ? "mock-stem.wav" : undefined,
           metadata: {
-            voicePreset: "narrator_daniel",
             speakerCast: activeVariant.character,
           },
         },

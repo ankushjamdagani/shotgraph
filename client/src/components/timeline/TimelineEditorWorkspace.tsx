@@ -1,4 +1,5 @@
-import { availableVideoSource } from '../../../../server/src/domain/videoSources';
+import { resolveSelectedVoiceTake } from '../../../../server/src/domain/voiceContracts';
+import { availableVideoSource, videoSourceDuration } from '../../../../server/src/domain/videoSources';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { frameRate, timelineIssues, timelineFrames, emptyTimeline, type TimelineDocument } from '../../../../server/src/domain/timeline';
 import type { MotionJob } from '../../../../server/src/domain/motionComposition';
@@ -145,6 +146,22 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
         setPicker(undefined);
     }
     catch { /* Transport reports errors. */ } };
+    const replaceAudio = async (layerId: string, replacementNodeId: string) => {
+        if (!node || !await flush()) return;
+        try {
+            const result = await apiJson<{ project: FilmProject }>(route + '/replace-audio', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ revision: projectRevision(project.id) || latest.current.revision || 0, layerId, replacementNodeId }),
+            });
+            onUpdateProject(result.project);
+            toast.success('Replaced placed audio take.');
+        } catch { /* Transport reports errors. */ }
+    };
+    const audioPlaceables = Object.values(project.nodes).filter((n) => {
+        if (n.type === 'gen.voice') return Boolean(resolveSelectedVoiceTake(project.nodes, n.id)?.artifacts.audioUrl);
+        return n.stage !== 'script' && !n.type?.startsWith('editor.') && Boolean(n.artifacts.audioUrl);
+    });
     const addMain = (sourceId: string) => { const n = project.nodes[sourceId], shot = project.nodes[n.shotId ?? ''], scene = project.scenes.find(s => s.id === n.sceneId); setView(old => ({ ...old, shots: [...old.shots.filter(s => !s.placeholder || s.sceneId !== n.sceneId), { id: crypto.randomUUID(), nodeId: n.shotId, sceneId: n.sceneId, takeId: n.id, scene: scene?.name ?? 'Imported media', name: shot?.title ?? n.title, duration: adapter.duration(n) ?? 5, take: n.title, trimStart: 0, sourceDuration: adapter.duration(n), volume: 100 }] })); };
     const importFile = async (file: File, placementId?: string) => {
         if (!node || !await flush())
@@ -182,7 +199,7 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
     const configControls = <><Button size="sm" variant="quiet" disabled={!node} onClick={() => setSettingsOpen(true)}>Output settings</Button><Button size="sm" variant="secondary" disabled={!node || running || !valid} onClick={() => void run('prepare')}>Prepare preview</Button><Button size="sm" disabled={!node || running || !valid || !timelineFrames(document)} onClick={() => void run('export')}>Export MP4</Button><Button size="sm" variant="quiet" disabled={!node || running} onClick={() => void run('source-export')}>Export sources</Button></>;
     return <div className="flex size-full min-h-0 flex-col bg-app" data-testid="timeline-editor-workspace" data-editor-kind={adapter.kind}>
   {node && <div role="status" className="flex h-10 min-w-0 shrink-0 items-center gap-3 border-b border-subtle px-3 py-1 text-xs text-text-muted"><span className="truncate">{job?.message??'Timeline'}</span>{job?.status === 'running' && <><progress aria-label="Export progress" value={job.progress} max="1" className="w-32"/><Button size="sm" variant="quiet" onClick={() => void apiJson(route + '/job', { method: 'DELETE' }).catch(() => { })}>Cancel</Button></>}</div>}
-  <AssemblyWorkspace key={node?.id + ':' + epoch} kind={adapter.kind} canEdit={!!node && !busy && !(job?.status === 'running' && job.action === 'render')} initial={view} document={view} playbackReady={!!preview && readyPreview === preview} production fps={frameRate(settings.fps)} onChange={changed} onEditing={setEditing} selectedSource={selectedNodeId} onSelectSource={onSelectNode} onImport={importFile} onPickSource={setPicker} request={request} takeOptions={shot => editorSources(project, adapter, shot.nodeId).map(n => ({ id: n.id, title: n.title, duration: adapter.duration(n) }))} renderPreview={(draft, time, playing, pause) => { let live = document; try {
+  <AssemblyWorkspace key={node?.id + ':' + epoch} kind={adapter.kind} canEdit={!!node && !busy && !(job?.status === 'running' && job.action === 'render')} initial={view} document={view} playbackReady={!!preview && readyPreview === preview} production fps={frameRate(settings.fps)} onChange={changed} onEditing={setEditing} selectedSource={selectedNodeId} onSelectSource={onSelectNode} onImport={importFile} onPickSource={setPicker} audioOptions={audioPlaceables.filter(n => n.type !== 'gen.voice').map(n => ({ id: n.id, title: n.title, duration: n.voiceTake?.durationSec ?? videoSourceDuration(n) }))} onReplaceAudio={replaceAudio} request={request} takeOptions={shot => editorSources(project, adapter, shot.nodeId).map(n => ({ id: n.id, title: n.title, duration: adapter.duration(n) }))} renderPreview={(draft, time, playing, pause) => { let live = document; try {
         live = writeAssembly(project, { ...(base ?? document), ...settings }, draft).cut;
     }
     catch { /* Keep the last valid frame while a field is being edited. */ } return <TimelinePreviewSurface url={preview} document={live} time={time} playing={playing} onPause={pause} onReadyChange={ready => setReadyPreview(ready ? preview : undefined)} sources={[...(adapter.kind === 'video' ? previewVideoSources(project, draft, window.location.origin) : []), ...draft.items.filter(i => i.kind === 'text').map(i => ({ id: i.nodeId ?? i.id, kind: 'text' as const, text: i.text, font: i.font, size: i.size, color: i.color, align: i.align }))]} safeAreas={safeAreas}/>; }} toolbar={<><strong className="text-sm">{adapter.label}</strong>{node && <Select value={node.id} onValueChange={id => void flush().then(saved => { if (saved)
@@ -191,7 +208,7 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
   <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}><DialogContent><DialogTitle>{adapter.label} output settings</DialogTitle><DialogDescription>Timing is stored in output frames. Source trims retain their original source time.</DialogDescription><div className="grid grid-cols-3 gap-3">{(['width', 'height', 'fps'] as const).map(key => <label key={key} className="grid gap-1 text-sm">{{ width: 'Width', height: 'Height', fps: 'FPS' }[key]}<Input aria-label={`Output ${key}`} type="number" value={settings[key]} onChange={e => setSettings(s => ({ ...s, [key]: Number(e.target.value) }))}/></label>)}</div><Button disabled={!valid} onClick={() => { void save().then(saved => { if (saved)
         setSettingsOpen(false); }); }}>Save output settings</Button></DialogContent></Dialog>
   <Dialog open={!!picker} onOpenChange={open => { if (!open)
-        setPicker(undefined); }}><DialogContent><DialogTitle>Place {picker === 'audio' ? 'audio' : 'visual layer'}</DialogTitle><DialogDescription>Source content stays reusable. Placement timing and transforms belong to this timeline.</DialogDescription><div className="max-h-80 space-y-2 overflow-y-auto">{Object.values(project.nodes).filter(n => picker === 'audio' ? !!n.artifacts.audioUrl : !!(n.artifacts.mediaUrl || n.artifacts.alphaOverlayUrl) || adapter.kind === 'motion' && n.type === 'source.motion').filter(n => adapter.kind === 'video' ? availableVideoSource(n) || !n.type?.startsWith('editor.') && !!n.artifacts.audioUrl : !n.type?.startsWith('editor.')).map(n => <Button key={n.id} variant="secondary" className="w-full justify-start" onClick={() => void place(n.id, 'layer')}>{n.title}</Button>)}</div></DialogContent></Dialog>
+        setPicker(undefined); }}><DialogContent><DialogTitle>Place {picker === 'audio' ? 'audio' : 'visual layer'}</DialogTitle><DialogDescription>Source content stays reusable. Placement timing and transforms belong to this timeline.</DialogDescription><div className="max-h-80 space-y-2 overflow-y-auto">{(picker === 'audio' ? audioPlaceables : Object.values(project.nodes).filter(n => !!(n.artifacts.mediaUrl || n.artifacts.alphaOverlayUrl) || adapter.kind === 'motion' && n.type === 'source.motion').filter(n => adapter.kind === 'video' ? availableVideoSource(n) : !n.type?.startsWith('editor.'))).map(n => <Button key={n.id} variant="secondary" className="w-full justify-start" onClick={() => void place(n.id, 'layer')}>{n.type === 'gen.voice' ? `${n.title} (selected take)` : n.title}</Button>)}</div></DialogContent></Dialog>
   <Dialog open={variantOpen} onOpenChange={setVariantOpen}><DialogContent><DialogTitle>Create {adapter.label} Variant</DialogTitle><DialogDescription>The current selection stays active.</DialogDescription><Input aria-label="Variant name" value={variantTitle} onChange={e => setVariantTitle(e.target.value)}/><div className="flex gap-2">{(['copy', 'empty'] as const).map(start => <Button key={start} disabled={!variantTitle.trim() || running} variant={start === 'copy' ? 'primary' : 'secondary'} onClick={() => { void (async () => { if (!node || !await flush())
         return; try {
         const result = await apiJson<{

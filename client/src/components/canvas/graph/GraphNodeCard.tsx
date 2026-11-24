@@ -50,6 +50,8 @@ export const graphNodeTypes = {
   asset: { label: "Asset", width: 300, icon: Image },
   mood: { label: "Mood", width: 280, icon: AudioLines },
   look: { label: "Visual Look", width: 280, icon: Palette },
+  voice: { label: "Voice", width: 320, icon: AudioLines },
+  voiceTake: { label: "Voice Take", width: 296, icon: Volume2 },
   sound: { label: "Sound", width: 280, icon: Volume2 },
   effect: { label: "Effect", width: 280, icon: Layers },
   vfx: { label: "VFX / Motion", width: 336, icon: Sparkles },
@@ -66,6 +68,9 @@ export function resolveNodeKind(
 ): GraphNodeKind {
   if (nodeType === "direction.mood") return "mood";
   if (nodeType === "direction.look") return "look";
+  if (nodeType === "gen.voice") return "voice";
+  if (nodeType === "source.voice") return "voiceTake";
+  if (nodeType === "source.audio" || nodeType === "assembly.sound") return "sound";
   if (nodeType === "source.motion") return "motionTake";
   if (nodeType === "editor.motion") return "motion";
   if (nodeType === "sink.export") return "export";
@@ -103,6 +108,10 @@ export function resolveNodeKind(
     case "mood":
       return "mood";
     case "voice":
+      return "voice";
+    case "voice_take":
+    case "voiceTake":
+      return "voiceTake";
     case "sound":
       return "sound";
     case "vfx":
@@ -261,8 +270,10 @@ export function GraphNodeCard({
   const isExportNode = resolvedKind === "export" || stage === "export" || type === "sink.export";
   const isAssetNode = resolvedKind === "asset" || stage === "assets";
   const isDirectionNode = resolvedKind === "mood" || resolvedKind === "look" || Boolean(type?.startsWith("direction."));
-  const isSoundNode = resolvedKind === "sound" || stage === "voice";
-  const isModernNode = isIdeaNode || isStoryNode || isScriptNode || isSceneNode || isStoryboardNode || isShotNode || isPrevisNode || isTakeNode || isVfxNode || isAssemblyNode || isMotionTakeNode || isMotionNode || isExportNode || isAssetNode || isDirectionNode || isSoundNode;
+  const isVoiceNode = resolvedKind === "voice" || type === "gen.voice";
+  const isVoiceTakeNode = resolvedKind === "voiceTake" || type === "source.voice";
+  const isSoundNode = resolvedKind === "sound" || stage === "sound" || type === "source.audio" || type === "assembly.sound";
+  const isModernNode = isIdeaNode || isStoryNode || isScriptNode || isSceneNode || isStoryboardNode || isShotNode || isPrevisNode || isTakeNode || isVfxNode || isAssemblyNode || isMotionTakeNode || isMotionNode || isExportNode || isAssetNode || isDirectionNode || isVoiceNode || isVoiceTakeNode || isSoundNode;
 
   const getBorderClass = () => {
     if (isIdeaNode) {
@@ -360,6 +371,16 @@ export function GraphNodeCard({
       if (isActiveVariant) return "border-pink-400/60 ring-1 ring-pink-400/30";
       return "border-white/[0.08] hover:border-white/20";
     }
+    if (isVoiceNode) {
+      if (selected) return "border-cyan-400/80 ring-2 ring-cyan-400/40 shadow-[0_0_24px_rgba(34,211,238,0.2)]";
+      if (isActiveVariant) return "border-cyan-400/60 ring-1 ring-cyan-400/30";
+      return "border-white/[0.08] hover:border-white/20";
+    }
+    if (isVoiceTakeNode) {
+      if (selected) return "border-sky-400/80 ring-2 ring-sky-400/40 shadow-[0_0_24px_rgba(56,189,248,0.2)]";
+      if (isActiveVariant) return "border-sky-400/60 ring-1 ring-sky-400/30";
+      return "border-white/[0.08] hover:border-white/20";
+    }
     if (isSoundNode) {
       if (selected) return "border-blue-400/80 ring-2 ring-blue-400/40 shadow-[0_0_24px_rgba(96,165,250,0.2)]";
       if (isActiveVariant) return "border-blue-400/60 ring-1 ring-blue-400/30";
@@ -434,9 +455,13 @@ export function GraphNodeCard({
                                     ? "bg-gradient-to-b from-amber-500/10 via-zinc-950/95 to-zinc-950 backdrop-blur-xl shadow-xl"
                                     : isDirectionNode
                                       ? "bg-gradient-to-b from-pink-500/10 via-zinc-950/95 to-zinc-950 backdrop-blur-xl shadow-xl"
-                                      : isSoundNode
-                                        ? "bg-gradient-to-b from-blue-500/10 via-zinc-950/95 to-zinc-950 backdrop-blur-xl shadow-xl"
-                                        : "bg-surface",
+                                      : isVoiceNode
+                                        ? "bg-gradient-to-b from-cyan-500/10 via-zinc-950/95 to-zinc-950 backdrop-blur-xl shadow-xl"
+                                        : isVoiceTakeNode
+                                          ? "bg-gradient-to-b from-sky-500/10 via-zinc-950/95 to-zinc-950 backdrop-blur-xl shadow-xl"
+                                          : isSoundNode
+                                            ? "bg-gradient-to-b from-blue-500/10 via-zinc-950/95 to-zinc-950 backdrop-blur-xl shadow-xl"
+                                            : "bg-surface",
         selected && "graph-card-selected",
         getBorderClass(),
         isDimmed ? "opacity-65 hover:opacity-100" : "opacity-100",
@@ -466,7 +491,7 @@ export function GraphNodeCard({
         <div
           className="absolute inset-0 overflow-hidden rounded-xl pointer-events-none -z-0 select-none"
           style={{
-            "--collection-art-hue": isScriptNode ? 155 : isStoryNode ? 200 : isSceneNode ? 280 : isStoryboardNode ? 220 : isShotNode ? 250 : isPrevisNode ? 45 : isTakeNode ? 345 : isVfxNode ? 190 : isAssemblyNode ? 48 : isMotionTakeNode ? 160 : isMotionNode ? 175 : isExportNode ? 275 : isAssetNode ? 40 : isDirectionNode ? 320 : isSoundNode ? 210 : asciiAppearance.hue,
+            "--collection-art-hue": isScriptNode ? 155 : isStoryNode ? 200 : isSceneNode ? 280 : isStoryboardNode ? 220 : isShotNode ? 250 : isPrevisNode ? 45 : isTakeNode ? 345 : isVfxNode ? 190 : isAssemblyNode ? 48 : isMotionTakeNode ? 160 : isMotionNode ? 175 : isExportNode ? 275 : isAssetNode ? 40 : isDirectionNode ? 320 : isVoiceNode ? 195 : isVoiceTakeNode ? 205 : isSoundNode ? 215 : asciiAppearance.hue,
             "--collection-art-saturation": isScriptNode ? "75%" : isStoryNode ? "80%" : isSceneNode ? "80%" : isStoryboardNode ? "80%" : isShotNode ? "80%" : isPrevisNode ? "80%" : isTakeNode ? "85%" : isVfxNode ? "85%" : isAssemblyNode ? "85%" : isMotionTakeNode ? "80%" : isMotionNode ? "80%" : isExportNode ? "85%" : asciiAppearance.saturation,
             "--collection-art-lightness": "55%",
           } as React.CSSProperties}
@@ -554,10 +579,12 @@ export function GraphNodeCard({
                 <Image className="size-3" />
               ) : isDirectionNode ? (
                 <Palette className="size-3" />
+              ) : isVoiceNode ? (
+                <AudioLines className="size-3" />
               ) : (
                 <Volume2 className="size-3" />
               )}
-              <span>{isIdeaNode ? "Idea" : isStoryNode ? "Story" : isScriptNode ? "Script" : isSceneNode ? "Scene" : isStoryboardNode ? "Storyboard" : isShotNode ? "Shot" : isPrevisNode ? "Previs" : isTakeNode ? "Footage" : isVfxNode ? "VFX" : isAssemblyNode ? "Video" : isMotionTakeNode ? "Motion Take" : isMotionNode ? "Motion" : isExportNode ? "Export" : isAssetNode ? "Asset" : isDirectionNode ? "Direction" : "Sound"}</span>
+              <span>{isIdeaNode ? "Idea" : isStoryNode ? "Story" : isScriptNode ? "Script" : isSceneNode ? "Scene" : isStoryboardNode ? "Storyboard" : isShotNode ? "Shot" : isPrevisNode ? "Previs" : isTakeNode ? "Footage" : isVfxNode ? "VFX" : isAssemblyNode ? "Video" : isMotionTakeNode ? "Motion Take" : isMotionNode ? "Motion" : isExportNode ? "Export" : isAssetNode ? "Asset" : isDirectionNode ? "Direction" : isVoiceNode ? "Voice" : isVoiceTakeNode ? "Voice Take" : "Sound"}</span>
             </span>
             {hasVariants && (
               <GraphNodeVariantBadge

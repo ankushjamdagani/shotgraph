@@ -89,6 +89,8 @@ import {
   getActiveLineageNodeIds,
 } from "../../utils/graphTopology.js";
 import { IdeaFloatingHud } from "./hud/IdeaFloatingHud.js";
+import { VoiceFloatingHud } from "./hud/VoiceFloatingHud.js";
+import { SoundFloatingHud } from "./hud/SoundFloatingHud.js";
 import { StoryFloatingHud } from "./hud/StoryFloatingHud";
 import { TasteFloatingHud } from "./hud/TasteFloatingHud.js";
 import { AssetFloatingHud } from "./hud/AssetFloatingHud.js";
@@ -510,6 +512,26 @@ function SpatialDirectorCanvasInner({
           }),
         );
 
+      if (nodeStage === "voice") {
+        const result = await apiJson<{ node: VersionNode; project: FilmProject }>(
+          `/api/projects/${project.id}/voice-nodes`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              revision: projectRevision(project.id) || project.revision || 0,
+              ...(parentId && project.nodes[parentId]?.stage === "script"
+                ? { scriptNodeId: parentId }
+                : { manualText: "" }),
+              position: center,
+            }),
+          },
+        );
+        onUpdateProject(result.project);
+        setActiveHudId(result.node.id);
+        return;
+      }
+
       const parent = parentId ? project.nodes[parentId] : undefined;
       const newId = `node_${stage}_${Math.random().toString(36).slice(2, 7)}`;
       const title =
@@ -534,7 +556,9 @@ function SpatialDirectorCanvasInner({
                       ? "New Asset"
                       : stage === "footage"
                         ? "New Video Take"
-                        : `New ${stage.charAt(0).toUpperCase() + stage.slice(1)}`);
+                        : stage === "sound"
+                          ? "New Sound"
+                          : `New ${stage.charAt(0).toUpperCase() + stage.slice(1)}`);
 
       const newNode: VersionNode = {
         id: newId,
@@ -546,6 +570,7 @@ function SpatialDirectorCanvasInner({
         ...(nodeStage === "export" ? { type: "sink.export" } : {}),
         ...(nodeStage === "motion" ? { type: "editor.motion" } : {}),
         ...(nodeStage === "motion_take" ? { type: "source.motion" } : {}),
+        ...(nodeStage === "sound" ? { type: "source.audio" } : {}),
         versionLabel: "v1.0",
         title,
         modelEngine: parent?.modelEngine ?? "antigravity-cli",
@@ -672,6 +697,21 @@ function SpatialDirectorCanvasInner({
           )?.[0] ?? "antigravity-cli",
         );
         setDevelopStory({ nodeId: sourceNodeId, point });
+      } else if (nextStage === "voice") {
+        const result = await apiJson<{ node: VersionNode; project: FilmProject }>(
+          `/api/projects/${project.id}/voice-nodes`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              revision: projectRevision(project.id) || project.revision || 0,
+              scriptNodeId: sourceNode.stage === "script" ? sourceNodeId : undefined,
+              position: point,
+            }),
+          },
+        );
+        onUpdateProject(result.project);
+        setActiveHudId(result.node.id);
       } else await handleAddNode(nextStage, point, sourceNodeId);
     },
     [project.nodes, handleAddNode, getNode, availablePosition],
@@ -869,7 +909,9 @@ function SpatialDirectorCanvasInner({
       motion_take: 7,
       motion: 8,
       footage: 7,
-      voice: 7,
+      voice: 3,
+      voice_take: 4,
+      sound: 7,
       vfx: 8,
       assembly: 9,
       render: 10,
@@ -1155,6 +1197,27 @@ function SpatialDirectorCanvasInner({
         return;
       }
 
+      if (
+        source?.stage === "script" &&
+        target?.type === "gen.voice" &&
+        connection.targetHandle === "in_story"
+      ) {
+        void apiJson<{ project: FilmProject }>(
+          `/api/projects/${project.id}/voice-nodes/${target.id}`,
+          {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              revision: projectRevision(project.id) || project.revision || 0,
+              source: { mode: "linked-script", scriptNodeId: source.id },
+            }),
+          },
+        )
+          .then((result) => onUpdateProject(result.project))
+          .catch(() => {});
+        return;
+      }
+
       if (target?.type === "editor.video" || target?.type === "editor.motion") {
         void apiJson<{ project: FilmProject }>(
           `/api/projects/${project.id}/timelines/${target.id}/place-source`,
@@ -1265,6 +1328,7 @@ function SpatialDirectorCanvasInner({
     targetId?: string;
     asset?: { sourceId: string; shotId: string };
     direction?: { sourceId: string; scriptId: string };
+    voiceSource?: { sourceId: string; voiceId: string; fallbackText: string };
   }>();
   const [shotMove, setShotMove] = useState<{
     shotId: string;
@@ -2081,6 +2145,16 @@ function SpatialDirectorCanvasInner({
           </Button>
         </div>
       );
+    if (node.type === "gen.voice")
+      return <VoiceFloatingHud key={node.id} {...commonProps} />;
+    if (
+      node.type === "source.voice" ||
+      node.type === "source.audio" ||
+      node.type === "assembly.sound" ||
+      node.stage === "sound" ||
+      node.stage === "voice_take"
+    )
+      return <SoundFloatingHud key={node.id} {...commonProps} />;
     if (node.type === "source.motion" || node.type === "editor.motion")
       return (
         <MotionFloatingHud
@@ -2154,7 +2228,14 @@ function SpatialDirectorCanvasInner({
       case "assets":
         return <AssetFloatingHud key={node.id} {...commonProps} />;
       case 'script':
-        return <ScriptFloatingHud key={node.id} {...commonProps} onAutoAddNextStage={handleAutoAddNextStage} />;
+        return (
+          <ScriptFloatingHud
+            key={node.id}
+            {...commonProps}
+            onAutoAddNextStage={handleAutoAddNextStage}
+            onOpenVoice={(voiceNodeId) => setActiveHudId(voiceNodeId)}
+          />
+        );
       case 'storyboard':
         return <StoryboardFloatingHud key={node.id} {...commonProps} onAutoAddNextStage={handleAutoAddNextStage} />;
       case 'shot':
@@ -2753,6 +2834,44 @@ function SpatialDirectorCanvasInner({
               Remove reference
             </Button>
           )}
+          {edgeInfo?.voiceSource && (
+            <Button
+              variant="secondary"
+              disabled={relationBusy}
+              onClick={async () => {
+                const info = edgeInfo.voiceSource;
+                if (!info) return;
+                setRelationBusy(true);
+                setEdgeError("");
+                try {
+                  const res = await apiJson<{ project: FilmProject }>(
+                    `/api/projects/${project.id}/voice-nodes/${info.voiceId}`,
+                    {
+                      method: "PATCH",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        revision:
+                          projectRevision(project.id) || project.revision || 0,
+                        source: { mode: "manual", text: info.fallbackText },
+                      }),
+                    },
+                  );
+                  onUpdateProject(res.project);
+                  setEdgeInfo(undefined);
+                } catch (err) {
+                  setEdgeError(
+                    err instanceof Error
+                      ? err.message
+                      : "Could not disconnect Script source.",
+                  );
+                } finally {
+                  setRelationBusy(false);
+                }
+              }}
+            >
+              Disconnect Script (switch to manual)
+            </Button>
+          )}
           {edgeError && (
             <p role="alert" className="text-danger">
               {edgeError}
@@ -3219,6 +3338,16 @@ function SpatialDirectorCanvasInner({
               )
                 ? { sourceId: source.id, scriptId: target.id }
                 : undefined,
+              voiceSource:
+                source.stage === "script" &&
+                target.type === "gen.voice" &&
+                project.edges?.[edge.id]?.targetPortId === "in_story"
+                  ? {
+                      sourceId: source.id,
+                      voiceId: target.id,
+                      fallbackText: source.prompt || "",
+                    }
+                  : undefined,
             });
           }}
           onReconnect={(edge, connection) => {

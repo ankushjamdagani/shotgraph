@@ -102,7 +102,7 @@ export const CompositionFloatingHud: React.FC<CompositionFloatingHudProps> = ({
 
         {/* Track A1 Dialogue */}
         <div className="p-2 rounded-xl bg-card border border-subtle flex items-center justify-between text-text-primary">
-          <span>Track A1: Dialogue & Kokoro Voiceover</span>
+          <span>Track A1: Dialogue & Voiceover</span>
           <span className="text-[9px] px-1.5 py-0.2 rounded bg-surface border border-subtle font-mono text-text-muted">-15 LUFS</span>
         </div>
 

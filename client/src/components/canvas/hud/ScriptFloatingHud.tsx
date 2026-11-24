@@ -3,11 +3,11 @@ import { GenerationFeedback } from '../../ui/generation-feedback';
 import { SCRIPT_TEXT_FORMAT, scriptVisualAction } from '../../../../../server/src/domain/scriptText';
 import { useProjectEditor } from '../../../services/projectEditing';
 import { useHudDraft } from '../graph/HudDraftContext';
-import { apiFetch } from '../../../services/api';
+import { apiFetch, apiJson, projectRevision } from '../../../services/api';
 import React, { useEffect, useRef, useState } from 'react';
 import { VersionNode, FilmProject } from '../../../types.js';
 import {
-  Volume2,
+  AudioLines,
   X,
   Loader2,
   Headphones,
@@ -30,6 +30,7 @@ interface ScriptFloatingHudProps {
   onUpdateProject: (updated: FilmProject) => void;
   onClose: () => void;
   onAutoAddNextStage?: (nodeId: string, nextStage: string) => void;
+  onOpenVoice?: (voiceNodeId: string) => void;
 }
 
 export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
@@ -38,6 +39,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
   onUpdateProject,
   onClose,
   onAutoAddNextStage,
+  onOpenVoice,
 }) => {
   const editor = useProjectEditor();
   const [modelEngine, setModelEngine] = useState(node.modelEngine);
@@ -56,10 +58,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
   const [selectedSpeaker, setSelectedSpeaker] = useState(
     node.boundAssetIds?.[0] || ''
   );
-  const [voicePreset, setVoicePreset] = useState(
-    node.artifacts?.metadata?.voicePreset || 'narrator_daniel'
-  );
-  const [isSynthesizingVoice, setIsSynthesizingVoice] = useState(false);
+  const [isOpeningVoice, setIsOpeningVoice] = useState(false);
   const [isSaved, setIsSaved] = useState(false);
   const [copied, setCopied] = useState(false);
 
@@ -111,12 +110,6 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
 
   const assets = Object.values(project.nodes).filter(n => n.stage === 'assets');
 
-  const audioSrc = node.artifacts?.audioUrl
-    ? `/api/projects/${project.id}/media/${node.artifacts.audioUrl}`
-    : node.artifacts?.mediaUrl?.endsWith('.wav')
-    ? `/api/projects/${project.id}/media/${node.artifacts.mediaUrl}`
-    : null;
-
   const handleSaveBeat = async () => {
     try {
       const cleanDirection = Object.fromEntries(
@@ -136,7 +129,6 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
             textContent: actionText,
             metadata: {
               ...(node.artifacts?.metadata || {}),
-              voicePreset,
               scriptTextFormat: SCRIPT_TEXT_FORMAT,
               speakerCast: selectedSpeaker,
               foleyPlan: audioPlan,
@@ -164,7 +156,6 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
     modelEngine !== node.modelEngine ||
     modelName !== (node.modelName ?? '') ||
     selectedSpeaker !== (node.boundAssetIds?.[0] || '') ||
-    voicePreset !== (node.artifacts?.metadata?.voicePreset || 'narrator_daniel') ||
     JSON.stringify(direction) !== JSON.stringify(node.direction ?? {});
 
   useHudDraft(isDirty, handleSaveBeat, {
@@ -174,44 +165,39 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
       modelEngine,
       modelName,
       selectedSpeaker,
-      voicePreset,
       direction,
     }),
   });
 
-  const handleSynthesizeKokoro = async () => {
-    const textToSpeak = dialogueText.trim();
-    if (!textToSpeak) {
-      toast.warning('Please enter dialogue text before generating voiceover');
+  const handleOpenVoice = async () => {
+    if (!dialogueText.trim()) {
+      toast.warning('Please enter dialogue text before opening Voice');
       return;
     }
 
-    setIsSynthesizingVoice(true);
+    setIsOpeningVoice(true);
     try {
-      if (!await (editor ? editor.save(async () => {}) : handleSaveBeat())) return;
-      const res = await apiFetch(
-        `/api/projects/${project.id}/nodes/${node.id}/synthesize-voice`,
+      const saved = await (editor ? editor.save(async () => { await handleSaveBeat(); }) : handleSaveBeat());
+      if (!saved) return;
+      const revision = projectRevision(project.id) || project.revision || 0;
+      const data = await apiJson<{ node: VersionNode; project: FilmProject }>(
+        `/api/projects/${project.id}/voice-nodes`,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            text: textToSpeak,
-            voicePreset,
+            revision,
+            scriptNodeId: node.id,
           }),
-        }
+        },
       );
-      const data = await res.json();
-      if (data.success && data.node) {
-        onUpdateProject(data.project);
-        toast.success(`Generated voice stem (${data.durationSec}s)`);
-      } else {
-        toast.error(data.error || 'Voice synthesis failed');
-      }
+      onUpdateProject(data.project);
+      onOpenVoice?.(data.node.id);
     } catch (err: any) {
-      console.error('Voice synthesis error:', err);
-      toast.error(err.message || 'Voice synthesis service failed');
+      console.error('Voice open error:', err);
+      toast.error(err.message || 'Could not open Voice controller');
     } finally {
-      setIsSynthesizingVoice(false);
+      setIsOpeningVoice(false);
     }
   };
 
@@ -272,7 +258,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
   };
 
   const handleCopyScript = () => {
-    const text = `DIALOGUE: "${dialogueText}"\nACTION: ${actionText}\nSPEAKER: ${selectedSpeaker || 'Narrator'} (Voice: ${voicePreset})`;
+    const text = `DIALOGUE: "${dialogueText}"\nACTION: ${actionText}\nSPEAKER: ${selectedSpeaker || 'Narrator'}`;
     navigator.clipboard.writeText(text);
     setCopied(true);
     toast.success('Script beat copied');
@@ -383,41 +369,23 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
         />
       </div>
 
-      {/* Speaker Casting & Voice Artist Selection */}
-      <div className="grid grid-cols-2 gap-2">
-        <div>
-          <label className="block text-[9px] uppercase font-mono text-zinc-400 mb-1 font-bold">Speaker Cast</label>
-          <select
-            value={selectedSpeaker}
-            onChange={(e) => setSelectedSpeaker(e.target.value)}
-            className="w-full p-1.5 rounded-lg bg-zinc-900 border border-white/10 text-xs text-zinc-200 font-mono focus:outline-none focus:border-emerald-400 cursor-pointer truncate"
-          >
-            <option value="">(Auto Narrator)</option>
-            {assets.length > 0 ? (
-              assets.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.title}
-                </option>
-              ))
-            ) : (
-              null
-            )}
-          </select>
-        </div>
-
-        <div>
-          <label className="block text-[9px] uppercase font-mono text-zinc-400 mb-1 font-bold">Voice Artist</label>
-          <select
-            value={voicePreset}
-            onChange={(e) => setVoicePreset(e.target.value)}
-            className="w-full p-1.5 rounded-lg bg-zinc-900 border border-white/10 text-xs text-zinc-200 font-mono focus:outline-none focus:border-emerald-400 cursor-pointer truncate"
-          >
-            <option value="narrator_daniel">Daniel (Doc Voice)</option>
-            <option value="presenter_eddy">Eddy (US Lead)</option>
-            <option value="presenter_flo">Flo (Narrative)</option>
-            <option value="presenter_aman">Aman (Global)</option>
-          </select>
-        </div>
+      {/* Speaker Casting */}
+      <div>
+        <label className="block text-[9px] uppercase font-mono text-zinc-400 mb-1 font-bold">Speaker Cast</label>
+        <select
+          value={selectedSpeaker}
+          onChange={(e) => setSelectedSpeaker(e.target.value)}
+          className="w-full p-1.5 rounded-lg bg-zinc-900 border border-white/10 text-xs text-zinc-200 font-mono focus:outline-none focus:border-emerald-400 cursor-pointer truncate"
+        >
+          <option value="">(Auto Narrator)</option>
+          {assets.length > 0 ? (
+            assets.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.title}
+              </option>
+            ))
+          ) : null}
+        </select>
       </div>
 
       {/* Earshot Foley Sound Design */}
@@ -480,18 +448,6 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
           </div>
         )}
       </div>
-
-      {/* Audio Stem Preview Player if Generated */}
-      {audioSrc && (
-        <div className="p-2.5 rounded-xl bg-zinc-900/80 border border-emerald-400/30 space-y-1.5 animate-in fade-in">
-          <div className="flex items-center justify-between text-[11px] font-mono">
-            <span className="flex items-center gap-1 text-emerald-400 font-bold">
-              <Volume2 className="w-3.5 h-3.5" /> Spoken Stem Ready
-            </span>
-          </div>
-          <audio controls src={audioSrc} className="w-full h-7 rounded-lg" />
-        </div>
-      )}
 
       {/* Integrated Direction Overrides (Mood / Look / Notes) */}
       <div className="rounded-xl border border-white/5 bg-zinc-900/40 p-2 space-y-2">
@@ -575,16 +531,17 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
           </span>
 
           <button
-            onClick={handleSynthesizeKokoro}
-            disabled={isSynthesizingVoice || !dialogueText.trim()}
+            type="button"
+            onClick={() => void handleOpenVoice()}
+            disabled={isOpeningVoice || !dialogueText.trim()}
             className="px-2.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-black font-bold text-[10px] flex items-center gap-1.5 shadow-md transition font-mono active:scale-95"
           >
-            {isSynthesizingVoice ? (
+            {isOpeningVoice ? (
               <Loader2 className="w-3 h-3 animate-spin" />
             ) : (
-              <Volume2 className="w-3 h-3" />
+              <AudioLines className="w-3 h-3" />
             )}
-            <span>{isSynthesizingVoice ? 'Synthesizing…' : 'Voice Stem'}</span>
+            <span>{isOpeningVoice ? 'Opening…' : 'Generate voice'}</span>
           </button>
         </div>
       </div>
