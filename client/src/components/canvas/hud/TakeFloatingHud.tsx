@@ -1,3 +1,4 @@
+import { usePromptReferences } from './usePromptReferences';
 import { takeMediaInfo } from '../../../../../server/src/domain/mediaInfo';
 import React, { useState } from 'react';
 import { activeWorkingCutId, updateWorkingCut } from '../workingCuts';
@@ -140,8 +141,10 @@ export const TakeFloatingHud: React.FC<TakeFloatingHudProps> = ({
     valid: Number.isFinite(plannedDuration) && plannedDuration > 0,
   });
 
-  const srefUrl = project.masterStyleAnchorAssetUrl || 'assets/library/anya/three_quarter.png';
-  const richSynthesizedPrompt = `${promptDraft}, ${coverageType.toLowerCase()} coverage, motion rate ${motionBucket}, natural film grain, seed ${seed} --sref ${srefUrl} --sw 100`;
+  const verified = usePromptReferences(project.id, node.id, project.revision);
+  const referenceFlags = verified.references[0] ? ` --sref ${verified.references[0]} --sw 100` : '';
+  const directionText = Object.entries(verified.direction).map(([key, value]) => `${key}: ${value}`).join(', ');
+  const richSynthesizedPrompt = `${promptDraft}, ${coverageType.toLowerCase()} coverage, motion rate ${motionBucket}, ${directionText}, seed ${seed}${referenceFlags}`;
 
   const handleCopyEnrichedPrompt = () => {
     navigator.clipboard.writeText(richSynthesizedPrompt);

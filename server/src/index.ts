@@ -1,3 +1,4 @@
+import { promptReferences } from './services/promptReferences.js';
 import { generationBudget, generationFailure } from './services/generationPolicy.js';
 import { effectiveShotAspectRatio } from './domain/aspectRatio.js';
 import { attachSkillResult } from './services/skillAttachment.js';
@@ -1823,6 +1824,14 @@ server.get('/api/projects/:id/nodes/:nodeId/upstream-review', async (req, reply)
     .map(field => ({ field, previous: previous[field], current: current[field] })) };
 });
 
+server.get('/api/projects/:id/nodes/:nodeId/prompt-references', async (req, reply) => {
+  const { id, nodeId } = req.params as { id: string; nodeId: string };
+  const { project } = await resolveProjectRoot(id);
+  const node = project?.nodes[nodeId];
+  if (!project || !node) return reply.code(404).send({ error: 'Node not found.' });
+  return { references: await promptReferences(project, node), direction: effectiveDirection(project, node) };
+});
+
 server.post('/api/projects/:id/nodes/:nodeId/synthesize-prompt', async (req, reply) => {
   const { id, nodeId } = req.params as { id: string; nodeId: string };
   const { targetPlatform = 'runway' } = (req.body as any) || {};
@@ -1865,6 +1874,11 @@ server.post('/api/projects/:id/nodes/:nodeId/synthesize-prompt', async (req, rep
 
   const overrides = node.shotContextOverrides || {};
 
+  const references = await promptReferences(project, node);
+  for (const asset of boundAssets) if (asset.mediaUrl && !references.includes(asset.mediaUrl)) asset.mediaUrl = undefined;
+  for (const [index, mediaUrl] of references.entries()) {
+    if (!boundAssets.some(asset => asset.mediaUrl === mediaUrl)) boundAssets.push({ id: `validated-reference-${index}`, name: 'Style reference', coreDescription: 'Project style reference', variantLabel: undefined, variantDescription: undefined, mediaUrl });
+  }
   const synthesisResult: any = await SkillRegistry.execute(
     'skill-prompt-synthesizer',
     {

@@ -1,3 +1,4 @@
+import { usePromptReferences } from './usePromptReferences';
 import { canonicalAspectRatio, effectiveShotAspectRatio } from '../../../../../server/src/domain/aspectRatio';
 import { useState } from 'react';
 import { useHudDraft } from '../graph/HudDraftContext';
@@ -124,8 +125,10 @@ export function ShotFloatingHud({
     valid: Number.isFinite(plannedDuration) && plannedDuration > 0,
   });
 
-  const srefUrl = project.masterStyleAnchorAssetUrl || 'assets/library/anya/three_quarter.png';
-  const richSynthesizedPrompt = `Cinematic video: ${node.prompt || 'Cinematic sequence'}, ${lens} at ${aperture}, shutter ${shutter}, ${cameraMove.toLowerCase()}, ${elevation.toLowerCase()} perspective, ${lightingStyle.toLowerCase()} lighting, continuous organic 16mm grain texture, editorial color palette #F5EFEB and #C2412D, motion: 3, duration: ${plannedDuration}s, aspect: ${aspectRatio} --sref ${srefUrl} --sw 100`;
+  const verified = usePromptReferences(project.id, node.id, project.revision);
+  const referenceFlags = verified.references[0] ? ` --sref ${verified.references[0]} --sw 100` : '';
+  const directionText = Object.entries({ ...verified.direction, ...direction }).filter(([, value]) => value).map(([key, value]) => `${key}: ${value}`).join(', ');
+  const richSynthesizedPrompt = `Cinematic video: ${node.prompt || 'Cinematic sequence'}, ${lens} at ${aperture}, shutter ${shutter}, ${cameraMove.toLowerCase()}, ${elevation.toLowerCase()} perspective, ${lightingStyle.toLowerCase()} lighting, ${directionText}, motion: 3, duration: ${plannedDuration}s, aspect: ${aspectRatio}${referenceFlags}`;
 
   const handleCopyPrompt = async () => {
     navigator.clipboard.writeText(richSynthesizedPrompt);
@@ -148,7 +151,7 @@ export function ShotFloatingHud({
       });
       const data = await res.json();
       if (data.success && data.enrichedPrompt) {
-        const enrichedText = `Cinematic video: ${data.enrichedPrompt}, ${lens} at ${aperture}, shutter ${shutter}, ${cameraMove.toLowerCase()}, ${elevation.toLowerCase()}, ${lightingStyle.toLowerCase()}, motion: 3, duration: ${plannedDuration}s, aspect: ${aspectRatio} --sref ${srefUrl}`;
+        const enrichedText = `Cinematic video: ${data.enrichedPrompt}, ${lens} at ${aperture}, shutter ${shutter}, ${cameraMove.toLowerCase()}, ${elevation.toLowerCase()}, ${lightingStyle.toLowerCase()}, motion: 3, duration: ${plannedDuration}s, aspect: ${aspectRatio}${referenceFlags}`;
         navigator.clipboard.writeText(enrichedText);
         setCopied(true);
         toast.success('AI Enriched prompt generated & copied!');
@@ -496,7 +499,7 @@ export function ShotFloatingHud({
                 <label className="text-[10px] text-zinc-400 uppercase tracking-wider flex items-center gap-1">
                   <Sparkles className="w-3 h-3 text-indigo-400" /> Synthesized Video Prompt
                 </label>
-                <span className="text-[9px] text-zinc-500 font-mono">--sref continuity</span>
+                <span className="text-[9px] text-zinc-500 font-mono">{verified.references.length ? 'Verified style reference' : 'No verified style reference'}</span>
               </div>
               <div className="p-3 bg-zinc-950 rounded-xl border border-zinc-800 text-zinc-300 text-xs leading-relaxed font-mono select-text break-words">
                 {richSynthesizedPrompt}
