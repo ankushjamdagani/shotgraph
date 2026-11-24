@@ -1,3 +1,4 @@
+import { takeMediaInfo } from '../../../../server/src/domain/mediaInfo';
 import { effectiveShotAspectRatio } from '../../../../server/src/domain/aspectRatio';
 import React, { useState, useMemo, useRef, useEffect } from "react";
 import { NodeResizeControl, ResizeControlVariant } from "@xyflow/react";
@@ -1008,12 +1009,12 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
 
     // 8. Footage / Video Take (Pin 9 Viewport, Pin 3 Scrubber Ribbon, Pins 6 & 12 Stacked Decks)
     if (node.stage === "footage") {
-      const duration =
-        node.artifacts?.metadata?.durationSec || node.plannedDurationSec || 4.0;
-      const fps = node.artifacts?.metadata?.fps || 24;
-      const totalFrames = Math.round(duration * fps);
+      const media = takeMediaInfo(node.artifacts);
+      const duration = media.durationSec ?? 0;
+      const fps = media.fps;
+      const totalFrames = fps ? Math.round(duration * fps) : undefined;
       const progress0to1 = Math.min(1, takeElapsedSec / (duration || 1));
-      const currentFrame = Math.round(progress0to1 * totalFrames);
+      const currentFrame = Math.round(progress0to1 * (totalFrames ?? 0));
       const hasMedia = Boolean(node.artifacts?.mediaUrl);
       const mediaSrc =
         hasMedia && data.projectId
@@ -1082,24 +1083,24 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
                     isTakePlaying ? "bg-red-500 animate-pulse" : "bg-rose-400",
                   )}
                 />
-                <span className="font-bold">4K PRORES</span>
+                <span className="font-bold">{media.formatLabel}</span>
                 <span className="text-zinc-500">·</span>
-                <span>{fps} FPS</span>
+                <span>{media.fpsLabel}</span>
               </div>
 
               <div className="bg-black/75 backdrop-blur-md px-2 py-0.5 rounded-full border border-white/10 text-zinc-300 font-bold">
-                {takeElapsedSec.toFixed(1)}s / {duration.toFixed(1)}s
+                {media.durationSec ? `${takeElapsedSec.toFixed(1)}s / ${media.durationLabel}` : media.durationLabel}
               </div>
             </div>
 
             {/* Bottom Format & Aspect Ratio Tag */}
             <div className="absolute bottom-2.5 inset-x-3 flex items-center justify-between z-20 font-mono text-[8.5px]">
               <span className="bg-black/75 backdrop-blur-md px-2 py-0.5 rounded-full border border-white/10 text-zinc-400">
-                2.39:1
+                {media.aspectLabel}
               </span>
 
               <span className="bg-rose-950/80 backdrop-blur-md px-2 py-0.5 rounded-full border border-rose-400/40 text-rose-300 font-bold">
-                FRAME {currentFrame}/{totalFrames}
+                {totalFrames ? `FRAME ${currentFrame}/${totalFrames}` : 'Frames unknown'}
               </span>
             </div>
           </div>
@@ -1127,7 +1128,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
               <span className="text-zinc-400">
                 {node.modelName || node.modelEngine}
               </span>
-              <span>00:0{duration.toFixed(1)}</span>
+              <span>{media.durationLabel}</span>
             </div>
           </div>
 

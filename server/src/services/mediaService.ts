@@ -1,3 +1,4 @@
+import { mediaRate, positiveNumber, type ProbedVideo } from '../domain/mediaInfo.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
@@ -10,7 +11,15 @@ export async function probeMedia(file: string) {
     if (run.exitCode)
         throw new Error('Media could not be read. Install FFmpeg and use a supported video or audio file.');
     const data = JSON.parse(run.stdout);
-    return { duration: Number(data.format?.duration || 0), hasVideo: data.streams.some((s: any) => s.codec_type === 'video'), hasAudio: data.streams.some((s: any) => s.codec_type === 'audio') };
+    const stream = data.streams.find((item: any) => item.codec_type === 'video' && !item.disposition?.attached_pic);
+    const duration = Number(data.format?.duration || 0);
+    const video: ProbedVideo | undefined = stream ? {
+        codec: typeof stream.codec_name === 'string' ? stream.codec_name : undefined,
+        width: positiveNumber(stream.width), height: positiveNumber(stream.height),
+        fps: mediaRate(stream.avg_frame_rate) ?? mediaRate(stream.r_frame_rate),
+        displayAspectRatio: mediaRate(stream.display_aspect_ratio), durationSec: positiveNumber(duration),
+    } : undefined;
+    return { duration, hasVideo: Boolean(stream), hasAudio: data.streams.some((s: any) => s.codec_type === 'audio'), video };
 }
 export async function importMedia(root: string, bytes: Buffer, filename: string, start: number, duration: number, options: { preserveAlpha?: boolean } = {}) {
     const id = crypto.randomUUID();
@@ -33,6 +42,7 @@ export async function importMedia(root: string, bytes: Buffer, filename: string,
         if (run.exitCode)
             throw new Error('Trim failed. The original file was retained.');
     }
+    const processed = image ? info : await probeMedia(output);
     let waveform: number[] = [];
     if (info.hasAudio) {
         const { stdout } = await exec('ffmpeg', ['-v', 'error', '-i', output, '-vn', '-ac', '1', '-ar', '1000', '-f', 'f32le', 'pipe:1'], { encoding: 'buffer', maxBuffer: 32 * 1024 * 1024, timeout: 30000 });
@@ -45,5 +55,5 @@ export async function importMedia(root: string, bytes: Buffer, filename: string,
             waveform.push(peak);
         }
     }
-    return { relative, source: path.relative(root, source), duration: image ? duration : Math.min(duration, info.duration - start), hasVideo: info.hasVideo, hasAudio: info.hasAudio, waveform, image };
+    return { relative, source: path.relative(root, source), duration: image ? duration : processed.duration, hasVideo: processed.hasVideo, hasAudio: processed.hasAudio, video: !image && processed.video ? { ...processed.video, mediaUrl: relative } : undefined, waveform, image };
 }

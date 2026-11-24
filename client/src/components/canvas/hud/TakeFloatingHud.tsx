@@ -1,3 +1,4 @@
+import { takeMediaInfo } from '../../../../../server/src/domain/mediaInfo';
 import React, { useState } from 'react';
 import { activeWorkingCutId, updateWorkingCut } from '../workingCuts';
 import { apiFetch } from '../../../services/api';
@@ -112,7 +113,6 @@ export const TakeFloatingHud: React.FC<TakeFloatingHudProps> = ({
               coverageType,
               seed,
               motionBucket,
-              durationSec: plannedDuration,
             },
           },
         }),
@@ -141,7 +141,7 @@ export const TakeFloatingHud: React.FC<TakeFloatingHudProps> = ({
   });
 
   const srefUrl = project.masterStyleAnchorAssetUrl || 'assets/library/anya/three_quarter.png';
-  const richSynthesizedPrompt = `${promptDraft}, ${coverageType.toLowerCase()} coverage, motion rate ${motionBucket}, 4K ProRes 4444 XQ, natural film grain, seed ${seed} --sref ${srefUrl} --sw 100`;
+  const richSynthesizedPrompt = `${promptDraft}, ${coverageType.toLowerCase()} coverage, motion rate ${motionBucket}, natural film grain, seed ${seed} --sref ${srefUrl} --sw 100`;
 
   const handleCopyEnrichedPrompt = () => {
     navigator.clipboard.writeText(richSynthesizedPrompt);
@@ -201,7 +201,8 @@ export const TakeFloatingHud: React.FC<TakeFloatingHudProps> = ({
     setSeed(Math.floor(Math.random() * 900000) + 100000);
   };
 
-  const fps = node.artifacts?.metadata?.fps || 24;
+  const media = takeMediaInfo(node.artifacts);
+  const fps = project.fps;
 
   return (
     <div className="w-[420px] max-h-[85vh] flex flex-col rounded-2xl bg-zinc-950/95 border border-rose-500/40 shadow-2xl backdrop-blur-xl text-zinc-100 z-30 select-none animate-in fade-in zoom-in-95 duration-150 ring-1 ring-rose-500/20">
@@ -242,7 +243,7 @@ export const TakeFloatingHud: React.FC<TakeFloatingHudProps> = ({
 
         <div className="flex items-center gap-1.5">
           <span className="px-2 py-0.5 rounded-full text-[9px] font-mono font-bold bg-zinc-900 border border-rose-400/40 text-rose-300">
-            4K PRORES
+            {media.formatLabel}
           </span>
           <button
             onClick={onClose}
@@ -339,7 +340,7 @@ export const TakeFloatingHud: React.FC<TakeFloatingHudProps> = ({
                   <span>{modelEngine.toUpperCase()}</span>
                 </div>
                 <div className="bg-black/80 px-2 py-0.5 rounded-full border border-white/10 text-zinc-300">
-                  <span>{plannedDuration}s @ {fps} FPS</span>
+                  <span>{media.durationLabel} · {media.fpsLabel}</span>
                 </div>
               </div>
             </div>
@@ -348,8 +349,8 @@ export const TakeFloatingHud: React.FC<TakeFloatingHudProps> = ({
             <div className="grid grid-cols-2 gap-2 text-xs font-mono">
               <div className="p-2.5 rounded-xl bg-zinc-900 border border-zinc-800 space-y-1">
                 <span className="text-[9.5px] uppercase text-zinc-500 tracking-wider">Video Format</span>
-                <p className="text-zinc-200 font-semibold truncate">ProRes 4444 XQ · 4K</p>
-                <p className="text-[10px] text-zinc-400">Aspect 2.39:1 Anamorphic</p>
+                <p className="text-zinc-200 font-semibold truncate">{media.formatLabel}</p>
+                <p className="text-[10px] text-zinc-400">{media.aspectLabel} · {media.fpsLabel}</p>
               </div>
 
               <div className="p-2.5 rounded-xl bg-zinc-900 border border-zinc-800 space-y-1">
@@ -366,7 +367,7 @@ export const TakeFloatingHud: React.FC<TakeFloatingHudProps> = ({
                   />
                   <span className="text-zinc-400 text-[10px]">seconds</span>
                 </div>
-                <p className="text-[9px] text-zinc-500">{Math.round(plannedDuration * fps)} frames</p>
+                <p className="text-[9px] text-zinc-500">Planned: {Math.round(plannedDuration * fps)} frames @ {fps} FPS</p>
               </div>
             </div>
 

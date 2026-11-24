@@ -37,3 +37,13 @@ const shotData = {
 export const ShotProjectRatio: Story = { args: { data: shotData }, globals: { theme: 'light' } };
 export const ShotProjectRatioDark: Story = { args: { data: shotData }, globals: { theme: 'dark' } };
 export const ShotLegacyOverride: Story = { args: { data: { ...shotData, node: { ...shotData.node, title: 'Academy shot', shotContextOverrides: { aspectRatio: '4:3 Academy' } } } } };
+
+const takeData = {
+  ...meta.args.data,
+  node: { ...meta.args.data.node, stage: 'footage' as const, title: 'Video Take', prompt: '', artifacts: {} },
+};
+export const EmptyTake: Story = { args: { data: takeData }, globals: { theme: 'light' } };
+export const EmptyTakeDark: Story = { args: { data: takeData }, globals: { theme: 'dark' } };
+export const TakeMeasuredFormat: Story = { args: { data: { ...takeData, node: {
+  ...takeData.node, artifacts: { mediaUrl: 'example.mp4', metadata: { video: { mediaUrl: 'example.mp4', codec: 'h264', width: 320, height: 240, fps: 25, durationSec: 1.2 } } },
+} } } };

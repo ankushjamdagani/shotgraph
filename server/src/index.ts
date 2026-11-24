@@ -1635,7 +1635,7 @@ server.post('/api/projects/:id/timelines/:cutId/import', { bodyLimit: 512 * 1024
   const nodeId = 'node_' + nanoid(12);
   const kind: 'overlay' | 'sound' = media.hasVideo || media.image ? 'overlay' : 'sound';
   const node = createAssemblyNode(project, cutId, nodeId, kind, query.filename, placement?.shotId);
-  node.artifacts = { [kind === 'sound' ? 'audioUrl' : 'mediaUrl']: media.relative, ...(kind === 'overlay' && !media.image ? { alphaOverlayUrl: media.relative } : {}), metadata: { durationSec: media.duration, image: media.image, waveform: media.waveform, sourceFile: media.source } };
+  node.artifacts = { [kind === 'sound' ? 'audioUrl' : 'mediaUrl']: media.relative, ...(kind === 'overlay' && !media.image ? { alphaOverlayUrl: media.relative } : {}), metadata: { video: media.video, durationSec: media.duration, image: media.image, waveform: media.waveform, sourceFile: media.source } };
   cut.lanes ??= [];
   const lane = cut.lanes.find(l => l.id === query.laneId && l.kind === kind) ?? { id: 'lane_' + nanoid(10), name: kind === 'sound' ? 'Audio' : 'Overlays', kind, volume: 1, muted: false };
   if (!cut.lanes.some(l => l.id === lane.id)) cut.lanes.push(lane);
@@ -1661,7 +1661,7 @@ server.post('/api/projects/:id/nodes/:nodeId/media', { bodyLimit: 512 * 1024 * 1
   const fresh = await ProjectService.loadProject(projectRoot);
   const node = fresh.nodes[nodeId];
   if (!node) return reply.code(409).send({success:false,error:'Node was deleted during import. Original media was retained.'});
-  node.artifacts = {...node.artifacts, [media.hasVideo || media.image ? 'mediaUrl':'audioUrl']:media.relative, metadata:{...node.artifacts.metadata,sourceFile:media.source,durationSec:media.duration,waveform:media.waveform}};
+  node.artifacts = {...node.artifacts, [media.hasVideo || media.image ? 'mediaUrl':'audioUrl']:media.relative, metadata:{...node.artifacts.metadata,...(media.hasVideo || media.image ? { video: media.video } : {}),sourceFile:media.source,durationSec:media.duration,waveform:media.waveform}};
   node.metadata.status = 'ready';
   await ProjectService.saveProject(fresh);
   return {success:true,project:fresh,node};
