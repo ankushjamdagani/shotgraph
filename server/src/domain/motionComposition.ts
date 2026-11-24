@@ -13,4 +13,4 @@ export function defaultMotionComposition(durationSec = 5, fps = 30, aspectRatio 
   const [width, height] = aspectRatio === '9:16' ? [720, 1280] : aspectRatio === '1:1' ? [720, 720] : aspectRatio === '2.39:1' ? [1280, 536] : [1280, 720];
   return { runtime: 'web', entry: 'index.html', exportName: 'default', compositionId: 'Main', durationSec, fps, width, height, parameters: {} };
 }
-export interface MotionJob { id: string; nodeId: string; action: 'prepare' | 'render' | 'generate'; status: 'running' | 'complete' | 'failed' | 'cancelled'; progress: number; message: string; error?: string; previewUrl?: string; }
+export interface MotionJob { id: string; nodeId: string; action: 'prepare' | 'render' | 'generate'; status: 'running' | 'complete' | 'failed' | 'cancelled'; progress: number; message: string; provider?: string; timeoutMs?: number; elapsedMs?: number; errorCode?: string; error?: string; previewUrl?: string; }

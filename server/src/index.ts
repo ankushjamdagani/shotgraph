@@ -1,3 +1,4 @@
+import { generationBudget, generationFailure } from './services/generationPolicy.js';
 import { effectiveShotAspectRatio } from './domain/aspectRatio.js';
 import { attachSkillResult } from './services/skillAttachment.js';
 import {prepareTimeline,renderTimeline,timelinePreviewUrl,exportTimelineSources,shutdownTimelineRuntime} from './services/timelineRuntime.js';
@@ -435,9 +436,10 @@ Also provide alternate concise descriptions of the SAME concept for comparison: 
 Return JSON with the exact structure:
 {"directions":[{"title":"short evocative title","summary":"one sentence premise under 120 characters","story":"one short paragraph describing the story concept","subject":"central subject","tension":"main tension","payoff":"emotional promise","pitch":"two sentence pitch","distinction":"what makes it different"}]}`;
 
+  const startedAt = Date.now(), requestId = nanoid(12);
   try {
     const result = await generationCache.run(draftId, 'story-v1', [input.modelEngine, prompt], async () => {
-      const raw = await runModelJson<unknown>(prompt, input.modelEngine, { timeoutMs: 60000 });
+      const raw = await runModelJson<unknown>(prompt, input.modelEngine, { timeoutMs: generationBudget('story', input.modelEngine) });
       const parsed = z.object({
         directions: z.array(z.object({
           title: z.string().min(1),
@@ -462,7 +464,9 @@ Return JSON with the exact structure:
     });
     return { success: true, directions: result.value, cached: result.cached, shared: result.shared };
   } catch (error: any) {
-    return reply.code(502).send({ success: false, error: error.message || 'Generation failed. Retry or create a blank project.' });
+    const diagnostics = { ...generationFailure(error, input.modelEngine, Date.now() - startedAt), requestId };
+    console.warn('Story generation failed', diagnostics);
+    return reply.code(502).send({ success: false, error: diagnostics.message, diagnostics });
   }
 });
 
@@ -1074,14 +1078,16 @@ server.post('/api/projects/:id/nodes/:nodeId/motion/:action', async (req, reply)
     if (action === 'prepare') { await prepareMotion(project, nodeId, job, signal, input.install); return; }
     if (action === 'render') { await renderMotion(project, nodeId, job, signal); return; }
     const shot = project.nodes[node.shotId!], scene = project.scenes.find(item => item.id === shot.sceneId);
-    const planning = { shot, scene, storyboards: Object.values(project.nodes).filter(item => item.stage === 'storyboard' && item.sceneId === shot.sceneId).map(item => ({ title: item.title, prompt: item.prompt, panels: item.storyboardPanels })), ancestors: [] as unknown[], direction: effectiveDirection(project, shot), output: node.artifacts.metadata?.motion };
+    const planning = { shot: { title: shot.title, prompt: shot.prompt, plannedDurationSec: shot.plannedDurationSec, shotContextOverrides: shot.shotContextOverrides, direction: effectiveDirection(project, shot), assets: (shot.boundAssetIds ?? []).map(id => ({ title: project.nodes[id]?.title, description: project.nodes[id]?.prompt })) }, scene: scene && { name: scene.name, targetDurationSec: scene.targetDurationSec }, storyboards: Object.values(project.nodes).filter(item => item.stage === 'storyboard' && item.sceneId === shot.sceneId).map(item => ({ title: item.title, prompt: item.prompt, panels: item.storyboardPanels })), ancestors: [] as unknown[], direction: effectiveDirection(project, shot), output: node.artifacts.metadata?.motion };
     let ancestor = project.nodes[shot.parentId ?? ''];
     while (ancestor) { planning.ancestors.push({ stage: ancestor.stage, title: ancestor.title, prompt: ancestor.prompt, text: ancestor.artifacts.textContent, ...(ancestor.stage === 'script' ? { spokenDialogue: ancestor.prompt, visualAction: ancestor.artifacts.textContent } : {}), storyboardPanels: ancestor.storyboardPanels, direction: ancestor.direction }); ancestor = project.nodes[ancestor.parentId ?? '']; }
+    job.provider = node.modelEngine; job.timeoutMs = generationBudget('motion', node.modelEngine);
     job.message = 'Generating a complete composition from the Shot plan…';
-    const result = z.object({ composition: motionCompositionSchema, files: z.record(z.string()) }).strict().parse(await runModelJson(
+    const generated = await generationCache.run(project.id, 'motion-source-v2', [node.modelEngine, node.modelName, planning], async () => z.object({ composition: motionCompositionSchema, files: z.record(z.string()) }).strict().parse(await runModelJson(
       'Create a complete motion graphics composition following this production plan: ' + JSON.stringify(planning) + '\nMotion direction: ' + node.prompt +
       '\nReturn JSON only: {composition:{runtime:"web",entry:"index.html",exportName:"default",compositionId:"Main",durationSec:number,fps:number,width:1280,height:720,parameters:{}},files:{"index.html":"complete HTML source"}}. Use a self-contained HTML composition with deterministic window.render(t) where t is absolute seconds. Set window.__CAPTURE mode to disable autonomous playback. Render the whole scene, typography, effects and transitions. No placeholders. You may use Three.js via a module import. Duration follows the Shot plan. Do not access local files, environment variables or external services.',
-      node.modelEngine, { cwd: project.projectRoot, model: node.modelName || undefined, signal }));
+      node.modelEngine, { cwd: project.projectRoot, model: node.modelName || undefined, signal, timeoutMs: job.timeoutMs })));
+    const result = generated.value;
     signal.throwIfAborted();
     const fresh = await ProjectService.loadProject(project.projectRoot);
     if (motionIdentity(fresh, motionNode(fresh, nodeId)) !== inputIdentity) throw new Error('The plan or source changed during generation. Generate again with the latest plan.');

@@ -1,3 +1,4 @@
+import { generationFailure } from './generationPolicy.js';
 import { motionIdentity } from './motionAssembly.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -66,7 +67,8 @@ export function startMotionJob(project: FilmProject, nodeId: string, action: Mot
   if (previous?.status === 'running') throw Object.assign(new Error('A Motion operation is already running.'), { statusCode: 409 });
   const job = { id: randomUUID(), nodeId, action, status: 'running' as const, progress: 0, message: 'Starting…', controller: new AbortController() } as MotionJob & { controller: AbortController };
   jobs.set(id, job);
-  void operation(job, job.controller.signal).then(() => { job.status = 'complete'; job.progress = 1; }).catch(error => { job.status = job.controller.signal.aborted ? 'cancelled' : 'failed'; job.error = error instanceof Error ? error.message : String(error); job.message = job.status === 'cancelled' ? 'Cancelled. Existing source and output were preserved.' : job.error; });
+  const startedAt = Date.now();
+  void operation(job, job.controller.signal).then(() => { job.status = 'complete'; job.progress = 1; }).catch(error => { job.status = job.controller.signal.aborted ? 'cancelled' : 'failed'; job.elapsedMs = Date.now() - startedAt; const failure = generationFailure(error, job.provider ?? 'Motion', job.elapsedMs); job.errorCode = failure.code; job.error = action === 'generate' ? failure.message : error instanceof Error ? error.message : 'Motion operation failed.'; job.message = job.status === 'cancelled' ? 'Cancelled. Existing source and output were preserved.' : job.error; });
   return currentMotionJob(project.id, nodeId)!;
 }
 export async function prepareMotion(project: FilmProject, nodeId: string, job: MotionJob, signal: AbortSignal, install = false) {

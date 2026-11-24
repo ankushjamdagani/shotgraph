@@ -1,0 +1,18 @@
+import { ZodError } from 'zod';
+import { ProcessTimeoutError } from '../runners/base.js';
+
+export function generationBudget(task: 'story' | 'motion', provider: string) {
+  const prefix = `STUDIO_${task.toUpperCase()}`;
+  const raw = process.env[`${prefix}_${provider.toUpperCase().replace(/[^A-Z0-9]/g, '_')}_TIMEOUT_MS`] ?? process.env[`${prefix}_TIMEOUT_MS`];
+  const value = Number(raw);
+  return Number.isFinite(value) && value >= 1000 && value <= 1800000 ? value : task === 'story' ? 180000 : 600000;
+}
+export function generationFailure(error: unknown, provider: string, elapsedMs: number) {
+  const code = error instanceof ProcessTimeoutError ? 'TIMEOUT' : error instanceof ZodError ? 'SCHEMA_REJECTED'
+    : error instanceof Error && /invalid JSON/i.test(error.message) ? 'INVALID_JSON' : 'PROVIDER_FAILURE';
+  const message = code === 'TIMEOUT' ? `${provider} exceeded its generation time budget. Retry, choose another engine, or increase the configured budget.`
+    : code === 'SCHEMA_REJECTED' ? 'The engine returned an unsupported response structure. Retry or choose another engine.'
+    : code === 'INVALID_JSON' ? 'The engine did not return valid JSON. Retry or choose another engine.'
+    : 'The selected engine could not complete generation. Check its installation and sign-in, then retry.';
+  return { code, provider, elapsedMs, ...(error instanceof ProcessTimeoutError ? { timeoutMs: error.timeoutMs } : {}), message };
+}
