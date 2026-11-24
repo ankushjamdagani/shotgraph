@@ -112,6 +112,7 @@ interface WorkspaceProps {
   document?: AssemblyDocument;
   production?: boolean;
   canEdit?: boolean;
+  playbackReady?: boolean;
   fps?: number;
   onChange?: (doc: AssemblyDocument) => void;
   onEditing?: (editing: boolean) => void;
@@ -139,6 +140,7 @@ export function AssemblyWorkspace({
   document: controlledDocument,
   production = false,
   canEdit = true,
+  playbackReady = true,
   fps = 30,
   onChange,
   onEditing,
@@ -245,6 +247,11 @@ export function AssemblyWorkspace({
   const [selected, setSelected] = useState(initialDoc.shots[0]?.id ?? '');
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);
+  const pendingPlay = useRef(false);
+  useEffect(() => {
+    if (!playbackReady) setPlaying(false);
+    else if (pendingPlay.current) { pendingPlay.current = false; setPlaying(true); }
+  }, [playbackReady]);
   const [loop, setLoop] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [notice, setNotice] = useState('');
@@ -382,7 +389,8 @@ export function AssemblyWorkspace({
           ),
         );
     }
-    setPlaying(request.play);
+    pendingPlay.current = request.play && !playbackReady;
+    setPlaying(request.play && playbackReady);
   }, [request]);
   const activeShot =
     shots.find(
@@ -800,7 +808,7 @@ export function AssemblyWorkspace({
                     <IconButton
                       size="icon-sm"
                       label={playing ? 'Pause' : 'Play'}
-                      disabled={!shots.length}
+                      disabled={!shots.length || !playbackReady}
                       onClick={() => {
                         if (time >= total) setTime(0);
                         setPlaying((p) => !p);

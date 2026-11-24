@@ -56,3 +56,17 @@ This artifact is a repair and rerender of the previously generated source, not a
 The concrete local payload is prepared at `audits/2026-11-24-scifi/fix-verification/implementation.patch`. The earlier `agy` reports review the audit's diagnoses/proposed fixes; they are not reviews of this implementation. Tests and local verification above are complete independently of that blocked review.
 
 Both app servers remain running on ports 3000 and 3030. Raw audit evidence remains untracked.
+
+## Browser rerun: source-file loading
+
+A subsequent real browser rerun found an additional source-editor race. With one second of network latency, the code field became editable before its file arrived; the eventual response overwrote newly typed text. This was reproduced in an isolated copy of the saved sci-fi project.
+
+The editor now stays read-only during loading, cancels superseded reads, ignores late responses, and blocks saving unloaded/failed content. Failed loads retain an inline error and retry action. Missing files return a specific 404 instead of an unrelated file-size error. Loading, failure and edited states have stories in both themes.
+
+Real browser verification confirmed the field was disabled during loading, saving returned HTTP 200, and the edited draft remained intact. A regression uses real file endpoints under Chromium network latency, switches files mid-load, saves an edit, removes the active snapshot's file and verifies retry after restoring it. Source saves intentionally create new source snapshots; the recovery check targets the current snapshot.
+
+The saved original Video replayed normally. A separate two-Take native Motion composition also previewed its second Take without error and exported successfully as a 10-second H.264 MP4, 720×1280 at 30 FPS. The original corrected project's source and output were preserved. Evidence is in `audits/2026-11-24-scifi/rerun/`.
+
+A final cold reload also exposed Play becoming available before the preview iframe booted. Production timeline playback now waits for the iframe's ready acknowledgement; an explicit scene-play request is retained until readiness instead of advancing a clock over a blank preview. A real-media regression under network latency verifies Play starts disabled and only enables after the preview decodes its source.
+
+This rerun passed 11 focused browser tests covering source loading, cold preview boot, draft recovery, timeline editing, undo and independent Videos. It does not claim another full 85-test run. Type checks, production build, Storybook build and whitespace checks passed.
