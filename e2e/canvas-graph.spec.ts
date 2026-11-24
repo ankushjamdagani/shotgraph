@@ -123,19 +123,11 @@ test('creates a Script from the Story edge, configures its engine and drags the 
     await find.press('Enter');
     await find.press('Escape');
     await card.hover();
-    await expect(card.getByRole('button', { name: 'Configure' })).toBeVisible();
+    await expect(card.getByRole('button', { name: 'Open HUD' })).toBeVisible();
     await expect(card.getByRole('button', { name: 'Drag node' })).toHaveCount(0);
     await expect(card.getByText('Inspect HUD')).toHaveCount(0);
     await expect(card.locator('.react-flow__handle-top, .react-flow__handle-bottom')).toHaveCount(0);
-    const menu = card.getByRole('button', { name: 'More actions' });
-    await menu.click();
-    await expect(page.getByRole('menuitem', { name: 'Rename' })).toBeVisible();
-    await page.screenshot({ path: info.outputPath('node-actions.png'), animations: 'disabled' });
-    await page.keyboard.press('Escape');
-    await card.getByRole('button', { name: 'Color tag' }).click();
-    await expect(card).toHaveClass(/graph-card-selected/);
-    await page.getByRole('menuitem', { name: 'Blue' }).click();
-    await expect(card).toHaveCSS('border-left-width', '3px');
+    await expect(card.getByRole('button', { name: 'Rename title' })).toBeVisible();
     await card.getByRole('combobox', { name: 'Model' }).selectOption('codex-cli');
     const readScript = async () => {
       const current = await (await request.get(base)).json();
@@ -195,9 +187,6 @@ test('creates a Script from the Story edge, configures its engine and drags the 
       return (await result.json()).node;
     };
     const previs = await add('previs', 'Annex blocking', shot.id);
-    await page.route('**/previs-layout', route => route.fulfill({ json: {
-      layout: { objects: [{ name: 'Station desk', shape: 'box', color: '#6495ed', size: [1, 1, 1], position: [0, 0.5, 0] }] },
-    } }));
     await page.reload();
     await page.getByRole('button', { name: 'Find node', exact: true }).click();
     await find.fill('Annex blocking');
@@ -208,12 +197,12 @@ test('creates a Script from the Story edge, configures its engine and drags the 
     await expect.poll(async () => (await (await request.get(base)).json()).nodes[previs.id].modelEngine).toBe('claude-cli');
     await previsCard.getByText('Annex blocking', { exact: true }).dblclick();
     const inspector = page.getByRole('region', { name: 'Selected node inspector' });
-    await inspector.getByRole('button', { name: 'Generate 3D layout' }).click();
-    await expect(inspector.getByText('Review the layout', { exact: false })).toBeVisible();
-    await expect(inspector.getByRole('button', { name: 'Save as 3D animation' })).toHaveCount(0);
+    await expect(inspector.getByRole('heading', { name: '3D Camera Staging & Spline HUD' })).toBeVisible();
+    await inspector.getByRole('spinbutton').first().fill('4');
     expect(Object.values((await (await request.get(base)).json()).nodes).filter((node: any) => node.type === 'source.motion')).toHaveLength(0);
     await page.locator('.react-flow__pane').click({ position: { x: 300, y: 52 } });
     await expect(inspector).toHaveCount(0);
+    await expect.poll(async () => (await (await request.get(base)).json()).nodes[previs.id].plannedDurationSec).toBe(4);
     await expect(page.locator('.graph-card-selected')).toHaveCount(0);
   } finally {
     await request.delete(base);

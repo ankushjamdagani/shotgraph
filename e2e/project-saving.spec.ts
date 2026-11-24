@@ -83,7 +83,7 @@ test('global Save includes an open Idea inspector', async ({ page, project, requ
   await find.press('Enter');
   const card = page.locator('.react-flow__node[data-id="' + idea.id + '"]');
   await card.hover();
-  await card.getByRole('button', { name: 'Configure', exact: true }).click();
+  await card.getByRole('button', { name: 'Open HUD', exact: true }).click();
   const inspector = page.getByRole('region', { name: 'Selected node inspector' });
   await inspector.locator('textarea').first().fill('An editor saves an unfinished film.');
   await page.keyboard.press(saveShortcut);

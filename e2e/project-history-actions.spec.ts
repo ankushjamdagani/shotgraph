@@ -88,7 +88,7 @@ test('moving back preserves the latest open editor draft before applying the sel
   const find = page.getByRole('textbox', { name: 'Find node' });
   await find.fill(idea.title); await find.press('Enter');
   const card = page.locator('.react-flow__node[data-id="' + idea.id + '"]');
-  await card.hover(); await card.getByRole('button', { name: 'Configure', exact: true }).click();
+  await card.hover(); await card.getByRole('button', { name: 'Open HUD', exact: true }).click();
   await page.getByRole('region', { name: 'Selected node inspector' }).locator('textarea').first().fill('Preserve this draft before restoring.');
   await expect.poll(async () => (await (await request.get(base)).json()).nodes[idea.id].prompt).toBe('Preserve this draft before restoring.');
   await page.getByRole('contentinfo', { name: 'Project status' }).getByRole('button', { name: 'History', exact: true }).click();
