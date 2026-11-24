@@ -21,6 +21,20 @@ export async function probeMedia(file: string) {
     } : undefined;
     return { duration, hasVideo: Boolean(stream), hasAudio: data.streams.some((s: any) => s.codec_type === 'audio'), video };
 }
+export async function computeAudioWaveform(filePath: string): Promise<number[]> {
+    const waveform: number[] = [];
+    const { stdout } = await exec('ffmpeg', ['-v', 'error', '-i', filePath, '-vn', '-ac', '1', '-ar', '1000', '-f', 'f32le', 'pipe:1'], { encoding: 'buffer', maxBuffer: 32 * 1024 * 1024, timeout: 30000 });
+    const samples = Math.floor(stdout.length / 4);
+    const step = Math.max(1, Math.ceil(samples / 120));
+    for (let i = 0; i < samples; i += step) {
+        let peak = 0;
+        for (let j = i; j < Math.min(samples, i + step); j++)
+            peak = Math.max(peak, Math.abs(stdout.readFloatLE(j * 4)));
+        waveform.push(Number(peak.toFixed(4)));
+    }
+    return waveform;
+}
+
 export async function importMedia(root: string, bytes: Buffer, filename: string, start: number, duration: number, options: { preserveAlpha?: boolean } = {}) {
     const id = crypto.randomUUID();
     const ext = path.extname(filename).toLowerCase();
@@ -43,17 +57,6 @@ export async function importMedia(root: string, bytes: Buffer, filename: string,
             throw new Error('Trim failed. The original file was retained.');
     }
     const processed = image ? info : await probeMedia(output);
-    let waveform: number[] = [];
-    if (info.hasAudio) {
-        const { stdout } = await exec('ffmpeg', ['-v', 'error', '-i', output, '-vn', '-ac', '1', '-ar', '1000', '-f', 'f32le', 'pipe:1'], { encoding: 'buffer', maxBuffer: 32 * 1024 * 1024, timeout: 30000 });
-        const samples = Math.floor(stdout.length / 4);
-        const step = Math.max(1, Math.ceil(samples / 120));
-        for (let i = 0; i < samples; i += step) {
-            let peak = 0;
-            for (let j = i; j < Math.min(samples, i + step); j++)
-                peak = Math.max(peak, Math.abs(stdout.readFloatLE(j * 4)));
-            waveform.push(peak);
-        }
-    }
+    const waveform = info.hasAudio ? await computeAudioWaveform(output) : [];
     return { relative, source: path.relative(root, source), duration: image ? duration : processed.duration, hasVideo: processed.hasVideo, hasAudio: processed.hasAudio, video: !image && processed.video ? { ...processed.video, mediaUrl: relative } : undefined, waveform, image };
 }
