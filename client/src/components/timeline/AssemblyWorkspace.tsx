@@ -109,6 +109,7 @@ interface WorkspaceProps {
   request?: import('../canvas/workingCuts').TimelineRequest;
   children?: ReactNode;
   initial?: AssemblyDocument;
+  document?: AssemblyDocument;
   production?: boolean;
   canEdit?: boolean;
   fps?: number;
@@ -135,6 +136,7 @@ export function AssemblyWorkspace({
   request,
   children,
   initial,
+  document: controlledDocument,
   production = false,
   canEdit = true,
   fps = 30,
@@ -156,7 +158,14 @@ export function AssemblyWorkspace({
     items: sampleItems,
     lanes: ['Text', 'Music', 'Station ambience', 'Overlays'],
   };
-  const [doc, setDoc] = useState<AssemblyDocument>(initialDoc);
+  const [localDoc, setLocalDoc] = useState<AssemblyDocument>(initialDoc);
+  const doc = controlledDocument ?? localDoc;
+  const currentDoc = useRef(doc); currentDoc.current = doc;
+  const setDoc: Dispatch<SetStateAction<AssemblyDocument>> = action => {
+    const next = typeof action === 'function' ? action(currentDoc.current) : action;
+    currentDoc.current = next;
+    if (controlledDocument) onChange?.(next); else setLocalDoc(next);
+  };
   const { shots, items, lanes, laneVolumes, muted, laneNames, laneKinds } = doc;
   const setter =
     <K extends keyof AssemblyDocument>(

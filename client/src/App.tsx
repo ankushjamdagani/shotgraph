@@ -1,5 +1,6 @@
+import { timelineFrames, framesToSeconds } from '../../server/src/domain/timeline';
 import { apiJson } from './services/api';
-import { workingCutScenes, updateWorkingCut } from './components/canvas/workingCuts';
+import { updateWorkingCut } from './components/canvas/workingCuts';
 import { ProjectHistoryPanel } from './components/project/ProjectHistoryPanel';
 import { SaveProjectAsDialog } from './components/project/SaveProjectAsDialog';
 import { ProjectSaveControls } from './components/ui/project-save-controls';
@@ -132,6 +133,7 @@ function App() {
   const openAIProviders = () => setAIProvidersOpen(true);
   const aiProvidersDialog = <AIProvidersDialog open={aiProvidersOpen} onClose={() => setAIProvidersOpen(false)} />;
   const [isProjectSettingsOpen, setIsProjectSettingsOpen] = useState(false);
+  useEffect(() => { const open = () => setIsProjectSettingsOpen(true); window.addEventListener('studio:open-settings', open); return () => window.removeEventListener('studio:open-settings', open); }, []);
   const [isTasteMixerOpen, setIsTasteMixerOpen] = useState(false);
   const [isDaVinciExportOpen, setIsDaVinciExportOpen] = useState(false);
   const [isCmdPaletteOpen, setIsCmdPaletteOpen] = useState(false);
@@ -518,12 +520,8 @@ function App() {
       void editor.save(async () => {}).then(saved => { if (saved) setSelectedNodeId(id); }).catch(() => {});
     } else setSelectedNodeId(id);
   };
-  const branchScenes = workingCutScenes(project);
-  const totalDuration = branchScenes.length
-    ? branchScenes.reduce((total, scene) => total + (scene.shots?.length
-      ? scene.shots.reduce((duration, shot) => duration + shot.durationSec, 0)
-      : scene.targetDurationSec), 0)
-    : project.targetDurationSec;
+  const exportTimeline = project.timelines[project.activeWorkingCutId ?? ''];
+  const totalDuration = exportTimeline ? framesToSeconds(timelineFrames(exportTimeline), exportTimeline.fps) : 0;
   return (
     <ProjectEditingContext.Provider value={editor}>
     <div inert={historyBusy || undefined} className={`flex flex-col h-screen w-screen bg-app text-text-primary overflow-hidden theme-${theme}`}>

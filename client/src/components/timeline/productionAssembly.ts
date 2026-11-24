@@ -1,6 +1,6 @@
 import { videoSourceDuration } from '../../../../server/src/domain/videoSources';
 import type { FilmProject, WorkingCut } from '../../types';
-import { framesToSeconds, secondsToFrames, timelineSchema, type TimelineDocument } from '../../../../server/src/domain/timeline';
+import { framesToSeconds, secondsToFrames, timelineSchema, type TimelineDocument, type TimelineSource } from '../../../../server/src/domain/timeline';
 import type { AssemblyItem, AssemblyShot } from './assemblyModel';
 export interface AssemblyDocument {
     shots: AssemblyShot[];
@@ -13,6 +13,16 @@ export interface AssemblyDocument {
 }
 export const emptyAssembly: AssemblyDocument = { shots: [], items: [], lanes: [], laneNames: {}, laneKinds: {}, laneVolumes: {}, muted: [] };
 export const mediaUrl = (projectId: string, file: string) => `/api/projects/${encodeURIComponent(projectId)}/media/${file.split('/').map(encodeURIComponent).join('/')}`;
+/** Live Video additions can play before the next prepared source catalog arrives. */
+export function previewVideoSources(project: FilmProject, view: AssemblyDocument, origin: string): TimelineSource[] {
+    return [...new Set(view.shots.flatMap(shot => shot.takeId ? [shot.takeId] : []))].flatMap(id => {
+        const node = project.nodes[id], file = node?.artifacts.mediaUrl;
+        if (!file) return [];
+        return [{ id, kind: node.artifacts.metadata?.image ? 'image' : 'video', url: new URL(mediaUrl(project.id, file), origin).href,
+            width: node.artifacts.metadata?.video?.width, height: node.artifacts.metadata?.video?.height,
+            durationSec: videoSourceDuration(node) }];
+    });
+}
 export function readAssembly(project: FilmProject, doc: WorkingCut): AssemblyDocument {
     const view = structuredClone(emptyAssembly), seconds = (f: number) => framesToSeconds(f, doc.fps);
     for (const lane of doc.lanes) {
