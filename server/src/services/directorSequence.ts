@@ -128,7 +128,7 @@ export function activeCutLayers(project: FilmProject) {
 
 const columns: Record<string, number> = {
   ideation: 120, story: 520, script: 920, scene: 1320, storyboard: 1720,
-  shot: 2120, assets: 2120, previs: 2520, footage: 2920, motion_take: 2920, motion: 3320, voice: 2920,
+  shot: 2120, assets: 2120, previs: 2520, footage: 2920, motion_take: 2920, motion: 3320, voice: 1320, voice_take: 1720, sound: 2920,
   vfx: 3320, assembly: 3720,
 };
 

@@ -1,5 +1,12 @@
 import { motionNode } from './motionSources.js';
 import { motionCompositionSchema } from '../domain/motionComposition.js';
+import {
+    VOICE_CONTROLLER_NODE_TYPE,
+    VOICE_TAKE_NODE_TYPE,
+    isVoiceTakeOwnedByController,
+    voiceControllerSchema,
+    voiceTakeSchema,
+} from '../domain/voice.js';
 import { workingCutSequenceSchema, validateWorkingCutSequence } from './workingCutSequence.js';
 import { productionSceneSchema, validateDirectorSequence } from './directorSequence.js';
 import { z } from 'zod';
@@ -12,12 +19,52 @@ export const projectSchema = z.object({
     targetDurationSec: z.number().positive(), aspectRatio: z.enum(['9:16', '16:9', '1:1', '2.39:1']),
     scenes: z.array(productionSceneSchema),
     activeScriptId: z.string().optional(),
-    schemaVersion: z.literal(4), edges: record, timelines: workingCutSequenceSchema, nodes: z.record(z.object({ id: z.string(), title: z.string(), stage: z.enum(['ideation', 'taste', 'story', 'script', 'scene', 'storyboard', 'shot', 'previs', 'motion', 'motion_take', 'footage', 'assets', 'voice', 'vfx', 'assembly', 'export']), parentId: z.string().nullable().optional(), artifacts: record, metadata: z.object({ createdAt: z.string(), status: z.enum(['idle', 'generating', 'ready', 'error']) }).passthrough() }).passthrough()),
+    schemaVersion: z.literal(5), edges: record, timelines: workingCutSequenceSchema, nodes: z.record(z.object({ id: z.string(), title: z.string(), stage: z.enum(['ideation', 'taste', 'story', 'script', 'scene', 'storyboard', 'shot', 'previs', 'motion', 'motion_take', 'footage', 'assets', 'voice', 'voice_take', 'sound', 'vfx', 'assembly', 'export']), parentId: z.string().nullable().optional(), artifacts: record, metadata: z.object({ createdAt: z.string(), status: z.enum(['idle', 'generating', 'ready', 'error']) }).passthrough() }).passthrough()),
 }).passthrough();
 export function validateProject(project: FilmProject) {
     projectSchema.parse(project);
     validateDirectorSequence(project);
-    for (const node of Object.values(project.nodes)) if (node.type === 'source.motion') { motionNode(project, node.id); motionCompositionSchema.parse(node.artifacts.metadata?.motion); }
+    for (const node of Object.values(project.nodes)) {
+        if (node.type === 'source.motion') { motionNode(project, node.id); motionCompositionSchema.parse(node.artifacts.metadata?.motion); }
+        if (node.stage === 'script') {
+            if (node.artifacts?.audioUrl) {
+                throw Object.assign(new Error('Script nodes cannot own generated audio directly. Use a Voice controller and Voice take.'), { statusCode: 400 });
+            }
+            if (node.outputPorts?.out_audio) {
+                throw Object.assign(new Error('Script nodes cannot expose out_audio in canonical schema v5.'), { statusCode: 400 });
+            }
+        }
+        if (node.type === VOICE_CONTROLLER_NODE_TYPE) {
+            if (node.stage !== 'voice' || node.parentId !== null) throw Object.assign(new Error('Voice controllers must be root nodes at stage voice.'), { statusCode: 400 });
+            const controller = voiceControllerSchema.parse(node.voiceController);
+            if (controller.selectedTakeId) {
+                const selected = project.nodes[controller.selectedTakeId];
+                if (!isVoiceTakeOwnedByController(selected, node.id)) {
+                    throw Object.assign(new Error('Selected voice take must belong to this Voice controller and reference an audio file.'), { statusCode: 400 });
+                }
+            }
+        }
+        if (node.type === VOICE_TAKE_NODE_TYPE) {
+            if (node.stage !== 'voice_take') throw Object.assign(new Error('Voice takes must have stage voice_take.'), { statusCode: 400 });
+            const take = voiceTakeSchema.parse(node.voiceTake);
+            const controller = project.nodes[take.controllerId];
+            if (!controller || controller.type !== VOICE_CONTROLLER_NODE_TYPE || controller.stage !== 'voice' || controller.parentId !== null || node.parentId !== take.controllerId) {
+                throw Object.assign(new Error('Voice take must belong to an existing Voice controller.'), { statusCode: 400 });
+            }
+            if (!node.artifacts?.audioUrl?.trim()) {
+                throw Object.assign(new Error('Voice take must reference an audio file.'), { statusCode: 400 });
+            }
+        }
+    }
+    for (const doc of Object.values(project.timelines)) {
+        for (const layer of doc.layers) {
+            if (layer.kind !== 'sound') continue;
+            const source = project.nodes[layer.nodeId];
+            if (source && (source.type === VOICE_CONTROLLER_NODE_TYPE || source.stage === 'script')) {
+                throw Object.assign(new Error('Timeline sound layers must reference immutable audio take or sound source nodes, not controllers or scripts.'), { statusCode: 422 });
+            }
+        }
+    }
     const error = (message: string) => { throw Object.assign(new Error(message), { statusCode: 400 }); };
     const ideas = Object.values(project.nodes).filter(n => n.stage === 'ideation');
     if (ideas.length > 1) error('A project has one Idea. Edit the existing Idea.');
@@ -58,7 +105,12 @@ export function validateProject(project: FilmProject) {
         const input = target.inputPorts?.[edge.targetPortId];
         if (!output || !input || output.type !== input.type)
             error('Edge ports are missing or incompatible');
-        if (input?.type === 'story' && directorStages[target.stage]) {
+        if (input?.type === 'story' && target.type === VOICE_CONTROLLER_NODE_TYPE) {
+            if (source.stage !== 'script')
+                error('A Voice node only accepts context from a Script node.');
+            if (target.voiceController?.source.mode === 'linked-script' && target.voiceController.source.scriptNodeId !== source.id)
+                error('Voice context edge must match the linked Script source.');
+        } else if (input?.type === 'story' && directorStages[target.stage]) {
             if (!directorStages[target.stage].includes(source.stage))
                 error(`A ${target.stage} accepts context from ${directorStages[target.stage].join(' or ')}.`);
             if (target.sceneId && source.sceneId && target.sceneId !== source.sceneId)

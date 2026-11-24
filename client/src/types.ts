@@ -1,4 +1,5 @@
 import type { TimelineDocument } from '../../server/src/domain/timeline';
+import type { VoiceController, VoiceTake } from '../../server/src/domain/voiceContracts';
 export type ModelEngine = 'antigravity-cli' | 'codex-cli' | 'claude-cli' | 'ollama' | 'hyperframes' | 'external' | 'chatgpt';
 
 export interface AssetVariant {
@@ -23,7 +24,9 @@ export type ProductionStage =
   | 'shot'        // 5. Storyboard framing, lens, camera motion & rich prompt
   | 'storyboard'  // Storyboard panels
   | 'footage'     // 6. Concrete rendered MP4 video takes & audio stems
-  | 'voice'       // Sound source
+  | 'voice'       // Voice performance controller (gen.voice)
+  | 'voice_take'  // Immutable generated speech take (source.voice)
+  | 'sound'       // Generic audio source (source.audio)
   | 'vfx'         // 7. Alpha channel motion graphics, kinetic text & visual effects (Track V2)
   | 'assembly'   // Video
   | 'export';     // 8. Multi-format distribution master & delivery bundle
@@ -112,6 +115,8 @@ export interface UniversalGraphNode<TData = any, TArtifacts = any> {
     durationSec?: number;
     blendMode?: 'normal' | 'screen' | 'multiply' | 'additive';
   };
+  voiceController?: VoiceController;
+  voiceTake?: VoiceTake;
   metadata?: {
     createdAt: string;
     status: 'idle' | 'generating' | 'ready' | 'error';

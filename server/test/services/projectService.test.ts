@@ -82,7 +82,7 @@ describe('ProjectService DAG and Folder Management', () => {
     expect(project.nodes['node_taste_01'].stage).toBe('taste');
     expect(project.timelines).toEqual({});
     expect(project.activeWorkingCutId).toBeUndefined();
-    expect(project.schemaVersion).toBe(4);
+    expect(project.schemaVersion).toBe(5);
     expect(project.styleMarkdown).toContain('PROJECT STYLE GUIDE');
 
     // Verify subdirectories exist

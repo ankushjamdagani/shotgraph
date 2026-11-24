@@ -1,7 +1,9 @@
 import { posix } from 'node:path';
 import { realpath } from 'node:fs/promises';
+import { VOICE_CONTROLLER_NODE_TYPE, VOICE_TAKE_NODE_TYPE } from '../domain/voice.js';
 import type { FilmProject, VersionNode } from './projectService.js';
 import { containedPath, moveToTrash } from './fileSafety.js';
+import { syncVoiceControllerStaleness } from './voiceRelationships.js';
 import { removeDeletedCutReferences } from './workingCutSequence.js';
 
 const mediaPaths = (node: VersionNode) => [
@@ -40,14 +42,31 @@ export function previewGraphDeletion(project: FilmProject, roots: readonly strin
     else eligible.push(file);
   }
   const cuts=Object.entries(project.timelines).filter(([id,doc])=>removed.has(id)||doc.sequence.some(c=>removed.has(c.shotId??'')||removed.has(c.sourceId??'')||sceneIds.has(c.sceneId??''))||doc.layers.some(l=>removed.has(l.nodeId))).map(([id])=>project.nodes[id]?.title??id);
+  const protectedVoiceTake = nodes.find(
+    (node) =>
+      removed.has(node.id) &&
+      node.type === VOICE_TAKE_NODE_TYPE &&
+      Object.values(project.timelines).some(
+        (doc) =>
+          doc.layers.some((layer) => layer.nodeId === node.id) ||
+          doc.sequence.some((clip) => clip.sourceId === node.id),
+      ),
+  );
+  const blocker = protectedVoiceTake
+    ? `"${protectedVoiceTake.title}" is placed in a timeline. Remove or replace that placement before deleting it.`
+    : undefined;
   return {
     nodes: nodes.filter(node => removed.has(node.id)).map(({ id, title }) => ({ id, title })),
     sceneIds: [...sceneIds], cuts, eligible, retained,
     edgeCount: Object.values(project.edges ?? {}).filter(edge => removed.has(edge.sourceNodeId) || removed.has(edge.targetNodeId)).length,
+    ...(blocker ? { blocker } : {}),
   };
 }
 
 export function applyGraphDeletion(project: FilmProject, impact: ReturnType<typeof previewGraphDeletion>) {
+  if (impact.blocker) {
+    throw Object.assign(new Error(impact.blocker), { statusCode: 409 });
+  }
   const removed = new Set(impact.nodes.map(node => node.id));
   const removedScenes = new Set(impact.sceneIds);
   const sequence=project.timelines;
@@ -69,8 +88,20 @@ export function applyGraphDeletion(project: FilmProject, impact: ReturnType<type
     }
     node.versionOfId = clean(node.versionOfId);
     node.boundAssetIds = node.boundAssetIds?.filter(id => !removed.has(id));
+    if (
+      node.type === VOICE_CONTROLLER_NODE_TYPE &&
+      node.voiceController?.selectedTakeId &&
+      removed.has(node.voiceController.selectedTakeId)
+    ) {
+      node.voiceController = { ...node.voiceController, selectedTakeId: undefined };
+    }
   }
   project.edges = Object.fromEntries(Object.entries(project.edges ?? {}).filter(([, edge]) => !removed.has(edge.sourceNodeId) && !removed.has(edge.targetNodeId)));
+  for (const node of Object.values(project.nodes)) {
+    if (node.type === VOICE_CONTROLLER_NODE_TYPE) {
+      syncVoiceControllerStaleness(project, node.id);
+    }
+  }
 }
 
 export async function trashGraphDeletionMedia(projectRoot: string, files: readonly string[]) {

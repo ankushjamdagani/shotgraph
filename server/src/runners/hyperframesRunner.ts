@@ -25,7 +25,7 @@ export interface RenderOptions extends RunOptions {
 
 /**
  * HyperFrames Local Video & Audio Runner
- * Drives on-device Kokoro TTS, Whisper transcription, and HTML-to-Video rendering.
+ * Drives Whisper transcription and HTML-to-Video rendering.
  */
 export class HyperFramesRunner {
   /**
@@ -69,30 +69,6 @@ export class HyperFramesRunner {
     } catch (parseErr) {
       throw new Error(`Failed to read transcript from ${outputJsonPath}: ${(parseErr as Error).message}`);
     }
-  }
-
-  /**
-   * Synthesizes speech using local on-device Kokoro-82M model.
-   */
-  static async synthesizeTTS(
-    text: string,
-    outputWavPath: string,
-    options: RunOptions = {}
-  ): Promise<{ filePath: string; runResult: RunResult }> {
-    const args = ['hyperframes', 'tts', text, '-o', outputWavPath];
-
-    const runResult = await executeProcess('npx', args, {
-      cwd: options.cwd ?? path.dirname(outputWavPath),
-      timeoutMs: options.timeoutMs ?? 120000,
-      onStdoutChunk: options.onStdoutChunk,
-      onStderrChunk: options.onStderrChunk,
-    });
-
-    if (runResult.exitCode !== 0) {
-      throw new Error(`HyperFrames TTS failed: ${runResult.stderr || runResult.stdout}`);
-    }
-
-    return { filePath: outputWavPath, runResult };
   }
 
   /**

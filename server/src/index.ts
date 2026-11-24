@@ -55,7 +55,16 @@ import {
 } from './skills/index.js';
 import { ProjectService, projectEvents, FilmProject } from './services/projectService.js';
 import { ProjectRegistry, GlobalStylePreset } from './services/projectRegistry.js';
-import { VoiceService } from './services/voiceService.js';
+import {
+  VOICE_CONTROLLER_NODE_TYPE,
+  resolvePlaceableAudioNode,
+  resolveSelectedVoiceTake,
+} from './domain/voice.js';
+import { registerVoiceRoutes } from './routes/voiceRoutes.js';
+import { VoiceGenerationService } from './services/voiceGenerationService.js';
+import { createRuntimeVoiceRegistry } from './services/voiceProviders.js';
+import { createOrOpenVoiceController, createSoundSourceNode, syncVoiceControllerStaleness } from './services/voiceRelationships.js';
+import { resolveScriptSpokenDialogue } from './domain/voice.js';
 import { BlenderBridge } from './bridges/blenderBridge.js';
 import { AgentManager } from './swarm/agentManager.js';
 import { AGUIServerMessage, AGUIClientMessageSchema } from './protocol/aguiEvents.js';
@@ -579,8 +588,36 @@ server.patch('/api/projects/:id', async (req, reply) => {
   if (!project) return reply.code(404).send({ success: false, error: 'Project not found' });
   if (updates.revision !== undefined && updates.revision !== (project.revision || 0)) return reply.code(409).send({success:false,error:'Project changed. Reload before saving.'});
   rememberVariantContext(project);
+  const previousEdges = project.edges ?? {};
   const { activeStoryId: selectedStory, activeScriptId: selectedScript, ...remainingUpdates } = updates;
   Object.assign(project, remainingUpdates);
+  if (updates.edges) {
+    // Reconcile explicit in_story edge removals on gen.voice controllers cleanly
+    for (const node of Object.values(project.nodes)) {
+      if (
+        node.type === VOICE_CONTROLLER_NODE_TYPE &&
+        node.voiceController?.source.mode === 'linked-script'
+      ) {
+        const scriptId = node.voiceController.source.scriptNodeId;
+        const hadEdge = Object.values(previousEdges).some(
+          (e) => e.targetNodeId === node.id && e.targetPortId === 'in_story' && e.sourceNodeId === scriptId,
+        );
+        const hasEdge = Object.values(project.edges ?? {}).some(
+          (e) => e.targetNodeId === node.id && e.targetPortId === 'in_story' && e.sourceNodeId === scriptId,
+        );
+        if (hadEdge && !hasEdge && project.nodes[scriptId]?.stage === 'script') {
+          node.voiceController = {
+            ...node.voiceController,
+            source: {
+              mode: 'manual',
+              text: resolveScriptSpokenDialogue(project.nodes[scriptId]).transcript,
+            },
+          };
+          syncVoiceControllerStaleness(project, node.id);
+        }
+      }
+    }
+  }
   if (selectedStory) {
     if (project.nodes[selectedStory]?.stage !== 'story') return reply.code(400).send({ success: false, error: 'Select an existing Story.' });
     activateNodeVariant(project, selectedStory);
@@ -638,6 +675,29 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
   if (!requestedPosition.success) return reply.code(400).send({ success: false, error: 'Invalid node position.' });
   const nodeId = nodeData.id || `node_${nodeData.stage || 'node'}_${nanoid(6)}`;
   const stage = nodeData.stage || 'script';
+  if (stage === 'voice') {
+    const created = createOrOpenVoiceController(project, {
+      scriptNodeId: typeof nodeData.parentId === 'string' && project.nodes[nodeData.parentId]?.stage === 'script'
+        ? nodeData.parentId
+        : undefined,
+      manualText: typeof nodeData.parentId === 'string' && project.nodes[nodeData.parentId]?.stage === 'script'
+        ? undefined
+        : '',
+      title: nodeData.title,
+      position: requestedPosition.data,
+    });
+    await ProjectService.saveProject(project);
+    return { success: true, node: created.node, project };
+  }
+  if (stage === 'sound') {
+    const soundNode = createSoundSourceNode(project, {
+      id: nodeData.id,
+      title: nodeData.title,
+      position: requestedPosition.data,
+    });
+    await ProjectService.saveProject(project);
+    return { success: true, node: soundNode, project };
+  }
   const directionType = stage === 'taste' && (nodeData.type === 'direction.mood' || nodeData.type === 'direction.look') ? nodeData.type : undefined;
   const owner = project.nodes[nodeData.parentId];
   const sceneId = stage === 'scene' && owner?.stage === 'script' ? 'scene_' + nanoid(8)
@@ -818,6 +878,7 @@ server.post('/api/projects/:id/graph-deletion', async (req, reply) => {
   if (revision !== (project.revision ?? 0)) return reply.code(409).send({ success: false, error: 'Project changed. Review deletion again.' });
   const impact = previewGraphDeletion(project, nodeIds);
   if (action === 'preview') return { success: true, impact };
+  if (impact.blocker) return reply.code(409).send({ success: false, error: impact.blocker, impact });
   if (!impact.nodes.length) return reply.code(409).send({ success: false, error: 'Select nodes to delete.' });
   const direction = captureShotDirection(project);
   applyGraphDeletion(project, impact);
@@ -887,7 +948,14 @@ server.post('/api/projects/:id/timelines/:cutId/:action',async(req,reply)=>{
 });
 server.delete('/api/projects/:id/timelines/:cutId/job',async req=>{const {id,cutId}=req.params as {id:string;cutId:string};cancelMotionJob(id,cutId);return{success:true};});
 server.post('/api/projects/:id/timelines/:cutId/place-source',async(req,reply)=>{
- const {id,cutId}=req.params as {id:string;cutId:string};const input=z.object({revision:z.number().int(),sourceId:z.string(),kind:z.enum(['main','layer']),attachmentId:z.string().optional()}).strict().parse(req.body);const {project}=await resolveProjectRoot(id);const doc=project?.timelines[cutId],source=project?.nodes[input.sourceId];if(!project||!doc||!source)return reply.code(404).send({error:'Timeline or source not found.'});if(input.revision!==project.revision)return reply.code(409).send({error:'Project changed. Reload before placing content.'});
+ const {id,cutId}=req.params as {id:string;cutId:string};const input=z.object({revision:z.number().int(),sourceId:z.string(),kind:z.enum(['main','layer']),attachmentId:z.string().optional()}).strict().parse(req.body);const {project}=await resolveProjectRoot(id);const doc=project?.timelines[cutId],rawSource=project?.nodes[input.sourceId];if(!project||!doc||!rawSource)return reply.code(404).send({error:'Timeline or source not found.'});if(input.revision!==project.revision)return reply.code(409).send({error:'Project changed. Reload before placing content.'});
+ let source=rawSource;
+ if(rawSource.type===VOICE_CONTROLLER_NODE_TYPE){
+  if(input.kind==='main')return reply.code(400).send({error:'Voice nodes belong in sound lanes, not the main video track.'});
+  const selected=resolveSelectedVoiceTake(project.nodes,rawSource.id);
+  if(!selected)return reply.code(422).send({error:'Generate and select a voice take before placing it on the timeline.'});
+  source=selected;
+ }
  if(doc.kind==='video')await validateRenderedVideoSource(project,source);
  const duration=doc.kind==='motion'&&source.type==='source.motion'?source.artifacts.metadata?.motion?.durationSec:videoSourceDuration(source)??5;
  if(input.kind==='main'){
@@ -900,6 +968,43 @@ server.post('/api/projects/:id/timelines/:cutId/place-source',async(req,reply)=>
   doc.layers.push(layerFrames(doc,{id:nanoid(12),nodeId:source.id,kind,laneId:lane.id,offsetSec:0,durationSec:Math.min(duration,attached?framesToSeconds(attached.frames,doc.fps):framesToSeconds(timelineFrames(doc),doc.fps)||duration)},attached?.id));
  }
  await ProjectService.saveProject(project,undefined,{historyLabel:'Placed timeline source'});return{project};
+});
+
+server.post('/api/projects/:id/timelines/:cutId/replace-audio', async (req, reply) => {
+  const { id, cutId } = req.params as { id: string; cutId: string };
+  const input = z.object({
+    revision: z.number().int().nonnegative(),
+    layerId: z.string().min(1),
+    replacementNodeId: z.string().min(1),
+  }).strict().parse(req.body ?? {});
+  const { project } = await resolveProjectRoot(id);
+  const doc = project?.timelines[cutId];
+  if (!project || !doc) return reply.code(404).send({ success: false, error: 'Timeline not found.' });
+  if (input.revision !== (project.revision ?? 0)) return reply.code(409).send({ success: false, error: 'Project changed. Reload before replacing audio.' });
+  const layer = doc.layers.find((item) => item.id === input.layerId && item.kind === 'sound');
+  if (!layer) return reply.code(404).send({ success: false, error: 'Placed audio layer not found.' });
+  const replacement = resolvePlaceableAudioNode(project.nodes, input.replacementNodeId);
+  if (!replacement || !replacement.artifacts.audioUrl) {
+    return reply.code(422).send({ success: false, error: 'Choose an audio source or selected voice take with playable audio.' });
+  }
+  let durationSec = videoSourceDuration(replacement);
+  if (typeof durationSec !== 'number') {
+    const probed = await probeMedia(containedPath(project.projectRoot, replacement.artifacts.audioUrl));
+    durationSec = probed.duration;
+  }
+  const neededEndSec = layer.sourceStartSec + framesToSeconds(layer.frames, doc.fps);
+  if (neededEndSec > durationSec + 1 / doc.fps + 0.00001) {
+    return reply.code(422).send({
+      success: false,
+      error: `Replacement audio (${durationSec.toFixed(2)}s) is shorter than the placed trim (${neededEndSec.toFixed(2)}s). Adjust the layer trim first instead of retiming the timeline.`,
+    });
+  }
+  layer.nodeId = replacement.id;
+  await ProjectService.saveProject(project, undefined, {
+    historyLabel: 'Replaced placed audio take',
+    historyDetail: replacement.title,
+  });
+  return { success: true, project };
 });
 
 server.post('/api/projects/:id/shots/:shotId/move', async (req, reply) => {
@@ -1942,69 +2047,8 @@ server.post('/api/projects/:id/nodes/:nodeId/synthesize-prompt', async (req, rep
   return { success: true, result: synthesisResult, node, project };
 });
 
-// List available offline voice presets (Zero API keys)
-server.get('/api/voice/presets', async () => {
-  return { success: true, presets: VoiceService.getPresets() };
-});
-
-// Synthesize real dialogue/voiceover audio for a node using local speech stack
-server.post('/api/projects/:id/nodes/:nodeId/synthesize-voice', async (req, reply) => {
-  const { id, nodeId } = req.params as { id: string; nodeId: string };
-  const { text, voicePreset = 'narrator_daniel' } = (req.body as any) || {};
-  const { project, projectRoot } = await resolveProjectRoot(id);
-
-  if (!project) {
-    reply.status(404);
-    return { success: false, error: 'Project not found' };
-  }
-
-  const node = project.nodes[nodeId];
-  if (!node) {
-    reply.status(404);
-    return { success: false, error: 'Node not found' };
-  }
-
-  const dialogueText = text ?? (node.stage === 'script' ? node.prompt : node.artifacts?.textContent || node.prompt);
-  if (!dialogueText || !dialogueText.trim()) {
-    reply.status(400);
-    return { success: false, error: 'Dialogue text is required for voice synthesis' };
-  }
-
-  try {
-    const result = await VoiceService.synthesizeSpeech(
-      projectRoot,
-      nodeId,
-      dialogueText,
-      voicePreset
-    );
-
-    if (node.stage === 'script') node.prompt = dialogueText;
-    // Update node with newly synthesized audio artifact
-    node.artifacts = {
-      ...node.artifacts,
-      ...(node.stage === 'script' ? {} : { textContent: dialogueText }),
-      audioUrl: result.audioRelPath,
-      metadata: {...node.artifacts.metadata, transcript: dialogueText, durationSec: result.durationSec},
-    };
-    node.metadata = {
-      ...node.metadata,
-      status: 'ready',
-    };
-
-    await ProjectService.saveProject(project);
-
-    return {
-      success: true,
-      node,
-      project,
-      audioUrl: result.audioRelPath,
-      durationSec: result.durationSec,
-    };
-  } catch (err: any) {
-    reply.status(500);
-    return { success: false, error: err.message || 'Voice synthesis failed' };
-  }
-});
+const voiceService = new VoiceGenerationService(createRuntimeVoiceRegistry());
+registerVoiceRoutes(server, { voiceService, resolveProjectRoot });
 
 // Set or clear the project Master Style Anchor (Pillar 2 of Style Parity)
 server.post('/api/projects/:id/assets/master-style-anchor', async (req, reply) => {

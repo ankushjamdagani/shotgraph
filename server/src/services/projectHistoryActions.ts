@@ -1,13 +1,15 @@
 import fs from 'node:fs/promises';
 import { ProjectService, type FilmProject } from './projectService.js';
-import { readProjectFormat } from './projectFormat.js';
+import { readOrMigrateProjectFormat } from './projectFormat.js';
 import { validateProject } from './projectValidation.js';
 import { containedPath } from './fileSafety.js';
 import { listMediaJobs } from './comfyWorkflows.js';
 import { listProjectHistory, readProjectHistorySnapshot, recordProjectHistory } from './projectHistory.js';
 
-export function historyAuthoringState(snapshot: FilmProject, current: FilmProject): FilmProject {
-  const restored = readProjectFormat(structuredClone(snapshot));
+export async function historyAuthoringState(snapshot: FilmProject, current: FilmProject): Promise<FilmProject> {
+  const { project: restored } = await readOrMigrateProjectFormat(structuredClone(snapshot), {
+    projectRoot: current.projectRoot,
+  });
   restored.id = current.id;
   restored.projectRoot = current.projectRoot;
   restored.revision = current.revision ?? 0;
@@ -24,7 +26,7 @@ function changedEntities(before: Record<string, unknown>, after: Record<string, 
 export async function previewProjectHistory(root: string, historyId: string) {
   const current = await ProjectService.loadProject(root, { trackOpened: false });
   const raw = await readProjectHistorySnapshot(current, historyId);
-  const snapshot = historyAuthoringState(raw, current);
+  const snapshot = await historyAuthoringState(raw, current);
   const entries = await listProjectHistory(current);
   const entry = entries.find(item => item.id === historyId);
   if (!entry) throw Object.assign(new Error('This saved version is unavailable.'), { statusCode: 404 });
@@ -72,7 +74,7 @@ export async function restoreProjectHistory(root: string, historyId: string, rev
   const current = await ProjectService.loadProject(root, { trackOpened: false });
   if ((current.revision ?? 0) !== revision) throw Object.assign(new Error('The project changed. Review the latest state before restoring.'), { statusCode: 409 });
   const snapshot = await readProjectHistorySnapshot(current, historyId);
-  const restored = historyAuthoringState(snapshot, current);
+  const restored = await historyAuthoringState(snapshot, current);
   await ProjectService.saveProject(restored, undefined, {
     historyLabel: 'Returned to a saved edit',
     restoredFromId: historyId,

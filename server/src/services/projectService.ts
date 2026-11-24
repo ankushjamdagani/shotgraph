@@ -1,3 +1,7 @@
+import {
+  VOICE_CONTROLLER_NODE_TYPE,
+  VOICE_TAKE_NODE_TYPE,
+} from '../domain/voice.js';
 import { syncMotionUsage } from './motionAssembly.js';
 import { syncAssemblyUsage } from './assembly.js';
 import { importMotionSource, motionRoot } from './motionSources.js';
@@ -15,7 +19,9 @@ import { exec } from 'child_process';
 import { promisify } from 'util';
 import { nanoid } from 'nanoid';
 import { ProjectRegistry, GlobalStylePreset } from './projectRegistry.js';
-import { readProjectFormat } from './projectFormat.js';
+import { readProjectFormat, readOrMigrateProjectFormat } from './projectFormat.js';
+import { migrateProjectFileOnDisk } from './projectMigration.js';
+import { syncVoiceControllerStaleness } from './voiceRelationships.js';
 import { GraphEdge, TypedPortDefinition, getDefaultPortsForType, getActiveLineageNodeIds } from './graphEngine.js';
 
 const execAsync = promisify(exec);
@@ -42,7 +48,9 @@ export type ProductionStage =
   | 'shot'        // 5. Storyboard framing, lens, camera motion & rich prompt
   | 'storyboard'  // Storyboard panels
   | 'footage'     // 6. Concrete rendered MP4 video takes & audio stems
-  | 'voice'       // Sound source
+  | 'voice'       // Voice performance controller (gen.voice)
+  | 'voice_take'  // Immutable generated speech take (source.voice)
+  | 'sound'       // Generic audio source (source.audio)
   | 'vfx'         // 7. Alpha channel motion graphics, kinetic text & visual effects (Track V2)
   | 'assembly'   // Video
   | 'export';     // 8. Multi-format distribution master & delivery bundle
@@ -108,6 +116,8 @@ export interface VersionNode {
     synthesizedPrompt: string;
     status: 'prompt_copied' | 'asset_imported';
   };
+  voiceController?: import('../domain/voice.js').VoiceController;
+  voiceTake?: import('../domain/voice.js').VoiceTake;
   artifacts: {
     textContent?: string;
     mediaUrl?: string; // e.g. MP4, PNG, WAV
@@ -407,7 +417,7 @@ export class ProjectService {
       fps,
       scenes: finalScenes,
       activeStoryId: initialNodes.node_story_01?.id,
-      schemaVersion: 4, edges: {}, timelines: {},
+      schemaVersion: 5, edges: {}, timelines: {},
       nodes: initialNodes,
       basePresetId,
       styleOverrides: {},
@@ -466,7 +476,25 @@ export class ProjectService {
       const data = await fs.readFile(projectJsonPath, 'utf-8');
       const raw = JSON.parse(data);
       if (!raw || typeof raw.id !== 'string' || typeof raw.name !== 'string' || !raw.nodes || !Array.isArray(raw.scenes)) throw new Error('Invalid project state');
-      const project = readProjectFormat(raw);
+      const project =
+        raw.schemaVersion === 4
+          ? await serialized(projectRoot, async () => {
+              const latestData = await fs.readFile(projectJsonPath, 'utf-8');
+              const latestRaw = JSON.parse(latestData);
+              if (
+                !latestRaw ||
+                typeof latestRaw.id !== 'string' ||
+                typeof latestRaw.name !== 'string' ||
+                !latestRaw.nodes ||
+                !Array.isArray(latestRaw.scenes)
+              ) {
+                throw new Error('Invalid project state');
+              }
+              return latestRaw.schemaVersion === 4
+                ? await migrateProjectFileOnDisk(projectRoot, latestRaw)
+                : readProjectFormat(latestRaw);
+            })
+          : readProjectFormat(raw);
 
 
       // Read-only operations such as copying must preserve the source recency.
@@ -484,6 +512,54 @@ export class ProjectService {
     }
   }
 
+  private static async persistProjectLocked(
+    existing: FilmProject,
+    project: FilmProject,
+    afterPersist?: () => Promise<void>,
+    options: { beforePersist?: (existing: FilmProject) => Promise<void>; historyLabel?: string; historyDetail?: string; restoredFromId?: string } = {},
+  ): Promise<FilmProject> {
+    const projectJsonPath = path.join(project.projectRoot, '.studio', 'project.json');
+    syncMotionUsage(project);
+    syncAssemblyUsage(project);
+    const projectV3 = readProjectFormat(project);
+
+    projectV3.revision = (existing.revision || 0) + 1;
+    await options.beforePersist?.(existing);
+    await atomicWrite(`${projectJsonPath}.bak`, JSON.stringify(existing, null, 2));
+    await atomicWrite(projectJsonPath, JSON.stringify(projectV3, null, 2));
+    // A history failure must not turn an already committed project edit into a failed mutation.
+    try {
+      await recordProjectHistory(existing, 'Previous project state', 'automatic');
+      await recordProjectHistory(projectV3, options.historyLabel ?? describeProjectChange(existing, projectV3), 'automatic', options.historyDetail ?? describeProjectChangeDetail(existing, projectV3), options.restoredFromId);
+    } catch { console.warn('Project saved, but its history entry could not be recorded.'); }
+    Object.assign(project, projectV3);
+    projectEvents.emit('saved', structuredClone(projectV3));
+    if (afterPersist) await afterPersist();
+    if (project.styleMarkdown) await atomicWrite(path.join(project.projectRoot, 'STYLE.md'), project.styleMarkdown);
+    await ProjectRegistry.registerProject(project.projectRoot, project, {
+      basePresetId: project.basePresetId, styleOverrides: project.styleOverrides,
+      additionalConstraints: project.additionalConstraints,
+    });
+    return projectV3;
+  }
+
+  /**
+   * Reloads latest disk state inside the project write lock, applies `updater`, and persists atomically.
+   */
+  static async mutateProject(
+    projectRoot: string,
+    updater: (project: FilmProject) => Promise<void> | void,
+    options: { historyLabel?: string; historyDetail?: string } = {},
+  ): Promise<FilmProject> {
+    return serialized(projectRoot, async () => {
+      const projectJsonPath = path.join(projectRoot, '.studio', 'project.json');
+      const existing = JSON.parse(await fs.readFile(projectJsonPath, 'utf8'));
+      const fresh = readProjectFormat(structuredClone(existing));
+      await updater(fresh);
+      return this.persistProjectLocked(existing, fresh, undefined, options);
+    });
+  }
+
   /**
    * Persists project state to disk.
    */
@@ -494,28 +570,7 @@ export class ProjectService {
       if ((existing.revision || 0) !== (project.revision || 0)) {
         throw Object.assign(new Error('This project changed in another session. Reload before saving.'), { statusCode: 409 });
       }
-      syncMotionUsage(project);
-      syncAssemblyUsage(project);
-      const projectV3 = readProjectFormat(project);
-
-
-      projectV3.revision = (existing.revision || 0) + 1;
-      await options.beforePersist?.(existing);
-      await atomicWrite(`${projectJsonPath}.bak`, JSON.stringify(existing, null, 2));
-      await atomicWrite(projectJsonPath, JSON.stringify(projectV3, null, 2));
-      // A history failure must not turn an already committed project edit into a failed mutation.
-      try {
-        await recordProjectHistory(existing, 'Previous project state', 'automatic');
-        await recordProjectHistory(projectV3, options.historyLabel ?? describeProjectChange(existing, projectV3), 'automatic', options.historyDetail ?? describeProjectChangeDetail(existing, projectV3), options.restoredFromId);
-      } catch { console.warn('Project saved, but its history entry could not be recorded.'); }
-      Object.assign(project, projectV3);
-      projectEvents.emit('saved', structuredClone(projectV3));
-      if (afterPersist) await afterPersist();
-      if (project.styleMarkdown) await atomicWrite(path.join(project.projectRoot, 'STYLE.md'), project.styleMarkdown);
-      await ProjectRegistry.registerProject(project.projectRoot, project, {
-        basePresetId: project.basePresetId, styleOverrides: project.styleOverrides,
-        additionalConstraints: project.additionalConstraints,
-      });
+      await this.persistProjectLocked(existing, project, afterPersist, options);
     });
   }
 
@@ -523,7 +578,11 @@ export class ProjectService {
   static async duplicateProject(sourceRoot: string, options: { name?: string; destination?: string; revision?: number; historyId?: string } = {}): Promise<FilmProject> {
     return serialized(sourceRoot, async () => {
       const current = await this.loadProject(sourceRoot, { trackOpened: false });
-      const source = options.historyId ? readProjectFormat(await readProjectHistorySnapshot(current, options.historyId)) : current;
+      const source = options.historyId
+        ? (await readOrMigrateProjectFormat(await readProjectHistorySnapshot(current, options.historyId), {
+            projectRoot: sourceRoot,
+          })).project
+        : current;
       if (options.historyId) validateProject(source);
       if (options.revision !== undefined && options.revision !== (current.revision ?? 0)) {
         throw Object.assign(new Error('The project changed. Save it again before creating a copy.'), { statusCode: 409 });
@@ -605,6 +664,7 @@ export class ProjectService {
 
     if (parent.stage === 'ideation') throw Object.assign(new Error('A project has one Idea. Edit the existing Idea.'), { statusCode: 400 });
     if (parent.type === 'editor.video') throw Object.assign(new Error('Create Video variants through the Video flow.'), { statusCode: 400 });
+    if (parent.type === VOICE_TAKE_NODE_TYPE) throw Object.assign(new Error('Voice takes are immutable. Generate another take from the Voice controller.'), { statusCode: 400 });
     const family = variantFamily(project.nodes, parent.id);
     let index = family.length;
     while (family.some(n => n.variantLabel === variantLabel(index))) index++;
@@ -686,6 +746,16 @@ export class ProjectService {
     if (target.stage === 'script' && project.scenes.some((scene) => scene.scriptId === nodeId)) {
       throw Object.assign(new Error('Remove the scenes in this branch before deleting its script.'), { statusCode: 409 });
     }
+    if (
+      target.type === VOICE_TAKE_NODE_TYPE &&
+      Object.values(project.timelines).some(
+        (doc) =>
+          doc.layers.some((layer) => layer.nodeId === nodeId) ||
+          doc.sequence.some((clip) => clip.sourceId === nodeId),
+      )
+    ) {
+      throw Object.assign(new Error(`"${target.title}" is placed in a timeline. Remove or replace that placement before deleting it.`), { statusCode: 409 });
+    }
     if (project.activeScriptId === nodeId) project.activeScriptId = undefined;
     removeDeletedCutReferences(project, nodeId);
 
@@ -730,7 +800,15 @@ export class ProjectService {
     if(project.activeSinkNodeId===nodeId)project.activeSinkNodeId=undefined;
     project.activePathNodeIds=undefined;
     delete project.nodes[nodeId];
-    for (const node of Object.values(project.nodes)) node.boundAssetIds = node.boundAssetIds?.filter(id => id !== nodeId);
+    for (const node of Object.values(project.nodes)) {
+      node.boundAssetIds = node.boundAssetIds?.filter(id => id !== nodeId);
+      if (
+        node.type === VOICE_CONTROLLER_NODE_TYPE &&
+        node.voiceController?.selectedTakeId === nodeId
+      ) {
+        node.voiceController = { ...node.voiceController, selectedTakeId: undefined };
+      }
+    }
     await this.saveProject(project);
     return project;
   }
@@ -782,6 +860,18 @@ export class ProjectService {
         ...(patch.vfxMetadata || {}),
       },
     };
+
+    if (planChanged && current.stage === 'script') {
+      for (const node of Object.values(project.nodes)) {
+        if (
+          node.type === 'gen.voice' &&
+          node.voiceController?.source.mode === 'linked-script' &&
+          node.voiceController.source.scriptNodeId === nodeId
+        ) {
+          syncVoiceControllerStaleness(project, node.id);
+        }
+      }
+    }
 
     if (current.stage === 'scene' && patch.plannedDurationSec !== undefined) {
       const scene = project.scenes.find(item => item.id === current.sceneId);

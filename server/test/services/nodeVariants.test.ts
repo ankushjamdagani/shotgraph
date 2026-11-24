@@ -56,8 +56,8 @@ function fixture(): FilmProject {
           shotId: 'shot',
           parentId: 'shot',
         }),
-        node('sound', 'voice'),
-        node('soundB', 'voice', { versionOfId: 'sound' }),
+        node('sound', 'sound', { type: 'source.audio' }),
+        node('soundB', 'sound', { type: 'source.audio', versionOfId: 'sound' }),
       ].map((n) => [n.id, n]),
     ),
     scenes: [

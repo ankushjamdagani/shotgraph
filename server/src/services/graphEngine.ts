@@ -117,7 +117,23 @@ export function getDefaultPortsForType(nodeType: string): {
       inputPorts.in_mood = makePort('in_mood', 'Mood', 'style', 'input');
       inputPorts.in_look = makePort('in_look', 'Visual Look', 'style', 'input');
       outputPorts['out_story'] = makePort('out_story', 'Screenplay Beats', 'story', 'output', 'urn:vs:screenplay:v1', true);
-      outputPorts['out_audio'] = makePort('out_audio', 'Spoken Stem', 'audio', 'output', 'urn:vs:audio-stem:v1', true);
+      break;
+
+    case 'gen.voice':
+    case 'voice':
+      inputPorts['in_story'] = makePort('in_story', 'Script Dialogue', 'story', 'input', 'urn:vs:screenplay:v1', false);
+      outputPorts['out_audio'] = makePort('out_audio', 'Selected Voice Take', 'audio', 'output', 'urn:vs:audio-stem:v1', true);
+      break;
+
+    case 'source.voice':
+    case 'voice_take':
+      outputPorts['out_audio'] = makePort('out_audio', 'Voice Take Audio', 'audio', 'output', 'urn:vs:audio-stem:v1', true);
+      break;
+
+    case 'source.audio':
+    case 'assembly.sound':
+    case 'sound':
+      outputPorts['out_audio'] = makePort('out_audio', 'Audio Source', 'audio', 'output', 'urn:vs:audio-stem:v1', true);
       break;
 
     case 'story.scene_beat':

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { AUDIO_SOURCE_NODE_TYPE } from '../domain/voice.js';
 import type { FilmProject, VersionNode } from './projectService.js';
 import { placeDirectorNode } from './directorSequence.js';
 import {
@@ -29,13 +30,13 @@ export function createAssemblyNode(
     );
   return (project.nodes[id] = {
     id,
-    type: `assembly.${kind}`,
+    type: kind === 'sound' ? AUDIO_SOURCE_NODE_TYPE : `assembly.${kind}`,
     title,
-    stage: kind === 'sound' ? 'voice' : 'vfx',
+    stage: kind === 'sound' ? 'sound' : 'vfx',
     parentId: shotId ? owner.id : null,
     sceneId: owner.sceneId,
     shotId,
-    position: placeDirectorNode(project, kind === 'sound' ? 'voice' : 'vfx', {
+    position: placeDirectorNode(project, kind === 'sound' ? 'sound' : 'vfx', {
       x: (owner.position?.x ?? 0) + 400,
       y: owner.position?.y ?? 0,
     }),
