@@ -7,3 +7,5 @@ Motion generation remains an asynchronous cancellable job. Retry uses the same s
 Story failures return a request ID, provider, elapsed time, and a category (`TIMEOUT`, `INVALID_JSON`, `SCHEMA_REJECTED`, or `PROVIDER_FAILURE`). Motion exposes equivalent failure details under its job ID. Ordinary errors never include CLI arguments or serialized production prompts. Engine readiness only checks connectivity; it does not guarantee generation latency or valid output.
 
 The original birthday wizard failures were not attributed conclusively. The previous 60-second story limit was a hypothesis; structured diagnostics now make new failures attributable. Motion's two original 120-second failures were confirmed timeouts.
+
+Generated web Motion is compiled and sampled at the start, midpoint and last frame before caching or attachment. A failed check returns `SOURCE_INVALID` and preserves the previous source/output. These samples do not guarantee that every frame or external dependency will render; use Render output to verify the complete composition. Remotion source receives the existing preparation/compilation check. Validation has a separate 30-second browser deadline.
