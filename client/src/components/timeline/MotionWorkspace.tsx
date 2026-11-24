@@ -1,3 +1,4 @@
+import { FixedCompositionPreview } from './FixedCompositionPreview';
 import { toast } from '../../services/toastService';
 import { variantFamily } from '../../../../server/src/domain/variantFamilies';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -107,7 +108,7 @@ export function MotionWorkspace({ project, node, children, onUpdateProject, onSe
     <div className="flex min-h-0 flex-1"><div className="min-w-0 flex-1">{children}</div>
       <aside className="flex w-[460px] max-w-[50vw] shrink-0 flex-col overflow-y-auto border-l border-border-subtle bg-card p-4 text-sm">
         <div className="relative mx-auto w-full shrink-0 overflow-hidden rounded bg-black" style={{ aspectRatio: `${composition.width}/${composition.height}`, width: `min(100%, ${42 * composition.width / composition.height}vh)`, maxWidth: `${420 * composition.width / composition.height}px` }}>
-          {preview ? <iframe ref={frame} src={preview} title="Motion composition preview" sandbox="allow-scripts" allow="autoplay" className="absolute inset-0 size-full border-0" /> : <div className="flex size-full items-center justify-center p-6 text-center text-white/70">Generate or import this Shot’s Motion Take, then prepare its preview.</div>}
+          {preview ? <FixedCompositionPreview frame={frame} src={preview} width={composition.width} height={composition.height} /> : <div className="flex size-full items-center justify-center p-6 text-center text-white/70">Generate or import this Shot’s Motion Take, then prepare its preview.</div>}
         </div>
         <div className="my-3 flex items-center gap-3"><Button size="sm" variant="secondary" disabled={!ready} onClick={() => { send(playing ? 'pause' : 'play'); setPlaying(!playing); }}>{playing ? 'Pause' : 'Play'}</Button><input aria-label="Motion time" type="range" min="0" max={composition.durationSec} step={1 / composition.fps} value={time} disabled={!ready} className="min-w-0 flex-1" onChange={e => { const t = Number(e.target.value); setTime(t); send('seek', t); }} /><output className="tabular-nums">{time.toFixed(2)}s</output></div>
         {!!description?.beats.length && <div className="mb-3 flex flex-wrap gap-1">{description.beats.map((beat, i) => <Button size="sm" variant="ghost" key={i} disabled={!ready} onClick={() => { setTime(beat.time); send('seek', beat.time); }}>{beat.name} · {beat.time}s</Button>)}</div>}
