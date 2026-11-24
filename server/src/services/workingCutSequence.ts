@@ -1,3 +1,4 @@
+import { supportsVideoSource, videoSourceDuration } from '../domain/videoSources.js';
 import { z } from 'zod';
 import { emptyTimeline, timelineSchema, timelineIssues, framesToSeconds, timelineFrames, type TimelineDocument } from '../domain/timeline.js';
 import type { FilmProject } from './projectService.js';
@@ -24,23 +25,23 @@ export function validateWorkingCutSequence(project: FilmProject, timelines: Reco
                 issues.push({ cutId, message: 'Placement planning must match its Shot and Scene.' });
             if (!clip.sourceId)
                 continue;
-            const compatible = doc.kind === 'motion' ? source?.type === 'source.motion' : source?.stage === 'footage' || source?.type === 'assembly.overlay';
+            const compatible = doc.kind === 'motion' ? source?.type === 'source.motion' : !!source && supportsVideoSource(source);
             if (!source || !compatible || (source?.type === 'assembly.overlay' && !source.artifacts.mediaUrl))
                 issues.push({ cutId, nodeId: clip.sourceId, message: `Choose a compatible ${doc.kind === 'motion' ? 'Motion Take' : 'video source'}.` });
             if (source?.shotId && (source.shotId !== clip.shotId || source.sceneId !== clip.sceneId))
                 issues.push({ cutId, nodeId: source.id, message: 'Choose a Take owned by this Shot.' });
-            const duration = doc.kind === 'motion' ? source?.artifacts.metadata?.motion?.durationSec : source?.artifacts.metadata?.image ? undefined : source?.artifacts.metadata?.durationSec;
+            const duration = doc.kind === 'motion' ? source?.artifacts.metadata?.motion?.durationSec : source ? videoSourceDuration(source) : undefined;
             if (typeof duration === 'number' && clip.sourceStartSec + framesToSeconds(clip.frames, doc.fps) > duration + 1 / doc.fps + .00001)
                 issues.push({ cutId, nodeId: source?.id, message: 'Placement trim exceeds its source duration.' });
         }
         for (const layer of doc.layers) {
             const source = project.nodes[layer.nodeId];
             const supported = layer.kind === 'text' ? source?.type === 'assembly.text' : layer.kind === 'sound' ? !!source?.artifacts.audioUrl : !!(source?.artifacts.alphaOverlayUrl ?? source?.artifacts.mediaUrl) || (doc.kind === 'motion' && source?.type === 'source.motion');
-            if ((doc.kind === 'video' && source?.type === 'source.motion') || source?.type?.startsWith('editor.'))
+            if (doc.kind === 'video' ? !!source && !supportsVideoSource(source) && source.type !== 'assembly.text' && !source.artifacts.audioUrl : source?.type?.startsWith('editor.'))
                 issues.push({ cutId, nodeId: layer.nodeId, message: 'Import exported output as ordinary media instead of connecting editors.' });
             if (!supported)
                 issues.push({ cutId, nodeId: layer.nodeId, message: 'Layers require compatible source content.' });
-            const duration = source?.type === 'source.motion' ? source.artifacts.metadata?.motion?.durationSec : source?.artifacts.metadata?.image ? undefined : source?.artifacts.metadata?.durationSec;
+            const duration = doc.kind === 'motion' && source?.type === 'source.motion' ? source.artifacts.metadata?.motion?.durationSec : source ? videoSourceDuration(source) : undefined;
             if (layer.kind !== 'text' && typeof duration === 'number' && layer.sourceStartSec + framesToSeconds(layer.frames, doc.fps) > duration + 1 / doc.fps + .00001)
                 issues.push({ cutId, nodeId: layer.nodeId, message: 'Layer trim exceeds its source duration.' });
         }

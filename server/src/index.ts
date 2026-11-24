@@ -1,3 +1,5 @@
+import { availableVideoSource, videoSourceDuration } from './domain/videoSources.js';
+import { validateRenderedVideoSource } from './services/renderedVideoSource.js';
 import { promptReferences } from './services/promptReferences.js';
 import { generationBudget, generationFailure } from './services/generationPolicy.js';
 import { effectiveShotAspectRatio } from './domain/aspectRatio.js';
@@ -648,7 +650,7 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
     story: ['ideation'], scene: ['script'], storyboard: ['scene'], previs: ['shot'], shot: ['scene', 'storyboard'], footage: ['shot'], motion_take: ['shot'], script: ['story'], motion: ['motion_take'], assembly: ['footage', 'vfx'], export: ['assembly', 'motion'],
   };
   const validParents = expectedParents[stage];
-  if (validParents && (['motion', 'assembly', 'export'].includes(stage) ? owner && !validParents.includes(owner.stage) : (!owner || !validParents.includes(owner.stage)))) {
+  if (stage !== 'assembly' && validParents && (['motion', 'export'].includes(stage) ? owner && !validParents.includes(owner.stage) : (!owner || !validParents.includes(owner.stage)))) {
     return reply.code(400).send({ success: false, error: `Add a ${stage} from ${validParents.join(' or ')}.` });
   }
   const newNode = {
@@ -858,7 +860,16 @@ server.patch('/api/projects/:id/timelines/:cutId', async (req, reply) => {
   const current = project?.timelines[cutId];
   if (!project || !current) return reply.code(404).send({ success: false, error: 'Video not found.' });
   if (revision !== (project.revision ?? 0)) return reply.code(409).send({ success: false, error: 'Project changed. Reload before editing the cut.' });
-  if(document){if(document.kind!==current.kind)return reply.code(400).send({error:"An editor cannot change timeline kind."});applyAssemblySources(project,cutId,document,sources??[]);}
+  if(document){
+    if(document.kind!==current.kind)return reply.code(400).send({error:"An editor cannot change timeline kind."});
+    if(document.kind==='video') {
+      const prior = new Set([...current.sequence.map(c=>`${c.id}:${c.sourceId}`), ...current.layers.map(l=>`${l.id}:${l.nodeId}`)]);
+      for(const [placementId, sourceId] of [...document.sequence.map(c=>[c.id,c.sourceId]), ...document.layers.map(l=>[l.id,l.nodeId])]) {
+        if(sourceId && !prior.has(`${placementId}:${sourceId}`) && project.nodes[sourceId]) await validateRenderedVideoSource(project,project.nodes[sourceId]);
+      }
+    }
+    applyAssemblySources(project,cutId,document,sources??[]);
+  }
   if (activate) activateNodeVariant(project, cutId);
   await ProjectService.saveProject(project, undefined, { historyLabel: document ? 'Edited timeline' : 'Switched Video' });
   return { success: true, project };
@@ -876,9 +887,10 @@ server.post('/api/projects/:id/timelines/:cutId/:action',async(req,reply)=>{
 server.delete('/api/projects/:id/timelines/:cutId/job',async req=>{const {id,cutId}=req.params as {id:string;cutId:string};cancelMotionJob(id,cutId);return{success:true};});
 server.post('/api/projects/:id/timelines/:cutId/place-source',async(req,reply)=>{
  const {id,cutId}=req.params as {id:string;cutId:string};const input=z.object({revision:z.number().int(),sourceId:z.string(),kind:z.enum(['main','layer']),attachmentId:z.string().optional()}).strict().parse(req.body);const {project}=await resolveProjectRoot(id);const doc=project?.timelines[cutId],source=project?.nodes[input.sourceId];if(!project||!doc||!source)return reply.code(404).send({error:'Timeline or source not found.'});if(input.revision!==project.revision)return reply.code(409).send({error:'Project changed. Reload before placing content.'});
- const duration=source.type==='source.motion'?source.artifacts.metadata?.motion?.durationSec:source.artifacts.metadata?.durationSec??5;
+ if(doc.kind==='video')await validateRenderedVideoSource(project,source);
+ const duration=doc.kind==='motion'&&source.type==='source.motion'?source.artifacts.metadata?.motion?.durationSec:videoSourceDuration(source)??5;
  if(input.kind==='main'){
-  if(doc.kind==='motion'?source.type!=='source.motion':source.stage!=='footage'&&source.type!=='assembly.overlay')return reply.code(400).send({error:'Choose a source compatible with this editor.'});
+  if(doc.kind==='motion'?source.type!=='source.motion':!availableVideoSource(source))return reply.code(400).send({error:'Choose a source compatible with this editor.'});
   doc.sequence=doc.sequence.filter(c=>c.shotId||c.sourceId||c.sceneId!==source.sceneId);doc.sequence.push({id:nanoid(12),sourceId:source.id,shotId:source.shotId,sceneId:source.sceneId,sourceStartSec:0,frames:Math.max(1,secondsToFrames(duration,doc.fps)),volume:1});
  }else{
   const kind=source.type==='assembly.text'?'text':source.artifacts.audioUrl&&!source.artifacts.mediaUrl?'sound':'overlay';
@@ -1110,9 +1122,10 @@ server.post('/api/projects/:id/nodes/:nodeId/use-in-video', async (req, reply) =
   if (!project) return reply.code(404).send({ error: 'Project not found.' });
   if (revision !== project.revision) return reply.code(409).send({ error: 'Project changed. Reload before connecting.' });
   const source=project.nodes[nodeId],doc=project.timelines[videoId],shot=project.nodes[source?.shotId??''];
-  if(doc?.kind!=='video'||source?.stage!=='footage'||shot?.stage!=='shot')return reply.code(422).send({error:'Connect a Video Take to Video. Import exported Motion as ordinary media.'});
-  doc.sequence=doc.sequence.filter(c=>c.shotId||c.sourceId||c.sceneId!==shot.sceneId);
-  doc.sequence.push({id:nanoid(12),sourceId:source.id,shotId:shot.id,sceneId:shot.sceneId,sourceStartSec:0,frames:Math.max(1,secondsToFrames(Number(source.artifacts.metadata?.durationSec)||shot.plannedDurationSec||5,doc.fps)),volume:1});await ProjectService.saveProject(project);return{project};
+  if(doc?.kind!=='video'||!source||!availableVideoSource(source))return reply.code(422).send({error:'Choose a Video Take or a current rendered Motion source.'});
+  await validateRenderedVideoSource(project,source);
+  if(shot)doc.sequence=doc.sequence.filter(c=>c.shotId||c.sourceId||c.sceneId!==shot.sceneId);
+  doc.sequence.push({id:nanoid(12),sourceId:source.id,shotId:source.shotId,sceneId:source.sceneId,sourceStartSec:0,frames:Math.max(1,secondsToFrames(Number(videoSourceDuration(source))||shot?.plannedDurationSec||5,doc.fps)),volume:1});await ProjectService.saveProject(project);return{project};
 });
 
 server.post('/api/projects/:id/nodes/:nodeId/render-overlay', async (req, reply) => {

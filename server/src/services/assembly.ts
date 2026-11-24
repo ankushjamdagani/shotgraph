@@ -105,7 +105,7 @@ export function syncAssemblyUsage(project:FilmProject){
   const ids=new Set([...doc.sequence.flatMap(c=>c.sourceId?[c.sourceId]:[]),...doc.layers.map(l=>l.nodeId)]);
   for(const sourceId of ids){
    const source=project.nodes[sourceId];if(!source)continue;
-   const code=source.type==='source.motion';const sound=!!source.artifacts.audioUrl&&!source.artifacts.mediaUrl;const text=source.type==='assembly.text';
+   const code=doc.kind==='motion'&&source.type==='source.motion';const sound=!!source.artifacts.audioUrl&&!source.artifacts.mediaUrl;const text=source.type==='assembly.text';
    const portId=code?'out_code':sound?'out_audio':text?'out_text':'out_media';const type=code?'code_spec':sound?'audio':text?'story':'media';const input=code?'in_code':sound?'in_audio':text?'in_text':'in_media';
    source.outputPorts={...source.outputPorts,[portId]:{id:portId,name:code?'Editable Motion Take':'Timeline content',type,schemaUri:'urn:vs:timeline-source:v1',direction:'output',allowMultiple:true}};
    editor.inputPorts={...editor.inputPorts,[input]:{id:input,name:code?'Motion Takes':'Timeline content',type,schemaUri:'urn:vs:timeline-source:v1',direction:'input',allowMultiple:true}};

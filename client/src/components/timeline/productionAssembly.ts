@@ -1,3 +1,4 @@
+import { videoSourceDuration } from '../../../../server/src/domain/videoSources';
 import type { FilmProject, WorkingCut } from '../../types';
 import { framesToSeconds, secondsToFrames, timelineSchema, type TimelineDocument } from '../../../../server/src/domain/timeline';
 import type { AssemblyItem, AssemblyShot } from './assemblyModel';
@@ -23,13 +24,13 @@ export function readAssembly(project: FilmProject, doc: WorkingCut): AssemblyDoc
             view.muted.push(lane.id);
     }
     view.shots = doc.sequence.map(c => {
-        const source = project.nodes[c.sourceId ?? ''], shot = project.nodes[c.shotId ?? ''], scene = project.scenes.find(s => s.id === c.sceneId), duration = source?.type === 'source.motion' ? source.artifacts.metadata?.motion?.durationSec : source?.artifacts.metadata?.image ? undefined : source?.artifacts.metadata?.durationSec;
+        const source = project.nodes[c.sourceId ?? ''], shot = project.nodes[c.shotId ?? ''], scene = project.scenes.find(s => s.id === c.sceneId), duration = doc.kind === 'motion' && source?.type === 'source.motion' ? source.artifacts.metadata?.motion?.durationSec : source ? videoSourceDuration(source) : undefined;
         return { id: c.id, nodeId: c.shotId, sceneId: c.sceneId, takeId: c.sourceId, scene: scene?.name ?? 'Imported media', name: shot?.title ?? source?.title ?? scene?.name ?? 'Empty scene', duration: seconds(c.frames), take: source?.title ?? 'Choose take', trimStart: c.sourceStartSec, placeholder: !c.shotId && !c.sourceId, sourceDuration: duration, videoSourceDuration: duration, plannedSceneDuration: scene?.targetDurationSec, volume: c.volume * 100, transition: c.transition ? { kind: c.transition.kind, duration: seconds(c.transition.frames) } : undefined };
     });
     view.items = doc.layers.map(l => {
         const source = project.nodes[l.nodeId], style = source?.artifacts.metadata?.textStyle ?? {};
         const file = l.kind === 'sound' ? source?.artifacts.audioUrl : source?.artifacts.alphaOverlayUrl ?? source?.artifacts.mediaUrl;
-        return { id: l.id, nodeId: l.nodeId, lane: l.laneId, shotId: l.attachmentId, kind: l.kind === 'sound' ? 'audio' : l.kind, name: source?.title ?? 'Missing source', text: l.kind === 'text' ? source?.artifacts.textContent : undefined, font: style.font ?? 'sans-serif', size: style.size ?? 32, color: style.color ?? '#ffffff', align: style.align ?? 'center', start: seconds(l.startFrame), duration: seconds(l.frames), sourceStart: l.sourceStartSec, x: l.x, y: l.y, scale: l.scale * 100, opacity: l.opacity * 100, volume: l.volume * 100, fade: 0, fadeIn: seconds(l.fadeInFrames), fadeOut: seconds(l.fadeOutFrames), source: file ? mediaUrl(project.id, file) : undefined, mediaType: l.kind === 'sound' ? 'audio/*' : source?.type === 'source.motion' ? 'motion' : source?.artifacts.metadata?.image ? 'image/*' : 'video/*', sourceDuration: source?.type === 'source.motion' ? source.artifacts.metadata?.motion?.durationSec : source?.artifacts.metadata?.image ? undefined : source?.artifacts.metadata?.durationSec };
+        return { id: l.id, nodeId: l.nodeId, lane: l.laneId, shotId: l.attachmentId, kind: l.kind === 'sound' ? 'audio' : l.kind, name: source?.title ?? 'Missing source', text: l.kind === 'text' ? source?.artifacts.textContent : undefined, font: style.font ?? 'sans-serif', size: style.size ?? 32, color: style.color ?? '#ffffff', align: style.align ?? 'center', start: seconds(l.startFrame), duration: seconds(l.frames), sourceStart: l.sourceStartSec, x: l.x, y: l.y, scale: l.scale * 100, opacity: l.opacity * 100, volume: l.volume * 100, fade: 0, fadeIn: seconds(l.fadeInFrames), fadeOut: seconds(l.fadeOutFrames), source: file ? mediaUrl(project.id, file) : undefined, mediaType: l.kind === 'sound' ? 'audio/*' : doc.kind === 'motion' && source?.type === 'source.motion' ? 'motion' : source?.artifacts.metadata?.image ? 'image/*' : 'video/*', sourceDuration: doc.kind === 'motion' && source?.type === 'source.motion' ? source.artifacts.metadata?.motion?.durationSec : source ? videoSourceDuration(source) : undefined };
     });
     return view;
 }

@@ -2,7 +2,7 @@ import { test, expect } from './fixtures';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-test('Motion inspects a whole web scene, renders on the same node and cannot feed Video directly', async ({ page, request, project, scratch }, info) => {
+test('Motion inspects a whole web scene, renders on the same node and feeds Video directly', async ({ page, request, project, scratch }, info) => {
   test.setTimeout(120000);
   const base = '/api/projects/' + project.id;
   const state = async () => (await request.get(base)).json();
@@ -33,14 +33,15 @@ test('Motion inspects a whole web scene, renders on the same node and cannot fee
   await expect(page.frameLocator('iframe[title="Motion composition preview"]').locator('#label')).toHaveText('Scene 0.70');
   await page.screenshot({ path: info.outputPath('motion-dark.png') });
   await page.getByTestId('theme-toggle').click(); await page.setViewportSize({ width: 1366, height: 900 });
-  expect(await page.locator('iframe[title="Motion composition preview"]').evaluate(el => el.clientHeight)).toBeGreaterThan(200);
+  expect((await page.locator('iframe[title="Motion composition preview"]').boundingBox())!.height).toBeGreaterThan(200);
+  expect(await page.locator('iframe[title="Motion composition preview"]').evaluate(el => el.clientHeight)).toBe(90);
   await page.screenshot({ path: info.outputPath('motion-light.png') });
   const before = await state(); await action('render'); const rendered = await state();
   expect(Object.keys(rendered.nodes)).toHaveLength(Object.keys(before.nodes).length);
   expect(rendered.nodes[node.id].artifacts.mediaUrl).toMatch(/\.mp4$/);
   expect((await fs.stat(path.join(scratch, rendered.nodes[node.id].artifacts.mediaUrl))).size).toBeGreaterThan(500);
   expect(rendered.nodes[node.id].parentId).toBe('node_shot_01');
-  const connected = await request.post(base + `/nodes/${node.id}/use-in-video`, { data: { revision: rendered.revision, videoId: project.activeWorkingCutId } }); expect(connected.status()).toBe(422);
+  const connected = await request.post(base + `/nodes/${node.id}/use-in-video`, { data: { revision: rendered.revision, videoId: project.activeWorkingCutId } }); expect(connected.ok(), await connected.text()).toBeTruthy();
   const branched = await request.post('/api/tree/branch', { data: { projectId: project.id, parentNodeId: node.id, versionLabel: 'Variant B', prompt: 'Variant' } });
   expect(branched.ok(), await branched.text()).toBeTruthy(); const variant = (await branched.json()).node;
   const current = await state();
@@ -118,5 +119,5 @@ test('shared Motion timeline preserves native sources, transitions, audio, Varia
  const workspace=page.getByTestId('timeline-editor-workspace');await expect(workspace).toHaveAttribute('data-editor-kind','motion');await expect(workspace.getByRole('button',{name:'Export MP4',exact:true})).toBeVisible();await expect(workspace.getByRole('button',{name:'Snap',exact:true})).toBeVisible();
  await page.screenshot({path:info.outputPath('shared-motion-dark.png')});await page.getByTestId('theme-toggle').click();await page.setViewportSize({width:1366,height:900});await page.screenshot({path:info.outputPath('shared-motion-light.png')});
  await page.reload();await expect(workspace).toHaveAttribute('data-editor-kind','motion');
- const forbidden=await request.post(base+`/nodes/${motion.id}/use-in-video`,{data:{revision:(await state()).revision,videoId:project.activeWorkingCutId}});expect(forbidden.status()).toBe(422);
+ const forbidden=await request.post(base+`/nodes/${motion.id}/use-in-video`,{data:{revision:(await state()).revision,videoId:project.activeWorkingCutId}});expect(forbidden.ok(),await forbidden.text()).toBeTruthy();
 });

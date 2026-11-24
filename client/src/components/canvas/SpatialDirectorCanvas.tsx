@@ -1,3 +1,4 @@
+import { availableVideoSource } from '../../../../server/src/domain/videoSources';
 import { ActiveTimelineContext } from "../timeline/activeTimeline";
 import { useContext } from "react";
 import {
@@ -1130,7 +1131,7 @@ function SpatialDirectorCanvasInner({
           .catch(() => {});
         return;
       }
-      if (target?.type === "editor.video" && source?.stage === "footage") {
+      if (target?.type === "editor.video" && source && availableVideoSource(source)) {
         void apiJson<{ project: FilmProject }>(
           `/api/projects/${project.id}/nodes/${source.id}/use-in-video`,
           {
@@ -3009,7 +3010,7 @@ function SpatialDirectorCanvasInner({
               .filter(
                 (take) =>
                   take.shotId === chooseTakeFor &&
-                  take.stage === "footage" &&
+                  availableVideoSource(take) &&
                   take.artifacts.mediaUrl,
               )
               .map((take) => (
