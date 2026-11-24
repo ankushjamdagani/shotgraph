@@ -9,7 +9,7 @@ import {emptyTimeline,timelineSchema,timelineScenes,timelineFrames,replaceTimeli
 import { motionIdentity } from './services/motionAssembly.js';
 import { defaultMotionComposition, motionCompositionSchema } from './domain/motionComposition.js';
 import { motionNode, motionRoot, motionDescription, importMotionSource, updateMotionSource, writeMotionSource } from './services/motionSources.js';
-import { currentMotionJob, motionPreviewUrl, cancelMotionJob, startMotionJob, prepareMotion, renderMotion, shutdownMotionRuntime } from './services/motionRuntime.js';
+import { validateGeneratedMotion, currentMotionJob, motionPreviewUrl, cancelMotionJob, startMotionJob, prepareMotion, renderMotion, shutdownMotionRuntime } from './services/motionRuntime.js';
 import { variantFamily, variantLabel, initializeVariantIdentity } from './domain/variantFamilies.js';
 import { activateNodeVariant, rememberVariantContext } from './services/nodeVariants.js';
 import { materializeAssemblyLayer } from './services/assemblyDelivery.js';
@@ -1096,10 +1096,13 @@ server.post('/api/projects/:id/nodes/:nodeId/motion/:action', async (req, reply)
     while (ancestor) { planning.ancestors.push({ stage: ancestor.stage, title: ancestor.title, prompt: ancestor.prompt, text: ancestor.artifacts.textContent, ...(ancestor.stage === 'script' ? { spokenDialogue: ancestor.prompt, visualAction: ancestor.artifacts.textContent } : {}), storyboardPanels: ancestor.storyboardPanels, direction: ancestor.direction }); ancestor = project.nodes[ancestor.parentId ?? '']; }
     job.provider = node.modelEngine; job.timeoutMs = generationBudget('motion', node.modelEngine);
     job.message = 'Generating a complete composition from the Shot plan…';
-    const generated = await generationCache.run(project.id, 'motion-source-v2', [node.modelEngine, node.modelName, node.prompt, planning], async () => z.object({ composition: motionCompositionSchema, files: z.record(z.string()) }).strict().parse(await runModelJson(
+    const generated = await generationCache.run(project.id, 'motion-source-v3', [node.modelEngine, node.modelName, node.prompt, planning], async () => { const candidate = z.object({ composition: motionCompositionSchema, files: z.record(z.string()) }).strict().parse(await runModelJson(
       'Create a complete motion graphics composition following this production plan: ' + JSON.stringify(planning) + '\nMotion direction: ' + node.prompt +
       '\nReturn JSON only: {composition:{runtime:"web",entry:"index.html",exportName:"default",compositionId:"Main",durationSec:number,fps:number,width:1280,height:720,parameters:{}},files:{"index.html":"complete HTML source"}}. Use a self-contained HTML composition with deterministic window.render(t) where t is absolute seconds. Set window.__CAPTURE mode to disable autonomous playback. Render the whole scene, typography, effects and transitions. No placeholders. You may use Three.js via a module import. Duration follows the Shot plan. Do not access local files, environment variables or external services.',
-      node.modelEngine, { cwd: project.projectRoot, model: node.modelName || undefined, signal, timeoutMs: job.timeoutMs })), { fresh: input.fresh });
+      node.modelEngine, { cwd: project.projectRoot, model: node.modelName || undefined, signal, timeoutMs: job.timeoutMs }));
+      await validateGeneratedMotion(project, nodeId, candidate.composition, candidate.files, job, signal);
+      return candidate;
+    }, { fresh: input.fresh });
     const result = generated.value;
     signal.throwIfAborted();
     const fresh = await ProjectService.loadProject(project.projectRoot);

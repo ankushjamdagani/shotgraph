@@ -68,7 +68,21 @@ export function startMotionJob(project: FilmProject, nodeId: string, action: Mot
   const job = { id: randomUUID(), nodeId, action, status: 'running' as const, progress: 0, message: 'Starting…', controller: new AbortController() } as MotionJob & { controller: AbortController };
   jobs.set(id, job);
   const startedAt = Date.now();
-  void operation(job, job.controller.signal).then(() => { job.status = 'complete'; job.progress = 1; }).catch(error => { job.status = job.controller.signal.aborted ? 'cancelled' : 'failed'; job.elapsedMs = Date.now() - startedAt; const failure = generationFailure(error, job.provider ?? 'Motion', job.elapsedMs); job.errorCode = failure.code; job.error = job.status === 'cancelled' ? undefined : action === 'generate' ? failure.message : error instanceof Error ? error.message : 'Motion operation failed.'; job.message = job.status === 'cancelled' ? 'Cancelled. Existing source and output were preserved.' : job.error; });
+  void operation(job, job.controller.signal).then(() => {
+    job.status = 'complete'; job.progress = 1;
+  }).catch(error => {
+    job.elapsedMs = Date.now() - startedAt;
+    if (job.controller.signal.aborted) {
+      job.status = 'cancelled'; job.errorCode = 'CANCELLED';
+      job.message = 'Cancelled. Existing source and output were preserved.';
+      return;
+    }
+    job.status = 'failed';
+    const failure = generationFailure(error, job.provider ?? 'Motion', job.elapsedMs);
+    job.errorCode = failure.code;
+    job.error = action === 'generate' ? failure.message : error instanceof Error ? error.message : 'Motion operation failed.';
+    job.message = job.error;
+  });
   return currentMotionJob(project.id, nodeId)!;
 }
 export async function prepareMotion(project: FilmProject, nodeId: string, job: MotionJob, signal: AbortSignal, install = false) {
@@ -134,6 +148,43 @@ export async function prepareMotion(project: FilmProject, nodeId: string, job: M
     prepared.set(cacheKey, value); old?.server.close(); job.previewUrl = value.url; job.message = 'Composition ready.'; return value;
   } catch (error) { await fs.rm(buildRoot, { recursive: true, force: true }); throw error; }
 }
+// Check generated web code away from the real node before caching or attaching it.
+// Samples catch runtime failures; a successful check is not a full render guarantee.
+export async function validateGeneratedMotion(project: FilmProject, nodeId: string, composition: MotionComposition, files: Record<string, string>, job: MotionJob, signal: AbortSignal) {
+  const trial = structuredClone(project); trial.id = 'validation-' + randomUUID();
+  const { writeMotionSource, updateMotionSource } = await import('./motionSources.js');
+  const relative = await writeMotionSource(trial, files, composition);
+  updateMotionSource(trial.nodes[nodeId], composition, relative);
+  let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+  const stop = () => { void browser?.close(); };
+  const deadline = setTimeout(stop, 30000); deadline.unref();
+  signal.addEventListener('abort', stop, { once: true });
+  try {
+    signal.throwIfAborted(); job.message = 'Checking generated composition…';
+    const ready = await prepareMotion(trial, nodeId, { ...job }, signal);
+    if (composition.runtime === 'web') {
+      browser = await chromium.launch({ headless: true });
+      const page = await browser.newPage({ viewport: { width: composition.width, height: composition.height } });
+      page.setDefaultTimeout(10000);
+      await page.goto(ready.url, { timeout: 15000 });
+      await page.waitForFunction(() => typeof (window as any).SIM?.render === 'function' || typeof (window as any).renderFrame === 'function' || typeof (window as any).render === 'function');
+      for (const time of [0, composition.durationSec / 2, Math.max(0, composition.durationSec - 1 / composition.fps)]) {
+        signal.throwIfAborted();
+        await page.evaluate(async t => { await (window as any).__SHOTGRAPH_RENDER(t); }, time);
+      }
+    }
+  } catch (error) {
+    signal.throwIfAborted();
+    throw Object.assign(new Error('Generated composition failed its source check. Retry generation or choose another engine. Existing work was preserved.'), { code: 'SOURCE_INVALID', cause: error });
+  } finally {
+    clearTimeout(deadline); signal.removeEventListener('abort', stop); await browser?.close();
+    const ready = prepared.get(key(trial.id, nodeId)); prepared.delete(key(trial.id, nodeId));
+    ready?.server.close();
+    if (ready) await fs.rm(ready.buildRoot, { recursive: true, force: true });
+    await fs.rm(containedPath(project.projectRoot, relative), { recursive: true, force: true });
+  }
+}
+
 function planningSignature(project: FilmProject, nodeId: string) {
   const node = motionNode(project, nodeId);
   const shot = project.nodes[node.shotId!], ancestors: unknown[] = [];
