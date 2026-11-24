@@ -846,9 +846,6 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
                   </div>
                   }
                 >
-                  {currentStep === 4 && allVariations.length > 0 && !isAmbientGenerating && (errorMsg || engineError) &&
-                    <div className="px-4 py-2"><Button variant="secondary" onClick={() => void triggerAmbientGeneration()}>Retry story directions</Button></div>}
-
                   {/* Scrollable Stage Area (Only the step content scrolls) */}
                   <div
                     ref={dialogRef}
@@ -889,13 +886,17 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
                               </p>
                             </div>
                           </div>
-                        ) : allVariations.length === 0 ? (
-                          <div className="flex min-h-80 flex-col items-center justify-center gap-4 px-4 text-center">
-                            <p className="text-sm text-text-muted">Your story directions aren’t available yet.</p>
-                            <Button onClick={() => void triggerAmbientGeneration()}>{errorMsg || engineError ? 'Retry story directions' : 'Get story directions'}</Button>
-                          </div>
                         ) : (
-                          <div className="w-full mx-auto px-2">
+                          <div className="w-full mx-auto px-2 space-y-4">
+                            {(errorMsg || engineError || allVariations.length === 0) && (
+                              <div className="mx-auto max-w-[832px] space-y-3 px-5">
+                                <div role="status" className="space-y-2 text-sm">
+                                  <p className="text-text-primary">{errorMsg || engineError ? 'Story generation failed. Retry or write your own direction below.' : 'Your story directions aren’t available yet. Generate directions or write your own below.'}</p>
+                                  {(errorMsg || engineError) && <p className="break-words text-text-muted">{errorMsg || engineError}</p>}
+                                </div>
+                                <Button variant="secondary" onClick={() => void triggerAmbientGeneration()}>{errorMsg || engineError ? 'Retry story directions' : 'Get story directions'}</Button>
+                              </div>
+                            )}
                             <StoryDeck
                               directions={allVariations}
                               selected={selectedCards}

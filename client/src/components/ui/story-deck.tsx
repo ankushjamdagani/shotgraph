@@ -29,7 +29,7 @@ export function StoryDeck({ directions, selected, onToggle, presentation = 'Edit
   const focus = presentation === 'Focus stage';
   const boards = presentation === 'Story gallery';
   return <div className="mx-auto w-full max-w-[1240px] space-y-2">
-    {!writing && <>
+    {!writing && directions.length > 0 && <>
       <RadioGroup.Root orientation="horizontal" aria-label="Story directions" value={String(directions[activeIndex]?.id ?? '')} onValueChange={value => onToggle(Number(value))}
         className={cn('relative flex items-start justify-center overflow-hidden px-5 py-5 sm:px-10', deck && 'pb-12 pt-6')}>
         {directions.map((direction, index) => {

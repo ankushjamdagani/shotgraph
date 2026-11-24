@@ -69,3 +69,17 @@ export const FocusStage: Story = { ...EditorialCarousel, args: { ...EditorialCar
 export const StoryGallery: Story = { ...EditorialCarousel, args: { ...EditorialCarousel.args, presentation: 'Story gallery' } };
 
 export const ContentFormats: Story = { args: EditorialCarousel.args, render: function Formats(args) { const [selected,setSelected] = useState(new Set([1])); return <div className="space-y-10">{storyContentVariants.map(contentVariant => <section key={contentVariant}><h2 className="mb-3 text-sm font-semibold">{contentVariant}</h2><StoryDeck {...args} contentVariant={contentVariant} selected={selected} onToggle={id => setSelected(new Set([id]))}/></section>)}</div>; } };
+
+export const EmptyRecovery: Story = {
+  args: { directions: [], selected: new Set<number>(), onToggle: () => {} },
+  render: function Recovery(args) {
+    const [items, setItems] = useState<StoryDirection[]>([]);
+    const [prompt, setPrompt] = useState('');
+    return <StoryDeck {...args} directions={items} selected={new Set(items.map(item => item.id))}
+      customPrompt={prompt} onCustomPromptChange={setPrompt}
+      onAddCustomDirection={() => {
+        setItems([{ id: 1, title: 'Your direction', story: prompt, durationLabel: 'Your story', beats: [] }]);
+        setPrompt('');
+      }} />;
+  },
+};

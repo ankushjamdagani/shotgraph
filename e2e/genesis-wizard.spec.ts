@@ -270,3 +270,39 @@ test('reload reconnects pending directions and preserves a successful response',
   await expect(page.getByRole('heading', {name:'Recovered original',exact:true})).toBeVisible();
   expect(calls).toBe(2);
 });
+
+
+test('failed story generation preserves the brief and allows manual continuation', async ({ page }, testInfo) => {
+  const brief = "Wife's birthday. Friends of 10 years and wife of 2 years";
+  const story = 'Ten years of friendship become two years of marriage, celebrated on her birthday.';
+  let calls = 0;
+  await page.route('**/api/ai/test-connection', route => route.fulfill({ json: { success: true, engine: 'antigravity-cli' } }));
+  await page.route('**/api/ai/story-directions', route => {
+    calls++;
+    return route.fulfill({ status: 502, json: { success: false, error: 'The selected engine timed out.' } });
+  });
+  await page.route('**/api/ai/suggest-moods', route => route.fulfill({ json: { success: true, moods: [{ key: 'warm', title: 'Warm', desc: 'An intimate celebration.' }] } }));
+  await page.goto('/projects/new');
+  await page.getByPlaceholder(/A story, a scene, a character/).fill(brief);
+  await page.getByRole('button', { name: 'Generate story directions', exact: true }).click();
+  const failure = page.getByRole('status').filter({ hasText: 'Story generation failed.' });
+  await expect(failure).toContainText('The selected engine timed out.');
+  await expect(page.getByText('0 of 0')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled();
+  await page.getByRole('button', { name: 'Retry story directions', exact: true }).click();
+  await expect.poll(() => calls).toBe(2);
+  await expect(failure).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('recovery-desktop.png') });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({ path: testInfo.outputPath('recovery-mobile.png') });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
+  await page.getByRole('button', { name: 'Or write your own direction', exact: true }).click();
+  await page.getByLabel('Your story direction', { exact: true }).fill(story);
+  await page.getByRole('button', { name: 'Use my direction', exact: true }).click();
+  await expect(page.getByRole('article', { name: 'Selected story' })).toContainText(story);
+  const draft = await page.evaluate(() => JSON.parse(localStorage.getItem('shotgraph_create_project_draft_v1')!));
+  expect(draft.prompt).toBe(brief);
+  expect(draft.customVariations[0].story).toBe(story);
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Mood', exact: true })).toBeVisible();
+});
