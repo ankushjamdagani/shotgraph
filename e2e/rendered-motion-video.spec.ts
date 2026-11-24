@@ -45,6 +45,10 @@ test('rendered Motion Takes and masters place into Video, reload, preview and ex
   }
   current = await state();
   expect((await fs.stat(path.join(scratch, current.nodes[videoId].artifacts.mediaUrl))).size).toBeGreaterThan(500);
+  const output = path.join(scratch, current.nodes[node.id].artifacts.mediaUrl), bytes = await fs.readFile(output);
+  await fs.rm(output);
+  expect((await request.post(`${base}/nodes/${node.id}/use-in-video`, { data: { revision: current.revision, videoId } })).status()).toBe(422);
+  await fs.writeFile(output, bytes);
   const description = await (await request.get(`${base}/nodes/${node.id}/motion`)).json();
   const edited = await request.put(`${base}/nodes/${node.id}/motion/file`, { data: { revision: current.revision, file: description.files.find((file: any) => file.path === 'index.html').path, content: '<html>Changed source</html>' } }); expect(edited.ok()).toBeTruthy();
   expect((await request.post(`${base}/nodes/${node.id}/use-in-video`, { data: { revision: (await state()).revision, videoId } })).status()).toBe(422);

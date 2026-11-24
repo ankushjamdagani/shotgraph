@@ -11,9 +11,12 @@ export async function validateRenderedVideoSource(project: FilmProject, source: 
   if (!isMotionVideoSource(source)) return;
   const reject = () => { throw Object.assign(new Error('Render the current Motion source before using it in Video. Existing placements are preserved.'), { statusCode: 422 }); };
   if (source.isStale || !source.artifacts.mediaUrl) reject();
-  if (source.type === 'source.motion') {
-    if (source.artifacts.metadata?.renderSourceSignature !== await sourceSignature(motionRoot(project, source), source.artifacts.metadata!.motion)) reject();
-  } else if (source.artifacts.metadata?.renderInputIdentity !== motionIdentity(project, source) || source.artifacts.metadata?.renderContentIdentity !== await timelineContentIdentity(project, source.id)) reject();
+  try {
+    if (source.type === 'source.motion') {
+      if (source.artifacts.metadata?.renderSourceSignature !== await sourceSignature(motionRoot(project, source), source.artifacts.metadata!.motion)) reject();
+    } else if (source.artifacts.metadata?.renderInputIdentity !== motionIdentity(project, source) || source.artifacts.metadata?.renderContentIdentity !== await timelineContentIdentity(project, source.id)) reject();
+  } catch { reject(); }
+
   try {
     const root = await fs.realpath(project.projectRoot), file = await fs.realpath(containedPath(root, source.artifacts.mediaUrl!));
     containedPath(root, file);
