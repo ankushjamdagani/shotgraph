@@ -45,7 +45,7 @@ export const ScriptwriterInputSchema = z.object({
   targetDurationSec: z.coerce.number().default(30),
   topicOrProduct: z.string(),
   keyPoints: z.array(z.string()).default([]),
-  callToAction: z.string().default('Follow for more'),
+  callToAction: z.string().trim().default(''),
   wordsPerMinute: z.coerce.number().default(145),
 });
 export type ScriptwriterInput = z.infer<typeof ScriptwriterInputSchema>;
@@ -66,7 +66,7 @@ export const skillBeatScriptwriter: SkillDefinition<ScriptwriterInput, Scriptwri
   id: 'skill-beat-scriptwriter',
   name: 'Timed Beat Sheet Scriptwriter',
   description: 'Composes conversational, high-retention video scripts broken down into millisecond-timed beats and visual cues.',
-  version: '1.0.0',
+  version: '1.1.0',
   inputSchema: ScriptwriterInputSchema,
   outputSchema: ScriptwriterOutputSchema,
 
@@ -79,7 +79,7 @@ TARGET DURATION: ${input.targetDurationSec} seconds
 TOPIC/PRODUCT: ${input.topicOrProduct}
 KEY POINTS:
 ${input.keyPoints.map((p) => `- ${p}`).join('\n')}
-CALL TO ACTION: ${input.callToAction}
+${input.callToAction?.trim() ? `EXPLICITLY REQUESTED CALL TO ACTION: ${input.callToAction.trim()}` : 'CALL TO ACTION: None requested. Do not add a promotional or social-media call to action.'}
 SPEAKING RATE: ~${input.wordsPerMinute} words per minute (~2.4 words per second)
 
 PROJECT STYLE GUIDE:
@@ -90,6 +90,8 @@ RULES:
 2. Words must fit the calculated second duration (approx 2.4 words/sec).
 3. Allowed motion moves: rise, pop, count-up, checklist-tick, typewriter, slide-in, blur-in, punch-in, reframe, bar-fill.
 4. Allowed visual types: talking_head, motion_card, kinetic_text, broll_video, 3d_object.
+5. Preserve the story's intended ending and emotional resolution. For a birthday tribute, retain a sincere birthday wish when that is the requested ending. The story's ending takes priority over visual style conventions.
+6. Do not invent an invitation to follow, subscribe, buy, or engage. Include a call to action only when explicitly supplied in the story or the requested call-to-action field.
 
 Return JSON in this format:
 {
@@ -101,8 +103,8 @@ Return JSON in this format:
       "sceneName": "The Hook",
       "startSec": 0,
       "durationSec": 3,
-      "spokenVoiceover": "Most creators lose 80% of viewers right here.",
-      "onScreenText": "STOP LOSING VIEWERS.",
+      "spokenVoiceover": "<opening words grounded in the supplied story>",
+      "onScreenText": "<short text appropriate to the story>",
       "visualType": "talking_head",
       "visualDescription": "Camera punches in tight on presenter.",
       "motionMove": "punch-in",
