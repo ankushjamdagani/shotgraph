@@ -1,3 +1,4 @@
+import { effectiveShotAspectRatio } from './domain/aspectRatio.js';
 import { attachSkillResult } from './services/skillAttachment.js';
 import {prepareTimeline,renderTimeline,timelinePreviewUrl,exportTimelineSources,shutdownTimelineRuntime} from './services/timelineRuntime.js';
 import {emptyTimeline,timelineSchema,timelineScenes,timelineFrames,replaceTimelineScenes,secondsToFrames,framesToSeconds,layerFrames,layerSeconds} from './domain/timeline.js';
@@ -1863,7 +1864,7 @@ server.post('/api/projects/:id/nodes/:nodeId/synthesize-prompt', async (req, rep
     {
       targetPlatform,
       shotConcept: node.prompt || node.title,
-      aspectRatio: project.aspectRatio,
+      aspectRatio: effectiveShotAspectRatio(overrides.aspectRatio, project.aspectRatio),
       durationSec,
       fps: project.fps,
       shotType: 'medium_shot',

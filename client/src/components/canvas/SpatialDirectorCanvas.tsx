@@ -1583,6 +1583,7 @@ function SpatialDirectorCanvasInner({
                 configureNode(node.id, { comfyWorkflowId })
             : undefined,
           projectId: project.id,
+          projectAspectRatio: project.aspectRatio,
           onChooseDirection: async (selected: string) => {
             const current = projectRef.current;
             const result = await apiJson<{ project: FilmProject }>(

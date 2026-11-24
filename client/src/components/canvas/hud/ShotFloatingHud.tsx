@@ -1,3 +1,4 @@
+import { canonicalAspectRatio, effectiveShotAspectRatio } from '../../../../../server/src/domain/aspectRatio';
 import { useState } from 'react';
 import { useHudDraft } from '../graph/HudDraftContext';
 import { apiFetch } from '../../../services/api';
@@ -26,6 +27,11 @@ import {
   Clock,
   Layers,
 } from 'lucide-react';
+
+function canonicalOverrides(value: Record<string, string>) {
+  const ratio = canonicalAspectRatio(value.aspectRatio);
+  return { ...value, ...(ratio ? { aspectRatio: ratio } : {}) };
+}
 
 export interface ShotFloatingHudProps {
   node: VersionNode;
@@ -58,7 +64,7 @@ export function ShotFloatingHud({
     4.0;
   const [plannedDuration, setPlannedDuration] = useState<number>(baselineDuration);
   const [overrides, setOverrides] = useState<Record<string, string>>(
-    (node.shotContextOverrides as Record<string, string>) ?? {},
+    canonicalOverrides((node.shotContextOverrides as Record<string, string>) ?? {}),
   );
   const [direction, setDirection] = useState<Record<string, string>>(
     (node.direction as Record<string, string>) ?? {},
@@ -71,12 +77,12 @@ export function ShotFloatingHud({
   const cameraMove = overrides.cameraMovement || 'Slow Push-In Z-Axis';
   const shutter = overrides.shutterAngle || '180° Cinema Standard';
   const elevation = overrides.elevation || 'Eye Level';
-  const aspectRatio = overrides.aspectRatio || project.aspectRatio || '2.39:1 Anamorphic';
+  const aspectRatio = effectiveShotAspectRatio(overrides.aspectRatio, project.aspectRatio);
   const lightingStyle = overrides.lightingStyle || 'Warm Morning Rim';
 
   const dirty =
     plannedDuration !== baselineDuration ||
-    JSON.stringify(overrides) !== JSON.stringify(node.shotContextOverrides ?? {}) ||
+    JSON.stringify(overrides) !== JSON.stringify(canonicalOverrides(node.shotContextOverrides ?? {})) ||
     JSON.stringify(direction) !== JSON.stringify(node.direction ?? {});
 
   const handleUpdateOverride = (field: string, value: string) => {
@@ -96,7 +102,7 @@ export function ShotFloatingHud({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           plannedDurationSec: plannedDuration,
-          shotContextOverrides: overrides,
+          shotContextOverrides: canonicalOverrides(overrides),
           direction: Object.fromEntries(
             Object.entries(direction).filter(([, val]) => val?.trim()),
           ),
@@ -279,15 +285,16 @@ export function ShotFloatingHud({
                   <Film className="w-3 h-3 text-indigo-400" /> Aspect Ratio
                 </label>
                 <select
+                  aria-label="Shot aspect ratio"
                   value={aspectRatio}
                   onChange={(e) => handleUpdateOverride('aspectRatio', e.target.value)}
                   className="w-full px-2 py-1 bg-zinc-950 border border-zinc-700 rounded-lg text-xs font-mono text-zinc-100 focus:outline-none focus:border-indigo-400"
                 >
-                  <option value="2.39:1 Anamorphic">2.39:1 Anamorphic</option>
-                  <option value="16:9 Cinema">16:9 Widescreen</option>
-                  <option value="9:16 Vertical">9:16 Vertical Reel</option>
-                  <option value="4:3 Academy">4:3 Academy</option>
-                  <option value="1:1 Square">1:1 Square</option>
+                  <option value="2.39:1">2.39:1 Anamorphic</option>
+                  <option value="16:9">16:9 Widescreen</option>
+                  <option value="9:16">9:16 Vertical Reel</option>
+                  <option value="4:3">4:3 Academy</option>
+                  <option value="1:1">1:1 Square</option>
                 </select>
               </div>
             </div>

@@ -1,3 +1,4 @@
+import { ASPECT_RATIOS } from '../../domain/aspectRatio.js';
 import { z } from 'zod';
 import { SkillDefinition, SkillExecutionContext } from '../core/types.js';
 import { enrichPromptWithCreativeSkills } from '../external/creativeSuite.js';
@@ -9,7 +10,7 @@ export const PromptSynthesizerInputSchema = z.object({
     .default('runway'),
   shotConcept: z.string(), // What the shot needs to depict
   creativeSkills: z.array(z.string()).optional().default(['video-director', 'take-one', 'rossark-motion']),
-  aspectRatio: z.enum(['9:16', '16:9', '1:1']).optional().default('9:16'),
+  aspectRatio: z.enum(ASPECT_RATIOS).optional().default('9:16'),
   durationSec: z.number().optional().default(4), // derived from scene.targetDurationSec
   fps: z.number().optional().default(30),
   shotType: z
@@ -238,6 +239,10 @@ export const skillPromptSynthesizer: SkillDefinition<PromptSynthesizerInput, Pro
         ? { width: 1080, height: 1920, flag: '--ar 9:16', label: '9:16 vertical' }
         : input.aspectRatio === '16:9'
         ? { width: 1920, height: 1080, flag: '--ar 16:9', label: '16:9 widescreen' }
+        : input.aspectRatio === '2.39:1'
+        ? { width: 2390, height: 1000, flag: '--ar 2.39:1', label: '2.39:1 anamorphic' }
+        : input.aspectRatio === '4:3'
+        ? { width: 1440, height: 1080, flag: '--ar 4:3', label: '4:3 academy' }
         : { width: 1080, height: 1080, flag: '--ar 1:1', label: '1:1 square' };
 
     const totalFrames = Math.round(duration * fps);

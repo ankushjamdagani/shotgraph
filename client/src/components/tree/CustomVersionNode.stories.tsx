@@ -28,3 +28,12 @@ type Story = StoryObj<typeof meta>;
 
 export const Light: Story = { globals: { theme: 'light' } };
 export const Dark: Story = { globals: { theme: 'dark' } };
+
+const shotData = {
+  ...meta.args.data,
+  projectAspectRatio: '9:16',
+  node: { ...meta.args.data.node, stage: 'shot' as const, title: 'Portrait shot', prompt: '', artifacts: {} },
+};
+export const ShotProjectRatio: Story = { args: { data: shotData }, globals: { theme: 'light' } };
+export const ShotProjectRatioDark: Story = { args: { data: shotData }, globals: { theme: 'dark' } };
+export const ShotLegacyOverride: Story = { args: { data: { ...shotData, node: { ...shotData.node, title: 'Academy shot', shotContextOverrides: { aspectRatio: '4:3 Academy' } } } } };

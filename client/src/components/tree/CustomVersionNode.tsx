@@ -1,3 +1,4 @@
+import { effectiveShotAspectRatio } from '../../../../server/src/domain/aspectRatio';
 import React, { useState, useMemo, useRef, useEffect } from "react";
 import { NodeResizeControl, ResizeControlVariant } from "@xyflow/react";
 import {
@@ -56,6 +57,7 @@ interface CustomVersionNodeProps {
     onChangeWorkflow?: (id: string) => Promise<void>;
     onChangeEngine?: (engine: ModelEngine) => Promise<void>;
     projectId: string;
+    projectAspectRatio?: string;
     onChooseDirection?: (title: string) => Promise<void>;
     isActiveCut: boolean;
     isSelected: boolean;
@@ -918,7 +920,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
               {/* Viewfinder Bottom Status: Sensor & Coverage Tag */}
               <div className="flex items-center justify-between rounded-md bg-black/75 backdrop-blur-md px-2 py-1 border border-white/10 z-10 font-mono text-[8px]">
                 <span className="text-zinc-400 uppercase tracking-wider">
-                  2.39:1 · {elevation}
+                  {effectiveShotAspectRatio(overrides.aspectRatio, data.projectAspectRatio)} · {elevation}
                 </span>
 
                 <span
@@ -1599,6 +1601,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
     node.shotContextOverrides,
     node.plannedDurationSec,
     data.projectId,
+    data.projectAspectRatio,
     data.fps,
     data.onChooseDirection,
     data.shotRows,
@@ -2161,12 +2164,14 @@ export const CustomVersionNode = React.memo(
       prev.data.node.position?.x === next.data.node.position?.x &&
       prev.data.node.position?.y === next.data.node.position?.y &&
       prev.data.node.width === next.data.node.width &&
+      prev.data.node.shotContextOverrides === next.data.node.shotContextOverrides &&
       prev.data.isSelected === next.data.isSelected &&
       prev.data.isActiveCut === next.data.isActiveCut &&
       prev.data.isHudOpen === next.data.isHudOpen &&
       prev.data.isDimmed === next.data.isDimmed &&
       prev.data.node.artifacts === next.data.node.artifacts &&
       prev.data.node.metadata === next.data.node.metadata &&
+      prev.data.projectAspectRatio === next.data.projectAspectRatio &&
       prev.data.sceneCode === next.data.sceneCode &&
       prev.data.variantStatus === next.data.variantStatus &&
       prev.data.hasVariants === next.data.hasVariants &&
