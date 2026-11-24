@@ -171,6 +171,16 @@ export async function validateGeneratedMotion(project: FilmProject, nodeId: stri
       for (const time of [0, composition.durationSec / 2, Math.max(0, composition.durationSec - 1 / composition.fps)]) {
         signal.throwIfAborted();
         await page.evaluate(async t => { await (window as any).__SHOTGRAPH_RENDER(t); }, time);
+        await page.evaluate(() => {
+          // Only the declared canvas is constrained. Animated children may leave the frame.
+          const roots = document.querySelectorAll('[data-shotgraph-root]');
+          const root = roots.length === 1 ? roots[0] : roots.length ? null : document.querySelector('#stage');
+          if (!root) throw new Error('Declare exactly one data-shotgraph-root composition canvas.');
+          const bounds = root.getBoundingClientRect();
+          if (Math.abs(bounds.x) > 2 || Math.abs(bounds.y) > 2 || Math.abs(bounds.width - innerWidth) > 2 || Math.abs(bounds.height - innerHeight) > 2) {
+            throw new Error('The composition canvas is clipped or does not fill the declared frame. Keep its root aligned at (0,0) and animate its children.');
+          }
+        });
       }
     }
   } catch (error) {

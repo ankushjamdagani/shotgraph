@@ -28,6 +28,7 @@ export function MotionWorkspace({ project, node, children, onUpdateProject, onSe
   const [preview, setPreview] = useState(''), [ready, setReady] = useState(false), [playing, setPlaying] = useState(false), [time, setTime] = useState(0);
   const [folder, setFolder] = useState(''), [file, setFile] = useState(''), [content, setContent] = useState(''), [fileBaseline, setFileBaseline] = useState('');
   const [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   useEffect(() => { if (error) toast.error(error); }, [error]);
   const frame = useRef<HTMLIFrameElement>(null), latest = useRef(project); latest.current = project;
   const editor = useProjectEditor(), route = `/api/projects/${project.id}/nodes/${node.id}/motion`;
@@ -52,11 +53,21 @@ export function MotionWorkspace({ project, node, children, onUpdateProject, onSe
 
   useEffect(() => { if (signature === baseline && serialize(initial) !== baseline) { setComposition(initial); setParameters(JSON.stringify(initial.parameters, null, 2)); setBaseline(serialize(initial)); } }, [initial, baseline, signature]);
   useEffect(() => { if (job?.error) toast.error(job.error); }, [job?.id, job?.error]);
-  const load = async () => { const result = initialDescription ?? await apiJson<Description>(route, { errorToast: false }); setDescription(result); setJob(result.job); setPreview(result.job?.previewUrl ?? ''); return result; };
+  const refreshFlight = useRef<Promise<void> | undefined>(undefined);
+  const refreshedJob = useRef('');
+  const load = async () => {
+    const result = initialDescription ?? await apiJson<Description>(route, { errorToast: false });
+    if (!initialDescription && result.job?.status === 'complete' && refreshedJob.current !== result.job.id) {
+      setRefreshing(true);
+      refreshFlight.current ??= apiJson<FilmProject>(`/api/projects/${project.id}`).then(fresh => { latest.current = fresh; onUpdateProject(fresh); }).finally(() => { refreshFlight.current = undefined; });
+      try { await refreshFlight.current; refreshedJob.current = result.job.id; } finally { setRefreshing(false); }
+    }
+    setDescription(result); setJob(result.job); setPreview(result.job?.previewUrl ?? ''); return result;
+  };
   useEffect(() => { void load().catch(e => setError(e.message)); }, [route, node.artifacts.metadata?.motionSourceRoot, node.artifacts.metadata?.motion]);
   useEffect(() => {
     if (job?.status !== 'running') return;
-    const timer = setInterval(() => { void load().then(async result => { if (result.job?.status === 'complete') { const fresh = await apiJson<FilmProject>(`/api/projects/${project.id}`); onUpdateProject(fresh); } }).catch(e => setError(e.message)); }, 700);
+    const timer = setInterval(() => { void load().catch(e => setError(e.message)); }, 700);
     return () => clearInterval(timer);
   }, [job?.status, route]);
   useEffect(() => {
@@ -95,7 +106,7 @@ export function MotionWorkspace({ project, node, children, onUpdateProject, onSe
       onUpdateProject(result.project);
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not change model.'); }
   };
-  const running = busy || job?.status === 'running';
+  const running = busy || refreshing || job?.status === 'running';
   const shot = project.nodes[node.shotId!], scene = project.scenes.find(s => s.id === shot?.sceneId);
   const patch = (value: Partial<MotionComposition>) => setComposition(c => ({ ...c, ...value }));
   return <div className="flex size-full min-h-0 flex-col bg-app" data-testid="motion-workspace">
