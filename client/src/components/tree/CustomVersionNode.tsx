@@ -589,8 +589,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
           <div className="border-l-2 border-emerald-400/70 pl-2.5 py-0.5">
             <p className="line-clamp-3 text-[11.5px] italic leading-relaxed text-zinc-100 font-sans">
               "
-              {node.artifacts?.textContent ||
-                node.prompt ||
+              {node.prompt ||
                 "Awaiting dialogue script..."}
               "
             </p>

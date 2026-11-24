@@ -1075,7 +1075,7 @@ server.post('/api/projects/:id/nodes/:nodeId/motion/:action', async (req, reply)
     const shot = project.nodes[node.shotId!], scene = project.scenes.find(item => item.id === shot.sceneId);
     const planning = { shot, scene, storyboards: Object.values(project.nodes).filter(item => item.stage === 'storyboard' && item.sceneId === shot.sceneId).map(item => ({ title: item.title, prompt: item.prompt, panels: item.storyboardPanels })), ancestors: [] as unknown[], direction: effectiveDirection(project, shot), output: node.artifacts.metadata?.motion };
     let ancestor = project.nodes[shot.parentId ?? ''];
-    while (ancestor) { planning.ancestors.push({ stage: ancestor.stage, title: ancestor.title, prompt: ancestor.prompt, text: ancestor.artifacts.textContent, storyboardPanels: ancestor.storyboardPanels, direction: ancestor.direction }); ancestor = project.nodes[ancestor.parentId ?? '']; }
+    while (ancestor) { planning.ancestors.push({ stage: ancestor.stage, title: ancestor.title, prompt: ancestor.prompt, text: ancestor.artifacts.textContent, ...(ancestor.stage === 'script' ? { spokenDialogue: ancestor.prompt, visualAction: ancestor.artifacts.textContent } : {}), storyboardPanels: ancestor.storyboardPanels, direction: ancestor.direction }); ancestor = project.nodes[ancestor.parentId ?? '']; }
     job.message = 'Generating a complete composition from the Shot plan…';
     const result = z.object({ composition: motionCompositionSchema, files: z.record(z.string()) }).strict().parse(await runModelJson(
       'Create a complete motion graphics composition following this production plan: ' + JSON.stringify(planning) + '\nMotion direction: ' + node.prompt +
@@ -1872,7 +1872,7 @@ server.post('/api/projects/:id/nodes/:nodeId/synthesize-prompt', async (req, rep
       cameraMovement: overrides.cameraMovement || 'slow_dolly_in',
       motionSpeed: overrides.motionSpeed || 'slow_cinematic',
       continuityContext: overrides.continuityNotes || continuityContext,
-      spokenVoiceover: node.artifacts?.textContent,
+      spokenVoiceover: node.stage === 'script' ? node.prompt : node.artifacts?.textContent,
       assets: boundAssets,
     },
     {
@@ -1915,7 +1915,7 @@ server.post('/api/projects/:id/nodes/:nodeId/synthesize-voice', async (req, repl
     return { success: false, error: 'Node not found' };
   }
 
-  const dialogueText = text || node.artifacts?.textContent || node.prompt;
+  const dialogueText = text ?? (node.stage === 'script' ? node.prompt : node.artifacts?.textContent || node.prompt);
   if (!dialogueText || !dialogueText.trim()) {
     reply.status(400);
     return { success: false, error: 'Dialogue text is required for voice synthesis' };
@@ -1929,10 +1929,11 @@ server.post('/api/projects/:id/nodes/:nodeId/synthesize-voice', async (req, repl
       voicePreset
     );
 
+    if (node.stage === 'script') node.prompt = dialogueText;
     // Update node with newly synthesized audio artifact
     node.artifacts = {
       ...node.artifacts,
-      textContent: dialogueText,
+      ...(node.stage === 'script' ? {} : { textContent: dialogueText }),
       audioUrl: result.audioRelPath,
       metadata: {...node.artifacts.metadata, transcript: dialogueText, durationSec: result.durationSec},
     };

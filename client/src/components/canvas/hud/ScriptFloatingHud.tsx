@@ -1,3 +1,5 @@
+import { SCRIPT_TEXT_FORMAT, scriptVisualAction } from '../../../../../server/src/domain/scriptText';
+import { useProjectEditor } from '../../../services/projectEditing';
 import { useHudDraft } from '../graph/HudDraftContext';
 import { apiFetch } from '../../../services/api';
 import React, { useEffect, useRef, useState } from 'react';
@@ -35,6 +37,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
   onClose,
   onAutoAddNextStage,
 }) => {
+  const editor = useProjectEditor();
   const [modelEngine, setModelEngine] = useState(node.modelEngine);
   const [modelName, setModelName] = useState(node.modelName ?? '');
   const previousModel = useRef({ engine: node.modelEngine, name: node.modelName ?? '' });
@@ -108,9 +111,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
         throw new Error(result.error || 'The engine did not return a script.');
       }
       setDialogueText(result.result.fullSpokenScript);
-      if (result.result.beats?.[0]?.visualDescription) {
-        setActionText(result.result.beats[0].visualDescription);
-      }
+      setActionText(scriptVisualAction(result.result.beats));
       if (result.cached) toast.success('Reused saved script draft');
       else toast.success('Script drafted by AI engine');
     } catch (error) {
@@ -155,6 +156,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
             metadata: {
               ...(node.artifacts?.metadata || {}),
               voicePreset,
+              scriptTextFormat: SCRIPT_TEXT_FORMAT,
               speakerCast: selectedSpeaker,
               foleyPlan: audioPlan,
             },
@@ -197,7 +199,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
   });
 
   const handleSynthesizeKokoro = async () => {
-    const textToSpeak = dialogueText.trim() || actionText.trim();
+    const textToSpeak = dialogueText.trim();
     if (!textToSpeak) {
       toast.warning('Please enter dialogue text before generating voiceover');
       return;
@@ -205,6 +207,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
 
     setIsSynthesizingVoice(true);
     try {
+      if (!await (editor ? editor.save(async () => {}) : handleSaveBeat())) return;
       const res = await apiFetch(
         `/api/projects/${project.id}/nodes/${node.id}/synthesize-voice`,
         {
@@ -218,13 +221,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
       );
       const data = await res.json();
       if (data.success && data.node) {
-        onUpdateProject({
-          ...project,
-          nodes: {
-            ...project.nodes,
-            [node.id]: data.node,
-          },
-        });
+        onUpdateProject(data.project);
         toast.success(`Generated voice stem (${data.durationSec}s)`);
       } else {
         toast.error(data.error || 'Voice synthesis failed');
@@ -595,7 +592,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
 
           <button
             onClick={handleSynthesizeKokoro}
-            disabled={isSynthesizingVoice || (!dialogueText.trim() && !actionText.trim())}
+            disabled={isSynthesizingVoice || !dialogueText.trim()}
             className="px-2.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-black font-bold text-[10px] flex items-center gap-1.5 shadow-md transition font-mono active:scale-95"
           >
             {isSynthesizingVoice ? (

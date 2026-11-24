@@ -1,0 +1,30 @@
+import type { Meta, StoryObj } from '@storybook/react-vite';
+import { ReactFlow, ReactFlowProvider } from '@xyflow/react';
+import { CustomVersionNode } from './CustomVersionNode';
+
+const meta = {
+  title: 'Canvas/Script field separation',
+  component: CustomVersionNode,
+  args: {
+    data: {
+      node: {
+        id: 'birthday-script', parentId: null, stage: 'script', title: 'Birthday narration',
+        versionLabel: 'Variant A', modelEngine: 'external', position: { x: 0, y: 0 },
+        prompt: 'Ten years as friends. Two years married. Happy birthday.',
+        artifacts: { textContent: 'A candle glows beside a handwritten birthday card.' },
+        metadata: { createdAt: '2026-11-24T00:00:00Z', status: 'ready' },
+      },
+      projectId: 'birthday', isActiveCut: false, isSelected: false,
+      onSelect: () => {}, onBranch: () => {}, onMediaDrop: () => {},
+    },
+  },
+  render: args => <ReactFlowProvider><div style={{ width: 600, height: 360 }}>
+    <ReactFlow nodes={[{ id: 'birthday-script', type: 'script', position: { x: 0, y: 0 }, data: args.data }]}
+      nodeTypes={{ script: CustomVersionNode }} fitView fitViewOptions={{ maxZoom: 1 }} />
+  </div></ReactFlowProvider>,
+} satisfies Meta<typeof CustomVersionNode>;
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+export const Light: Story = { globals: { theme: 'light' } };
+export const Dark: Story = { globals: { theme: 'dark' } };

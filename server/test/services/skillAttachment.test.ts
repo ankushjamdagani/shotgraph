@@ -88,4 +88,17 @@ describe('generation result attachment', () => {
     expect((await ProjectService.loadProject(root)).nodes.node_shot_01.prompt).toBe('Concurrent shot edit');
   });
 
+  it('persists generated dialogue, all visual beats and the original structured beats separately', async () => {
+    const beats = [
+      { spokenVoiceover: 'Ten years as friends.', visualDescription: 'A candle glows.' },
+      { spokenVoiceover: 'Two years married. Happy birthday.', visualDescription: 'A handwritten birthday wish.' },
+    ];
+    const spoken = 'Ten years as friends. Two years married. Happy birthday.';
+    expect(await attachSkillResult(original, 'node_scene_01_v1', { fullSpokenScript: spoken, beats })).toMatchObject({ status: 'attached' });
+    const saved = (await ProjectService.loadProject(root)).nodes.node_scene_01_v1;
+    expect(saved.prompt).toBe(spoken);
+    expect(saved.artifacts.textContent).toBe('A candle glows.\n\nA handwritten birthday wish.');
+    expect(saved.artifacts.scriptBeats).toEqual(beats);
+  });
+
 });

@@ -1,3 +1,4 @@
+import { SCRIPT_TEXT_FORMAT, scriptVisualAction } from '../domain/scriptText.js';
 import { isDeepStrictEqual } from 'node:util';
 import { ProjectService, type FilmProject } from './projectService.js';
 
@@ -32,7 +33,11 @@ export async function attachSkillResult(original: FilmProject, targetId: string,
     }
     const node = latest.nodes[targetId];
     if (result.fullSpokenScript) {
-      node.artifacts.textContent = result.fullSpokenScript;
+      if (node.stage === 'script') {
+        node.prompt = result.fullSpokenScript;
+        node.artifacts.textContent = scriptVisualAction(result.beats);
+        node.artifacts.metadata = { ...node.artifacts.metadata, scriptTextFormat: SCRIPT_TEXT_FORMAT };
+      } else node.artifacts.textContent = result.fullSpokenScript;
       node.artifacts.scriptBeats = result.beats;
     }
     if (result.styleMarkdown) {
