@@ -5,9 +5,9 @@
   "type": "module",
   "main": "src/index.ts",
   "scripts": {
-    "dev": "tsx watch src/index.ts",
+    "dev": "tsx watch --env-file-if-exists=.env src/index.ts",
     "build": "tsc",
-    "start": "node dist/src/index.js",
+    "start": "node --env-file-if-exists=.env dist/src/index.js",
     "check": "tsc --noEmit",
     "test": "vitest run"
   },
