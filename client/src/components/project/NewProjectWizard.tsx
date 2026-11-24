@@ -922,6 +922,7 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
                     {/* Step 5: Mood - Cards carousel is the main focus, with AI suggestion and custom prompt integrated as cards */}
                     {currentStep === 5 && (
                       <div data-art-exclusion className="space-y-6">
+                        {isAiAnalyzingMood && <p role="status" className="text-center text-sm text-text-muted">Mood suggestions are still loading. Continue skips this optional choice.</p>}
                         <div className="w-full mx-auto px-2">
                           <MoodPicker
                             variant={visualListVariant}

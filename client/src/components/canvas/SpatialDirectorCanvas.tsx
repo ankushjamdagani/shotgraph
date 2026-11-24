@@ -472,9 +472,10 @@ function SpatialDirectorCanvasInner({
         occupied.every(
           (node) =>
             x >= node.position.x + (node.measured?.width ?? 265) + 18 ||
-            x + 340 <= node.position.x ||
+            x + 360 <= node.position.x ||
             y >= node.position.y + (node.measured?.height ?? 160) + 18 ||
-            y + 184 <= node.position.y,
+            // Reserve a full authoring card, including coverage and actions.
+            y + 520 <= node.position.y,
         );
       if (free(point.y)) return point;
       for (let offset = 200; ; offset += 200) {
@@ -588,6 +589,7 @@ function SpatialDirectorCanvasInner({
         if (response.ok && result.project) {
           onUpdateProject(result.project);
           justCreatedNode.current = newId;
+          setActiveHudId(null);
           if (stage !== "assembly") onSelectNode(newId);
           toast.success(`Created ${title}`);
         }
@@ -651,6 +653,9 @@ function SpatialDirectorCanvasInner({
   // Handle auto-adding next stage node
   const handleAutoAddNextStage = useCallback(
     async (sourceNodeId: string, nextStage: string) => {
+      for (const draft of hudDrafts.current.get(sourceNodeId)?.values() ?? []) {
+        if (draft.dirty() && !await draft.save()) return;
+      }
       const sourceNode = project.nodes[sourceNodeId];
       if (!sourceNode) return;
       const card = getNode(sourceNodeId);
@@ -1655,23 +1660,19 @@ function SpatialDirectorCanvasInner({
           onRename: handleRenameNode,
           onColorTag: handleColorTagNode,
           fps: project.fps,
+          sceneDurationSec: project.scenes.find(scene => scene.id === node.sceneId)?.targetDurationSec,
           onFocusShot: jumpToNode,
           onOpenDaVinciExport,
-          shotRows:
-            node.stage === "scene"
-              ? (
-                  activeScenePlacement.get(node.sceneId ?? "")?.shots ?? []
-                ).map((shot) => ({
-                  id: shot.shotId,
-                  placementId: shot.placementId,
-                  title: project.nodes[shot.shotId]?.title ?? "Shot",
-                  duration: shot.durationSec,
-                  covered: Boolean(shot.videoTakeId),
-                  outdated: Boolean(
-                    project.nodes[shot.videoTakeId ?? ""]?.isStale,
-                  ),
-                }))
-              : undefined,
+          shotRows: node.stage === "scene" ? Object.values(project.nodes)
+            .filter(shot => shot.stage === 'shot' && shot.sceneId === node.sceneId)
+            .flatMap<{ id: string; placementId?: string; title: string; duration: number; placed: boolean; covered: boolean; outdated: boolean }>(shot => {
+              const placements = activeScenePlacement.get(node.sceneId ?? '')?.shots.filter(item => item.shotId === shot.id) ?? [];
+              return placements.length ? placements.map(item => ({ id: shot.id, placementId: item.placementId, title: shot.title,
+                duration: item.durationSec, placed: true, covered: !!project.nodes[item.videoTakeId ?? '']?.artifacts.mediaUrl && !project.nodes[item.videoTakeId ?? '']?.isStale,
+                outdated: !!project.nodes[item.videoTakeId ?? '']?.isStale })) : [{ id: shot.id, title: shot.title,
+                duration: shot.plannedDurationSec ?? project.scenes.find(scene => scene.id === node.sceneId)?.targetDurationSec ?? 0,
+                placed: false, covered: false, outdated: false }];
+            }) : undefined,
           onPreview:
             node.stage === "scene" &&
             node.sceneId &&

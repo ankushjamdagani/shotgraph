@@ -201,6 +201,7 @@ export function GraphNodeWorkflow({
         onClick={(event) => event.stopPropagation()}
       >
         {status && <DropdownMenuItem disabled>{status}</DropdownMenuItem>}
+        {!options.length && status === 'Import a workflow in Settings' && <DropdownMenuItem onSelect={() => window.dispatchEvent(new Event('studio:open-settings'))}>Open workflow settings</DropdownMenuItem>}
         {options.map((item) => (
           <DropdownMenuItem
             key={item.id}

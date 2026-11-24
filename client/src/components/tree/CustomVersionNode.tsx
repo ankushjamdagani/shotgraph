@@ -80,6 +80,7 @@ interface CustomVersionNodeProps {
     onResize?: (nodeId: string, width: number) => void;
     onAutoAddNextStage?: (nodeId: string, nextStage: string) => void;
     sceneCode?: string;
+    sceneDurationSec?: number;
     fps?: number;
     jobLabel?: string;
     onUseTake?: () => void;
@@ -89,6 +90,7 @@ interface CustomVersionNodeProps {
     shotRows?: readonly {
       id: string;
       placementId?: string;
+      placed?: boolean;
       title: string;
       duration: number;
       covered: boolean;
@@ -1000,7 +1002,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
       const totalDuration = shots
         .reduce((acc, s) => acc + s.duration, 0)
         .toFixed(1);
-      const targetDuration = node.plannedDurationSec || 15.0;
+      const targetDuration = data.sceneDurationSec ?? node.plannedDurationSec ?? 0;
       const pacingPercent = Math.min(
         100,
         Math.round((parseFloat(totalDuration) / targetDuration) * 100),
@@ -1045,7 +1047,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
                 </span>
                 <span className="rounded bg-purple-500/15 px-1.5 py-0.5 text-purple-300 font-semibold border border-purple-500/25">
                   {totalDuration}s / {targetDuration.toFixed(1)}s ·{" "}
-                  {coveredCount}/{shots.length} COVERED
+                  {new Set(shots.map(shot => shot.id)).size} assigned · {shots.filter(shot => shot.placed ?? !!shot.placementId).length} placed · {coveredCount} ready
                 </span>
               </div>
 
@@ -1097,7 +1099,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
                           ? "Take Covered"
                           : shot.outdated
                             ? "Outdated"
-                            : "Ready"}
+                            : shot.placed === false ? "Unplaced" : "Needs media"}
                       </span>
                     </div>
                   </div>
@@ -1306,6 +1308,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
     data.fps,
     data.onChooseDirection,
     data.shotRows,
+    data.sceneDurationSec,
     data.onFocusShot,
     panel,
     panels,
@@ -1855,6 +1858,8 @@ export const CustomVersionNode = React.memo(
       prev.data.node.versionLabel === next.data.node.versionLabel &&
       prev.data.node.title === next.data.node.title &&
       prev.data.node.prompt === next.data.node.prompt &&
+      prev.data.node.plannedDurationSec === next.data.node.plannedDurationSec &&
+      prev.data.onAutoAddNextStage === next.data.onAutoAddNextStage &&
       prev.data.node.status === next.data.node.status &&
       prev.data.node.isDirty === next.data.node.isDirty &&
       prev.data.node.position?.x === next.data.node.position?.x &&
@@ -1871,6 +1876,8 @@ export const CustomVersionNode = React.memo(
       prev.data.effectiveAspectRatio === next.data.effectiveAspectRatio &&
       prev.data.timelineSummary === next.data.timelineSummary &&
       prev.data.sceneCode === next.data.sceneCode &&
+      prev.data.sceneDurationSec === next.data.sceneDurationSec &&
+      prev.data.shotRows === next.data.shotRows &&
       prev.data.variantStatus === next.data.variantStatus &&
       prev.data.hasVariants === next.data.hasVariants &&
       prev.data.versions === next.data.versions

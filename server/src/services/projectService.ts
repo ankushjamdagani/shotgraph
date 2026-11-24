@@ -783,6 +783,11 @@ export class ProjectService {
       },
     };
 
+    if (current.stage === 'scene' && patch.plannedDurationSec !== undefined) {
+      const scene = project.scenes.find(item => item.id === current.sceneId);
+      if (scene) scene.targetDurationSec = patch.plannedDurationSec;
+    }
+
     await this.saveProject(project);
     return project.nodes[nodeId];
   }

@@ -1,3 +1,4 @@
+import { planningSubject } from '../../../../../server/src/domain/planningSubject';
 import { usePromptReferences } from './usePromptReferences';
 import { canonicalAspectRatio, effectiveShotAspectRatio } from '../../../../../server/src/domain/aspectRatio';
 import { useState } from 'react';
@@ -128,9 +129,11 @@ export function ShotFloatingHud({
   const verified = usePromptReferences(project.id, node.id, project.revision);
   const referenceFlags = verified.references[0] ? ` --sref ${verified.references[0]} --sw 100` : '';
   const directionText = Object.entries({ ...verified.direction, ...direction }).filter(([, value]) => value).map(([key, value]) => `${key}: ${value}`).join(', ');
-  const richSynthesizedPrompt = `Cinematic video: ${node.prompt || 'Cinematic sequence'}, ${lens} at ${aperture}, shutter ${shutter}, ${cameraMove.toLowerCase()}, ${elevation.toLowerCase()} perspective, ${lightingStyle.toLowerCase()} lighting, ${directionText}, motion: 3, duration: ${plannedDuration}s, aspect: ${aspectRatio}${referenceFlags}`;
+  const subject = planningSubject(project, node);
+  const richSynthesizedPrompt = `Cinematic video: ${subject}, ${lens} at ${aperture}, shutter ${shutter}, ${cameraMove.toLowerCase()}, ${elevation.toLowerCase()} perspective, ${lightingStyle.toLowerCase()} lighting, ${directionText}, motion: 3, duration: ${plannedDuration}s, aspect: ${aspectRatio}${referenceFlags}`;
 
   const handleCopyPrompt = async () => {
+    if (!subject) { toast.warning('Add a Shot description or connect narrative context first.'); return; }
     navigator.clipboard.writeText(richSynthesizedPrompt);
     setCopied(true);
     toast.success('Prompt copied to clipboard!');
@@ -138,13 +141,14 @@ export function ShotFloatingHud({
   };
 
   const handleEnrichPrompt = async () => {
+    if (!subject) { toast.warning('Add a Shot description or connect narrative context first.'); return; }
     setIsEnriching(true);
     try {
       const res = await apiFetch('/api/skills/enrich-prompt', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          prompt: node.prompt || 'Cinematic shot',
+          prompt: subject,
           stage: 'shot',
           activeSkillIds: activeSkills,
         }),
@@ -502,7 +506,7 @@ export function ShotFloatingHud({
                 <span className="text-[9px] text-zinc-500 font-mono">{verified.references.length ? 'Verified style reference' : 'No verified style reference'}</span>
               </div>
               <div className="p-3 bg-zinc-950 rounded-xl border border-zinc-800 text-zinc-300 text-xs leading-relaxed font-mono select-text break-words">
-                {richSynthesizedPrompt}
+                {subject ? richSynthesizedPrompt : 'Add a Shot description or connect a Story / Script visual action before copying a production prompt.'}
               </div>
             </div>
 
@@ -623,7 +627,7 @@ export function ShotFloatingHud({
               <button
                 onClick={() => onAutoAddNextStage(node.id, 'footage')}
                 className="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs flex items-center gap-1 shadow transition"
-                title="Generate Video Take from this Shot"
+                title="Create an empty Video Take for this Shot"
               >
                 <span>+ Video Take</span>
                 <ArrowRight className="w-3 h-3" />
