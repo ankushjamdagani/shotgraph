@@ -50,6 +50,7 @@ import { PrevisViewport3D } from "../canvas/graph/PrevisViewport3D.js";
 import {
   AssetMonitorPreview,
   PromptTextPreview,
+  ScrollableNodeText,
 } from "../canvas/graph/StagePreviews.js";
 
 interface CustomVersionNodeProps {
@@ -1118,25 +1119,19 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
     // 8. General Text Previews for Ideation / Story / Taste / VFX / Assembly
     if (node.stage === "ideation") {
       return (
-        <div className="rounded-lg border border-white/[0.08] bg-black/65 backdrop-blur-xs p-3">
-          <p className="text-[11.5px] leading-relaxed text-zinc-300 font-sans">
-            {node.artifacts?.textContent ||
-              node.prompt ||
-              "Enter core idea or premise..."}
-          </p>
-        </div>
+        <ScrollableNodeText
+          text={node.artifacts?.textContent || node.prompt}
+          placeholder="Enter core idea or premise..."
+        />
       );
     }
 
     if (node.stage === "story") {
       return (
-        <div className="rounded-lg border border-white/[0.08] bg-black/65 backdrop-blur-xs p-3">
-          <p className="text-[11.5px] leading-relaxed text-zinc-300 font-sans">
-            {node.artifacts?.textContent ||
-              node.prompt ||
-              "Enter story beat or treatment..."}
-          </p>
-        </div>
+        <ScrollableNodeText
+          text={node.artifacts?.textContent || node.prompt}
+          placeholder="Enter story beat or treatment..."
+        />
       );
     }
 

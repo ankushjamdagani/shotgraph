@@ -1,3 +1,4 @@
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Clapperboard,
   FileText,
@@ -285,6 +286,64 @@ export function PromptTextPreview({
       <p className="line-clamp-2 text-[10px] leading-relaxed text-text-primary">
         {text || placeholder}
       </p>
+    </div>
+  );
+}
+
+/** Displays up to five lines of node body text with vertical scrolling and directional fade masks. */
+export function ScrollableNodeText({
+  text,
+  placeholder,
+}: {
+  text?: string;
+  placeholder: string;
+}) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [fade, setFade] = useState({ up: false, down: false });
+  const content = text || placeholder;
+
+  const updateFade = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const up = el.scrollTop > 1;
+    const down = el.scrollTop + el.clientHeight < el.scrollHeight - 1;
+    setFade((prev) =>
+      prev.up === up && prev.down === down ? prev : { up, down },
+    );
+  }, []);
+
+  useEffect(() => {
+    updateFade();
+    const el = scrollRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(updateFade);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [content, updateFade]);
+
+  const maskImage =
+    fade.up && fade.down
+      ? "linear-gradient(to bottom, transparent 0%, black 18px, black calc(100% - 18px), transparent 100%)"
+      : fade.down
+        ? "linear-gradient(to bottom, black 0%, black calc(100% - 18px), transparent 100%)"
+        : fade.up
+          ? "linear-gradient(to bottom, transparent 0%, black 18px, black 100%)"
+          : undefined;
+
+  return (
+    <div className="rounded-lg border border-white/[0.08] bg-black/65 backdrop-blur-xs p-3">
+      <div
+        ref={scrollRef}
+        onScroll={updateFade}
+        style={
+          maskImage
+            ? { maskImage, WebkitMaskImage: maskImage }
+            : undefined
+        }
+        className="nowheel max-h-[calc(5*1.625em)] overflow-y-auto pr-1 text-[11.5px] leading-relaxed text-zinc-300 font-sans"
+      >
+        <p className="whitespace-pre-wrap break-words">{content}</p>
+      </div>
     </div>
   );
 }
