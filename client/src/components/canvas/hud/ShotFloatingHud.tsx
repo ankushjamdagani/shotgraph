@@ -9,7 +9,11 @@ import {
   type ShotType,
 } from '../../../../../server/src/domain/creativePlan';
 import { enrichPromptWithCreativeSkills } from '../../../../../server/src/skills/external/creativeSuite';
-import type { ShotContinuitySnapshot } from '../../../../../server/src/domain/continuity';
+import type {
+  CharacterContinuityState,
+  ContinuityCheckStatus,
+  ShotContinuitySnapshot,
+} from '../../../../../server/src/domain/continuity';
 
 type CreativePlatform = NonNullable<CreativePlanInput['targetPlatform']>;
 import { useMemo, useState } from 'react';
@@ -39,6 +43,9 @@ import {
   Loader2,
   Clock,
   Layers,
+  ShieldCheck,
+  Plus,
+  Trash2,
 } from 'lucide-react';
 
 function canonicalOverrides(value: Record<string, any>) {
@@ -47,6 +54,93 @@ function canonicalOverrides(value: Record<string, any>) {
 }
 
 const DEFAULT_CREATIVE_SKILLS = ['video-director', 'take-one', 'rossark-motion'];
+
+const DEFAULT_CONTINUITY_CHECKS: ShotContinuitySnapshot['checks'] = {
+  eyelineMatch: 'unreviewed',
+  actionMatch: 'unreviewed',
+  wardrobePropMatch: 'unreviewed',
+  geographyMatch: 'unreviewed',
+  audioPerspectiveMatch: 'unreviewed',
+};
+
+const CONTINUITY_CHECK_FIELDS: Array<{
+  key: keyof ShotContinuitySnapshot['checks'];
+  label: string;
+}> = [
+  { key: 'eyelineMatch', label: 'Eyeline Match' },
+  { key: 'actionMatch', label: 'Action Match' },
+  { key: 'wardrobePropMatch', label: 'Wardrobe & Props' },
+  { key: 'geographyMatch', label: '180° Geography' },
+  { key: 'audioPerspectiveMatch', label: 'Audio Perspective' },
+];
+
+function cleanOptionalText(value: string | undefined): string | undefined {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : undefined;
+}
+
+function buildContinuitySnapshot(
+  shotId: string,
+  sceneId: string | undefined,
+  draft: Partial<ShotContinuitySnapshot>,
+): ShotContinuitySnapshot {
+  const characterStates: CharacterContinuityState[] = (draft.characterStates ?? [])
+    .filter((ch) => ch.characterName?.trim())
+    .map((ch) => ({
+      ...(ch.assetId ? { assetId: ch.assetId } : {}),
+      characterName: ch.characterName.trim(),
+      ...(cleanOptionalText(ch.costumeVariantId) ? { costumeVariantId: cleanOptionalText(ch.costumeVariantId) } : {}),
+      ...(cleanOptionalText(ch.costumeNote) ? { costumeNote: cleanOptionalText(ch.costumeNote) } : {}),
+      handedness: ch.handedness ?? 'unspecified',
+      propsHeld: (ch.propsHeld ?? []).map((p) => p.trim()).filter(Boolean),
+      ...(cleanOptionalText(ch.emotionalState) ? { emotionalState: cleanOptionalText(ch.emotionalState) } : {}),
+      ...(cleanOptionalText(ch.physicalState) ? { physicalState: cleanOptionalText(ch.physicalState) } : {}),
+    }));
+
+  return {
+    shotId,
+    ...(sceneId ? { sceneId } : {}),
+    ...(cleanOptionalText(draft.storyTime) ? { storyTime: cleanOptionalText(draft.storyTime) } : {}),
+    screenDirection: draft.screenDirection ?? 'unspecified',
+    ...(cleanOptionalText(draft.axis180Line) ? { axis180Line: cleanOptionalText(draft.axis180Line) } : {}),
+    ...(cleanOptionalText(draft.cameraSide) ? { cameraSide: cleanOptionalText(draft.cameraSide) } : {}),
+    ...(cleanOptionalText(draft.eyelineTarget) ? { eyelineTarget: cleanOptionalText(draft.eyelineTarget) } : {}),
+    ...(cleanOptionalText(draft.lightingCondition) ? { lightingCondition: cleanOptionalText(draft.lightingCondition) } : {}),
+    ...(cleanOptionalText(draft.weatherTime) ? { weatherTime: cleanOptionalText(draft.weatherTime) } : {}),
+    practicalsOn: (draft.practicalsOn ?? []).map((p) => p.trim()).filter(Boolean),
+    characterStates,
+    checks: {
+      ...DEFAULT_CONTINUITY_CHECKS,
+      ...(draft.checks ?? {}),
+    },
+    ...(cleanOptionalText(draft.notes) ? { notes: cleanOptionalText(draft.notes) } : {}),
+    ...(cleanOptionalText(draft.intentionalDiscontinuity)
+      ? { intentionalDiscontinuity: cleanOptionalText(draft.intentionalDiscontinuity) }
+      : {}),
+    ...(cleanOptionalText(draft.approvedBy) ? { approvedBy: cleanOptionalText(draft.approvedBy) } : {}),
+    ...(cleanOptionalText(draft.approvedAt) ? { approvedAt: cleanOptionalText(draft.approvedAt) } : {}),
+  };
+}
+
+function hasContinuityData(draft: Partial<ShotContinuitySnapshot>): boolean {
+  const checksChanged = Object.entries(draft.checks ?? {}).some(([, status]) => status && status !== 'unreviewed');
+  return Boolean(
+    draft.shotId ||
+      (draft.screenDirection && draft.screenDirection !== 'unspecified') ||
+      draft.eyelineTarget?.trim() ||
+      draft.storyTime?.trim() ||
+      draft.axis180Line?.trim() ||
+      draft.cameraSide?.trim() ||
+      draft.lightingCondition?.trim() ||
+      draft.weatherTime?.trim() ||
+      (draft.practicalsOn ?? []).some((p) => p.trim()) ||
+      (draft.characterStates ?? []).some((ch) => ch.characterName?.trim()) ||
+      checksChanged ||
+      draft.notes?.trim() ||
+      draft.intentionalDiscontinuity?.trim() ||
+      draft.approvedBy?.trim(),
+  );
+}
 
 export interface ShotFloatingHudProps {
   node: VersionNode;
@@ -63,7 +157,7 @@ export function ShotFloatingHud({
   onClose,
   onAutoAddNextStage,
 }: ShotFloatingHudProps) {
-  const [tab, setTab] = useState<'optics' | 'prompt' | 'direction'>('optics');
+  const [tab, setTab] = useState<'optics' | 'prompt' | 'direction' | 'continuity'>('optics');
   const [platform, setPlatform] = useState<CreativePlatform>('runway');
   const [copied, setCopied] = useState(false);
   const [isEnriching, setIsEnriching] = useState(false);
@@ -122,12 +216,7 @@ export function ShotFloatingHud({
     });
   };
 
-  const hasContinuityEdits = Boolean(
-    continuitySnapshot.shotId ||
-      (continuitySnapshot.screenDirection && continuitySnapshot.screenDirection !== 'unspecified') ||
-      continuitySnapshot.eyelineTarget?.trim() ||
-      continuitySnapshot.notes?.trim()
-  );
+  const hasContinuityEdits = hasContinuityData(continuitySnapshot);
 
   const savePlan = async () => {
     if (!Number.isFinite(plannedDuration) || plannedDuration <= 0) return false;
@@ -144,20 +233,7 @@ export function ShotFloatingHud({
           ),
           ...(hasContinuityEdits
             ? {
-                continuitySnapshot: {
-                  shotId: node.id,
-                  screenDirection: continuitySnapshot.screenDirection ?? 'unspecified',
-                  practicalsOn: continuitySnapshot.practicalsOn ?? [],
-                  characterStates: continuitySnapshot.characterStates ?? [],
-                  checks: continuitySnapshot.checks ?? {
-                    eyelineMatch: 'unreviewed',
-                    actionMatch: 'unreviewed',
-                    wardrobePropMatch: 'unreviewed',
-                    geographyMatch: 'unreviewed',
-                    audioPerspectiveMatch: 'unreviewed',
-                  },
-                  ...continuitySnapshot,
-                },
+                continuitySnapshot: buildContinuitySnapshot(node.id, node.sceneId, continuitySnapshot),
               }
             : {}),
         }),
@@ -183,23 +259,9 @@ export function ShotFloatingHud({
 
   const resolvedPlan = useMemo(() => {
     const mergedDirection = { ...verified.direction, ...direction };
-    const cleanContinuity =
-      continuitySnapshot.screenDirection || continuitySnapshot.eyelineTarget || continuitySnapshot.notes
-        ? {
-            shotId: node.id,
-            screenDirection: continuitySnapshot.screenDirection ?? ('unspecified' as const),
-            practicalsOn: continuitySnapshot.practicalsOn ?? [],
-            characterStates: continuitySnapshot.characterStates ?? [],
-            checks: continuitySnapshot.checks ?? {
-              eyelineMatch: 'unreviewed' as const,
-              actionMatch: 'unreviewed' as const,
-              wardrobePropMatch: 'unreviewed' as const,
-              geographyMatch: 'unreviewed' as const,
-              audioPerspectiveMatch: 'unreviewed' as const,
-            },
-            ...continuitySnapshot,
-          }
-        : undefined;
+    const cleanContinuity = hasContinuityData(continuitySnapshot)
+      ? buildContinuitySnapshot(node.id, node.sceneId, continuitySnapshot)
+      : undefined;
     const plan = resolveCreativePlan({
       shotConcept: subject || 'Cinematic scene beat',
       targetPlatform: platform,
@@ -404,6 +466,17 @@ export function ShotFloatingHud({
         >
           <Eye className="w-3.5 h-3.5" />
           Direction
+        </button>
+        <button
+          onClick={() => setTab('continuity')}
+          className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-mono transition ${
+            tab === 'continuity'
+              ? 'bg-indigo-600 text-white shadow-sm font-semibold'
+              : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/40'
+          }`}
+        >
+          <ShieldCheck className="w-3.5 h-3.5" />
+          Continuity
         </button>
       </div>
 
@@ -804,9 +877,41 @@ export function ShotFloatingHud({
                 className="w-full px-2 py-1.5 bg-zinc-900 border border-zinc-800 rounded-lg text-xs font-mono text-zinc-100 focus:outline-none focus:border-indigo-400 placeholder:text-zinc-600 resize-none"
               />
             </div>
+          </>
+        )}
 
-            {/* Structured Shot Continuity Snapshot */}
-            <div className="grid grid-cols-2 gap-2 pt-1 border-t border-zinc-800/80">
+        {tab === 'continuity' && (
+          <div className="space-y-3" aria-label="Continuity ledger">
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-zinc-800/80">
+              <div>
+                <div className="text-[11px] font-semibold text-zinc-200">Script Supervisor Ledger</div>
+                <div className="text-[10px] text-zinc-400">
+                  {continuitySnapshot.approvedBy
+                    ? `Approved by ${continuitySnapshot.approvedBy}`
+                    : 'Unapproved — changes sync into shot prompt & readiness'}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  setContinuitySnapshot((prev) =>
+                    prev.approvedBy
+                      ? { ...prev, approvedBy: undefined, approvedAt: undefined }
+                      : { ...prev, approvedBy: 'Director', approvedAt: new Date().toISOString() },
+                  )
+                }
+                className={`px-2.5 py-1 rounded-lg text-[10px] font-semibold border transition ${
+                  continuitySnapshot.approvedBy
+                    ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                    : 'bg-zinc-900 border-zinc-700 text-zinc-300 hover:border-indigo-400'
+                }`}
+              >
+                {continuitySnapshot.approvedBy ? 'Approved ✓' : 'Approve Continuity'}
+              </button>
+            </div>
+
+            {/* Geography & Story Time */}
+            <div className="grid grid-cols-2 gap-2">
               <div>
                 <label className="text-[10px] text-zinc-400 uppercase tracking-wider block mb-1">
                   Screen Direction
@@ -843,8 +948,252 @@ export function ShotFloatingHud({
                   className="w-full px-2 py-1.5 bg-zinc-900 border border-zinc-800 rounded-lg text-xs font-mono text-zinc-100 focus:outline-none focus:border-indigo-400 placeholder:text-zinc-600"
                 />
               </div>
+              <div>
+                <label className="text-[10px] text-zinc-400 uppercase tracking-wider block mb-1">
+                  180° Axis Line
+                </label>
+                <input
+                  aria-label="180-degree axis line"
+                  type="text"
+                  placeholder="e.g. North-South table line"
+                  value={continuitySnapshot.axis180Line || ''}
+                  onChange={(e) => setContinuitySnapshot((prev) => ({ ...prev, axis180Line: e.target.value || undefined }))}
+                  className="w-full px-2 py-1.5 bg-zinc-900 border border-zinc-800 rounded-lg text-xs font-mono text-zinc-100 focus:outline-none focus:border-indigo-400 placeholder:text-zinc-600"
+                />
+              </div>
+              <div>
+                <label className="text-[10px] text-zinc-400 uppercase tracking-wider block mb-1">
+                  Camera Side & Story Time
+                </label>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <input
+                    aria-label="Camera side"
+                    type="text"
+                    placeholder="Side A"
+                    value={continuitySnapshot.cameraSide || ''}
+                    onChange={(e) => setContinuitySnapshot((prev) => ({ ...prev, cameraSide: e.target.value || undefined }))}
+                    className="w-full px-2 py-1.5 bg-zinc-900 border border-zinc-800 rounded-lg text-xs font-mono text-zinc-100 focus:outline-none focus:border-indigo-400 placeholder:text-zinc-600"
+                  />
+                  <input
+                    aria-label="Story time"
+                    type="text"
+                    placeholder="Day 1 · 06:15"
+                    value={continuitySnapshot.storyTime || ''}
+                    onChange={(e) => setContinuitySnapshot((prev) => ({ ...prev, storyTime: e.target.value || undefined }))}
+                    className="w-full px-2 py-1.5 bg-zinc-900 border border-zinc-800 rounded-lg text-xs font-mono text-zinc-100 focus:outline-none focus:border-indigo-400 placeholder:text-zinc-600"
+                  />
+                </div>
+              </div>
             </div>
-          </>
+
+            {/* Lighting, Weather & Practicals */}
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="text-[10px] text-zinc-400 uppercase tracking-wider block mb-1">
+                  Lighting Continuity
+                </label>
+                <input
+                  aria-label="Lighting continuity"
+                  type="text"
+                  placeholder="e.g. Cool overcast north window"
+                  value={continuitySnapshot.lightingCondition || ''}
+                  onChange={(e) => setContinuitySnapshot((prev) => ({ ...prev, lightingCondition: e.target.value || undefined }))}
+                  className="w-full px-2 py-1.5 bg-zinc-900 border border-zinc-800 rounded-lg text-xs font-mono text-zinc-100 focus:outline-none focus:border-indigo-400 placeholder:text-zinc-600"
+                />
+              </div>
+              <div>
+                <label className="text-[10px] text-zinc-400 uppercase tracking-wider block mb-1">
+                  Weather & Time
+                </label>
+                <input
+                  aria-label="Weather and time"
+                  type="text"
+                  placeholder="e.g. Light drizzle, dawn"
+                  value={continuitySnapshot.weatherTime || ''}
+                  onChange={(e) => setContinuitySnapshot((prev) => ({ ...prev, weatherTime: e.target.value || undefined }))}
+                  className="w-full px-2 py-1.5 bg-zinc-900 border border-zinc-800 rounded-lg text-xs font-mono text-zinc-100 focus:outline-none focus:border-indigo-400 placeholder:text-zinc-600"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="text-[10px] text-zinc-400 uppercase tracking-wider block mb-1">
+                Practicals On (comma-separated)
+              </label>
+              <input
+                aria-label="Practicals on"
+                type="text"
+                placeholder="e.g. brass desk lamp, hallway sconce"
+                value={(continuitySnapshot.practicalsOn ?? []).join(', ')}
+                onChange={(e) =>
+                  setContinuitySnapshot((prev) => ({
+                    ...prev,
+                    practicalsOn: e.target.value
+                      .split(',')
+                      .map((s) => s.trim())
+                      .filter(Boolean),
+                  }))
+                }
+                className="w-full px-2 py-1.5 bg-zinc-900 border border-zinc-800 rounded-lg text-xs font-mono text-zinc-100 focus:outline-none focus:border-indigo-400 placeholder:text-zinc-600"
+              />
+            </div>
+
+            {/* Character States */}
+            <div className="space-y-2 pt-2 border-t border-zinc-800/80">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] text-zinc-400 uppercase tracking-wider">Character States & Props</span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setContinuitySnapshot((prev) => ({
+                      ...prev,
+                      characterStates: [
+                        ...(prev.characterStates ?? []),
+                        { characterName: '', handedness: 'unspecified', propsHeld: [] },
+                      ],
+                    }))
+                  }
+                  className="px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[10px] flex items-center gap-1"
+                >
+                  <Plus className="w-3 h-3" /> Add Character
+                </button>
+              </div>
+              {(continuitySnapshot.characterStates ?? []).map((ch, idx) => (
+                <div key={idx} className="p-2.5 rounded-lg bg-zinc-900/70 border border-zinc-800 space-y-2">
+                  <div className="flex items-center gap-2">
+                    <input
+                      aria-label={`Character ${idx + 1} name`}
+                      type="text"
+                      placeholder="Character name"
+                      value={ch.characterName}
+                      onChange={(e) =>
+                        setContinuitySnapshot((prev) => {
+                          const list = [...(prev.characterStates ?? [])];
+                          list[idx] = { ...list[idx], characterName: e.target.value };
+                          return { ...prev, characterStates: list };
+                        })
+                      }
+                      className="flex-1 px-2 py-1 bg-zinc-950 border border-zinc-800 rounded text-xs text-zinc-100"
+                    />
+                    <select
+                      aria-label={`Character ${idx + 1} handedness`}
+                      value={ch.handedness ?? 'unspecified'}
+                      onChange={(e) =>
+                        setContinuitySnapshot((prev) => {
+                          const list = [...(prev.characterStates ?? [])];
+                          list[idx] = { ...list[idx], handedness: e.target.value as CharacterContinuityState['handedness'] };
+                          return { ...prev, characterStates: list };
+                        })
+                      }
+                      className="px-2 py-1 bg-zinc-950 border border-zinc-800 rounded text-xs text-zinc-100"
+                    >
+                      <option value="unspecified">Hand: Any</option>
+                      <option value="left">Left hand</option>
+                      <option value="right">Right hand</option>
+                      <option value="both">Both hands</option>
+                    </select>
+                    <button
+                      type="button"
+                      aria-label={`Remove character ${idx + 1}`}
+                      onClick={() =>
+                        setContinuitySnapshot((prev) => ({
+                          ...prev,
+                          characterStates: (prev.characterStates ?? []).filter((_, i) => i !== idx),
+                        }))
+                      }
+                      className="p-1 text-zinc-500 hover:text-red-400"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <input
+                      aria-label={`Character ${idx + 1} costume`}
+                      type="text"
+                      placeholder="Costume / state"
+                      value={ch.costumeNote ?? ''}
+                      onChange={(e) =>
+                        setContinuitySnapshot((prev) => {
+                          const list = [...(prev.characterStates ?? [])];
+                          list[idx] = { ...list[idx], costumeNote: e.target.value || undefined };
+                          return { ...prev, characterStates: list };
+                        })
+                      }
+                      className="px-2 py-1 bg-zinc-950 border border-zinc-800 rounded text-xs text-zinc-100"
+                    />
+                    <input
+                      aria-label={`Character ${idx + 1} props`}
+                      type="text"
+                      placeholder="Props held (comma-sep)"
+                      value={(ch.propsHeld ?? []).join(', ')}
+                      onChange={(e) =>
+                        setContinuitySnapshot((prev) => {
+                          const list = [...(prev.characterStates ?? [])];
+                          list[idx] = {
+                            ...list[idx],
+                            propsHeld: e.target.value
+                              .split(',')
+                              .map((s) => s.trim())
+                              .filter(Boolean),
+                          };
+                          return { ...prev, characterStates: list };
+                        })
+                      }
+                      className="px-2 py-1 bg-zinc-950 border border-zinc-800 rounded text-xs text-zinc-100"
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Supervisor Checks */}
+            <div className="space-y-1.5 pt-2 border-t border-zinc-800/80">
+              <div className="text-[10px] text-zinc-400 uppercase tracking-wider">Supervisor Checks</div>
+              <div className="grid grid-cols-2 gap-2">
+                {CONTINUITY_CHECK_FIELDS.map((field) => (
+                  <div key={field.key}>
+                    <label className="text-[10px] text-zinc-400 block mb-0.5">{field.label}</label>
+                    <select
+                      aria-label={field.label}
+                      value={continuitySnapshot.checks?.[field.key] ?? 'unreviewed'}
+                      onChange={(e) =>
+                        setContinuitySnapshot((prev) => ({
+                          ...prev,
+                          checks: {
+                            ...DEFAULT_CONTINUITY_CHECKS,
+                            ...(prev.checks ?? {}),
+                            [field.key]: e.target.value as ContinuityCheckStatus,
+                          },
+                        }))
+                      }
+                      className="w-full px-2 py-1 bg-zinc-900 border border-zinc-800 rounded text-xs text-zinc-100"
+                    >
+                      <option value="unreviewed">Unreviewed</option>
+                      <option value="verified">Verified</option>
+                      <option value="intentional_break">Intentional break</option>
+                      <option value="issue">Issue flagged</option>
+                    </select>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <label className="text-[10px] text-zinc-400 uppercase tracking-wider block mb-1">
+                Intentional Discontinuity Note
+              </label>
+              <input
+                aria-label="Intentional discontinuity note"
+                type="text"
+                placeholder="Document any deliberate jump or break..."
+                value={continuitySnapshot.intentionalDiscontinuity || ''}
+                onChange={(e) =>
+                  setContinuitySnapshot((prev) => ({ ...prev, intentionalDiscontinuity: e.target.value || undefined }))
+                }
+                className="w-full px-2 py-1.5 bg-zinc-900 border border-zinc-800 rounded-lg text-xs font-mono text-zinc-100 focus:outline-none focus:border-indigo-400 placeholder:text-zinc-600"
+              />
+            </div>
+          </div>
         )}
       </div>
 

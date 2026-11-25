@@ -155,4 +155,50 @@ describe('Creative Plan & Style Truthfulness (F01–F05, F07, F09–F11, F14, F1
     expect(prompts.allPlatformPrompts.kling.negativePrompt).toContain('compression artifacts');
     expect(prompts.allPlatformPrompts.kling.negativePrompt).not.toContain('cartoonish 3D render look');
   });
+
+  it('syncs shot continuitySnapshot updates into project.continuityLedger and persists across reload', async () => {
+    const projectRoot = await mkdtemp(join(tmpdir(), 'shotgraph-continuity-ledger-'));
+    try {
+      const created = await ProjectService.initProject(projectRoot, 'Continuity Sync Film', {
+        aspectRatio: '16:9',
+        fps: 24,
+        targetDurationSec: 12,
+        basePresetId: 'editorial_grain',
+      });
+      const shotNode = Object.values(created.nodes).find((n) => n.stage === 'shot');
+      expect(shotNode).toBeDefined();
+      await ProjectService.updateNode(created, shotNode!.id, {
+        continuitySnapshot: {
+          shotId: shotNode!.id,
+          screenDirection: 'towards_camera',
+          eyelineTarget: 'camera-left',
+          axis180Line: 'North kitchen axis',
+          practicalsOn: ['desk lamp'],
+          characterStates: [
+            {
+              characterName: 'Meera',
+              costumeNote: 'grey wool coat',
+              handedness: 'left',
+              propsHeld: ['brass key'],
+            },
+          ],
+          checks: {
+            eyelineMatch: 'verified',
+            actionMatch: 'verified',
+            wardrobePropMatch: 'verified',
+            geographyMatch: 'verified',
+            audioPerspectiveMatch: 'unreviewed',
+          },
+          approvedBy: 'Director',
+          approvedAt: '2026-11-25T10:00:00.000Z',
+        },
+      });
+      const reloaded = await ProjectService.loadProject(created.projectRoot);
+      expect(reloaded.nodes[shotNode!.id].continuitySnapshot?.screenDirection).toBe('towards_camera');
+      expect(reloaded.continuityLedger?.entries?.[shotNode!.id]?.characterStates?.[0]?.propsHeld).toEqual(['brass key']);
+      expect(reloaded.continuityLedger?.entries?.[shotNode!.id]?.approvedBy).toBe('Director');
+    } finally {
+      await rm(projectRoot, { recursive: true, force: true });
+    }
+  });
 });

@@ -892,6 +892,16 @@ export class ProjectService {
       },
     };
 
+    if (patch.continuitySnapshot !== undefined) {
+      project.continuityLedger = {
+        schemaVersion: 1,
+        entries: {
+          ...(project.continuityLedger?.entries ?? {}),
+          [nodeId]: patch.continuitySnapshot,
+        },
+      };
+    }
+
     if (planChanged && current.stage === 'script') {
       for (const node of Object.values(project.nodes)) {
         if (

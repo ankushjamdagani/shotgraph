@@ -64,12 +64,29 @@ test('Taste grain=0 persists, invalid preset fails cleanly, and Shot constraints
   await page.getByRole('button', { name: 'f/8.0' }).click();
   await page.getByLabel('Atmosphere haze').selectOption('none');
 
+  await page.getByRole('button', { name: 'Continuity', exact: true }).click();
+  await page.getByLabel('Screen direction').selectOption('towards_camera');
+  await page.getByLabel('Eyeline target').fill('camera-left');
+  await page.getByRole('button', { name: /Add Character/i }).click();
+  await page.getByLabel('Character 1 name').fill('Meera');
+  await page.getByLabel('Character 1 handedness').selectOption('left');
+  await page.getByLabel('Character 1 props').fill('brass key');
+  await page.getByRole('button', { name: 'Approve Continuity' }).click();
+
   await page.getByRole('button', { name: 'Prompt & Skills', exact: true }).click();
   const inspector = page.getByRole('region', { name: 'Selected node inspector' });
   await expect(inspector).toContainText('f/8.0');
   await expect(inspector).toContainText('static lock');
   await expect(inspector).toContainText('no haze');
   await expect(inspector).toContainText('clean grain-free');
+  await expect(inspector).toContainText('eyeline: camera-left');
+  await expect(inspector).toContainText('Meera');
+  await expect(inspector).toContainText('brass key');
+
+  await page.keyboard.press('Escape');
+  await expect
+    .poll(async () => (await (await request.get(base)).json()).continuityLedger?.entries?.[shotNode.id]?.approvedBy)
+    .toBe('Director');
 });
 
 test('Script screenplay mode, Earshot cue disclaimer, Readiness checks, Timeline blend mode & 23.976 export', async ({
