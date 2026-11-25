@@ -157,7 +157,7 @@ test('creates a Script from the Story edge, configures its engine and drags the 
     await find.fill('New Screenplay Beat');
     await find.press('Enter');
     await find.press('Escape');
-    const scriptPlus = card.getByRole('button', { name: 'Add scene', exact: true });
+    const scriptPlus = card.getByRole('button', { name: 'Add child node', exact: true });
     await scriptPlus.hover();
     const scriptPort = (await scriptPlus.boundingBox())!;
     const sceneDrop = { x: scriptPort.x + 100, y: scriptPort.y + 85 };
@@ -172,6 +172,7 @@ test('creates a Script from the Story edge, configures its engine and drags the 
     expect(Math.abs(sceneAt.x - sceneDrop.x)).toBeLessThan(2);
     expect(Math.abs(sceneAt.y - sceneDrop.y)).toBeLessThan(2);
     await page.screenshot({ path: info.outputPath('connector-drop-100.png'), animations: 'disabled' });
+    await page.getByRole('button', { name: /Fit canvas to screen/i }).click();
     await sceneCard.getByRole('button', { name: 'Add child node' }).click();
     await page.getByRole('menuitem', { name: 'Add shot' }).click();
     const shotCard = page.locator('[data-node-stage="shot"]');

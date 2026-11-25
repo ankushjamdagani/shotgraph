@@ -345,7 +345,7 @@ export const VfxFloatingHud: React.FC<VfxFloatingHudProps> = ({
           {/* Blend Mode Selector */}
           <div className="space-y-1.5">
             <label className="text-[10px] uppercase text-zinc-400 flex items-center justify-between">
-              <span>Blend Mode (Track V2 over V1)</span>
+              <span>Blend Mode (Preview & MP4 Export)</span>
               <span className="text-cyan-400 font-bold">{blendMode.toUpperCase()}</span>
             </label>
             <div className="grid grid-cols-4 gap-1.5">
@@ -364,6 +364,9 @@ export const VfxFloatingHud: React.FC<VfxFloatingHudProps> = ({
                 </button>
               ))}
             </div>
+            <p className="text-[9px] text-zinc-400">
+              Applied directly in timeline compositing & Chromium MP4 capture; documented in DaVinci handoff notes.
+            </p>
           </div>
 
           {/* In-Point & Duration Sliders */}

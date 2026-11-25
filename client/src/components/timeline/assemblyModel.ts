@@ -39,6 +39,7 @@ export interface AssemblyItem {
   opacity: number;
   volume: number;
   fade: number;
+  blendMode?: 'normal' | 'screen' | 'multiply' | 'additive';
   source?: string;
   mediaType?: string;
 }

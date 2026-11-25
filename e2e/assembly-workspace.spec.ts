@@ -213,7 +213,7 @@ test('real assembly saves text sources, trim, split, undo, audio lanes and deliv
   await expect
     .poll(async () =>
       Object.values((await snapshot()).nodes).some(
-        (n: any) => n.type === 'assembly.sound',
+        (n: any) => n.type === 'source.audio' && n.title === 'music.wav',
       ),
     )
     .toBeTruthy();

@@ -42,7 +42,7 @@ test('a scene owns its shots and Script variants preserve the independent Video'
       });
       expect(imported.ok(), await imported.text()).toBeTruthy();
     }
-    const foley = await add('voice', first, 'Bridge creak');
+    const foley = await add('sound', first, 'Bridge creak');
     const audio = join(scratch, 'sound.wav');
     execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=2', audio]);
     const importedAudio = await request.post(`${api}/nodes/${foley}/media?filename=sound.wav&start=0&duration=2`, {

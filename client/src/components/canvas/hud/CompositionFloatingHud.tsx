@@ -13,6 +13,7 @@ interface CompositionFloatingHudProps {
 }
 
 export const CompositionFloatingHud: React.FC<CompositionFloatingHudProps> = ({
+  node,
   project,
   onClose,
   onOpenDaVinciExport,
@@ -24,6 +25,11 @@ export const CompositionFloatingHud: React.FC<CompositionFloatingHudProps> = ({
   const [showRecipeDetails, setShowRecipeDetails] = useState(false);
 
   const totalDuration = project.scenes.reduce((acc, s) => acc + s.targetDurationSec, 0);
+  const audioRules = project.styleTokens?.audioRules as { targetLufs?: number; musicDuckingDb?: number; pacingStyle?: string } | undefined;
+  const targetLufs = typeof audioRules?.targetLufs === 'number' ? audioRules.targetLufs : -15;
+  const musicDuckingDb = typeof audioRules?.musicDuckingDb === 'number' ? audioRules.musicDuckingDb : 12;
+  const audioMastering = node.artifacts?.metadata?.audioMastering as { measured?: { integratedLufs?: number | null; truePeakDb?: number | null }; measuredPost?: { integratedLufs?: number | null }; duckingApplied?: boolean; normalizationApplied?: boolean } | undefined;
+  const measuredLufs = audioMastering?.measuredPost?.integratedLufs ?? audioMastering?.measured?.integratedLufs;
 
   const handleGenerateCookRecipe = async () => {
     setIsCooking(true);
@@ -103,13 +109,17 @@ export const CompositionFloatingHud: React.FC<CompositionFloatingHudProps> = ({
         {/* Track A1 Dialogue */}
         <div className="p-2 rounded-xl bg-card border border-subtle flex items-center justify-between text-text-primary">
           <span>Track A1: Dialogue & Voiceover</span>
-          <span className="text-[9px] px-1.5 py-0.2 rounded bg-surface border border-subtle font-mono text-text-muted">-15 LUFS</span>
+          <span className="text-[9px] px-1.5 py-0.2 rounded bg-surface border border-subtle font-mono text-text-muted">
+            {typeof measuredLufs === 'number' ? `${measuredLufs.toFixed(1)} LUFS measured` : `Target ${targetLufs} LUFS`}
+          </span>
         </div>
 
         {/* Track A2 Audio / SFX */}
         <div className="p-2 rounded-xl bg-card border border-subtle flex items-center justify-between text-text-primary">
-          <span>Track A2: Procedural Foley & Ambience (Earshot)</span>
-          <span className="text-[9px] px-1.5 py-0.2 rounded bg-surface border border-subtle font-mono text-text-muted">Duck 12dB</span>
+          <span>Track A2: SFX, Foley & Ambience</span>
+          <span className="text-[9px] px-1.5 py-0.2 rounded bg-surface border border-subtle font-mono text-text-muted">
+            Duck {musicDuckingDb}dB{audioMastering?.duckingApplied ? ' · active' : ''}
+          </span>
         </div>
       </div>
 

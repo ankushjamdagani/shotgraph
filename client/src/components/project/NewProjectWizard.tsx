@@ -25,7 +25,8 @@ import { apiFetch } from '../../services/api';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { FolderOpen, Loader2 } from 'lucide-react';
 import { cn } from '../ui/cn';
-import { FilmProject, ModelEngine } from '../../types';
+import { AspectRatio, FilmProject, ModelEngine } from '../../types';
+import type { ProjectMode } from '../../../../server/src/domain/screenplay';
 
 const VisualListTools = import.meta.env.DEV
   ? React.lazy(() => import('../../dev/VisualListTools'))
@@ -155,11 +156,20 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
   const customDirective = '';
 
   // Step 3: Format & Specs
-  const [selectedAspect, setSelectedAspect] = useState<'9:16' | '16:9' | '1:1'>(
+  const [selectedAspect, setSelectedAspect] = useState<AspectRatio>(
     () => initialDraft?.selectedAspect || '9:16',
   );
   const [selectedDuration, setSelectedDuration] = useState<number>(
     () => initialDraft?.selectedDuration || 30,
+  );
+  const [selectedFps, setSelectedFps] = useState<number>(
+    () => initialDraft?.selectedFps || 24,
+  );
+  const [selectedMode, setSelectedMode] = useState<ProjectMode>(
+    () => initialDraft?.selectedMode || 'narrative_film',
+  );
+  const [selectedGenre, setSelectedGenre] = useState<string>(
+    () => initialDraft?.selectedGenre || '',
   );
   const [customSpecs, setCustomSpecs] = useState<string>(
     () => initialDraft?.customSpecs || '',
@@ -605,7 +615,7 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
       'Liquid Glass': 'liquid_glass',
       'Editorial 35mm': 'editorial_grain',
       'Pop Kinetic': 'kinetic_type',
-      'Cyber Noir': 'liquid_glass',
+      'Cyber Noir': 'cinema_noir',
     };
 
     const branchOrder = [...chosenStoryIds, ...allVariations.map(item => item.id).filter(id => !chosenStoryIds.includes(id))];
@@ -631,7 +641,13 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
           name: projectName,
           path: folderPath.trim() || undefined,
           aspectRatio: selectedAspect,
+          fps: selectedFps,
           targetDurationSec: selectedDuration,
+          projectIntent: {
+            mode: selectedMode,
+            ...(selectedGenre.trim() ? { genre: selectedGenre.trim() } : {}),
+            language: 'en',
+          },
           basePresetId: presetMap[primaryAesthetic] || 'liquid_glass',
           ideaPrompt: emptyDAG ? undefined : prompt.trim() || projectName,
           emptyDAG,
@@ -1016,6 +1032,12 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
                           onAspectChange={setSelectedAspect}
                           duration={selectedDuration}
                           onDurationChange={setSelectedDuration}
+                          fps={selectedFps}
+                          onFpsChange={setSelectedFps}
+                          projectMode={selectedMode}
+                          onProjectModeChange={setSelectedMode}
+                          genre={selectedGenre}
+                          onGenreChange={setSelectedGenre}
                           notes={customSpecs}
                           onNotesChange={value => handleTextChangeWithUrlExtraction(2, value, setCustomSpecs)}
                           references={<ReferenceLinks urls={stepUrls[2] || []} onRemove={url => removeUrl(2, url)} />}

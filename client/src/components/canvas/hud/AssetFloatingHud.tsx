@@ -52,6 +52,7 @@ export const AssetFloatingHud: React.FC<AssetFloatingHudProps> = ({
   onClose,
 }) => {
   const [activeTab, setActiveTab] = useState<TabType>('identity');
+  const [assetPlatform, setAssetPlatform] = useState<'flux' | 'midjourney' | 'comfyui' | 'generic'>('flux');
   const [copied, setCopied] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -355,8 +356,24 @@ export const AssetFloatingHud: React.FC<AssetFloatingHudProps> = ({
   const srefUrl =
     project.masterStyleAnchorAssetUrl ||
     node.artifacts?.mediaUrl ||
-    'assets/library/anya/three_quarter.png';
-  const fullSrefPrompt = `${prompt} --sref ${srefUrl} --sw 100 --v 6.1`;
+    '';
+
+  const baseDesc = (prompt || node.title || 'Studio design subject').trim();
+  const categoryLead =
+    category === 'environment'
+      ? `Environment design plate of ${title}: ${baseDesc}, architectural wide view, zero foreground characters`
+      : category === 'prop'
+        ? `Hero prop study of ${title}: ${baseDesc}, tabletop studio perspective, authentic material response`
+        : category === 'product'
+          ? `Product hero shot of ${title}: ${baseDesc}, crisp silhouette and tactile material response`
+          : `Character turnaround of ${title}: ${baseDesc}, ${activeAngle.replace(/_/g, ' ')} framing`;
+
+  const fullSrefPrompt =
+    assetPlatform === 'midjourney'
+      ? `${categoryLead}${srefUrl ? ` --sref ${srefUrl} --sw 100` : ''} --v 6.1 --style raw`
+      : assetPlatform === 'comfyui'
+        ? `${categoryLead}${srefUrl ? ` (reference image: ${srefUrl})` : ''}`
+        : `${categoryLead}`;
 
   const handleCopyPrompt = () => {
     navigator.clipboard.writeText(fullSrefPrompt);
@@ -522,8 +539,10 @@ export const AssetFloatingHud: React.FC<AssetFloatingHudProps> = ({
                 </div>
                 <p className="text-[10px] text-zinc-400 mt-0.5 leading-snug">
                   {isMasterAnchor
-                    ? 'Locks the lighting, lens grain & aesthetic DNA for the entire film.'
-                    : 'Inherits visual DNA from the Master Style Anchor via --sref --sw 100.'}
+                    ? 'Supplies primary visual reference image metadata (`masterStyleAnchorAssetUrl`).'
+                    : srefUrl
+                      ? 'Links reference image metadata where supported by the target platform.'
+                      : 'No master style anchor image uploaded yet; prompt relies on text tokens.'}
                 </p>
               </div>
               <button
@@ -559,15 +578,23 @@ export const AssetFloatingHud: React.FC<AssetFloatingHudProps> = ({
             {/* Turnaround Angle Selector */}
             <div className="space-y-1.5">
               <label className="text-[10px] uppercase font-mono tracking-wider text-zinc-400">
-                Turnaround Camera Framing Angle
+                {category === 'environment' ? 'Plate Composition Angle' : 'Turnaround Camera Framing Angle'}
               </label>
               <div className="grid grid-cols-2 gap-1.5 text-xs font-mono">
-                {[
-                  { id: 'portrait', label: 'Studio Portrait (50mm)' },
-                  { id: 'three_quarter', label: '3/4 Profile (35mm)' },
-                  { id: 'full_body', label: 'Full Stance (35mm)' },
-                  { id: 'macro_detail', label: 'Macro Texture (85mm)' },
-                ].map((angle) => (
+                {(category === 'environment'
+                  ? [
+                      { id: 'three_quarter', label: 'Establishing Elevation (24mm)' },
+                      { id: 'full_body', label: 'Wide Room Survey (21mm)' },
+                      { id: 'portrait', label: 'Straight-On Plate (35mm)' },
+                      { id: 'macro_detail', label: 'Surface Detail (85mm)' },
+                    ]
+                  : [
+                      { id: 'portrait', label: 'Studio Portrait (50mm)' },
+                      { id: 'three_quarter', label: '3/4 Profile (35mm)' },
+                      { id: 'full_body', label: 'Full Stance (35mm)' },
+                      { id: 'macro_detail', label: 'Macro Texture (85mm)' },
+                    ]
+                ).map((angle) => (
                   <button
                     key={angle.id}
                     onClick={() => handleSelectAngle(angle.id as any)}
@@ -622,10 +649,20 @@ export const AssetFloatingHud: React.FC<AssetFloatingHudProps> = ({
             {/* Copy Prompt Card */}
             <div className="p-3 rounded-xl bg-zinc-900/80 border border-zinc-800 space-y-2">
               <div className="flex items-center justify-between text-[10px] font-mono text-zinc-400">
-                <span>MIDJOURNEY / FLUX PROMPT</span>
-                <span className="text-amber-400 font-bold">--sref ACTIVE</span>
+                <span>ASSET GENERATION PROMPT</span>
+                <select
+                  aria-label="Asset target platform"
+                  value={assetPlatform}
+                  onChange={(e) => setAssetPlatform(e.target.value as any)}
+                  className="bg-zinc-950 border border-zinc-700 rounded px-1.5 py-0.5 text-[10px] text-amber-300"
+                >
+                  <option value="flux">Flux (clean text)</option>
+                  <option value="comfyui">ComfyUI (no MJ flags)</option>
+                  <option value="midjourney">Midjourney (--v 6.1)</option>
+                  <option value="generic">Generic</option>
+                </select>
               </div>
-              <p className="text-[11px] font-mono text-zinc-300 select-all leading-relaxed line-clamp-2">
+              <p className="text-[11px] font-mono text-zinc-300 select-all leading-relaxed line-clamp-3">
                 {fullSrefPrompt}
               </p>
               <button
@@ -633,7 +670,7 @@ export const AssetFloatingHud: React.FC<AssetFloatingHudProps> = ({
                 className="w-full py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-bold text-xs flex items-center justify-center gap-1.5 shadow transition active:scale-[0.98]"
               >
                 {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                <span>{copied ? 'Copied with --sref Parity!' : 'Copy for Midjourney / Flux'}</span>
+                <span>{copied ? 'Copied Prompt!' : `Copy for ${assetPlatform.toUpperCase()}`}</span>
               </button>
             </div>
           </div>

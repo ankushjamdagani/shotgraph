@@ -1,15 +1,39 @@
 import type { ReactNode } from 'react';
+import type { AspectRatio } from '../../../../server/src/domain/aspectRatio';
+import { SUPPORTED_PROJECT_FPS } from '../../../../server/src/domain/timebase';
+import { PROJECT_MODES, type ProjectMode } from '../../../../server/src/domain/screenplay';
 import { ChoiceGroup } from './choice-group';
-import { Label, Textarea } from './input';
+import { Input, Label, Textarea } from './input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './select';
 
-export function ProjectSettingsFields({ aspect, onAspectChange, duration, onDurationChange, notes, onNotesChange, references }: {
-  aspect: '9:16' | '16:9' | '1:1';
-  onAspectChange: (value: '9:16' | '16:9' | '1:1') => void;
+export function ProjectSettingsFields({
+  aspect,
+  onAspectChange,
+  duration,
+  onDurationChange,
+  notes,
+  onNotesChange,
+  references,
+  fps,
+  onFpsChange,
+  projectMode,
+  onProjectModeChange,
+  genre,
+  onGenreChange,
+}: {
+  aspect: AspectRatio;
+  onAspectChange: (value: AspectRatio) => void;
   duration: number;
   onDurationChange: (value: number) => void;
   notes: string;
   onNotesChange: (value: string) => void;
   references?: ReactNode;
+  fps?: number;
+  onFpsChange?: (value: number) => void;
+  projectMode?: ProjectMode;
+  onProjectModeChange?: (value: ProjectMode) => void;
+  genre?: string;
+  onGenreChange?: (value: string) => void;
 }) {
   return (
                         <div className="mt-8 space-y-7 border-t border-subtle pt-6">
@@ -18,7 +42,7 @@ export function ProjectSettingsFields({ aspect, onAspectChange, duration, onDura
                           <ChoiceGroup
                             label="Format"
                             value={aspect}
-                            onChange={(v) => onAspectChange(v as typeof aspect)}
+                            onChange={(v) => onAspectChange(v as AspectRatio)}
                             options={[
                               {
                                 value: '9:16',
@@ -35,6 +59,16 @@ export function ProjectSettingsFields({ aspect, onAspectChange, duration, onDura
                                 label: 'Square · 1:1',
                                 description: '1080 × 1080',
                               },
+                              {
+                                value: '4:3',
+                                label: 'Academy · 4:3',
+                                description: '1440 × 1080',
+                              },
+                              {
+                                value: '2.39:1',
+                                label: 'Scope · 2.39:1',
+                                description: '2560 × 1070',
+                              },
                             ]}
                           />
                         </section>
@@ -50,6 +84,55 @@ export function ProjectSettingsFields({ aspect, onAspectChange, duration, onDura
                             }))}
                           />
                         </section>
+                        {(onFpsChange || onProjectModeChange || onGenreChange) && (
+                          <section className="grid gap-4 sm:grid-cols-3">
+                            {onFpsChange && (
+                              <div className="space-y-2">
+                                <Label htmlFor="project-fps-select">Frame rate</Label>
+                                <Select value={String(fps ?? 24)} onValueChange={(v) => onFpsChange(Number(v))}>
+                                  <SelectTrigger id="project-fps-select" aria-label="Project frame rate">
+                                    <SelectValue />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    {SUPPORTED_PROJECT_FPS.map((rate) => (
+                                      <SelectItem key={rate} value={String(rate)}>
+                                        {rate === 23.976 ? '23.976 (24000/1001)' : `${rate} fps`}
+                                      </SelectItem>
+                                    ))}
+                                  </SelectContent>
+                                </Select>
+                              </div>
+                            )}
+                            {onProjectModeChange && (
+                              <div className="space-y-2">
+                                <Label htmlFor="project-mode-select">Project type</Label>
+                                <Select value={projectMode ?? 'narrative_film'} onValueChange={(v) => onProjectModeChange(v as ProjectMode)}>
+                                  <SelectTrigger id="project-mode-select" aria-label="Project work mode">
+                                    <SelectValue />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    {PROJECT_MODES.map((m) => (
+                                      <SelectItem key={m} value={m}>
+                                        {m.replace(/_/g, ' ')}
+                                      </SelectItem>
+                                    ))}
+                                  </SelectContent>
+                                </Select>
+                              </div>
+                            )}
+                            {onGenreChange && (
+                              <div className="space-y-2">
+                                <Label htmlFor="project-genre-input">Genre / Tone guide</Label>
+                                <Input
+                                  id="project-genre-input"
+                                  value={genre ?? ''}
+                                  onChange={(e) => onGenreChange(e.target.value)}
+                                  placeholder="e.g. Drama, Documentary"
+                                />
+                              </div>
+                            )}
+                          </section>
+                        )}
                         <div className="space-y-2">
                           <Label htmlFor="project-specs">
                             Custom prompt{' '}

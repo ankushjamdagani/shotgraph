@@ -107,16 +107,44 @@ export function PrevisFloatingHud({
     valid: Number.isFinite(plannedDuration) && plannedDuration > 0,
   });
 
+  const [isExportingBlender, setIsExportingBlender] = useState(false);
+
   const handleCopyBlenderScript = () => {
     const trajectory = createDefaultTrajectory(
       (moveType as 'push_in' | 'orbit' | 'crane' | 'dolly_zoom') || 'push_in',
       plannedDuration,
     );
-    const script = generateBlenderCameraScript(trajectory.keyframes);
+    const script = generateBlenderCameraScript(trajectory.keyframes, project.fps || 24, {
+      durationSec: plannedDuration,
+    });
     navigator.clipboard.writeText(script);
     setCopiedBlender(true);
-    toast.success('Copied Blender 4.x Python camera script!');
+    toast.success(`Copied Blender Python camera script (${project.fps || 24} fps, ${plannedDuration}s)!`);
     setTimeout(() => setCopiedBlender(false), 2000);
+  };
+
+  const handleExportBlenderBundle = async () => {
+    setIsExportingBlender(true);
+    try {
+      const res = await apiFetch('/api/export/blender', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          projectId: project.id,
+          previsNodeId: node.id,
+          fps: project.fps || 24,
+          durationSec: plannedDuration,
+          aspectRatio: project.aspectRatio,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.error || 'Blender bundle export failed');
+      toast.success(`Blender bundle saved to ${data.bundlePath}`);
+    } catch (err: any) {
+      toast.error(err?.message || 'Blender bundle export failed');
+    } finally {
+      setIsExportingBlender(false);
+    }
   };
 
   const handleCopyDeltaMatrix = () => {
@@ -438,7 +466,16 @@ export function PrevisFloatingHud({
                 className="w-full py-2 px-3 rounded-lg bg-amber-500/20 border border-amber-400/40 hover:bg-amber-500/30 text-amber-200 font-semibold text-xs flex items-center justify-center gap-1.5 transition"
               >
                 {copiedBlender ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                <span>{copiedBlender ? 'Copied to Clipboard!' : 'Copy Blender Script'}</span>
+                <span>{copiedBlender ? 'Copied to Clipboard!' : `Copy Blender Script (${project.fps || 24}fps)`}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleExportBlenderBundle()}
+                disabled={isExportingBlender}
+                className="w-full py-1.5 px-3 rounded-lg bg-zinc-800 border border-zinc-700 hover:bg-zinc-700 text-zinc-200 font-semibold text-xs flex items-center justify-center gap-1.5 transition disabled:opacity-50"
+              >
+                {isExportingBlender ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Code className="w-3.5 h-3.5 text-amber-400" />}
+                <span>{isExportingBlender ? 'Exporting Bundle…' : 'Write Project Blender Bundle (.py)'}</span>
               </button>
             </div>
 

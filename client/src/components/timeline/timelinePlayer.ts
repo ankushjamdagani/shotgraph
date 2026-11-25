@@ -182,6 +182,7 @@ function position(r: Resource, x: number, y: number, scale: number, opacity: num
         }
     }
 }
+const cssBlendMode = (mode?: string) => mode === 'additive' ? 'plus-lighter' : mode === 'screen' || mode === 'multiply' ? mode : 'normal';
 async function render(frame: number, playing = false, capture = false) {
     const state = evaluateTimeline(doc, frame), used = new Set<string>(), work: Promise<void>[] = [];
     for (const clip of state.clips) {
@@ -197,6 +198,7 @@ async function render(frame: number, playing = false, capture = false) {
         const key = 'layer:' + layer.id, r = resource(key, layer.nodeId);
         used.add(key);
         position(r, layer.x, layer.y, layer.scale, layer.opacity, 1000 + layer.z, r.source.kind === 'text');
+        r.wrapper.style.mixBlendMode = cssBlendMode((layer as { blendMode?: string }).blendMode);
         work.push(draw(r, layer.time, playing, layer.gain, capture));
     }
     for (const [key, r] of resources)

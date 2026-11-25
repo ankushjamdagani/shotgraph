@@ -55,6 +55,10 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
 
   const [dialogueText, setDialogueText] = useState(node.prompt || '');
   const [actionText, setActionText] = useState(node.artifacts?.textContent || '');
+  const [scriptMode, setScriptMode] = useState<'beat' | 'screenplay'>(
+    (node.artifacts?.metadata?.scriptMode as 'beat' | 'screenplay') ||
+      (project.projectIntent?.mode === 'narrative_film' ? 'screenplay' : 'beat'),
+  );
   const [selectedSpeaker, setSelectedSpeaker] = useState(
     node.boundAssetIds?.[0] || ''
   );
@@ -90,6 +94,40 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
 
     if (editor && !await editor.save(async () => {})) return;
     setGenerationError('');
+    if (scriptMode === 'screenplay') {
+      const result = await generation.run<{
+        result: {
+          title?: string;
+          compiledDialogueText: string;
+          compiledActionText: string;
+          speakers?: string[];
+          screenplay?: any;
+        };
+        project?: FilmProject;
+        cached?: boolean;
+      }>({
+        skillId: 'skill-screenplay-writer',
+        projectId: project.id,
+        targetNodeId: node.id,
+        modelEngine,
+        modelName: modelName.trim() || undefined,
+        input: {
+          premise: context.slice(0, 4000),
+          title: project.name,
+          genre: project.projectIntent?.genre || '',
+          language: project.projectIntent?.language || 'en',
+          targetDurationSec: node.plannedDurationSec ?? project.targetDurationSec ?? 30,
+        },
+      });
+      if (result?.result) {
+        if (result.project) onUpdateProject(result.project);
+        setDialogueText(result.result.compiledDialogueText);
+        setActionText(result.result.compiledActionText);
+        toast.success(result.cached ? 'Reused saved screenplay' : 'Screenplay drafted by AI engine');
+      }
+      return;
+    }
+
     const result = await generation.run<{ result: { fullSpokenScript: string; beats: Parameters<typeof scriptVisualAction>[0] }; project?: FilmProject; cached?: boolean }>({
       skillId: 'skill-beat-scriptwriter', projectId: project.id, targetNodeId: node.id,
       modelEngine, modelName: modelName.trim() || undefined,
@@ -130,6 +168,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
             metadata: {
               ...(node.artifacts?.metadata || {}),
               scriptTextFormat: SCRIPT_TEXT_FORMAT,
+              scriptMode,
               speakerCast: selectedSpeaker,
               foleyPlan: audioPlan,
             },
@@ -397,22 +436,33 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
               Earshot Foley Engine
             </span>
             <span className="text-[8px] px-1 py-0.2 rounded bg-zinc-800 text-emerald-400 font-mono border border-white/5">
-              v1.0
+              cue sheet
             </span>
           </div>
-          <button
-            type="button"
-            onClick={handleGenerateFoley}
-            disabled={isGeneratingFoley}
-            className="px-2 py-0.5 rounded-md bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 text-[10px] font-mono font-bold flex items-center gap-1 transition disabled:opacity-50"
-          >
-            {isGeneratingFoley ? (
-              <Loader2 className="w-3 h-3 animate-spin" />
-            ) : (
-              <Sparkles className="w-3 h-3" />
-            )}
-            <span>{isGeneratingFoley ? 'Analyzing...' : 'Generate Cues'}</span>
-          </button>
+          <div className="flex items-center gap-1.5">
+            <select
+              aria-label="Script format mode"
+              value={scriptMode}
+              onChange={(e) => setScriptMode(e.target.value as 'beat' | 'screenplay')}
+              className="rounded bg-zinc-900 border border-white/10 px-1.5 py-0.5 text-[9.5px] font-mono text-zinc-200"
+            >
+              <option value="beat">Timed Beats</option>
+              <option value="screenplay">Screenplay</option>
+            </select>
+            <button
+              type="button"
+              onClick={handleGenerateFoley}
+              disabled={isGeneratingFoley}
+              className="px-2 py-0.5 rounded-md bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 text-[10px] font-mono font-bold flex items-center gap-1 transition disabled:opacity-50"
+            >
+              {isGeneratingFoley ? (
+                <Loader2 className="w-3 h-3 animate-spin" />
+              ) : (
+                <Sparkles className="w-3 h-3" />
+              )}
+              <span>{isGeneratingFoley ? 'Analyzing...' : 'Generate Cues'}</span>
+            </button>
+          </div>
         </div>
 
         {audioPlan ? (
@@ -420,6 +470,11 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
             <div className="p-1.5 rounded-lg bg-zinc-900/90 border border-white/5 text-zinc-300">
               <span className="text-emerald-400 font-bold">Bed:</span> {audioPlan.ambienceBed}
             </div>
+            {audioPlan.disclaimer && (
+              <div className="text-[8.5px] text-amber-300/90 leading-snug">
+                {audioPlan.disclaimer}
+              </div>
+            )}
 
             <button
               type="button"

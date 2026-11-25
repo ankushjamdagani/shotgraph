@@ -101,9 +101,10 @@ export const DaVinciExportModal: React.FC<DaVinciExportModalProps> = ({
               Timeline Frame Rate (FPS)
             </label>
             <div className="grid grid-cols-4 gap-2">
-              {[24, 29.97, 30, 60].map((rate) => (
+              {[23.976, 24, 25, 29.97, 30, 59.94, 60].map((rate) => (
                 <button
                   key={rate}
+                  type="button"
                   onClick={() => setFps(rate)}
                   className={`py-1.5 rounded-lg text-xs font-bold border transition ${
                     fps === rate

@@ -1725,6 +1725,42 @@ export function AssemblyWorkspace({
                               selectedItem.opacity,
                               (opacity) => patch({ opacity }),
                             )}
+                            <label className="min-w-0 text-xs text-text-muted">
+                              Blend mode
+                              <Select
+                                value={selectedItem.blendMode || 'normal'}
+                                onValueChange={(blendMode) =>
+                                  patch({
+                                    blendMode: blendMode as
+                                      | 'normal'
+                                      | 'screen'
+                                      | 'multiply'
+                                      | 'additive',
+                                  })
+                                }
+                              >
+                                <SelectTrigger
+                                  aria-label="Blend mode"
+                                  className="mt-1 h-7 w-full min-w-0 [&>span]:truncate"
+                                >
+                                  <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  {(
+                                    [
+                                      ['normal', 'Normal'],
+                                      ['screen', 'Screen'],
+                                      ['multiply', 'Multiply'],
+                                      ['additive', 'Additive (Linear Dodge)'],
+                                    ] as const
+                                  ).map(([value, label]) => (
+                                    <SelectItem key={value} value={value}>
+                                      {label}
+                                    </SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                            </label>
                           </>
                         ) : null}
                         {selectedItem.kind !== 'text' && (

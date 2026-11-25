@@ -89,10 +89,12 @@ export function AIProvidersPanel({ projectId }: { projectId?: string }) {
     try {
       if (file.size > 1024 * 1024) throw new Error('Workflow files must be under 1 MB.');
       const configuration = JSON.parse(await file.text());
-      const { workflow } = await apiJson<{ workflow: { name: string } }>(`/api/projects/${projectId}/comfy/workflows`, {
+      const { workflow, capabilities } = await apiJson<{ workflow: { name: string }; capabilities?: { bindings?: string[]; unsupportedSettings?: string[] } }>(`/api/projects/${projectId}/comfy/workflows`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(configuration), errorToast: false,
       });
-      setImportStatus({ message: workflow.name + ' is ready to select on an Asset or Shot.' });
+      const bindingNote = capabilities?.bindings?.length ? ` Bound: ${capabilities.bindings.join(', ')}.` : '';
+      const unsupportedNote = capabilities?.unsupportedSettings?.length ? ` Unbound in workflow: ${capabilities.unsupportedSettings[0]}` : '';
+      setImportStatus({ message: `${workflow.name} is ready to select on an Asset or Shot.${bindingNote}${unsupportedNote}` });
     } catch (error) {
       setImportStatus({ error: true, message: error instanceof Error ? error.message : 'Could not import the workflow.' });
     }

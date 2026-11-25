@@ -1,6 +1,6 @@
 import { useHudDraft } from '../graph/HudDraftContext';
 import { apiFetch } from '../../../services/api';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { VersionNode, FilmProject } from '../../../types.js';
 import { Palette, X, Check, Sliders, Film } from 'lucide-react';
 
@@ -11,6 +11,52 @@ interface TasteFloatingHudProps {
   onClose: () => void;
 }
 
+interface PresetOption {
+  id: string;
+  name: string;
+  description?: string;
+  tokens?: { palette?: { background?: string; accent?: string; surface?: string }; grainIntensity?: number };
+}
+
+const DEFAULT_PRESET_OPTIONS: Array<{ id: string; name: string; palette: string[]; desc: string }> = [
+  {
+    id: 'editorial_grain',
+    name: 'Editorial Grain',
+    palette: ['#F5EFEB', '#C2412D', '#1A1A1A'],
+    desc: 'Portra 400 warmth, natural daylight, 35mm optical halation.',
+  },
+  {
+    id: 'liquid_glass',
+    name: 'Liquid Glass',
+    palette: ['#0A0D14', '#38BDF8', '#F8FAFC'],
+    desc: 'Precision dark slate reflections and crisp separation.',
+  },
+  {
+    id: 'analog_16mm',
+    name: 'Analog 16mm',
+    palette: ['#E6D5B8', '#B85D19', '#2C1D11'],
+    desc: 'Vintage tactile film grain, halation, warm archival stock.',
+  },
+  {
+    id: 'hyper_clean',
+    name: 'Hyper-Clean Tech',
+    palette: ['#09090B', '#FAFAFA', '#71717A'],
+    desc: 'Grain-free high-contrast monochrome & studio key.',
+  },
+  {
+    id: 'cinema_noir',
+    name: 'Cinema Noir',
+    palette: ['#090A0F', '#D97706', '#E5E7EB'],
+    desc: 'Deep silver-halide shadows, chiaroscuro rim key.',
+  },
+  {
+    id: 'naturalist_doc',
+    name: 'Naturalist Doc',
+    palette: ['#18181B', '#65A30D', '#F4F4F5'],
+    desc: 'Unfiltered available light and restrained neutral color.',
+  },
+];
+
 export const TasteFloatingHud: React.FC<TasteFloatingHudProps> = ({
   node: _node,
   project,
@@ -18,44 +64,45 @@ export const TasteFloatingHud: React.FC<TasteFloatingHudProps> = ({
   onClose,
 }) => {
   const [selectedPreset, setSelectedPreset] = useState(project.basePresetId || 'editorial_grain');
-  const [grainIntensity, setGrainIntensity] = useState(
-    project.styleOverrides?.grainIntensity || 45
+  const [grainIntensity, setGrainIntensity] = useState<number>(
+    project.styleOverrides?.grainIntensity ?? project.styleTokens?.grainIntensity ?? 0
   );
   const [lightingMood, setLightingMood] = useState(
-    project.styleOverrides?.lightingMood || 'Warm Morning Dawn'
+    project.styleOverrides?.lightingMood || project.styleTokens?.lightingMood || 'Warm Morning Dawn'
   );
+  const [presets, setPresets] = useState(DEFAULT_PRESET_OPTIONS);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [isSaved, setIsSaved] = useState(false);
   const signature = JSON.stringify({ selectedPreset, grainIntensity, lightingMood });
   const [savedSignature, setSavedSignature] = useState(signature);
 
-  const presets = [
-    {
-      id: 'editorial_grain',
-      name: 'Editorial Grain',
-      palette: ['#F5EFEB', '#C2412D', '#1A1A1A'],
-      desc: 'Portra 400 warmth, natural daylight, 35mm optical halation.',
-    },
-    {
-      id: 'liquid_glass',
-      name: 'Liquid Glass',
-      palette: ['#0A0D14', '#38BDF8', '#F8FAFC'],
-      desc: 'Precision Apple-inspired reflections, dark slate, laser blue.',
-    },
-    {
-      id: 'analog_16mm',
-      name: 'Analog 16mm',
-      palette: ['#E6D5B8', '#B85D19', '#2C1D11'],
-      desc: 'Vintage tactile film grain, heavy gate weave, nostalgic amber.',
-    },
-    {
-      id: 'hyper_clean',
-      name: 'Hyper-Clean Tech',
-      palette: ['#09090B', '#FAFAFA', '#71717A'],
-      desc: 'High-density obsidian monochrome, crisp studio key, pure contrast.',
-    },
-  ];
+  useEffect(() => {
+    let active = true;
+    apiFetch('/api/styles/presets')
+      .then((res) => res.json())
+      .then((items: PresetOption[]) => {
+        if (!active || !Array.isArray(items) || items.length === 0) return;
+        setPresets(
+          items.map((item) => ({
+            id: item.id,
+            name: item.name,
+            palette: [
+              item.tokens?.palette?.background || '#18181B',
+              item.tokens?.palette?.accent || '#38BDF8',
+              item.tokens?.palette?.surface || '#F4F4F5',
+            ],
+            desc: item.description || item.id,
+          }))
+        );
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleSaveTaste = async () => {
+    setSaveError(null);
     try {
       const res = await apiFetch(`/api/projects/${project.id}/style/resolve`, {
         method: 'POST',
@@ -69,16 +116,17 @@ export const TasteFloatingHud: React.FC<TasteFloatingHudProps> = ({
           },
         }),
       });
-      const data = await res.json();
-      if (data.success && data.project) {
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success && data.project) {
         onUpdateProject(data.project);
         setSavedSignature(signature);
         setIsSaved(true);
         setTimeout(() => setIsSaved(false), 2000);
         return true;
       }
-    } catch (err) {
-      console.error('Failed to update taste DNA:', err);
+      setSaveError(data.error || `Failed to resolve style preset "${selectedPreset}"`);
+    } catch (err: any) {
+      setSaveError(err?.message || 'Failed to update taste DNA');
     }
     return false;
   };
@@ -155,6 +203,7 @@ export const TasteFloatingHud: React.FC<TasteFloatingHudProps> = ({
           <span className="text-text-primary font-bold">{grainIntensity}%</span>
         </div>
         <input
+          aria-label="Film stock grain intensity"
           type="range"
           min="0"
           max="100"
@@ -170,16 +219,24 @@ export const TasteFloatingHud: React.FC<TasteFloatingHudProps> = ({
           Lighting Direction & Atmosphere
         </label>
         <select
+          aria-label="Lighting direction and atmosphere"
           value={lightingMood}
           onChange={(e) => setLightingMood(e.target.value)}
           className="w-full p-2 rounded-xl bg-card border border-subtle text-xs text-text-primary font-mono focus:outline-none focus:border-cyan-400"
         >
-          <option value="Warm Morning Dawn">🌅 Warm Morning Dawn (Golden Hour Soft Diffuse)</option>
-          <option value="Overcast Nordic Daylight">☁️ Overcast Nordic Daylight (Clean Balanced Key)</option>
-          <option value="High-Contrast Noir">🎬 High-Contrast Noir (Hard Shadows & Rim Light)</option>
-          <option value="Cyberpunk Neon Noir">🌆 Cyberpunk Neon Noir (Ambient Cyan & Crimson)</option>
+          <option value="Warm Morning Dawn">Warm Morning Dawn (Golden Hour Soft Diffuse)</option>
+          <option value="Overcast Nordic Daylight">Overcast Nordic Daylight (Clean Balanced Key)</option>
+          <option value="High-Contrast Noir">High-Contrast Noir (Hard Shadows & Rim Light)</option>
+          <option value="Cyberpunk Neon Noir">Cyberpunk Neon Noir (Ambient Cyan & Crimson)</option>
+          <option value="Natural Available Light">Natural Available Light (Soft Motivated Key, No Haze)</option>
         </select>
       </div>
+
+      {saveError && (
+        <div role="alert" className="text-[11px] font-mono text-red-400 bg-red-950/30 border border-red-500/40 rounded-lg px-2.5 py-1.5">
+          {saveError}
+        </div>
+      )}
 
       {/* Save Button */}
       <div className="pt-2 border-t border-subtle flex items-center justify-between">

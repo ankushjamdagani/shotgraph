@@ -1,5 +1,9 @@
 import type { TimelineDocument } from '../../server/src/domain/timeline';
 import type { VoiceController, VoiceTake } from '../../server/src/domain/voiceContracts';
+import type { AspectRatio } from '../../server/src/domain/aspectRatio';
+import type { ProjectIntent } from '../../server/src/domain/screenplay';
+import type { ContinuityLedger, ShotContinuitySnapshot } from '../../server/src/domain/continuity';
+export type { AspectRatio, ProjectIntent, ContinuityLedger, ShotContinuitySnapshot };
 export type ModelEngine = 'antigravity-cli' | 'codex-cli' | 'claude-cli' | 'ollama' | 'hyperframes' | 'external' | 'chatgpt';
 
 export interface AssetVariant {
@@ -91,6 +95,7 @@ export interface UniversalGraphNode<TData = any, TArtifacts = any> {
   isStale?: boolean;
   staleReason?: string;
   shotContextOverrides?: {
+    shotType?: string;
     lensFocalLength?: string;
     aperture?: string;
     cameraMovement?: string;
@@ -100,7 +105,18 @@ export interface UniversalGraphNode<TData = any, TArtifacts = any> {
     elevation?: string;
     aspectRatio?: string;
     lightingStyle?: string;
+    hazeAtmosphere?: 'none' | 'subtle' | 'volumetric' | 'heavy';
+    sensorFormat?: 'super35' | 'full_frame_35' | 'anamorphic' | '16mm' | 'medium_format';
+    creativeSkills?: string[];
+    allowRimLight?: boolean;
+    guardOverrides?: {
+      allowStylized3d?: boolean;
+      allowTextOverlay?: boolean;
+      allowBeautySkin?: boolean;
+      allowUnrealPolish?: boolean;
+    };
   };
+  continuitySnapshot?: ShotContinuitySnapshot;
   assetMetadata?: {
     isMasterStyleAnchor?: boolean;
     styleReferenceAssetUrl?: string;
@@ -165,6 +181,7 @@ export interface ShotLayer {
   volume?: number;
   fadeInSec?: number;
   fadeOutSec?: number;
+  blendMode?: 'normal' | 'screen' | 'multiply' | 'additive';
   offsetSec: number;
   durationSec: number;
 }
@@ -196,8 +213,10 @@ export interface FilmProject {
   name: string;
   projectRoot: string;
   targetDurationSec: number;
-  aspectRatio: '9:16' | '16:9' | '1:1' | '2.39:1';
+  aspectRatio: AspectRatio;
   fps: number;
+  projectIntent?: ProjectIntent;
+  continuityLedger?: ContinuityLedger;
   scenes: ProductionScene[];
   activeStoryId?: string;
   activeScriptId?: string;
@@ -233,7 +252,7 @@ export interface ProjectRegistryEntry {
   id: string;
   name: string;
   path: string;
-  aspectRatio: '9:16' | '16:9' | '1:1' | '2.39:1';
+  aspectRatio: AspectRatio;
   fps: number;
   targetDurationSec: number;
   lastOpenedAt: number;
@@ -255,7 +274,15 @@ export interface GlobalStylePreset {
   id: string;
   name: string;
   description: string;
-  archetype: 'liquid_glass' | 'kinetic_type' | 'editorial_grain' | 'pop_bold';
+  archetype:
+    | 'liquid_glass'
+    | 'kinetic_type'
+    | 'editorial_grain'
+    | 'pop_bold'
+    | 'analog_16mm'
+    | 'hyper_clean'
+    | 'cinema_noir'
+    | 'naturalist_doc';
   tokens: {
     palette: {
       background: string;

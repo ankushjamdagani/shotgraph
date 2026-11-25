@@ -6,7 +6,7 @@ import { Button } from '../../ui/button';
 import { Input, Textarea } from '../../ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select';
 
-type Workflow = { id: string; name: string; kind: 'image' | 'video'; seed: boolean; reference: boolean };
+type Workflow = { id: string; name: string; kind: 'image' | 'video'; seed: boolean; reference: boolean; bindings?: string[] };
 type Job = { id: string; startedAt: number; status: string; phase?: 'queued' | 'running' | 'unknown'; error?: string; media?: string };
 const statuses: Record<string, string> = {
   preparing: 'Preparing the workflow and reference',
@@ -36,7 +36,15 @@ export function ComfyGenerationPanel({ node, project, onUpdateProject }: {
   const [submitting, setSubmitting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [elapsed, setElapsed] = useState(0);
-  const [review, setReview] = useState<{ workflowName: string; prompt: string; reference?: string; seed?: number; cachedJob?: Job }>();
+  const [review, setReview] = useState<{
+    workflowName: string;
+    prompt: string;
+    reference?: string;
+    seed?: number;
+    cachedJob?: Job;
+    resolvedPlan?: { width: number; height: number; frames: number; fps: number; requestedDurationSec: number; negativePrompt: string };
+    unsupportedSettings?: string[];
+  }>();
   const inputs = { nodeId: node.id, workflowId, prompt, reference: reference || undefined, seed: workflowId ? seed : undefined };
   const reviewGeneration = async () => {
     setSubmitting(true);
@@ -166,12 +174,25 @@ export function ComfyGenerationPanel({ node, project, onUpdateProject }: {
         <Button disabled={busy || job?.status === 'submitting' || !prompt.trim() || (workflow.reference && !reference)} onClick={() => void reviewGeneration()}>Generate</Button>
         <Button variant="quiet" disabled={busy || job?.status === 'submitting' || !prompt.trim() || (workflow.reference && !reference)} onClick={() => void reviewGeneration()}>Review new variant</Button>
       </div>
+      {workflow.bindings && workflow.bindings.length > 0 && (
+        <p className="text-[11px] text-text-muted">Workflow bindings: {workflow.bindings.join(', ')}</p>
+      )}
     </>}
     <Dialog open={!!review} onOpenChange={open => { if (!open && !submitting) setReview(undefined); }}>
       <DialogContent>
         <DialogTitle>Review generation</DialogTitle>
         <DialogDescription>{review?.workflowName} · ComfyUI. An estimated cost is unavailable.</DialogDescription>
         <p className="max-h-40 overflow-y-auto whitespace-pre-wrap text-sm">{review?.prompt}</p>
+        {review?.resolvedPlan && (
+          <p className="text-xs text-text-muted">
+            Target plan: {review.resolvedPlan.width}×{review.resolvedPlan.height} · {review.resolvedPlan.fps} fps · {review.resolvedPlan.frames} frames ({review.resolvedPlan.requestedDurationSec}s)
+          </p>
+        )}
+        {review?.unsupportedSettings && review.unsupportedSettings.length > 0 && (
+          <div className="rounded border border-subtle bg-card p-2 text-xs text-text-muted">
+            {review.unsupportedSettings.map((item, idx) => <div key={idx}>• {item}</div>)}
+          </div>
+        )}
         {review?.reference && <p className="break-all text-xs text-text-muted">Reference: {review.reference}</p>}
         {review?.seed !== undefined && <p className="text-xs text-text-muted">Seed: {review.seed}</p>}
         {error && <p role="alert" className="text-xs text-danger">{error}</p>}

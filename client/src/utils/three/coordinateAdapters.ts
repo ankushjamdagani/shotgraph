@@ -1,5 +1,5 @@
 /**
- * Mathematical Coordinate System Adapters for VS Studio.
+ * Mathematical Coordinate System Adapters for Shotgraph.
  * Canonical Source: Three.js (Right-Handed, Y-Up).
  */
 
@@ -7,7 +7,7 @@ export interface CameraKeyframe {
   timeSec: number;
   position: [number, number, number]; // [x, y, z] in Three.js coordinates
   target: [number, number, number];   // [tx, ty, tz] look-at target
-  fov: number;                       // Field of View in degrees (e.g. 35mm ~ 42.5°)
+  fov: number;                       // Vertical Field of View in degrees
 }
 
 /**
@@ -20,20 +20,51 @@ export function threeToBlenderVector(x: number, y: number, z: number): [number, 
 }
 
 /**
+ * Exact focal length (mm) from vertical FOV (Three.js convention) and sensor height (mm).
+ */
+export function verticalFovToFocalLengthMm(fovDeg: number, sensorHeightMm = 24): number {
+  const clamped = Math.max(5, Math.min(160, fovDeg));
+  const rad = (clamped * Math.PI) / 180;
+  return Number(((sensorHeightMm / 2) / Math.tan(rad / 2)).toFixed(2));
+}
+
+/**
  * Generates an executable Blender Python script to set up this exact camera trajectory.
  */
-export function generateBlenderCameraScript(keyframes: CameraKeyframe[], fps = 30): string {
+export function generateBlenderCameraScript(
+  keyframes: CameraKeyframe[],
+  fps = 30,
+  options: { durationSec?: number; sensorWidthMm?: number; sensorHeightMm?: number } = {}
+): string {
+  const sensorWidthMm = options.sensorWidthMm ?? 36;
+  const sensorHeightMm = options.sensorHeightMm ?? 24;
+  const exactFps =
+    Math.abs(fps - 24000 / 1001) < 0.01 || fps === 23.976
+      ? 24000 / 1001
+      : fps === 29.97
+      ? 30000 / 1001
+      : fps === 59.94
+      ? 60000 / 1001
+      : fps;
+  const blenderFps = Math.round(exactFps);
+  const blenderFpsBase = Math.abs(exactFps - blenderFps) > 0.001 ? 1.001 : 1.0;
+
+  const maxKfTime = keyframes.length ? Math.max(...keyframes.map((k) => k.timeSec)) : 0;
+  const durationSec = Math.max(options.durationSec ?? 0, maxKfTime, 1 / exactFps);
+  const frameEnd = Math.max(1, Math.round(durationSec * exactFps));
+
   const kfLines = keyframes
     .map((kf) => {
-      const frameNum = Math.round(kf.timeSec * fps) + 1;
+      const frameNum = Math.round(kf.timeSec * exactFps) + 1;
       const [bx, by, bz] = threeToBlenderVector(...kf.position);
       const [tx, ty, tz] = threeToBlenderVector(...kf.target);
-      return `    # Frame ${frameNum}
+      const lensMm = verticalFovToFocalLengthMm(kf.fov, sensorHeightMm);
+      return `    # Time ${kf.timeSec.toFixed(3)}s -> Frame ${frameNum}
     cam.location = (${bx.toFixed(4)}, ${by.toFixed(4)}, ${bz.toFixed(4)})
     cam.keyframe_insert(data_path="location", frame=${frameNum})
     target_obj.location = (${tx.toFixed(4)}, ${ty.toFixed(4)}, ${tz.toFixed(4)})
     target_obj.keyframe_insert(data_path="location", frame=${frameNum})
-    cam_data.lens = ${Math.round(50 * (45 / Math.max(20, kf.fov)))}
+    cam_data.lens = ${lensMm.toFixed(2)}
     cam_data.keyframe_insert(data_path="lens", frame=${frameNum})`;
     })
     .join('\n\n');
@@ -43,7 +74,10 @@ import mathutils
 
 def setup_camera():
     scene = bpy.context.scene
-    scene.render.fps = ${fps}
+    scene.render.fps = ${blenderFps}
+    scene.render.fps_base = ${blenderFpsBase}
+    scene.frame_start = 1
+    scene.frame_end = ${frameEnd}
     
     # Target empty for look-at tracking
     if "VS_Target" in bpy.data.objects:
@@ -61,6 +95,9 @@ def setup_camera():
         bpy.context.collection.objects.link(cam)
     
     cam_data = cam.data
+    cam_data.sensor_fit = 'VERTICAL'
+    cam_data.sensor_width = ${sensorWidthMm.toFixed(3)}
+    cam_data.sensor_height = ${sensorHeightMm.toFixed(3)}
     scene.camera = cam
 
     # Add Track-To constraint if not present

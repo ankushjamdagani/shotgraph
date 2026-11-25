@@ -1,7 +1,18 @@
 import { planningSubject } from '../../../../../server/src/domain/planningSubject';
 import { usePromptReferences } from './usePromptReferences';
 import { canonicalAspectRatio, effectiveShotAspectRatio } from '../../../../../server/src/domain/aspectRatio';
-import { useState } from 'react';
+import {
+  resolveCreativePlan,
+  buildPlatformPromptsFromPlan,
+  type CreativePlanInput,
+  type HazeLevel,
+  type ShotType,
+} from '../../../../../server/src/domain/creativePlan';
+import { enrichPromptWithCreativeSkills } from '../../../../../server/src/skills/external/creativeSuite';
+import type { ShotContinuitySnapshot } from '../../../../../server/src/domain/continuity';
+
+type CreativePlatform = NonNullable<CreativePlanInput['targetPlatform']>;
+import { useMemo, useState } from 'react';
 import { useHudDraft } from '../graph/HudDraftContext';
 import { apiFetch } from '../../../services/api';
 import type { FilmProject, VersionNode } from '../../../types';
@@ -30,10 +41,12 @@ import {
   Layers,
 } from 'lucide-react';
 
-function canonicalOverrides(value: Record<string, string>) {
+function canonicalOverrides(value: Record<string, any>) {
   const ratio = canonicalAspectRatio(value.aspectRatio);
   return { ...value, ...(ratio ? { aspectRatio: ratio } : {}) };
 }
+
+const DEFAULT_CREATIVE_SKILLS = ['video-director', 'take-one', 'rossark-motion'];
 
 export interface ShotFloatingHudProps {
   node: VersionNode;
@@ -51,49 +64,70 @@ export function ShotFloatingHud({
   onAutoAddNextStage,
 }: ShotFloatingHudProps) {
   const [tab, setTab] = useState<'optics' | 'prompt' | 'direction'>('optics');
-  const [platform, setPlatform] = useState<'runway' | 'kling' | 'comfyui' | 'luma'>('runway');
+  const [platform, setPlatform] = useState<CreativePlatform>('runway');
   const [copied, setCopied] = useState(false);
   const [isEnriching, setIsEnriching] = useState(false);
-  const [activeSkills, setActiveSkills] = useState<string[]>([
-    'video-director',
-    'take-one',
-    'rossark-motion',
-  ]);
+  const [enrichedOverride, setEnrichedOverride] = useState<string | null>(null);
 
   const baselineDuration =
     node.plannedDurationSec ??
     project.scenes.find((scene) => scene.id === node.sceneId)?.targetDurationSec ??
     4.0;
   const [plannedDuration, setPlannedDuration] = useState<number>(baselineDuration);
-  const [overrides, setOverrides] = useState<Record<string, string>>(
-    canonicalOverrides((node.shotContextOverrides as Record<string, string>) ?? {}),
+  const [overrides, setOverrides] = useState<Record<string, any>>(
+    canonicalOverrides((node.shotContextOverrides as Record<string, any>) ?? {}),
   );
   const [direction, setDirection] = useState<Record<string, string>>(
     (node.direction as Record<string, string>) ?? {},
   );
+  const [continuitySnapshot, setContinuitySnapshot] = useState<Partial<ShotContinuitySnapshot>>(
+    node.continuitySnapshot ?? {},
+  );
   const [savingPlan, setSavingPlan] = useState(false);
   const [isSaved, setIsSaved] = useState(false);
 
-  const lens = overrides.lensFocalLength || '35mm Cinematic Natural';
-  const aperture = overrides.aperture || 'f/1.8';
-  const cameraMove = overrides.cameraMovement || 'Slow Push-In Z-Axis';
-  const shutter = overrides.shutterAngle || '180° Cinema Standard';
-  const elevation = overrides.elevation || 'Eye Level';
+  const activeSkills: string[] = Array.isArray(overrides.creativeSkills)
+    ? overrides.creativeSkills
+    : DEFAULT_CREATIVE_SKILLS;
+
+  const lens = String(overrides.lensFocalLength || '35mm Cinematic Natural');
+  const aperture = String(overrides.aperture || 'f/2.8');
+  const cameraMove = String(overrides.cameraMovement || 'Static Locked-off');
+  const shutter = String(overrides.shutterAngle || '180° Cinema Standard');
+  const elevation = String(overrides.elevation || 'Eye Level');
+  const shotType = String(overrides.shotType || 'medium_shot');
+  const hazeAtmosphere = String(overrides.hazeAtmosphere || 'subtle');
   const aspectRatio = effectiveShotAspectRatio(overrides.aspectRatio, project.aspectRatio);
-  const lightingStyle = overrides.lightingStyle || 'Warm Morning Rim';
+  const lightingStyle = String(overrides.lightingStyle || project.styleTokens?.lightingMood || 'Warm Morning Rim');
 
   const dirty =
     plannedDuration !== baselineDuration ||
     JSON.stringify(overrides) !== JSON.stringify(canonicalOverrides(node.shotContextOverrides ?? {})) ||
-    JSON.stringify(direction) !== JSON.stringify(node.direction ?? {});
+    JSON.stringify(direction) !== JSON.stringify(node.direction ?? {}) ||
+    JSON.stringify(continuitySnapshot) !== JSON.stringify(node.continuitySnapshot ?? {});
 
-  const handleUpdateOverride = (field: string, value: string) => {
+  const handleUpdateOverride = (field: string, value: any) => {
     setOverrides((prev) => ({ ...prev, [field]: value }));
   };
 
   const handleUpdateDirection = (field: string, value: string) => {
     setDirection((prev) => ({ ...prev, [field]: value }));
   };
+
+  const setActiveSkills = (updater: string[] | ((prev: string[]) => string[])) => {
+    setOverrides((prev) => {
+      const current = Array.isArray(prev.creativeSkills) ? prev.creativeSkills : DEFAULT_CREATIVE_SKILLS;
+      const next = typeof updater === 'function' ? updater(current) : updater;
+      return { ...prev, creativeSkills: next };
+    });
+  };
+
+  const hasContinuityEdits = Boolean(
+    continuitySnapshot.shotId ||
+      (continuitySnapshot.screenDirection && continuitySnapshot.screenDirection !== 'unspecified') ||
+      continuitySnapshot.eyelineTarget?.trim() ||
+      continuitySnapshot.notes?.trim()
+  );
 
   const savePlan = async () => {
     if (!Number.isFinite(plannedDuration) || plannedDuration <= 0) return false;
@@ -108,6 +142,24 @@ export function ShotFloatingHud({
           direction: Object.fromEntries(
             Object.entries(direction).filter(([, val]) => val?.trim()),
           ),
+          ...(hasContinuityEdits
+            ? {
+                continuitySnapshot: {
+                  shotId: node.id,
+                  screenDirection: continuitySnapshot.screenDirection ?? 'unspecified',
+                  practicalsOn: continuitySnapshot.practicalsOn ?? [],
+                  characterStates: continuitySnapshot.characterStates ?? [],
+                  checks: continuitySnapshot.checks ?? {
+                    eyelineMatch: 'unreviewed',
+                    actionMatch: 'unreviewed',
+                    wardrobePropMatch: 'unreviewed',
+                    geographyMatch: 'unreviewed',
+                    audioPerspectiveMatch: 'unreviewed',
+                  },
+                  ...continuitySnapshot,
+                },
+              }
+            : {}),
         }),
       });
       const result = await response.json();
@@ -122,21 +174,102 @@ export function ShotFloatingHud({
   };
 
   useHudDraft(dirty, savePlan, {
-    signature: JSON.stringify({ plannedDuration, overrides, direction }),
+    signature: JSON.stringify({ plannedDuration, overrides, direction, continuitySnapshot }),
     valid: Number.isFinite(plannedDuration) && plannedDuration > 0,
   });
 
   const verified = usePromptReferences(project.id, node.id, project.revision);
-  const referenceFlags = verified.references[0] ? ` --sref ${verified.references[0]} --sw 100` : '';
-  const directionText = Object.entries({ ...verified.direction, ...direction }).filter(([, value]) => value).map(([key, value]) => `${key}: ${value}`).join(', ');
   const subject = planningSubject(project, node);
-  const richSynthesizedPrompt = `Cinematic video: ${subject}, ${lens} at ${aperture}, shutter ${shutter}, ${cameraMove.toLowerCase()}, ${elevation.toLowerCase()} perspective, ${lightingStyle.toLowerCase()} lighting, ${directionText}, motion: 3, duration: ${plannedDuration}s, aspect: ${aspectRatio}${referenceFlags}`;
+
+  const resolvedPlan = useMemo(() => {
+    const mergedDirection = { ...verified.direction, ...direction };
+    const cleanContinuity =
+      continuitySnapshot.screenDirection || continuitySnapshot.eyelineTarget || continuitySnapshot.notes
+        ? {
+            shotId: node.id,
+            screenDirection: continuitySnapshot.screenDirection ?? ('unspecified' as const),
+            practicalsOn: continuitySnapshot.practicalsOn ?? [],
+            characterStates: continuitySnapshot.characterStates ?? [],
+            checks: continuitySnapshot.checks ?? {
+              eyelineMatch: 'unreviewed' as const,
+              actionMatch: 'unreviewed' as const,
+              wardrobePropMatch: 'unreviewed' as const,
+              geographyMatch: 'unreviewed' as const,
+              audioPerspectiveMatch: 'unreviewed' as const,
+            },
+            ...continuitySnapshot,
+          }
+        : undefined;
+    const plan = resolveCreativePlan({
+      shotConcept: subject || 'Cinematic scene beat',
+      targetPlatform: platform,
+      aspectRatio: aspectRatio as any,
+      durationSec: plannedDuration,
+      fps: project.fps,
+      shotType: shotType as ShotType,
+      lensFocalLength: lens,
+      aperture,
+      shutterAngle: shutter,
+      cameraElevation: elevation,
+      cameraMovement: cameraMove,
+      lightingStyle,
+      hazeAtmosphere: hazeAtmosphere as HazeLevel,
+      grainIntensity: project.styleTokens?.grainIntensity ?? project.styleOverrides?.grainIntensity,
+      direction: mergedDirection,
+      styleTokens: project.styleTokens,
+      styleGuideMd: project.styleMarkdown,
+      projectIntent: project.projectIntent,
+      continuitySnapshot: cleanContinuity,
+      referenceImageUrls: verified.references,
+      creativeSkills: activeSkills,
+    });
+    const enrichment = enrichPromptWithCreativeSkills(plan.shotConcept, 'shot', activeSkills, {
+      fps: plan.fps.value,
+      aperture: plan.aperture.value,
+      aspectRatio: plan.aspectRatio.value,
+      cameraMovement: plan.cameraMovement.value,
+      hazeAtmosphere: plan.hazeAtmosphere.value,
+      allowRimLight: plan.allowRimLight,
+      grainIntensity: plan.grainIntensity.value,
+      styleGuideMd: project.styleMarkdown,
+      projectMode: project.projectIntent?.mode,
+    });
+    plan.overriddenDirectives = enrichment.overriddenDirectives;
+    const built = buildPlatformPromptsFromPlan(plan, enrichment.enrichedPrompt);
+    return {
+      plan,
+      platforms: built.allPlatformPrompts,
+      active: built.active,
+    };
+  }, [
+    project,
+    node.id,
+    platform,
+    aspectRatio,
+    plannedDuration,
+    shotType,
+    lens,
+    aperture,
+    shutter,
+    elevation,
+    cameraMove,
+    lightingStyle,
+    hazeAtmosphere,
+    direction,
+    continuitySnapshot,
+    subject,
+    verified,
+    activeSkills,
+  ]);
+
+  const activePlatformPrompt = resolvedPlan.platforms[platform] ?? resolvedPlan.active;
+  const richSynthesizedPrompt = enrichedOverride || activePlatformPrompt.fullString;
 
   const handleCopyPrompt = async () => {
     if (!subject) { toast.warning('Add a Shot description or connect narrative context first.'); return; }
     navigator.clipboard.writeText(richSynthesizedPrompt);
     setCopied(true);
-    toast.success('Prompt copied to clipboard!');
+    toast.success(`Prompt copied for ${platform.toUpperCase()}!`);
     setTimeout(() => setCopied(false), 2000);
   };
 
@@ -148,17 +281,28 @@ export function ShotFloatingHud({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          prompt: subject,
+          prompt: resolvedPlan.plan.shotConcept,
           stage: 'shot',
           activeSkillIds: activeSkills,
+          constraints: {
+            fps: resolvedPlan.plan.fps.value,
+            aperture: resolvedPlan.plan.aperture.value,
+            aspectRatio: resolvedPlan.plan.aspectRatio.value,
+            cameraMovement: resolvedPlan.plan.cameraMovement.value,
+            hazeAtmosphere: resolvedPlan.plan.hazeAtmosphere.value,
+            allowRimLight: resolvedPlan.plan.allowRimLight,
+            grainIntensity: resolvedPlan.plan.grainIntensity.value,
+            projectMode: resolvedPlan.plan.projectIntent?.mode,
+          },
         }),
       });
       const data = await res.json();
-      if (data.success && data.enrichedPrompt) {
-        const enrichedText = `Cinematic video: ${data.enrichedPrompt}, ${lens} at ${aperture}, shutter ${shutter}, ${cameraMove.toLowerCase()}, ${elevation.toLowerCase()}, ${lightingStyle.toLowerCase()}, motion: 3, duration: ${plannedDuration}s, aspect: ${aspectRatio}${referenceFlags}`;
-        navigator.clipboard.writeText(enrichedText);
+      if (data.success && data.enrichedPrompt !== undefined) {
+        const text = `${data.enrichedPrompt} — ${activePlatformPrompt.fullString}`;
+        setEnrichedOverride(text);
+        navigator.clipboard.writeText(activePlatformPrompt.fullString);
         setCopied(true);
-        toast.success('AI Enriched prompt generated & copied!');
+        toast.success('Prompt synthesized with current constraints & copied!');
         setTimeout(() => setCopied(false), 2000);
       } else {
         handleCopyPrompt();
@@ -430,6 +574,46 @@ export function ShotFloatingHud({
                 </select>
               </div>
             </div>
+            {/* Shot Framing, Atmosphere & Rim Light */}
+            <div className="grid grid-cols-2 gap-3 pt-1">
+              <div>
+                <label className="text-[10px] text-zinc-400 uppercase tracking-wider block mb-1">
+                  Shot Size / Framing
+                </label>
+                <select
+                  aria-label="Shot framing"
+                  value={shotType}
+                  onChange={(e) => handleUpdateOverride('shotType', e.target.value)}
+                  className="w-full px-2 py-1.5 bg-zinc-900 border border-zinc-800 rounded-lg text-xs font-mono text-zinc-100 focus:outline-none focus:border-indigo-400"
+                >
+                  <option value="extreme_wide">Extreme Wide (EWS)</option>
+                  <option value="wide">Wide Establishing</option>
+                  <option value="medium_wide">Medium Wide (Cowboy)</option>
+                  <option value="medium_shot">Medium Shot (MS)</option>
+                  <option value="close_up">Close-Up (CU)</option>
+                  <option value="extreme_close_up">Extreme Close-Up (ECU)</option>
+                  <option value="over_the_shoulder">Over-the-Shoulder (OTS)</option>
+                  <option value="pov">POV</option>
+                  <option value="insert">Insert / Detail</option>
+                </select>
+              </div>
+              <div>
+                <label className="text-[10px] text-zinc-400 uppercase tracking-wider block mb-1">
+                  Atmosphere / Haze
+                </label>
+                <select
+                  aria-label="Atmosphere haze"
+                  value={hazeAtmosphere}
+                  onChange={(e) => handleUpdateOverride('hazeAtmosphere', e.target.value)}
+                  className="w-full px-2 py-1.5 bg-zinc-900 border border-zinc-800 rounded-lg text-xs font-mono text-zinc-100 focus:outline-none focus:border-indigo-400"
+                >
+                  <option value="none">None (Clear crisp air)</option>
+                  <option value="subtle">Subtle daylight air</option>
+                  <option value="volumetric">Volumetric beam light</option>
+                  <option value="heavy">Heavy mist / fog</option>
+                </select>
+              </div>
+            </div>
           </>
         )}
 
@@ -440,8 +624,8 @@ export function ShotFloatingHud({
               <label className="text-[10px] text-zinc-400 uppercase tracking-wider block mb-1.5">
                 Target Render Platform
               </label>
-              <div className="grid grid-cols-4 gap-1 bg-zinc-900/80 p-1 rounded-xl border border-zinc-800">
-                {(['runway', 'kling', 'luma', 'comfyui'] as const).map((p) => {
+              <div className="grid grid-cols-5 gap-1 bg-zinc-900/80 p-1 rounded-xl border border-zinc-800">
+                {(['runway', 'kling', 'luma', 'comfyui', 'generic'] as const).map((p) => {
                   const isSelected = platform === p;
                   return (
                     <button
@@ -501,13 +685,32 @@ export function ShotFloatingHud({
             <div>
               <div className="flex items-center justify-between mb-1.5">
                 <label className="text-[10px] text-zinc-400 uppercase tracking-wider flex items-center gap-1">
-                  <Sparkles className="w-3 h-3 text-indigo-400" /> Synthesized Video Prompt
+                  <Sparkles className="w-3 h-3 text-indigo-400" /> Synthesized {platform.toUpperCase()} Prompt
                 </label>
-                <span className="text-[9px] text-zinc-500 font-mono">{verified.references.length ? 'Verified style reference' : 'No verified style reference'}</span>
+                <span className="text-[9px] text-zinc-500 font-mono">
+                  {verified.references.length ? 'Verified style reference' : 'No verified style reference'} ·{' '}
+                  {activePlatformPrompt.parameters?.providerDurationSec &&
+                  activePlatformPrompt.parameters.providerDurationSec !== resolvedPlan.plan.durationSec.value
+                    ? `req ${resolvedPlan.plan.durationSec.value}s → ${activePlatformPrompt.parameters.providerDurationSec}s provider`
+                    : `${resolvedPlan.plan.durationSec.value}s · ${resolvedPlan.plan.fps.value} fps`}
+                </span>
               </div>
               <div className="p-3 bg-zinc-950 rounded-xl border border-zinc-800 text-zinc-300 text-xs leading-relaxed font-mono select-text break-words">
                 {subject ? richSynthesizedPrompt : 'Add a Shot description or connect a Story / Script visual action before copying a production prompt.'}
               </div>
+              {activePlatformPrompt.notes && (
+                <div className="mt-1.5 text-[10px] font-mono text-zinc-400">
+                  {activePlatformPrompt.notes}
+                </div>
+              )}
+              {resolvedPlan.plan.overriddenDirectives.length > 0 && (
+                <div className="mt-1.5 p-2 rounded-lg bg-zinc-900/70 border border-zinc-800 text-[10px] font-mono text-amber-300 space-y-0.5">
+                  <div className="uppercase text-[9px] text-zinc-400">Plan Provenance & Guardrails</div>
+                  {resolvedPlan.plan.overriddenDirectives.slice(0, 3).map((c: string, idx: number) => (
+                    <div key={idx}>• {c}</div>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* Prompt Action Buttons */}
@@ -593,13 +796,53 @@ export function ShotFloatingHud({
                 Director Continuity Notes
               </label>
               <textarea
-                rows={3}
+                rows={2}
                 maxLength={2000}
                 placeholder="Key continuity details, eye-line match, speed ramp or focal rack notes..."
                 value={direction.notes ?? ''}
                 onChange={(e) => handleUpdateDirection('notes', e.target.value)}
                 className="w-full px-2 py-1.5 bg-zinc-900 border border-zinc-800 rounded-lg text-xs font-mono text-zinc-100 focus:outline-none focus:border-indigo-400 placeholder:text-zinc-600 resize-none"
               />
+            </div>
+
+            {/* Structured Shot Continuity Snapshot */}
+            <div className="grid grid-cols-2 gap-2 pt-1 border-t border-zinc-800/80">
+              <div>
+                <label className="text-[10px] text-zinc-400 uppercase tracking-wider block mb-1">
+                  Screen Direction
+                </label>
+                <select
+                  aria-label="Screen direction"
+                  value={continuitySnapshot.screenDirection || 'unspecified'}
+                  onChange={(e) =>
+                    setContinuitySnapshot((prev) => ({
+                      ...prev,
+                      screenDirection: (e.target.value || 'unspecified') as ShotContinuitySnapshot['screenDirection'],
+                    }))
+                  }
+                  className="w-full px-2 py-1.5 bg-zinc-900 border border-zinc-800 rounded-lg text-xs font-mono text-zinc-100 focus:outline-none focus:border-indigo-400"
+                >
+                  <option value="unspecified">Unspecified</option>
+                  <option value="left_to_right">Left to Right →</option>
+                  <option value="right_to_left">Right to Left ←</option>
+                  <option value="towards_camera">Into Camera</option>
+                  <option value="away_from_camera">Away from Camera</option>
+                  <option value="center_static">Static Blocking</option>
+                </select>
+              </div>
+              <div>
+                <label className="text-[10px] text-zinc-400 uppercase tracking-wider block mb-1">
+                  Eyeline Target
+                </label>
+                <input
+                  aria-label="Eyeline target"
+                  type="text"
+                  placeholder="e.g. camera-left"
+                  value={continuitySnapshot.eyelineTarget || ''}
+                  onChange={(e) => setContinuitySnapshot((prev) => ({ ...prev, eyelineTarget: e.target.value || undefined }))}
+                  className="w-full px-2 py-1.5 bg-zinc-900 border border-zinc-800 rounded-lg text-xs font-mono text-zinc-100 focus:outline-none focus:border-indigo-400 placeholder:text-zinc-600"
+                />
+              </div>
             </div>
           </>
         )}

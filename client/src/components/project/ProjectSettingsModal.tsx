@@ -3,9 +3,11 @@ import { useHudDraft } from '../canvas/graph/HudDraftContext';
 import { AIProvidersPanel } from '../settings/AIProvidersDialog';
 import { useDialog } from '../common/useDialog';
 import { apiFetch } from '../../services/api';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { FilmProject } from '../../types.js';
 import { StudioTheme } from '../ui-ux/ThemeCustomizer.js';
+import { SUPPORTED_PROJECT_FPS } from '../../../../server/src/domain/timebase';
+import { PROJECT_MODES, type ProjectMode } from '../../../../server/src/domain/screenplay';
 import { X, Sliders, Cpu, Type, Sparkles, ShieldAlert, Plus, Trash2 } from 'lucide-react';
 
 interface ProjectSettingsModalProps {
@@ -34,11 +36,23 @@ export const ProjectSettingsModal: React.FC<ProjectSettingsModalProps> = ({
   const [aspectRatio, setAspectRatio] = useState(project.aspectRatio || '9:16');
   const [targetDurationSec, setTargetDurationSec] = useState(project.targetDurationSec || 30);
   const [fps, setFps] = useState(project.fps || 30);
+  const [projectMode, setProjectMode] = useState<ProjectMode>(project.projectIntent?.mode || 'narrative_film');
+  const [genre, setGenre] = useState(project.projectIntent?.genre || '');
+  const [language, setLanguage] = useState(project.projectIntent?.language || 'en');
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
   // Taste DNA State
   const [styleMarkdown, setStyleMarkdown] = useState(project.styleMarkdown || '');
   const [basePresetId, setBasePresetId] = useState(project.basePresetId || 'liquid_glass');
+  const [availablePresets, setAvailablePresets] = useState<Array<{ id: string; name: string; description: string }>>([
+    { id: 'liquid_glass', name: 'Liquid Glass', description: 'Glossy modern tech, refractive translucency' },
+    { id: 'editorial_grain', name: 'Editorial Grain', description: 'Portra warmth, daylight, subtle halation' },
+    { id: 'analog_16mm', name: 'Analog 16mm', description: 'Tactile film grain, amber shadows' },
+    { id: 'hyper_clean', name: 'Hyper-Clean Tech', description: 'Grain-free high-contrast neutral studio' },
+    { id: 'cinema_noir', name: 'Cinema Noir', description: 'High-contrast shadow play, moody key' },
+    { id: 'naturalist_doc', name: 'Naturalist Doc', description: 'Unfiltered available light documentary' },
+  ]);
   const [accentColor, setAccentColor] = useState(
     project.styleOverrides?.palette?.accent || project.styleTokens?.palette?.accent || '#38BDF8'
   );
@@ -48,16 +62,36 @@ export const ProjectSettingsModal: React.FC<ProjectSettingsModalProps> = ({
   const [constraints, setConstraints] = useState<string[]>(project.additionalConstraints || []);
   const [newConstraint, setNewConstraint] = useState('');
 
+  useEffect(() => {
+    if (!isOpen) return;
+    apiFetch('/api/styles/presets')
+      .then((res) => res.json())
+      .then((list) => {
+        if (Array.isArray(list) && list.length > 0) {
+          setAvailablePresets(list.map((p: any) => ({ id: p.id, name: p.name, description: p.description || '' })));
+        }
+      })
+      .catch(() => {});
+  }, [isOpen]);
+
   const dialogRef = useDialog(isOpen, onClose);
 
-  const values = { name, aspectRatio, targetDurationSec: Number(targetDurationSec), fps: Number(fps), styleMarkdown,
+  const projectIntent = {
+    ...(project.projectIntent || {}),
+    mode: projectMode,
+    ...(genre.trim() ? { genre: genre.trim() } : {}),
+    language: language.trim() || 'en',
+    constraints: project.projectIntent?.constraints ?? [],
+  };
+  const values = { name, aspectRatio, targetDurationSec: Number(targetDurationSec), fps: Number(fps), projectIntent, styleMarkdown,
     basePresetId, accentColor, cutPacing, constraints };
   const signature = JSON.stringify(values);
   const [savedSignature, setSavedSignature] = useState(signature);
   const valid = Boolean(name.trim()) && Number.isFinite(Number(targetDurationSec)) && Number(targetDurationSec) > 0
-    && Number(targetDurationSec) <= 86400 && [24, 25, 29.97, 30, 60].includes(Number(fps));
+    && Number(targetDurationSec) <= 86400 && (SUPPORTED_PROJECT_FPS as readonly number[]).includes(Number(fps));
   const handleSaveGeneral = async () => {
     setIsSaving(true);
+    setSaveError(null);
     try {
       const updatedProject: FilmProject = {
         ...project,
@@ -65,6 +99,7 @@ export const ProjectSettingsModal: React.FC<ProjectSettingsModalProps> = ({
         aspectRatio: aspectRatio as any,
         targetDurationSec: Number(targetDurationSec),
         fps: Number(fps),
+        projectIntent,
         styleMarkdown,
         basePresetId,
         styleOverrides: {
@@ -84,6 +119,7 @@ export const ProjectSettingsModal: React.FC<ProjectSettingsModalProps> = ({
           aspectRatio,
           targetDurationSec: Number(targetDurationSec),
           fps: Number(fps),
+          projectIntent,
           styleMarkdown,
           basePresetId,
           styleOverrides: updatedProject.styleOverrides,
@@ -100,7 +136,7 @@ export const ProjectSettingsModal: React.FC<ProjectSettingsModalProps> = ({
         throw new Error(data.error || 'Settings could not be saved. Your edits are still here.');
       }
     } catch (err: any) {
-      console.error('Error saving project settings:', err);
+      setSaveError(err?.message || 'Settings could not be saved.');
       return false;
     } finally {
       setIsSaving(false);
@@ -205,12 +241,13 @@ export const ProjectSettingsModal: React.FC<ProjectSettingsModalProps> = ({
               {/* Aspect Ratio */}
               <div className="space-y-1.5">
                 <label className="text-xs font-bold text-text-muted uppercase font-mono">Aspect Ratio</label>
-                <div className="grid grid-cols-4 gap-2.5">
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
                   {[
-                    { id: '9:16', label: '9:16 Vertical', desc: 'Reels / Shorts / TikTok' },
+                    { id: '9:16', label: '9:16 Vertical', desc: 'Reels / Shorts' },
                     { id: '16:9', label: '16:9 Widescreen', desc: 'YouTube / Cinema' },
-                    { id: '1:1', label: '1:1 Square', desc: 'Feed & Social Ads' },
-                    { id: '2.39:1', label: '2.39:1 Anamorphic', desc: 'Theatrical Scope' },
+                    { id: '1:1', label: '1:1 Square', desc: 'Feed & Social' },
+                    { id: '4:3', label: '4:3 Academy', desc: 'Classic Film' },
+                    { id: '2.39:1', label: '2.39:1 Scope', desc: 'Anamorphic' },
                   ].map((ratio) => (
                     <button
                       key={ratio.id}
@@ -252,20 +289,77 @@ export const ProjectSettingsModal: React.FC<ProjectSettingsModalProps> = ({
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-text-muted uppercase font-mono">
+                  <label htmlFor="project-settings-fps" className="text-xs font-bold text-text-muted uppercase font-mono">
                     Timeline Framerate (FPS)
                   </label>
                   <select
+                    id="project-settings-fps"
                     value={fps}
                     onChange={(e) => setFps(Number(e.target.value))}
                     className="w-full px-3 py-2 bg-card border border-subtle rounded text-xs text-text-primary font-mono focus:outline-none focus:border-accent-primary transition"
                   >
-                    <option value={24}>24 FPS (Cinematic standard)</option>
+                    <option value={23.976}>23.976 FPS (24000/1001 Cinema NTSC)</option>
+                    <option value={24}>24 FPS (True 24 Cinema)</option>
+                    <option value={25}>25 FPS (PAL Broadcast)</option>
+                    <option value={29.97}>29.97 FPS (30000/1001 NTSC)</option>
                     <option value={30}>30 FPS (Digital & Web standard)</option>
-                    <option value={60}>60 FPS (Fluid High Frame Rate)</option>
+                    <option value={59.94}>59.94 FPS (60000/1001 NTSC)</option>
+                    <option value={60}>60 FPS (High Frame Rate)</option>
                   </select>
                 </div>
               </div>
+
+              {/* Project Intent & Format Neutrality */}
+              <div className="grid grid-cols-3 gap-3 pt-2 border-t border-subtle">
+                <div className="space-y-1.5">
+                  <label htmlFor="project-settings-mode" className="text-xs font-bold text-text-muted uppercase font-mono">
+                    Work Mode
+                  </label>
+                  <select
+                    id="project-settings-mode"
+                    value={projectMode}
+                    onChange={(e) => setProjectMode(e.target.value as ProjectMode)}
+                    className="w-full px-2.5 py-2 bg-card border border-subtle rounded text-xs text-text-primary font-mono focus:outline-none focus:border-accent-primary"
+                  >
+                    {PROJECT_MODES.map((m) => (
+                      <option key={m} value={m}>
+                        {m.replace(/_/g, ' ')}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-1.5">
+                  <label htmlFor="project-settings-genre" className="text-xs font-bold text-text-muted uppercase font-mono">
+                    Genre / Tone Guide
+                  </label>
+                  <input
+                    id="project-settings-genre"
+                    type="text"
+                    value={genre}
+                    onChange={(e) => setGenre(e.target.value)}
+                    placeholder="e.g. Drama, Noir, Documentary"
+                    className="w-full px-2.5 py-2 bg-card border border-subtle rounded text-xs text-text-primary focus:outline-none focus:border-accent-primary"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label htmlFor="project-settings-language" className="text-xs font-bold text-text-muted uppercase font-mono">
+                    Language
+                  </label>
+                  <input
+                    id="project-settings-language"
+                    type="text"
+                    value={language}
+                    onChange={(e) => setLanguage(e.target.value)}
+                    placeholder="en, hi, ja..."
+                    className="w-full px-2.5 py-2 bg-card border border-subtle rounded text-xs text-text-primary font-mono focus:outline-none focus:border-accent-primary"
+                  />
+                </div>
+              </div>
+              {saveError && (
+                <div role="alert" className="text-xs text-red-400 bg-red-950/30 border border-red-500/40 rounded px-3 py-2 font-mono">
+                  {saveError}
+                </div>
+              )}
             </div>
           )}
 
@@ -302,13 +396,8 @@ export const ProjectSettingsModal: React.FC<ProjectSettingsModalProps> = ({
                 <label className="text-xs font-bold text-text-muted uppercase font-mono">
                   Director Base Preset
                 </label>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {[
-                    { id: 'liquid_glass', label: 'Liquid Glass', desc: 'Glossy modern tech, refractive translucency' },
-                    { id: 'cinema_noir', label: 'Cinema Noir', desc: 'High-contrast shadow play, moody anamorphic' },
-                    { id: 'swiss_brutalist', label: 'Swiss Brutalism', desc: 'Monochrome grids, bold grotesque fonts' },
-                    { id: 'anime_cyberpunk', label: 'Cyberpunk Neon', desc: 'Vibrant chromatic glow & anime line art' },
-                  ].map((preset) => (
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {availablePresets.map((preset) => (
                     <button
                       key={preset.id}
                       type="button"
@@ -319,8 +408,8 @@ export const ProjectSettingsModal: React.FC<ProjectSettingsModalProps> = ({
                           : 'border-subtle bg-card/60 hover:bg-card'
                       }`}
                     >
-                      <div className="text-xs font-bold text-text-primary">{preset.label}</div>
-                      <div className="text-[10px] text-text-muted mt-1 leading-snug">{preset.desc}</div>
+                      <div className="text-xs font-bold font-mono text-text-primary">{preset.name}</div>
+                      <div className="text-[10px] text-text-muted mt-0.5 line-clamp-2">{preset.description}</div>
                     </button>
                   ))}
                 </div>
