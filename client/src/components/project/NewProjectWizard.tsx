@@ -23,7 +23,7 @@ import { getDefaultStartAppearance } from '../ui/page-background';
 import { getPageBackground } from '../ui/page-background';
 import { apiFetch } from '../../services/api';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { FolderOpen, Loader2 } from 'lucide-react';
+import { Check, FolderOpen, Loader2 } from 'lucide-react';
 import { cn } from '../ui/cn';
 import { AspectRatio, FilmProject, ModelEngine } from '../../types';
 import type { ProjectMode } from '../../../../server/src/domain/screenplay';
@@ -887,18 +887,93 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
                         {isAmbientGenerating ? (
                           <div
                             role="status"
-                            className="flex min-h-[360px] sm:min-h-[420px] flex-col items-center justify-center text-center w-full mx-auto px-4 space-y-4 animate-in fade-in duration-300"
+                            className="flex min-h-[360px] sm:min-h-[420px] flex-col items-center justify-center w-full mx-auto px-4 animate-in fade-in duration-300"
                           >
-                            <div className="flex size-14 items-center justify-center rounded-2xl bg-card border border-subtle shadow-md">
-                              <Loader2 className="size-7 motion-safe:animate-spin text-accent-primary" />
-                            </div>
-                            <div className="space-y-1.5 max-w-sm">
-                              <p className="text-base font-semibold text-text-primary">{waitingForEngine ? 'Checking the creative engine…' : 'Generating story directions…'}</p>
-                              <p className="text-xs text-text-muted leading-relaxed">
-                                Waiting for the selected language engine.
-                              </p>
-                              <p className="text-[11px] text-text-muted/60 pt-1">
-                                <span aria-hidden="true">{storyElapsed}s elapsed</span>
+                            <div className="w-full max-w-md rounded-2xl border border-subtle bg-card p-6 space-y-5 text-left shadow-sm">
+                              <div className="flex items-center gap-3.5">
+                                <div className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-subtle bg-surface">
+                                  <Loader2 className="size-5 motion-safe:animate-spin text-accent-primary" />
+                                </div>
+                                <div className="min-w-0 flex-1 space-y-0.5">
+                                  <p className="text-base font-semibold text-text-primary">
+                                    {waitingForEngine ? 'Checking the creative engine…' : 'Generating story directions…'}
+                                  </p>
+                                  <p className="text-xs text-text-muted leading-relaxed">
+                                    {waitingForEngine
+                                      ? 'Verifying connection to the language engine before drafting.'
+                                      : 'Writing distinct story directions from your brief.'}
+                                  </p>
+                                </div>
+                              </div>
+
+                              <ol className="space-y-2.5 border-t border-subtle pt-4 text-xs" aria-label="Story generation progress">
+                                {(
+                                  [
+                                    {
+                                      label: 'Creative brief captured',
+                                      detail: prompt.trim() ? 'Idea and references ready' : 'Using default concept brief',
+                                      state: 'done' as const,
+                                    },
+                                    {
+                                      label: waitingForEngine
+                                        ? 'Checking creative engine'
+                                        : verifiedModel === selectedModel
+                                          ? 'Creative engine connected'
+                                          : 'Language engine selected',
+                                      detail: waitingForEngine
+                                        ? 'Testing model availability'
+                                        : verifiedModel === selectedModel
+                                          ? 'Language engine ready'
+                                          : 'Resuming with selected engine',
+                                      state: waitingForEngine ? ('active' as const) : ('done' as const),
+                                    },
+                                    {
+                                      label: waitingForEngine ? 'Generate story directions' : 'Generating story directions',
+                                      detail: waitingForEngine ? 'Queued until engine check completes' : 'Drafting 3 story options',
+                                      state: waitingForEngine ? ('pending' as const) : ('active' as const),
+                                    },
+                                  ]
+                                ).map((step) => (
+                                  <li key={step.label} className="flex items-start gap-2.5">
+                                    <span
+                                      aria-hidden="true"
+                                      className={cn(
+                                        'mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border',
+                                        step.state === 'done'
+                                          ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-500'
+                                          : step.state === 'active'
+                                            ? 'border-accent-primary/40 bg-accent-primary/10 text-accent-primary'
+                                            : 'border-subtle bg-surface text-text-muted/50',
+                                      )}
+                                    >
+                                      {step.state === 'done' ? (
+                                        <Check className="size-2.5 stroke-[2.5]" />
+                                      ) : step.state === 'active' ? (
+                                        <Loader2 className="size-2.5 motion-safe:animate-spin" />
+                                      ) : (
+                                        <span className="size-1.5 rounded-full bg-current" />
+                                      )}
+                                    </span>
+                                    <div className="min-w-0 flex-1 flex items-baseline justify-between gap-2">
+                                      <span
+                                        className={cn(
+                                          'font-medium',
+                                          step.state === 'pending' ? 'text-text-muted' : 'text-text-primary',
+                                        )}
+                                      >
+                                        {step.label}
+                                      </span>
+                                      <span className="text-[11px] text-text-muted truncate">
+                                        {step.detail}
+                                      </span>
+                                    </div>
+                                  </li>
+                                ))}
+                              </ol>
+
+                              <p className="border-t border-subtle pt-3 text-[11px] text-text-muted flex items-center justify-between">
+                                <span>Elapsed</span>
+                                <span aria-hidden="true" className="font-mono tabular-nums">{storyElapsed}s</span>
                               </p>
                             </div>
                           </div>

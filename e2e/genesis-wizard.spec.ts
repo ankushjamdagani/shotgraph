@@ -191,12 +191,17 @@ test('waits for the background engine after Brief and allows retry', async ({pag
   });
   await page.goto('/projects/new');
   await page.getByRole('button',{name:'Generate story directions',exact:true}).click();
-  await expect(page.getByRole('status').filter({hasText:'Checking the creative engine'})).toBeVisible();
+  const status = page.getByRole('status').filter({hasText:'Checking the creative engine'});
+  await expect(status).toBeVisible();
+  await expect(status.getByText('Creative brief captured')).toBeVisible();
+  await expect(status.getByText('Checking creative engine')).toBeVisible();
+  await expect(status.getByText('Generate story directions')).toBeVisible();
   finishTest();
   await expect(page.getByRole('heading', {name: 'Find your story direction.'})).toBeVisible();
   await expect(page.locator('[data-sonner-toast][data-type=error]')).toContainText('Engine unavailable');
   retry = true;
   await page.getByRole('button',{name:'Retry story directions'}).click();
+  await expect(page.getByRole('status').filter({hasText:'Generating story directions'})).toContainText('Creative engine connected');
   await expect(page.getByRole('radiogroup',{name:'Story directions'})).toBeVisible();
   await expect(page.getByRole('button',{name:'Continue',exact:true})).toBeEnabled();
 });
