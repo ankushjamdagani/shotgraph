@@ -148,7 +148,7 @@ export async function prepareTimeline(project: FilmProject, nodeId: string, job:
     job.message = 'Timeline preview ready.';
     return value;
 }
-async function renderAudio(project: FilmProject, nodeId: string, doc: TimelineDocument, output: string, job: MotionJob, signal: AbortSignal) {
+async function renderAudio(project: FilmProject, nodeId: string, doc: TimelineDocument, output: string, job: MotionJob, signal: AbortSignal, container: 'mp4' | 'mov' = 'mp4') {
     const starts = clipStarts(doc), temporary: string[] = [], audioFiles = new Map<string, string | undefined>();
     const ids = [...new Set([...doc.sequence.flatMap(c => c.sourceId ? [c.sourceId] : []), ...doc.layers.filter(l => l.kind !== 'text').map(l => l.nodeId)])];
     try {
@@ -246,9 +246,12 @@ async function renderAudio(project: FilmProject, nodeId: string, doc: TimelineDo
         temporary.push(audio);
         await command('ffmpeg', args, project.projectRoot, signal, line => { job.message = line; });
         const measured = await MediaRunner.measureAudioLoudness(audio).catch(() => undefined);
-        const mux = output + '.mux.mp4';
+        const mux = `${output}.mux.${container}`;
         temporary.push(mux);
-        await command('ffmpeg', ['-v', 'error', '-y', '-i', output, '-i', audio, '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy', '-c:a', 'aac', '-t', String(totalSec), '-movflags', '+faststart', mux], project.projectRoot, signal, line => { job.message = line; });
+        const muxArgs = container === 'mov'
+            ? ['-v', 'error', '-y', '-i', output, '-i', audio, '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy', '-c:a', 'pcm_s16le', '-t', String(totalSec), mux]
+            : ['-v', 'error', '-y', '-i', output, '-i', audio, '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy', '-c:a', 'aac', '-t', String(totalSec), '-movflags', '+faststart', mux];
+        await command('ffmpeg', muxArgs, project.projectRoot, signal, line => { job.message = line; });
         await fs.rename(mux, output);
         return { targetLufs, duckDb: applyDucking ? duckDb : 0, measured };
     }
@@ -268,7 +271,11 @@ export async function renderTimeline(project: FilmProject, nodeId: string, job: 
     if(pending)throw new Error(project.nodes[pending.sourceId!].title+': generate or import video before exporting.');
     const signature = await contentIdentity(project, nodeId), ready = await prepareTimeline(project, nodeId, job, signal), folder = containedPath(project.projectRoot, 'assets/exports');
     await fs.mkdir(folder, { recursive: true });
-    const output = path.join(folder, randomUUID() + '.mp4');
+    const deliveryProfile = doc.deliveryProfile ?? 'h264_review';
+    const colorSpace = doc.colorSpace ?? 'rec709';
+    const isProResMaster = deliveryProfile === 'prores_422_hq';
+    const container: 'mp4' | 'mov' = isProResMaster ? 'mov' : 'mp4';
+    const output = path.join(folder, `${randomUUID()}.${container}`);
     const browser = await chromium.launch({ headless: true });
     const stop = () => { void browser.close(); };
     signal.addEventListener('abort', stop, { once: true });
@@ -279,7 +286,10 @@ export async function renderTimeline(project: FilmProject, nodeId: string, job: 
         // The prepared source catalog may be reused while timing changes. Capture always installs this exact saved document.
         await page.evaluate(document => window.dispatchEvent(new MessageEvent('message', { source: window.parent, data: { channel: 'shotgraph-timeline', type: 'document', document } })), doc);
         const rate = rationalFrameRate(doc.fps);
-        const ffmpeg = spawn('ffmpeg', ['-v', 'error', '-y', '-f', 'image2pipe', '-framerate', rate.ffmpegRate, '-i', 'pipe:0', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2', '-movflags', '+faststart', output], { signal, stdio: ['pipe', 'ignore', 'pipe'] });
+        const codecArgs = isProResMaster
+            ? ['-c:v', 'prores_ks', '-profile:v', '3', '-pix_fmt', 'yuv422p10le', '-vendor', 'apl0', '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2']
+            : ['-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2', '-movflags', '+faststart'];
+        const ffmpeg = spawn('ffmpeg', ['-v', 'error', '-y', '-f', 'image2pipe', '-framerate', rate.ffmpegRate, '-i', 'pipe:0', ...codecArgs, output], { signal, stdio: ['pipe', 'ignore', 'pipe'] });
         ffmpeg.stdin.on('error', () => { });
         let errors = '';
         ffmpeg.stderr.on('data', chunk => { errors = (errors + chunk).slice(-8000); });
@@ -303,18 +313,18 @@ export async function renderTimeline(project: FilmProject, nodeId: string, job: 
             ffmpeg.kill('SIGTERM');
             throw e;
         }
-        const audioSummary = await renderAudio(project, nodeId, doc, output, job, signal);
+        const audioSummary = await renderAudio(project, nodeId, doc, output, job, signal, container);
         signal.throwIfAborted();
         const fresh = await ProjectService.loadProject(project.projectRoot);
         if (await contentIdentity(fresh, nodeId) !== signature)
             throw new Error('Timeline or source changed during export. Previous output was preserved; export again.');
         const node = fresh.nodes[nodeId];
         const measured = await probeMedia(output), mediaUrl = path.relative(fresh.projectRoot, output).split(path.sep).join('/');
-        node.artifacts = { ...node.artifacts, mediaUrl, metadata: { ...node.artifacts.metadata, video: measured.video ? { ...measured.video, mediaUrl } : undefined, durationSec: measured.duration, renderContentIdentity: signature, renderInputIdentity: motionIdentity(fresh, node), output: { width: doc.width, height: doc.height, fps: doc.fps, rationalFps: rationalFrameRate(doc.fps).ffmpegRate }, ...(audioSummary ? { audioMastering: audioSummary } : {}) } };
+        node.artifacts = { ...node.artifacts, mediaUrl, metadata: { ...node.artifacts.metadata, video: measured.video ? { ...measured.video, mediaUrl } : undefined, durationSec: measured.duration, renderContentIdentity: signature, renderInputIdentity: motionIdentity(fresh, node), output: { width: doc.width, height: doc.height, fps: doc.fps, rationalFps: rationalFrameRate(doc.fps).ffmpegRate, deliveryProfile, colorSpace }, ...(audioSummary ? { audioMastering: audioSummary } : {}) } };
         node.isStale = false;
         delete node.staleReason;
-        await ProjectService.saveProject(fresh, undefined, { historyLabel: `Exported ${doc.kind === 'motion' ? 'Motion' : 'Video'} MP4` });
-        job.message = 'MP4 export ready.';
+        await ProjectService.saveProject(fresh, undefined, { historyLabel: `Exported ${doc.kind === 'motion' ? 'Motion' : 'Video'} ${isProResMaster ? 'ProRes MOV' : 'MP4'}` });
+        job.message = `${isProResMaster ? 'ProRes 422 HQ MOV' : 'MP4'} export ready.`;
     }
     catch (e) {
         await fs.rm(output, { force: true });

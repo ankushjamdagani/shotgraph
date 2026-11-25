@@ -3,6 +3,10 @@ import { rationalFrameRate } from './timebase.js';
 
 export const blendModeSchema = z.enum(['normal', 'screen', 'multiply', 'additive']);
 export type BlendMode = z.infer<typeof blendModeSchema>;
+export const deliveryProfileSchema = z.enum(['h264_review', 'prores_422_hq']);
+export type DeliveryProfile = z.infer<typeof deliveryProfileSchema>;
+export const timelineColorSpaceSchema = z.enum(['rec709', 'srgb', 'rec2020']);
+export type TimelineColorSpace = z.infer<typeof timelineColorSpaceSchema>;
 export const transitionSchema = z.object({ kind: z.enum(['dissolve', 'fade-black']), frames: z.number().int().positive() }).strict();
 export const timelineClipSchema = z.object({
     id: z.string().min(1), sourceId: z.string().min(1).optional(), shotId: z.string().min(1).optional(), sceneId: z.string().min(1).optional(),
@@ -19,6 +23,8 @@ export const timelineLayerSchema = z.object({
 }).strict();
 export const timelineSchema = z.object({
     version: z.literal(1), kind: z.enum(['video', 'motion']), fps: z.number().finite().min(1).max(120), width: z.number().int().min(16).max(4096), height: z.number().int().min(16).max(4096),
+    deliveryProfile: deliveryProfileSchema.optional(),
+    colorSpace: timelineColorSpaceSchema.optional(),
     sequence: z.array(timelineClipSchema).max(1000), lanes: z.array(timelineLaneSchema), layers: z.array(timelineLayerSchema),
 }).strict();
 export type TimelineDocument = z.infer<typeof timelineSchema>;

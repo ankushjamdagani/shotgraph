@@ -1968,7 +1968,13 @@ server.post('/api/projects/:id/nodes/:nodeId/media', { bodyLimit: 512 * 1024 * 1
 });
 
 server.post('/api/export/davinci', async (req, reply) => {
-  const { projectId, fps: requestedFps, revision, allowStale } = z.object({projectId:z.string().min(1), fps:z.number().optional(), revision:z.number().optional(), allowStale:z.boolean().optional()}).parse(req.body);
+  const { projectId, fps: requestedFps, revision, allowStale, bundleIntent: requestedBundleIntent } = z.object({
+    projectId: z.string().min(1),
+    fps: z.number().optional(),
+    revision: z.number().optional(),
+    allowStale: z.boolean().optional(),
+    bundleIntent: z.enum(['offline_edit', 'master_conform']).optional(),
+  }).parse(req.body);
   const { projectRoot, project } = await resolveProjectRoot(projectId);
   if (!project) return reply.code(404).send({success:false,error:'Project not found'});
   if (revision !== undefined && revision !== (project.revision || 0)) return reply.code(409).send({success:false,error:'Project changed. Reload before export.'});
@@ -2043,9 +2049,27 @@ server.post('/api/export/davinci', async (req, reply) => {
   const [width,height]=deliveryCut?[deliveryCut.width,deliveryCut.height]:dimensions[project.aspectRatio] || dimensions['16:9'];
   const result:any=await SkillRegistry.execute('skill-fcpxml-builder',{projectName:project.name,totalDurationSec:currentTime,fps,width,height,clips},{projectRoot});
   const rate = rationalFrameRate(fps);
+  const bundleIntent = requestedBundleIntent ?? 'offline_edit';
+  const deliveryProfile = deliveryCut?.deliveryProfile ?? 'h264_review';
+  const colorSpace = deliveryCut?.colorSpace ?? 'rec709';
+  const retainedOriginalsCount = sequence.filter(({ take }) => Boolean(take?.artifacts?.metadata?.sourceFile)).length;
   const deliveryIntent = {
+    bundleIntent,
+    deliveryProfile,
+    colorSpace,
     timebase: { fps: rate.fps, numerator: rate.numerator, denominator: rate.denominator, tcFormat: 'NDF' },
-    colorIntent: 'Rec.709 / sRGB 8-bit 4:2:0 for H.264 rendered MP4; source originals (when retained) are preserved in project raw_footage.',
+    colorIntent:
+      deliveryProfile === 'prores_422_hq'
+        ? `${colorSpace.toUpperCase()} 10-bit 4:2:2 ProRes 422 HQ master when rendered; browser preview remains sRGB 8-bit.`
+        : `${colorSpace.toUpperCase()} / sRGB 8-bit 4:2:0 for H.264 rendered MP4; source originals (when retained) are preserved in project raw_footage.`,
+    relinkSummary: {
+      placedVideoCount: sequence.length,
+      retainedOriginalsCount,
+      note:
+        retainedOriginalsCount > 0
+          ? `${retainedOriginalsCount} of ${sequence.length} placed clip(s) carry retained source-file metadata for conform.`
+          : 'All placed clips use generated/imported take files directly without separate camera raw reels.',
+    },
     audioIntent: {
       targetLufs: project.styleTokens?.audioRules?.targetLufs ?? -14,
       musicDuckingDb: project.styleTokens?.audioRules?.musicDuckingDb ?? 15,
@@ -2053,7 +2077,10 @@ server.post('/api/export/davinci', async (req, reply) => {
       channels: 2,
       measuredAudio: deliveryNode?.artifacts?.metadata?.audioMastering?.measured ?? null,
     },
-    offlineVsMaster: 'Bundle exports offline/editorial timeline handoff (FCPXML v1.10 NDF + EDL V1 + copied track media). Native Resolve conform & color management remain external.',
+    offlineVsMaster:
+      bundleIntent === 'master_conform'
+        ? 'Master conform handoff includes FCPXML v1.10 NDF, EDL V1, reel/timecode metadata, and retained source notes. Native Resolve color grading remains external.'
+        : 'Bundle exports offline/editorial timeline handoff (FCPXML v1.10 NDF + EDL V1 + copied track media). Native Resolve conform & color management remain external.',
     hasNonNormalBlendLayers: hasBlendLayers,
   };
   const bundleDir=path.join(projectRoot,'exports',`davinci_${Date.now()}_${nanoid(4)}`);

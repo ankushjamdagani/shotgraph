@@ -138,14 +138,15 @@ test('Script screenplay mode, Earshot cue disclaimer, Readiness checks, Timeline
     .toBe(true);
   await page.keyboard.press('Escape');
 
-  // 3. DaVinci export supports 23.976 FPS selection
+  // 3. DaVinci export supports 23.976 FPS and Master Conform handoff selection
   await page.getByRole('button', { name: 'DaVinci handoff', exact: true }).click();
   const exportDialog = page.getByRole('dialog', { name: 'Export project' });
   await expect(exportDialog.getByRole('button', { name: '23.976 fps' })).toBeVisible();
   await exportDialog.getByRole('button', { name: '23.976 fps' }).click();
+  await exportDialog.getByRole('button', { name: /Master Conform/i }).click();
   await exportDialog.getByRole('button', { name: 'Close export', exact: true }).first().click();
 
-  // 4. Overlay blend mode saves cleanly into active timeline layer
+  // 4. Overlay blend mode & ProRes 422 HQ deliveryProfile save cleanly into active timeline
   const videoId = project.activeWorkingCutId;
   const current = await (await request.get(base)).json();
   const doc = current.timelines[videoId];
@@ -164,6 +165,8 @@ test('Script screenplay mode, Earshot cue disclaimer, Readiness checks, Timeline
       ],
       document: {
         ...doc,
+        deliveryProfile: 'prores_422_hq',
+        colorSpace: 'rec709',
         lanes: [
           ...(doc.lanes || []),
           { id: 'Text', name: 'Text', kind: 'text', muted: false, volume: 1 },
@@ -185,6 +188,8 @@ test('Script screenplay mode, Earshot cue disclaimer, Readiness checks, Timeline
   });
   expect(overlayLayerRes.ok(), await overlayLayerRes.text()).toBeTruthy();
   const savedProject = (await overlayLayerRes.json()).project;
+  expect(savedProject.timelines[videoId].deliveryProfile).toBe('prores_422_hq');
+  expect(savedProject.timelines[videoId].colorSpace).toBe('rec709');
   expect(savedProject.timelines[videoId].layers.find((l: any) => l.id === 'blend_test_layer')?.blendMode).toBe(
     'additive',
   );

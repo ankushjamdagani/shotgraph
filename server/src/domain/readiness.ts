@@ -202,7 +202,7 @@ export function evaluateProjectReadiness(project: FilmProject): ProjectReadiness
     limits: {
       maxTimelinePlacements: 1000,
       maxMotionDurationSec: 3600,
-      scope: 'Local single-user studio; H.264 8-bit 4:2:0 MP4 & FCPXML v1.10 NDF handoff.',
+      scope: 'Local single-user studio; H.264 8-bit MP4 / ProRes 422 HQ 10-bit MOV & FCPXML v1.10 NDF handoff.',
     },
   };
 }

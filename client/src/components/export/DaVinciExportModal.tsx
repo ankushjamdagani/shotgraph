@@ -26,6 +26,7 @@ export const DaVinciExportModal: React.FC<DaVinciExportModalProps> = ({
 }) => {
   const editor = useProjectEditor();
   const [fps, setFps] = useState<number>(projectFps);
+  const [bundleIntent, setBundleIntent] = useState<'offline_edit' | 'master_conform'>('offline_edit');
   const [allowStale, setAllowStale] = useState(false);
   const [error, setError] = useState('');
   const [isExporting, setIsExporting] = useState(false);
@@ -53,7 +54,7 @@ export const DaVinciExportModal: React.FC<DaVinciExportModalProps> = ({
       const res = await apiFetch('/api/export/davinci', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fps, projectId, revision: projectRevision(projectId) || revision, allowStale }),
+        body: JSON.stringify({ fps, bundleIntent, projectId, revision: projectRevision(projectId) || revision, allowStale }),
       });
       const data = await res.json();
       if (!res.ok || !data.success) throw new Error(data.error || 'Export failed');
@@ -118,6 +119,33 @@ export const DaVinciExportModal: React.FC<DaVinciExportModalProps> = ({
             </div>
           </div>
 
+          <div>
+            <label className="block text-xs font-semibold text-text-primary mb-1.5">
+              Handoff Intent
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              {(
+                [
+                  { id: 'offline_edit', label: 'Offline Edit (FCPXML + EDL)' },
+                  { id: 'master_conform', label: 'Master Conform (+ Relink Manifest)' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setBundleIntent(opt.id)}
+                  className={`py-1.5 px-2 rounded-lg text-xs font-bold border transition ${
+                    bundleIntent === opt.id
+                      ? 'bg-accent-primary text-app border-accent-primary'
+                      : 'bg-card text-text-muted border-subtle hover:border-text-muted/40 hover:text-text-primary'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
           <div className="p-3 rounded bg-card text-sm text-text-muted">
             Creates FCPXML and EDL timelines. Exports the active video takes, attached overlays and dialogue into a portable media bundle.
             Missing footage blocks export. Subtitles are included only when transcript text is available.
@@ -135,6 +163,14 @@ export const DaVinciExportModal: React.FC<DaVinciExportModalProps> = ({
               <div className="text-[11px] text-emerald-200 pt-1">
                 {exportResult.instructions}
               </div>
+              {exportResult.deliveryIntent && (
+                <div className="text-[10.5px] text-emerald-200/80 pt-1 space-y-0.5 border-t border-emerald-700/40">
+                  <div>{exportResult.deliveryIntent.colorIntent}</div>
+                  {exportResult.deliveryIntent.relinkSummary?.note && (
+                    <div>{exportResult.deliveryIntent.relinkSummary.note}</div>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </div>
