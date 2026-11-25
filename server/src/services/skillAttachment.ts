@@ -37,6 +37,15 @@ export async function attachSkillResult(original: FilmProject, targetId: string,
       return { status: 'conflict' as const, message: 'Generation finished, but its inputs or destination changed. Your edits were preserved. Review the result and regenerate before applying it.' };
     }
     const node = latest.nodes[targetId];
+    if (result.idea && node.stage === 'ideation') {
+      node.artifacts.logLine = result.idea.logLine;
+      node.artifacts.protagonist = result.idea.protagonist;
+      node.artifacts.opposition = result.idea.opposition;
+      node.artifacts.stakes = result.idea.stakes;
+      node.artifacts.dramaticQuestion = result.idea.dramaticQuestion;
+      node.artifacts.endingFeel = result.idea.endingFeel;
+      node.artifacts.scale = result.idea.scale;
+    }
     if (typeof result.synopsis === 'string' && node.stage === 'story') node.artifacts.textContent = result.synopsis;
     if (result.schemaVersion === 1 && Array.isArray(result.scenes)) {
       const screenplay = result as ScreenplayDocument;

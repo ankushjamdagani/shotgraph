@@ -1118,11 +1118,43 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
 
     // 8. General Text Previews for Ideation / Story / Taste / VFX / Assembly
     if (node.stage === "ideation") {
+      const logLine = node.artifacts?.logLine || node.artifacts?.textContent;
+      const dramaticQuestion = node.artifacts?.dramaticQuestion;
+      const scaleLabel =
+        node.artifacts?.scale === "contained"
+          ? "Contained"
+          : node.artifacts?.scale === "multi_location"
+            ? "Multi-location"
+            : node.artifacts?.scale === "expansive"
+              ? "Expansive"
+              : undefined;
+      const endingFeel = node.artifacts?.endingFeel;
       return (
-        <ScrollableNodeText
-          text={node.artifacts?.textContent || node.prompt}
-          placeholder="Enter core idea or premise..."
-        />
+        <div className="space-y-2">
+          <ScrollableNodeText
+            text={logLine || node.prompt}
+            placeholder="Enter core idea or premise..."
+          />
+          {dramaticQuestion && (
+            <p className="text-[11px] leading-snug text-text-muted border-l-2 border-subtle pl-2 line-clamp-2">
+              {dramaticQuestion}
+            </p>
+          )}
+          {(scaleLabel || endingFeel) && (
+            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+              {scaleLabel && (
+                <span className="rounded border border-subtle bg-surface px-1.5 py-0.5 font-mono text-[9.5px] uppercase text-text-muted">
+                  {scaleLabel}
+                </span>
+              )}
+              {endingFeel && (
+                <span className="rounded border border-subtle bg-surface px-1.5 py-0.5 font-mono text-[9.5px] uppercase text-text-muted">
+                  {endingFeel}
+                </span>
+              )}
+            </div>
+          )}
+        </div>
       );
     }
 

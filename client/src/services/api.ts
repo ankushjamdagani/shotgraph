@@ -91,3 +91,67 @@ export async function apiFetch(input: string, init: ApiRequestInit = {}): Promis
 export async function apiJson<T = any>(url: string, init?: ApiRequestInit): Promise<T> {
     return (await apiFetch(url, init)).json();
 }
+
+export interface SseStatusEvent {
+    phase: 'starting' | 'generating' | 'parsing';
+    message: string;
+}
+
+export async function postSse<T = any>(
+    url: string,
+    body: unknown,
+    options: {
+        signal?: AbortSignal;
+        onStatus?: (status: SseStatusEvent) => void;
+        onChunk?: (text: string) => void;
+    } = {},
+): Promise<T> {
+    const response = await apiFetch(url, {
+        errorToast: false,
+        method: 'POST',
+        signal: options.signal,
+        headers: {
+            'Content-Type': 'application/json',
+            Accept: 'text/event-stream',
+        },
+        body: JSON.stringify(body),
+    });
+
+    const contentType = response.headers.get('content-type') || '';
+    if (!contentType.includes('text/event-stream') || !response.body) {
+        return response.json();
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let donePayload: T | undefined;
+
+    const handleFrame = (rawFrame: string) => {
+        if (!rawFrame.trim()) return;
+        let eventName = 'message';
+        const dataLines: string[] = [];
+        for (const line of rawFrame.split(/\r?\n/)) {
+            if (line.startsWith('event:')) eventName = line.slice(6).trim();
+            else if (line.startsWith('data:')) dataLines.push(line.slice(5).trimStart());
+        }
+        if (!dataLines.length) return;
+        const parsed = JSON.parse(dataLines.join('\n'));
+        if (eventName === 'status') options.onStatus?.(parsed);
+        else if (eventName === 'chunk' && typeof parsed?.text === 'string') options.onChunk?.(parsed.text);
+        else if (eventName === 'error') throw new ApiError(parsed?.error || 'Request failed.', 502, parsed?.diagnostics);
+        else if (eventName === 'done') donePayload = parsed as T;
+    };
+
+    while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const parts = buffer.split(/\r?\n\r?\n/);
+        buffer = parts.pop() ?? '';
+        for (const part of parts) handleFrame(part);
+    }
+    if (buffer.trim()) handleFrame(buffer);
+    if (donePayload === undefined) throw new Error('Stream ended before a final response arrived.');
+    return donePayload;
+}

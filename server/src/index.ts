@@ -1,5 +1,6 @@
 import { SUPPORTED_PROJECT_FPS, rationalFrameRate } from './domain/timebase.js';
 import { projectIntentSchema } from './domain/screenplay.js';
+import { ideaFieldsSchema } from './domain/idea.js';
 import { continuityLedgerSchema, shotContinuitySnapshotSchema } from './domain/continuity.js';
 import { evaluateProjectReadiness } from './domain/readiness.js';
 import { SHOT_TYPES, HAZE_LEVELS } from './domain/creativePlan.js';
@@ -289,6 +290,7 @@ server.post('/api/projects/create', async (req, reply) => {
     basePresetId,
     projectIntent,
     ideaPrompt,
+    ideaArtifacts,
     emptyDAG = true,
     genesisConfig,
   } = z.object({
@@ -301,6 +303,7 @@ server.post('/api/projects/create', async (req, reply) => {
     basePresetId:z.string().optional(),
     projectIntent:projectIntentSchema.optional(),
     ideaPrompt:z.string().optional(),
+    ideaArtifacts:ideaFieldsSchema.optional(),
     emptyDAG:z.boolean().optional(),
     genesisConfig:z.object({moodOptions:z.array(z.object({title:z.string().max(500),description:z.string().max(4000)})).max(40).optional(),lookOptions:z.array(z.object({title:z.string().max(500),description:z.string().max(4000)})).max(40).optional(),modelEngine:z.enum(['antigravity-cli','codex-cli','claude-cli','ollama','external','hyperframes']).optional(),mood:z.string().optional(),customMood:z.string().optional(),directorDirective:z.string().optional(),referenceUrls:z.array(z.string()).optional(),customSpecs:z.string().optional(),branches:z.array(z.object({id:z.number(),title:z.string(),aesthetic:z.string(),customLook:z.string().optional(),summary:z.string().optional(),story:z.string().optional(),beats:z.array(z.object({label:z.string(),text:z.string()})).optional()})).optional()}).optional(),
   }).strict().parse(req.body);
@@ -325,6 +328,7 @@ server.post('/api/projects/create', async (req, reply) => {
       basePresetId: basePresetId || 'liquid_glass',
       projectIntent,
       ideaPrompt,
+      ideaArtifacts,
       emptyDAG: Boolean(emptyDAG),
       genesisConfig,
       initGit: true,
@@ -459,6 +463,111 @@ Return valid JSON with the exact structure:
   }
 });
 
+function wantsSse(req: { headers: Record<string, unknown> }): boolean {
+  const accept = req.headers.accept;
+  return typeof accept === 'string' && accept.includes('text/event-stream');
+}
+
+function openSseStream(req: any, reply: any) {
+  reply.hijack();
+  const origin = req.headers.origin;
+  const headers: Record<string, string> = {
+    'Content-Type': 'text/event-stream; charset=utf-8',
+    'Cache-Control': 'no-cache, no-transform',
+    Connection: 'keep-alive',
+    'X-Accel-Buffering': 'no',
+  };
+  if (typeof origin === 'string' && origin) {
+    headers['Access-Control-Allow-Origin'] = origin;
+    headers['Vary'] = 'Origin';
+  }
+  reply.raw.writeHead(200, headers);
+  reply.raw.flushHeaders?.();
+  let closed = false;
+  req.raw.on('close', () => {
+    closed = true;
+  });
+  return {
+    get closed() {
+      return closed || reply.raw.writableEnded;
+    },
+    send(event: string, data: unknown) {
+      if (closed || reply.raw.writableEnded) return;
+      reply.raw.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    },
+    close() {
+      if (!reply.raw.writableEnded) reply.raw.end();
+    },
+  };
+}
+
+server.post('/api/ai/sharpen-idea', async (req, reply) => {
+  const { draftId, modelEngine, modelName, ...input } = z.object({
+    mode: z.enum(['questions', 'synthesize']),
+    rawIdea: z.string().trim().min(1),
+    targetDurationSec: z.number().positive().optional(),
+    existingIdea: ideaFieldsSchema.optional(),
+    answers: z.array(z.object({ question: z.string(), topic: z.string().optional(), answer: z.string().trim().min(1) })).optional(),
+    modelEngine: languageEngine,
+    modelName: z.string().optional(),
+    draftId: draftScope,
+  }).parse(req.body);
+
+  const startedAt = Date.now(), requestId = nanoid(12);
+  const sse = wantsSse(req) ? openSseStream(req, reply) : null;
+  const controller = new AbortController();
+  if (sse) req.raw.on('close', () => controller.abort());
+
+  try {
+    sse?.send('status', { phase: 'starting', message: `Starting ${modelEngine}…` });
+    let sawChunk = false;
+    const result = await generationCache.run(draftId, 'idea-sharpen-v1', [modelEngine, modelName, input], async () => {
+      return await SkillRegistry.execute('skill-idea-sharpen', input, {
+        signal: sse ? controller.signal : undefined,
+        timeoutMs: generationBudget('story', modelEngine),
+        projectRoot: process.cwd(),
+        modelEngine,
+        modelName,
+        styleGuideMd: '',
+        styleTokensJson: {},
+        onStdoutChunk: (chunk) => {
+          if (!sse) return;
+          if (!sawChunk) {
+            sawChunk = true;
+            sse.send('status', { phase: 'generating', message: 'Receiving response…' });
+          }
+          sse.send('chunk', { text: chunk });
+        },
+        onThinking: (thought) => {
+          if (!sse) return;
+          if (!sawChunk) {
+            sawChunk = true;
+            sse.send('status', { phase: 'generating', message: 'Receiving response…' });
+          }
+          sse.send('chunk', { text: thought });
+        },
+      });
+    });
+    sse?.send('status', { phase: 'parsing', message: 'Formatting result…' });
+    const payload = { success: true, result: result.value, cached: result.cached, shared: result.shared };
+    if (sse) {
+      sse.send('done', payload);
+      sse.close();
+      return;
+    }
+    return payload;
+  } catch (error: any) {
+    const diagnostics = { ...generationFailure(error, modelEngine, Date.now() - startedAt), requestId };
+    console.warn('Idea sharpen failed', diagnostics);
+    if (sse) {
+      sse.send('error', { success: false, error: diagnostics.message, diagnostics });
+      sse.close();
+      return;
+    }
+    return reply.code(502).send({ success: false, error: diagnostics.message, diagnostics });
+  }
+});
+
 server.post('/api/ai/story-directions', async (req, reply) => {
   const { draftId, ...input } = z.object({
     prompt: z.string().trim().min(1),
@@ -467,6 +576,7 @@ server.post('/api/ai/story-directions', async (req, reply) => {
     draftId: draftScope,
     mood: z.string().optional(),
     directive: z.string().optional(),
+    idea: ideaFieldsSchema.optional(),
   }).parse(req.body);
 
   const prompt = `Suggest three distinct story concepts for this brief: ${JSON.stringify(input)}.
@@ -476,9 +586,34 @@ Return JSON with the exact structure:
 {"directions":[{"title":"short evocative title","summary":"one sentence premise under 120 characters","story":"one short paragraph describing the story concept","subject":"central subject","tension":"main tension","payoff":"emotional promise","pitch":"two sentence pitch","distinction":"what makes it different"}]}`;
 
   const startedAt = Date.now(), requestId = nanoid(12);
+  const sse = wantsSse(req) ? openSseStream(req, reply) : null;
+  const controller = new AbortController();
+  if (sse) req.raw.on('close', () => controller.abort());
+
   try {
+    sse?.send('status', { phase: 'starting', message: `Starting ${input.modelEngine}…` });
+    let sawChunk = false;
     const result = await generationCache.run(draftId, 'story-v1', [input.modelEngine, prompt], async () => {
-      const raw = await runModelJson<unknown>(prompt, input.modelEngine, { timeoutMs: generationBudget('story', input.modelEngine) });
+      const raw = await runModelJson<unknown>(prompt, input.modelEngine, {
+        signal: sse ? controller.signal : undefined,
+        timeoutMs: generationBudget('story', input.modelEngine),
+        onStdoutChunk: (chunk) => {
+          if (!sse) return;
+          if (!sawChunk) {
+            sawChunk = true;
+            sse.send('status', { phase: 'generating', message: 'Receiving story directions…' });
+          }
+          sse.send('chunk', { text: chunk });
+        },
+        onThinking: (thought) => {
+          if (!sse) return;
+          if (!sawChunk) {
+            sawChunk = true;
+            sse.send('status', { phase: 'generating', message: 'Receiving story directions…' });
+          }
+          sse.send('chunk', { text: thought });
+        },
+      });
       const parsed = z.object({
         directions: z.array(z.object({
           title: z.string().min(1),
@@ -501,10 +636,22 @@ Return JSON with the exact structure:
       }));
 
     });
-    return { success: true, directions: result.value, cached: result.cached, shared: result.shared };
+    sse?.send('status', { phase: 'parsing', message: 'Formatting story directions…' });
+    const payload = { success: true, directions: result.value, cached: result.cached, shared: result.shared };
+    if (sse) {
+      sse.send('done', payload);
+      sse.close();
+      return;
+    }
+    return payload;
   } catch (error: any) {
     const diagnostics = { ...generationFailure(error, input.modelEngine, Date.now() - startedAt), requestId };
     console.warn('Story generation failed', diagnostics);
+    if (sse) {
+      sse.send('error', { success: false, error: diagnostics.message, diagnostics });
+      sse.close();
+      return;
+    }
     return reply.code(502).send({ success: false, error: diagnostics.message, diagnostics });
   }
 });
@@ -1237,7 +1384,7 @@ server.post('/api/projects/:id/nodes/:nodeId/motion/:action', async (req, reply)
     const shot = project.nodes[node.shotId!], scene = project.scenes.find(item => item.id === shot.sceneId);
     const planning = { shot: { title: shot.title, prompt: shot.prompt, plannedDurationSec: shot.plannedDurationSec, shotContextOverrides: shot.shotContextOverrides, direction: effectiveDirection(project, shot), assets: (shot.boundAssetIds ?? []).map(id => ({ title: project.nodes[id]?.title, description: project.nodes[id]?.prompt })) }, scene: scene && { name: scene.name, targetDurationSec: scene.targetDurationSec }, storyboards: Object.values(project.nodes).filter(item => item.stage === 'storyboard' && item.sceneId === shot.sceneId).map(item => ({ title: item.title, prompt: item.prompt, panels: item.storyboardPanels })), ancestors: [] as unknown[], direction: effectiveDirection(project, shot), output: node.artifacts.metadata?.motion };
     let ancestor = project.nodes[shot.parentId ?? ''];
-    while (ancestor) { planning.ancestors.push({ stage: ancestor.stage, title: ancestor.title, prompt: ancestor.prompt, text: ancestor.artifacts.textContent, ...(ancestor.stage === 'script' ? { spokenDialogue: ancestor.prompt, visualAction: ancestor.artifacts.textContent } : {}), storyboardPanels: ancestor.storyboardPanels, direction: ancestor.direction }); ancestor = project.nodes[ancestor.parentId ?? '']; }
+    while (ancestor) { planning.ancestors.push({ stage: ancestor.stage, title: ancestor.title, prompt: ancestor.prompt, text: ancestor.artifacts.logLine || ancestor.artifacts.textContent, ...(ancestor.stage === 'ideation' ? { logLine: ancestor.artifacts.logLine, protagonist: ancestor.artifacts.protagonist, opposition: ancestor.artifacts.opposition, stakes: ancestor.artifacts.stakes, dramaticQuestion: ancestor.artifacts.dramaticQuestion, endingFeel: ancestor.artifacts.endingFeel, scale: ancestor.artifacts.scale } : {}), ...(ancestor.stage === 'script' ? { spokenDialogue: ancestor.prompt, visualAction: ancestor.artifacts.textContent } : {}), storyboardPanels: ancestor.storyboardPanels, direction: ancestor.direction }); ancestor = project.nodes[ancestor.parentId ?? '']; }
     job.provider = node.modelEngine; job.timeoutMs = generationBudget('motion', node.modelEngine);
     job.message = 'Generating a complete composition from the Shot plan…';
     const generated = await generationCache.run(project.id, 'motion-source-v4', [node.modelEngine, node.modelName, node.prompt, planning], async () => { const candidate = z.object({ composition: motionCompositionSchema, files: z.record(z.string()) }).strict().parse(await runModelJson(
@@ -1585,7 +1732,7 @@ server.post('/api/skills/execute', async (req, reply) => {
   );
 
   try {
-    const cacheable = ['skill-story-arc', 'skill-beat-scriptwriter', 'skill-hook-generator'].includes(skillId);
+    const cacheable = ['skill-story-arc', 'skill-beat-scriptwriter', 'skill-idea-sharpen'].includes(skillId);
     const execution = () => SkillRegistry.execute(skillId, input, {
       signal: cacheable && !request.fresh ? undefined : controller.signal,
       timeoutMs,
@@ -1657,7 +1804,7 @@ server.post('/api/skills/execute', async (req, reply) => {
 
     // The Hook HUD supports reviewing unattached results. Older callers must still
     // receive a conflict so they cannot apply stale generated fields locally.
-    if (attachment?.status === 'conflict' && skillId !== 'skill-hook-generator') {
+    if (attachment?.status === 'conflict' && skillId !== 'skill-idea-sharpen') {
       return reply.code(409).send({ success: false, error: attachment.message, result, cached: generated.cached, attachment });
     }
     return {

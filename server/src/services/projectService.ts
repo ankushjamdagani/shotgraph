@@ -128,6 +128,13 @@ export interface VersionNode {
   voiceTake?: import('../domain/voice.js').VoiceTake;
   artifacts: {
     textContent?: string;
+    logLine?: string;
+    protagonist?: import('../domain/idea.js').IdeaProtagonist;
+    opposition?: string;
+    stakes?: string;
+    dramaticQuestion?: string;
+    endingFeel?: string;
+    scale?: import('../domain/idea.js').IdeaScale;
     mediaUrl?: string; // e.g. MP4, PNG, WAV
     audioUrl?: string; // Voice stem or sound design WAV/MP3
     alphaOverlayUrl?: string; // ProRes 4444 MOV with alpha
@@ -254,6 +261,7 @@ export interface ProjectInitOptions {
   projectIntent?: ProjectIntent;
   initGit?: boolean;
   ideaPrompt?: string;
+  ideaArtifacts?: import('../domain/idea.js').IdeaFields;
   emptyDAG?: boolean;
   genesisConfig?: GenesisProjectConfig;
 }
@@ -364,7 +372,8 @@ export class ProjectService {
         prompt: ideaPrompt,
         position: { x: 120, y: 120 },
         artifacts: {
-          textContent: `Core Premise: ${ideaPrompt}`,
+          logLine: options?.ideaArtifacts?.logLine || ideaPrompt,
+          ...(options?.ideaArtifacts ?? {}),
           metadata: { genesisConfig: options?.genesisConfig },
         },
         metadata: {
@@ -382,7 +391,7 @@ export class ProjectService {
       initialNodes.node_idea_01 = {
         id: 'node_idea_01', parentId: null, stage: 'ideation', title: name,
         versionLabel: 'v1.0', modelEngine: engine, prompt: brief,
-        position: { x: 120, y: 120 }, artifacts: { textContent: brief }, metadata,
+        position: { x: 120, y: 120 }, artifacts: { logLine: options?.ideaArtifacts?.logLine || brief, ...(options?.ideaArtifacts ?? {}) }, metadata,
       };
       genConfig.branches!.forEach((branch, index) => {
         const id = 'node_story_' + String(index + 1).padStart(2, '0');

@@ -16,7 +16,7 @@ describe('Atomic Skill Swarm Suite', () => {
     expect(list.length).toBeGreaterThanOrEqual(5);
     expect(SkillRegistry.get('skill-taste-analyzer')).toBeDefined();
     expect(SkillRegistry.get('skill-taste-mixer')).toBeDefined();
-    expect(SkillRegistry.get('skill-hook-generator')).toBeDefined();
+    expect(SkillRegistry.get('skill-idea-sharpen')).toBeDefined();
     expect(SkillRegistry.get('skill-beat-scriptwriter')).toBeDefined();
     expect(SkillRegistry.get('skill-prompt-synthesizer')).toBeDefined();
     expect(SkillRegistry.get('skill-asset-generator')).toBeDefined();

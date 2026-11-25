@@ -1,7 +1,7 @@
 import { SkillRegistry } from './core/registry.js';
 import { skillTasteAnalyzer } from './taste/skillTasteAnalyzer.js';
 import { skillTasteMixer } from './taste/skillTasteMixer.js';
-import { skillHookGenerator } from './ideation/skillHookGenerator.js';
+import { skillIdeaSharpen } from './ideation/skillIdeaSharpen.js';
 import { skillBeatScriptwriter } from './script/skillBeatScriptwriter.js';
 import { skillScreenplayWriter } from './script/skillScreenplayWriter.js';
 import { skillStoryArc } from './story/skillStoryArc.js';
@@ -12,7 +12,7 @@ import { skillFCPXMLBuilder } from './export/skillFCPXMLBuilder.js';
 export function initializeSkills() {
   SkillRegistry.register(skillTasteAnalyzer);
   SkillRegistry.register(skillTasteMixer);
-  SkillRegistry.register(skillHookGenerator);
+  SkillRegistry.register(skillIdeaSharpen);
   SkillRegistry.register(skillBeatScriptwriter);
   SkillRegistry.register(skillScreenplayWriter);
   SkillRegistry.register(skillStoryArc);
@@ -25,7 +25,7 @@ export { SkillRegistry };
 export * from './core/types.js';
 export * from './taste/skillTasteAnalyzer.js';
 export * from './taste/skillTasteMixer.js';
-export * from './ideation/skillHookGenerator.js';
+export * from './ideation/skillIdeaSharpen.js';
 export * from './script/skillBeatScriptwriter.js';
 export * from './script/skillScreenplayWriter.js';
 export * from './prompt/skillPromptSynthesizer.js';

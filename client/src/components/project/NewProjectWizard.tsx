@@ -21,9 +21,17 @@ import { ProjectSettingsFields } from '../ui/project-settings-fields';
 import { AsciiArt } from '../ui/ascii-art';
 import { getDefaultStartAppearance } from '../ui/page-background';
 import { getPageBackground } from '../ui/page-background';
-import { apiFetch } from '../../services/api';
+import { apiFetch, postSse, type SseStatusEvent } from '../../services/api';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Check, FolderOpen, Loader2 } from 'lucide-react';
+import {
+  collectIdeaAnswers,
+  EMPTY_IDEA_FIELDS,
+  IdeaFieldsEditor,
+  IdeaQuestion,
+  IdeaQuestionsCard,
+  IdeaStructuredFields,
+} from '../idea/IdeaSharpenFlow';
 import { cn } from '../ui/cn';
 import { AspectRatio, FilmProject, ModelEngine } from '../../types';
 import type { ProjectMode } from '../../../../server/src/domain/screenplay';
@@ -102,7 +110,7 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
       initialDraft.currentStep >= 1 &&
       initialDraft.currentStep <= 7
     ) {
-      return [2, 3].includes(initialDraft.currentStep) ? 1 : initialDraft.currentStep;
+      return initialDraft.currentStep;
     }
     return 1;
   });
@@ -138,6 +146,24 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
   }, []);
 
   const [prompt, setPrompt] = useState<string>(() => initialDraft?.prompt || '');
+  const [ideaFields, setIdeaFields] = useState<IdeaStructuredFields>(
+    () => initialDraft?.ideaFields || EMPTY_IDEA_FIELDS,
+  );
+  const [sharpenQuestions, setSharpenQuestions] = useState<IdeaQuestion[]>(
+    () => (Array.isArray(initialDraft?.sharpenQuestions) ? initialDraft.sharpenQuestions : []),
+  );
+  const [sharpenSelected, setSharpenSelected] = useState<Record<number, string>>(
+    () => (initialDraft?.sharpenSelected && typeof initialDraft.sharpenSelected === 'object' ? initialDraft.sharpenSelected : {}),
+  );
+  const [sharpenCustom, setSharpenCustom] = useState<Record<number, string>>(
+    () => (initialDraft?.sharpenCustom && typeof initialDraft.sharpenCustom === 'object' ? initialDraft.sharpenCustom : {}),
+  );
+  const [isSharpening, setIsSharpening] = useState(false);
+  const [isSynthesizingIdea, setIsSynthesizingIdea] = useState(false);
+  const [sharpenElapsed, setSharpenElapsed] = useState(0);
+  const [sharpenError, setSharpenError] = useState('');
+  const [ssePhase, setSsePhase] = useState<SseStatusEvent['phase'] | null>(null);
+  const [sseStreamPreview, setSseStreamPreview] = useState('');
   const [title, setTitle] = useState<string>(() => initialDraft?.title || '');
   const [titleEdited, setTitleEdited] = useState<boolean>(() => initialDraft?.titleEdited ?? Boolean(initialDraft?.title));
   const [folderPath, setFolderPath] = useState<string>(() => initialDraft?.folderPath || '');
@@ -319,6 +345,10 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
         customAesthetics,
         stepUrls,
         refinePrompt,
+        ideaFields,
+        sharpenQuestions,
+        sharpenSelected,
+        sharpenCustom,
         updatedAt: Date.now(),
       };
       localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(draft));
@@ -345,6 +375,10 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
     customAesthetics,
     stepUrls,
     refinePrompt,
+    ideaFields,
+    sharpenQuestions,
+    sharpenSelected,
+    sharpenCustom,
   ]);
 
   const closeAndDiscard = () => {
@@ -457,27 +491,27 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
 
       const promise = (async () => {
         try {
-          const response = await apiFetch('/api/ai/story-directions', {
-        errorToast: false,
-            method: 'POST',
-            signal: controller.signal,
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
+          setSsePhase('starting');
+          setSseStreamPreview('');
+          const data = await postSse<{ success?: boolean; directions?: any[]; error?: string }>(
+            '/api/ai/story-directions',
+            {
               draftId,
               prompt: textBrief,
               duration: selectedDuration,
               modelEngine: engine,
               mood: customMood || selectedMood,
               directive: customDirective,
-            }),
-          });
-          const data = await response.json();
+              idea: ideaFields.logLine || ideaFields.dramaticQuestion ? ideaFields : undefined,
+            },
+            {
+              signal: controller.signal,
+              onStatus: (status) => setSsePhase(status.phase),
+              onChunk: (text) => setSseStreamPreview((prev) => (prev + text).slice(-240)),
+            },
+          );
           if (controller.signal.aborted) throw new Error('Generation canceled.');
-          if (
-            !response.ok ||
-            !Array.isArray(data.directions) ||
-            !data.directions.length
-          ) {
+          if (!Array.isArray(data.directions) || !data.directions.length) {
             throw new Error(
               data.error ||
                 'No story directions returned. Try again or create a blank project.',
@@ -587,11 +621,103 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
     dialogRef.current?.scrollTo({ top: 0, behavior: 'instant' });
   };
 
+  useEffect(() => {
+    if (!isSharpening && !isSynthesizingIdea) {
+      setSharpenElapsed(0);
+      return;
+    }
+    const startedAt = Date.now();
+    const timer = setInterval(() => setSharpenElapsed(Math.floor((Date.now() - startedAt) / 1000)), 500);
+    return () => clearInterval(timer);
+  }, [isSharpening, isSynthesizingIdea]);
+
+  const startSharpenQuestions = async () => {
+    if (!prompt.trim()) {
+      setErrorMsg('Enter your idea first, or click Skip to enter details manually.');
+      return;
+    }
+    setSharpenError('');
+    setErrorMsg('');
+    setSsePhase('starting');
+    setSseStreamPreview('');
+    setIsSharpening(true);
+    advanceToStep(2);
+    try {
+      const data = await postSse<{ success?: boolean; result?: { questions?: IdeaQuestion[] }; error?: string }>(
+        '/api/ai/sharpen-idea',
+        {
+          draftId,
+          mode: 'questions',
+          rawIdea: prompt.trim(),
+          modelEngine: selectedModel,
+        },
+        {
+          onStatus: (status) => setSsePhase(status.phase),
+          onChunk: (text) => setSseStreamPreview((prev) => (prev + text).slice(-240)),
+        },
+      );
+      if (data.result?.questions?.length) {
+        setSharpenQuestions(data.result.questions);
+      } else {
+        throw new Error(data.error || 'Could not generate questions.');
+      }
+    } catch (err: any) {
+      setSharpenError(err?.message || 'Could not sharpen idea.');
+    } finally {
+      setIsSharpening(false);
+      setSsePhase(null);
+      setSseStreamPreview('');
+    }
+  };
+
+  const startSynthesizeIdea = async () => {
+    setSharpenError('');
+    setErrorMsg('');
+    setSsePhase('starting');
+    setSseStreamPreview('');
+    setIsSynthesizingIdea(true);
+    advanceToStep(3);
+    try {
+      const answers = collectIdeaAnswers(sharpenQuestions, sharpenSelected, sharpenCustom);
+      const data = await postSse<{ success?: boolean; result?: { idea?: IdeaStructuredFields }; error?: string }>(
+        '/api/ai/sharpen-idea',
+        {
+          draftId,
+          mode: 'synthesize',
+          rawIdea: prompt.trim(),
+          answers,
+          modelEngine: selectedModel,
+        },
+        {
+          onStatus: (status) => setSsePhase(status.phase),
+          onChunk: (text) => setSseStreamPreview((prev) => (prev + text).slice(-240)),
+        },
+      );
+      if (data.result?.idea) {
+        setIdeaFields({ ...EMPTY_IDEA_FIELDS, ...data.result.idea });
+      } else {
+        throw new Error(data.error || 'Could not synthesize idea.');
+      }
+    } catch (err: any) {
+      setSharpenError(err?.message || 'Could not synthesize idea.');
+    } finally {
+      setIsSynthesizingIdea(false);
+      setSsePhase(null);
+      setSseStreamPreview('');
+    }
+  };
+
   const goBack = () => {
     ++navigationRun.current;
     setWaitingForEngine(false);
-    if (currentStep > 1) {
-      setCurrentStep(currentStep === 4 ? 1 : currentStep - 1);
+    if (currentStep === 4) {
+      setCurrentStep(3);
+      dialogRef.current?.scrollTo({ top: 0, behavior: 'instant' });
+    } else if (currentStep === 3) {
+      setCurrentStep(sharpenQuestions.length > 0 ? 2 : 1);
+      dialogRef.current?.scrollTo({ top: 0, behavior: 'instant' });
+    } else if (currentStep > 1) {
+      setCurrentStep(currentStep - 1);
       dialogRef.current?.scrollTo({ top: 0, behavior: 'instant' });
     }
   };
@@ -650,6 +776,10 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
           },
           basePresetId: presetMap[primaryAesthetic] || 'liquid_glass',
           ideaPrompt: emptyDAG ? undefined : prompt.trim() || projectName,
+          ideaArtifacts:
+            emptyDAG || (!ideaFields.logLine && !ideaFields.dramaticQuestion && !ideaFields.protagonist.nameOrRole)
+              ? undefined
+              : ideaFields,
           emptyDAG,
           genesisConfig: {
             mood: selectedMood,
@@ -722,12 +852,12 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
     .filter(Boolean)
     .join('\n');
 
-  const visibleSteps = [1, 4, 5, 6, 7];
-  const stepNames = ['Brief', 'Story', 'Mood', 'Look', 'Review'];
+  const visibleSteps = [1, 2, 3, 4, 5, 6, 7];
+  const stepNames = ['Brief', 'Sharpen', 'Idea', 'Story', 'Mood', 'Look', 'Review'];
   const headings = [
     'Start with an idea.',
-    'Choose your creative engine.',
-    'Give your film a format.',
+    'Sharpen your idea.',
+    'Shape the story core.',
     'Find your story direction.',
     'Set the mood.',
     'Define the visual language.',
@@ -735,9 +865,9 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
   ];
   const descriptions = [
     'Describe what you want to make. The details can follow.',
-    'Test your selected engine before using AI assistance.',
-    'Choose a canvas and target length.',
-    'Choose one direction, or write your own.',
+    'Answer a few quick questions to lock down conflict, stakes, and ending.',
+    'Distilling your pitch and answers into a logline, conflict, and dramatic question.',
+    'Exploring distinct ways to tell your story—choose one or write your own.',
     'Choose a mood for the selected story direction.',
     'Choose a look for your story.',
     'Review your setup before creating the project.',
@@ -747,12 +877,16 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
     !isSubmitting &&
     !isAmbientGenerating &&
     !waitingForEngine &&
-    (currentStep < 4 || Boolean(chosenStory));
+    !isSharpening &&
+    !isSynthesizingIdea &&
+    (currentStep !== 4 || Boolean(chosenStory));
 
   const next = () => {
     if (!canContinue) return;
     setErrorMsg('');
-    if (currentStep === 1) void triggerAmbientGeneration();
+    if (currentStep === 1) void startSharpenQuestions();
+    else if (currentStep === 2) void startSynthesizeIdea();
+    else if (currentStep === 3) void triggerAmbientGeneration();
     else if (currentStep === 4) {
       if (moodContext.trim()) void triggerAiMoodAnalysis(moodContext);
       advanceToStep(5);
@@ -762,13 +896,15 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
 
   // Reattach to the same draft request: the server shares running work and persists successes.
   useEffect(() => {
-    if (initialDraft?.currentStep === 4 && !allVariations.length) {
+    if (initialDraft?.currentStep === 2 && !sharpenQuestions.length && prompt.trim()) {
+      void startSharpenQuestions();
+    } else if (initialDraft?.currentStep === 4 && !allVariations.length) {
       void fetchStoryDirections(true).catch(() => {});
     }
   }, []);
 
   const stepIntroduction = (
-    <div data-art-exclusion className={cn('mx-auto w-full shrink-0 space-y-1.5 px-2 pb-3 pt-1 sm:px-4', activeWidthClass, flowVariant === 'Quiet focus' && 'text-center')}>
+    <div data-art-exclusion className={cn('mx-auto w-full shrink-0 space-y-1.5 px-2 pb-3 pt-1 sm:px-4 text-center', activeWidthClass)}>
       <Primitive.Title className="text-2xl font-semibold tracking-tight sm:text-3xl">
         {headings[currentStep - 1]}
       </Primitive.Title>
@@ -851,12 +987,28 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
                           onStepClick={(step) => advanceToStep(visibleSteps[step - 1])}
                         />
                       }
+                      extra={
+                        currentStep === 1 ? (
+                          <Button
+                            type="button"
+                            variant="quiet"
+                            disabled={isSubmitting || isSharpening}
+                            onClick={() => advanceToStep(3)}
+                          >
+                            Skip
+                          </Button>
+                        ) : undefined
+                      }
                       primary={
                         currentStep === 7
                           ? 'Create project'
                           : currentStep === 1
-                            ? 'Generate story directions'
-                            : 'Continue'
+                            ? 'Sharpen Idea'
+                            : currentStep === 2
+                              ? 'Review Idea'
+                              : currentStep === 3
+                                ? 'Generate Story'
+                                : 'Continue'
                       }
                     />
                   </div>
@@ -869,7 +1021,9 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
                   >
                     <div className={cn('flex min-h-full flex-col px-1 py-4', currentStep === 7 && 'pb-28')}>
                     <div data-step-content className="my-auto w-full shrink-0 space-y-6">
-                    {!isSplitSetupFlow(flowVariant) && stepIntroduction}
+                    {!isSplitSetupFlow(flowVariant) &&
+                      !(currentStep === 2 && !isSharpening && sharpenQuestions.length > 0) &&
+                      stepIntroduction}
                     {/* Step 1: Creative brief */}
                     {currentStep === 1 && (
                       <div
@@ -881,31 +1035,198 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
                       </div>
                     )}
 
+                    {/* Step 2: Sharpen Idea (Q&A) */}
+                    {currentStep === 2 && (
+                      <div data-art-exclusion className={cn("w-full mx-auto px-2 sm:px-4 space-y-6", activeWidthClass)}>
+                        {isSharpening ? (
+                          <div
+                            role="status"
+                            className="mx-auto w-full max-w-lg space-y-4 text-left animate-in fade-in duration-300"
+                          >
+                            <ol className="space-y-2.5 border-t border-subtle pt-4 text-xs" aria-label="Idea sharpening progress">
+                              {[
+                                {
+                                  label: 'Starting creative engine',
+                                  detail: selectedModel,
+                                  state: ssePhase === 'generating' || ssePhase === 'parsing' ? ('done' as const) : ('active' as const),
+                                },
+                                {
+                                  label: 'Generating tailored questions',
+                                  detail: 'Checking protagonist, stakes, ending',
+                                  state: ssePhase === 'parsing' ? ('done' as const) : ssePhase === 'generating' ? ('active' as const) : ('pending' as const),
+                                },
+                                {
+                                  label: 'Formatting questionnaire',
+                                  detail: 'Preparing interactive choices',
+                                  state: ssePhase === 'parsing' ? ('active' as const) : ('pending' as const),
+                                },
+                              ].map((step) => (
+                                <li key={step.label} className="flex items-start gap-2.5">
+                                  <span
+                                    aria-hidden="true"
+                                    className={cn(
+                                      'mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full',
+                                      step.state === 'done'
+                                        ? 'border border-emerald-500/40 bg-emerald-500/15 text-emerald-500'
+                                        : step.state === 'active'
+                                          ? 'text-accent-primary'
+                                          : 'border border-subtle bg-surface text-text-muted/50',
+                                    )}
+                                  >
+                                    {step.state === 'done' ? (
+                                      <Check className="size-2.5 stroke-[2.5]" />
+                                    ) : step.state === 'active' ? (
+                                      <Loader2 className="size-3.5 motion-safe:animate-spin" />
+                                    ) : (
+                                      <span className="size-1.5 rounded-full bg-current" />
+                                    )}
+                                  </span>
+                                  <div className="min-w-0 flex-1 flex items-baseline justify-between gap-2">
+                                    <span className={cn('font-medium', step.state === 'pending' ? 'text-text-muted' : 'text-text-primary')}>
+                                      {step.label}
+                                    </span>
+                                    <span className="text-[11px] text-text-muted truncate">{step.detail}</span>
+                                  </div>
+                                </li>
+                              ))}
+                            </ol>
+                            <p className="border-t border-subtle pt-3 text-[11px] text-text-muted flex items-center justify-between">
+                              <span>Elapsed</span>
+                              <span aria-hidden="true" className="font-mono tabular-nums">{sharpenElapsed}s</span>
+                            </p>
+                            {sseStreamPreview && (
+                              <pre className="max-h-24 overflow-hidden rounded-lg border border-subtle bg-surface/50 p-2.5 text-[11px] font-mono text-text-muted whitespace-pre-wrap break-words">
+                                {sseStreamPreview}
+                              </pre>
+                            )}
+                          </div>
+                        ) : sharpenQuestions.length > 0 ? (
+                          <IdeaQuestionsCard
+                            rawIdea={prompt.trim()}
+                            questions={sharpenQuestions}
+                            isSynthesizing={isSynthesizingIdea}
+                            error={sharpenError}
+                            initialSelected={sharpenSelected}
+                            initialCustom={sharpenCustom}
+                            onAnswersStateChange={(sel, cust) => {
+                              setSharpenSelected(sel);
+                              setSharpenCustom(cust);
+                            }}
+                            hideApplyButton
+                            onComplete={() => void startSynthesizeIdea()}
+                          />
+                        ) : (
+                          <div className="mx-auto max-w-md rounded-xl border border-subtle bg-card p-5 space-y-3 text-center">
+                            <p className="text-sm text-text-primary">
+                              {sharpenError || 'Could not load questions for this idea.'}
+                            </p>
+                            <div className="flex items-center justify-center gap-2">
+                              <Button type="button" variant="secondary" size="sm" onClick={() => void startSharpenQuestions()}>
+                                Retry
+                              </Button>
+                              <Button type="button" variant="ghost" size="sm" onClick={() => advanceToStep(3)}>
+                                Enter details manually
+                              </Button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Step 3: Review Idea */}
+                    {currentStep === 3 && (
+                      <div data-art-exclusion className={cn("w-full mx-auto px-2 sm:px-4 space-y-6", activeWidthClass)}>
+                        {isSynthesizingIdea ? (
+                          <div
+                            role="status"
+                            className="mx-auto w-full max-w-lg space-y-4 text-left animate-in fade-in duration-300"
+                          >
+                            <ol className="space-y-2.5 border-t border-subtle pt-4 text-xs" aria-label="Idea review progress">
+                              {[
+                                {
+                                  label: 'Starting creative engine',
+                                  detail: selectedModel,
+                                  state: ssePhase === 'generating' || ssePhase === 'parsing' ? ('done' as const) : ('active' as const),
+                                },
+                                {
+                                  label: 'Drafting logline & dramatic question',
+                                  detail: 'Distilling protagonist, opposition, stakes',
+                                  state: ssePhase === 'parsing' ? ('done' as const) : ssePhase === 'generating' ? ('active' as const) : ('pending' as const),
+                                },
+                                {
+                                  label: 'Preparing editable review',
+                                  detail: 'Formatting fields for story generation',
+                                  state: ssePhase === 'parsing' ? ('active' as const) : ('pending' as const),
+                                },
+                              ].map((step) => (
+                                <li key={step.label} className="flex items-start gap-2.5">
+                                  <span
+                                    aria-hidden="true"
+                                    className={cn(
+                                      'mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full',
+                                      step.state === 'done'
+                                        ? 'border border-emerald-500/40 bg-emerald-500/15 text-emerald-500'
+                                        : step.state === 'active'
+                                          ? 'text-accent-primary'
+                                          : 'border border-subtle bg-surface text-text-muted/50',
+                                    )}
+                                  >
+                                    {step.state === 'done' ? (
+                                      <Check className="size-2.5 stroke-[2.5]" />
+                                    ) : step.state === 'active' ? (
+                                      <Loader2 className="size-3.5 motion-safe:animate-spin" />
+                                    ) : (
+                                      <span className="size-1.5 rounded-full bg-current" />
+                                    )}
+                                  </span>
+                                  <div className="min-w-0 flex-1 flex items-baseline justify-between gap-2">
+                                    <span className={cn('font-medium', step.state === 'pending' ? 'text-text-muted' : 'text-text-primary')}>
+                                      {step.label}
+                                    </span>
+                                    <span className="text-[11px] text-text-muted truncate">{step.detail}</span>
+                                  </div>
+                                </li>
+                              ))}
+                            </ol>
+                            <p className="border-t border-subtle pt-3 text-[11px] text-text-muted flex items-center justify-between">
+                              <span>Elapsed</span>
+                              <span aria-hidden="true" className="font-mono tabular-nums">{sharpenElapsed}s</span>
+                            </p>
+                            {sseStreamPreview && (
+                              <pre className="max-h-24 overflow-hidden rounded-lg border border-subtle bg-surface/50 p-2.5 text-[11px] font-mono text-text-muted whitespace-pre-wrap break-words">
+                                {sseStreamPreview}
+                              </pre>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="space-y-5">
+                            {sharpenError && (
+                              <div className="flex items-center justify-between gap-2 rounded-lg border border-subtle bg-surface p-3 text-xs">
+                                <span className="text-red-400">{sharpenError}</span>
+                                <Button type="button" variant="secondary" size="sm" onClick={() => void startSynthesizeIdea()}>
+                                  Retry
+                                </Button>
+                              </div>
+                            )}
+                            <IdeaFieldsEditor
+                              value={ideaFields}
+                              onChange={setIdeaFields}
+                              onResharpen={() => void startSharpenQuestions()}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    )}
+
                     {/* Step 4: Story Directions */}
                     {currentStep === 4 && (
                       <div data-art-exclusion className="space-y-6">
                         {isAmbientGenerating ? (
                           <div
                             role="status"
-                            className="flex min-h-[360px] sm:min-h-[420px] flex-col items-center justify-center w-full mx-auto px-4 animate-in fade-in duration-300"
+                            className={cn('w-full mx-auto px-2 sm:px-4 space-y-4 text-left animate-in fade-in duration-300', activeWidthClass)}
                           >
-                            <div className="w-full max-w-md rounded-2xl border border-subtle bg-card p-6 space-y-5 text-left shadow-sm">
-                              <div className="flex items-center gap-3.5">
-                                <div className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-subtle bg-surface">
-                                  <Loader2 className="size-5 motion-safe:animate-spin text-accent-primary" />
-                                </div>
-                                <div className="min-w-0 flex-1 space-y-0.5">
-                                  <p className="text-base font-semibold text-text-primary">
-                                    {waitingForEngine ? 'Checking the creative engine…' : 'Generating story directions…'}
-                                  </p>
-                                  <p className="text-xs text-text-muted leading-relaxed">
-                                    {waitingForEngine
-                                      ? 'Verifying connection to the language engine before drafting.'
-                                      : 'Writing distinct story directions from your brief.'}
-                                  </p>
-                                </div>
-                              </div>
-
+                            <div className="mx-auto max-w-lg space-y-4">
                               <ol className="space-y-2.5 border-t border-subtle pt-4 text-xs" aria-label="Story generation progress">
                                 {(
                                   [
@@ -938,18 +1259,18 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
                                     <span
                                       aria-hidden="true"
                                       className={cn(
-                                        'mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border',
+                                        'mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full',
                                         step.state === 'done'
-                                          ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-500'
+                                          ? 'border border-emerald-500/40 bg-emerald-500/15 text-emerald-500'
                                           : step.state === 'active'
-                                            ? 'border-accent-primary/40 bg-accent-primary/10 text-accent-primary'
-                                            : 'border-subtle bg-surface text-text-muted/50',
+                                            ? 'text-accent-primary'
+                                            : 'border border-subtle bg-surface text-text-muted/50',
                                       )}
                                     >
                                       {step.state === 'done' ? (
                                         <Check className="size-2.5 stroke-[2.5]" />
                                       ) : step.state === 'active' ? (
-                                        <Loader2 className="size-2.5 motion-safe:animate-spin" />
+                                        <Loader2 className="size-3.5 motion-safe:animate-spin" />
                                       ) : (
                                         <span className="size-1.5 rounded-full bg-current" />
                                       )}

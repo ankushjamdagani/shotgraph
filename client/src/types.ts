@@ -170,6 +170,14 @@ export interface NodeMetadata {
   };
 }
 
+export type IdeaScale = 'contained' | 'multi_location' | 'expansive';
+
+export interface IdeaProtagonist {
+  nameOrRole: string;
+  want: string;
+  flaw: string;
+}
+
 export interface VersionNode extends UniversalGraphNode {
   id: string;
   variantFamilyId?: string;
@@ -184,6 +192,13 @@ export interface VersionNode extends UniversalGraphNode {
   modelEngine: ModelEngine;
   artifacts: {
     textContent?: string;
+    logLine?: string;
+    protagonist?: IdeaProtagonist;
+    opposition?: string;
+    stakes?: string;
+    dramaticQuestion?: string;
+    endingFeel?: string;
+    scale?: IdeaScale;
     mediaUrl?: string;
     audioUrl?: string;
     alphaOverlayUrl?: string;
