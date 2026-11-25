@@ -1,39 +1,50 @@
+import { useState, type ReactNode } from 'react';
 import { VisualChoiceList, type VisualListVariant, type VisualChoice } from './visual-choice-list';
 import { getMoodVisual, moodVisuals } from './mood-visuals';
 import { Textarea, Label } from './input';
 import { Button } from './button';
-import { Sparkles } from 'lucide-react';
+import { PenLine, Sparkles } from 'lucide-react';
 
 export const presetMoods = [
   {
-    value: 'Calm & reflective',
-    label: 'Calm & reflective',
-    description: 'Gentle pacing, quiet moments and space to breathe.',
+    value: 'Intimate & Bittersweet',
+    label: 'Intimate & Bittersweet',
+    description: 'Quiet emotional truth, longing, and human vulnerability.',
   },
   {
-    value: 'Warm & uplifting',
-    label: 'Warm & uplifting',
-    description: 'Hopeful, human and full of possibility.',
+    value: 'Hopeful & Resilient',
+    label: 'Hopeful & Resilient',
+    description: 'Earned warmth, perseverance, and quiet catharsis.',
   },
   {
-    value: 'Bold & energetic',
-    label: 'Bold & energetic',
-    description: 'Fast rhythm, confident movement and impact.',
+    value: 'Brooding & Urgent',
+    label: 'Brooding & Urgent',
+    description: 'Heavy stakes, relentless pressure, and impending collision.',
   },
   {
-    value: 'Tense & mysterious',
-    label: 'Tense & mysterious',
-    description: 'Slow reveals, anticipation and uncertainty.',
+    value: 'Tense & Suspenseful',
+    label: 'Tense & Suspenseful',
+    description: 'Slow-burn paranoia, unspoken threat, and tight control.',
   },
   {
-    value: 'Playful & light',
-    label: 'Playful & light',
-    description: 'Curiosity, humor and unexpected little moments.',
+    value: 'Melancholic & Haunting',
+    label: 'Melancholic & Haunting',
+    description: 'Lonely, meditative, eerie beauty that lingers.',
   },
   {
-    value: 'Dreamlike & atmospheric',
-    label: 'Dreamlike & atmospheric',
-    description: 'Soft transitions, texture and a sense of wonder.',
+    value: 'Kinetic & Exhilarating',
+    label: 'Kinetic & Exhilarating',
+    description: 'High momentum, electric energy, and bold rhythm.',
+  },
+  {
+    value: 'Wry & Satirical',
+    label: 'Wry & Satirical',
+    description: 'Sharp, dry humor, irony, and off-kilter tension.',
+  },
+  {
+    value: 'Playful & Lighthearted',
+    label: 'Playful & Lighthearted',
+    description: 'Warm curiosity, charm, and effortless levity.',
   },
 ];
 
@@ -48,6 +59,7 @@ export interface MoodPickerProps {
   hasIdea?: boolean;
   onRetry?: () => void;
   variant?: VisualListVariant;
+  extraOptions?: ReactNode;
 }
 
 export function MoodPicker({
@@ -61,7 +73,9 @@ export function MoodPicker({
   hasIdea,
   onRetry,
   variant = 'Arched fan',
+  extraOptions,
 }: MoodPickerProps) {
+  const [writing, setWriting] = useState(false);
   // Build options array with:
   // 1. AI Suggested card (if suggestion exists or loading)
   // 2. Curated Presets
@@ -143,34 +157,59 @@ export function MoodPicker({
         </div>
       )}
 
-      {/* Main Focus: Horizontal Cards Carousel */}
-      <VisualChoiceList
-        label="Mood"
-        value={isCustomActive ? 'custom' : value}
-        variant={variant}
-        onChange={handleChoiceChange}
-        options={options}
-      />
+      {/* Main Focus: Horizontal Cards Carousel (hidden while writing custom mood, matching StoryDeck) */}
+      {!writing && (
+        <VisualChoiceList
+          label="Mood"
+          value={isCustomActive ? 'custom' : value}
+          variant={variant}
+          onChange={handleChoiceChange}
+          options={options}
+        />
+      )}
 
-      {/* Custom Input Box at Bottom (only when Custom card is selected) */}
-      {(
-        <div className="mx-auto max-w-[832px] px-2 sm:px-4">
-          <div className="space-y-2 pt-2 animate-in fade-in slide-in-from-top-1 duration-200">
-            <Label htmlFor="project-mood" className="text-xs font-medium text-text-primary">
-              Or describe your own mood
+      {/* Extra options (e.g. Tone / Pacing) placed above custom prompt */}
+      {extraOptions}
+
+      {/* Custom Prompt Toggle & Editor (matching StoryDeck UI) */}
+      <div className="mx-auto max-w-[832px] space-y-3 px-2 sm:px-4 pt-1">
+        <Button
+          type="button"
+          variant="quiet"
+          onClick={() => setWriting(!writing)}
+          aria-expanded={writing}
+        >
+          <PenLine />
+          {writing ? 'Back to mood options' : 'Or describe your own mood'}
+        </Button>
+
+        {writing && (
+          <div className="space-y-3 animate-in fade-in slide-in-from-top-1 duration-200">
+            <Label htmlFor="project-mood" className="block">
+              Your mood direction
             </Label>
             <Textarea
-              variant="plain"
               id="project-mood"
-              rows={2}
+              rows={3}
               value={customMood}
               onChange={(e) => handleCustomTextChange(e.target.value)}
               placeholder="Describe your emotional direction, lighting tone, pacing, or film references…"
-              className="text-sm"
+              autoFocus
             />
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={!customMood.trim()}
+              onClick={() => {
+                onChange('Custom prompt', customMood);
+                setWriting(false);
+              }}
+            >
+              Use my mood
+            </Button>
           </div>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 }

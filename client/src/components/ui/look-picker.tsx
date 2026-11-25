@@ -4,24 +4,44 @@ import { cn } from './cn';
 
 export const visualLooks = [
   {
-    value: 'Liquid Glass',
-    image: '/look-previews/liquid-glass.svg',
-    description: 'Translucent layers, cool light and crisp reflections.',
-  },
-  {
-    value: 'Editorial 35mm',
+    value: 'Naturalistic Daylight',
     image: '/look-previews/editorial.jpg',
-    description: 'Warm tones, soft highlights and a natural film texture.',
+    description: 'Available light, true-to-life color and natural skin tones.',
   },
   {
-    value: 'Pop Kinetic',
-    image: '/look-previews/pop-kinetic.svg',
-    description: 'Bold type, saturated color and graphic energy.',
+    value: 'Warm 35mm Film',
+    image: '/look-previews/editorial.jpg',
+    description: 'Warm tones, soft highlight roll-off and subtle organic grain.',
   },
   {
-    value: 'Cyber Noir',
+    value: 'Gritty 16mm',
+    image: '/look-previews/editorial.jpg',
+    description: 'Tactile heavy grain, muted earthy palette and raw texture.',
+  },
+  {
+    value: 'Moody Chiaroscuro',
     image: '/look-previews/cyber-noir.jpg',
-    description: 'Neon light, deep shadows and city atmosphere.',
+    description: 'Deep shadows, cool hard contrast and motivated key light.',
+  },
+  {
+    value: 'Atmospheric Neon & Haze',
+    image: '/look-previews/cyber-noir.jpg',
+    description: 'Volumetric haze, saturated practicals and moody color washes.',
+  },
+  {
+    value: 'Crisp Studio Digital',
+    image: '/look-previews/liquid-glass.svg',
+    description: 'Clean, sharp, grain-free and neutral controlled color.',
+  },
+  {
+    value: 'Graphic / Illustrated',
+    image: '/look-previews/pop-kinetic.svg',
+    description: 'Painterly, comic halftone or stylized animation look.',
+  },
+  {
+    value: 'Monochrome Silver',
+    image: '/look-previews/cyber-noir.jpg',
+    description: 'Classic high-contrast black and white silver halide.',
   },
 ];
 
@@ -39,7 +59,9 @@ export function LookThumbnail({
       alt={`${look.value} visual reference`}
       className={cn(
         'rounded-md object-cover',
-        look.value === 'Editorial 35mm' && 'sepia-[.35] saturate-75',
+        look.value === 'Warm 35mm Film' && 'sepia-[.35] saturate-75',
+        look.value === 'Gritty 16mm' && 'sepia-[.45] contrast-110 saturate-50',
+        look.value === 'Monochrome Silver' && 'grayscale contrast-125',
         className,
       )}
       loading="lazy"

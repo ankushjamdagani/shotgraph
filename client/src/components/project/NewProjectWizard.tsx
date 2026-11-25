@@ -27,11 +27,17 @@ import { Check, FolderOpen, Loader2 } from 'lucide-react';
 import {
   collectIdeaAnswers,
   EMPTY_IDEA_FIELDS,
+  IdeaAnswer,
   IdeaFieldsEditor,
   IdeaQuestion,
   IdeaQuestionsCard,
   IdeaStructuredFields,
 } from '../idea/IdeaSharpenFlow';
+import {
+  GENRE_SUGGESTIONS,
+  PACING_SUGGESTIONS,
+  TONE_SUGGESTIONS,
+} from '../canvas/hud/directionSuggestions';
 import { cn } from '../ui/cn';
 import { AspectRatio, FilmProject, ModelEngine } from '../../types';
 import type { ProjectMode } from '../../../../server/src/domain/screenplay';
@@ -159,6 +165,7 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
     () => (initialDraft?.sharpenCustom && typeof initialDraft.sharpenCustom === 'object' ? initialDraft.sharpenCustom : {}),
   );
   const [isSharpening, setIsSharpening] = useState(false);
+  const [isLoadingNextQuestion, setIsLoadingNextQuestion] = useState(false);
   const [isSynthesizingIdea, setIsSynthesizingIdea] = useState(false);
   const [sharpenElapsed, setSharpenElapsed] = useState(0);
   const [sharpenError, setSharpenError] = useState('');
@@ -237,6 +244,12 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
   const [customMood, setCustomMood] = useState<string>(
     () => initialDraft?.customMood || '',
   );
+  const [selectedTone, setSelectedTone] = useState<string>(
+    () => initialDraft?.selectedTone || '',
+  );
+  const [selectedPacing, setSelectedPacing] = useState<string>(
+    () => initialDraft?.selectedPacing || '',
+  );
   const [aiMoods, setAiMoods] = useState<AIMoodOption[]>(
     () => initialDraft?.aiMoods || [],
   );
@@ -247,9 +260,9 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
   const [branchAesthetics, setBranchAesthetics] = useState<Record<number, string>>(
     () =>
       initialDraft?.branchAesthetics || {
-        1: 'Liquid Glass',
-        2: 'Editorial 35mm',
-        3: 'Pop Kinetic',
+        1: 'Warm 35mm Film',
+        2: 'Naturalistic Daylight',
+        3: 'Moody Chiaroscuro',
       },
   );
   const [customAesthetics, setCustomAesthetics] = useState<Record<number, string>>(
@@ -285,6 +298,10 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
   const [footerVariant, setFooterVariant] = useState<SetupActionsVariant>(setupDefaults.footerLayout);
   const [waitingForEngine, setWaitingForEngine] = useState(false);
   const navigationRun = useRef(0);
+  const lastSharpenSigRef = useRef<string | null>(null);
+  const lastSynthesizeSigRef = useRef<string | null>(null);
+  const lastMoodSigRef = useRef<string | null>(null);
+  const lastStorySigRef = useRef<string | null>(null);
   const enginePromise = useRef<Promise<boolean> | null>(null);
 
   // Submission state
@@ -457,6 +474,7 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
       if (controller.signal.aborted) return;
       if (res.ok && data.success && Array.isArray(data.moods) && data.moods.length > 0) {
         setAiMoods(data.moods);
+        lastMoodSigRef.current = JSON.stringify({ moodContext: textToAnalyze, model: engine });
       } else {
         setAiMoodError(data.error || 'Failed to extract mood with AI runner.');
       }
@@ -501,6 +519,9 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
               duration: selectedDuration,
               modelEngine: engine,
               mood: customMood || selectedMood,
+              genre: selectedGenre.trim() || undefined,
+              tone: selectedTone.trim() || undefined,
+              pacing: selectedPacing.trim() || undefined,
               directive: customDirective,
               idea: ideaFields.logLine || ideaFields.dramaticQuestion ? ideaFields : undefined,
             },
@@ -535,6 +556,18 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
           );
           setInitialVariations(directions);
           setSelectedCards((prev) => new Set([directions.find(item => prev.has(item.id))?.id ?? directions[0].id]));
+          lastStorySigRef.current = JSON.stringify({
+            prompt: prompt.trim(),
+            title: title.trim(),
+            duration: selectedDuration,
+            model: engine,
+            mood: customMood || selectedMood,
+            genre: selectedGenre.trim(),
+            tone: selectedTone.trim(),
+            pacing: selectedPacing.trim(),
+            directive: customDirective,
+            idea: ideaFields,
+          });
           return directions;
         } catch (error: any) {
           if (!controller.signal.aborted && isUserExplicit) {
@@ -550,13 +583,13 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
 
       return promise;
     },
-    [draftId, prompt, title, selectedDuration, selectedModel, customMood, selectedMood, customDirective],
+    [draftId, prompt, title, selectedDuration, selectedModel, customMood, selectedMood, selectedGenre, selectedTone, selectedPacing, customDirective, ideaFields],
   );
 
   // Ambient breathing generation
   const triggerAmbientGeneration = async () => {
     const run = ++navigationRun.current;
-    advanceToStep(4);
+    advanceToStep(5);
     setWaitingForEngine(true);
     setIsAmbientGenerating(true);
     enginePromise.current = testEngine();
@@ -588,7 +621,7 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
     };
     setCustomVariations((prev) => [...prev, newVar]);
     setSelectedCards(new Set([newId]));
-    setBranchAesthetics((prev) => ({ ...prev, [newId]: 'Liquid Glass' }));
+    setBranchAesthetics((prev) => ({ ...prev, [newId]: 'Warm 35mm Film' }));
     setRefinePrompt('');
   };
 
@@ -638,17 +671,22 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
     }
     setSharpenError('');
     setErrorMsg('');
+    setSharpenQuestions([]);
+    setSharpenSelected({});
+    setSharpenCustom({});
     setSsePhase('starting');
     setSseStreamPreview('');
     setIsSharpening(true);
     advanceToStep(2);
     try {
-      const data = await postSse<{ success?: boolean; result?: { questions?: IdeaQuestion[] }; error?: string }>(
+      const data = await postSse<{ success?: boolean; result?: { question?: IdeaQuestion; done?: boolean }; error?: string }>(
         '/api/ai/sharpen-idea',
         {
           draftId,
-          mode: 'questions',
+          mode: 'next_question',
           rawIdea: prompt.trim(),
+          genre: selectedGenre.trim() || undefined,
+          answers: [],
           modelEngine: selectedModel,
         },
         {
@@ -656,8 +694,18 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
           onChunk: (text) => setSseStreamPreview((prev) => (prev + text).slice(-240)),
         },
       );
-      if (data.result?.questions?.length) {
-        setSharpenQuestions(data.result.questions);
+      if (data.result?.done) {
+        setIsSharpening(false);
+        await startSynthesizeIdea([]);
+        return;
+      }
+      if (data.result?.question) {
+        setSharpenQuestions([data.result.question]);
+        lastSharpenSigRef.current = JSON.stringify({
+          prompt: prompt.trim(),
+          genre: selectedGenre.trim(),
+          model: selectedModel,
+        });
       } else {
         throw new Error(data.error || 'Could not generate questions.');
       }
@@ -670,7 +718,38 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
     }
   };
 
-  const startSynthesizeIdea = async () => {
+  const requestNextSharpenQuestion = async (
+    answersSoFar: IdeaAnswer[],
+    fromIndex: number,
+  ): Promise<'next' | 'done' | 'error'> => {
+    setSharpenError('');
+    setIsLoadingNextQuestion(true);
+    try {
+      const data = await postSse<{ success?: boolean; result?: { question?: IdeaQuestion; done?: boolean }; error?: string }>(
+        '/api/ai/sharpen-idea',
+        {
+          draftId,
+          mode: 'next_question',
+          rawIdea: prompt.trim(),
+          genre: selectedGenre.trim() || undefined,
+          answers: answersSoFar,
+          modelEngine: selectedModel,
+        },
+      );
+      if (data.result?.done || !data.result?.question) {
+        return 'done';
+      }
+      setSharpenQuestions((prev) => [...prev.slice(0, fromIndex + 1), data.result!.question!]);
+      return 'next';
+    } catch (err: any) {
+      setSharpenError(err?.message || 'Could not load next question.');
+      return 'error';
+    } finally {
+      setIsLoadingNextQuestion(false);
+    }
+  };
+
+  const startSynthesizeIdea = async (explicitAnswers?: IdeaAnswer[]) => {
     setSharpenError('');
     setErrorMsg('');
     setSsePhase('starting');
@@ -678,13 +757,14 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
     setIsSynthesizingIdea(true);
     advanceToStep(3);
     try {
-      const answers = collectIdeaAnswers(sharpenQuestions, sharpenSelected, sharpenCustom);
+      const answers = explicitAnswers ?? collectIdeaAnswers(sharpenQuestions, sharpenSelected, sharpenCustom);
       const data = await postSse<{ success?: boolean; result?: { idea?: IdeaStructuredFields }; error?: string }>(
         '/api/ai/sharpen-idea',
         {
           draftId,
           mode: 'synthesize',
           rawIdea: prompt.trim(),
+          genre: selectedGenre.trim() || undefined,
           answers,
           modelEngine: selectedModel,
         },
@@ -695,6 +775,12 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
       );
       if (data.result?.idea) {
         setIdeaFields({ ...EMPTY_IDEA_FIELDS, ...data.result.idea });
+        lastSynthesizeSigRef.current = JSON.stringify({
+          prompt: prompt.trim(),
+          genre: selectedGenre.trim(),
+          model: selectedModel,
+          answers,
+        });
       } else {
         throw new Error(data.error || 'Could not synthesize idea.');
       }
@@ -710,10 +796,7 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
   const goBack = () => {
     ++navigationRun.current;
     setWaitingForEngine(false);
-    if (currentStep === 4) {
-      setCurrentStep(3);
-      dialogRef.current?.scrollTo({ top: 0, behavior: 'instant' });
-    } else if (currentStep === 3) {
+    if (currentStep === 3) {
       setCurrentStep(sharpenQuestions.length > 0 ? 2 : 1);
       dialogRef.current?.scrollTo({ top: 0, behavior: 'instant' });
     } else if (currentStep > 1) {
@@ -725,7 +808,7 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
   const handleStartProduction = async (emptyDAG = false) => {
     if (isSubmitting) return;
     if (!emptyDAG && !chosenStory) {
-      setCurrentStep(4);
+      setCurrentStep(5);
       setErrorMsg('Choose one story direction before creating your project.');
       return;
     }
@@ -736,12 +819,16 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
     setErrorMsg('');
     const projectName = projectTitle.trim() || chosenStory?.title || 'Untitled Video Project';
     const primaryAesthetic =
-      branchAesthetics[chosenStory?.id ?? 0] || 'Liquid Glass';
+      branchAesthetics[chosenStory?.id ?? 0] || 'Warm 35mm Film';
     const presetMap: Record<string, string> = {
-      'Liquid Glass': 'liquid_glass',
-      'Editorial 35mm': 'editorial_grain',
-      'Pop Kinetic': 'kinetic_type',
-      'Cyber Noir': 'cinema_noir',
+      'Naturalistic Daylight': 'naturalist_doc',
+      'Warm 35mm Film': 'editorial_grain',
+      'Gritty 16mm': 'analog_16mm',
+      'Moody Chiaroscuro': 'cinema_noir',
+      'Atmospheric Neon & Haze': 'cinema_noir',
+      'Crisp Studio Digital': 'hyper_clean',
+      'Graphic / Illustrated': 'kinetic_type',
+      'Monochrome Silver': 'cinema_noir',
     };
 
     const branchOrder = [...chosenStoryIds, ...allVariations.map(item => item.id).filter(id => !chosenStoryIds.includes(id))];
@@ -750,7 +837,7 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
       return {
         id: cardId,
         title: v?.title || `Track #${cardId}`,
-        aesthetic: branchAesthetics[cardId] || 'Liquid Glass',
+        aesthetic: branchAesthetics[cardId] || 'Warm 35mm Film',
         customLook: branchAesthetics[cardId] === 'Custom look' ? customAesthetics[cardId] || '' : '',
         summary: v?.summary || '',
         story: v?.story || v?.summary || '',
@@ -787,6 +874,8 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
               ...aiMoods.map(option => ({ title: option.title, description: option.desc }))],
             lookOptions: visualLooks.map(option => ({ title: option.value, description: option.description })),
             customMood: selectedMood === 'Custom prompt' ? customMood : '',
+            ...(selectedTone.trim() ? { tone: selectedTone.trim() } : {}),
+            ...(selectedPacing.trim() ? { pacing: selectedPacing.trim() } : {}),
             modelEngine: selectedModel,
             directorDirective: customDirective,
             branches: emptyDAG ? [] : branchesData,
@@ -853,13 +942,13 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
     .join('\n');
 
   const visibleSteps = [1, 2, 3, 4, 5, 6, 7];
-  const stepNames = ['Brief', 'Sharpen', 'Idea', 'Story', 'Mood', 'Look', 'Review'];
+  const stepNames = ['Brief', 'Sharpen', 'Idea', 'Mood', 'Story', 'Look', 'Review'];
   const headings = [
     'Start with an idea.',
     'Sharpen your idea.',
     'Shape the story core.',
-    'Find your story direction.',
     'Set the mood.',
+    'Find your story direction.',
     'Define the visual language.',
     'Ready for the studio.',
   ];
@@ -867,9 +956,9 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
     'Describe what you want to make. The details can follow.',
     'Answer a few quick questions to lock down conflict, stakes, and ending.',
     'Distilling your pitch and answers into a logline, conflict, and dramatic question.',
+    'Choose the emotional register, tone, and pacing that will shape your story.',
     'Exploring distinct ways to tell your story—choose one or write your own.',
-    'Choose a mood for the selected story direction.',
-    'Choose a look for your story.',
+    'Choose a visual look for your story.',
     'Review your setup before creating the project.',
   ];
 
@@ -879,17 +968,62 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
     !waitingForEngine &&
     !isSharpening &&
     !isSynthesizingIdea &&
-    (currentStep !== 4 || Boolean(chosenStory));
+    (currentStep !== 5 || Boolean(chosenStory));
 
   const next = () => {
     if (!canContinue) return;
     setErrorMsg('');
-    if (currentStep === 1) void startSharpenQuestions();
-    else if (currentStep === 2) void startSynthesizeIdea();
-    else if (currentStep === 3) void triggerAmbientGeneration();
-    else if (currentStep === 4) {
-      if (moodContext.trim()) void triggerAiMoodAnalysis(moodContext);
-      advanceToStep(5);
+    if (currentStep === 1) {
+      const sharpenSig = JSON.stringify({
+        prompt: prompt.trim(),
+        genre: selectedGenre.trim(),
+        model: selectedModel,
+      });
+      if (sharpenQuestions.length > 0 && lastSharpenSigRef.current === sharpenSig) {
+        advanceToStep(2);
+      } else {
+        void startSharpenQuestions();
+      }
+    } else if (currentStep === 2) {
+      const answers = collectIdeaAnswers(sharpenQuestions, sharpenSelected, sharpenCustom);
+      const synthSig = JSON.stringify({
+        prompt: prompt.trim(),
+        genre: selectedGenre.trim(),
+        model: selectedModel,
+        answers,
+      });
+      if ((ideaFields.logLine || ideaFields.dramaticQuestion) && lastSynthesizeSigRef.current === synthSig) {
+        advanceToStep(3);
+      } else {
+        void startSynthesizeIdea(answers);
+      }
+    } else if (currentStep === 3) {
+      const moodSig = JSON.stringify({
+        moodContext: moodContext.trim() || 'A high-impact cinematic film concept',
+        model: selectedModel,
+      });
+      if (moodContext.trim() && (aiMoods.length === 0 || lastMoodSigRef.current !== moodSig)) {
+        void triggerAiMoodAnalysis(moodContext);
+      }
+      advanceToStep(4);
+    } else if (currentStep === 4) {
+      const storySig = JSON.stringify({
+        prompt: prompt.trim(),
+        title: title.trim(),
+        duration: selectedDuration,
+        model: selectedModel,
+        mood: customMood || selectedMood,
+        genre: selectedGenre.trim(),
+        tone: selectedTone.trim(),
+        pacing: selectedPacing.trim(),
+        directive: customDirective,
+        idea: ideaFields,
+      });
+      if (initialVariations.length > 0 && lastStorySigRef.current === storySig) {
+        advanceToStep(5);
+      } else {
+        void triggerAmbientGeneration();
+      }
     } else if (currentStep === 7) void handleStartProduction();
     else advanceToStep(currentStep + 1);
   };
@@ -898,7 +1032,7 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
   useEffect(() => {
     if (initialDraft?.currentStep === 2 && !sharpenQuestions.length && prompt.trim()) {
       void startSharpenQuestions();
-    } else if (initialDraft?.currentStep === 4 && !allVariations.length) {
+    } else if (initialDraft?.currentStep === 5 && !allVariations.length) {
       void fetchStoryDirections(true).catch(() => {});
     }
   }, []);
@@ -1006,7 +1140,7 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
                             ? 'Sharpen Idea'
                             : currentStep === 2
                               ? 'Review Idea'
-                              : currentStep === 3
+                              : currentStep === 4
                                 ? 'Generate Story'
                                 : 'Continue'
                       }
@@ -1028,9 +1162,35 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
                     {currentStep === 1 && (
                       <div
                         data-art-exclusion
-                        className={cn("w-full mx-auto px-2 sm:px-4 space-y-6", activeWidthClass)}
+                        className={cn("w-full mx-auto px-2 sm:px-4 space-y-5", activeWidthClass)}
                       >
                         <ProjectIdeaInput ref={promptInputRef} variant={ideaInputVariant} value={prompt} onChange={value => handleTextChangeWithUrlExtraction(1, value, setPrompt)} />
+                        <div className="space-y-1.5">
+                          <Label htmlFor="wizard-genre" className="text-xs text-text-muted">Genre (optional)</Label>
+                          <Input
+                            id="wizard-genre"
+                            value={selectedGenre}
+                            onChange={(e) => setSelectedGenre(e.target.value)}
+                            placeholder="e.g. Sci-fi thriller, intimate drama, documentary"
+                          />
+                          <div className="flex flex-wrap gap-1 pt-0.5">
+                            {GENRE_SUGGESTIONS.map((item) => (
+                              <button
+                                key={item}
+                                type="button"
+                                onClick={() => setSelectedGenre(item)}
+                                className={cn(
+                                  'rounded-full border px-2 py-0.5 text-[11px] transition',
+                                  selectedGenre.toLowerCase() === item.toLowerCase()
+                                    ? 'border-focus bg-hover text-text-primary'
+                                    : 'border-subtle text-text-muted hover:border-focus/60 hover:text-text-primary',
+                                )}
+                              >
+                                {item}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
                         <ReferenceLinks urls={stepUrls[1] || []} onRemove={(url) => removeUrl(1, url)} />
                       </div>
                     )}
@@ -1104,6 +1264,7 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
                           <IdeaQuestionsCard
                             rawIdea={prompt.trim()}
                             questions={sharpenQuestions}
+                            isLoadingNext={isLoadingNextQuestion}
                             isSynthesizing={isSynthesizingIdea}
                             error={sharpenError}
                             initialSelected={sharpenSelected}
@@ -1112,8 +1273,10 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
                               setSharpenSelected(sel);
                               setSharpenCustom(cust);
                             }}
+                            onRequestNextQuestion={requestNextSharpenQuestion}
+                            onTruncateAfter={(idx) => setSharpenQuestions((prev) => prev.slice(0, idx + 1))}
                             hideApplyButton
-                            onComplete={() => void startSynthesizeIdea()}
+                            onComplete={(answers) => void startSynthesizeIdea(answers)}
                           />
                         ) : (
                           <div className="mx-auto max-w-md rounded-xl border border-subtle bg-card p-5 space-y-3 text-center">
@@ -1218,8 +1381,92 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
                       </div>
                     )}
 
-                    {/* Step 4: Story Directions */}
+                    {/* Step 4: Mood & Tone */}
                     {currentStep === 4 && (
+                      <div data-art-exclusion className="space-y-6">
+                        {isAiAnalyzingMood && <p role="status" className="text-center text-sm text-text-muted">Mood suggestions are still loading. Continue skips this optional choice.</p>}
+                        <div className="w-full mx-auto px-2">
+                          <MoodPicker
+                            variant={visualListVariant}
+                            value={selectedMood}
+                            customMood={customMood}
+                            onChange={(selectedTitle) => {
+                              setSelectedMood(selectedTitle);
+                            }}
+                            onCustomMoodChange={(val) =>
+                              handleTextChangeWithUrlExtraction(3, val, setCustomMood)
+                            }
+                            suggestion={
+                              aiMoods.find((mood) => mood.isRecommended) || aiMoods[0]
+                            }
+                            loading={isAiAnalyzingMood}
+                            error={!!aiMoodError}
+                            hasIdea={!!moodContext.trim()}
+                            onRetry={() => triggerAiMoodAnalysis(moodContext)}
+                            extraOptions={(
+                              <div className="mx-auto max-w-[832px] px-2 sm:px-4 grid grid-cols-1 sm:grid-cols-2 gap-3 border-t border-subtle pt-4">
+                                <div className="space-y-1.5">
+                                  <Label htmlFor="wizard-tone" className="text-xs text-text-muted">Tone / Feel (optional)</Label>
+                                  <Input
+                                    id="wizard-tone"
+                                    value={selectedTone}
+                                    onChange={(e) => setSelectedTone(e.target.value)}
+                                    placeholder="e.g. Grounded, dry-wry, restrained"
+                                  />
+                                  <div className="flex flex-wrap gap-1 pt-0.5">
+                                    {TONE_SUGGESTIONS.map((item) => (
+                                      <button
+                                        key={item}
+                                        type="button"
+                                        onClick={() => setSelectedTone(item)}
+                                        className={cn(
+                                          'rounded-full border px-2 py-0.5 text-[11px] transition',
+                                          selectedTone.toLowerCase() === item.toLowerCase()
+                                            ? 'border-focus bg-hover text-text-primary'
+                                            : 'border-subtle text-text-muted hover:border-focus/60 hover:text-text-primary',
+                                        )}
+                                      >
+                                        {item}
+                                      </button>
+                                    ))}
+                                  </div>
+                                </div>
+                                <div className="space-y-1.5">
+                                  <Label htmlFor="wizard-pacing" className="text-xs text-text-muted">Pacing / Rhythm (optional)</Label>
+                                  <Input
+                                    id="wizard-pacing"
+                                    value={selectedPacing}
+                                    onChange={(e) => setSelectedPacing(e.target.value)}
+                                    placeholder="e.g. Unhurried & contemplative, kinetic"
+                                  />
+                                  <div className="flex flex-wrap gap-1 pt-0.5">
+                                    {PACING_SUGGESTIONS.map((item) => (
+                                      <button
+                                        key={item}
+                                        type="button"
+                                        onClick={() => setSelectedPacing(item)}
+                                        className={cn(
+                                          'rounded-full border px-2 py-0.5 text-[11px] transition',
+                                          selectedPacing.toLowerCase() === item.toLowerCase()
+                                            ? 'border-focus bg-hover text-text-primary'
+                                            : 'border-subtle text-text-muted hover:border-focus/60 hover:text-text-primary',
+                                        )}
+                                      >
+                                        {item}
+                                      </button>
+                                    ))}
+                                  </div>
+                                </div>
+                              </div>
+                            )}
+                          />
+                          <ReferenceLinks urls={stepUrls[3] || []} onRemove={(url) => removeUrl(3, url)} />
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Step 5: Story Directions */}
+                    {currentStep === 5 && (
                       <div data-art-exclusion className="space-y-6">
                         {isAmbientGenerating ? (
                           <div
@@ -1331,34 +1578,6 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
                       </div>
                     )}
 
-                    {/* Step 5: Mood - Cards carousel is the main focus, with AI suggestion and custom prompt integrated as cards */}
-                    {currentStep === 5 && (
-                      <div data-art-exclusion className="space-y-6">
-                        {isAiAnalyzingMood && <p role="status" className="text-center text-sm text-text-muted">Mood suggestions are still loading. Continue skips this optional choice.</p>}
-                        <div className="w-full mx-auto px-2">
-                          <MoodPicker
-                            variant={visualListVariant}
-                            value={selectedMood}
-                            customMood={customMood}
-                            onChange={(selectedTitle) => {
-                              setSelectedMood(selectedTitle);
-                            }}
-                            onCustomMoodChange={(val) =>
-                              handleTextChangeWithUrlExtraction(3, val, setCustomMood)
-                            }
-                            suggestion={
-                              aiMoods.find((mood) => mood.isRecommended) || aiMoods[0]
-                            }
-                            loading={isAiAnalyzingMood}
-                            error={!!aiMoodError}
-                            hasIdea={!!moodContext.trim()}
-                            onRetry={() => triggerAiMoodAnalysis(moodContext)}
-                          />
-                          <ReferenceLinks urls={stepUrls[3] || []} onRemove={(url) => removeUrl(3, url)} />
-                        </div>
-                      </div>
-                    )}
-
                     {/* Step 6: Visual Looks - Cards carousel is the main focus, with custom look integrated as card */}
                     {currentStep === 6 && (
                       <div data-art-exclusion className="space-y-8">
@@ -1369,7 +1588,7 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
                               <LookPicker
                                 variant={visualListVariant}
                                 label="Visual look"
-                                value={branchAesthetics[id] || 'Liquid Glass'}
+                                value={branchAesthetics[id] || 'Warm 35mm Film'}
                                 customLook={customAesthetics[id] || ''}
                                 onChange={(value) =>
                                   setBranchAesthetics((prev) => ({
@@ -1419,7 +1638,7 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
                             title:
                               allVariations.find((item) => item.id === id)?.title ||
                               `Direction ${id}`,
-                            look: branchAesthetics[id] || 'Liquid Glass',
+                            look: branchAesthetics[id] || 'Warm 35mm Film',
                             customLook: branchAesthetics[id] === 'Custom look' ? customAesthetics[id] || '' : '',
                           }))}
                         />
@@ -1432,8 +1651,6 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
                           onFpsChange={setSelectedFps}
                           projectMode={selectedMode}
                           onProjectModeChange={setSelectedMode}
-                          genre={selectedGenre}
-                          onGenreChange={setSelectedGenre}
                           notes={customSpecs}
                           onNotesChange={value => handleTextChangeWithUrlExtraction(2, value, setCustomSpecs)}
                           references={<ReferenceLinks urls={stepUrls[2] || []} onRemove={url => removeUrl(2, url)} />}

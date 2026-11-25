@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { RadioGroup } from 'radix-ui';
 import { ChevronLeft, ChevronRight, PenLine } from 'lucide-react';
 import { Button, IconButton } from './button';
+import { CopyCardButton } from './copy-card-button';
 import { Label, Textarea } from './input';
 import { cn } from './cn';
 export interface StoryBeat { label: string; text: string }
@@ -49,13 +50,22 @@ export function StoryDeck({ directions, selected, onToggle, presentation = 'Edit
               focus && 'w-[min(680px,calc(100vw-88px))]',
               deck && 'w-[min(640px,calc(100vw-104px))]')}
             style={{ transform, zIndex: active ? 20 : Math.max(1, 10 - Math.abs(offset)), visibility: Math.abs(offset) > 2 ? 'hidden' : undefined }}>
-            <article aria-label={active ? 'Selected story' : undefined} className={cn('min-h-72 border border-subtle bg-card px-5 py-5 sm:px-7 sm:py-6',
+            <article aria-label={active ? 'Selected story' : undefined} className={cn('relative min-h-72 border border-subtle bg-card px-5 py-5 sm:px-7 sm:py-6',
               deck ? 'rounded-sm shadow-md' : 'rounded-thumbnail',
               spread && 'grid gap-6 sm:grid-cols-[.85fr_1.2fr] sm:gap-8',
               focus && 'border-transparent bg-transparent text-center',
               presentation === 'Editorial carousel' && 'sm:grid sm:grid-cols-[.8fr_1.2fr] sm:gap-8',
               strip && 'border-y-4 border-control',
               boards && 'bg-transparent')}>
+              <CopyCardButton
+                text={[
+                  direction.title,
+                  direction.summary,
+                  direction.story || direction.beats.map((beat) => beat.text).join(' '),
+                ].filter(Boolean).join('\n\n')}
+                label={`Copy story: ${direction.title}`}
+                className="absolute top-3 right-3 group-hover:opacity-100"
+              />
               <header className={cn('space-y-3', spread && 'sm:flex sm:flex-col sm:justify-between sm:border-r sm:border-subtle sm:pr-8', focus && 'mx-auto max-w-lg', deck && 'border-b border-subtle pb-5')}>
                 <p className="text-xs text-text-muted">{String(index + 1).padStart(2, '0')} / {String(directions.length).padStart(2, '0')} <span className="mx-2">·</span>Story concept</p>
                 {active ? <h3 className={cn('break-words text-2xl font-semibold leading-tight tracking-tight', spread && 'sm:text-4xl', focus && 'sm:text-4xl', deck && 'text-center sm:text-3xl')}>{direction.title}</h3> : <p className="break-words text-2xl font-semibold leading-tight tracking-tight">{direction.title}</p>}

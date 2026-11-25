@@ -7,6 +7,7 @@ import {
   PenLine,
 } from 'lucide-react';
 import { cn } from './cn';
+import { CopyCardButton } from './copy-card-button';
 
 export const visualListVariants = [
   'Arched fan',
@@ -232,7 +233,7 @@ export function VisualChoiceList({
               >
                 <div
                   className={cn(
-                    'relative h-[180px] w-[180px] sm:h-[210px] sm:w-[210px] aspect-square overflow-hidden rounded-[26px] sm:rounded-[30px] transition-all duration-300',
+                    'group/card relative h-[180px] w-[180px] sm:h-[210px] sm:w-[210px] aspect-square overflow-hidden rounded-[26px] sm:rounded-[30px] transition-all duration-300',
                     isCenter
                       ? 'border-2 border-white/95 shadow-md ring-4 ring-white/10'
                       : 'border border-white/20 shadow-md hover:border-white/50 hover:brightness-105',
@@ -294,6 +295,18 @@ export function VisualChoiceList({
                     <div className="absolute right-3.5 top-3.5 flex size-6 items-center justify-center rounded-full bg-text-primary text-app shadow-md animate-in fade-in zoom-in duration-200">
                       <Check className="size-3.5 stroke-[2.5]" />
                     </div>
+                  )}
+
+                  {!option.isCustom && (
+                    <CopyCardButton
+                      text={[
+                        option.label,
+                        option.description,
+                        option.detail,
+                      ].filter(Boolean).join('\n')}
+                      label={`Copy ${option.label}`}
+                      className="absolute bottom-3 right-3 group-hover/card:opacity-100"
+                    />
                   )}
                 </div>
               </div>
