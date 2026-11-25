@@ -1,3 +1,6 @@
+import { SUPPORTED_PROJECT_FPS } from '../domain/timebase.js';
+import { continuityLedgerSchema, shotContinuitySnapshotSchema } from '../domain/continuity.js';
+import { projectIntentSchema } from '../domain/screenplay.js';
 import { motionNode } from './motionSources.js';
 import { motionCompositionSchema } from '../domain/motionComposition.js';
 import {
@@ -15,11 +18,15 @@ import type { FilmProject } from './projectService.js';
 const record = z.record(z.any());
 export const projectSchema = z.object({
     id: z.string().min(1), name: z.string().trim().min(1), projectRoot: z.string().min(1),
-    fps: z.union([z.literal(24), z.literal(25), z.literal(29.97), z.literal(30), z.literal(60)]),
-    targetDurationSec: z.number().positive(), aspectRatio: z.enum(['9:16', '16:9', '1:1', '2.39:1']),
+    fps: z.number().refine((v) => (SUPPORTED_PROJECT_FPS as readonly number[]).includes(v), {
+        message: `FPS must be one of ${SUPPORTED_PROJECT_FPS.join(', ')}`,
+    }),
+    targetDurationSec: z.number().positive(), aspectRatio: z.enum(['9:16', '16:9', '1:1', '2.39:1', '4:3']),
     scenes: z.array(productionSceneSchema),
     activeScriptId: z.string().optional(),
-    schemaVersion: z.literal(5), edges: record, timelines: workingCutSequenceSchema, nodes: z.record(z.object({ id: z.string(), title: z.string(), stage: z.enum(['ideation', 'taste', 'story', 'script', 'scene', 'storyboard', 'shot', 'previs', 'motion', 'motion_take', 'footage', 'assets', 'voice', 'voice_take', 'sound', 'vfx', 'assembly', 'export']), parentId: z.string().nullable().optional(), artifacts: record, metadata: z.object({ createdAt: z.string(), status: z.enum(['idle', 'generating', 'ready', 'error']) }).passthrough() }).passthrough()),
+    projectIntent: projectIntentSchema.optional(),
+    continuityLedger: continuityLedgerSchema.optional(),
+    schemaVersion: z.literal(5), edges: record, timelines: workingCutSequenceSchema, nodes: z.record(z.object({ id: z.string(), title: z.string(), stage: z.enum(['ideation', 'taste', 'story', 'script', 'scene', 'storyboard', 'shot', 'previs', 'motion', 'motion_take', 'footage', 'assets', 'voice', 'voice_take', 'sound', 'vfx', 'assembly', 'export']), parentId: z.string().nullable().optional(), continuitySnapshot: shotContinuitySnapshotSchema.optional(), artifacts: record, metadata: z.object({ createdAt: z.string(), status: z.enum(['idle', 'generating', 'ready', 'error']) }).passthrough() }).passthrough()),
 }).passthrough();
 export function validateProject(project: FilmProject) {
     projectSchema.parse(project);

@@ -1,15 +1,21 @@
 import { z } from 'zod';
 import { SkillDefinition, SkillExecutionContext } from '../core/types.js';
-import { TasteAnalysisOutput, TasteAnalysisOutputSchema } from './skillTasteAnalyzer.js';
+import {
+  ANALYZER_ARCHETYPES,
+  TasteAnalysisOutput,
+  TasteAnalysisOutputSchema,
+} from './skillTasteAnalyzer.js';
 
 export const TasteMixerInputSchema = z.object({
-  references: z.array(TasteAnalysisOutputSchema),
+  references: z
+    .array(TasteAnalysisOutputSchema)
+    .min(1, 'At least one analyzed reference is required to mix styles.'),
   attributeMap: z.object({
-    pacingFromRefId: z.string(),
-    paletteFromRefId: z.string(),
-    typographyFromRefId: z.string(),
-    motionFromRefId: z.string(),
-    audioFromRefId: z.string(),
+    pacingFromRefId: z.string().min(1),
+    paletteFromRefId: z.string().min(1),
+    typographyFromRefId: z.string().min(1),
+    motionFromRefId: z.string().min(1),
+    audioFromRefId: z.string().min(1),
   }),
   customNegativeConstraints: z.array(z.string()).default([]),
 });
@@ -18,13 +24,14 @@ export type TasteMixerInput = z.infer<typeof TasteMixerInputSchema>;
 export const CompositeStyleGuideSchema = z.object({
   id: z.string(),
   title: z.string(),
-  archetype: z.enum(['kinetic_type', 'liquid_glass', 'editorial_grain', 'pop_bold']),
+  archetype: z.enum(ANALYZER_ARCHETYPES),
   pacing: TasteAnalysisOutputSchema.shape.pacing,
   palette: TasteAnalysisOutputSchema.shape.palette,
   typography: TasteAnalysisOutputSchema.shape.typography,
   motion: TasteAnalysisOutputSchema.shape.motion,
   audioRules: TasteAnalysisOutputSchema.shape.audioRules,
   negativeConstraints: z.array(z.string()),
+  sourceReferencesUsed: z.record(z.string()),
   styleMarkdown: z.string(),
 });
 export type CompositeStyleGuide = z.infer<typeof CompositeStyleGuideSchema>;
@@ -32,35 +39,50 @@ export type CompositeStyleGuide = z.infer<typeof CompositeStyleGuideSchema>;
 export const skillTasteMixer: SkillDefinition<TasteMixerInput, CompositeStyleGuide> = {
   id: 'skill-taste-mixer',
   name: 'Interactive Taste Mixer',
-  description: 'Combines divergent style attributes across multiple references into a single cohesive project STYLE.md.',
-  version: '1.0.0',
+  description:
+    'Combines validated style attributes across multiple references into a composite project STYLE.md, rejecting missing or unknown reference IDs.',
+  version: '2.0.0',
   inputSchema: TasteMixerInputSchema,
   outputSchema: CompositeStyleGuideSchema,
 
-  async execute(input: TasteMixerInput, context: SkillExecutionContext): Promise<CompositeStyleGuide> {
+  async execute(input: TasteMixerInput, _context: SkillExecutionContext): Promise<CompositeStyleGuide> {
+    const validated = TasteMixerInputSchema.parse(input);
     const refMap = new Map<string, TasteAnalysisOutput>();
-    for (const ref of input.references) {
+    for (const ref of validated.references) {
       refMap.set(ref.referenceId, ref);
     }
 
-    const pacingRef = refMap.get(input.attributeMap.pacingFromRefId) || input.references[0];
-    const paletteRef = refMap.get(input.attributeMap.paletteFromRefId) || input.references[0];
-    const typeRef = refMap.get(input.attributeMap.typographyFromRefId) || input.references[0];
-    const motionRef = refMap.get(input.attributeMap.motionFromRefId) || input.references[0];
-    const audioRef = refMap.get(input.attributeMap.audioFromRefId) || input.references[0];
+    const resolveRef = (field: keyof TasteMixerInput['attributeMap'], id: string): TasteAnalysisOutput => {
+      const found = refMap.get(id);
+      if (!found) {
+        const available = [...refMap.keys()].join(', ');
+        throw Object.assign(
+          new Error(`Unknown reference ID "${id}" for ${field}. Available reference IDs: ${available}.`),
+          { statusCode: 400 },
+        );
+      }
+      return found;
+    };
 
+    const pacingRef = resolveRef('pacingFromRefId', validated.attributeMap.pacingFromRefId);
+    const paletteRef = resolveRef('paletteFromRefId', validated.attributeMap.paletteFromRefId);
+    const typeRef = resolveRef('typographyFromRefId', validated.attributeMap.typographyFromRefId);
+    const motionRef = resolveRef('motionFromRefId', validated.attributeMap.motionFromRefId);
+    const audioRef = resolveRef('audioFromRefId', validated.attributeMap.audioFromRefId);
+
+    // Merge negative constraints across EVERY chosen reference source + custom constraints
+    const chosenRefs = [pacingRef, paletteRef, typeRef, motionRef, audioRef];
     const mergedNegatives = Array.from(
       new Set([
-        ...paletteRef.negativeConstraints,
-        ...motionRef.negativeConstraints,
-        ...input.customNegativeConstraints,
+        ...chosenRefs.flatMap((ref) => ref.negativeConstraints ?? []),
+        ...validated.customNegativeConstraints,
       ])
     );
 
     const styleMarkdown = `# PROJECT STYLE GUIDE (STYLE.md)
 
 ### Archetype & Vibe
-- **Dominant Style**: ${motionRef.archetype.toUpperCase().replace('_', ' ')}
+- **Dominant Style**: ${motionRef.archetype.toUpperCase().replace(/_/g, ' ')}
 - **Cut Rhythm**: ${pacingRef.pacing.rhythm} (Average cut: ${pacingRef.pacing.avgCutDurationSec}s)
 
 ### Color Palette
@@ -97,6 +119,7 @@ ${mergedNegatives.map((neg) => `- ${neg}`).join('\n')}
       motion: motionRef.motion,
       audioRules: audioRef.audioRules,
       negativeConstraints: mergedNegatives,
+      sourceReferencesUsed: { ...validated.attributeMap },
       styleMarkdown,
     };
   },

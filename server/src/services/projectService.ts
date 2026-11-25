@@ -8,7 +8,7 @@ import { importMotionSource, motionRoot } from './motionSources.js';
 import { variantFamily, variantRoot, variantLabel } from '../domain/variantFamilies.js';
 import { recordProjectHistory, readProjectHistorySnapshot, describeProjectChange, describeProjectChangeDetail } from './projectHistory.js';
 import { removeDeletedCutReferences, type WorkingCut } from './workingCutSequence.js';
-import { copyScriptScenes, placeDirectorNode } from './directorSequence.js';
+import { copyScriptScenes } from './directorSequence.js';
 import { validateProject } from './projectValidation.js';
 import { EventEmitter } from 'node:events';
 export const projectEvents = new EventEmitter();
@@ -18,11 +18,14 @@ import * as path from 'path';
 import { exec } from 'child_process';
 import { promisify } from 'util';
 import { nanoid } from 'nanoid';
-import { ProjectRegistry, GlobalStylePreset } from './projectRegistry.js';
+import { ProjectRegistry } from './projectRegistry.js';
 import { readProjectFormat, readOrMigrateProjectFormat } from './projectFormat.js';
 import { migrateProjectFileOnDisk } from './projectMigration.js';
 import { syncVoiceControllerStaleness } from './voiceRelationships.js';
 import { GraphEdge, TypedPortDefinition, getDefaultPortsForType, getActiveLineageNodeIds } from './graphEngine.js';
+import type { AspectRatio } from '../domain/aspectRatio.js';
+import type { ContinuityLedger, ShotContinuitySnapshot } from '../domain/continuity.js';
+import type { ProjectIntent } from '../domain/screenplay.js';
 
 const execAsync = promisify(exec);
 
@@ -87,7 +90,9 @@ export interface VersionNode {
   isStale?: boolean;
   staleReason?: string;
   shotContextOverrides?: {
+    shotType?: string;
     lensFocalLength?: string;
+    sensorFormat?: string;
     aperture?: string;
     cameraMovement?: string;
     motionSpeed?: 'slow_cinematic' | 'normal' | 'high_energy' | 'time_lapse';
@@ -96,7 +101,9 @@ export interface VersionNode {
     elevation?: string;
     aspectRatio?: string;
     lightingStyle?: string;
+    hazeAtmosphere?: 'none' | 'subtle' | 'volumetric' | 'heavy';
   };
+  continuitySnapshot?: ShotContinuitySnapshot;
   assetMetadata?: {
     isMasterStyleAnchor?: boolean;
     styleReferenceAssetUrl?: string; // e.g. points to Anya var_01.png
@@ -147,6 +154,7 @@ export interface ShotLayer {
   volume?: number;
   fadeInSec?: number;
   fadeOutSec?: number;
+  blendMode?: 'normal' | 'screen' | 'multiply' | 'additive';
   offsetSec: number;
   durationSec: number;
 }
@@ -176,8 +184,10 @@ export interface FilmProject {
   name: string;
   projectRoot: string;
   targetDurationSec: number;
-  aspectRatio: '9:16' | '16:9' | '1:1' | '2.39:1';
+  aspectRatio: AspectRatio;
   fps: number;
+  projectIntent?: ProjectIntent;
+  continuityLedger?: ContinuityLedger;
   scenes: ProductionScene[];
   activeStoryId?: string;
   activeScriptId?: string;
@@ -231,11 +241,12 @@ export interface GenesisProjectConfig {
 }
 
 export interface ProjectInitOptions {
-  aspectRatio?: '9:16' | '16:9' | '1:1' | '2.39:1';
+  aspectRatio?: AspectRatio;
   fps?: number;
   targetDurationSec?: number;
   preset?: 'reel_9_16' | 'youtube_16_9' | 'ad_1_1';
   basePresetId?: string;
+  projectIntent?: ProjectIntent;
   initGit?: boolean;
   ideaPrompt?: string;
   emptyDAG?: boolean;
@@ -288,27 +299,42 @@ export class ProjectService {
       }
     }
 
-    const aspectRatio: '9:16' | '16:9' | '1:1' | '2.39:1' =
+    const aspectRatio: AspectRatio =
       options?.aspectRatio ||
       (options?.preset === 'youtube_16_9' ? '16:9' : options?.preset === 'ad_1_1' ? '1:1' : '9:16');
     const targetDurationSec =
       options?.targetDurationSec ||
       (options?.preset === 'youtube_16_9' ? 60 : options?.preset === 'ad_1_1' ? 15 : 30);
     const fps = options?.fps || 30;
+    const isCommercialMode =
+      options?.projectIntent?.mode === 'commercial' || options?.projectIntent?.mode === 'motion_graphics';
 
-    // Default scenes tailored to duration
+    // Default scenes tailored to duration and project mode
     const scenes =
       targetDurationSec <= 15
+        ? isCommercialMode
+          ? [
+              { id: 'scene_01', name: 'Scene 1: Hook & Core Problem', order: 1, targetDurationSec: 3 },
+              { id: 'scene_02', name: 'Scene 2: Solution & Proof', order: 2, targetDurationSec: 8 },
+              { id: 'scene_03', name: 'Scene 3: Direct Offer / CTA', order: 3, targetDurationSec: 4 },
+            ]
+          : [
+              { id: 'scene_01', name: 'Scene 1: Opening', order: 1, targetDurationSec: 4 },
+              { id: 'scene_02', name: 'Scene 2: Development', order: 2, targetDurationSec: 7 },
+              { id: 'scene_03', name: 'Scene 3: Resolution', order: 3, targetDurationSec: 4 },
+            ]
+        : isCommercialMode
         ? [
-            { id: 'scene_01', name: 'Scene 1: Hook & Core Problem', order: 1, targetDurationSec: 3 },
-            { id: 'scene_02', name: 'Scene 2: Solution & Proof', order: 2, targetDurationSec: 8 },
-            { id: 'scene_03', name: 'Scene 3: Direct Offer / CTA', order: 3, targetDurationSec: 4 },
-          ]
-        : [
             { id: 'scene_01', name: 'Scene 1: The Hook', order: 1, targetDurationSec: 3 },
             { id: 'scene_02', name: 'Scene 2: Core Value & Problem', order: 2, targetDurationSec: Math.floor(targetDurationSec * 0.35) },
             { id: 'scene_03', name: 'Scene 3: Proof & Feature Reveal', order: 3, targetDurationSec: Math.floor(targetDurationSec * 0.45) },
             { id: 'scene_04', name: 'Scene 4: Call to Action', order: 4, targetDurationSec: Math.max(4, targetDurationSec - 3 - Math.floor(targetDurationSec * 0.35) - Math.floor(targetDurationSec * 0.45)) },
+          ]
+        : [
+            { id: 'scene_01', name: 'Scene 1: Setup', order: 1, targetDurationSec: Math.max(3, Math.floor(targetDurationSec * 0.25)) },
+            { id: 'scene_02', name: 'Scene 2: Rising Action', order: 2, targetDurationSec: Math.max(3, Math.floor(targetDurationSec * 0.35)) },
+            { id: 'scene_03', name: 'Scene 3: Turning Point', order: 3, targetDurationSec: Math.max(3, Math.floor(targetDurationSec * 0.25)) },
+            { id: 'scene_04', name: 'Scene 4: Resolution', order: 4, targetDurationSec: Math.max(3, targetDurationSec - Math.floor(targetDurationSec * 0.25) - Math.floor(targetDurationSec * 0.35) - Math.floor(targetDurationSec * 0.25)) },
           ];
 
     // Create complete 8-stage video production DAG starting from Idea (or blank if emptyDAG requested)
@@ -405,7 +431,9 @@ export class ProjectService {
     }
 
     const basePresetId = options?.basePresetId || 'liquid_glass';
-    const basePreset = await ProjectRegistry.getStylePreset(basePresetId);
+    const basePreset = options?.basePresetId
+      ? await ProjectRegistry.requireStylePreset(options.basePresetId)
+      : await ProjectRegistry.getStylePreset(basePresetId);
     const resolvedStyle = ProjectRegistry.resolveCompositeStyle(basePreset, {}, []);
 
     const initialProject: FilmProject = {
@@ -415,6 +443,7 @@ export class ProjectService {
       targetDurationSec,
       aspectRatio,
       fps,
+      ...(options?.projectIntent ? { projectIntent: options.projectIntent } : {}),
       scenes: finalScenes,
       activeStoryId: initialNodes.node_story_01?.id,
       schemaVersion: 5, edges: {}, timelines: {},
@@ -652,7 +681,7 @@ export class ProjectService {
   static async branchVersionNode(
     project: FilmProject,
     parentNodeId: string,
-    versionLabel: string,
+    _versionLabel: string,
     prompt: string,
     modelEngine?: VersionNode['modelEngine'],
     scriptStart: 'full' | 'script' = 'full'
@@ -832,7 +861,9 @@ export class ProjectService {
       (patch.artifacts?.textContent !== undefined && patch.artifacts.textContent !== current.artifacts.textContent) ||
       (patch.plannedDurationSec !== undefined && patch.plannedDurationSec !== current.plannedDurationSec) ||
       (patch.shotContextOverrides !== undefined &&
-        JSON.stringify(patch.shotContextOverrides) !== JSON.stringify(current.shotContextOverrides))
+        JSON.stringify(patch.shotContextOverrides) !== JSON.stringify(current.shotContextOverrides)) ||
+      (patch.continuitySnapshot !== undefined &&
+        JSON.stringify(patch.continuitySnapshot) !== JSON.stringify(current.continuitySnapshot))
     );
     if (planChanged) {
       const affectedScenes = new Set(project.scenes.filter((scene) => scene.scriptId === nodeId).map((scene) => scene.id));

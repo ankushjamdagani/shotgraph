@@ -1,30 +1,35 @@
 import { z } from 'zod';
-import * as path from 'path';
-import * as fs from 'fs/promises';
 import { SkillDefinition, SkillExecutionContext } from '../core/types.js';
 
 export const AssetGeneratorInputSchema = z.object({
   assetName: z.string(),
   category: z.enum(['character', 'product', 'environment', 'prop']).default('character'),
   coreDescription: z.string(),
-  variantLabel: z.string().optional().default('Turnaround Portrait'),
+  variantLabel: z.string().optional().default('Reference View'),
   turnaroundAngle: z
-    .enum(['portrait', 'three_quarter', 'full_body', 'macro_detail'])
+    .enum(['portrait', 'three_quarter', 'full_body', 'macro_detail', 'wide_plate', 'elevation'])
     .optional()
     .default('portrait'),
   masterStyleAnchorAssetUrl: z.string().optional(),
   targetPlatform: z.enum(['midjourney', 'flux', 'comfyui', 'generic']).optional().default('midjourney'),
   assetId: z.string().optional(),
   variantId: z.string().optional(),
+  allowStylizedAnimation: z.boolean().optional(),
+  allowTextOverlays: z.boolean().optional(),
+  allowNonStandardAnatomy: z.boolean().optional(),
+  monochrome: z.boolean().optional(),
 });
 export type AssetGeneratorInput = z.infer<typeof AssetGeneratorInputSchema>;
 
 export const AssetGeneratorOutputSchema = z.object({
+  targetPlatform: z.enum(['midjourney', 'flux', 'comfyui', 'generic']),
+  category: z.enum(['character', 'product', 'environment', 'prop']),
   synthesizedPrompt: z.string(),
   fullString: z.string(),
   negativeGuards: z.string(),
   styleTokensInjected: z.array(z.string()),
   masterStyleAnchorUrl: z.string().optional(),
+  referenceSupplied: z.boolean(),
   suggestedAssetPath: z.string(),
   instructions: z.string(),
 });
@@ -32,10 +37,10 @@ export type AssetGeneratorOutput = z.infer<typeof AssetGeneratorOutputSchema>;
 
 export const skillAssetGenerator: SkillDefinition<AssetGeneratorInput, AssetGeneratorOutput> = {
   id: 'skill-asset-generator',
-  name: 'Asset & Style Parity Generator',
+  name: 'Asset & Reference Prompt Adapter',
   description:
-    'Generates visual character and product turnaround prompts locked with the project Master Style Anchor (--sref), STYLE.md DNA, and Two-Layer Negative Guards.',
-  version: '1.0.0',
+    'Generates category- and platform-specific visual reference prompts for characters, products, environments, and props without cross-polluting Midjourney flags or portrait language.',
+  version: '2.0.0',
   inputSchema: AssetGeneratorInputSchema,
   outputSchema: AssetGeneratorOutputSchema,
 
@@ -43,114 +48,250 @@ export const skillAssetGenerator: SkillDefinition<AssetGeneratorInput, AssetGene
     const tokens: Record<string, any> = context.styleTokensJson || {};
     const palette = tokens.palette || { background: '#0F172A', accent: '#38BDF8', text: '#F8FAFC' };
     const archetype = tokens.archetype || 'liquid_glass';
-    const negativeConstraints: string[] = tokens.negativeConstraints || [];
+    const negativeConstraints: string[] = Array.isArray(tokens.negativeConstraints) ? tokens.negativeConstraints : [];
+    const grainIntensity = Math.max(
+      0,
+      Math.min(100, Number(tokens.imageTreatment?.grainIntensity ?? tokens.grainIntensity ?? 0)),
+    );
+    const lightingMood =
+      (typeof tokens.cinematography?.lightingMood === 'string' && tokens.cinematography.lightingMood.trim()) ||
+      (typeof tokens.lightingMood === 'string' && tokens.lightingMood.trim()) ||
+      undefined;
+    const monochrome = Boolean(input.monochrome || tokens.imageTreatment?.monochrome);
 
-    // 1. Angle & Composition Framing
-    const angleMap: Record<string, { desc: string; lens: string; aperture: string }> = {
+    // 1. Category-specific framing & optics
+    const characterAngles: Record<string, { desc: string; lens: string; aperture: string }> = {
       portrait: {
-        desc: 'front studio portrait, direct eye-contact framing, neutral professional expression',
+        desc: 'front character reference portrait, clear facial features, neutral posture',
         lens: '50mm prime portrait lens',
-        aperture: 'f/1.8 shallow depth of field with creamy bokeh',
+        aperture: 'f/2.8 natural separation',
       },
       three_quarter: {
-        desc: '3/4 profile turnaround angle showing jawline, posture, and side profile structure',
+        desc: '3/4 profile turnaround angle showing posture and side structure',
         lens: '35mm cinema lens',
         aperture: 'f/2.8 crisp edge definition',
       },
       full_body: {
-        desc: 'full-length environmental character stance, showing complete wardrobe and shoes',
+        desc: 'full-length character stance showing complete wardrobe and footwear',
         lens: '35mm wide-normal lens',
-        aperture: 'f/4 deep environmental focus',
+        aperture: 'f/4 deep focus',
       },
       macro_detail: {
-        desc: 'extreme macro texture detail shot highlighting skin texture, eyes, fabric fibers, or product surface finish',
+        desc: 'extreme macro detail shot highlighting fabric weave, hands, or surface finish',
         lens: '85mm macro lens',
         aperture: 'f/2.8 compressed micro focus',
       },
+      wide_plate: {
+        desc: 'full-length character placement within environment scale',
+        lens: '28mm lens',
+        aperture: 'f/5.6 deep focus',
+      },
+      elevation: {
+        desc: 'orthographic turnaround view showing front and side proportions',
+        lens: '50mm lens',
+        aperture: 'f/5.6 deep focus',
+      },
     };
-    const angleDetails = angleMap[input.turnaroundAngle || 'portrait'] || angleMap.portrait;
 
-    // 2. Archetype Style DNA
-    let lighting = 'soft diffused studio key light, subtle neutral rim light, neutral fill ratio';
-    let textureStyle = 'cinematic realism, tangible tactile skin texture, neutral color grade';
+    const environmentAngles: Record<string, { desc: string; lens: string; aperture: string }> = {
+      portrait: {
+        desc: 'wide architectural establishing view showing spatial depth, foreground and background layers',
+        lens: '24mm wide cinema lens',
+        aperture: 'f/8 deep focus across the entire space',
+      },
+      three_quarter: {
+        desc: 'three-quarter spatial perspective revealing room/landscape layout and light direction',
+        lens: '28mm wide cinema lens',
+        aperture: 'f/8 deep focus',
+      },
+      full_body: {
+        desc: 'expansive environmental wide shot capturing full architecture, horizon, and ground plane',
+        lens: '21mm wide lens',
+        aperture: 'f/8 deep environmental focus',
+      },
+      macro_detail: {
+        desc: 'architectural and surface material detail shot (stone, foliage, wood, or metal weathering)',
+        lens: '85mm macro lens',
+        aperture: 'f/4 crisp texture detail',
+      },
+      wide_plate: {
+        desc: 'clean empty environmental plate with natural perspective lines and consistent light direction',
+        lens: '24mm rectilinear lens',
+        aperture: 'f/8 deep focus',
+      },
+      elevation: {
+        desc: 'straight-on architectural elevation framing showing proportions and set dressing',
+        lens: '35mm rectilinear lens',
+        aperture: 'f/8 deep focus',
+      },
+    };
+
+    const objectAngles: Record<string, { desc: string; lens: string; aperture: string }> = {
+      portrait: {
+        desc: 'clean hero object framing showing overall silhouette, scale, and material finish',
+        lens: '50mm lens',
+        aperture: 'f/5.6 crisp edge-to-edge sharpness',
+      },
+      three_quarter: {
+        desc: '3/4 angle object reference showing depth, surface patina, and functional details',
+        lens: '50mm lens',
+        aperture: 'f/5.6 crisp focus',
+      },
+      full_body: {
+        desc: 'full object view in neutral context showing complete scale and footprint',
+        lens: '35mm lens',
+        aperture: 'f/5.6 deep focus',
+      },
+      macro_detail: {
+        desc: 'macro detail shot highlighting material grain, engravings, seams, and wear',
+        lens: '85mm macro lens',
+        aperture: 'f/4 crisp micro texture',
+      },
+      wide_plate: {
+        desc: 'clean isolated object view with even directional lighting',
+        lens: '50mm lens',
+        aperture: 'f/8 crisp focus',
+      },
+      elevation: {
+        desc: 'orthographic side/front object view for consistent prop continuity',
+        lens: '50mm lens',
+        aperture: 'f/8 deep focus',
+      },
+    };
+
+    const angleTable =
+      input.category === 'environment'
+        ? environmentAngles
+        : input.category === 'product' || input.category === 'prop'
+        ? objectAngles
+        : characterAngles;
+    const angleDetails = angleTable[input.turnaroundAngle || 'portrait'] || angleTable.portrait;
+
+    // 2. Archetype & resolved treatment DNA
+    let lighting = lightingMood || 'soft diffused directional key light, balanced fill';
+    let textureStyle =
+      input.category === 'character'
+        ? 'naturalistic detail, realistic skin and fabric texture, balanced color grade'
+        : 'naturalistic surface fidelity, authentic material response, balanced color grade';
     let layer1Negatives = [
-      'oversaturated neon glows',
-      'plastic airbrushed skin',
-      'cartoonish 3D render look',
-      'generic stock photo feel',
+      ...(!input.allowStylizedAnimation ? ['cartoonish 3D render look', 'plastic airbrushed surfaces'] : []),
       ...negativeConstraints,
     ];
 
-    if (archetype === 'editorial_grain') {
-      lighting = 'warm natural window morning light, organic soft shadows';
-      textureStyle = 'editorial print magazine photography, Kodak Portra 400 16mm grain texture, muted organic contrast';
+    if (archetype === 'editorial_grain' || archetype === 'analog_16mm') {
+      lighting = lightingMood || 'motivated natural window light, organic soft shadows';
+      textureStyle =
+        grainIntensity === 0
+          ? 'editorial photography, muted organic contrast, clean grain-free rendering'
+          : `editorial photography, ${grainIntensity}% organic film grain texture, muted natural contrast`;
       layer1Negatives = [
         'glossy modern 3d',
         'harsh digital neon',
-        'unnatural specular shine',
-        'modern UI overlays',
         ...negativeConstraints,
       ];
-    } else if (archetype === 'kinetic_type') {
-      lighting = 'high-contrast studio rim lighting, deep solid black shadows, razor-sharp edge contrast';
-      textureStyle = 'bold graphic studio silhouette, crisp stark composition, Swiss design aesthetic';
-      layer1Negatives = ['muddy gradients', 'sepia tone', 'soft unfocused edges', ...negativeConstraints];
+    } else if (archetype === 'kinetic_type' || archetype === 'cinema_noir') {
+      lighting = lightingMood || 'high-contrast directional key lighting, deep crisp shadows';
+      textureStyle = 'stark graphic silhouette, razor-sharp edge contrast';
+      layer1Negatives = ['muddy gradients', 'soft unfocused edges', ...negativeConstraints];
     } else if (archetype === 'pop_bold') {
-      lighting = 'flat vibrant pop-art studio lighting, hard graphic shadows, zero gradients';
-      textureStyle = 'neo-brutalist pop aesthetic, chunky clean borders, saturated solid blocks';
-      layer1Negatives = ['dull muted tones', 'gloomy shadows', 'gritty realism', ...negativeConstraints];
+      lighting = lightingMood || 'vibrant studio key lighting, crisp cast shadows';
+      textureStyle = 'bold graphic styling, clean color separation';
+      layer1Negatives = ['dull muddy tones', ...negativeConstraints];
+    } else if (grainIntensity > 0) {
+      textureStyle += `, ${grainIntensity}% subtle film grain`;
+    } else {
+      textureStyle += ', clean grain-free image';
     }
 
-    // 3. Two-Layer Negative Guards
-    const layer2ArtifactNegatives = [
-      'distorted hands',
-      'extra fingers',
-      'missing limbs',
-      'deformed anatomy',
-      'warped eyes',
-      'asymmetrical facial structure',
-      'watermarks',
-      'text overlay',
-      'low resolution compression artifacts',
-    ];
-    const negativeGuards = Array.from(new Set([...layer1Negatives, ...layer2ArtifactNegatives])).join(', ');
+    // 3. Category-aware Technical vs Creative Negative Guards (F13, F18)
+    const technicalGuards = ['watermarks', 'low resolution compression artifacts'];
+    const categoryArtifactGuards =
+      input.category === 'character'
+        ? [
+            ...(!input.allowNonStandardAnatomy
+              ? ['distorted hands', 'unintended extra fingers', 'warped eyes', 'deformed anatomy']
+              : []),
+            ...(!input.allowTextOverlays ? ['text overlay'] : []),
+          ]
+        : [
+            'warped perspective',
+            ...(!input.allowTextOverlays ? ['text overlay'] : []),
+          ];
+    const negativeGuards = Array.from(
+      new Set([...layer1Negatives, ...categoryArtifactGuards, ...technicalGuards]),
+    ).join(', ');
 
-    // 4. Master Style Anchor Integration (--sref for Midjourney / IP-Adapter reference)
-    let srefFlag = '';
-    let styleAnchorNote = '';
-    if (input.masterStyleAnchorAssetUrl) {
-      srefFlag = ` --sref ${input.masterStyleAnchorAssetUrl} --sw 100`;
-      styleAnchorNote = `Locked to Master Style Anchor (${input.masterStyleAnchorAssetUrl}) to guarantee 100% aesthetic harmony with prior approved assets.`;
-    }
-
-    // 5. Build Synthesized Prompt
-    const subjectPrefix = input.category === 'product' ? 'Hero product turnaround' : 'Character turnaround portrait';
+    // 4. Category-appropriate subject prefix (no "Character turnaround portrait" on environments/props!)
+    const subjectPrefix =
+      input.category === 'environment'
+        ? 'Environment design plate'
+        : input.category === 'prop'
+        ? 'Hero prop reference'
+        : input.category === 'product'
+        ? 'Hero product reference'
+        : 'Character turnaround reference';
     const coreIdentity = `${subjectPrefix} of ${input.assetName}: ${input.coreDescription}`;
-    const variantSpec = input.variantLabel ? ` (${input.variantLabel})` : '';
+    const variantSpec =
+      input.variantLabel && input.category !== 'environment' ? ` (${input.variantLabel})` : '';
+    const colorClause = monochrome
+      ? 'monochrome black-and-white tonal palette'
+      : `color tones guided by ${palette.background} and ${palette.accent}`;
 
-    const synthesizedPrompt = `${coreIdentity}${variantSpec}, ${angleDetails.desc}, ${angleDetails.lens} at ${angleDetails.aperture}, ${lighting}, color tones influenced by ${palette.background} and ${palette.accent}, ${textureStyle}`;
+    const synthesizedPrompt = `${coreIdentity}${variantSpec}, ${angleDetails.desc}, ${angleDetails.lens} at ${angleDetails.aperture}, ${lighting}, ${colorClause}, ${textureStyle}`;
 
-    const fullString = `${synthesizedPrompt} --ar 1:1 --style raw --v 6.1 --no ${negativeGuards}${srefFlag}`;
+    // 5. Platform-specific output formatting (F13: no Midjourney flags on Flux / ComfyUI / Generic)
+    const referenceSupplied = Boolean(input.masterStyleAnchorAssetUrl);
+    let fullString = synthesizedPrompt;
+    let instructions = referenceSupplied
+      ? `Reference supplied (${input.masterStyleAnchorAssetUrl}). Review generated consistency visually across shots.`
+      : 'Initial project reference asset. Once approved, you can mark it as a visual reference for downstream shots.';
 
-    // Target storage path
+    if (input.targetPlatform === 'midjourney') {
+      const srefFlag = referenceSupplied ? ` --sref ${input.masterStyleAnchorAssetUrl} --sw 100` : '';
+      fullString = `${synthesizedPrompt} --ar 1:1 --style raw --v 6.1 --no ${negativeGuards}${srefFlag}`;
+      instructions = referenceSupplied
+        ? `Midjourney syntax with --sref reference supplied (${input.masterStyleAnchorAssetUrl}).`
+        : 'Paste into Midjourney to generate a 1:1 reference still.';
+    } else if (input.targetPlatform === 'flux') {
+      fullString = `${synthesizedPrompt}. Avoid: ${negativeGuards}`;
+      instructions = referenceSupplied
+        ? `Flux natural-language prompt (no Midjourney flags). Attach reference image (${input.masterStyleAnchorAssetUrl}) via Flux Redux / IP-Adapter if supported.`
+        : 'Flux natural-language prompt (no Midjourney CLI flags).';
+    } else if (input.targetPlatform === 'comfyui') {
+      fullString = `Prompt: ${synthesizedPrompt}\nNegative: ${negativeGuards}\n[ComfyUI Reference]: ${referenceSupplied ? `Connect ${input.masterStyleAnchorAssetUrl} to IP-Adapter/Reference node` : 'Text-to-Image base pass'}`;
+      instructions = referenceSupplied
+        ? `ComfyUI positive/negative prompt. Bind reference image (${input.masterStyleAnchorAssetUrl}) in workflow reference input.`
+        : 'ComfyUI positive/negative prompt ready for image workflow.';
+    } else {
+      fullString = `${synthesizedPrompt}\nNegative: ${negativeGuards}`;
+      instructions = referenceSupplied
+        ? `Generic prompt with reference supplied (${input.masterStyleAnchorAssetUrl}).`
+        : 'Generic prompt without platform-specific CLI flags.';
+    }
+
     const safeAssetId = input.assetId || input.assetName.toLowerCase().replace(/[^a-z0-9]/g, '_');
     const safeVariantId = input.variantId || 'var_01';
     const suggestedAssetPath = `assets/library/${safeAssetId}/${safeVariantId}.png`;
 
     return {
+      targetPlatform: input.targetPlatform,
+      category: input.category,
       synthesizedPrompt,
       fullString,
       negativeGuards,
       styleTokensInjected: [
+        `Platform: ${input.targetPlatform}`,
+        `Category: ${input.category}`,
         `Archetype: ${archetype}`,
-        `Palette: ${palette.background} / ${palette.accent}`,
         `Framing: ${angleDetails.desc}`,
         `Optics: ${angleDetails.lens} at ${angleDetails.aperture}`,
-        ...(input.masterStyleAnchorAssetUrl ? [`Master Style Anchor: ${input.masterStyleAnchorAssetUrl}`] : []),
+        `Grain: ${grainIntensity}%`,
+        ...(referenceSupplied ? [`Reference Supplied: ${input.masterStyleAnchorAssetUrl}`] : []),
       ],
       masterStyleAnchorUrl: input.masterStyleAnchorAssetUrl,
+      referenceSupplied,
       suggestedAssetPath,
-      instructions: styleAnchorNote || 'First subject asset in project. Upon approval, mark as Master Style Anchor.',
+      instructions,
     };
   },
 };

@@ -17,6 +17,8 @@ import { probeMedia } from './mediaService.js';
 import { prepareMotion, renderMotion, command } from './motionRuntime.js';
 import { motionIdentity } from './motionAssembly.js';
 import { motionRoot, importMotionSource } from './motionSources.js';
+import { rationalFrameRate } from '../domain/timebase.js';
+import { MediaRunner } from '../runners/mediaRunner.js';
 import { timelineSchema, timelineFrames, framesToSeconds, clipStarts, timelineIssues, type TimelineDocument, type TimelineSource } from '../domain/timeline.js';
 import type { MotionJob } from '../domain/motionComposition.js';
 interface Prepared {
@@ -171,6 +173,7 @@ async function renderAudio(project: FilmProject, nodeId: string, doc: TimelineDo
         }
         const entries: {
             id: string;
+            isDialogue: boolean;
             start: number;
             duration: number;
             source: number;
@@ -178,19 +181,40 @@ async function renderAudio(project: FilmProject, nodeId: string, doc: TimelineDo
             fadeIn: number;
             fadeOut: number;
         }[] = [];
-        doc.sequence.forEach((c, index) => { if (c.sourceId && audioFiles.has(c.sourceId))
-            entries.push({ id: c.sourceId, start: framesToSeconds(starts[index], doc.fps), duration: framesToSeconds(c.frames, doc.fps), source: c.sourceStartSec, volume: c.volume, fadeIn: framesToSeconds(index > 0 ? doc.sequence[index - 1].transition?.frames ?? 0 : 0, doc.fps), fadeOut: framesToSeconds(c.transition?.frames ?? 0, doc.fps) }); });
+        doc.sequence.forEach((c, index) => {
+            if (c.sourceId && audioFiles.has(c.sourceId)) {
+                const node = project.nodes[c.sourceId];
+                const isDialogue = node?.type === 'source.voice' || node?.stage === 'footage';
+                entries.push({ id: c.sourceId, isDialogue, start: framesToSeconds(starts[index], doc.fps), duration: framesToSeconds(c.frames, doc.fps), source: c.sourceStartSec, volume: c.volume, fadeIn: framesToSeconds(index > 0 ? doc.sequence[index - 1].transition?.frames ?? 0 : 0, doc.fps), fadeOut: framesToSeconds(c.transition?.frames ?? 0, doc.fps) });
+            }
+        });
         for (const l of doc.layers) {
             const lane = doc.lanes.find(t => t.id === l.laneId);
             if (!lane || lane.muted || !audioFiles.has(l.nodeId))
                 continue;
             const index = l.attachmentId ? doc.sequence.findIndex(c => c.id === l.attachmentId) : -1, start = (index < 0 ? 0 : starts[index]) + l.startFrame, available = index < 0 ? timelineFrames(doc) - l.startFrame : doc.sequence[index].frames - l.startFrame;
             const frames = Math.max(0, Math.min(l.frames, available));
-            if (frames)
-                entries.push({ id: l.nodeId, start: framesToSeconds(start, doc.fps), duration: framesToSeconds(frames, doc.fps), source: l.sourceStartSec, volume: l.volume * lane.volume, fadeIn: framesToSeconds(l.fadeInFrames, doc.fps), fadeOut: framesToSeconds(l.fadeOutFrames, doc.fps) });
+            if (frames) {
+                const node = project.nodes[l.nodeId];
+                const isDialogue = node?.type === 'source.voice' || node?.stage === 'voice_take';
+                entries.push({ id: l.nodeId, isDialogue, start: framesToSeconds(start, doc.fps), duration: framesToSeconds(frames, doc.fps), source: l.sourceStartSec, volume: l.volume * lane.volume, fadeIn: framesToSeconds(l.fadeInFrames, doc.fps), fadeOut: framesToSeconds(l.fadeOutFrames, doc.fps) });
+            }
         }
         if (!entries.length)
-            return;
+            return undefined;
+        const totalSec = framesToSeconds(timelineFrames(doc), doc.fps);
+        const audioRules = project.styleTokens?.audioRules;
+        const targetLufs = typeof audioRules?.targetLufs === 'number' && Number.isFinite(audioRules.targetLufs)
+            ? Math.max(-36, Math.min(-5, audioRules.targetLufs))
+            : undefined;
+        const duckDb = typeof audioRules?.musicDuckingDb === 'number' && Number.isFinite(audioRules.musicDuckingDb)
+            ? Math.max(0, Math.min(30, audioRules.musicDuckingDb))
+            : 0;
+        const dialogueIndices = entries.flatMap((e, i) => e.isDialogue ? [i] : []);
+        const bedIndices = entries.flatMap((e, i) => !e.isDialogue ? [i] : []);
+        const applyDucking = duckDb > 0 && dialogueIndices.length > 0 && bedIndices.length > 0 && entries.some(e => e.volume > 0);
+        const applyLoudnorm = targetLufs !== undefined && totalSec >= 0.5 && entries.some(e => e.volume > 0);
+
         const audio = output + '.wav', args = ['-v', 'error', '-y'];
         for (const e of entries)
             args.push('-i', audioFiles.get(e.id)!);
@@ -200,14 +224,33 @@ async function renderAudio(project: FilmProject, nodeId: string, doc: TimelineDo
             const fadeOut = e.fadeOut > 0 ? `,afade=t=out:st=${Math.max(0, e.duration - e.fadeOut)}:d=${e.fadeOut}` : '';
             return `[${i}:a]atrim=start=${e.source}:duration=${e.duration},asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo,volume=${e.volume}${fadeIn}${fadeOut},adelay=${Math.round(e.start * 1000)}|${Math.round(e.start * 1000)}[a${i}]`;
         });
-        filters.push(entries.map((_, i) => `[a${i}]`).join('') + `amix=inputs=${entries.length}:normalize=0,apad,atrim=duration=${framesToSeconds(timelineFrames(doc), doc.fps)}[mix]`);
-        args.push('-filter_complex', filters.join(';'), '-map', '[mix]', '-c:a', 'pcm_s16le', audio);
+
+        let finalLabel = 'mix';
+        if (applyDucking) {
+            const dlgIn = dialogueIndices.map(i => `[a${i}]`).join('');
+            const bedIn = bedIndices.map(i => `[a${i}]`).join('');
+            const dlgBus = dialogueIndices.length === 1 ? `${dlgIn}anull[dlg_bus]` : `${dlgIn}amix=inputs=${dialogueIndices.length}:normalize=0[dlg_bus]`;
+            const bedBus = bedIndices.length === 1 ? `${bedIn}anull[bed_bus]` : `${bedIn}amix=inputs=${bedIndices.length}:normalize=0[bed_bus]`;
+            const ratio = Math.min(20, Math.max(2, Math.round(duckDb / 2)));
+            filters.push(dlgBus, bedBus, '[dlg_bus]asplit=2[dlg_mix][dlg_sc]', `[bed_bus][dlg_sc]sidechaincompress=threshold=0.02:ratio=${ratio}:attack=25:release=300[bed_ducked]`, `[dlg_mix][bed_ducked]amix=inputs=2:normalize=0,apad,atrim=duration=${totalSec}[pre_norm]`);
+            finalLabel = 'pre_norm';
+        } else {
+            filters.push(entries.map((_, i) => `[a${i}]`).join('') + `amix=inputs=${entries.length}:normalize=0,apad,atrim=duration=${totalSec}[pre_norm]`);
+            finalLabel = 'pre_norm';
+        }
+        if (applyLoudnorm) {
+            filters.push(`[${finalLabel}]loudnorm=I=${targetLufs}:TP=-1.5:LRA=11[mix]`);
+            finalLabel = 'mix';
+        }
+        args.push('-filter_complex', filters.join(';'), '-map', `[${finalLabel}]`, '-c:a', 'pcm_s16le', audio);
         temporary.push(audio);
         await command('ffmpeg', args, project.projectRoot, signal, line => { job.message = line; });
+        const measured = await MediaRunner.measureAudioLoudness(audio).catch(() => undefined);
         const mux = output + '.mux.mp4';
         temporary.push(mux);
-        await command('ffmpeg', ['-v', 'error', '-y', '-i', output, '-i', audio, '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy', '-c:a', 'aac', '-t', String(framesToSeconds(timelineFrames(doc), doc.fps)), '-movflags', '+faststart', mux], project.projectRoot, signal, line => { job.message = line; });
+        await command('ffmpeg', ['-v', 'error', '-y', '-i', output, '-i', audio, '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy', '-c:a', 'aac', '-t', String(totalSec), '-movflags', '+faststart', mux], project.projectRoot, signal, line => { job.message = line; });
         await fs.rename(mux, output);
+        return { targetLufs, duckDb: applyDucking ? duckDb : 0, measured };
     }
     finally {
         await Promise.all(temporary.map(file => fs.rm(file, { force: true })));
@@ -235,7 +278,8 @@ export async function renderTimeline(project: FilmProject, nodeId: string, job: 
         await page.waitForFunction(() => (window as any).__TIMELINE_READY === true, undefined, { timeout: 60000 });
         // The prepared source catalog may be reused while timing changes. Capture always installs this exact saved document.
         await page.evaluate(document => window.dispatchEvent(new MessageEvent('message', { source: window.parent, data: { channel: 'shotgraph-timeline', type: 'document', document } })), doc);
-        const ffmpeg = spawn('ffmpeg', ['-v', 'error', '-y', '-f', 'image2pipe', '-framerate', doc.fps === 29.97 ? '30000/1001' : String(doc.fps), '-i', 'pipe:0', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2', '-movflags', '+faststart', output], { signal, stdio: ['pipe', 'ignore', 'pipe'] });
+        const rate = rationalFrameRate(doc.fps);
+        const ffmpeg = spawn('ffmpeg', ['-v', 'error', '-y', '-f', 'image2pipe', '-framerate', rate.ffmpegRate, '-i', 'pipe:0', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2', '-movflags', '+faststart', output], { signal, stdio: ['pipe', 'ignore', 'pipe'] });
         ffmpeg.stdin.on('error', () => { });
         let errors = '';
         ffmpeg.stderr.on('data', chunk => { errors = (errors + chunk).slice(-8000); });
@@ -259,14 +303,14 @@ export async function renderTimeline(project: FilmProject, nodeId: string, job: 
             ffmpeg.kill('SIGTERM');
             throw e;
         }
-        await renderAudio(project, nodeId, doc, output, job, signal);
+        const audioSummary = await renderAudio(project, nodeId, doc, output, job, signal);
         signal.throwIfAborted();
         const fresh = await ProjectService.loadProject(project.projectRoot);
         if (await contentIdentity(fresh, nodeId) !== signature)
             throw new Error('Timeline or source changed during export. Previous output was preserved; export again.');
         const node = fresh.nodes[nodeId];
         const measured = await probeMedia(output), mediaUrl = path.relative(fresh.projectRoot, output).split(path.sep).join('/');
-        node.artifacts = { ...node.artifacts, mediaUrl, metadata: { ...node.artifacts.metadata, video: measured.video ? { ...measured.video, mediaUrl } : undefined, durationSec: measured.duration, renderContentIdentity: signature, renderInputIdentity: motionIdentity(fresh, node), output: { width: doc.width, height: doc.height, fps: doc.fps } } };
+        node.artifacts = { ...node.artifacts, mediaUrl, metadata: { ...node.artifacts.metadata, video: measured.video ? { ...measured.video, mediaUrl } : undefined, durationSec: measured.duration, renderContentIdentity: signature, renderInputIdentity: motionIdentity(fresh, node), output: { width: doc.width, height: doc.height, fps: doc.fps, rationalFps: rationalFrameRate(doc.fps).ffmpegRate }, ...(audioSummary ? { audioMastering: audioSummary } : {}) } };
         node.isStale = false;
         delete node.staleReason;
         await ProjectService.saveProject(fresh, undefined, { historyLabel: `Exported ${doc.kind === 'motion' ? 'Motion' : 'Video'} MP4` });

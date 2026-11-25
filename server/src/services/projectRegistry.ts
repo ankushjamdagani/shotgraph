@@ -8,10 +8,12 @@ import { promisify } from 'node:util';
 
 const execAsync = promisify(exec);
 
+import type { AspectRatio } from '../domain/aspectRatio.js';
+
 export interface ProjectRegistryInput {
   id: string;
   name: string;
-  aspectRatio?: '9:16' | '16:9' | '1:1' | '2.39:1';
+  aspectRatio?: AspectRatio;
   fps?: number;
   targetDurationSec?: number;
 }
@@ -20,7 +22,7 @@ export interface ProjectRegistryEntry {
   id: string;
   name: string;
   path: string;
-  aspectRatio: '9:16' | '16:9' | '1:1' | '2.39:1';
+  aspectRatio: AspectRatio;
   fps: number;
   targetDurationSec: number;
   lastOpenedAt: number;
@@ -38,11 +40,21 @@ export interface ProjectRegistryEntry {
   additionalConstraints?: string[];
 }
 
+export type StyleArchetype =
+  | 'liquid_glass'
+  | 'kinetic_type'
+  | 'editorial_grain'
+  | 'pop_bold'
+  | 'analog_16mm'
+  | 'hyper_clean'
+  | 'cinema_noir'
+  | 'naturalist_doc';
+
 export interface GlobalStylePreset {
   id: string;
   name: string;
   description: string;
-  archetype: 'liquid_glass' | 'kinetic_type' | 'editorial_grain' | 'pop_bold';
+  archetype: StyleArchetype;
   tokens: {
     palette: {
       background: string;
@@ -50,7 +62,7 @@ export interface GlobalStylePreset {
       accent: string;
       text: string;
     };
-    typography: {
+    typography?: {
       displayFont: string;
       bodyFont: string;
       headingCase: 'uppercase' | 'sentence_case' | 'mixed';
@@ -60,7 +72,7 @@ export interface GlobalStylePreset {
       rhythm: 'fast_snappy' | 'conversational' | 'cinematic_unhurried';
       usefulPauses: boolean;
     };
-    motion: {
+    motion?: {
       easingCurve: string;
       overshoot: boolean;
       primaryMoves: string[];
@@ -69,6 +81,18 @@ export interface GlobalStylePreset {
       targetLufs: number;
       musicDuckingDb: number;
       sfxSignature: string[];
+    };
+    imageTreatment?: {
+      grainIntensity: number;
+      halation?: number;
+      monochrome?: boolean;
+      contrast?: 'low' | 'balanced' | 'high';
+      saturation?: 'muted' | 'natural' | 'vibrant' | 'monochrome';
+      exposureIntent?: string;
+    };
+    cinematography?: {
+      lightingMood: string;
+      colorHandling?: string;
     };
     negativeConstraints: string[];
   };
@@ -239,6 +263,206 @@ const DEFAULT_STYLE_PRESETS: GlobalStylePreset[] = [
       ],
     },
     styleDocMarkdown: `# STYLE: Pop Bold Vibrant\n\n- Palette: Vibrant Purple (#A855F7) on Midnight Indigo\n- Easing: back.out(1.7)\n- Pacing: 1.5s snappy cadence`,
+    updatedAt: Date.now(),
+  },
+  {
+    id: 'analog_16mm',
+    name: 'Analog 16mm',
+    description: 'Tactile celluloid grain, warm amber halation, natural motivated key and unhurried rhythm.',
+    archetype: 'analog_16mm',
+    tokens: {
+      palette: {
+        background: '#1C1611',
+        card: '#2B2219',
+        accent: '#D97724',
+        text: '#F7EFE2',
+      },
+      typography: {
+        displayFont: 'InstrumentSerif-400',
+        bodyFont: 'Inter-400',
+        headingCase: 'mixed',
+      },
+      pacing: {
+        avgCutDurationSec: 3.2,
+        rhythm: 'cinematic_unhurried',
+        usefulPauses: true,
+      },
+      motion: {
+        easingCurve: 'power2.out',
+        overshoot: false,
+        primaryMoves: ['rise', 'reframe'],
+      },
+      audioRules: {
+        targetLufs: -18,
+        musicDuckingDb: 10,
+        sfxSignature: ['room_tone', 'natural_handling'],
+      },
+      imageTreatment: {
+        grainIntensity: 60,
+        halation: 35,
+        monochrome: false,
+        contrast: 'balanced',
+        saturation: 'natural',
+      },
+      cinematography: {
+        lightingMood: 'Warm Morning Dawn',
+      },
+      negativeConstraints: [
+        'No glossy 3D render surfaces',
+        'No artificial digital neon',
+      ],
+    },
+    styleDocMarkdown: `# STYLE: Analog 16mm\n\n- Palette: Warm Film Stock (#1C1611) & Amber (#D97724)\n- Grain: 60% tactile 16mm grain\n- Lighting: Motivated natural light`,
+    updatedAt: Date.now(),
+  },
+  {
+    id: 'hyper_clean',
+    name: 'Hyper-Clean Tech',
+    description: 'Obsidian monochrome contrast, crisp studio lighting, zero film grain, clean geometric precision.',
+    archetype: 'hyper_clean',
+    tokens: {
+      palette: {
+        background: '#09090B',
+        card: '#18181B',
+        accent: '#FAFAFA',
+        text: '#F4F4F5',
+      },
+      typography: {
+        displayFont: 'Inter-700',
+        bodyFont: 'Inter-400',
+        headingCase: 'sentence_case',
+      },
+      pacing: {
+        avgCutDurationSec: 2.0,
+        rhythm: 'conversational',
+        usefulPauses: true,
+      },
+      motion: {
+        easingCurve: 'power3.out',
+        overshoot: false,
+        primaryMoves: ['slide-in', 'reframe'],
+      },
+      audioRules: {
+        targetLufs: -16,
+        musicDuckingDb: 12,
+        sfxSignature: ['subtle_click'],
+      },
+      imageTreatment: {
+        grainIntensity: 0,
+        halation: 0,
+        monochrome: false,
+        contrast: 'high',
+        saturation: 'muted',
+      },
+      cinematography: {
+        lightingMood: 'Overcast Nordic Daylight',
+      },
+      negativeConstraints: [
+        'No heavy film grain or gate weave',
+        'No saturated neon clutter',
+      ],
+    },
+    styleDocMarkdown: `# STYLE: Hyper-Clean Tech\n\n- Palette: Obsidian (#09090B) & Crisp Neutral (#FAFAFA)\n- Grain: 0% clean digital image\n- Lighting: Clean balanced studio key`,
+    updatedAt: Date.now(),
+  },
+  {
+    id: 'cinema_noir',
+    name: 'Cinema Noir',
+    description: 'Deep shadow play, motivated hard key lighting, high contrast and deliberate stillness.',
+    archetype: 'cinema_noir',
+    tokens: {
+      palette: {
+        background: '#08090B',
+        card: '#14161B',
+        accent: '#CBD5E1',
+        text: '#F8FAFC',
+      },
+      typography: {
+        displayFont: 'InstrumentSerif-400',
+        bodyFont: 'Inter-400',
+        headingCase: 'uppercase',
+      },
+      pacing: {
+        avgCutDurationSec: 3.6,
+        rhythm: 'cinematic_unhurried',
+        usefulPauses: true,
+      },
+      motion: {
+        easingCurve: 'power2.out',
+        overshoot: false,
+        primaryMoves: ['reframe', 'none'],
+      },
+      audioRules: {
+        targetLufs: -20,
+        musicDuckingDb: 10,
+        sfxSignature: ['room_tone', 'footstep'],
+      },
+      imageTreatment: {
+        grainIntensity: 25,
+        halation: 15,
+        monochrome: false,
+        contrast: 'high',
+        saturation: 'muted',
+      },
+      cinematography: {
+        lightingMood: 'High-Contrast Noir',
+      },
+      negativeConstraints: [
+        'No flat bright pop lighting',
+        'No bouncy motion graphics',
+      ],
+    },
+    styleDocMarkdown: `# STYLE: Cinema Noir\n\n- Palette: Deep Shadow (#08090B) & Silver Slate (#CBD5E1)\n- Contrast: High shadow separation\n- Pacing: 3.6s deliberate dramatic holds`,
+    updatedAt: Date.now(),
+  },
+  {
+    id: 'naturalist_doc',
+    name: 'Naturalist Observational',
+    description: 'Available-light realism, clean deep focus, unforced pacing and zero synthetic polish.',
+    archetype: 'naturalist_doc',
+    tokens: {
+      palette: {
+        background: '#141716',
+        card: '#1F2422',
+        accent: '#A3B18A',
+        text: '#F1F3F0',
+      },
+      typography: {
+        displayFont: 'Inter-600',
+        bodyFont: 'Inter-400',
+        headingCase: 'sentence_case',
+      },
+      pacing: {
+        avgCutDurationSec: 4.0,
+        rhythm: 'cinematic_unhurried',
+        usefulPauses: true,
+      },
+      motion: {
+        easingCurve: 'linear',
+        overshoot: false,
+        primaryMoves: ['none'],
+      },
+      audioRules: {
+        targetLufs: -23,
+        musicDuckingDb: 8,
+        sfxSignature: ['natural_ambience'],
+      },
+      imageTreatment: {
+        grainIntensity: 10,
+        halation: 0,
+        monochrome: false,
+        contrast: 'balanced',
+        saturation: 'natural',
+      },
+      cinematography: {
+        lightingMood: 'Overcast Nordic Daylight',
+      },
+      negativeConstraints: [
+        'No artificial teal-and-orange LUT',
+        'No unsolicited kinetic text cards',
+      ],
+    },
+    styleDocMarkdown: `# STYLE: Naturalist Observational\n\n- Palette: Earth Slate (#141716) & Sage (#A3B18A)\n- Lighting: Available overcast daylight\n- Pacing: Unhurried observational rhythm`,
     updatedAt: Date.now(),
   },
 ];
@@ -468,6 +692,17 @@ export class ProjectRegistry {
   }
 
   /**
+   * Get single global style preset, throwing 400 if an explicit unknown ID is requested.
+   */
+  static async requireStylePreset(presetId: string): Promise<GlobalStylePreset> {
+    const preset = await this.getStylePreset(presetId);
+    if (!preset) {
+      throw Object.assign(new Error(`Unknown or unavailable style preset "${presetId}".`), { statusCode: 400 });
+    }
+    return preset;
+  }
+
+  /**
    * Save or update a global style preset
    */
   static async saveStylePreset(preset: GlobalStylePreset): Promise<GlobalStylePreset> {
@@ -490,7 +725,7 @@ export class ProjectRegistry {
   /**
    * Cascading Style Resolution:
    * Merges Global Preset (Base) + Local Overrides + Additional Constraints
-   * Generates production-ready resolved tokens and compiled Markdown
+   * Preserves explicit zero-valued numeric settings (e.g. grainIntensity: 0).
    */
   static resolveCompositeStyle(
     basePreset: GlobalStylePreset | null,
@@ -501,6 +736,49 @@ export class ProjectRegistry {
     markdown: string;
   } {
     const base = basePreset || DEFAULT_STYLE_PRESETS[0];
+    const baseTypography = base.tokens.typography ?? {
+      displayFont: 'Inter-700',
+      bodyFont: 'Inter-400',
+      headingCase: 'sentence_case',
+    };
+    const baseMotion = base.tokens.motion ?? {
+      easingCurve: 'power3.out',
+      overshoot: false,
+      primaryMoves: ['none'],
+    };
+    const baseImageTreatment = base.tokens.imageTreatment ?? {
+      grainIntensity: base.archetype === 'editorial_grain' ? 35 : 0,
+      halation: 0,
+      monochrome: false,
+      contrast: 'balanced',
+      saturation: 'natural',
+    };
+    const baseCinematography = base.tokens.cinematography ?? {
+      lightingMood: 'Motivated Natural Key',
+    };
+
+    const rawGrain =
+      overrides?.imageTreatment?.grainIntensity ??
+      overrides?.grainIntensity ??
+      baseImageTreatment.grainIntensity ??
+      0;
+    const grainIntensity = Math.max(0, Math.min(100, Number.isFinite(Number(rawGrain)) ? Number(rawGrain) : 0));
+
+    const lightingMood =
+      (typeof overrides?.cinematography?.lightingMood === 'string' && overrides.cinematography.lightingMood.trim()) ||
+      (typeof overrides?.lightingMood === 'string' && overrides.lightingMood.trim()) ||
+      baseCinematography.lightingMood;
+
+    const imageTreatment = {
+      ...baseImageTreatment,
+      ...(overrides?.imageTreatment || {}),
+      grainIntensity,
+    };
+    const cinematography = {
+      ...baseCinematography,
+      ...(overrides?.cinematography || {}),
+      lightingMood,
+    };
 
     // Deep merge tokens
     const mergedTokens = {
@@ -510,7 +788,7 @@ export class ProjectRegistry {
         ...(overrides?.palette || {}),
       },
       typography: {
-        ...base.tokens.typography,
+        ...baseTypography,
         ...(overrides?.typography || {}),
       },
       pacing: {
@@ -518,10 +796,10 @@ export class ProjectRegistry {
         ...(overrides?.pacing || {}),
       },
       motion: {
-        ...base.tokens.motion,
+        ...baseMotion,
         ...(overrides?.motion || {}),
         primaryMoves: Array.from(
-          new Set([...(base.tokens.motion?.primaryMoves || []), ...(overrides?.motion?.primaryMoves || [])])
+          new Set([...(baseMotion.primaryMoves || []), ...(overrides?.motion?.primaryMoves || [])])
         ),
       },
       audioRules: {
@@ -531,6 +809,10 @@ export class ProjectRegistry {
           new Set([...(base.tokens.audioRules?.sfxSignature || []), ...(overrides?.audioRules?.sfxSignature || [])])
         ),
       },
+      imageTreatment,
+      cinematography,
+      grainIntensity,
+      lightingMood,
       negativeConstraints: Array.from(
         new Set([
           ...(base.tokens.negativeConstraints || []),
@@ -551,26 +833,32 @@ export class ProjectRegistry {
 - Accent: \`${mergedTokens.palette.accent}\`
 - Text: \`${mergedTokens.palette.text}\`
 
-### 2. Typography
+### 2. Photographed Image & Lighting
+- Lighting Mood: \`${lightingMood}\`
+- Film Grain Intensity: ${grainIntensity}%${grainIntensity === 0 ? ' (clean / grain-free)' : ''}
+- Monochrome: ${imageTreatment.monochrome ? 'Yes' : 'No'}
+- Contrast / Saturation: ${imageTreatment.contrast ?? 'balanced'} / ${imageTreatment.saturation ?? 'natural'}
+
+### 3. Typography
 - Display Font: \`${mergedTokens.typography.displayFont}\` (${mergedTokens.typography.headingCase})
 - Body Font: \`${mergedTokens.typography.bodyFont}\`
 
-### 3. Pacing & Rhythm
+### 4. Pacing & Rhythm
 - Target Cut Cadence: ~${mergedTokens.pacing.avgCutDurationSec}s per cut
 - Rhythm Mode: \`${mergedTokens.pacing.rhythm}\`
 - Useful Pauses Allowed: ${mergedTokens.pacing.usefulPauses ? 'Yes' : 'No'}
 
-### 4. Motion Rules
+### 5. Motion Rules
 - Easing Curve: \`${mergedTokens.motion.easingCurve}\`
 - Dynamic Overshoot: ${mergedTokens.motion.overshoot ? 'Enabled' : 'Disabled'}
 - Signature Moves: ${mergedTokens.motion.primaryMoves.join(', ')}
 
-### 5. Audio Mastering Rules
+### 6. Audio Mastering Targets
 - Target Integrated Loudness: ${mergedTokens.audioRules.targetLufs} LUFS
 - Dialogue Music Ducking: ${mergedTokens.audioRules.musicDuckingDb} dB
 - Sound Effects: ${mergedTokens.audioRules.sfxSignature.join(', ')}
 
-### 6. Negative Constraints & Quality Guards
+### 7. Negative Constraints & Quality Guards
 ${mergedTokens.negativeConstraints.map((rule: string) => `- ❌ ${rule}`).join('\n')}
 `;
 

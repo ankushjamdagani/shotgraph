@@ -1,3 +1,8 @@
+import { SUPPORTED_PROJECT_FPS, rationalFrameRate } from './domain/timebase.js';
+import { projectIntentSchema } from './domain/screenplay.js';
+import { continuityLedgerSchema, shotContinuitySnapshotSchema } from './domain/continuity.js';
+import { evaluateProjectReadiness } from './domain/readiness.js';
+import { SHOT_TYPES, HAZE_LEVELS } from './domain/creativePlan.js';
 import { videoDeliveryIssue } from './domain/timelineSummary.js';
 import { availableVideoSource, videoSourceDuration } from './domain/videoSources.js';
 import { validateRenderedVideoSource } from './services/renderedVideoSource.js';
@@ -25,7 +30,7 @@ import { createWorkingCutVariant, workingCutSchema } from './services/workingCut
 import { managedComfyStatus, runManagedComfy, shutdownManagedComfy, stopManagedComfy } from './services/managedComfy.js';
 import { connectComfyProvider, getAIProviders } from './services/aiProviders.js';
 import { HyperFramesRunner } from './runners/hyperframesRunner.js';
-import { getMediaJob, mediaGenerationPlan, inspectMediaJob, listMediaJobs, requestJobCancellation, latestMediaJob, listWorkflows, saveWorkflow, startMediaJob, workflowSchema } from './services/comfyWorkflows.js';
+import { getMediaJob, mediaGenerationPlan, resolveNodeCreativePlan, describeWorkflowCapabilities, inspectMediaJob, listMediaJobs, requestJobCancellation, latestMediaJob, listWorkflows, saveWorkflow, startMediaJob, workflowSchema } from './services/comfyWorkflows.js';
 import { activeCutLayers, captureShotDirection, markDirectionChanges, effectiveDirection, placeDirectorChild, placeDirectorNode, productionSceneSchema, resolveVideoSequence, sceneShotSchema, shotLayerSchema } from './services/directorSequence.js';
 import { getDefaultPortsForType } from './services/graphEngine.js';
 import { ComfyClient } from './services/comfyClient.js';
@@ -51,6 +56,7 @@ import {
   CREATIVE_SKILLS_CATALOG,
   enrichPromptWithCreativeSkills,
   generateEarshotAudioCues,
+  spotEarshotAudioPlan,
   generateCookMontageRecipe,
 } from './skills/index.js';
 import { ProjectService, projectEvents, FilmProject } from './services/projectService.js';
@@ -277,12 +283,26 @@ server.post('/api/projects/create', async (req, reply) => {
     path: dirPath,
     preset = 'reel_9_16',
     aspectRatio,
+    fps,
     targetDurationSec,
-    basePresetId = 'liquid_glass',
+    basePresetId,
+    projectIntent,
     ideaPrompt,
     emptyDAG = true,
     genesisConfig,
-  } = z.object({name:z.string().trim().max(200).optional(),path:z.string().max(4096).optional(),preset:z.enum(['reel_9_16','youtube_16_9','ad_1_1']).optional(),aspectRatio:z.enum(['9:16','16:9','1:1','2.39:1']).optional(),targetDurationSec:z.number().positive().max(86400).optional(),basePresetId:z.string().optional(),ideaPrompt:z.string().optional(),emptyDAG:z.boolean().optional(),genesisConfig:z.object({moodOptions:z.array(z.object({title:z.string().max(500),description:z.string().max(4000)})).max(40).optional(),lookOptions:z.array(z.object({title:z.string().max(500),description:z.string().max(4000)})).max(40).optional(),modelEngine:z.enum(['antigravity-cli','codex-cli','claude-cli','ollama','external','hyperframes']).optional(),mood:z.string().optional(),customMood:z.string().optional(),directorDirective:z.string().optional(),referenceUrls:z.array(z.string()).optional(),customSpecs:z.string().optional(),branches:z.array(z.object({id:z.number(),title:z.string(),aesthetic:z.string(),customLook:z.string().optional(),summary:z.string().optional(),story:z.string().optional(),beats:z.array(z.object({label:z.string(),text:z.string()})).optional()})).optional()}).optional()}).strict().parse(req.body);
+  } = z.object({
+    name:z.string().trim().max(200).optional(),
+    path:z.string().max(4096).optional(),
+    preset:z.enum(['reel_9_16','youtube_16_9','ad_1_1']).optional(),
+    aspectRatio:z.enum(['9:16','16:9','1:1','2.39:1','4:3']).optional(),
+    fps:z.number().refine((v) => (SUPPORTED_PROJECT_FPS as readonly number[]).includes(v), { message: `FPS must be one of ${SUPPORTED_PROJECT_FPS.join(', ')}` }).optional(),
+    targetDurationSec:z.number().positive().max(86400).optional(),
+    basePresetId:z.string().optional(),
+    projectIntent:projectIntentSchema.optional(),
+    ideaPrompt:z.string().optional(),
+    emptyDAG:z.boolean().optional(),
+    genesisConfig:z.object({moodOptions:z.array(z.object({title:z.string().max(500),description:z.string().max(4000)})).max(40).optional(),lookOptions:z.array(z.object({title:z.string().max(500),description:z.string().max(4000)})).max(40).optional(),modelEngine:z.enum(['antigravity-cli','codex-cli','claude-cli','ollama','external','hyperframes']).optional(),mood:z.string().optional(),customMood:z.string().optional(),directorDirective:z.string().optional(),referenceUrls:z.array(z.string()).optional(),customSpecs:z.string().optional(),branches:z.array(z.object({id:z.number(),title:z.string(),aesthetic:z.string(),customLook:z.string().optional(),summary:z.string().optional(),story:z.string().optional(),beats:z.array(z.object({label:z.string(),text:z.string()})).optional()})).optional()}).optional(),
+  }).strict().parse(req.body);
 
   const projectName = (name && name.trim()) || 'Untitled Video Project';
   const sanitized = projectName.toLowerCase().replace(/[^a-z0-9_-]/g, '_') || 'untitled_project';
@@ -290,14 +310,19 @@ server.post('/api/projects/create', async (req, reply) => {
   const targetDir = dirPath && dirPath.trim() ? dirPath.trim() : defaultDir;
 
   try {
+    if (basePresetId) {
+      await ProjectRegistry.requireStylePreset(basePresetId);
+    }
     const resolvedPath = path.resolve(targetDir);
     await fs.mkdir(resolvedPath, { recursive: true });
 
     const project = await ProjectService.initProject(resolvedPath, projectName, {
       preset,
       aspectRatio,
+      fps,
       targetDurationSec,
-      basePresetId,
+      basePresetId: basePresetId || 'liquid_glass',
+      projectIntent,
       ideaPrompt,
       emptyDAG: Boolean(emptyDAG),
       genesisConfig,
@@ -495,6 +520,13 @@ server.get('/api/projects/:id', async (req, reply) => {
   return project;
 });
 
+server.get('/api/projects/:id/readiness', async (req, reply) => {
+  const { id } = req.params as { id: string };
+  const { project } = await resolveProjectRoot(id);
+  if (!project) return reply.code(404).send({ success: false, error: 'Project not found' });
+  return { success: true, readiness: evaluateProjectReadiness(project) };
+});
+
 server.post('/api/projects/:id/save', async (req, reply) => {
   const { id } = req.params as { id: string };
   const { revision } = z.object({ revision: z.number().int().nonnegative() }).strict().parse(req.body);
@@ -571,9 +603,11 @@ server.patch('/api/projects/:id', async (req, reply) => {
   const updates = z.object({
     revision: z.number().int().nonnegative().optional(),
     name: z.string().trim().min(1).max(200).optional(),
-    aspectRatio: z.enum(['9:16', '16:9', '1:1', '2.39:1']).optional(),
+    aspectRatio: z.enum(['9:16', '16:9', '1:1', '2.39:1', '4:3']).optional(),
     targetDurationSec: z.number().positive().max(86400).optional(),
-    fps: z.union([z.literal(24), z.literal(25), z.literal(29.97), z.literal(30), z.literal(60)]).optional(),
+    fps: z.number().refine((v) => (SUPPORTED_PROJECT_FPS as readonly number[]).includes(v), { message: `FPS must be one of ${SUPPORTED_PROJECT_FPS.join(', ')}` }).optional(),
+    projectIntent: projectIntentSchema.optional(),
+    continuityLedger: continuityLedgerSchema.optional(),
     scenes: z.array(productionSceneSchema).optional(),
     activeScriptId: z.string().optional(),
     activeStoryId: z.string().optional(),
@@ -649,7 +683,9 @@ server.patch('/api/projects/:id', async (req, reply) => {
     while(current){if(visited.has(current.id))throw Object.assign(new Error('The graph cannot contain cycles'),{statusCode:400});visited.add(current.id);current=project.nodes[current.parentId];}
   }
   if (updates.basePresetId || updates.styleOverrides || updates.additionalConstraints) {
-    const base = await ProjectRegistry.getStylePreset(project.basePresetId || 'liquid_glass');
+    const base = updates.basePresetId
+      ? await ProjectRegistry.requireStylePreset(updates.basePresetId)
+      : await ProjectRegistry.getStylePreset(project.basePresetId || 'liquid_glass');
     const resolved = ProjectRegistry.resolveCompositeStyle(base, project.styleOverrides || {}, project.additionalConstraints || []);
     project.styleTokens = resolved.tokens;
     project.styleMarkdown = updates.styleMarkdown || resolved.markdown;
@@ -1295,7 +1331,21 @@ server.get('/api/projects/:id/comfy/workflows', async (req, reply) => {
   const { project } = await resolveProjectRoot(id);
   if (!project) return reply.code(404).send({ success: false, error: 'Project not found.' });
   return { success: true, workflows: (await listWorkflows(project)).map((workflow) =>
-    workflow && { id: workflow.id, name: workflow.name, kind: workflow.kind, seed: Boolean(workflow.seed), reference: Boolean(workflow.reference) }) };
+    workflow && {
+      id: workflow.id,
+      name: workflow.name,
+      kind: workflow.kind,
+      seed: Boolean(workflow.seed),
+      reference: Boolean(workflow.reference),
+      bindings: {
+        negativePrompt: Boolean(workflow.negativePrompt),
+        width: Boolean(workflow.width),
+        height: Boolean(workflow.height),
+        frames: Boolean(workflow.frames),
+        fps: Boolean(workflow.fps),
+        durationSec: Boolean(workflow.durationSec),
+      },
+    }) };
 });
 
 server.post('/api/projects/:id/comfy/workflows', async (req, reply) => {
@@ -1440,23 +1490,27 @@ server.post('/api/projects/:id/style/resolve', async (req, reply) => {
   const { basePresetId, styleOverrides, additionalConstraints, applyToProject = true } =
     (req.body as any) || {};
 
-  const { projectRoot, project } = await resolveProjectRoot(id);
+  const { project } = await resolveProjectRoot(id);
   if (!project) {
     reply.status(404);
     return { success: false, error: 'Project not found' };
   }
 
-  const basePreset = await ProjectRegistry.getStylePreset(basePresetId || project.basePresetId || 'liquid_glass');
+  const requestedPresetId = typeof basePresetId === 'string' && basePresetId.trim() ? basePresetId.trim() : undefined;
+  const basePreset = requestedPresetId
+    ? await ProjectRegistry.requireStylePreset(requestedPresetId)
+    : await ProjectRegistry.getStylePreset(project.basePresetId || 'liquid_glass');
+
   const resolved = ProjectRegistry.resolveCompositeStyle(
     basePreset,
-    styleOverrides || project.styleOverrides || {},
-    additionalConstraints || project.additionalConstraints || []
+    styleOverrides ?? project.styleOverrides ?? {},
+    additionalConstraints ?? project.additionalConstraints ?? []
   );
 
   if (applyToProject) {
-    project.basePresetId = basePresetId || project.basePresetId || 'liquid_glass';
-    project.styleOverrides = styleOverrides || project.styleOverrides || {};
-    project.additionalConstraints = additionalConstraints || project.additionalConstraints || [];
+    project.basePresetId = requestedPresetId || project.basePresetId || 'liquid_glass';
+    project.styleOverrides = styleOverrides ?? project.styleOverrides ?? {};
+    project.additionalConstraints = additionalConstraints ?? project.additionalConstraints ?? [];
     project.styleMarkdown = resolved.markdown;
     project.styleTokens = resolved.tokens;
     await ProjectService.saveProject(project);
@@ -1644,12 +1698,13 @@ server.get('/api/skills/creative-suite', async () => {
 });
 
 server.post('/api/skills/enrich-prompt', async (req) => {
-  const { prompt, stage, activeSkillIds } = req.body as {
+  const { prompt, stage, activeSkillIds, constraints } = req.body as {
     prompt: string;
     stage: string;
     activeSkillIds?: string[];
+    constraints?: Record<string, any>;
   };
-  const enriched = enrichPromptWithCreativeSkills(prompt || '', stage || 'shot', activeSkillIds || []);
+  const enriched = enrichPromptWithCreativeSkills(prompt || '', stage || 'shot', activeSkillIds, constraints);
   return {
     success: true,
     ...enriched,
@@ -1657,24 +1712,53 @@ server.post('/api/skills/enrich-prompt', async (req) => {
 });
 
 server.post('/api/skills/earshot/audio-cues', async (req) => {
-  const { script } = req.body as { script: string };
-  const cues = generateEarshotAudioCues(script || '');
+  const body = (req.body as {
+    script?: string;
+    sceneDescription?: string;
+    dialogueText?: string;
+    durationSec?: number;
+    genre?: string;
+    silence?: boolean;
+  }) || {};
+  const audioPlan = spotEarshotAudioPlan({
+    scriptOrConcept: body.script,
+    sceneDescription: body.sceneDescription,
+    dialogueText: body.dialogueText,
+    durationSec: body.durationSec,
+    genre: body.genre,
+    silence: body.silence,
+  });
   return {
     success: true,
-    cues,
+    cues: audioPlan.cues,
+    audioPlan,
   };
 });
 
 server.post('/api/skills/cook/montage-recipe', async (req) => {
-  const { projectName, durationSec, bpm } = req.body as {
-    projectName: string;
-    durationSec: number;
+  const body = (req.body as {
+    projectName?: string;
+    durationSec?: number;
     bpm?: number;
-  };
-  const recipe = generateCookMontageRecipe(projectName || 'Video', durationSec || 30, bpm || 120);
+    targetBpm?: number;
+    shots?: Array<{ id?: string; durationSec?: number }>;
+  }) || {};
+  const durationSec =
+    body.durationSec ??
+    (Array.isArray(body.shots) ? body.shots.reduce((sum, s) => sum + (Number(s.durationSec) || 0), 0) : 0) ??
+    30;
+  const recipe = generateCookMontageRecipe(
+    body.projectName || 'Video',
+    durationSec || 30,
+    body.bpm ?? body.targetBpm ?? 120
+  );
   return {
     success: true,
     recipe,
+    montageRecipe: {
+      ...recipe,
+      cutInstructions: recipe.cuts,
+    },
   };
 });
 
@@ -1742,10 +1826,10 @@ server.delete('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
   return { success: true, project: updated };
 });
 
-// Update node attributes (position, colorTag, title, overrides)
+// Update node attributes (position, colorTag, title, overrides, continuity)
 server.patch('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
   const { id, nodeId } = req.params as { id: string; nodeId: string };
-  const patch = z.object({ title:z.string().optional(), prompt:z.string().optional(), versionLabel:z.string().optional(), modelEngine:z.enum(['antigravity-cli','codex-cli','claude-cli','ollama','hyperframes','external']).optional(), modelName:z.string().trim().max(200).optional(), comfyWorkflowId:z.string().trim().min(1).max(200).optional(), storyboardPanels:z.array(z.object({id:z.string().min(1),beat:z.string(),notes:z.string(),reference:z.string().optional(),duration:z.number().optional(),camera:z.string().optional(),label:z.string().optional()})).optional(), plannedDurationSec:z.number().positive().optional(), direction:z.object({mood:z.string().trim().min(1).max(500).optional(),look:z.string().trim().min(1).max(500).optional(),notes:z.string().trim().min(1).max(2000).optional()}).strict().optional(), boundAssetIds:z.array(z.string()).optional(), artifacts:z.record(z.any()).optional(), metadata:z.record(z.any()).optional(), colorTag:z.string().optional(), width:z.number().positive().optional(), position:z.object({x:z.number(),y:z.number()}).optional(), shotContextOverrides:z.record(z.any()).optional(), vfxMetadata:z.record(z.any()).optional(), assetMetadata:z.record(z.any()).optional() }).strict().parse(req.body);
+  const patch = z.object({ title:z.string().optional(), prompt:z.string().optional(), versionLabel:z.string().optional(), modelEngine:z.enum(['antigravity-cli','codex-cli','claude-cli','ollama','hyperframes','external']).optional(), modelName:z.string().trim().max(200).optional(), comfyWorkflowId:z.string().trim().min(1).max(200).optional(), storyboardPanels:z.array(z.object({id:z.string().min(1),beat:z.string(),notes:z.string(),reference:z.string().optional(),duration:z.number().optional(),camera:z.string().optional(),label:z.string().optional()})).optional(), plannedDurationSec:z.number().positive().optional(), direction:z.object({mood:z.string().trim().min(1).max(500).optional(),look:z.string().trim().min(1).max(500).optional(),notes:z.string().trim().min(1).max(2000).optional()}).strict().optional(), boundAssetIds:z.array(z.string()).optional(), artifacts:z.record(z.any()).optional(), metadata:z.record(z.any()).optional(), colorTag:z.string().optional(), width:z.number().positive().optional(), position:z.object({x:z.number(),y:z.number()}).optional(), shotContextOverrides:z.record(z.any()).optional(), continuitySnapshot:shotContinuitySnapshotSchema.optional(), vfxMetadata:z.record(z.any()).optional(), assetMetadata:z.record(z.any()).optional() }).strict().parse(req.body);
   const { project } = await resolveProjectRoot(id);
   if (!project) {
     reply.status(404);
@@ -1822,7 +1906,7 @@ server.post('/api/export/davinci', async (req, reply) => {
   const sources: Array<{source:string;relative:string}> = [];
   const missing: string[] = [];
   let currentTime=0;
-  const add = async (relative:string|undefined, name:string, track:string, duration:number, text?:string, trimStartSec=0, offsetSec=0, lane?:number, volume?:number) => {
+  const add = async (relative:string|undefined, name:string, track:string, duration:number, text?:string, trimStartSec=0, offsetSec=0, lane?:number, volume?:number, extra?: Record<string, any>) => {
     if (!relative) { if(track==='V1_footage') missing.push(`${name}: select a take with imported video`); return; }
     try {
       const source=containedPath(projectRoot,relative);
@@ -1832,17 +1916,18 @@ server.post('/api/export/davinci', async (req, reply) => {
       const filename=`${sources.length+1}_${path.basename(relative)}`;
       const bundled=`${track}/${filename}`;
       sources.push({source,relative:bundled});
-      clips.push({id:`clip_${sources.length}`,name,relativeFilePath:bundled,startSec:currentTime + offsetSec,durationSec:duration,sourceStartSec:trimStartSec,sourceDurationSec:info.duration,track,text,hasAudio:info.hasAudio,lane,volume});
+      clips.push({id:`clip_${sources.length}`,name,relativeFilePath:bundled,startSec:currentTime + offsetSec,durationSec:duration,sourceStartSec:trimStartSec,sourceDurationSec:info.duration,track,text,hasAudio:info.hasAudio,lane,volume,...extra});
     } catch { missing.push(`${name}: missing ${relative}`); }
   };
   const addLayer = async (layer: import('./services/projectService.js').ShotLayer) => {
     try {
       const prepared = await materializeAssemblyLayer(project, deliveryCut, layer, fps);
-      if (prepared) await add(prepared.relative, project.nodes[layer.nodeId]?.title ?? 'Layer', layer.kind === 'sound' ? 'A2_sfx' : 'V2_overlay', layer.durationSec, undefined, 0, layer.offsetSec, prepared.lane);
+      if (prepared) await add(prepared.relative, project.nodes[layer.nodeId]?.title ?? 'Layer', layer.kind === 'sound' ? 'A2_sfx' : 'V2_overlay', layer.durationSec, undefined, 0, layer.offsetSec, prepared.lane, undefined, layer.blendMode ? { blendMode: layer.blendMode } : undefined);
     } catch (error) { missing.push(error instanceof Error ? error.message : 'Assembly layer could not be prepared.'); }
   };
-  // Resolve cannot reconstruct the browser compositor's blend modes. Hand off a
-  // current rendered master for transitions, alongside the editable manifest.
+  // Resolve cannot reconstruct the browser compositor's blend modes or transitions. Hand off a
+  // current rendered master when transitions or non-normal blend modes are present, alongside timeline.json.
+  const hasBlendLayers = !!deliveryCut?.layers.some(l => l.blendMode && l.blendMode !== 'normal');
   const baked = !!deliveryCut?.sequence.some(c=>c.transition);
   const deliveryNode=project.nodes[project.activeWorkingCutId??''];
   if(baked && (!deliveryNode?.artifacts.mediaUrl || deliveryNode.isStale))return reply.code(422).send({error:'Export the current Video MP4 before handing off transitions to DaVinci.'});
@@ -1852,7 +1937,11 @@ server.post('/api/export/davinci', async (req, reply) => {
     if (take?.isStale && !allowStale) {
       missing.push(`${title}: selected take is stale. Confirm stale takes before exporting.`);
     }
-    await add(take?.artifacts.mediaUrl, title, 'V1_footage', durationSec, undefined, trimStartSec, 0, 1, take?.artifacts.audioUrl ? 0 : deliveryCut?.sequence[index]?.volume??1);
+    const seqMeta = take?.artifacts?.metadata;
+    await add(take?.artifacts.mediaUrl, title, 'V1_footage', durationSec, undefined, trimStartSec, 0, 1, take?.artifacts.audioUrl ? 0 : deliveryCut?.sequence[index]?.volume??1, {
+      ...(seqMeta?.sourceTimecode ? { sourceTimecode: seqMeta.sourceTimecode } : {}),
+      ...(seqMeta?.reelName ? { reelName: seqMeta.reelName } : {}),
+    });
     await add(take?.artifacts.alphaOverlayUrl, title, 'V2_overlay', durationSec, undefined, trimStartSec);
     await add(take?.artifacts.audioUrl, title, 'A1_dialogue', durationSec, take?.artifacts.metadata?.transcript, trimStartSec,0,undefined,deliveryCut?.sequence[index]?.volume??1);
     for (const layer of layers) await addLayer(layer);
@@ -1872,9 +1961,23 @@ server.post('/api/export/davinci', async (req, reply) => {
   if ((!sequence.length && !baked) || missing.length) {
     return reply.code(422).send({ success: false, error: missing.join('; ') || 'Add Shots or rendered media to the Video timeline before exporting.' });
   }
-  const dimensions:Record<string,[number,number]>={'9:16':[1080,1920],'16:9':[1920,1080],'1:1':[1080,1080],'2.39:1':[1920,804]};
+  const dimensions:Record<string,[number,number]>={'9:16':[1080,1920],'16:9':[1920,1080],'1:1':[1080,1080],'2.39:1':[1920,804],'4:3':[1440,1080]};
   const [width,height]=deliveryCut?[deliveryCut.width,deliveryCut.height]:dimensions[project.aspectRatio] || dimensions['16:9'];
   const result:any=await SkillRegistry.execute('skill-fcpxml-builder',{projectName:project.name,totalDurationSec:currentTime,fps,width,height,clips},{projectRoot});
+  const rate = rationalFrameRate(fps);
+  const deliveryIntent = {
+    timebase: { fps: rate.fps, numerator: rate.numerator, denominator: rate.denominator, tcFormat: 'NDF' },
+    colorIntent: 'Rec.709 / sRGB 8-bit 4:2:0 for H.264 rendered MP4; source originals (when retained) are preserved in project raw_footage.',
+    audioIntent: {
+      targetLufs: project.styleTokens?.audioRules?.targetLufs ?? -14,
+      musicDuckingDb: project.styleTokens?.audioRules?.musicDuckingDb ?? 15,
+      sampleRateHz: 48000,
+      channels: 2,
+      measuredAudio: deliveryNode?.artifacts?.metadata?.audioMastering?.measured ?? null,
+    },
+    offlineVsMaster: 'Bundle exports offline/editorial timeline handoff (FCPXML v1.10 NDF + EDL V1 + copied track media). Native Resolve conform & color management remain external.',
+    hasNonNormalBlendLayers: hasBlendLayers,
+  };
   const bundleDir=path.join(projectRoot,'exports',`davinci_${Date.now()}_${nanoid(4)}`);
   const staging=`${bundleDir}.tmp`;
   try {
@@ -1883,27 +1986,40 @@ server.post('/api/export/davinci', async (req, reply) => {
     await fs.writeFile(path.join(staging,'timeline.json'),JSON.stringify(deliveryCut,null,2));
     await fs.writeFile(path.join(staging,'timeline.fcpxml'),result.fcpxmlContent);
     await fs.writeFile(path.join(staging,'timeline.edl'),result.edlContent);
-    await fs.writeFile(path.join(staging,'IMPORT.txt'), result.instructions + (baked?'\nTransitions and finishing are baked into the composited master. timeline.json preserves editable timing. Export sources from the editor to retain the source projects.\n':'\n'));
+    await fs.writeFile(path.join(staging,'IMPORT.txt'), result.instructions + (baked?'\nTransitions and finishing are baked into the composited master. timeline.json preserves editable timing. Export sources from the editor to retain the source projects.\n':'\n') + `Color: ${deliveryIntent.colorIntent}\nAudio Target: ${deliveryIntent.audioIntent.targetLufs} LUFS\n`);
     if(result.srtContent) await fs.writeFile(path.join(staging,'subtitles.srt'),result.srtContent);
     await fs.writeFile(path.join(staging,'STYLE_GUIDE.md'),project.styleMarkdown);
-    await fs.writeFile(path.join(staging,'manifest.json'),JSON.stringify({projectId,revision:project.revision||0,fps,width,height,clips},null,2));
+    await fs.writeFile(path.join(staging,'manifest.json'),JSON.stringify({projectId,revision:project.revision||0,fps:rate.fps,width,height,deliveryIntent,clips},null,2));
     await fs.rename(staging,bundleDir);
   } catch(error) { await fs.rm(staging,{recursive:true,force:true});throw error; }
-  return {success:true,bundlePath:bundleDir,totalDurationSec:currentTime,clipCount:clips.length,instructions:result.instructions};
+  return {success:true,bundlePath:bundleDir,totalDurationSec:currentTime,clipCount:clips.length,instructions:result.instructions,deliveryIntent};
 });
 
 // 6b. Blender Scene Assembly Export
 server.post('/api/export/blender', async (req, reply) => {
-  const { projectId } = req.body as { projectId: string };
+  const { projectId, shotId, durationSec, cameraKeyframes, lights, blockingProxies } = (req.body as {
+    projectId: string;
+    shotId?: string;
+    durationSec?: number;
+    cameraKeyframes?: Array<{ timeSec: number; position: [number, number, number]; target: [number, number, number]; fov: number }>;
+    lights?: Array<{ name: string; type: 'AREA' | 'POINT' | 'SUN' | 'SPOT'; energy: number; location: [number, number, number]; color: [number, number, number] }>;
+    blockingProxies?: Array<{ name: string; kind: 'actor' | 'prop'; position: [number, number, number]; dimensions?: [number, number, number] }>;
+  }) || {};
   const { project, projectRoot } = await resolveProjectRoot(projectId);
   if (!project) {
     reply.status(404);
     return { success: false, error: 'Project not found' };
   }
 
+  const shotNode = shotId ? project.nodes[shotId] : undefined;
+  const resolvedDuration = durationSec ?? shotNode?.plannedDurationSec ?? project.targetDurationSec ?? 3.0;
   const exportResult = await BlenderBridge.exportBlenderBundle(projectRoot, {
     fps: project.fps || 30,
+    durationSec: resolvedDuration,
     aspectRatio: project.aspectRatio || '9:16',
+    cameraKeyframes,
+    lights,
+    blockingProxies,
   });
 
   return {
@@ -1965,9 +2081,32 @@ server.get('/api/projects/:id/nodes/:nodeId/prompt-references', async (req, repl
   return { references: await promptReferences(project, node), direction: effectiveDirection(project, node) };
 });
 
+server.get('/api/projects/:id/nodes/:nodeId/creative-plan', async (req, reply) => {
+  const { id, nodeId } = req.params as { id: string; nodeId: string };
+  const { project } = await resolveProjectRoot(id);
+  const node = project?.nodes[nodeId];
+  if (!project || !node) return reply.code(404).send({ error: 'Node not found.' });
+  const plan = resolveNodeCreativePlan(project, nodeId);
+  return { success: true, plan };
+});
+
 server.post('/api/projects/:id/nodes/:nodeId/synthesize-prompt', async (req, reply) => {
   const { id, nodeId } = req.params as { id: string; nodeId: string };
-  const { targetPlatform = 'runway' } = (req.body as any) || {};
+  const body = z.object({
+    targetPlatform: z.enum(['midjourney', 'flux', 'kling', 'runway', 'luma', 'minimax', 'comfyui', 'elevenlabs', 'generic']).default('runway'),
+    creativeSkills: z.array(z.string()).optional(),
+    shotType: z.enum(SHOT_TYPES).optional(),
+    hazeAtmosphere: z.enum(HAZE_LEVELS).optional(),
+    monochrome: z.boolean().optional(),
+    guardOverrides: z.object({
+      allowStylizedAnimation: z.boolean().optional(),
+      allowTextOverlays: z.boolean().optional(),
+      allowSurrealFloating: z.boolean().optional(),
+      allowNonStandardAnatomy: z.boolean().optional(),
+      disabledExclusions: z.array(z.string()).optional(),
+    }).optional(),
+  }).parse((req.body as any) || {});
+  const { targetPlatform } = body;
   const { project, projectRoot } = await resolveProjectRoot(id);
   if (!project) {
     reply.status(404);
@@ -2017,16 +2156,28 @@ server.post('/api/projects/:id/nodes/:nodeId/synthesize-prompt', async (req, rep
     {
       targetPlatform,
       shotConcept: node.prompt || node.title,
+      ...(body.creativeSkills !== undefined ? { creativeSkills: body.creativeSkills } : {}),
       aspectRatio: effectiveShotAspectRatio(overrides.aspectRatio, project.aspectRatio),
       durationSec,
       fps: project.fps,
-      shotType: 'medium_shot',
+      shotType: body.shotType ?? (overrides.shotType as any) ?? 'medium_shot',
       lensFocalLength: overrides.lensFocalLength || '35mm',
-      aperture: overrides.aperture || 'f/1.8',
+      sensorFormat: overrides.sensorFormat,
+      aperture: overrides.aperture || 'f/2.8',
+      shutterAngle: overrides.shutterAngle,
+      cameraElevation: overrides.elevation,
       cameraMovement: overrides.cameraMovement || 'slow_dolly_in',
       motionSpeed: overrides.motionSpeed || 'slow_cinematic',
+      lightingStyle: overrides.lightingStyle,
+      hazeAtmosphere: body.hazeAtmosphere ?? overrides.hazeAtmosphere,
+      monochrome: body.monochrome,
+      mood: direction.mood,
+      look: direction.look,
+      directorNotes: direction.notes,
       continuityContext: overrides.continuityNotes || continuityContext,
       spokenVoiceover: node.stage === 'script' ? node.prompt : node.artifacts?.textContent,
+      projectIntent: project.projectIntent,
+      guardOverrides: body.guardOverrides,
       assets: boundAssets,
     },
     {

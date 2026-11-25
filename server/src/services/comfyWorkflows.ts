@@ -3,6 +3,9 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir, realpath, rename, stat, writeFile } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
 import { z } from 'zod';
+import { effectiveShotAspectRatio } from '../domain/aspectRatio.js';
+import { resolveCreativePlan, buildPlatformPromptsFromPlan, type ShotType, type HazeLevel } from '../domain/creativePlan.js';
+import { rationalFrameRate } from '../domain/timebase.js';
 import { effectiveDirection } from './directorSequence.js';
 import { ComfyClient } from './comfyClient.js';
 import { atomicWrite, containedPath } from './fileSafety.js';
@@ -10,19 +13,27 @@ import type { FilmProject } from './projectService.js';
 
 const node = z.object({ class_type: z.string().min(1), inputs: z.record(z.unknown()) }).passthrough();
 const binding = z.object({ nodeId: z.string().min(1), input: z.string().min(1) }).strict();
+const parameterBindings = ['prompt', 'negativePrompt', 'reference', 'seed', 'width', 'height', 'frames', 'fps', 'durationSec'] as const;
+
 export const workflowSchema = z.object({
   name: z.string().trim().min(1).max(80),
   kind: z.enum(['image', 'video']),
   workflow: z.record(node),
   prompt: binding,
+  negativePrompt: binding.optional(),
   reference: binding.optional(),
   seed: binding.optional(),
+  width: binding.optional(),
+  height: binding.optional(),
+  frames: binding.optional(),
+  fps: binding.optional(),
+  durationSec: binding.optional(),
   outputNodeId: z.string().min(1),
 }).strict().superRefine((value, context) => {
-  for (const field of ['prompt', 'reference', 'seed'] as const) {
+  for (const field of parameterBindings) {
     const map = value[field];
     if (map && !Object.hasOwn(value.workflow[map.nodeId]?.inputs ?? {}, map.input)) {
-      context.addIssue({ code: 'custom', path: [field], message: 'Map an existing workflow input.' });
+      context.addIssue({ code: 'custom', path: [field], message: `Map "${field}" to an existing workflow input.` });
     }
   }
   if (!Object.hasOwn(value.workflow, value.outputNodeId)) {
@@ -32,12 +43,21 @@ export const workflowSchema = z.object({
     context.addIssue({ code: 'custom', path: ['reference'], message: 'Map the image input for image-to-video.' });
   }
 });
-type Workflow = z.infer<typeof workflowSchema> & { id: string };
+
+export type Workflow = z.infer<typeof workflowSchema> & { id: string };
+export interface WorkflowCapabilities {
+  supported: string[];
+  unsupported: string[];
+  appliedParameters: Record<string, number | string>;
+  unsupportedReasons: string[];
+}
+
 export type MediaJob = {
   id: string;
   nodeId: string;
   workflowId: string;
   prompt: string;
+  negativePrompt?: string;
   reference?: string;
   seed?: number;
   status: 'preparing' | 'submitting' | 'waiting' | 'complete' | 'failed';
@@ -49,6 +69,8 @@ export type MediaJob = {
   error?: string;
   cancellationRequested?: boolean;
   shotPlan?: string;
+  appliedParameters?: Record<string, number | string>;
+  unsupportedSettings?: string[];
 };
 
 async function client(endpoint?: string) { return new ComfyClient(endpoint ?? (await getAIProviders()).comfyEndpoint); }
@@ -96,15 +118,139 @@ const fileFor = (project: FilmProject, id: string) =>
 
 type MediaJobInput = { nodeId: string; workflowId: string; prompt: string; reference?: string; seed?: number; fresh?: boolean };
 
+export function resolveNodeCreativePlan(project: FilmProject, nodeId: string, promptOverride?: string) {
+  const target = project.nodes[nodeId];
+  if (!target) return undefined;
+  const scene = project.scenes.find((item) => item.id === target.sceneId);
+  const direction = effectiveDirection(project, target);
+  const overrides = target.shotContextOverrides ?? {};
+  const assets = Object.values(project.nodes)
+    .filter((asset) => asset.stage === 'assets' && target.boundAssetIds?.includes(asset.id))
+    .map((asset) => {
+      const metadata = asset.assetMetadata;
+      const variant = metadata?.variants?.find((v) => v.id === metadata.activeVariantId) || metadata?.variants?.[0];
+      return {
+        id: asset.id,
+        name: asset.title,
+        coreDescription: asset.prompt,
+        variantLabel: variant?.label,
+        variantDescription: variant?.promptDescription,
+        mediaUrl: variant?.mediaUrl || asset.artifacts.mediaUrl,
+      };
+    });
+  const durationSec = target.plannedDurationSec ?? scene?.targetDurationSec ?? 4;
+  const aspectRatio = effectiveShotAspectRatio(overrides.aspectRatio, project.aspectRatio);
+  return resolveCreativePlan({
+    shotConcept: promptOverride ?? (target.prompt || target.title),
+    targetPlatform: 'comfyui',
+    aspectRatio,
+    durationSec,
+    fps: project.fps,
+    shotType: (overrides.shotType as ShotType | undefined) ?? 'medium_shot',
+    lensFocalLength: overrides.lensFocalLength,
+    sensorFormat: overrides.sensorFormat,
+    aperture: overrides.aperture,
+    shutterAngle: overrides.shutterAngle,
+    cameraElevation: overrides.elevation,
+    cameraMovement: overrides.cameraMovement,
+    motionSpeed: overrides.motionSpeed,
+    lightingStyle: overrides.lightingStyle,
+    hazeAtmosphere: overrides.hazeAtmosphere as HazeLevel | undefined,
+    continuityContext: overrides.continuityNotes,
+    continuitySnapshot: target.continuitySnapshot ?? project.continuityLedger?.entries?.[target.id],
+    assets,
+    direction,
+    styleTokens: project.styleTokens,
+    styleGuideMd: project.styleMarkdown,
+    projectIntent: project.projectIntent,
+  });
+}
+
 export function mediaGenerationPlan(project: FilmProject, nodeId: string) {
   const target = project.nodes[nodeId];
   if (!target) return undefined;
-  const style = effectiveDirection(project, target);
-  const assets = Object.values(project.nodes).filter(asset => asset.stage === 'assets' && target.boundAssetIds?.includes(asset.id))
-    .map(asset => ({ id: asset.id, description: asset.prompt, metadata: asset.assetMetadata, media: asset.artifacts.mediaUrl }));
+  const plan = resolveNodeCreativePlan(project, nodeId);
+  if (!plan) return undefined;
   return JSON.stringify({
-    brief: target.prompt, duration: target.plannedDurationSec, camera: target.shotContextOverrides, direction: style, assets,
+    brief: target.prompt,
+    duration: plan.durationSec.value,
+    fps: plan.fps.value,
+    aspectRatio: plan.aspectRatio.value,
+    camera: target.shotContextOverrides,
+    direction: { mood: plan.mood.value, look: plan.look.value, notes: plan.directorNotes.value },
+    continuity: plan.continuityContext,
+    assets: plan.assets.map((a) => ({
+      id: a.id,
+      description: a.coreDescription,
+      variant: a.variantDescription,
+      media: a.mediaUrl,
+    })),
   });
+}
+
+export function describeWorkflowCapabilities(
+  workflow: Workflow,
+  project: FilmProject,
+  nodeId: string,
+  resolvedPlan = resolveNodeCreativePlan(project, nodeId),
+): WorkflowCapabilities {
+  const supported: string[] = ['prompt'];
+  const unsupported: string[] = [];
+  const unsupportedReasons: string[] = [];
+  const appliedParameters: Record<string, number | string> = {};
+
+  const width = resolvedPlan?.dimensions.width ?? 1080;
+  const height = resolvedPlan?.dimensions.height ?? 1920;
+  const fps = resolvedPlan?.fps.value ?? project.fps ?? 30;
+  const durationSec = resolvedPlan?.durationSec.value ?? 4;
+  const frames = Math.max(1, Math.round(durationSec * rationalFrameRate(fps).exactFps));
+
+  if (workflow.negativePrompt) supported.push('negativePrompt');
+  else {
+    unsupported.push('negativePrompt');
+    unsupportedReasons.push('Negative prompt is not bound; negative guards are not injected into a workflow node.');
+  }
+  if (workflow.reference) supported.push('reference');
+  if (workflow.seed) supported.push('seed');
+
+  if (workflow.width) {
+    supported.push('width');
+    appliedParameters.width = width;
+  } else {
+    unsupported.push('width');
+    unsupportedReasons.push(`Width (${width}px) is not bound to this workflow.`);
+  }
+  if (workflow.height) {
+    supported.push('height');
+    appliedParameters.height = height;
+  } else {
+    unsupported.push('height');
+    unsupportedReasons.push(`Height (${height}px) is not bound to this workflow.`);
+  }
+  if (workflow.kind === 'video') {
+    if (workflow.frames) {
+      supported.push('frames');
+      appliedParameters.frames = frames;
+    } else {
+      unsupported.push('frames');
+      unsupportedReasons.push(`Frame count (${frames} frames) is not bound; workflow uses its static node default.`);
+    }
+    if (workflow.fps) {
+      supported.push('fps');
+      appliedParameters.fps = fps;
+    } else {
+      unsupported.push('fps');
+      unsupportedReasons.push(`FPS (${fps}) is not bound; workflow uses its static node default.`);
+    }
+    if (workflow.durationSec) {
+      supported.push('durationSec');
+      appliedParameters.durationSec = durationSec;
+    } else {
+      unsupported.push('durationSec');
+    }
+  }
+
+  return { supported, unsupported, appliedParameters, unsupportedReasons };
 }
 
 async function prepareMediaJob(project: FilmProject, input: MediaJobInput) {
@@ -114,8 +260,13 @@ async function prepareMediaJob(project: FilmProject, input: MediaJobInput) {
     throw new Error('Select a compatible workflow for this node.');
   }
   if (workflow.reference && !input.reference) throw new Error('Select a project reference image.');
-  const direction = effectiveDirection(project, target);
-  const prompt = [input.prompt, ...Object.entries(direction).map(([field, value]) => `${field}: ${value}`)].join('\n');
+
+  const plan = resolveNodeCreativePlan(project, input.nodeId, input.prompt)!;
+  const { active } = buildPlatformPromptsFromPlan(plan, plan.shotConcept);
+  const prompt = active.prompt;
+  const negativePrompt = active.negativePrompt ?? plan.combinedNegativeGuards.join(', ');
+  const capabilities = describeWorkflowCapabilities(workflow, project, input.nodeId, plan);
+
   const referencePath = input.reference ? await realpath(containedPath(project.projectRoot, input.reference)) : undefined;
   if (referencePath) {
     containedPath(await realpath(project.projectRoot), referencePath);
@@ -130,23 +281,53 @@ async function prepareMediaJob(project: FilmProject, input: MediaJobInput) {
   const newSeed = input.fresh && workflow.seed ? Math.floor(Math.random() * 2 ** 32) : seed;
   const { comfyEndpoint } = await getAIProviders();
   const shotPlan = mediaGenerationPlan(project, input.nodeId);
-  const id = hash([input.nodeId, workflow.id, comfyEndpoint, prompt, referenceHash, newSeed, shotPlan, input.fresh ? randomUUID() : undefined]);
-  return { id, workflow, prompt, referenceBytes, referencePath, newSeed, comfyEndpoint, shotPlan };
+  const id = hash([
+    input.nodeId,
+    workflow.id,
+    comfyEndpoint,
+    prompt,
+    negativePrompt,
+    capabilities.appliedParameters,
+    referenceHash,
+    newSeed,
+    shotPlan,
+    input.fresh ? randomUUID() : undefined,
+  ]);
+  return {
+    id,
+    workflow,
+    prompt,
+    negativePrompt,
+    capabilities,
+    referenceBytes,
+    referencePath,
+    newSeed,
+    comfyEndpoint,
+    shotPlan,
+  };
 }
 
 export async function inspectMediaJob(project: FilmProject, input: MediaJobInput) {
-  const { id, workflow, prompt } = await prepareMediaJob(project, { ...input, fresh: false });
+  const { id, workflow, prompt, negativePrompt, capabilities } = await prepareMediaJob(project, { ...input, fresh: false });
   const job = await readJson<MediaJob>(fileFor(project, id));
   const cached = job?.status === 'complete' && job.media &&
     await stat(containedPath(project.projectRoot, job.media)).then(file => file.isFile(), () => false);
   return {
-    workflowName: workflow.name, prompt, reference: input.reference, seed: workflow.seed ? input.seed ?? 0 : undefined,
+    workflowName: workflow.name,
+    prompt,
+    negativePrompt,
+    reference: input.reference,
+    seed: workflow.seed ? input.seed ?? 0 : undefined,
+    appliedParameters: capabilities.appliedParameters,
+    supportedBindings: capabilities.supported,
+    unsupportedSettings: capabilities.unsupportedReasons,
     cachedJob: cached ? job : undefined,
   };
 }
 
 export async function startMediaJob(project: FilmProject, input: MediaJobInput) {
-  const { id, workflow, prompt, referenceBytes, referencePath, newSeed, comfyEndpoint, shotPlan } = await prepareMediaJob(project, input);
+  const { id, workflow, prompt, negativePrompt, capabilities, referenceBytes, referencePath, newSeed, comfyEndpoint, shotPlan } =
+    await prepareMediaJob(project, input);
   const path = fileFor(project, id);
   const existingPending = pending.get(path);
   if (existingPending) {
@@ -161,15 +342,44 @@ export async function startMediaJob(project: FilmProject, input: MediaJobInput) 
         return existing;
       }
     }
-    const job: MediaJob = { id, nodeId: input.nodeId, workflowId: workflow.id, prompt,
-      reference: input.reference, seed: workflow.seed ? newSeed : undefined, status: 'preparing', startedAt: Date.now(), endpoint: comfyEndpoint, shotPlan };
+    const job: MediaJob = {
+      id,
+      nodeId: input.nodeId,
+      workflowId: workflow.id,
+      prompt,
+      negativePrompt: workflow.negativePrompt ? negativePrompt : undefined,
+      reference: input.reference,
+      seed: workflow.seed ? newSeed : undefined,
+      status: 'preparing',
+      startedAt: Date.now(),
+      endpoint: comfyEndpoint,
+      shotPlan,
+      appliedParameters: capabilities.appliedParameters,
+      unsupportedSettings: capabilities.unsupportedReasons,
+    };
     await writeJson(path, job);
     const comfy = await client(job.endpoint);
     const graph = structuredClone(workflow.workflow);
     const set = (map: z.infer<typeof binding>, value: unknown) => { graph[map.nodeId].inputs[map.input] = value; };
     try {
       set(workflow.prompt, prompt);
+      if (workflow.negativePrompt) set(workflow.negativePrompt, negativePrompt);
       if (workflow.seed) set(workflow.seed, newSeed);
+      if (workflow.width && capabilities.appliedParameters.width !== undefined) {
+        set(workflow.width, capabilities.appliedParameters.width);
+      }
+      if (workflow.height && capabilities.appliedParameters.height !== undefined) {
+        set(workflow.height, capabilities.appliedParameters.height);
+      }
+      if (workflow.frames && capabilities.appliedParameters.frames !== undefined) {
+        set(workflow.frames, capabilities.appliedParameters.frames);
+      }
+      if (workflow.fps && capabilities.appliedParameters.fps !== undefined) {
+        set(workflow.fps, capabilities.appliedParameters.fps);
+      }
+      if (workflow.durationSec && capabilities.appliedParameters.durationSec !== undefined) {
+        set(workflow.durationSec, capabilities.appliedParameters.durationSec);
+      }
       if (workflow.reference && referenceBytes && referencePath) {
         const filename = await comfy.uploadImage(new Blob([new Uint8Array(referenceBytes)]), id + extname(referencePath));
         set(workflow.reference, filename);
@@ -285,7 +495,6 @@ export async function getMediaJob(project: FilmProject, id: string) {
     await writeJson(path, job);
     return job;
   })();
-  // Poll and submit each persist a single transition for a job.
   const entry = poll.then((job) => {
     if (!job) throw Object.assign(new Error('Generation job not found.'), { statusCode: 404 });
     return job;

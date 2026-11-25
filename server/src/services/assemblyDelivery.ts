@@ -14,6 +14,7 @@ export const assemblyDimensions: Record<
   '9:16': [1080, 1920],
   '1:1': [1080, 1080],
   '2.39:1': [1920, 804],
+  '4:3': [1440, 1080],
 };
 const xml = (s: string) =>
   s.replace(

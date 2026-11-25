@@ -21,30 +21,42 @@ describe('Creative Suite External Skills Integration', () => {
     expect(skillKeys.length).toBe(9);
   });
 
-  it('enriches prompts using Video Director & Take-One directives for shots', () => {
+  it('enriches prompts using Video Director & Take-One directives for shots without overriding omitted framing', () => {
     const base = 'Cyberpunk hacker standing under neon billboard in rain';
-    const result = enrichPromptWithCreativeSkills(base, 'shot', ['video-director', 'take-one']);
+    const cleanResult = enrichPromptWithCreativeSkills(base, 'shot', ['video-director', 'take-one']);
+    expect(cleanResult.enrichedPrompt).toContain('Cyberpunk hacker');
+    expect(cleanResult.enrichedPrompt).toContain('character reference cues carried across coverage');
+    expect(cleanResult.enrichedPrompt).not.toContain('anamorphic cinema framing');
+    expect(cleanResult.appliedSkills.length).toBe(2);
 
-    expect(result.enrichedPrompt).toContain('Cyberpunk hacker');
-    expect(result.enrichedPrompt).toContain('ARRI Alexa 65');
-    expect(result.enrichedPrompt).toContain('facial geometry locked');
-    expect(result.appliedSkills.length).toBe(2);
-    expect(result.skillDirectives.length).toBeGreaterThan(4);
+    const anamorphicResult = enrichPromptWithCreativeSkills(base, 'shot', ['video-director', 'take-one'], {
+      aspectRatio: '2.39:1',
+      aperture: 'f/1.8',
+      hazeAtmosphere: 'volumetric',
+    });
+    expect(anamorphicResult.enrichedPrompt).toContain('anamorphic cinema framing');
+    expect(anamorphicResult.enrichedPrompt).toContain('volumetric atmospheric depth');
+    expect(anamorphicResult.skillDirectives.length).toBeGreaterThanOrEqual(4);
   });
 
   it('enriches motion prompts using Rossark Motion natural physics directives', () => {
     const base = 'Camera sweeping around 3D phone screen';
-    const result = enrichPromptWithCreativeSkills(base, 'motion', ['rossark-motion']);
+    const result = enrichPromptWithCreativeSkills(base, 'motion', ['rossark-motion'], { fps: 60 });
 
     expect(result.enrichedPrompt).toContain('smooth 60fps organic motion');
     expect(result.enrichedPrompt).toContain('subtle weight-shifting inertia');
   });
 
-  it('generates Earshot foley audio cues and sound design stems', () => {
-    const cues = generateEarshotAudioCues('Action sequence with tactile interface interaction');
-    expect(cues.length).toBeGreaterThanOrEqual(3);
-    expect(cues[0].type).toBe('ambience');
-    expect(cues[1].type).toBe('stinger');
+  it('generates action-responsive Earshot sound spotting cues and respects silent scenes', () => {
+    const chaseCues = generateEarshotAudioCues('High-speed car chase through wet downtown traffic', { durationSec: 6 });
+    expect(chaseCues.length).toBeGreaterThanOrEqual(3);
+    expect(chaseCues[0].type).toBe('ambience');
+    expect(chaseCues.some((c) => c.type === 'stinger')).toBe(true);
+    expect(chaseCues.every((c) => c.sourceStatus === 'cue_description_only')).toBe(true);
+
+    const silentCues = generateEarshotAudioCues('Silent funeral hall interior, total stillness', { durationSec: 5 });
+    expect(silentCues.some((c) => c.type === 'silence')).toBe(true);
+    expect(silentCues.some((c) => c.type === 'stinger')).toBe(false);
   });
 
   it('generates Cook montage pacing recipe aligned to tempo BPM grid', () => {

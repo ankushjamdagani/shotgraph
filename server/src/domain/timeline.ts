@@ -1,8 +1,13 @@
 import { z } from 'zod';
+import { rationalFrameRate } from './timebase.js';
+
+export const blendModeSchema = z.enum(['normal', 'screen', 'multiply', 'additive']);
+export type BlendMode = z.infer<typeof blendModeSchema>;
 export const transitionSchema = z.object({ kind: z.enum(['dissolve', 'fade-black']), frames: z.number().int().positive() }).strict();
 export const timelineClipSchema = z.object({
     id: z.string().min(1), sourceId: z.string().min(1).optional(), shotId: z.string().min(1).optional(), sceneId: z.string().min(1).optional(),
     sourceStartSec: z.number().finite().nonnegative(), frames: z.number().int().positive(), volume: z.number().min(0).max(1).default(1), transition: transitionSchema.optional(),
+    sourceTimecode: z.string().optional(), reelName: z.string().optional(), colorSpace: z.string().optional(),
 }).strict();
 export const timelineLaneSchema = z.object({ id: z.string().min(1), name: z.string().trim().min(1).max(100), kind: z.enum(['sound', 'overlay', 'text']), muted: z.boolean().default(false), volume: z.number().min(0).max(1).default(1) }).strict();
 export const timelineLayerSchema = z.object({
@@ -10,6 +15,7 @@ export const timelineLayerSchema = z.object({
     startFrame: z.number().int().nonnegative(), frames: z.number().int().positive(), sourceStartSec: z.number().finite().nonnegative().default(0),
     x: z.number().finite().min(0).max(100).default(50), y: z.number().finite().min(0).max(100).default(50), scale: z.number().finite().min(.1).max(4).default(1), opacity: z.number().min(0).max(1).default(1), volume: z.number().min(0).max(1).default(1),
     fadeInFrames: z.number().int().nonnegative().default(0), fadeOutFrames: z.number().int().nonnegative().default(0),
+    blendMode: blendModeSchema.optional(),
 }).strict();
 export const timelineSchema = z.object({
     version: z.literal(1), kind: z.enum(['video', 'motion']), fps: z.number().finite().min(1).max(120), width: z.number().int().min(16).max(4096), height: z.number().int().min(16).max(4096),
@@ -19,7 +25,7 @@ export type TimelineDocument = z.infer<typeof timelineSchema>;
 export type TimelineClip = z.infer<typeof timelineClipSchema>;
 export type TimelineLayer = z.infer<typeof timelineLayerSchema>;
 export type TimelineTransition = z.infer<typeof transitionSchema>;
-export const frameRate = (fps: number) => fps === 29.97 ? 30000 / 1001 : fps;
+export const frameRate = (fps: number) => rationalFrameRate(fps).exactFps;
 export const framesToSeconds = (frames: number, fps: number) => frames / frameRate(fps);
 export const secondsToFrames = (seconds: number, fps: number) => Math.round(seconds * frameRate(fps));
 export function emptyTimeline(kind: TimelineDocument['kind'], fps = 30, width = 1280, height = 720): TimelineDocument { return { version: 1, kind, fps, width, height, sequence: [], lanes: [], layers: [] }; }
@@ -139,9 +145,10 @@ export interface LayerSeconds {
     volume?: number;
     fadeInSec?: number;
     fadeOutSec?: number;
+    blendMode?: BlendMode;
 }
-export function layerSeconds(doc: TimelineDocument, l: TimelineLayer): LayerSeconds { return { id: l.id, nodeId: l.nodeId, kind: l.kind, laneId: l.laneId, offsetSec: framesToSeconds(l.startFrame, doc.fps), durationSec: framesToSeconds(l.frames, doc.fps), sourceStartSec: l.sourceStartSec, x: l.x, y: l.y, scale: l.scale, opacity: l.opacity, volume: l.volume, fadeInSec: framesToSeconds(l.fadeInFrames, doc.fps), fadeOutSec: framesToSeconds(l.fadeOutFrames, doc.fps) }; }
-export function layerFrames(doc: TimelineDocument, l: LayerSeconds, attachmentId?: string): TimelineLayer { return timelineLayerSchema.parse({ id: l.id, nodeId: l.nodeId, kind: l.kind, attachmentId, laneId: l.laneId ?? l.kind, startFrame: secondsToFrames(l.offsetSec, doc.fps), frames: Math.max(1, secondsToFrames(l.durationSec, doc.fps)), sourceStartSec: l.sourceStartSec ?? 0, x: l.x, y: l.y, scale: l.scale, opacity: l.opacity, volume: l.volume, fadeInFrames: secondsToFrames(l.fadeInSec ?? 0, doc.fps), fadeOutFrames: secondsToFrames(l.fadeOutSec ?? 0, doc.fps) }); }
+export function layerSeconds(doc: TimelineDocument, l: TimelineLayer): LayerSeconds { return { id: l.id, nodeId: l.nodeId, kind: l.kind, laneId: l.laneId, offsetSec: framesToSeconds(l.startFrame, doc.fps), durationSec: framesToSeconds(l.frames, doc.fps), sourceStartSec: l.sourceStartSec, x: l.x, y: l.y, scale: l.scale, opacity: l.opacity, volume: l.volume, fadeInSec: framesToSeconds(l.fadeInFrames, doc.fps), fadeOutSec: framesToSeconds(l.fadeOutFrames, doc.fps), blendMode: l.blendMode ?? 'normal' }; }
+export function layerFrames(doc: TimelineDocument, l: LayerSeconds, attachmentId?: string): TimelineLayer { return timelineLayerSchema.parse({ id: l.id, nodeId: l.nodeId, kind: l.kind, attachmentId, laneId: l.laneId ?? l.kind, startFrame: secondsToFrames(l.offsetSec, doc.fps), frames: Math.max(1, secondsToFrames(l.durationSec, doc.fps)), sourceStartSec: l.sourceStartSec ?? 0, x: l.x, y: l.y, scale: l.scale, opacity: l.opacity, volume: l.volume, fadeInFrames: secondsToFrames(l.fadeInSec ?? 0, doc.fps), fadeOutFrames: secondsToFrames(l.fadeOutSec ?? 0, doc.fps), blendMode: l.blendMode ?? 'normal' }); }
 export function replaceTimelineScenes(doc: TimelineDocument, groups: {
     sceneId: string;
     shots: SceneShotView[];

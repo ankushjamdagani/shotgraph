@@ -135,8 +135,9 @@ export class MediaRunner {
   }
 
   /**
-   * Audio ducking & mastering: Ducks music under voice by specified dB,
-   * then applies EBU R128 loudness normalization to -14 LUFS.
+   * Speech-triggered audio ducking & EBU R128 loudness mastering:
+   * Uses FFmpeg sidechaincompress so music/ambience ducks dynamically under voice activity,
+   * then normalizes to the target LUFS.
    */
   static async duckAndMasterAudio(
     voiceWavPath: string,
@@ -146,8 +147,8 @@ export class MediaRunner {
     targetLufs = -14,
     options: RunOptions = {}
   ): Promise<{ outputPath: string; runResult: RunResult }> {
-    const linearVol = Math.pow(10, -duckDb / 20).toFixed(3);
-    const filter = `[1:a]volume=${linearVol}[ducked_music];[0:a][ducked_music]amix=inputs=2:duration=first[mixed];[mixed]loudnorm=I=${targetLufs}:TP=-1:LRA=11[out]`;
+    const ratio = Math.min(20, Math.max(2, Math.round(duckDb / 2)));
+    const filter = `[0:a]asplit=2[voice_mix][voice_sc];[1:a][voice_sc]sidechaincompress=threshold=0.02:ratio=${ratio}:attack=25:release=300[ducked_music];[voice_mix][ducked_music]amix=inputs=2:duration=longest:normalize=0[mixed];[mixed]loudnorm=I=${targetLufs}:TP=-1.5:LRA=11[out]`;
 
     const args = [
       '-y',
@@ -171,5 +172,46 @@ export class MediaRunner {
     }
 
     return { outputPath: outputWavPath, runResult };
+  }
+
+  /**
+   * Measures integrated loudness (LUFS), loudness range (LRA), and true peak (dBTP)
+   * using FFmpeg's EBU R128 loudnorm analyzer.
+   */
+  static async measureAudioLoudness(
+    audioOrVideoPath: string,
+    options: RunOptions = {}
+  ): Promise<{ integratedLufs: number; truePeakDb: number; lra: number } | undefined> {
+    const args = [
+      '-v',
+      'info',
+      '-i',
+      audioOrVideoPath,
+      '-af',
+      'loudnorm=I=-16:TP=-1.5:LRA=11:print_format=json',
+      '-f',
+      'null',
+      '-',
+    ];
+    const runResult = await executeProcess('ffmpeg', args, {
+      timeoutMs: options.timeoutMs ?? 60000,
+    });
+    if (runResult.exitCode !== 0) return undefined;
+    const match = runResult.stderr.match(/\{[\s\S]*"input_i"\s*:[\s\S]*\}/);
+    if (!match) return undefined;
+    try {
+      const parsed = JSON.parse(match[0]);
+      const integratedLufs = Number(parsed.input_i);
+      const truePeakDb = Number(parsed.input_tp);
+      const lra = Number(parsed.input_lra);
+      if (!Number.isFinite(integratedLufs) || !Number.isFinite(truePeakDb)) return undefined;
+      return {
+        integratedLufs,
+        truePeakDb,
+        lra: Number.isFinite(lra) ? lra : 0,
+      };
+    } catch {
+      return undefined;
+    }
   }
 }

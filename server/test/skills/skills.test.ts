@@ -179,9 +179,10 @@ describe('Atomic Skill Swarm Suite', () => {
     expect(richOut.finalPrompt).toContain('Anya - Lead Presenter');
     expect(richOut.finalPrompt).toContain('Tailored charcoal wool blazer');
     // Check optics & camera motion
-    expect(richOut.finalPrompt).toContain('35mm prime lens at f/1.8');
+    expect(richOut.finalPrompt).toContain('35mm lens at f/1.8');
     expect(richOut.finalPrompt).toContain('camera: push in slowly');
-    expect(richOut.finalPrompt).toContain('duration: 5s');
+    expect(richOut.finalPrompt).toContain('requested_duration: 5s');
+    expect(richOut.finalPrompt).toContain('provider_duration: 5s');
     // Check reference image preservation
     expect(richOut.referenceImageUrls).toContain('assets/library/subj_anya/var_01.png');
 
@@ -191,13 +192,15 @@ describe('Atomic Skill Swarm Suite', () => {
     expect(kling.prompt).toContain('Anya - Lead Presenter');
     expect(kling.fullString).toContain('Camera Movement: Zoom In (Gentle)');
     expect(kling.negativePrompt).toContain('no cheesy smiles'); // Layer 1 aesthetic rule
-    expect(kling.negativePrompt).toContain('morphing anatomy'); // Layer 2 video artifact guard
+    expect(kling.negativePrompt).toContain('distorted hands'); // Layer 2 realism/artifact guard
+    expect(kling.negativePrompt).toContain('flickering frames');
     expect(kling.negativePrompt).toContain('temporal jitter');
 
     // Check Minimax natural descriptive narrative format
     const minimax = richOut.allPlatformPrompts['minimax'];
     expect(minimax).toBeDefined();
-    expect(minimax.prompt).toContain('A high-end cinematic take of featuring Anya - Lead Presenter');
+    expect(minimax.prompt).toContain('featuring Anya - Lead Presenter');
+    expect(minimax.prompt).toContain('Framed as a cinematic medium shot');
     expect(minimax.prompt).toContain('35mm lens at f/1.8');
 
     // Check ComfyUI exact technical settings
@@ -282,7 +285,7 @@ describe('Atomic Skill Swarm Suite', () => {
       }
     );
 
-    expect(girlAsset.synthesizedPrompt).toContain('Character turnaround portrait of Anya - Lead Presenter');
+    expect(girlAsset.synthesizedPrompt).toContain('Character turnaround reference of Anya - Lead Presenter');
     expect(girlAsset.synthesizedPrompt).toContain('50mm prime portrait lens');
     expect(girlAsset.fullString).toContain('--v 6.1');
     expect(girlAsset.negativeGuards).toContain('no plastic skin');
@@ -312,7 +315,7 @@ describe('Atomic Skill Swarm Suite', () => {
     );
 
     // Verify Three-Pillar Style Parity Lock
-    expect(boyAsset.synthesizedPrompt).toContain('Character turnaround portrait of Marcus - Chief Architect');
+    expect(boyAsset.synthesizedPrompt).toContain('Character turnaround reference of Marcus - Chief Architect');
     expect(boyAsset.synthesizedPrompt).toContain('35mm cinema lens'); // Injected Style DNA
     // Pillar 2: Master Style Anchor --sref automatically appended
     expect(boyAsset.fullString).toContain(`--sref ${anyaAnchorUrl} --sw 100`);

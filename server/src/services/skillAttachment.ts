@@ -1,4 +1,9 @@
 import { SCRIPT_TEXT_FORMAT, scriptVisualAction } from '../domain/scriptText.js';
+import {
+  compileScreenplayToActionText,
+  compileScreenplayToDialogueText,
+  type ScreenplayDocument,
+} from '../domain/screenplay.js';
 import { isDeepStrictEqual } from 'node:util';
 import { ProjectService, type FilmProject } from './projectService.js';
 
@@ -33,6 +38,18 @@ export async function attachSkillResult(original: FilmProject, targetId: string,
     }
     const node = latest.nodes[targetId];
     if (typeof result.synopsis === 'string' && node.stage === 'story') node.artifacts.textContent = result.synopsis;
+    if (result.schemaVersion === 1 && Array.isArray(result.scenes)) {
+      const screenplay = result as ScreenplayDocument;
+      if (node.stage === 'script') {
+        node.prompt = compileScreenplayToDialogueText(screenplay);
+        node.artifacts.textContent = compileScreenplayToActionText(screenplay);
+        node.artifacts.metadata = {
+          ...node.artifacts.metadata,
+          scriptTextFormat: SCRIPT_TEXT_FORMAT,
+          screenplay,
+        };
+      }
+    }
     if (result.fullSpokenScript) {
       if (node.stage === 'script') {
         node.prompt = result.fullSpokenScript;

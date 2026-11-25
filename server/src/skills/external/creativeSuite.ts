@@ -1,11 +1,10 @@
-import { z } from 'zod';
-import { SkillDefinition, SkillExecutionContext } from '../core/types.js';
-
 export interface CreativeSkillMeta {
   id: string;
   name: string;
   repo: string;
   author: string;
+  recipeVersion: string;
+  provenance: 'local-prompt-recipe';
   category: 'motion' | 'direction' | 'audio' | 'assembly' | 'orchestration' | 'vector';
   relevantStages: Array<'ideation' | 'script' | 'assets' | 'shot' | 'footage' | 'vfx' | 'assembly' | 'render'>;
   description: string;
@@ -15,161 +14,195 @@ export interface CreativeSkillMeta {
 export const CREATIVE_SKILLS_CATALOG: Record<string, CreativeSkillMeta> = {
   'huashu-motion': {
     id: 'huashu-motion',
-    name: 'Huashu Motion (alchaincyf)',
+    name: 'Huashu Motion Recipe (alchaincyf)',
     repo: 'https://github.com/alchaincyf/huashu-motion',
     author: 'alchaincyf',
+    recipeVersion: '1.1.0-local',
+    provenance: 'local-prompt-recipe',
     category: 'motion',
     relevantStages: ['shot', 'vfx', 'assembly'],
     description:
-      'Deterministic code-rendered commercial motion graphics, kinetic typography spring physics, subtitle animations, and Remotion/GSAP frame-accurate compositions.',
+      'Local prompt recipe inspired by code-rendered commercial motion graphics, kinetic typography spring physics, and Remotion/GSAP compositions.',
     keyDirectives: [
       'Kinetic typography spring physics with overshoot (stiffness: 180, damping: 14)',
       'High-contrast dual-tone typography with staggered per-word reveals',
-      'Frame-accurate Remotion timeline sync without temporal drifting',
+      'Frame-accurate timeline sync without temporal drifting',
       'Motion blur compensation on fast tracking pans and typography pops',
     ],
   },
   'rossark-motion': {
     id: 'rossark-motion',
-    name: 'Rossark Motion Choreography (rossark0)',
+    name: 'Rossark Motion Recipe (rossark0)',
     repo: 'https://github.com/rossark0/rossark-motion-skill',
     author: 'rossark0',
+    recipeVersion: '1.1.0-local',
+    provenance: 'local-prompt-recipe',
     category: 'motion',
     relevantStages: ['assets', 'shot', 'vfx'],
     description:
-      'Smooth 60fps natural animation physics, weight-shifting, lifelike idle breathing cycles, and non-teleporting easing curves for characters and UI assets.',
+      'Local prompt recipe for natural animation physics, weight-shifting, idle breathing cycles, and smooth easing curves.',
     keyDirectives: [
-      'Continuous organic micro-motion (subtle 1-2% breathing scale loops, eye saccades, natural idle)',
+      'Continuous organic micro-motion (subtle breathing, eye saccades, natural idle)',
       'Follow-through physics and overlapping actions on secondary elements (hair, fabric, particles)',
       'Cubic-bezier(0.16, 1, 0.3, 1) cinematic deceleration easing curves',
-      'Zero rigid teleportation; all position transitions maintain momentum vectors',
+      'Momentum-preserving position transitions without abrupt snaps',
     ],
   },
   'take-one': {
     id: 'take-one',
-    name: 'Take-One Director (talsiach)',
+    name: 'Take-One Director Recipe (talsiach)',
     repo: 'https://github.com/talsiach/take-one',
     author: 'talsiach',
+    recipeVersion: '1.1.0-local',
+    provenance: 'local-prompt-recipe',
     category: 'direction',
     relevantStages: ['ideation', 'script', 'shot', 'footage'],
     description:
-      'Full-spectrum multi-take commercial film director, actor facial seed consistency pinning, camera coverage matrix, and shot-to-prompt breakdown.',
+      'Local prompt recipe for multi-take coverage, subject reference cues, camera coverage matrix, and shot-to-prompt breakdown (not a seed-lock guarantee).',
     keyDirectives: [
-      'Pin subject facial geometry, wardrobe, and lighting keys across multi-angle takes',
+      'Carry subject appearance, wardrobe, and lighting cues from supplied references across angles',
       'Multi-take coverage matrix: Master Wide (establishing), Medium OTS, Tight Close-Up, and Cutaway Detail',
-      'Strict character seed consistency anchoring across disparate generative video models',
-      'Cinematic contrast ratios (key-to-fill 4:1) with subtle edge separation rim lighting',
+      'Maintain consistent character reference cues across takes when reference media is supplied',
+      'Motivated contrast ratios and edge separation lighting when consistent with scene lighting',
     ],
   },
   'reanimate': {
     id: 'reanimate',
-    name: 'Reanimate Vector & Micro-Motion (NiazMorshed2007)',
+    name: 'Reanimate Vector Recipe (NiazMorshed2007)',
     repo: 'https://github.com/NiazMorshed2007/reanimate',
     author: 'NiazMorshed2007',
+    recipeVersion: '1.1.0-local',
+    provenance: 'local-prompt-recipe',
     category: 'vector',
     relevantStages: ['assets', 'vfx'],
     description:
-      'Reverse-engineers and synthesizes smooth SVG vector animations, path morphing, isometric UI infographics, and micro-interaction visual assets.',
+      'Local prompt recipe for SVG vector animations, path morphing, isometric UI infographics, and micro-interaction visual assets.',
     keyDirectives: [
-      'Clean normalized SVG path morphology with equal point distributions for artifact-free morphing',
-      'Isometric 30-degree projection with subtle chromatic aberration on interactive edges',
-      'Lightweight vector asset generation ready for web and Remotion embedding',
+      'Clean normalized SVG path morphology with balanced point distributions for morphing',
+      'Isometric 30-degree projection with clean interactive edges',
+      'Lightweight vector asset structure ready for web and Remotion embedding',
     ],
   },
   'argo': {
     id: 'argo',
-    name: 'Argo Pipeline Orchestrator (shreyaskarnik)',
+    name: 'Argo Pipeline Recipe (shreyaskarnik)',
     repo: 'https://github.com/shreyaskarnik/argo',
     author: 'shreyaskarnik',
+    recipeVersion: '1.1.0-local',
+    provenance: 'local-prompt-recipe',
     category: 'orchestration',
     relevantStages: ['ideation', 'assembly', 'render'],
     description:
-      'Automated multimedia video demo orchestration, UI overlays, lower-thirds, highlight zooms, and Playwright-driven screen-to-film pipelines.',
+      'Local prompt recipe for multimedia demo orchestration, UI overlays, lower-thirds, and highlight zooms.',
     keyDirectives: [
-      'Automated UI bounding-box zoom highlights with focal vignette dampening',
-      'Synchronized lower-third title cards with entering slide-and-fade velocity',
-      'Structured scene dependency graph ensuring assets precede footage takes',
+      'UI bounding-box zoom highlights with focal vignette dampening',
+      'Synchronized lower-third title cards with clean slide-and-fade velocity',
+      'Structured scene dependency order ensuring assets precede footage takes',
     ],
   },
   'explainroo': {
     id: 'explainroo',
-    name: 'Explainroo Narration Sync (vincentsch)',
+    name: 'Explainroo Narration Recipe (vincentsch)',
     repo: 'https://github.com/vincentsch/explainroo',
     author: 'vincentsch',
+    recipeVersion: '1.1.0-local',
+    provenance: 'local-prompt-recipe',
     category: 'direction',
     relevantStages: ['script', 'assembly'],
     description:
-      'Technical explainer video director, forced word-timing synchronization with Kokoro TTS/Whisper, and narration-matched callout animations.',
+      'Local prompt recipe for technical explainer narration sync and callout cues.',
     keyDirectives: [
-      'Sentence-level and word-level phoneme timecode mapping for sync with on-screen graphics',
-      'Dynamic callout cards triggered precisely on stressed key terms',
-      'Narrative rhythm matching: short punchy statements with visual punch-ins on keywords',
+      'Sentence-level timecode alignment with on-screen graphics',
+      'Callout cards triggered on stressed key terms',
+      'Clear statements paired with visual emphasis on keywords',
     ],
   },
   'video-director': {
     id: 'video-director',
-    name: 'Cinematic Video Director (win4r)',
+    name: 'Cinematic Video Director Recipe (win4r)',
     repo: 'https://github.com/win4r/video-director',
     author: 'win4r',
+    recipeVersion: '1.1.0-local',
+    provenance: 'local-prompt-recipe',
     category: 'direction',
     relevantStages: ['shot', 'footage'],
     description:
-      'Production-grade cinematic camera director, anamorphic lens optics, volumetric lighting, blocking depth, and model prompt standards for Runway, Kling, Luma & Sora.',
+      'Local prompt recipe for camera optics, motivated lighting, blocking depth, and video generation prompt structure.',
     keyDirectives: [
-      'Anamorphic 2.39:1 aspect ratio directives with subtle horizontal streak flaring and oval bokeh',
-      'Volumetric atmospheric fog (God rays, floating dust motes, haze depth layering)',
-      'Exact camera rigs: Steadicam tracking, Technocrane sweep, Russian Arm low-angle pursuit',
-      'Negative prompt guards against morphing limbs, rubbery plastic skin, and motion smears',
+      'Honor user-selected aspect ratio, lens focal length, and aperture without forcing conflicting optics',
+      'Include atmospheric depth only when requested or consistent with scene intent',
+      'Match physical camera rig language to selected camera movement (tripod lock, dolly, steadicam, crane)',
+      'Separate technical artifact prevention from overridable aesthetic exclusions',
     ],
   },
   'earshot': {
     id: 'earshot',
-    name: 'Earshot Foley & Audio Design (Leonxlnx)',
+    name: 'Earshot Sound Spotting Helper (Leonxlnx)',
     repo: 'https://github.com/Leonxlnx/earshot',
     author: 'Leonxlnx',
+    recipeVersion: '1.1.0-local',
+    provenance: 'local-prompt-recipe',
     category: 'audio',
     relevantStages: ['script', 'footage', 'assembly'],
     description:
-      'Acoustic sound design, procedural Foley sound effects, ambient environmental soundscapes, and cut-synced hit/riser audio cues.',
+      'Local sound-spotting planner that proposes editable cue descriptions from scene action and intent (does not generate audio files).',
     keyDirectives: [
-      'Three-tier acoustic sound design: Room Ambience + Primary Foley (footsteps, fabric, handling) + Action Stinger',
-      'Stereo panning alignment matching spatial position of on-screen sound sources',
-      'Sub-bass impact hits (40-60Hz) placed exactly on scene cuts or visual beat drops',
+      'Spot room ambience, specific Foley actions, dialogue perspective, and intentional silence from the scene text',
+      'Align stereo pan to on-screen spatial blocking',
+      'Never fabricate generated audio or force loud hits into quiet/silent dramatic beats',
     ],
   },
   'cook': {
     id: 'cook',
-    name: 'Cook Editorial Montage Assembly (Leonxlnx)',
+    name: 'Cook Editorial Montage Recipe (Leonxlnx)',
     repo: 'https://github.com/Leonxlnx/cook',
     author: 'Leonxlnx',
+    recipeVersion: '1.1.0-local',
+    provenance: 'local-prompt-recipe',
     category: 'assembly',
     relevantStages: ['assembly', 'render'],
     description:
-      'Autonomous video assembly and montage loop, rhythm-matched cuts, speed ramp transitions, reference-score benchmarking, and DaVinci multi-track recipe builder.',
+      'Local editorial montage recipe builder for rhythm-matched cut planning.',
     keyDirectives: [
-      'Rhythm-matched montage cuts aligned with tempo grid (120 BPM = 0.5s half-beat, 1.0s whole-beat cuts)',
-      'Speed ramp transitions: 300% velocity whip at cut point landing in 100% normal motion',
-      'Visual continuity vectors: matching eyeline and motion direction across consecutive shots',
-      'Reference benchmarking: measuring narrative density, color harmony, and shot variety against target',
+      'Tempo-aligned montage cuts when rhythmic cutting is requested',
+      'Speed ramp transitions at intentional kinetic cuts',
+      'Visual continuity vectors: matching eyeline and screen direction across consecutive shots',
+      'Explicitly separate rhythm montage recipes from unhurried dramatic pacing',
     ],
   },
 };
 
+export interface CreativeSkillConstraints {
+  fps?: number;
+  aperture?: string;
+  deepFocus?: boolean;
+  aspectRatio?: string;
+  cameraMovement?: string;
+  hazeAtmosphere?: 'none' | 'subtle' | 'volumetric' | 'heavy';
+  allowRimLight?: boolean;
+  grainIntensity?: number;
+  styleGuideMd?: string;
+  projectMode?: string;
+}
+
 /**
- * Enriches a base prompt by applying the specialized directives of selected creative skills.
+ * Enriches a base prompt by applying non-conflicting directives of selected creative skill recipes.
+ * Distinguishes undefined (unspecified -> auto-select) from explicit [] (apply zero skills).
  */
 export function enrichPromptWithCreativeSkills(
   basePrompt: string,
   stage: string,
-  activeSkillIds: string[] = []
+  activeSkillIds?: string[],
+  constraints: CreativeSkillConstraints = {}
 ): {
   enrichedPrompt: string;
   appliedSkills: CreativeSkillMeta[];
   skillDirectives: string[];
+  overriddenDirectives: string[];
+  provenance: 'local-prompt-recipe';
 } {
-  // If no skills explicitly specified, auto-select the best skills for this stage
   const skillIdsToUse =
-    activeSkillIds.length > 0
+    activeSkillIds !== undefined
       ? activeSkillIds
       : Object.values(CREATIVE_SKILLS_CATALOG)
           .filter((s) => s.relevantStages.includes(stage as any))
@@ -178,87 +211,271 @@ export function enrichPromptWithCreativeSkills(
 
   const appliedSkills: CreativeSkillMeta[] = [];
   const skillDirectives: string[] = [];
+  const overriddenDirectives: string[] = [];
 
   for (const id of skillIdsToUse) {
     const meta = CREATIVE_SKILLS_CATALOG[id];
     if (meta) {
       appliedSkills.push(meta);
-      skillDirectives.push(...meta.keyDirectives);
     }
   }
 
-  // Synthesize enriched prompt with professional cinematic directives
   let enriched = basePrompt.trim();
+  const contextText = [basePrompt, constraints.styleGuideMd ?? ''].join('\n').toLowerCase();
+  const fStopMatch = constraints.aperture?.match(/f\s*\/?\s*(\d+(?:\.\d+)?)/i);
+  const fStop = fStopMatch ? Number(fStopMatch[1]) : undefined;
+  const deepFocus = Boolean(constraints.deepFocus || (fStop !== undefined && fStop >= 5.6) || /\bdeep\s+focus\b/i.test(contextText));
+  const noHaze = constraints.hazeAtmosphere === 'none' || /\bno\s+(?:haze|fog|mist|volumetric)\b|\bhaze[-\s]?free\b/i.test(contextText);
+  const noRim = constraints.allowRimLight === false || /\bno\s+rim(?:\s+light)?\b/i.test(contextText);
+  const staticCam = (constraints.cameraMovement ?? '').toLowerCase().includes('static');
+  const fps = constraints.fps;
+  const isAnamorphic = constraints.aspectRatio === '2.39:1' || /\banamorphic\b/i.test(contextText);
 
-  // 1. Inject Camera & Optics if video-director or take-one is present
+  const addClause = (clause: string) => {
+    enriched += `, ${clause}`;
+    skillDirectives.push(clause);
+  };
+
   if (skillIdsToUse.includes('video-director')) {
-    enriched += ', shot on ARRI Alexa 65 with Panavision Anamorphic lenses, cinematic 8k, volumetric atmosphere, shallow depth of field f/1.8';
+    if (isAnamorphic) {
+      addClause('anamorphic cinema framing');
+    } else {
+      overriddenDirectives.push('Skipped unsolicited anamorphic lens override (preserving selected framing)');
+    }
+    if (!noHaze && (constraints.hazeAtmosphere === 'volumetric' || constraints.hazeAtmosphere === 'heavy')) {
+      addClause('volumetric atmospheric depth');
+    } else if (noHaze) {
+      overriddenDirectives.push('Suppressed volumetric haze (no haze requested)');
+    }
+    if (!deepFocus && fStop !== undefined && fStop <= 2.2) {
+      addClause(`shallow depth of field ${constraints.aperture}`);
+    } else if (deepFocus) {
+      overriddenDirectives.push('Suppressed shallow f/1.8 depth of field (deep focus / closed aperture active)');
+    }
   }
 
-  // 2. Inject Actor & Coverage if take-one is present
   if (skillIdsToUse.includes('take-one')) {
-    enriched += ', precise character facial geometry locked, realistic skin micro-textures, 4:1 key-to-fill ratio, rim-lit silhouette';
+    addClause('character reference cues carried across coverage');
+    if (constraints.projectMode !== 'animation') {
+      addClause('natural surface and skin micro-texture');
+    }
+    if (!noRim) {
+      addClause('motivated key separation');
+    } else {
+      overriddenDirectives.push('Suppressed rim-lit silhouette (no rim light requested)');
+    }
   }
 
-  // 3. Inject Motion Physics if rossark-motion or huashu-motion is present
   if (skillIdsToUse.includes('rossark-motion')) {
-    enriched += ', smooth 60fps organic motion, subtle weight-shifting inertia, natural follow-through, zero abrupt snaps';
+    if (fps && fps >= 59) {
+      addClause(`smooth ${fps}fps organic motion`);
+    } else if (fps) {
+      addClause(`natural organic motion cadence at ${fps}fps`);
+      overriddenDirectives.push(`Preserved ${fps}fps instead of 60fps`);
+    } else {
+      addClause('natural organic motion cadence');
+    }
+    if (!staticCam) {
+      addClause('subtle weight-shifting inertia and natural follow-through');
+    } else {
+      overriddenDirectives.push('Suppressed dynamic motion drift for locked-off camera');
+    }
   } else if (skillIdsToUse.includes('huashu-motion')) {
-    enriched += ', kinetic spring easing, high-energy dynamic motion blur, frame-accurate motion rhythm';
+    addClause('kinetic spring easing and frame-accurate motion rhythm');
   }
 
-  // 4. Inject Vector morphology if reanimate is present
   if (skillIdsToUse.includes('reanimate')) {
-    enriched += ', clean vector path contours, isometric isometric projection, crisp modern editorial aesthetic';
+    addClause('clean vector path contours and crisp graphic projection');
   }
 
   return {
     enrichedPrompt: enriched,
     appliedSkills,
     skillDirectives,
+    overriddenDirectives,
+    provenance: 'local-prompt-recipe',
+  };
+}
+
+export interface EarshotAudioCue {
+  timestampSec: number;
+  timecode: string;
+  type: 'ambience' | 'foley' | 'stinger' | 'music_bed' | 'silence' | 'dialogue_perspective';
+  description: string;
+  soundType: string;
+  intensity: 'subtle' | 'moderate' | 'strong' | 'silent';
+  pan: 'left' | 'center' | 'right';
+  gainDb: number;
+  sourceStatus: 'cue_description_only';
+}
+
+export interface EarshotAudioPlan {
+  ambienceBed: string;
+  pointOfAudition: string;
+  silencePresent: boolean;
+  sourceStatus: 'cue_description_only';
+  disclaimer: string;
+  cues: EarshotAudioCue[];
+  foleyCues: Array<{
+    timecode: string;
+    soundType: string;
+    intensity: string;
+    description: string;
+    pan: string;
+  }>;
+}
+
+function formatSecTimecode(sec: number): string {
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  const ds = Math.floor((sec % 1) * 10);
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${ds}`;
+}
+
+/**
+ * Timecoded sound-spotting planner derived from scene action, dialogue, and dramatic intent.
+ * Produces editable cue descriptions only — never fabricated generated audio files.
+ */
+export function spotEarshotAudioPlan(input: {
+  scriptOrConcept?: string;
+  sceneDescription?: string;
+  dialogueText?: string;
+  durationSec?: number;
+  genre?: string;
+  silence?: boolean;
+}): EarshotAudioPlan {
+  const combined = [input.scriptOrConcept ?? '', input.sceneDescription ?? '', input.dialogueText ?? '']
+    .join(' ')
+    .trim();
+  const lower = combined.toLowerCase();
+  const duration = Math.max(1, Number(input.durationSec) || 5);
+
+  const isSilentScene =
+    Boolean(input.silence) ||
+    /\b(?:silence|silent|funeral|grief|mourning|hushed|whisper|stillness|mute|quiet)\b/.test(lower);
+  const isChaseOrAction = /\b(?:chase|car|engine|siren|crash|tire|explosion|impact|pursuit|gun|fight|slam|run)\b/.test(lower);
+  const isRainOrWeather = /\b(?:rain|storm|wind|thunder|snow|forest|leaves|ocean|waves)\b/.test(lower);
+  const isInteriorRoom = /\b(?:room|kitchen|office|atrium|hall|hospital|chapel|church|house|apartment)\b/.test(lower);
+  const isUiTech = /\b(?:terminal|screen|interface|hud|keyboard|click|glass|scan|biometric|digital)\b/.test(lower);
+  const hasDialogue = Boolean(input.dialogueText?.trim()) || /\b(?:says|speaks|dialogue|voice|asks|replies)\b/.test(lower);
+
+  const cues: EarshotAudioCue[] = [];
+  const pushCue = (
+    timestampSec: number,
+    type: EarshotAudioCue['type'],
+    soundType: string,
+    description: string,
+    intensity: EarshotAudioCue['intensity'],
+    pan: EarshotAudioCue['pan'],
+    gainDb: number,
+  ) => {
+    const t = Number(Math.min(duration - 0.1, Math.max(0, timestampSec)).toFixed(2));
+    cues.push({
+      timestampSec: t,
+      timecode: formatSecTimecode(t),
+      type,
+      soundType,
+      description,
+      intensity,
+      pan,
+      gainDb,
+      sourceStatus: 'cue_description_only',
+    });
+  };
+
+  let ambienceBed = 'Naturalistic room tone matching the scene location';
+  let pointOfAudition = 'Close dramatic perspective matching camera framing';
+
+  if (isSilentScene && !isChaseOrAction) {
+    ambienceBed = isRainOrWeather
+      ? 'Distant hushed wind / light exterior air (low level)'
+      : 'Quiet room tone and natural acoustic stillness (no music bed)';
+    pointOfAudition = 'Intimate close-perspective room stillness';
+    pushCue(
+      0,
+      'ambience',
+      'Quiet Room Tone',
+      ambienceBed,
+      'subtle',
+      'center',
+      -28,
+    );
+    pushCue(
+      duration * 0.35,
+      'silence',
+      'Intentional Silence Hold',
+      'Preserve unmasked silence; let posture and room air carry tension without stingers.',
+      'silent',
+      'center',
+      -60,
+    );
+    if (/\b(?:cloth|coat|breath|sigh|chair|pew|floor|footstep)\b/.test(lower)) {
+      pushCue(
+        duration * 0.65,
+        'foley',
+        'Subtle Fabric / Breath',
+        'Faint cloth shift or quiet breath in stillness',
+        'subtle',
+        'center',
+        -24,
+      );
+    }
+  } else {
+    if (isChaseOrAction) {
+      ambienceBed = 'High-energy urban/roadway traffic rush and mechanical rumble';
+      pointOfAudition = 'Dynamic exterior pursuit perspective with Doppler sweep';
+      pushCue(0, 'ambience', 'Road & Engine Bed', ambienceBed, 'strong', 'center', -10);
+      pushCue(duration * 0.2, 'foley', 'Engine Rev & Tire Scrub', 'Accelerating engine load with asphalt tire squeal across frame', 'strong', 'left', -6);
+      pushCue(duration * 0.55, 'stinger', 'Doppler Pass / Impact', 'Fast lateral vehicle pass-by and sharp kinetic accent', 'strong', 'right', -4);
+      pushCue(duration * 0.8, 'foley', 'Brake & Debris Foley', 'Hard braking skid and metallic suspension rattle', 'moderate', 'center', -7);
+    } else {
+      if (isRainOrWeather) {
+        ambienceBed = 'Exterior weather ambience (wind, rain, or foliage rustle)';
+        pushCue(0, 'ambience', 'Weather Ambience', ambienceBed, 'moderate', 'center', -18);
+      } else if (isInteriorRoom) {
+        ambienceBed = 'Interior architectural room tone with subtle HVAC/air presence';
+        pushCue(0, 'ambience', 'Interior Room Tone', ambienceBed, 'subtle', 'center', -22);
+      } else {
+        pushCue(0, 'ambience', 'Scene Ambience', ambienceBed, 'subtle', 'center', -20);
+      }
+
+      if (isUiTech) {
+        pushCue(duration * 0.3, 'foley', 'Interface Tactile Contact', 'Subtle tactile switch/glass feedback synced to interaction', 'subtle', 'right', -12);
+      }
+      if (/\b(?:footstep|walk|step|door|knock|cup|glass|paper|page)\b/.test(lower)) {
+        pushCue(duration * 0.45, 'foley', 'Character Movement Foley', `Grounded Foley derived from action: "${combined.slice(0, 80)}"`, 'moderate', 'left', -14);
+      }
+    }
+    if (hasDialogue) {
+      pushCue(duration * 0.15, 'dialogue_perspective', 'Dialogue Perspective', 'Match mic proximity and room reverb to shot size', 'moderate', 'center', -12);
+    }
+  }
+
+  return {
+    ambienceBed,
+    pointOfAudition,
+    silencePresent: cues.some((c) => c.type === 'silence'),
+    sourceStatus: 'cue_description_only',
+    disclaimer: 'Cue descriptions only — attach or import real audio files in the Sound/Timeline workspace.',
+    cues,
+    foleyCues: cues.map((c) => ({
+      timecode: c.timecode,
+      soundType: c.soundType,
+      intensity: c.intensity,
+      description: c.description,
+      pan: c.pan,
+    })),
   };
 }
 
 /**
- * Generates audio Foley/SFX cues for Earshot skill integration
+ * Generates action-dependent Earshot Foley/SFX spotting cues (cue descriptions only, never audio files).
  */
-export function generateEarshotAudioCues(scriptOrConcept: string): Array<{
-  timestampSec: number;
-  type: 'ambience' | 'foley' | 'stinger' | 'music_bed';
-  description: string;
-  pan: 'left' | 'center' | 'right';
-  gainDb: number;
-}> {
-  return [
-    {
-      timestampSec: 0.0,
-      type: 'ambience',
-      description: 'Subtle low-frequency atmospheric drone (50Hz hum) with airy room tone',
-      pan: 'center',
-      gainDb: -14,
-    },
-    {
-      timestampSec: 0.8,
-      type: 'stinger',
-      description: 'Soft cinematic sub-boom riser accentuating opening visual focus',
-      pan: 'center',
-      gainDb: -6,
-    },
-    {
-      timestampSec: 2.2,
-      type: 'foley',
-      description: 'Crisp mechanical tactile click / tactile glass interface contact',
-      pan: 'right',
-      gainDb: -9,
-    },
-    {
-      timestampSec: 3.5,
-      type: 'foley',
-      description: 'Fluid cloth / movement whoosh transitioning out of scene',
-      pan: 'left',
-      gainDb: -12,
-    },
-  ];
+export function generateEarshotAudioCues(
+  scriptOrConcept: string,
+  options: { sceneDescription?: string; dialogueText?: string; durationSec?: number; genre?: string; silence?: boolean } = {}
+): EarshotAudioCue[] {
+  return spotEarshotAudioPlan({ scriptOrConcept, ...options }).cues;
 }
 
 /**

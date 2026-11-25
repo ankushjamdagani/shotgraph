@@ -1,10 +1,8 @@
 import {timelineScenes,layerSeconds,framesToSeconds} from '../domain/timeline.js';
 import { importMotionSource, motionRoot } from './motionSources.js';
-import { initializeVariantIdentity } from '../domain/variantFamilies.js';
 import { nanoid } from 'nanoid';
 import { z } from 'zod';
-import { getDefaultPortsForType } from './graphEngine.js';
-import type { FilmProject, ShotLayer, VersionNode } from './projectService.js';
+import type { FilmProject, VersionNode } from './projectService.js';
 
 export const shotLayerSchema = z.object({
   id: z.string().min(1),
@@ -19,6 +17,7 @@ export const shotLayerSchema = z.object({
   volume: z.number().finite().min(0).max(1).optional(),
   fadeInSec: z.number().finite().nonnegative().optional(),
   fadeOutSec: z.number().finite().nonnegative().optional(),
+  blendMode: z.enum(['normal', 'screen', 'multiply', 'additive']).optional(),
   offsetSec: z.number().nonnegative(),
   durationSec: z.number().positive(),
 });
