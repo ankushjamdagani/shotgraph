@@ -79,10 +79,12 @@ test('keeps alternate Videos independent across playback and reload', async ({ r
     await expect(inspector.getByText('Cut Duration (s)', { exact: true })).toBeVisible();
     await inspector.getByLabel('Cut duration (s)').fill('0');
     await page.locator('.react-flow__pane').click({ position: { x: 250, y: 65 } });
+    await expect(inspector).toBeVisible();
+    await inspector.getByRole('button', { name: 'Close HUD' }).click();
     const closeReview = page.getByRole('dialog', { name: 'Save editor changes?' });
     await closeReview.getByRole('button', { name: 'Stay', exact: true }).click();
     await expect(inspector.getByLabel('Cut duration (s)')).toHaveValue('0');
-    await page.locator('.react-flow__pane').click({ position: { x: 250, y: 65 } });
+    await inspector.getByRole('button', { name: 'Close HUD' }).click();
     await closeReview.getByRole('button', { name: 'Discard', exact: true }).click();
     await expect(inspector).toHaveCount(0);
     await page.getByRole('button', { name: 'Select Platform wide', exact: true }).click();

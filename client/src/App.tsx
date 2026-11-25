@@ -127,6 +127,7 @@ function App() {
   const [agents, setAgents] = useState<AgentPresence[]>([]);
   const [timelineRequest, setTimelineRequest] = useState<TimelineRequest>();
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [autoArrangeProjectId, setAutoArrangeProjectId] = useState<string | null>(null);
 
   // Modals
   const [isNewProjectOpen, setIsNewProjectOpen] = useState(() => isCreateProjectRoute());
@@ -505,6 +506,7 @@ function App() {
               isOpen={isNewProjectOpen}
               onClose={handleCloseNewProject}
               onProjectCreated={(newProj) => {
+                setAutoArrangeProjectId(newProj.id);
                 handleSelectProject(newProj);
                 setIsNewProjectOpen(false);
               }}
@@ -671,6 +673,12 @@ function App() {
             agents={agents}
             selectedNodeId={selectedNodeId}
             workspaceFocus={workspaceFocus}
+            autoArrangeOnOpen={autoArrangeProjectId === project.id}
+            onAutoArranged={() =>
+              setAutoArrangeProjectId((current) =>
+                current === project.id ? null : current,
+              )
+            }
             onSelectNode={selectEditorNode}
             onBranchNode={handleBranchNode}
             onTimelineRequest={setTimelineRequest}
@@ -710,6 +718,7 @@ function App() {
             isOpen={isNewProjectOpen}
             onClose={handleCloseNewProject}
             onProjectCreated={(newProj) => {
+              setAutoArrangeProjectId(newProj.id);
               handleSelectProject(newProj);
               setIsNewProjectOpen(false);
             }}

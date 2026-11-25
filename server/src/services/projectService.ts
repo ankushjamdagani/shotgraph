@@ -23,6 +23,7 @@ import { readProjectFormat, readOrMigrateProjectFormat } from './projectFormat.j
 import { migrateProjectFileOnDisk } from './projectMigration.js';
 import { syncVoiceControllerStaleness } from './voiceRelationships.js';
 import { GraphEdge, TypedPortDefinition, getDefaultPortsForType, getActiveLineageNodeIds } from './graphEngine.js';
+import { arrangeGraphNodes } from '../domain/arrangeGraphNodes.js';
 import type { AspectRatio } from '../domain/aspectRatio.js';
 import type { ContinuityLedger, ShotContinuitySnapshot } from '../domain/continuity.js';
 import type { ProjectIntent } from '../domain/screenplay.js';
@@ -476,6 +477,30 @@ export class ProjectService {
           project.edges![id] = { id, sourceNodeId: parent.id, targetNodeId: node.id, sourcePortId: output.id, targetPortId: input.id, type: 'primary' };
         }
       }
+    }
+    const stageRanks: Record<string, number> = {
+      ideation: 0, story: 1, taste: 1, script: 2, scene: 3, assets: 3,
+      storyboard: 4, shot: 5, previs: 6, motion_take: 7, motion: 8,
+      footage: 7, voice: 3, voice_take: 4, sound: 7, vfx: 8, assembly: 9, render: 10,
+    };
+    const stageWidths: Record<string, number> = {
+      ideation: 320, story: 320, script: 320, assets: 300, taste: 280,
+      voice: 320, voice_take: 296, sound: 280,
+    };
+    const initialPositions = arrangeGraphNodes(
+      Object.values(project.nodes).map((node, index) => ({
+        id: node.id,
+        parentId: node.parentId,
+        column: stageRanks[node.stage] ?? 8,
+        order: ['ideation', 'story', 'script'].includes(node.stage) ? -1 : index,
+        width: node.width ?? stageWidths[node.stage] ?? 336,
+        height: node.stage === 'taste' ? 280 : 220,
+      })),
+      [],
+      { x: 120, y: 120 },
+    );
+    for (const [id, position] of Object.entries(initialPositions)) {
+      if (project.nodes[id]) project.nodes[id].position = position;
     }
     project.activeScriptId ??= Object.values(project.nodes).find(node => node.stage === 'script')?.id;
     project.activePathNodeIds = getActiveLineageNodeIds(project.activeSinkNodeId ?? '', project.nodes, project.edges!);

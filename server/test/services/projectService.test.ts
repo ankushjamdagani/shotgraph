@@ -164,4 +164,21 @@ describe('ProjectService DAG and Folder Management', () => {
     }
     expect(fileExists).toBe(false);
   });
+
+  it('auto-arranges initial node positions on project creation without overlaps', async () => {
+    const project = await ProjectService.initProject(tempDir, 'Auto arranged', {
+      initGit: false,
+      genesisConfig: {
+        mood: 'Warm & intimate',
+        branches: [{ id: 1, title: 'Opening', aesthetic: 'Editorial 35mm', story: 'A quiet arrival.' }],
+      },
+    });
+    const idea = project.nodes.node_idea_01;
+    const story = project.nodes.node_story_01;
+    const mood = project.nodes.node_direction_mood;
+    const look = project.nodes.node_direction_look;
+    expect(idea.position!.x).toBeLessThan(story.position!.x);
+    expect(mood.position!.x).toBe(story.position!.x);
+    expect(look.position!.y - mood.position!.y).toBeGreaterThanOrEqual(280);
+  });
 });

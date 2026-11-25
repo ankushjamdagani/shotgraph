@@ -202,9 +202,11 @@ test('creates a Script from the Story edge, configures its engine and drags the 
     await inspector.getByRole('spinbutton').first().fill('4');
     expect(Object.values((await (await request.get(base)).json()).nodes).filter((node: any) => node.type === 'source.motion')).toHaveLength(0);
     await page.locator('.react-flow__pane').click({ position: { x: 300, y: 52 } });
+    await expect(inspector).toBeVisible();
+    await expect(page.locator('.graph-card-selected')).toHaveCount(0);
+    await inspector.getByRole('button', { name: 'Close HUD' }).click();
     await expect(inspector).toHaveCount(0);
     await expect.poll(async () => (await (await request.get(base)).json()).nodes[previs.id].plannedDurationSec).toBe(4);
-    await expect(page.locator('.graph-card-selected')).toHaveCount(0);
   } finally {
     await request.delete(base);
   }
@@ -246,4 +248,81 @@ test('unreadable project errors appear in a toast without replacing the project 
   await expect(page.locator('[data-sonner-toast][data-type=error]')).toContainText('Project could not be read');
   await expect(page.getByRole('alert').filter({hasText:'Project could not be read'})).toHaveCount(0);
   await expect(entry).toBeVisible();
+});
+
+test('HUD stays open on outside click with sticky header, and Idea/Story bodies scroll past 5 lines with directional fade', async ({ page, request, scratch }) => {
+  const longText = Array.from({ length: 10 }, (_, i) => `Line ${i + 1}: An archivist follows a faint signal across the flooded terminal.`).join('\n');
+  const created = await request.post('/api/projects/create', {
+    data: {
+      name: 'HUD & Scroll Review',
+      path: scratch,
+      emptyDAG: false,
+      ideaPrompt: longText,
+      genesisConfig: {
+        branches: [{ id: 1, title: 'Flooded Signal', story: longText, aesthetic: 'Editorial 35mm' }],
+      },
+    },
+  });
+  expect(created.ok()).toBeTruthy();
+  const { project } = await created.json();
+  const base = `/api/projects/${project.id}`;
+  try {
+    await page.setViewportSize({ width: 1440, height: 860 });
+    await page.goto(`/?projectId=${project.id}`);
+    await page.getByRole('button', { name: 'Collapse preview' }).click();
+    await page.getByRole('button', { name: /Fit canvas to screen/i }).click();
+
+    // 1. Idea and Story bodies clamp to 5 lines, scroll, and reflect scrollable direction via maskImage
+    for (const stage of ['ideation', 'story']) {
+      const nodeBody = page.locator(`[data-node-stage="${stage}"] .nowheel`).first();
+      await expect(nodeBody).toBeVisible();
+      const atTop = await nodeBody.evaluate((el) => ({
+        clientHeight: el.clientHeight,
+        scrollHeight: el.scrollHeight,
+        mask: getComputedStyle(el).maskImage || getComputedStyle(el).webkitMaskImage || '',
+      }));
+      expect(atTop.scrollHeight).toBeGreaterThan(atTop.clientHeight + 10);
+      expect(atTop.clientHeight).toBeLessThanOrEqual(110);
+      expect(atTop.mask).toMatch(/(?:transparent|rgba\(0, 0, 0, 0\)) 100%/);
+      expect(atTop.mask).not.toMatch(/(?:transparent|rgba\(0, 0, 0, 0\)) 0%/);
+
+      await nodeBody.evaluate((el) => { el.scrollTop = 24; el.dispatchEvent(new Event('scroll')); });
+      const inMiddle = await nodeBody.evaluate((el) => getComputedStyle(el).maskImage || getComputedStyle(el).webkitMaskImage || '');
+      expect(inMiddle).toMatch(/(?:transparent|rgba\(0, 0, 0, 0\)) 0%/);
+      expect(inMiddle).toMatch(/(?:transparent|rgba\(0, 0, 0, 0\)) 100%/);
+
+      await nodeBody.evaluate((el) => { el.scrollTop = el.scrollHeight; el.dispatchEvent(new Event('scroll')); });
+      const atBottom = await nodeBody.evaluate((el) => getComputedStyle(el).maskImage || getComputedStyle(el).webkitMaskImage || '');
+      expect(atBottom).toMatch(/(?:transparent|rgba\(0, 0, 0, 0\)) 0%/);
+      expect(atBottom).not.toMatch(/(?:transparent|rgba\(0, 0, 0, 0\)) 100%/);
+    }
+
+    // 2. Open Story HUD, verify outside clicks keep it open, verify sticky header, then switch HUD and close
+    const storyCard = page.locator('[data-node-stage="story"]').first();
+    const lookCard = page.locator('[data-node-stage="taste"]').first();
+    await storyCard.getByRole('button', { name: 'Open HUD' }).click();
+    const inspector = page.getByRole('region', { name: 'Selected node inspector' });
+    await expect(inspector).toContainText('Story & Narrative Arc HUD');
+
+    await page.locator('.react-flow__pane').click({ position: { x: 100, y: 80 } });
+    await expect(inspector).toBeVisible();
+    await lookCard.click({ position: { x: 80, y: 20 } });
+    await expect(inspector).toContainText('Story & Narrative Arc HUD');
+
+    // Sticky header stays pinned while inspector scrolls
+    const headerBefore = await inspector.locator('.sticky').first().boundingBox();
+    await inspector.evaluate((el) => { el.scrollTop = 140; });
+    const headerAfter = await inspector.locator('.sticky').first().boundingBox();
+    expect(Math.abs(headerAfter!.y - headerBefore!.y)).toBeLessThanOrEqual(2);
+
+    // Opening another HUD switches to it
+    await lookCard.getByRole('button', { name: 'Open HUD' }).click();
+    await expect(inspector).toContainText('Visual Look');
+
+    // Closing via HUD Close button closes it
+    await inspector.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(inspector).toHaveCount(0);
+  } finally {
+    await request.delete(base);
+  }
 });

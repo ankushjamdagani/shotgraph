@@ -119,6 +119,8 @@ interface SpatialDirectorCanvasProps {
   agents: AgentPresence[];
   selectedNodeId: string | null;
   workspaceFocus?: WorkspaceFocusMode;
+  autoArrangeOnOpen?: boolean;
+  onAutoArranged?: () => void;
   onSelectNode: (nodeId: string | null) => void;
   onBranchNode: (nodeId: string) => void;
   onTimelineRequest?: (request: TimelineRequest) => void;
@@ -158,6 +160,8 @@ function SpatialDirectorCanvasInner({
   agents,
   selectedNodeId,
   workspaceFocus = "all",
+  autoArrangeOnOpen = false,
+  onAutoArranged,
   onSelectNode,
   onBranchNode,
   onTimelineRequest,
@@ -858,10 +862,15 @@ function SpatialDirectorCanvasInner({
     onUpdateProject(result.project);
     return true;
   };
-  const handleBeautifyFlow = async () => {
+  const handleBeautifyFlow = async (options?: {
+    silent?: boolean;
+    allNodes?: boolean;
+  }) => {
     if (layoutBusy) return;
     const graphNodes = nodes.filter((node) => project.nodes[node.id]);
-    const selected = graphNodes.filter((node) => node.selected);
+    const selected = options?.allNodes
+      ? []
+      : graphNodes.filter((node) => node.selected);
     const moving = selected.length ? selected : graphNodes;
     if (!moving.length) return;
     const size = (node: Node) => ({
@@ -959,21 +968,45 @@ function SpatialDirectorCanvasInner({
     setLayoutBusy(true);
     try {
       if (await saveLayout(moved)) {
-        const before = Object.fromEntries(
-          moving
-            .filter((node) => moved[node.id])
-            .map((node) => [node.id, node.position]),
-        );
-        setLayoutHistory((history) => ({
-          undo: [...history.undo.slice(-19), { before, after: moved }],
-          redo: [],
-        }));
-        toast.success("Graph arranged");
+        if (!options?.silent) {
+          const before = Object.fromEntries(
+            moving
+              .filter((node) => moved[node.id])
+              .map((node) => [node.id, node.position]),
+          );
+          setLayoutHistory((history) => ({
+            undo: [...history.undo.slice(-19), { before, after: moved }],
+            redo: [],
+          }));
+          toast.success("Graph arranged");
+        }
       }
     } finally {
       setLayoutBusy(false);
     }
   };
+  const initialAutoArrangeDone = useRef(false);
+  useEffect(() => {
+    if (!autoArrangeOnOpen || initialAutoArrangeDone.current || layoutBusy) {
+      return;
+    }
+    const graphNodes = nodes.filter((node) => project.nodes[node.id]);
+    if (!graphNodes.length) return;
+    if (
+      !graphNodes.every((node) => node.measured?.width && node.measured?.height)
+    ) {
+      return;
+    }
+    initialAutoArrangeDone.current = true;
+    void handleBeautifyFlow({ silent: true, allNodes: true })
+      .then(() => {
+        onAutoArranged?.();
+        requestAnimationFrame(() => {
+          void fitView({ padding: 0.18, maxZoom: 0.85 });
+        });
+      })
+      .catch(() => {});
+  }, [autoArrangeOnOpen, layoutBusy, nodes, project.nodes]);
   const replayLayout = async (direction: "undo" | "redo") => {
     if (layoutBusy) return;
     const change = layoutHistory[direction].at(-1);
@@ -2143,8 +2176,13 @@ function SpatialDirectorCanvasInner({
 
     if (node.type?.startsWith("assembly."))
       return (
-        <div className="space-y-3 p-3 text-sm">
-          <h3 className="font-semibold">{node.title}</h3>
+        <div className="space-y-3 rounded-2xl bg-surface p-3 text-sm text-text-primary">
+          <header className="sticky top-0 z-20 -mx-3 -mt-3 flex items-center justify-between gap-2 rounded-t-2xl border-b border-subtle bg-surface/95 px-3 py-2.5 backdrop-blur-xl">
+            <h3 className="truncate font-semibold">{node.title}</h3>
+            <Button size="sm" variant="quiet" onClick={commonProps.onClose}>
+              Close
+            </Button>
+          </header>
           {node.artifacts.textContent !== undefined && (
             <p className="whitespace-pre-wrap">{node.artifacts.textContent}</p>
           )}
@@ -2162,9 +2200,6 @@ function SpatialDirectorCanvasInner({
             }}
           >
             Show in timeline
-          </Button>
-          <Button size="sm" variant="quiet" onClick={commonProps.onClose}>
-            Close
           </Button>
         </div>
       );
@@ -2256,7 +2291,7 @@ function SpatialDirectorCanvasInner({
             key={node.id}
             {...commonProps}
             onAutoAddNextStage={handleAutoAddNextStage}
-            onOpenVoice={(voiceNodeId) => setActiveHudId(voiceNodeId)}
+            onOpenVoice={openHud}
           />
         );
       case 'storyboard':
@@ -2341,37 +2376,21 @@ function SpatialDirectorCanvasInner({
         return;
       setContextMenu(null);
       setGrowthPicker(null);
-      const finish = () => {
-        if (activeHudId && activeHudId !== id) setActiveHudId(null);
-        if (!id) {
-          if (selectedNodeId) onSelectNode(null);
-          setNodes((previous) =>
-            previous.some((node) => node.selected)
-              ? previous.map((node) =>
-                  node.selected ? { ...node, selected: false } : node,
-                )
-              : previous,
-          );
-        } else if (project.nodes[id]) onSelectNode(id);
-      };
-      if (activeHudId && activeHudId !== id) {
-        // Header dialogs manage their own confirmation. Keep a dirty editor intact behind them.
-        if (
-          target.closest("[data-preserve-canvas-draft]") &&
-          [...(hudDrafts.current.get(activeHudId)?.values() ?? [])].some(
-            (draft) => draft.dirty(),
-          )
-        )
-          return;
-        guardHudClose(activeHudId, finish);
-      } else finish();
+      if (!id) {
+        if (selectedNodeId) onSelectNode(null);
+        setNodes((previous) =>
+          previous.some((node) => node.selected)
+            ? previous.map((node) =>
+                node.selected ? { ...node, selected: false } : node,
+              )
+            : previous,
+        );
+      } else if (project.nodes[id]) onSelectNode(id);
     };
     document.addEventListener("pointerdown", dismissOnOutside, true);
     return () =>
       document.removeEventListener("pointerdown", dismissOnOutside, true);
   }, [
-    activeHudId,
-    guardHudClose,
     nodeQuery,
     onSelectNode,
     project.nodes,
@@ -2678,6 +2697,9 @@ function SpatialDirectorCanvasInner({
                     const result = await response.json();
                     if (!response.ok) throw new Error(result.error);
                     onUpdateProject(result.project);
+                    if (activeHudId && !result.project.nodes[activeHudId]) {
+                      setActiveHudId(null);
+                    }
                     setDeleteImpact(undefined);
                     if (result.failed?.length)
                       toast.warning(
@@ -3440,7 +3462,7 @@ function SpatialDirectorCanvasInner({
             role="region"
             aria-label="Selected node inspector"
             style={activeHudPosition}
-            className="studio-inspector absolute z-40 overflow-y-auto pointer-events-auto bg-transparent border-0 rounded-2xl shadow-2xl"
+            className="studio-inspector absolute z-40 flex flex-col overflow-y-auto pointer-events-auto bg-transparent border-0 rounded-2xl shadow-2xl"
           >
             <HudDraftContext.Provider value={registerFor(activeHudId)}>
               {renderFloatingHudForNode(activeHudId)}
