@@ -1,4 +1,5 @@
 import { executeProcess, RunOptions, RunResult } from './base.js';
+import * as fs from 'fs/promises';
 import * as path from 'path';
 
 export interface SilenceGap {
@@ -213,5 +214,86 @@ export class MediaRunner {
     } catch {
       return undefined;
     }
+  }
+
+  /**
+   * Synthesizes a procedural 48kHz stereo WAV room-tone/ambience bed with
+   * timecoded Foley/stinger accents using FFmpeg lavfi sources.
+   */
+  static async synthesizeProceduralFoleyStem(
+    cues: Array<{
+      timestampSec?: number;
+      timeSec?: number;
+      type: string;
+      intensity?: string;
+      pan?: 'left' | 'center' | 'right';
+      gainDb?: number;
+      levelDb?: number;
+    }>,
+    durationSec: number,
+    outputWavPath: string,
+    options: RunOptions & { silencePresent?: boolean } = {},
+  ): Promise<{ outputPath: string; durationSec: number; runResult: RunResult }> {
+    const safeDuration = Math.max(1, Math.min(120, Number(durationSec) || 5));
+    await fs.mkdir(path.dirname(outputWavPath), { recursive: true });
+
+    const bedDb = options.silencePresent ? -48 : -26;
+    const inputs: string[] = [];
+    const mixLabels: string[] = ['[bed]'];
+    inputs.push(
+      `anoisesrc=color=brown:amplitude=0.25:duration=${safeDuration},lowpass=f=${options.silencePresent ? 260 : 480},aformat=channel_layouts=stereo,volume=${bedDb}dB[bed]`,
+    );
+
+    const activeCues = cues
+      .filter((c) => c.type === 'foley' || c.type === 'stinger')
+      .slice(0, 8);
+
+    activeCues.forEach((cue, idx) => {
+      const tSec = Number(cue.timestampSec ?? cue.timeSec ?? 0);
+      const delayMs = Math.max(0, Math.min(Math.round((safeDuration - 0.25) * 1000), Math.round(tSec * 1000)));
+      const level = Math.max(-42, Math.min(-4, Number(cue.gainDb ?? cue.levelDb ?? (cue.intensity === 'strong' ? -8 : -16))));
+      const panFilter =
+        cue.pan === 'left'
+          ? 'pan=stereo|c0=0.85*c0|c1=0.25*c0'
+          : cue.pan === 'right'
+            ? 'pan=stereo|c0=0.25*c0|c1=0.85*c0'
+            : 'pan=stereo|c0=0.7*c0|c1=0.7*c0';
+      const label = `cue${idx}`;
+      if (cue.type === 'stinger') {
+        inputs.push(
+          `sine=frequency=90:duration=0.45,afade=t=in:st=0:d=0.02,afade=t=out:st=0.1:d=0.35,volume=${level}dB,${panFilter},adelay=${delayMs}|${delayMs}[${label}]`,
+        );
+      } else {
+        inputs.push(
+          `anoisesrc=color=pink:amplitude=0.35:duration=0.22,bandpass=f=900:width_type=h:w=700,afade=t=in:st=0:d=0.015,afade=t=out:st=0.05:d=0.17,volume=${level}dB,${panFilter},adelay=${delayMs}|${delayMs}[${label}]`,
+        );
+      }
+      mixLabels.push(`[${label}]`);
+    });
+
+    const filterComplex = `${inputs.join(';')};${mixLabels.join('')}amix=inputs=${mixLabels.length}:duration=first:normalize=0,apad,atrim=duration=${safeDuration}[out]`;
+    const args = [
+      '-v',
+      'error',
+      '-y',
+      '-filter_complex',
+      filterComplex,
+      '-map',
+      '[out]',
+      '-ar',
+      '48000',
+      '-ac',
+      '2',
+      '-c:a',
+      'pcm_s16le',
+      outputWavPath,
+    ];
+    const runResult = await executeProcess('ffmpeg', args, {
+      timeoutMs: options.timeoutMs ?? 60000,
+    });
+    if (runResult.exitCode !== 0) {
+      throw new Error(`FFmpeg procedural foley synthesis failed: ${runResult.stderr}`);
+    }
+    return { outputPath: outputWavPath, durationSec: safeDuration, runResult };
   }
 }

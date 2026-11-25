@@ -104,14 +104,38 @@ test('Script screenplay mode, Earshot cue disclaimer, Readiness checks, Timeline
   await expect(dialog).toContainText('Local single-user studio');
   await page.keyboard.press('Escape');
 
-  // 2. Earshot cue generation shows cue_description_only disclaimer cleanly
+  // 2. Earshot cue generation shows cue_description_only disclaimer, procedural Foley creates WAV sound node, and Cast Voices creates per-character controllers
   const scriptNode = project.nodes.node_scene_01_v1;
   await openHud(page, scriptNode.id, scriptNode.title);
+  const inspector = page.getByRole('region', { name: 'Selected node inspector' });
+  await inspector.locator('textarea').first().fill('MEERA: Did the train pass?\nAUNT: Ten minutes ago.');
   await page.getByLabel('Script format mode').selectOption('screenplay');
+  await page.getByRole('button', { name: 'Create Cast Voices' }).click();
+  await expect
+    .poll(async () => {
+      const p = await (await request.get(base)).json();
+      const castNodes = Object.values(p.nodes).filter(
+        (n: any) => n.type === 'gen.voice' && n.metadata?.castRole?.scriptNodeId === scriptNode.id,
+      ) as any[];
+      return castNodes.map((n) => n.metadata.castRole.characterName).sort();
+    })
+    .toEqual(['AUNT', 'MEERA']);
+
   await page.getByRole('button', { name: 'Generate Cues' }).click();
-  await expect(page.getByRole('region', { name: 'Selected node inspector' })).toContainText(
-    'Cue descriptions only',
-  );
+  await expect(inspector).toContainText('Cue descriptions only');
+  await page.getByRole('button', { name: 'Synthesize Foley (.wav)' }).click();
+  await expect
+    .poll(async () => {
+      const p = await (await request.get(base)).json();
+      return Object.values(p.nodes).some(
+        (n: any) =>
+          n.type === 'source.audio' &&
+          n.artifacts?.metadata?.sourceStatus === 'synthesized_procedural' &&
+          typeof n.artifacts?.audioUrl === 'string' &&
+          n.artifacts.audioUrl.endsWith('.wav'),
+      );
+    })
+    .toBe(true);
   await page.keyboard.press('Escape');
 
   // 3. DaVinci export supports 23.976 FPS selection

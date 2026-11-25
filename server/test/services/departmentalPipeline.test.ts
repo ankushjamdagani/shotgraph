@@ -11,6 +11,7 @@ import {
 } from '../../src/skills/script/skillBeatScriptwriter.js';
 import {
   compileScreenplayToDialogueText,
+  extractDialogueSpeakers,
   extractScreenplaySpeakers,
   screenplayDocumentSchema,
   validateScreenplayTiming,
@@ -377,6 +378,19 @@ describe('Departmental Fixes & Integration Verification (F06, F08, F12–F26)', 
       expect(measured).toBeDefined();
       expect(measured!.integratedLufs).toBeGreaterThan(-20);
       expect(measured!.integratedLufs).toBeLessThan(-12);
+
+      const foleyWav = join(workDir, 'foley.wav');
+      await MediaRunner.synthesizeProceduralFoleyStem(chaseCues, 4, foleyWav, { silencePresent: false });
+      const foleyStat = await stat(foleyWav);
+      expect(foleyStat.size).toBeGreaterThan(20000);
+
+      const manualSpeakers = extractDialogueSpeakers(
+        undefined,
+        'MEERA (quietly): Did the train pass?\nAUNT: Ten minutes ago.\nMEERA: Then we wait.',
+      );
+      expect(manualSpeakers.map((s) => `${s.characterName}:${s.lineCount}`)).toEqual(['MEERA:2', 'AUNT:1']);
+      expect(manualSpeakers[0].compiledText).not.toContain('Ten minutes ago');
+      expect(manualSpeakers[0].compiledText).toBe('Did the train pass?\nThen we wait.');
     } finally {
       await rm(workDir, { recursive: true, force: true });
     }

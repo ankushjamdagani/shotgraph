@@ -138,6 +138,10 @@ export interface VersionNode {
     createdAt: string;
     status: 'idle' | 'generating' | 'ready' | 'error';
     errorLog?: string;
+    castRole?: {
+      scriptNodeId: string;
+      characterName: string;
+    };
   };
 }
 

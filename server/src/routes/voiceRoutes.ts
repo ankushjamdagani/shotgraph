@@ -58,6 +58,25 @@ const selectTakeBodySchema = z
   })
   .strict();
 
+const castLinesBodySchema = z
+  .object({
+    revision: z.number().int().nonnegative(),
+    scriptNodeId: z.string().trim().min(1),
+    speakers: z
+      .array(
+        z
+          .object({
+            characterName: z.string().trim().min(1).max(160),
+            text: z.string().trim().min(1).max(12000),
+            settings: voiceSettingsSchema.partial().optional(),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(24),
+  })
+  .strict();
+
 function sendVoiceError(reply: any, error: unknown) {
   if (error instanceof VoicePipelineError) {
     return reply.code(error.statusCode).send({
@@ -146,6 +165,91 @@ export function registerVoiceRoutes(server: FastifyInstance, deps: VoiceRoutesDe
         });
       }
       return { success: true, node: project.nodes[node.id] ?? node, created, project };
+    } catch (error) {
+      return sendVoiceError(reply, error);
+    }
+  });
+
+  server.post('/api/projects/:id/voice-nodes/cast-lines', async (req, reply) => {
+    try {
+      const { id } = req.params as { id: string };
+      const body = castLinesBodySchema.parse(req.body ?? {});
+      const { project } = await resolveProjectRoot(id);
+      if (!project) {
+        return reply.code(404).send({ success: false, error: 'Project not found.' });
+      }
+      if (body.revision !== (project.revision ?? 0)) {
+        return reply.code(409).send({
+          success: false,
+          error: 'Project changed. Reload before creating cast Voice nodes.',
+        });
+      }
+      const scriptNode = project.nodes[body.scriptNodeId];
+      if (!scriptNode || scriptNode.stage !== 'script') {
+        return reply.code(404).send({ success: false, error: 'Script node not found.' });
+      }
+
+      const createdOrUpdated: any[] = [];
+      for (let i = 0; i < body.speakers.length; i++) {
+        const speaker = body.speakers[i];
+        const targetSettings = voiceSettingsSchema.parse({
+          providerId: speaker.settings?.providerId ?? 'gemini',
+          modelId:
+            speaker.settings?.modelId ??
+            registry.get(speaker.settings?.providerId ?? 'gemini').defaultModelId,
+          voiceId: speaker.settings?.voiceId ?? 'Kore',
+          language: speaker.settings?.language ?? 'en-US',
+          deliveryPreset: speaker.settings?.deliveryPreset ?? 'neutral',
+          directionText: speaker.settings?.directionText ?? '',
+        });
+        await registry.validateSettings(targetSettings);
+
+        const existing = Object.values(project.nodes).find(
+          (n) =>
+            n.type === 'gen.voice' &&
+            n.metadata?.castRole?.scriptNodeId === scriptNode.id &&
+            String(n.metadata?.castRole?.characterName ?? '').toLowerCase() ===
+              speaker.characterName.toLowerCase(),
+        );
+
+        if (existing) {
+          const updated = updateVoiceController(project, existing.id, {
+            title: `${scriptNode.title} · ${speaker.characterName}`,
+            source: { mode: 'manual', text: speaker.text },
+            settings: targetSettings,
+          });
+          createdOrUpdated.push(updated);
+        } else {
+          const { node } = createOrOpenVoiceController(project, {
+            manualText: speaker.text,
+            title: `${scriptNode.title} · ${speaker.characterName}`,
+            position: {
+              x: (scriptNode.position?.x ?? 0) + 340,
+              y: (scriptNode.position?.y ?? 0) + i * 210,
+            },
+            settings: targetSettings,
+            forceNew: true,
+          });
+          node.metadata = {
+            ...(node.metadata ?? { createdAt: new Date().toISOString(), status: 'idle' }),
+            castRole: {
+              scriptNodeId: scriptNode.id,
+              characterName: speaker.characterName,
+            },
+          };
+          createdOrUpdated.push(node);
+        }
+      }
+
+      await ProjectService.saveProject(project, undefined, {
+        historyLabel: 'Cast dialogue Voice nodes',
+        historyDetail: `${createdOrUpdated.length} character(s) from ${scriptNode.title}`,
+      });
+      return {
+        success: true,
+        nodes: createdOrUpdated.map((n) => project.nodes[n.id] ?? n),
+        project,
+      };
     } catch (error) {
       return sendVoiceError(reply, error);
     }

@@ -133,10 +133,16 @@ export interface UniversalGraphNode<TData = any, TArtifacts = any> {
   };
   voiceController?: VoiceController;
   voiceTake?: VoiceTake;
-  metadata?: {
-    createdAt: string;
-    status: 'idle' | 'generating' | 'ready' | 'error';
-    errorLog?: string;
+  metadata?: NodeMetadata;
+}
+
+export interface NodeMetadata {
+  createdAt: string;
+  status: 'idle' | 'generating' | 'ready' | 'error';
+  errorLog?: string;
+  castRole?: {
+    scriptNodeId: string;
+    characterName: string;
   };
 }
 
@@ -161,11 +167,7 @@ export interface VersionNode extends UniversalGraphNode {
     scriptBeats?: any[];
     metadata?: Record<string, any>;
   };
-  metadata: {
-    createdAt: string;
-    status: 'idle' | 'generating' | 'ready' | 'error';
-    errorLog?: string;
-  };
+  metadata: NodeMetadata;
 }
 
 export interface ShotLayer {

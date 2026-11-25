@@ -259,3 +259,67 @@ export function extractScreenplaySpeakers(doc: ScreenplayDocument): Array<{
   }
   return [...map.values()];
 }
+
+export interface CastDialogueSpeaker {
+  characterName: string;
+  lineCount: number;
+  compiledText: string;
+  totalDurationSec: number;
+  deliveryHint?: string;
+}
+
+/**
+ * Extracts per-character dialogue lines either from a typed ScreenplayDocument
+ * or from plain `CHARACTER: dialogue` lines when authored manually.
+ */
+export function extractDialogueSpeakers(
+  screenplay: ScreenplayDocument | undefined,
+  dialogueText: string,
+): CastDialogueSpeaker[] {
+  if (screenplay && Array.isArray(screenplay.scenes) && screenplay.scenes.length > 0) {
+    const structured = extractScreenplaySpeakers(screenplay);
+    if (structured.length > 0) {
+      return structured.map((sp) => ({
+        characterName: sp.characterName,
+        lineCount: sp.lineCount,
+        compiledText: sp.lines.map((l) => l.line).join('\n'),
+        totalDurationSec: Number(sp.lines.reduce((sum, l) => sum + l.durationSec, 0).toFixed(2)),
+        deliveryHint: sp.lines
+          .map((l) => l.delivery || l.parenthetical)
+          .filter(Boolean)
+          .slice(0, 2)
+          .join('; ') || undefined,
+      }));
+    }
+  }
+
+  const byCharacter = new Map<string, CastDialogueSpeaker>();
+  for (const rawLine of dialogueText.split(/\r?\n/)) {
+    const match = rawLine.trim().match(/^([A-Za-z0-9 _.'-]{1,48}?)(?:\s*\(([^)]*)\))?\s*:\s*(.+)$/);
+    if (!match) continue;
+    const characterName = match[1].trim();
+    const hint = match[2]?.trim();
+    const spoken = match[3].trim();
+    if (!characterName || !spoken || /^(scene|int\.|ext\.|action|note|http|https)$/i.test(characterName)) {
+      continue;
+    }
+    const key = characterName.toLowerCase();
+    const existing = byCharacter.get(key);
+    const estDuration = Math.max(1, Number((spoken.split(/\s+/).length / 2.4).toFixed(2)));
+    if (existing) {
+      existing.lineCount += 1;
+      existing.compiledText += `\n${spoken}`;
+      existing.totalDurationSec = Number((existing.totalDurationSec + estDuration).toFixed(2));
+      if (!existing.deliveryHint && hint) existing.deliveryHint = hint;
+    } else {
+      byCharacter.set(key, {
+        characterName,
+        lineCount: 1,
+        compiledText: spoken,
+        totalDurationSec: estDuration,
+        ...(hint ? { deliveryHint: hint } : {}),
+      });
+    }
+  }
+  return [...byCharacter.values()];
+}
