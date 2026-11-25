@@ -3,6 +3,7 @@ import { Check, ChevronLeft, ChevronRight, Loader2, PenLine, RotateCcw, Sparkles
 import type { IdeaProtagonist, IdeaScale } from '../../types';
 import { cn } from '../ui/cn';
 import { Button, IconButton, Input, Label, Textarea } from '../ui';
+import { CopyCardButton } from '../ui/copy-card-button';
 
 export interface IdeaQuestionOption {
   label: string;
@@ -21,6 +22,7 @@ export interface IdeaAnswer {
   question: string;
   topic?: string;
   answer: string;
+  skipped?: boolean;
 }
 
 export interface IdeaStructuredFields {
@@ -54,11 +56,15 @@ const ENDING_FEEL_OPTIONS = ['hopeful', 'bittersweet', 'tragic', 'triumphant', '
 interface IdeaQuestionsCardProps {
   rawIdea: string;
   questions: IdeaQuestion[];
+  maxQuestions?: number;
+  isLoadingNext?: boolean;
   isSynthesizing: boolean;
   error?: string;
   initialSelected?: Record<number, string>;
   initialCustom?: Record<number, string>;
   onAnswersStateChange?: (selected: Record<number, string>, custom: Record<number, string>) => void;
+  onRequestNextQuestion?: (answersSoFar: IdeaAnswer[], fromIndex: number) => Promise<'next' | 'done' | 'error'>;
+  onTruncateAfter?: (index: number) => void;
   hideApplyButton?: boolean;
   onComplete: (answers: IdeaAnswer[]) => void;
   onCancel?: () => void;
@@ -68,12 +74,15 @@ export function collectIdeaAnswers(
   questions: IdeaQuestion[],
   selectedByIdx: Record<number, string>,
   customByIdx: Record<number, string>,
+  includeSkipped = false,
 ): IdeaAnswer[] {
   const out: IdeaAnswer[] = [];
   questions.forEach((q, idx) => {
     const val = (customByIdx[idx]?.trim() || selectedByIdx[idx] || '').trim();
     if (val) {
       out.push({ question: q.question, topic: q.topic, answer: val });
+    } else if (includeSkipped) {
+      out.push({ question: q.question, topic: q.topic, answer: '(Skipped)', skipped: true });
     }
   });
   return out;
@@ -82,11 +91,15 @@ export function collectIdeaAnswers(
 export const IdeaQuestionsCard: React.FC<IdeaQuestionsCardProps> = ({
   rawIdea: _rawIdea,
   questions,
+  maxQuestions = 4,
+  isLoadingNext = false,
   isSynthesizing,
   error,
   initialSelected,
   initialCustom,
   onAnswersStateChange,
+  onRequestNextQuestion,
+  onTruncateAfter,
   hideApplyButton = false,
   onComplete,
   onCancel,
@@ -100,45 +113,92 @@ export const IdeaQuestionsCard: React.FC<IdeaQuestionsCardProps> = ({
     () => initialCustom ?? {},
   );
 
-  const current = questions[index];
+  const safeIndex = Math.min(index, Math.max(0, questions.length - 1));
+  const current = questions[safeIndex];
   if (!current) return null;
 
-  const customText = customByIdx[index] ?? '';
-  const selectedPreset = selectedByIdx[index] ?? '';
-  const isLast = index === questions.length - 1;
+  const busy = isSynthesizing || isLoadingNext;
+  const customText = customByIdx[safeIndex] ?? '';
+  const selectedPreset = selectedByIdx[safeIndex] ?? '';
+  const isAtLoadedEnd = safeIndex === questions.length - 1;
+  const isLastPossible = safeIndex >= maxQuestions - 1;
+  const totalLabel = Math.max(questions.length, maxQuestions);
 
   const updateCustom = (next: Record<number, string>) => {
     setCustomByIdx(next);
     onAnswersStateChange?.(selectedByIdx, next);
   };
 
-  const handleNext = (overrideSelected?: Record<number, string>, overrideCustom?: Record<number, string>) => {
-    if (isSynthesizing) return;
+  const getEffectiveAnswer = (sel: Record<number, string>, cust: Record<number, string>, idx: number) =>
+    (cust[idx]?.trim() || sel[idx] || '').trim();
+
+  const advanceWithAnswer = async (
+    nextSel: Record<number, string>,
+    nextCust: Record<number, string>,
+    didChangeAnswer: boolean,
+  ) => {
+    if (busy) return;
     setWriting(false);
-    if (isLast) {
-      if (!hideApplyButton) {
-        onComplete(collectIdeaAnswers(questions, overrideSelected ?? selectedByIdx, overrideCustom ?? customByIdx));
+
+    // If user is revisiting an earlier question and didn't change their answer, step forward locally
+    if (!isAtLoadedEnd && !didChangeAnswer) {
+      setIndex(safeIndex + 1);
+      return;
+    }
+
+    // If user changed an earlier answer, truncate stale downstream questions/answers
+    if (!isAtLoadedEnd && didChangeAnswer) {
+      const prunedSel: Record<number, string> = {};
+      const prunedCust: Record<number, string> = {};
+      for (let i = 0; i <= safeIndex; i++) {
+        if (nextSel[i]) prunedSel[i] = nextSel[i];
+        if (nextCust[i]) prunedCust[i] = nextCust[i];
       }
+      setSelectedByIdx(prunedSel);
+      setCustomByIdx(prunedCust);
+      onAnswersStateChange?.(prunedSel, prunedCust);
+      onTruncateAfter?.(safeIndex);
+      nextSel = prunedSel;
+      nextCust = prunedCust;
+    }
+
+    const sliceQuestions = questions.slice(0, safeIndex + 1);
+    const answersWithSkips = collectIdeaAnswers(sliceQuestions, nextSel, nextCust, true);
+    const finalAnswers = collectIdeaAnswers(sliceQuestions, nextSel, nextCust, false);
+
+    if (isLastPossible) {
+      onComplete(finalAnswers);
+      return;
+    }
+
+    if (onRequestNextQuestion) {
+      const outcome = await onRequestNextQuestion(answersWithSkips, safeIndex);
+      if (outcome === 'next') {
+        setIndex(safeIndex + 1);
+      } else if (outcome === 'done') {
+        onComplete(finalAnswers);
+      }
+      return;
+    }
+
+    if (isAtLoadedEnd) {
+      if (!hideApplyButton) onComplete(finalAnswers);
       return;
     }
     setIndex((prev) => Math.min(questions.length - 1, prev + 1));
   };
 
   const handleSkip = () => {
-    if (isSynthesizing) return;
-    setWriting(false);
+    if (busy) return;
+    const prevAnswer = getEffectiveAnswer(selectedByIdx, customByIdx, safeIndex);
     const nextSel = { ...selectedByIdx };
     const nextCust = { ...customByIdx };
-    delete nextSel[index];
-    delete nextCust[index];
+    delete nextSel[safeIndex];
+    delete nextCust[safeIndex];
     setSelectedByIdx(nextSel);
     setCustomByIdx(nextCust);
     onAnswersStateChange?.(nextSel, nextCust);
-    if (isLast) {
-      if (!hideApplyButton) onComplete(collectIdeaAnswers(questions, nextSel, nextCust));
-      return;
-    }
-    setIndex((prev) => Math.min(questions.length - 1, prev + 1));
+    void advanceWithAnswer(nextSel, nextCust, prevAnswer !== '');
   };
 
   return (
@@ -153,7 +213,7 @@ export const IdeaQuestionsCard: React.FC<IdeaQuestionsCardProps> = ({
             <button
               type="button"
               onClick={onCancel}
-              disabled={isSynthesizing}
+              disabled={busy}
               className="text-xs text-text-muted hover:text-text-primary transition disabled:opacity-50"
             >
               Cancel
@@ -164,56 +224,71 @@ export const IdeaQuestionsCard: React.FC<IdeaQuestionsCardProps> = ({
 
       {/* 2-Column Editorial Option Tiles (hidden while writing custom answer, just like StoryDeck) */}
       {!writing && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className={cn('grid grid-cols-1 sm:grid-cols-2 gap-4 transition-opacity', isLoadingNext && 'opacity-60 pointer-events-none')}>
           {current.options.slice(0, 4).map((opt, optIdx) => {
             const isSelected = !customText.trim() && selectedPreset === opt.label;
+            const copyText = opt.description ? `${opt.label}\n${opt.description}` : opt.label;
             return (
-              <button
-                key={opt.label}
-                type="button"
-                disabled={isSynthesizing}
-                onClick={() => {
-                  const nextCustom = { ...customByIdx, [index]: '' };
-                  const nextSel = { ...selectedByIdx, [index]: opt.label };
-                  setCustomByIdx(nextCustom);
-                  setSelectedByIdx(nextSel);
-                  onAnswersStateChange?.(nextSel, nextCustom);
-                  handleNext(nextSel, nextCustom);
-                }}
-                className={cn(
-                  'group flex flex-col justify-between rounded-thumbnail border p-5 text-left transition',
-                  isSelected
-                    ? 'border-text-primary bg-card ring-1 ring-text-primary/20'
-                    : 'border-subtle bg-card/60 hover:border-text-muted/70 hover:bg-card',
-                )}
-              >
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between text-xs text-text-muted font-mono">
-                    <span>{String(optIdx + 1).padStart(2, '0')}</span>
-                    {isSelected && <Check className="size-4 text-text-primary" />}
-                  </div>
-                  <p className="text-base font-semibold leading-snug text-text-primary">
-                    {opt.label}
-                  </p>
-                  {opt.description && (
-                    <p className="text-sm leading-relaxed text-text-muted">
-                      {opt.description}
-                    </p>
+              <div key={opt.label} className="group relative">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    const prevAnswer = getEffectiveAnswer(selectedByIdx, customByIdx, safeIndex);
+                    const nextCustom = { ...customByIdx, [safeIndex]: '' };
+                    const nextSel = { ...selectedByIdx, [safeIndex]: opt.label };
+                    setCustomByIdx(nextCustom);
+                    setSelectedByIdx(nextSel);
+                    onAnswersStateChange?.(nextSel, nextCustom);
+                    void advanceWithAnswer(nextSel, nextCustom, prevAnswer !== opt.label);
+                  }}
+                  className={cn(
+                    'flex h-full w-full flex-col justify-between rounded-thumbnail border p-5 text-left transition',
+                    isSelected
+                      ? 'border-text-primary bg-card ring-1 ring-text-primary/20'
+                      : 'border-subtle bg-card/60 hover:border-text-muted/70 hover:bg-card',
                   )}
-                </div>
-              </button>
+                >
+                  <div className="space-y-2 pr-6">
+                    <div className="flex items-center justify-between text-xs text-text-muted font-mono">
+                      <span>{String(optIdx + 1).padStart(2, '0')}</span>
+                      {isSelected && <Check className="size-4 text-text-primary" />}
+                    </div>
+                    <p className="text-base font-semibold leading-snug text-text-primary">
+                      {opt.label}
+                    </p>
+                    {opt.description && (
+                      <p className="text-sm leading-relaxed text-text-muted">
+                        {opt.description}
+                      </p>
+                    )}
+                  </div>
+                </button>
+                <CopyCardButton
+                  text={copyText}
+                  label={`Copy option: ${opt.label}`}
+                  className="absolute bottom-3 right-3 group-hover:opacity-100"
+                />
+              </div>
             );
           })}
+        </div>
+      )}
+
+      {isLoadingNext && (
+        <div role="status" className="flex items-center justify-center gap-2 text-xs text-text-muted">
+          <Loader2 className="size-3.5 animate-spin" />
+          <span>Shaping next question from your choice…</span>
         </div>
       )}
 
       {/* Navigation row (matching StoryDeck: Prev | count | Next) */}
       <div className="flex items-center justify-between gap-3">
         <div className="w-9 flex justify-start">
-          {index > 0 && (
+          {safeIndex > 0 && (
             <IconButton
               label="Previous question"
-              disabled={isSynthesizing}
+              disabled={busy}
               onClick={() => {
                 setWriting(false);
                 setIndex((prev) => Math.max(0, prev - 1));
@@ -225,15 +300,18 @@ export const IdeaQuestionsCard: React.FC<IdeaQuestionsCardProps> = ({
         </div>
 
         <p aria-live="polite" className="text-xs font-mono tabular-nums text-text-muted">
-          {String(index + 1).padStart(2, '0')} / {String(questions.length).padStart(2, '0')}
+          {String(safeIndex + 1).padStart(2, '0')} / {String(totalLabel).padStart(2, '0')}
         </p>
 
         <div className="w-9 flex justify-end">
-          {!isLast && (
+          {!isAtLoadedEnd && (
             <IconButton
               label="Next question"
-              disabled={isSynthesizing}
-              onClick={() => handleNext()}
+              disabled={busy}
+              onClick={() => {
+                const curAnswer = getEffectiveAnswer(selectedByIdx, customByIdx, safeIndex);
+                void advanceWithAnswer(selectedByIdx, customByIdx, curAnswer === '');
+              }}
             >
               <ChevronRight />
             </IconButton>
@@ -247,6 +325,7 @@ export const IdeaQuestionsCard: React.FC<IdeaQuestionsCardProps> = ({
           <Button
             type="button"
             variant="quiet"
+            disabled={busy}
             onClick={() => setWriting(!writing)}
             aria-expanded={writing}
           >
@@ -258,7 +337,7 @@ export const IdeaQuestionsCard: React.FC<IdeaQuestionsCardProps> = ({
             type="button"
             variant="quiet"
             onClick={handleSkip}
-            disabled={isSynthesizing}
+            disabled={busy}
           >
             Skip question
           </Button>
@@ -266,28 +345,29 @@ export const IdeaQuestionsCard: React.FC<IdeaQuestionsCardProps> = ({
 
         {writing && (
           <div className="space-y-3">
-            <Label htmlFor={`idea-custom-answer-${index}`} className="block">
+            <Label htmlFor={`idea-custom-answer-${safeIndex}`} className="block">
               Your answer
             </Label>
             <Textarea
-              id={`idea-custom-answer-${index}`}
+              id={`idea-custom-answer-${safeIndex}`}
               rows={3}
               value={customText}
-              disabled={isSynthesizing}
-              onChange={(e) => updateCustom({ ...customByIdx, [index]: e.target.value })}
+              disabled={busy}
+              onChange={(e) => updateCustom({ ...customByIdx, [safeIndex]: e.target.value })}
               placeholder="Write your own direction for this question..."
               autoFocus
             />
             <Button
               type="button"
               variant="secondary"
-              disabled={!customText.trim() || isSynthesizing}
+              disabled={!customText.trim() || busy}
               onClick={() => {
+                const prevSelected = selectedByIdx[safeIndex] ?? '';
                 const nextSel = { ...selectedByIdx };
-                delete nextSel[index];
+                delete nextSel[safeIndex];
                 setSelectedByIdx(nextSel);
                 onAnswersStateChange?.(nextSel, customByIdx);
-                handleNext(nextSel, customByIdx);
+                void advanceWithAnswer(nextSel, customByIdx, prevSelected !== '' || customText.trim().length > 0);
               }}
             >
               Use my answer
@@ -302,14 +382,14 @@ export const IdeaQuestionsCard: React.FC<IdeaQuestionsCardProps> = ({
         </p>
       )}
 
-      {!hideApplyButton && isLast && (
+      {!hideApplyButton && isAtLoadedEnd && !onRequestNextQuestion && (
         <div className="flex justify-end pt-1">
           <Button
             type="button"
             variant="primary"
             size="sm"
-            disabled={isSynthesizing}
-            onClick={() => handleNext()}
+            disabled={busy}
+            onClick={() => onComplete(collectIdeaAnswers(questions, selectedByIdx, customByIdx, false))}
           >
             {isSynthesizing ? (
               <>

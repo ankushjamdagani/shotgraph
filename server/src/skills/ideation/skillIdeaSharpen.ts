@@ -20,19 +20,23 @@ export const IdeaAnswerSchema = z.object({
   question: z.string(),
   topic: z.string().optional(),
   answer: z.string().trim().min(1),
+  skipped: z.boolean().optional(),
 });
 
 export const IdeaSharpenInputSchema = z.object({
-  mode: z.enum(['questions', 'synthesize']),
+  mode: z.enum(['next_question', 'synthesize']),
   rawIdea: z.string().trim().min(1),
+  genre: z.string().trim().optional(),
   targetDurationSec: z.number().positive().optional(),
   existingIdea: ideaFieldsSchema.optional(),
   answers: z.array(IdeaAnswerSchema).optional(),
+  maxQuestions: z.number().int().min(1).max(6).default(4),
 });
 export type IdeaSharpenInput = z.infer<typeof IdeaSharpenInputSchema>;
 
 export const IdeaSharpenOutputSchema = z.object({
-  questions: z.array(IdeaQuestionSchema).optional(),
+  question: IdeaQuestionSchema.optional(),
+  done: z.boolean().optional(),
   idea: z.object({
     logLine: z.string().min(1),
     protagonist: z.object({
@@ -72,44 +76,64 @@ function normalizeScale(rawScale: unknown): IdeaScale {
   return 'contained';
 }
 
-function normalizeQuestionsResponse(raw: unknown): unknown {
-  const list = Array.isArray(raw)
-    ? raw
-    : raw && typeof raw === 'object' && Array.isArray((raw as any).questions)
-      ? (raw as any).questions
-      : null;
-  if (!list) return raw;
+export function normalizeNextQuestionResponse(raw: unknown, nextIndex = 0): unknown {
+  if (!raw || typeof raw !== 'object') return raw;
+  const obj = raw as Record<string, any>;
+  if (obj.done === true) {
+    return { done: true };
+  }
+
+  const candidate =
+    obj.question && typeof obj.question === 'object'
+      ? obj.question
+      : Array.isArray(obj.questions) && obj.questions.length > 0
+        ? obj.questions[0]
+        : typeof obj.question === 'string'
+          ? obj
+          : null;
+
+  if (!candidate || typeof candidate.question !== 'string' || !candidate.question.trim()) {
+    return { done: true };
+  }
+
+  const rawOptions = Array.isArray(candidate.options) ? candidate.options : [];
+  const options = rawOptions
+    .map((opt: any) => {
+      if (typeof opt === 'string') {
+        return { label: opt.trim(), description: '' };
+      }
+      if (!opt || typeof opt !== 'object') return null;
+      const label =
+        typeof opt.label === 'string'
+          ? opt.label.trim()
+          : typeof opt.text === 'string'
+            ? opt.text.trim()
+            : '';
+      if (!label) return null;
+      return {
+        label,
+        description: typeof opt.description === 'string' ? opt.description.trim() : '',
+        ...(opt.recommended === true ? { recommended: true } : {}),
+      };
+    })
+    .filter(Boolean)
+    .slice(0, 5);
+
+  if (options.length < 2) {
+    return { done: true };
+  }
 
   return {
-    questions: list
-      .filter((q: any) => q && typeof q.question === 'string' && q.question.trim())
-      .slice(0, 5)
-      .map((q: any, idx: number) => {
-        const rawOptions = Array.isArray(q.options) ? q.options : [];
-        const options = rawOptions
-          .map((opt: any) => {
-            if (typeof opt === 'string') {
-              return { label: opt.trim(), description: '' };
-            }
-            if (!opt || typeof opt !== 'object') return null;
-            const label = typeof opt.label === 'string' ? opt.label.trim() : typeof opt.text === 'string' ? opt.text.trim() : '';
-            if (!label) return null;
-            return {
-              label,
-              description: typeof opt.description === 'string' ? opt.description.trim() : '',
-              ...(opt.recommended === true ? { recommended: true } : {}),
-            };
-          })
-          .filter(Boolean)
-          .slice(0, 5);
-
-        return {
-          id: typeof q.id === 'string' && q.id.trim() ? q.id.trim() : `q${idx + 1}`,
-          topic: normalizeTopic(q.topic),
-          question: q.question.trim(),
-          options,
-        };
-      }),
+    done: false,
+    question: {
+      id:
+        typeof candidate.id === 'string' && candidate.id.trim()
+          ? candidate.id.trim()
+          : `q${nextIndex + 1}`,
+      topic: normalizeTopic(candidate.topic),
+      question: candidate.question.trim(),
+      options,
+    },
   };
 }
 
@@ -145,38 +169,59 @@ export const skillIdeaSharpen: SkillDefinition<IdeaSharpenInput, IdeaSharpenOutp
   outputSchema: IdeaSharpenOutputSchema,
 
   async execute(input: IdeaSharpenInput, context: SkillExecutionContext): Promise<IdeaSharpenOutput> {
-    if (input.mode === 'questions') {
+    if (input.mode === 'next_question') {
+      const priorAnswers = input.answers ?? [];
+      if (priorAnswers.length >= input.maxQuestions) {
+        return { done: true };
+      }
+
+      const historyBlock = priorAnswers.length
+        ? priorAnswers
+            .map(
+              (a, i) =>
+                `${i + 1}. [${a.topic || 'other'}] ${a.question}\n   ${
+                  a.skipped ? 'Creator skipped this question — do not re-ask this topic.' : `Creator chose: ${a.answer}`
+                }`,
+            )
+            .join('\n')
+        : '(None yet — this is Question 1.)';
+
       const prompt = `You are a seasoned filmmaker and story development executive.
 A creator pitched this raw film idea:
 "${input.rawIdea}"
+${input.genre ? `Genre: ${input.genre}` : ''}
 ${input.existingIdea ? `Existing details (do not re-ask unless clearly incomplete): ${JSON.stringify(input.existingIdea)}` : ''}
 
-Analyze what is already clear and identify the 3 to 4 highest-leverage missing or vague dramatic elements among:
+SO FAR (Question ${priorAnswers.length + 1} of up to ${input.maxQuestions}):
+${historyBlock}
+
+Analyze what is already clear from the pitch and the creator's previous answers, and decide the SINGLE highest-leverage remaining missing or vague dramatic pillar among:
 - Protagonist (who they are, what they want, what flaw holds them back)
 - Opposition & Stakes (what pushes back, what they lose if they fail)
 - Ending Feel (triumphant, bittersweet, tragic, ambiguous)
 - Production Scale (contained single location, few locations, or expansive world-building)
 
 Rules:
-1. Never ask about details the user already stated clearly.
-2. Ask at most 4 concise, plain-English questions (no film-school jargon).
-3. For each question, provide 3 to 4 concrete, vivid options tailored specifically to this idea (never generic filler).
-4. Put your strongest dramatic choice first and mark "recommended": true on that first option only.
+1. Never ask about details the user already stated in the pitch or already answered/skipped above.
+2. CRITICAL: Your question AND every option MUST directly build on the creator's previous answers so far (never generic or disconnected from earlier choices).
+3. Ask 1 concise, plain-English question (no film-school jargon).
+4. Provide 3 to 4 concrete, vivid options tailored specifically to this idea and prior choices.
+5. Put your strongest dramatic choice first and mark "recommended": true on that first option only.
+6. If all essential dramatic pillars are already clear and no further question is needed, return {"done": true}.
 
 Return JSON only with this exact structure:
 {
-  "questions": [
-    {
-      "id": "q1",
-      "topic": "stakes",
-      "question": "What does the protagonist lose if they fail?",
-      "options": [
-        { "label": "<strongest tailored choice>", "description": "<1-line dramatic reason>", "recommended": true },
-        { "label": "<alternative choice>", "description": "<1-line dramatic reason>" },
-        { "label": "<alternative choice>", "description": "<1-line dramatic reason>" }
-      ]
-    }
-  ]
+  "done": false,
+  "question": {
+    "id": "q${priorAnswers.length + 1}",
+    "topic": "stakes",
+    "question": "<1 concise question>",
+    "options": [
+      { "label": "<strongest tailored choice>", "description": "<1-line dramatic reason>", "recommended": true },
+      { "label": "<alternative choice>", "description": "<1-line dramatic reason>" },
+      { "label": "<alternative choice>", "description": "<1-line dramatic reason>" }
+    ]
+  }
 }`;
 
       const raw = await runModelJson<unknown>(prompt, context.modelEngine, {
@@ -184,10 +229,11 @@ Return JSON only with this exact structure:
         cwd: context.projectRoot,
         model: context.modelName,
       });
-      return IdeaSharpenOutputSchema.parse(normalizeQuestionsResponse(raw));
+      return IdeaSharpenOutputSchema.parse(normalizeNextQuestionResponse(raw, priorAnswers.length));
     }
 
     const answersBlock = (input.answers ?? [])
+      .filter((a) => !a.skipped && a.answer.trim() && a.answer !== '(Skipped)')
       .map((a, i) => `${i + 1}. ${a.question}\n   Answer: ${a.answer}`)
       .join('\n');
 
@@ -196,6 +242,7 @@ Synthesize the creator's raw pitch and their Q&A answers into a sharp, structure
 
 RAW PITCH:
 "${input.rawIdea}"
+${input.genre ? `GENRE: ${input.genre}` : ''}
 ${input.existingIdea ? `Existing fields: ${JSON.stringify(input.existingIdea)}` : ''}
 
 CREATOR ANSWERS:

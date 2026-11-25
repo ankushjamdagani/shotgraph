@@ -54,6 +54,7 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
   );
   const [questions, setQuestions] = useState<IdeaQuestion[]>([]);
   const [isLoadingQuestions, setIsLoadingQuestions] = useState(false);
+  const [isLoadingNextQuestion, setIsLoadingNextQuestion] = useState(false);
   const [isSynthesizing, setIsSynthesizing] = useState(false);
   const [sharpenError, setSharpenError] = useState('');
   const [copied, setCopied] = useState(false);
@@ -129,16 +130,23 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
           modelEngine: node.modelEngine,
           modelName: node.modelName?.trim() || undefined,
           input: {
-            mode: 'questions',
+            mode: 'next_question',
             rawIdea: promptText.trim(),
+            genre: project.projectIntent?.genre,
             targetDurationSec: project.targetDurationSec,
             existingIdea: ideaFields.logLine ? ideaFields : undefined,
+            answers: [],
           },
         }),
       });
       const data = await res.json();
-      if (res.ok && data.result?.questions?.length) {
-        setQuestions(data.result.questions);
+      if (res.ok && data.result?.done) {
+        setIsLoadingQuestions(false);
+        await handleCompleteQuestions([]);
+        return;
+      }
+      if (res.ok && data.result?.question) {
+        setQuestions([data.result.question]);
         setActiveTab('pitch');
       } else {
         throw new Error(data.error || 'Could not generate questions for this idea.');
@@ -147,6 +155,49 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
       setSharpenError(err?.message || 'Could not sharpen idea with engine.');
     } finally {
       setIsLoadingQuestions(false);
+    }
+  };
+
+  const handleRequestNextQuestion = async (
+    answersSoFar: IdeaAnswer[],
+    fromIndex: number,
+  ): Promise<'next' | 'done' | 'error'> => {
+    setSharpenError('');
+    setIsLoadingNextQuestion(true);
+    try {
+      const res = await apiFetch('/api/skills/execute', {
+        errorToast: false,
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          skillId: 'skill-idea-sharpen',
+          projectId: project.id,
+          modelEngine: node.modelEngine,
+          modelName: node.modelName?.trim() || undefined,
+          input: {
+            mode: 'next_question',
+            rawIdea: promptText.trim(),
+            genre: project.projectIntent?.genre,
+            targetDurationSec: project.targetDurationSec,
+            existingIdea: ideaFields.logLine ? ideaFields : undefined,
+            answers: answersSoFar,
+          },
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Could not load next question.');
+      }
+      if (data.result?.done || !data.result?.question) {
+        return 'done';
+      }
+      setQuestions((prev) => [...prev.slice(0, fromIndex + 1), data.result.question]);
+      return 'next';
+    } catch (err: any) {
+      setSharpenError(err?.message || 'Could not load next question.');
+      return 'error';
+    } finally {
+      setIsLoadingNextQuestion(false);
     }
   };
 
@@ -167,6 +218,7 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
           input: {
             mode: 'synthesize',
             rawIdea: promptText.trim(),
+            genre: project.projectIntent?.genre,
             targetDurationSec: project.targetDurationSec,
             answers,
             existingIdea: ideaFields.logLine ? ideaFields : undefined,
@@ -262,8 +314,11 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
           <IdeaQuestionsCard
             rawIdea={promptText}
             questions={questions}
+            isLoadingNext={isLoadingNextQuestion}
             isSynthesizing={isSynthesizing}
             error={sharpenError}
+            onRequestNextQuestion={handleRequestNextQuestion}
+            onTruncateAfter={(idx) => setQuestions((prev) => prev.slice(0, idx + 1))}
             onComplete={handleCompleteQuestions}
             onCancel={() => setQuestions([])}
           />

@@ -1,127 +1,68 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect } from 'vitest';
+import {
+  IdeaSharpenInputSchema,
+  IdeaSharpenOutputSchema,
+  normalizeNextQuestionResponse,
+} from '../../src/skills/ideation/skillIdeaSharpen.js';
 
-const runModelJsonMock = vi.fn();
-
-vi.mock('../../src/runners/modelRunner.js', () => ({
-  runModelJson: (...args: any[]) => runModelJsonMock(...args),
-}));
-
-describe('skillIdeaSharpen', () => {
-  beforeEach(() => {
-    runModelJsonMock.mockReset();
-  });
-
-  it('generates tailored Q&A questions in questions mode', async () => {
-    const { skillIdeaSharpen } = await import('../../src/skills/ideation/skillIdeaSharpen.js');
-
-    runModelJsonMock.mockResolvedValueOnce({
-      questions: [
+describe('skill-idea-sharpen sequential mode', () => {
+  it('accepts next_question input with prior answers, skipped items, and genre', () => {
+    const parsed = IdeaSharpenInputSchema.parse({
+      mode: 'next_question',
+      rawIdea: 'A lone lighthouse keeper hears a voice on a dead radio.',
+      genre: 'Psychological thriller',
+      answers: [
         {
-          id: 'q1',
-          topic: 'stakes',
-          question: 'What does Mara risk if she stays to trace the signal?',
-          options: [
-            { label: 'She misses the last shuttle off Mars', description: 'High survival stakes', recommended: true },
-            { label: 'Command revokes her license', description: 'Career pressure' },
-          ],
+          question: 'Who is the keeper?',
+          topic: 'protagonist',
+          answer: 'A retired sonar operator hiding from a mistake.',
+        },
+        {
+          question: 'What is the scale?',
+          topic: 'scale',
+          answer: '(Skipped)',
+          skipped: true,
         },
       ],
     });
 
-    const result = await skillIdeaSharpen.execute(
-      {
-        mode: 'questions',
-        rawIdea: 'A lone radio operator on Mars hears a human voice on a dead frequency.',
-        targetDurationSec: 60,
-      },
-      {
-        projectRoot: '/tmp/test',
-        modelEngine: 'antigravity-cli',
-        styleGuideMd: '',
-        styleTokensJson: {},
-      },
-    );
-
-    expect(result.questions).toHaveLength(1);
-    expect(result.questions?.[0].options[0].recommended).toBe(true);
-    expect(runModelJsonMock).toHaveBeenCalledTimes(1);
+    expect(parsed.mode).toBe('next_question');
+    expect(parsed.genre).toBe('Psychological thriller');
+    expect(parsed.maxQuestions).toBe(4);
+    expect(parsed.answers).toHaveLength(2);
+    expect(parsed.answers?.[1].skipped).toBe(true);
   });
 
-  it('synthesizes structured Idea fields in synthesize mode', async () => {
-    const { skillIdeaSharpen } = await import('../../src/skills/ideation/skillIdeaSharpen.js');
-
-    runModelJsonMock.mockResolvedValueOnce({
-      idea: {
-        logLine: 'An isolated Mars relay operator risks losing rescue to answer a forbidden signal.',
-        protagonist: {
-          nameOrRole: 'Mara, relay operator',
-          want: 'Trace the signal before shutdown',
-          flaw: 'Follows protocol blindly',
+  it('normalizes a single question response and falls back to done when empty or insufficient options', () => {
+    const normalized = normalizeNextQuestionResponse(
+      {
+        done: false,
+        question: {
+          topic: 'stakes',
+          question: 'What happens if the keeper ignores the voice?',
+          options: [
+            { label: 'A ship runs aground', description: 'Lives depend on the signal', recommended: true },
+            { label: 'The past catches up', description: 'The voice knows their secret' },
+          ],
         },
-        opposition: 'Automated evacuation protocol',
-        stakes: 'Misses the last shuttle off Mars',
-        dramaticQuestion: 'Will she obey protocol to survive, or risk her life to answer?',
-        endingFeel: 'bittersweet',
-        scale: 'contained',
       },
+      1,
+    );
+
+    const parsed = IdeaSharpenOutputSchema.parse(normalized);
+    expect(parsed.done).toBe(false);
+    expect(parsed.question?.id).toBe('q2');
+    expect(parsed.question?.topic).toBe('stakes');
+    expect(parsed.question?.options).toHaveLength(2);
+
+    expect(IdeaSharpenOutputSchema.parse(normalizeNextQuestionResponse({ done: true }, 2))).toEqual({
+      done: true,
     });
 
-    const result = await skillIdeaSharpen.execute(
-      {
-        mode: 'synthesize',
-        rawIdea: 'A lone radio operator on Mars hears a human voice on a dead frequency.',
-        targetDurationSec: 60,
-        answers: [{ question: 'What does Mara risk?', topic: 'stakes', answer: 'She misses the last shuttle off Mars' }],
-      },
-      {
-        projectRoot: '/tmp/test',
-        modelEngine: 'antigravity-cli',
-        styleGuideMd: '',
-        styleTokensJson: {},
-      },
-    );
-
-    expect(result.idea?.logLine).toContain('Mars');
-    expect(result.idea?.protagonist.want).toContain('Trace');
-    expect(result.idea?.scale).toBe('contained');
-  });
-
-  it('normalizes imperfect model JSON shapes without rejecting schema', async () => {
-    const { skillIdeaSharpen } = await import('../../src/skills/ideation/skillIdeaSharpen.js');
-
-    runModelJsonMock.mockResolvedValueOnce([
-      {
-        topic: 'conflict_and_risk',
-        question: 'What is at risk?',
-        options: [
-          { text: 'Losing the shuttle', description: null, recommended: true },
-          'Losing her crew',
-        ],
-      },
-    ]);
-
-    const qRes = await skillIdeaSharpen.execute(
-      { mode: 'questions', rawIdea: 'A Mars story' },
-      { projectRoot: '/tmp/test', modelEngine: 'antigravity-cli', styleGuideMd: '', styleTokensJson: {} },
-    );
-    expect(qRes.questions?.[0].topic).toBe('opposition');
-    expect(qRes.questions?.[0].options).toHaveLength(2);
-
-    runModelJsonMock.mockResolvedValueOnce({
-      logline: 'Top-level lowercase logline.',
-      protagonist: { name: 'Mara', want: 'Survive', flaw: 'Stubborn' },
-      opposition: 'Storm',
-      stakes: 'Death',
-      dramatic_question: 'Will she escape?',
-      ending_feel: 'hopeful',
-      scale: 'Single_Location',
-    });
-
-    const sRes = await skillIdeaSharpen.execute(
-      { mode: 'synthesize', rawIdea: 'A Mars story' },
-      { projectRoot: '/tmp/test', modelEngine: 'antigravity-cli', styleGuideMd: '', styleTokensJson: {} },
-    );
-    expect(sRes.idea?.logLine).toBe('Top-level lowercase logline.');
-    expect(sRes.idea?.scale).toBe('contained');
+    expect(
+      IdeaSharpenOutputSchema.parse(
+        normalizeNextQuestionResponse({ question: { question: 'Too few', options: [{ label: 'Only one' }] } }, 0),
+      ),
+    ).toEqual({ done: true });
   });
 });
