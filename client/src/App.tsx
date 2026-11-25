@@ -16,7 +16,7 @@ import { ProjectReview } from './components/project/ProjectReview';
 import { toast } from './services/toastService';
 import { apiFetch, sessionToken, projectRevision } from './services/api';
 import { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
-import { FilmProject, AgentPresence } from './types.js';
+import { FilmProject, AgentPresence, WorkspaceFocusMode } from './types.js';
 import {
   isCreateProjectRoute,
   navigateToCreateProject,
@@ -138,6 +138,7 @@ function App() {
   const [isTasteMixerOpen, setIsTasteMixerOpen] = useState(false);
   const [isDaVinciExportOpen, setIsDaVinciExportOpen] = useState(false);
   const [isReadinessOpen, setIsReadinessOpen] = useState(false);
+  const [workspaceFocus, setWorkspaceFocus] = useState<WorkspaceFocusMode>('all');
   const [isCmdPaletteOpen, setIsCmdPaletteOpen] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [isDeletingActiveProject, setIsDeletingActiveProject] = useState(false);
@@ -575,6 +576,31 @@ function App() {
 
         {/* Center / Right Control Strip */}
         <div className="flex items-center gap-2">
+          <div role="group" aria-label="Workspace focus" className="hidden md:flex items-center rounded border border-subtle bg-card p-0.5 text-[11px]">
+            {(
+              [
+                { id: 'all', label: 'All' },
+                { id: 'story', label: 'Story' },
+                { id: 'shots', label: 'Shots' },
+                { id: 'edit', label: 'Edit' },
+              ] as const
+            ).map((mode) => (
+              <button
+                key={mode.id}
+                type="button"
+                aria-pressed={workspaceFocus === mode.id}
+                onClick={() => setWorkspaceFocus(mode.id)}
+                className={`px-2 h-6 rounded-sm transition ${
+                  workspaceFocus === mode.id
+                    ? 'bg-accent-primary text-app font-semibold'
+                    : 'text-text-muted hover:text-text-primary'
+                }`}
+              >
+                {mode.label}
+              </button>
+            ))}
+          </div>
+
           {/* Theme Icon-Toggle: Light (Paper) & Dark (Film Lab) */}
           <ThemeToggle currentTheme={theme} onThemeChange={setTheme} className="w-7 h-7" />
 
@@ -637,13 +663,14 @@ function App() {
       <ProjectReview key={project.id} project={project}/>
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
       <main className="studio-main relative flex min-w-0 flex-1 flex-col overflow-hidden">
-        <ProductionAssemblyWorkspace key={project.id} project={project} onUpdateProject={updateProject} onSelectNode={selectEditorNode} selectedNodeId={selectedNodeId} timelineRequest={timelineRequest} safeAreas={safeAreas} onOpenDaVinciExport={() => setIsDaVinciExportOpen(true)}>
+        <ProductionAssemblyWorkspace key={project.id} project={project} onUpdateProject={updateProject} onSelectNode={selectEditorNode} selectedNodeId={selectedNodeId} timelineRequest={timelineRequest} safeAreas={safeAreas} workspaceFocus={workspaceFocus} onOpenDaVinciExport={() => setIsDaVinciExportOpen(true)}>
           <SpatialDirectorCanvas
             key={`${project.id}:${historyEpoch}`}
             historyHost={canvasHistoryHost}
             project={project}
             agents={agents}
             selectedNodeId={selectedNodeId}
+            workspaceFocus={workspaceFocus}
             onSelectNode={selectEditorNode}
             onBranchNode={handleBranchNode}
             onTimelineRequest={setTimelineRequest}

@@ -106,6 +106,7 @@ const clock = (t: number, fps = 30) =>
   `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(Math.floor(t % 60)).padStart(2, '0')}:${String(Math.floor(t * fps) % Math.round(fps)).padStart(2, '0')}`;
 interface WorkspaceProps {
   kind?:'video'|'motion';
+  workspaceFocus?: import('../../types').WorkspaceFocusMode;
   request?: import('../canvas/workingCuts').TimelineRequest;
   children?: ReactNode;
   initial?: AssemblyDocument;
@@ -136,6 +137,7 @@ interface WorkspaceProps {
 }
 export function AssemblyWorkspace({
   kind='video',
+  workspaceFocus='all',
   request,
   children,
   initial,
@@ -158,6 +160,18 @@ export function AssemblyWorkspace({
   addOptions,
 }: WorkspaceProps) {
   const [layout, setLayout] = useState(()=>readLayout(kind));
+  const prevWorkspaceFocus = useRef(workspaceFocus);
+  useEffect(() => {
+    if (prevWorkspaceFocus.current === workspaceFocus) return;
+    prevWorkspaceFocus.current = workspaceFocus;
+    if (workspaceFocus === 'story') {
+      setLayout((old) => ({ ...old, previewCollapsed: true, timelineCollapsed: true }));
+    } else if (workspaceFocus === 'shots') {
+      setLayout((old) => ({ ...old, previewCollapsed: false, timelineCollapsed: true }));
+    } else {
+      setLayout((old) => ({ ...old, previewCollapsed: false, timelineCollapsed: false }));
+    }
+  }, [workspaceFocus]);
   const initialDoc = initial ?? {
     ...emptyAssembly,
     shots: sampleShots,

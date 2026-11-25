@@ -4,6 +4,30 @@ import type { AspectRatio } from '../../server/src/domain/aspectRatio';
 import type { ProjectIntent } from '../../server/src/domain/screenplay';
 import type { ContinuityLedger, ShotContinuitySnapshot } from '../../server/src/domain/continuity';
 export type { AspectRatio, ProjectIntent, ContinuityLedger, ShotContinuitySnapshot };
+export type WorkspaceFocusMode = 'all' | 'story' | 'shots' | 'edit';
+
+const WORKSPACE_FOCUS_STAGES: Record<Exclude<WorkspaceFocusMode, 'all'>, ReadonlySet<ProductionStage>> = {
+  story: new Set<ProductionStage>(['ideation', 'taste', 'story', 'script']),
+  shots: new Set<ProductionStage>([
+    'scene',
+    'storyboard',
+    'shot',
+    'previs',
+    'assets',
+    'footage',
+    'motion',
+    'motion_take',
+    'voice',
+    'voice_take',
+  ]),
+  edit: new Set<ProductionStage>(['footage', 'motion', 'motion_take', 'voice_take', 'sound', 'vfx', 'assembly', 'export']),
+};
+
+export function isStageInWorkspaceFocus(stage: ProductionStage | undefined, focus: WorkspaceFocusMode): boolean {
+  if (focus === 'all' || !stage) return true;
+  return WORKSPACE_FOCUS_STAGES[focus].has(stage);
+}
+
 export type ModelEngine = 'antigravity-cli' | 'codex-cli' | 'claude-cli' | 'ollama' | 'hyperframes' | 'external' | 'chatgpt';
 
 export interface AssetVariant {

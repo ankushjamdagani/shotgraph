@@ -83,6 +83,8 @@ import {
   AgentPresence,
   VersionNode,
   GraphEdge,
+  WorkspaceFocusMode,
+  isStageInWorkspaceFocus,
 } from "../../types.js";
 import {
   wouldCreateCycle,
@@ -116,6 +118,7 @@ interface SpatialDirectorCanvasProps {
   project: FilmProject;
   agents: AgentPresence[];
   selectedNodeId: string | null;
+  workspaceFocus?: WorkspaceFocusMode;
   onSelectNode: (nodeId: string | null) => void;
   onBranchNode: (nodeId: string) => void;
   onTimelineRequest?: (request: TimelineRequest) => void;
@@ -154,6 +157,7 @@ function SpatialDirectorCanvasInner({
   project,
   agents,
   selectedNodeId,
+  workspaceFocus = "all",
   onSelectNode,
   onBranchNode,
   onTimelineRequest,
@@ -1682,9 +1686,11 @@ function SpatialDirectorCanvasInner({
             edgeInfo?.sourceId === node.id ||
             edgeInfo?.targetId === node.id,
           isHudOpen: activeHudId === node.id,
-          isDimmed: focusedScene
-            ? node.sceneId !== focusedScene
-            : !isNodeActiveLineage,
+          isDimmed:
+            (focusedScene
+              ? node.sceneId !== focusedScene
+              : !isNodeActiveLineage) ||
+            !isStageInWorkspaceFocus(node.stage, workspaceFocus),
           sceneCode: node.sceneId
             ? (() => {
                 const scene = project.scenes.find(
@@ -2013,6 +2019,7 @@ function SpatialDirectorCanvasInner({
     project,
     activeTimelineId,
     selectedNodeId,
+    workspaceFocus,
     edgeInfo,
     matchingNodeIds,
     query,
@@ -2032,6 +2039,22 @@ function SpatialDirectorCanvasInner({
     handleUpdateStickyNote,
     handleDeleteStickyNote,
   ]);
+
+  const prevFocusRef = useRef<WorkspaceFocusMode>(workspaceFocus);
+  useEffect(() => {
+    if (prevFocusRef.current === workspaceFocus) return;
+    prevFocusRef.current = workspaceFocus;
+    const focusNodes =
+      workspaceFocus === "all"
+        ? getNodes()
+        : getNodes().filter((n) => {
+            const projNode = project.nodes[n.id];
+            return projNode ? isStageInWorkspaceFocus(projNode.stage, workspaceFocus) : false;
+          });
+    if (focusNodes.length > 0) {
+      void fitView({ nodes: focusNodes, duration: 220, padding: 0.2 });
+    }
+  }, [workspaceFocus, fitView, getNodes, project.nodes]);
 
   useEffect(() => {
     setNodes((previous) => {

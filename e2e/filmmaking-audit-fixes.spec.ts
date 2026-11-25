@@ -188,4 +188,15 @@ test('Script screenplay mode, Earshot cue disclaimer, Readiness checks, Timeline
   expect(savedProject.timelines[videoId].layers.find((l: any) => l.id === 'blend_test_layer')?.blendMode).toBe(
     'additive',
   );
+
+  // 5. Workspace focus modes collapse/restore preview & timeline docks cleanly
+  const focusGroup = page.getByRole('group', { name: 'Workspace focus' });
+  await expect(focusGroup).toBeVisible();
+  await focusGroup.getByRole('button', { name: 'Story', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Restore timeline' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Restore preview' })).toBeVisible();
+  await focusGroup.getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Collapse timeline' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Collapse preview' })).toBeVisible();
+  await focusGroup.getByRole('button', { name: 'All', exact: true }).click();
 });

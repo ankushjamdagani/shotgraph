@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { frameRate, timelineIssues, timelineFrames, emptyTimeline, type TimelineDocument } from '../../../../server/src/domain/timeline';
 import { SUPPORTED_PROJECT_FPS, normalizeProjectFps } from '../../../../server/src/domain/timebase';
 import type { MotionJob } from '../../../../server/src/domain/motionComposition';
-import type { FilmProject, VersionNode } from '../../types';
+import type { FilmProject, VersionNode, WorkspaceFocusMode } from '../../types';
 import { apiJson, projectRevision } from '../../services/api';
 import { toast } from '../../services/toastService';
 import { useProjectEditor } from '../../services/projectEditing';
@@ -19,7 +19,7 @@ import { TimelinePreviewSurface } from './TimelinePreviewSurface';
 import { readAssembly, writeAssembly, emptyAssembly, mediaUrl, previewVideoSources, type AssemblyDocument } from './productionAssembly';
 import { editorAdapters, editorSources } from './editorAdapters';
 import type { TimelineRequest } from '../canvas/workingCuts';
-export function TimelineEditorWorkspace({ project, node, children, onUpdateProject, onSelectNode, selectedNodeId, request, safeAreas, onOpenDaVinciExport, initialStatus }: {
+export function TimelineEditorWorkspace({ project, node, children, onUpdateProject, onSelectNode, selectedNodeId, request, safeAreas, workspaceFocus, onOpenDaVinciExport, initialStatus }: {
     project: FilmProject;
     node?: VersionNode;
     children: ReactNode;
@@ -28,6 +28,7 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
     selectedNodeId?: string | null;
     request?: TimelineRequest;
     safeAreas?: boolean;
+    workspaceFocus?: WorkspaceFocusMode;
     onOpenDaVinciExport?: () => void;
     initialStatus?: {
         previewUrl?: string;
@@ -200,7 +201,7 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
     const configControls = <><Button size="sm" variant="quiet" disabled={!node} onClick={() => setSettingsOpen(true)}>Output settings</Button><Button size="sm" variant="secondary" disabled={!node || running || !valid} onClick={() => void run('prepare')}>Prepare preview</Button><Button size="sm" disabled={!node || running || !valid || !timelineFrames(document)} onClick={() => void run('export')}>Export MP4</Button><Button size="sm" variant="quiet" disabled={!node || running} onClick={() => void run('source-export')}>Export sources</Button></>;
     return <div className="flex size-full min-h-0 flex-col bg-app" data-testid="timeline-editor-workspace" data-editor-kind={adapter.kind}>
   {node && <div role="status" className="flex h-10 min-w-0 shrink-0 items-center gap-3 border-b border-subtle px-3 py-1 text-xs text-text-muted"><span className="truncate">{job?.message??'Timeline'}</span>{job?.status === 'running' && <><progress aria-label="Export progress" value={job.progress} max="1" className="w-32"/><Button size="sm" variant="quiet" onClick={() => void apiJson(route + '/job', { method: 'DELETE' }).catch(() => { })}>Cancel</Button></>}</div>}
-  <AssemblyWorkspace key={node?.id + ':' + epoch} kind={adapter.kind} canEdit={!!node && !busy && !(job?.status === 'running' && job.action === 'render')} initial={view} document={view} playbackReady={!!preview && readyPreview === preview} production fps={frameRate(settings.fps)} onChange={changed} onEditing={setEditing} selectedSource={selectedNodeId} onSelectSource={onSelectNode} onImport={importFile} onPickSource={setPicker} audioOptions={audioPlaceables.filter(n => n.type !== 'gen.voice').map(n => ({ id: n.id, title: n.title, duration: n.voiceTake?.durationSec ?? videoSourceDuration(n) }))} onReplaceAudio={replaceAudio} request={request} takeOptions={shot => editorSources(project, adapter, shot.nodeId).map(n => ({ id: n.id, title: n.title, duration: adapter.duration(n) }))} renderPreview={(draft, time, playing, pause) => { let live = document; try {
+  <AssemblyWorkspace key={node?.id + ':' + epoch} kind={adapter.kind} workspaceFocus={workspaceFocus} canEdit={!!node && !busy && !(job?.status === 'running' && job.action === 'render')} initial={view} document={view} playbackReady={!!preview && readyPreview === preview} production fps={frameRate(settings.fps)} onChange={changed} onEditing={setEditing} selectedSource={selectedNodeId} onSelectSource={onSelectNode} onImport={importFile} onPickSource={setPicker} audioOptions={audioPlaceables.filter(n => n.type !== 'gen.voice').map(n => ({ id: n.id, title: n.title, duration: n.voiceTake?.durationSec ?? videoSourceDuration(n) }))} onReplaceAudio={replaceAudio} request={request} takeOptions={shot => editorSources(project, adapter, shot.nodeId).map(n => ({ id: n.id, title: n.title, duration: adapter.duration(n) }))} renderPreview={(draft, time, playing, pause) => { let live = document; try {
         live = writeAssembly(project, { ...(base ?? document), ...settings }, draft).cut;
     }
     catch { /* Keep the last valid frame while a field is being edited. */ } return <TimelinePreviewSurface url={preview} document={live} time={time} playing={playing} onPause={pause} onReadyChange={ready => setReadyPreview(ready ? preview : undefined)} sources={[...(adapter.kind === 'video' ? previewVideoSources(project, draft, window.location.origin) : []), ...draft.items.filter(i => i.kind === 'text').map(i => ({ id: i.nodeId ?? i.id, kind: 'text' as const, text: i.text, font: i.font, size: i.size, color: i.color, align: i.align }))]} safeAreas={safeAreas}/>; }} toolbar={<><strong className="text-sm">{adapter.label}</strong>{node && <Select value={node.id} onValueChange={id => void flush().then(saved => { if (saved)
