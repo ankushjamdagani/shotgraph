@@ -36,9 +36,6 @@ import { StudioTheme, ThemeToggle } from './components/ui-ux/ThemeCustomizer.js'
 import { StudioErrorBoundary } from './components/common/StudioErrorBoundary.js';
 
 // Lazy-loaded on-demand modals (Vercel rule: bundle-dynamic-imports)
-const TasteMixerModal = lazy(() =>
-  import('./components/taste/TasteMixerModal.js').then((m) => ({ default: m.TasteMixerModal }))
-);
 const DaVinciExportModal = lazy(() =>
   import('./components/export/DaVinciExportModal.js').then((m) => ({ default: m.DaVinciExportModal }))
 );
@@ -108,7 +105,7 @@ function App() {
         setProject(result.project);
         setSelectedNodeId(null);
         setHistoryEpoch(value => value + 1);
-        setIsProjectSettingsOpen(false);setIsTasteMixerOpen(false);setTrimmerData(null);
+        setIsProjectSettingsOpen(false);setTrimmerData(null);
       }
       if (action === 'copy') toast.success('Opened saved version as a new project');
     } finally { historyTransition.current = false; setHistoryBusy(false); }
@@ -136,7 +133,6 @@ function App() {
   const aiProvidersDialog = <AIProvidersDialog open={aiProvidersOpen} onClose={() => setAIProvidersOpen(false)} />;
   const [isProjectSettingsOpen, setIsProjectSettingsOpen] = useState(false);
   useEffect(() => { const open = () => setIsProjectSettingsOpen(true); window.addEventListener('studio:open-settings', open); return () => window.removeEventListener('studio:open-settings', open); }, []);
-  const [isTasteMixerOpen, setIsTasteMixerOpen] = useState(false);
   const [isDaVinciExportOpen, setIsDaVinciExportOpen] = useState(false);
   const [isReadinessOpen, setIsReadinessOpen] = useState(false);
   const [workspaceFocus, setWorkspaceFocus] = useState<WorkspaceFocusMode>('all');
@@ -367,7 +363,7 @@ function App() {
   }, []);
   useEffect(() => {
     setSaveAsOpen(false);setHistoryOpen(false);
-    setAgents([]);setTrimmerData(null);setIsProjectSettingsOpen(false);setIsTasteMixerOpen(false);
+    setAgents([]);setTrimmerData(null);setIsProjectSettingsOpen(false);
     setIsDaVinciExportOpen(false);setIsCmdPaletteOpen(false);setIsDeleteModalOpen(false);
   }, [project?.id]);
   const updateProject = useCallback((updated: FilmProject) => setProject(prev => prev?.id === updated.id && (prev?.revision||0) > (updated.revision||0) ? prev : updated), []);
@@ -737,18 +733,6 @@ function App() {
           />
         )}
 
-        {/* Cascading Taste Mixer Modal */}
-        {isTasteMixerOpen && (
-          <TasteMixerModal
-            isOpen={isTasteMixerOpen}
-            onClose={() => setIsTasteMixerOpen(false)}
-            project={project}
-            onUpdateProject={updateProject}
-          />
-        )}
-
-
-
         {/* DaVinci Multi-Track Export Modal */}
         {isDaVinciExportOpen && (
           <DaVinciExportModal
@@ -836,7 +820,6 @@ function App() {
         isOpen={isCmdPaletteOpen}
         onClose={() => setIsCmdPaletteOpen(false)}
         onOpenProjectSettings={() => setIsProjectSettingsOpen(true)}
-        onOpenTasteMixer={() => setIsTasteMixerOpen(true)}
         onOpenDaVinciExport={() => setIsDaVinciExportOpen(true)}
         onBranchSelected={() => selectedNodeId && handleBranchNode(selectedNodeId)}
         onSelectModel={async (engine) => {

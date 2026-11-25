@@ -27,6 +27,7 @@ import { arrangeGraphNodes } from '../domain/arrangeGraphNodes.js';
 import type { AspectRatio } from '../domain/aspectRatio.js';
 import type { ContinuityLedger, ShotContinuitySnapshot } from '../domain/continuity.js';
 import type { ProjectIntent } from '../domain/screenplay.js';
+import type { NodeDirection } from '../domain/direction.js';
 
 const execAsync = promisify(exec);
 
@@ -69,7 +70,7 @@ export interface VersionNode {
   variantFamilyId?: string;
   variantLabel?: string;
   versionOfId?: string;
-  direction?: { mood?: string; look?: string; notes?: string };
+  direction?: NodeDirection;
   parentId: string | null;
   sceneId?: string; // Optional: populated for scene, shot, footage, vfx nodes
   plannedDurationSec?: number;
@@ -243,6 +244,14 @@ export type ModelEngineType = 'antigravity-cli' | 'codex-cli' | 'claude-cli' | '
 export interface GenesisProjectConfig {
   mood?: string;
   customMood?: string;
+  tone?: string;
+  pacing?: string;
+  look?: string;
+  lighting?: string;
+  paletteAccent?: string;
+  grainIntensity?: number;
+  monochrome?: boolean;
+  negativeGuards?: string[];
   modelEngine?: ModelEngineType;
   directorDirective?: string;
   branches?: GenesisBranchConfig[];
@@ -407,18 +416,43 @@ export class ProjectService {
         };
       });
       const directions = [
-        { kind: 'mood', title: 'Mood', selected: genConfig.customMood || genConfig.mood, options: genConfig.moodOptions },
-        { kind: 'look', title: 'Visual Look', selected: story.customLook || story.aesthetic, options: genConfig.lookOptions },
+        {
+          kind: 'mood' as const,
+          title: 'Mood & Tone',
+          selected: genConfig.customMood || genConfig.mood,
+          options: genConfig.moodOptions,
+          direction: {
+            ...(genConfig.customMood || genConfig.mood ? { mood: genConfig.customMood || genConfig.mood } : {}),
+            ...(genConfig.tone ? { tone: genConfig.tone } : {}),
+            ...(genConfig.pacing ? { pacing: genConfig.pacing } : {}),
+          },
+        },
+        {
+          kind: 'look' as const,
+          title: 'Visual Look',
+          selected: story.customLook || genConfig.look || story.aesthetic,
+          options: genConfig.lookOptions,
+          direction: {
+            ...(story.customLook || genConfig.look || story.aesthetic ? { look: story.customLook || genConfig.look || story.aesthetic } : {}),
+            ...(options?.basePresetId ? { basePresetId: options.basePresetId } : {}),
+            ...(genConfig.paletteAccent ? { paletteAccent: genConfig.paletteAccent } : {}),
+            ...(genConfig.lighting ? { lighting: genConfig.lighting } : {}),
+            ...(typeof genConfig.grainIntensity === 'number' ? { grainIntensity: genConfig.grainIntensity } : {}),
+            ...(typeof genConfig.monochrome === 'boolean' ? { monochrome: genConfig.monochrome } : {}),
+            ...(genConfig.negativeGuards?.length ? { negativeGuards: genConfig.negativeGuards } : {}),
+          },
+        },
       ];
       for (const [index, direction] of directions.entries()) {
         if (!direction.selected) continue;
         const id = 'node_direction_' + direction.kind;
-        const options = direction.options ?? [];
+        const opts = direction.options ?? [];
         initialNodes[id] = {
-          id, parentId: null, type: 'direction.' + direction.kind, stage: 'taste', title: direction.title,
+          id, parentId: 'node_idea_01', type: 'direction.' + direction.kind, stage: 'taste', title: direction.title,
           versionLabel: 'v1.0', modelEngine: 'external', prompt: '', position: { x: 120, y: 390 + index * 180 },
+          direction: direction.direction,
           artifacts: { metadata: { selected: direction.selected, projectDefault: true,
-            options: options.some(option => option.title === direction.selected) ? options : [{ title: direction.selected, description: '' }, ...options] } },
+            options: opts.some(option => option.title === direction.selected) ? opts : [{ title: direction.selected, description: '' }, ...opts] } },
           metadata: { ...metadata },
         };
       }

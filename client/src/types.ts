@@ -3,7 +3,8 @@ import type { VoiceController, VoiceTake } from '../../server/src/domain/voiceCo
 import type { AspectRatio } from '../../server/src/domain/aspectRatio';
 import type { ProjectIntent } from '../../server/src/domain/screenplay';
 import type { ContinuityLedger, ShotContinuitySnapshot } from '../../server/src/domain/continuity';
-export type { AspectRatio, ProjectIntent, ContinuityLedger, ShotContinuitySnapshot };
+import type { NodeDirection } from '../../server/src/domain/direction';
+export type { AspectRatio, ProjectIntent, ContinuityLedger, ShotContinuitySnapshot, NodeDirection };
 export type WorkspaceFocusMode = 'all' | 'story' | 'shots' | 'edit';
 
 const WORKSPACE_FOCUS_STAGES: Record<Exclude<WorkspaceFocusMode, 'all'>, ReadonlySet<ProductionStage>> = {
@@ -183,7 +184,7 @@ export interface VersionNode extends UniversalGraphNode {
   variantFamilyId?: string;
   variantLabel?: string;
   versionOfId?: string;
-  direction?: { mood?: string; look?: string; notes?: string };
+  direction?: NodeDirection;
   parentId: string | null;
   stage: ProductionStage;
   title: string;

@@ -61,20 +61,22 @@ export function getDefaultPortsForType(nodeType: string): {
 
     case 'story':
       inputPorts.in_idea = makePort('in_idea', 'Idea', 'story', 'input', 'urn:vs:story:v1');
+      inputPorts.in_mood = makePort('in_mood', 'Mood & Tone', 'style', 'input');
+      inputPorts.in_look = makePort('in_look', 'Visual Look', 'style', 'input');
       outputPorts.out_story = makePort('out_story', 'Story', 'story', 'output', 'urn:vs:story:v1', true);
       break;
     case 'scene':
     case 'storyboard':
       inputPorts.in_story = makePort('in_story', 'Production context', 'story', 'input');
+      inputPorts.in_mood = makePort('in_mood', 'Mood & Tone', 'style', 'input');
+      inputPorts.in_look = makePort('in_look', 'Visual Look', 'style', 'input');
       inputPorts.in_asset = makePort('in_asset', 'Bound Assets', 'spatial_3d', 'input', 'urn:vs:asset-bundle:v1', true);
       outputPorts.out_story = makePort('out_story', 'Visual context', 'story', 'output', 'urn:vs:scene-spec:v1', true);
       break;
 
-    case 'director.taste':
-    case 'taste':
-      inputPorts['in_story'] = makePort('in_story', 'Story In', 'story', 'input', 'urn:vs:story:v1');
-      outputPorts['out_story'] = makePort('out_story', 'Story Out', 'story', 'output', 'urn:vs:story:v1', true);
-      outputPorts['out_style'] = makePort('out_style', 'Style DNA', 'style', 'output', 'urn:vs:style:v1', true);
+    case 'direction.mood':
+    case 'direction.look':
+      outputPorts.out_style = makePort('out_style', nodeType === 'direction.mood' ? 'Mood & Tone' : 'Visual Look', 'style', 'output', undefined, true);
       break;
 
     case 'story.master_script':

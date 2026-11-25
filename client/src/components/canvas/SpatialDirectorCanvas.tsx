@@ -94,7 +94,6 @@ import { IdeaFloatingHud } from "./hud/IdeaFloatingHud.js";
 import { VoiceFloatingHud } from "./hud/VoiceFloatingHud.js";
 import { SoundFloatingHud } from "./hud/SoundFloatingHud.js";
 import { StoryFloatingHud } from "./hud/StoryFloatingHud";
-import { TasteFloatingHud } from "./hud/TasteFloatingHud.js";
 import { AssetFloatingHud } from "./hud/AssetFloatingHud.js";
 import { ScriptFloatingHud } from "./hud/ScriptFloatingHud.js";
 import { ShotFloatingHud } from "./hud/ShotFloatingHud.js";
@@ -795,12 +794,12 @@ function SpatialDirectorCanvasInner({
   // Beautify Flow Auto-Layout
   const [directionLink, setDirectionLink] = useState<{
     sourceId: string;
-    scriptId: string;
+    targetId: string;
     remove?: boolean;
   }>();
   const saveDirectionLink = async (change: {
     sourceId: string;
-    scriptId: string;
+    targetId: string;
     remove?: boolean;
     replace?: boolean;
   }) => {
@@ -1180,8 +1179,9 @@ function SpatialDirectorCanvasInner({
         source?.type === "direction.mood" ||
         source?.type === "direction.look"
       ) {
-        if (target?.stage !== "script") {
-          toast.warning("Connect Mood or Visual Look to a Script.");
+        const allowedTargets = new Set(["ideation", "story", "script", "scene", "shot"]);
+        if (!target || !allowedTargets.has(target.stage)) {
+          toast.warning("Connect Mood & Tone or Visual Look to Idea, Story, Script, Scene, or Shot.");
           return;
         }
         const kind =
@@ -1191,7 +1191,7 @@ function SpatialDirectorCanvasInner({
         const existing = Object.values(project.edges ?? {}).find(
           (edge) => edge.targetNodeId === target.id && edge.type === kind,
         );
-        const change = { sourceId: source.id, scriptId: target.id };
+        const change = { sourceId: source.id, targetId: target.id };
         if (existing?.sourceNodeId === source.id) return;
         if (existing) setDirectionLink(change);
         else void saveDirectionLink(change).catch(() => {});
@@ -1364,7 +1364,7 @@ function SpatialDirectorCanvasInner({
     sourceId?: string;
     targetId?: string;
     asset?: { sourceId: string; shotId: string };
-    direction?: { sourceId: string; scriptId: string };
+    direction?: { sourceId: string; targetId: string };
     voiceSource?: { sourceId: string; voiceId: string; fallbackText: string };
   }>();
   const [shotMove, setShotMove] = useState<{
@@ -2280,9 +2280,7 @@ function SpatialDirectorCanvasInner({
           />
         );
       case "taste":
-        if (node.type === "direction.mood" || node.type === "direction.look")
-          return <DirectionChoiceHud key={node.id} {...commonProps} />;
-        return <TasteFloatingHud key={node.id} {...commonProps} />;
+        return <DirectionChoiceHud key={node.id} {...commonProps} />;
       case "assets":
         return <AssetFloatingHud key={node.id} {...commonProps} />;
       case 'script':
@@ -2731,7 +2729,7 @@ function SpatialDirectorCanvasInner({
           <DialogTitle>Replace direction connection?</DialogTitle>
           <DialogDescription>
             {project.nodes[directionLink?.sourceId ?? ""]?.title} will supply
-            direction to {project.nodes[directionLink?.scriptId ?? ""]?.title}.
+            direction to {project.nodes[directionLink?.targetId ?? ""]?.title}.
           </DialogDescription>
           <Button
             onClick={() =>
@@ -3381,7 +3379,7 @@ function SpatialDirectorCanvasInner({
               direction: project.edges?.[edge.id]?.type?.startsWith(
                 "direction_",
               )
-                ? { sourceId: source.id, scriptId: target.id }
+                ? { sourceId: source.id, targetId: target.id }
                 : undefined,
               voiceSource:
                 source.stage === "script" &&

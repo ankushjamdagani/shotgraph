@@ -33,6 +33,7 @@ import { connectComfyProvider, getAIProviders } from './services/aiProviders.js'
 import { HyperFramesRunner } from './runners/hyperframesRunner.js';
 import { MediaRunner } from './runners/mediaRunner.js';
 import { getMediaJob, mediaGenerationPlan, resolveNodeCreativePlan, describeWorkflowCapabilities, inspectMediaJob, listMediaJobs, requestJobCancellation, latestMediaJob, listWorkflows, saveWorkflow, startMediaJob, workflowSchema } from './services/comfyWorkflows.js';
+import { nodeDirectionSchema } from './domain/direction.js';
 import { activeCutLayers, captureShotDirection, markDirectionChanges, effectiveDirection, placeDirectorChild, placeDirectorNode, productionSceneSchema, resolveVideoSequence, sceneShotSchema, shotLayerSchema } from './services/directorSequence.js';
 import { getDefaultPortsForType } from './services/graphEngine.js';
 import { ComfyClient } from './services/comfyClient.js';
@@ -503,11 +504,18 @@ function openSseStream(req: any, reply: any) {
 
 server.post('/api/ai/sharpen-idea', async (req, reply) => {
   const { draftId, modelEngine, modelName, ...input } = z.object({
-    mode: z.enum(['questions', 'synthesize']),
+    mode: z.enum(['next_question', 'synthesize']),
     rawIdea: z.string().trim().min(1),
+    genre: z.string().trim().optional(),
     targetDurationSec: z.number().positive().optional(),
     existingIdea: ideaFieldsSchema.optional(),
-    answers: z.array(z.object({ question: z.string(), topic: z.string().optional(), answer: z.string().trim().min(1) })).optional(),
+    answers: z.array(z.object({
+      question: z.string(),
+      topic: z.string().optional(),
+      answer: z.string().trim().min(1),
+      skipped: z.boolean().optional(),
+    })).optional(),
+    maxQuestions: z.number().int().min(1).max(6).optional(),
     modelEngine: languageEngine,
     modelName: z.string().optional(),
     draftId: draftScope,
@@ -575,6 +583,9 @@ server.post('/api/ai/story-directions', async (req, reply) => {
     modelEngine: languageEngine,
     draftId: draftScope,
     mood: z.string().optional(),
+    genre: z.string().optional(),
+    tone: z.string().optional(),
+    pacing: z.string().optional(),
     directive: z.string().optional(),
     idea: ideaFieldsSchema.optional(),
   }).parse(req.body);
@@ -970,8 +981,11 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
 
 server.patch('/api/projects/:id/direction/:nodeId', async (req, reply) => {
   const { id, nodeId } = req.params as { id: string; nodeId: string };
-  const { revision, selected, notes } = z.object({
-    revision: z.number().int().nonnegative(), selected: z.string().min(1).max(500).optional(), notes: z.string().max(4000).optional(),
+  const { revision, selected, notes, direction } = z.object({
+    revision: z.number().int().nonnegative(),
+    selected: z.string().min(1).max(500).optional(),
+    notes: z.string().max(4000).optional(),
+    direction: nodeDirectionSchema.optional(),
   }).strict().parse(req.body);
   const { project } = await resolveProjectRoot(id);
   const node = project?.nodes[nodeId];
@@ -979,11 +993,14 @@ server.patch('/api/projects/:id/direction/:nodeId', async (req, reply) => {
     return reply.code(404).send({ success: false, error: 'Direction node not found.' });
   if (revision !== (project.revision ?? 0)) return reply.code(409).send({ success: false, error: 'Project changed. Reload before selecting direction.' });
   const before = captureShotDirection(project);
-  const options = node.artifacts.metadata?.options ?? [];
-  if (selected && !options.some((option: { title: string }) => option.title === selected))
-    return reply.code(400).send({ success: false, error: 'Select an option from this node.' });
   if (selected) node.artifacts.metadata = { ...node.artifacts.metadata, selected };
-  if (notes !== undefined) node.direction = { ...node.direction, notes };
+  if (direction !== undefined || notes !== undefined) {
+    node.direction = {
+      ...node.direction,
+      ...(direction ?? {}),
+      ...(notes !== undefined ? { notes } : {}),
+    };
+  }
   markDirectionChanges(project, before);
   await ProjectService.saveProject(project);
   return { success: true, project };
@@ -991,18 +1008,22 @@ server.patch('/api/projects/:id/direction/:nodeId', async (req, reply) => {
 
 server.post('/api/projects/:id/direction-links', async (req, reply) => {
   const { id } = req.params as { id: string };
-  const { revision, sourceId, scriptId, remove, replace } = z.object({
-    revision: z.number().int().nonnegative(), sourceId: z.string(), scriptId: z.string(),
-    remove: z.boolean().optional(), replace: z.boolean().optional(),
+  const { revision, sourceId, targetId, remove, replace } = z.object({
+    revision: z.number().int().nonnegative(),
+    sourceId: z.string(),
+    targetId: z.string(),
+    remove: z.boolean().optional(),
+    replace: z.boolean().optional(),
   }).strict().parse(req.body);
   const { project } = await resolveProjectRoot(id);
-  const source = project?.nodes[sourceId], script = project?.nodes[scriptId];
-  if (!project || !source || (source.type !== 'direction.mood' && source.type !== 'direction.look') || script?.stage !== 'script')
-    return reply.code(400).send({ success: false, error: 'Connect a Mood or Visual Look to a Script.' });
+  const source = project?.nodes[sourceId], destination = project?.nodes[targetId];
+  const allowedTargets = new Set(['ideation', 'story', 'script', 'scene', 'shot']);
+  if (!project || !source || (source.type !== 'direction.mood' && source.type !== 'direction.look') || !destination || !allowedTargets.has(destination.stage))
+    return reply.code(400).send({ success: false, error: 'Connect Mood & Tone or Visual Look to Idea, Story, Script, Scene, or Shot.' });
   if (revision !== (project.revision ?? 0)) return reply.code(409).send({ success: false, error: 'Project changed. Review the connection again.' });
   const kind = source.type === 'direction.mood' ? 'mood' : 'look';
   const type = kind === 'mood' ? 'direction_mood' : 'direction_look';
-  const existing = Object.values(project.edges ?? {}).find(edge => edge.type === type && edge.targetNodeId === scriptId);
+  const existing = Object.values(project.edges ?? {}).find(edge => edge.type === type && edge.targetNodeId === targetId);
   if (remove ? existing?.sourceNodeId !== sourceId : existing && existing.sourceNodeId !== sourceId && !replace)
     return reply.code(409).send({ success: false, error: 'Review the existing direction connection before changing it.' });
   const before = captureShotDirection(project);
@@ -1011,9 +1032,9 @@ server.post('/api/projects/:id/direction-links', async (req, reply) => {
   if (!remove) {
     const edgeId = 'edge_' + nanoid(12);
     const targetPortId = 'in_' + kind;
-    script.inputPorts = { ...getDefaultPortsForType('script').inputPorts, ...script.inputPorts };
+    destination.inputPorts = { ...getDefaultPortsForType(destination.stage).inputPorts, ...destination.inputPorts };
     source.outputPorts = { ...getDefaultPortsForType(source.type).outputPorts, ...source.outputPorts };
-    project.edges[edgeId] = { id: edgeId, sourceNodeId: sourceId, sourcePortId: 'out_style', targetNodeId: scriptId, targetPortId, type };
+    project.edges[edgeId] = { id: edgeId, sourceNodeId: sourceId, sourcePortId: 'out_style', targetNodeId: targetId, targetPortId, type };
   }
   markDirectionChanges(project, before);
   await ProjectService.saveProject(project);
@@ -2054,7 +2075,7 @@ server.delete('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
 // Update node attributes (position, colorTag, title, overrides, continuity)
 server.patch('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
   const { id, nodeId } = req.params as { id: string; nodeId: string };
-  const patch = z.object({ title:z.string().optional(), prompt:z.string().optional(), versionLabel:z.string().optional(), modelEngine:z.enum(['antigravity-cli','codex-cli','claude-cli','ollama','hyperframes','external']).optional(), modelName:z.string().trim().max(200).optional(), comfyWorkflowId:z.string().trim().min(1).max(200).optional(), storyboardPanels:z.array(z.object({id:z.string().min(1),beat:z.string(),notes:z.string(),reference:z.string().optional(),duration:z.number().optional(),camera:z.string().optional(),label:z.string().optional()})).optional(), plannedDurationSec:z.number().positive().optional(), direction:z.object({mood:z.string().trim().min(1).max(500).optional(),look:z.string().trim().min(1).max(500).optional(),notes:z.string().trim().min(1).max(2000).optional()}).strict().optional(), boundAssetIds:z.array(z.string()).optional(), artifacts:z.record(z.any()).optional(), metadata:z.record(z.any()).optional(), colorTag:z.string().optional(), width:z.number().positive().optional(), position:z.object({x:z.number(),y:z.number()}).optional(), shotContextOverrides:z.record(z.any()).optional(), continuitySnapshot:shotContinuitySnapshotSchema.optional(), vfxMetadata:z.record(z.any()).optional(), assetMetadata:z.record(z.any()).optional() }).strict().parse(req.body);
+  const patch = z.object({ title:z.string().optional(), prompt:z.string().optional(), versionLabel:z.string().optional(), modelEngine:z.enum(['antigravity-cli','codex-cli','claude-cli','ollama','hyperframes','external']).optional(), modelName:z.string().trim().max(200).optional(), comfyWorkflowId:z.string().trim().min(1).max(200).optional(), storyboardPanels:z.array(z.object({id:z.string().min(1),beat:z.string(),notes:z.string(),reference:z.string().optional(),duration:z.number().optional(),camera:z.string().optional(),label:z.string().optional()})).optional(), plannedDurationSec:z.number().positive().optional(), direction:nodeDirectionSchema.optional(), boundAssetIds:z.array(z.string()).optional(), artifacts:z.record(z.any()).optional(), metadata:z.record(z.any()).optional(), colorTag:z.string().optional(), width:z.number().positive().optional(), position:z.object({x:z.number(),y:z.number()}).optional(), shotContextOverrides:z.record(z.any()).optional(), continuitySnapshot:shotContinuitySnapshotSchema.optional(), vfxMetadata:z.record(z.any()).optional(), assetMetadata:z.record(z.any()).optional() }).strict().parse(req.body);
   const { project } = await resolveProjectRoot(id);
   if (!project) {
     reply.status(404);
@@ -2423,9 +2444,7 @@ server.post('/api/projects/:id/nodes/:nodeId/synthesize-prompt', async (req, rep
       lightingStyle: overrides.lightingStyle,
       hazeAtmosphere: body.hazeAtmosphere ?? overrides.hazeAtmosphere,
       monochrome: body.monochrome,
-      mood: direction.mood,
-      look: direction.look,
-      directorNotes: direction.notes,
+      direction,
       continuityContext: overrides.continuityNotes || continuityContext,
       spokenVoiceover: node.stage === 'script' ? node.prompt : node.artifacts?.textContent,
       projectIntent: project.projectIntent,

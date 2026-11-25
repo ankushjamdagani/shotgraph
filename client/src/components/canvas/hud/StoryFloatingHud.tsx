@@ -3,6 +3,7 @@ import { useSkillGeneration } from '../../../services/useSkillGeneration';
 import { GenerationFeedback } from '../../ui/generation-feedback';
 import type { FilmProject as ResultProject } from '../../../types';
 import { useHudDraft } from '../graph/HudDraftContext';
+import { DirectionPanel } from './DirectionPanel';
 import { apiFetch } from '../../../services/api';
 import React, { useState } from 'react';
 import { VersionNode, FilmProject } from '../../../types.js';
@@ -224,6 +225,8 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
       </div>
 
       {/* Actions Footer */}
+      <DirectionPanel node={node} project={project} onUpdateProject={onUpdateProject} />
+
       <div className="pt-2 border-t border-white/10 flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
           <button

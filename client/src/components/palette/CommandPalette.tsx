@@ -1,14 +1,13 @@
 import { useDialog } from '../common/useDialog';
 import React, { useEffect } from 'react';
 import { Command } from 'cmdk';
-import { Film, Sliders, GitBranch, Cpu, ShieldAlert, Sparkles, Settings } from 'lucide-react';
+import { Film, GitBranch, Cpu, ShieldAlert, Sparkles, Settings } from 'lucide-react';
 
 interface CommandPaletteProps {
   isOpen: boolean;
   onClose: () => void;
   onSaveProject?: () => void;
   onOpenProjectSettings?: () => void;
-  onOpenTasteMixer: () => void;
   onOpenDaVinciExport: () => void;
   onBranchSelected: () => void;
   onSelectModel: (engine: any) => void;
@@ -20,7 +19,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   onClose,
   onSaveProject,
   onOpenProjectSettings,
-  onOpenTasteMixer,
   onOpenDaVinciExport,
   onBranchSelected,
   onSelectModel,
@@ -87,17 +85,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               >
                 <GitBranch className="w-4 h-4 text-accent-primary" />
                 <span>Branch Current Node</span>
-              </Command.Item>
-
-              <Command.Item
-                onSelect={() => {
-                  onOpenTasteMixer();
-                  onClose();
-                }}
-                className="flex items-center gap-2 p-2 rounded-lg text-text-primary hover:bg-card hover:text-accent-primary cursor-pointer transition"
-              >
-                <Sliders className="w-4 h-4 text-amber-400" />
-                <span>Open Taste & Style Mixer (`STYLE.md`)</span>
               </Command.Item>
 
               <Command.Item

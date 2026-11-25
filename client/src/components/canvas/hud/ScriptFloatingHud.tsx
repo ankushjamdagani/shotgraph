@@ -166,7 +166,9 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
   const handleSaveBeat = async () => {
     try {
       const cleanDirection = Object.fromEntries(
-        Object.entries(direction).filter(([, val]) => val?.trim())
+        Object.entries(direction).filter(([, val]) =>
+          typeof val === 'string' ? Boolean(val.trim()) : Array.isArray(val) ? val.length > 0 : val !== undefined
+        )
       );
       const res = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}`, {
         method: 'PATCH',

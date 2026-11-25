@@ -7,6 +7,7 @@ import type { FilmProject, ProductionScene, SceneShot, VersionNode } from '../..
 import { apiFetch } from '../../../services/api';
 import { toast } from '../../../services/toastService';
 import { LayerFields } from './LayerFields';
+import { DirectionPanel } from './DirectionPanel';
 import {
   Clapperboard,
   X,
@@ -551,6 +552,8 @@ export function SceneFloatingHud({
           </div>
         )}
       </div>
+
+      {node && <DirectionPanel node={node} project={project} onUpdateProject={onUpdateProject} />}
 
       {/* Actions Footer */}
       <div className="pt-2 border-t border-white/10 flex items-center justify-between gap-2">

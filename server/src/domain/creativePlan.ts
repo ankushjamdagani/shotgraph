@@ -82,7 +82,7 @@ export interface CreativePlanInput {
   continuitySnapshot?: ShotContinuitySnapshot;
   assets?: CreativePlanAsset[];
   referenceImageUrls?: string[];
-  direction?: { mood?: string; look?: string; notes?: string };
+  direction?: import('./direction.js').NodeDirection;
   styleTokens?: Record<string, any>;
   styleGuideMd?: string;
   projectIntent?: Partial<ProjectIntent>;
@@ -296,8 +296,9 @@ export function resolveCreativePlan(input: CreativePlanInput): ResolvedCreativeP
   const motionSpeed = input.motionSpeed ?? 'slow_cinematic';
 
   // Haze resolution: explicit setting or negative prose wins over default volumetric haze
-  let hazeAtmosphere: HazeLevel = input.hazeAtmosphere ?? 'subtle';
-  let hazeSource: ProvenanceSource = src.hazeAtmosphere ?? (input.hazeAtmosphere ? 'shot' : 'default');
+  let hazeAtmosphere: HazeLevel = input.hazeAtmosphere ?? direction.hazeAtmosphere ?? 'subtle';
+  let hazeSource: ProvenanceSource =
+    src.hazeAtmosphere ?? (input.hazeAtmosphere ? 'shot' : direction.hazeAtmosphere ? 'direction_node' : 'default');
   if (/\bno\s+(?:haze|fog|mist|volumetric(?:\s+atmosphere)?)\b|\bhaze[-\s]?free\b/i.test(styleText)) {
     hazeAtmosphere = 'none';
     hazeSource = 'direction_node';
@@ -309,6 +310,7 @@ export function resolveCreativePlan(input: CreativePlanInput): ResolvedCreativeP
   // Monochrome check
   const monochrome =
     input.monochrome === true ||
+    direction.monochrome === true ||
     tokens.imageTreatment?.monochrome === true ||
     /\b(?:black\s+and\s+white|b&w|monochrome)\b/i.test(styleText);
 
@@ -321,11 +323,13 @@ export function resolveCreativePlan(input: CreativePlanInput): ResolvedCreativeP
       : undefined;
   const grainIntensity = Math.max(
     0,
-    Math.min(100, input.grainIntensity ?? tokenGrain ?? 0),
+    Math.min(100, input.grainIntensity ?? direction.grainIntensity ?? tokenGrain ?? 0),
   );
   const grainSource: ProvenanceSource =
     input.grainIntensity !== undefined
       ? src.grainIntensity ?? 'shot'
+      : direction.grainIntensity !== undefined
+      ? 'direction_node'
       : tokenGrain !== undefined
       ? 'project_style'
       : 'default';
@@ -337,9 +341,10 @@ export function resolveCreativePlan(input: CreativePlanInput): ResolvedCreativeP
       : typeof tokens.lightingMood === 'string'
       ? tokens.lightingMood
       : undefined;
-  const archetype = String(tokens.archetype || 'liquid_glass');
+  const archetype = String(direction.basePresetId || tokens.archetype || 'liquid_glass');
   const lightingValue =
     input.lightingStyle?.trim() ||
+    direction.lighting?.trim() ||
     tokenLighting?.trim() ||
     (archetype === 'editorial_grain'
       ? 'natural motivated light'
@@ -350,6 +355,8 @@ export function resolveCreativePlan(input: CreativePlanInput): ResolvedCreativeP
       : 'soft diffused motivated key light');
   const lightingSource: ProvenanceSource = input.lightingStyle
     ? src.lightingStyle ?? 'shot'
+    : direction.lighting?.trim()
+    ? 'direction_node'
     : tokenLighting
     ? 'project_style'
     : 'default';
@@ -357,7 +364,7 @@ export function resolveCreativePlan(input: CreativePlanInput): ResolvedCreativeP
   const palette = {
     background: String(tokens.palette?.background || '#0F172A'),
     card: String(tokens.palette?.card || '#1E293B'),
-    accent: String(tokens.palette?.accent || '#38BDF8'),
+    accent: String(direction.paletteAccent || tokens.palette?.accent || '#38BDF8'),
     text: String(tokens.palette?.text || '#F8FAFC'),
   };
 
@@ -393,9 +400,13 @@ export function resolveCreativePlan(input: CreativePlanInput): ResolvedCreativeP
   const projectNegativeConstraints: string[] = Array.isArray(tokens.negativeConstraints)
     ? tokens.negativeConstraints.filter((item: unknown): item is string => typeof item === 'string' && Boolean(item.trim()))
     : [];
+  const directionNegativeConstraints: string[] = Array.isArray(direction.negativeGuards)
+    ? direction.negativeGuards.filter((item: unknown): item is string => typeof item === 'string' && Boolean(item.trim()))
+    : [];
 
   const candidateExclusions = [
     ...projectNegativeConstraints,
+    ...directionNegativeConstraints,
     ...(!allowAnimation ? ['cartoonish 3D render look', 'plastic airbrushed skin'] : []),
     ...(!allowText ? ['unsolicited text overlay'] : []),
     ...(!allowSurreal ? ['floating disembodied objects'] : []),
