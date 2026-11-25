@@ -9,9 +9,9 @@ npm install
 npm run dev
 ```
 
-Open [the studio](http://127.0.0.1:3000). FFmpeg and FFprobe must be on PATH for media import and export preflight. Native speech and Finder Trash currently require macOS. Failed Trash operations preserve files.
+Open [the studio](http://127.0.0.1:3000). FFmpeg and FFprobe must be on PATH for media import, voice normalization, and export preflight. Finder Trash currently requires macOS. Failed Trash operations preserve files.
 
-Create a project from the brief, optionally use guided story generation, and add the first scene in the studio. Import video into the active take, or select a take node and import a replacement. The source is retained in `raw_footage`; processed copies live in `assets`. The timeline plays attached video and dialogue. Mobile provides a review layout; graph editing is intended for desktop.
+Create a project from the brief, optionally use guided story generation, and add the first scene in the studio. Import video into the active take, or select a take node and import a replacement. The source is retained in `raw_footage`; processed copies live in `assets`. Speech generation uses dedicated Voice controllers (`gen.voice`) and immutable Voice takes (`source.voice`) powered by Google Gemini Speech (configure `GEMINI_API_KEY` on the server; see [the voice generation guide](docs/voice-generation.md)). The timeline plays attached video and dialogue. Mobile provides a review layout; graph editing is intended for desktop.
 
 The language engines are Antigravity (`agy` on PATH, override with `AGY_BIN_PATH`), Claude (`claude` on PATH), and local Ollama. Install/authenticate the engine you select. Unavailable engines and malformed responses produce errors; the app does not substitute generated-looking sample output. You can create a blank project without a language model.
 

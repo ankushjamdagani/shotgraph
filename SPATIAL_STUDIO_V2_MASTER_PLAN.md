@@ -48,7 +48,7 @@ flowchart TD
     subgraph Local_Backend["Node.js / Express Backend & Local Media Stack"]
         ProjectService["Project & DAG Service<br>(Soft invalidation, safe deletion, scene management)"]
         ProjectRegistry["ProjectRegistry (~/.studio/projects-index.json)<br>(Cascading presets, recents, Finder trash)"]
-        LocalMedia["Zero-Key Media Stack<br>(Kokoro TTS / macOS say + ffmpeg, WAV generation)"]
+        LocalMedia["Hosted & Media Stack<br>(Gemini Speech API + ffmpeg normalization, WAV takes)"]
     end
 
     Toolbar --> Canvas
@@ -146,10 +146,9 @@ All stage-specific inspector and synthesis controls open as floating HUDs anchor
 - **Pin Locking**: Pin toggle button locks the HUD open, allowing multi-node comparison.
 
 ### 5.1 Stage HUD Implementations
-1. **Screenplay & Voiceover HUD (`ScriptFloatingHud.tsx`)**:
-   - Visual action description & spoken dialogue line editor.
-   - Speaker casting (Anya, Marcus, Narrator) & voice artist preset selector (Daniel, Eddy, Flo, Aman).
-   - Local voice synthesis using Kokoro TTS / macOS native `say` + `ffmpeg` generating 44.1kHz `.wav` stems.
+1. **Screenplay HUD (`ScriptFloatingHud.tsx`) & Voice Performance HUD (`VoiceFloatingHud.tsx`)**:
+   - Visual action description & spoken dialogue line editor on Script; dedicated `gen.voice` controller and immutable `source.voice` takes.
+   - Speaker casting (Anya, Marcus, Narrator) & pluggable hosted speech generation (starting with Google Gemini Speech + `ffmpeg` WAV normalization).
    - **Earshot Foley Engine**: Procedural acoustic scene analysis producing cut-synced foley hitpoints and ambient beds.
 2. **Shot Director & Optics HUD (`ShotFloatingHud.tsx`)**:
    - Camera motion trajectory: `Slow Push-In Z-Axis`, `Orbit 360 Parallax`, `Truck Left Dolly`, `Boom Crane Up`.

@@ -40,7 +40,7 @@ This document tracks all iterative development phases, sub-milestones, active st
 - [x] **Step 3.3**: `skill-taste-mixer`: Interactive attribute matrix mixer (*Pacing from Ref 1, Colors from Ref 2*).
 - [x] **Step 3.4**: `skill-hook-generator` & `skill-beat-scriptwriter`: Ideation hooks and timed beat sheets with on-screen text tags.
 - [x] **Step 3.5**: `skill-shot-breakdown` & `skill-safezone-audit`: Visual layer mapping and 9:16 Instagram safe margins check.
-- [x] **Step 3.6**: `skill-audio-manager`: Word-level Whisper transcription, Kokoro TTS synthesis, SFX alignment, and ducking.
+- [x] **Step 3.6**: `skill-audio-manager`: Word-level Whisper transcription, SFX alignment, and ducking (speech synthesis migrated to canonical pluggable Voice nodes in `docs/voice-generation.md`).
 - [x] **Step 3.7**: `skill-external-prompt-synthesizer`: 1-click prompt generator for Midjourney, Flux, Kling, Runway, ElevenLabs with locked style tokens.
 - [x] **Step 3.8**: `skill-fcpxml-builder`: Generates DaVinci Resolve FCPXML v1.10 and EDL multi-track bundles with ProRes 4444 alpha overlays.
 - [x] **Step 3.9**: Unit tests for all skills (`server/test/skills/skills.test.ts`).
