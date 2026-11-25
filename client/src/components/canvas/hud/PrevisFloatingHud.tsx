@@ -182,9 +182,9 @@ export function PrevisFloatingHud({
   ];
 
   return (
-    <div className="w-[420px] max-h-[85vh] flex flex-col rounded-2xl bg-zinc-950/95 border border-amber-500/40 shadow-2xl backdrop-blur-xl text-zinc-100 z-30 select-none overflow-hidden animate-in fade-in zoom-in-95 duration-150 ring-1 ring-amber-500/20">
+    <div className="w-[420px] max-h-[85vh] min-h-0 flex flex-col rounded-2xl bg-zinc-950/95 border border-amber-500/40 shadow-2xl backdrop-blur-xl text-zinc-100 z-30 select-none overflow-hidden animate-in fade-in zoom-in-95 duration-150 ring-1 ring-amber-500/20">
       {/* Header */}
-      <div className="px-4 py-3 border-b border-zinc-800/80 bg-amber-500/10 flex items-center justify-between">
+      <div className="shrink-0 px-4 py-3 border-b border-zinc-800/80 bg-amber-500/10 flex items-center justify-between">
         <div className="flex items-center gap-2">
           <div className="p-1.5 rounded-lg bg-amber-500/20 border border-amber-400/30 text-amber-300">
             <Box className="w-4 h-4" />
@@ -208,6 +208,8 @@ export function PrevisFloatingHud({
           </span>
           <button
             onClick={onClose}
+            aria-label="Close HUD"
+            title="Close HUD"
             className="p-1 rounded-lg text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/60 transition"
           >
             <X className="w-4 h-4" />
@@ -216,7 +218,7 @@ export function PrevisFloatingHud({
       </div>
 
       {/* Navigation Tabs */}
-      <div className="flex items-center border-b border-zinc-800/80 bg-zinc-900/40 px-3 py-1.5 gap-1">
+      <div className="shrink-0 flex items-center border-b border-zinc-800/80 bg-zinc-900/40 px-3 py-1.5 gap-1">
         <button
           onClick={() => setTab('spline')}
           className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-mono transition ${
@@ -253,7 +255,7 @@ export function PrevisFloatingHud({
       </div>
 
       {/* Scrollable Content Body */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-4 text-xs font-mono custom-scrollbar">
+      <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-4 text-xs font-mono custom-scrollbar">
         {tab === 'spline' && (
           <>
             {/* Planned Duration, Lens & Aperture Row */}

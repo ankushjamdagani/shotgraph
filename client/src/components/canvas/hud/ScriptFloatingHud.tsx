@@ -391,7 +391,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
   return (
     <div className="w-92 rounded-2xl bg-zinc-950/95 backdrop-blur-xl border border-emerald-400/40 shadow-2xl p-4 text-text-primary space-y-3 z-30 select-none animate-in fade-in zoom-in-95 duration-150 ring-1 ring-emerald-400/20">
       {/* HUD Header */}
-      <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
+      <div className="sticky top-0 z-20 -mx-4 -mt-4 flex items-center justify-between rounded-t-2xl border-b border-white/10 bg-zinc-950/95 px-4 pt-3.5 pb-2.5 backdrop-blur-xl">
         <div className="flex items-center gap-2">
           <div className="flex size-6 items-center justify-center rounded-md bg-emerald-400/15 border border-emerald-400/30 text-emerald-400">
             <FileText className="size-3.5" />

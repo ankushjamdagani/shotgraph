@@ -37,8 +37,8 @@ export function DirectionChoiceHud({ node, project, onUpdateProject, onClose }: 
     }
   };
   useHudDraft(selected !== (node.artifacts.metadata?.selected ?? '') || notes !== (node.direction?.notes ?? ''), save, { signature: JSON.stringify({ selected, notes }) });
-  return <section className="space-y-3 p-4">
-    <header className="flex items-start justify-between gap-2"><div>
+  return <section className="space-y-3 rounded-2xl bg-surface p-4 text-text-primary">
+    <header className="sticky top-0 z-20 -mx-4 -mt-4 flex items-start justify-between gap-2 rounded-t-2xl border-b border-subtle bg-surface/95 px-4 pt-3.5 pb-2.5 backdrop-blur-xl"><div>
       <h2 className="font-semibold">{node.title}</h2>
       <p className="text-xs text-text-muted">{node.artifacts.metadata?.projectDefault ? 'Project default' : kind}</p>
     </div><Button size="sm" variant="quiet" onClick={onClose}>Close</Button></header>

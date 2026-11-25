@@ -150,7 +150,8 @@ code, .font-mono {
 }
 ::selection { background: var(--text-primary); color: var(--bg-app); }
 input, textarea { caret-color: var(--accent-primary); }
-.studio-inspector > div { width: 100% !important; }
+.studio-inspector > * { width: 100% !important; }
+.studio-inspector > .flex-col { max-height: inherit; }
 .studio-inspector { font-size: 13px; }
 .studio-inspector [class*="text-[9px]"], .studio-inspector [class*="text-[10px]"] { font-size: 11px; }
 .studio-inspector button { min-height: 28px; }

@@ -515,7 +515,7 @@ export const VoiceFloatingHud: React.FC<VoiceFloatingHudProps> = ({
       className="w-[460px] max-w-[calc(100vw-2rem)] rounded-2xl border border-subtle bg-surface p-4 text-text-primary shadow-dialog space-y-3 z-40"
     >
       {/* Header */}
-      <div className="flex items-center justify-between gap-2 border-b border-subtle pb-2.5">
+      <div className="sticky top-0 z-20 -mx-4 -mt-4 flex items-center justify-between gap-2 rounded-t-2xl border-b border-subtle bg-surface/95 px-4 pt-3.5 pb-2.5 backdrop-blur-xl">
         <div className="flex items-center gap-2 min-w-0">
           <span className="inline-flex size-7 shrink-0 items-center justify-center rounded-md border border-subtle bg-card text-text-primary">
             <AudioLines className="size-3.5" />

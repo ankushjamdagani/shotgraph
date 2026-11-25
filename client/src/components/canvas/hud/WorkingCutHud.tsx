@@ -34,8 +34,8 @@ export function WorkingCutHud({ node, project, onUpdateProject, onClose }: {
   };
   useHudDraft(JSON.stringify(layers) !== savedLayers, save, { signature: JSON.stringify(layers), valid: layers.every(layer => layer.offsetSec >= 0 && layer.durationSec > 0 && layer.offsetSec + layer.durationSec <= duration) });
 
-  return <section className="space-y-4 p-4 text-text-primary">
-    <header className="flex items-center justify-between">
+  return <section className="space-y-4 rounded-xl bg-card p-4 text-text-primary">
+    <header className="sticky top-0 z-20 -mx-4 -mt-4 flex items-center justify-between rounded-t-xl border-b border-subtle bg-card/95 px-4 pt-3.5 pb-2.5 backdrop-blur-xl">
       <h2 className="font-semibold">{node.title}</h2>
       <Button variant="quiet" onClick={onClose}>Close</Button>
     </header>

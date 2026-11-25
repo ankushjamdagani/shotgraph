@@ -208,9 +208,9 @@ export const TakeFloatingHud: React.FC<TakeFloatingHudProps> = ({
   const fps = project.fps;
 
   return (
-    <div className="w-[420px] max-h-[85vh] flex flex-col rounded-2xl bg-zinc-950/95 border border-rose-500/40 shadow-2xl backdrop-blur-xl text-zinc-100 z-30 select-none animate-in fade-in zoom-in-95 duration-150 ring-1 ring-rose-500/20">
+    <div className="w-[420px] max-h-[85vh] min-h-0 flex flex-col rounded-2xl bg-zinc-950/95 border border-rose-500/40 shadow-2xl backdrop-blur-xl text-zinc-100 z-30 select-none overflow-hidden animate-in fade-in zoom-in-95 duration-150 ring-1 ring-rose-500/20">
       {/* Header */}
-      <div className="p-3.5 border-b border-zinc-800 flex items-center justify-between gap-2">
+      <div className="shrink-0 p-3.5 border-b border-zinc-800 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <div className="size-7 rounded-lg bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-400">
             <Film className="size-4" />
@@ -259,7 +259,7 @@ export const TakeFloatingHud: React.FC<TakeFloatingHudProps> = ({
       </div>
 
       {/* Tabs */}
-      <div className="grid grid-cols-3 border-b border-zinc-800 bg-zinc-900/40 text-[11px] font-mono font-semibold">
+      <div className="shrink-0 grid grid-cols-3 border-b border-zinc-800 bg-zinc-900/40 text-[11px] font-mono font-semibold">
         <button
           onClick={() => setTab('inspector')}
           className={`py-2 px-3 border-b-2 flex items-center justify-center gap-1.5 transition ${
@@ -298,7 +298,7 @@ export const TakeFloatingHud: React.FC<TakeFloatingHudProps> = ({
       </div>
 
       {/* Tab Content */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-4">
+      <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-4">
         {/* Tab 1: Take Inspector & Playback */}
         {tab === 'inspector' && (
           <>

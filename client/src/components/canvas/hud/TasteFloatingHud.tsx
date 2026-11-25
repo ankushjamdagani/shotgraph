@@ -135,7 +135,7 @@ export const TasteFloatingHud: React.FC<TasteFloatingHudProps> = ({
   return (
     <div className="w-96 rounded-2xl bg-surface/95 backdrop-blur-xl border border-cyan-500/80 shadow-2xl p-4 text-text-primary space-y-3.5 z-30 select-none animate-in fade-in zoom-in-95 duration-150">
       {/* HUD Header */}
-      <div className="flex items-center justify-between border-b border-subtle pb-2">
+      <div className="sticky top-0 z-20 -mx-4 -mt-4 flex items-center justify-between rounded-t-2xl border-b border-subtle bg-surface/95 px-4 pt-3.5 pb-2 backdrop-blur-xl">
         <div className="flex items-center gap-1.5">
           <Palette className="w-4 h-4 text-cyan-400" />
           <span className="text-xs font-bold font-mono text-cyan-300">Director Taste & Style DNA HUD</span>
@@ -147,6 +147,8 @@ export const TasteFloatingHud: React.FC<TasteFloatingHudProps> = ({
 
           <button
             onClick={onClose}
+            aria-label="Close HUD"
+            title="Close HUD"
             className="p-1 rounded text-text-muted hover:text-text-primary transition"
           >
             <X className="w-3.5 h-3.5" />

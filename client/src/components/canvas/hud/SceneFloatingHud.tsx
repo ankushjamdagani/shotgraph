@@ -227,9 +227,9 @@ export function SceneFloatingHud({
   const hasPlayableTakes = shots.some((s) => Boolean(s.videoTakeId));
 
   return (
-    <div className="w-96 rounded-2xl bg-zinc-950/95 backdrop-blur-xl border border-purple-400/40 shadow-2xl p-4 text-text-primary space-y-3.5 z-30 select-none animate-in fade-in zoom-in-95 duration-150 ring-1 ring-purple-400/20 max-h-[85vh] overflow-y-auto">
+    <div className="w-96 rounded-2xl bg-zinc-950/95 backdrop-blur-xl border border-purple-400/40 shadow-2xl p-4 text-text-primary space-y-3.5 z-30 select-none animate-in fade-in zoom-in-95 duration-150 ring-1 ring-purple-400/20">
       {/* HUD Header */}
-      <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
+      <div className="sticky top-0 z-20 -mx-4 -mt-4 flex items-center justify-between rounded-t-2xl border-b border-white/10 bg-zinc-950/95 px-4 pt-3.5 pb-2.5 backdrop-blur-xl">
         <div className="flex items-center gap-2">
           <div className="flex size-6 items-center justify-center rounded-md bg-purple-400/15 border border-purple-400/30 text-purple-400">
             <Clapperboard className="size-3.5" />

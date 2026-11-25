@@ -387,7 +387,7 @@ export const AssetFloatingHud: React.FC<AssetFloatingHudProps> = ({
   ).length;
 
   return (
-    <div className="w-[440px] max-h-[82vh] flex flex-col rounded-2xl bg-zinc-950/95 backdrop-blur-xl border border-amber-500/30 shadow-2xl text-zinc-100 z-30 select-none animate-in fade-in zoom-in-95 duration-150 ring-1 ring-amber-500/20">
+    <div className="w-[440px] max-h-[82vh] min-h-0 flex flex-col overflow-hidden rounded-2xl bg-zinc-950/95 backdrop-blur-xl border border-amber-500/30 shadow-2xl text-zinc-100 z-30 select-none animate-in fade-in zoom-in-95 duration-150 ring-1 ring-amber-500/20">
       {/* Header */}
       <div className="flex items-center justify-between border-b border-amber-500/20 px-4 py-3 shrink-0 bg-amber-500/5">
         <div className="flex items-center gap-2">
@@ -464,7 +464,7 @@ export const AssetFloatingHud: React.FC<AssetFloatingHudProps> = ({
       </div>
 
       {/* Tab Content Body */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-4">
+      <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-4">
         {/* ======================================= */}
         {/* TAB 1: IDENTITY & TURNAROUND */}
         {/* ======================================= */}

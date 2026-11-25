@@ -91,7 +91,7 @@ export const VideoFloatingHud: React.FC<VideoFloatingHudProps> = ({
   return (
     <div className="w-[440px] rounded-2xl bg-card border border-subtle shadow-xl text-text-primary space-y-3 p-4 z-40 select-none animate-in fade-in zoom-in-95 duration-150">
       {/* HEADER */}
-      <div className="flex items-center justify-between border-b border-subtle pb-2.5">
+      <div className="sticky top-0 z-20 -mx-4 -mt-4 flex items-center justify-between rounded-t-2xl border-b border-subtle bg-card/95 px-4 pt-3.5 pb-2.5 backdrop-blur-xl">
         <div className="flex items-center gap-2">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-subtle bg-app px-2.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider text-text-primary">
             <Star className="size-3 fill-current text-text-muted" />

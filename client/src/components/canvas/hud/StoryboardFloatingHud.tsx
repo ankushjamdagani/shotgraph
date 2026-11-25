@@ -266,7 +266,7 @@ export function StoryboardFloatingHud({
   return (
     <aside className="w-96 rounded-2xl bg-zinc-950/95 border border-blue-400/40 shadow-2xl p-4 backdrop-blur-xl space-y-4 text-zinc-100">
       {/* HUD Header */}
-      <div className="flex items-center justify-between border-b border-white/[0.08] pb-3">
+      <div className="sticky top-0 z-20 -mx-4 -mt-4 flex items-center justify-between rounded-t-2xl border-b border-white/[0.08] bg-zinc-950/95 px-4 pt-3.5 pb-3 backdrop-blur-xl">
         <div className="flex items-center gap-2">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-500/30 bg-blue-500/15 px-2.5 py-0.5 font-mono text-[9.5px] font-bold uppercase tracking-wider text-blue-300 shadow-xs">
             <PanelsTopLeft className="size-3" />

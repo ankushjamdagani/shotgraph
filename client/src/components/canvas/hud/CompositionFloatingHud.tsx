@@ -69,7 +69,7 @@ export const CompositionFloatingHud: React.FC<CompositionFloatingHudProps> = ({
   return (
     <div className="w-88 rounded-2xl bg-surface/95 backdrop-blur-xl border border-subtle shadow-2xl p-4 text-text-primary space-y-3.5 z-30 select-none animate-in fade-in zoom-in-95 duration-150 ring-1 ring-subtle">
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-subtle pb-2">
+      <div className="sticky top-0 z-20 -mx-4 -mt-4 flex items-center justify-between rounded-t-2xl border-b border-subtle bg-surface/95 px-4 pt-3.5 pb-2 backdrop-blur-xl">
         <div className="flex items-center gap-1.5">
           <span className="text-xs font-bold font-mono text-accent-primary">Composition & Timeline HUD</span>
           <span className="text-[9px] px-1.5 py-0.2 rounded bg-card text-accent-primary border border-subtle font-mono font-bold">
@@ -78,7 +78,7 @@ export const CompositionFloatingHud: React.FC<CompositionFloatingHudProps> = ({
         </div>
         <div className="flex items-center gap-1">
 
-          <button onClick={onClose} className="p-1 rounded text-text-muted hover:text-text-primary transition">
+          <button onClick={onClose} aria-label="Close HUD" title="Close HUD" className="p-1 rounded text-text-muted hover:text-text-primary transition">
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
