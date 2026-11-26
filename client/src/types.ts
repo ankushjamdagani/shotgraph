@@ -4,7 +4,8 @@ import type { AspectRatio } from '../../server/src/domain/aspectRatio';
 import type { ProjectIntent } from '../../server/src/domain/screenplay';
 import type { ContinuityLedger, ShotContinuitySnapshot } from '../../server/src/domain/continuity';
 import type { NodeDirection } from '../../server/src/domain/direction';
-export type { AspectRatio, ProjectIntent, ContinuityLedger, ShotContinuitySnapshot, NodeDirection };
+import type { StoryCharacter, StoryPacing, StoryStructure } from '../../server/src/domain/story';
+export type { AspectRatio, ProjectIntent, ContinuityLedger, ShotContinuitySnapshot, NodeDirection, StoryCharacter, StoryPacing, StoryStructure };
 export type WorkspaceFocusMode = 'all' | 'story' | 'shots' | 'edit';
 
 const WORKSPACE_FOCUS_STAGES: Record<Exclude<WorkspaceFocusMode, 'all'>, ReadonlySet<ProductionStage>> = {
@@ -200,6 +201,11 @@ export interface VersionNode extends UniversalGraphNode {
     dramaticQuestion?: string;
     endingFeel?: string;
     scale?: IdeaScale;
+    payoff?: string;
+    distinction?: string;
+    structure?: StoryStructure;
+    pacing?: StoryPacing;
+    characters?: StoryCharacter[];
     mediaUrl?: string;
     audioUrl?: string;
     alphaOverlayUrl?: string;

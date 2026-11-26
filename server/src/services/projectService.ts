@@ -136,6 +136,11 @@ export interface VersionNode {
     dramaticQuestion?: string;
     endingFeel?: string;
     scale?: import('../domain/idea.js').IdeaScale;
+    payoff?: string;
+    distinction?: string;
+    structure?: import('../domain/story.js').StoryStructure;
+    pacing?: import('../domain/story.js').StoryPacing;
+    characters?: import('../domain/story.js').StoryCharacter[];
     mediaUrl?: string; // e.g. MP4, PNG, WAV
     audioUrl?: string; // Voice stem or sound design WAV/MP3
     alphaOverlayUrl?: string; // ProRes 4444 MOV with alpha
@@ -236,6 +241,10 @@ export interface GenesisBranchConfig {
   customLook?: string;
   summary?: string;
   story?: string;
+  payoff?: string;
+  pitch?: string;
+  distinction?: string;
+  characters?: import('../domain/story.js').StoryCharacter[];
   beats?: Array<{ label: string; text: string }>;
 }
 
@@ -405,13 +414,24 @@ export class ProjectService {
       genConfig.branches!.forEach((branch, index) => {
         const id = 'node_story_' + String(index + 1).padStart(2, '0');
         const narrative = branch.story || branch.summary || branch.title;
+        const premise = branch.summary || branch.pitch || narrative;
         initialNodes[id] = {
           id, parentId: 'node_idea_01', stage: 'story', title: branch.title,
-          versionLabel: 'v1.0', modelEngine: engine, prompt: narrative,
+          versionLabel: 'v1.0', modelEngine: engine, prompt: premise,
           position: { x: 520, y: 120 + index * 220 },
-          artifacts: { textContent: narrative, metadata: {
-            genesisConfig: { ...genConfig, branches: [branch] }, aesthetic: branch.aesthetic, mood: genConfig.mood,
-          } },
+          artifacts: {
+            textContent: narrative,
+            ...(branch.payoff ? { payoff: branch.payoff } : {}),
+            ...(branch.distinction ? { distinction: branch.distinction } : {}),
+            ...(branch.characters?.length ? { characters: branch.characters } : {}),
+            structure: 'three_act',
+            pacing: 'fast_escalation',
+            metadata: {
+              genesisConfig: { ...genConfig, branches: [branch] },
+              aesthetic: branch.aesthetic,
+              mood: genConfig.mood,
+            },
+          },
           metadata: { ...metadata },
         };
       });

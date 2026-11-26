@@ -26,9 +26,12 @@ describe('ProjectService DAG and Folder Management', () => {
     const idea = Object.values(project.nodes).find(node => node.stage === 'ideation');
     const story = Object.values(project.nodes).find(node => node.stage === 'story');
     expect(story?.parentId).toBe(idea?.id);
-    expect(story?.prompt).toBe(concept);
+    expect(story?.prompt).toBe('An unexpected reunion.');
+    expect(story?.artifacts?.textContent).toBe(concept);
+    expect(story?.artifacts?.structure).toBe('three_act');
+    expect(story?.artifacts?.pacing).toBe('fast_escalation');
     expect(story?.artifacts?.metadata?.genesisConfig.customSpecs).toBe('Keep all dialogue in French.');
-    expect((await ProjectService.loadProject(tempDir)).nodes[story!.id].prompt).toBe(concept);
+    expect((await ProjectService.loadProject(tempDir)).nodes[story!.id].artifacts.textContent).toBe(concept);
   });
 
   it('rejects unsupported project formats without converting or rewriting them', async () => {
