@@ -112,9 +112,9 @@ describe('generation result attachment', () => {
         id: 'sc_1',
         slugline: 'INT. KITCHEN - NIGHT',
         objective: 'Quiet birthday wish',
-        beats: [
-          { id: 'b_1', kind: 'action', description: 'A candle glows.', durationSec: 3 },
-          { id: 'b_2', kind: 'dialogue', speaker: 'NARRATOR', line: 'Ten years as friends. Two years married.', channel: 'voice_over', durationSec: 4 },
+        elements: [
+          { id: 'b_1', kind: 'action', description: 'A candle glows.' },
+          { id: 'b_2', kind: 'dialogue', speaker: 'NARRATOR', line: 'Ten years as friends. Two years married.', channel: 'voice_over' },
         ],
       },
     ];

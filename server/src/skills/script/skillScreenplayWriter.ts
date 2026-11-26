@@ -73,13 +73,13 @@ STYLE & DIRECTION CONTEXT:
 ${context.styleGuideMd || 'Respect dramatic tone and subtext.'}
 
 RULES:
-1. Structure the screenplay into scenes with id, slugline (e.g. "INT. LOCATION - NIGHT"), objective, optional emotionalShift ("guarded -> unsettled"), and beats[].
-2. Each beat has id, durationSec (> 0), and one of:
-   - "action": { kind: "action", description, durationSec }
-   - "dialogue": { kind: "dialogue", speaker, line, delivery? (brief tone/parenthetical), channel ("on_screen" | "off_screen" | "voice_over"), durationSec }
-   - "silence": { kind: "silence", beatNote, durationSec }
-   - "cue": { kind: "cue", cueType ("sound" | "music" | "title" | "vfx"), description, durationSec }
-3. Keep spoken dialogue natural and paced under ~4 words per second.
+1. Structure the screenplay into scenes with id, slugline (e.g. "INT. LOCATION - NIGHT"), objective, and elements[].
+2. Each element has id and one of:
+   - "action": { kind: "action", description }
+   - "dialogue": { kind: "dialogue", speaker, line, delivery? (brief tone/parenthetical), channel ("on_screen" | "off_screen" | "voice_over") }
+   - "silence": { kind: "silence", beatNote }
+   - "cue": { kind: "cue", cueType ("sound" | "music" | "title" | "vfx"), description }
+3. Keep spoken dialogue natural and paced for the target runtime (~${input.targetDurationSec}s total).
 4. Preserve all factual names, relationships, and intended ending.
 
 Return valid JSON matching:
@@ -89,10 +89,9 @@ Return valid JSON matching:
       "id": "sc_1",
       "slugline": "INT. LOCATION - DAY",
       "objective": "What changes dramatically in this scene",
-      "emotionalShift": "guarded -> unsettled",
-      "beats": [
-        { "id": "b_1", "kind": "action", "description": "...", "durationSec": 4 },
-        { "id": "b_2", "kind": "silence", "beatNote": "They sit without speaking.", "durationSec": 3 }
+      "elements": [
+        { "id": "b_1", "kind": "action", "description": "..." },
+        { "id": "b_2", "kind": "silence", "beatNote": "They sit without speaking." }
       ]
     }
   ]

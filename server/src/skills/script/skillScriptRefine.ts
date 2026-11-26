@@ -54,8 +54,8 @@ REVISION INSTRUCTION:
 ${input.instruction}
 
 RULES:
-1. Apply the revision instruction cleanly while preserving scene structure, names, and beats not asked to change.
-2. Keep every beat typed as "action", "dialogue", "silence", or "cue" with realistic durationSec (> 0) and dialogue pace <= 4 words/sec.
+1. Apply the revision instruction cleanly while preserving scene structure, names, and elements not asked to change.
+2. Keep every element typed as "action", "dialogue", "silence", or "cue".
 
 Return valid JSON matching:
 {
@@ -64,9 +64,8 @@ Return valid JSON matching:
       "id": "sc_1",
       "slugline": "INT. LOCATION - DAY",
       "objective": "What changes dramatically in this scene",
-      "emotionalShift": "guarded -> unsettled",
-      "beats": [
-        { "id": "b_1", "kind": "action", "description": "...", "durationSec": 4 }
+      "elements": [
+        { "id": "b_1", "kind": "action", "description": "..." }
       ]
     }
   ]

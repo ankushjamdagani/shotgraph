@@ -49,7 +49,6 @@ export const scriptActionBeatSchema = z
     id: z.string().min(1),
     kind: z.literal('action'),
     description: z.string().trim().min(1).max(4000),
-    durationSec: z.coerce.number().finite().positive(),
   })
   .strict();
 
@@ -61,7 +60,6 @@ export const scriptDialogueBeatSchema = z
     line: z.string().trim().min(1).max(4000),
     delivery: z.string().trim().max(300).optional(),
     channel: z.enum(DIALOGUE_CHANNELS).optional().default('on_screen'),
-    durationSec: z.coerce.number().finite().positive(),
   })
   .strict();
 
@@ -70,7 +68,6 @@ export const scriptSilenceBeatSchema = z
     id: z.string().min(1),
     kind: z.literal('silence'),
     beatNote: z.string().trim().min(1).max(1000),
-    durationSec: z.coerce.number().finite().positive(),
   })
   .strict();
 
@@ -80,7 +77,6 @@ export const scriptCueBeatSchema = z
     kind: z.literal('cue'),
     cueType: z.enum(['sound', 'music', 'title', 'vfx']),
     description: z.string().trim().min(1).max(1000),
-    durationSec: z.coerce.number().finite().positive(),
   })
   .strict();
 
@@ -97,8 +93,7 @@ export const screenplaySceneSchema = z
     id: z.string().min(1),
     slugline: z.string().trim().min(1).max(240),
     objective: z.string().trim().max(1000).default(''),
-    emotionalShift: z.string().trim().max(240).optional(),
-    beats: z.array(scriptBeatSchema).min(1),
+    elements: z.array(scriptBeatSchema).min(1),
   })
   .strict();
 export type ScreenplayScene = z.infer<typeof screenplaySceneSchema>;
@@ -107,62 +102,49 @@ export const screenplayScenesSchema = z.array(screenplaySceneSchema).min(1);
 
 export interface ScreenplayTimingReport {
   valid: boolean;
-  totalDurationSec: number;
   dialogueWordCount: number;
-  silenceDurationSec: number;
+  silenceCount: number;
   speakers: string[];
   issues: string[];
 }
 
 export function validateScreenplayTiming(
   scenes: ScreenplayScene[],
-  options: { maxWordsPerSecond?: number } = {},
+  options: { targetDurationSec?: number; maxWordsPerSecond?: number } = {},
 ): ScreenplayTimingReport {
   const maxWps = options.maxWordsPerSecond ?? 4.2;
   const issues: string[] = [];
-  let totalDurationSec = 0;
   let dialogueWordCount = 0;
-  let silenceDurationSec = 0;
+  let silenceCount = 0;
   const speakers = new Set<string>();
 
-  scenes.forEach((scene, sceneIndex) => {
-    for (const beat of scene.beats) {
-      totalDurationSec += beat.durationSec;
+  for (const scene of scenes) {
+    for (const beat of scene.elements ?? []) {
       if (beat.kind === 'silence') {
-        silenceDurationSec += beat.durationSec;
+        silenceCount += 1;
       } else if (beat.kind === 'dialogue') {
         speakers.add(beat.speaker);
-        const words = beat.line.trim().split(/\s+/).filter(Boolean).length;
-        dialogueWordCount += words;
-        const wps = words / beat.durationSec;
-        if (words > 0 && wps > maxWps) {
-          issues.push(
-            `Scene ${sceneIndex + 1} (${beat.speaker}): ${words} words in ${beat.durationSec.toFixed(1)}s (${wps.toFixed(1)} wps) exceeds comfortable speech pace (${maxWps} wps).`,
-          );
-        }
+        dialogueWordCount += beat.line.trim().split(/\s+/).filter(Boolean).length;
       }
     }
-  });
+  }
+
+  if (options.targetDurationSec && options.targetDurationSec > 0 && dialogueWordCount > 0) {
+    const wps = dialogueWordCount / options.targetDurationSec;
+    if (wps > maxWps) {
+      issues.push(
+        `Total dialogue (${dialogueWordCount} words for ${options.targetDurationSec}s, ${wps.toFixed(1)} wps) exceeds comfortable speech pace (${maxWps} wps).`,
+      );
+    }
+  }
 
   return {
     valid: issues.length === 0,
-    totalDurationSec: Number(totalDurationSec.toFixed(2)),
     dialogueWordCount,
-    silenceDurationSec: Number(silenceDurationSec.toFixed(2)),
+    silenceCount,
     speakers: [...speakers],
     issues,
   };
-}
-
-export function compileScriptDuration(scenes: ScreenplayScene[] | undefined): number {
-  if (!Array.isArray(scenes) || scenes.length === 0) return 0;
-  let total = 0;
-  for (const scene of scenes) {
-    for (const beat of scene.beats ?? []) {
-      if (Number.isFinite(beat.durationSec) && beat.durationSec > 0) total += beat.durationSec;
-    }
-  }
-  return Number(total.toFixed(1));
 }
 
 /**
@@ -177,7 +159,7 @@ export function compileScriptNarration(scenes: ScreenplayScene[] | undefined): s
     if (scene.slugline?.trim()) {
       parts.push(`Scene ${index + 1}. ${scene.slugline.trim()}.`);
     }
-    for (const beat of scene.beats ?? []) {
+    for (const beat of scene.elements ?? []) {
       if (beat.kind === 'action' && beat.description.trim()) {
         parts.push(beat.description.trim());
       } else if (beat.kind === 'dialogue' && beat.line.trim()) {
@@ -198,7 +180,7 @@ export function compileScriptDialogue(scenes: ScreenplayScene[] | undefined): st
   if (!Array.isArray(scenes) || scenes.length === 0) return '';
   const lines: string[] = [];
   for (const scene of scenes) {
-    for (const beat of scene.beats ?? []) {
+    for (const beat of scene.elements ?? []) {
       if (beat.kind !== 'dialogue') continue;
       const qualifier =
         beat.channel === 'voice_over' ? ' (V.O.)' : beat.channel === 'off_screen' ? ' (O.S.)' : '';
@@ -214,10 +196,10 @@ export function compileScriptAction(scenes: ScreenplayScene[] | undefined): stri
   const blocks: string[] = [];
   for (const scene of scenes) {
     const header = `${scene.slugline}${scene.objective ? ` — ${scene.objective}` : ''}`;
-    const body = (scene.beats ?? [])
+    const body = (scene.elements ?? [])
       .map((beat) => {
         if (beat.kind === 'action') return beat.description;
-        if (beat.kind === 'silence') return `[SILENCE ${beat.durationSec}s: ${beat.beatNote}]`;
+        if (beat.kind === 'silence') return `[SILENCE: ${beat.beatNote}]`;
         if (beat.kind === 'cue') return `[${beat.cueType.toUpperCase()}: ${beat.description}]`;
         return `${beat.speaker}: "${beat.line}"`;
       })
@@ -231,7 +213,7 @@ export function extractScreenplaySpeakers(scenes: ScreenplayScene[] | undefined)
   if (!Array.isArray(scenes)) return [];
   const speakers = new Set<string>();
   for (const scene of scenes) {
-    for (const beat of scene.beats ?? []) {
+    for (const beat of scene.elements ?? []) {
       if (beat.kind === 'dialogue' && beat.speaker.trim()) {
         speakers.add(beat.speaker.trim());
       }
