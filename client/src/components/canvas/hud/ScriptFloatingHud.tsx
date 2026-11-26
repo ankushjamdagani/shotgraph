@@ -2,20 +2,15 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AudioLines,
   Check,
-  ChevronDown,
-  ChevronUp,
   Copy,
   FileText,
   Loader2,
   Plus,
   Sparkles,
-  Trash2,
   X,
 } from 'lucide-react';
 import {
-  compileScriptDuration,
   compileScriptNarration,
-  type DialogueChannel,
   type ScreenplayScene,
   type ScriptBeat,
 } from '../../../../../server/src/domain/screenplay';
@@ -28,6 +23,7 @@ import { GenerationFeedback } from '../../ui/generation-feedback';
 import { useHudDraft } from '../graph/HudDraftContext';
 import { LIGHTING_SUGGESTIONS, PACING_SUGGESTIONS, TONE_SUGGESTIONS } from './directionSuggestions';
 import { RefineBar } from './RefineBar';
+import { ScriptPaperVariant } from './ScriptBodyVariants';
 
 interface ScriptFloatingHudProps {
   node: VersionNode;
@@ -46,13 +42,13 @@ function createEmptyBeat(kind: ScriptBeat['kind']): ScriptBeat {
   const id = makeId('b');
   switch (kind) {
     case 'action':
-      return { id, kind: 'action', description: '', durationSec: 3 };
+      return { id, kind: 'action', description: '' };
     case 'dialogue':
-      return { id, kind: 'dialogue', speaker: 'CHARACTER', line: '', channel: 'on_screen', durationSec: 3 };
+      return { id, kind: 'dialogue', speaker: 'CHARACTER', line: '', channel: 'on_screen' };
     case 'silence':
-      return { id, kind: 'silence', beatNote: '', durationSec: 2 };
+      return { id, kind: 'silence', beatNote: '' };
     case 'cue':
-      return { id, kind: 'cue', cueType: 'sound', description: '', durationSec: 2 };
+      return { id, kind: 'cue', cueType: 'sound', description: '' };
   }
 }
 
@@ -61,7 +57,7 @@ function createEmptyScene(index: number): ScreenplayScene {
     id: makeId('sc'),
     slugline: `INT. SCENE ${index + 1} - DAY`,
     objective: '',
-    beats: [createEmptyBeat('action')],
+    elements: [],
   };
 }
 
@@ -71,13 +67,11 @@ function normalizeScenes(scenes: ScreenplayScene[]): ScreenplayScene[] {
       id: scene.id || makeId('sc'),
       slugline: scene.slugline.trim(),
       objective: scene.objective.trim(),
-      ...(scene.emotionalShift?.trim() ? { emotionalShift: scene.emotionalShift.trim() } : {}),
-      beats: (scene.beats ?? [])
+      elements: (scene.elements ?? [])
         .map((beat): ScriptBeat | null => {
-          const durationSec = Number.isFinite(beat.durationSec) && beat.durationSec > 0 ? beat.durationSec : 1;
           if (beat.kind === 'action') {
             if (!beat.description.trim()) return null;
-            return { id: beat.id || makeId('b'), kind: 'action', description: beat.description.trim(), durationSec };
+            return { id: beat.id || makeId('b'), kind: 'action', description: beat.description.trim() };
           }
           if (beat.kind === 'dialogue') {
             if (!beat.line.trim()) return null;
@@ -88,12 +82,11 @@ function normalizeScenes(scenes: ScreenplayScene[]): ScreenplayScene[] {
               line: beat.line.trim(),
               ...(beat.delivery?.trim() ? { delivery: beat.delivery.trim() } : {}),
               channel: beat.channel || 'on_screen',
-              durationSec,
             };
           }
           if (beat.kind === 'silence') {
             if (!beat.beatNote.trim()) return null;
-            return { id: beat.id || makeId('b'), kind: 'silence', beatNote: beat.beatNote.trim(), durationSec };
+            return { id: beat.id || makeId('b'), kind: 'silence', beatNote: beat.beatNote.trim() };
           }
           if (!beat.description.trim()) return null;
           return {
@@ -101,12 +94,11 @@ function normalizeScenes(scenes: ScreenplayScene[]): ScreenplayScene[] {
             kind: 'cue',
             cueType: beat.cueType,
             description: beat.description.trim(),
-            durationSec,
           };
         })
         .filter((b): b is ScriptBeat => b !== null),
     }))
-    .filter((scene) => scene.slugline && scene.beats.length > 0);
+    .filter((scene) => scene.slugline && scene.elements.length > 0);
 }
 
 function cleanDirection(dir: NodeDirection): NodeDirection {
@@ -136,18 +128,11 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
   const [scenes, setScenes] = useState<ScreenplayScene[]>(initialScenes);
   const [direction, setDirection] = useState<NodeDirection>(initialDirection);
   const [refinePrompt, setRefinePrompt] = useState('');
+  const [sceneIdx, setSceneIdx] = useState(0);
+  const [editingBeatId, setEditingBeatId] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [justApplied, setJustApplied] = useState(false);
   const [isOpeningVoice, setIsOpeningVoice] = useState(false);
-  const [collapsedScenes, setCollapsedScenes] = useState<Record<string, boolean>>(() => {
-    const initial: Record<string, boolean> = {};
-    if (initialScenes.length > 1) {
-      initialScenes.slice(1).forEach((s) => {
-        initial[s.id] = true;
-      });
-    }
-    return initial;
-  });
 
   const previousNodeId = useRef(node.id);
   useEffect(() => {
@@ -155,17 +140,14 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
       previousNodeId.current = node.id;
       setActiveTab('script');
       setRefinePrompt('');
-      const nextCollapsed: Record<string, boolean> = {};
-      if (initialScenes.length > 1) {
-        initialScenes.slice(1).forEach((s) => {
-          nextCollapsed[s.id] = true;
-        });
-      }
-      setCollapsedScenes(nextCollapsed);
+      setSceneIdx(0);
+      setEditingBeatId(null);
     }
     setScenes(initialScenes);
     setDirection(initialDirection);
   }, [node.id, initialScenes, initialDirection]);
+
+  const safeSceneIdx = Math.min(sceneIdx, Math.max(0, scenes.length - 1));
 
   const effectiveEngine = node.modelEngine === 'external' ? 'antigravity-cli' : node.modelEngine;
   const generation = useSkillGeneration(effectiveEngine, 'script');
@@ -304,12 +286,12 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
     }
   };
 
-  const handleRefineScript = async () => {
-    const instruction = refinePrompt.trim();
-    if (!instruction) return;
-    if (isDirty) {
+  const handleRefineScript = async (customInstruction?: string): Promise<boolean> => {
+    const instruction = (customInstruction ?? refinePrompt).trim();
+    if (!instruction) return false;
+    if (!customInstruction && isDirty) {
       const saved = await handleSave();
-      if (!saved) return;
+      if (!saved) return false;
     }
 
     const parentNode = resolveStoryParent();
@@ -336,9 +318,11 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
     if (result?.result?.scenes) {
       if (result.project) onUpdateProject(result.project);
       setScenes(result.result.scenes);
-      setRefinePrompt('');
+      if (!customInstruction) setRefinePrompt('');
       toast.success('Screenplay refined');
+      return true;
     }
+    return false;
   };
 
   const handleOpenNarration = async () => {
@@ -389,39 +373,32 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
 
   const updateBeat = (sceneIdx: number, beatIdx: number, updater: (b: ScriptBeat) => ScriptBeat) => {
     setScenes((prev) =>
-      prev.map((s, sIdx) =>
-        sIdx === sceneIdx
-          ? { ...s, beats: s.beats.map((b, bIdx) => (bIdx === beatIdx ? updater(b) : b)) }
-          : s,
-      ),
+      prev.map((s, sIdx) => {
+        if (sIdx !== sceneIdx) return s;
+        const els = s.elements ?? [];
+        return { ...s, elements: els.map((b, bIdx) => (bIdx === beatIdx ? updater(b) : b)) };
+      }),
     );
   };
 
-  const changeBeatKind = (sceneIdx: number, beatIdx: number, nextKind: ScriptBeat['kind']) => {
-    updateBeat(sceneIdx, beatIdx, (prev) => {
-      if (prev.kind === nextKind) return prev;
-      const fresh = createEmptyBeat(nextKind);
-      return { ...fresh, id: prev.id, durationSec: prev.durationSec } as ScriptBeat;
-    });
-  };
-
-  const addBeat = (sceneIdx: number, kind: ScriptBeat['kind']) => {
+  const addBeat = (sceneIdx: number, kind: ScriptBeat['kind']): string => {
+    const fresh = createEmptyBeat(kind);
     setScenes((prev) =>
-      prev.map((s, sIdx) =>
-        sIdx === sceneIdx ? { ...s, beats: [...s.beats, createEmptyBeat(kind)] } : s,
-      ),
+      prev.map((s, sIdx) => (sIdx === sceneIdx ? { ...s, elements: [...(s.elements ?? []), fresh] } : s)),
     );
+    return fresh.id;
   };
 
-  const moveBeat = (sceneIdx: number, beatIdx: number, dir: -1 | 1) => {
+  const reorderBeat = (sceneIdx: number, fromIdx: number, toIdx: number) => {
     setScenes((prev) =>
       prev.map((s, sIdx) => {
         if (sIdx !== sceneIdx) return s;
-        const target = beatIdx + dir;
-        if (target < 0 || target >= s.beats.length) return s;
-        const next = [...s.beats];
-        [next[beatIdx], next[target]] = [next[target], next[beatIdx]];
-        return { ...s, beats: next };
+        const els = s.elements ?? [];
+        if (fromIdx < 0 || toIdx < 0 || fromIdx >= els.length || toIdx >= els.length) return s;
+        const next = [...els];
+        const [moved] = next.splice(fromIdx, 1);
+        next.splice(toIdx, 0, moved);
+        return { ...s, elements: next };
       }),
     );
   };
@@ -429,13 +406,13 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
   const removeBeat = (sceneIdx: number, beatIdx: number) => {
     setScenes((prev) =>
       prev.map((s, sIdx) =>
-        sIdx === sceneIdx ? { ...s, beats: s.beats.filter((_, bIdx) => bIdx !== beatIdx) } : s,
+        sIdx === sceneIdx ? { ...s, elements: (s.elements ?? []).filter((_, bIdx) => bIdx !== beatIdx) } : s,
       ),
     );
   };
 
   return (
-    <div className="w-[400px] max-h-[82vh] flex flex-col overflow-hidden rounded-2xl bg-surface border border-subtle shadow-2xl text-text-primary select-none z-30 animate-in fade-in zoom-in-95 duration-150">
+    <div className="w-[460px] max-w-full flex-initial min-h-0 max-h-[82vh] flex flex-col overflow-hidden rounded-2xl bg-surface border border-subtle shadow-2xl text-text-primary select-none z-30 animate-in fade-in zoom-in-95 duration-150">
       {/* Sticky HUD Header & Tabs */}
       <div className="shrink-0 bg-surface border-b border-subtle">
         <div className="flex items-center justify-between px-4 pt-3.5 pb-2.5 border-b border-subtle">
@@ -486,7 +463,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
       </div>
 
       {/* Scrollable Body */}
-      <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3">
+      <div className={`flex-1 overflow-y-auto py-3 space-y-3 ${activeTab === 'script' && scenes.length > 0 ? 'pt-0' : 'px-4'}`}>
         {scenes.length > 0 && <GenerationFeedback {...generation} onStop={generation.stop} />}
 
         {activeTab === 'script' ? (
@@ -543,285 +520,20 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
                 )}
               </div>
             ) : (
-              <div className="space-y-3">
-                {scenes.map((scene, sceneIdx) => {
-                  const sceneSec = compileScriptDuration([scene]);
-                  const isCollapsed = Boolean(collapsedScenes[scene.id]);
-                  return (
-                    <div key={scene.id} className="rounded-xl border border-subtle bg-canvas/50 p-2.5 space-y-2">
-                      {/* Scene Header */}
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setCollapsedScenes((prev) => ({ ...prev, [scene.id]: !prev[scene.id] }))
-                          }
-                          className="p-0.5 rounded text-text-muted hover:text-text-primary transition shrink-0"
-                          title={isCollapsed ? 'Expand scene' : 'Collapse scene'}
-                        >
-                          {isCollapsed ? <ChevronDown className="size-3.5" /> : <ChevronUp className="size-3.5" />}
-                        </button>
-                        <span className="text-[10px] font-mono font-semibold text-emerald-400 shrink-0">
-                          S{sceneIdx + 1}
-                        </span>
-                        <input
-                          type="text"
-                          value={scene.slugline}
-                          onChange={(e) => updateScene(sceneIdx, { slugline: e.target.value })}
-                          placeholder="INT. LOCATION - NIGHT"
-                          className="flex-1 min-w-0 h-7 rounded-md bg-surface border border-subtle px-2 text-xs font-mono font-medium text-text-primary focus:outline-none focus:border-emerald-400"
-                        />
-                        <span className="text-[10px] font-mono text-text-muted shrink-0">
-                          {isCollapsed ? `${scene.beats.length}b · ` : ''}
-                          {sceneSec}s
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => removeScene(sceneIdx)}
-                          className="p-1 rounded text-text-muted hover:text-red-400 transition"
-                          title="Remove scene"
-                        >
-                          <Trash2 className="size-3" />
-                        </button>
-                      </div>
-
-                      {!isCollapsed && (
-                        <>
-                          <div className="grid grid-cols-1 gap-1.5">
-                            <input
-                              type="text"
-                              value={scene.objective}
-                              onChange={(e) => updateScene(sceneIdx, { objective: e.target.value })}
-                              placeholder="Dramatic objective (what changes in this scene)..."
-                              className="w-full h-7 rounded-md bg-surface border border-subtle px-2 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-emerald-400"
-                            />
-                            <input
-                              type="text"
-                              value={scene.emotionalShift ?? ''}
-                              onChange={(e) => updateScene(sceneIdx, { emotionalShift: e.target.value })}
-                              placeholder="Emotional shift (optional, e.g. guarded -> resolved)"
-                              className="w-full h-7 rounded-md bg-surface border border-subtle px-2 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-emerald-400"
-                            />
-                          </div>
-
-                      {/* Beats */}
-                      <div className="space-y-1.5 pt-1">
-                        {scene.beats.map((beat, beatIdx) => (
-                          <div
-                            key={beat.id}
-                            className="rounded-lg border border-subtle bg-surface p-2 space-y-1.5"
-                          >
-                            <div className="flex items-center justify-between gap-1.5">
-                              <div className="flex items-center gap-1.5">
-                                <select
-                                  value={beat.kind}
-                                  onChange={(e) =>
-                                    changeBeatKind(sceneIdx, beatIdx, e.target.value as ScriptBeat['kind'])
-                                  }
-                                  className="h-6 rounded bg-canvas border border-subtle px-1.5 text-xs font-medium text-text-primary focus:outline-none focus:border-emerald-400"
-                                >
-                                  <option value="action">Action</option>
-                                  <option value="dialogue">Dialogue</option>
-                                  <option value="silence">Silence</option>
-                                  <option value="cue">Cue</option>
-                                </select>
-                                <div className="flex items-center gap-1">
-                                  <input
-                                    type="number"
-                                    min={0.5}
-                                    step={0.5}
-                                    value={beat.durationSec}
-                                    onChange={(e) => {
-                                      const val = Number(e.target.value);
-                                      updateBeat(sceneIdx, beatIdx, (b) => ({
-                                        ...b,
-                                        durationSec: Number.isFinite(val) && val > 0 ? val : 1,
-                                      }));
-                                    }}
-                                    className="w-12 h-6 rounded bg-canvas border border-subtle px-1.5 text-xs font-mono text-text-primary focus:outline-none focus:border-emerald-400"
-                                  />
-                                  <span className="text-[10px] font-mono text-text-muted">s</span>
-                                </div>
-                              </div>
-
-                              <div className="flex items-center gap-0.5">
-                                <button
-                                  type="button"
-                                  disabled={beatIdx === 0}
-                                  onClick={() => moveBeat(sceneIdx, beatIdx, -1)}
-                                  className="p-0.5 rounded text-text-muted hover:text-text-primary disabled:opacity-30"
-                                  title="Move up"
-                                >
-                                  <ChevronUp className="size-3" />
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={beatIdx === scene.beats.length - 1}
-                                  onClick={() => moveBeat(sceneIdx, beatIdx, 1)}
-                                  className="p-0.5 rounded text-text-muted hover:text-text-primary disabled:opacity-30"
-                                  title="Move down"
-                                >
-                                  <ChevronDown className="size-3" />
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={scene.beats.length <= 1}
-                                  onClick={() => removeBeat(sceneIdx, beatIdx)}
-                                  className="p-0.5 rounded text-text-muted hover:text-red-400 disabled:opacity-30"
-                                  title="Delete beat"
-                                >
-                                  <Trash2 className="size-3" />
-                                </button>
-                              </div>
-                            </div>
-
-                            {beat.kind === 'action' && (
-                              <textarea
-                                rows={2}
-                                value={beat.description}
-                                onChange={(e) =>
-                                  updateBeat(sceneIdx, beatIdx, (b) =>
-                                    b.kind === 'action' ? { ...b, description: e.target.value } : b,
-                                  )
-                                }
-                                placeholder="Visual blocking and physical behavior..."
-                                className="w-full rounded-md bg-canvas border border-subtle p-1.5 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-emerald-400 resize-none"
-                              />
-                            )}
-
-                            {beat.kind === 'dialogue' && (
-                              <div className="space-y-1.5">
-                                <div className="grid grid-cols-12 gap-1.5">
-                                  <input
-                                    type="text"
-                                    value={beat.speaker}
-                                    onChange={(e) =>
-                                      updateBeat(sceneIdx, beatIdx, (b) =>
-                                        b.kind === 'dialogue' ? { ...b, speaker: e.target.value } : b,
-                                      )
-                                    }
-                                    placeholder="SPEAKER"
-                                    className="col-span-5 h-7 rounded-md bg-canvas border border-subtle px-2 text-xs font-medium text-text-primary focus:outline-none focus:border-emerald-400"
-                                  />
-                                  <select
-                                    value={beat.channel ?? 'on_screen'}
-                                    onChange={(e) =>
-                                      updateBeat(sceneIdx, beatIdx, (b) =>
-                                        b.kind === 'dialogue'
-                                          ? { ...b, channel: e.target.value as DialogueChannel }
-                                          : b,
-                                      )
-                                    }
-                                    className="col-span-4 h-7 rounded-md bg-canvas border border-subtle px-1.5 text-xs text-text-primary focus:outline-none focus:border-emerald-400"
-                                  >
-                                    <option value="on_screen">On-screen</option>
-                                    <option value="off_screen">Off-screen</option>
-                                    <option value="voice_over">Voice-over</option>
-                                  </select>
-                                  <input
-                                    type="text"
-                                    value={beat.delivery ?? ''}
-                                    onChange={(e) =>
-                                      updateBeat(sceneIdx, beatIdx, (b) =>
-                                        b.kind === 'dialogue' ? { ...b, delivery: e.target.value } : b,
-                                      )
-                                    }
-                                    placeholder="Tone"
-                                    className="col-span-3 h-7 rounded-md bg-canvas border border-subtle px-2 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-emerald-400"
-                                  />
-                                </div>
-                                <textarea
-                                  rows={2}
-                                  value={beat.line}
-                                  onChange={(e) =>
-                                    updateBeat(sceneIdx, beatIdx, (b) =>
-                                      b.kind === 'dialogue' ? { ...b, line: e.target.value } : b,
-                                    )
-                                  }
-                                  placeholder="Spoken dialogue line..."
-                                  className="w-full rounded-md bg-canvas border border-subtle p-1.5 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-emerald-400 resize-none"
-                                />
-                              </div>
-                            )}
-
-                            {beat.kind === 'silence' && (
-                              <input
-                                type="text"
-                                value={beat.beatNote}
-                                onChange={(e) =>
-                                  updateBeat(sceneIdx, beatIdx, (b) =>
-                                    b.kind === 'silence' ? { ...b, beatNote: e.target.value } : b,
-                                  )
-                                }
-                                placeholder="What happens in the quiet pause..."
-                                className="w-full h-7 rounded-md bg-canvas border border-subtle px-2 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-emerald-400"
-                              />
-                            )}
-
-                            {beat.kind === 'cue' && (
-                              <div className="grid grid-cols-12 gap-1.5">
-                                <select
-                                  value={beat.cueType}
-                                  onChange={(e) =>
-                                    updateBeat(sceneIdx, beatIdx, (b) =>
-                                      b.kind === 'cue'
-                                        ? { ...b, cueType: e.target.value as 'sound' | 'music' | 'title' | 'vfx' }
-                                        : b,
-                                    )
-                                  }
-                                  className="col-span-4 h-7 rounded-md bg-canvas border border-subtle px-1.5 text-xs text-text-primary focus:outline-none focus:border-emerald-400"
-                                >
-                                  <option value="sound">Sound</option>
-                                  <option value="music">Music</option>
-                                  <option value="title">Title</option>
-                                  <option value="vfx">VFX</option>
-                                </select>
-                                <input
-                                  type="text"
-                                  value={beat.description}
-                                  onChange={(e) =>
-                                    updateBeat(sceneIdx, beatIdx, (b) =>
-                                      b.kind === 'cue' ? { ...b, description: e.target.value } : b,
-                                    )
-                                  }
-                                  placeholder="Cue description..."
-                                  className="col-span-8 h-7 rounded-md bg-canvas border border-subtle px-2 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-emerald-400"
-                                />
-                              </div>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-
-                      {/* Add Beat Buttons */}
-                      <div className="flex flex-wrap items-center gap-1 pt-0.5">
-                        {(['action', 'dialogue', 'silence', 'cue'] as const).map((kind) => (
-                          <button
-                            key={kind}
-                            type="button"
-                            onClick={() => addBeat(sceneIdx, kind)}
-                            className="px-2 py-0.5 rounded-md bg-surface hover:bg-canvas border border-subtle text-[11px] text-text-muted hover:text-text-primary inline-flex items-center gap-1 transition"
-                          >
-                            <Plus className="size-2.5" />
-                            <span className="capitalize">{kind}</span>
-                          </button>
-                        ))}
-                      </div>
-                        </>
-                      )}
-                    </div>
-                  );
-                })}
-
-                <button
-                  type="button"
-                  onClick={() => setScenes((prev) => [...prev, createEmptyScene(prev.length)])}
-                  className="w-full py-1.5 rounded-lg border border-dashed border-subtle hover:border-emerald-400/50 text-xs text-text-muted hover:text-text-primary inline-flex items-center justify-center gap-1 transition"
-                >
-                  <Plus className="size-3.5" />
-                  <span>Add Scene</span>
-                </button>
-              </div>
+              <ScriptPaperVariant
+                scenes={scenes}
+                sceneIdx={safeSceneIdx}
+                onSceneIdxChange={setSceneIdx}
+                editingBeatId={editingBeatId}
+                onEditingBeatIdChange={setEditingBeatId}
+                onUpdateScene={updateScene}
+                onRemoveScene={removeScene}
+                onUpdateBeat={updateBeat}
+                onReorderBeat={reorderBeat}
+                onRemoveBeat={removeBeat}
+                onRefineInstruction={handleRefineScript}
+                refining={generating}
+              />
             )}
           </>
         ) : (
@@ -834,7 +546,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
                 value={direction.pacing ?? ''}
                 onChange={(e) => setDirection({ ...direction, pacing: e.target.value })}
                 placeholder="e.g. Measured, lingering on pauses"
-                className="w-full h-8 rounded-lg bg-canvas border border-subtle px-2.5 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-emerald-400"
+                className="w-full h-8 rounded-lg bg-canvas border border-subtle px-2.5 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-text-primary"
               />
               <div className="flex flex-wrap gap-1 mt-1.5">
                 {PACING_SUGGESTIONS.map((item) => (
@@ -856,7 +568,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
                 value={direction.mood ?? ''}
                 onChange={(e) => setDirection({ ...direction, mood: e.target.value })}
                 placeholder="e.g. Electric dusk, quiet tension"
-                className="w-full h-8 rounded-lg bg-canvas border border-subtle px-2.5 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-emerald-400"
+                className="w-full h-8 rounded-lg bg-canvas border border-subtle px-2.5 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-text-primary"
               />
               <div className="flex flex-wrap gap-1 mt-1.5">
                 {TONE_SUGGESTIONS.map((item) => (
@@ -878,7 +590,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
                 value={direction.look ?? ''}
                 onChange={(e) => setDirection({ ...direction, look: e.target.value })}
                 placeholder="e.g. 35mm anamorphic, tungsten glow"
-                className="w-full h-8 rounded-lg bg-canvas border border-subtle px-2.5 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-emerald-400"
+                className="w-full h-8 rounded-lg bg-canvas border border-subtle px-2.5 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-text-primary"
               />
               <div className="flex flex-wrap gap-1 mt-1.5">
                 {LIGHTING_SUGGESTIONS.map((item) => (
@@ -900,12 +612,48 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
                 value={direction.notes ?? ''}
                 onChange={(e) => setDirection({ ...direction, notes: e.target.value })}
                 placeholder="e.g. Let silence carry the turn before the final line..."
-                className="w-full rounded-lg bg-canvas border border-subtle p-2.5 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-emerald-400 resize-none"
+                className="w-full rounded-lg bg-canvas border border-subtle p-2.5 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-text-primary resize-none"
               />
             </div>
           </div>
         )}
       </div>
+
+      {/* Sticky Body Actions Footer (Script tab when scenes exist) */}
+      {activeTab === 'script' && scenes.length > 0 && (
+        <div className="shrink-0 px-4 py-1.5 border-t border-subtle bg-surface flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1">
+            {(['action', 'dialogue', 'silence', 'cue'] as const).map((kind) => (
+              <button
+                key={kind}
+                type="button"
+                onClick={() => {
+                  const newId = addBeat(safeSceneIdx, kind);
+                  setEditingBeatId(newId);
+                }}
+                className="px-1.5 py-0.5 rounded hover:bg-canvas text-[10px] font-mono text-text-muted hover:text-text-primary inline-flex items-center gap-0.5 transition"
+              >
+                <Plus className="size-2.5" />
+                <span className="capitalize">{kind}</span>
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              const nextIdx = scenes.length;
+              setScenes((prev) => [...prev, createEmptyScene(prev.length)]);
+              setEditingBeatId(null);
+              setSceneIdx(nextIdx);
+            }}
+            className="shrink-0 px-2 py-0.5 rounded bg-canvas hover:bg-card border border-subtle text-[10px] font-mono text-text-muted hover:text-text-primary inline-flex items-center gap-1 transition"
+          >
+            <Plus className="size-2.5" />
+            <span>Scene</span>
+          </button>
+        </div>
+      )}
 
       {/* Refine Bar (Script tab when scenes exist) */}
       {activeTab === 'script' && scenes.length > 0 && (
@@ -914,7 +662,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
             mode="refine"
             prompt={refinePrompt}
             onPromptChange={setRefinePrompt}
-            placeholder="Steer script (e.g. tighten dialogue, add pause)..."
+            placeholder="Steer whole script (e.g. tighten dialogue, add scene)..."
             onSubmit={() => void handleRefineScript()}
             running={generating}
             disabled={!refinePrompt.trim()}
