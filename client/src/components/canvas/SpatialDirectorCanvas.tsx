@@ -1783,6 +1783,22 @@ function SpatialDirectorCanvasInner({
           onColorTag: handleColorTagNode,
           fps: project.fps,
           sceneDurationSec: project.scenes.find(scene => scene.id === node.sceneId)?.targetDurationSec,
+          ...(() => {
+            if (node.stage !== "scene") return {};
+            const scriptNode = node.parentId && project.nodes[node.parentId]?.stage === "script"
+              ? project.nodes[node.parentId]
+              : Object.values(project.nodes).find((n) => n.stage === "script");
+            const scriptScenes = Array.isArray(scriptNode?.artifacts?.scenes)
+              ? scriptNode.artifacts.scenes
+              : [];
+            const idx = scriptScenes.findIndex((s) => s.id === node.artifacts?.scriptSceneId);
+            const linked = idx >= 0 ? scriptScenes[idx] : undefined;
+            return {
+              sceneIndexLabel: idx >= 0 ? `${idx + 1}/${scriptScenes.length}` : undefined,
+              sceneSlugline: linked?.slugline,
+              sceneObjective: linked?.objective,
+            };
+          })(),
           onFocusShot: jumpToNode,
           onOpenDaVinciExport,
           shotRows: node.stage === "scene" ? Object.values(project.nodes)
@@ -2279,6 +2295,7 @@ function SpatialDirectorCanvasInner({
             }
             onAutoAddNextStage={handleAutoAddNextStage}
             onTimelineRequest={onTimelineRequest}
+            onFocusNode={jumpToNode}
           />
         );
       }

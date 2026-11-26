@@ -18,7 +18,6 @@ import {
   Film,
   Image as ImageIcon,
   Layers,
-  MapPin,
   PanelsTopLeft,
   Pause,
   Play,
@@ -49,6 +48,7 @@ import { PrevisViewport3D } from "../canvas/graph/PrevisViewport3D.js";
 import {
   AssetMonitorPreview,
   PromptTextPreview,
+  SceneNodePreview,
   ScriptNodePreview,
   ScrollableNodeText,
 } from "../canvas/graph/StagePreviews.js";
@@ -82,6 +82,9 @@ interface CustomVersionNodeProps {
     onAutoAddNextStage?: (nodeId: string, nextStage: string) => void;
     sceneCode?: string;
     sceneDurationSec?: number;
+    sceneIndexLabel?: string;
+    sceneSlugline?: string;
+    sceneObjective?: string;
     fps?: number;
     jobLabel?: string;
     onUseTake?: () => void;
@@ -988,122 +991,19 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
       );
     }
 
-    // 7. Scene Setting Anchor & Coverage Manifest Breakdown
+    // 7. Scene Staging & Child Shots Preview
     if (node.stage === "scene") {
-      const shots = data.shotRows ?? [];
-      const totalDuration = shots
-        .reduce((acc, s) => acc + s.duration, 0)
-        .toFixed(1);
-      const targetDuration = data.sceneDurationSec ?? node.plannedDurationSec ?? 0;
-      const pacingPercent = Math.min(
-        100,
-        Math.round((parseFloat(totalDuration) / targetDuration) * 100),
-      );
-      const coveredCount = shots.filter((s) => s.covered).length;
-      const locationHeading =
-        node.direction?.notes ||
-        node.prompt?.split("\n")[0] ||
-        "EXT. PRODUCTION LOCATION - SEQUENCE";
-      const atmosphere =
-        node.prompt ||
-        "Atmosphere and lighting rules inherited by child shots.";
-
       return (
-        <div className="space-y-2.5">
-          {/* Setting & Environmental Anchor */}
-          <div className="rounded-lg border border-purple-500/20 bg-black/65 backdrop-blur-xs p-2.5 space-y-1.5">
-            <div className="flex items-center justify-between font-mono text-[9px]">
-              <span className="flex items-center gap-1.5 font-bold text-purple-300 uppercase tracking-wide truncate">
-                <MapPin className="size-2.5 text-purple-400 shrink-0" />
-                <span className="truncate">{locationHeading}</span>
-              </span>
-              <span className="rounded bg-purple-500/15 px-1.5 py-0.2 font-mono text-[8px] font-bold text-purple-300 border border-purple-500/25 shrink-0">
-                ANCHOR
-              </span>
-            </div>
-            <p className="text-[10.5px] text-zinc-300 leading-relaxed font-sans">
-              <span className="text-zinc-500 font-mono text-[8.5px] uppercase tracking-wider block font-semibold">
-                Atmosphere & Mood
-              </span>
-              {atmosphere}
-            </p>
-          </div>
-
-          {/* Coverage Manifest & Pacing Budget Box */}
-          <div className="rounded-lg border border-white/[0.08] bg-black/65 backdrop-blur-xs p-3 space-y-2.5">
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between font-mono text-[9px]">
-                <span className="font-bold text-purple-300 uppercase tracking-wider flex items-center gap-1.5">
-                  <Film className="size-2.5 text-purple-400" />
-                  <span>Coverage Manifest</span>
-                </span>
-                <span className="rounded bg-purple-500/15 px-1.5 py-0.5 text-purple-300 font-semibold border border-purple-500/25">
-                  {totalDuration}s / {targetDuration.toFixed(1)}s ·{" "}
-                  {new Set(shots.map(shot => shot.id)).size} assigned · {shots.filter(shot => shot.placed ?? !!shot.placementId).length} placed · {coveredCount} ready
-                </span>
-              </div>
-
-              {/* Pacing Progress Bar */}
-              <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-900 border border-white/5">
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-purple-500 to-purple-400 transition-all duration-300 shadow-[0_0_8px_rgba(168,85,247,0.5)]"
-                  style={{ width: `${pacingPercent}%` }}
-                />
-              </div>
-            </div>
-
-            {/* Contained Shot Rows */}
-            {shots.length > 0 ? (
-              <div className="space-y-1.5">
-                {shots.map((shot) => (
-                  <div
-                    key={shot.placementId ?? shot.id}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      data.onFocusShot?.(shot.id);
-                    }}
-                    className="flex items-center justify-between rounded-md border border-white/5 bg-zinc-900/60 px-2 py-1.5 text-xs hover:border-purple-400/40 hover:bg-zinc-900/90 transition cursor-pointer group/shot"
-                    title={`Click to focus ${shot.title}`}
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="font-mono text-[9px] font-bold text-purple-300 shrink-0">
-                        {shot.placementId ?? shot.id}
-                      </span>
-                      <span className="truncate text-[10.5px] text-zinc-200 group-hover/shot:text-white font-sans">
-                        {shot.title}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0 ml-2">
-                      <span className="font-mono text-[9px] text-zinc-400">
-                        {shot.duration.toFixed(1)}s
-                      </span>
-                      <span
-                        className={cn(
-                          "rounded px-1.5 py-0.5 font-mono text-[8px] font-bold uppercase",
-                          shot.covered
-                            ? "bg-purple-500/20 text-purple-300 border border-purple-500/30"
-                            : shot.outdated
-                              ? "bg-amber-500/20 text-amber-300 border border-amber-500/30"
-                              : "bg-zinc-800 text-zinc-400 border border-white/5",
-                        )}
-                      >
-                        {shot.covered
-                          ? "Take Covered"
-                          : shot.outdated
-                            ? "Outdated"
-                            : shot.placed === false ? "Unplaced" : "Needs media"}
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="rounded border border-dashed border-white/10 p-2.5 text-center font-mono text-[9.5px] text-zinc-500">
-                No camera setups assigned yet. Use + Add Shot below.
-              </div>
-            )}
-          </div>
-        </div>
+        <SceneNodePreview
+          slugline={data.sceneSlugline || node.title || "SCENE"}
+          sceneIndexLabel={data.sceneIndexLabel}
+          objective={data.sceneObjective}
+          locationLook={node.artifacts?.environment?.locationLook || node.prompt}
+          lightingSetup={node.artifacts?.environment?.lightingSetup}
+          durationSec={node.plannedDurationSec ?? data.sceneDurationSec}
+          shots={data.shotRows ?? []}
+          onFocusShot={data.onFocusShot}
+        />
       );
     }
 
@@ -1469,6 +1369,11 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
     ...(node.stage === "scene" && onAutoAddNextStage
       ? [
           {
+            label: "Storyboard",
+            icon: Plus,
+            run: () => onAutoAddNextStage(node.id, "storyboard"),
+          },
+          {
             label: "Shot",
             icon: Plus,
             run: () => onAutoAddNextStage(node.id, "shot"),
@@ -1702,7 +1607,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
       type={node.type}
       title={node.title}
       sceneCode={sceneCode}
-      sceneId={node.sceneId}
+      sceneId={node.stage === "scene" ? undefined : node.sceneId}
       versionLabel={variantLabel}
       hasVariants={hasVariants}
       isActiveVariant={isActiveVariant}

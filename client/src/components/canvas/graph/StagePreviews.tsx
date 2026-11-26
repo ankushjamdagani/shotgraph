@@ -386,3 +386,111 @@ export function ScriptNodePreview({
     </div>
   );
 }
+
+export function SceneNodePreview({
+  slugline,
+  sceneIndexLabel,
+  objective,
+  locationLook,
+  lightingSetup,
+  durationSec,
+  shots = [],
+  onFocusShot,
+}: {
+  slugline: string;
+  sceneIndexLabel?: string;
+  objective?: string;
+  locationLook?: string;
+  lightingSetup?: string;
+  durationSec?: number;
+  shots?: readonly {
+    id: string;
+    placementId?: string;
+    title: string;
+    duration: number;
+    covered?: boolean;
+    outdated?: boolean;
+  }[];
+  onFocusShot?: (id: string) => void;
+}) {
+  const summary = locationLook?.trim() || objective?.trim();
+  const visibleShots = shots.slice(0, 4);
+  const extraCount = Math.max(0, shots.length - visibleShots.length);
+
+  return (
+    <div className="rounded-lg border border-white/[0.08] bg-black/65 backdrop-blur-xs p-2.5 space-y-2">
+      <div className="space-y-1">
+        <div className="flex items-center justify-between gap-2 font-mono text-[9.5px] uppercase tracking-wider text-zinc-400">
+          <span className="truncate">
+            {sceneIndexLabel && <span className="mr-1.5">{sceneIndexLabel} ·</span>}
+            {slugline}
+          </span>
+          {durationSec !== undefined && durationSec > 0 && (
+            <span className="shrink-0 tabular-nums text-zinc-500">
+              {Number(durationSec).toFixed(0)}s
+            </span>
+          )}
+        </div>
+        {summary ? (
+          <p className="text-[11px] font-medium text-zinc-100 font-sans leading-snug line-clamp-2">
+            {summary}
+          </p>
+        ) : (
+          <p className="text-[10.5px] text-zinc-500 font-sans italic">
+            Stage world, lighting &amp; blocking…
+          </p>
+        )}
+        {lightingSetup?.trim() && (
+          <p className="text-[10px] text-zinc-400 font-sans truncate">
+            {lightingSetup.trim()}
+          </p>
+        )}
+      </div>
+
+      {visibleShots.length > 0 ? (
+        <div className="space-y-1 pt-1.5 border-t border-white/[0.06]">
+          {visibleShots.map((shot) => (
+            <button
+              key={shot.placementId ?? shot.id}
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onFocusShot?.(shot.id);
+              }}
+              className="nodrag flex w-full items-center justify-between gap-2 rounded px-1.5 py-1 text-left hover:bg-white/[0.06] transition"
+            >
+              <span className="flex items-center gap-1.5 min-w-0">
+                <span
+                  className={`size-1.5 rounded-full shrink-0 ${
+                    shot.outdated
+                      ? "bg-amber-400"
+                      : shot.covered
+                        ? "bg-emerald-400"
+                        : "bg-zinc-500"
+                  }`}
+                />
+                <span className="truncate text-[10.5px] text-zinc-200 font-sans">
+                  {shot.title}
+                </span>
+              </span>
+              <span className="shrink-0 font-mono text-[9px] tabular-nums text-zinc-500">
+                {shot.duration.toFixed(1)}s
+              </span>
+            </button>
+          ))}
+          {extraCount > 0 && (
+            <p className="px-1.5 text-[9.5px] font-mono text-zinc-500">
+              +{extraCount} more {extraCount === 1 ? "shot" : "shots"}
+            </p>
+          )}
+        </div>
+      ) : (
+        <div className="pt-1.5 border-t border-white/[0.06]">
+          <p className="text-[10px] font-mono text-zinc-500">
+            No shots yet — add a Storyboard or Shot
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
