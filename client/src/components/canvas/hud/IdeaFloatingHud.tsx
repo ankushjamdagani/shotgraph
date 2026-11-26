@@ -1,7 +1,6 @@
 import { useHudDraft } from '../graph/HudDraftContext';
 import { apiFetch } from '../../../services/api';
 import React, { useRef, useState } from 'react';
-import { useProjectEditor } from '../../../services/projectEditing';
 import { VersionNode, FilmProject } from '../../../types.js';
 import { Lightbulb, Copy, Check, X, Sparkles, Loader2, ChevronLeft, ChevronRight } from 'lucide-react';
 import { toast } from '../../../services/toastService.js';
@@ -66,7 +65,6 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
   const [isSaved, setIsSaved] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
-  const editor = useProjectEditor();
   const draft = { promptText, ideaFields };
   const currentDraft = useRef(draft);
   currentDraft.current = draft;
@@ -126,10 +124,6 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
     setSharpenError('');
     setIsLoadingQuestions(true);
     try {
-      if (!(await (editor ? editor.save(async () => {}) : handleSaveIdea()))) {
-        setSharpenError('Save your Idea changes before sharpening.');
-        return;
-      }
       const res = await apiFetch('/api/skills/execute', {
         errorToast: false,
         method: 'POST',
@@ -224,6 +218,7 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
           skillId: 'skill-idea-sharpen',
           projectId: project.id,
           targetNodeId: node.id,
+          autoAttach: false,
           modelEngine: activeEngine,
           modelName: node.modelName?.trim() || undefined,
           input: {
@@ -267,10 +262,6 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
     setSharpenError('');
     setIsRefining(true);
     try {
-      if (!(await (editor ? editor.save(async () => {}) : handleSaveIdea()))) {
-        setSharpenError('Save your Idea changes before refining.');
-        return false;
-      }
       const trimmedDirection = directionPrompt?.trim();
       const res = await apiFetch('/api/skills/execute', {
         errorToast: false,
@@ -280,6 +271,7 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
           skillId: 'skill-idea-sharpen',
           projectId: project.id,
           targetNodeId: node.id,
+          autoAttach: false,
           modelEngine: activeEngine,
           modelName: node.modelName?.trim() || undefined,
           input: {

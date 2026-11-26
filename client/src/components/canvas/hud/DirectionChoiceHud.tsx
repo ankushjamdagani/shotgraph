@@ -191,7 +191,6 @@ export function DirectionChoiceHud({
 
   const handleRefine = async () => {
     if (!steerPrompt.trim()) return;
-    if (dirty && !(await save())) return;
     const ideaNode = Object.values(project.nodes).find((n) => n.stage === 'ideation');
     const res = await generation.run<{
       result?: { selected?: string; direction?: NodeDirection };
@@ -200,6 +199,7 @@ export function DirectionChoiceHud({
       skillId: 'skill-direction-refine',
       projectId: project.id,
       targetNodeId: node.id,
+      autoAttach: false,
       modelEngine: activeEngine,
       modelName: node.modelName?.trim() || undefined,
       input: {

@@ -266,6 +266,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
       skillId: 'skill-screenplay-writer',
       projectId: project.id,
       targetNodeId: node.id,
+      autoAttach: false,
       modelEngine: effectiveEngine,
       modelName: node.modelName?.trim() || undefined,
       input: {
@@ -289,10 +290,6 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
   const handleRefineScript = async (customInstruction?: string): Promise<boolean> => {
     const instruction = (customInstruction ?? refinePrompt).trim();
     if (!instruction) return false;
-    if (!customInstruction && isDirty) {
-      const saved = await handleSave();
-      if (!saved) return false;
-    }
 
     const parentNode = resolveStoryParent();
     const storyContext = [parentNode?.prompt, parentNode?.artifacts?.textContent].filter(Boolean).join('\n\n');
@@ -305,6 +302,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
       skillId: 'skill-script-refine',
       projectId: project.id,
       targetNodeId: node.id,
+      autoAttach: false,
       modelEngine: effectiveEngine,
       modelName: node.modelName?.trim() || undefined,
       input: {

@@ -1,4 +1,3 @@
-import { useProjectEditor } from '../../../services/projectEditing';
 import { useSkillGeneration } from '../../../services/useSkillGeneration';
 import { GenerationFeedback } from '../../ui/generation-feedback';
 import type {
@@ -112,7 +111,6 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
   const activeEngine = node.modelEngine === 'external' ? 'antigravity-cli' : node.modelEngine;
   const generation = useSkillGeneration(activeEngine, 'story');
   const isGenerating = generation.running;
-  const editor = useProjectEditor();
 
   const cleanCharacters = (list: StoryCharacter[]) =>
     list
@@ -200,7 +198,6 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
   };
 
   const runStoryRefine = async (targetField: RefineTargetField, promptDirection?: string) => {
-    if (editor && !(await editor.save(async () => {}))) return;
     if (!premiseText.trim()) {
       toast.warning('Add a Story premise first.');
       return;
@@ -220,6 +217,7 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
       skillId: 'skill-story-arc',
       projectId: project.id,
       targetNodeId: node.id,
+      autoAttach: false,
       modelEngine: activeEngine,
       modelName: node.modelName?.trim() || undefined,
       input: {
