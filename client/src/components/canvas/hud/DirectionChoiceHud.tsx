@@ -7,7 +7,6 @@ import {
   Loader2,
   Palette,
   SlidersHorizontal,
-  Sparkles,
   X,
 } from 'lucide-react';
 import { apiJson } from '../../../services/api';
@@ -19,6 +18,7 @@ import { MoodThumbnail } from '../../ui/mood-visuals';
 import { GenerationFeedback } from '../../ui/generation-feedback';
 import { cn } from '../../ui/cn';
 import { useHudDraft } from '../graph/HudDraftContext';
+import { RefineBar } from './RefineBar';
 import {
   LIGHTING_SUGGESTIONS,
   NEGATIVE_GUARD_SUGGESTIONS,
@@ -94,7 +94,8 @@ export function DirectionChoiceHud({
   const [isSaved, setIsSaved] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  const generation = useSkillGeneration(node.modelEngine, 'story');
+  const activeEngine = node.modelEngine === 'external' ? 'antigravity-cli' : node.modelEngine;
+  const generation = useSkillGeneration(activeEngine, 'story');
   const isRefining = generation.running;
 
   useEffect(() => {
@@ -199,7 +200,7 @@ export function DirectionChoiceHud({
       skillId: 'skill-direction-refine',
       projectId: project.id,
       targetNodeId: node.id,
-      modelEngine: node.modelEngine,
+      modelEngine: activeEngine,
       modelName: node.modelName?.trim() || undefined,
       input: {
         kind: isLook ? 'look' : 'mood',
@@ -630,39 +631,20 @@ export function DirectionChoiceHud({
 
       {/* Sticky Footer Bar */}
       <div className="shrink-0 px-4 py-3 border-t border-subtle bg-surface space-y-2">
-        <div className="flex items-center gap-1.5">
-          <input
-            type="text"
-            disabled={isRefining}
-            value={steerPrompt}
-            onChange={(e) => setSteerPrompt(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !isRefining && steerPrompt.trim()) {
-                e.preventDefault();
-                void handleRefine();
-              }
-            }}
-            placeholder={
-              isLook
-                ? 'Steer look (e.g. "Harsher sodium-vapor night")...'
-                : 'Steer mood (e.g. "Warmer 90s nostalgia")...'
-            }
-            className="flex-1 px-2.5 py-1.5 rounded-lg bg-card border border-subtle text-xs text-text-primary placeholder:text-text-muted focus:border-text-primary focus:outline-none transition"
-          />
-          <button
-            type="button"
-            onClick={() => void handleRefine()}
-            disabled={isRefining || !steerPrompt.trim()}
-            className="shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-card hover:bg-surface border border-subtle text-[11px] font-mono text-text-primary transition disabled:opacity-50"
-          >
-            {isRefining ? (
-              <Loader2 className="size-3 animate-spin" />
-            ) : (
-              <Sparkles className="size-3" />
-            )}
-            <span>{isRefining ? 'Refining…' : 'Refine'}</span>
-          </button>
-        </div>
+        <RefineBar
+          prompt={steerPrompt}
+          onPromptChange={setSteerPrompt}
+          placeholder={
+            isLook
+              ? 'Steer look (e.g. "Harsher sodium-vapor night")...'
+              : 'Steer mood (e.g. "Warmer 90s nostalgia")...'
+          }
+          onSubmit={() => void handleRefine()}
+          running={isRefining}
+          disabled={!steerPrompt.trim()}
+          submitLabel="Refine"
+          runningLabel="Refining…"
+        />
 
         <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-text-muted">
           <span>{dirty ? 'Unsaved changes' : isSaved ? '✓ Applied' : 'Up to date'}</span>

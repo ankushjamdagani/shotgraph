@@ -15,6 +15,7 @@ import {
   IdeaStructuredFields,
 } from '../../idea/IdeaSharpenFlow';
 import { cn } from '../../ui/cn';
+import { RefineBar } from './RefineBar';
 
 interface IdeaFloatingHudProps {
   node: VersionNode;
@@ -48,6 +49,7 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
 }) => {
   const [promptText, setPromptText] = useState(node.prompt || '');
   const [ideaFields, setIdeaFields] = useState<IdeaStructuredFields>(() => readIdeaFields(node));
+  const activeEngine = node.modelEngine === 'external' ? 'antigravity-cli' : node.modelEngine;
   const hasDetails = Boolean(ideaFields.logLine || ideaFields.dramaticQuestion);
   const [activeTab, setActiveTab] = useState<'pitch' | 'details'>(() =>
     hasDetails ? 'details' : 'pitch',
@@ -135,7 +137,7 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
         body: JSON.stringify({
           skillId: 'skill-idea-sharpen',
           projectId: project.id,
-          modelEngine: node.modelEngine,
+          modelEngine: activeEngine,
           modelName: node.modelName?.trim() || undefined,
           input: {
             mode: 'next_question',
@@ -181,7 +183,7 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
         body: JSON.stringify({
           skillId: 'skill-idea-sharpen',
           projectId: project.id,
-          modelEngine: node.modelEngine,
+          modelEngine: activeEngine,
           modelName: node.modelName?.trim() || undefined,
           input: {
             mode: 'next_question',
@@ -222,7 +224,7 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
           skillId: 'skill-idea-sharpen',
           projectId: project.id,
           targetNodeId: node.id,
-          modelEngine: node.modelEngine,
+          modelEngine: activeEngine,
           modelName: node.modelName?.trim() || undefined,
           input: {
             mode: 'synthesize',
@@ -278,7 +280,7 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
           skillId: 'skill-idea-sharpen',
           projectId: project.id,
           targetNodeId: node.id,
-          modelEngine: node.modelEngine,
+          modelEngine: activeEngine,
           modelName: node.modelName?.trim() || undefined,
           input: {
             mode: 'refine',
@@ -521,35 +523,15 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
           </div>
         )}
         {activeTab === 'details' && (
-          <div className="flex items-center gap-1.5">
-            <input
-              type="text"
-              disabled={isRefining}
-              value={ideaDirection}
-              onChange={(e) => setIdeaDirection(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !isRefining) {
-                  e.preventDefault();
-                  void handleRefineIdea('all', ideaDirection);
-                }
-              }}
-              placeholder="Steer idea (e.g. 'Raise the stakes')..."
-              className="flex-1 px-2.5 py-1.5 rounded-lg bg-card border border-subtle text-xs text-text-primary placeholder:text-text-muted focus:border-text-primary focus:outline-none transition"
-            />
-            <button
-              type="button"
-              onClick={() => void handleRefineIdea('all', ideaDirection)}
-              disabled={isRefining}
-              className="shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-card hover:bg-surface border border-subtle text-[11px] font-mono text-text-primary transition disabled:opacity-50"
-            >
-              {isRefining ? (
-                <Loader2 className="size-3 animate-spin" />
-              ) : (
-                <Sparkles className="size-3" />
-              )}
-              <span>{isRefining ? 'Refining…' : 'Refine'}</span>
-            </button>
-          </div>
+          <RefineBar
+            prompt={ideaDirection}
+            onPromptChange={setIdeaDirection}
+            placeholder="Steer idea (e.g. 'Raise the stakes')..."
+            onSubmit={() => void handleRefineIdea('all', ideaDirection)}
+            running={isRefining}
+            submitLabel="Refine"
+            runningLabel="Refining…"
+          />
         )}
 
         <div className="flex items-center justify-between gap-2">

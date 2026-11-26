@@ -15,6 +15,7 @@ import { VersionNode, FilmProject } from '../../../types.js';
 import { BookOpen, Copy, Check, X, Sparkles, Loader2, Plus, Trash2 } from 'lucide-react';
 import { toast } from '../../../services/toastService.js';
 import { cn } from '../../ui/cn';
+import { RefineBar } from './RefineBar';
 
 interface StoryFloatingHudProps {
   node: VersionNode;
@@ -108,7 +109,8 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
   const [isSaved, setIsSaved] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
-  const generation = useSkillGeneration(node.modelEngine, 'story');
+  const activeEngine = node.modelEngine === 'external' ? 'antigravity-cli' : node.modelEngine;
+  const generation = useSkillGeneration(activeEngine, 'story');
   const isGenerating = generation.running;
   const editor = useProjectEditor();
 
@@ -218,7 +220,7 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
       skillId: 'skill-story-arc',
       projectId: project.id,
       targetNodeId: node.id,
-      modelEngine: node.modelEngine,
+      modelEngine: activeEngine,
       modelName: node.modelName?.trim() || undefined,
       input: {
         premise: premiseText,
@@ -653,37 +655,15 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
       {/* Sticky Footer Bar */}
       <div className="shrink-0 px-4 py-3 border-t border-subtle bg-surface space-y-2">
         {activeTab === 'story' && (
-          <div className="flex items-center gap-1.5">
-            <input
-              type="text"
-              disabled={isGenerating}
-              value={arcDirection}
-              onChange={(e) => setArcDirection(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !isGenerating) {
-                  e.preventDefault();
-                  void runStoryRefine('all', arcDirection);
-                }
-              }}
-              placeholder="Steer whole story (e.g. 'Make it darker')..."
-              className="flex-1 px-2.5 py-1.5 rounded-lg bg-card border border-subtle text-xs text-text-primary placeholder:text-text-muted focus:border-text-primary focus:outline-none transition"
-            />
-            <button
-              type="button"
-              onClick={() => void runStoryRefine('all', arcDirection)}
-              disabled={isGenerating}
-              className="shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-card hover:bg-surface border border-subtle text-[11px] font-mono text-text-primary transition disabled:opacity-50"
-            >
-              {isGenerating ? (
-                <Loader2 className="size-3 animate-spin" />
-              ) : (
-                <Sparkles className="size-3" />
-              )}
-              <span>
-                {isGenerating ? 'Refining…' : generation.error ? 'Retry' : 'Refine'}
-              </span>
-            </button>
-          </div>
+          <RefineBar
+            prompt={arcDirection}
+            onPromptChange={setArcDirection}
+            placeholder="Steer whole story (e.g. 'Make it darker')..."
+            onSubmit={() => void runStoryRefine('all', arcDirection)}
+            running={isGenerating}
+            submitLabel={generation.error ? 'Retry' : 'Refine'}
+            runningLabel="Refining…"
+          />
         )}
 
         {activeTab === 'characters' && (
