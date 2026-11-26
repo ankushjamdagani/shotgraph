@@ -564,7 +564,7 @@ function SpatialDirectorCanvasInner({
               : stage === "motion_take"
                 ? "New Motion Take"
                 : stage === "script"
-                  ? "New Screenplay Beat"
+                  ? "New Script"
                   : stage === "shot"
                     ? "New Shot Optics"
                     : stage === "assets"
@@ -1702,9 +1702,9 @@ function SpatialDirectorCanvasInner({
           : undefined,
         data: {
           node,
-          onChangeEngine: ["ideation", "script", "previs"].includes(node.stage)
-            ? (modelEngine: VersionNode["modelEngine"]) =>
-                configureNode(node.id, { modelEngine, modelName: "" })
+          onChangeEngine: ["ideation", "story", "taste", "script", "previs"].includes(node.stage)
+            ? (modelEngine: VersionNode["modelEngine"], modelName = "") =>
+                configureNode(node.id, { modelEngine, modelName })
             : undefined,
           onChangeWorkflow: ["shot", "assets"].includes(node.stage)
             ? (comfyWorkflowId: string) =>

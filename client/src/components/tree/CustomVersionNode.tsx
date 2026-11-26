@@ -3,6 +3,7 @@ import type { TimelineSummary } from '../../../../server/src/domain/timelineSumm
 import { motionTakeInfo } from '../../../../server/src/domain/motionTakeInfo';
 import { takeMediaInfo } from '../../../../server/src/domain/mediaInfo';
 import { effectiveShotAspectRatio } from '../../../../server/src/domain/aspectRatio';
+import { compileScriptDuration } from '../../../../server/src/domain/screenplay';
 import React, { useState, useMemo, useRef, useEffect } from "react";
 import { NodeResizeControl, ResizeControlVariant } from "@xyflow/react";
 import {
@@ -26,7 +27,6 @@ import {
   Sparkles,
   Star,
   Trash2,
-  Volume2,
 } from "lucide-react";
 import { cn } from "../ui/cn.js";
 import { toast } from "../../services/toastService.js";
@@ -37,9 +37,9 @@ import {
 } from "../canvas/graph/GraphNodeActions.js";
 import { GraphNodeCard } from "../canvas/graph/GraphNodeCard.js";
 import {
-  GraphNodeModel,
   GraphNodeWorkflow,
 } from "../canvas/graph/GraphNodeControls.js";
+import { ModelEngineMenu } from "../canvas/hud/ModelEngineMenu";
 import {
   GraphNodePorts,
   type GraphPort,
@@ -60,7 +60,7 @@ interface CustomVersionNodeProps {
     variantStatus?: string;
     hasVariants?: boolean;
     onChangeWorkflow?: (id: string) => Promise<void>;
-    onChangeEngine?: (engine: ModelEngine) => Promise<void>;
+    onChangeEngine?: (engine: ModelEngine, modelName?: string) => Promise<void>;
     projectId: string;
     projectAspectRatio?: string;
     effectiveAspectRatio?: string;
@@ -428,30 +428,52 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
       );
     }
 
-    // 4. Script Screenplay Beat Card
+    // 4. Script Screenplay Card
     if (node.stage === "script") {
-      const hasAudio = Boolean(node.artifacts?.audioUrl);
+      const scenes = node.artifacts?.scenes ?? [];
+      const firstScene = scenes[0];
+      const totalSec = compileScriptDuration(scenes);
+      const beatLines = scenes
+        .flatMap((s) => s.beats ?? [])
+        .map((b) => {
+          if (b.kind === "action") return b.description.trim();
+          if (b.kind === "dialogue") return `${b.speaker}: "${b.line.trim()}"`;
+          if (b.kind === "silence") return `[Pause ${b.durationSec}s] ${b.beatNote.trim()}`;
+          return `[${b.cueType}] ${b.description.trim()}`;
+        })
+        .filter(Boolean)
+        .join("\n");
+      const preview = beatLines || node.prompt || node.artifacts?.textContent || "";
+      if (!preview && scenes.length === 0) {
+        return (
+          <div className="rounded-lg border border-dashed border-white/10 bg-black/30 px-3 py-3.5 text-center space-y-1">
+            <p className="text-[11px] font-medium text-zinc-300">No screenplay yet</p>
+            <p className="text-[10px] text-zinc-500">Draft from Story or write scenes</p>
+          </div>
+        );
+      }
       return (
         <div className="rounded-lg border border-white/[0.08] bg-black/65 backdrop-blur-xs p-3 space-y-2">
-          <div className="flex items-center justify-between font-mono text-[9px]">
-            <span className="font-bold text-emerald-400/90 tracking-wider truncate">
-              {node.sceneId ? `SCENE ${node.sceneId}` : "DIALOGUE BEAT"}
-            </span>
-            {hasAudio && (
-              <span className="inline-flex items-center gap-1 rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[8px] font-semibold text-emerald-300 border border-emerald-500/25 shrink-0">
-                <Volume2 className="size-2.5 text-emerald-400" />
-                <span>STEM READY</span>
+          {firstScene?.slugline && (
+            <div className="flex items-center justify-between font-mono text-[9px] gap-2">
+              <span className="font-bold text-emerald-400/90 tracking-wider truncate">
+                {firstScene.slugline}
               </span>
-            )}
-          </div>
-          <div className="border-l-2 border-emerald-400/70 pl-2.5 py-0.5">
-            <p className="line-clamp-3 text-[11.5px] italic leading-relaxed text-zinc-100 font-sans">
-              "
-              {node.prompt ||
-                "Awaiting dialogue script..."}
-              "
-            </p>
-          </div>
+              {scenes.length > 0 && (
+                <span className="shrink-0 text-[9px] text-zinc-400">
+                  {scenes.length} {scenes.length === 1 ? "scene" : "scenes"}
+                  {totalSec > 0 ? ` · ${totalSec}s` : ""}
+                </span>
+              )}
+            </div>
+          )}
+          {preview && (
+            <div className="border-l-2 border-emerald-400/70 pl-2.5 py-0.5">
+              <p className="line-clamp-3 text-[11.5px] leading-relaxed text-zinc-100 font-sans whitespace-pre-line">
+                {preview}
+              </p>
+            </div>
+          )}
         </div>
       );
     }
@@ -1451,7 +1473,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
     ...(node.stage === "ideation" && onAutoAddNextStage
       ? [
           {
-            label: "Create Story",
+            label: "Story",
             icon: Plus,
             run: () => onAutoAddNextStage(node.id, "story"),
           },
@@ -1460,16 +1482,25 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
     ...(node.stage === "story" && onAutoAddNextStage
       ? [
           {
-            label: "Create Script",
+            label: "Script",
             icon: Plus,
             run: () => onAutoAddNextStage(node.id, "script"),
+          },
+        ]
+      : []),
+    ...(node.stage === "script" && onAutoAddNextStage
+      ? [
+          {
+            label: "Scene",
+            icon: Plus,
+            run: () => onAutoAddNextStage(node.id, "scene"),
           },
         ]
       : []),
     ...(node.stage === "scene" && onAutoAddNextStage
       ? [
           {
-            label: "Add Shot",
+            label: "Shot",
             icon: Plus,
             run: () => onAutoAddNextStage(node.id, "shot"),
           },
@@ -1791,25 +1822,28 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
                 onChange={data.onChangeWorkflow}
               />
             )}
-            {data.onChangeEngine && (
-              <GraphNodeModel
-                engine={node.modelEngine}
-                model={node.modelName}
-                onChange={data.onChangeEngine}
-              />
-            )}
-            {isModernNode && otherActions.length > 0 && (
-              <div className="flex items-center gap-1.5 flex-wrap pt-1.5 border-t border-white/[0.08]">
-                {otherActions.map(({ label, icon: Icon, run }) => (
-                  <button
-                    key={label}
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      run();
-                    }}
-                    className={cn(
-                      "nodrag inline-flex items-center gap-1.5 rounded-md border border-white/10 bg-white/5 px-2 py-1 text-[10px] font-medium text-zinc-300 transition hover:bg-white/10 hover:text-white active:scale-95",
+            {(data.onChangeEngine || (isModernNode && otherActions.length > 0)) && (
+              <div className="flex items-center justify-between gap-1.5">
+                {data.onChangeEngine && (
+                  <ModelEngineMenu
+                    modelEngine={node.modelEngine}
+                    modelName={node.modelName ?? ""}
+                    dropDirection="up"
+                    onModelChange={(engine, modelName) => data.onChangeEngine!(engine, modelName)}
+                  />
+                )}
+                {isModernNode && otherActions.length > 0 && (
+                  <div className="flex items-center justify-end gap-1.5 flex-wrap ml-auto">
+                    {otherActions.map(({ label, icon: Icon, run }) => (
+                      <button
+                        key={label}
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          run();
+                        }}
+                        className={cn(
+                          "nodrag h-6 inline-flex items-center gap-1 rounded-md border border-subtle bg-card px-2 text-[10px] font-mono text-text-muted transition hover:bg-surface hover:text-text-primary active:scale-95",
                       node.stage === "ideation" &&
                         "hover:border-amber-400/40 hover:text-amber-200",
                       node.stage === "story" &&
@@ -1846,7 +1880,9 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
                     <Icon className="size-3" />
                     <span>{label}</span>
                   </button>
-                ))}
+                    ))}
+                  </div>
+                )}
               </div>
             )}
           </div>

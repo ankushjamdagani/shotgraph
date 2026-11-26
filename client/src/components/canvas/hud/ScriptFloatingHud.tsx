@@ -1,29 +1,33 @@
-import { useSkillGeneration } from '../../../services/useSkillGeneration';
-import { GenerationFeedback } from '../../ui/generation-feedback';
-import { SCRIPT_TEXT_FORMAT, scriptVisualAction } from '../../../../../server/src/domain/scriptText';
-import { extractDialogueSpeakers } from '../../../../../server/src/domain/screenplay';
-import { useProjectEditor } from '../../../services/projectEditing';
-import { useHudDraft } from '../graph/HudDraftContext';
-import { apiFetch, apiJson, projectRevision } from '../../../services/api';
-import React, { useEffect, useRef, useState } from 'react';
-import { VersionNode, FilmProject } from '../../../types.js';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AudioLines,
-  X,
-  Loader2,
-  Headphones,
-  Sparkles,
+  Check,
   ChevronDown,
   ChevronUp,
-  FileText,
   Copy,
-  Check,
-  ArrowRight,
-  Compass,
+  FileText,
+  Loader2,
+  Plus,
+  Sparkles,
+  Trash2,
+  X,
 } from 'lucide-react';
-import { Input } from '../../ui/input';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select';
+import {
+  compileScriptDuration,
+  compileScriptNarration,
+  type DialogueChannel,
+  type ScreenplayScene,
+  type ScriptBeat,
+} from '../../../../../server/src/domain/screenplay';
+import { apiFetch, apiJson, projectRevision } from '../../../services/api';
+import { useProjectEditor } from '../../../services/projectEditing';
 import { toast } from '../../../services/toastService.js';
+import { useSkillGeneration } from '../../../services/useSkillGeneration';
+import type { FilmProject, NodeDirection, VersionNode } from '../../../types.js';
+import { GenerationFeedback } from '../../ui/generation-feedback';
+import { useHudDraft } from '../graph/HudDraftContext';
+import { LIGHTING_SUGGESTIONS, PACING_SUGGESTIONS, TONE_SUGGESTIONS } from './directionSuggestions';
+import { RefineBar } from './RefineBar';
 
 interface ScriptFloatingHudProps {
   node: VersionNode;
@@ -34,234 +38,317 @@ interface ScriptFloatingHudProps {
   onOpenVoice?: (voiceNodeId: string) => void;
 }
 
+type ScriptTab = 'script' | 'direction';
+
+const makeId = (prefix: string) => `${prefix}_${Math.random().toString(36).slice(2, 8)}`;
+
+function createEmptyBeat(kind: ScriptBeat['kind']): ScriptBeat {
+  const id = makeId('b');
+  switch (kind) {
+    case 'action':
+      return { id, kind: 'action', description: '', durationSec: 3 };
+    case 'dialogue':
+      return { id, kind: 'dialogue', speaker: 'CHARACTER', line: '', channel: 'on_screen', durationSec: 3 };
+    case 'silence':
+      return { id, kind: 'silence', beatNote: '', durationSec: 2 };
+    case 'cue':
+      return { id, kind: 'cue', cueType: 'sound', description: '', durationSec: 2 };
+  }
+}
+
+function createEmptyScene(index: number): ScreenplayScene {
+  return {
+    id: makeId('sc'),
+    slugline: `INT. SCENE ${index + 1} - DAY`,
+    objective: '',
+    beats: [createEmptyBeat('action')],
+  };
+}
+
+function normalizeScenes(scenes: ScreenplayScene[]): ScreenplayScene[] {
+  return scenes
+    .map((scene) => ({
+      id: scene.id || makeId('sc'),
+      slugline: scene.slugline.trim(),
+      objective: scene.objective.trim(),
+      ...(scene.emotionalShift?.trim() ? { emotionalShift: scene.emotionalShift.trim() } : {}),
+      beats: (scene.beats ?? [])
+        .map((beat): ScriptBeat | null => {
+          const durationSec = Number.isFinite(beat.durationSec) && beat.durationSec > 0 ? beat.durationSec : 1;
+          if (beat.kind === 'action') {
+            if (!beat.description.trim()) return null;
+            return { id: beat.id || makeId('b'), kind: 'action', description: beat.description.trim(), durationSec };
+          }
+          if (beat.kind === 'dialogue') {
+            if (!beat.line.trim()) return null;
+            return {
+              id: beat.id || makeId('b'),
+              kind: 'dialogue',
+              speaker: beat.speaker.trim() || 'SPEAKER',
+              line: beat.line.trim(),
+              ...(beat.delivery?.trim() ? { delivery: beat.delivery.trim() } : {}),
+              channel: beat.channel || 'on_screen',
+              durationSec,
+            };
+          }
+          if (beat.kind === 'silence') {
+            if (!beat.beatNote.trim()) return null;
+            return { id: beat.id || makeId('b'), kind: 'silence', beatNote: beat.beatNote.trim(), durationSec };
+          }
+          if (!beat.description.trim()) return null;
+          return {
+            id: beat.id || makeId('b'),
+            kind: 'cue',
+            cueType: beat.cueType,
+            description: beat.description.trim(),
+            durationSec,
+          };
+        })
+        .filter((b): b is ScriptBeat => b !== null),
+    }))
+    .filter((scene) => scene.slugline && scene.beats.length > 0);
+}
+
+function cleanDirection(dir: NodeDirection): NodeDirection {
+  return Object.fromEntries(
+    Object.entries(dir).filter(([, val]) =>
+      typeof val === 'string' ? Boolean(val.trim()) : Array.isArray(val) ? val.length > 0 : val !== undefined,
+    ),
+  );
+}
+
 export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
   node,
   project,
   onUpdateProject,
   onClose,
-  onAutoAddNextStage,
   onOpenVoice,
 }) => {
   const editor = useProjectEditor();
-  const [modelEngine, setModelEngine] = useState(node.modelEngine);
-  const [modelName, setModelName] = useState(node.modelName ?? '');
-  const previousModel = useRef({ engine: node.modelEngine, name: node.modelName ?? '' });
+  const [activeTab, setActiveTab] = useState<ScriptTab>('script');
 
-  useEffect(() => {
-    const previous = previousModel.current;
-    setModelEngine((current) => (current === previous.engine ? node.modelEngine : current));
-    setModelName((current) => (current === previous.name ? (node.modelName ?? '') : current));
-    previousModel.current = { engine: node.modelEngine, name: node.modelName ?? '' };
-  }, [node.modelEngine, node.modelName]);
+  const initialScenes = useMemo<ScreenplayScene[]>(
+    () => (Array.isArray(node.artifacts?.scenes) ? node.artifacts.scenes : []),
+    [node.artifacts?.scenes],
+  );
+  const initialDirection = useMemo<NodeDirection>(() => node.direction ?? {}, [node.direction]);
 
-  const [dialogueText, setDialogueText] = useState(node.prompt || '');
-  const [actionText, setActionText] = useState(node.artifacts?.textContent || '');
-  const [scriptMode, setScriptMode] = useState<'beat' | 'screenplay'>(
-    (node.artifacts?.metadata?.scriptMode as 'beat' | 'screenplay') ||
-      (project.projectIntent?.mode === 'narrative_film' ? 'screenplay' : 'beat'),
-  );
-  const [selectedSpeaker, setSelectedSpeaker] = useState(
-    node.boundAssetIds?.[0] || ''
-  );
-  const [isOpeningVoice, setIsOpeningVoice] = useState(false);
-  const [isSaved, setIsSaved] = useState(false);
+  const [scenes, setScenes] = useState<ScreenplayScene[]>(initialScenes);
+  const [direction, setDirection] = useState<NodeDirection>(initialDirection);
+  const [refinePrompt, setRefinePrompt] = useState('');
   const [copied, setCopied] = useState(false);
-
-  // Direction Overrides State
-  const [showDirection, setShowDirection] = useState(false);
-  const [direction, setDirection] = useState(node.direction ?? {});
-
-  const generation = useSkillGeneration(modelEngine, 'script');
-  const generating = generation.running;
-  const [generationError, setGenerationError] = useState('');
-
-  const generateScript = async () => {
-    // Check direct parent, or inspect incoming graph edges
-    const incomingEdge = Object.values(project.edges ?? {}).find((e) => e.targetNodeId === node.id);
-    const parentNode =
-      project.nodes[node.parentId ?? ''] ??
-      (incomingEdge ? project.nodes[incomingEdge.sourceNodeId] : undefined);
-    const context =
-      parentNode?.artifacts?.textContent ||
-      parentNode?.prompt ||
-      actionText ||
-      '';
-
-    if (!context.trim()) {
-      setGenerationError('Add story or scene context before generating.');
-      toast.warning('Please enter story context or connect a parent Story node.');
-      return;
-    }
-
-    if (editor && !await editor.save(async () => {})) return;
-    setGenerationError('');
-    if (scriptMode === 'screenplay') {
-      const ideaNode =
-        (parentNode?.parentId ? project.nodes[parentNode.parentId] : undefined) ??
-        Object.values(project.nodes).find((n) => n.stage === 'ideation');
-      const storyCharacters = [
-        ...(ideaNode?.artifacts?.protagonist?.nameOrRole
-          ? [{
-              name: ideaNode.artifacts.protagonist.nameOrRole,
-              description: [
-                ideaNode.artifacts.protagonist.want && `Want: ${ideaNode.artifacts.protagonist.want}`,
-                ideaNode.artifacts.protagonist.flaw && `Flaw: ${ideaNode.artifacts.protagonist.flaw}`,
-              ].filter(Boolean).join(' · ') || 'Protagonist',
-            }]
-          : []),
-        ...((parentNode?.artifacts?.characters ?? []).map((c) => ({
-          name: c.name,
-          description: c.role || 'Supporting character',
-        }))),
-        ...Object.values(project.nodes)
-          .filter((n) => n.stage === 'assets' && n.assetMetadata?.category === 'character')
-          .map((n) => ({ id: n.id, name: n.title, description: n.prompt })),
-      ];
-      const storySynopsis = [
-        parentNode?.artifacts?.textContent,
-        parentNode?.artifacts?.payoff ? `Intended ending payoff: ${parentNode.artifacts.payoff}` : '',
-      ].filter(Boolean).join('\n\n');
-      const result = await generation.run<{
-        result: {
-          title?: string;
-          compiledDialogueText: string;
-          compiledActionText: string;
-          speakers?: string[];
-          screenplay?: any;
-        };
-        project?: FilmProject;
-        cached?: boolean;
-      }>({
-        skillId: 'skill-screenplay-writer',
-        projectId: project.id,
-        targetNodeId: node.id,
-        modelEngine,
-        modelName: modelName.trim() || undefined,
-        input: {
-          premise: (parentNode?.prompt || context).slice(0, 4000),
-          ...(storySynopsis ? { synopsis: storySynopsis.slice(0, 8000) } : {}),
-          ...(storyCharacters.length ? { characters: storyCharacters } : {}),
-          title: project.name,
-          genre: project.projectIntent?.genre || '',
-          language: project.projectIntent?.language || 'en',
-          targetDurationSec: node.plannedDurationSec ?? project.targetDurationSec ?? 30,
-        },
+  const [justApplied, setJustApplied] = useState(false);
+  const [isOpeningVoice, setIsOpeningVoice] = useState(false);
+  const [collapsedScenes, setCollapsedScenes] = useState<Record<string, boolean>>(() => {
+    const initial: Record<string, boolean> = {};
+    if (initialScenes.length > 1) {
+      initialScenes.slice(1).forEach((s) => {
+        initial[s.id] = true;
       });
-      if (result?.result) {
-        if (result.project) onUpdateProject(result.project);
-        setDialogueText(result.result.compiledDialogueText);
-        setActionText(result.result.compiledActionText);
-        toast.success(result.cached ? 'Reused saved screenplay' : 'Screenplay drafted by AI engine');
+    }
+    return initial;
+  });
+
+  const previousNodeId = useRef(node.id);
+  useEffect(() => {
+    if (previousNodeId.current !== node.id) {
+      previousNodeId.current = node.id;
+      setActiveTab('script');
+      setRefinePrompt('');
+      const nextCollapsed: Record<string, boolean> = {};
+      if (initialScenes.length > 1) {
+        initialScenes.slice(1).forEach((s) => {
+          nextCollapsed[s.id] = true;
+        });
       }
-      return;
+      setCollapsedScenes(nextCollapsed);
+    }
+    setScenes(initialScenes);
+    setDirection(initialDirection);
+  }, [node.id, initialScenes, initialDirection]);
+
+  const effectiveEngine = node.modelEngine === 'external' ? 'antigravity-cli' : node.modelEngine;
+  const generation = useSkillGeneration(effectiveEngine, 'script');
+  const generating = generation.running;
+
+  const narrationPreview = useMemo(() => compileScriptNarration(scenes), [scenes]);
+
+  const isDirty = useMemo(() => {
+    return (
+      JSON.stringify(scenes) !== JSON.stringify(initialScenes) ||
+      JSON.stringify(cleanDirection(direction)) !== JSON.stringify(cleanDirection(initialDirection))
+    );
+  }, [scenes, initialScenes, direction, initialDirection]);
+
+  const handleSave = async (): Promise<boolean> => {
+    const cleanedScenes = normalizeScenes(scenes);
+    if (scenes.length > 0 && cleanedScenes.length === 0) {
+      toast.warning('Each scene needs a slugline and at least one non-empty beat.');
+      return false;
     }
 
-    const result = await generation.run<{ result: { fullSpokenScript: string; beats: Parameters<typeof scriptVisualAction>[0] }; project?: FilmProject; cached?: boolean }>({
-      skillId: 'skill-beat-scriptwriter', projectId: project.id, targetNodeId: node.id,
-      modelEngine, modelName: modelName.trim() || undefined,
-      input: { selectedHook: context.slice(0, 4000), topicOrProduct: project.name, targetDurationSec: node.plannedDurationSec ?? project.targetDurationSec ?? 30 },
-    });
-    if (result?.result) {
-      if (result.project) onUpdateProject(result.project);
-      setDialogueText(result.result.fullSpokenScript);
-      setActionText(scriptVisualAction(result.result.beats));
-      toast.success(result.cached ? 'Reused saved script draft' : 'Script drafted by AI engine');
-    }
-  };
-
-  // Earshot Foley & Acoustic Cues State
-  const [isGeneratingFoley, setIsGeneratingFoley] = useState(false);
-  const [isSynthesizingFoley, setIsSynthesizingFoley] = useState(false);
-  const [audioPlan, setAudioPlan] = useState<any>(node.artifacts?.metadata?.foleyPlan || null);
-  const [showFoleyDetails, setShowFoleyDetails] = useState(false);
-  const [castVoiceChoices, setCastVoiceChoices] = useState<Record<string, string>>({});
-  const [isCreatingCastVoices, setIsCreatingCastVoices] = useState(false);
-
-  const assets = Object.values(project.nodes).filter(n => n.stage === 'assets');
-  const castSpeakers = React.useMemo(
-    () => extractDialogueSpeakers(node.artifacts?.metadata?.screenplay, dialogueText),
-    [node.artifacts?.metadata?.screenplay, dialogueText],
-  );
-  const castVoiceNodes = React.useMemo(
-    () =>
-      Object.values(project.nodes).filter(
-        (n) => n.type === 'gen.voice' && n.metadata?.castRole?.scriptNodeId === node.id,
-      ),
-    [project.nodes, node.id],
-  );
-
-  const handleSaveBeat = async () => {
     try {
-      const cleanDirection = Object.fromEntries(
-        Object.entries(direction).filter(([, val]) =>
-          typeof val === 'string' ? Boolean(val.trim()) : Array.isArray(val) ? val.length > 0 : val !== undefined
-        )
-      );
       const res = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          prompt: dialogueText,
-          ...(modelEngine !== 'chatgpt' && { modelEngine }),
-          modelName,
-          boundAssetIds: selectedSpeaker ? [selectedSpeaker] : [],
-          direction: cleanDirection,
+          direction: cleanDirection(direction),
           artifacts: {
             ...node.artifacts,
-            textContent: actionText,
-            metadata: {
-              ...(node.artifacts?.metadata || {}),
-              scriptTextFormat: SCRIPT_TEXT_FORMAT,
-              scriptMode,
-              speakerCast: selectedSpeaker,
-              foleyPlan: audioPlan,
-            },
+            scenes: cleanedScenes,
           },
         }),
       });
       const data = await res.json();
       if (data.success && data.node) {
         onUpdateProject(data.project);
-        setIsSaved(true);
-        setTimeout(() => setIsSaved(false), 2000);
+        setScenes(cleanedScenes);
+        setJustApplied(true);
+        setTimeout(() => setJustApplied(false), 1800);
         return true;
       }
+      toast.error(data.error || 'Failed to save script');
     } catch (err: any) {
-      console.error('Failed to update script beat:', err);
-      toast.error('Failed to save script beat');
+      console.error('Failed to update script:', err);
+      toast.error('Failed to save script');
     }
     return false;
   };
 
-  const isDirty =
-    dialogueText !== (node.prompt || '') ||
-    actionText !== (node.artifacts?.textContent || '') ||
-    modelEngine !== node.modelEngine ||
-    modelName !== (node.modelName ?? '') ||
-    selectedSpeaker !== (node.boundAssetIds?.[0] || '') ||
-    JSON.stringify(direction) !== JSON.stringify(node.direction ?? {});
+  useHudDraft(isDirty, handleSave);
 
-  useHudDraft(isDirty, handleSaveBeat, {
-    signature: JSON.stringify({
-      dialogueText,
-      actionText,
-      modelEngine,
-      modelName,
-      selectedSpeaker,
-      direction,
-    }),
-  });
+  const handleCancel = () => {
+    setScenes(initialScenes);
+    setDirection(initialDirection);
+  };
 
-  const handleOpenVoice = async () => {
-    if (!dialogueText.trim()) {
-      toast.warning('Please enter dialogue text before opening Voice');
+  const resolveStoryParent = () => {
+    const incomingEdge = Object.values(project.edges ?? {}).find((e) => e.targetNodeId === node.id);
+    return (
+      project.nodes[node.parentId ?? ''] ??
+      (incomingEdge ? project.nodes[incomingEdge.sourceNodeId] : undefined)
+    );
+  };
+
+  const handleDraftFromStory = async () => {
+    const parentNode = resolveStoryParent();
+    const premise = parentNode?.prompt?.trim() || '';
+    const synopsis = parentNode?.artifacts?.textContent?.trim() || '';
+    const context = synopsis || premise;
+    if (!context) {
+      toast.warning('Connect a Story node with a premise or synopsis before drafting.');
       return;
     }
 
+    if (editor && !(await editor.save(async () => {}))) return;
+
+    const ideaNode =
+      (parentNode?.parentId ? project.nodes[parentNode.parentId] : undefined) ??
+      Object.values(project.nodes).find((n) => n.stage === 'ideation');
+    const storyCharacters = [
+      ...(ideaNode?.artifacts?.protagonist?.nameOrRole
+        ? [
+            {
+              name: ideaNode.artifacts.protagonist.nameOrRole,
+              description:
+                [
+                  ideaNode.artifacts.protagonist.want && `Want: ${ideaNode.artifacts.protagonist.want}`,
+                  ideaNode.artifacts.protagonist.flaw && `Flaw: ${ideaNode.artifacts.protagonist.flaw}`,
+                ]
+                  .filter(Boolean)
+                  .join(' · ') || 'Protagonist',
+            },
+          ]
+        : []),
+      ...(parentNode?.artifacts?.characters ?? []).map((c) => ({
+        name: c.name,
+        description: c.role || 'Supporting character',
+      })),
+      ...Object.values(project.nodes)
+        .filter((n) => n.stage === 'assets' && n.assetMetadata?.category === 'character')
+        .map((n) => ({ id: n.id, name: n.title, description: n.prompt })),
+    ];
+    const fullSynopsis = [
+      synopsis,
+      parentNode?.artifacts?.payoff ? `Intended ending payoff: ${parentNode.artifacts.payoff}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+
+    const targetSec = project.targetDurationSec || 45;
+    const result = await generation.run<{
+      result: { scenes: ScreenplayScene[] };
+      project?: FilmProject;
+      cached?: boolean;
+    }>({
+      skillId: 'skill-screenplay-writer',
+      projectId: project.id,
+      targetNodeId: node.id,
+      modelEngine: effectiveEngine,
+      modelName: node.modelName?.trim() || undefined,
+      input: {
+        premise: (premise || context).slice(0, 4000),
+        ...(fullSynopsis ? { synopsis: fullSynopsis.slice(0, 8000) } : {}),
+        ...(storyCharacters.length ? { characters: storyCharacters } : {}),
+        title: project.name,
+        mode: project.projectIntent?.mode ?? 'narrative_film',
+        genre: project.projectIntent?.genre || '',
+        language: project.projectIntent?.language || 'en',
+        targetDurationSec: targetSec,
+      },
+    });
+    if (result?.result?.scenes) {
+      if (result.project) onUpdateProject(result.project);
+      setScenes(result.result.scenes);
+      toast.success(result.cached ? 'Reused saved screenplay' : 'Screenplay drafted');
+    }
+  };
+
+  const handleRefineScript = async () => {
+    const instruction = refinePrompt.trim();
+    if (!instruction) return;
+    if (isDirty) {
+      const saved = await handleSave();
+      if (!saved) return;
+    }
+
+    const parentNode = resolveStoryParent();
+    const storyContext = [parentNode?.prompt, parentNode?.artifacts?.textContent].filter(Boolean).join('\n\n');
+    const targetSec = project.targetDurationSec;
+
+    const result = await generation.run<{
+      result: { scenes: ScreenplayScene[] };
+      project?: FilmProject;
+    }>({
+      skillId: 'skill-script-refine',
+      projectId: project.id,
+      targetNodeId: node.id,
+      modelEngine: effectiveEngine,
+      modelName: node.modelName?.trim() || undefined,
+      input: {
+        instruction,
+        scenes,
+        ...(targetSec ? { targetDurationSec: targetSec } : {}),
+        ...(storyContext ? { storyContext: storyContext.slice(0, 4000) } : {}),
+        language: project.projectIntent?.language || 'en',
+      },
+    });
+    if (result?.result?.scenes) {
+      if (result.project) onUpdateProject(result.project);
+      setScenes(result.result.scenes);
+      setRefinePrompt('');
+      toast.success('Screenplay refined');
+    }
+  };
+
+  const handleOpenNarration = async () => {
+    if (!narrationPreview.trim()) {
+      toast.warning('Add screenplay scenes before creating Narration.');
+      return;
+    }
     setIsOpeningVoice(true);
     try {
-      const saved = await (editor ? editor.save(async () => { await handleSaveBeat(); }) : handleSaveBeat());
-      if (!saved) return;
+      if (isDirty && !(await handleSave())) return;
       const revision = projectRevision(project.id) || project.revision || 0;
       const data = await apiJson<{ node: VersionNode; project: FilmProject }>(
         `/api/projects/${project.id}/voice-nodes`,
@@ -277,510 +364,607 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
       onUpdateProject(data.project);
       onOpenVoice?.(data.node.id);
     } catch (err: any) {
-      console.error('Voice open error:', err);
-      toast.error(err.message || 'Could not open Voice controller');
+      toast.error(err.message || 'Could not open Narration Voice controller');
     } finally {
       setIsOpeningVoice(false);
     }
   };
 
-  const handleGenerateFoley = async () => {
-    const sceneDesc = actionText.trim() || dialogueText.trim() || 'Cinematic character in evocative space';
-    setIsGeneratingFoley(true);
-    try {
-      const res = await apiFetch('/api/skills/earshot/audio-cues', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          sceneDescription: sceneDesc,
-          dialogueText: dialogueText.trim(),
-          durationSec: 5,
-        }),
-      });
-      const data = await res.json();
-      if (data.success && data.audioPlan) {
-        setAudioPlan(data.audioPlan);
-        setShowFoleyDetails(true);
-        toast.success(`Earshot generated ${data.audioPlan.foleyCues?.length || 0} foley cues & ambience bed`);
-
-        // Synchronize with node artifacts
-        const updatedArtifacts = {
-          ...node.artifacts,
-          metadata: {
-            ...(node.artifacts?.metadata || {}),
-            foleyPlan: data.audioPlan,
-          },
-        };
-        apiFetch(`/api/projects/${project.id}/nodes/${node.id}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ artifacts: updatedArtifacts }),
-        })
-          .then((r) => r.json())
-          .then((d) => {
-            if (d.success && d.node) {
-              onUpdateProject({
-                ...project,
-                nodes: {
-                  ...project.nodes,
-                  [node.id]: d.node,
-                },
-              });
-            }
-          })
-          .catch(() => {});
-      } else {
-        toast.error('Could not generate Earshot foley cues');
-      }
-    } catch (err: any) {
-      console.error('Earshot error:', err);
-      toast.error('Earshot foley generation failed');
-    } finally {
-      setIsGeneratingFoley(false);
-    }
-  };
-
-  const handleSynthesizeFoley = async () => {
-    const sceneDesc = actionText.trim() || dialogueText.trim() || 'Cinematic character in evocative space';
-    setIsSynthesizingFoley(true);
-    try {
-      const saved = await (editor ? editor.save(async () => { await handleSaveBeat(); }) : handleSaveBeat());
-      if (!saved) return;
-      const revision = projectRevision(project.id) || project.revision || 0;
-      const data = await apiJson<{ node: VersionNode; audioPlan: any; project: FilmProject }>(
-        `/api/projects/${project.id}/skills/earshot/synthesize`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            revision,
-            scriptNodeId: node.id,
-            sceneDescription: sceneDesc,
-            dialogueText: dialogueText.trim(),
-            durationSec: node.plannedDurationSec ?? 5,
-            genre: project.projectIntent?.genre,
-          }),
-        },
-      );
-      setAudioPlan(data.audioPlan);
-      setShowFoleyDetails(true);
-      onUpdateProject(data.project);
-      toast.success(`Created procedural Foley audio node: ${data.node.title}`);
-    } catch (err: any) {
-      toast.error(err.message || 'Procedural Foley synthesis failed');
-    } finally {
-      setIsSynthesizingFoley(false);
-    }
-  };
-
-  const handleCreateCastVoices = async () => {
-    if (castSpeakers.length === 0) return;
-    setIsCreatingCastVoices(true);
-    try {
-      const saved = await (editor ? editor.save(async () => { await handleSaveBeat(); }) : handleSaveBeat());
-      if (!saved) return;
-      const revision = projectRevision(project.id) || project.revision || 0;
-      const defaultVoiceCycle = ['Kore', 'Puck', 'Charon', 'Fenrir', 'Aoede'];
-      const data = await apiJson<{ nodes: VersionNode[]; project: FilmProject }>(
-        `/api/projects/${project.id}/voice-nodes/cast-lines`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            revision,
-            scriptNodeId: node.id,
-            speakers: castSpeakers.map((sp, idx) => ({
-              characterName: sp.characterName,
-              text: sp.compiledText,
-              settings: {
-                voiceId: castVoiceChoices[sp.characterName] ?? defaultVoiceCycle[idx % defaultVoiceCycle.length],
-                ...(sp.deliveryHint ? { directionText: sp.deliveryHint } : {}),
-              },
-            })),
-          }),
-        },
-      );
-      onUpdateProject(data.project);
-      toast.success(`Synced ${data.nodes.length} character Voice controller(s)`);
-    } catch (err: any) {
-      toast.error(err.message || 'Could not create cast Voice controllers');
-    } finally {
-      setIsCreatingCastVoices(false);
-    }
-  };
-
-  const handleCopyScript = () => {
-    const text = `DIALOGUE: "${dialogueText}"\nACTION: ${actionText}\nSPEAKER: ${selectedSpeaker || 'Narrator'}`;
-    navigator.clipboard.writeText(text);
+  const handleCopy = () => {
+    if (!narrationPreview.trim()) return;
+    navigator.clipboard.writeText(narrationPreview);
     setCopied(true);
-    toast.success('Script beat copied');
-    setTimeout(() => setCopied(false), 2000);
+    toast.success('Script read-through copied');
+    setTimeout(() => setCopied(false), 1800);
+  };
+
+  // Scene & beat mutators
+  const updateScene = (sceneIdx: number, patch: Partial<ScreenplayScene>) => {
+    setScenes((prev) => prev.map((s, idx) => (idx === sceneIdx ? { ...s, ...patch } : s)));
+  };
+
+  const removeScene = (sceneIdx: number) => {
+    setScenes((prev) => prev.filter((_, idx) => idx !== sceneIdx));
+  };
+
+  const updateBeat = (sceneIdx: number, beatIdx: number, updater: (b: ScriptBeat) => ScriptBeat) => {
+    setScenes((prev) =>
+      prev.map((s, sIdx) =>
+        sIdx === sceneIdx
+          ? { ...s, beats: s.beats.map((b, bIdx) => (bIdx === beatIdx ? updater(b) : b)) }
+          : s,
+      ),
+    );
+  };
+
+  const changeBeatKind = (sceneIdx: number, beatIdx: number, nextKind: ScriptBeat['kind']) => {
+    updateBeat(sceneIdx, beatIdx, (prev) => {
+      if (prev.kind === nextKind) return prev;
+      const fresh = createEmptyBeat(nextKind);
+      return { ...fresh, id: prev.id, durationSec: prev.durationSec } as ScriptBeat;
+    });
+  };
+
+  const addBeat = (sceneIdx: number, kind: ScriptBeat['kind']) => {
+    setScenes((prev) =>
+      prev.map((s, sIdx) =>
+        sIdx === sceneIdx ? { ...s, beats: [...s.beats, createEmptyBeat(kind)] } : s,
+      ),
+    );
+  };
+
+  const moveBeat = (sceneIdx: number, beatIdx: number, dir: -1 | 1) => {
+    setScenes((prev) =>
+      prev.map((s, sIdx) => {
+        if (sIdx !== sceneIdx) return s;
+        const target = beatIdx + dir;
+        if (target < 0 || target >= s.beats.length) return s;
+        const next = [...s.beats];
+        [next[beatIdx], next[target]] = [next[target], next[beatIdx]];
+        return { ...s, beats: next };
+      }),
+    );
+  };
+
+  const removeBeat = (sceneIdx: number, beatIdx: number) => {
+    setScenes((prev) =>
+      prev.map((s, sIdx) =>
+        sIdx === sceneIdx ? { ...s, beats: s.beats.filter((_, bIdx) => bIdx !== beatIdx) } : s,
+      ),
+    );
   };
 
   return (
-    <div className="w-92 rounded-2xl bg-zinc-950/95 backdrop-blur-xl border border-emerald-400/40 shadow-2xl p-4 text-text-primary space-y-3 z-30 select-none animate-in fade-in zoom-in-95 duration-150 ring-1 ring-emerald-400/20">
-      {/* HUD Header */}
-      <div className="sticky top-0 z-20 -mx-4 -mt-4 flex items-center justify-between rounded-t-2xl border-b border-white/10 bg-zinc-950/95 px-4 pt-3.5 pb-2.5 backdrop-blur-xl">
-        <div className="flex items-center gap-2">
-          <div className="flex size-6 items-center justify-center rounded-md bg-emerald-400/15 border border-emerald-400/30 text-emerald-400">
-            <FileText className="size-3.5" />
-          </div>
-          <div>
-            <div className="flex items-center gap-1.5">
-              <span className="text-xs font-bold font-sans text-emerald-300">Screenplay & Voiceover HUD</span>
-              <span className="text-[9px] px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-mono font-bold">
-                STAGE 3
-              </span>
+    <div className="w-[400px] max-h-[82vh] flex flex-col overflow-hidden rounded-2xl bg-surface border border-subtle shadow-2xl text-text-primary select-none z-30 animate-in fade-in zoom-in-95 duration-150">
+      {/* Sticky HUD Header & Tabs */}
+      <div className="shrink-0 bg-surface border-b border-subtle">
+        <div className="flex items-center justify-between px-4 pt-3.5 pb-2.5 border-b border-subtle">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="flex size-6 shrink-0 items-center justify-center rounded-md bg-card border border-subtle text-text-primary">
+              <FileText className="size-3.5" />
             </div>
-            <p className="text-[9.5px] text-zinc-400 font-mono">Dialogue lines & vocal stem synthesis</p>
+            <span className="text-xs font-semibold text-text-primary truncate">Script</span>
           </div>
-        </div>
-        <button
-          onClick={onClose}
-          className="p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/10 transition"
-          title="Close HUD"
-        >
-          <X className="w-3.5 h-3.5" />
-        </button>
-      </div>
-
-      <GenerationFeedback {...generation} onStop={generation.stop} />
-      {/* Model Engine Selector & AI Scriptwriter */}
-      <div className="rounded-xl border border-white/10 bg-zinc-900/60 p-2.5 space-y-2">
-        <div className="flex items-center justify-between">
-          <span className="text-[9px] font-mono uppercase text-zinc-400 font-bold">Script Language Engine</span>
-          <button
-            type="button"
-            disabled={generating}
-            onClick={() => void generateScript()}
-            className="flex items-center gap-1 text-[9px] font-mono text-emerald-400 hover:text-emerald-300 transition disabled:opacity-50"
-          >
-            {generating ? <Loader2 className="size-2.5 animate-spin" /> : <Sparkles className="size-2.5" />}
-            <span>{generating ? 'Drafting…' : generation.error ? 'Retry script' : 'Draft with AI'}</span>
-          </button>
-        </div>
-        <div className="grid grid-cols-2 gap-1.5">
-          <Select
-            value={modelEngine}
-            onValueChange={(value) => {
-              setModelEngine(value as VersionNode['modelEngine']);
-              setModelName('');
-            }}
-          >
-            <SelectTrigger aria-label="Script language engine" className="h-7 text-[10px] bg-zinc-900 border-white/10 text-zinc-200">
-              <SelectValue placeholder="Choose engine" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="antigravity-cli">Antigravity CLI</SelectItem>
-              <SelectItem value="codex-cli">Codex CLI</SelectItem>
-              <SelectItem value="claude-cli">Claude</SelectItem>
-              <SelectItem value="ollama">Ollama</SelectItem>
-              <SelectItem value="external">Manual / None</SelectItem>
-            </SelectContent>
-          </Select>
-
-          <Input
-            aria-label="Script model identifier"
-            placeholder="Model ID (optional)"
-            value={modelName}
-            onChange={(event) => setModelName(event.target.value)}
-            className="h-7 text-[10px] bg-zinc-900 border-white/10 text-zinc-200"
-          />
-        </div>
-        {generationError && <p role="alert" className="text-[9px] text-red-400 font-mono">{generationError}</p>}
-      </div>
-
-      {/* Spoken Dialogue Line */}
-      <div>
-        <div className="flex items-center justify-between text-[10px] uppercase font-mono text-zinc-400 mb-1">
-          <span className="text-emerald-300 font-bold">Spoken Dialogue / Voiceover Line</span>
-          <span>{dialogueText.length} chars</span>
-        </div>
-        <textarea
-          rows={2}
-          disabled={generating}
-          value={dialogueText}
-          onChange={(e) => setDialogueText(e.target.value)}
-          placeholder="e.g. 'Style isn't what is added. It's what cannot be stripped away.'"
-          className="w-full p-2.5 rounded-xl bg-zinc-900/80 border border-white/10 text-xs text-emerald-200 placeholder:text-zinc-500 focus:outline-none focus:border-emerald-400 focus:ring-1 focus:ring-emerald-400/30 font-sans italic resize-none leading-relaxed transition"
-        />
-      </div>
-
-      {/* Scene Visual Action */}
-      <div>
-        <div className="flex items-center justify-between text-[10px] uppercase font-mono text-zinc-400 mb-1">
-          <span className="text-emerald-300 font-bold">Scene Visual Action</span>
-        </div>
-        <textarea
-          rows={2}
-          disabled={generating}
-          value={actionText}
-          onChange={(e) => setActionText(e.target.value)}
-          placeholder="e.g. Anya walks across concrete atrium in morning light..."
-          className="w-full p-2 rounded-xl bg-zinc-900/80 border border-white/10 text-xs text-zinc-200 placeholder:text-zinc-500 focus:outline-none focus:border-emerald-400 focus:ring-1 focus:ring-emerald-400/30 font-mono resize-none leading-relaxed transition"
-        />
-      </div>
-
-      {/* Speaker Casting */}
-      <div>
-        <label className="block text-[9px] uppercase font-mono text-zinc-400 mb-1 font-bold">Speaker Cast</label>
-        <select
-          value={selectedSpeaker}
-          onChange={(e) => setSelectedSpeaker(e.target.value)}
-          className="w-full p-1.5 rounded-lg bg-zinc-900 border border-white/10 text-xs text-zinc-200 font-mono focus:outline-none focus:border-emerald-400 cursor-pointer truncate"
-        >
-          <option value="">(Auto Narrator)</option>
-          {assets.length > 0 ? (
-            assets.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.title}
-              </option>
-            ))
-          ) : null}
-        </select>
-      </div>
-
-      {castSpeakers.length > 0 && (
-        <div className="p-2.5 rounded-xl bg-zinc-900/60 border border-white/10 space-y-2" aria-label="Cast dialogue mapping">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[10px] font-bold font-mono text-zinc-200 uppercase tracking-wide">
-              Cast Voices ({castSpeakers.length})
-            </span>
+          <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
-              onClick={() => void handleCreateCastVoices()}
-              disabled={isCreatingCastVoices}
-              className="px-2 py-0.5 rounded-md bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 text-[10px] font-mono font-bold transition disabled:opacity-50"
+              onClick={handleCopy}
+              disabled={!narrationPreview.trim()}
+              className="p-1 rounded-md text-text-muted hover:text-text-primary hover:bg-card transition disabled:opacity-40"
+              title="Copy script read-through"
             >
-              {isCreatingCastVoices ? 'Syncing…' : 'Create Cast Voices'}
+              {copied ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1 rounded-md text-text-muted hover:text-text-primary hover:bg-card transition"
+              title="Close HUD"
+            >
+              <X className="w-3.5 h-3.5" />
             </button>
           </div>
-          <div className="space-y-1.5 max-h-28 overflow-y-auto pr-0.5">
-            {castSpeakers.map((sp, idx) => {
-              const existingVoice = castVoiceNodes.find(
-                (vn) =>
-                  String(vn.metadata?.castRole?.characterName ?? '').toLowerCase() ===
-                  sp.characterName.toLowerCase(),
-              );
-              const defaultVoice = ['Kore', 'Puck', 'Charon', 'Fenrir', 'Aoede'][idx % 5];
-              return (
-                <div key={sp.characterName} className="flex items-center justify-between gap-2 text-[10px] font-mono">
-                  <span className="text-zinc-200 truncate">
-                    {sp.characterName} <span className="text-zinc-500">({sp.lineCount}L)</span>
-                  </span>
-                  <div className="flex items-center gap-1 shrink-0">
-                    <select
-                      aria-label={`Voice for ${sp.characterName}`}
-                      value={castVoiceChoices[sp.characterName] ?? existingVoice?.voiceController?.settings.voiceId ?? defaultVoice}
-                      onChange={(e) =>
-                        setCastVoiceChoices((prev) => ({ ...prev, [sp.characterName]: e.target.value }))
-                      }
-                      className="rounded bg-zinc-950 border border-white/10 px-1.5 py-0.5 text-[9.5px] text-zinc-200"
-                    >
-                      {['Kore', 'Puck', 'Charon', 'Fenrir', 'Aoede'].map((v) => (
-                        <option key={v} value={v}>
-                          {v}
-                        </option>
-                      ))}
-                    </select>
-                    {existingVoice && onOpenVoice && (
-                      <button
-                        type="button"
-                        onClick={() => onOpenVoice(existingVoice.id)}
-                        className="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-emerald-300 text-[9px]"
-                      >
-                        Open
-                      </button>
-                    )}
-                  </div>
+        </div>
+
+        {/* Clean Underline Tabs */}
+        <div className="grid grid-cols-2">
+          {(['script', 'direction'] as const).map((tab) => (
+            <button
+              key={tab}
+              type="button"
+              onClick={() => setActiveTab(tab)}
+              className={`py-2 text-xs font-medium border-b-2 -mb-px transition ${
+                activeTab === tab
+                  ? 'border-text-primary text-text-primary'
+                  : 'border-transparent text-text-muted hover:text-text-primary'
+              }`}
+            >
+              {tab === 'script' ? 'Script' : 'Direction'}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Scrollable Body */}
+      <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3">
+        {scenes.length > 0 && <GenerationFeedback {...generation} onStop={generation.stop} />}
+
+        {activeTab === 'script' ? (
+          <>
+            {/* Scenes & Beats */}
+            {scenes.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-subtle bg-canvas/40 px-4 py-6 text-center space-y-2.5">
+                <div className="mx-auto flex size-8 items-center justify-center rounded-lg bg-card border border-subtle text-text-muted">
+                  {generating ? (
+                    <Loader2 className="size-4 animate-spin text-text-primary" />
+                  ) : (
+                    <FileText className="size-4" />
+                  )}
                 </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
+                {generating ? (
+                  <>
+                    <div role="status" className="space-y-0.5">
+                      <p className="text-xs font-medium text-text-primary">Drafting screenplay…</p>
+                      <p className="text-[11px] font-mono text-text-muted">
+                        {generation.elapsedSec}s elapsed
+                        {generation.timeoutMs ? ` · ${Math.round(generation.timeoutMs / 1000)}s budget` : ''}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={generation.stop}
+                      className="h-7 px-3 rounded-lg bg-card hover:bg-surface border border-subtle text-[11px] font-mono text-text-muted hover:text-text-primary inline-flex items-center transition"
+                    >
+                      Stop waiting
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <div className="space-y-0.5">
+                      <p className="text-xs font-medium text-text-primary">No screenplay scenes yet</p>
+                      <p className="text-[11px] text-text-muted">
+                        Generate a screenplay draft from your Story node.
+                      </p>
+                      {generation.error && (
+                        <p role="alert" className="text-[11px] text-red-400 pt-1">
+                          {generation.error}
+                        </p>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleDraftFromStory()}
+                      className="h-7 px-3 rounded-lg bg-card hover:bg-surface border border-subtle text-[11px] font-mono text-text-primary inline-flex items-center gap-1.5 transition"
+                    >
+                      <Sparkles className="size-3" />
+                      <span>{generation.error ? 'Retry Draft from Story' : 'Draft from Story'}</span>
+                    </button>
+                  </>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {scenes.map((scene, sceneIdx) => {
+                  const sceneSec = compileScriptDuration([scene]);
+                  const isCollapsed = Boolean(collapsedScenes[scene.id]);
+                  return (
+                    <div key={scene.id} className="rounded-xl border border-subtle bg-canvas/50 p-2.5 space-y-2">
+                      {/* Scene Header */}
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setCollapsedScenes((prev) => ({ ...prev, [scene.id]: !prev[scene.id] }))
+                          }
+                          className="p-0.5 rounded text-text-muted hover:text-text-primary transition shrink-0"
+                          title={isCollapsed ? 'Expand scene' : 'Collapse scene'}
+                        >
+                          {isCollapsed ? <ChevronDown className="size-3.5" /> : <ChevronUp className="size-3.5" />}
+                        </button>
+                        <span className="text-[10px] font-mono font-semibold text-emerald-400 shrink-0">
+                          S{sceneIdx + 1}
+                        </span>
+                        <input
+                          type="text"
+                          value={scene.slugline}
+                          onChange={(e) => updateScene(sceneIdx, { slugline: e.target.value })}
+                          placeholder="INT. LOCATION - NIGHT"
+                          className="flex-1 min-w-0 h-7 rounded-md bg-surface border border-subtle px-2 text-xs font-mono font-medium text-text-primary focus:outline-none focus:border-emerald-400"
+                        />
+                        <span className="text-[10px] font-mono text-text-muted shrink-0">
+                          {isCollapsed ? `${scene.beats.length}b · ` : ''}
+                          {sceneSec}s
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => removeScene(sceneIdx)}
+                          className="p-1 rounded text-text-muted hover:text-red-400 transition"
+                          title="Remove scene"
+                        >
+                          <Trash2 className="size-3" />
+                        </button>
+                      </div>
 
-      {/* Earshot Foley Sound Design */}
-      <div className="p-2.5 rounded-xl bg-zinc-900/60 border border-white/10 space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-1.5">
-          <div className="flex items-center gap-1.5">
-            <Headphones className="w-3.5 h-3.5 text-emerald-400" />
-            <span className="text-[10px] font-bold font-mono text-zinc-200 uppercase tracking-wide">
-              Earshot Foley Engine
-            </span>
-            <span className="text-[8px] px-1 py-0.2 rounded bg-zinc-800 text-emerald-400 font-mono border border-white/5">
-              {audioPlan?.sourceStatus === 'synthesized_procedural' ? 'wav stem' : 'cue sheet'}
-            </span>
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <select
-              aria-label="Script format mode"
-              value={scriptMode}
-              onChange={(e) => setScriptMode(e.target.value as 'beat' | 'screenplay')}
-              className="rounded bg-zinc-900 border border-white/10 px-1.5 py-0.5 text-[9.5px] font-mono text-zinc-200"
-            >
-              <option value="beat">Timed Beats</option>
-              <option value="screenplay">Screenplay</option>
-            </select>
-            <button
-              type="button"
-              onClick={handleGenerateFoley}
-              disabled={isGeneratingFoley}
-              className="px-2 py-0.5 rounded-md bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 text-[10px] font-mono font-bold flex items-center gap-1 transition disabled:opacity-50"
-            >
-              {isGeneratingFoley ? (
-                <Loader2 className="w-3 h-3 animate-spin" />
-              ) : (
-                <Sparkles className="w-3 h-3" />
-              )}
-              <span>{isGeneratingFoley ? 'Analyzing...' : 'Generate Cues'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleSynthesizeFoley()}
-              disabled={isSynthesizingFoley}
-              className="px-2 py-0.5 rounded-md bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 text-[10px] font-mono font-bold flex items-center gap-1 transition disabled:opacity-50"
-              title="Render procedural room-tone & Foley WAV stem as a Sound node"
-            >
-              {isSynthesizingFoley && <Loader2 className="w-3 h-3 animate-spin" />}
-              <span>{isSynthesizingFoley ? 'Rendering…' : 'Synthesize Foley (.wav)'}</span>
-            </button>
-          </div>
-        </div>
+                      {!isCollapsed && (
+                        <>
+                          <div className="grid grid-cols-1 gap-1.5">
+                            <input
+                              type="text"
+                              value={scene.objective}
+                              onChange={(e) => updateScene(sceneIdx, { objective: e.target.value })}
+                              placeholder="Dramatic objective (what changes in this scene)..."
+                              className="w-full h-7 rounded-md bg-surface border border-subtle px-2 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-emerald-400"
+                            />
+                            <input
+                              type="text"
+                              value={scene.emotionalShift ?? ''}
+                              onChange={(e) => updateScene(sceneIdx, { emotionalShift: e.target.value })}
+                              placeholder="Emotional shift (optional, e.g. guarded -> resolved)"
+                              className="w-full h-7 rounded-md bg-surface border border-subtle px-2 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-emerald-400"
+                            />
+                          </div>
 
-        {audioPlan ? (
-          <div className="space-y-1.5 text-[9px] font-mono">
-            <div className="p-1.5 rounded-lg bg-zinc-900/90 border border-white/5 text-zinc-300">
-              <span className="text-emerald-400 font-bold">Bed:</span> {audioPlan.ambienceBed}
-            </div>
-            {audioPlan.disclaimer && (
-              <div className="text-[8.5px] text-amber-300/90 leading-snug">
-                {audioPlan.disclaimer}
+                      {/* Beats */}
+                      <div className="space-y-1.5 pt-1">
+                        {scene.beats.map((beat, beatIdx) => (
+                          <div
+                            key={beat.id}
+                            className="rounded-lg border border-subtle bg-surface p-2 space-y-1.5"
+                          >
+                            <div className="flex items-center justify-between gap-1.5">
+                              <div className="flex items-center gap-1.5">
+                                <select
+                                  value={beat.kind}
+                                  onChange={(e) =>
+                                    changeBeatKind(sceneIdx, beatIdx, e.target.value as ScriptBeat['kind'])
+                                  }
+                                  className="h-6 rounded bg-canvas border border-subtle px-1.5 text-xs font-medium text-text-primary focus:outline-none focus:border-emerald-400"
+                                >
+                                  <option value="action">Action</option>
+                                  <option value="dialogue">Dialogue</option>
+                                  <option value="silence">Silence</option>
+                                  <option value="cue">Cue</option>
+                                </select>
+                                <div className="flex items-center gap-1">
+                                  <input
+                                    type="number"
+                                    min={0.5}
+                                    step={0.5}
+                                    value={beat.durationSec}
+                                    onChange={(e) => {
+                                      const val = Number(e.target.value);
+                                      updateBeat(sceneIdx, beatIdx, (b) => ({
+                                        ...b,
+                                        durationSec: Number.isFinite(val) && val > 0 ? val : 1,
+                                      }));
+                                    }}
+                                    className="w-12 h-6 rounded bg-canvas border border-subtle px-1.5 text-xs font-mono text-text-primary focus:outline-none focus:border-emerald-400"
+                                  />
+                                  <span className="text-[10px] font-mono text-text-muted">s</span>
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-0.5">
+                                <button
+                                  type="button"
+                                  disabled={beatIdx === 0}
+                                  onClick={() => moveBeat(sceneIdx, beatIdx, -1)}
+                                  className="p-0.5 rounded text-text-muted hover:text-text-primary disabled:opacity-30"
+                                  title="Move up"
+                                >
+                                  <ChevronUp className="size-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={beatIdx === scene.beats.length - 1}
+                                  onClick={() => moveBeat(sceneIdx, beatIdx, 1)}
+                                  className="p-0.5 rounded text-text-muted hover:text-text-primary disabled:opacity-30"
+                                  title="Move down"
+                                >
+                                  <ChevronDown className="size-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={scene.beats.length <= 1}
+                                  onClick={() => removeBeat(sceneIdx, beatIdx)}
+                                  className="p-0.5 rounded text-text-muted hover:text-red-400 disabled:opacity-30"
+                                  title="Delete beat"
+                                >
+                                  <Trash2 className="size-3" />
+                                </button>
+                              </div>
+                            </div>
+
+                            {beat.kind === 'action' && (
+                              <textarea
+                                rows={2}
+                                value={beat.description}
+                                onChange={(e) =>
+                                  updateBeat(sceneIdx, beatIdx, (b) =>
+                                    b.kind === 'action' ? { ...b, description: e.target.value } : b,
+                                  )
+                                }
+                                placeholder="Visual blocking and physical behavior..."
+                                className="w-full rounded-md bg-canvas border border-subtle p-1.5 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-emerald-400 resize-none"
+                              />
+                            )}
+
+                            {beat.kind === 'dialogue' && (
+                              <div className="space-y-1.5">
+                                <div className="grid grid-cols-12 gap-1.5">
+                                  <input
+                                    type="text"
+                                    value={beat.speaker}
+                                    onChange={(e) =>
+                                      updateBeat(sceneIdx, beatIdx, (b) =>
+                                        b.kind === 'dialogue' ? { ...b, speaker: e.target.value } : b,
+                                      )
+                                    }
+                                    placeholder="SPEAKER"
+                                    className="col-span-5 h-7 rounded-md bg-canvas border border-subtle px-2 text-xs font-medium text-text-primary focus:outline-none focus:border-emerald-400"
+                                  />
+                                  <select
+                                    value={beat.channel ?? 'on_screen'}
+                                    onChange={(e) =>
+                                      updateBeat(sceneIdx, beatIdx, (b) =>
+                                        b.kind === 'dialogue'
+                                          ? { ...b, channel: e.target.value as DialogueChannel }
+                                          : b,
+                                      )
+                                    }
+                                    className="col-span-4 h-7 rounded-md bg-canvas border border-subtle px-1.5 text-xs text-text-primary focus:outline-none focus:border-emerald-400"
+                                  >
+                                    <option value="on_screen">On-screen</option>
+                                    <option value="off_screen">Off-screen</option>
+                                    <option value="voice_over">Voice-over</option>
+                                  </select>
+                                  <input
+                                    type="text"
+                                    value={beat.delivery ?? ''}
+                                    onChange={(e) =>
+                                      updateBeat(sceneIdx, beatIdx, (b) =>
+                                        b.kind === 'dialogue' ? { ...b, delivery: e.target.value } : b,
+                                      )
+                                    }
+                                    placeholder="Tone"
+                                    className="col-span-3 h-7 rounded-md bg-canvas border border-subtle px-2 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-emerald-400"
+                                  />
+                                </div>
+                                <textarea
+                                  rows={2}
+                                  value={beat.line}
+                                  onChange={(e) =>
+                                    updateBeat(sceneIdx, beatIdx, (b) =>
+                                      b.kind === 'dialogue' ? { ...b, line: e.target.value } : b,
+                                    )
+                                  }
+                                  placeholder="Spoken dialogue line..."
+                                  className="w-full rounded-md bg-canvas border border-subtle p-1.5 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-emerald-400 resize-none"
+                                />
+                              </div>
+                            )}
+
+                            {beat.kind === 'silence' && (
+                              <input
+                                type="text"
+                                value={beat.beatNote}
+                                onChange={(e) =>
+                                  updateBeat(sceneIdx, beatIdx, (b) =>
+                                    b.kind === 'silence' ? { ...b, beatNote: e.target.value } : b,
+                                  )
+                                }
+                                placeholder="What happens in the quiet pause..."
+                                className="w-full h-7 rounded-md bg-canvas border border-subtle px-2 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-emerald-400"
+                              />
+                            )}
+
+                            {beat.kind === 'cue' && (
+                              <div className="grid grid-cols-12 gap-1.5">
+                                <select
+                                  value={beat.cueType}
+                                  onChange={(e) =>
+                                    updateBeat(sceneIdx, beatIdx, (b) =>
+                                      b.kind === 'cue'
+                                        ? { ...b, cueType: e.target.value as 'sound' | 'music' | 'title' | 'vfx' }
+                                        : b,
+                                    )
+                                  }
+                                  className="col-span-4 h-7 rounded-md bg-canvas border border-subtle px-1.5 text-xs text-text-primary focus:outline-none focus:border-emerald-400"
+                                >
+                                  <option value="sound">Sound</option>
+                                  <option value="music">Music</option>
+                                  <option value="title">Title</option>
+                                  <option value="vfx">VFX</option>
+                                </select>
+                                <input
+                                  type="text"
+                                  value={beat.description}
+                                  onChange={(e) =>
+                                    updateBeat(sceneIdx, beatIdx, (b) =>
+                                      b.kind === 'cue' ? { ...b, description: e.target.value } : b,
+                                    )
+                                  }
+                                  placeholder="Cue description..."
+                                  className="col-span-8 h-7 rounded-md bg-canvas border border-subtle px-2 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-emerald-400"
+                                />
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* Add Beat Buttons */}
+                      <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                        {(['action', 'dialogue', 'silence', 'cue'] as const).map((kind) => (
+                          <button
+                            key={kind}
+                            type="button"
+                            onClick={() => addBeat(sceneIdx, kind)}
+                            className="px-2 py-0.5 rounded-md bg-surface hover:bg-canvas border border-subtle text-[11px] text-text-muted hover:text-text-primary inline-flex items-center gap-1 transition"
+                          >
+                            <Plus className="size-2.5" />
+                            <span className="capitalize">{kind}</span>
+                          </button>
+                        ))}
+                      </div>
+                        </>
+                      )}
+                    </div>
+                  );
+                })}
+
+                <button
+                  type="button"
+                  onClick={() => setScenes((prev) => [...prev, createEmptyScene(prev.length)])}
+                  className="w-full py-1.5 rounded-lg border border-dashed border-subtle hover:border-emerald-400/50 text-xs text-text-muted hover:text-text-primary inline-flex items-center justify-center gap-1 transition"
+                >
+                  <Plus className="size-3.5" />
+                  <span>Add Scene</span>
+                </button>
               </div>
             )}
-
-            <button
-              type="button"
-              onClick={() => setShowFoleyDetails(!showFoleyDetails)}
-              className="w-full flex items-center justify-between text-zinc-400 hover:text-zinc-200 pt-0.5"
-            >
-              <span>{audioPlan.foleyCues?.length || 0} Foley Hitpoints</span>
-              {showFoleyDetails ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-            </button>
-
-            {showFoleyDetails && audioPlan.foleyCues && (
-              <div className="max-h-24 overflow-y-auto space-y-1 pr-1">
-                {audioPlan.foleyCues.map((c: any, i: number) => (
-                  <div key={i} className="p-1 rounded bg-zinc-900/60 border border-white/5 flex items-center justify-between">
-                    <span className="text-emerald-400 font-bold">{c.timecode}</span>
-                    <span className="text-zinc-200 truncate mx-1">{c.soundType}</span>
-                    <span className="text-[8px] text-zinc-400 shrink-0">{c.intensity}</span>
-                  </div>
+          </>
+        ) : (
+          /* Direction Tab */
+          <div className="space-y-3">
+            <div>
+              <label className="block text-[11px] font-medium text-text-muted mb-1">Scene Rhythm Override</label>
+              <input
+                type="text"
+                value={direction.pacing ?? ''}
+                onChange={(e) => setDirection({ ...direction, pacing: e.target.value })}
+                placeholder="e.g. Measured, lingering on pauses"
+                className="w-full h-8 rounded-lg bg-canvas border border-subtle px-2.5 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-emerald-400"
+              />
+              <div className="flex flex-wrap gap-1 mt-1.5">
+                {PACING_SUGGESTIONS.map((item) => (
+                  <button
+                    key={item}
+                    type="button"
+                    onClick={() => setDirection({ ...direction, pacing: item })}
+                    className="px-2 py-0.5 rounded-full bg-canvas hover:bg-surface border border-subtle text-[10px] text-text-muted hover:text-text-primary transition"
+                  >
+                    {item}
+                  </button>
                 ))}
               </div>
-            )}
-          </div>
-        ) : (
-          <div className="text-[9px] font-mono text-zinc-500 italic">
-            Procedural acoustic scene analysis & cut-synced foley cues ready to generate.
-          </div>
-        )}
-      </div>
-
-      {/* Integrated Direction Overrides (Mood / Look / Notes) */}
-      <div className="rounded-xl border border-white/5 bg-zinc-900/40 p-2 space-y-2">
-        <button
-          type="button"
-          onClick={() => setShowDirection(!showDirection)}
-          className="w-full flex items-center justify-between text-[9.5px] font-mono text-zinc-400 hover:text-zinc-200"
-        >
-          <span className="flex items-center gap-1.5">
-            <Compass className="size-3 text-emerald-400" />
-            <span className="uppercase font-bold">Direction Overrides (Mood & Look)</span>
-          </span>
-          {showDirection ? <ChevronUp className="size-3" /> : <ChevronDown className="size-3" />}
-        </button>
-
-        {showDirection && (
-          <div className="space-y-1.5 pt-1 text-[10px] font-mono">
+            </div>
             <div>
-              <label className="text-zinc-400 block mb-0.5">Atmospheric Mood</label>
+              <label className="block text-[11px] font-medium text-text-muted mb-1">Atmospheric Mood</label>
               <input
                 type="text"
                 value={direction.mood ?? ''}
-                placeholder="e.g. Electric dusk, tension high..."
                 onChange={(e) => setDirection({ ...direction, mood: e.target.value })}
-                className="w-full rounded bg-zinc-900 border border-white/10 px-2 py-1 text-zinc-200 focus:border-emerald-400 focus:outline-none"
+                placeholder="e.g. Electric dusk, quiet tension"
+                className="w-full h-8 rounded-lg bg-canvas border border-subtle px-2.5 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-emerald-400"
               />
+              <div className="flex flex-wrap gap-1 mt-1.5">
+                {TONE_SUGGESTIONS.map((item) => (
+                  <button
+                    key={item}
+                    type="button"
+                    onClick={() => setDirection({ ...direction, mood: item })}
+                    className="px-2 py-0.5 rounded-full bg-canvas hover:bg-surface border border-subtle text-[10px] text-text-muted hover:text-text-primary transition"
+                  >
+                    {item}
+                  </button>
+                ))}
+              </div>
             </div>
             <div>
-              <label className="text-zinc-400 block mb-0.5">Visual Look & Grade</label>
+              <label className="block text-[11px] font-medium text-text-muted mb-1">Visual Look & Grade</label>
               <input
                 type="text"
                 value={direction.look ?? ''}
-                placeholder="e.g. 35mm anamorphic, tungsten glow..."
                 onChange={(e) => setDirection({ ...direction, look: e.target.value })}
-                className="w-full rounded bg-zinc-900 border border-white/10 px-2 py-1 text-zinc-200 focus:border-emerald-400 focus:outline-none"
+                placeholder="e.g. 35mm anamorphic, tungsten glow"
+                className="w-full h-8 rounded-lg bg-canvas border border-subtle px-2.5 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-emerald-400"
               />
+              <div className="flex flex-wrap gap-1 mt-1.5">
+                {LIGHTING_SUGGESTIONS.map((item) => (
+                  <button
+                    key={item}
+                    type="button"
+                    onClick={() => setDirection({ ...direction, look: item })}
+                    className="px-2 py-0.5 rounded-full bg-canvas hover:bg-surface border border-subtle text-[10px] text-text-muted hover:text-text-primary transition"
+                  >
+                    {item}
+                  </button>
+                ))}
+              </div>
             </div>
             <div>
-              <label className="text-zinc-400 block mb-0.5">Director Notes</label>
-              <input
-                type="text"
+              <label className="block text-[11px] font-medium text-text-muted mb-1">Director Notes</label>
+              <textarea
+                rows={3}
                 value={direction.notes ?? ''}
-                placeholder="e.g. Emphasize silence before the line..."
                 onChange={(e) => setDirection({ ...direction, notes: e.target.value })}
-                className="w-full rounded bg-zinc-900 border border-white/10 px-2 py-1 text-zinc-200 focus:border-emerald-400 focus:outline-none"
+                placeholder="e.g. Let silence carry the turn before the final line..."
+                className="w-full rounded-lg bg-canvas border border-subtle p-2.5 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-emerald-400 resize-none"
               />
             </div>
           </div>
         )}
       </div>
 
-      {/* Action Triggers Footer */}
-      <div className="pt-2 border-t border-white/10 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={handleCopyScript}
-            className="px-2 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-zinc-300 hover:text-white text-[10px] font-mono font-medium flex items-center gap-1 border border-white/10 transition active:scale-95"
-            title="Copy Dialogue line"
-          >
-            {copied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3 text-emerald-400" />}
-            <span>{copied ? 'Copied' : 'Copy'}</span>
-          </button>
-
-          {onAutoAddNextStage && (
-            <button
-              type="button"
-              onClick={() => onAutoAddNextStage(node.id, 'scene')}
-              className="px-2 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 text-[10px] font-mono font-medium flex items-center gap-1 border border-emerald-500/30 transition active:scale-95"
-              title="Add Scene from Script"
-            >
-              <span>+ Scene</span>
-              <ArrowRight className="size-2.5" />
-            </button>
-          )}
+      {/* Refine Bar (Script tab when scenes exist) */}
+      {activeTab === 'script' && scenes.length > 0 && (
+        <div className="shrink-0 px-4 py-2 border-t border-subtle bg-surface">
+          <RefineBar
+            mode="refine"
+            prompt={refinePrompt}
+            onPromptChange={setRefinePrompt}
+            placeholder="Steer script (e.g. tighten dialogue, add pause)..."
+            onSubmit={() => void handleRefineScript()}
+            running={generating}
+            disabled={!refinePrompt.trim()}
+            submitLabel="Refine"
+            runningLabel="Refining…"
+          />
         </div>
+      )}
 
-        <div className="flex items-center gap-2">
-          <span className="text-[10px] font-mono text-zinc-400">
-            {isSaved ? '✓ Saved' : 'Auto-saves'}
-          </span>
-
+      {/* Sticky Footer */}
+      <div className="shrink-0 flex items-center justify-between gap-2 bg-surface px-4 py-2.5 border-t border-subtle">
+        {scenes.length > 0 ? (
           <button
             type="button"
-            onClick={() => void handleOpenVoice()}
-            disabled={isOpeningVoice || !dialogueText.trim()}
-            className="px-2.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-black font-bold text-[10px] flex items-center gap-1.5 shadow-md transition font-mono active:scale-95"
+            onClick={() => void handleOpenNarration()}
+            disabled={isOpeningVoice || !narrationPreview.trim()}
+            className="h-7 px-2.5 rounded-lg bg-card hover:bg-surface border border-subtle text-[11px] font-mono text-text-primary inline-flex items-center gap-1.5 transition disabled:opacity-40"
+            title="Open writer table-read Narration voice"
           >
-            {isOpeningVoice ? (
-              <Loader2 className="w-3 h-3 animate-spin" />
-            ) : (
-              <AudioLines className="w-3 h-3" />
-            )}
-            <span>{isOpeningVoice ? 'Opening…' : 'Generate voice'}</span>
+            {isOpeningVoice ? <Loader2 className="size-3 animate-spin" /> : <AudioLines className="size-3 text-emerald-400" />}
+            <span>Narration</span>
           </button>
+        ) : (
+          <span />
+        )}
+
+        <div className="flex items-center gap-1.5">
+          {isDirty ? (
+            <>
+              <button
+                type="button"
+                onClick={handleCancel}
+                className="h-7 px-2.5 rounded-lg bg-card hover:bg-surface border border-subtle text-[11px] font-mono text-text-muted hover:text-text-primary transition"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleSave()}
+                className="h-7 px-2.5 rounded-lg bg-text-primary hover:opacity-90 text-surface text-[11px] font-mono font-medium inline-flex items-center gap-1 transition"
+              >
+                <Check className="size-3" />
+                <span>Apply</span>
+              </button>
+            </>
+          ) : (
+            <span className="text-[11px] font-mono text-text-muted">
+              {justApplied ? '✓ Applied' : 'Up to date'}
+            </span>
+          )}
         </div>
       </div>
     </div>
