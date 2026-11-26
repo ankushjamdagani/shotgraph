@@ -3,7 +3,7 @@ import { apiFetch } from '../../../services/api';
 import React, { useRef, useState } from 'react';
 import { useProjectEditor } from '../../../services/projectEditing';
 import { VersionNode, FilmProject } from '../../../types.js';
-import { Lightbulb, Copy, Check, X, Sparkles, Loader2, ArrowRight } from 'lucide-react';
+import { Lightbulb, Copy, Check, X, Sparkles, Loader2, ChevronLeft, ChevronRight } from 'lucide-react';
 import { toast } from '../../../services/toastService.js';
 import {
   EMPTY_IDEA_FIELDS,
@@ -11,9 +11,9 @@ import {
   IdeaFieldsEditor,
   IdeaQuestion,
   IdeaQuestionsCard,
+  IdeaRefineField,
   IdeaStructuredFields,
 } from '../../idea/IdeaSharpenFlow';
-import { Button } from '../../ui';
 import { cn } from '../../ui/cn';
 
 interface IdeaFloatingHudProps {
@@ -45,32 +45,36 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
   project,
   onUpdateProject,
   onClose,
-  onAutoAddNextStage,
 }) => {
   const [promptText, setPromptText] = useState(node.prompt || '');
   const [ideaFields, setIdeaFields] = useState<IdeaStructuredFields>(() => readIdeaFields(node));
+  const hasDetails = Boolean(ideaFields.logLine || ideaFields.dramaticQuestion);
   const [activeTab, setActiveTab] = useState<'pitch' | 'details'>(() =>
-    node.artifacts?.logLine || node.artifacts?.dramaticQuestion ? 'details' : 'pitch',
+    hasDetails ? 'details' : 'pitch',
   );
   const [questions, setQuestions] = useState<IdeaQuestion[]>([]);
+  const [questionIndex, setQuestionIndex] = useState(0);
   const [isLoadingQuestions, setIsLoadingQuestions] = useState(false);
   const [isLoadingNextQuestion, setIsLoadingNextQuestion] = useState(false);
   const [isSynthesizing, setIsSynthesizing] = useState(false);
+  const [isRefining, setIsRefining] = useState(false);
+  const [ideaDirection, setIdeaDirection] = useState('');
   const [sharpenError, setSharpenError] = useState('');
   const [copied, setCopied] = useState(false);
   const [isSaved, setIsSaved] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
 
   const editor = useProjectEditor();
   const draft = { promptText, ideaFields };
   const currentDraft = useRef(draft);
   currentDraft.current = draft;
 
-  const initialFields = useRef(readIdeaFields(node));
   const isDirty =
     promptText !== (node.prompt || '') ||
-    JSON.stringify(ideaFields) !== JSON.stringify(initialFields.current);
+    JSON.stringify(ideaFields) !== JSON.stringify(readIdeaFields(node));
 
   const handleSaveIdea = async () => {
+    setIsSaving(true);
     try {
       const res = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}`, {
         method: 'PATCH',
@@ -91,7 +95,6 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
       });
       const data = await res.json();
       if (data.success && data.node) {
-        initialFields.current = currentDraft.current.ideaFields;
         onUpdateProject(data.project);
         setIsSaved(true);
         setTimeout(() => setIsSaved(false), 2000);
@@ -100,13 +103,18 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
     } catch (err) {
       console.error('Failed to update idea:', err);
       toast.error('Failed to save idea changes');
+    } finally {
+      setIsSaving(false);
     }
     return false;
   };
 
-  useHudDraft(isDirty, handleSaveIdea, {
-    signature: JSON.stringify({ promptText, ideaFields }),
-  });
+  const handleCancelIdea = () => {
+    setPromptText(node.prompt || '');
+    setIdeaFields(readIdeaFields(node));
+  };
+
+  useHudDraft(isDirty, handleSaveIdea);
 
   const handleStartSharpen = async () => {
     if (!promptText.trim()) {
@@ -147,6 +155,7 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
       }
       if (res.ok && data.result?.question) {
         setQuestions([data.result.question]);
+        setQuestionIndex(0);
         setActiveTab('pitch');
       } else {
         throw new Error(data.error || 'Could not generate questions for this idea.');
@@ -232,9 +241,9 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
           ...data.result.idea,
         };
         setIdeaFields(nextFields);
-        initialFields.current = nextFields;
         if (data.project) onUpdateProject(data.project);
         setQuestions([]);
+        setQuestionIndex(0);
         setActiveTab('details');
         toast.success('Idea sharpened');
       } else {
@@ -244,6 +253,63 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
       setSharpenError(err?.message || 'Could not synthesize idea.');
     } finally {
       setIsSynthesizing(false);
+    }
+  };
+
+  const handleRefineIdea = async (targetField: 'all' | IdeaRefineField, directionPrompt?: string): Promise<boolean> => {
+    const rawPitch = promptText.trim() || ideaFields.logLine.trim();
+    if (!rawPitch) {
+      toast.error('Enter a pitch or logline before refining.');
+      return false;
+    }
+    setSharpenError('');
+    setIsRefining(true);
+    try {
+      if (!(await (editor ? editor.save(async () => {}) : handleSaveIdea()))) {
+        setSharpenError('Save your Idea changes before refining.');
+        return false;
+      }
+      const trimmedDirection = directionPrompt?.trim();
+      const res = await apiFetch('/api/skills/execute', {
+        errorToast: false,
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          skillId: 'skill-idea-sharpen',
+          projectId: project.id,
+          targetNodeId: node.id,
+          modelEngine: node.modelEngine,
+          modelName: node.modelName?.trim() || undefined,
+          input: {
+            mode: 'refine',
+            rawIdea: rawPitch,
+            genre: project.projectIntent?.genre,
+            targetDurationSec: project.targetDurationSec,
+            existingIdea: ideaFields,
+            targetField,
+            ...(trimmedDirection ? { direction: trimmedDirection } : {}),
+          },
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.result?.idea) {
+        const nextFields: IdeaStructuredFields = {
+          ...EMPTY_IDEA_FIELDS,
+          ...data.result.idea,
+        };
+        setIdeaFields(nextFields);
+        if (data.project) onUpdateProject(data.project);
+        if (targetField === 'all') setIdeaDirection('');
+        toast.success(targetField === 'all' ? 'Refined Idea' : `Refined ${targetField}`);
+        return true;
+      } else {
+        throw new Error(data.error || 'Could not refine idea.');
+      }
+    } catch (err: any) {
+      setSharpenError(err?.message || 'Could not refine idea.');
+      return false;
+    } finally {
+      setIsRefining(false);
     }
   };
 
@@ -265,155 +331,253 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
   };
 
   return (
-    <div className="w-[400px] max-h-[82vh] overflow-y-auto rounded-2xl bg-surface/95 backdrop-blur-xl border border-subtle shadow-2xl p-4 text-text-primary space-y-3.5 z-30 select-none animate-in fade-in zoom-in-95 duration-150">
-      {/* HUD Header */}
-      <div className="sticky top-0 z-20 -mx-4 -mt-4 flex items-center justify-between rounded-t-2xl border-b border-subtle bg-surface/95 px-4 pt-3.5 pb-2.5 backdrop-blur-xl">
-        <div className="flex items-center gap-2">
-          <div className="flex size-6 items-center justify-center rounded-md bg-card border border-subtle text-text-primary">
-            <Lightbulb className="size-3.5" />
-          </div>
-          <div>
-            <div className="flex items-center gap-1.5">
-              <span className="text-xs font-semibold text-text-primary">Idea</span>
-              <span className="text-[9px] px-1.5 py-0.5 rounded bg-card text-text-muted border border-subtle font-mono">
-                STAGE 1 · {project.targetDurationSec}s
-              </span>
+    <div className="w-[400px] max-h-[82vh] flex flex-col overflow-hidden rounded-2xl bg-surface border border-subtle shadow-2xl text-text-primary z-30 select-none animate-in fade-in zoom-in-95 duration-150">
+      {/* Sticky HUD Header & Tabs */}
+      <div className="shrink-0 bg-surface border-b border-subtle">
+        <div className="flex items-center justify-between px-4 pt-3.5 pb-2.5 border-b border-subtle">
+          <div className="flex items-center gap-2">
+            <div className="flex size-6 items-center justify-center rounded-md bg-card border border-subtle text-text-primary">
+              <Lightbulb className="size-3.5" />
             </div>
+            <span className="text-xs font-semibold text-text-primary">Idea</span>
+          </div>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={handleCopy}
+              className="p-1 rounded-md text-text-muted hover:text-text-primary hover:bg-card transition"
+              title={copied ? 'Copied' : 'Copy Idea'}
+            >
+              {copied ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+            </button>
+            <button
+              onClick={onClose}
+              className="p-1 rounded-md text-text-muted hover:text-text-primary hover:bg-card transition"
+              title="Close HUD"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
           </div>
         </div>
-        <button
-          onClick={onClose}
-          className="p-1 rounded-md text-text-muted hover:text-text-primary hover:bg-card transition"
-          title="Close HUD"
-        >
-          <X className="w-3.5 h-3.5" />
-        </button>
+
+        {/* Clean Underline Tabs */}
+        <div className="grid grid-cols-2">
+          {(['pitch', 'details'] as const).map((tab) => (
+            <button
+              key={tab}
+              type="button"
+              onClick={() => setActiveTab(tab)}
+              className={cn(
+                'py-2 text-xs font-medium border-b-2 -mb-px transition',
+                activeTab === tab
+                  ? 'border-text-primary text-text-primary'
+                  : 'border-transparent text-text-muted hover:text-text-primary',
+              )}
+            >
+              {tab === 'pitch'
+                ? questions.length > 0
+                  ? `Pitch & Q&A (${questions.length})`
+                  : 'Pitch & Q&A'
+                : 'Idea Details'}
+            </button>
+          ))}
+        </div>
       </div>
 
-      {/* Mode Tabs */}
-      <div className="grid grid-cols-2 gap-1 rounded-lg border border-subtle bg-card/60 p-1">
-        {(['pitch', 'details'] as const).map((tab) => (
-          <button
-            key={tab}
-            type="button"
-            onClick={() => setActiveTab(tab)}
-            className={cn(
-              'rounded-md py-1 text-xs font-medium transition',
-              activeTab === tab
-                ? 'bg-surface text-text-primary shadow-sm border border-subtle'
-                : 'text-text-muted hover:text-text-primary',
-            )}
-          >
-            {tab === 'pitch' ? 'Pitch & Q&A' : 'Idea Details'}
-          </button>
-        ))}
-      </div>
-
-      {activeTab === 'pitch' ? (
-        questions.length > 0 ? (
-          <IdeaQuestionsCard
-            rawIdea={promptText}
-            questions={questions}
-            isLoadingNext={isLoadingNextQuestion}
-            isSynthesizing={isSynthesizing}
-            error={sharpenError}
-            onRequestNextQuestion={handleRequestNextQuestion}
-            onTruncateAfter={(idx) => setQuestions((prev) => prev.slice(0, idx + 1))}
-            onComplete={handleCompleteQuestions}
-            onCancel={() => setQuestions([])}
-          />
-        ) : (
-          <div className="space-y-3">
-            <div>
-              <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-text-muted mb-1">
-                <span>Raw Pitch</span>
-                <span>{promptText.length} chars</span>
+      {/* Scrollable Body */}
+      <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3.5">
+        {sharpenError && activeTab === 'details' && (
+          <p role="alert" className="text-xs text-red-400">
+            {sharpenError}
+          </p>
+        )}
+        {activeTab === 'pitch' ? (
+          questions.length > 0 ? (
+            <IdeaQuestionsCard
+              rawIdea={promptText}
+              questions={questions}
+              isLoadingNext={isLoadingNextQuestion}
+              isSynthesizing={isSynthesizing}
+              error={sharpenError}
+              onRequestNextQuestion={handleRequestNextQuestion}
+              onTruncateAfter={(idx) => setQuestions((prev) => prev.slice(0, idx + 1))}
+              onComplete={handleCompleteQuestions}
+              onCancel={() => {
+                setQuestions([]);
+                setQuestionIndex(0);
+              }}
+              currentIndex={questionIndex}
+              onIndexChange={setQuestionIndex}
+              compact
+            />
+          ) : (
+            <div className="space-y-3">
+              <div>
+                <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-text-muted mb-1">
+                  <span>Raw Pitch</span>
+                  <span>{promptText.length} chars</span>
+                </div>
+                <textarea
+                  value={promptText}
+                  onChange={(e) => setPromptText(e.target.value)}
+                  rows={5}
+                  placeholder="Describe your raw film idea, character, or 'what if'..."
+                  className="w-full p-2.5 rounded-xl bg-card border border-subtle text-xs text-text-primary leading-relaxed focus:border-text-primary focus:outline-none resize-none transition"
+                />
+                <p className="mt-1.5 text-[11px] text-text-muted leading-relaxed">
+                  Original seed pitch. Use guided Q&amp;A below to populate or rebuild Idea Details.
+                </p>
               </div>
-              <textarea
-                value={promptText}
-                onChange={(e) => setPromptText(e.target.value)}
-                rows={4}
-                placeholder="Describe your raw film idea, character, or 'what if'..."
-                className="w-full p-2.5 rounded-xl bg-card border border-subtle text-xs text-text-primary leading-relaxed focus:border-text-primary focus:outline-none resize-none transition"
-              />
+
+              {sharpenError && (
+                <p role="alert" className="text-xs text-red-400">
+                  {sharpenError}
+                </p>
+              )}
             </div>
+          )
+        ) : (
+          <IdeaFieldsEditor
+            value={ideaFields}
+            onChange={setIdeaFields}
+            onRefineField={(field, dir) => handleRefineIdea(field, dir)}
+            isRefining={isRefining}
+            compact
+          />
+        )}
+      </div>
 
-            {sharpenError && (
-              <p role="alert" className="text-xs text-red-400">
-                {sharpenError}
-              </p>
-            )}
-
-            <div className="flex items-center justify-between gap-2">
-              <Button
-                type="button"
-                variant="primary"
-                size="sm"
-                disabled={isLoadingQuestions || !promptText.trim()}
-                onClick={handleStartSharpen}
-              >
-                {isLoadingQuestions ? (
-                  <>
-                    <Loader2 className="size-3.5 mr-1.5 animate-spin" />
-                    Analyzing…
-                  </>
-                ) : (
-                  <>
-                    <Sparkles className="size-3.5 mr-1.5" />
-                    Sharpen Idea
-                  </>
-                )}
-              </Button>
+      {/* Sticky Footer Bar */}
+      <div className="shrink-0 px-4 py-3 border-t border-subtle bg-surface space-y-2">
+        {activeTab === 'pitch' && questions.length > 0 && (
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              disabled={isLoadingNextQuestion || isSynthesizing}
+              onClick={() => {
+                setQuestions([]);
+                setQuestionIndex(0);
+              }}
+              className="text-[11px] text-text-muted hover:text-text-primary transition disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <div className="flex items-center gap-1">
               <button
                 type="button"
-                onClick={() => setActiveTab('details')}
-                className="text-xs text-text-muted hover:text-text-primary transition"
+                disabled={isLoadingNextQuestion || isSynthesizing || questionIndex <= 0}
+                onClick={() => setQuestionIndex((prev) => Math.max(0, prev - 1))}
+                className="p-1.5 rounded-lg bg-card hover:bg-surface border border-subtle text-text-primary transition disabled:opacity-40"
+                title="Previous question"
               >
-                Fill details manually
+                <ChevronLeft className="size-3.5" />
+              </button>
+              <span className="px-1.5 text-[11px] font-mono tabular-nums text-text-muted">
+                {String(Math.min(questionIndex, questions.length - 1) + 1).padStart(2, '0')} /{' '}
+                {String(Math.max(questions.length, 4)).padStart(2, '0')}
+              </span>
+              <button
+                type="button"
+                disabled={
+                  isLoadingNextQuestion ||
+                  isSynthesizing ||
+                  questionIndex >= questions.length - 1
+                }
+                onClick={() =>
+                  setQuestionIndex((prev) => Math.min(questions.length - 1, prev + 1))
+                }
+                className="p-1.5 rounded-lg bg-card hover:bg-surface border border-subtle text-text-primary transition disabled:opacity-40"
+                title="Next question"
+              >
+                <ChevronRight className="size-3.5" />
               </button>
             </div>
           </div>
-        )
-      ) : (
-        <IdeaFieldsEditor
-          value={ideaFields}
-          onChange={setIdeaFields}
-          onResharpen={() => {
-            setActiveTab('pitch');
-            void handleStartSharpen();
-          }}
-          compact
-        />
-      )}
-
-      {/* Footer Actions */}
-      <div className="pt-2 border-t border-subtle flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={handleCopy}
-            className="px-2.5 py-1.5 rounded-lg bg-card hover:bg-surface text-text-muted hover:text-text-primary text-[11px] font-mono flex items-center gap-1.5 border border-subtle transition"
-          >
-            {copied ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3" />}
-            <span>{copied ? 'Copied' : 'Copy'}</span>
-          </button>
-
-          {onAutoAddNextStage && (
+        )}
+        {activeTab === 'pitch' && questions.length === 0 && (
+          <div className="flex items-center justify-between gap-2">
             <button
               type="button"
-              onClick={() => onAutoAddNextStage(node.id, 'story')}
-              className="px-2.5 py-1.5 rounded-lg bg-card hover:bg-surface text-text-primary text-[11px] font-mono flex items-center gap-1 border border-subtle transition"
-              title="Add Story Node from Idea"
+              onClick={() => setActiveTab('details')}
+              className="text-[11px] text-text-muted hover:text-text-primary transition"
             >
-              <span>+ Story</span>
-              <ArrowRight className="size-3" />
+              Fill details manually
             </button>
+            <button
+              type="button"
+              onClick={handleStartSharpen}
+              disabled={isLoadingQuestions || !promptText.trim()}
+              className="shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-card hover:bg-surface border border-subtle text-[11px] font-mono text-text-primary transition disabled:opacity-50"
+            >
+              {isLoadingQuestions ? (
+                <Loader2 className="size-3 animate-spin" />
+              ) : (
+                <Sparkles className="size-3" />
+              )}
+              <span>
+                {isLoadingQuestions ? 'Analyzing…' : hasDetails ? 'Refine' : 'Sharpen Idea'}
+              </span>
+            </button>
+          </div>
+        )}
+        {activeTab === 'details' && (
+          <div className="flex items-center gap-1.5">
+            <input
+              type="text"
+              disabled={isRefining}
+              value={ideaDirection}
+              onChange={(e) => setIdeaDirection(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !isRefining) {
+                  e.preventDefault();
+                  void handleRefineIdea('all', ideaDirection);
+                }
+              }}
+              placeholder="Steer idea (e.g. 'Raise the stakes')..."
+              className="flex-1 px-2.5 py-1.5 rounded-lg bg-card border border-subtle text-xs text-text-primary placeholder:text-text-muted focus:border-text-primary focus:outline-none transition"
+            />
+            <button
+              type="button"
+              onClick={() => void handleRefineIdea('all', ideaDirection)}
+              disabled={isRefining}
+              className="shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-card hover:bg-surface border border-subtle text-[11px] font-mono text-text-primary transition disabled:opacity-50"
+            >
+              {isRefining ? (
+                <Loader2 className="size-3 animate-spin" />
+              ) : (
+                <Sparkles className="size-3" />
+              )}
+              <span>{isRefining ? 'Refining…' : 'Refine'}</span>
+            </button>
+          </div>
+        )}
+
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] font-mono text-text-muted">
+            {isDirty ? 'Unsaved changes' : isSaved ? '✓ Applied' : 'Up to date'}
+          </span>
+          {isDirty && (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={isSaving}
+                onClick={handleCancelIdea}
+                className="shrink-0 px-2.5 py-1 rounded-lg bg-card hover:bg-surface border border-subtle text-[11px] font-mono text-text-muted hover:text-text-primary transition disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isSaving}
+                onClick={() => void handleSaveIdea()}
+                className="shrink-0 flex items-center gap-1 px-2.5 py-1 rounded-lg bg-card hover:bg-surface border border-subtle text-[11px] font-mono text-text-primary transition disabled:opacity-50"
+              >
+                {isSaving ? <Loader2 className="size-3 animate-spin" /> : <Check className="size-3" />}
+                <span>{isSaving ? 'Applying…' : 'Apply'}</span>
+              </button>
+            </div>
           )}
         </div>
-
-        <span className="text-[11px] font-mono text-text-muted">
-          {isSaved ? '✓ Saved' : 'Auto-saves'}
-        </span>
       </div>
     </div>
   );

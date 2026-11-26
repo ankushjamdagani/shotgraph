@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Check, ChevronLeft, ChevronRight, Loader2, PenLine, RotateCcw, Sparkles } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Check, ChevronLeft, ChevronRight, Loader2, PenLine, RotateCcw, Sparkles, X } from 'lucide-react';
 import type { IdeaProtagonist, IdeaScale } from '../../types';
 import { cn } from '../ui/cn';
 import { Button, IconButton, Input, Label, Textarea } from '../ui';
@@ -68,6 +68,9 @@ interface IdeaQuestionsCardProps {
   hideApplyButton?: boolean;
   onComplete: (answers: IdeaAnswer[]) => void;
   onCancel?: () => void;
+  compact?: boolean;
+  currentIndex?: number;
+  onIndexChange?: (index: number) => void;
 }
 
 export function collectIdeaAnswers(
@@ -103,9 +106,19 @@ export const IdeaQuestionsCard: React.FC<IdeaQuestionsCardProps> = ({
   hideApplyButton = false,
   onComplete,
   onCancel,
+  compact = false,
+  currentIndex,
+  onIndexChange,
 }) => {
-  const [index, setIndex] = useState(0);
+  const [internalIndex, setInternalIndex] = useState(0);
+  const index = currentIndex ?? internalIndex;
+  const setIndex = (next: number | ((prev: number) => number)) => {
+    const val = typeof next === 'function' ? next(index) : next;
+    if (onIndexChange) onIndexChange(val);
+    else setInternalIndex(val);
+  };
   const [writing, setWriting] = useState(false);
+  const [optionIdx, setOptionIdx] = useState(0);
   const [selectedByIdx, setSelectedByIdx] = useState<Record<number, string>>(
     () => initialSelected ?? {},
   );
@@ -114,6 +127,10 @@ export const IdeaQuestionsCard: React.FC<IdeaQuestionsCardProps> = ({
   );
 
   const safeIndex = Math.min(index, Math.max(0, questions.length - 1));
+  useEffect(() => {
+    setOptionIdx(0);
+    setWriting(false);
+  }, [safeIndex]);
   const current = questions[safeIndex];
   if (!current) return null;
 
@@ -200,6 +217,150 @@ export const IdeaQuestionsCard: React.FC<IdeaQuestionsCardProps> = ({
     onAnswersStateChange?.(nextSel, nextCust);
     void advanceWithAnswer(nextSel, nextCust, prevAnswer !== '');
   };
+
+  if (compact) {
+    return (
+      <div className="space-y-3">
+        {/* Question */}
+        <p className="text-sm font-medium text-text-primary leading-relaxed">
+          {current.question}
+        </p>
+
+        {/* Single Option Card with Full-Height Edge Controls */}
+        {!writing ? (() => {
+          const opts = current.options.slice(0, 4);
+          const safeOptionIdx = Math.min(optionIdx, Math.max(0, opts.length - 1));
+          const opt = opts[safeOptionIdx];
+          if (!opt) return null;
+          const isSelected = !customText.trim() && selectedPreset === opt.label;
+          return (
+            <div
+              className={cn(
+                'flex items-stretch rounded-xl border overflow-hidden transition',
+                isSelected
+                  ? 'border-text-primary bg-card'
+                  : 'border-subtle bg-card/70 hover:border-text-muted/70 hover:bg-card',
+                isLoadingNext && 'opacity-60 pointer-events-none',
+              )}
+            >
+              <button
+                type="button"
+                disabled={busy || opts.length <= 1}
+                onClick={() => setOptionIdx((prev) => (prev - 1 + opts.length) % opts.length)}
+                className="w-7 shrink-0 flex items-center justify-center text-text-muted hover:text-text-primary hover:bg-surface/60 transition disabled:opacity-30"
+                title="Previous option"
+              >
+                <ChevronLeft className="size-3.5" />
+              </button>
+
+              <button
+                key={opt.label}
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  const prevAnswer = getEffectiveAnswer(selectedByIdx, customByIdx, safeIndex);
+                  const nextCustom = { ...customByIdx, [safeIndex]: '' };
+                  const nextSel = { ...selectedByIdx, [safeIndex]: opt.label };
+                  setCustomByIdx(nextCustom);
+                  setSelectedByIdx(nextSel);
+                  onAnswersStateChange?.(nextSel, nextCustom);
+                  void advanceWithAnswer(nextSel, nextCustom, prevAnswer !== opt.label);
+                }}
+                className="flex-1 min-w-0 py-3.5 px-1.5 text-left flex flex-col justify-center gap-1.5 cursor-pointer"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <p className="text-sm font-medium text-text-primary leading-snug">
+                    {opt.label}
+                  </p>
+                  {isSelected && <Check className="size-4 shrink-0 text-text-primary mt-0.5" />}
+                </div>
+                {opt.description && (
+                  <p className="text-xs text-text-muted leading-relaxed">
+                    {opt.description}
+                  </p>
+                )}
+              </button>
+
+              <button
+                type="button"
+                disabled={busy || opts.length <= 1}
+                onClick={() => setOptionIdx((prev) => (prev + 1) % opts.length)}
+                className="w-7 shrink-0 flex items-center justify-center text-text-muted hover:text-text-primary hover:bg-surface/60 transition disabled:opacity-30"
+                title="Next option"
+              >
+                <ChevronRight className="size-3.5" />
+              </button>
+            </div>
+          );
+        })() : (
+          <div className="space-y-2">
+            <textarea
+              id={`idea-custom-answer-${safeIndex}`}
+              rows={2}
+              value={customText}
+              disabled={busy}
+              onChange={(e) => updateCustom({ ...customByIdx, [safeIndex]: e.target.value })}
+              placeholder="Write your own answer..."
+              autoFocus
+              className="w-full p-2.5 rounded-xl bg-card border border-subtle text-xs text-text-primary placeholder:text-text-muted leading-relaxed focus:border-text-primary focus:outline-none resize-none transition"
+            />
+            <div className="flex justify-end">
+              <button
+                type="button"
+                disabled={!customText.trim() || busy}
+                onClick={() => {
+                  const prevSelected = selectedByIdx[safeIndex] ?? '';
+                  const nextSel = { ...selectedByIdx };
+                  delete nextSel[safeIndex];
+                  setSelectedByIdx(nextSel);
+                  onAnswersStateChange?.(nextSel, customByIdx);
+                  void advanceWithAnswer(nextSel, customByIdx, prevSelected !== '' || customText.trim().length > 0);
+                }}
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-card hover:bg-surface border border-subtle text-[11px] font-mono text-text-primary transition disabled:opacity-50"
+              >
+                <Check className="size-3" />
+                <span>Use answer</span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {(isLoadingNext || isSynthesizing) && (
+          <div role="status" className="flex items-center gap-2 text-xs text-text-muted">
+            <Loader2 className="size-3.5 animate-spin" />
+            <span>{isSynthesizing ? 'Updating Idea Details…' : 'Shaping next question…'}</span>
+          </div>
+        )}
+
+        {error && (
+          <p role="alert" className="text-xs text-red-400">
+            {error}
+          </p>
+        )}
+
+        {/* Compact Footer Controls */}
+        <div className="flex items-center justify-between pt-0.5">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => setWriting(!writing)}
+            className="flex items-center gap-1.5 text-xs text-text-muted hover:text-text-primary transition disabled:opacity-50"
+          >
+            <PenLine className="size-3.5" />
+            <span>{writing ? 'Back to options' : 'Write own answer'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleSkip}
+            disabled={busy}
+            className="text-xs text-text-muted hover:text-text-primary transition disabled:opacity-50"
+          >
+            Skip
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -409,10 +570,14 @@ export const IdeaQuestionsCard: React.FC<IdeaQuestionsCardProps> = ({
   );
 };
 
+export type IdeaRefineField = 'logLine' | 'dramaticQuestion' | 'protagonist' | 'opposition' | 'stakes';
+
 interface IdeaFieldsEditorProps {
   value: IdeaStructuredFields;
   onChange: (next: IdeaStructuredFields) => void;
   onResharpen?: () => void;
+  onRefineField?: (field: IdeaRefineField, direction: string) => Promise<boolean | void> | boolean | void;
+  isRefining?: boolean;
   compact?: boolean;
 }
 
@@ -420,110 +585,301 @@ export const IdeaFieldsEditor: React.FC<IdeaFieldsEditorProps> = ({
   value,
   onChange,
   onResharpen,
+  onRefineField,
+  isRefining = false,
   compact = false,
 }) => {
+  const [activeField, setActiveField] = useState<IdeaRefineField | null>(null);
+  const [fieldPrompt, setFieldPrompt] = useState('');
+
   const update = (patch: Partial<IdeaStructuredFields>) =>
     onChange({ ...value, ...patch });
 
   const updateProtagonist = (patch: Partial<IdeaProtagonist>) =>
     onChange({ ...value, protagonist: { ...value.protagonist, ...patch } });
 
+  const submitFieldRefine = async (field: IdeaRefineField) => {
+    if (!onRefineField) return;
+    const ok = await onRefineField(field, fieldPrompt);
+    if (ok !== false) {
+      setActiveField(null);
+      setFieldPrompt('');
+    }
+  };
+
+  const compactLabelClass = 'block text-[10px] font-mono uppercase text-text-muted';
+  const compactInputClass =
+    'w-full px-2.5 py-1.5 rounded-lg bg-card border border-subtle text-xs text-text-primary placeholder:text-text-muted focus:border-text-primary focus:outline-none transition';
+  const compactTextareaClass =
+    'w-full p-2.5 rounded-xl bg-card border border-subtle text-xs text-text-primary placeholder:text-text-muted leading-relaxed focus:border-text-primary focus:outline-none resize-none transition';
+
+  const renderFieldHeader = (
+    field: IdeaRefineField,
+    label: string,
+    htmlFor?: string,
+    extra?: React.ReactNode,
+  ) => {
+    const isOpen = activeField === field;
+    return (
+      <div className="mb-1 space-y-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <Label
+            htmlFor={htmlFor}
+            className={compact ? compactLabelClass : 'text-xs font-mono uppercase tracking-wider text-text-muted'}
+          >
+            {label}
+          </Label>
+          <div className="flex items-center gap-1.5">
+            {extra}
+            {onRefineField && (
+              <button
+                type="button"
+                disabled={isRefining}
+                onClick={() => {
+                  setActiveField(isOpen ? null : field);
+                  setFieldPrompt('');
+                }}
+                className={cn(
+                  'p-1 rounded-md transition disabled:opacity-50',
+                  isOpen
+                    ? 'bg-card text-text-primary border border-subtle'
+                    : 'text-text-muted hover:text-text-primary hover:bg-card',
+                )}
+                title={`Refine ${label}`}
+              >
+                <Sparkles className="size-3" />
+              </button>
+            )}
+          </div>
+        </div>
+        {isOpen && (
+          <div className="relative flex items-center">
+            <input
+              type="text"
+              autoFocus
+              disabled={isRefining}
+              value={fieldPrompt}
+              onChange={(e) => setFieldPrompt(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !isRefining) {
+                  e.preventDefault();
+                  void submitFieldRefine(field);
+                } else if (e.key === 'Escape') {
+                  setActiveField(null);
+                  setFieldPrompt('');
+                }
+              }}
+              placeholder={`How should ${label.toLowerCase()} change?`}
+              className="w-full pl-2.5 pr-14 py-1.5 rounded-lg bg-card border border-subtle text-xs text-text-primary placeholder:text-text-muted focus:border-text-primary focus:outline-none transition"
+            />
+            <div className="absolute right-1.5 flex items-center gap-0.5">
+              <button
+                type="button"
+                disabled={isRefining}
+                onClick={() => void submitFieldRefine(field)}
+                className="p-1 rounded-md text-text-muted hover:text-text-primary hover:bg-surface transition disabled:opacity-50"
+                title={`Apply ${label} refinement`}
+              >
+                {isRefining ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveField(null);
+                  setFieldPrompt('');
+                }}
+                className="p-1 rounded-md text-text-muted hover:text-text-primary hover:bg-surface transition"
+                title="Close"
+              >
+                <X className="size-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
+
   return (
     <div className={cn(compact ? 'space-y-3 text-xs' : 'space-y-6 text-sm')}>
       {/* Section 1: Premise */}
-      <div className="space-y-4">
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between">
-            <Label htmlFor="idea-logline" className="text-xs font-mono uppercase tracking-wider text-text-muted">
-              Logline
-            </Label>
-            {onResharpen && (
+      <div className={compact ? 'space-y-3' : 'space-y-4'}>
+        <div>
+          {renderFieldHeader(
+            'logLine',
+            'Logline',
+            'idea-logline',
+            onResharpen && (
               <Button type="button" variant="quiet" size="sm" onClick={onResharpen}>
-                <RotateCcw className="size-3.5 mr-1" />
+                <RotateCcw className="size-3 mr-1" />
                 Re-sharpen
               </Button>
-            )}
-          </div>
-          <Textarea
-            id="idea-logline"
-            rows={compact ? 2 : 3}
-            value={value.logLine}
-            onChange={(e) => update({ logLine: e.target.value })}
-            placeholder="1–2 sentences: Who wants what, what's in the way, and what's at stake."
-          />
+            ),
+          )}
+          {compact ? (
+            <textarea
+              id="idea-logline"
+              rows={2}
+              disabled={isRefining}
+              value={value.logLine}
+              onChange={(e) => update({ logLine: e.target.value })}
+              placeholder="1–2 sentences: Who wants what, what's in the way, and what's at stake."
+              className={compactTextareaClass}
+            />
+          ) : (
+            <Textarea
+              id="idea-logline"
+              rows={3}
+              value={value.logLine}
+              onChange={(e) => update({ logLine: e.target.value })}
+              placeholder="1–2 sentences: Who wants what, what's in the way, and what's at stake."
+            />
+          )}
         </div>
 
-        <div className="space-y-1.5">
-          <Label htmlFor="idea-dramatic-question" className="block text-xs font-mono uppercase tracking-wider text-text-muted">
-            Dramatic Question
-          </Label>
-          <Input
-            id="idea-dramatic-question"
-            type="text"
-            value={value.dramaticQuestion}
-            onChange={(e) => update({ dramaticQuestion: e.target.value })}
-            placeholder="Will she risk rescue to answer the signal?"
-          />
+        <div>
+          {renderFieldHeader('dramaticQuestion', 'Dramatic Question', 'idea-dramatic-question')}
+          {compact ? (
+            <input
+              id="idea-dramatic-question"
+              type="text"
+              disabled={isRefining}
+              value={value.dramaticQuestion}
+              onChange={(e) => update({ dramaticQuestion: e.target.value })}
+              placeholder="Will she risk rescue to answer the signal?"
+              className={compactInputClass}
+            />
+          ) : (
+            <Input
+              id="idea-dramatic-question"
+              type="text"
+              value={value.dramaticQuestion}
+              onChange={(e) => update({ dramaticQuestion: e.target.value })}
+              placeholder="Will she risk rescue to answer the signal?"
+            />
+          )}
         </div>
       </div>
 
       {/* Section 2: Character & Conflict */}
-      <div className={cn('space-y-4', !compact && 'border-t border-subtle pt-5')}>
-        <span className="block text-xs font-mono uppercase tracking-wider text-text-muted">
-          Character & Conflict
-        </span>
-        <div className={cn('grid gap-3', compact ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-3')}>
-          <div className="space-y-1.5">
-            <Label htmlFor="idea-protagonist" className="block text-xs text-text-muted">Protagonist</Label>
-            <Input
-              id="idea-protagonist"
-              type="text"
-              value={value.protagonist.nameOrRole}
-              onChange={(e) => updateProtagonist({ nameOrRole: e.target.value })}
-              placeholder="Who (e.g. Mara, relay operator)"
-            />
+      <div className={cn(compact ? 'space-y-3' : 'space-y-4 border-t border-subtle pt-5')}>
+        {!compact && (
+          <span className="block text-xs font-mono uppercase tracking-wider text-text-muted">
+            Character & Conflict
+          </span>
+        )}
+        <div className={cn('grid gap-2.5', compact ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-3')}>
+          <div>
+            {renderFieldHeader('protagonist', 'Protagonist', 'idea-protagonist')}
+            {compact ? (
+              <input
+                id="idea-protagonist"
+                type="text"
+                disabled={isRefining}
+                value={value.protagonist.nameOrRole}
+                onChange={(e) => updateProtagonist({ nameOrRole: e.target.value })}
+                placeholder="Who (e.g. Mara, relay operator)"
+                className={compactInputClass}
+              />
+            ) : (
+              <Input
+                id="idea-protagonist"
+                type="text"
+                value={value.protagonist.nameOrRole}
+                onChange={(e) => updateProtagonist({ nameOrRole: e.target.value })}
+                placeholder="Who (e.g. Mara, relay operator)"
+              />
+            )}
           </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="idea-want" className="block text-xs text-text-muted">Want</Label>
-            <Input
-              id="idea-want"
-              type="text"
-              value={value.protagonist.want}
-              onChange={(e) => updateProtagonist({ want: e.target.value })}
-              placeholder="Tangible external goal"
-            />
+          <div>
+            <Label htmlFor="idea-want" className={cn(compact ? compactLabelClass : 'block text-xs text-text-muted', 'mb-1')}>Want</Label>
+            {compact ? (
+              <input
+                id="idea-want"
+                type="text"
+                disabled={isRefining}
+                value={value.protagonist.want}
+                onChange={(e) => updateProtagonist({ want: e.target.value })}
+                placeholder="Tangible external goal"
+                className={compactInputClass}
+              />
+            ) : (
+              <Input
+                id="idea-want"
+                type="text"
+                value={value.protagonist.want}
+                onChange={(e) => updateProtagonist({ want: e.target.value })}
+                placeholder="Tangible external goal"
+              />
+            )}
           </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="idea-flaw" className="block text-xs text-text-muted">Flaw</Label>
-            <Input
-              id="idea-flaw"
-              type="text"
-              value={value.protagonist.flaw}
-              onChange={(e) => updateProtagonist({ flaw: e.target.value })}
-              placeholder="Internal blindspot or habit"
-            />
+          <div>
+            <Label htmlFor="idea-flaw" className={cn(compact ? compactLabelClass : 'block text-xs text-text-muted', 'mb-1')}>Flaw</Label>
+            {compact ? (
+              <input
+                id="idea-flaw"
+                type="text"
+                disabled={isRefining}
+                value={value.protagonist.flaw}
+                onChange={(e) => updateProtagonist({ flaw: e.target.value })}
+                placeholder="Internal blindspot or habit"
+                className={compactInputClass}
+              />
+            ) : (
+              <Input
+                id="idea-flaw"
+                type="text"
+                value={value.protagonist.flaw}
+                onChange={(e) => updateProtagonist({ flaw: e.target.value })}
+                placeholder="Internal blindspot or habit"
+              />
+            )}
           </div>
         </div>
-        <div className={cn('grid gap-3', compact ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2')}>
-          <div className="space-y-1.5">
-            <Label htmlFor="idea-opposition" className="block text-xs text-text-muted">Opposition</Label>
-            <Input
-              id="idea-opposition"
-              type="text"
-              value={value.opposition}
-              onChange={(e) => update({ opposition: e.target.value })}
-              placeholder="Who or what pushes back"
-            />
+        <div className={cn('grid gap-2.5', compact ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2')}>
+          <div>
+            {renderFieldHeader('opposition', 'Opposition', 'idea-opposition')}
+            {compact ? (
+              <input
+                id="idea-opposition"
+                type="text"
+                disabled={isRefining}
+                value={value.opposition}
+                onChange={(e) => update({ opposition: e.target.value })}
+                placeholder="Who or what pushes back"
+                className={compactInputClass}
+              />
+            ) : (
+              <Input
+                id="idea-opposition"
+                type="text"
+                value={value.opposition}
+                onChange={(e) => update({ opposition: e.target.value })}
+                placeholder="Who or what pushes back"
+              />
+            )}
           </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="idea-stakes" className="block text-xs text-text-muted">Stakes</Label>
-            <Input
-              id="idea-stakes"
-              type="text"
-              value={value.stakes}
-              onChange={(e) => update({ stakes: e.target.value })}
-              placeholder="What they lose if they fail"
-            />
+          <div>
+            {renderFieldHeader('stakes', 'Stakes', 'idea-stakes')}
+            {compact ? (
+              <input
+                id="idea-stakes"
+                type="text"
+                disabled={isRefining}
+                value={value.stakes}
+                onChange={(e) => update({ stakes: e.target.value })}
+                placeholder="What they lose if they fail"
+                className={compactInputClass}
+              />
+            ) : (
+              <Input
+                id="idea-stakes"
+                type="text"
+                value={value.stakes}
+                onChange={(e) => update({ stakes: e.target.value })}
+                placeholder="What they lose if they fail"
+              />
+            )}
           </div>
         </div>
       </div>

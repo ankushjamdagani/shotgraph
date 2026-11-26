@@ -78,11 +78,11 @@ export function DirectionPanel({ node, project, onUpdateProject }: {
           />
         </label>
         <label className="block text-xs">
-          Pacing
+          Scene Rhythm
           <Input
             maxLength={300}
             value={direction.pacing ?? ''}
-            placeholder="Inherit pacing"
+            placeholder="Inherit scene rhythm"
             onChange={(e) => setDirection({ ...direction, pacing: e.target.value })}
           />
         </label>
