@@ -1159,11 +1159,57 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
     }
 
     if (node.stage === "story") {
+      const structureLabels: Record<string, string> = {
+        three_act: "Three-Act",
+        heros_journey: "Hero's Journey",
+        viral_hook: "Viral Hook",
+        problem_solution: "Problem-Solution",
+      };
+      const pacingLabels: Record<string, string> = {
+        fast_escalation: "Fast Escalation",
+        slow_burn: "Slow Burn",
+        rhythmic_pulse: "Rhythmic Pulse",
+        twist_reveal: "Twist Reveal",
+      };
+      const structureLabel = node.artifacts?.structure
+        ? structureLabels[node.artifacts.structure]
+        : undefined;
+      const pacingLabel = node.artifacts?.pacing
+        ? pacingLabels[node.artifacts.pacing]
+        : undefined;
+      const payoff = node.artifacts?.payoff;
+      const characterCount = node.artifacts?.characters?.length ?? 0;
       return (
-        <ScrollableNodeText
-          text={node.artifacts?.textContent || node.prompt}
-          placeholder="Enter story beat or treatment..."
-        />
+        <div className="space-y-2">
+          <ScrollableNodeText
+            text={node.artifacts?.textContent || node.prompt}
+            placeholder="Enter story beat or treatment..."
+          />
+          {payoff && (
+            <p className="text-[11px] leading-snug text-text-muted border-l-2 border-subtle pl-2 line-clamp-2">
+              {payoff}
+            </p>
+          )}
+          {(structureLabel || pacingLabel || characterCount > 0) && (
+            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+              {structureLabel && (
+                <span className="rounded border border-subtle bg-surface px-1.5 py-0.5 font-mono text-[9.5px] uppercase text-text-muted">
+                  {structureLabel}
+                </span>
+              )}
+              {pacingLabel && (
+                <span className="rounded border border-subtle bg-surface px-1.5 py-0.5 font-mono text-[9.5px] uppercase text-text-muted">
+                  {pacingLabel}
+                </span>
+              )}
+              {characterCount > 0 && (
+                <span className="rounded border border-subtle bg-surface px-1.5 py-0.5 font-mono text-[9.5px] uppercase text-text-muted">
+                  +{characterCount} {characterCount === 1 ? "character" : "characters"}
+                </span>
+              )}
+            </div>
+          )}
+        </div>
       );
     }
 
@@ -1399,6 +1445,24 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
             label: node.stage === "scene" ? "Play Scene Cut" : "Preview",
             icon: Play,
             run: data.onPreview,
+          },
+        ]
+      : []),
+    ...(node.stage === "ideation" && onAutoAddNextStage
+      ? [
+          {
+            label: "Create Story",
+            icon: Plus,
+            run: () => onAutoAddNextStage(node.id, "story"),
+          },
+        ]
+      : []),
+    ...(node.stage === "story" && onAutoAddNextStage
+      ? [
+          {
+            label: "Create Script",
+            icon: Plus,
+            run: () => onAutoAddNextStage(node.id, "script"),
           },
         ]
       : []),

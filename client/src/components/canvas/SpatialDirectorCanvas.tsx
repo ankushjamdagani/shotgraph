@@ -503,7 +503,15 @@ function SpatialDirectorCanvasInner({
       stage: string,
       customPos?: { x: number; y: number },
       parentId?: string,
-      story?: { title: string; story: string },
+      story?: {
+        title: string;
+        story: string;
+        summary?: string;
+        pitch?: string;
+        payoff?: string;
+        distinction?: string;
+        characters?: Array<{ name: string; role: string }>;
+      },
     ) => {
       const directionType =
         stage === "direction.mood" || stage === "direction.look"
@@ -582,9 +590,20 @@ function SpatialDirectorCanvasInner({
         title,
         modelEngine: parent?.modelEngine ?? "antigravity-cli",
         modelName: parent?.modelName,
-        prompt: story?.story ?? "",
+        prompt: story?.summary || story?.pitch || story?.story || "",
         position: center,
-        artifacts: story ? { textContent: story.story } : {},
+        artifacts: story
+          ? {
+              textContent: story.story,
+              ...(story.payoff ? { payoff: story.payoff } : {}),
+              ...(story.distinction ? { distinction: story.distinction } : {}),
+              ...(story.characters?.length ? { characters: story.characters } : {}),
+              structure: "three_act",
+              pacing: "fast_escalation",
+            }
+          : nodeStage === "story"
+            ? { structure: "three_act", pacing: "fast_escalation" }
+            : {},
         metadata: {
           createdAt: new Date().toISOString(),
           status: "idle",
@@ -2452,60 +2471,6 @@ function SpatialDirectorCanvasInner({
 
       {/* Canvas Area */}
       <Dialog
-        open={!!closeHudReview}
-        onOpenChange={(open) => {
-          if (!open && !savingHud) setCloseHudReview(undefined);
-        }}
-      >
-        <DialogContent>
-          <DialogTitle>Save editor changes?</DialogTitle>
-          <DialogDescription>
-            {project.nodes[closeHudReview?.id ?? ""]?.title} has unsaved
-            changes.
-          </DialogDescription>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              loading={savingHud}
-              onClick={async () => {
-                if (!closeHudReview) return;
-                setSavingHud(true);
-                try {
-                  const dirty = [
-                    ...(hudDrafts.current.get(closeHudReview.id)?.values() ??
-                      []),
-                  ].filter((draft) => draft.dirty());
-                  for (const draft of dirty) if (!(await draft.save())) return;
-                  closeHudReview.proceed();
-                  setCloseHudReview(undefined);
-                } catch {
-                } finally {
-                  setSavingHud(false);
-                }
-              }}
-            >
-              Save
-            </Button>
-            <Button
-              variant="secondary"
-              disabled={savingHud}
-              onClick={() => {
-                closeHudReview?.proceed();
-                setCloseHudReview(undefined);
-              }}
-            >
-              Discard
-            </Button>
-            <Button
-              variant="quiet"
-              disabled={savingHud}
-              onClick={() => setCloseHudReview(undefined)}
-            >
-              Stay
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
-      <Dialog
         open={!!developStory}
         onOpenChange={(open) => {
           if (!open && !generatingStory) closeDevelopStory();
@@ -2569,12 +2534,26 @@ function SpatialDirectorCanvasInner({
                 loading={generatingStory}
                 onClick={async () => {
                   if (!developStory) return;
+                  const sourceNode = project.nodes[developStory.nodeId];
                   const prompt =
-                    project.nodes[developStory.nodeId]?.prompt?.trim();
+                    sourceNode?.artifacts?.logLine?.trim() ||
+                    sourceNode?.prompt?.trim();
                   if (!prompt) {
                     setStoryError("Edit the Idea first and add a brief.");
                     return;
                   }
+                  const ideaArtifacts = sourceNode?.stage === "ideation" ? sourceNode.artifacts : undefined;
+                  const ideaPayload = ideaArtifacts && (ideaArtifacts.logLine || ideaArtifacts.protagonist || ideaArtifacts.dramaticQuestion)
+                    ? {
+                        ...(ideaArtifacts.logLine ? { logLine: ideaArtifacts.logLine } : {}),
+                        ...(ideaArtifacts.protagonist ? { protagonist: ideaArtifacts.protagonist } : {}),
+                        ...(ideaArtifacts.opposition ? { opposition: ideaArtifacts.opposition } : {}),
+                        ...(ideaArtifacts.stakes ? { stakes: ideaArtifacts.stakes } : {}),
+                        ...(ideaArtifacts.dramaticQuestion ? { dramaticQuestion: ideaArtifacts.dramaticQuestion } : {}),
+                        ...(ideaArtifacts.endingFeel ? { endingFeel: ideaArtifacts.endingFeel } : {}),
+                        ...(ideaArtifacts.scale ? { scale: ideaArtifacts.scale } : {}),
+                      }
+                    : undefined;
                   setGeneratingStory(true);
                   setStoryError("");
                   try {
@@ -2589,6 +2568,7 @@ function SpatialDirectorCanvasInner({
                           duration: project.targetDurationSec,
                           modelEngine: storyEngine,
                           draftId: storyDraft.current,
+                          ...(ideaPayload ? { idea: ideaPayload } : {}),
                         }),
                       },
                     );
@@ -3465,6 +3445,46 @@ function SpatialDirectorCanvasInner({
             <HudDraftContext.Provider value={registerFor(activeHudId)}>
               {renderFloatingHudForNode(activeHudId)}
             </HudDraftContext.Provider>
+            {closeHudReview?.id === activeHudId && (
+              <div className="shrink-0 mt-1.5 flex items-center justify-between gap-2 rounded-xl bg-surface border border-subtle px-3 py-2 shadow-lg text-xs">
+                <span className="text-text-muted truncate">Unsaved changes</span>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    disabled={savingHud}
+                    onClick={() => {
+                      closeHudReview.proceed();
+                      setCloseHudReview(undefined);
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-card hover:bg-surface border border-subtle text-[11px] font-mono text-text-muted hover:text-text-primary transition disabled:opacity-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={savingHud}
+                    onClick={async () => {
+                      if (!closeHudReview) return;
+                      setSavingHud(true);
+                      try {
+                        const dirty = [
+                          ...(hudDrafts.current.get(closeHudReview.id)?.values() ?? []),
+                        ].filter((draft) => draft.dirty());
+                        for (const draft of dirty) if (!(await draft.save())) return;
+                        closeHudReview.proceed();
+                        setCloseHudReview(undefined);
+                      } catch {
+                      } finally {
+                        setSavingHud(false);
+                      }
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-card hover:bg-surface border border-subtle text-[11px] font-mono text-text-primary transition disabled:opacity-50"
+                  >
+                    {savingHud ? 'Saving…' : 'Save'}
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
 

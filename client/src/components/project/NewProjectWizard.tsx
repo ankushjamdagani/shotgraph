@@ -841,6 +841,10 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
         customLook: branchAesthetics[cardId] === 'Custom look' ? customAesthetics[cardId] || '' : '',
         summary: v?.summary || '',
         story: v?.story || v?.summary || '',
+        ...(v?.payoff ? { payoff: v.payoff } : {}),
+        ...(v?.pitch ? { pitch: v.pitch } : {}),
+        ...(v?.distinction ? { distinction: v.distinction } : {}),
+        ...(v?.characters?.length ? { characters: v.characters } : {}),
       };
     });
     const allUrls = Object.values(stepUrls).flat();

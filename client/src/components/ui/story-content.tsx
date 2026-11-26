@@ -4,6 +4,7 @@ export type StoryContentVariant = typeof storyContentVariants[number];
 export interface StoryConcept {
   title: string; summary?: string; story?: string;
   subject?: string; tension?: string; payoff?: string; pitch?: string; distinction?: string;
+  characters?: Array<{ name: string; role: string }>;
 }
 export function StoryContent({ concept, variant, expanded = false, image }: { concept: StoryConcept; variant: StoryContentVariant; expanded?: boolean; image?: string }) {
   const original = concept.story || concept.summary || '';

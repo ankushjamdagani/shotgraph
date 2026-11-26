@@ -96,6 +96,31 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
     if (editor && !await editor.save(async () => {})) return;
     setGenerationError('');
     if (scriptMode === 'screenplay') {
+      const ideaNode =
+        (parentNode?.parentId ? project.nodes[parentNode.parentId] : undefined) ??
+        Object.values(project.nodes).find((n) => n.stage === 'ideation');
+      const storyCharacters = [
+        ...(ideaNode?.artifacts?.protagonist?.nameOrRole
+          ? [{
+              name: ideaNode.artifacts.protagonist.nameOrRole,
+              description: [
+                ideaNode.artifacts.protagonist.want && `Want: ${ideaNode.artifacts.protagonist.want}`,
+                ideaNode.artifacts.protagonist.flaw && `Flaw: ${ideaNode.artifacts.protagonist.flaw}`,
+              ].filter(Boolean).join(' · ') || 'Protagonist',
+            }]
+          : []),
+        ...((parentNode?.artifacts?.characters ?? []).map((c) => ({
+          name: c.name,
+          description: c.role || 'Supporting character',
+        }))),
+        ...Object.values(project.nodes)
+          .filter((n) => n.stage === 'assets' && n.assetMetadata?.category === 'character')
+          .map((n) => ({ id: n.id, name: n.title, description: n.prompt })),
+      ];
+      const storySynopsis = [
+        parentNode?.artifacts?.textContent,
+        parentNode?.artifacts?.payoff ? `Intended ending payoff: ${parentNode.artifacts.payoff}` : '',
+      ].filter(Boolean).join('\n\n');
       const result = await generation.run<{
         result: {
           title?: string;
@@ -113,7 +138,9 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
         modelEngine,
         modelName: modelName.trim() || undefined,
         input: {
-          premise: context.slice(0, 4000),
+          premise: (parentNode?.prompt || context).slice(0, 4000),
+          ...(storySynopsis ? { synopsis: storySynopsis.slice(0, 8000) } : {}),
+          ...(storyCharacters.length ? { characters: storyCharacters } : {}),
           title: project.name,
           genre: project.projectIntent?.genre || '',
           language: project.projectIntent?.language || 'en',
