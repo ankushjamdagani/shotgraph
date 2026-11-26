@@ -54,6 +54,14 @@ export async function attachSkillResult(original: FilmProject, targetId: string,
     if (Array.isArray(result.scenes) && node.stage === 'script') {
       node.artifacts.scenes = result.scenes as ScreenplayScene[];
     }
+    if (node.stage === 'scene' && (result.environment || result.blocking || result.continuity || result.plannedDurationSec)) {
+      if (result.environment) node.artifacts.environment = result.environment;
+      if (result.blocking) node.artifacts.blocking = result.blocking;
+      if (result.continuity) node.artifacts.continuity = result.continuity;
+      if (typeof result.plannedDurationSec === 'number' && result.plannedDurationSec > 0) {
+        node.plannedDurationSec = result.plannedDurationSec;
+      }
+    }
     if (result.fullSpokenScript) {
       if (node.stage === 'script') {
         node.prompt = result.fullSpokenScript;

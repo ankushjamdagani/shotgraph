@@ -898,6 +898,36 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
   const owner = project.nodes[nodeData.parentId];
   const sceneId = stage === 'scene' && owner?.stage === 'script' ? 'scene_' + nanoid(8)
     : owner?.sceneId ?? nodeData.sceneId;
+  const scriptScenes = stage === 'scene' && owner?.stage === 'script' && Array.isArray(owner.artifacts?.scenes)
+    ? owner.artifacts.scenes as Array<{ id: string; slugline?: string }>
+    : [];
+  const mappedScriptSceneIds = new Set(
+    Object.values(project.nodes)
+      .filter((n) => {
+        if (n.stage !== 'scene' || n.parentId !== owner?.id || typeof n.artifacts?.scriptSceneId !== 'string') {
+          return false;
+        }
+        // Only treat active (selected or non-variant) children as occupying a script scene.
+        const familyId = n.variantFamilyId;
+        const selectedId = familyId && owner?.id ? project.variantChoices?.[owner.id]?.[familyId] : undefined;
+        return selectedId ? n.id === selectedId : !n.versionOfId;
+      })
+      .map((n) => n.artifacts.scriptSceneId as string),
+  );
+  if (stage === 'scene' && owner?.stage === 'script' && scriptScenes.length > 0) {
+    const requestedId = nodeData.artifacts?.scriptSceneId as string | undefined;
+    if (requestedId && mappedScriptSceneIds.has(requestedId)) {
+      return reply.code(400).send({ success: false, error: 'This script scene already has an active Scene node.' });
+    }
+    if (!requestedId && !scriptScenes.some((s) => !mappedScriptSceneIds.has(s.id))) {
+      return reply.code(400).send({ success: false, error: 'All scenes from this Script already have active Scene nodes.' });
+    }
+  }
+  const autoScriptScene = stage === 'scene' && owner?.stage === 'script'
+    ? (nodeData.artifacts?.scriptSceneId
+        ? scriptScenes.find((s) => s.id === nodeData.artifacts.scriptSceneId)
+        : scriptScenes.find((s) => !mappedScriptSceneIds.has(s.id)))
+    : undefined;
   const scene = project.scenes.find((item) => item.id === sceneId);
   if (project.nodes[nodeId]) return reply.code(409).send({ success: false, error: 'Node already exists.' });
   if ((stage === 'shot' || stage === 'storyboard') && !scene) {
@@ -920,7 +950,7 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
     ...(directionType ? { type: directionType } : stage === 'assembly' ? { type: 'editor.video' } : stage === 'motion_take' ? { type: 'source.motion' } : stage === 'motion' ? { type: 'editor.motion' } : stage === 'export' ? { type: 'sink.export' } : stage === 'previs' ? { type: 'previs.threejs' } : {}),
     ...getDefaultPortsForType(directionType ?? (stage === 'previs' ? 'previs.threejs' : stage)),
     versionLabel: nodeData.versionLabel || 'v1.0',
-    title: nodeData.title || `New ${stage.charAt(0).toUpperCase() + stage.slice(1)}`,
+    title: nodeData.title || (autoScriptScene?.slugline?.trim() ? autoScriptScene.slugline.trim() : `New ${stage.charAt(0).toUpperCase() + stage.slice(1)}`),
     modelEngine: nodeData.modelEngine || 'antigravity-cli',
     modelName: typeof nodeData.modelName === 'string' ? nodeData.modelName : undefined,
     prompt: nodeData.prompt || '',
@@ -931,7 +961,7 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
         (directionType === 'direction.mood' ? ['Calm & reflective', 'Tense & mysterious'] : ['Editorial 35mm', 'Cyber Noir'])
           .map(title => ({ title, description: '' }));
       return { metadata: { options, selected: options[0]?.title } };
-    })() : stage==='motion_take'?{metadata:{motion:defaultMotionComposition(owner?.plannedDurationSec??5,project.fps,project.aspectRatio)}} : nodeData.artifacts || {},
+    })() : stage==='motion_take'?{metadata:{motion:defaultMotionComposition(owner?.plannedDurationSec??5,project.fps,project.aspectRatio)}} : stage === 'scene' && autoScriptScene ? { ...(nodeData.artifacts || {}), scriptSceneId: autoScriptScene.id } : nodeData.artifacts || {},
     metadata: {
       createdAt: new Date().toISOString(),
       status: ['motion', 'motion_take'].includes(stage) ? 'ready' : 'idle',
@@ -1711,6 +1741,7 @@ server.post('/api/skills/execute', async (req, reply) => {
     skillId: z.string().min(1),
     input: z.unknown(),
     targetNodeId: z.string().min(1).optional(),
+    autoAttach: z.boolean().optional(),
     modelEngine: languageEngine.optional(),
     modelName: z.string().trim().min(1).max(200).optional(),
     projectId: z.string().optional(),
@@ -1806,7 +1837,7 @@ server.post('/api/skills/execute', async (req, reply) => {
 
     if(controller.signal.aborted) throw new Error('Job canceled');
     reply.raw.off('close',cancel);
-    const attachment = targetNodeId
+    const attachment = targetNodeId && request.autoAttach !== false
       ? await attachSkillResult(project, targetNodeId, result)
       : undefined;
 

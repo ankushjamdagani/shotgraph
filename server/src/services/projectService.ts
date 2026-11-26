@@ -146,6 +146,10 @@ export interface VersionNode {
     alphaOverlayUrl?: string; // ProRes 4444 MOV with alpha
     wordTimingsJson?: string;
     scenes?: import('../domain/screenplay.js').ScreenplayScene[];
+    scriptSceneId?: string;
+    environment?: import('../domain/scene.js').SceneEnvironment;
+    blocking?: import('../domain/scene.js').SceneBlocking;
+    continuity?: import('../domain/scene.js').SceneContinuity;
     metadata?: Record<string, any>;
   };
   metadata: {

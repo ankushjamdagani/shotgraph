@@ -211,6 +211,10 @@ export interface VersionNode extends UniversalGraphNode {
     alphaOverlayUrl?: string;
     wordTimingsJson?: string;
     scenes?: import('../../server/src/domain/screenplay').ScreenplayScene[];
+    scriptSceneId?: string;
+    environment?: import('../../server/src/domain/scene').SceneEnvironment;
+    blocking?: import('../../server/src/domain/scene').SceneBlocking;
+    continuity?: import('../../server/src/domain/scene').SceneContinuity;
     metadata?: Record<string, any>;
   };
   metadata: NodeMetadata;
