@@ -46,7 +46,15 @@ export async function attachSkillResult(original: FilmProject, targetId: string,
       node.artifacts.endingFeel = result.idea.endingFeel;
       node.artifacts.scale = result.idea.scale;
     }
-    if (typeof result.synopsis === 'string' && node.stage === 'story') node.artifacts.textContent = result.synopsis;
+    if (node.stage === 'story' && (result.synopsis || result.premise || result.payoff || result.distinction || result.characters)) {
+      if (typeof result.premise === 'string' && result.premise.trim()) node.prompt = result.premise.trim();
+      if (typeof result.synopsis === 'string' && result.synopsis.trim()) node.artifacts.textContent = result.synopsis;
+      if (typeof result.payoff === 'string' && result.payoff.trim()) node.artifacts.payoff = result.payoff.trim();
+      if (typeof result.distinction === 'string' && result.distinction.trim()) node.artifacts.distinction = result.distinction.trim();
+      if (Array.isArray(result.characters)) {
+        node.artifacts.characters = result.characters.filter((c: any) => c && typeof c.name === 'string' && c.name.trim());
+      }
+    }
     if (result.schemaVersion === 1 && Array.isArray(result.scenes)) {
       const screenplay = result as ScreenplayDocument;
       if (node.stage === 'script') {
@@ -66,6 +74,12 @@ export async function attachSkillResult(original: FilmProject, targetId: string,
         node.artifacts.metadata = { ...node.artifacts.metadata, scriptTextFormat: SCRIPT_TEXT_FORMAT };
       } else node.artifacts.textContent = result.fullSpokenScript;
       node.artifacts.scriptBeats = result.beats;
+    }
+    if ((node.type === 'direction.mood' || node.type === 'direction.look') && result.direction) {
+      if (typeof result.selected === 'string' && result.selected.trim()) {
+        node.artifacts.metadata = { ...node.artifacts.metadata, selected: result.selected.trim() };
+      }
+      node.direction = { ...node.direction, ...result.direction };
     }
     if (result.styleMarkdown) {
       latest.styleMarkdown = result.styleMarkdown;

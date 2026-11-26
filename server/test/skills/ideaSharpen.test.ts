@@ -65,4 +65,26 @@ describe('skill-idea-sharpen sequential mode', () => {
       ),
     ).toEqual({ done: true });
   });
+
+  it('validates refine mode inputs for targeted single-field updates', async () => {
+    const { IdeaSharpenInputSchema } = await import('../../src/skills/ideation/skillIdeaSharpen.js');
+    const parsed = IdeaSharpenInputSchema.parse({
+      mode: 'refine',
+      rawIdea: 'A courier finds a lost robot dog.',
+      targetField: 'stakes',
+      direction: 'Raise the personal cost',
+      existingIdea: {
+        logLine: 'A courier risks curfew to save a robot dog.',
+        protagonist: { nameOrRole: 'Mara', want: 'Finish her route', flaw: 'Never slows down' },
+        opposition: 'Curfew drones',
+        stakes: 'Loses her license',
+        dramaticQuestion: 'Will Mara risk her livelihood?',
+        endingFeel: 'bittersweet',
+        scale: 'contained',
+      },
+    });
+    expect(parsed.mode).toBe('refine');
+    expect(parsed.targetField).toBe('stakes');
+    expect(parsed.direction).toBe('Raise the personal cost');
+  });
 });

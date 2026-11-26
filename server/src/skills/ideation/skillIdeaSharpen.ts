@@ -23,14 +23,26 @@ export const IdeaAnswerSchema = z.object({
   skipped: z.boolean().optional(),
 });
 
+export const IdeaRefineFieldSchema = z.enum([
+  'all',
+  'logLine',
+  'dramaticQuestion',
+  'protagonist',
+  'opposition',
+  'stakes',
+]);
+export type IdeaRefineField = z.infer<typeof IdeaRefineFieldSchema>;
+
 export const IdeaSharpenInputSchema = z.object({
-  mode: z.enum(['next_question', 'synthesize']),
+  mode: z.enum(['next_question', 'synthesize', 'refine']),
   rawIdea: z.string().trim().min(1),
   genre: z.string().trim().optional(),
   targetDurationSec: z.number().positive().optional(),
   existingIdea: ideaFieldsSchema.optional(),
   answers: z.array(IdeaAnswerSchema).optional(),
   maxQuestions: z.number().int().min(1).max(6).default(4),
+  targetField: IdeaRefineFieldSchema.default('all'),
+  direction: z.string().trim().max(2000).optional(),
 });
 export type IdeaSharpenInput = z.infer<typeof IdeaSharpenInputSchema>;
 
@@ -137,7 +149,7 @@ export function normalizeNextQuestionResponse(raw: unknown, nextIndex = 0): unkn
   };
 }
 
-function normalizeSynthesizeResponse(raw: unknown): unknown {
+function normalizeSynthesizeResponse(raw: unknown, fallback?: Partial<z.infer<typeof ideaFieldsSchema>>): unknown {
   if (!raw || typeof raw !== 'object') return raw;
   const obj = raw as Record<string, any>;
   const src = obj.idea && typeof obj.idea === 'object' ? obj.idea : obj;
@@ -145,17 +157,18 @@ function normalizeSynthesizeResponse(raw: unknown): unknown {
 
   return {
     idea: {
-      logLine: String(src.logLine ?? src.logline ?? '').trim(),
+      logLine: String(src.logLine ?? src.logline ?? '').trim() || fallback?.logLine || '',
       protagonist: {
-        nameOrRole: String(prot.nameOrRole ?? prot.name ?? '').trim(),
-        want: String(prot.want ?? '').trim(),
-        flaw: String(prot.flaw ?? '').trim(),
+        nameOrRole: String(prot.nameOrRole ?? prot.name ?? '').trim() || fallback?.protagonist?.nameOrRole || '',
+        want: String(prot.want ?? '').trim() || fallback?.protagonist?.want || '',
+        flaw: String(prot.flaw ?? '').trim() || fallback?.protagonist?.flaw || '',
       },
-      opposition: String(src.opposition ?? '').trim(),
-      stakes: String(src.stakes ?? '').trim(),
-      dramaticQuestion: String(src.dramaticQuestion ?? src.dramatic_question ?? '').trim(),
-      endingFeel: String(src.endingFeel ?? src.ending_feel ?? '').trim(),
-      scale: normalizeScale(src.scale),
+      opposition: String(src.opposition ?? '').trim() || fallback?.opposition || '',
+      stakes: String(src.stakes ?? '').trim() || fallback?.stakes || '',
+      dramaticQuestion:
+        String(src.dramaticQuestion ?? src.dramatic_question ?? '').trim() || fallback?.dramaticQuestion || '',
+      endingFeel: String(src.endingFeel ?? src.ending_feel ?? '').trim() || fallback?.endingFeel || '',
+      scale: src.scale ? normalizeScale(src.scale) : (fallback?.scale ?? 'contained'),
     },
   };
 }
@@ -230,6 +243,60 @@ Return JSON only with this exact structure:
         model: context.modelName,
       });
       return IdeaSharpenOutputSchema.parse(normalizeNextQuestionResponse(raw, priorAnswers.length));
+    }
+
+    if (input.mode === 'refine') {
+      const baseIdea = {
+        logLine: input.existingIdea?.logLine || input.rawIdea,
+        protagonist: input.existingIdea?.protagonist ?? { nameOrRole: '', want: '', flaw: '' },
+        opposition: input.existingIdea?.opposition ?? '',
+        stakes: input.existingIdea?.stakes ?? '',
+        dramaticQuestion: input.existingIdea?.dramaticQuestion ?? '',
+        endingFeel: input.existingIdea?.endingFeel ?? '',
+        scale: input.existingIdea?.scale ?? 'contained',
+      };
+      const target = input.targetField ?? 'all';
+      if (target !== 'all') {
+        const fieldSpec: Record<Exclude<IdeaRefineField, 'all'>, string> = {
+          logLine: '{"logLine":"1-2 crisp sentences"}',
+          dramaticQuestion: '{"dramaticQuestion":"single Will X...? question"}',
+          protagonist: '{"protagonist":{"nameOrRole":"who they are","want":"external goal","flaw":"internal blindspot"}}',
+          opposition: '{"opposition":"who or what pushes back"}',
+          stakes: '{"stakes":"what they lose if they fail"}',
+        };
+        const raw = await runModelJson<Record<string, any>>(
+          `Refine ONLY the "${target}" field for this film Idea based on the creator's direction and existing Idea context.\n` +
+            JSON.stringify({ rawPitch: input.rawIdea, genre: input.genre, existingIdea: baseIdea, direction: input.direction }) +
+            `\nReturn JSON only: ${fieldSpec[target]}.`,
+          context.modelEngine,
+          { ...context, cwd: context.projectRoot, model: context.modelName },
+        );
+        const merged = {
+          ...baseIdea,
+          ...(target === 'protagonist' && raw?.protagonist
+            ? {
+                protagonist: {
+                  nameOrRole: String(raw.protagonist.nameOrRole ?? baseIdea.protagonist.nameOrRole).trim(),
+                  want: String(raw.protagonist.want ?? baseIdea.protagonist.want).trim(),
+                  flaw: String(raw.protagonist.flaw ?? baseIdea.protagonist.flaw).trim(),
+                },
+              }
+            : {}),
+          ...(target !== 'protagonist' && typeof raw?.[target] === 'string' && raw[target].trim()
+            ? { [target]: raw[target].trim() }
+            : {}),
+        };
+        return IdeaSharpenOutputSchema.parse({ idea: merged });
+      }
+
+      const raw = await runModelJson<unknown>(
+        `Refine this structured film Idea as a whole based on the creator's direction. Keep unchanged parts faithful.\n` +
+          JSON.stringify({ rawPitch: input.rawIdea, genre: input.genre, existingIdea: baseIdea, direction: input.direction }) +
+          '\nReturn JSON only: {"idea":{"logLine":"...","protagonist":{"nameOrRole":"...","want":"...","flaw":"..."},"opposition":"...","stakes":"...","dramaticQuestion":"...","endingFeel":"...","scale":"contained"}}.',
+        context.modelEngine,
+        { ...context, cwd: context.projectRoot, model: context.modelName },
+      );
+      return IdeaSharpenOutputSchema.parse(normalizeSynthesizeResponse(raw, baseIdea));
     }
 
     const answersBlock = (input.answers ?? [])
