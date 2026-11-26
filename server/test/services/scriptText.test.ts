@@ -46,7 +46,7 @@ it('normalizes legacy data on load without rewriting the source until an explici
     const project = await ProjectService.initProject(root, 'Birthday', { initGit: false });
     const node = project.nodes.node_scene_01_v1;
     node.prompt = '';
-    node.artifacts = { textContent: spoken, scriptBeats: beats };
+    node.artifacts = { textContent: spoken, scriptBeats: beats } as any;
     const file = path.join(root, '.studio', 'project.json');
     const raw = JSON.stringify(project);
     await fs.writeFile(file, raw);
@@ -56,7 +56,7 @@ it('normalizes legacy data on load without rewriting the source until an explici
     await ProjectService.saveProject(loaded);
     const reopened = await ProjectService.loadProject(root, { trackOpened: false });
     expect(reopened.nodes[node.id].prompt).toBe(spoken);
-    expect(reopened.nodes[node.id].artifacts.scriptBeats).toEqual(beats);
+    expect((reopened.nodes[node.id].artifacts as any).scriptBeats).toEqual(beats);
     expect(reopened.nodes[node.id].artifacts.metadata?.legacyGeneratedScriptText).toBe(spoken);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });

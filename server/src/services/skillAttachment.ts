@@ -1,9 +1,5 @@
 import { SCRIPT_TEXT_FORMAT, scriptVisualAction } from '../domain/scriptText.js';
-import {
-  compileScreenplayToActionText,
-  compileScreenplayToDialogueText,
-  type ScreenplayDocument,
-} from '../domain/screenplay.js';
+import { type ScreenplayScene } from '../domain/screenplay.js';
 import { isDeepStrictEqual } from 'node:util';
 import { ProjectService, type FilmProject } from './projectService.js';
 
@@ -55,17 +51,8 @@ export async function attachSkillResult(original: FilmProject, targetId: string,
         node.artifacts.characters = result.characters.filter((c: any) => c && typeof c.name === 'string' && c.name.trim());
       }
     }
-    if (result.schemaVersion === 1 && Array.isArray(result.scenes)) {
-      const screenplay = result as ScreenplayDocument;
-      if (node.stage === 'script') {
-        node.prompt = compileScreenplayToDialogueText(screenplay);
-        node.artifacts.textContent = compileScreenplayToActionText(screenplay);
-        node.artifacts.metadata = {
-          ...node.artifacts.metadata,
-          scriptTextFormat: SCRIPT_TEXT_FORMAT,
-          screenplay,
-        };
-      }
+    if (Array.isArray(result.scenes) && node.stage === 'script') {
+      node.artifacts.scenes = result.scenes as ScreenplayScene[];
     }
     if (result.fullSpokenScript) {
       if (node.stage === 'script') {
@@ -73,7 +60,6 @@ export async function attachSkillResult(original: FilmProject, targetId: string,
         node.artifacts.textContent = scriptVisualAction(result.beats);
         node.artifacts.metadata = { ...node.artifacts.metadata, scriptTextFormat: SCRIPT_TEXT_FORMAT };
       } else node.artifacts.textContent = result.fullSpokenScript;
-      node.artifacts.scriptBeats = result.beats;
     }
     if ((node.type === 'direction.mood' || node.type === 'direction.look') && result.direction) {
       if (typeof result.selected === 'string' && result.selected.trim()) {

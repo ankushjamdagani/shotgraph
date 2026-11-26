@@ -10,10 +10,10 @@ import {
   validateScriptTiming,
 } from '../../src/skills/script/skillBeatScriptwriter.js';
 import {
-  compileScreenplayToDialogueText,
-  extractDialogueSpeakers,
+  compileScriptDialogue,
+  compileScriptNarration,
   extractScreenplaySpeakers,
-  screenplayDocumentSchema,
+  screenplayScenesSchema,
   validateScreenplayTiming,
 } from '../../src/domain/screenplay.js';
 import { skillTasteAnalyzer } from '../../src/skills/taste/skillTasteAnalyzer.js';
@@ -73,39 +73,28 @@ describe('Departmental Fixes & Integration Verification (F06, F08, F12–F26)', 
     });
     expect(badTiming.length).toBeGreaterThan(0);
 
-    const doc = screenplayDocumentSchema.parse({
-      mode: 'narrative_film',
-      title: 'Winter Tea',
-      genre: 'Drama',
-      language: 'hi',
-      scenes: [
-        {
-          id: 'sc_01',
-          sceneNumber: 1,
-          slugline: 'INT. KITCHEN - DAWN',
-          intExt: 'INT.',
-          location: 'KITCHEN',
-          timeOfDay: 'DAWN',
-          objective: 'Unspoken reconciliation',
-          language: 'hi',
-          targetDurationSec: 12,
-          elements: [
-            { id: 'el_1', kind: 'action', description: 'Steam rises from brass cups on a stone counter.', durationSec: 4 },
-            { id: 'el_2', kind: 'silence', durationSec: 4, beatNote: 'Kettle settles' },
-            { id: 'el_3', kind: 'dialogue', characterName: 'MEERA', line: 'तुम इतनी जल्दी क्यों उठ गईं?', delivery: 'softly', durationSec: 2 },
-            { id: 'el_4', kind: 'dialogue', characterName: 'AUNT', line: 'नींद नहीं आई।', durationSec: 2 },
-          ],
-        },
-      ],
-    });
+    const scenes = screenplayScenesSchema.parse([
+      {
+        id: 'sc_01',
+        slugline: 'INT. KITCHEN - DAWN',
+        objective: 'Unspoken reconciliation',
+        beats: [
+          { id: 'el_1', kind: 'action', description: 'Steam rises from brass cups on a stone counter.', durationSec: 4 },
+          { id: 'el_2', kind: 'silence', durationSec: 4, beatNote: 'Kettle settles' },
+          { id: 'el_3', kind: 'dialogue', speaker: 'MEERA', line: 'तुम इतनी जल्दी क्यों उठ गईं?', delivery: 'softly', durationSec: 2 },
+          { id: 'el_4', kind: 'dialogue', speaker: 'AUNT', line: 'नींद नहीं आई।', durationSec: 2 },
+        ],
+      },
+    ]);
 
-    const timingCheck = validateScreenplayTiming(doc);
+    const timingCheck = validateScreenplayTiming(scenes);
     expect(timingCheck.valid).toBe(true);
     expect(timingCheck.silenceDurationSec).toBe(4);
-    expect(extractScreenplaySpeakers(doc).map((s) => s.characterName)).toEqual(['MEERA', 'AUNT']);
-    const dialogueText = compileScreenplayToDialogueText(doc);
-    expect(dialogueText).toContain('MEERA: तुम इतनी जल्दी क्यों उठ गईं?');
+    expect(extractScreenplaySpeakers(scenes)).toEqual(['MEERA', 'AUNT']);
+    const dialogueText = compileScriptDialogue(scenes);
+    expect(dialogueText).toContain('MEERA (softly): तुम इतनी जल्दी क्यों उठ गईं?');
     expect(dialogueText).not.toMatch(/subscribe|link in bio/i);
+    expect(compileScriptNarration(scenes)).toContain('Scene 1. INT. KITCHEN - DAWN.');
   });
 
   it('rejects empty/unknown taste references and labels notes-only taste analysis truthfully', async () => {
@@ -383,14 +372,6 @@ describe('Departmental Fixes & Integration Verification (F06, F08, F12–F26)', 
       await MediaRunner.synthesizeProceduralFoleyStem(chaseCues, 4, foleyWav, { silencePresent: false });
       const foleyStat = await stat(foleyWav);
       expect(foleyStat.size).toBeGreaterThan(20000);
-
-      const manualSpeakers = extractDialogueSpeakers(
-        undefined,
-        'MEERA (quietly): Did the train pass?\nAUNT: Ten minutes ago.\nMEERA: Then we wait.',
-      );
-      expect(manualSpeakers.map((s) => `${s.characterName}:${s.lineCount}`)).toEqual(['MEERA:2', 'AUNT:1']);
-      expect(manualSpeakers[0].compiledText).not.toContain('Ten minutes ago');
-      expect(manualSpeakers[0].compiledText).toBe('Did the train pass?\nThen we wait.');
     } finally {
       await rm(workDir, { recursive: true, force: true });
     }

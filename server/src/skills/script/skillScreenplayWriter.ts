@@ -1,9 +1,9 @@
 import { z } from 'zod';
 import {
   projectModeSchema,
-  screenplayDocumentSchema,
+  screenplayScenesSchema,
   validateScreenplayTiming,
-  type ScreenplayDocument,
+  type ScreenplayScene,
 } from '../../domain/screenplay.js';
 import { SkillDefinition, SkillExecutionContext } from '../core/types.js';
 import { runModelJson } from '../../runners/modelRunner.js';
@@ -25,81 +25,74 @@ export const ScreenplayWriterInputSchema = z.object({
       })
     )
     .default([]),
-  allowSilence: z.boolean().default(true),
   callToAction: z.string().trim().default(''),
 });
 export type ScreenplayWriterInput = z.infer<typeof ScreenplayWriterInputSchema>;
 
-export const ScreenplayWriterOutputSchema = screenplayDocumentSchema.superRefine((doc, ctx) => {
-  const report = validateScreenplayTiming(doc);
-  if (!report.valid) {
-    for (const issue of report.issues) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: issue });
+export const ScreenplayWriterOutputSchema = z
+  .object({
+    scenes: screenplayScenesSchema,
+  })
+  .strict()
+  .superRefine((doc, ctx) => {
+    const report = validateScreenplayTiming(doc.scenes);
+    if (!report.valid) {
+      for (const issue of report.issues) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: issue });
+      }
     }
-  }
-});
-export type ScreenplayWriterOutput = ScreenplayDocument;
+  });
+export type ScreenplayWriterOutput = { scenes: ScreenplayScene[] };
 
 export const skillScreenplayWriter: SkillDefinition<ScreenplayWriterInput, ScreenplayWriterOutput> = {
   id: 'skill-screenplay-writer',
   name: 'Typed Film Screenplay Writer',
   description:
-    'Develops a typed screenplay with scene sluglines, dramatic objectives, multi-speaker dialogue, parentheticals, action blocks, and intentional silence.',
-  version: '1.0.0',
+    'Develops a typed screenplay with scene sluglines, dramatic objectives, multi-speaker dialogue, action beats, cues, and intentional silence.',
+  version: '2.0.0',
   inputSchema: ScreenplayWriterInputSchema,
   outputSchema: ScreenplayWriterOutputSchema,
 
   async execute(input: ScreenplayWriterInput, context: SkillExecutionContext): Promise<ScreenplayWriterOutput> {
     const castBlock = input.characters.length
-      ? input.characters.map((c) => `- ${c.name}${c.id ? ` (id: ${c.id})` : ''}: ${c.description || 'Cast member'}`).join('\n')
+      ? input.characters.map((c) => `- ${c.name}: ${c.description || 'Cast member'}`).join('\n')
       : 'None pre-defined; introduce only characters grounded in the premise/synopsis.';
 
-    const prompt = `You are a film screenwriter developing a typed screenplay document.
+    const prompt = `You are a film screenwriter developing a concise, timed screenplay.
 Write in language "${input.language}" for project mode "${input.mode}"${input.genre ? ` (genre: ${input.genre})` : ''}.
 
 TITLE: ${input.title}
 PREMISE: ${input.premise}
 SYNOPSIS: ${input.synopsis || 'None provided beyond premise.'}
-TARGET DURATION: ${input.targetDurationSec} seconds
-CAST / ASSETS:
+TARGET TOTAL DURATION: ${input.targetDurationSec} seconds
+CAST:
 ${castBlock}
 ${input.callToAction ? `EXPLICIT CTA: ${input.callToAction}` : 'DO NOT add any creator hook, subscribe prompt, or promotional call to action.'}
 
-STYLE CONTEXT:
+STYLE & DIRECTION CONTEXT:
 ${context.styleGuideMd || 'Respect dramatic tone and subtext.'}
 
 RULES:
-1. Structure the screenplay into scenes with slugline, intExt, location, timeOfDay, dramatic objective, emotionalStart/emotionalEnd, language ("${input.language}"), and targetDurationSec.
-2. Each scene contains typed elements:
-   - "action": visual blocking and physical behavior
-   - "dialogue": characterName, optional characterId, line, optional parenthetical/delivery/overlapping/offScreen/voiceOver, durationSec
-   - "silence": explicit quiet pause or stillness (durationSec, beatNote). A completely silent scene is valid when appropriate; do NOT force voiceover narration into silent scenes.
-   - "cue": sound, music, title, or vfx cue
-3. Preserve all factual names, relationships, and intended ending.
+1. Structure the screenplay into scenes with id, slugline (e.g. "INT. LOCATION - NIGHT"), objective, optional emotionalShift ("guarded -> unsettled"), and beats[].
+2. Each beat has id, durationSec (> 0), and one of:
+   - "action": { kind: "action", description, durationSec }
+   - "dialogue": { kind: "dialogue", speaker, line, delivery? (brief tone/parenthetical), channel ("on_screen" | "off_screen" | "voice_over"), durationSec }
+   - "silence": { kind: "silence", beatNote, durationSec }
+   - "cue": { kind: "cue", cueType ("sound" | "music" | "title" | "vfx"), description, durationSec }
+3. Keep spoken dialogue natural and paced under ~4 words per second.
+4. Preserve all factual names, relationships, and intended ending.
 
 Return valid JSON matching:
 {
-  "schemaVersion": 1,
-  "mode": "${input.mode}",
-  "title": "${input.title}",
-  "genre": ${JSON.stringify(input.genre ?? '')},
-  "language": "${input.language}",
   "scenes": [
     {
       "id": "sc_1",
-      "sceneNumber": 1,
       "slugline": "INT. LOCATION - DAY",
-      "intExt": "INT.",
-      "location": "LOCATION",
-      "timeOfDay": "DAY",
       "objective": "What changes dramatically in this scene",
-      "emotionalStart": "guarded",
-      "emotionalEnd": "unsettled",
-      "language": "${input.language}",
-      "targetDurationSec": ${input.targetDurationSec},
-      "elements": [
-        { "id": "el_1", "kind": "action", "description": "...", "durationSec": 4 },
-        { "id": "el_2", "kind": "silence", "durationSec": 3, "beatNote": "They sit without speaking." }
+      "emotionalShift": "guarded -> unsettled",
+      "beats": [
+        { "id": "b_1", "kind": "action", "description": "...", "durationSec": 4 },
+        { "id": "b_2", "kind": "silence", "beatNote": "They sit without speaking.", "durationSec": 3 }
       ]
     }
   ]
