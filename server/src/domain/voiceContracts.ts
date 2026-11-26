@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { compileScriptNarration, type ScreenplayScene } from './screenplay.js';
 
 export const VOICE_CONTROLLER_NODE_TYPE = 'gen.voice' as const;
 export const VOICE_TAKE_NODE_TYPE = 'source.voice' as const;
@@ -283,6 +284,7 @@ export function resolveScriptSpokenDialogue(
         stage: string;
         title?: string;
         prompt?: string;
+        artifacts?: { scenes?: ScreenplayScene[] };
         direction?: { mood?: string; look?: string; notes?: string };
       }
     | undefined,
@@ -294,7 +296,8 @@ export function resolveScriptSpokenDialogue(
       reason: 'Linked Script node is missing or invalid.',
     };
   }
-  const transcript = typeof scriptNode.prompt === 'string' ? scriptNode.prompt.trim() : '';
+  const compiled = compileScriptNarration(scriptNode.artifacts?.scenes);
+  const transcript = compiled || (typeof scriptNode.prompt === 'string' ? scriptNode.prompt.trim() : '');
   const suggestedParts = [
     scriptNode.direction?.mood?.trim(),
     scriptNode.direction?.notes?.trim(),
@@ -321,6 +324,7 @@ export function resolveVoiceControllerTranscript(
       stage: string;
       title?: string;
       prompt?: string;
+      artifacts?: { scenes?: ScreenplayScene[] };
       direction?: { mood?: string; look?: string; notes?: string };
     }
   >,

@@ -157,8 +157,8 @@ studioActionRegistry.register({
     let activeProject = ctx.project;
 
     if (!voiceNodeId) {
-      if (node.stage === 'script' && !node.prompt?.trim()) {
-        toast.warning('Enter spoken dialogue in the Script before generating voice');
+      if (node.stage === 'script' && !node.artifacts?.scenes?.length && !node.prompt?.trim()) {
+        toast.warning('Add screenplay scenes before generating narration');
         return;
       }
       const created = await apiJson<{ node: { id: string }; project: FilmProject }>(

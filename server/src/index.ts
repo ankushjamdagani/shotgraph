@@ -1,5 +1,5 @@
 import { SUPPORTED_PROJECT_FPS, rationalFrameRate } from './domain/timebase.js';
-import { projectIntentSchema } from './domain/screenplay.js';
+import { compileScriptAction, compileScriptDialogue, projectIntentSchema } from './domain/screenplay.js';
 import { ideaFieldsSchema } from './domain/idea.js';
 import { continuityLedgerSchema, shotContinuitySnapshotSchema } from './domain/continuity.js';
 import { evaluateProjectReadiness } from './domain/readiness.js';
@@ -1406,7 +1406,7 @@ server.post('/api/projects/:id/nodes/:nodeId/motion/:action', async (req, reply)
     const shot = project.nodes[node.shotId!], scene = project.scenes.find(item => item.id === shot.sceneId);
     const planning = { shot: { title: shot.title, prompt: shot.prompt, plannedDurationSec: shot.plannedDurationSec, shotContextOverrides: shot.shotContextOverrides, direction: effectiveDirection(project, shot), assets: (shot.boundAssetIds ?? []).map(id => ({ title: project.nodes[id]?.title, description: project.nodes[id]?.prompt })) }, scene: scene && { name: scene.name, targetDurationSec: scene.targetDurationSec }, storyboards: Object.values(project.nodes).filter(item => item.stage === 'storyboard' && item.sceneId === shot.sceneId).map(item => ({ title: item.title, prompt: item.prompt, panels: item.storyboardPanels })), ancestors: [] as unknown[], direction: effectiveDirection(project, shot), output: node.artifacts.metadata?.motion };
     let ancestor = project.nodes[shot.parentId ?? ''];
-    while (ancestor) { planning.ancestors.push({ stage: ancestor.stage, title: ancestor.title, prompt: ancestor.prompt, text: ancestor.artifacts.logLine || ancestor.artifacts.textContent, ...(ancestor.stage === 'ideation' ? { logLine: ancestor.artifacts.logLine, protagonist: ancestor.artifacts.protagonist, opposition: ancestor.artifacts.opposition, stakes: ancestor.artifacts.stakes, dramaticQuestion: ancestor.artifacts.dramaticQuestion, endingFeel: ancestor.artifacts.endingFeel, scale: ancestor.artifacts.scale } : {}), ...(ancestor.stage === 'story' ? { payoff: ancestor.artifacts.payoff, distinction: ancestor.artifacts.distinction, structure: ancestor.artifacts.structure, pacing: ancestor.artifacts.pacing, characters: ancestor.artifacts.characters } : {}), ...(ancestor.stage === 'script' ? { spokenDialogue: ancestor.prompt, visualAction: ancestor.artifacts.textContent } : {}), storyboardPanels: ancestor.storyboardPanels, direction: ancestor.direction }); ancestor = project.nodes[ancestor.parentId ?? '']; }
+    while (ancestor) { planning.ancestors.push({ stage: ancestor.stage, title: ancestor.title, prompt: ancestor.prompt, text: ancestor.artifacts.logLine || ancestor.artifacts.textContent, ...(ancestor.stage === 'ideation' ? { logLine: ancestor.artifacts.logLine, protagonist: ancestor.artifacts.protagonist, opposition: ancestor.artifacts.opposition, stakes: ancestor.artifacts.stakes, dramaticQuestion: ancestor.artifacts.dramaticQuestion, endingFeel: ancestor.artifacts.endingFeel, scale: ancestor.artifacts.scale } : {}), ...(ancestor.stage === 'story' ? { payoff: ancestor.artifacts.payoff, distinction: ancestor.artifacts.distinction, structure: ancestor.artifacts.structure, pacing: ancestor.artifacts.pacing, characters: ancestor.artifacts.characters } : {}), ...(ancestor.stage === 'script' ? { spokenDialogue: compileScriptDialogue(ancestor.artifacts.scenes) || ancestor.prompt, visualAction: compileScriptAction(ancestor.artifacts.scenes) || ancestor.artifacts.textContent, scenes: ancestor.artifacts.scenes } : {}), storyboardPanels: ancestor.storyboardPanels, direction: ancestor.direction }); ancestor = project.nodes[ancestor.parentId ?? '']; }
     job.provider = node.modelEngine; job.timeoutMs = generationBudget('motion', node.modelEngine);
     job.message = 'Generating a complete composition from the Shot plan…';
     const generated = await generationCache.run(project.id, 'motion-source-v4', [node.modelEngine, node.modelName, node.prompt, planning], async () => { const candidate = z.object({ composition: motionCompositionSchema, files: z.record(z.string()) }).strict().parse(await runModelJson(
@@ -2447,7 +2447,7 @@ server.post('/api/projects/:id/nodes/:nodeId/synthesize-prompt', async (req, rep
       monochrome: body.monochrome,
       direction,
       continuityContext: overrides.continuityNotes || continuityContext,
-      spokenVoiceover: node.stage === 'script' ? node.prompt : node.artifacts?.textContent,
+      spokenVoiceover: node.stage === 'script' ? (compileScriptDialogue(node.artifacts?.scenes) || node.prompt) : node.artifacts?.textContent,
       projectIntent: project.projectIntent,
       guardOverrides: body.guardOverrides,
       assets: boundAssets,

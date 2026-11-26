@@ -45,9 +45,9 @@ export function evaluateProjectReadiness(project: FilmProject): ProjectReadiness
     });
   } else {
     for (const script of scripts) {
-      const screenplay = script.artifacts?.metadata?.screenplay;
-      if (screenplay && Array.isArray(screenplay.scenes)) {
-        const report = validateScreenplayTiming(screenplay);
+      const scenes = script.artifacts?.scenes;
+      if (Array.isArray(scenes) && scenes.length > 0) {
+        const report = validateScreenplayTiming(scenes);
         for (const issue of report.issues) {
           items.push({
             id: `screenplay-timing:${script.id}:${issue.slice(0, 24)}`,
@@ -63,7 +63,7 @@ export function evaluateProjectReadiness(project: FilmProject): ProjectReadiness
           severity: 'info',
           category: 'screenplay',
           nodeId: script.id,
-          message: `${script.title} has no dialogue or visual action yet.`,
+          message: `${script.title} has no screenplay scenes yet.`,
         });
       }
     }

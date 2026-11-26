@@ -145,7 +145,7 @@ export interface VersionNode {
     audioUrl?: string; // Voice stem or sound design WAV/MP3
     alphaOverlayUrl?: string; // ProRes 4444 MOV with alpha
     wordTimingsJson?: string;
-    scriptBeats?: any[];
+    scenes?: import('../domain/screenplay.js').ScreenplayScene[];
     metadata?: Record<string, any>;
   };
   metadata: {
@@ -951,6 +951,8 @@ export class ProjectService {
       (patch.prompt !== undefined && patch.prompt !== current.prompt) ||
       (patch.direction !== undefined && JSON.stringify(patch.direction) !== JSON.stringify(current.direction)) ||
       (patch.artifacts?.textContent !== undefined && patch.artifacts.textContent !== current.artifacts.textContent) ||
+      (patch.artifacts?.scenes !== undefined &&
+        JSON.stringify(patch.artifacts.scenes) !== JSON.stringify(current.artifacts.scenes)) ||
       (patch.plannedDurationSec !== undefined && patch.plannedDurationSec !== current.plannedDurationSec) ||
       (patch.shotContextOverrides !== undefined &&
         JSON.stringify(patch.shotContextOverrides) !== JSON.stringify(current.shotContextOverrides)) ||

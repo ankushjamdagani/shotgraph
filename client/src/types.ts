@@ -210,7 +210,7 @@ export interface VersionNode extends UniversalGraphNode {
     audioUrl?: string;
     alphaOverlayUrl?: string;
     wordTimingsJson?: string;
-    scriptBeats?: any[];
+    scenes?: import('../../server/src/domain/screenplay').ScreenplayScene[];
     metadata?: Record<string, any>;
   };
   metadata: NodeMetadata;
