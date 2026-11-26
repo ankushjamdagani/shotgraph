@@ -333,7 +333,7 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
   };
 
   return (
-    <div className="w-[400px] max-h-[82vh] flex flex-col overflow-hidden rounded-2xl bg-surface border border-subtle shadow-2xl text-text-primary z-30 select-none animate-in fade-in zoom-in-95 duration-150">
+    <div className="w-[460px] max-h-[82vh] flex flex-col overflow-hidden rounded-2xl bg-surface border border-subtle shadow-2xl text-text-primary z-30 select-none animate-in fade-in zoom-in-95 duration-150">
       {/* Sticky HUD Header & Tabs */}
       <div className="shrink-0 bg-surface border-b border-subtle">
         <div className="flex items-center justify-between px-4 pt-3.5 pb-2.5 border-b border-subtle">

@@ -8,6 +8,7 @@ import {
   User,
   Volume2,
 } from "lucide-react";
+import type { ScreenplayScene } from "../../../../../server/src/domain/screenplay";
 
 export function AssetMonitorPreview({
   projectId,
@@ -344,6 +345,44 @@ export function ScrollableNodeText({
       >
         <p className="whitespace-pre-wrap break-words">{content}</p>
       </div>
+    </div>
+  );
+}
+
+export function ScriptNodePreview({
+  scenes,
+  offset = 0,
+}: {
+  scenes: ScreenplayScene[];
+  offset?: number;
+}) {
+  const maxOffset = Math.max(0, scenes.length - 3);
+  const safeOffset = Math.min(offset, maxOffset);
+  const visible = scenes.slice(safeOffset, safeOffset + 3);
+
+  return (
+    <div className="rounded-lg border border-white/[0.08] bg-black/65 backdrop-blur-xs p-2.5 space-y-2">
+      {visible.map((scene, idx) => {
+        const sceneNumber = safeOffset + idx + 1;
+        return (
+          <div
+            key={scene.id}
+            className="space-y-0.5 pb-2 border-b border-white/[0.06] last:border-b-0 last:pb-0"
+          >
+            <p className="text-[9.5px] font-mono uppercase tracking-wider text-zinc-400 truncate">
+              <span className="mr-1.5">
+                {sceneNumber}/{scenes.length} ·
+              </span>
+              {scene.slugline}
+            </p>
+            {scene.objective && (
+              <p className="text-[11px] font-medium text-zinc-100 font-sans leading-snug line-clamp-2">
+                {scene.objective}
+              </p>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }

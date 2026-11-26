@@ -190,6 +190,7 @@ export interface GraphNodeCardProps {
 
   // Content Slots
   summary?: ReactNode;
+  titleExtra?: ReactNode;
   body?: ReactNode;
   footer?: ReactNode;
   children?: ReactNode;
@@ -212,6 +213,7 @@ export function GraphNodeCard({
   isActiveCut,
   isHudOpen,
   headerExtra,
+  titleExtra,
   hasVariants,
   isActiveVariant,
   onActivateVariant,
@@ -789,15 +791,19 @@ export function GraphNodeCard({
             >
               <input
                 type="text"
+                maxLength={20}
                 value={titleDraft ?? ""}
-                onChange={(e) => onChangeTitleDraft?.(e.target.value)}
+                style={{
+                  width: `${Math.min(22, Math.max(6, (titleDraft ?? "").length + 2))}ch`,
+                }}
+                onChange={(e) => onChangeTitleDraft?.(e.target.value.slice(0, 20))}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") onCommitRename?.();
                   if (e.key === "Escape") onCancelRename?.();
                 }}
                 autoFocus
                 className={cn(
-                  "nodrag w-full rounded border px-2 py-1 font-mono text-xs focus:outline-none",
+                  "nodrag max-w-full rounded border px-2 py-1 font-mono text-xs focus:outline-none",
                   isIdeaNode
                     ? "h-7 rounded-md border-amber-400/60 bg-black/90 font-sans text-zinc-100 focus:border-amber-400 focus:ring-1 focus:ring-amber-400/50"
                     : isStoryNode
@@ -841,39 +847,42 @@ export function GraphNodeCard({
             </div>
           ) : isModernNode ? (
             <div className="group/title flex items-center justify-between gap-1.5">
-              <h3
-                onDoubleClick={onStartRename}
-                className={cn(
-                  "min-w-0 truncate text-xs font-bold tracking-tight text-zinc-100 transition flex-1 cursor-text",
-                  isIdeaNode
-                    ? "hover:text-amber-200"
-                    : isStoryNode
-                      ? "hover:text-sky-200"
-                      : isScriptNode
-                        ? "hover:text-emerald-200"
-                        : isSceneNode
-                          ? "hover:text-purple-200"
-                          : isStoryboardNode
-                            ? "hover:text-blue-200"
-                            : "hover:text-indigo-200",
-                )}
-                title="Double-click to rename"
-              >
-                {title}
-              </h3>
-              {onStartRename && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onStartRename();
-                  }}
-                  className="flex size-5 items-center justify-center rounded text-zinc-500 hover:text-zinc-200 hover:bg-white/10 transition shrink-0 opacity-0 group-hover/title:opacity-100 focus:opacity-100"
-                  title="Rename title"
+              <div className="flex items-center gap-1 min-w-0 flex-1">
+                <h3
+                  onDoubleClick={onStartRename}
+                  className={cn(
+                    "min-w-0 truncate text-xs font-bold tracking-tight text-zinc-100 transition cursor-text",
+                    isIdeaNode
+                      ? "hover:text-amber-200"
+                      : isStoryNode
+                        ? "hover:text-sky-200"
+                        : isScriptNode
+                          ? "hover:text-emerald-200"
+                          : isSceneNode
+                            ? "hover:text-purple-200"
+                            : isStoryboardNode
+                              ? "hover:text-blue-200"
+                              : "hover:text-indigo-200",
+                  )}
+                  title="Double-click to rename"
                 >
-                  <Edit2 className="size-2.5" />
-                </button>
-              )}
+                  {title}
+                </h3>
+                {onStartRename && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onStartRename();
+                    }}
+                    className="flex size-5 items-center justify-center rounded text-zinc-500 hover:text-zinc-200 hover:bg-white/10 transition shrink-0 opacity-0 group-hover/title:opacity-100 focus:opacity-100"
+                    title="Rename title"
+                  >
+                    <Edit2 className="size-2.5" />
+                  </button>
+                )}
+              </div>
+              {titleExtra}
             </div>
           ) : (
             <div className="flex items-baseline justify-between gap-1.5">

@@ -2131,8 +2131,8 @@ function SpatialDirectorCanvasInner({
     const area = canvasArea.current?.getBoundingClientRect();
     const active = nodes.find((node) => node.id === nodeId);
     if (!area || !active) return null;
-    const width = Math.max(100, Math.min(370, area.width - 24));
-    const height = Math.min(480, area.height - 64);
+    const width = Math.max(100, Math.min(460, area.width - 24));
+    const height = Math.min(540, area.height - 64);
     const x = active.position.x * viewport.zoom + viewport.x;
     const y = active.position.y * viewport.zoom + viewport.y;
     const right = x + (active.measured?.width ?? 320) * viewport.zoom + 52;
@@ -3440,7 +3440,7 @@ function SpatialDirectorCanvasInner({
             role="region"
             aria-label="Selected node inspector"
             style={activeHudPosition}
-            className="studio-inspector absolute z-40 flex flex-col overflow-y-auto pointer-events-auto bg-transparent border-0 rounded-2xl shadow-2xl"
+            className="studio-inspector absolute z-40 flex flex-col overflow-hidden pointer-events-auto bg-transparent border-0 rounded-2xl shadow-2xl"
           >
             <HudDraftContext.Provider value={registerFor(activeHudId)}>
               {renderFloatingHudForNode(activeHudId)}

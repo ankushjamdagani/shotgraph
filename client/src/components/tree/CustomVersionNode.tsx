@@ -3,7 +3,6 @@ import type { TimelineSummary } from '../../../../server/src/domain/timelineSumm
 import { motionTakeInfo } from '../../../../server/src/domain/motionTakeInfo';
 import { takeMediaInfo } from '../../../../server/src/domain/mediaInfo';
 import { effectiveShotAspectRatio } from '../../../../server/src/domain/aspectRatio';
-import { compileScriptDuration } from '../../../../server/src/domain/screenplay';
 import React, { useState, useMemo, useRef, useEffect } from "react";
 import { NodeResizeControl, ResizeControlVariant } from "@xyflow/react";
 import {
@@ -50,6 +49,7 @@ import { PrevisViewport3D } from "../canvas/graph/PrevisViewport3D.js";
 import {
   AssetMonitorPreview,
   PromptTextPreview,
+  ScriptNodePreview,
   ScrollableNodeText,
 } from "../canvas/graph/StagePreviews.js";
 
@@ -133,6 +133,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
   } = data;
 
   const [panelIndex, setPanelIndex] = useState(0);
+  const [scriptSceneOffset, setScriptSceneOffset] = useState(0);
   const panels = node.storyboardPanels ?? [];
   const panel = panels[panelIndex % Math.max(1, panels.length)];
   const [isPlayingAnimatic, setIsPlayingAnimatic] = useState(false);
@@ -431,49 +432,17 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
     // 4. Script Screenplay Card
     if (node.stage === "script") {
       const scenes = node.artifacts?.scenes ?? [];
-      const firstScene = scenes[0];
-      const totalSec = compileScriptDuration(scenes);
-      const beatLines = scenes
-        .flatMap((s) => s.beats ?? [])
-        .map((b) => {
-          if (b.kind === "action") return b.description.trim();
-          if (b.kind === "dialogue") return `${b.speaker}: "${b.line.trim()}"`;
-          if (b.kind === "silence") return `[Pause ${b.durationSec}s] ${b.beatNote.trim()}`;
-          return `[${b.cueType}] ${b.description.trim()}`;
-        })
-        .filter(Boolean)
-        .join("\n");
-      const preview = beatLines || node.prompt || node.artifacts?.textContent || "";
-      if (!preview && scenes.length === 0) {
-        return (
-          <div className="rounded-lg border border-dashed border-white/10 bg-black/30 px-3 py-3.5 text-center space-y-1">
-            <p className="text-[11px] font-medium text-zinc-300">No screenplay yet</p>
-            <p className="text-[10px] text-zinc-500">Draft from Story or write scenes</p>
-          </div>
-        );
+      if (scenes.length > 0) {
+        return <ScriptNodePreview scenes={scenes} offset={scriptSceneOffset} />;
+      }
+      const fallback = node.prompt || node.artifacts?.textContent || "";
+      if (fallback) {
+        return <ScrollableNodeText text={fallback} placeholder="" />;
       }
       return (
-        <div className="rounded-lg border border-white/[0.08] bg-black/65 backdrop-blur-xs p-3 space-y-2">
-          {firstScene?.slugline && (
-            <div className="flex items-center justify-between font-mono text-[9px] gap-2">
-              <span className="font-bold text-emerald-400/90 tracking-wider truncate">
-                {firstScene.slugline}
-              </span>
-              {scenes.length > 0 && (
-                <span className="shrink-0 text-[9px] text-zinc-400">
-                  {scenes.length} {scenes.length === 1 ? "scene" : "scenes"}
-                  {totalSec > 0 ? ` · ${totalSec}s` : ""}
-                </span>
-              )}
-            </div>
-          )}
-          {preview && (
-            <div className="border-l-2 border-emerald-400/70 pl-2.5 py-0.5">
-              <p className="line-clamp-3 text-[11.5px] leading-relaxed text-zinc-100 font-sans whitespace-pre-line">
-                {preview}
-              </p>
-            </div>
-          )}
+        <div className="min-h-[168px] flex flex-col items-center justify-center rounded-lg border border-dashed border-white/10 bg-black/30 px-3 py-4 text-center space-y-1">
+          <p className="text-[11px] font-medium text-zinc-300">No screenplay yet</p>
+          <p className="text-[10px] text-zinc-500">Draft from Story or write scenes</p>
         </div>
       );
     }
@@ -1750,6 +1719,37 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
       isMasterAnchor={isMasterAnchor}
       isActiveCut={isActiveCut}
       isHudOpen={isHudOpen}
+      titleExtra={
+        node.stage === "script" && (node.artifacts?.scenes?.length ?? 0) > 3 ? (
+          <div
+            className="nodrag flex items-center gap-0.5 shrink-0"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              disabled={scriptSceneOffset === 0}
+              onClick={() => setScriptSceneOffset((o) => Math.max(0, o - 1))}
+              className="size-5 rounded flex items-center justify-center text-text-muted hover:text-text-primary hover:bg-card disabled:opacity-30 transition"
+              title="Previous scene"
+            >
+              <ChevronLeft className="size-3" />
+            </button>
+            <button
+              type="button"
+              disabled={scriptSceneOffset >= Math.max(0, (node.artifacts?.scenes?.length ?? 0) - 3)}
+              onClick={() =>
+                setScriptSceneOffset((o) =>
+                  Math.min(Math.max(0, (node.artifacts?.scenes?.length ?? 0) - 3), o + 1),
+                )
+              }
+              className="size-5 rounded flex items-center justify-center text-text-muted hover:text-text-primary hover:bg-card disabled:opacity-30 transition"
+              title="Next scene"
+            >
+              <ChevronRight className="size-3" />
+            </button>
+          </div>
+        ) : undefined
+      }
       isStale={node.isStale}
       staleReason={node.staleReason}
       onResyncStale={onResyncStale ? () => onResyncStale(node.id) : undefined}
