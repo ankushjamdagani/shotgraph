@@ -1,1022 +1,685 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   AudioLines,
   Check,
-  Film,
   Loader2,
-  Pause,
   Play,
   RefreshCw,
   Sparkles,
-  Volume2,
+  Square,
+  Trash2,
+  UserCheck,
   X,
 } from 'lucide-react';
-import {
-  DELIVERY_PRESET_DETAILS,
-  type VoiceCatalogEntry,
-  type VoiceController,
-  type VoiceDeliveryPreset,
-  type VoiceJob,
-  type VoiceProviderDescriptor,
-  type VoiceSettings,
-  type VoiceSource,
-  extractPreviewExcerpt,
-  isTakeMatchingCurrentInputs,
-  listControllerTakes,
-  resolveScriptSpokenDialogue,
-  resolveSelectedVoiceTake,
-  resolveVoiceControllerTranscript,
-} from '../../../../../server/src/domain/voiceContracts';
 import { apiJson, projectRevision } from '../../../services/api';
-import { useProjectEditor } from '../../../services/projectEditing';
 import { toast } from '../../../services/toastService';
-import type { FilmProject, VersionNode } from '../../../types';
+import type {
+  FilmProject,
+  ProjectAsset,
+  VersionNode,
+  VoiceController,
+  VoiceLineCue,
+  VoiceSettings,
+} from '../../../types';
 import { Badge } from '../../ui/badge';
 import { Button, IconButton } from '../../ui/button';
 import { cn } from '../../ui/cn';
-import { Input, Label, Textarea } from '../../ui/input';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select';
-import { useHudDraft } from '../graph/HudDraftContext';
 
 export interface VoiceFloatingHudProps {
   node: VersionNode;
   project: FilmProject;
   onUpdateProject: (updated: FilmProject) => void;
-  onClose: () => void;
-  initialProviders?: VoiceProviderDescriptor[];
+  onOpenTakeNode?: (takeNodeId: string) => void;
+  initialProviders?: VoiceProviderInfo[];
   initialVoices?: VoiceCatalogEntry[];
-  initialJob?: VoiceJob;
-  initialPreviewAudioUrl?: string;
+  onClose: () => void;
 }
 
-const DEFAULT_SETTINGS: VoiceSettings = {
-  providerId: 'gemini',
-  modelId: 'gemini-2.5-flash-preview-tts',
-  voiceId: 'Kore',
-  language: 'en-US',
-  deliveryPreset: 'neutral',
-  directionText: '',
-};
+interface VoiceCatalogEntry {
+  id: string;
+  label?: string;
+  name?: string;
+  description?: string;
+  genderHint?: string;
+}
 
-const AVAILABILITY_LABEL: Record<string, { label: string; tone: string }> = {
-  ready: { label: 'Ready', tone: 'text-emerald-600 dark:text-emerald-400' },
-  missing_credentials: { label: 'Needs server key', tone: 'text-amber-600 dark:text-amber-400' },
-  unsupported_platform: { label: 'Unsupported platform', tone: 'text-danger' },
-  unavailable: { label: 'Unavailable', tone: 'text-danger' },
-};
+interface VoiceProviderInfo {
+  id: string;
+  label: string;
+  available?: boolean;
+  availability?: { available?: boolean; reason?: string };
+  models: Array<{ id: string; label: string }>;
+}
+
+const DELIVERY_PRESETS: Array<{ value: VoiceSettings['deliveryPreset']; label: string }> = [
+  { value: 'neutral', label: 'Neutral' },
+  { value: 'warm', label: 'Warm' },
+  { value: 'serious', label: 'Serious' },
+  { value: 'energetic', label: 'Energetic' },
+  { value: 'calm', label: 'Calm' },
+  { value: 'dramatic', label: 'Dramatic' },
+];
 
 export const VoiceFloatingHud: React.FC<VoiceFloatingHudProps> = ({
   node,
   project,
   onUpdateProject,
-  onClose,
   initialProviders,
   initialVoices,
-  initialJob,
-  initialPreviewAudioUrl,
+  onClose,
 }) => {
-  const editor = useProjectEditor();
-  const initialController: VoiceController = node.voiceController ?? {
-    schemaVersion: 1,
+  const controller: VoiceController = node.voiceController ?? {
+    schemaVersion: 2,
     source: { mode: 'manual', text: '' },
-    settings: DEFAULT_SETTINGS,
+    settings: {
+      providerId: 'gemini',
+      modelId: 'gemini-2.5-flash-preview-tts',
+      voiceId: 'Kore',
+      language: 'en-US',
+      deliveryPreset: 'neutral',
+      directionText: '',
+    },
+    lines: [],
+    takes: [],
   };
 
-  const [title, setTitle] = useState(node.title);
-  const [source, setSource] = useState<VoiceSource>(initialController.source);
-  const [settings, setSettings] = useState<VoiceSettings>(initialController.settings);
-  const [providers, setProviders] = useState<VoiceProviderDescriptor[]>(initialProviders ?? []);
+  const [providers, setProviders] = useState<VoiceProviderInfo[]>(initialProviders ?? []);
   const [voices, setVoices] = useState<VoiceCatalogEntry[]>(initialVoices ?? []);
-  const [loadingCatalog, setLoadingCatalog] = useState(!initialProviders);
-  const [saving, setSaving] = useState(false);
+  const [manualText, setManualText] = useState<string>(
+    controller.source.mode === 'manual' ? controller.source.text : '',
+  );
+  const [settings, setSettings] = useState<VoiceSettings>(controller.settings);
+  const [generatingLineId, setGeneratingLineId] = useState<string | null>(null);
+  const [busy, setBusy] = useState<'sync' | 'generate' | 'save' | null>(null);
+  const [playingLineId, setPlayingLineId] = useState<string | null>(null);
+  const [isPlayingTableRead, setIsPlayingTableRead] = useState(false);
 
-  const [activeJob, setActiveJob] = useState<VoiceJob | undefined>(initialJob);
-  const [previewAudioUrl, setPreviewAudioUrl] = useState<string | undefined>(initialPreviewAudioUrl);
-  const [jobError, setJobError] = useState<string>('');
-  const [busyAction, setBusyAction] = useState<'select' | 'place' | null>(null);
-  const [playingKey, setPlayingKey] = useState<string | null>(null);
-  const audioPlayerRef = useRef<HTMLAudioElement | null>(null);
-  const mountedRef = useRef(true);
-  const providerSwitchedRef = useRef(false);
-  const previousCommittedRef = useRef({
-    nodeId: node.id,
-    title: node.title,
-    source: initialController.source,
-    settings: initialController.settings,
-  });
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const tableReadCancelRef = useRef(false);
+
+  const characterAssets = useMemo<ProjectAsset[]>(
+    () =>
+      Object.values(project.assets ?? {}).filter((a) => a.category === 'character'),
+    [project.assets],
+  );
 
   useEffect(() => {
-    mountedRef.current = true;
+    setSettings(controller.settings);
+    if (controller.source.mode === 'manual') {
+      setManualText(controller.source.text);
+    }
+  }, [node.id, controller.settings, controller.source]);
+
+  useEffect(() => {
+    let active = true;
+    apiJson<{ providers: VoiceProviderInfo[] }>('/api/voice/providers')
+      .then((res) => {
+        if (active) setProviders(res.providers ?? []);
+      })
+      .catch(() => {});
     return () => {
-      mountedRef.current = false;
-      const audio = audioPlayerRef.current;
-      if (audio) {
-        audio.pause();
-        audio.removeAttribute('src');
-        audio.load();
-        audioPlayerRef.current = null;
-      }
+      active = false;
     };
   }, []);
 
   useEffect(() => {
-    const prev = previousCommittedRef.current;
-    const nextController: VoiceController = node.voiceController ?? {
-      schemaVersion: 1,
-      source: { mode: 'manual', text: '' },
-      settings: DEFAULT_SETTINGS,
-    };
-
-    if (prev.nodeId !== node.id) {
-      setTitle(node.title);
-      setSource(nextController.source);
-      setSettings(nextController.settings);
-      setActiveJob(initialJob);
-      setJobError('');
-      setPreviewAudioUrl(initialPreviewAudioUrl);
-    } else {
-      setTitle((current) => (current === prev.title ? node.title : current));
-      setSource((current) =>
-        JSON.stringify(current) === JSON.stringify(prev.source)
-          ? nextController.source
-          : current,
-      );
-      setSettings((current) =>
-        JSON.stringify(current) === JSON.stringify(prev.settings)
-          ? nextController.settings
-          : current,
-      );
-    }
-
-    previousCommittedRef.current = {
-      nodeId: node.id,
-      title: node.title,
-      source: nextController.source,
-      settings: nextController.settings,
-    };
-  }, [node.id, node.title, node.voiceController, initialJob, initialPreviewAudioUrl]);
-
-  useEffect(() => {
-    if (initialProviders) return;
     let active = true;
-    setLoadingCatalog(true);
-    void apiJson<{ providers: VoiceProviderDescriptor[] }>('/api/voice/providers', {
-      errorToast: false,
-    })
-      .then((res) => {
-        if (!active) return;
-        setProviders(res.providers ?? []);
-      })
-      .catch((err) => {
-        if (active) setJobError(err instanceof Error ? err.message : 'Could not load voice providers.');
-      })
-      .finally(() => {
-        if (active) setLoadingCatalog(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [initialProviders]);
-
-  useEffect(() => {
-    if (initialVoices) return;
-    let active = true;
-    void apiJson<{ voices: VoiceCatalogEntry[] }>(
+    apiJson<{ voices: VoiceCatalogEntry[] }>(
       `/api/voice/providers/${encodeURIComponent(settings.providerId)}/voices?modelId=${encodeURIComponent(settings.modelId)}`,
-      { errorToast: false },
     )
       .then((res) => {
-        if (!active) return;
-        const fetched = res.voices ?? [];
-        setVoices(fetched);
-        if (
-          providerSwitchedRef.current &&
-          fetched.length > 0 &&
-          !fetched.some((v) => v.id === settings.voiceId)
-        ) {
-          providerSwitchedRef.current = false;
-          setSettings((s) => ({ ...s, voiceId: fetched[0].id }));
-        } else {
-          providerSwitchedRef.current = false;
-        }
+        if (active) setVoices(res.voices ?? []);
       })
-      .catch(() => {
-        if (active) setVoices([]);
-      });
+      .catch(() => {});
     return () => {
       active = false;
     };
-  }, [settings.providerId, settings.modelId, settings.voiceId, initialVoices]);
+  }, [settings.providerId, settings.modelId]);
 
-  const activeProvider = useMemo(
-    () => providers.find((p) => p.id === settings.providerId),
-    [providers, settings.providerId],
-  );
-  const supportsDirection = activeProvider?.capabilities.direction ?? true;
-  const previewMaxChars = activeProvider?.capabilities.previewMaxChars ?? 280;
-  const supportedLanguages = activeProvider?.capabilities.supportedLanguages ?? [settings.language];
+  useEffect(() => {
+    return () => {
+      tableReadCancelRef.current = true;
+      audioRef.current?.pause();
+    };
+  }, []);
 
-  const scriptNodes = useMemo(
-    () => Object.values(project.nodes).filter((n) => n.stage === 'script'),
-    [project.nodes],
-  );
+  const stopPlayback = () => {
+    tableReadCancelRef.current = true;
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.currentTime = 0;
+    }
+    setIsPlayingTableRead(false);
+    setPlayingLineId(null);
+  };
 
-  const liveController: VoiceController = useMemo(
-    () => ({
-      ...initialController,
-      source,
-      settings,
-    }),
-    [initialController, source, settings],
-  );
+  const playAudioUrl = (audioUrl: string): Promise<void> =>
+    new Promise((resolve) => {
+      const audio = new Audio(`/api/projects/${project.id}/media/${audioUrl}`);
+      audioRef.current = audio;
+      audio.onended = () => resolve();
+      audio.onerror = () => resolve();
+      audio.play().catch(() => resolve());
+    });
 
-  const dialogueResolution = useMemo(
-    () => resolveVoiceControllerTranscript(liveController, project.nodes),
-    [liveController, project.nodes],
-  );
+  const handlePlaySingleTake = async (lineId: string, audioUrl: string) => {
+    stopPlayback();
+    setPlayingLineId(lineId);
+    await playAudioUrl(audioUrl);
+    setPlayingLineId(null);
+  };
 
-  const linkedScriptResolution = useMemo(() => {
-    if (source.mode !== 'linked-script') return undefined;
-    return resolveScriptSpokenDialogue(project.nodes[source.scriptNodeId]);
-  }, [source, project.nodes]);
+  const handlePlayTableRead = async () => {
+    const lines = controller.lines ?? [];
+    if (lines.length === 0) return;
+    stopPlayback();
+    tableReadCancelRef.current = false;
+    setIsPlayingTableRead(true);
 
-  const previewExcerpt = useMemo(
-    () => extractPreviewExcerpt(dialogueResolution.transcript, previewMaxChars),
-    [dialogueResolution.transcript, previewMaxChars],
-  );
+    for (const line of lines) {
+      if (tableReadCancelRef.current) break;
+      setPlayingLineId(line.id);
+      if (line.kind === 'dialogue') {
+        const take =
+          line.takes.find((t) => t.id === line.selectedTakeId) ??
+          line.takes[line.takes.length - 1];
+        if (take?.audioUrl) {
+          await playAudioUrl(take.audioUrl);
+        }
+      }
+      if (tableReadCancelRef.current) break;
+      const pauseMs = Math.round((line.pauseSec ?? (line.kind === 'silence' ? 1.5 : 0.35)) * 1000);
+      if (pauseMs > 0) {
+        await new Promise((r) => setTimeout(r, pauseMs));
+      }
+    }
 
-  const takes = useMemo(() => listControllerTakes(project.nodes, node.id), [project.nodes, node.id]);
-  const selectedTake = useMemo(
-    () => resolveSelectedVoiceTake(project.nodes, node.id),
-    [project.nodes, node.id],
-  );
-  const activeVideoCut = project.activeWorkingCutId
-    ? project.nodes[project.activeWorkingCutId]
-    : undefined;
+    setIsPlayingTableRead(false);
+    setPlayingLineId(null);
+  };
 
-  const isDirty =
-    title !== node.title ||
-    JSON.stringify(source) !== JSON.stringify(initialController.source) ||
-    JSON.stringify(settings) !== JSON.stringify(initialController.settings);
-
-  const saveController = useCallback(async (): Promise<boolean> => {
-    setSaving(true);
+  const handleSyncFromScene = async () => {
+    setBusy('sync');
     try {
-      const revision = projectRevision(project.id) || project.revision || 0;
-      const res = await apiJson<{ node: VersionNode; project: FilmProject }>(
+      const res = await apiJson<{ project: FilmProject }>(
+        `/api/projects/${project.id}/voice-nodes/${node.id}/sync-lines`,
+        { method: 'POST' },
+      );
+      onUpdateProject(res.project);
+      toast.success('Synced dialogue cues from Scene');
+    } catch (err: any) {
+      toast.error(err?.message ?? 'Failed to sync dialogue lines');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handlePatchLine = async (
+    lineId: string,
+    patch: { characterAssetId?: string | null; selectedTakeId?: string; text?: string },
+  ) => {
+    try {
+      const res = await apiJson<{ project: FilmProject }>(
+        `/api/projects/${project.id}/voice-nodes/${node.id}/lines/${lineId}`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            revision: projectRevision(project.id) || project.revision || 0,
+            ...patch,
+          }),
+        },
+      );
+      onUpdateProject(res.project);
+    } catch (err: any) {
+      toast.error(err?.message ?? 'Failed to update dialogue line');
+    }
+  };
+
+  const handleGenerateLine = async (lineId: string) => {
+    setGeneratingLineId(lineId);
+    try {
+      const res = await apiJson<{ project: FilmProject }>(
+        `/api/projects/${project.id}/voice-nodes/${node.id}/lines/${lineId}/generate`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            revision: projectRevision(project.id) || project.revision || 0,
+          }),
+        },
+      );
+      onUpdateProject(res.project);
+      toast.success('Generated voice take');
+    } catch (err: any) {
+      toast.error(err?.message ?? 'Voice synthesis failed');
+    } finally {
+      setGeneratingLineId(null);
+    }
+  };
+
+  const handleDeleteLineTake = async (lineId: string, takeId: string) => {
+    try {
+      const res = await apiJson<{ project: FilmProject }>(
+        `/api/projects/${project.id}/voice-nodes/${node.id}/lines/${lineId}/takes/${takeId}`,
+        { method: 'DELETE' },
+      );
+      onUpdateProject(res.project);
+      toast.success('Deleted voice take');
+    } catch (err: any) {
+      toast.error(err?.message ?? 'Failed to delete take');
+    }
+  };
+
+  const handleSaveSettings = async () => {
+    setBusy('save');
+    try {
+      const res = await apiJson<{ project: FilmProject }>(
         `/api/projects/${project.id}/voice-nodes/${node.id}`,
         {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            revision,
-            title: title.trim() || node.title,
-            source,
+            revision: projectRevision(project.id) || project.revision || 0,
             settings,
+            ...(controller.source.mode === 'manual'
+              ? { source: { mode: 'manual', text: manualText } }
+              : {}),
           }),
         },
       );
       onUpdateProject(res.project);
-      return true;
-    } catch {
-      return false;
+      toast.success('Saved voice settings');
+    } catch (err: any) {
+      toast.error(err?.message ?? 'Failed to save voice settings');
     } finally {
-      if (mountedRef.current) setSaving(false);
-    }
-  }, [project.id, project.revision, node.id, node.title, title, source, settings, onUpdateProject]);
-
-  useHudDraft(isDirty, saveController, {
-    signature: JSON.stringify({ title, source, settings }),
-  });
-
-  const stopAudioPlayback = useCallback(() => {
-    const audio = audioPlayerRef.current;
-    if (audio) {
-      audio.pause();
-      audio.removeAttribute('src');
-      audio.load();
-    }
-    setPlayingKey(null);
-  }, []);
-
-  const togglePlayAudio = useCallback(
-    (key: string, url: string) => {
-      if (playingKey === key) {
-        stopAudioPlayback();
-        return;
-      }
-      stopAudioPlayback();
-      const audio = new Audio(url);
-      audioPlayerRef.current = audio;
-      setPlayingKey(key);
-      audio.addEventListener('ended', () => {
-        if (mountedRef.current) setPlayingKey(null);
-      });
-      audio.addEventListener('error', () => {
-        if (mountedRef.current) {
-          setPlayingKey(null);
-          toast.error('Audio file could not be played.');
-        }
-      });
-      void audio.play().catch(() => {
-        if (mountedRef.current) {
-          setPlayingKey(null);
-          toast.error('Audio playback could not start.');
-        }
-      });
-    },
-    [playingKey, stopAudioPlayback],
-  );
-
-  const pollJobUntilSettled = useCallback(
-    async (jobId: string): Promise<VoiceJob | undefined> => {
-      for (let attempt = 0; attempt < 180; attempt++) {
-        if (!mountedRef.current) return undefined;
-        const result = await apiJson<{ job: VoiceJob; project: FilmProject }>(
-          `/api/projects/${project.id}/voice-nodes/${node.id}/generations/${jobId}`,
-          { errorToast: false },
-        );
-        if (!mountedRef.current) return undefined;
-        setActiveJob(result.job);
-        if (result.job.status === 'complete') {
-          if (result.job.mode === 'preview' && result.job.previewUrl) {
-            const url = `/api/projects/${project.id}/media/${result.job.previewUrl}`;
-            setPreviewAudioUrl(url);
-            togglePlayAudio('preview', url);
-          } else if (result.job.mode === 'full') {
-            onUpdateProject(result.project);
-            toast.success(
-              result.job.cached
-                ? `Reused cached performance (${result.job.durationSec?.toFixed(2) ?? ''}s)`
-                : `Voice take ready (${result.job.durationSec?.toFixed(2) ?? ''}s)`,
-            );
-          }
-          return result.job;
-        }
-        if (
-          result.job.status === 'failed' ||
-          result.job.status === 'conflict' ||
-          result.job.status === 'interrupted'
-        ) {
-          const message = result.job.error?.message || 'Voice generation did not complete.';
-          setJobError(message);
-          toast.error(message);
-          return result.job;
-        }
-        await new Promise((resolve) => setTimeout(resolve, 250));
-      }
-      setJobError('Timed out waiting for voice generation status.');
-      return undefined;
-    },
-    [project.id, node.id, onUpdateProject, togglePlayAudio],
-  );
-
-  // Reattach to an active job or surface a failed/interrupted latest job after reload
-  useEffect(() => {
-    if (initialJob || initialProviders) return;
-    let active = true;
-    void apiJson<{ job: VoiceJob | null; project: FilmProject }>(
-      `/api/projects/${project.id}/voice-nodes/${node.id}/generations/latest`,
-      { errorToast: false },
-    )
-      .then((res) => {
-        if (!active || !res.job) return;
-        setActiveJob(res.job);
-        if (res.job.status === 'queued' || res.job.status === 'running') {
-          void pollJobUntilSettled(res.job.id);
-        } else if (
-          res.job.status === 'failed' ||
-          res.job.status === 'conflict' ||
-          res.job.status === 'interrupted'
-        ) {
-          setJobError(res.job.error?.message || 'Previous voice generation did not complete.');
-        }
-      })
-      .catch(() => {
-        // Ignore non-fatal initial latest-job check errors
-      });
-    return () => {
-      active = false;
-    };
-  }, [project.id, node.id, initialJob, initialProviders, pollJobUntilSettled]);
-
-  const ensureControllerSaved = useCallback(async (): Promise<boolean> => {
-    if (!isDirty) return true;
-    return editor
-      ? editor.save(async () => {
-          if (!(await saveController())) throw new Error('Save failed');
-        })
-      : saveController();
-  }, [isDirty, editor, saveController]);
-
-  const startGeneration = async (mode: 'preview' | 'full', fresh = false) => {
-    setJobError('');
-    if (dialogueResolution.brokenSource) {
-      setJobError(dialogueResolution.reason || 'Relink a Script or switch to manual text first.');
-      return;
-    }
-    if (!dialogueResolution.transcript) {
-      setJobError('Enter spoken dialogue before generating voice.');
-      return;
-    }
-    const saved = await ensureControllerSaved();
-    if (!saved) return;
-
-    try {
-      const revision = projectRevision(project.id) || project.revision || 0;
-      const requestId = `vreq_${crypto.randomUUID()}`;
-      const started = await apiJson<{ job: VoiceJob }>(
-        `/api/projects/${project.id}/voice-nodes/${node.id}/generations`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          errorToast: false,
-          body: JSON.stringify({ revision, requestId, mode, fresh }),
-        },
-      );
-      setActiveJob(started.job);
-      await pollJobUntilSettled(started.job.id);
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : 'Voice generation failed.';
-      setJobError(msg);
-      toast.error(msg);
+      setBusy(null);
     }
   };
 
-  const handleSelectTake = async (takeNodeId: string) => {
-    if (busyAction || saving) return;
-    setBusyAction('select');
-    setJobError('');
+  const handleGenerateManual = async () => {
+    setBusy('generate');
     try {
-      const saved = await ensureControllerSaved();
-      if (!saved) return;
-      const revision = projectRevision(project.id) || project.revision || 0;
+      await handleSaveSettings();
       const res = await apiJson<{ project: FilmProject }>(
-        `/api/projects/${project.id}/voice-nodes/${node.id}/select-take`,
+        `/api/projects/${project.id}/voice-nodes/${node.id}/generate-inline`,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ revision, takeNodeId }),
+          body: JSON.stringify({
+            revision: projectRevision(project.id) || project.revision || 0,
+            text: manualText,
+          }),
         },
       );
       onUpdateProject(res.project);
-      toast.success('Selected active voice take');
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : 'Could not select voice take.';
-      setJobError(msg);
-      toast.error(msg);
+      toast.success('Generated voice take');
+    } catch (err: any) {
+      toast.error(err?.message ?? 'Voice synthesis failed');
     } finally {
-      if (mountedRef.current) setBusyAction(null);
+      setBusy(null);
     }
   };
 
-  const handleAddToTimeline = async (sourceId: string) => {
-    if (busyAction || saving) return;
-    if (!activeVideoCut) {
-      toast.warning('Create or select a Video node before placing audio on a timeline.');
-      return;
-    }
-    setBusyAction('place');
-    setJobError('');
-    try {
-      const saved = await ensureControllerSaved();
-      if (!saved) return;
-      const revision = projectRevision(project.id) || project.revision || 0;
-      const res = await apiJson<{ project: FilmProject }>(
-        `/api/projects/${project.id}/timelines/${activeVideoCut.id}/place-source`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ revision, sourceId, kind: 'layer' }),
-        },
-      );
-      onUpdateProject(res.project);
-      toast.success(`Placed audio take in ${activeVideoCut.title}`);
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : 'Could not place audio on timeline.';
-      setJobError(msg);
-      toast.error(msg);
-    } finally {
-      if (mountedRef.current) setBusyAction(null);
-    }
-  };
-
-  const isRunning = activeJob?.status === 'queued' || activeJob?.status === 'running';
-  const availabilityMeta = activeProvider
-    ? AVAILABILITY_LABEL[activeProvider.availability.status] ?? AVAILABILITY_LABEL.unavailable
-    : undefined;
-  const providerBlocked =
-    activeProvider && activeProvider.availability.status !== 'ready';
+  const lines: VoiceLineCue[] = controller.lines ?? [];
+  const dialogueLines = lines.filter((l) => l.kind === 'dialogue');
+  const readyCount = dialogueLines.filter((l) => l.takes.length > 0).length;
+  const isSceneMode = controller.source.mode === 'linked-scene';
+  const activeProvider = providers.find((p) => p.id === settings.providerId) ?? providers[0];
 
   return (
     <div
       data-testid="voice-floating-hud"
-      className="w-[460px] max-w-[calc(100vw-2rem)] rounded-2xl border border-subtle bg-surface p-4 text-text-primary shadow-dialog space-y-3 z-40"
+      className="w-[460px] max-w-[calc(100vw-2rem)] max-h-[82vh] overflow-y-auto rounded-2xl border border-subtle bg-surface p-4 text-text-primary shadow-dialog space-y-3.5 z-40"
     >
-      {/* Header */}
+      {/* Sticky Header */}
       <div className="sticky top-0 z-20 -mx-4 -mt-4 flex items-center justify-between gap-2 rounded-t-2xl border-b border-subtle bg-surface/95 px-4 pt-3.5 pb-2.5 backdrop-blur-xl">
         <div className="flex items-center gap-2 min-w-0">
           <span className="inline-flex size-7 shrink-0 items-center justify-center rounded-md border border-subtle bg-card text-text-primary">
             <AudioLines className="size-3.5" />
           </span>
           <div className="min-w-0">
-            <Input
-              aria-label="Voice node title"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              borderTone="subtle"
-              className="h-7 px-2 text-sm font-medium"
-            />
+            <p className="truncate text-sm font-medium">{node.title}</p>
+            <p className="font-mono text-[11px] text-text-muted">
+              {isSceneMode
+                ? `Scene Dialogue · ${readyCount}/${dialogueLines.length} lines ready`
+                : controller.source.mode === 'linked-script'
+                  ? 'Script Narration'
+                  : 'Manual Voiceover'}
+            </p>
           </div>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
-          {availabilityMeta && (
-            <Badge className={cn('text-[11px]', availabilityMeta.tone)}>
-              {availabilityMeta.label}
-            </Badge>
+          {isSceneMode && (
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={busy !== null}
+              onClick={() => void handleSyncFromScene()}
+            >
+              <RefreshCw className={cn('size-3', busy === 'sync' && 'animate-spin')} />
+              <span>Sync</span>
+            </Button>
           )}
-          <IconButton label="Close Voice HUD" size="icon-sm" variant="quiet" onClick={onClose}>
+          <IconButton label="Close voice HUD" size="icon-sm" variant="quiet" onClick={onClose}>
             <X className="size-3.5" />
           </IconButton>
         </div>
       </div>
 
-      {/* Spoken Source */}
-      <section className="space-y-2 rounded-xl border border-subtle bg-card p-3">
-        <div className="flex items-center justify-between gap-2">
-          <Label className="text-xs font-medium text-text-muted">Spoken source</Label>
-          <div className="flex items-center gap-1">
-            <Button
-              size="sm"
-              variant={source.mode === 'linked-script' ? 'secondary' : 'quiet'}
-              disabled={!scriptNodes.length}
-              onClick={() => {
-                const targetId =
-                  source.mode === 'linked-script' ? source.scriptNodeId : scriptNodes[0]?.id;
-                if (targetId) setSource({ mode: 'linked-script', scriptNodeId: targetId });
-              }}
-            >
-              Linked Script
-            </Button>
-            <Button
-              size="sm"
-              variant={source.mode === 'manual' ? 'secondary' : 'quiet'}
-              onClick={() =>
-                setSource({
-                  mode: 'manual',
-                  text:
-                    source.mode === 'manual'
-                      ? source.text
-                      : dialogueResolution.transcript,
-                })
-              }
-            >
-              Manual text
-            </Button>
-          </div>
-        </div>
-
-        {source.mode === 'linked-script' ? (
-          <div className="space-y-2">
-            {scriptNodes.length > 0 && (
-              <Select
-                value={source.scriptNodeId}
-                onValueChange={(scriptNodeId) =>
-                  setSource({ mode: 'linked-script', scriptNodeId })
-                }
-              >
-                <SelectTrigger aria-label="Linked Script node" className="h-control-sm text-xs">
-                  <SelectValue placeholder="Choose Script" />
-                </SelectTrigger>
-                <SelectContent>
-                  {scriptNodes.map((s) => (
-                    <SelectItem key={s.id} value={s.id}>
-                      {s.title}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-            {dialogueResolution.brokenSource ? (
-              <div
-                role="alert"
-                className="flex flex-col gap-2 rounded-lg border border-danger/40 bg-surface p-2.5 text-xs"
-              >
-                <div className="flex items-start gap-2 text-danger">
-                  <AlertTriangle className="size-3.5 shrink-0 mt-0.5" />
-                  <span>{dialogueResolution.reason}</span>
-                </div>
-                <div className="flex gap-2">
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    onClick={() => setSource({ mode: 'manual', text: '' })}
-                  >
-                    Switch to manual text
-                  </Button>
-                </div>
-              </div>
+      {/* Scene Table-Read Cue Sheet */}
+      {isSceneMode ? (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between rounded-xl border border-subtle bg-card px-3 py-2">
+            <span className="text-xs text-text-muted">
+              Cast voices come from Character Assets, or override per line below.
+            </span>
+            {isPlayingTableRead ? (
+              <Button size="sm" variant="secondary" onClick={stopPlayback}>
+                <Square className="size-3" />
+                <span>Stop</span>
+              </Button>
             ) : (
-              <div className="rounded-lg border border-subtle bg-surface p-2.5 text-xs leading-relaxed text-text-primary max-h-24 overflow-y-auto">
-                {dialogueResolution.transcript || (
-                  <span className="text-text-muted">
-                    Linked Script has no spoken dialogue yet. Edit the Script dialogue field first.
-                  </span>
-                )}
-              </div>
-            )}
-            {linkedScriptResolution?.suggestedDirection && (
-              <div className="flex items-center justify-between gap-2 rounded-lg border border-subtle bg-surface px-2.5 py-1.5 text-xs">
-                <span className="truncate text-text-muted">
-                  Script mood cue: {linkedScriptResolution.suggestedDirection}
-                </span>
-                <Button
-                  size="sm"
-                  variant="quiet"
-                  onClick={() =>
-                    setSettings((s) => ({
-                      ...s,
-                      directionText: linkedScriptResolution.suggestedDirection ?? s.directionText,
-                    }))
-                  }
-                >
-                  Apply cue
-                </Button>
-              </div>
+              <Button
+                size="sm"
+                variant="primary"
+                disabled={readyCount === 0}
+                onClick={() => void handlePlayTableRead()}
+              >
+                <Play className="size-3" />
+                <span>Play Table-Read</span>
+              </Button>
             )}
           </div>
-        ) : (
-          <Textarea
-            aria-label="Manual spoken text"
-            rows={3}
-            value={source.text}
-            onChange={(e) => setSource({ mode: 'manual', text: e.target.value })}
-            placeholder="Enter exact spoken lines..."
-            className="min-h-20 text-xs"
-          />
-        )}
-      </section>
 
-      {/* Provider, Voice & Performance Controls */}
-      <section className="space-y-2.5 rounded-xl border border-subtle bg-card p-3">
-        <div className="grid grid-cols-2 gap-2">
-          <div className="space-y-1">
-            <Label className="text-xs text-text-muted">Provider</Label>
-            <Select
-              value={settings.providerId}
-              disabled={loadingCatalog || !providers.length}
-              onValueChange={(providerId) => {
-                const next = providers.find((p) => p.id === providerId);
-                providerSwitchedRef.current = true;
-                setSettings((s) => {
-                  const nextLangs = next?.capabilities.supportedLanguages ?? [s.language];
-                  const nextLang = nextLangs.includes(s.language) ? s.language : nextLangs[0];
-                  return {
+          {lines.length === 0 ? (
+            <div className="rounded-xl border border-subtle bg-card p-4 text-center text-xs text-text-muted">
+              No dialogue or silence beats found in this Scene yet. Add dialogue in Script and click Sync.
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {lines.map((line) => {
+                if (line.kind === 'silence') {
+                  return (
+                    <div
+                      key={line.id}
+                      className={cn(
+                        'flex items-center justify-between rounded-lg border border-dashed px-3 py-1.5 text-[11px] font-mono text-text-muted',
+                        playingLineId === line.id ? 'border-primary bg-primary/10' : 'border-subtle',
+                      )}
+                    >
+                      <span>SILENCE BEAT</span>
+                      <span>{(line.pauseSec ?? 1.5).toFixed(1)}s pause</span>
+                    </div>
+                  );
+                }
+
+                const linkedAsset = line.characterAssetId
+                  ? project.assets?.[line.characterAssetId]
+                  : undefined;
+                const activeTake =
+                  line.takes.find((t) => t.id === line.selectedTakeId) ??
+                  line.takes[line.takes.length - 1];
+                const isStale =
+                  Boolean(activeTake) &&
+                  activeTake!.transcriptSnapshot.trim() !== (line.text ?? '').trim();
+                const isGenerating = generatingLineId === line.id;
+
+                return (
+                  <div
+                    key={line.id}
+                    className={cn(
+                      'rounded-xl border p-3 space-y-2 transition',
+                      playingLineId === line.id
+                        ? 'border-primary bg-primary/10'
+                        : 'border-subtle bg-card',
+                    )}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="text-xs font-semibold uppercase tracking-wide truncate">
+                          {line.characterName ?? 'SPEAKER'}
+                        </span>
+                        {line.parenthetical && (
+                          <span className="text-[11px] italic text-text-muted truncate">
+                            ({line.parenthetical})
+                          </span>
+                        )}
+                        {isStale && (
+                          <Badge className="gap-1 text-amber-300 border-amber-500/40">
+                            <AlertTriangle className="size-2.5" />
+                            Out of date
+                          </Badge>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        {characterAssets.length > 0 && (
+                          <select
+                            aria-label="Assign Character Asset"
+                            value={line.characterAssetId ?? ''}
+                            onChange={(e) =>
+                              void handlePatchLine(line.id, {
+                                characterAssetId: e.target.value || null,
+                              })
+                            }
+                            className="h-6 max-w-[130px] rounded-md border border-subtle bg-surface px-1.5 text-[11px] text-text-primary"
+                          >
+                            <option value="">Default voice</option>
+                            {characterAssets.map((asset) => (
+                              <option key={asset.id} value={asset.id}>
+                                {asset.name}
+                                {asset.voiceProfile ? ' (Cast)' : ''}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          disabled={isGenerating}
+                          onClick={() => void handleGenerateLine(line.id)}
+                        >
+                          {isGenerating ? (
+                            <Loader2 className="size-3 animate-spin" />
+                          ) : (
+                            <Sparkles className="size-3" />
+                          )}
+                          <span>{line.takes.length > 0 ? 'Re-roll' : 'Generate'}</span>
+                        </Button>
+                      </div>
+                    </div>
+
+                    <p className="text-xs leading-relaxed text-text-primary">
+                      {line.text}
+                    </p>
+
+                    {linkedAsset?.voiceProfile && (
+                      <div className="flex items-center gap-1 text-[10px] text-text-muted">
+                        <UserCheck className="size-3 text-emerald-400" />
+                        <span>
+                          Using {linkedAsset.name} cast ({linkedAsset.voiceProfile.settings.voiceId} ·{' '}
+                          {linkedAsset.voiceProfile.settings.deliveryPreset})
+                        </span>
+                      </div>
+                    )}
+
+                    {line.takes.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                        {line.takes.map((take) => {
+                          const isSelected = activeTake?.id === take.id;
+                          return (
+                            <div
+                              key={take.id}
+                              className={cn(
+                                'inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px]',
+                                isSelected
+                                  ? 'border-primary/60 bg-primary/15 text-text-primary'
+                                  : 'border-subtle bg-surface text-text-muted',
+                              )}
+                            >
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handlePatchLine(line.id, { selectedTakeId: take.id })
+                                }
+                                className="inline-flex items-center gap-1 font-medium"
+                              >
+                                {isSelected && <Check className="size-2.5 text-primary" />}
+                                <span>{take.label}</span>
+                                <span className="font-mono text-[10px] opacity-75">
+                                  {take.durationSec.toFixed(1)}s
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`Play ${take.label}`}
+                                onClick={() => void handlePlaySingleTake(line.id, take.audioUrl)}
+                                className="p-0.5 hover:text-text-primary"
+                              >
+                                <Play className="size-2.5" />
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`Delete ${take.label}`}
+                                onClick={() => void handleDeleteLineTake(line.id, take.id)}
+                                className="p-0.5 hover:text-destructive"
+                              >
+                                <Trash2 className="size-2.5" />
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      ) : (
+        /* Manual / Fallback Narration Mode */
+        <div className="space-y-3">
+          {controller.source.mode === 'manual' && (
+            <textarea
+              rows={4}
+              value={manualText}
+              onChange={(e) => setManualText(e.target.value)}
+              placeholder="Enter narration or voiceover lines..."
+              className="w-full rounded-xl border border-subtle bg-card p-3 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-1 focus:ring-primary"
+            />
+          )}
+
+          <div className="grid grid-cols-2 gap-2 text-xs">
+            <label className="space-y-1">
+              <span className="text-[11px] text-text-muted">Voice</span>
+              <select
+                value={settings.voiceId}
+                onChange={(e) => setSettings((s) => ({ ...s, voiceId: e.target.value }))}
+                className="w-full rounded-lg border border-subtle bg-card px-2 py-1.5 text-xs"
+              >
+                {voices.length > 0 ? (
+                  voices.map((v) => {
+                    const title = v.label ?? v.name ?? v.id;
+                    const meta = [v.description, v.genderHint].filter(Boolean).join(' · ');
+                    return (
+                      <option key={v.id} value={v.id}>
+                        {meta ? `${title} — ${meta}` : title}
+                      </option>
+                    );
+                  })
+                ) : (
+                  <option value={settings.voiceId}>{settings.voiceId}</option>
+                )}
+              </select>
+            </label>
+
+            <label className="space-y-1">
+              <span className="text-[11px] text-text-muted">Delivery</span>
+              <select
+                value={settings.deliveryPreset}
+                onChange={(e) =>
+                  setSettings((s) => ({
                     ...s,
-                    providerId,
-                    modelId: next?.defaultModelId ?? s.modelId,
-                    language: nextLang,
-                    ...(next && !next.capabilities.direction
-                      ? { deliveryPreset: 'neutral' as VoiceDeliveryPreset, directionText: '' }
-                      : {}),
-                  };
-                });
-              }}
-            >
-              <SelectTrigger aria-label="Voice provider" className="h-control-sm text-xs">
-                <SelectValue placeholder="Provider" />
-              </SelectTrigger>
-              <SelectContent>
-                {providers.map((p) => (
-                  <SelectItem key={p.id} value={p.id}>
+                    deliveryPreset: e.target.value as VoiceSettings['deliveryPreset'],
+                  }))
+                }
+                className="w-full rounded-lg border border-subtle bg-card px-2 py-1.5 text-xs"
+              >
+                {DELIVERY_PRESETS.map((p) => (
+                  <option key={p.value} value={p.value}>
                     {p.label}
-                  </SelectItem>
+                  </option>
                 ))}
-              </SelectContent>
-            </Select>
+              </select>
+            </label>
           </div>
 
-          <div className="space-y-1">
-            <Label className="text-xs text-text-muted">Model</Label>
-            <Select
-              value={settings.modelId}
-              disabled={!activeProvider}
-              onValueChange={(modelId) => setSettings((s) => ({ ...s, modelId }))}
-            >
-              <SelectTrigger aria-label="Voice model" className="h-control-sm text-xs">
-                <SelectValue placeholder="Model" />
-              </SelectTrigger>
-              <SelectContent>
-                {(activeProvider?.models ?? [{ id: settings.modelId, label: settings.modelId }]).map(
-                  (m) => (
-                    <SelectItem key={m.id} value={m.id}>
-                      {m.label}
-                      {m.freeTierEligible ? ' (Free tier)' : ''}
-                    </SelectItem>
-                  ),
-                )}
-              </SelectContent>
-            </Select>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-3 gap-2">
-          <div className="space-y-1">
-            <Label className="text-xs text-text-muted">Voice</Label>
-            <Select
-              value={settings.voiceId}
-              onValueChange={(voiceId) => setSettings((s) => ({ ...s, voiceId }))}
-            >
-              <SelectTrigger aria-label="Voice speaker" className="h-control-sm text-xs">
-                <SelectValue placeholder="Voice" />
-              </SelectTrigger>
-              <SelectContent>
-                {(voices.length ? voices : [{ id: settings.voiceId, name: settings.voiceId }]).map(
-                  (v) => (
-                    <SelectItem key={v.id} value={v.id}>
-                      {v.name}
-                      {v.description ? ` — ${v.description}` : ''}
-                    </SelectItem>
-                  ),
-                )}
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div className="space-y-1">
-            <Label className="text-xs text-text-muted">Delivery</Label>
-            <Select
-              value={settings.deliveryPreset}
-              disabled={!supportsDirection}
-              onValueChange={(val) =>
-                setSettings((s) => ({ ...s, deliveryPreset: val as VoiceDeliveryPreset }))
-              }
-            >
-              <SelectTrigger aria-label="Delivery preset" className="h-control-sm text-xs">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {Object.entries(DELIVERY_PRESET_DETAILS).map(([key, info]) => (
-                  <SelectItem key={key} value={key}>
-                    {info.label}
-                  </SelectItem>
+          {activeProvider && activeProvider.models.length > 1 && (
+            <label className="block space-y-1 text-xs">
+              <span className="text-[11px] text-text-muted">Model</span>
+              <select
+                value={settings.modelId}
+                onChange={(e) => setSettings((s) => ({ ...s, modelId: e.target.value }))}
+                className="w-full rounded-lg border border-subtle bg-card px-2 py-1.5 text-xs"
+              >
+                {activeProvider.models.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.label}
+                  </option>
                 ))}
-              </SelectContent>
-            </Select>
-          </div>
+              </select>
+            </label>
+          )}
 
-          <div className="space-y-1">
-            <Label className="text-xs text-text-muted">Language</Label>
-            <Select
-              value={settings.language}
-              onValueChange={(language) => setSettings((s) => ({ ...s, language }))}
-            >
-              <SelectTrigger aria-label="Voice language" className="h-control-sm text-xs">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {supportedLanguages.map((lang) => (
-                  <SelectItem key={lang} value={lang}>
-                    {lang}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        </div>
-
-        <div className="space-y-1">
-          <Label htmlFor={`voice-direction-${node.id}`} className="text-xs text-text-muted">
-            Vocal direction notes
-          </Label>
-          <Input
-            id={`voice-direction-${node.id}`}
-            disabled={!supportsDirection}
+          <input
+            type="text"
             value={settings.directionText}
             onChange={(e) => setSettings((s) => ({ ...s, directionText: e.target.value }))}
-            placeholder={
-              supportsDirection
-                ? 'e.g. Slight pause before the final line, intimate mic feel'
-                : 'Direction is not supported by this provider'
-            }
-            className="h-control-sm text-xs"
+            placeholder="Vocal direction (e.g., quiet, raspy, urgent)..."
+            className="w-full rounded-lg border border-subtle bg-card px-2.5 py-1.5 text-xs"
           />
-        </div>
 
-        {activeProvider?.setupNote && (
-          <p className="text-[11px] leading-snug text-text-muted">
-            {activeProvider.availability.status !== 'ready' && activeProvider.availability.reason
-              ? `${activeProvider.availability.reason} `
-              : ''}
-            {activeProvider.setupNote}
-          </p>
-        )}
-      </section>
-
-      {/* Preview Excerpt & Generation Actions */}
-      <section className="space-y-2 rounded-xl border border-subtle bg-card p-3">
-        <div className="flex items-center justify-between gap-2 text-xs">
-          <span className="font-medium text-text-muted">Preview excerpt</span>
-          <span className="font-mono text-[11px] text-text-muted">
-            {previewExcerpt.length} / {previewMaxChars} chars
-          </span>
-        </div>
-        <p className="rounded-lg border border-subtle bg-surface px-2.5 py-1.5 text-xs text-text-primary line-clamp-2">
-          {previewExcerpt || 'Add spoken dialogue to preview the opening sentence.'}
-        </p>
-
-        {previewAudioUrl && (
-          <div className="flex items-center justify-between gap-2 rounded-lg border border-subtle bg-surface px-2.5 py-1.5 text-xs">
-            <span className="text-text-muted">Preview audio (not saved as a take)</span>
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={() => togglePlayAudio('preview', previewAudioUrl)}
-            >
-              {playingKey === 'preview' ? (
-                <>
-                  <Pause className="size-3" /> Pause preview
-                </>
-              ) : (
-                <>
-                  <Play className="size-3" /> Play preview
-                </>
-              )}
+          <div className="flex items-center justify-between">
+            <Button size="sm" variant="secondary" disabled={busy !== null} onClick={() => void handleSaveSettings()}>
+              <span>Save</span>
             </Button>
-          </div>
-        )}
-
-        {(jobError || providerBlocked) && (
-          <div role="alert" className="rounded-lg border border-danger/40 bg-surface p-2 text-xs text-danger">
-            {jobError || activeProvider?.availability.reason}
-          </div>
-        )}
-
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-          <div className="flex items-center gap-1.5">
             <Button
               size="sm"
-              variant="secondary"
-              disabled={
-                isRunning ||
-                saving ||
-                Boolean(providerBlocked) ||
-                !previewExcerpt ||
-                dialogueResolution.brokenSource
-              }
-              onClick={() => void startGeneration('preview', false)}
+              variant="primary"
+              disabled={busy !== null || !manualText.trim()}
+              onClick={() => void handleGenerateManual()}
             >
-              {isRunning && activeJob?.mode === 'preview' ? (
+              {busy === 'generate' ? (
                 <Loader2 className="size-3 animate-spin" />
               ) : (
-                <Volume2 className="size-3" />
+                <Sparkles className="size-3" />
               )}
-              <span>Preview</span>
+              <span>Generate Take</span>
             </Button>
-
-            {takes.length === 0 ? (
-              <Button
-                size="sm"
-                variant="primary"
-                disabled={
-                  isRunning ||
-                  saving ||
-                  Boolean(providerBlocked) ||
-                  !dialogueResolution.transcript ||
-                  dialogueResolution.brokenSource
-                }
-                onClick={() => void startGeneration('full', false)}
-              >
-                {isRunning && activeJob?.mode === 'full' ? (
-                  <Loader2 className="size-3 animate-spin" />
-                ) : (
-                  <Sparkles className="size-3" />
-                )}
-                <span>Generate take</span>
-              </Button>
-            ) : (
-              <Button
-                size="sm"
-                variant="primary"
-                disabled={
-                  isRunning ||
-                  saving ||
-                  Boolean(providerBlocked) ||
-                  !dialogueResolution.transcript ||
-                  dialogueResolution.brokenSource
-                }
-                onClick={() => void startGeneration('full', true)}
-              >
-                {isRunning && activeJob?.mode === 'full' ? (
-                  <Loader2 className="size-3 animate-spin" />
-                ) : (
-                  <RefreshCw className="size-3" />
-                )}
-                <span>Generate another take</span>
-              </Button>
-            )}
           </div>
 
-          <Button
-            size="sm"
-            variant="secondary"
-            disabled={!selectedTake || !activeVideoCut || saving || Boolean(busyAction)}
-            onClick={() => selectedTake && void handleAddToTimeline(selectedTake.id)}
-          >
-            <Film className="size-3" />
-            <span>Add to timeline</span>
-          </Button>
-        </div>
-      </section>
-
-      {/* Takes List */}
-      <section className="space-y-2">
-        <div className="flex items-center justify-between text-xs text-text-muted">
-          <span className="font-medium">Takes ({takes.length})</span>
-          {saving && <span className="font-mono text-[11px]">Saving…</span>}
-        </div>
-        {takes.length === 0 ? (
-          <p className="rounded-xl border border-subtle bg-card px-3 py-2.5 text-xs text-text-muted">
-            No takes generated yet. Preview the opening line or generate a full take.
-          </p>
-        ) : (
-          <ul className="max-h-48 space-y-1.5 overflow-y-auto pr-0.5">
-            {takes.map((take) => {
-              const vt = take.voiceTake!;
-              const isSelected = selectedTake?.id === take.id;
-              const stale = !isTakeMatchingCurrentInputs(vt, {
-                transcript: dialogueResolution.transcript,
-                settings,
-                supportsDirection,
-                brokenSource: dialogueResolution.brokenSource,
-              });
-              const audioUrl = take.artifacts.audioUrl
-                ? `/api/projects/${project.id}/media/${take.artifacts.audioUrl}`
-                : '';
-
-              return (
-                <li
+          {(controller.takes ?? []).length > 0 && (
+            <div className="space-y-1.5 pt-1">
+              {(controller.takes ?? []).map((take) => (
+                <div
                   key={take.id}
-                  data-testid={`voice-take-${take.id}`}
-                  className={cn(
-                    'flex items-center justify-between gap-2 rounded-xl border px-2.5 py-2 text-xs',
-                    isSelected
-                      ? 'border-control bg-card'
-                      : 'border-subtle bg-surface',
-                  )}
+                  className="flex items-center justify-between gap-2 rounded-lg border border-subtle bg-card px-2.5 py-1.5 text-xs"
                 >
-                  <div className="min-w-0 space-y-0.5">
-                    <div className="flex items-center gap-1.5">
-                      <span className="truncate font-medium text-text-primary">
-                        {take.versionLabel || take.title}
-                      </span>
-                      {isSelected && <Badge>Selected</Badge>}
-                      {stale && (
-                        <Badge className="text-amber-600 dark:text-amber-400">
-                          Out of date
-                        </Badge>
-                      )}
-                    </div>
-                    <p className="truncate font-mono text-[11px] text-text-muted">
-                      {vt.voiceId} · {vt.effectiveSettings.deliveryPreset} ·{' '}
-                      {vt.durationSec.toFixed(2)}s
-                    </p>
-                  </div>
-
-                  <div className="flex items-center gap-1 shrink-0">
-                    {audioUrl && (
-                      <IconButton
-                        label={playingKey === take.id ? `Pause ${take.title}` : `Play ${take.title}`}
-                        size="icon-sm"
-                        variant="quiet"
-                        onClick={() => togglePlayAudio(take.id, audioUrl)}
-                      >
-                        {playingKey === take.id ? (
-                          <Pause className="size-3.5" />
-                        ) : (
-                          <Play className="size-3.5" />
-                        )}
-                      </IconButton>
-                    )}
-                    {!isSelected && (
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        disabled={saving || Boolean(busyAction)}
-                        onClick={() => void handleSelectTake(take.id)}
-                      >
-                        <Check className="size-3" />
-                        <span>Select</span>
-                      </Button>
-                    )}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
+                  <span className="font-medium">{take.label}</span>
+                  <audio
+                    controls
+                    src={`/api/projects/${project.id}/media/${take.audioUrl}`}
+                    className="h-7 flex-1"
+                  />
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 };

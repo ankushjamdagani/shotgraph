@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '../../services/api';
 import type { AssetAngle, AssetCategory, FilmProject, ProjectAsset } from '../../types';
+import { CharacterVoiceSection } from './CharacterVoiceSection';
 import { mediaUrl } from '../timeline/productionAssembly';
 
 interface AssetStudioModalProps {
@@ -81,6 +82,7 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
 
   const [selectedVariantId, setSelectedVariantId] = useState(asset.defaultVariantId || asset.variants[0]?.id);
   const [editingVariantId, setEditingVariantId] = useState<string | null>(null);
+  const [characterDetailTab, setCharacterDetailTab] = useState<'visuals' | 'voice'>('visuals');
   const [refinedIds, setRefinedIds] = useState<string[]>([]);
   const [lastJobMode, setLastJobMode] = useState<'generate' | 'refine'>('generate');
   const [previewZoom, setPreviewZoom] = useState(1);
@@ -446,48 +448,91 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
               ))}
             </div>
 
-            <div className="space-y-1.5">
-              <label className="block text-[11px] font-medium text-zinc-400">Core Visual Identity</label>
-              <div className="relative">
-                <textarea
-                  value={coreDescription}
-                  onChange={(e) => setCoreDescription(e.target.value)}
-                  rows={4}
-                  placeholder="Describe appearance, face, proportions, materials... Click the wand to refine with AI."
-                  className="w-full rounded-lg bg-black/40 border border-white/10 pl-3 pr-9 py-2 text-xs focus:outline-none focus:border-purple-500"
-                />
+            {category === 'character' && (
+              <div className="grid grid-cols-2 gap-1 rounded-lg border border-white/10 bg-black/40 p-1">
                 <button
                   type="button"
-                  onClick={() => void handleDraftWithCli()}
-                  disabled={isDrafting || (!coreDescription.trim() && !name.trim())}
-                  title={`Refine visual identity (${asset.modelEngine})`}
-                  className="absolute bottom-2 right-2 p-1.5 rounded-md bg-purple-600/20 hover:bg-purple-600/40 border border-purple-500/30 text-purple-300 disabled:opacity-40 transition"
+                  onClick={() => setCharacterDetailTab('visuals')}
+                  className={`rounded-md py-1.5 text-xs font-medium transition ${
+                    characterDetailTab === 'visuals'
+                      ? 'bg-purple-500/25 text-purple-100 border border-purple-500/40'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
                 >
-                  <Wand2 className={`w-3.5 h-3.5 ${isDrafting ? 'animate-pulse' : ''}`} />
+                  Visual Identity
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCharacterDetailTab('voice')}
+                  className={`rounded-md py-1.5 text-xs font-medium transition flex items-center justify-center gap-1.5 ${
+                    characterDetailTab === 'voice'
+                      ? 'bg-purple-500/25 text-purple-100 border border-purple-500/40'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  <span>Voice Casting</span>
+                  {asset.voiceProfile?.settings.voiceId && (
+                    <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] text-zinc-300">
+                      {asset.voiceProfile.settings.voiceId}
+                    </span>
+                  )}
                 </button>
               </div>
-            </div>
+            )}
 
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className="block text-[11px] font-medium text-zinc-400 mb-1">Negative Guards</label>
-                <input
-                  value={negativeGuards}
-                  onChange={(e) => setNegativeGuards(e.target.value)}
-                  placeholder="Things to avoid..."
-                  className="w-full rounded-lg bg-black/40 border border-white/10 px-2.5 py-1.5 text-xs"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-medium text-zinc-400 mb-1">Tags</label>
-                <input
-                  value={tagsText}
-                  onChange={(e) => setTagsText(e.target.value)}
-                  placeholder="protagonist, act-1"
-                  className="w-full rounded-lg bg-black/40 border border-white/10 px-2.5 py-1.5 text-xs"
-                />
-              </div>
-            </div>
+            {category === 'character' && characterDetailTab === 'voice' ? (
+              <CharacterVoiceSection
+                projectId={project.id}
+                projectRev={project.revision}
+                asset={asset}
+                onUpdateProject={onUpdateProject}
+              />
+            ) : (
+              <>
+                <div className="space-y-1.5">
+                  <label className="block text-[11px] font-medium text-zinc-400">Core Visual Identity</label>
+                  <div className="relative">
+                    <textarea
+                      value={coreDescription}
+                      onChange={(e) => setCoreDescription(e.target.value)}
+                      rows={4}
+                      placeholder="Describe appearance, face, proportions, materials... Click the wand to refine with AI."
+                      className="w-full rounded-lg bg-black/40 border border-white/10 pl-3 pr-9 py-2 text-xs focus:outline-none focus:border-purple-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void handleDraftWithCli()}
+                      disabled={isDrafting || (!coreDescription.trim() && !name.trim())}
+                      title={`Refine visual identity (${asset.modelEngine})`}
+                      className="absolute bottom-2 right-2 p-1.5 rounded-md bg-purple-600/20 hover:bg-purple-600/40 border border-purple-500/30 text-purple-300 disabled:opacity-40 transition"
+                    >
+                      <Wand2 className={`w-3.5 h-3.5 ${isDrafting ? 'animate-pulse' : ''}`} />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[11px] font-medium text-zinc-400 mb-1">Negative Guards</label>
+                    <input
+                      value={negativeGuards}
+                      onChange={(e) => setNegativeGuards(e.target.value)}
+                      placeholder="Things to avoid..."
+                      className="w-full rounded-lg bg-black/40 border border-white/10 px-2.5 py-1.5 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-zinc-400 mb-1">Tags</label>
+                    <input
+                      value={tagsText}
+                      onChange={(e) => setTagsText(e.target.value)}
+                      placeholder="protagonist, act-1"
+                      className="w-full rounded-lg bg-black/40 border border-white/10 px-2.5 py-1.5 text-xs"
+                    />
+                  </div>
+                </div>
+              </>
+            )}
 
             <div>
               <span className="block text-[11px] font-medium text-zinc-400 mb-1.5">

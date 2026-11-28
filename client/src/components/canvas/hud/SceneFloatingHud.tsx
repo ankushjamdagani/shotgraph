@@ -21,6 +21,7 @@ import { cn } from '../../ui/cn';
 import { RefineBar } from './RefineBar';
 import { ShotAssetPreflight } from '../../assets/ShotAssetPreflight';
 import { NodeAssetsTab } from '../../assets/NodeAssetsTab';
+import { SceneAudioTab } from './SceneAudioTab';
 import {
   Check,
   ChevronLeft,
@@ -33,7 +34,7 @@ import {
   X,
 } from 'lucide-react';
 
-type SceneTab = 'staging' | 'assets' | 'direction';
+type SceneTab = 'staging' | 'assets' | 'audio' | 'direction';
 
 type SceneRefineField =
   | 'all'
@@ -471,10 +472,11 @@ export function SceneFloatingHud({
           </div>
         </div>
 
-        <div className="grid grid-cols-3">
+        <div className="grid grid-cols-4">
           {([
             { id: 'staging', label: 'Staging' },
             { id: 'assets', label: 'Assets' },
+            { id: 'audio', label: 'Audio' },
             { id: 'direction', label: 'Direction' },
           ] as const).map((tab) => (
             <button
@@ -875,6 +877,15 @@ export function SceneFloatingHud({
             project={project}
             onUpdateProject={onUpdateProject}
             onOpenAsset={onOpenAsset}
+          />
+        )}
+
+        {activeTab === 'audio' && node && (
+          <SceneAudioTab
+            node={node}
+            project={project}
+            scriptScene={linkedScriptScene}
+            onUpdateProject={onUpdateProject}
           />
         )}
       </div>

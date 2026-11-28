@@ -569,6 +569,23 @@ function SpatialDirectorCanvasInner({
         );
 
       if (nodeStage === "voice") {
+        const parentNode = parentId ? project.nodes[parentId] : undefined;
+        if (parentNode?.stage === "scene") {
+          const result = await apiJson<{ node: VersionNode; project: FilmProject }>(
+            `/api/projects/${project.id}/voice-nodes/scene`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                revision: projectRevision(project.id) || project.revision || 0,
+                sceneNodeId: parentId,
+              }),
+            },
+          );
+          onUpdateProject(result.project);
+          setActiveHudId(result.node.id);
+          return;
+        }
         const result = await apiJson<{ node: VersionNode; project: FilmProject }>(
           `/api/projects/${project.id}/voice-nodes`,
           {
@@ -576,9 +593,28 @@ function SpatialDirectorCanvasInner({
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               revision: projectRevision(project.id) || project.revision || 0,
-              ...(parentId && project.nodes[parentId]?.stage === "script"
+              ...(parentId && parentNode?.stage === "script"
                 ? { scriptNodeId: parentId }
                 : { manualText: "" }),
+              position: center,
+            }),
+          },
+        );
+        onUpdateProject(result.project);
+        setActiveHudId(result.node.id);
+        return;
+      }
+
+      if (nodeStage === "sound") {
+        const parentNode = parentId ? project.nodes[parentId] : undefined;
+        const result = await apiJson<{ node: VersionNode; project: FilmProject }>(
+          `/api/projects/${project.id}/sound-nodes`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              revision: projectRevision(project.id) || project.revision || 0,
+              ...(parentNode?.stage === "scene" ? { sceneNodeId: parentId } : {}),
               position: center,
             }),
           },
