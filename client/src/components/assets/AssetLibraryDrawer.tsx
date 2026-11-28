@@ -21,6 +21,7 @@ import {
   Search,
   Sparkles,
   Square,
+  Trash2,
   User,
   X,
 } from 'lucide-react';
@@ -355,6 +356,26 @@ export const AssetLibraryDrawer: React.FC<AssetLibraryDrawerProps> = ({
     }
     if (data.project) onUpdateProject(data.project);
     toast.success(`Duplicated "${asset.name}"`);
+  };
+
+  const handleDeleteAsset = async (asset: ProjectAsset) => {
+    try {
+      const res = await apiFetch(`/api/projects/${project.id}/assets/${asset.id}`, {
+        method: 'DELETE',
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || 'Failed to delete asset');
+      if (data.project) onUpdateProject(data.project);
+      setSelectedIds((prev) => {
+        if (!prev.has(asset.id)) return prev;
+        const next = new Set(prev);
+        next.delete(asset.id);
+        return next;
+      });
+      toast.success(`Deleted "${asset.name}"`);
+    } catch (err: any) {
+      toast.error(err?.message ?? 'Failed to delete asset');
+    }
   };
 
   const handleDuplicateFolder = async (folderPath: string, itemCount: number) => {
@@ -698,6 +719,17 @@ export const AssetLibraryDrawer: React.FC<AssetLibraryDrawerProps> = ({
               className="p-1 rounded-md bg-zinc-950/80 border border-white/20 text-white hover:bg-zinc-900 shadow-sm"
             >
               <Copy className="w-3 h-3" />
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                void handleDeleteAsset(asset);
+              }}
+              title="Delete asset"
+              className="p-1 rounded-md bg-zinc-950/80 border border-white/20 text-rose-400 hover:bg-zinc-900 shadow-sm"
+            >
+              <Trash2 className="w-3 h-3" />
             </button>
           </div>
         </div>
