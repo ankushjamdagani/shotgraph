@@ -67,6 +67,7 @@ interface IdeaQuestionsCardProps {
   onTruncateAfter?: (index: number) => void;
   hideApplyButton?: boolean;
   onComplete: (answers: IdeaAnswer[]) => void;
+  onSkipRemaining?: () => void;
   onCancel?: () => void;
   compact?: boolean;
   currentIndex?: number;
@@ -105,6 +106,7 @@ export const IdeaQuestionsCard: React.FC<IdeaQuestionsCardProps> = ({
   onTruncateAfter,
   hideApplyButton = false,
   onComplete,
+  onSkipRemaining,
   onCancel,
   compact = false,
   currentIndex,
@@ -500,9 +502,37 @@ export const IdeaQuestionsCard: React.FC<IdeaQuestionsCardProps> = ({
             onClick={handleSkip}
             disabled={busy}
           >
-            Skip question
+            {isLoadingNext ? (
+              <>
+                <Loader2 className="size-3.5 mr-1.5 animate-spin" />
+                Loading next…
+              </>
+            ) : (
+              'Skip question'
+            )}
           </Button>
         </div>
+
+        {isLoadingNext && (
+          <div
+            role="status"
+            className="flex items-center justify-between gap-3 rounded-xl border border-subtle bg-card/70 px-3.5 py-2.5 text-xs text-text-muted"
+          >
+            <span className="inline-flex items-center gap-2">
+              <Loader2 className="size-3.5 animate-spin text-text-primary" />
+              <span>Preparing next question…</span>
+            </span>
+            {onSkipRemaining && (
+              <button
+                type="button"
+                onClick={onSkipRemaining}
+                className="font-medium text-text-primary hover:underline"
+              >
+                Skip remaining & continue
+              </button>
+            )}
+          </div>
+        )}
 
         {writing && (
           <div className="space-y-3">

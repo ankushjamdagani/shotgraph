@@ -718,10 +718,15 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
     }
   };
 
+  const nextQuestionAbortRef = useRef<AbortController | null>(null);
+
   const requestNextSharpenQuestion = async (
     answersSoFar: IdeaAnswer[],
     fromIndex: number,
   ): Promise<'next' | 'done' | 'error'> => {
+    nextQuestionAbortRef.current?.abort();
+    const controller = new AbortController();
+    nextQuestionAbortRef.current = controller;
     setSharpenError('');
     setIsLoadingNextQuestion(true);
     try {
@@ -735,6 +740,7 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
           answers: answersSoFar,
           modelEngine: selectedModel,
         },
+        { signal: controller.signal },
       );
       if (data.result?.done || !data.result?.question) {
         return 'done';
@@ -742,10 +748,14 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
       setSharpenQuestions((prev) => [...prev.slice(0, fromIndex + 1), data.result!.question!]);
       return 'next';
     } catch (err: any) {
+      if (err?.name === 'AbortError') return 'error';
       setSharpenError(err?.message || 'Could not load next question.');
       return 'error';
     } finally {
-      setIsLoadingNextQuestion(false);
+      if (nextQuestionAbortRef.current === controller) {
+        nextQuestionAbortRef.current = null;
+        setIsLoadingNextQuestion(false);
+      }
     }
   };
 
@@ -1281,6 +1291,13 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
                             onTruncateAfter={(idx) => setSharpenQuestions((prev) => prev.slice(0, idx + 1))}
                             hideApplyButton
                             onComplete={(answers) => void startSynthesizeIdea(answers)}
+                            onSkipRemaining={() => {
+                              nextQuestionAbortRef.current?.abort();
+                              setIsLoadingNextQuestion(false);
+                              void startSynthesizeIdea(
+                                collectIdeaAnswers(sharpenQuestions, sharpenSelected, sharpenCustom, false),
+                              );
+                            }}
                           />
                         ) : (
                           <div className="mx-auto max-w-md rounded-xl border border-subtle bg-card p-5 space-y-3 text-center">
