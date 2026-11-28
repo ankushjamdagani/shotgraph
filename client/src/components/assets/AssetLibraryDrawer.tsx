@@ -1,11 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
+  ArrowLeft,
   ArrowUp,
   AudioLines,
   Box,
   Check,
   ChevronDown,
+  ChevronRight,
   Copy,
   Folder,
   FolderInput,
@@ -142,8 +144,8 @@ export const AssetLibraryDrawer: React.FC<AssetLibraryDrawerProps> = ({
   const [creating, setCreating] = useState(false);
   const [bindingBulk, setBindingBulk] = useState(false);
   const [movingBulk, setMovingBulk] = useState(false);
-  const [moveTargetIds, setMoveTargetIds] = useState<string[] | null>(null);
-  const [movePathInput, setMovePathInput] = useState('');
+  const [openMoveMenuKey, setOpenMoveMenuKey] = useState<string | null>(null);
+  const [moveBrowsePath, setMoveBrowsePath] = useState('');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [selectedFolders, setSelectedFolders] = useState<Set<string>>(new Set());
   const [playingAssetId, setPlayingAssetId] = useState<string | null>(null);
@@ -437,10 +439,83 @@ export const AssetLibraryDrawer: React.FC<AssetLibraryDrawerProps> = ({
     }
   };
 
-  const openMoveDialog = (assetIds: string[]) => {
-    if (assetIds.length === 0) return;
-    setMovePathInput(currentPath);
-    setMoveTargetIds(assetIds);
+  const renderMoveDropdownContent = (targetAssetIds: string[], align: 'start' | 'end' = 'end') => {
+    const browsePrefix = moveBrowsePath ? `${moveBrowsePath}/` : '';
+    const childFolders = Array.from(
+      new Set(
+        allFolderPaths
+          .filter((p) => (moveBrowsePath ? p.startsWith(browsePrefix) : true))
+          .map((p) => (moveBrowsePath ? p.slice(browsePrefix.length) : p).split('/')[0])
+          .filter(Boolean),
+      ),
+    ).sort((a, b) => a.localeCompare(b));
+
+    const currentLeaf = moveBrowsePath ? moveBrowsePath.split('/').pop() : 'Root';
+
+    return (
+      <DropdownMenuContent
+        align={align}
+        className="w-64 p-2 z-[140] space-y-2"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center gap-1.5 border-b border-subtle pb-1.5">
+          <button
+            type="button"
+            disabled={moveBrowsePath === ''}
+            onClick={() =>
+              setMoveBrowsePath((prev) => prev.split('/').slice(0, -1).join('/'))
+            }
+            title="Up one folder"
+            className="p-1 rounded hover:bg-card text-text-muted hover:text-text-primary disabled:opacity-30 disabled:pointer-events-none"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+          </button>
+          <Home className="w-3.5 h-3.5 text-text-muted shrink-0" />
+          <span className="text-xs font-medium text-text-primary truncate">
+            {moveBrowsePath ? moveBrowsePath.replace(/\//g, ' / ') : 'Root'}
+          </span>
+        </div>
+
+        <div className="max-h-44 overflow-y-auto space-y-0.5">
+          {childFolders.length === 0 ? (
+            <div className="px-2 py-3 text-center text-[11px] text-text-muted">
+              No subfolders here
+            </div>
+          ) : (
+            childFolders.map((name) => {
+              const nextPath = moveBrowsePath ? `${moveBrowsePath}/${name}` : name;
+              return (
+                <button
+                  key={nextPath}
+                  type="button"
+                  onClick={() => setMoveBrowsePath(nextPath)}
+                  className="w-full flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-xs text-text-primary hover:bg-card transition"
+                >
+                  <span className="inline-flex items-center gap-2 min-w-0">
+                    <Folder className="w-3.5 h-3.5 text-text-muted shrink-0" />
+                    <span className="truncate">{name}</span>
+                  </span>
+                  <ChevronRight className="w-3.5 h-3.5 text-text-muted shrink-0" />
+                </button>
+              );
+            })
+          )}
+        </div>
+
+        <button
+          type="button"
+          disabled={movingBulk}
+          onClick={async () => {
+            await moveAssetsToFolder(targetAssetIds, moveBrowsePath);
+            setOpenMoveMenuKey(null);
+          }}
+          className="w-full flex items-center justify-center gap-1.5 rounded-lg bg-text-primary text-surface px-3 py-1.5 text-xs font-semibold hover:opacity-90 disabled:opacity-50"
+        >
+          <FolderInput className="w-3.5 h-3.5" />
+          <span>{movingBulk ? 'Moving…' : `Move to ${currentLeaf}`}</span>
+        </button>
+      </DropdownMenuContent>
+    );
   };
 
   const toggleSelectAsset = (assetId: string) => {
@@ -590,17 +665,29 @@ export const AssetLibraryDrawer: React.FC<AssetLibraryDrawerProps> = ({
           </button>
 
           <div className="absolute top-1.5 right-1.5 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition">
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                openMoveDialog([asset.id]);
+            <DropdownMenu
+              open={openMoveMenuKey === asset.id}
+              onOpenChange={(o) => {
+                if (o) {
+                  setMoveBrowsePath(currentPath);
+                  setOpenMoveMenuKey(asset.id);
+                } else {
+                  setOpenMoveMenuKey(null);
+                }
               }}
-              title="Move to folder"
-              className="p-1 rounded-md bg-zinc-950/80 border border-white/20 text-white hover:bg-zinc-900 shadow-sm"
             >
-              <FolderInput className="w-3 h-3" />
-            </button>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  onClick={(e) => e.stopPropagation()}
+                  title="Move to folder"
+                  className="p-1 rounded-md bg-zinc-950/80 border border-white/20 text-white hover:bg-zinc-900 shadow-sm"
+                >
+                  <FolderInput className="w-3 h-3" />
+                </button>
+              </DropdownMenuTrigger>
+              {openMoveMenuKey === asset.id && renderMoveDropdownContent([asset.id], 'end')}
+            </DropdownMenu>
             <button
               type="button"
               onClick={(e) => {
@@ -1007,15 +1094,30 @@ export const AssetLibraryDrawer: React.FC<AssetLibraryDrawerProps> = ({
                 </button>
               )}
               {resolvedSelectedAssetIds.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => openMoveDialog(resolvedSelectedAssetIds)}
-                  disabled={movingBulk}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-subtle bg-card hover:border-text-primary disabled:opacity-50 text-xs font-medium text-text-primary"
+                <DropdownMenu
+                  open={openMoveMenuKey === 'bulk'}
+                  onOpenChange={(o) => {
+                    if (o) {
+                      setMoveBrowsePath(currentPath);
+                      setOpenMoveMenuKey('bulk');
+                    } else {
+                      setOpenMoveMenuKey(null);
+                    }
+                  }}
                 >
-                  <FolderInput className="w-3 h-3" />
-                  Move
-                </button>
+                  <DropdownMenuTrigger asChild>
+                    <button
+                      type="button"
+                      disabled={movingBulk}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-subtle bg-card hover:border-text-primary disabled:opacity-50 text-xs font-medium text-text-primary"
+                    >
+                      <FolderInput className="w-3 h-3" />
+                      Move
+                    </button>
+                  </DropdownMenuTrigger>
+                  {openMoveMenuKey === 'bulk' &&
+                    renderMoveDropdownContent(resolvedSelectedAssetIds, 'start')}
+                </DropdownMenu>
               )}
               <button
                 type="button"
@@ -1051,104 +1153,6 @@ export const AssetLibraryDrawer: React.FC<AssetLibraryDrawerProps> = ({
           </button>
         </div>
       </div>
-
-      {/* Move Asset(s) to Path Modal */}
-      {moveTargetIds && (
-        <div
-          className="fixed inset-0 z-[150] flex items-center justify-center bg-black/60 p-4"
-          onClick={() => !movingBulk && setMoveTargetIds(null)}
-        >
-          <form
-            onClick={(e) => e.stopPropagation()}
-            onSubmit={async (e) => {
-              e.preventDefault();
-              await moveAssetsToFolder(moveTargetIds, movePathInput);
-              setMoveTargetIds(null);
-            }}
-            className="w-full max-w-sm rounded-xl border border-subtle bg-surface p-4 shadow-xl space-y-3"
-          >
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 text-xs font-semibold text-text-primary">
-                <FolderInput className="w-4 h-4 text-text-muted" />
-                <span>
-                  Move {moveTargetIds.length} {moveTargetIds.length === 1 ? 'asset' : 'assets'} to path
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setMoveTargetIds(null)}
-                className="p-1 rounded text-text-muted hover:text-text-primary"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-
-            <div className="space-y-1">
-              <label className="block text-[10px] text-text-muted">
-                Destination path (leave empty for Root)
-              </label>
-              <input
-                autoFocus
-                value={movePathInput}
-                onChange={(e) => setMovePathInput(e.target.value)}
-                placeholder="e.g. Act 1/Characters"
-                className="w-full rounded-lg border border-subtle bg-card px-2.5 py-1.5 text-xs text-text-primary focus:outline-none focus:border-text-primary"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <div className="text-[10px] text-text-muted">Existing folders</div>
-              <div className="max-h-36 overflow-y-auto space-y-1 pr-0.5">
-                <button
-                  type="button"
-                  onClick={() => setMovePathInput('')}
-                  className={`w-full flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition ${
-                    normalizeFolderPath(movePathInput) === ''
-                      ? 'bg-card border border-text-primary text-text-primary font-medium'
-                      : 'border border-transparent hover:bg-card/60 text-text-muted'
-                  }`}
-                >
-                  <Home className="w-3.5 h-3.5 shrink-0" />
-                  <span>Root (/)</span>
-                </button>
-                {allFolderPaths.map((fp) => (
-                  <button
-                    key={fp}
-                    type="button"
-                    onClick={() => setMovePathInput(fp)}
-                    className={`w-full flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition ${
-                      normalizeFolderPath(movePathInput) === fp
-                        ? 'bg-card border border-text-primary text-text-primary font-medium'
-                        : 'border border-transparent hover:bg-card/60 text-text-secondary'
-                    }`}
-                  >
-                    <Folder className="w-3.5 h-3.5 shrink-0 text-text-muted" />
-                    <span className="truncate">{fp}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="flex justify-end gap-2 pt-1">
-              <button
-                type="button"
-                disabled={movingBulk}
-                onClick={() => setMoveTargetIds(null)}
-                className="rounded-lg border border-subtle bg-card px-3 py-1.5 text-xs text-text-muted hover:text-text-primary"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={movingBulk}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-text-primary text-surface px-3.5 py-1.5 text-xs font-semibold hover:opacity-90 disabled:opacity-50"
-              >
-                {movingBulk ? 'Moving…' : 'Move'}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
     </aside>
   );
 };
