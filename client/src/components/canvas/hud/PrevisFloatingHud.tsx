@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { generateBlenderCameraScript, threeToKlingDelta } from '../../../utils/three/coordinateAdapters.js';
 import { createDefaultTrajectory } from '../../../utils/three/cameraSpline.js';
+import { NodeAssetsTab } from '../../assets/NodeAssetsTab';
 
 export interface PrevisFloatingHudProps {
   node: VersionNode;
@@ -32,6 +33,7 @@ export interface PrevisFloatingHudProps {
   onUpdateProject: (updated: FilmProject) => void;
   onClose: () => void;
   onAutoAddNextStage?: (nodeId: string, nextStage: string) => void;
+  onOpenAsset?: (assetId: string) => void;
 }
 
 export function PrevisFloatingHud({
@@ -40,8 +42,9 @@ export function PrevisFloatingHud({
   onUpdateProject,
   onClose,
   onAutoAddNextStage,
+  onOpenAsset,
 }: PrevisFloatingHudProps) {
-  const [tab, setTab] = useState<'spline' | 'stage' | 'export'>('spline');
+  const [tab, setTab] = useState<'spline' | 'stage' | 'export' | 'assets'>('spline');
   const [copiedBlender, setCopiedBlender] = useState(false);
   const [copiedDelta, setCopiedDelta] = useState(false);
   const [isGeneratingLayout, setIsGeneratingLayout] = useState(false);
@@ -251,6 +254,17 @@ export function PrevisFloatingHud({
         >
           <Code className="w-3.5 h-3.5" />
           Export Adapters
+        </button>
+        <button
+          onClick={() => setTab('assets')}
+          className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-mono transition ${
+            tab === 'assets'
+              ? 'bg-amber-500 text-black shadow-sm font-bold'
+              : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/40'
+          }`}
+        >
+          <Layers className="w-3.5 h-3.5" />
+          Assets
         </button>
       </div>
 
@@ -503,6 +517,15 @@ export function PrevisFloatingHud({
               </button>
             </div>
           </>
+        )}
+
+        {tab === 'assets' && (
+          <NodeAssetsTab
+            node={node}
+            project={project}
+            onUpdateProject={onUpdateProject}
+            onOpenAsset={onOpenAsset}
+          />
         )}
       </div>
 

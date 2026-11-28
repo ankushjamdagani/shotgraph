@@ -24,6 +24,7 @@ import { useHudDraft } from '../graph/HudDraftContext';
 import { LIGHTING_SUGGESTIONS, PACING_SUGGESTIONS, TONE_SUGGESTIONS } from './directionSuggestions';
 import { RefineBar } from './RefineBar';
 import { ScriptPaperVariant } from './ScriptBodyVariants';
+import { NodeAssetsTab } from '../../assets/NodeAssetsTab';
 
 interface ScriptFloatingHudProps {
   node: VersionNode;
@@ -32,9 +33,10 @@ interface ScriptFloatingHudProps {
   onClose: () => void;
   onAutoAddNextStage?: (nodeId: string, nextStage: string) => void;
   onOpenVoice?: (voiceNodeId: string) => void;
+  onOpenAsset?: (assetId: string) => void;
 }
 
-type ScriptTab = 'script' | 'direction';
+type ScriptTab = 'script' | 'assets' | 'direction';
 
 const makeId = (prefix: string) => `${prefix}_${Math.random().toString(36).slice(2, 8)}`;
 
@@ -115,6 +117,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
   onUpdateProject,
   onClose,
   onOpenVoice,
+  onOpenAsset,
 }) => {
   const editor = useProjectEditor();
   const [activeTab, setActiveTab] = useState<ScriptTab>('script');
@@ -246,9 +249,10 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
         name: c.name,
         description: c.role || 'Supporting character',
       })),
-      ...Object.values(project.nodes)
-        .filter((n) => n.stage === 'assets' && n.assetMetadata?.category === 'character')
-        .map((n) => ({ id: n.id, name: n.title, description: n.prompt })),
+      ...[...(parentNode?.assetBindings ?? []), ...(node.assetBindings ?? [])]
+        .map((b) => project.assets?.[b.assetId])
+        .filter((a): a is NonNullable<typeof a> => Boolean(a && a.category === 'character'))
+        .map((a) => ({ id: a.id, name: a.name, description: a.coreDescription })),
     ];
     const fullSynopsis = [
       synopsis,
@@ -442,8 +446,8 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
         </div>
 
         {/* Clean Underline Tabs */}
-        <div className="grid grid-cols-2">
-          {(['script', 'direction'] as const).map((tab) => (
+        <div className="grid grid-cols-3">
+          {(['script', 'assets', 'direction'] as const).map((tab) => (
             <button
               key={tab}
               type="button"
@@ -454,7 +458,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
                   : 'border-transparent text-text-muted hover:text-text-primary'
               }`}
             >
-              {tab === 'script' ? 'Script' : 'Direction'}
+              {tab === 'script' ? 'Script' : tab === 'assets' ? 'Assets' : 'Direction'}
             </button>
           ))}
         </div>
@@ -534,7 +538,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
               />
             )}
           </>
-        ) : (
+        ) : activeTab === 'direction' ? (
           /* Direction Tab */
           <div className="space-y-3">
             <div>
@@ -614,6 +618,15 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
               />
             </div>
           </div>
+        ) : null}
+
+        {activeTab === 'assets' && (
+          <NodeAssetsTab
+            node={node}
+            project={project}
+            onUpdateProject={onUpdateProject}
+            onOpenAsset={onOpenAsset}
+          />
         )}
       </div>
 

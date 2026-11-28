@@ -69,7 +69,6 @@ import {
 } from "@xyflow/react";
 import { CustomVersionNode } from "../tree/CustomVersionNode.js";
 import { StickyNoteNode, StickyColor } from "../tree/StickyNoteNode.js";
-import { AssetGroupFrame } from "./frames/AssetGroupFrame.js";
 const NodeDesignTools = import.meta.env.DEV
   ? lazy(() => import("../../dev/NodeDesignTools.js"))
   : null;
@@ -94,7 +93,8 @@ import { IdeaFloatingHud } from "./hud/IdeaFloatingHud.js";
 import { VoiceFloatingHud } from "./hud/VoiceFloatingHud.js";
 import { SoundFloatingHud } from "./hud/SoundFloatingHud.js";
 import { StoryFloatingHud } from "./hud/StoryFloatingHud";
-import { AssetFloatingHud } from "./hud/AssetFloatingHud.js";
+import { AssetLibraryDrawer } from "../assets/AssetLibraryDrawer.js";
+import { AssetStudioModal } from "../assets/AssetStudioModal.js";
 import { ScriptFloatingHud } from "./hud/ScriptFloatingHud.js";
 import { ShotFloatingHud } from "./hud/ShotFloatingHud.js";
 import { PrevisFloatingHud } from "./hud/PrevisFloatingHud.js";
@@ -133,7 +133,6 @@ interface SpatialDirectorCanvasProps {
 const nodeTypes: Record<string, React.ComponentType<any>> = {
   customVersion: CustomVersionNode,
   stickyNote: StickyNoteNode,
-  assetGroupFrame: AssetGroupFrame,
   previsThreeJs: CustomVersionNode,
 };
 
@@ -213,6 +212,48 @@ function SpatialDirectorCanvasInner({
     proceed: () => void;
   }>();
   const [savingHud, setSavingHud] = useState(false);
+  const [assetDrawerOpen, setAssetDrawerOpen] = useState(false);
+  const [activeAssetId, setActiveAssetId] = useState<string | null>(null);
+  const [hoveredAssetId, setHoveredAssetId] = useState<string | null>(null);
+
+  const handleBindDroppedAsset = useCallback(
+    async (targetNodeId: string, payload: { assetId?: string; assetIds?: string[] }) => {
+      const target = project.nodes[targetNodeId];
+      if (!target) return;
+      const idsToBind = Array.from(
+        new Set([
+          ...(payload.assetId ? [payload.assetId] : []),
+          ...(payload.assetIds ?? []),
+        ]),
+      );
+      if (idsToBind.length === 0) return;
+      const current = target.assetBindings ?? [];
+      const nextBindings = [...current];
+      for (const aid of idsToBind) {
+        if (!nextBindings.some((b) => b.assetId === aid)) {
+          nextBindings.push({ assetId: aid });
+        }
+      }
+      const res = await apiFetch(`/api/projects/${project.id}/nodes/${targetNodeId}/asset-bindings`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          revision: project.revision ?? 0,
+          assetBindings: nextBindings,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.project) {
+        onUpdateProject(data.project);
+        toast.success(
+          idsToBind.length > 1
+            ? `Bound ${idsToBind.length} assets to ${target.title}`
+            : `Bound asset to ${target.title}`,
+        );
+      }
+    },
+    [project.id, project.nodes, project.revision, onUpdateProject],
+  );
   const guardHudClose = useCallback((id: string, proceed: () => void) => {
     if (
       ![...(hudDrafts.current.get(id)?.values() ?? [])].some((draft) =>
@@ -609,26 +650,6 @@ function SpatialDirectorCanvasInner({
           status: "idle",
         },
       };
-
-      if (nodeStage === "assets") {
-        const defaultVarId = `var_${Date.now()}`;
-        newNode.assetMetadata = {
-          isMasterStyleAnchor: !project.masterStyleAnchorAssetUrl,
-          styleReferenceAssetUrl: project.masterStyleAnchorAssetUrl,
-          turnaroundAngle: "three_quarter",
-          category: "character",
-          variants: [
-            {
-              id: defaultVarId,
-              label: "Default Visual",
-              promptDescription: "",
-              isDefault: true,
-              createdAt: Date.now(),
-            },
-          ],
-          activeVariantId: defaultVarId,
-        };
-      }
 
       try {
         const response = await apiFetch(`/api/projects/${project.id}/nodes`, {
@@ -1123,76 +1144,8 @@ function SpatialDirectorCanvasInner({
       const source = project.nodes[connection.source];
       const target = project.nodes[connection.target];
 
-      if (connection.source === "frame_asset_group_main") {
-        if (!target || (target.stage !== "scene" && target.stage !== "shot")) {
-          toast.warning("Connect Asset Cascade to a Scene or Shot.");
-          return;
-        }
-        const assetAnchorIds = [
-          ...Object.values(project.nodes)
-            .filter((n) => n.stage === "assets")
-            .map((n) => n.id),
-        ];
-        const uniqueAnchorIds = Array.from(new Set(assetAnchorIds.filter(Boolean)));
-        if (uniqueAnchorIds.length === 0) {
-          toast.warning("No assets to cascade.");
-          return;
-        }
-
-        const targetNodesToUpdate: VersionNode[] = [];
-        if (target.stage === "scene") {
-          const currentBound = target.boundAssetIds || [];
-          const merged = Array.from(new Set([...currentBound, ...uniqueAnchorIds]));
-          targetNodesToUpdate.push({ ...target, boundAssetIds: merged });
-
-          for (const n of Object.values(project.nodes)) {
-            if (n.stage === "shot" && ((target.sceneId && n.sceneId === target.sceneId) || n.parentId === target.id)) {
-              const shotBound = n.boundAssetIds || [];
-              const shotMerged = Array.from(new Set([...shotBound, ...uniqueAnchorIds]));
-              targetNodesToUpdate.push({ ...n, boundAssetIds: shotMerged });
-            }
-          }
-        } else if (target.stage === "shot") {
-          const currentBound = target.boundAssetIds || [];
-          const merged = Array.from(new Set([...currentBound, ...uniqueAnchorIds]));
-          targetNodesToUpdate.push({ ...target, boundAssetIds: merged });
-        }
-
-        const updatedNodes = { ...project.nodes };
-        for (const updatedNode of targetNodesToUpdate) {
-          updatedNodes[updatedNode.id] = updatedNode;
-          void apiFetch(`/api/projects/${project.id}/nodes/${updatedNode.id}`, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ boundAssetIds: updatedNode.boundAssetIds }),
-          }).catch(() => {});
-        }
-        onUpdateProject({ ...project, nodes: updatedNodes });
-        toast.success(`Cascaded ${uniqueAnchorIds.length} assets to ${target.title}`);
-        return;
-      }
-
-      if (source?.stage === "assets" && (target?.stage === "shot" || target?.stage === "scene")) {
-        const anchorId = source.id;
-        const currentBound = target.boundAssetIds || [];
-        if (!currentBound.includes(anchorId)) {
-          const merged = [...currentBound, anchorId];
-          const updatedTarget = { ...target, boundAssetIds: merged };
-          void apiFetch(`/api/projects/${project.id}/nodes/${target.id}`, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ boundAssetIds: merged }),
-          }).catch(() => {});
-          onUpdateProject({
-            ...project,
-            nodes: {
-              ...project.nodes,
-              [target.id]: updatedTarget,
-            },
-          });
-          toast.success(`Bound ${source.title} to ${target.title}`);
-        }
-        return;
+      if (source?.type === "asset.entity" && target?.type === "asset.group") {
+        // Handled by standard edge creation with asset_member type
       }
       if (
         source?.type === "direction.mood" ||
@@ -1865,6 +1818,13 @@ function SpatialDirectorCanvasInner({
           onResyncStale: handleResyncStale,
           onResize: handleResizeNode,
           onAutoAddNextStage: handleAutoAddNextStage,
+          project,
+          isAssetHighlighted: Boolean(
+            hoveredAssetId && node.assetBindings?.some((b) => b.assetId === hoveredAssetId),
+          ),
+          onOpenAsset: (assetId: string) => setActiveAssetId(assetId),
+          onBindDroppedAsset: (targetId: string, payload: { assetId?: string; assetIds?: string[] }) =>
+            void handleBindDroppedAsset(targetId, payload),
         } satisfies React.ComponentProps<typeof CustomVersionNode>["data"],
       });
     });
@@ -1929,8 +1889,7 @@ function SpatialDirectorCanvasInner({
             stroke: strokeColor,
             strokeWidth,
             opacity,
-            ...(edge.type === "asset_binding" ||
-            edge.type?.startsWith("direction_")
+            ...(edge.type?.startsWith("direction_")
               ? { strokeDasharray: "5 4" }
               : {}),
           },
@@ -1981,32 +1940,6 @@ function SpatialDirectorCanvasInner({
             },
           });
         }
-
-        // Bound Asset edges (Violet)
-        if (
-          node.boundAssetIds &&
-          node.boundAssetIds.length > 0
-        ) {
-          for (const anchorId of node.boundAssetIds) {
-            const anchorNode = Object.values(project.nodes).find(
-              (n) =>
-                n.stage === "assets" &&
-                n.id === anchorId,
-            );
-            if (anchorNode && anchorNode.id !== node.id) {
-              flowEdges.push({
-                id: `edge-anchor-${anchorNode.id}-${node.id}`,
-                source: anchorNode.id,
-                target: node.id,
-                style: {
-                  stroke: "#8B5CF6",
-                  strokeWidth: 1.5,
-                  strokeDasharray: "4 4",
-                },
-              });
-            }
-          }
-        }
       });
     }
 
@@ -2026,30 +1959,6 @@ function SpatialDirectorCanvasInner({
         },
       });
     });
-
-    // 3. Asset Group Frame
-    const assetNodes = Object.values(project.nodes).filter(n => n.stage === 'assets');
-    const totalAssetCount = assetNodes.length;
-    if (totalAssetCount > 0) {
-      const charCount = assetNodes.filter(n => !n.assetMetadata?.category || n.assetMetadata.category === 'character').length;
-      const prodCount = assetNodes.filter(n => ['product', 'prop'].includes(n.assetMetadata?.category || '')).length;
-
-      flowNodes.push({
-        id: "frame_asset_group_main",
-        type: "assetGroupFrame",
-        position: { x: 780, y: 20 },
-        draggable: true,
-        data: {
-          id: "frame_asset_group_main",
-          title: "Assets",
-          assetCount: totalAssetCount,
-          characterCount: charCount,
-          productCount: prodCount,
-          isSelected: selectedNodeId === "frame_asset_group_main",
-          onSelect: onSelectNode,
-        },
-      });
-    }
 
     const seenFamilies = new Set<string>();
     for (const node of Object.values(project.nodes)) {
@@ -2200,6 +2109,7 @@ function SpatialDirectorCanvasInner({
       project,
       onUpdateProject,
       onMediaDrop,
+      onOpenAsset: (assetId: string) => setActiveAssetId(assetId),
       onClose: () =>
         guardHudClose(nodeId, () => {
           setPendingTake((current) =>
@@ -2305,6 +2215,7 @@ function SpatialDirectorCanvasInner({
             key={node.id}
             {...commonProps}
             onAutoAddNextStage={handleAutoAddNextStage}
+            onOpenAsset={(assetId) => setActiveAssetId(assetId)}
           />
         );
       case "ideation":
@@ -2317,8 +2228,6 @@ function SpatialDirectorCanvasInner({
         );
       case "taste":
         return <DirectionChoiceHud key={node.id} {...commonProps} />;
-      case "assets":
-        return <AssetFloatingHud key={node.id} {...commonProps} />;
       case 'script':
         return (
           <ScriptFloatingHud
@@ -2467,24 +2376,87 @@ function SpatialDirectorCanvasInner({
           </div>,
           historyHost,
         )}
-      {/* FLOATING LEFT-SIDE VERTICAL TOOLBAR */}
-      <FloatingCanvasToolbar
-        hasIdea={Object.values(project.nodes).some(
-          (n) => n.stage === "ideation",
+      {/* TOP-LEFT CONNECTED MENU (Mirrored-7: Horizontal top bar + Vertical left tools) */}
+      <div className="absolute left-4 top-3 z-30 flex flex-col items-start pointer-events-none drop-shadow-lg">
+        <div className="pointer-events-auto relative flex items-center gap-1 rounded-t-xl rounded-br-xl border border-subtle bg-surface/95 backdrop-blur-xl p-1 pl-10">
+          <Tooltip side="right" label={assetDrawerOpen || activeAssetId ? "Hide Asset Library" : "Asset Library"}>
+            <Button
+              size="sm"
+              variant={assetDrawerOpen || Boolean(activeAssetId) ? "primary" : "quiet"}
+              onClick={() => {
+                if (activeAssetId) {
+                  setActiveAssetId(null);
+                  setAssetDrawerOpen(false);
+                } else {
+                  setAssetDrawerOpen((v) => !v);
+                }
+              }}
+              className="h-7 px-2.5 gap-1.5 text-xs font-medium rounded-lg"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-purple-400" />
+              <span>Assets</span>
+              {Object.keys(project.assets ?? {}).length > 0 && (
+                <span className="text-[10px] font-mono opacity-75">
+                  {Object.keys(project.assets ?? {}).length}
+                </span>
+              )}
+            </Button>
+          </Tooltip>
+        </div>
+
+        <div className="pointer-events-auto relative -mt-px w-[38px] flex flex-col items-center rounded-b-xl border-x border-b border-subtle bg-surface/95 backdrop-blur-xl px-1 pb-1 pt-0.5">
+          <div aria-hidden className="absolute -top-[1px] left-px right-px h-[2px] bg-surface/95" />
+          <FloatingCanvasToolbar
+            embedded
+            tooltipSide="right"
+            hasIdea={Object.values(project.nodes).some(
+              (n) => n.stage === "ideation",
+            )}
+            toolMode={toolMode}
+            onSetToolMode={setToolMode}
+            onAddStickyNote={() => handleAddStickyNote()}
+            onAddNode={(stage) => handleAddNode(stage)}
+            onZoomIn={zoomIn}
+            onZoomOut={zoomOut}
+            onResetZoom={() => {
+              void zoomTo(1, { duration: 180 });
+            }}
+            onFitView={() => {
+              void fitView({ duration: 600, padding: 0.16 });
+            }}
+          />
+        </div>
+
+        {(assetDrawerOpen || Boolean(activeAssetId && project.assets?.[activeAssetId])) && (
+          <div className="pointer-events-auto absolute top-11 left-11 z-40">
+            {activeAssetId && project.assets?.[activeAssetId] ? (
+              <AssetStudioModal
+                key={activeAssetId}
+                project={project}
+                asset={project.assets[activeAssetId]}
+                onUpdateProject={onUpdateProject}
+                onBack={() => {
+                  setActiveAssetId(null);
+                  setAssetDrawerOpen(true);
+                }}
+                onClose={() => {
+                  setActiveAssetId(null);
+                  setAssetDrawerOpen(false);
+                }}
+              />
+            ) : (
+              <AssetLibraryDrawer
+                project={project}
+                selectedNodeId={selectedNodeId}
+                onUpdateProject={onUpdateProject}
+                onOpenAsset={(assetId) => setActiveAssetId(assetId)}
+                onHoverAsset={setHoveredAssetId}
+                onClose={() => setAssetDrawerOpen(false)}
+              />
+            )}
+          </div>
         )}
-        toolMode={toolMode}
-        onSetToolMode={setToolMode}
-        onAddStickyNote={() => handleAddStickyNote()}
-        onAddNode={(stage) => handleAddNode(stage)}
-        onZoomIn={zoomIn}
-        onZoomOut={zoomOut}
-        onResetZoom={() => {
-          void zoomTo(1, { duration: 180 });
-        }}
-        onFitView={() => {
-          void fitView({ duration: 600, padding: 0.16 });
-        }}
-      />
+      </div>
 
       {/* Canvas Area */}
       <Dialog
@@ -3369,10 +3341,6 @@ function SpatialDirectorCanvasInner({
               sceneNodeId: cut ? target.id : undefined,
               sourceId: source.id,
               targetId: target.id,
-              asset:
-                source.stage === "assets" && target.stage === "shot"
-                  ? { sourceId: source.id, shotId: target.id }
-                  : undefined,
               direction: project.edges?.[edge.id]?.type?.startsWith(
                 "direction_",
               )

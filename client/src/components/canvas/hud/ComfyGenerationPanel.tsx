@@ -54,8 +54,11 @@ export function ComfyGenerationPanel({ node, project, onUpdateProject }: {
     finally { setSubmitting(false); }
   };
   const workflow = workflows.find((item) => item.id === workflowId);
-  const references = Object.values(project.nodes).filter((entry) =>
-    entry.stage === 'assets' && /\.(png|jpe?g|webp)$/i.test(entry.artifacts.mediaUrl ?? ''));
+  const references = Object.values(project.assets ?? {}).flatMap((asset) =>
+    asset.variants
+      .filter((v) => v.media?.mediaUrl && /\.(png|jpe?g|webp)$/i.test(v.media.mediaUrl))
+      .map((v) => ({ id: `${asset.id}:${v.id}`, label: `${asset.name} (${v.label})`, url: v.media!.mediaUrl })),
+  );
   const busy = submitting || saving || Boolean(jobId && !job) || job?.status === 'waiting';
 
   async function request(path: string, data?: unknown, signal?: AbortSignal) {
@@ -167,7 +170,7 @@ export function ComfyGenerationPanel({ node, project, onUpdateProject }: {
       <Textarea aria-label="Generation prompt" value={prompt} disabled={busy} onChange={(event) => setPrompt(event.target.value)} />
       {workflow.reference && <Select value={reference} disabled={busy} onValueChange={setReference}>
         <SelectTrigger aria-label="Reference image" className="w-full"><SelectValue placeholder="Choose a project image" /></SelectTrigger>
-        <SelectContent>{references.map((item) => <SelectItem key={item.id} value={item.artifacts.mediaUrl!}>{item.title}</SelectItem>)}</SelectContent>
+        <SelectContent>{references.map((item) => <SelectItem key={item.id} value={item.url}>{item.label}</SelectItem>)}</SelectContent>
       </Select>}
       {workflow.seed && <label className="block text-xs">Seed<Input type="number" min="0" step="1" value={seed} disabled={busy} onChange={(event) => setSeed(Number(event.target.value))} /></label>}
       <div className="flex flex-wrap gap-2">

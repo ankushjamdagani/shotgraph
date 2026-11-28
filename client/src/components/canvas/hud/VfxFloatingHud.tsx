@@ -16,6 +16,7 @@ import {
   Check,
 } from 'lucide-react';
 import { cn } from '../../ui/cn';
+import { NodeAssetsTab } from '../../assets/NodeAssetsTab';
 
 export interface VfxFloatingHudProps {
   node: VersionNode;
@@ -23,6 +24,7 @@ export interface VfxFloatingHudProps {
   onUpdateProject?: (updated: FilmProject) => void;
   onClose: () => void;
   onAutoAddNextStage?: (nodeId: string, nextStage: string) => void;
+  onOpenAsset?: (assetId: string) => void;
 }
 
 export const VfxFloatingHud: React.FC<VfxFloatingHudProps> = ({
@@ -31,8 +33,9 @@ export const VfxFloatingHud: React.FC<VfxFloatingHudProps> = ({
   onUpdateProject,
   onClose,
   onAutoAddNextStage,
+  onOpenAsset,
 }) => {
-  const [tab, setTab] = useState<'inspector' | 'config' | 'render'>('inspector');
+  const [tab, setTab] = useState<'inspector' | 'config' | 'render' | 'assets'>('inspector');
 
   // VFX Metadata
   const initialOverlayType = node.vfxMetadata?.overlayType || 'kinetic_text';
@@ -246,6 +249,19 @@ export const VfxFloatingHud: React.FC<VfxFloatingHudProps> = ({
         >
           <Layers className="size-3" />
           <span>Render Pass</span>
+        </button>
+
+        <button
+          onClick={() => setTab('assets')}
+          className={cn(
+            'flex-1 py-1.5 rounded-lg flex items-center justify-center gap-1.5 transition font-semibold',
+            tab === 'assets'
+              ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-400/30'
+              : 'text-zinc-400 hover:text-white',
+          )}
+        >
+          <Layers className="size-3" />
+          <span>Assets</span>
         </button>
       </div>
 
@@ -576,6 +592,15 @@ export const VfxFloatingHud: React.FC<VfxFloatingHudProps> = ({
             )}
           </button>
         </div>
+      )}
+
+      {tab === 'assets' && onUpdateProject && (
+        <NodeAssetsTab
+          node={node}
+          project={project}
+          onUpdateProject={onUpdateProject}
+          onOpenAsset={onOpenAsset}
+        />
       )}
 
       {/* FOOTER: ADVANCE TO MASTER TIMELINE / WORKING CUT */}

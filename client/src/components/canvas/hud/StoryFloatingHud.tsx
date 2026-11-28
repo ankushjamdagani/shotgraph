@@ -9,12 +9,14 @@ import type {
 } from '../../../types';
 import { useHudDraft } from '../graph/HudDraftContext';
 import { apiFetch } from '../../../services/api';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { VersionNode, FilmProject } from '../../../types.js';
-import { BookOpen, Copy, Check, X, Sparkles, Loader2, Plus, Trash2 } from 'lucide-react';
+import { BookOpen, Copy, Check, X, Sparkles, Loader2 } from 'lucide-react';
 import { toast } from '../../../services/toastService.js';
 import { cn } from '../../ui/cn';
 import { RefineBar } from './RefineBar';
+import { resolveClientNodeAssets } from '../../../utils/resolveClientAssets';
+import { NodeAssetsTab } from '../../assets/NodeAssetsTab';
 
 interface StoryFloatingHudProps {
   node: VersionNode;
@@ -22,6 +24,7 @@ interface StoryFloatingHudProps {
   onUpdateProject: (updated: FilmProject) => void;
   onClose: () => void;
   onAutoAddNextStage?: (nodeId: string, nextStage: string) => void;
+  onOpenAsset?: (assetId: string) => void;
 }
 
 type RefineTargetField = 'all' | 'premise' | 'synopsis' | 'payoff' | 'distinction' | 'characters';
@@ -85,6 +88,7 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
   project,
   onUpdateProject,
   onClose,
+  onOpenAsset,
 }) => {
   const initialStructure = (node.artifacts?.structure || 'three_act') as StoryStructure;
   const initialPacing = (node.artifacts?.pacing || 'fast_escalation') as StoryPacing;
@@ -100,13 +104,16 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
   const [direction, setDirection] = useState<NodeDirection>(node.direction ?? {});
   const [guardsDraft, setGuardsDraft] = useState(() => (node.direction?.negativeGuards ?? []).join(', '));
   const [arcDirection, setArcDirection] = useState('');
-  const [charPrompt, setCharPrompt] = useState('');
   const [activeRefineField, setActiveRefineField] = useState<SingleStoryField | null>(null);
   const [fieldRefinePrompt, setFieldRefinePrompt] = useState('');
-  const [activeTab, setActiveTab] = useState<'story' | 'characters' | 'direction'>('story');
+  const [activeTab, setActiveTab] = useState<'story' | 'assets' | 'direction'>('story');
   const [copied, setCopied] = useState(false);
   const [isSaved, setIsSaved] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+
+  useEffect(() => {
+    setCharacters(node.artifacts?.characters ?? []);
+  }, [node.artifacts?.characters]);
 
   const activeEngine = node.modelEngine === 'external' ? 'antigravity-cli' : node.modelEngine;
   const generation = useSkillGeneration(activeEngine, 'story');
@@ -114,7 +121,11 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
 
   const cleanCharacters = (list: StoryCharacter[]) =>
     list
-      .map((c) => ({ name: c.name.trim(), role: c.role.trim() }))
+      .map((c) => ({
+        name: c.name.trim(),
+        role: c.role.trim(),
+        ...(c.assetId ? { assetId: c.assetId } : {}),
+      }))
       .filter((c) => c.name.length > 0);
 
   const cleanedDirection = cleanDirection(direction, guardsDraft);
@@ -142,7 +153,27 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
       });
       const data = await res.json();
       if (data.success && data.node) {
-        onUpdateProject(data.project);
+        let latestProject: FilmProject = data.project;
+        for (const char of normalizedChars) {
+          if (!char.assetId) continue;
+          const linked = latestProject.assets?.[char.assetId];
+          if (!linked) continue;
+          if (linked.name !== char.name) {
+            const syncRes = await apiFetch(`/api/projects/${latestProject.id}/assets/${char.assetId}`, {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                revision: latestProject.revision ?? 0,
+                name: char.name,
+              }),
+            });
+            const syncData = await syncRes.json();
+            if (syncRes.ok && syncData.project) {
+              latestProject = syncData.project;
+            }
+          }
+        }
+        onUpdateProject(latestProject);
         setIsSaved(true);
         setTimeout(() => setIsSaved(false), 2000);
         return true;
@@ -203,6 +234,11 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
       return;
     }
     const normalizedChars = cleanCharacters(characters);
+    const boundAssets = resolveClientNodeAssets(project, node.id).active.map(({ asset, variant }) => ({
+      name: asset.name,
+      category: asset.category,
+      description: [asset.coreDescription, variant.promptDelta].filter(Boolean).join(', '),
+    }));
     const trimmedDirection = promptDirection?.trim();
     const result = await generation.run<{
       result: {
@@ -217,7 +253,6 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
       skillId: 'skill-story-arc',
       projectId: project.id,
       targetNodeId: node.id,
-      autoAttach: false,
       modelEngine: activeEngine,
       modelName: node.modelName?.trim() || undefined,
       input: {
@@ -231,6 +266,7 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
         ...(payoff.trim() ? { payoff: payoff.trim() } : {}),
         ...(distinction.trim() ? { distinction: distinction.trim() } : {}),
         ...(normalizedChars.length ? { characters: normalizedChars } : {}),
+        ...(boundAssets.length ? { assets: boundAssets } : {}),
         idea: readParentIdea(node, project),
       },
     });
@@ -243,7 +279,6 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
       if (Array.isArray(result.result.characters)) setCharacters(result.result.characters);
 
       if (targetField === 'all') setArcDirection('');
-      else if (targetField === 'characters') setCharPrompt('');
       else {
         setActiveRefineField(null);
         setFieldRefinePrompt('');
@@ -372,7 +407,7 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
           {(
             [
               { id: 'story', label: 'Story' },
-              { id: 'characters', label: `Characters${characters.length ? ` (${characters.length})` : ''}` },
+              { id: 'assets', label: 'Assets' },
               { id: 'direction', label: 'Direction' },
             ] as const
           ).map((tab) => (
@@ -486,65 +521,7 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
               />
             </div>
           </div>
-        ) : activeTab === 'characters' ? (
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-mono uppercase text-text-muted">
-                Introduced Characters
-              </span>
-              <button
-                type="button"
-                onClick={() => setCharacters((prev) => [...prev, { name: '', role: '' }])}
-                className="flex items-center gap-1 px-2 py-1 rounded-md bg-card hover:bg-surface border border-subtle text-[10px] font-mono text-text-primary transition"
-              >
-                <Plus className="size-3" />
-                <span>Add Manual</span>
-              </button>
-            </div>
-            {characters.length === 0 ? (
-              <p className="text-xs text-text-muted rounded-xl border border-dashed border-subtle p-3 leading-relaxed">
-                No additional characters beyond the Idea&apos;s protagonist. Add supporting roles, allies, or an embodied antagonist below.
-              </p>
-            ) : (
-              <div className="space-y-2">
-                {characters.map((char, idx) => (
-                  <div key={idx} className="flex items-center gap-1.5">
-                    <input
-                      type="text"
-                      value={char.name}
-                      onChange={(e) =>
-                        setCharacters((prev) =>
-                          prev.map((item, i) => (i === idx ? { ...item, name: e.target.value } : item)),
-                        )
-                      }
-                      placeholder="Name"
-                      className="w-28 px-2.5 py-1.5 rounded-lg bg-card border border-subtle text-xs text-text-primary placeholder:text-text-muted focus:border-text-primary focus:outline-none transition"
-                    />
-                    <input
-                      type="text"
-                      value={char.role}
-                      onChange={(e) =>
-                        setCharacters((prev) =>
-                          prev.map((item, i) => (i === idx ? { ...item, role: e.target.value } : item)),
-                        )
-                      }
-                      placeholder="Role in story"
-                      className="flex-1 px-2.5 py-1.5 rounded-lg bg-card border border-subtle text-xs text-text-primary placeholder:text-text-muted focus:border-text-primary focus:outline-none transition"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setCharacters((prev) => prev.filter((_, i) => i !== idx))}
-                      className="p-1.5 rounded-md text-text-muted hover:text-text-primary hover:bg-card transition"
-                      title="Remove character"
-                    >
-                      <Trash2 className="size-3.5" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        ) : (
+        ) : activeTab === 'direction' ? (
           <div className="space-y-3">
             <p className="text-[11px] text-text-muted">
               Empty fields inherit from upstream Mood &amp; Visual Look.
@@ -647,6 +624,15 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
               />
             </div>
           </div>
+        ) : null}
+
+        {activeTab === 'assets' && (
+          <NodeAssetsTab
+            node={node}
+            project={project}
+            onUpdateProject={onUpdateProject}
+            onOpenAsset={onOpenAsset}
+          />
         )}
       </div>
 
@@ -662,38 +648,6 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
             submitLabel={generation.error ? 'Retry' : 'Refine'}
             runningLabel="Refining…"
           />
-        )}
-
-        {activeTab === 'characters' && (
-          <div className="flex items-center gap-1.5">
-            <input
-              type="text"
-              disabled={isGenerating}
-              value={charPrompt}
-              onChange={(e) => setCharPrompt(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !isGenerating && charPrompt.trim()) {
-                  e.preventDefault();
-                  void runStoryRefine('characters', charPrompt);
-                }
-              }}
-              placeholder="Describe character to create (e.g. 'Grumpy night guard')..."
-              className="flex-1 px-2.5 py-1.5 rounded-lg bg-card border border-subtle text-xs text-text-primary placeholder:text-text-muted focus:border-text-primary focus:outline-none transition"
-            />
-            <button
-              type="button"
-              onClick={() => void runStoryRefine('characters', charPrompt)}
-              disabled={isGenerating || !charPrompt.trim()}
-              className="shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-card hover:bg-surface border border-subtle text-[11px] font-mono text-text-primary transition disabled:opacity-50"
-            >
-              {isGenerating ? (
-                <Loader2 className="size-3 animate-spin" />
-              ) : (
-                <Sparkles className="size-3" />
-              )}
-              <span>{isGenerating ? 'Creating…' : 'Create'}</span>
-            </button>
-          </div>
         )}
 
         <div className="flex items-center justify-between gap-2">

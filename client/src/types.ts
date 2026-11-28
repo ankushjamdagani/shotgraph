@@ -1,11 +1,38 @@
 import type { TimelineDocument } from '../../server/src/domain/timeline';
 import type { VoiceController, VoiceTake } from '../../server/src/domain/voiceContracts';
+import type {
+  AssetAngle,
+  AssetBinding,
+  AssetCategory,
+  AssetMediaRecord,
+  AssetVariant,
+  AssetVariantGeneration,
+  InputAssetSnapshot,
+  ProjectAsset,
+} from '../../server/src/domain/assets';
 import type { AspectRatio } from '../../server/src/domain/aspectRatio';
 import type { ProjectIntent } from '../../server/src/domain/screenplay';
 import type { ContinuityLedger, ShotContinuitySnapshot } from '../../server/src/domain/continuity';
 import type { NodeDirection } from '../../server/src/domain/direction';
 import type { StoryCharacter, StoryPacing, StoryStructure } from '../../server/src/domain/story';
-export type { AspectRatio, ProjectIntent, ContinuityLedger, ShotContinuitySnapshot, NodeDirection, StoryCharacter, StoryPacing, StoryStructure };
+export type {
+  AspectRatio,
+  ProjectIntent,
+  ContinuityLedger,
+  ShotContinuitySnapshot,
+  NodeDirection,
+  StoryCharacter,
+  StoryPacing,
+  StoryStructure,
+  AssetAngle,
+  AssetBinding,
+  AssetCategory,
+  AssetMediaRecord,
+  AssetVariant,
+  AssetVariantGeneration,
+  InputAssetSnapshot,
+  ProjectAsset,
+};
 export type WorkspaceFocusMode = 'all' | 'story' | 'shots' | 'edit';
 
 const WORKSPACE_FOCUS_STAGES: Record<Exclude<WorkspaceFocusMode, 'all'>, ReadonlySet<ProductionStage>> = {
@@ -15,7 +42,6 @@ const WORKSPACE_FOCUS_STAGES: Record<Exclude<WorkspaceFocusMode, 'all'>, Readonl
     'storyboard',
     'shot',
     'previs',
-    'assets',
     'footage',
     'motion',
     'motion_take',
@@ -32,15 +58,6 @@ export function isStageInWorkspaceFocus(stage: ProductionStage | undefined, focu
 
 export type ModelEngine = 'antigravity-cli' | 'codex-cli' | 'claude-cli' | 'ollama' | 'hyperframes' | 'external' | 'chatgpt';
 
-export interface AssetVariant {
-  id: string;
-  label: string; // e.g. "Formal Charcoal Blazer (Default)", "Casual Black Tee"
-  promptDescription: string;
-  mediaUrl?: string; // e.g. "assets/library/anya/var_01.png"
-  isDefault: boolean;
-  createdAt: number;
-}
-
 export type ProductionStage =
   | 'story'
   | 'scene'
@@ -50,7 +67,6 @@ export type ProductionStage =
   | 'ideation'    // 1. Premise, hooks, angles
   | 'taste'       // 2. STYLE.md, palette, lighting rules
   | 'script'      // 3. Master dialogue & scene breakdown
-  | 'assets'      // 4. Characters, products, environment anchors
   | 'shot'        // 5. Storyboard framing, lens, camera motion & rich prompt
   | 'storyboard'  // Storyboard panels
   | 'footage'     // 6. Concrete rendered MP4 video takes & audio stems
@@ -85,7 +101,7 @@ export interface GraphEdge {
   sourcePortId: string;
   targetNodeId: string;
   targetPortId: string;
-  type?: 'primary' | 'asset_binding' | 'effect_feed' | 'camera_control' | 'audio_sync' | 'direction_mood' | 'direction_look';
+  type?: 'primary' | 'effect_feed' | 'camera_control' | 'audio_sync' | 'direction_mood' | 'direction_look';
 }
 
 export interface UniversalGraphNode<TData = any, TArtifacts = any> {
@@ -115,7 +131,9 @@ export interface UniversalGraphNode<TData = any, TArtifacts = any> {
   modelName?: string;
   comfyWorkflowId?: string;
   prompt?: string;
-  boundAssetIds?: string[];
+  assetBindings?: AssetBinding[];
+  excludedAssetIds?: string[];
+  inputAssetSnapshots?: InputAssetSnapshot[];
   colorTag?: 'default' | 'white' | 'blue' | 'purple' | 'emerald' | 'amber';
   isPinned?: boolean;
   isStale?: boolean;
@@ -143,14 +161,6 @@ export interface UniversalGraphNode<TData = any, TArtifacts = any> {
     };
   };
   continuitySnapshot?: ShotContinuitySnapshot;
-  assetMetadata?: {
-    isMasterStyleAnchor?: boolean;
-    styleReferenceAssetUrl?: string;
-    turnaroundAngle?: 'portrait' | 'three_quarter' | 'full_body' | 'macro_detail';
-    category?: 'character' | 'product' | 'environment' | 'prop';
-    variants?: AssetVariant[];
-    activeVariantId?: string;
-  };
   vfxMetadata?: {
     overlayType?: 'kinetic_text' | 'ui_mockup' | 'callout_badge' | 'atmospheric_vfx';
     inPointSec?: number;
@@ -277,8 +287,8 @@ export interface FilmProject {
   variantSceneStates?: Record<string, Record<string, { sceneId: string; shots: SceneShot[] }>>;
   variantShotStates?: Record<string, Record<string, SceneShot>>;
   timelines: Record<string, TimelineDocument>;
+  assets?: Record<string, ProjectAsset>;
   nodes: Record<string, VersionNode>;
-  masterStyleAnchorAssetUrl?: string;
   basePresetId?: string;
   styleOverrides?: Record<string, any>;
   additionalConstraints?: string[];

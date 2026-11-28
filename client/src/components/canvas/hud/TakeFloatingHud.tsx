@@ -6,6 +6,7 @@ import { apiFetch } from '../../../services/api';
 import type { FilmProject, ModelEngine, VersionNode } from '../../../types.js';
 import { toast } from '../../../services/toastService.js';
 import { useHudDraft } from '../graph/HudDraftContext';
+import { NodeAssetsTab } from '../../assets/NodeAssetsTab';
 import {
   Film,
   Star,
@@ -19,6 +20,7 @@ import {
   Dices,
   ArrowRight,
   Clock,
+  Layers,
   Loader2,
   Video,
   Sliders,
@@ -32,6 +34,7 @@ export interface TakeFloatingHudProps {
   onClose: () => void;
   onMediaDrop?: (nodeId: string, file: File) => void;
   onAutoAddNextStage?: (nodeId: string, nextStage: string) => void;
+  onOpenAsset?: (assetId: string) => void;
 }
 
 export const TakeFloatingHud: React.FC<TakeFloatingHudProps> = ({
@@ -41,8 +44,9 @@ export const TakeFloatingHud: React.FC<TakeFloatingHudProps> = ({
   onClose,
   onMediaDrop,
   onAutoAddNextStage,
+  onOpenAsset,
 }) => {
-  const [tab, setTab] = useState<'inspector' | 'coverage' | 'prompt'>('inspector');
+  const [tab, setTab] = useState<'inspector' | 'coverage' | 'prompt' | 'assets'>('inspector');
   const [coverageType, setCoverageType] = useState<string>(
     (node.artifacts?.metadata?.coverageType as string) ||
       ((node.shotContextOverrides as any)?.coverageType as string) ||
@@ -259,7 +263,7 @@ export const TakeFloatingHud: React.FC<TakeFloatingHudProps> = ({
       </div>
 
       {/* Tabs */}
-      <div className="shrink-0 grid grid-cols-3 border-b border-zinc-800 bg-zinc-900/40 text-[11px] font-mono font-semibold">
+      <div className="shrink-0 grid grid-cols-4 border-b border-zinc-800 bg-zinc-900/40 text-[11px] font-mono font-semibold">
         <button
           onClick={() => setTab('inspector')}
           className={`py-2 px-3 border-b-2 flex items-center justify-center gap-1.5 transition ${
@@ -294,6 +298,18 @@ export const TakeFloatingHud: React.FC<TakeFloatingHudProps> = ({
         >
           <Sparkles className="w-3.5 h-3.5" />
           <span>Prompt & AI</span>
+        </button>
+
+        <button
+          onClick={() => setTab('assets')}
+          className={`py-2 px-3 border-b-2 flex items-center justify-center gap-1.5 transition ${
+            tab === 'assets'
+              ? 'border-rose-500 text-rose-300 bg-rose-500/10'
+              : 'border-transparent text-zinc-400 hover:text-zinc-200'
+          }`}
+        >
+          <Layers className="w-3.5 h-3.5" />
+          <span>Assets</span>
         </button>
       </div>
 
@@ -577,6 +593,15 @@ export const TakeFloatingHud: React.FC<TakeFloatingHudProps> = ({
               </p>
             </div>
           </>
+        )}
+
+        {tab === 'assets' && (
+          <NodeAssetsTab
+            node={node}
+            project={project}
+            onUpdateProject={onUpdateProject}
+            onOpenAsset={onOpenAsset}
+          />
         )}
       </div>
 

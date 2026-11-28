@@ -19,6 +19,8 @@ import type { TimelineRequest } from '../workingCuts';
 import { GenerationFeedback } from '../../ui/generation-feedback';
 import { cn } from '../../ui/cn';
 import { RefineBar } from './RefineBar';
+import { ShotAssetPreflight } from '../../assets/ShotAssetPreflight';
+import { NodeAssetsTab } from '../../assets/NodeAssetsTab';
 import {
   Check,
   ChevronLeft,
@@ -31,7 +33,7 @@ import {
   X,
 } from 'lucide-react';
 
-type SceneTab = 'staging' | 'direction';
+type SceneTab = 'staging' | 'assets' | 'direction';
 
 type SceneRefineField =
   | 'all'
@@ -94,6 +96,7 @@ export function SceneFloatingHud({
   project,
   onUpdateProject,
   onClose,
+  onOpenAsset,
 }: {
   scene?: ProductionScene;
   node?: VersionNode;
@@ -104,6 +107,7 @@ export function SceneFloatingHud({
   onAutoAddNextStage?: (nodeId: string, nextStage: string) => void;
   onTimelineRequest?: (req: TimelineRequest) => void;
   onFocusNode?: (nodeId: string) => void;
+  onOpenAsset?: (assetId: string) => void;
 }) {
   const parentScript = useMemo(() => {
     if (node?.parentId && project.nodes[node.parentId]?.stage === 'script') {
@@ -131,9 +135,15 @@ export function SceneFloatingHud({
     return set;
   }, [project.nodes, project.variantChoices, node?.id, parentScript]);
 
-  const [scriptSceneId, setScriptSceneId] = useState<string>(
-    node?.artifacts?.scriptSceneId ?? scriptScenes[0]?.id ?? '',
+  const defaultScriptSceneId = useMemo(
+    () =>
+      node?.artifacts?.scriptSceneId ??
+      scriptScenes.find((s) => !boundSceneIdsByOtherNodes.has(s.id))?.id ??
+      '',
+    [node?.artifacts?.scriptSceneId, scriptScenes, boundSceneIdsByOtherNodes],
   );
+
+  const [scriptSceneId, setScriptSceneId] = useState<string>(defaultScriptSceneId);
   const [environment, setEnvironment] = useState<SceneEnvironment>(() => ({
     ...EMPTY_ENV,
     ...(node?.artifacts?.environment ?? {}),
@@ -205,7 +215,7 @@ export function SceneFloatingHud({
   const savedSignature = useMemo(
     () =>
       JSON.stringify({
-        scriptSceneId: node?.artifacts?.scriptSceneId ?? scriptScenes[0]?.id ?? '',
+        scriptSceneId: defaultScriptSceneId,
         environment: {
           ...EMPTY_ENV,
           ...(node?.artifacts?.environment ?? {}),
@@ -221,7 +231,7 @@ export function SceneFloatingHud({
           (node?.direction?.negativeGuards ?? []).join(', '),
         ),
       }),
-    [node, scene?.targetDurationSec, scriptScenes],
+    [node, scene?.targetDurationSec, defaultScriptSceneId],
   );
 
   const isDirty = currentSignature !== savedSignature;
@@ -230,12 +240,10 @@ export function SceneFloatingHud({
     if (!node) return true;
     setIsSaving(true);
     try {
-      const nextTitle = linkedScriptScene?.slugline?.trim() || node.title;
       const res = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          title: nextTitle,
           plannedDurationSec: targetDurationSec,
           direction: cleanedDirection,
           artifacts: {
@@ -266,7 +274,7 @@ export function SceneFloatingHud({
   };
 
   const handleCancel = () => {
-    setScriptSceneId(node?.artifacts?.scriptSceneId ?? scriptScenes[0]?.id ?? '');
+    setScriptSceneId(defaultScriptSceneId);
     setEnvironment({
       ...EMPTY_ENV,
       ...(node?.artifacts?.environment ?? {}),
@@ -463,9 +471,10 @@ export function SceneFloatingHud({
           </div>
         </div>
 
-        <div className="grid grid-cols-2">
+        <div className="grid grid-cols-3">
           {([
             { id: 'staging', label: 'Staging' },
+            { id: 'assets', label: 'Assets' },
             { id: 'direction', label: 'Direction' },
           ] as const).map((tab) => (
             <button
@@ -689,6 +698,44 @@ export function SceneFloatingHud({
               </div>
             </div>
 
+            {node && (
+              <div className="pt-2 border-t border-subtle space-y-2">
+                <ShotAssetPreflight
+                  project={project}
+                  node={node}
+                  onUpdateProject={onUpdateProject}
+                />
+                {(node.assetBindings?.length ?? 0) > 0 && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const bindings = node.assetBindings ?? [];
+                      for (const b of bindings) {
+                        await apiFetch(`/api/projects/${project.id}/assets/${b.assetId}/variants`, {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({
+                            revision: project.revision ?? 0,
+                            sceneNodeId: node.id,
+                            bindToScene: true,
+                          }),
+                        })
+                          .then((r) => r.json())
+                          .then((d) => {
+                            if (d.project) onUpdateProject(d.project);
+                          })
+                          .catch(() => {});
+                      }
+                      toast.success('Created scene-adapted variants for bound assets');
+                    }}
+                    className="w-full py-1.5 rounded-lg bg-purple-600/20 hover:bg-purple-600/30 border border-purple-500/30 text-[11px] font-medium text-purple-200 transition"
+                  >
+                    Adapt Bound Assets to Scene Mood / Look
+                  </button>
+                )}
+              </div>
+            )}
+
             {/* Continuity */}
             <div className="pt-2 border-t border-subtle space-y-2.5">
               <div>
@@ -720,7 +767,7 @@ export function SceneFloatingHud({
               </>
             )}
           </>
-        ) : (
+        ) : activeTab === 'direction' ? (
           /* Direction Tab */
           <div className="space-y-3">
             <div>
@@ -820,6 +867,15 @@ export function SceneFloatingHud({
               />
             </div>
           </div>
+        ) : null}
+
+        {activeTab === 'assets' && node && (
+          <NodeAssetsTab
+            node={node}
+            project={project}
+            onUpdateProject={onUpdateProject}
+            onOpenAsset={onOpenAsset}
+          />
         )}
       </div>
 

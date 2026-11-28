@@ -1,5 +1,7 @@
 import { planningSubject } from '../../../../../server/src/domain/planningSubject';
 import { usePromptReferences } from './usePromptReferences';
+import { ShotAssetPreflight } from '../../assets/ShotAssetPreflight';
+import { NodeAssetsTab } from '../../assets/NodeAssetsTab';
 import { canonicalAspectRatio, effectiveShotAspectRatio } from '../../../../../server/src/domain/aspectRatio';
 import {
   resolveCreativePlan,
@@ -148,6 +150,7 @@ export interface ShotFloatingHudProps {
   onUpdateProject: (updated: FilmProject) => void;
   onClose: () => void;
   onAutoAddNextStage?: (nodeId: string, nextStage: string) => void;
+  onOpenAsset?: (assetId: string) => void;
 }
 
 export function ShotFloatingHud({
@@ -156,8 +159,9 @@ export function ShotFloatingHud({
   onUpdateProject,
   onClose,
   onAutoAddNextStage,
+  onOpenAsset,
 }: ShotFloatingHudProps) {
-  const [tab, setTab] = useState<'optics' | 'prompt' | 'direction' | 'continuity'>('optics');
+  const [tab, setTab] = useState<'optics' | 'prompt' | 'direction' | 'continuity' | 'assets'>('optics');
   const [platform, setPlatform] = useState<CreativePlatform>('runway');
   const [copied, setCopied] = useState(false);
   const [isEnriching, setIsEnriching] = useState(false);
@@ -480,6 +484,17 @@ export function ShotFloatingHud({
           <ShieldCheck className="w-3.5 h-3.5" />
           Continuity
         </button>
+        <button
+          onClick={() => setTab('assets')}
+          className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-mono transition ${
+            tab === 'assets'
+              ? 'bg-indigo-600 text-white shadow-sm font-semibold'
+              : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/40'
+          }`}
+        >
+          <Layers className="w-3.5 h-3.5" />
+          Assets
+        </button>
       </div>
 
       {/* Scrollable Content Body */}
@@ -755,6 +770,12 @@ export function ShotFloatingHud({
                 })}
               </div>
             </div>
+
+            <ShotAssetPreflight
+              project={project}
+              node={node}
+              onUpdateProject={onUpdateProject}
+            />
 
             {/* Synthesized Prompt Preview */}
             <div>
@@ -1196,6 +1217,15 @@ export function ShotFloatingHud({
               />
             </div>
           </div>
+        )}
+
+        {tab === 'assets' && (
+          <NodeAssetsTab
+            node={node}
+            project={project}
+            onUpdateProject={onUpdateProject}
+            onOpenAsset={onOpenAsset}
+          />
         )}
       </div>
 
