@@ -76,6 +76,14 @@ export const voiceSourceSchema = z.discriminatedUnion('mode', [
     .strict(),
   z
     .object({
+      mode: z.literal('linked-scene'),
+      sceneNodeId: z.string().trim().min(1),
+      scriptNodeId: z.string().trim().min(1).optional(),
+      scriptSceneId: z.string().trim().min(1).optional(),
+    })
+    .strict(),
+  z
+    .object({
       mode: z.literal('manual'),
       text: z.string().max(12000),
     })
@@ -83,11 +91,50 @@ export const voiceSourceSchema = z.discriminatedUnion('mode', [
 ]);
 export type VoiceSource = z.infer<typeof voiceSourceSchema>;
 
+export const voiceTakeRecordSchema = z
+  .object({
+    id: z.string().trim().min(1),
+    label: z.string().trim().min(1).max(160),
+    audioUrl: z.string().trim().min(1),
+    durationSec: z.number().finite().positive(),
+    sampleRate: z.number().int().positive(),
+    channels: z.number().int().positive(),
+    waveform: z.array(z.number().min(0).max(1)).default([]),
+    contentHash: z.string().trim().min(1),
+    transcriptSnapshot: z.string(),
+    inputFingerprint: z.string().trim().min(1),
+    settingsSnapshot: voiceSettingsSchema,
+    createdAt: z.string().trim().min(1),
+  })
+  .strict();
+export type VoiceTakeRecord = z.infer<typeof voiceTakeRecordSchema>;
+
+export const voiceLineCueSchema = z
+  .object({
+    id: z.string().trim().min(1),
+    elementId: z.string().trim().min(1),
+    order: z.number().int().nonnegative(),
+    kind: z.enum(['dialogue', 'silence']),
+    characterName: z.string().max(160).optional(),
+    characterAssetId: z.string().min(1).optional(),
+    text: z.string().max(4000).optional(),
+    parenthetical: z.string().max(400).optional(),
+    pauseSec: z.number().finite().min(0).max(60).optional(),
+    settingsOverride: voiceSettingsSchema.partial().optional(),
+    takes: z.array(voiceTakeRecordSchema).default([]),
+    selectedTakeId: z.string().trim().min(1).optional(),
+    latestJobId: z.string().trim().min(1).optional(),
+  })
+  .strict();
+export type VoiceLineCue = z.infer<typeof voiceLineCueSchema>;
+
 export const voiceControllerSchema = z
   .object({
-    schemaVersion: z.literal(1),
+    schemaVersion: z.union([z.literal(1), z.literal(2)]).default(1),
     source: voiceSourceSchema,
     settings: voiceSettingsSchema,
+    lines: z.array(voiceLineCueSchema).optional(),
+    takes: z.array(voiceTakeRecordSchema).optional(),
     selectedTakeId: z.string().trim().min(1).optional(),
     latestJobId: z.string().trim().min(1).optional(),
   })
@@ -333,6 +380,16 @@ export function resolveVoiceControllerTranscript(
     return {
       transcript: controller.source.text.trim(),
       brokenSource: false,
+    };
+  }
+  if (controller.source.mode === 'linked-scene') {
+    const lineTexts = (controller.lines ?? [])
+      .filter((l) => l.kind === 'dialogue' && l.text?.trim())
+      .map((l) => (l.characterName ? `${l.characterName}: ${l.text?.trim()}` : l.text!.trim()));
+    return {
+      transcript: lineTexts.join('\n'),
+      brokenSource: !nodes[controller.source.sceneNodeId],
+      scriptNodeId: controller.source.scriptNodeId,
     };
   }
   const scriptNode = nodes[controller.source.scriptNodeId];

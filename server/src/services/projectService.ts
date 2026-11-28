@@ -117,6 +117,7 @@ export interface VersionNode {
   };
   voiceController?: import('../domain/voice.js').VoiceController;
   voiceTake?: import('../domain/voice.js').VoiceTake;
+  audioSpec?: import('../domain/audio.js').AudioSpec;
   artifacts: {
     textContent?: string;
     logLine?: string;

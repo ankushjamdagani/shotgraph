@@ -11,6 +11,7 @@ import { promptReferences } from './services/promptReferences.js';
 import { computeAssetSnapshots, resolveNodeAssets } from './domain/assets.js';
 import { createRuntimeImageRegistry } from './services/imageProviders.js';
 import { registerAssetRoutes } from './routes/assetRoutes.js';
+import { registerSoundRoutes } from './routes/soundRoutes.js';
 import { generationBudget, generationFailure, skillGenerationTask } from './services/generationPolicy.js';
 import { effectiveShotAspectRatio } from './domain/aspectRatio.js';
 import { attachSkillResult } from './services/skillAttachment.js';
@@ -2486,9 +2487,10 @@ server.post('/api/projects/:id/nodes/:nodeId/synthesize-prompt', async (req, rep
 
 const voiceService = new VoiceGenerationService(createRuntimeVoiceRegistry());
 registerVoiceRoutes(server, { voiceService, resolveProjectRoot });
+registerSoundRoutes(server, { resolveProjectRoot });
 
 const imageRegistry = createRuntimeImageRegistry();
-registerAssetRoutes(server, { imageRegistry, resolveProjectRoot });
+registerAssetRoutes(server, { imageRegistry, voiceService, resolveProjectRoot });
 
 // ==========================================
 // 8. Multi-Tab Scoped WebSocket AG-UI Gateway

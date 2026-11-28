@@ -1,14 +1,21 @@
 import type { FastifyInstance } from 'fastify';
+import { nanoid } from 'nanoid';
 import { z } from 'zod';
 import {
+  VOICE_CONTROLLER_NODE_TYPE,
   voiceJobModeSchema,
   voiceSettingsSchema,
   voiceSourceSchema,
+  type VoiceLineCue,
+  type VoiceTakeRecord,
 } from '../domain/voice.js';
-import { ProjectService, type FilmProject } from '../services/projectService.js';
+import { containedPath, moveToTrash } from '../services/fileSafety.js';
+import { getDefaultPortsForType } from '../services/graphEngine.js';
+import { ProjectService, type FilmProject, type VersionNode } from '../services/projectService.js';
 import { VoicePipelineError } from '../services/voiceAudioPipeline.js';
 import { VoiceGenerationService } from '../services/voiceGenerationService.js';
 import {
+  DEFAULT_VOICE_SETTINGS,
   createOrOpenVoiceController,
   selectVoiceTake,
   updateVoiceController,
@@ -25,6 +32,7 @@ const createVoiceNodeBodySchema = z
   .object({
     revision: z.number().int().nonnegative(),
     scriptNodeId: z.string().min(1).optional(),
+    sceneNodeId: z.string().min(1).optional(),
     manualText: z.string().max(12000).optional(),
     title: z.string().trim().min(1).max(200).optional(),
     position: z.object({ x: z.number().finite(), y: z.number().finite() }).optional(),
@@ -374,6 +382,445 @@ export function registerVoiceRoutes(server: FastifyInstance, deps: VoiceRoutesDe
         historyDetail: project.nodes[body.takeNodeId]?.title,
       });
       return { success: true, node: project.nodes[voiceId] ?? node, project };
+    } catch (error) {
+      return sendVoiceError(reply, error);
+    }
+  });
+
+  // ── Scene-scoped & inline Voice endpoints (no source.voice child nodes) ──
+
+  function matchCharacterAssetId(project: FilmProject, characterName?: string): string | undefined {
+    const target = characterName?.trim().toLowerCase();
+    if (!target || !project.assets) return undefined;
+    const assets = Object.values(project.assets).filter((a) => a.category === 'character');
+    const exact = assets.find((a) => a.name.trim().toLowerCase() === target);
+    if (exact) return exact.id;
+    const partial = assets.find(
+      (a) =>
+        a.name.trim().toLowerCase().includes(target) ||
+        target.includes(a.name.trim().toLowerCase()) ||
+        (a.tags ?? []).some((t) => t.trim().toLowerCase() === target),
+    );
+    return partial?.id;
+  }
+
+  function findScriptSceneForNode(project: FilmProject, sceneNode: VersionNode): {
+    scriptNode?: VersionNode;
+    scriptScene?: { id: string; elements?: Array<Record<string, any>> };
+  } {
+    const scriptSceneId = sceneNode.artifacts?.scriptSceneId;
+    let cursor: VersionNode | undefined = sceneNode.parentId ? project.nodes[sceneNode.parentId] : undefined;
+    let scriptNode: VersionNode | undefined;
+    while (cursor) {
+      if (cursor.stage === 'script') {
+        scriptNode = cursor;
+        break;
+      }
+      cursor = cursor.parentId ? project.nodes[cursor.parentId] : undefined;
+    }
+    if (!scriptNode) {
+      scriptNode = Object.values(project.nodes).find((n) => n.stage === 'script');
+    }
+    const scriptArtifacts = (scriptNode?.artifacts ?? {}) as Record<string, any>;
+    const scenes: Array<Record<string, any>> =
+      scriptArtifacts.screenplay?.scenes ??
+      scriptArtifacts.scriptData?.scenes ??
+      scriptArtifacts.metadata?.screenplay?.scenes ??
+      [];
+    const scriptScene =
+      (scriptSceneId ? scenes.find((s) => s.id === scriptSceneId) : undefined) ?? scenes[0];
+    return { scriptNode, scriptScene: scriptScene as any };
+  }
+
+  function buildSceneVoiceLines(
+    project: FilmProject,
+    sceneNode: VersionNode,
+    existingLines: VoiceLineCue[] = [],
+  ): { lines: VoiceLineCue[]; scriptNodeId?: string; scriptSceneId?: string } {
+    const { scriptNode, scriptScene } = findScriptSceneForNode(project, sceneNode);
+    const elements = Array.isArray(scriptScene?.elements) ? scriptScene.elements : [];
+    const existingByElement = new Map(existingLines.map((l) => [l.elementId, l]));
+    const lines: VoiceLineCue[] = [];
+    let order = 0;
+
+    for (const el of elements) {
+      if (el.kind !== 'dialogue' && el.kind !== 'silence') continue;
+      const prev = existingByElement.get(el.id);
+      if (el.kind === 'dialogue') {
+        const characterName = typeof el.character === 'string' ? el.character : undefined;
+        lines.push({
+          id: prev?.id ?? `vl_${nanoid(8)}`,
+          elementId: el.id,
+          order: order++,
+          kind: 'dialogue',
+          characterName,
+          characterAssetId: prev?.characterAssetId ?? matchCharacterAssetId(project, characterName),
+          text: typeof el.line === 'string' ? el.line : '',
+          parenthetical: typeof el.parenthetical === 'string' ? el.parenthetical : undefined,
+          pauseSec: prev?.pauseSec ?? 0.35,
+          settingsOverride: prev?.settingsOverride,
+          takes: prev?.takes ?? [],
+          selectedTakeId: prev?.selectedTakeId,
+          latestJobId: prev?.latestJobId,
+        });
+      } else {
+        lines.push({
+          id: prev?.id ?? `vl_${nanoid(8)}`,
+          elementId: el.id,
+          order: order++,
+          kind: 'silence',
+          pauseSec: typeof el.durationSec === 'number' ? el.durationSec : prev?.pauseSec ?? 1.5,
+          takes: [],
+        });
+      }
+    }
+
+    return { lines, scriptNodeId: scriptNode?.id, scriptSceneId: scriptScene?.id };
+  }
+
+  server.post('/api/projects/:id/voice-nodes/scene', async (req, reply) => {
+    try {
+      const { id } = req.params as { id: string };
+      const body = z
+        .object({
+          revision: z.number().int().nonnegative().optional(),
+          sceneNodeId: z.string().min(1),
+          title: z.string().trim().min(1).max(200).optional(),
+        })
+        .strict()
+        .parse(req.body ?? {});
+
+      const { project } = await resolveProjectRoot(id);
+      const sceneNode = project?.nodes[body.sceneNodeId];
+      if (!project || !sceneNode) {
+        return reply.code(404).send({ success: false, error: 'Scene node not found.' });
+      }
+      if (body.revision !== undefined && body.revision !== (project.revision ?? 0)) {
+        return reply.code(409).send({ success: false, error: 'Project changed. Reload before opening voice.' });
+      }
+
+      const existing = Object.values(project.nodes).find(
+        (n) =>
+          n.type === VOICE_CONTROLLER_NODE_TYPE &&
+          n.voiceController?.source.mode === 'linked-scene' &&
+          n.voiceController.source.sceneNodeId === sceneNode.id,
+      );
+
+      if (existing?.voiceController) {
+        const synced = buildSceneVoiceLines(project, sceneNode, existing.voiceController.lines ?? []);
+        existing.voiceController = {
+          ...existing.voiceController,
+          schemaVersion: 2,
+          source: {
+            mode: 'linked-scene',
+            sceneNodeId: sceneNode.id,
+            scriptNodeId: synced.scriptNodeId,
+            scriptSceneId: synced.scriptSceneId,
+          },
+          lines: synced.lines,
+        };
+        await ProjectService.saveProject(project, undefined, {
+          historyLabel: 'Synced scene voice lines',
+          historyDetail: existing.title,
+        });
+        return { success: true, node: project.nodes[existing.id] ?? existing, created: false, project };
+      }
+
+      const nodeId = `node_${nanoid(10)}`;
+      const synced = buildSceneVoiceLines(project, sceneNode, []);
+      const defaultSettings = { ...DEFAULT_VOICE_SETTINGS };
+      const now = new Date().toISOString();
+      const ports = getDefaultPortsForType(VOICE_CONTROLLER_NODE_TYPE);
+      const voiceNode: VersionNode = {
+        id: nodeId,
+        type: VOICE_CONTROLLER_NODE_TYPE,
+        stage: 'voice',
+        parentId: null,
+        sceneId: sceneNode.sceneId ?? sceneNode.id,
+        versionLabel: 'v1',
+        title: body.title ?? `${sceneNode.title} · Voice`,
+        modelEngine: 'external',
+        prompt: '',
+        position: sceneNode.position
+          ? { x: sceneNode.position.x + 360, y: sceneNode.position.y - 40 }
+          : { x: 400, y: 200 },
+        inputPorts: ports.inputPorts,
+        outputPorts: ports.outputPorts,
+        voiceController: {
+          schemaVersion: 2,
+          source: {
+            mode: 'linked-scene',
+            sceneNodeId: sceneNode.id,
+            scriptNodeId: synced.scriptNodeId,
+            scriptSceneId: synced.scriptSceneId,
+          },
+          settings: defaultSettings,
+          lines: synced.lines,
+          takes: [],
+        },
+        artifacts: {},
+        metadata: { createdAt: now, status: 'idle' },
+      };
+
+      project.nodes[nodeId] = voiceNode;
+      const edgeId = `edge_${nanoid(10)}`;
+      project.edges = project.edges ?? {};
+      project.edges[edgeId] = {
+        id: edgeId,
+        sourceNodeId: sceneNode.id,
+        sourcePortId: 'out_story',
+        targetNodeId: nodeId,
+        targetPortId: 'in_story',
+        type: 'audio_sync',
+      };
+
+      await ProjectService.saveProject(project, undefined, {
+        historyLabel: 'Created scene voice',
+        historyDetail: voiceNode.title,
+      });
+      return { success: true, node: project.nodes[nodeId] ?? voiceNode, created: true, project };
+    } catch (error) {
+      return sendVoiceError(reply, error);
+    }
+  });
+
+  server.post('/api/projects/:id/voice-nodes/:voiceId/sync-lines', async (req, reply) => {
+    try {
+      const { id, voiceId } = req.params as { id: string; voiceId: string };
+      const { project } = await resolveProjectRoot(id);
+      const node = project?.nodes[voiceId];
+      if (!project || !node?.voiceController || node.voiceController.source.mode !== 'linked-scene') {
+        return reply.code(404).send({ success: false, error: 'Scene voice node not found.' });
+      }
+      const sceneNode = project.nodes[node.voiceController.source.sceneNodeId];
+      if (!sceneNode) {
+        return reply.code(404).send({ success: false, error: 'Linked scene node not found.' });
+      }
+      const synced = buildSceneVoiceLines(project, sceneNode, node.voiceController.lines ?? []);
+      node.voiceController = {
+        ...node.voiceController,
+        schemaVersion: 2,
+        source: {
+          mode: 'linked-scene',
+          sceneNodeId: sceneNode.id,
+          scriptNodeId: synced.scriptNodeId,
+          scriptSceneId: synced.scriptSceneId,
+        },
+        lines: synced.lines,
+      };
+      await ProjectService.saveProject(project, undefined, {
+        historyLabel: 'Synced scene voice lines',
+        historyDetail: node.title,
+      });
+      return { success: true, node: project.nodes[voiceId], project };
+    } catch (error) {
+      return sendVoiceError(reply, error);
+    }
+  });
+
+  server.patch('/api/projects/:id/voice-nodes/:voiceId/lines/:lineId', async (req, reply) => {
+    try {
+      const { id, voiceId, lineId } = req.params as { id: string; voiceId: string; lineId: string };
+      const body = z
+        .object({
+          revision: z.number().int().nonnegative().optional(),
+          characterAssetId: z.string().min(1).nullable().optional(),
+          selectedTakeId: z.string().min(1).optional(),
+          pauseSec: z.number().finite().min(0).max(60).optional(),
+          text: z.string().max(4000).optional(),
+          settingsOverride: voiceSettingsSchema.partial().nullable().optional(),
+        })
+        .strict()
+        .parse(req.body ?? {});
+
+      const { project } = await resolveProjectRoot(id);
+      const node = project?.nodes[voiceId];
+      const lines = node?.voiceController?.lines;
+      const line = lines?.find((l) => l.id === lineId);
+      if (!project || !node?.voiceController || !line) {
+        return reply.code(404).send({ success: false, error: 'Voice line not found.' });
+      }
+      if (body.revision !== undefined && body.revision !== (project.revision ?? 0)) {
+        return reply.code(409).send({ success: false, error: 'Project changed. Reload before updating line.' });
+      }
+
+      if (body.characterAssetId === null) delete line.characterAssetId;
+      else if (body.characterAssetId !== undefined) line.characterAssetId = body.characterAssetId;
+      if (body.selectedTakeId !== undefined) line.selectedTakeId = body.selectedTakeId;
+      if (body.pauseSec !== undefined) line.pauseSec = body.pauseSec;
+      if (body.text !== undefined) line.text = body.text;
+      if (body.settingsOverride === null) delete line.settingsOverride;
+      else if (body.settingsOverride !== undefined) {
+        line.settingsOverride = { ...(line.settingsOverride ?? {}), ...body.settingsOverride };
+      }
+
+      await ProjectService.saveProject(project, undefined, {
+        historyLabel: 'Updated voice line',
+        historyDetail: line.characterName ?? node.title,
+      });
+      return { success: true, node: project.nodes[voiceId], project };
+    } catch (error) {
+      return sendVoiceError(reply, error);
+    }
+  });
+
+  server.post('/api/projects/:id/voice-nodes/:voiceId/lines/:lineId/generate', async (req, reply) => {
+    try {
+      const { id, voiceId, lineId } = req.params as { id: string; voiceId: string; lineId: string };
+      const body = z
+        .object({
+          revision: z.number().int().nonnegative().optional(),
+          label: z.string().trim().min(1).max(160).optional(),
+        })
+        .strict()
+        .parse(req.body ?? {});
+
+      const { project, projectRoot } = await resolveProjectRoot(id);
+      const node = project?.nodes[voiceId];
+      const line = node?.voiceController?.lines?.find((l) => l.id === lineId);
+      if (!project || !node?.voiceController || !line || line.kind !== 'dialogue') {
+        return reply.code(404).send({ success: false, error: 'Dialogue line not found.' });
+      }
+      const transcript = (line.text ?? '').trim();
+      if (!transcript) {
+        return reply.code(400).send({ success: false, error: 'Dialogue line has no text to synthesize.' });
+      }
+
+      const charSettings = line.characterAssetId
+        ? project.assets?.[line.characterAssetId]?.voiceProfile?.settings
+        : undefined;
+      const effectiveSettings = voiceSettingsSchema.parse({
+        ...node.voiceController.settings,
+        ...(charSettings ?? {}),
+        ...(line.settingsOverride ?? {}),
+      });
+
+      const takeId = `vt_${nanoid(8)}`;
+      const synthesized = await voiceService.synthesizeInlineTake({
+        projectRoot,
+        transcript,
+        settings: effectiveSettings,
+        targetRelPath: `assets/voice/takes/${takeId}.wav`,
+      });
+
+      const take: VoiceTakeRecord = {
+        id: takeId,
+        label: body.label ?? `Take ${line.takes.length + 1}`,
+        audioUrl: synthesized.audioUrl,
+        durationSec: synthesized.durationSec,
+        sampleRate: synthesized.sampleRate,
+        channels: synthesized.channels,
+        waveform: synthesized.waveform,
+        contentHash: synthesized.contentHash,
+        transcriptSnapshot: transcript,
+        inputFingerprint: synthesized.inputFingerprint,
+        settingsSnapshot: effectiveSettings,
+        createdAt: synthesized.createdAt,
+      };
+      line.takes = [...line.takes, take];
+      line.selectedTakeId = take.id;
+      node.metadata = { ...node.metadata, createdAt: node.metadata?.createdAt ?? take.createdAt, status: 'ready' };
+
+      await ProjectService.saveProject(project, undefined, {
+        historyLabel: 'Generated voice line take',
+        historyDetail: `${line.characterName ?? 'Line'} · ${take.label}`,
+      });
+      return { success: true, take, node: project.nodes[voiceId], project };
+    } catch (error) {
+      return sendVoiceError(reply, error);
+    }
+  });
+
+  server.delete('/api/projects/:id/voice-nodes/:voiceId/lines/:lineId/takes/:takeId', async (req, reply) => {
+    try {
+      const { id, voiceId, lineId, takeId } = req.params as {
+        id: string;
+        voiceId: string;
+        lineId: string;
+        takeId: string;
+      };
+      const { project, projectRoot } = await resolveProjectRoot(id);
+      const node = project?.nodes[voiceId];
+      const line = node?.voiceController?.lines?.find((l) => l.id === lineId);
+      const removed = line?.takes.find((t) => t.id === takeId);
+      if (!project || !line || !removed) {
+        return reply.code(404).send({ success: false, error: 'Voice take not found.' });
+      }
+      line.takes = line.takes.filter((t) => t.id !== takeId);
+      if (line.selectedTakeId === takeId) {
+        line.selectedTakeId = line.takes[line.takes.length - 1]?.id;
+      }
+      await moveToTrash(containedPath(projectRoot, removed.audioUrl)).catch(() => {});
+      await ProjectService.saveProject(project, undefined, {
+        historyLabel: 'Deleted voice take',
+        historyDetail: removed.label,
+      });
+      return { success: true, node: project.nodes[voiceId], project };
+    } catch (error) {
+      return sendVoiceError(reply, error);
+    }
+  });
+
+  server.post('/api/projects/:id/voice-nodes/:voiceId/generate-inline', async (req, reply) => {
+    try {
+      const { id, voiceId } = req.params as { id: string; voiceId: string };
+      const body = z
+        .object({
+          revision: z.number().int().nonnegative().optional(),
+          text: z.string().max(12000).optional(),
+          label: z.string().trim().min(1).max(160).optional(),
+        })
+        .strict()
+        .parse(req.body ?? {});
+
+      const { project, projectRoot } = await resolveProjectRoot(id);
+      const node = project?.nodes[voiceId];
+      if (!project || !node?.voiceController) {
+        return reply.code(404).send({ success: false, error: 'Voice node not found.' });
+      }
+      const transcript = (
+        body.text ??
+        (node.voiceController.source.mode === 'manual' ? node.voiceController.source.text : '')
+      ).trim();
+      if (!transcript) {
+        return reply.code(400).send({ success: false, error: 'Enter text before generating speech.' });
+      }
+
+      const takeId = `vt_${nanoid(8)}`;
+      const synthesized = await voiceService.synthesizeInlineTake({
+        projectRoot,
+        transcript,
+        settings: node.voiceController.settings,
+        targetRelPath: `assets/voice/takes/${takeId}.wav`,
+      });
+      const existing = node.voiceController.takes ?? [];
+      const take: VoiceTakeRecord = {
+        id: takeId,
+        label: body.label ?? `Take ${existing.length + 1}`,
+        audioUrl: synthesized.audioUrl,
+        durationSec: synthesized.durationSec,
+        sampleRate: synthesized.sampleRate,
+        channels: synthesized.channels,
+        waveform: synthesized.waveform,
+        contentHash: synthesized.contentHash,
+        transcriptSnapshot: transcript,
+        inputFingerprint: synthesized.inputFingerprint,
+        settingsSnapshot: node.voiceController.settings,
+        createdAt: synthesized.createdAt,
+      };
+      node.voiceController = {
+        ...node.voiceController,
+        schemaVersion: 2,
+        takes: [...existing, take],
+        selectedTakeId: take.id,
+      };
+      node.metadata = { ...node.metadata, createdAt: node.metadata?.createdAt ?? take.createdAt, status: 'ready' };
+
+      await ProjectService.saveProject(project, undefined, {
+        historyLabel: 'Generated voice take',
+        historyDetail: `${node.title} · ${take.label}`,
+      });
+      return { success: true, take, node: project.nodes[voiceId], project };
     } catch (error) {
       return sendVoiceError(reply, error);
     }

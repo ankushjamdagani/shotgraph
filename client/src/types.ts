@@ -1,5 +1,17 @@
 import type { TimelineDocument } from '../../server/src/domain/timeline';
-import type { VoiceController, VoiceTake } from '../../server/src/domain/voiceContracts';
+import type {
+  VoiceController,
+  VoiceLineCue,
+  VoiceSettings,
+  VoiceTake,
+  VoiceTakeRecord,
+} from '../../server/src/domain/voiceContracts';
+import type {
+  AudioSpec,
+  SoundRole,
+  SoundTakeOrigin,
+  SoundTakeRecord,
+} from '../../server/src/domain/audio';
 import type {
   AssetAngle,
   AssetBinding,
@@ -7,6 +19,7 @@ import type {
   AssetMediaRecord,
   AssetVariant,
   AssetVariantGeneration,
+  AssetVoiceProfile,
   InputAssetSnapshot,
   ProjectAsset,
 } from '../../server/src/domain/assets';
@@ -30,8 +43,17 @@ export type {
   AssetMediaRecord,
   AssetVariant,
   AssetVariantGeneration,
+  AssetVoiceProfile,
   InputAssetSnapshot,
   ProjectAsset,
+  AudioSpec,
+  SoundRole,
+  SoundTakeOrigin,
+  SoundTakeRecord,
+  VoiceController,
+  VoiceLineCue,
+  VoiceSettings,
+  VoiceTakeRecord,
 };
 export type WorkspaceFocusMode = 'all' | 'story' | 'shots' | 'edit';
 
@@ -169,6 +191,7 @@ export interface UniversalGraphNode<TData = any, TArtifacts = any> {
   };
   voiceController?: VoiceController;
   voiceTake?: VoiceTake;
+  audioSpec?: AudioSpec;
   metadata?: NodeMetadata;
 }
 

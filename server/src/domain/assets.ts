@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { nanoid } from 'nanoid';
 import { z } from 'zod';
+import { voiceSettingsSchema } from './voiceContracts.js';
 
 export const ASSET_BINDABLE_STAGES = new Set([
   'story',
@@ -64,6 +65,16 @@ export const assetVariantSchema = z.object({
 });
 export type AssetVariant = z.infer<typeof assetVariantSchema>;
 
+export const assetVoiceProfileSchema = z
+  .object({
+    settings: voiceSettingsSchema,
+    sampleText: z.string().max(1000).optional(),
+    sampleAudioUrl: z.string().min(1).optional(),
+    updatedAt: z.string().min(1),
+  })
+  .strict();
+export type AssetVoiceProfile = z.infer<typeof assetVoiceProfileSchema>;
+
 export const projectAssetSchema = z.object({
   id: z.string().min(1),
   schemaVersion: z.literal(1).default(1),
@@ -80,6 +91,7 @@ export const projectAssetSchema = z.object({
   modelName: z.string().optional(),
   defaultVariantId: z.string().min(1),
   variants: z.array(assetVariantSchema).min(1),
+  voiceProfile: assetVoiceProfileSchema.optional(),
   createdAt: z.string().min(1),
   updatedAt: z.string().min(1),
 });

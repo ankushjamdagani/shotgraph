@@ -7,6 +7,7 @@ import {
   assetBindingSchema,
   assetCategorySchema,
   assetVariantGenerationSchema,
+  assetVoiceProfileSchema,
   projectAssetSchema,
   syncDownstreamAssetStaleness,
   type AssetVariant,
@@ -17,10 +18,12 @@ import { containedPath, moveToTrash } from '../services/fileSafety.js';
 import { ImagePipelineError, persistAssetImage } from '../services/imageMediaPipeline.js';
 import type { ImageProviderRegistry } from '../services/imageProviders.js';
 import { ProjectService, type FilmProject } from '../services/projectService.js';
+import type { VoiceGenerationService } from '../services/voiceGenerationService.js';
 import { SkillRegistry } from '../skills/index.js';
 
 export interface AssetRoutesDeps {
   imageRegistry: ImageProviderRegistry;
+  voiceService?: VoiceGenerationService;
   resolveProjectRoot: (
     projectId?: string,
   ) => Promise<{ projectRoot: string; project?: FilmProject | null }>;
@@ -76,6 +79,7 @@ const patchAssetBodySchema = z
       .optional(),
     modelName: z.string().trim().max(200).optional(),
     defaultVariantId: z.string().min(1).optional(),
+    voiceProfile: assetVoiceProfileSchema.nullable().optional(),
     variantPatch: z
       .object({
         id: z.string().min(1),
@@ -250,6 +254,8 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
     const baseAsset = { ...asset };
     if (nextFolder === undefined) delete baseAsset.folder;
     else baseAsset.folder = nextFolder;
+    if (body.voiceProfile === null) delete baseAsset.voiceProfile;
+    else if (body.voiceProfile !== undefined) baseAsset.voiceProfile = body.voiceProfile;
 
     project.assets![assetId] = projectAssetSchema.parse({
       ...baseAsset,
@@ -826,5 +832,60 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
     syncDownstreamAssetStaleness(project);
     await ProjectService.saveProject(project);
     return { success: true, node, project };
+  });
+
+  server.post('/api/projects/:id/assets/:assetId/voice-sample', async (req, reply) => {
+    const { id, assetId } = req.params as { id: string; assetId: string };
+    const body = z
+      .object({
+        revision: z.number().int().nonnegative().optional(),
+        sampleText: z.string().trim().min(1).max(1000).optional(),
+        settings: assetVoiceProfileSchema.shape.settings.optional(),
+      })
+      .strict()
+      .parse(req.body ?? {});
+
+    const { project, projectRoot } = await deps.resolveProjectRoot(id);
+    const asset = project?.assets?.[assetId];
+    if (!project || !asset) {
+      return reply.code(404).send({ success: false, error: 'Asset not found' });
+    }
+    if (!deps.voiceService) {
+      return reply.code(503).send({ success: false, error: 'Voice service is not configured.' });
+    }
+
+    const settings = body.settings ?? asset.voiceProfile?.settings;
+    if (!settings) {
+      return reply.code(400).send({ success: false, error: 'Configure a voice profile before auditioning.' });
+    }
+    const sampleText =
+      body.sampleText ??
+      asset.voiceProfile?.sampleText ??
+      `Hello, I am ${asset.name}.`;
+
+    const result = await deps.voiceService.synthesizeInlineTake({
+      projectRoot,
+      transcript: sampleText,
+      settings,
+      targetRelPath: `assets/voice/samples/${assetId}_${nanoid(6)}.wav`,
+    });
+
+    const previousSample = asset.voiceProfile?.sampleAudioUrl;
+    asset.voiceProfile = {
+      settings,
+      sampleText,
+      sampleAudioUrl: result.audioUrl,
+      updatedAt: result.createdAt,
+    };
+    asset.updatedAt = result.createdAt;
+    if (previousSample && previousSample !== result.audioUrl) {
+      await trashIfUnshared(project, projectRoot, previousSample);
+    }
+
+    await ProjectService.saveProject(project, undefined, {
+      historyLabel: 'Auditioned character voice',
+      historyDetail: asset.name,
+    });
+    return { success: true, asset, audioUrl: result.audioUrl, project };
   });
 }

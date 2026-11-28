@@ -68,6 +68,72 @@ export class VoiceGenerationService {
     return this.registry;
   }
 
+  async synthesizeInlineTake(input: {
+    projectRoot: string;
+    transcript: string;
+    settings: import('../domain/voice.js').VoiceSettings;
+    targetRelPath: string;
+  }): Promise<{
+    audioUrl: string;
+    durationSec: number;
+    sampleRate: number;
+    channels: number;
+    waveform: number[];
+    contentHash: string;
+    inputFingerprint: string;
+    createdAt: string;
+  }> {
+    const provider = this.registry.get(input.settings.providerId);
+    const compiledDirection = compileVoiceDirection(
+      input.settings,
+      provider.capabilities.direction,
+    );
+    const inputFingerprint = computeVoiceInputFingerprint({
+      transcript: input.transcript,
+      providerId: input.settings.providerId,
+      modelId: input.settings.modelId,
+      voiceId: input.settings.voiceId,
+      language: input.settings.language,
+      compiledDirection,
+      adapterVersion: provider.adapterVersion,
+      mode: 'full',
+    });
+
+    const controller = new AbortController();
+    const synth = await provider.synthesize(
+      {
+        transcript: input.transcript,
+        compiledDirection,
+        modelId: input.settings.modelId,
+        voiceId: input.settings.voiceId,
+        language: input.settings.language,
+        mode: 'full',
+        timeoutMs: this.timeoutMs(),
+      },
+      controller.signal,
+    );
+
+    const normalized = await normalizeAndWriteVoiceAudio({
+      projectRoot: input.projectRoot,
+      targetRelPath: input.targetRelPath,
+      audioBytes: synth.audioBytes,
+      mimeType: synth.mimeType,
+      sampleRate: synth.sampleRate,
+      channels: synth.channels,
+    });
+    const waveform = await computeAudioWaveform(normalized.audioAbsPath).catch(() => []);
+    return {
+      audioUrl: normalized.audioRelPath,
+      durationSec: normalized.durationSec,
+      sampleRate: normalized.sampleRate,
+      channels: normalized.channels,
+      waveform,
+      contentHash: normalized.contentHash,
+      inputFingerprint,
+      createdAt: new Date().toISOString(),
+    };
+  }
+
   private jobsDir(projectRoot: string): string {
     return containedPath(projectRoot, '.studio/voice-jobs');
   }

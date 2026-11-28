@@ -50,9 +50,12 @@ export function validateProject(project: FilmProject) {
             if (node.stage !== 'voice' || node.parentId !== null) throw Object.assign(new Error('Voice controllers must be root nodes at stage voice.'), { statusCode: 400 });
             const controller = voiceControllerSchema.parse(node.voiceController);
             if (controller.selectedTakeId) {
-                const selected = project.nodes[controller.selectedTakeId];
-                if (!isVoiceTakeOwnedByController(selected, node.id)) {
-                    throw Object.assign(new Error('Selected voice take must belong to this Voice controller and reference an audio file.'), { statusCode: 400 });
+                const isInlineTake = (controller.takes ?? []).some((t) => t.id === controller.selectedTakeId);
+                if (!isInlineTake) {
+                    const selected = project.nodes[controller.selectedTakeId];
+                    if (!isVoiceTakeOwnedByController(selected, node.id)) {
+                        throw Object.assign(new Error('Selected voice take must belong to this Voice controller and reference an audio file.'), { statusCode: 400 });
+                    }
                 }
             }
         }
