@@ -1,12 +1,17 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  AudioLines,
   Box,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Copy,
+  Image as ImageIcon,
+  Link2,
   MapPin,
+  Pencil,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -20,10 +25,19 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { apiFetch } from '../../services/api';
 import type { AssetAngle, AssetCategory, FilmProject, ProjectAsset } from '../../types';
-import { CharacterVoiceSection } from './CharacterVoiceSection';
+import { resolveClientNodeAssets } from '../../utils/resolveClientAssets';
 import { mediaUrl } from '../timeline/productionAssembly';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from '../ui/dropdown-menu';
+import { CharacterVoiceSection } from './CharacterVoiceSection';
 
 interface AssetStudioModalProps {
   project: FilmProject;
@@ -39,29 +53,27 @@ interface ImageProviderDescriptor {
   defaultModelId: string;
   models: Array<{ id: string; label: string; note?: string }>;
   capabilities: {
-    textToImage: boolean;
-    imageToImage: boolean;
-    multiReference: boolean;
-    maxVariations: number;
     aspectRatios: string[];
+    maxVariations: number;
   };
-  availability: { status: 'ready' | 'missing_credentials' | 'unavailable'; reason?: string };
 }
+
+type StudioTab = 'visuals' | 'voice' | 'usage';
 
 const CATEGORIES: Array<{ id: AssetCategory; label: string; icon: React.FC<{ className?: string }> }> = [
   { id: 'character', label: 'Character', icon: User },
-  { id: 'prop', label: 'Prop', icon: Box },
   { id: 'environment', label: 'Environment', icon: MapPin },
+  { id: 'prop', label: 'Prop', icon: Box },
   { id: 'product', label: 'Product', icon: Sparkles },
 ];
 
 const ANGLES: Array<{ id: AssetAngle; label: string }> = [
   { id: 'portrait', label: 'Portrait' },
-  { id: 'three_quarter', label: '3/4 Turnaround' },
+  { id: 'three_quarter', label: '3/4 View' },
   { id: 'full_body', label: 'Full Body' },
+  { id: 'macro_detail', label: 'Macro Detail' },
   { id: 'wide_plate', label: 'Wide Plate' },
   { id: 'elevation', label: 'Elevation' },
-  { id: 'macro_detail', label: 'Macro Detail' },
   { id: 'custom', label: 'Custom' },
 ];
 
@@ -72,72 +84,74 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
   onBack,
   onClose,
 }) => {
+  const [activeTab, setActiveTab] = useState<StudioTab>('visuals');
+  const [selectedUsageGroupId, setSelectedUsageGroupId] = useState<string>('all');
+  const [previewZoom, setPreviewZoom] = useState(1);
+  const [previewPan, setPreviewPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [panDrag, setPanDrag] = useState<{
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+  } | null>(null);
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
+  const [openMenu, setOpenMenu] = useState<
+    'category' | 'angle' | 'ratio' | 'provider' | 'count' | null
+  >(null);
+
   const [name, setName] = useState(asset.name);
   const [category, setCategory] = useState<AssetCategory>(asset.category);
   const [coreDescription, setCoreDescription] = useState(asset.coreDescription);
   const [negativeGuards, setNegativeGuards] = useState(asset.negativeGuards || '');
-  const [tagsText, setTagsText] = useState((asset.tags ?? []).join(', '));
-  const [isDrafting, setIsDrafting] = useState(false);
-  const [isSaving, setIsSaving] = useState(false);
 
-  const [selectedVariantId, setSelectedVariantId] = useState(asset.defaultVariantId || asset.variants[0]?.id);
-  const [editingVariantId, setEditingVariantId] = useState<string | null>(null);
-  const [characterDetailTab, setCharacterDetailTab] = useState<'visuals' | 'voice'>('visuals');
-  const [refinedIds, setRefinedIds] = useState<string[]>([]);
-  const [lastJobMode, setLastJobMode] = useState<'generate' | 'refine'>('generate');
-  const [previewZoom, setPreviewZoom] = useState(1);
-  const [previewPan, setPreviewPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
-  const [panDrag, setPanDrag] = useState<{ startX: number; startY: number; origX: number; origY: number } | null>(null);
-  const selectedVariant = useMemo(
-    () => asset.variants.find((v) => v.id === (editingVariantId ?? selectedVariantId)) ?? asset.variants[0],
-    [asset.variants, editingVariantId, selectedVariantId],
+  const [selectedVariantId, setSelectedVariantId] = useState(
+    asset.defaultVariantId || asset.variants[0]?.id,
   );
-  const isVariantStep = Boolean(editingVariantId && selectedVariant);
+  const selectedVariant = useMemo(
+    () => asset.variants.find((v) => v.id === selectedVariantId) ?? asset.variants[0],
+    [asset.variants, selectedVariantId],
+  );
 
-  useEffect(() => {
-    setPreviewZoom(1);
-    setPreviewPan({ x: 0, y: 0 });
-    setPanDrag(null);
-  }, [selectedVariant?.id]);
-
-  const [varLabel, setVarLabel] = useState(selectedVariant?.label || 'Default');
-  const [varAngle, setVarAngle] = useState<AssetAngle>(selectedVariant?.angle || 'portrait');
-  const [varDelta, setVarDelta] = useState(selectedVariant?.promptDelta || '');
-  const [providerId, setProviderId] = useState(selectedVariant?.generation.providerId || 'gemini');
-  const [modelId, setModelId] = useState(selectedVariant?.generation.modelId || '');
-  const [aspectRatio, setAspectRatio] = useState(selectedVariant?.generation.aspectRatio || '3:4');
-  const [additionalPrompt, setAdditionalPrompt] = useState(selectedVariant?.generation.additionalPrompt || '');
-  const [refinementInstruction, setRefinementInstruction] = useState('');
+  const [varLabel, setVarLabel] = useState(selectedVariant?.label ?? 'Default');
+  const [varAngle, setVarAngle] = useState<AssetAngle>(selectedVariant?.angle ?? 'portrait');
+  const [varDelta, setVarDelta] = useState(selectedVariant?.promptDelta ?? '');
+  const [additionalPrompt, setAdditionalPrompt] = useState(
+    selectedVariant?.generation.additionalPrompt ?? '',
+  );
+  const [providerId, setProviderId] = useState(selectedVariant?.generation.providerId ?? 'gemini');
+  const [modelId, setModelId] = useState(selectedVariant?.generation.modelId ?? '');
+  const [aspectRatio, setAspectRatio] = useState(selectedVariant?.generation.aspectRatio ?? '3:4');
   const [variantCount, setVariantCount] = useState(1);
+  const [refineText, setRefineText] = useState('');
+  const [copiedPrompt, setCopiedPrompt] = useState(false);
 
   const [providers, setProviders] = useState<ImageProviderDescriptor[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [drafting, setDrafting] = useState(false);
   const [jobId, setJobId] = useState<string | null>(null);
-  const [jobStatus, setJobStatus] = useState('');
-  const [jobError, setJobError] = useState('');
-  const [copied, setCopied] = useState(false);
+  const [jobStatus, setJobStatus] = useState<string>('');
+  const [jobError, setJobError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!selectedVariant) return;
     setVarLabel(selectedVariant.label);
     setVarAngle(selectedVariant.angle);
-    setVarDelta(selectedVariant.promptDelta || '');
-    setProviderId(selectedVariant.generation.providerId || 'gemini');
-    setModelId(selectedVariant.generation.modelId || '');
-    setAspectRatio(selectedVariant.generation.aspectRatio || '3:4');
-    setAdditionalPrompt(selectedVariant.generation.additionalPrompt || '');
+    setVarDelta(selectedVariant.promptDelta ?? '');
+    setAdditionalPrompt(selectedVariant.generation.additionalPrompt ?? '');
+    setProviderId(selectedVariant.generation.providerId ?? 'gemini');
+    setModelId(selectedVariant.generation.modelId ?? '');
+    setAspectRatio(selectedVariant.generation.aspectRatio ?? '3:4');
+    setPreviewZoom(1);
+    setPreviewPan({ x: 0, y: 0 });
   }, [selectedVariant?.id]);
 
   useEffect(() => {
-    let active = true;
     apiFetch('/api/assets/providers')
-      .then((res) => res.json())
-      .then((data) => {
-        if (active && Array.isArray(data.providers)) setProviders(data.providers);
+      .then((r) => r.json())
+      .then((d) => {
+        if (Array.isArray(d?.providers)) setProviders(d.providers);
       })
       .catch(() => {});
-    return () => {
-      active = false;
-    };
   }, []);
 
   useEffect(() => {
@@ -146,48 +160,125 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
       try {
         const res = await apiFetch(`/api/projects/${project.id}/assets/${asset.id}/generations/${jobId}`);
         const data = await res.json();
-        if (data.job) {
-          setJobStatus(data.job.status);
-          if (data.job.status === 'complete') {
-            clearInterval(timer);
-            setJobId(null);
-            setRefinementInstruction('');
-            if (data.project) onUpdateProject(data.project);
-            const createdIds: string[] = Array.isArray(data.job.createdVariantIds)
-              ? data.job.createdVariantIds
-              : [];
-            if (createdIds[0]) {
-              if (lastJobMode === 'refine') {
-                setRefinedIds((prev) => {
-                  const base = editingVariantId ? [editingVariantId] : [];
-                  return Array.from(new Set([...base, ...prev, ...createdIds]));
-                });
-              }
-              setSelectedVariantId(createdIds[0]);
-              if (editingVariantId) setEditingVariantId(createdIds[0]);
-            }
-          } else if (data.job.status === 'failed') {
-            clearInterval(timer);
-            setJobId(null);
-            setJobError(data.job.error || 'Generation failed.');
-          }
+        if (data?.job?.status) setJobStatus(data.job.status);
+        if (data?.job?.status === 'complete') {
+          setJobId(null);
+          if (data.project) onUpdateProject(data.project);
+        } else if (data?.job?.status === 'failed') {
+          setJobId(null);
+          setJobError(data.job.error || 'Generation failed');
         }
       } catch {
-        // retry on next tick
+        // retry next tick
       }
     }, 1500);
     return () => clearInterval(timer);
   }, [jobId, project.id, asset.id, onUpdateProject]);
 
-  const activeProvider = useMemo(() => providers.find((p) => p.id === providerId), [providers, providerId]);
+  const activeProvider = useMemo(
+    () => providers.find((p) => p.id === providerId),
+    [providers, providerId],
+  );
 
-  const saveAll = async () => {
-    setIsSaving(true);
+  const usedInNodes = useMemo(() => {
+    return Object.values(project.nodes)
+      .map((n) => {
+        const resolved = resolveClientNodeAssets(project, n.id).active;
+        const match = resolved.find((r) => r.asset.id === asset.id);
+        return match ? { node: n, source: match.source, variant: match.variant } : null;
+      })
+      .filter((x): x is NonNullable<typeof x> => Boolean(x));
+  }, [project, asset.id]);
+
+  const usageGroups = useMemo(() => {
+    const groups = new Map<
+      string,
+      { id: string; title: string; stage: string; items: typeof usedInNodes }
+    >();
+    for (const entry of usedInNodes) {
+      const n = entry.node;
+      let anchor = n.sceneId ? project.nodes[n.sceneId] : undefined;
+      if (!anchor) {
+        let cur: typeof n | undefined = n;
+        while (cur) {
+          if (cur.stage === 'scene' || cur.stage === 'story') {
+            anchor = cur;
+            break;
+          }
+          cur = cur.parentId ? project.nodes[cur.parentId] : undefined;
+        }
+      }
+      const groupNode = anchor ?? n;
+      const existing = groups.get(groupNode.id);
+      if (existing) {
+        existing.items.push(entry);
+      } else {
+        groups.set(groupNode.id, {
+          id: groupNode.id,
+          title: groupNode.title,
+          stage: groupNode.stage,
+          items: [entry],
+        });
+      }
+    }
+    return Array.from(groups.values());
+  }, [usedInNodes, project.nodes]);
+
+  const visibleUsageItems = useMemo(() => {
+    if (selectedUsageGroupId === 'all') return usedInNodes;
+    return usageGroups.find((g) => g.id === selectedUsageGroupId)?.items ?? usedInNodes;
+  }, [selectedUsageGroupId, usageGroups, usedInNodes]);
+
+  const isDirty = useMemo(() => {
+    if (name !== asset.name) return true;
+    if (category !== asset.category) return true;
+    if (coreDescription !== asset.coreDescription) return true;
+    if (negativeGuards !== (asset.negativeGuards || '')) return true;
+    if (selectedVariant) {
+      if (varLabel !== selectedVariant.label) return true;
+      if (varAngle !== selectedVariant.angle) return true;
+      if (varDelta !== (selectedVariant.promptDelta ?? '')) return true;
+      if (additionalPrompt !== (selectedVariant.generation.additionalPrompt ?? '')) return true;
+      if (providerId !== (selectedVariant.generation.providerId ?? 'gemini')) return true;
+      if (modelId !== (selectedVariant.generation.modelId ?? '')) return true;
+      if (aspectRatio !== (selectedVariant.generation.aspectRatio ?? '3:4')) return true;
+    }
+    return false;
+  }, [
+    name,
+    category,
+    coreDescription,
+    negativeGuards,
+    varLabel,
+    varAngle,
+    varDelta,
+    additionalPrompt,
+    providerId,
+    modelId,
+    aspectRatio,
+    asset,
+    selectedVariant,
+  ]);
+
+  const handleReset = () => {
+    setName(asset.name);
+    setCategory(asset.category);
+    setCoreDescription(asset.coreDescription);
+    setNegativeGuards(asset.negativeGuards || '');
+    if (selectedVariant) {
+      setVarLabel(selectedVariant.label);
+      setVarAngle(selectedVariant.angle);
+      setVarDelta(selectedVariant.promptDelta ?? '');
+      setAdditionalPrompt(selectedVariant.generation.additionalPrompt ?? '');
+      setProviderId(selectedVariant.generation.providerId ?? 'gemini');
+      setModelId(selectedVariant.generation.modelId ?? '');
+      setAspectRatio(selectedVariant.generation.aspectRatio ?? '3:4');
+    }
+  };
+
+  const saveAll = async (): Promise<FilmProject | undefined> => {
+    setSaving(true);
     try {
-      const tags = tagsText
-        .split(',')
-        .map((t) => t.trim())
-        .filter(Boolean);
       const res = await apiFetch(`/api/projects/${project.id}/assets/${asset.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
@@ -197,7 +288,6 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
           category,
           coreDescription,
           negativeGuards,
-          tags,
           ...(selectedVariant
             ? {
                 variantPatch: {
@@ -217,31 +307,22 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
         }),
       });
       const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || 'Failed to save asset');
       if (data.project) onUpdateProject(data.project);
-      return data.project as FilmProject | undefined;
+      toast.success('Saved asset');
+      return data.project as FilmProject;
+    } catch (err: any) {
+      toast.error(err?.message ?? 'Failed to save asset');
+      return undefined;
     } finally {
-      setIsSaving(false);
+      setSaving(false);
     }
   };
 
-  /** Selects a variant as the asset default without toggling the Save Changes loading state. */
-  const handleSelectDefaultVariant = async (variantId: string) => {
-    const res = await apiFetch(`/api/projects/${project.id}/assets/${asset.id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        revision: project.revision ?? 0,
-        defaultVariantId: variantId,
-      }),
-    });
-    const data = await res.json();
-    if (data.project) onUpdateProject(data.project);
-  };
-
-  const handleDraftWithCli = async () => {
+  const handleDraftVisuals = async () => {
     const brief = coreDescription.trim() || name.trim();
     if (!brief) return;
-    setIsDrafting(true);
+    setDrafting(true);
     try {
       const res = await apiFetch(`/api/projects/${project.id}/assets/${asset.id}/draft-identity`, {
         method: 'POST',
@@ -252,101 +333,134 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
       if (data.drafted) {
         setCoreDescription(data.drafted.coreDescription || '');
         if (data.drafted.negativeGuards) setNegativeGuards(data.drafted.negativeGuards);
-        if (Array.isArray(data.drafted.tags)) setTagsText(data.drafted.tags.join(', '));
       }
+    } catch (err: any) {
+      toast.error(err?.message ?? 'AI draft failed');
     } finally {
-      setIsDrafting(false);
+      setDrafting(false);
     }
   };
 
-  const handleAddVariant = async (sourceId = selectedVariant?.id, openInEditor = true) => {
-    const res = await apiFetch(`/api/projects/${project.id}/assets/${asset.id}/variants`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        revision: project.revision ?? 0,
-        sourceVariantId: sourceId,
-      }),
-    });
-    const data = await res.json();
-    if (data.project) onUpdateProject(data.project);
-    if (data.variant?.id) {
-      setSelectedVariantId(data.variant.id);
-      if (openInEditor) setEditingVariantId(data.variant.id);
+  const handleAddVariant = async (sourceVariantId?: string) => {
+    try {
+      const source = sourceVariantId
+        ? asset.variants.find((v) => v.id === sourceVariantId)
+        : undefined;
+      const res = await apiFetch(`/api/projects/${project.id}/assets/${asset.id}/variants`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          revision: project.revision ?? 0,
+          label: source ? `${source.label} Copy` : `Look ${asset.variants.length + 1}`,
+          ...(sourceVariantId ? { sourceVariantId } : {}),
+        }),
+      });
+      const data = await res.json();
+      if (data.project) onUpdateProject(data.project);
+      if (data.variant?.id) setSelectedVariantId(data.variant.id);
+    } catch (err: any) {
+      toast.error(err?.message ?? 'Failed to add variant');
+    }
+  };
+
+  const handleSetDefaultVariant = async (variantId: string) => {
+    try {
+      const res = await apiFetch(`/api/projects/${project.id}/assets/${asset.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          revision: project.revision ?? 0,
+          defaultVariantId: variantId,
+        }),
+      });
+      const data = await res.json();
+      if (data.project) onUpdateProject(data.project);
+    } catch (err: any) {
+      toast.error(err?.message ?? 'Failed to set default');
     }
   };
 
   const handleDeleteVariant = async (variantId: string) => {
-    if (asset.variants.length <= 1) return;
-    const res = await apiFetch(`/api/projects/${project.id}/assets/${asset.id}/variants/${variantId}`, {
-      method: 'DELETE',
-    });
-    const data = await res.json();
-    if (data.project) onUpdateProject(data.project);
-    if (editingVariantId === variantId) setEditingVariantId(null);
-    if (selectedVariantId === variantId && data.asset?.variants?.[0]) {
-      setSelectedVariantId(data.asset.variants[0].id);
+    try {
+      const res = await apiFetch(
+        `/api/projects/${project.id}/assets/${asset.id}/variants/${variantId}`,
+        { method: 'DELETE' },
+      );
+      const data = await res.json();
+      if (data.project) onUpdateProject(data.project);
+      if (selectedVariantId === variantId) {
+        const remaining = asset.variants.filter((v) => v.id !== variantId);
+        if (remaining[0]) setSelectedVariantId(remaining[0].id);
+      }
+    } catch (err: any) {
+      toast.error(err?.message ?? 'Failed to delete variant');
     }
-  };
-
-  const handleKeepRefinedVersion = async (keepId: string) => {
-    const toDelete = refinedIds.filter((id) => id !== keepId);
-    for (const id of toDelete) {
-      if (asset.variants.length <= 1) break;
-      await apiFetch(`/api/projects/${project.id}/assets/${asset.id}/variants/${id}`, {
-        method: 'DELETE',
-      }).then(async (res) => {
-        const d = await res.json();
-        if (d.project) onUpdateProject(d.project);
-      });
-    }
-    setSelectedVariantId(keepId);
-    setEditingVariantId(keepId);
-    setRefinedIds([]);
   };
 
   const handleGenerate = async (mode: 'generate' | 'refine') => {
-    setJobError('');
-    setLastJobMode(mode);
-    const updatedProject = await saveAll();
-    const rev = updatedProject?.revision ?? (project.revision ?? 0);
-    const res = await apiFetch(`/api/projects/${project.id}/assets/${asset.id}/generations`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        revision: rev,
-        requestId: `req_${Date.now()}`,
-        variantId: selectedVariant?.id,
-        providerId,
-        ...(modelId ? { modelId } : {}),
-        aspectRatio,
-        mode,
-        outputTarget: 'variant',
-        count: mode === 'refine' ? 1 : variantCount,
-        additionalPrompt,
-        ...(mode === 'refine' ? { refinementInstruction } : {}),
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setJobError(data.error || 'Failed to start generation.');
-      return;
+    if (!selectedVariant) return;
+    setJobError(null);
+    const updated = await saveAll();
+    const rev = updated?.revision ?? project.revision ?? 0;
+    try {
+      const res = await apiFetch(`/api/projects/${project.id}/assets/${asset.id}/generations`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          revision: rev,
+          requestId: `req_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          variantId: selectedVariant.id,
+          providerId,
+          ...(modelId ? { modelId } : {}),
+          aspectRatio,
+          additionalPrompt,
+          mode,
+          outputTarget: variantCount > 1 ? 'variant' : 'replace',
+          count: variantCount,
+          ...(mode === 'refine' ? { refinementInstruction: refineText } : {}),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || 'Generation failed');
+      if (data?.job?.id) {
+        setJobId(data.job.id);
+        setJobStatus(data.job.status || 'queued');
+      }
+      if (mode === 'refine') setRefineText('');
+    } catch (err: any) {
+      setJobError(err?.message ?? 'Generation failed');
     }
-    if (data.job?.id) {
-      setJobId(data.job.id);
-      setJobStatus(data.job.status);
-    }
+  };
+
+  const handleCopyPlatformPrompt = () => {
+    const angleLabel = ANGLES.find((a) => a.id === varAngle)?.label ?? varAngle;
+    const parts = [
+      `${name} (${category})`,
+      coreDescription.trim(),
+      `Framing: ${angleLabel}, Aspect Ratio: ${aspectRatio}`,
+      varDelta.trim() ? `Look delta: ${varDelta.trim()}` : '',
+      additionalPrompt.trim(),
+      negativeGuards.trim() ? `Avoid: ${negativeGuards.trim()}` : '',
+    ].filter(Boolean);
+    void navigator.clipboard.writeText(parts.join('\n'));
+    setCopiedPrompt(true);
+    setTimeout(() => setCopiedPrompt(false), 1800);
   };
 
   const handleImport = async (file: File) => {
     if (!selectedVariant) return;
-    const buf = await file.arrayBuffer();
+    const base64 = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result ?? ''));
+      reader.onerror = () => reject(new Error('Failed to read file'));
+      reader.readAsDataURL(file);
+    });
     const res = await apiFetch(
       `/api/projects/${project.id}/assets/${asset.id}/variants/${selectedVariant.id}/import`,
       {
         method: 'POST',
-        headers: { 'Content-Type': 'application/octet-stream' },
-        body: buf,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ base64 }),
       },
     );
     const data = await res.json();
@@ -354,771 +468,843 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
   };
 
   const handleDeleteAsset = async () => {
-    const res = await apiFetch(`/api/projects/${project.id}/assets/${asset.id}`, { method: 'DELETE' });
-    const data = await res.json();
-    if (data.project) onUpdateProject(data.project);
-    onClose();
+    try {
+      const res = await apiFetch(`/api/projects/${project.id}/assets/${asset.id}`, {
+        method: 'DELETE',
+      });
+      const data = await res.json();
+      if (data.project) onUpdateProject(data.project);
+      onClose();
+    } catch (err: any) {
+      toast.error(err?.message ?? 'Failed to delete asset');
+    }
   };
 
-  const handleCopyPrompt = async () => {
-    const text = [coreDescription, varDelta, additionalPrompt, negativeGuards ? `--no ${negativeGuards}` : '']
-      .filter(Boolean)
-      .join(', ');
-    await navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
-  };
-
-  const usedInNodes = useMemo(
-    () => Object.values(project.nodes).filter((n) => n.assetBindings?.some((b) => b.assetId === asset.id)),
-    [project.nodes, asset.id],
-  );
+  const previewUrl = selectedVariant?.media?.mediaUrl
+    ? mediaUrl(project.id, selectedVariant.media.mediaUrl)
+    : undefined;
+  const angleLabel = ANGLES.find((a) => a.id === varAngle)?.label ?? varAngle;
+  const ratioOptions = activeProvider?.capabilities.aspectRatios ?? [
+    '1:1',
+    '3:4',
+    '4:3',
+    '16:9',
+    '9:16',
+  ];
+  const modelOptions = activeProvider?.models ?? [{ id: 'default', label: 'Default' }];
+  const activeModelLabel =
+    modelOptions.find((m) => m.id === (modelId || activeProvider?.defaultModelId))?.label ??
+    (modelId || 'Default');
 
   return (
-    <aside
-      className={`${
-        isVariantStep ? 'w-[680px]' : 'w-[420px]'
-      } max-w-[calc(100vw-5rem)] max-h-[calc(100vh-5rem)] flex flex-col rounded-2xl border border-white/10 bg-[#0d0e14]/95 backdrop-blur-xl shadow-2xl text-zinc-100 select-none overflow-hidden transition-[width] duration-150`}
-    >
-      {/* Header */}
-      <div className="flex items-center justify-between px-4 py-2.5 border-b border-white/10 bg-black/30">
-        <div className="flex items-center gap-2 min-w-0">
-          {(isVariantStep || onBack) && (
+    <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
+      {/* Shared Header (Variant A + 3-C Center Tabs + 4-A Type Switcher) */}
+      <div className="shrink-0 flex items-center justify-between gap-3 px-4 py-2.5 border-b border-subtle bg-card/40">
+        <div className="flex items-center gap-1.5 min-w-0">
+          {onBack && (
             <button
               type="button"
-              onClick={() => (isVariantStep ? setEditingVariantId(null) : onBack?.())}
-              title={isVariantStep ? `Back to ${name}` : 'Back to Asset Library'}
-              className="p-1 rounded-lg hover:bg-white/10 text-zinc-400 hover:text-white shrink-0"
+              onClick={onBack}
+              className="p-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-card shrink-0"
+              title="Back to library"
             >
               <ArrowLeft className="w-4 h-4" />
             </button>
           )}
-          <Sparkles className="w-4 h-4 text-purple-400 shrink-0" />
-          <h2 className="text-sm font-semibold truncate">
-            {isVariantStep ? `${name} / ${varLabel || selectedVariant.label}` : name}
-          </h2>
-          <span className="text-[10px] uppercase px-2 py-0.5 rounded bg-purple-500/20 text-purple-300 border border-purple-500/30 shrink-0">
-            {isVariantStep ? 'Variant' : category}
-          </span>
-        </div>
-        <div className="flex items-center gap-1 shrink-0">
-          {!isVariantStep && (
-            <button
-              onClick={handleDeleteAsset}
-              title="Delete Asset"
-              className="p-1.5 rounded-lg hover:bg-rose-500/20 text-zinc-400 hover:text-rose-300"
+          <div className="inline-grid items-center max-w-[200px] min-w-0">
+            <span
+              aria-hidden="true"
+              className="invisible whitespace-pre col-start-1 row-start-1 px-1 py-0.5 text-sm font-semibold"
             >
-              <Trash2 className="w-3.5 h-3.5" />
-            </button>
-          )}
-          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-white/10 text-zinc-400 hover:text-white">
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      </div>
-
-      {/* Body */}
-      {!isVariantStep ? (
-        <div className="divide-y divide-white/10">
-          {/* Core Identity */}
-          <div className="p-3.5 space-y-2.5">
-          <div className="space-y-1.5">
-            <label className="block text-[11px] font-medium text-zinc-400">Asset Name</label>
+              {name || ' '}
+            </span>
             <input
+              ref={nameInputRef}
+              size={1}
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="w-full rounded-lg bg-black/40 border border-white/10 px-3 py-1.5 text-sm focus:outline-none focus:border-purple-500"
+              aria-label="Asset name"
+              className="col-start-1 row-start-1 w-full min-w-0 bg-transparent text-sm font-semibold text-text-primary border-b border-transparent focus:border-text-primary focus:outline-none px-1 py-0.5"
             />
           </div>
-
-            <div className="grid grid-cols-4 gap-1.5">
-              {CATEGORIES.map(({ id: cid, label, icon: Icon }) => (
-                <button
-                  key={cid}
-                  onClick={() => setCategory(cid)}
-                  className={`flex flex-col items-center gap-1 py-2 rounded-lg border text-[11px] transition ${
-                    category === cid
-                      ? 'bg-purple-500/20 border-purple-500 text-purple-200'
-                      : 'bg-black/30 border-white/10 text-zinc-400 hover:border-white/20'
-                  }`}
-                >
-                  <Icon className="w-3.5 h-3.5" />
-                  {label}
-                </button>
-              ))}
-            </div>
-
-            {category === 'character' && (
-              <div className="grid grid-cols-2 gap-1 rounded-lg border border-white/10 bg-black/40 p-1">
-                <button
-                  type="button"
-                  onClick={() => setCharacterDetailTab('visuals')}
-                  className={`rounded-md py-1.5 text-xs font-medium transition ${
-                    characterDetailTab === 'visuals'
-                      ? 'bg-purple-500/25 text-purple-100 border border-purple-500/40'
-                      : 'text-zinc-400 hover:text-zinc-200'
-                  }`}
-                >
-                  Visual Identity
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCharacterDetailTab('voice')}
-                  className={`rounded-md py-1.5 text-xs font-medium transition flex items-center justify-center gap-1.5 ${
-                    characterDetailTab === 'voice'
-                      ? 'bg-purple-500/25 text-purple-100 border border-purple-500/40'
-                      : 'text-zinc-400 hover:text-zinc-200'
-                  }`}
-                >
-                  <span>Voice Casting</span>
-                  {asset.voiceProfile?.settings.voiceId && (
-                    <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] text-zinc-300">
-                      {asset.voiceProfile.settings.voiceId}
-                    </span>
-                  )}
-                </button>
-              </div>
-            )}
-
-            {category === 'character' && characterDetailTab === 'voice' ? (
-              <CharacterVoiceSection
-                projectId={project.id}
-                projectRev={project.revision}
-                asset={asset}
-                onUpdateProject={onUpdateProject}
-              />
-            ) : (
-              <>
-                <div className="space-y-1.5">
-                  <label className="block text-[11px] font-medium text-zinc-400">Core Visual Identity</label>
-                  <div className="relative">
-                    <textarea
-                      value={coreDescription}
-                      onChange={(e) => setCoreDescription(e.target.value)}
-                      rows={4}
-                      placeholder="Describe appearance, face, proportions, materials... Click the wand to refine with AI."
-                      className="w-full rounded-lg bg-black/40 border border-white/10 pl-3 pr-9 py-2 text-xs focus:outline-none focus:border-purple-500"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => void handleDraftWithCli()}
-                      disabled={isDrafting || (!coreDescription.trim() && !name.trim())}
-                      title={`Refine visual identity (${asset.modelEngine})`}
-                      className="absolute bottom-2 right-2 p-1.5 rounded-md bg-purple-600/20 hover:bg-purple-600/40 border border-purple-500/30 text-purple-300 disabled:opacity-40 transition"
-                    >
-                      <Wand2 className={`w-3.5 h-3.5 ${isDrafting ? 'animate-pulse' : ''}`} />
-                    </button>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="block text-[11px] font-medium text-zinc-400 mb-1">Negative Guards</label>
-                    <input
-                      value={negativeGuards}
-                      onChange={(e) => setNegativeGuards(e.target.value)}
-                      placeholder="Things to avoid..."
-                      className="w-full rounded-lg bg-black/40 border border-white/10 px-2.5 py-1.5 text-xs"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-medium text-zinc-400 mb-1">Tags</label>
-                    <input
-                      value={tagsText}
-                      onChange={(e) => setTagsText(e.target.value)}
-                      placeholder="protagonist, act-1"
-                      className="w-full rounded-lg bg-black/40 border border-white/10 px-2.5 py-1.5 text-xs"
-                    />
-                  </div>
-                </div>
-              </>
-            )}
-
-            <div>
-              <span className="block text-[11px] font-medium text-zinc-400 mb-1.5">
-                Used In ({usedInNodes.length})
-              </span>
-              {usedInNodes.length === 0 ? (
-                <p className="text-[11px] text-zinc-500">Not bound to any Story, Scene, or Shot yet.</p>
-              ) : (
-                <div className="flex flex-wrap gap-1.5">
-                  {usedInNodes.map((n) => (
-                    <span
-                      key={n.id}
-                      className="px-2 py-0.5 rounded bg-white/5 border border-white/10 text-[11px] text-zinc-300"
-                    >
-                      {n.title} <span className="text-zinc-500">({n.stage})</span>
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Horizontal Variants List */}
-          <div className="p-4 space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-zinc-200">
-                Variants & Looks ({asset.variants.length})
-              </span>
-              <button
-                type="button"
-                onClick={() => void handleAddVariant()}
-                className="px-2.5 py-1 rounded-lg bg-purple-600/80 hover:bg-purple-500 text-xs font-medium flex items-center gap-1"
-              >
-                <Plus className="w-3.5 h-3.5" /> New Variant
-              </button>
-            </div>
-
-            <div className="flex gap-2 overflow-x-auto pb-1">
-              {asset.variants.map((v) => {
-                const isSelected = v.id === selectedVariant?.id;
-                const isDefault = v.id === asset.defaultVariantId;
-                return (
-                  <div
-                    key={v.id}
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => {
-                      setRefinedIds([]);
-                      setSelectedVariantId(v.id);
-                      setEditingVariantId(v.id);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        setRefinedIds([]);
-                        setSelectedVariantId(v.id);
-                        setEditingVariantId(v.id);
-                      }
-                    }}
-                    className={`group/card relative shrink-0 w-24 rounded-lg border p-1.5 text-left transition cursor-pointer ${
-                      isSelected
-                        ? 'border-purple-500/60 bg-purple-500/10 hover:border-purple-400'
-                        : 'border-white/10 bg-black/30 hover:border-white/25'
-                    }`}
-                  >
-                    <div className="relative mb-1">
-                      {v.media?.mediaUrl ? (
-                        <img
-                          src={mediaUrl(project.id, v.media.mediaUrl)}
-                          alt={v.label}
-                          className="w-full h-16 object-cover rounded"
-                        />
-                      ) : (
-                        <div className="w-full h-16 rounded bg-white/5 flex items-center justify-center text-[10px] text-zinc-500">
-                          No image
-                        </div>
-                      )}
-                      <div className="absolute top-1 right-1 flex items-center gap-0.5 rounded bg-black/75 border border-white/10 p-0.5 opacity-0 group-hover/card:opacity-100 transition-opacity">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            if (!isDefault) void handleSelectDefaultVariant(v.id);
-                          }}
-                          disabled={isDefault}
-                          title={isDefault ? 'Default variant' : 'Mark as default'}
-                          className={`p-0.5 rounded transition ${
-                            isDefault
-                              ? 'text-amber-400 cursor-default'
-                              : 'text-zinc-300 hover:text-amber-300 hover:bg-white/10'
-                          }`}
-                        >
-                          <Star className={`w-2.5 h-2.5 ${isDefault ? 'fill-amber-400' : ''}`} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void handleAddVariant(v.id, false);
-                          }}
-                          title="Duplicate variant"
-                          className="p-0.5 rounded text-zinc-300 hover:text-white hover:bg-white/10 transition"
-                        >
-                          <Copy className="w-2.5 h-2.5" />
-                        </button>
-                        {asset.variants.length > 1 && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              void handleDeleteVariant(v.id);
-                            }}
-                            title="Delete variant"
-                            className="p-0.5 rounded text-zinc-300 hover:text-rose-300 hover:bg-rose-500/20 transition"
-                          >
-                            <Trash2 className="w-2.5 h-2.5" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                    <div className="text-[10px] font-medium truncate flex items-center gap-1">
-                      {isDefault && <Star className="w-2.5 h-2.5 text-amber-400 fill-amber-400 shrink-0" />}
-                      <span className="truncate">{v.label}</span>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
+          <button
+            type="button"
+            onClick={() => nameInputRef.current?.focus()}
+            title="Rename asset"
+            aria-label="Rename asset"
+            className="p-1 rounded text-text-muted hover:text-text-primary transition-colors shrink-0"
+          >
+            <Pencil className="w-3.5 h-3.5" />
+          </button>
         </div>
-      ) : (
-        /* Variant Sub-Step: Left Form + Right Preview & Refine */
-        <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-white/10">
-          {/* Left: Variant Generation Form */}
-          <div className="p-3.5 space-y-2.5">
-            <div>
-              <label className="block text-[10px] text-zinc-400 mb-1">Variant Name</label>
-              <input
-                value={varLabel}
-                onChange={(e) => setVarLabel(e.target.value)}
-                className="w-full rounded bg-black/40 border border-white/10 px-2.5 py-1 text-xs font-medium"
-                placeholder="Variant name..."
-              />
-            </div>
 
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className="block text-[10px] text-zinc-400 mb-1">Angle / Framing</label>
-                <select
-                  value={varAngle}
-                  onChange={(e) => setVarAngle(e.target.value as AssetAngle)}
-                  className="w-full rounded bg-black/40 border border-white/10 px-2 py-1 text-xs"
-                >
-                  {ANGLES.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-[10px] text-zinc-400 mb-1">Aspect Ratio</label>
-                <select
-                  value={aspectRatio}
-                  onChange={(e) => setAspectRatio(e.target.value)}
-                  className="w-full rounded bg-black/40 border border-white/10 px-2 py-1 text-xs"
-                >
-                  {(activeProvider?.capabilities.aspectRatios ?? ['1:1', '3:4', '4:3', '16:9', '9:16']).map((r) => (
-                    <option key={r} value={r}>
-                      {r}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
+        {/* 3-C Header-Integrated Center Tabs */}
+        <div className="inline-flex items-center rounded-lg border border-subtle bg-card/70 p-0.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setActiveTab('visuals')}
+            className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+              activeTab === 'visuals'
+                ? 'bg-text-primary text-surface font-semibold shadow-sm'
+                : 'text-text-muted hover:text-text-primary'
+            }`}
+          >
+            <ImageIcon className="w-3.5 h-3.5" />
+            <span>Visuals</span>
+            <span className="text-[10px] opacity-75">{asset.variants.length}</span>
+          </button>
 
-            <div>
-              <label className="block text-[10px] text-zinc-400 mb-1">
-                Variant Delta (Outfit / Lighting / Mood)
-              </label>
-              <input
-                value={varDelta}
-                onChange={(e) => setVarDelta(e.target.value)}
-                placeholder="e.g. wet olive trench coat, neon rim light..."
-                className="w-full rounded bg-black/40 border border-white/10 px-2.5 py-1.5 text-xs"
-              />
-            </div>
-
-            <div className="grid grid-cols-3 gap-2">
-              <div>
-                <label className="block text-[10px] text-zinc-400 mb-1">Provider</label>
-                <select
-                  value={providerId}
-                  onChange={(e) => {
-                    setProviderId(e.target.value);
-                    const next = providers.find((p) => p.id === e.target.value);
-                    if (next) setModelId(next.defaultModelId);
-                  }}
-                  className="w-full rounded bg-black/40 border border-white/10 px-2 py-1 text-xs"
-                >
-                  {providers.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-[10px] text-zinc-400 mb-1">Model</label>
-                <select
-                  value={modelId || activeProvider?.defaultModelId || ''}
-                  onChange={(e) => setModelId(e.target.value)}
-                  className="w-full rounded bg-black/40 border border-white/10 px-2 py-1 text-xs"
-                >
-                  {(activeProvider?.models ?? [{ id: 'default', label: 'Default' }]).map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-[10px] text-zinc-400 mb-1">Variations</label>
-                <select
-                  value={variantCount}
-                  onChange={(e) => setVariantCount(Number(e.target.value))}
-                  className="w-full rounded bg-black/40 border border-white/10 px-2 py-1 text-xs"
-                >
-                  {[1, 2, 3, 4].map((n) => (
-                    <option key={n} value={n}>
-                      {n === 1 ? '1' : `${n}x`}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            {providerId === 'external' ? (
-              <button
-                onClick={handleCopyPrompt}
-                className="w-full flex items-center justify-center gap-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 py-2 text-xs font-medium"
-              >
-                {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                {copied ? 'Copied Prompt!' : 'Copy Platform Prompt'}
-              </button>
-            ) : (
-              <button
-                onClick={() => void handleGenerate('generate')}
-                disabled={Boolean(jobId)}
-                className="w-full flex items-center justify-center gap-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 disabled:opacity-50 py-2 text-xs font-semibold"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${jobId ? 'animate-spin' : ''}`} />
-                {jobId
-                  ? `Generating (${jobStatus})...`
-                  : variantCount > 1
-                    ? `Generate ${variantCount} Variants`
-                    : 'Generate Variant Image'}
-              </button>
-            )}
-
-            {jobError && <p className="text-xs text-rose-400">{jobError}</p>}
-
-            <label className="flex items-center justify-center gap-2 rounded-lg border border-dashed border-white/15 hover:border-purple-400/60 py-2 text-xs text-zinc-300 cursor-pointer">
-              <Upload className="w-3.5 h-3.5" /> Import Image for This Variant
-              <input
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
-                className="hidden"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) void handleImport(file);
-                }}
-              />
-            </label>
-          </div>
-
-          {/* Right: Interactive Preview + Refine at Bottom */}
-          <div className="p-3.5 flex flex-col justify-between gap-2.5 bg-black/20">
-            {(() => {
-              const rawPreviewList =
-                refinedIds.length > 1
-                  ? refinedIds
-                      .map((id) => asset.variants.find((v) => v.id === id))
-                      .filter((v): v is NonNullable<typeof v> => Boolean(v))
-                  : asset.variants;
-              const previewList = rawPreviewList.filter((v) => Boolean(v.media?.mediaUrl));
-              const currentIdx = Math.max(
-                0,
-                previewList.findIndex((v) => v.id === selectedVariant.id),
-              );
-              const stepVariant = (delta: number) => {
-                if (previewList.length <= 1) return;
-                const next = previewList[(currentIdx + delta + previewList.length) % previewList.length];
-                setSelectedVariantId(next.id);
-                setEditingVariantId(next.id);
-              };
-              const isSelectedVariant =
-                refinedIds.length > 1 ? false : asset.defaultVariantId === selectedVariant.id;
-
-              return (
-                <div className="flex-1 flex flex-col gap-1.5 min-h-0">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-medium text-zinc-400">Preview</span>
-                    <div className="flex items-center gap-2">
-                      {selectedVariant.media?.width && selectedVariant.media?.height && (
-                        <span className="text-[10px] font-mono text-zinc-500">
-                          {selectedVariant.media.width}×{selectedVariant.media.height}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  <div
-                    onWheel={(e) => {
-                      if (!selectedVariant.media?.mediaUrl) return;
-                      e.preventDefault();
-                      setPreviewZoom((z) => {
-                        const next = Math.min(4, Math.max(1, Number((z + (e.deltaY < 0 ? 0.25 : -0.25)).toFixed(2))));
-                        if (next === 1) setPreviewPan({ x: 0, y: 0 });
-                        return next;
-                      });
-                    }}
-                    onPointerDown={(e) => {
-                      if (previewZoom <= 1 || (e.target as HTMLElement).closest('button')) return;
-                      e.currentTarget.setPointerCapture(e.pointerId);
-                      setPanDrag({
-                        startX: e.clientX,
-                        startY: e.clientY,
-                        origX: previewPan.x,
-                        origY: previewPan.y,
-                      });
-                    }}
-                    onPointerMove={(e) => {
-                      if (!panDrag) return;
-                      setPreviewPan({
-                        x: panDrag.origX + (e.clientX - panDrag.startX),
-                        y: panDrag.origY + (e.clientY - panDrag.startY),
-                      });
-                    }}
-                    onPointerUp={() => setPanDrag(null)}
-                    onPointerCancel={() => setPanDrag(null)}
-                    className={`group/preview relative flex-1 min-h-[250px] rounded-xl border border-white/10 bg-black/40 overflow-hidden flex items-center justify-center ${
-                      previewZoom > 1 ? (panDrag ? 'cursor-grabbing' : 'cursor-grab') : ''
-                    }`}
-                  >
-                    {/* Top-left floating Select(ed) checkbox */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (refinedIds.length > 1) {
-                          void handleKeepRefinedVersion(selectedVariant.id);
-                        } else if (!isSelectedVariant) {
-                          void handleSelectDefaultVariant(selectedVariant.id);
-                        }
-                      }}
-                      className={`absolute top-2.5 left-2.5 z-20 inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[11px] font-medium backdrop-blur-md transition ${
-                        isSelectedVariant
-                          ? 'bg-purple-600/80 border-purple-400/60 text-white'
-                          : 'bg-black/70 border-white/15 text-zinc-200 hover:border-purple-400/60'
-                      }`}
-                      title={refinedIds.length > 1 ? 'Keep this refined version' : 'Select as default variant'}
-                    >
-                      <span
-                        className={`w-3.5 h-3.5 rounded border flex items-center justify-center ${
-                          isSelectedVariant
-                            ? 'bg-white text-purple-700 border-white'
-                            : 'border-white/40 bg-black/40 text-transparent'
-                        }`}
-                      >
-                        <Check className="w-2.5 h-2.5" />
-                      </span>
-                      <span>{isSelectedVariant ? 'Selected' : refinedIds.length > 1 ? 'Keep' : 'Select'}</span>
-                    </button>
-
-                    {/* Top-right Zoom controls */}
-                    {selectedVariant.media?.mediaUrl && (
-                      <div className="absolute top-2.5 right-2.5 z-20 inline-flex items-center gap-0.5 rounded-lg border border-white/15 bg-black/70 backdrop-blur-md p-0.5 opacity-90 hover:opacity-100 transition-opacity">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setPreviewZoom((z) => {
-                              const next = Math.max(1, Number((z - 0.5).toFixed(2)));
-                              if (next === 1) setPreviewPan({ x: 0, y: 0 });
-                              return next;
-                            })
-                          }
-                          title="Zoom out"
-                          className="p-1 rounded hover:bg-white/10 text-zinc-200"
-                        >
-                          <ZoomOut className="w-3 h-3" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setPreviewZoom(1);
-                            setPreviewPan({ x: 0, y: 0 });
-                          }}
-                          title="Reset zoom"
-                          className="px-1.5 py-0.5 rounded hover:bg-white/10 text-[10px] font-mono text-zinc-200 inline-flex items-center gap-0.5"
-                        >
-                          {Math.round(previewZoom * 100)}%
-                          {previewZoom > 1 && <RotateCcw className="w-2.5 h-2.5 ml-0.5" />}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setPreviewZoom((z) => Math.min(4, Number((z + 0.5).toFixed(2))))}
-                          title="Zoom in"
-                          className="p-1 rounded hover:bg-white/10 text-zinc-200"
-                        >
-                          <ZoomIn className="w-3 h-3" />
-                        </button>
-                      </div>
-                    )}
-
-                    {/* Left & Right Previous / Next arrows */}
-                    {previewList.length > 1 && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => stepVariant(-1)}
-                          title="Previous version"
-                          className="absolute left-2 top-1/2 -translate-y-1/2 z-20 p-1.5 rounded-full bg-black/70 border border-white/15 text-zinc-200 hover:bg-black/90 opacity-85 hover:opacity-100 transition"
-                        >
-                          <ChevronLeft className="w-4 h-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => stepVariant(1)}
-                          title="Next version"
-                          className="absolute right-2 top-1/2 -translate-y-1/2 z-20 p-1.5 rounded-full bg-black/70 border border-white/15 text-zinc-200 hover:bg-black/90 opacity-85 hover:opacity-100 transition"
-                        >
-                          <ChevronRight className="w-4 h-4" />
-                        </button>
-                      </>
-                    )}
-
-                    {/* Image */}
-                    {selectedVariant.media?.mediaUrl ? (
-                      <img
-                        src={mediaUrl(project.id, selectedVariant.media.mediaUrl)}
-                        alt={selectedVariant.label}
-                        draggable={false}
-                        style={{
-                          transform: `translate(${previewPan.x}px, ${previewPan.y}px) scale(${previewZoom})`,
-                        }}
-                        className="w-full h-full object-contain transition-transform duration-75 select-none"
-                      />
-                    ) : (
-                      <span className="text-xs text-zinc-500">No image generated yet</span>
-                    )}
-
-                    {/* Bottom thumbnails strip */}
-                    {previewList.length > 1 && (
-                      <div className="absolute inset-x-2 bottom-2 z-20 opacity-90 hover:opacity-100 transition-opacity flex justify-center">
-                        <div className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-black/80 backdrop-blur-md p-1 max-w-full overflow-x-auto">
-                          {previewList.map((rv, idx) => {
-                            const isActive = rv.id === selectedVariant.id;
-                            return (
-                              <button
-                                key={rv.id}
-                                type="button"
-                                onClick={() => {
-                                  setSelectedVariantId(rv.id);
-                                  setEditingVariantId(rv.id);
-                                }}
-                                title={refinedIds.length > 1 ? (idx === 0 ? 'Original' : `Refined ${idx}`) : rv.label}
-                                className={`shrink-0 w-10 h-10 rounded-md border overflow-hidden transition ${
-                                  isActive
-                                    ? 'border-purple-400 ring-1 ring-purple-400'
-                                    : 'border-white/15 opacity-75 hover:opacity-100'
-                                }`}
-                              >
-                                {rv.media?.mediaUrl ? (
-                                  <img
-                                    src={mediaUrl(project.id, rv.media.mediaUrl)}
-                                    alt={rv.label}
-                                    className="w-full h-full object-cover"
-                                  />
-                                ) : (
-                                  <div className="w-full h-full bg-white/5 flex items-center justify-center text-[8px] text-zinc-400">
-                                    {idx + 1}
-                                  </div>
-                                )}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              );
-            })()}
-
-            {selectedVariant.media?.mediaUrl && providerId !== 'external' && (
-              <div className="flex items-center gap-2 shrink-0">
-                <input
-                  value={refinementInstruction}
-                  onChange={(e) => setRefinementInstruction(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !jobId && refinementInstruction.trim()) {
-                      e.preventDefault();
-                      void handleGenerate('refine');
-                    }
-                  }}
-                  placeholder="Refine this variant..."
-                  className="flex-1 rounded-lg bg-black/40 border border-white/10 px-2.5 py-1.5 text-xs focus:outline-none focus:border-purple-500"
-                />
-                <button
-                  type="button"
-                  onClick={() => void handleGenerate('refine')}
-                  disabled={Boolean(jobId) || !refinementInstruction.trim()}
-                  className="px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 disabled:opacity-40 text-xs font-semibold shrink-0"
-                >
-                  {jobId ? '...' : 'Refine'}
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Footer */}
-      <div className="px-4 py-3 border-t border-white/10 bg-black/30 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5">
-          {isVariantStep && selectedVariant && (
-            <>
-              {asset.variants.length > 1 && (
-                <button
-                  type="button"
-                  onClick={() => void handleDeleteVariant(selectedVariant.id)}
-                  title="Delete variant"
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-rose-500/20 border border-white/10 hover:border-rose-500/30 text-xs text-zinc-300 hover:text-rose-300 transition"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Delete</span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => void handleSelectDefaultVariant(selectedVariant.id)}
-                disabled={asset.defaultVariantId === selectedVariant.id}
-                title={asset.defaultVariantId === selectedVariant.id ? 'Default variant' : 'Mark as default variant'}
-                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition ${
-                  asset.defaultVariantId === selectedVariant.id
-                    ? 'bg-amber-500/20 border-amber-400/40 text-amber-200 cursor-default'
-                    : 'bg-white/5 border-white/10 text-zinc-200 hover:border-amber-400/40 hover:text-amber-200'
-                }`}
-              >
-                <Star
-                  className={`w-3.5 h-3.5 ${
-                    asset.defaultVariantId === selectedVariant.id ? 'fill-amber-400 text-amber-400' : ''
-                  }`}
-                />
-                <span>{asset.defaultVariantId === selectedVariant.id ? 'Default' : 'Mark Default'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleAddVariant(selectedVariant.id, true)}
-                title="Create a new variant from this one"
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-zinc-200 transition"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Create Variant</span>
-              </button>
-            </>
-          )}
-        </div>
-        <div className="flex items-center gap-2">
-          {(isVariantStep || onBack) && (
+          {category === 'character' && (
             <button
-              onClick={() => (isVariantStep ? setEditingVariantId(null) : onBack?.())}
-              className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-xs font-medium"
+              type="button"
+              onClick={() => setActiveTab('voice')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                activeTab === 'voice'
+                  ? 'bg-text-primary text-surface font-semibold shadow-sm'
+                  : 'text-text-muted hover:text-text-primary'
+              }`}
             >
-              Back
+              <AudioLines className="w-3.5 h-3.5" />
+              <span>Voice</span>
+              <span className="text-[10px] opacity-75">
+                {asset.voiceVariants?.length ?? (asset.voiceProfile ? 1 : 0)}
+              </span>
             </button>
           )}
+
           <button
-            onClick={() => void saveAll()}
-            disabled={isSaving}
-            className="px-4 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-xs font-semibold"
+            type="button"
+            onClick={() => setActiveTab('usage')}
+            className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+              activeTab === 'usage'
+                ? 'bg-text-primary text-surface font-semibold shadow-sm'
+                : 'text-text-muted hover:text-text-primary'
+            }`}
           >
-            {isSaving ? 'Saving...' : 'Save Changes'}
+            <Link2 className="w-3.5 h-3.5" />
+            <span>Usage</span>
+            <span className="text-[10px] opacity-75">{usedInNodes.length}</span>
+          </button>
+        </div>
+
+        {/* 4-A Segmented Icon Type Switcher + Close */}
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="inline-flex items-center rounded-lg border border-subtle bg-card/70 p-0.5 gap-0.5">
+            {CATEGORIES.map(({ id: cid, label, icon: CIcon }) => {
+              const active = category === cid;
+              return (
+                <button
+                  key={cid}
+                  type="button"
+                  title={label}
+                  onClick={() => {
+                    setCategory(cid);
+                    if (cid !== 'character' && activeTab === 'voice') setActiveTab('visuals');
+                  }}
+                  className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs transition ${
+                    active
+                      ? 'bg-surface text-text-primary font-medium shadow-sm'
+                      : 'text-text-muted hover:text-text-primary'
+                  }`}
+                >
+                  <CIcon className="w-3.5 h-3.5" />
+                  {active && <span>{label}</span>}
+                </button>
+              );
+            })}
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close panel"
+            className="p-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-card"
+          >
+            <X className="w-4 h-4" />
           </button>
         </div>
       </div>
-      </aside>
+
+      {/* Tab Body */}
+      <div className="flex-1 min-h-0 overflow-hidden p-4 flex flex-col">
+        {activeTab === 'visuals' && (
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-4 flex-1 min-h-0">
+            {/* Left Stage: Flexible Preview + Refine + Variants Strip */}
+            <div className="md:col-span-6 flex flex-col gap-2.5 min-h-0 h-full">
+              <div
+                className="relative flex-1 min-h-[140px] w-full rounded-xl border border-subtle bg-card overflow-hidden flex items-center justify-center select-none"
+                onWheel={(e) => {
+                  if (!previewUrl) return;
+                  e.preventDefault();
+                  const delta = e.deltaY < 0 ? 0.25 : -0.25;
+                  setPreviewZoom((z) => {
+                    const next = Math.min(4, Math.max(1, Number((z + delta).toFixed(2))));
+                    if (next <= 1) setPreviewPan({ x: 0, y: 0 });
+                    return next;
+                  });
+                }}
+                onMouseDown={(e) => {
+                  if (!previewUrl || previewZoom <= 1) return;
+                  setPanDrag({
+                    startX: e.clientX,
+                    startY: e.clientY,
+                    origX: previewPan.x,
+                    origY: previewPan.y,
+                  });
+                }}
+                onMouseMove={(e) => {
+                  if (!panDrag) return;
+                  setPreviewPan({
+                    x: panDrag.origX + (e.clientX - panDrag.startX),
+                    y: panDrag.origY + (e.clientY - panDrag.startY),
+                  });
+                }}
+                onMouseUp={() => {
+                  setPanDrag(null);
+                }}
+                onMouseLeave={() => {
+                  setPanDrag(null);
+                }}
+              >
+                {previewUrl ? (
+                  <img
+                    src={previewUrl}
+                    alt={selectedVariant?.label ?? asset.name}
+                    draggable={false}
+                    style={{ transform: `translate(${previewPan.x}px, ${previewPan.y}px) scale(${previewZoom})` }}
+                    className={`w-full h-full object-contain transition-transform duration-100 ${previewZoom > 1 ? 'cursor-grab active:cursor-grabbing' : ''}`}
+                  />
+                ) : (
+                  <div className="text-center space-y-1.5 p-4 text-text-muted">
+                    <ImageIcon className="w-7 h-7 mx-auto opacity-40" />
+                    <p className="text-xs">No image rendered for this look yet.</p>
+                  </div>
+                )}
+
+                {asset.variants.length > 1 && selectedVariant && (
+                  <>
+                    <button
+                      type="button"
+                      aria-label="Previous variant"
+                      title="Previous variant"
+                      onClick={() => {
+                        const idx = asset.variants.findIndex((v) => v.id === selectedVariant.id);
+                        const prevIdx = (idx - 1 + asset.variants.length) % asset.variants.length;
+                        setSelectedVariantId(asset.variants[prevIdx].id);
+                      }}
+                      className="absolute left-2 top-1/2 -translate-y-1/2 p-1.5 rounded-full border border-subtle bg-surface/90 text-text-primary hover:border-text-primary transition-colors"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Next variant"
+                      title="Next variant"
+                      onClick={() => {
+                        const idx = asset.variants.findIndex((v) => v.id === selectedVariant.id);
+                        const nextIdx = (idx + 1) % asset.variants.length;
+                        setSelectedVariantId(asset.variants[nextIdx].id);
+                      }}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 rounded-full border border-subtle bg-surface/90 text-text-primary hover:border-text-primary transition-colors"
+                    >
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </>
+                )}
+
+                {previewUrl && (
+                  <div className="absolute bottom-2 left-2 flex items-center gap-1 rounded-lg border border-subtle bg-surface/90 px-1.5 py-0.5 text-[10px] text-text-secondary">
+                    <button
+                      type="button"
+                      aria-label="Zoom out"
+                      title="Zoom out"
+                      onClick={() => {
+                        setPreviewZoom((z) => {
+                          const next = Math.max(1, Number((z - 0.25).toFixed(2)));
+                          if (next <= 1) setPreviewPan({ x: 0, y: 0 });
+                          return next;
+                        });
+                      }}
+                      className="p-0.5 hover:text-text-primary disabled:opacity-40"
+                      disabled={previewZoom <= 1}
+                    >
+                      <ZoomOut className="w-3.5 h-3.5" />
+                    </button>
+                    <span className="font-mono min-w-[34px] text-center">{Math.round(previewZoom * 100)}%</span>
+                    <button
+                      type="button"
+                      aria-label="Zoom in"
+                      title="Zoom in"
+                      onClick={() => setPreviewZoom((z) => Math.min(4, Number((z + 0.25).toFixed(2))))}
+                      className="p-0.5 hover:text-text-primary disabled:opacity-40"
+                      disabled={previewZoom >= 4}
+                    >
+                      <ZoomIn className="w-3.5 h-3.5" />
+                    </button>
+                    {previewZoom > 1 && (
+                      <button
+                        type="button"
+                        aria-label="Reset zoom"
+                        title="Reset zoom"
+                        onClick={() => {
+                          setPreviewZoom(1);
+                          setPreviewPan({ x: 0, y: 0 });
+                        }}
+                        className="p-0.5 hover:text-text-primary"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {selectedVariant?.media?.width && selectedVariant?.media?.height && (
+                  <span className="absolute bottom-2 right-2 rounded border border-subtle bg-surface/90 px-1.5 py-0.5 text-[10px] font-mono text-text-muted">
+                    {selectedVariant.media.width}×{selectedVariant.media.height}
+                  </span>
+                )}
+              </div>
+
+              {previewUrl && (
+                <div className="flex items-center gap-2 shrink-0">
+                  <input
+                    value={refineText}
+                    onChange={(e) => setRefineText(e.target.value)}
+                    placeholder="Refine look (e.g., softer rim light, wet jacket)..."
+                    className="flex-1 rounded-lg border border-subtle bg-card px-2.5 py-1.5 text-xs focus:outline-none focus:border-text-primary"
+                  />
+                  <button
+                    type="button"
+                    disabled={Boolean(jobId) || !refineText.trim()}
+                    onClick={() => void handleGenerate('refine')}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-subtle bg-card hover:border-text-primary px-3 py-1.5 text-xs font-medium disabled:opacity-40"
+                  >
+                    <Wand2 className="w-3.5 h-3.5" />
+                    Refine
+                  </button>
+                </div>
+              )}
+
+              <div className="space-y-1.5 shrink-0">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-medium text-text-muted">
+                    Variants & Looks
+                  </span>
+                </div>
+
+                <div className="flex gap-2 overflow-x-auto pb-1">
+                  <button
+                    type="button"
+                    onClick={() => void handleAddVariant()}
+                    className="shrink-0 w-20 rounded-lg border border-dashed border-subtle hover:border-text-primary bg-card/40 hover:bg-card p-1.5 flex flex-col items-center justify-center gap-1 text-[10px] font-medium text-text-muted hover:text-text-primary transition"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>New Look</span>
+                  </button>
+
+                  {asset.variants.map((v) => {
+                    const isSelected = v.id === selectedVariant?.id;
+                    const isDefault = v.id === asset.defaultVariantId;
+                    return (
+                      <div
+                        key={v.id}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => setSelectedVariantId(v.id)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setSelectedVariantId(v.id);
+                          }
+                        }}
+                        className={`group relative shrink-0 w-20 rounded-lg border p-1 cursor-pointer transition ${
+                          isSelected
+                            ? 'border-text-primary bg-card shadow-sm'
+                            : 'border-subtle bg-card/40 hover:border-text-muted'
+                        }`}
+                      >
+                        <div className="relative h-12 rounded bg-surface overflow-hidden mb-1">
+                          {v.media?.mediaUrl ? (
+                            <img
+                              src={mediaUrl(project.id, v.media.mediaUrl)}
+                              alt={v.label}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <div className="w-full h-full flex items-center justify-center text-[10px] text-text-muted">
+                              Empty
+                            </div>
+                          )}
+                          <div className="absolute top-0.5 right-0.5 flex gap-0.5 opacity-0 group-hover:opacity-100 transition">
+                            {!isDefault && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void handleSetDefaultVariant(v.id);
+                                }}
+                                title="Mark Default"
+                                className="p-0.5 rounded bg-zinc-950/85 border border-white/25 text-amber-300 hover:bg-zinc-900 shadow-sm"
+                              >
+                                <Star className="w-2.5 h-2.5" />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handleAddVariant(v.id);
+                              }}
+                              title="Duplicate Look"
+                              className="p-0.5 rounded bg-zinc-950/85 border border-white/25 text-white hover:bg-zinc-900 shadow-sm"
+                            >
+                              <Copy className="w-2.5 h-2.5" />
+                            </button>
+                            {asset.variants.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void handleDeleteVariant(v.id);
+                                }}
+                                title="Delete Look"
+                                className="p-0.5 rounded bg-zinc-950/85 border border-white/25 text-rose-400 hover:bg-zinc-900 shadow-sm"
+                              >
+                                <Trash2 className="w-2.5 h-2.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        <div className="flex items-center justify-between gap-1 text-[10px]">
+                          <span className="truncate font-medium">{v.label}</span>
+                          {isDefault && <Star className="w-2.5 h-2.5 text-amber-400 fill-amber-400 shrink-0" />}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {/* Right Pane: Unified Visuals & Identity Form */}
+            <div className="md:col-span-6 flex flex-col gap-2.5 min-h-0 overflow-y-auto">
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <label className="text-[10px] font-medium text-text-muted">
+                    Visual description
+                  </label>
+                  <button
+                    type="button"
+                    disabled={drafting}
+                    onClick={() => void handleDraftVisuals()}
+                    className="inline-flex items-center gap-1 text-[11px] text-text-primary hover:underline disabled:opacity-50"
+                  >
+                    <Wand2 className={`w-3 h-3 ${drafting ? 'animate-pulse' : ''}`} />
+                    AI refine
+                  </button>
+                </div>
+                <textarea
+                  rows={2}
+                  value={coreDescription}
+                  onChange={(e) => setCoreDescription(e.target.value)}
+                  placeholder="Describe appearance, wardrobe, and materials..."
+                  className="block w-full rounded-lg border border-subtle bg-card p-2 text-xs text-text-primary focus:outline-none focus:border-text-primary"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[10px] text-text-muted mb-1">Angle / Framing</label>
+                  <DropdownMenu
+                    open={openMenu === 'angle'}
+                    onOpenChange={(o) => setOpenMenu(o ? 'angle' : null)}
+                  >
+                    <DropdownMenuTrigger asChild>
+                      <button
+                        type="button"
+                        className="flex w-full items-center justify-between rounded-lg border border-subtle bg-card px-2.5 py-1.5 text-xs text-text-primary hover:border-text-muted"
+                      >
+                        <span className="truncate">{angleLabel}</span>
+                        <ChevronDown className="w-3 h-3 text-text-muted shrink-0" />
+                      </button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="start" className="z-[120] min-w-[150px]">
+                      <DropdownMenuRadioGroup
+                        value={varAngle}
+                        onValueChange={(val) => {
+                          setVarAngle(val as AssetAngle);
+                          setOpenMenu(null);
+                        }}
+                      >
+                        {ANGLES.map((a) => (
+                          <DropdownMenuRadioItem key={a.id} value={a.id} className="text-xs py-1.5">
+                            {a.label}
+                          </DropdownMenuRadioItem>
+                        ))}
+                      </DropdownMenuRadioGroup>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
+
+                <div>
+                  <label className="block text-[10px] text-text-muted mb-1">Aspect Ratio</label>
+                  <DropdownMenu
+                    open={openMenu === 'ratio'}
+                    onOpenChange={(o) => setOpenMenu(o ? 'ratio' : null)}
+                  >
+                    <DropdownMenuTrigger asChild>
+                      <button
+                        type="button"
+                        className="flex w-full items-center justify-between rounded-lg border border-subtle bg-card px-2.5 py-1.5 text-xs text-text-primary hover:border-text-muted"
+                      >
+                        <span className="font-mono">{aspectRatio}</span>
+                        <ChevronDown className="w-3 h-3 text-text-muted shrink-0" />
+                      </button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="start" className="z-[120] min-w-[110px]">
+                      <DropdownMenuRadioGroup
+                        value={aspectRatio}
+                        onValueChange={(val) => {
+                          setAspectRatio(val);
+                          setOpenMenu(null);
+                        }}
+                      >
+                        {ratioOptions.map((r) => (
+                          <DropdownMenuRadioItem key={r} value={r} className="text-xs py-1.5 font-mono">
+                            {r}
+                          </DropdownMenuRadioItem>
+                        ))}
+                      </DropdownMenuRadioGroup>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[10px] text-text-muted mb-1">
+                  Variant Delta (Outfit / Lighting / Mood)
+                </label>
+                <textarea
+                  rows={2}
+                  value={varDelta}
+                  onChange={(e) => setVarDelta(e.target.value)}
+                  placeholder="e.g. wet olive trench coat, neon rim light..."
+                  className="block w-full resize-none rounded-lg border border-subtle bg-card px-2.5 py-1.5 text-xs text-text-primary focus:outline-none focus:border-text-primary"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[10px] text-text-muted mb-1">Negative guards</label>
+                  <textarea
+                    rows={2}
+                    value={negativeGuards}
+                    onChange={(e) => setNegativeGuards(e.target.value)}
+                    placeholder="Things to avoid..."
+                    className="block w-full resize-none rounded-lg border border-subtle bg-card px-2.5 py-1.5 text-xs text-text-primary focus:outline-none focus:border-text-primary"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] text-text-muted mb-1">
+                    Additional Prompt
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={additionalPrompt}
+                    onChange={(e) => setAdditionalPrompt(e.target.value)}
+                    placeholder="Extra lens or detail cues..."
+                    className="block w-full resize-none rounded-lg border border-subtle bg-card px-2.5 py-1.5 text-xs text-text-primary focus:outline-none focus:border-text-primary"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <DropdownMenu
+                  open={openMenu === 'provider'}
+                  onOpenChange={(o) => setOpenMenu(o ? 'provider' : null)}
+                >
+                  <DropdownMenuTrigger asChild>
+                    <button
+                      type="button"
+                      disabled={Boolean(jobId)}
+                      title="Select AI model"
+                      className="flex-1 min-w-0 flex items-center justify-between gap-1.5 rounded-lg border border-subtle bg-card px-2.5 py-1.5 text-xs text-text-primary hover:border-text-muted disabled:opacity-50 transition"
+                    >
+                      <span className="truncate">
+                        {providerId === 'external'
+                          ? 'Copy Prompt (External)'
+                          : modelOptions.length <= 1
+                            ? (activeProvider?.label ?? providerId)
+                            : activeModelLabel}
+                      </span>
+                      <ChevronDown className="w-3 h-3 text-text-muted shrink-0" />
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start" className="z-[120] min-w-[200px] max-h-64 overflow-y-auto">
+                    <DropdownMenuRadioGroup
+                      value={`${providerId}::${modelId || activeProvider?.defaultModelId || 'default'}`}
+                      onValueChange={(val) => {
+                        const [nextProv, nextMod] = val.split('::');
+                        setProviderId(nextProv);
+                        setModelId(nextMod === 'default' ? '' : nextMod);
+                        setOpenMenu(null);
+                      }}
+                    >
+                      {providers.flatMap((p) => {
+                        const mods =
+                          p.models.length > 0
+                            ? p.models
+                            : [{ id: p.defaultModelId || 'default', label: p.label }];
+                        return mods.map((m) => (
+                          <DropdownMenuRadioItem
+                            key={`${p.id}::${m.id}`}
+                            value={`${p.id}::${m.id}`}
+                            className="text-xs py-1.5"
+                          >
+                            <div className="flex items-center justify-between gap-2 w-full">
+                              <span className="truncate">
+                                {p.id === 'external' ? 'Copy Prompt (External)' : m.label}
+                              </span>
+                              <span className="text-[10px] text-text-muted shrink-0">
+                                {p.label}
+                              </span>
+                            </div>
+                          </DropdownMenuRadioItem>
+                        ));
+                      })}
+                    </DropdownMenuRadioGroup>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+
+                {providerId !== 'external' && (
+                  <DropdownMenu
+                    open={openMenu === 'count'}
+                    onOpenChange={(o) => setOpenMenu(o ? 'count' : null)}
+                  >
+                    <DropdownMenuTrigger asChild>
+                      <button
+                        type="button"
+                        disabled={Boolean(jobId)}
+                        title="Number of variations"
+                        className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-subtle bg-card px-2.5 py-1.5 text-xs font-medium text-text-primary hover:border-text-muted disabled:opacity-50 transition"
+                      >
+                        <span>{variantCount}x</span>
+                        <ChevronDown className="w-3 h-3 text-text-muted" />
+                      </button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="z-[120] min-w-[80px]">
+                      <DropdownMenuRadioGroup
+                        value={String(variantCount)}
+                        onValueChange={(val) => {
+                          setVariantCount(Number(val));
+                          setOpenMenu(null);
+                        }}
+                      >
+                        {[1, 2, 3, 4].map((n) => (
+                          <DropdownMenuRadioItem
+                            key={n}
+                            value={String(n)}
+                            className="text-xs py-1.5"
+                          >
+                            {n === 1 ? '1x' : `${n}x`}
+                          </DropdownMenuRadioItem>
+                        ))}
+                      </DropdownMenuRadioGroup>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                )}
+
+                {providerId === 'external' ? (
+                  <button
+                    type="button"
+                    onClick={handleCopyPlatformPrompt}
+                    className="shrink-0 inline-flex items-center justify-center gap-1.5 rounded-lg bg-text-primary text-surface px-4 py-1.5 text-xs font-semibold hover:opacity-90 transition"
+                  >
+                    {copiedPrompt ? (
+                      <Check className="w-3.5 h-3.5 text-emerald-400" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                    {copiedPrompt ? 'Copied!' : 'Copy Prompt'}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void handleGenerate('generate')}
+                    disabled={Boolean(jobId)}
+                    className="shrink-0 inline-flex items-center justify-center gap-1.5 rounded-lg bg-text-primary text-surface px-4 py-1.5 text-xs font-semibold hover:opacity-90 disabled:opacity-50 transition"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${jobId ? 'animate-spin' : ''}`} />
+                    {jobId ? `Generating (${jobStatus})...` : 'Generate'}
+                  </button>
+                )}
+              </div>
+
+              {jobError && <p className="text-xs text-destructive">{jobError}</p>}
+
+              <label className="flex items-center justify-center gap-2 rounded-lg border border-dashed border-subtle bg-card/50 hover:border-text-muted hover:bg-card py-1.5 text-xs text-text-muted hover:text-text-primary cursor-pointer transition">
+                <Upload className="w-3.5 h-3.5" /> Import image for this look
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) void handleImport(file);
+                  }}
+                />
+              </label>
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'voice' && category === 'character' && (
+          <div className="flex-1 min-h-0 h-full">
+            <CharacterVoiceSection
+              projectId={project.id}
+              projectRev={project.revision}
+              asset={asset}
+              onUpdateProject={onUpdateProject}
+            />
+          </div>
+        )}
+
+        {activeTab === 'usage' && (
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-4 flex-1 min-h-0">
+            {/* Left Pane: Stories & Scenes Filter */}
+            <div className="md:col-span-6 flex flex-col gap-1.5 min-h-0 overflow-y-auto rounded-xl border border-subtle bg-card p-2.5">
+              <div className="px-2 py-1 text-[11px] font-medium text-text-muted">
+                Stories & Scenes
+              </div>
+              {usedInNodes.length === 0 ? (
+                <div className="flex-1 flex items-center justify-center p-4 text-center text-xs text-text-muted">
+                  No bound nodes yet.
+                </div>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedUsageGroupId('all')}
+                    className={`flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-xs transition ${
+                      selectedUsageGroupId === 'all'
+                        ? 'bg-surface border border-text-primary text-text-primary font-medium'
+                        : 'border border-transparent text-text-secondary hover:bg-surface/60'
+                    }`}
+                  >
+                    <span>All Usages</span>
+                    <span className="rounded bg-card px-1.5 py-0.5 text-[10px] font-mono text-text-muted">
+                      {usedInNodes.length}
+                    </span>
+                  </button>
+                  {usageGroups.map((g) => (
+                    <button
+                      key={g.id}
+                      type="button"
+                      onClick={() => setSelectedUsageGroupId(g.id)}
+                      className={`flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition ${
+                        selectedUsageGroupId === g.id
+                          ? 'bg-surface border border-text-primary text-text-primary font-medium'
+                          : 'border border-transparent text-text-secondary hover:bg-surface/60'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="truncate">{g.title}</div>
+                        <div className="text-[10px] text-text-muted capitalize">{g.stage}</div>
+                      </div>
+                      <span className="rounded bg-card px-1.5 py-0.5 text-[10px] font-mono text-text-muted shrink-0">
+                        {g.items.length}
+                      </span>
+                    </button>
+                  ))}
+                </>
+              )}
+            </div>
+
+            {/* Right Pane: Shots / Nodes Using Asset */}
+            <div className="md:col-span-6 flex flex-col gap-2 min-h-0 overflow-y-auto">
+              {visibleUsageItems.length === 0 ? (
+                <div className="flex-1 flex items-center justify-center rounded-xl border border-dashed border-subtle bg-card/40 p-6 text-center text-xs text-text-muted">
+                  Bind this asset from a Story, Script, Scene, or Shot to track where it appears.
+                </div>
+              ) : (
+                visibleUsageItems.map(({ node, source, variant }) => (
+                  <div
+                    key={node.id}
+                    className="flex items-center justify-between gap-3 rounded-xl border border-subtle bg-card px-3 py-2 text-xs"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {variant?.media?.mediaUrl ? (
+                        <img
+                          src={mediaUrl(project.id, variant.media.mediaUrl)}
+                          alt={variant.label}
+                          className="w-9 h-9 rounded-md object-cover border border-subtle shrink-0 bg-surface"
+                        />
+                      ) : (
+                        <div className="w-9 h-9 rounded-md border border-subtle bg-surface flex items-center justify-center text-text-muted shrink-0">
+                          <ImageIcon className="w-4 h-4 opacity-50" />
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <p className="font-medium text-text-primary truncate">{node.title}</p>
+                        <p className="text-[11px] text-text-muted capitalize">
+                          {node.stage} · {source === 'direct' ? 'Direct' : 'Inherited'}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="rounded border border-subtle bg-surface px-2 py-0.5 text-[11px] text-text-muted shrink-0">
+                      {variant?.label ?? 'Default'}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Shared Footer */}
+      <div className="shrink-0 flex items-center justify-between gap-2 px-4 py-2.5 border-t border-subtle bg-card/40">
+        <div className="flex items-center gap-3 min-w-0">
+          <button
+            type="button"
+            onClick={() => void handleDeleteAsset()}
+            title="Delete asset"
+            aria-label="Delete asset"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-subtle bg-surface px-2.5 py-1.5 text-xs font-medium text-text-muted hover:text-red-400 hover:border-red-400/50 transition-colors shrink-0"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>Delete</span>
+          </button>
+
+          <span className="text-[11px] text-text-muted truncate">
+            {usedInNodes.length > 0
+              ? `Bound in ${usedInNodes.length} ${usedInNodes.length === 1 ? 'node' : 'nodes'}`
+              : 'Not bound to any scene yet'}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            disabled={!isDirty || saving}
+            onClick={handleReset}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-subtle bg-surface px-3 py-1.5 text-xs font-medium text-text-primary hover:border-text-primary disabled:opacity-40 transition"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            Reset
+          </button>
+
+          <button
+            type="button"
+            disabled={!isDirty || saving}
+            onClick={() => void saveAll()}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-text-primary text-surface px-4 py-1.5 text-xs font-semibold hover:opacity-90 disabled:opacity-40 transition"
+          >
+            <Check className="w-3.5 h-3.5" />
+            {saving ? 'Saving…' : 'Save changes'}
+          </button>
+        </div>
+      </div>
+    </div>
   );
 };

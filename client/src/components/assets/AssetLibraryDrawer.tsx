@@ -1,20 +1,23 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
-  ArrowLeft,
   ArrowUp,
+  AudioLines,
   Box,
   Check,
   ChevronDown,
-  ChevronRight,
   Copy,
   Folder,
   FolderPlus,
+  Home,
+  Layers,
   Link2,
   MapPin,
+  Play,
   Plus,
   Search,
   Sparkles,
+  Square,
   User,
   X,
 } from 'lucide-react';
@@ -26,20 +29,31 @@ import { mediaUrl } from '../timeline/productionAssembly';
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from '../ui/dropdown-menu';
+
+export type AssetSortMode = 'name' | 'updated' | 'category' | 'used';
 
 interface AssetLibraryDrawerProps {
   project: FilmProject;
   selectedNodeId?: string | null;
+  currentPath: string;
+  onPathChange: (path: string) => void;
+  tab: 'all' | AssetCategory;
+  onTabChange: (tab: 'all' | AssetCategory) => void;
+  query: string;
+  onQueryChange: (q: string) => void;
+  sortBy: AssetSortMode;
+  onSortByChange: (mode: AssetSortMode) => void;
+  sortAsc: boolean;
+  onSortAscChange: (asc: boolean) => void;
   onUpdateProject: (updated: FilmProject) => void;
   onOpenAsset: (assetId: string) => void;
   onHoverAsset?: (assetId: string | null) => void;
   onClose?: () => void;
 }
-
-type SortMode = 'name' | 'updated' | 'category' | 'used';
 
 type DirectoryEntry =
   | {
@@ -56,29 +70,17 @@ type DirectoryEntry =
       usage: number;
     };
 
-const SORT_LABELS: Record<SortMode, string> = {
+const SORT_LABELS: Record<AssetSortMode, string> = {
   name: 'Name',
   updated: 'Recent',
   category: 'Type',
   used: 'Most Used',
 };
 
-const SORT_ORDER: SortMode[] = ['name', 'updated', 'category', 'used'];
+const SORT_ORDER: AssetSortMode[] = ['name', 'updated', 'category', 'used'];
 
-const BINDABLE_STAGES = new Set([
-  'story',
-  'script',
-  'scene',
-  'storyboard',
-  'shot',
-  'previs',
-  'vfx',
-  'footage',
-  'motion_take',
-]);
-
-const CATEGORY_TABS: Array<{ id: 'all' | AssetCategory; label: string }> = [
-  { id: 'all', label: 'All' },
+const CATEGORY_OPTIONS: Array<{ id: 'all' | AssetCategory; label: string }> = [
+  { id: 'all', label: 'All Types' },
   { id: 'character', label: 'Cast' },
   { id: 'environment', label: 'Sets' },
   { id: 'prop', label: 'Props' },
@@ -92,6 +94,18 @@ const CATEGORY_ICON: Record<AssetCategory, React.FC<{ className?: string }>> = {
   product: Sparkles,
 };
 
+const BINDABLE_STAGES = new Set([
+  'story',
+  'script',
+  'scene',
+  'storyboard',
+  'shot',
+  'previs',
+  'vfx',
+  'footage',
+  'motion_take',
+]);
+
 function normalizeFolderPath(raw?: string | null): string {
   if (!raw) return '';
   return raw
@@ -104,24 +118,38 @@ function normalizeFolderPath(raw?: string | null): string {
 export const AssetLibraryDrawer: React.FC<AssetLibraryDrawerProps> = ({
   project,
   selectedNodeId,
+  currentPath,
+  onPathChange,
+  tab,
+  onTabChange,
+  query,
+  onQueryChange,
+  sortBy,
+  onSortByChange,
+  sortAsc,
+  onSortAscChange,
   onUpdateProject,
   onOpenAsset,
   onHoverAsset,
   onClose,
 }) => {
-  const [tab, setTab] = useState<'all' | AssetCategory>('all');
-  const [sortBy, setSortBy] = useState<SortMode>('name');
-  const [sortAsc, setSortAsc] = useState(true);
-  const [currentPath, setCurrentPath] = useState<string>('');
+  const [openMenu, setOpenMenu] = useState<'category' | 'sort' | null>(null);
   const [customFolders, setCustomFolders] = useState<string[]>([]);
   const [creatingFolder, setCreatingFolder] = useState(false);
   const [newFolderName, setNewFolderName] = useState('');
   const [dropTargetPath, setDropTargetPath] = useState<string | null>(null);
-  const [query, setQuery] = useState('');
   const [creating, setCreating] = useState(false);
   const [bindingBulk, setBindingBulk] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [selectedFolders, setSelectedFolders] = useState<Set<string>>(new Set());
+  const [playingAssetId, setPlayingAssetId] = useState<string | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+
+  useEffect(() => {
+    return () => {
+      audioRef.current?.pause();
+    };
+  }, []);
 
   const assets = useMemo(() => Object.values(project.assets ?? {}), [project.assets]);
 
@@ -137,47 +165,36 @@ export const AssetLibraryDrawer: React.FC<AssetLibraryDrawerProps> = ({
 
   const usageCount = (assetId: string) => usageMap.get(assetId) ?? 0;
 
-  const categoryAssets = useMemo(
-    () => assets.filter((a) => tab === 'all' || a.category === tab),
-    [assets, tab],
-  );
-
-  const selectedNode = useMemo(() => {
-    if (!selectedNodeId) return null;
-    const node = project.nodes[selectedNodeId];
-    return node && BINDABLE_STAGES.has(node.stage) ? node : null;
-  }, [project.nodes, selectedNodeId]);
+  const filteredByTab = useMemo(() => {
+    return assets.filter((a) => (tab === 'all' ? true : a.category === tab));
+  }, [assets, tab]);
 
   const sortEntries = useMemo(() => {
     const dir = sortAsc ? 1 : -1;
-    const entryName = (e: DirectoryEntry) => (e.kind === 'folder' ? e.name : e.asset.name);
-    const entryUpdatedAt = (e: DirectoryEntry) => (e.kind === 'folder' ? e.updatedAt : e.asset.updatedAt ?? '');
-    const entryType = (e: DirectoryEntry) => (e.kind === 'folder' ? 'folder' : e.asset.category);
-
     return (list: DirectoryEntry[]) =>
       [...list].sort((a, b) => {
-        if (sortBy === 'name') {
-          return dir * entryName(a).localeCompare(entryName(b));
+        if (a.kind !== b.kind) return a.kind === 'folder' ? -1 : 1;
+        if (a.kind === 'folder' && b.kind === 'folder') {
+          if (sortBy === 'updated') return a.updatedAt.localeCompare(b.updatedAt) * dir;
+          if (sortBy === 'used') return (a.usage - b.usage) * dir;
+          return a.name.localeCompare(b.name) * dir;
         }
-        if (sortBy === 'category') {
-          const c = entryType(a).localeCompare(entryType(b));
-          return c !== 0 ? dir * c : entryName(a).localeCompare(entryName(b));
+        if (a.kind === 'asset' && b.kind === 'asset') {
+          if (sortBy === 'updated') return a.asset.updatedAt.localeCompare(b.asset.updatedAt) * dir;
+          if (sortBy === 'category') return a.asset.category.localeCompare(b.asset.category) * dir;
+          if (sortBy === 'used') return (a.usage - b.usage) * dir;
+          return a.asset.name.localeCompare(b.asset.name) * dir;
         }
-        if (sortBy === 'used') {
-          const diff = a.usage - b.usage;
-          return diff !== 0 ? dir * diff : entryName(a).localeCompare(entryName(b));
-        }
-        const tDiff = entryUpdatedAt(a).localeCompare(entryUpdatedAt(b));
-        return tDiff !== 0 ? dir * tDiff : entryName(a).localeCompare(entryName(b));
+        return 0;
       });
   }, [sortBy, sortAsc]);
 
   const isSearching = query.trim().length > 0;
 
   const searchResults = useMemo(() => {
+    if (!isSearching) return [] as DirectoryEntry[];
     const q = query.trim().toLowerCase();
-    if (!q) return [];
-    const matched: DirectoryEntry[] = categoryAssets
+    const matched = filteredByTab
       .filter(
         (a) =>
           a.name.toLowerCase().includes(q) ||
@@ -185,147 +202,122 @@ export const AssetLibraryDrawer: React.FC<AssetLibraryDrawerProps> = ({
           normalizeFolderPath(a.folder).toLowerCase().includes(q) ||
           (a.tags ?? []).some((t) => t.toLowerCase().includes(q)),
       )
-      .map((asset) => ({ kind: 'asset', asset, usage: usageMap.get(asset.id) ?? 0 }));
+      .map((asset): DirectoryEntry => ({ kind: 'asset', asset, usage: usageCount(asset.id) }));
     return sortEntries(matched);
-  }, [categoryAssets, query, sortEntries, usageMap]);
-
-  const getFolderAssetIds = (folderPath: string): string[] => {
-    const normTarget = normalizeFolderPath(folderPath);
-    if (!normTarget) return [];
-    const prefix = `${normTarget}/`;
-    return categoryAssets
-      .filter((a) => {
-        const norm = normalizeFolderPath(a.folder);
-        return norm === normTarget || norm.startsWith(prefix);
-      })
-      .map((a) => a.id);
-  };
+  }, [isSearching, query, filteredByTab, sortEntries, usageMap]);
 
   const directoryEntries = useMemo(() => {
-    const folderMeta = new Map<string, { count: number; updatedAt: string; usage: number }>();
+    if (isSearching) return [] as DirectoryEntry[];
     const prefix = currentPath ? `${currentPath}/` : '';
+    const folderStats = new Map<string, { count: number; updatedAt: string; usage: number }>();
+    const directAssets: DirectoryEntry[] = [];
 
-    for (const rawFolder of customFolders) {
-      const norm = normalizeFolderPath(rawFolder);
+    for (const folder of customFolders) {
+      const norm = normalizeFolderPath(folder);
       if (!norm) continue;
-      if (prefix && !norm.startsWith(prefix)) continue;
-      const rest = prefix ? norm.slice(prefix.length) : norm;
-      const childName = rest.split('/')[0];
-      if (childName && !folderMeta.has(childName)) {
-        folderMeta.set(childName, { count: 0, updatedAt: '', usage: 0 });
+      if (currentPath === '') {
+        const top = norm.split('/')[0];
+        if (!folderStats.has(top)) folderStats.set(top, { count: 0, updatedAt: '', usage: 0 });
+      } else if (norm.startsWith(prefix)) {
+        const rest = norm.slice(prefix.length);
+        if (rest) {
+          const nextSeg = rest.split('/')[0];
+          const full = `${currentPath}/${nextSeg}`;
+          if (!folderStats.has(full)) folderStats.set(full, { count: 0, updatedAt: '', usage: 0 });
+        }
       }
     }
 
-    const entries: DirectoryEntry[] = [];
-    for (const a of categoryAssets) {
-      const norm = normalizeFolderPath(a.folder);
-      const itemUsage = usageMap.get(a.id) ?? 0;
-      if (norm === currentPath) {
-        entries.push({ kind: 'asset', asset: a, usage: itemUsage });
-        continue;
-      }
-      if (prefix ? norm.startsWith(prefix) : norm.length > 0) {
-        const rest = prefix ? norm.slice(prefix.length) : norm;
-        const childName = rest.split('/')[0];
-        if (childName) {
-          const prev = folderMeta.get(childName) ?? { count: 0, updatedAt: '', usage: 0 };
-          const nextUpdated = (a.updatedAt ?? '') > prev.updatedAt ? (a.updatedAt ?? '') : prev.updatedAt;
-          folderMeta.set(childName, {
+    for (const asset of filteredByTab) {
+      const folder = normalizeFolderPath(asset.folder);
+      const u = usageCount(asset.id);
+      if (folder === currentPath) {
+        directAssets.push({ kind: 'asset', asset, usage: u });
+      } else if (currentPath === '' && folder !== '') {
+        const top = folder.split('/')[0];
+        const prev = folderStats.get(top) ?? { count: 0, updatedAt: '', usage: 0 };
+        folderStats.set(top, {
+          count: prev.count + 1,
+          updatedAt: asset.updatedAt > prev.updatedAt ? asset.updatedAt : prev.updatedAt,
+          usage: prev.usage + u,
+        });
+      } else if (currentPath !== '' && folder.startsWith(prefix)) {
+        const rest = folder.slice(prefix.length);
+        const nextSeg = rest.split('/')[0];
+        if (nextSeg) {
+          const full = `${currentPath}/${nextSeg}`;
+          const prev = folderStats.get(full) ?? { count: 0, updatedAt: '', usage: 0 };
+          folderStats.set(full, {
             count: prev.count + 1,
-            updatedAt: nextUpdated,
-            usage: prev.usage + itemUsage,
+            updatedAt: asset.updatedAt > prev.updatedAt ? asset.updatedAt : prev.updatedAt,
+            usage: prev.usage + u,
           });
         }
       }
     }
 
-    for (const [name, meta] of folderMeta.entries()) {
-      entries.push({
+    const folderEntries: DirectoryEntry[] = Array.from(folderStats.entries()).map(
+      ([fullPath, stats]) => ({
         kind: 'folder',
-        name,
-        fullPath: currentPath ? `${currentPath}/${name}` : name,
-        count: meta.count,
-        updatedAt: meta.updatedAt,
-        usage: meta.usage,
-      });
-    }
+        name: fullPath.split('/').pop() || fullPath,
+        fullPath,
+        count: stats.count,
+        updatedAt: stats.updatedAt,
+        usage: stats.usage,
+      }),
+    );
 
-    return sortEntries(entries);
-  }, [categoryAssets, customFolders, currentPath, sortEntries, usageMap]);
+    return sortEntries([...folderEntries, ...directAssets]);
+  }, [isSearching, currentPath, customFolders, filteredByTab, sortEntries, usageMap]);
+
+  const pathSegments = currentPath ? currentPath.split('/') : [];
+
+  const getFolderAssetIds = (folderPath: string): string[] => {
+    const prefix = `${folderPath}/`;
+    return assets
+      .filter((a) => {
+        const f = normalizeFolderPath(a.folder);
+        return f === folderPath || f.startsWith(prefix);
+      })
+      .map((a) => a.id);
+  };
 
   const resolvedSelectedAssetIds = useMemo(() => {
-    const set = new Set<string>(selectedIds);
-    for (const folderPath of selectedFolders) {
-      for (const aid of getFolderAssetIds(folderPath)) {
-        set.add(aid);
-      }
+    const ids = new Set<string>(selectedIds);
+    for (const folder of selectedFolders) {
+      for (const id of getFolderAssetIds(folder)) ids.add(id);
     }
-    return Array.from(set);
-  }, [selectedIds, selectedFolders, categoryAssets]);
+    return Array.from(ids);
+  }, [selectedIds, selectedFolders, assets]);
 
-  const pathSegments = useMemo(
-    () => (currentPath ? currentPath.split('/').filter(Boolean) : []),
-    [currentPath],
-  );
+  const selectedNode = useMemo(() => {
+    if (!selectedNodeId) return undefined;
+    const node = project.nodes[selectedNodeId];
+    return node && BINDABLE_STAGES.has(node.stage) ? node : undefined;
+  }, [project.nodes, selectedNodeId]);
 
-  const handleSelectSortMode = (mode: SortMode) => {
-    if (mode === sortBy) {
-      setSortAsc((prev) => !prev);
+  const handlePlaySample = (e: React.MouseEvent, asset: ProjectAsset) => {
+    e.stopPropagation();
+    const url = asset.voiceProfile?.sampleAudioUrl;
+    if (!url) return;
+    if (playingAssetId === asset.id) {
+      audioRef.current?.pause();
+      setPlayingAssetId(null);
       return;
     }
-    setSortBy(mode);
-    setSortAsc(mode === 'name' || mode === 'category');
-  };
-
-  const moveAssetsToFolder = async (assetIds: string[], targetFolder: string) => {
-    if (assetIds.length === 0) return;
-    const normalized = normalizeFolderPath(targetFolder);
-    let latestProject = project;
-    for (const aid of assetIds) {
-      const res = await apiFetch(`/api/projects/${project.id}/assets/${aid}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          revision: latestProject.revision ?? 0,
-          folder: normalized || null,
-        }),
-      });
-      const data = await res.json();
-      if (res.ok && data.project) {
-        latestProject = data.project;
-      }
-    }
-    onUpdateProject(latestProject);
-    toast.success(
-      normalized
-        ? `Moved ${assetIds.length} asset${assetIds.length === 1 ? '' : 's'} to "${normalized}"`
-        : `Moved ${assetIds.length} asset${assetIds.length === 1 ? '' : 's'} to Root`,
-    );
-  };
-
-  const handleCreateFolder = async () => {
-    const cleanSegment = newFolderName
-      .trim()
-      .replace(/^\/+|\/+$/g, '')
-      .replace(/\s*\/\s*/g, '/');
-    if (!cleanSegment) {
-      setCreatingFolder(false);
-      return;
-    }
-    const fullPath = currentPath ? `${currentPath}/${cleanSegment}` : cleanSegment;
-    setCustomFolders((prev) => (prev.includes(fullPath) ? prev : [...prev, fullPath]));
-    setNewFolderName('');
-    setCreatingFolder(false);
-    if (selectedIds.size > 0) {
-      await moveAssetsToFolder(Array.from(selectedIds), fullPath);
-      setSelectedIds(new Set());
-    }
+    audioRef.current?.pause();
+    const audio = new Audio(mediaUrl(project.id, url));
+    audioRef.current = audio;
+    setPlayingAssetId(asset.id);
+    audio.onended = () => setPlayingAssetId(null);
+    audio.onerror = () => setPlayingAssetId(null);
+    audio.play().catch(() => setPlayingAssetId(null));
   };
 
   const handleCreateAsset = async () => {
     setCreating(true);
     try {
-      const cat: AssetCategory = tab !== 'all' ? tab : 'character';
+      const cat: AssetCategory = tab === 'all' ? 'character' : tab;
       const res = await apiFetch(`/api/projects/${project.id}/assets`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -351,29 +343,64 @@ export const AssetLibraryDrawer: React.FC<AssetLibraryDrawerProps> = ({
       body: JSON.stringify({ revision: project.revision ?? 0 }),
     });
     const data = await res.json();
-    if (res.ok && data.project) {
-      onUpdateProject(data.project);
-      toast.success(`Duplicated "${asset.name}"`);
+    if (!res.ok) {
+      toast.error(data.error || 'Failed to duplicate asset');
+      return;
     }
+    if (data.project) onUpdateProject(data.project);
+    toast.success(`Duplicated "${asset.name}"`);
   };
 
   const handleDuplicateFolder = async (folderPath: string, itemCount: number) => {
     if (itemCount === 0) {
-      const copyPath = `${folderPath} (Copy)`;
-      setCustomFolders((prev) => (prev.includes(copyPath) ? prev : [...prev, copyPath]));
-      toast.success(`Duplicated folder "${folderPath}"`);
+      const copyPath = `${folderPath} Copy`;
+      setCustomFolders((prev) => Array.from(new Set([...prev, copyPath])));
+      toast.success(`Duplicated folder "${copyPath.split('/').pop()}"`);
       return;
     }
     const res = await apiFetch(`/api/projects/${project.id}/asset-folders/duplicate`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ revision: project.revision ?? 0, folderPath }),
+      body: JSON.stringify({ revision: project.revision ?? 0, folder: folderPath }),
     });
     const data = await res.json();
-    if (res.ok && data.project) {
-      onUpdateProject(data.project);
-      toast.success(`Duplicated folder to "${data.targetFolder}"`);
+    if (!res.ok) {
+      toast.error(data.error || 'Failed to duplicate folder');
+      return;
     }
+    if (data.project) onUpdateProject(data.project);
+    toast.success(`Duplicated folder (${data.createdAssets?.length ?? 0} assets)`);
+  };
+
+  const handleCreateFolder = async () => {
+    const cleaned = normalizeFolderPath(newFolderName);
+    if (!cleaned) return;
+    const fullPath = currentPath ? `${currentPath}/${cleaned}` : cleaned;
+    setCustomFolders((prev) => Array.from(new Set([...prev, fullPath])));
+    setNewFolderName('');
+    setCreatingFolder(false);
+    onPathChange(fullPath);
+  };
+
+  const moveAssetsToFolder = async (assetIds: string[], targetFolder: string) => {
+    const uniqueIds = Array.from(new Set(assetIds));
+    let latestProject = project;
+    for (const assetId of uniqueIds) {
+      const res = await apiFetch(`/api/projects/${project.id}/assets/${assetId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          revision: latestProject.revision ?? 0,
+          folder: targetFolder,
+        }),
+      });
+      const data = await res.json();
+      if (data.project) latestProject = data.project;
+    }
+    onUpdateProject(latestProject);
+    toast.success(
+      targetFolder ? `Moved ${uniqueIds.length} to "${targetFolder}"` : `Moved ${uniqueIds.length} to Root`,
+    );
   };
 
   const toggleSelectAsset = (assetId: string) => {
@@ -403,61 +430,60 @@ export const AssetLibraryDrawer: React.FC<AssetLibraryDrawerProps> = ({
     if (!selectedNode || resolvedSelectedAssetIds.length === 0) return;
     setBindingBulk(true);
     try {
-      const nextBindings = [...(selectedNode.assetBindings ?? [])];
-      for (const aid of resolvedSelectedAssetIds) {
-        if (!nextBindings.some((b) => b.assetId === aid)) {
-          nextBindings.push({ assetId: aid });
-        }
-      }
+      const existing = selectedNode.assetBindings ?? [];
+      const existingSet = new Set(existing.map((b) => b.assetId));
+      const additions = resolvedSelectedAssetIds
+        .filter((id) => !existingSet.has(id))
+        .map((assetId) => ({ assetId }));
+      const nextBindings = [...existing, ...additions];
+      const nextExcluded = (selectedNode.excludedAssetIds ?? []).filter(
+        (id) => !resolvedSelectedAssetIds.includes(id),
+      );
+
       const res = await apiFetch(`/api/projects/${project.id}/nodes/${selectedNode.id}/asset-bindings`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           revision: project.revision ?? 0,
           assetBindings: nextBindings,
+          excludedAssetIds: nextExcluded,
         }),
       });
       const data = await res.json();
-      if (res.ok && data.project) {
-        onUpdateProject(data.project);
-        toast.success(
-          `Bound ${resolvedSelectedAssetIds.length} asset${resolvedSelectedAssetIds.length === 1 ? '' : 's'} to ${selectedNode.title}`,
-        );
-        clearSelection();
-      }
+      if (!res.ok) throw new Error(data.error || 'Failed to bind assets');
+      if (data.project) onUpdateProject(data.project);
+      toast.success(`Bound ${resolvedSelectedAssetIds.length} asset(s) to ${selectedNode.title}`);
+      clearSelection();
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to bind assets');
     } finally {
       setBindingBulk(false);
     }
   };
 
-  const setDragPayload = (e: React.DragEvent, ids: string[]) => {
-    if (ids.length === 0) {
-      e.preventDefault();
-      return;
-    }
-    if (ids.length > 1) {
-      e.dataTransfer.setData('application/x-shotgraph-assets', JSON.stringify(ids));
-    } else {
-      e.dataTransfer.setData('application/x-shotgraph-asset', ids[0]);
+  const setDragPayload = (e: React.DragEvent, assetIds: string[]) => {
+    e.dataTransfer.setData('application/x-shotgraph-assets', JSON.stringify(assetIds));
+    if (assetIds.length === 1) {
+      e.dataTransfer.setData('application/x-shotgraph-asset', assetIds[0]);
     }
     e.dataTransfer.effectAllowed = 'copyMove';
   };
 
   const extractDraggedAssetIds = (e: React.DragEvent): string[] => {
-    const multiJson = e.dataTransfer.getData('application/x-shotgraph-assets');
-    if (multiJson) {
+    const multiRaw = e.dataTransfer.getData('application/x-shotgraph-assets');
+    if (multiRaw) {
       try {
-        const parsed = JSON.parse(multiJson);
-        if (Array.isArray(parsed)) return parsed.filter((x): x is string => typeof x === 'string');
+        const parsed = JSON.parse(multiRaw);
+        if (Array.isArray(parsed)) return parsed.filter((x) => typeof x === 'string');
       } catch {
-        // ignore malformed drag payload
+        // ignore
       }
     }
     const single = e.dataTransfer.getData('application/x-shotgraph-asset');
     return single ? [single] : [];
   };
 
-  const renderAssetRow = (asset: ProjectAsset, showFolderSubtitle = false) => {
+  const renderAssetCard = (asset: ProjectAsset, showFolderSubtitle = false) => {
     const defVar = resolveClientAssetVariant(asset);
     const Icon = CATEGORY_ICON[asset.category] ?? Sparkles;
     const count = usageCount(asset.id);
@@ -467,6 +493,8 @@ export const AssetLibraryDrawer: React.FC<AssetLibraryDrawerProps> = ({
     return (
       <div
         key={asset.id}
+        role="button"
+        tabIndex={0}
         draggable
         onDragStart={(e) => {
           const ids = isChecked && resolvedSelectedAssetIds.length > 0 ? resolvedSelectedAssetIds : [asset.id];
@@ -474,6 +502,12 @@ export const AssetLibraryDrawer: React.FC<AssetLibraryDrawerProps> = ({
         }}
         onMouseEnter={() => onHoverAsset?.(asset.id)}
         onMouseLeave={() => onHoverAsset?.(null)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            onOpenAsset(asset.id);
+          }
+        }}
         onClick={(e) => {
           if (e.metaKey || e.ctrlKey || e.shiftKey) {
             e.preventDefault();
@@ -482,239 +516,288 @@ export const AssetLibraryDrawer: React.FC<AssetLibraryDrawerProps> = ({
           }
           onOpenAsset(asset.id);
         }}
-        className={`group flex items-center gap-2 p-2 rounded-xl border cursor-pointer transition ${
+        className={`group flex flex-col rounded-xl p-1.5 cursor-pointer transition ${
           isChecked
-            ? 'border-purple-500/60 bg-purple-500/10'
-            : 'border-white/10 bg-black/35 hover:border-purple-500/40'
+            ? 'bg-card ring-1 ring-text-primary shadow-sm'
+            : 'bg-card/40 hover:bg-card hover:shadow-sm'
         }`}
       >
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            toggleSelectAsset(asset.id);
-          }}
-          title="Select for bulk bind or move"
-          className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 transition ${
-            isChecked
-              ? 'bg-purple-600 border-purple-500 text-white'
-              : 'border-white/15 bg-black/30 text-transparent opacity-0 group-hover:opacity-100'
-          }`}
-        >
-          <Check className="w-2.5 h-2.5" />
-        </button>
-        {defVar.media?.mediaUrl ? (
-          <img
-            src={mediaUrl(project.id, defVar.media.mediaUrl)}
-            alt={asset.name}
-            className="w-9 h-9 rounded-lg object-cover border border-white/10 shrink-0"
-          />
-        ) : (
-          <div className="w-9 h-9 rounded-lg bg-white/5 border border-white/10 flex items-center justify-center shrink-0">
-            <Icon className="w-4 h-4 text-zinc-500" />
-          </div>
-        )}
-        <div className="min-w-0 flex-1">
-          <div className="text-xs font-medium text-zinc-100 truncate">{asset.name}</div>
-          <div className="text-[10px] text-zinc-400 capitalize flex items-center gap-1.5 truncate">
-            <span>{asset.category}</span>
-            <span>·</span>
-            <span>{asset.variants.length} var{asset.variants.length === 1 ? '' : 's'}</span>
+        <div className="relative aspect-[4/3] rounded-lg border border-subtle bg-card/80 overflow-hidden mb-1.5 flex items-center justify-center">
+          {defVar.media?.mediaUrl ? (
+            <img
+              src={mediaUrl(project.id, defVar.media.mediaUrl)}
+              alt={asset.name}
+              className="w-full h-full object-cover transition duration-200 group-hover:scale-[1.03]"
+            />
+          ) : (
+            <Icon className="w-5 h-5 text-text-muted/40" />
+          )}
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              toggleSelectAsset(asset.id);
+            }}
+            title="Select for bulk bind or move"
+            className={`absolute top-1 left-1 w-4 h-4 rounded flex items-center justify-center transition shadow-sm ${
+              isChecked
+                ? 'bg-text-primary text-surface border border-text-primary'
+                : 'bg-zinc-950/80 border border-white/25 text-transparent opacity-0 group-hover:opacity-100 hover:bg-zinc-900'
+            }`}
+          >
+            <Check className="w-2.5 h-2.5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              void handleDuplicateAsset(asset);
+            }}
+            title="Duplicate asset"
+            className="absolute top-1.5 right-1.5 p-1 rounded-md bg-zinc-950/80 border border-white/20 text-white hover:bg-zinc-900 opacity-0 group-hover:opacity-100 transition shadow-sm"
+          >
+            <Copy className="w-3 h-3" />
+          </button>
+        </div>
+
+        <div className="min-w-0 space-y-0.5 px-0.5">
+          <div className="flex items-center justify-between gap-1">
+            <div className="text-[11px] font-medium text-text-primary truncate">{asset.name}</div>
             {count > 0 && (
-              <>
-                <span>·</span>
-                <span className="text-purple-300">{count} used</span>
-              </>
+              <span
+                title={`Used in ${count} ${count === 1 ? 'node' : 'nodes'}`}
+                className="inline-flex items-center gap-0.5 text-[10px] text-text-muted shrink-0"
+              >
+                <Link2 className="w-2.5 h-2.5" />
+                {count}
+              </span>
             )}
           </div>
-          {showFolderSubtitle && folderLabel && (
-            <div className="text-[9px] text-zinc-500 truncate">{folderLabel}</div>
-          )}
+          <div className="text-[10px] text-text-muted capitalize flex items-center justify-between gap-1">
+            <span className="truncate">
+              {asset.category}
+              {asset.variants.length > 1 ? ` · ${asset.variants.length} looks` : ''}
+              {showFolderSubtitle && folderLabel ? ` in ${folderLabel}` : ''}
+            </span>
+            {asset.category === 'character' && asset.voiceProfile?.settings.voiceId && (
+              asset.voiceProfile.sampleAudioUrl ? (
+                <button
+                  type="button"
+                  onClick={(e) => handlePlaySample(e, asset)}
+                  title={playingAssetId === asset.id ? 'Stop sample' : 'Play voice sample'}
+                  className="inline-flex items-center gap-1 rounded border border-subtle bg-surface px-1.5 py-0.5 text-[10px] normal-case text-text-primary hover:border-text-primary shrink-0 transition"
+                >
+                  {playingAssetId === asset.id ? (
+                    <Square className="w-2.5 h-2.5 shrink-0" />
+                  ) : (
+                    <Play className="w-2.5 h-2.5 shrink-0" />
+                  )}
+                  <AudioLines className="w-2.5 h-2.5 shrink-0 text-text-muted" />
+                  <span className="truncate max-w-[64px]">{asset.voiceProfile.settings.voiceId}</span>
+                </button>
+              ) : (
+                <span className="inline-flex items-center gap-0.5 normal-case text-text-muted shrink-0">
+                  <AudioLines className="w-2.5 h-2.5 shrink-0" />
+                  <span className="truncate max-w-[64px]">{asset.voiceProfile.settings.voiceId}</span>
+                </span>
+              )
+            )}
+          </div>
         </div>
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            void handleDuplicateAsset(asset);
-          }}
-          title="Duplicate asset"
-          className="p-1 rounded-md text-zinc-500 hover:text-zinc-100 hover:bg-white/10 opacity-0 group-hover:opacity-100 transition shrink-0"
-        >
-          <Copy className="w-3.5 h-3.5" />
-        </button>
       </div>
     );
   };
 
   const hasSelection = selectedIds.size > 0 || selectedFolders.size > 0;
+  const activeCategoryLabel = CATEGORY_OPTIONS.find((c) => c.id === tab)?.label ?? 'All Types';
 
   return (
-    <aside className="w-80 max-h-[calc(100vh-6rem)] h-[560px] flex flex-col rounded-2xl border border-white/10 bg-[#0d0e14]/95 backdrop-blur-xl shadow-2xl text-zinc-100 select-none overflow-hidden">
-      <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-white/10">
-        <div className="flex items-center gap-2">
-          <Sparkles className="w-4 h-4 text-purple-400" />
-          <span className="text-xs font-semibold tracking-wide uppercase text-zinc-200">Asset Library</span>
-          <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/5 text-zinc-400">{assets.length}</span>
+    <aside className="flex-1 flex flex-col min-h-0 overflow-hidden select-none">
+      {/* Shared Header (Assets Icon + Title + Search + Close) */}
+      <div className="shrink-0 flex items-center justify-between gap-3 px-4 py-2.5 border-b border-subtle bg-card/40">
+        <div className="flex items-center gap-2 shrink-0">
+          <Layers className="w-4 h-4 text-text-muted" />
+          <span className="text-sm font-semibold text-text-primary">Assets</span>
+          <span className="rounded-full bg-card px-1.5 py-0.5 text-[10px] text-text-muted">
+            {assets.length}
+          </span>
         </div>
+
+        <div className="relative flex-1 max-w-xs">
+          <Search className="w-3.5 h-3.5 text-text-muted absolute left-2.5 top-1/2 -translate-y-1/2" />
+          <input
+            value={query}
+            onChange={(e) => onQueryChange(e.target.value)}
+            placeholder="Search assets..."
+            className="w-full rounded-lg bg-card/60 border border-subtle pl-8 pr-2.5 py-1 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-text-primary"
+          />
+        </div>
+
         {onClose && (
-          <button onClick={onClose} className="p-1 rounded hover:bg-white/10 text-zinc-400 hover:text-white">
-            <X className="w-3.5 h-3.5" />
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close panel"
+            className="p-1.5 rounded-lg hover:bg-card text-text-muted hover:text-text-primary shrink-0"
+          >
+            <X className="w-4 h-4" />
           </button>
         )}
       </div>
 
-      <div className="p-2.5 space-y-2 border-b border-white/10">
-        <div className="flex items-center gap-1">
-          <div className="relative flex-1 min-w-0">
-            <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search cast, props, sets..."
-              className="w-full rounded-lg bg-black/40 border border-white/10 pl-8 pr-2 py-1.5 text-xs focus:outline-none focus:border-purple-500"
-            />
-          </div>
-
-          <div className="inline-flex items-center rounded-lg bg-black/40 border border-white/10 overflow-hidden shrink-0">
+      {/* Body with Breadcrumbs (1-A Clean Path Trail) + Type & Sort Controls */}
+      <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3">
+        <div className="flex items-center justify-between gap-2 pb-1">
+          <div className="flex items-center gap-1 text-xs text-text-muted overflow-x-auto min-w-0">
             <button
               type="button"
-              onClick={() => setSortAsc((prev) => !prev)}
-              title={`Sort by ${SORT_LABELS[sortBy]} (${sortAsc ? 'Ascending' : 'Descending'}) — click to reverse`}
-              className="inline-flex items-center gap-1 px-2 py-1.5 hover:bg-white/10 text-[10px] text-zinc-200 transition"
+              onClick={() => onPathChange('')}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDropTargetPath('__root__');
+              }}
+              onDragLeave={() => setDropTargetPath(null)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDropTargetPath(null);
+                const ids = extractDraggedAssetIds(e);
+                if (ids.length > 0) void moveAssetsToFolder(ids, '');
+              }}
+              title="Library root"
+              className={`p-1 rounded transition shrink-0 ${
+                dropTargetPath === '__root__'
+                  ? 'bg-text-primary text-surface'
+                  : currentPath === ''
+                    ? 'text-text-primary'
+                    : 'text-text-muted hover:text-text-primary hover:bg-card'
+              }`}
             >
-              {sortAsc ? (
-                <ArrowUp className="w-3 h-3 text-purple-300" />
-              ) : (
-                <ArrowDown className="w-3 h-3 text-purple-300" />
-              )}
-              <span>{SORT_LABELS[sortBy]}</span>
+              <Home className="w-3.5 h-3.5" />
             </button>
-            <div className="w-px self-stretch bg-white/10" />
-            <DropdownMenu>
+            {pathSegments.map((seg, idx) => {
+              const segPath = pathSegments.slice(0, idx + 1).join('/');
+              const isLast = idx === pathSegments.length - 1;
+              return (
+                <React.Fragment key={segPath}>
+                  <span className="text-text-muted/50 shrink-0">/</span>
+                  <button
+                    type="button"
+                    onClick={() => onPathChange(segPath)}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setDropTargetPath(segPath);
+                    }}
+                    onDragLeave={() => setDropTargetPath(null)}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setDropTargetPath(null);
+                      const ids = extractDraggedAssetIds(e);
+                      if (ids.length > 0) void moveAssetsToFolder(ids, segPath);
+                    }}
+                    className={`px-1 py-0.5 rounded truncate max-w-[140px] transition ${
+                      dropTargetPath === segPath
+                        ? 'bg-text-primary text-surface'
+                        : isLast
+                          ? 'text-text-primary font-medium'
+                          : 'hover:text-text-primary hover:bg-card/60'
+                    }`}
+                  >
+                    {seg}
+                  </button>
+                </React.Fragment>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center gap-1 shrink-0">
+            <DropdownMenu
+              open={openMenu === 'category'}
+              onOpenChange={(o) => setOpenMenu(o ? 'category' : null)}
+            >
               <DropdownMenuTrigger asChild>
                 <button
                   type="button"
-                  title="Choose sort criteria"
-                  className="px-1.5 py-1.5 hover:bg-white/10 text-zinc-400 hover:text-zinc-200 transition flex items-center justify-center"
+                  className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-text-muted hover:text-text-primary hover:bg-card transition shrink-0"
                 >
+                  <span>{activeCategoryLabel}</span>
                   <ChevronDown className="w-3 h-3" />
                 </button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="min-w-[130px]">
-                {SORT_ORDER.map((mode) => (
-                  <DropdownMenuItem
-                    key={mode}
-                    onClick={() => handleSelectSortMode(mode)}
-                    className="flex items-center justify-between text-xs"
-                  >
-                    <span>{SORT_LABELS[mode]}</span>
-                    {sortBy === mode && <Check className="w-3 h-3 text-purple-400" />}
-                  </DropdownMenuItem>
-                ))}
+              <DropdownMenuContent align="end" className="min-w-[130px] z-[120]">
+                <DropdownMenuRadioGroup
+                  value={tab}
+                  onValueChange={(v) => {
+                    onTabChange(v as 'all' | AssetCategory);
+                    setOpenMenu(null);
+                  }}
+                >
+                  {CATEGORY_OPTIONS.map((opt) => (
+                    <DropdownMenuRadioItem key={opt.id} value={opt.id} className="text-xs py-1.5">
+                      {opt.label}
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
               </DropdownMenuContent>
             </DropdownMenu>
+
+            <div className="inline-flex items-center rounded-lg overflow-hidden shrink-0">
+              <button
+                type="button"
+                onClick={() => onSortAscChange(!sortAsc)}
+                title={`Sort by ${SORT_LABELS[sortBy]} (${sortAsc ? 'Ascending' : 'Descending'})`}
+                className="inline-flex items-center gap-1 px-2 py-1 hover:bg-card rounded-l-lg text-xs text-text-muted hover:text-text-primary transition"
+              >
+                {sortAsc ? (
+                  <ArrowUp className="w-3 h-3" />
+                ) : (
+                  <ArrowDown className="w-3 h-3" />
+                )}
+                <span>{SORT_LABELS[sortBy]}</span>
+              </button>
+              <DropdownMenu
+                open={openMenu === 'sort'}
+                onOpenChange={(o) => setOpenMenu(o ? 'sort' : null)}
+              >
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    title="Choose sort criteria"
+                    className="px-1 py-1 hover:bg-card rounded-r-lg text-text-muted hover:text-text-primary transition flex items-center justify-center"
+                  >
+                    <ChevronDown className="w-3 h-3" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="min-w-[130px] z-[120]">
+                  <DropdownMenuRadioGroup
+                    value={sortBy}
+                    onValueChange={(val) => {
+                      onSortByChange(val as AssetSortMode);
+                      setOpenMenu(null);
+                    }}
+                  >
+                    {SORT_ORDER.map((mode) => (
+                      <DropdownMenuRadioItem key={mode} value={mode} className="text-xs py-1.5">
+                        {SORT_LABELS[mode]}
+                      </DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
           </div>
         </div>
 
-        <div className="flex flex-wrap gap-1">
-          {CATEGORY_TABS.map((t) => (
-            <button
-              key={t.id}
-              onClick={() => setTab(t.id)}
-              className={`px-2 py-0.5 rounded text-[10px] font-medium transition ${
-                tab === t.id
-                  ? 'bg-purple-500/25 text-purple-200 border border-purple-500/40'
-                  : 'bg-white/5 text-zinc-400 hover:text-zinc-200'
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
-
-        <div className="flex items-center gap-1 text-[11px] text-zinc-400 pt-0.5 overflow-x-auto">
-          <button
-            type="button"
-            disabled={currentPath === ''}
-            onClick={() => {
-              const parent = pathSegments.slice(0, -1).join('/');
-              setCurrentPath(parent);
-            }}
-            className="p-0.5 rounded hover:bg-white/10 disabled:opacity-30 disabled:pointer-events-none text-zinc-300 shrink-0"
-            title="Up one folder"
-          >
-            <ArrowLeft className="w-3 h-3" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setCurrentPath('')}
-            onDragOver={(e) => {
-              e.preventDefault();
-              setDropTargetPath('__root__');
-            }}
-            onDragLeave={() => setDropTargetPath(null)}
-            onDrop={(e) => {
-              e.preventDefault();
-              setDropTargetPath(null);
-              const ids = extractDraggedAssetIds(e);
-              if (ids.length > 0) void moveAssetsToFolder(ids, '');
-            }}
-            className={`px-1 rounded hover:text-white shrink-0 ${
-              dropTargetPath === '__root__'
-                ? 'bg-purple-500/40 text-white'
-                : currentPath === ''
-                  ? 'text-zinc-100 font-medium'
-                  : ''
-            }`}
-          >
-            Root
-          </button>
-          {pathSegments.map((seg, idx) => {
-            const segPath = pathSegments.slice(0, idx + 1).join('/');
-            const isLast = idx === pathSegments.length - 1;
-            return (
-              <React.Fragment key={segPath}>
-                <ChevronRight className="w-3 h-3 text-zinc-600 shrink-0" />
-                <button
-                  type="button"
-                  onClick={() => setCurrentPath(segPath)}
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    setDropTargetPath(segPath);
-                  }}
-                  onDragLeave={() => setDropTargetPath(null)}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    setDropTargetPath(null);
-                    const ids = extractDraggedAssetIds(e);
-                    if (ids.length > 0) void moveAssetsToFolder(ids, segPath);
-                  }}
-                  className={`px-1 rounded truncate max-w-[90px] ${
-                    dropTargetPath === segPath
-                      ? 'bg-purple-500/40 text-white'
-                      : isLast
-                        ? 'text-zinc-100 font-medium'
-                        : 'hover:text-white'
-                  }`}
-                >
-                  {seg}
-                </button>
-              </React.Fragment>
-            );
-          })}
-        </div>
-      </div>
-
-      <div className="flex-1 overflow-y-auto p-2.5 space-y-1.5">
         {creatingFolder && (
           <form
             onSubmit={(e) => {
               e.preventDefault();
               void handleCreateFolder();
             }}
-            className="flex items-center gap-1.5 p-2 rounded-xl border border-purple-500/50 bg-purple-500/10"
+            className="flex items-center gap-2 p-2.5 rounded-xl bg-card ring-1 ring-text-primary"
           >
-            <Folder className="w-4 h-4 text-amber-400 shrink-0" />
+            <Folder className="w-4 h-4 text-text-muted shrink-0" />
             <input
               autoFocus
               value={newFolderName}
@@ -726,11 +809,11 @@ export const AssetLibraryDrawer: React.FC<AssetLibraryDrawerProps> = ({
                 }
               }}
               placeholder="Folder name..."
-              className="flex-1 min-w-0 bg-transparent text-xs text-zinc-100 focus:outline-none placeholder:text-zinc-500"
+              className="flex-1 min-w-0 bg-transparent text-xs text-text-primary focus:outline-none placeholder:text-text-muted"
             />
             <button
               type="submit"
-              className="px-2 py-0.5 rounded bg-purple-600 hover:bg-purple-500 text-[10px] font-medium text-white shrink-0"
+              className="px-2.5 py-1 rounded-md bg-text-primary text-surface hover:opacity-90 text-[11px] font-medium shrink-0"
             >
               Add
             </button>
@@ -739,152 +822,170 @@ export const AssetLibraryDrawer: React.FC<AssetLibraryDrawerProps> = ({
 
         {isSearching ? (
           searchResults.length === 0 ? (
-            <p className="text-xs text-zinc-500 text-center py-6">No matching assets.</p>
+            <div className="rounded-xl bg-card/40 p-8 text-center text-xs text-text-muted">
+              No matching assets.
+            </div>
           ) : (
-            searchResults.map((entry) =>
-              entry.kind === 'asset' ? renderAssetRow(entry.asset, true) : null,
-            )
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {searchResults.map((entry) =>
+                entry.kind === 'asset' ? renderAssetCard(entry.asset, true) : null,
+              )}
+            </div>
           )
         ) : directoryEntries.length === 0 ? (
-          <p className="text-xs text-zinc-500 text-center py-6">
+          <div className="rounded-xl bg-card/40 p-8 text-center text-xs text-text-muted">
             {currentPath
               ? 'This folder is empty. Add an asset or subfolder below.'
-              : 'No assets yet. Click + New Asset or Folder below.'}
-          </p>
+              : 'No assets yet. Click New Asset or Folder below.'}
+          </div>
         ) : (
-          directoryEntries.map((entry) => {
-            if (entry.kind === 'asset') {
-              return renderAssetRow(entry.asset, false);
-            }
-            const isFolderChecked = selectedFolders.has(entry.fullPath);
-            const folderAssetIds = getFolderAssetIds(entry.fullPath);
-            return (
-              <div
-                key={`folder:${entry.fullPath}`}
-                draggable={folderAssetIds.length > 0 || (isFolderChecked && resolvedSelectedAssetIds.length > 0)}
-                onDragStart={(e) => {
-                  const ids =
-                    isFolderChecked && resolvedSelectedAssetIds.length > 0
-                      ? resolvedSelectedAssetIds
-                      : folderAssetIds;
-                  setDragPayload(e, ids);
-                }}
-                onClick={(e) => {
-                  if (e.metaKey || e.ctrlKey || e.shiftKey) {
-                    e.preventDefault();
-                    toggleSelectFolder(entry.fullPath);
-                    return;
-                  }
-                  setCurrentPath(entry.fullPath);
-                }}
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setDropTargetPath(entry.fullPath);
-                }}
-                onDragLeave={() => setDropTargetPath(null)}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  setDropTargetPath(null);
-                  const ids = extractDraggedAssetIds(e);
-                  const idsToMove = ids.filter((id) => !folderAssetIds.includes(id));
-                  if (idsToMove.length > 0) void moveAssetsToFolder(idsToMove, entry.fullPath);
-                }}
-                className={`group flex items-center gap-2 p-2 rounded-xl border cursor-pointer transition ${
-                  dropTargetPath === entry.fullPath
-                    ? 'border-purple-400 bg-purple-500/20'
-                    : isFolderChecked
-                      ? 'border-purple-500/60 bg-purple-500/10'
-                      : 'border-white/10 bg-white/[0.03] hover:border-amber-400/40 hover:bg-white/[0.06]'
-                }`}
-                title="Click to open · Drag onto a Story/Scene/Shot card to bind children"
-              >
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    toggleSelectFolder(entry.fullPath);
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {directoryEntries.map((entry) => {
+              if (entry.kind === 'asset') {
+                return renderAssetCard(entry.asset, false);
+              }
+              const isFolderChecked = selectedFolders.has(entry.fullPath);
+              const folderAssetIds = getFolderAssetIds(entry.fullPath);
+              return (
+                <div
+                  key={`folder:${entry.fullPath}`}
+                  role="button"
+                  tabIndex={0}
+                  draggable={folderAssetIds.length > 0 || (isFolderChecked && resolvedSelectedAssetIds.length > 0)}
+                  onDragStart={(e) => {
+                    const ids =
+                      isFolderChecked && resolvedSelectedAssetIds.length > 0
+                        ? resolvedSelectedAssetIds
+                        : folderAssetIds;
+                    setDragPayload(e, ids);
                   }}
-                  title="Select folder for bulk bind"
-                  className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 transition ${
-                    isFolderChecked
-                      ? 'bg-purple-600 border-purple-500 text-white'
-                      : 'border-white/15 bg-black/30 text-transparent opacity-0 group-hover:opacity-100'
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onPathChange(entry.fullPath);
+                    }
+                  }}
+                  onClick={(e) => {
+                    if (e.metaKey || e.ctrlKey || e.shiftKey) {
+                      e.preventDefault();
+                      toggleSelectFolder(entry.fullPath);
+                      return;
+                    }
+                    onPathChange(entry.fullPath);
+                  }}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setDropTargetPath(entry.fullPath);
+                  }}
+                  onDragLeave={() => setDropTargetPath(null)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setDropTargetPath(null);
+                    const ids = extractDraggedAssetIds(e);
+                    const idsToMove = ids.filter((id) => !folderAssetIds.includes(id));
+                    if (idsToMove.length > 0) void moveAssetsToFolder(idsToMove, entry.fullPath);
+                  }}
+                  className={`group flex flex-col justify-between rounded-xl p-1.5 cursor-pointer transition ${
+                    dropTargetPath === entry.fullPath || isFolderChecked
+                      ? 'bg-card ring-1 ring-text-primary shadow-sm'
+                      : 'bg-card/40 hover:bg-card hover:shadow-sm'
                   }`}
+                  title="Click to open · Drag onto a Story/Scene/Shot card to bind children"
                 >
-                  <Check className="w-2.5 h-2.5" />
-                </button>
-                <div className="w-9 h-9 rounded-lg bg-amber-500/10 border border-amber-500/20 flex items-center justify-center shrink-0">
-                  <Folder className="w-4 h-4 text-amber-400" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="text-xs font-medium text-zinc-100 truncate">{entry.name}</div>
-                  <div className="text-[10px] text-zinc-400">
-                    {entry.count} {entry.count === 1 ? 'item' : 'items'}
+                  <div className="relative aspect-[4/3] rounded-lg border border-subtle bg-card/80 mb-1.5 flex items-center justify-center">
+                    <Folder className="w-6 h-6 text-text-muted group-hover:text-text-primary transition" />
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleSelectFolder(entry.fullPath);
+                      }}
+                      title="Select folder for bulk bind"
+                      className={`absolute top-1.5 left-1.5 w-4 h-4 rounded flex items-center justify-center transition ${
+                        isFolderChecked
+                          ? 'bg-text-primary text-surface'
+                          : 'bg-surface/85 text-transparent opacity-0 group-hover:opacity-100 hover:bg-surface'
+                      }`}
+                    >
+                      <Check className="w-2.5 h-2.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void handleDuplicateFolder(entry.fullPath, entry.count);
+                      }}
+                      title="Duplicate folder"
+                      className="absolute top-1.5 right-1.5 p-1 rounded-md bg-surface/85 text-text-muted hover:text-text-primary opacity-0 group-hover:opacity-100 transition"
+                    >
+                      <Copy className="w-3 h-3" />
+                    </button>
+                  </div>
+                  <div className="min-w-0 px-0.5">
+                    <div className="text-xs font-medium text-text-primary truncate">{entry.name}</div>
+                    <div className="text-[10px] text-text-muted">
+                      {entry.count} {entry.count === 1 ? 'item' : 'items'}
+                    </div>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    void handleDuplicateFolder(entry.fullPath, entry.count);
-                  }}
-                  title="Duplicate folder"
-                  className="p-1 rounded-md text-zinc-500 hover:text-zinc-100 hover:bg-white/10 opacity-0 group-hover:opacity-100 transition shrink-0"
-                >
-                  <Copy className="w-3.5 h-3.5" />
-                </button>
-                <ChevronRight className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
-              </div>
-            );
-          })
+              );
+            })}
+          </div>
         )}
       </div>
 
-      {hasSelection && (
-        <div className="px-2.5 py-2 border-t border-white/10 bg-purple-950/25 flex items-center justify-between gap-2">
-          <span className="text-[11px] text-purple-200 font-medium">
-            {resolvedSelectedAssetIds.length} asset{resolvedSelectedAssetIds.length === 1 ? '' : 's'}
-          </span>
-          <div className="flex items-center gap-1.5">
-            {selectedNode && resolvedSelectedAssetIds.length > 0 && (
+      {/* Shared Footer */}
+      <div className="shrink-0 px-4 py-2.5 border-t border-subtle bg-card/40 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          {hasSelection ? (
+            <>
+              <span className="text-xs text-text-primary font-medium">
+                {resolvedSelectedAssetIds.length} selected
+              </span>
+              {selectedNode && resolvedSelectedAssetIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => void handleBulkBind()}
+                  disabled={bindingBulk}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-subtle bg-card hover:border-text-primary disabled:opacity-50 text-xs font-medium text-text-primary"
+                >
+                  <Link2 className="w-3 h-3" />
+                  Bind to {selectedNode.title}
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => void handleBulkBind()}
-                disabled={bindingBulk}
-                className="flex items-center gap-1 px-2 py-1 rounded bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-[10px] font-medium text-white"
+                onClick={clearSelection}
+                className="px-2 py-1 rounded-lg border border-subtle bg-surface hover:border-text-muted text-xs text-text-muted hover:text-text-primary"
               >
-                <Link2 className="w-3 h-3" />
-                Bind to {selectedNode.title}
+                Clear
               </button>
-            )}
-            <button
-              type="button"
-              onClick={clearSelection}
-              className="px-1.5 py-1 rounded bg-white/5 hover:bg-white/10 text-[10px] text-zinc-300"
-            >
-              Clear
-            </button>
-          </div>
+            </>
+          ) : (
+            <span className="text-[11px] text-text-muted truncate">
+              Drag assets onto Story, Scene, or Shot nodes to bind
+            </span>
+          )}
         </div>
-      )}
 
-      <div className="p-2.5 border-t border-white/10 flex gap-1.5">
-        <button
-          onClick={() => void handleCreateAsset()}
-          disabled={creating}
-          className="flex-1 flex items-center justify-center gap-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 disabled:opacity-50 py-1.5 text-xs font-medium"
-        >
-          <Plus className="w-3.5 h-3.5" /> New Asset
-        </button>
-        <button
-          type="button"
-          onClick={() => setCreatingFolder((v) => !v)}
-          title="New Folder"
-          className="flex items-center justify-center gap-1 px-2.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-zinc-200"
-        >
-          <FolderPlus className="w-3.5 h-3.5" />
-          Folder
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setCreatingFolder((v) => !v)}
+            title="New Folder"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-card hover:border-text-muted border border-subtle text-xs font-medium text-text-primary"
+          >
+            <FolderPlus className="w-3.5 h-3.5" />
+            Folder
+          </button>
+          <button
+            onClick={() => void handleCreateAsset()}
+            disabled={creating}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-text-primary text-surface hover:opacity-90 disabled:opacity-50 px-3.5 py-1.5 text-xs font-semibold"
+          >
+            <Plus className="w-3.5 h-3.5" /> New Asset
+          </button>
+        </div>
       </div>
     </aside>
   );

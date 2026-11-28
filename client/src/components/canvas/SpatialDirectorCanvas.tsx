@@ -93,8 +93,7 @@ import { IdeaFloatingHud } from "./hud/IdeaFloatingHud.js";
 import { VoiceFloatingHud } from "./hud/VoiceFloatingHud.js";
 import { SoundFloatingHud } from "./hud/SoundFloatingHud.js";
 import { StoryFloatingHud } from "./hud/StoryFloatingHud";
-import { AssetLibraryDrawer } from "../assets/AssetLibraryDrawer.js";
-import { AssetStudioModal } from "../assets/AssetStudioModal.js";
+import { AssetPanel } from "../assets/AssetPanel.js";
 import { ScriptFloatingHud } from "./hud/ScriptFloatingHud.js";
 import { ShotFloatingHud } from "./hud/ShotFloatingHud.js";
 import { PrevisFloatingHud } from "./hud/PrevisFloatingHud.js";
@@ -2465,31 +2464,21 @@ function SpatialDirectorCanvasInner({
 
         {(assetDrawerOpen || Boolean(activeAssetId && project.assets?.[activeAssetId])) && (
           <div className="pointer-events-auto absolute top-11 left-11 z-40">
-            {activeAssetId && project.assets?.[activeAssetId] ? (
-              <AssetStudioModal
-                key={activeAssetId}
-                project={project}
-                asset={project.assets[activeAssetId]}
-                onUpdateProject={onUpdateProject}
-                onBack={() => {
-                  setActiveAssetId(null);
-                  setAssetDrawerOpen(true);
-                }}
-                onClose={() => {
-                  setActiveAssetId(null);
-                  setAssetDrawerOpen(false);
-                }}
-              />
-            ) : (
-              <AssetLibraryDrawer
-                project={project}
-                selectedNodeId={selectedNodeId}
-                onUpdateProject={onUpdateProject}
-                onOpenAsset={(assetId) => setActiveAssetId(assetId)}
-                onHoverAsset={setHoveredAssetId}
-                onClose={() => setAssetDrawerOpen(false)}
-              />
-            )}
+            <AssetPanel
+              project={project}
+              activeAssetId={activeAssetId}
+              selectedNodeId={selectedNodeId}
+              onUpdateProject={onUpdateProject}
+              onSelectAsset={(assetId) => {
+                setActiveAssetId(assetId);
+                if (assetId === null) setAssetDrawerOpen(true);
+              }}
+              onHoverAsset={setHoveredAssetId}
+              onClose={() => {
+                setActiveAssetId(null);
+                setAssetDrawerOpen(false);
+              }}
+            />
           </div>
         )}
       </div>
