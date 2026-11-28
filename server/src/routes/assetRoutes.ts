@@ -8,6 +8,7 @@ import {
   assetCategorySchema,
   assetVariantGenerationSchema,
   assetVoiceProfileSchema,
+  assetVoiceVariantSchema,
   projectAssetSchema,
   syncDownstreamAssetStaleness,
   type AssetVariant,
@@ -80,6 +81,8 @@ const patchAssetBodySchema = z
     modelName: z.string().trim().max(200).optional(),
     defaultVariantId: z.string().min(1).optional(),
     voiceProfile: assetVoiceProfileSchema.nullable().optional(),
+    voiceVariants: z.array(assetVoiceVariantSchema).optional(),
+    defaultVoiceVariantId: z.string().min(1).nullable().optional(),
     variantPatch: z
       .object({
         id: z.string().min(1),
@@ -254,8 +257,28 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
     const baseAsset = { ...asset };
     if (nextFolder === undefined) delete baseAsset.folder;
     else baseAsset.folder = nextFolder;
+    if (body.voiceVariants !== undefined) {
+      baseAsset.voiceVariants = body.voiceVariants;
+    }
+    if (body.defaultVoiceVariantId === null) {
+      delete baseAsset.defaultVoiceVariantId;
+    } else if (body.defaultVoiceVariantId !== undefined) {
+      baseAsset.defaultVoiceVariantId = body.defaultVoiceVariantId;
+    }
     if (body.voiceProfile === null) delete baseAsset.voiceProfile;
     else if (body.voiceProfile !== undefined) baseAsset.voiceProfile = body.voiceProfile;
+    else if (baseAsset.voiceVariants && baseAsset.voiceVariants.length > 0) {
+      const defVoice =
+        baseAsset.voiceVariants.find((v) => v.id === baseAsset.defaultVoiceVariantId) ??
+        baseAsset.voiceVariants[0];
+      baseAsset.defaultVoiceVariantId = defVoice.id;
+      baseAsset.voiceProfile = {
+        settings: defVoice.settings,
+        sampleText: defVoice.sampleText,
+        sampleAudioUrl: defVoice.sampleAudioUrl,
+        updatedAt: defVoice.updatedAt,
+      };
+    }
 
     project.assets![assetId] = projectAssetSchema.parse({
       ...baseAsset,
@@ -839,6 +862,8 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
     const body = z
       .object({
         revision: z.number().int().nonnegative().optional(),
+        voiceVariantId: z.string().min(1).optional(),
+        label: z.string().trim().min(1).max(120).optional(),
         sampleText: z.string().trim().min(1).max(1000).optional(),
         settings: assetVoiceProfileSchema.shape.settings.optional(),
       })
@@ -854,12 +879,18 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
       return reply.code(503).send({ success: false, error: 'Voice service is not configured.' });
     }
 
-    const settings = body.settings ?? asset.voiceProfile?.settings;
+    const existingVariants = asset.voiceVariants ?? [];
+    const targetVariant = body.voiceVariantId
+      ? existingVariants.find((v) => v.id === body.voiceVariantId)
+      : existingVariants.find((v) => v.id === asset.defaultVoiceVariantId) ?? existingVariants[0];
+
+    const settings = body.settings ?? targetVariant?.settings ?? asset.voiceProfile?.settings;
     if (!settings) {
       return reply.code(400).send({ success: false, error: 'Configure a voice profile before auditioning.' });
     }
     const sampleText =
       body.sampleText ??
+      targetVariant?.sampleText ??
       asset.voiceProfile?.sampleText ??
       `Hello, I am ${asset.name}.`;
 
@@ -870,15 +901,44 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
       targetRelPath: `assets/voice/samples/${assetId}_${nanoid(6)}.wav`,
     });
 
-    const previousSample = asset.voiceProfile?.sampleAudioUrl;
-    asset.voiceProfile = {
-      settings,
-      sampleText,
-      sampleAudioUrl: result.audioUrl,
-      updatedAt: result.createdAt,
-    };
+    const previousSample = targetVariant?.sampleAudioUrl ?? asset.voiceProfile?.sampleAudioUrl;
+
+    if (body.voiceVariantId || existingVariants.length > 0) {
+      const variantId = body.voiceVariantId ?? targetVariant?.id ?? `voice_${nanoid(6)}`;
+      const nextVariants = [...existingVariants];
+      const idx = nextVariants.findIndex((v) => v.id === variantId);
+      const updatedVariant = {
+        id: variantId,
+        label: body.label ?? targetVariant?.label ?? 'Default Voice',
+        settings,
+        sampleText,
+        sampleAudioUrl: result.audioUrl,
+        createdAt: targetVariant?.createdAt ?? result.createdAt,
+        updatedAt: result.createdAt,
+      };
+      if (idx >= 0) nextVariants[idx] = updatedVariant;
+      else nextVariants.push(updatedVariant);
+      asset.voiceVariants = nextVariants;
+      if (!asset.defaultVoiceVariantId) asset.defaultVoiceVariantId = variantId;
+    }
+
+    const isDefaultOrSingle =
+      !asset.defaultVoiceVariantId ||
+      !body.voiceVariantId ||
+      asset.defaultVoiceVariantId === body.voiceVariantId;
+    if (isDefaultOrSingle) {
+      asset.voiceProfile = {
+        settings,
+        sampleText,
+        sampleAudioUrl: result.audioUrl,
+        updatedAt: result.createdAt,
+      };
+    }
     asset.updatedAt = result.createdAt;
-    if (previousSample && previousSample !== result.audioUrl) {
+    const stillReferenced = (asset.voiceVariants ?? []).some(
+      (v) => v.sampleAudioUrl === previousSample,
+    );
+    if (previousSample && previousSample !== result.audioUrl && !stillReferenced) {
       await trashIfUnshared(project, projectRoot, previousSample);
     }
 

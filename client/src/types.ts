@@ -20,6 +20,7 @@ import type {
   AssetVariant,
   AssetVariantGeneration,
   AssetVoiceProfile,
+  AssetVoiceVariant,
   InputAssetSnapshot,
   ProjectAsset,
 } from '../../server/src/domain/assets';
@@ -44,6 +45,7 @@ export type {
   AssetVariant,
   AssetVariantGeneration,
   AssetVoiceProfile,
+  AssetVoiceVariant,
   InputAssetSnapshot,
   ProjectAsset,
   AudioSpec,

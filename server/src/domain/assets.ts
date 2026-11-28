@@ -75,6 +75,19 @@ export const assetVoiceProfileSchema = z
   .strict();
 export type AssetVoiceProfile = z.infer<typeof assetVoiceProfileSchema>;
 
+export const assetVoiceVariantSchema = z
+  .object({
+    id: z.string().min(1),
+    label: z.string().trim().min(1).max(120),
+    settings: voiceSettingsSchema,
+    sampleText: z.string().max(1000).optional(),
+    sampleAudioUrl: z.string().min(1).optional(),
+    createdAt: z.string().min(1),
+    updatedAt: z.string().min(1),
+  })
+  .strict();
+export type AssetVoiceVariant = z.infer<typeof assetVoiceVariantSchema>;
+
 export const projectAssetSchema = z.object({
   id: z.string().min(1),
   schemaVersion: z.literal(1).default(1),
@@ -92,6 +105,8 @@ export const projectAssetSchema = z.object({
   defaultVariantId: z.string().min(1),
   variants: z.array(assetVariantSchema).min(1),
   voiceProfile: assetVoiceProfileSchema.optional(),
+  voiceVariants: z.array(assetVoiceVariantSchema).optional(),
+  defaultVoiceVariantId: z.string().min(1).optional(),
   createdAt: z.string().min(1),
   updatedAt: z.string().min(1),
 });
