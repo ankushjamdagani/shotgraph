@@ -57,6 +57,7 @@ import { PrevisNodePlayground } from "./PrevisNodePlayground";
 import { FootageNodePlayground } from "./FootageNodePlayground";
 import { VfxNodePlayground } from "./VfxNodePlayground";
 import { VideoNodePlayground } from "./VideoNodePlayground";
+import { AssetPanelPrototypes } from "../../assets/AssetPanelPrototypes";
 import { Suspense, lazy } from "react";
 
 const NodeDesignTools = import.meta.env.DEV
@@ -119,7 +120,7 @@ export function NodePrototypesPage(props: NodePrototypesPageProps) {
 
 function NodePrototypesPageContent({ onClose }: NodePrototypesPageProps) {
   const [activeTab, setActiveTab] = useState<
-    "gallery" | "dag" | "comparison" | "playground" | "story-playground" | "script-playground" | "scene-playground" | "storyboard-playground" | "shot-playground" | "previs-playground" | "footage-playground" | "vfx-playground" | "video-playground"
+    "gallery" | "dag" | "comparison" | "playground" | "story-playground" | "script-playground" | "scene-playground" | "storyboard-playground" | "shot-playground" | "previs-playground" | "footage-playground" | "vfx-playground" | "video-playground" | "assets-lab"
   >("video-playground");
   const [stageFilter, setStageFilter] = useState<string>("all");
   const [themeMode, setThemeMode] = useState<"graphite" | "acrylic" | "amber" | "blue">("graphite");
@@ -179,6 +180,19 @@ function NodePrototypesPageContent({ onClose }: NodePrototypesPageProps) {
 
         {/* View Mode Switcher */}
         <div className="flex items-center gap-1 rounded-xl border border-white/10 bg-white/[0.03] p-1">
+          <button
+            type="button"
+            onClick={() => setActiveTab("assets-lab")}
+            className={cn(
+              "flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-semibold transition cursor-pointer",
+              activeTab === "assets-lab"
+                ? "bg-white text-black shadow-xs font-bold"
+                : "text-zinc-200 hover:text-white",
+            )}
+          >
+            <PanelsTopLeft className="size-3.5" />
+            <span>Assets UI Lab</span>
+          </button>
           <button
             type="button"
             onClick={() => setActiveTab("video-playground")}
@@ -377,6 +391,9 @@ function NodePrototypesPageContent({ onClose }: NodePrototypesPageProps) {
         {activeTab === "video-playground" && (
           <VideoNodePlayground onBack={() => setActiveTab("gallery")} />
         )}
+
+        {/* TAB: ASSETS UI LAB */}
+        {activeTab === "assets-lab" && <AssetPanelPrototypes />}
 
         {/* TAB 000: VFX NODE PLAYGROUND (STAGE 9) */}
         {activeTab === "vfx-playground" && (
