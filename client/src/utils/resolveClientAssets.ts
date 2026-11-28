@@ -71,25 +71,62 @@ export function resolveClientNodeAssets(
         viaNodeId: node.id,
       });
     }
+  } else if (node.stage === 'storyboard') {
+    const scene = findAncestor(project, node, 'scene');
+    if (scene) {
+      const sceneResolved = resolveClientNodeAssets(project, scene.id);
+      for (const entry of sceneResolved.active) {
+        all.set(entry.asset.id, { ...entry, source: 'inherited' });
+      }
+    }
+    for (const binding of directBindings(project, node)) {
+      const asset = assetsMap[binding.assetId];
+      if (!asset) continue;
+      all.set(asset.id, {
+        asset,
+        variant: resolveClientAssetVariant(asset, binding.variantId),
+        source: 'direct',
+        viaNodeId: node.id,
+      });
+    }
+  } else if (node.stage === 'shot') {
+    const scene =
+      findAncestor(project, node, 'scene') ??
+      (node.sceneId ? Object.values(project.nodes).find((n) => n.stage === 'scene' && n.sceneId === node.sceneId) : undefined);
+    const sb = findAncestor(project, node, 'storyboard');
+    if (scene) {
+      for (const entry of resolveClientNodeAssets(project, scene.id).active) {
+        all.set(entry.asset.id, { ...entry, source: 'inherited' });
+      }
+    }
+    if (sb) {
+      for (const entry of resolveClientNodeAssets(project, sb.id).active) {
+        all.set(entry.asset.id, { ...entry, source: 'inherited' });
+      }
+    }
+    for (const binding of directBindings(project, node)) {
+      const asset = assetsMap[binding.assetId];
+      if (!asset) continue;
+      all.set(asset.id, {
+        asset,
+        variant: resolveClientAssetVariant(asset, binding.variantId),
+        source: 'direct',
+        viaNodeId: node.id,
+      });
+    }
   } else {
     const layers: Array<{ node: VersionNode; source: 'direct' | 'inherited' }> = [];
-    if (node.stage === 'story' || node.stage === 'scene') {
+    if (node.stage === 'story') {
       layers.push({ node, source: 'direct' });
     } else if (node.stage === 'script') {
       const story = findAncestor(project, node, 'story');
       if (story) layers.push({ node: story, source: 'inherited' });
       layers.push({ node, source: 'direct' });
-    } else if (node.stage === 'storyboard') {
-      const scene = findAncestor(project, node, 'scene');
-      if (scene) layers.push({ node: scene, source: 'inherited' });
-      layers.push({ node, source: 'direct' });
-    } else if (node.stage === 'shot') {
-      const scene =
-        findAncestor(project, node, 'scene') ??
-        (node.sceneId ? Object.values(project.nodes).find((n) => n.stage === 'scene' && n.sceneId === node.sceneId) : undefined);
-      const sb = findAncestor(project, node, 'storyboard');
-      if (scene) layers.push({ node: scene, source: 'inherited' });
-      if (sb) layers.push({ node: sb, source: 'inherited' });
+    } else if (node.stage === 'scene') {
+      const story = findAncestor(project, node, 'story');
+      const script = findAncestor(project, node, 'script');
+      if (story) layers.push({ node: story, source: 'inherited' });
+      if (script) layers.push({ node: script, source: 'inherited' });
       layers.push({ node, source: 'direct' });
     } else {
       layers.push({ node, source: 'direct' });

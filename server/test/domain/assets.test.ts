@@ -130,10 +130,19 @@ function createBaseProject(): AssetProjectLike {
 }
 
 describe('Project Asset Library resolver & staleness', () => {
-  it('resolves Story bindings into Script without cascading to Scene/Shot', () => {
+  it('cascades Story bindings into Script and Scene', () => {
     const project = createBaseProject();
     expect(resolveNodeAssets(project, 'story_1').map((e) => e.asset.id)).toEqual(['asset_anya']);
     expect(resolveNodeAssets(project, 'script_1').map((e) => e.asset.id)).toEqual(['asset_anya']);
+    expect(resolveNodeAssets(project, 'scene_1').map((e) => e.asset.id)).toEqual(['asset_anya', 'asset_marcus']);
+
+    // Story-only asset without direct scene binding still inherits into Scene
+    project.nodes.scene_1.assetBindings = [{ assetId: 'asset_marcus' }];
+    const inheritedInScene = resolveNodeAssets(project, 'scene_1');
+    expect(inheritedInScene.map((e) => `${e.asset.id}:${e.source}`)).toEqual([
+      'asset_anya:inherited',
+      'asset_marcus:direct',
+    ]);
   });
 
   it('cascades Scene bindings to Storyboard/Shot/Take, and applies Shot variant override', () => {

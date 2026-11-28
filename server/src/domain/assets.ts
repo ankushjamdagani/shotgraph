@@ -168,11 +168,11 @@ function findOwnershipAncestor(
 
 /**
  * Resolves the effective assets and active variant for any production node:
- * - story: direct bindings on Story (non-cascading).
- * - script: parent Story bindings + Script direct bindings (non-cascading).
- * - scene: direct bindings on Scene (cascades to Storyboard, Shot, Take, Motion Take, Previs).
- * - storyboard: Scene + Storyboard direct bindings, minus excludedAssetIds.
- * - shot: Scene + Storyboard + Shot direct bindings, minus excludedAssetIds.
+ * - story: direct bindings on Story.
+ * - script: parent Story bindings + Script direct bindings.
+ * - scene: Story + Script + Scene direct bindings (cascades to Storyboard, Shot, Take, Motion Take, Previs).
+ * - storyboard: resolved Scene (Story -> Script -> Scene) + Storyboard direct bindings, minus excludedAssetIds.
+ * - shot: resolved Scene + resolved Storyboard + Shot direct bindings, minus excludedAssetIds.
  * - footage / motion_take / previs / vfx: inherits parent Shot (if any) + direct bindings/exclusions.
  */
 export function resolveNodeAssets(project: AssetProjectLike, nodeId: string): ResolvedAssetEntry[] {
@@ -182,16 +182,40 @@ export function resolveNodeAssets(project: AssetProjectLike, nodeId: string): Re
 
   const layers: Array<{ node: AssetNodeLike; source: 'direct' | 'inherited' }> = [];
 
-  if (node.stage === 'story' || node.stage === 'scene') {
+  if (node.stage === 'story') {
     layers.push({ node, source: 'direct' });
   } else if (node.stage === 'script') {
     const storyNode = findOwnershipAncestor(project, node, 'story');
     if (storyNode) layers.push({ node: storyNode, source: 'inherited' });
     layers.push({ node, source: 'direct' });
+  } else if (node.stage === 'scene') {
+    const storyNode = findOwnershipAncestor(project, node, 'story');
+    const scriptNode = findOwnershipAncestor(project, node, 'script');
+    if (storyNode) layers.push({ node: storyNode, source: 'inherited' });
+    if (scriptNode) layers.push({ node: scriptNode, source: 'inherited' });
+    layers.push({ node, source: 'direct' });
   } else if (node.stage === 'storyboard') {
     const sceneNode = findOwnershipAncestor(project, node, 'scene');
-    if (sceneNode) layers.push({ node: sceneNode, source: 'inherited' });
-    layers.push({ node, source: 'direct' });
+    const excluded = new Set(node.excludedAssetIds ?? []);
+    const resolved = new Map<string, ResolvedAssetEntry>();
+    if (sceneNode) {
+      for (const entry of resolveNodeAssets(project, sceneNode.id)) {
+        if (excluded.has(entry.asset.id)) continue;
+        resolved.set(entry.asset.id, { ...entry, source: 'inherited' });
+      }
+    }
+    for (const binding of directBindingsForNode(project, node)) {
+      if (excluded.has(binding.assetId)) continue;
+      const asset = assetsMap[binding.assetId];
+      if (!asset) continue;
+      resolved.set(asset.id, {
+        asset,
+        variant: resolveAssetVariant(asset, binding.variantId),
+        source: 'direct',
+        viaNodeId: node.id,
+      });
+    }
+    return Array.from(resolved.values());
   } else if (node.stage === 'shot') {
     const sceneNode =
       findOwnershipAncestor(project, node, 'scene') ??
@@ -199,9 +223,32 @@ export function resolveNodeAssets(project: AssetProjectLike, nodeId: string): Re
         ? Object.values(project.nodes).find((n) => n.stage === 'scene' && n.sceneId === node.sceneId)
         : undefined);
     const storyboardNode = findOwnershipAncestor(project, node, 'storyboard');
-    if (sceneNode) layers.push({ node: sceneNode, source: 'inherited' });
-    if (storyboardNode) layers.push({ node: storyboardNode, source: 'inherited' });
-    layers.push({ node, source: 'direct' });
+    const excluded = new Set(node.excludedAssetIds ?? []);
+    const resolved = new Map<string, ResolvedAssetEntry>();
+    if (sceneNode) {
+      for (const entry of resolveNodeAssets(project, sceneNode.id)) {
+        if (excluded.has(entry.asset.id)) continue;
+        resolved.set(entry.asset.id, { ...entry, source: 'inherited' });
+      }
+    }
+    if (storyboardNode) {
+      for (const entry of resolveNodeAssets(project, storyboardNode.id)) {
+        if (excluded.has(entry.asset.id)) continue;
+        resolved.set(entry.asset.id, { ...entry, source: 'inherited' });
+      }
+    }
+    for (const binding of directBindingsForNode(project, node)) {
+      if (excluded.has(binding.assetId)) continue;
+      const asset = assetsMap[binding.assetId];
+      if (!asset) continue;
+      resolved.set(asset.id, {
+        asset,
+        variant: resolveAssetVariant(asset, binding.variantId),
+        source: 'direct',
+        viaNodeId: node.id,
+      });
+    }
+    return Array.from(resolved.values());
   } else if (['footage', 'motion_take', 'previs', 'vfx'].includes(node.stage)) {
     const shotNode =
       (node.shotId ? project.nodes[node.shotId] : undefined) ??
