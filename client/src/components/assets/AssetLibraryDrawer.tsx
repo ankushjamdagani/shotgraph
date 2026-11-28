@@ -147,6 +147,7 @@ export const AssetLibraryDrawer: React.FC<AssetLibraryDrawerProps> = ({
   const [movingBulk, setMovingBulk] = useState(false);
   const [openMoveMenuKey, setOpenMoveMenuKey] = useState<string | null>(null);
   const [moveBrowsePath, setMoveBrowsePath] = useState('');
+  const [moveMenuWidth, setMoveMenuWidth] = useState<number | undefined>(undefined);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [selectedFolders, setSelectedFolders] = useState<Set<string>>(new Set());
   const [playingAssetId, setPlayingAssetId] = useState<string | null>(null);
@@ -460,7 +461,15 @@ export const AssetLibraryDrawer: React.FC<AssetLibraryDrawerProps> = ({
     }
   };
 
-  const renderMoveDropdownContent = (targetAssetIds: string[], align: 'start' | 'end' = 'end') => {
+  const renderMoveDropdownContent = (
+    targetAssetIds: string[],
+    options?: {
+      align?: 'start' | 'end';
+      side?: 'top' | 'bottom';
+      sideOffset?: number;
+      width?: number;
+    },
+  ) => {
     const browsePrefix = moveBrowsePath ? `${moveBrowsePath}/` : '';
     const childFolders = Array.from(
       new Set(
@@ -475,8 +484,11 @@ export const AssetLibraryDrawer: React.FC<AssetLibraryDrawerProps> = ({
 
     return (
       <DropdownMenuContent
-        align={align}
-        className="w-64 p-2 z-[140] space-y-2"
+        align={options?.align ?? 'end'}
+        side={options?.side}
+        sideOffset={options?.sideOffset ?? 4}
+        style={options?.width ? { width: `${options.width}px` } : undefined}
+        className={`${options?.width ? '' : 'w-64'} p-2 z-[140] space-y-2`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center gap-1.5 border-b border-subtle pb-1.5">
@@ -652,6 +664,7 @@ export const AssetLibraryDrawer: React.FC<AssetLibraryDrawerProps> = ({
           }
           onOpenAsset(asset.id);
         }}
+        data-asset-card="true"
         className={`group flex flex-col rounded-xl p-1.5 cursor-pointer transition ${
           isChecked
             ? 'bg-card ring-1 ring-text-primary shadow-sm'
@@ -700,14 +713,21 @@ export const AssetLibraryDrawer: React.FC<AssetLibraryDrawerProps> = ({
               <DropdownMenuTrigger asChild>
                 <button
                   type="button"
-                  onClick={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    const w = e.currentTarget
+                      .closest('[data-asset-card]')
+                      ?.getBoundingClientRect().width;
+                    setMoveMenuWidth(w ? Math.round(w) : undefined);
+                  }}
                   title="Move to folder"
                   className="p-1 rounded-md bg-zinc-950/80 border border-white/20 text-white hover:bg-zinc-900 shadow-sm"
                 >
                   <FolderInput className="w-3 h-3" />
                 </button>
               </DropdownMenuTrigger>
-              {openMoveMenuKey === asset.id && renderMoveDropdownContent([asset.id], 'end')}
+              {openMoveMenuKey === asset.id &&
+                renderMoveDropdownContent([asset.id], { align: 'end', width: moveMenuWidth })}
             </DropdownMenu>
             <button
               type="button"
@@ -1148,7 +1168,11 @@ export const AssetLibraryDrawer: React.FC<AssetLibraryDrawerProps> = ({
                     </button>
                   </DropdownMenuTrigger>
                   {openMoveMenuKey === 'bulk' &&
-                    renderMoveDropdownContent(resolvedSelectedAssetIds, 'start')}
+                    renderMoveDropdownContent(resolvedSelectedAssetIds, {
+                      align: 'start',
+                      side: 'top',
+                      sideOffset: 14,
+                    })}
                 </DropdownMenu>
               )}
               <button
