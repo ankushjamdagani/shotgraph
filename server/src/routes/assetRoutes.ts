@@ -1,0 +1,830 @@
+import type { FastifyInstance } from 'fastify';
+import { nanoid } from 'nanoid';
+import { z } from 'zod';
+import {
+  ASSET_BINDABLE_STAGES,
+  assetAngleSchema,
+  assetBindingSchema,
+  assetCategorySchema,
+  assetVariantGenerationSchema,
+  projectAssetSchema,
+  syncDownstreamAssetStaleness,
+  type AssetVariant,
+  type ProjectAsset,
+} from '../domain/assets.js';
+import { runModelJson } from '../runners/modelRunner.js';
+import { containedPath, moveToTrash } from '../services/fileSafety.js';
+import { ImagePipelineError, persistAssetImage } from '../services/imageMediaPipeline.js';
+import type { ImageProviderRegistry } from '../services/imageProviders.js';
+import { ProjectService, type FilmProject } from '../services/projectService.js';
+import { SkillRegistry } from '../skills/index.js';
+
+export interface AssetRoutesDeps {
+  imageRegistry: ImageProviderRegistry;
+  resolveProjectRoot: (
+    projectId?: string,
+  ) => Promise<{ projectRoot: string; project?: FilmProject | null }>;
+}
+
+interface AssetJobRecord {
+  id: string;
+  projectId: string;
+  assetId: string;
+  requestId: string;
+  status: 'queued' | 'running' | 'complete' | 'failed';
+  error?: string;
+  createdVariantIds: string[];
+  updatedVariantId?: string;
+  createdAt: string;
+}
+
+const activeAssetJobs = new Map<string, AssetJobRecord>();
+const requestIdToJobId = new Map<string, string>();
+
+const createAssetBodySchema = z
+  .object({
+    revision: z.number().int().nonnegative().optional(),
+    name: z.string().trim().min(1).max(200).default('New Asset'),
+    category: assetCategorySchema.default('character'),
+    folder: z.string().trim().max(120).optional(),
+    angle: assetAngleSchema.default('portrait'),
+    coreDescription: z.string().max(4000).default(''),
+    negativeGuards: z.string().max(2000).optional(),
+    tags: z.array(z.string().max(60)).optional(),
+    storyId: z.string().min(1).nullable().optional(),
+    modelEngine: z
+      .enum(['antigravity-cli', 'codex-cli', 'claude-cli', 'ollama', 'external'])
+      .default('antigravity-cli'),
+    modelName: z.string().trim().max(200).optional(),
+    generation: assetVariantGenerationSchema.partial().optional(),
+    bindToNodeId: z.string().min(1).optional(),
+  })
+  .strict();
+
+const patchAssetBodySchema = z
+  .object({
+    revision: z.number().int().nonnegative(),
+    name: z.string().trim().min(1).max(200).optional(),
+    category: assetCategorySchema.optional(),
+    folder: z.string().trim().max(120).nullable().optional(),
+    coreDescription: z.string().max(4000).optional(),
+    negativeGuards: z.string().max(2000).optional(),
+    tags: z.array(z.string().max(60)).optional(),
+    storyId: z.string().min(1).nullable().optional(),
+    modelEngine: z
+      .enum(['antigravity-cli', 'codex-cli', 'claude-cli', 'ollama', 'external'])
+      .optional(),
+    modelName: z.string().trim().max(200).optional(),
+    defaultVariantId: z.string().min(1).optional(),
+    variantPatch: z
+      .object({
+        id: z.string().min(1),
+        label: z.string().trim().min(1).max(200).optional(),
+        angle: assetAngleSchema.optional(),
+        promptDelta: z.string().max(2000).optional(),
+        generation: assetVariantGenerationSchema.partial().optional(),
+      })
+      .optional(),
+  })
+  .strict();
+
+const createVariantBodySchema = z
+  .object({
+    revision: z.number().int().nonnegative().optional(),
+    label: z.string().trim().min(1).max(200).optional(),
+    angle: assetAngleSchema.optional(),
+    promptDelta: z.string().max(2000).optional(),
+    sourceVariantId: z.string().min(1).optional(),
+    sceneNodeId: z.string().min(1).optional(),
+    bindToScene: z.boolean().optional(),
+  })
+  .strict();
+
+const startGenerationBodySchema = z
+  .object({
+    revision: z.number().int().nonnegative(),
+    requestId: z.string().trim().min(1).max(200),
+    variantId: z.string().min(1).optional(),
+    providerId: z.string().min(1).default('gemini'),
+    modelId: z.string().min(1).optional(),
+    aspectRatio: z.string().min(1).optional(),
+    mode: z.enum(['generate', 'refine']).default('generate'),
+    outputTarget: z.enum(['variant', 'replace']).default('variant'),
+    count: z.number().int().min(1).max(4).default(1),
+    seed: z.number().int().optional(),
+    additionalPrompt: z.string().max(2000).optional(),
+    refinementInstruction: z.string().max(2000).optional(),
+    referenceVariantId: z.string().min(1).nullable().optional(),
+    variantDeltas: z
+      .array(
+        z.object({
+          label: z.string().optional(),
+          angle: assetAngleSchema.optional(),
+          promptDelta: z.string(),
+        }),
+      )
+      .optional(),
+  })
+  .strict();
+
+const updateBindingsBodySchema = z
+  .object({
+    revision: z.number().int().nonnegative(),
+    assetBindings: z.array(assetBindingSchema).optional(),
+    excludedAssetIds: z.array(z.string().min(1)).optional(),
+  })
+  .strict();
+
+async function trashIfUnshared(project: FilmProject, projectRoot: string, relPath?: string): Promise<void> {
+  if (!relPath) return;
+  const usedInAssets = Object.values(project.assets ?? {}).some((asset) =>
+    asset.variants.some((v) => v.media?.mediaUrl === relPath),
+  );
+  const usedInNodes = Object.values(project.nodes).some((node) =>
+    [node.artifacts?.mediaUrl, node.artifacts?.audioUrl, node.artifacts?.alphaOverlayUrl].includes(relPath),
+  );
+  if (usedInAssets || usedInNodes) return;
+  await moveToTrash(containedPath(projectRoot, relPath)).catch(() => {});
+}
+
+export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDeps): void {
+  server.get('/api/assets/providers', async () => {
+    const providers = await deps.imageRegistry.listDescriptors();
+    return { success: true, providers };
+  });
+
+  server.post('/api/projects/:id/assets', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const body = createAssetBodySchema.parse(req.body ?? {});
+    const { project } = await deps.resolveProjectRoot(id);
+    if (!project) return reply.code(404).send({ success: false, error: 'Project not found' });
+    if (body.revision !== undefined && body.revision !== (project.revision ?? 0)) {
+      return reply.code(409).send({ success: false, error: 'Project revision conflict.' });
+    }
+
+    const assetId = `asset_${nanoid(6)}`;
+    const defaultVarId = `var_${nanoid(6)}`;
+    const now = new Date().toISOString();
+
+    const asset: ProjectAsset = projectAssetSchema.parse({
+      id: assetId,
+      schemaVersion: 1,
+      name: body.name,
+      category: body.category,
+      ...(body.folder ? { folder: body.folder } : {}),
+      coreDescription: body.coreDescription,
+      ...(body.negativeGuards ? { negativeGuards: body.negativeGuards } : {}),
+      ...(body.tags ? { tags: body.tags } : {}),
+      ...(body.storyId !== undefined ? { storyId: body.storyId } : {}),
+      modelEngine: body.modelEngine,
+      ...(body.modelName ? { modelName: body.modelName } : {}),
+      defaultVariantId: defaultVarId,
+      variants: [
+        {
+          id: defaultVarId,
+          label: 'Default',
+          angle: body.angle,
+          generation: { providerId: 'gemini', ...body.generation },
+          createdAt: now,
+        },
+      ],
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    project.assets = project.assets ?? {};
+    project.assets[assetId] = asset;
+
+    if (body.bindToNodeId && project.nodes[body.bindToNodeId]) {
+      const target = project.nodes[body.bindToNodeId];
+      if (!ASSET_BINDABLE_STAGES.has(target.stage)) {
+        return reply.code(400).send({ success: false, error: `Cannot bind assets to stage "${target.stage}".` });
+      }
+      const existing = target.assetBindings ?? [];
+      if (!existing.some((b) => b.assetId === assetId)) {
+        target.assetBindings = [...existing, { assetId, variantId: defaultVarId }];
+      }
+      syncDownstreamAssetStaleness(project);
+    }
+
+    await ProjectService.saveProject(project);
+    return { success: true, asset, project };
+  });
+
+  server.patch('/api/projects/:id/assets/:assetId', async (req, reply) => {
+    const { id, assetId } = req.params as { id: string; assetId: string };
+    const body = patchAssetBodySchema.parse(req.body ?? {});
+    const { project } = await deps.resolveProjectRoot(id);
+    const asset = project?.assets?.[assetId];
+    if (!project || !asset) return reply.code(404).send({ success: false, error: 'Asset not found' });
+    if (body.revision !== (project.revision ?? 0)) {
+      return reply.code(409).send({ success: false, error: 'Project revision conflict.' });
+    }
+
+    const nextVariants = [...asset.variants];
+    if (body.variantPatch) {
+      const idx = nextVariants.findIndex((v) => v.id === body.variantPatch!.id);
+      if (idx < 0) return reply.code(404).send({ success: false, error: 'Variant not found' });
+      const prev = nextVariants[idx];
+      nextVariants[idx] = {
+        ...prev,
+        ...(body.variantPatch.label !== undefined ? { label: body.variantPatch.label } : {}),
+        ...(body.variantPatch.angle !== undefined ? { angle: body.variantPatch.angle } : {}),
+        ...(body.variantPatch.promptDelta !== undefined ? { promptDelta: body.variantPatch.promptDelta } : {}),
+        ...(body.variantPatch.generation
+          ? { generation: { ...prev.generation, ...body.variantPatch.generation } }
+          : {}),
+      };
+    }
+
+    if (body.defaultVariantId && !nextVariants.some((v) => v.id === body.defaultVariantId)) {
+      return reply.code(400).send({ success: false, error: 'Default variant does not exist on this asset.' });
+    }
+
+    const nextFolder =
+      body.folder === null || body.folder === ''
+        ? undefined
+        : body.folder !== undefined
+          ? body.folder
+          : asset.folder;
+    const baseAsset = { ...asset };
+    if (nextFolder === undefined) delete baseAsset.folder;
+    else baseAsset.folder = nextFolder;
+
+    project.assets![assetId] = projectAssetSchema.parse({
+      ...baseAsset,
+      ...(body.name !== undefined ? { name: body.name } : {}),
+      ...(body.category !== undefined ? { category: body.category } : {}),
+      ...(body.coreDescription !== undefined ? { coreDescription: body.coreDescription } : {}),
+      ...(body.negativeGuards !== undefined ? { negativeGuards: body.negativeGuards } : {}),
+      ...(body.tags !== undefined ? { tags: body.tags } : {}),
+      ...(body.storyId !== undefined ? { storyId: body.storyId } : {}),
+      ...(body.modelEngine !== undefined ? { modelEngine: body.modelEngine } : {}),
+      ...(body.modelName !== undefined ? { modelName: body.modelName } : {}),
+      ...(body.defaultVariantId !== undefined ? { defaultVariantId: body.defaultVariantId } : {}),
+      variants: nextVariants,
+      updatedAt: new Date().toISOString(),
+    });
+
+    syncDownstreamAssetStaleness(project);
+    for (const node of Object.values(project.nodes)) {
+      if (node.stage === 'story' && Array.isArray(node.artifacts?.characters)) {
+        node.artifacts.characters = node.artifacts.characters.map((c: any) =>
+          c.assetId === assetId
+            ? {
+                ...c,
+                ...(body.name !== undefined ? { name: project.assets![assetId].name } : {}),
+              }
+            : c,
+        );
+      }
+    }
+    await ProjectService.saveProject(project);
+    return { success: true, asset: project.assets![assetId], project };
+  });
+
+  server.delete('/api/projects/:id/assets/:assetId', async (req, reply) => {
+    const { id, assetId } = req.params as { id: string; assetId: string };
+    const { project, projectRoot } = await deps.resolveProjectRoot(id);
+    const asset = project?.assets?.[assetId];
+    if (!project || !asset) return reply.code(404).send({ success: false, error: 'Asset not found' });
+
+    const mediaToCheck = asset.variants.map((v) => v.media?.mediaUrl).filter((u): u is string => Boolean(u));
+    delete project.assets![assetId];
+
+    for (const node of Object.values(project.nodes)) {
+      if (node.assetBindings?.length) {
+        node.assetBindings = node.assetBindings.filter((b) => b.assetId !== assetId);
+      }
+      if (node.excludedAssetIds?.length) {
+        node.excludedAssetIds = node.excludedAssetIds.filter((aid) => aid !== assetId);
+      }
+      if (node.stage === 'story' && Array.isArray(node.artifacts?.characters)) {
+        node.artifacts.characters = node.artifacts.characters.map((c: any) =>
+          c.assetId === assetId ? { name: c.name, role: c.role } : c,
+        );
+      }
+    }
+
+    for (const url of new Set(mediaToCheck)) {
+      await trashIfUnshared(project, projectRoot, url);
+    }
+
+    syncDownstreamAssetStaleness(project);
+    await ProjectService.saveProject(project);
+    return { success: true, project };
+  });
+
+  server.post('/api/projects/:id/assets/:assetId/duplicate', async (req, reply) => {
+    const { id, assetId } = req.params as { id: string; assetId: string };
+    const body = z
+      .object({
+        revision: z.number().int().nonnegative().optional(),
+        name: z.string().trim().min(1).max(200).optional(),
+        folder: z.string().trim().max(120).nullable().optional(),
+      })
+      .strict()
+      .parse(req.body ?? {});
+
+    const { project } = await deps.resolveProjectRoot(id);
+    const source = project?.assets?.[assetId];
+    if (!project || !source) return reply.code(404).send({ success: false, error: 'Asset not found' });
+    if (body.revision !== undefined && body.revision !== (project.revision ?? 0)) {
+      return reply.code(409).send({ success: false, error: 'Project revision conflict.' });
+    }
+
+    const now = new Date().toISOString();
+    const newAssetId = `asset_${nanoid(6)}`;
+    const variantIdMap = new Map<string, string>();
+    const clonedVariants: AssetVariant[] = source.variants.map((v) => {
+      const nextVarId = `var_${nanoid(6)}`;
+      variantIdMap.set(v.id, nextVarId);
+      return {
+        ...structuredClone(v),
+        id: nextVarId,
+        createdAt: now,
+      };
+    });
+    const nextDefaultVariantId =
+      variantIdMap.get(source.defaultVariantId) ?? clonedVariants[0].id;
+    const nextFolder =
+      body.folder === null ? undefined : body.folder !== undefined ? body.folder : source.folder;
+
+    const cloned = projectAssetSchema.parse({
+      ...structuredClone(source),
+      id: newAssetId,
+      name: body.name ?? `${source.name} (Copy)`,
+      ...(nextFolder ? { folder: nextFolder } : {}),
+      defaultVariantId: nextDefaultVariantId,
+      variants: clonedVariants,
+      createdAt: now,
+      updatedAt: now,
+    });
+    if (!nextFolder) delete cloned.folder;
+
+    project.assets = project.assets ?? {};
+    project.assets[newAssetId] = cloned;
+    await ProjectService.saveProject(project);
+    return { success: true, asset: cloned, project };
+  });
+
+  server.post('/api/projects/:id/asset-folders/duplicate', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const body = z
+      .object({
+        revision: z.number().int().nonnegative().optional(),
+        folderPath: z.string().trim().min(1).max(120),
+      })
+      .strict()
+      .parse(req.body ?? {});
+
+    const { project } = await deps.resolveProjectRoot(id);
+    if (!project) return reply.code(404).send({ success: false, error: 'Project not found' });
+    if (body.revision !== undefined && body.revision !== (project.revision ?? 0)) {
+      return reply.code(409).send({ success: false, error: 'Project revision conflict.' });
+    }
+
+    const normSource = body.folderPath
+      .split('/')
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .join('/');
+    if (!normSource) {
+      return reply.code(400).send({ success: false, error: 'Invalid folder path.' });
+    }
+
+    const existingFolders = new Set(
+      Object.values(project.assets ?? {})
+        .map((a) =>
+          (a.folder ?? '')
+            .split('/')
+            .map((s) => s.trim())
+            .filter(Boolean)
+            .join('/'),
+        )
+        .filter(Boolean),
+    );
+    let targetRoot = `${normSource} (Copy)`;
+    let counter = 2;
+    while (existingFolders.has(targetRoot)) {
+      targetRoot = `${normSource} (Copy ${counter})`;
+      counter += 1;
+    }
+
+    const now = new Date().toISOString();
+    const prefix = `${normSource}/`;
+    const matching = Object.values(project.assets ?? {}).filter((a) => {
+      const norm = (a.folder ?? '')
+        .split('/')
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .join('/');
+      return norm === normSource || norm.startsWith(prefix);
+    });
+
+    project.assets = project.assets ?? {};
+    for (const source of matching) {
+      const norm = (source.folder ?? '')
+        .split('/')
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .join('/');
+      const suffix = norm === normSource ? '' : norm.slice(normSource.length);
+      const newAssetId = `asset_${nanoid(6)}`;
+      const variantIdMap = new Map<string, string>();
+      const clonedVariants: AssetVariant[] = source.variants.map((v) => {
+        const nextVarId = `var_${nanoid(6)}`;
+        variantIdMap.set(v.id, nextVarId);
+        return {
+          ...structuredClone(v),
+          id: nextVarId,
+          createdAt: now,
+        };
+      });
+      const cloned = projectAssetSchema.parse({
+        ...structuredClone(source),
+        id: newAssetId,
+        folder: `${targetRoot}${suffix}`,
+        defaultVariantId: variantIdMap.get(source.defaultVariantId) ?? clonedVariants[0].id,
+        variants: clonedVariants,
+        createdAt: now,
+        updatedAt: now,
+      });
+      project.assets[newAssetId] = cloned;
+    }
+
+    await ProjectService.saveProject(project);
+    return { success: true, targetFolder: targetRoot, createdCount: matching.length, project };
+  });
+
+  server.post('/api/projects/:id/assets/:assetId/variants', async (req, reply) => {
+    const { id, assetId } = req.params as { id: string; assetId: string };
+    const body = createVariantBodySchema.parse(req.body ?? {});
+    const { project } = await deps.resolveProjectRoot(id);
+    const asset = project?.assets?.[assetId];
+    if (!project || !asset) return reply.code(404).send({ success: false, error: 'Asset not found' });
+    if (body.revision !== undefined && body.revision !== (project.revision ?? 0)) {
+      return reply.code(409).send({ success: false, error: 'Project revision conflict.' });
+    }
+
+    const baseVariant =
+      asset.variants.find((v) => v.id === (body.sourceVariantId || asset.defaultVariantId)) ?? asset.variants[0];
+    const sceneNode = body.sceneNodeId ? project.nodes[body.sceneNodeId] : undefined;
+    const sceneDir = sceneNode?.direction;
+    const sceneDelta = sceneDir
+      ? [sceneDir.mood ? `mood: ${sceneDir.mood}` : '', sceneDir.look ? `look: ${sceneDir.look}` : '']
+          .filter(Boolean)
+          .join(', ')
+      : '';
+
+    const variantId = `var_${nanoid(6)}`;
+    const newVariant: AssetVariant = {
+      id: variantId,
+      label: body.label || (sceneNode ? `${sceneNode.title} Look` : `Variant ${asset.variants.length + 1}`),
+      angle: body.angle ?? baseVariant.angle,
+      promptDelta: body.promptDelta ?? (sceneDelta || baseVariant.promptDelta),
+      generation: {
+        ...baseVariant.generation,
+        referenceVariantId: baseVariant.media ? baseVariant.id : baseVariant.generation.referenceVariantId ?? null,
+      },
+      createdAt: new Date().toISOString(),
+    };
+
+    asset.variants.push(newVariant);
+    asset.updatedAt = new Date().toISOString();
+
+    if (sceneNode && body.bindToScene !== false) {
+      const existing = sceneNode.assetBindings ?? [];
+      const idx = existing.findIndex((b) => b.assetId === assetId);
+      if (idx >= 0) existing[idx] = { assetId, variantId };
+      else existing.push({ assetId, variantId });
+      sceneNode.assetBindings = existing;
+      syncDownstreamAssetStaleness(project);
+    }
+
+    await ProjectService.saveProject(project);
+    return { success: true, variant: newVariant, asset, project };
+  });
+
+  server.delete('/api/projects/:id/assets/:assetId/variants/:variantId', async (req, reply) => {
+    const { id, assetId, variantId } = req.params as { id: string; assetId: string; variantId: string };
+    const { project, projectRoot } = await deps.resolveProjectRoot(id);
+    const asset = project?.assets?.[assetId];
+    if (!project || !asset) return reply.code(404).send({ success: false, error: 'Asset not found' });
+    if (asset.variants.length <= 1) {
+      return reply.code(400).send({ success: false, error: 'An asset must keep at least one variant.' });
+    }
+    const target = asset.variants.find((v) => v.id === variantId);
+    if (!target) return reply.code(404).send({ success: false, error: 'Variant not found' });
+
+    asset.variants = asset.variants.filter((v) => v.id !== variantId);
+    if (asset.defaultVariantId === variantId) {
+      asset.defaultVariantId = asset.variants[0].id;
+    }
+    for (const node of Object.values(project.nodes)) {
+      for (const binding of node.assetBindings ?? []) {
+        if (binding.assetId === assetId && binding.variantId === variantId) {
+          binding.variantId = asset.defaultVariantId;
+        }
+      }
+    }
+    asset.updatedAt = new Date().toISOString();
+
+    await trashIfUnshared(project, projectRoot, target.media?.mediaUrl);
+    syncDownstreamAssetStaleness(project);
+    await ProjectService.saveProject(project);
+    return { success: true, asset, project };
+  });
+
+  server.post('/api/projects/:id/assets/:assetId/draft-identity', async (req, reply) => {
+    const { id, assetId } = req.params as { id: string; assetId: string };
+    const body = z.object({ brief: z.string().min(1).max(2000) }).strict().parse(req.body ?? {});
+    const { project } = await deps.resolveProjectRoot(id);
+    const asset = project?.assets?.[assetId];
+    if (!project || !asset) return reply.code(404).send({ success: false, error: 'Asset not found' });
+
+    const prompt = [
+      `Draft a concise, production-ready visual identity for a ${asset.category} asset named "${asset.name}".`,
+      `Brief: ${body.brief}`,
+      project.styleMarkdown ? `Project Style Guide:\n${project.styleMarkdown.slice(0, 1500)}` : '',
+      'Return JSON: { "coreDescription": string, "negativeGuards": string, "tags": string[] }',
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+
+    const drafted = await runModelJson<{ coreDescription: string; negativeGuards?: string; tags?: string[] }>(
+      prompt,
+      asset.modelEngine,
+      { model: asset.modelName },
+    );
+    return { success: true, drafted };
+  });
+
+  server.post('/api/projects/:id/assets/:assetId/propose-variants', async (req, reply) => {
+    const { id, assetId } = req.params as { id: string; assetId: string };
+    const body = z
+      .object({ count: z.number().int().min(2).max(4).default(3), goal: z.string().max(1000).optional() })
+      .strict()
+      .parse(req.body ?? {});
+    const { project } = await deps.resolveProjectRoot(id);
+    const asset = project?.assets?.[assetId];
+    if (!project || !asset) return reply.code(404).send({ success: false, error: 'Asset not found' });
+
+    const prompt = [
+      `Propose ${body.count} distinct visual variants for the ${asset.category} asset "${asset.name}".`,
+      `Base description: ${asset.coreDescription}`,
+      body.goal ? `Goal: ${body.goal}` : '',
+      'Return JSON: { "variants": Array<{ "label": string, "angle": "portrait" | "three_quarter" | "full_body" | "macro_detail" | "wide_plate" | "elevation" | "custom", "promptDelta": string }> }',
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+
+    const proposed = await runModelJson<{ variants: Array<{ label: string; angle: string; promptDelta: string }> }>(
+      prompt,
+      asset.modelEngine,
+      { model: asset.modelName },
+    );
+    return { success: true, variants: proposed.variants ?? [] };
+  });
+
+  server.post(
+    '/api/projects/:id/assets/:assetId/variants/:variantId/import',
+    { bodyLimit: 32 * 1024 * 1024 },
+    async (req, reply) => {
+      const { id, assetId, variantId } = req.params as { id: string; assetId: string; variantId: string };
+      const { project, projectRoot } = await deps.resolveProjectRoot(id);
+      const asset = project?.assets?.[assetId];
+      const variant = asset?.variants.find((v) => v.id === variantId);
+      if (!project || !asset || !variant) {
+        return reply.code(404).send({ success: false, error: 'Asset or variant not found' });
+      }
+
+      let bytes: Buffer;
+      if (Buffer.isBuffer(req.body)) {
+        bytes = req.body;
+      } else {
+        const parsed = z.object({ base64: z.string().min(1) }).parse(req.body);
+        bytes = Buffer.from(parsed.base64.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, ''), 'base64');
+      }
+
+      const oldUrl = variant.media?.mediaUrl;
+      const media = await persistAssetImage({
+        projectRoot,
+        assetId,
+        variantId,
+        bytes,
+        source: 'imported',
+      });
+      variant.media = media;
+      asset.updatedAt = new Date().toISOString();
+
+      await trashIfUnshared(project, projectRoot, oldUrl !== media.mediaUrl ? oldUrl : undefined);
+      syncDownstreamAssetStaleness(project);
+      await ProjectService.saveProject(project);
+      return { success: true, asset, variant, project };
+    },
+  );
+
+  server.post('/api/projects/:id/assets/:assetId/generations', async (req, reply) => {
+    const { id, assetId } = req.params as { id: string; assetId: string };
+    const body = startGenerationBodySchema.parse(req.body ?? {});
+    const dedupKey = `${id}:${assetId}:${body.requestId}`;
+    const existingJobId = requestIdToJobId.get(dedupKey);
+    if (existingJobId && activeAssetJobs.has(existingJobId)) {
+      return { success: true, job: activeAssetJobs.get(existingJobId) };
+    }
+
+    const { project, projectRoot } = await deps.resolveProjectRoot(id);
+    const asset = project?.assets?.[assetId];
+    if (!project || !asset) return reply.code(404).send({ success: false, error: 'Asset not found' });
+    if (body.revision !== (project.revision ?? 0)) {
+      return reply.code(409).send({ success: false, error: 'Project revision conflict.' });
+    }
+
+    const targetVariant =
+      asset.variants.find((v) => v.id === (body.variantId || asset.defaultVariantId)) ?? asset.variants[0];
+    const provider = deps.imageRegistry.get(body.providerId);
+    const availability = await provider.availability();
+    if (availability.status !== 'ready') {
+      return reply.code(503).send({ success: false, error: availability.reason || 'Image provider unavailable.' });
+    }
+
+    const jobId = `ajob_${nanoid(8)}`;
+    const job: AssetJobRecord = {
+      id: jobId,
+      projectId: id,
+      assetId,
+      requestId: body.requestId,
+      status: 'running',
+      createdVariantIds: [],
+      createdAt: new Date().toISOString(),
+    };
+    activeAssetJobs.set(jobId, job);
+    requestIdToJobId.set(dedupKey, jobId);
+
+    void (async () => {
+      try {
+        const refPaths: string[] = [];
+        if (body.mode === 'refine' && targetVariant.media?.mediaUrl) {
+          refPaths.push(targetVariant.media.mediaUrl);
+        } else if (body.referenceVariantId) {
+          const refMedia = asset.variants.find((v) => v.id === body.referenceVariantId)?.media?.mediaUrl;
+          if (refMedia) refPaths.push(refMedia);
+        } else if (targetVariant.generation.referenceVariantId) {
+          const refMedia = asset.variants.find((v) => v.id === targetVariant.generation.referenceVariantId)?.media?.mediaUrl;
+          if (refMedia) refPaths.push(refMedia);
+        }
+
+        const compiled: any = await SkillRegistry.execute(
+          'skill-asset-generator',
+          {
+            assetName: asset.name,
+            category: asset.category,
+            coreDescription: [
+              asset.coreDescription,
+              targetVariant.promptDelta,
+              body.additionalPrompt ?? targetVariant.generation.additionalPrompt,
+              body.mode === 'refine' ? body.refinementInstruction ?? targetVariant.generation.refinementInstruction : undefined,
+            ]
+              .filter(Boolean)
+              .join('. '),
+            variantLabel: targetVariant.label,
+            turnaroundAngle: targetVariant.angle === 'custom' ? 'portrait' : targetVariant.angle,
+            targetPlatform: 'generic',
+          },
+          {
+            projectRoot,
+            styleGuideMd: project.styleMarkdown,
+            styleTokensJson: project.styleTokens,
+          },
+        );
+
+        let effectiveModelId = body.modelId || targetVariant.generation.modelId || provider.defaultModelId;
+        if (provider.id === 'gemini' && refPaths.length > 0 && effectiveModelId.startsWith('imagen-')) {
+          effectiveModelId = 'gemini-2.5-flash-image';
+        }
+
+        const result = await provider.generate(
+          {
+            projectRoot,
+            assetId,
+            prompt: compiled.synthesizedPrompt || asset.coreDescription,
+            negativePrompt: [asset.negativeGuards, compiled.negativeGuards].filter(Boolean).join(', '),
+            modelId: effectiveModelId,
+            aspectRatio: body.aspectRatio || targetVariant.generation.aspectRatio,
+            seed: body.seed,
+            count: body.count,
+            referenceImagePaths: refPaths,
+            referenceStrength: targetVariant.generation.referenceStrength,
+          },
+          new AbortController().signal,
+        );
+
+        const latest = (await deps.resolveProjectRoot(id)).project ?? project;
+        const latestAsset = latest.assets?.[assetId];
+        if (!latestAsset) throw new Error('Asset disappeared during generation.');
+        const latestVar = latestAsset.variants.find((v) => v.id === targetVariant.id) ?? latestAsset.variants[0];
+
+        const replaceTarget =
+          (body.mode === 'refine' && body.outputTarget === 'replace') ||
+          (body.mode === 'generate' && !latestVar.media?.mediaUrl);
+
+        for (let idx = 0; idx < result.images.length; idx += 1) {
+          const img = result.images[idx];
+          if (idx === 0 && replaceTarget) {
+            const oldUrl = latestVar.media?.mediaUrl;
+            const media = await persistAssetImage({
+              projectRoot,
+              assetId,
+              variantId: latestVar.id,
+              bytes: img.bytes,
+              source: 'generated',
+              providerId: result.providerId,
+              modelId: result.modelId,
+              jobId,
+              seed: img.seed,
+            });
+            latestVar.media = media;
+            job.updatedVariantId = latestVar.id;
+            await trashIfUnshared(latest, projectRoot, oldUrl !== media.mediaUrl ? oldUrl : undefined);
+          } else {
+            const newVarId = `var_${nanoid(6)}`;
+            const delta = body.variantDeltas?.[idx];
+            const media = await persistAssetImage({
+              projectRoot,
+              assetId,
+              variantId: newVarId,
+              bytes: img.bytes,
+              source: 'generated',
+              providerId: result.providerId,
+              modelId: result.modelId,
+              jobId,
+              seed: img.seed,
+            });
+            latestAsset.variants.push({
+              id: newVarId,
+              label: delta?.label || `Variant ${latestAsset.variants.length + 1}`,
+              angle: delta?.angle ?? latestVar.angle,
+              promptDelta: delta?.promptDelta ?? latestVar.promptDelta,
+              generation: {
+                ...latestVar.generation,
+                providerId: result.providerId,
+                modelId: result.modelId,
+                ...(body.refinementInstruction ? { refinementInstruction: body.refinementInstruction } : {}),
+                referenceVariantId: latestVar.media ? latestVar.id : latestVar.generation.referenceVariantId ?? null,
+              },
+              media,
+              createdAt: new Date().toISOString(),
+            });
+            job.createdVariantIds.push(newVarId);
+          }
+        }
+
+        latestAsset.updatedAt = new Date().toISOString();
+        syncDownstreamAssetStaleness(latest);
+        await ProjectService.saveProject(latest);
+        job.status = 'complete';
+      } catch (err) {
+        job.status = 'failed';
+        job.error = err instanceof ImagePipelineError ? err.message : (err as Error).message;
+      }
+    })();
+
+    return { success: true, job };
+  });
+
+  server.get('/api/projects/:id/assets/:assetId/generations/:jobId', async (req, reply) => {
+    const { id, assetId, jobId } = req.params as { id: string; assetId: string; jobId: string };
+    const job = activeAssetJobs.get(jobId);
+    if (!job || job.projectId !== id || job.assetId !== assetId) {
+      return reply.code(404).send({ success: false, error: 'Asset generation job not found' });
+    }
+    const { project } = await deps.resolveProjectRoot(id);
+    return { success: true, job, ...(job.status === 'complete' && project ? { project } : {}) };
+  });
+
+  server.post('/api/projects/:id/nodes/:nodeId/asset-bindings', async (req, reply) => {
+    const { id, nodeId } = req.params as { id: string; nodeId: string };
+    const body = updateBindingsBodySchema.parse(req.body ?? {});
+    const { project } = await deps.resolveProjectRoot(id);
+    const node = project?.nodes[nodeId];
+    if (!project || !node) return reply.code(404).send({ success: false, error: 'Node not found' });
+    if (body.revision !== (project.revision ?? 0)) {
+      return reply.code(409).send({ success: false, error: 'Project revision conflict.' });
+    }
+    if (!ASSET_BINDABLE_STAGES.has(node.stage)) {
+      return reply.code(400).send({ success: false, error: `Stage "${node.stage}" cannot bind assets.` });
+    }
+
+    if (body.assetBindings !== undefined) {
+      node.assetBindings = body.assetBindings.filter((b) => Boolean(project.assets?.[b.assetId]));
+    }
+    if (body.excludedAssetIds !== undefined) {
+      node.excludedAssetIds = body.excludedAssetIds.filter((aid) => Boolean(project.assets?.[aid]));
+    }
+
+    syncDownstreamAssetStaleness(project);
+    await ProjectService.saveProject(project);
+    return { success: true, node, project };
+  });
+}

@@ -1,0 +1,340 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { nanoid } from 'nanoid';
+import { runAntigravityCLI } from '../runners/antigravityRunner.js';
+import { getAIProviders } from './aiProviders.js';
+import { containedPath } from './fileSafety.js';
+import { ImagePipelineError, detectImageFormat } from './imageMediaPipeline.js';
+
+export interface ImageProviderCapabilities {
+  textToImage: boolean;
+  imageToImage: boolean;
+  multiReference: boolean;
+  maxVariations: number;
+  aspectRatios: string[];
+}
+
+export interface ImageProviderAvailability {
+  status: 'ready' | 'missing_credentials' | 'unavailable';
+  reason?: string;
+}
+
+export interface ImageProviderModel {
+  id: string;
+  label: string;
+  note?: string;
+}
+
+export interface ImageGenerationRequest {
+  projectRoot: string;
+  assetId: string;
+  prompt: string;
+  negativePrompt?: string;
+  modelId: string;
+  aspectRatio?: string;
+  seed?: number;
+  count?: number;
+  referenceImagePaths?: string[];
+  referenceStrength?: number;
+  workflowId?: string;
+}
+
+export interface GeneratedImagePayload {
+  bytes: Buffer;
+  mimeType: string;
+  seed?: number;
+}
+
+export interface ImageGenerationResult {
+  images: GeneratedImagePayload[];
+  providerId: string;
+  modelId: string;
+}
+
+export interface ImageProvider {
+  readonly id: string;
+  readonly label: string;
+  readonly defaultModelId: string;
+  readonly models: ReadonlyArray<ImageProviderModel>;
+  readonly capabilities: ImageProviderCapabilities;
+  availability(): Promise<ImageProviderAvailability>;
+  generate(request: ImageGenerationRequest, abortSignal: AbortSignal): Promise<ImageGenerationResult>;
+}
+
+export interface ImageProviderDescriptor {
+  id: string;
+  label: string;
+  defaultModelId: string;
+  models: ReadonlyArray<ImageProviderModel>;
+  capabilities: ImageProviderCapabilities;
+  availability: ImageProviderAvailability;
+}
+
+export class ImageProviderRegistry {
+  private readonly providers = new Map<string, ImageProvider>();
+
+  constructor(initial: ImageProvider[] = []) {
+    for (const provider of initial) this.register(provider);
+  }
+
+  register(provider: ImageProvider): void {
+    this.providers.set(provider.id, provider);
+  }
+
+  get(providerId: string): ImageProvider {
+    const provider = this.providers.get(providerId);
+    if (!provider) {
+      throw new ImagePipelineError('UNSUPPORTED_PROVIDER', `Unknown image provider: ${providerId}.`, 400);
+    }
+    return provider;
+  }
+
+  async listDescriptors(): Promise<ImageProviderDescriptor[]> {
+    const out: ImageProviderDescriptor[] = [];
+    for (const provider of this.providers.values()) {
+      out.push({
+        id: provider.id,
+        label: provider.label,
+        defaultModelId: provider.defaultModelId,
+        models: provider.models,
+        capabilities: provider.capabilities,
+        availability: await provider.availability(),
+      });
+    }
+    return out;
+  }
+}
+
+export class GeminiImageProvider implements ImageProvider {
+  readonly id = 'gemini';
+  readonly label = 'Google Gemini / Imagen';
+  readonly defaultModelId = 'imagen-3.0-generate-002';
+  readonly models: ReadonlyArray<ImageProviderModel> = [
+    { id: 'imagen-3.0-generate-002', label: 'Imagen 3', note: 'High-fidelity reference sheets' },
+    { id: 'gemini-2.5-flash-image', label: 'Gemini 2.5 Flash Image', note: 'Supports text + image-to-image editing' },
+  ];
+  readonly capabilities: ImageProviderCapabilities = {
+    textToImage: true,
+    imageToImage: true,
+    multiReference: true,
+    maxVariations: 4,
+    aspectRatios: ['1:1', '3:4', '4:3', '16:9', '9:16'],
+  };
+
+  async availability(): Promise<ImageProviderAvailability> {
+    if (!process.env.GEMINI_API_KEY?.trim()) {
+      return { status: 'missing_credentials', reason: 'Set GEMINI_API_KEY on the server to use Gemini image generation.' };
+    }
+    return { status: 'ready' };
+  }
+
+  async generate(request: ImageGenerationRequest, abortSignal: AbortSignal): Promise<ImageGenerationResult> {
+    const apiKey = process.env.GEMINI_API_KEY?.trim();
+    if (!apiKey) {
+      throw new ImagePipelineError('MISSING_CREDENTIALS', 'GEMINI_API_KEY is not configured.', 503);
+    }
+    const count = Math.max(1, Math.min(4, request.count ?? 1));
+    const modelId = request.modelId || this.defaultModelId;
+    const images: GeneratedImagePayload[] = [];
+
+    if (modelId.startsWith('imagen-')) {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:predict`;
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+        signal: abortSignal,
+        body: JSON.stringify({
+          instances: [{ prompt: request.negativePrompt ? `${request.prompt}\nAvoid: ${request.negativePrompt}` : request.prompt }],
+          parameters: {
+            sampleCount: count,
+            ...(request.aspectRatio ? { aspectRatio: request.aspectRatio } : {}),
+          },
+        }),
+      });
+      if (!response.ok) {
+        const text = await response.text().catch(() => '');
+        throw new ImagePipelineError('PROVIDER_ERROR', `Gemini Imagen request failed (${response.status}): ${text.slice(0, 200)}`, 502, response.status >= 500 || response.status === 429);
+      }
+      const payload = (await response.json()) as { predictions?: Array<{ bytesBase64Encoded?: string; mimeType?: string }> };
+      for (const pred of payload.predictions ?? []) {
+        if (!pred.bytesBase64Encoded) continue;
+        images.push({
+          bytes: Buffer.from(pred.bytesBase64Encoded, 'base64'),
+          mimeType: pred.mimeType || 'image/png',
+          seed: request.seed,
+        });
+      }
+    } else {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent`;
+      const refParts: Array<{ inlineData: { mimeType: string; data: string } }> = [];
+      for (const relPath of request.referenceImagePaths ?? []) {
+        const abs = containedPath(request.projectRoot, relPath);
+        const raw = await fs.readFile(abs).catch(() => null);
+        if (!raw) continue;
+        const fmt = detectImageFormat(raw);
+        if (fmt) refParts.push({ inlineData: { mimeType: fmt.mimeType, data: raw.toString('base64') } });
+      }
+      for (let i = 0; i < count; i += 1) {
+        const response = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+          signal: abortSignal,
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts: [...refParts, { text: request.prompt }] }],
+            generationConfig: { responseModalities: ['IMAGE', 'TEXT'] },
+          }),
+        });
+        if (!response.ok) {
+          const text = await response.text().catch(() => '');
+          throw new ImagePipelineError('PROVIDER_ERROR', `Gemini image request failed (${response.status}): ${text.slice(0, 200)}`, 502, response.status >= 500 || response.status === 429);
+        }
+        const payload = (await response.json()) as { candidates?: Array<{ content?: { parts?: Array<{ inlineData?: { data: string; mimeType?: string } }> } }> };
+        const part = payload.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data);
+        if (part?.inlineData?.data) {
+          images.push({
+            bytes: Buffer.from(part.inlineData.data, 'base64'),
+            mimeType: part.inlineData.mimeType || 'image/png',
+            seed: typeof request.seed === 'number' ? request.seed + i : undefined,
+          });
+        }
+      }
+    }
+
+    if (!images.length) {
+      throw new ImagePipelineError('EMPTY_OUTPUT', 'Gemini did not return any image bytes.', 502, true);
+    }
+    return { images, providerId: this.id, modelId };
+  }
+}
+
+export class HeadlessCliImageProvider implements ImageProvider {
+  readonly id = 'antigravity-cli';
+  readonly label = 'Antigravity CLI (Headless)';
+  readonly defaultModelId = 'default';
+  readonly models: ReadonlyArray<ImageProviderModel> = [
+    { id: 'default', label: 'Default CLI Image Agent', note: 'Invokes headless CLI with project-contained output path' },
+  ];
+  readonly capabilities: ImageProviderCapabilities = {
+    textToImage: true,
+    imageToImage: true,
+    multiReference: true,
+    maxVariations: 4,
+    aspectRatios: ['1:1', '3:4', '4:3', '16:9', '9:16'],
+  };
+
+  async availability(): Promise<ImageProviderAvailability> {
+    return { status: 'ready' };
+  }
+
+  async generate(request: ImageGenerationRequest, abortSignal: AbortSignal): Promise<ImageGenerationResult> {
+    const count = Math.max(1, Math.min(4, request.count ?? 1));
+    const images: GeneratedImagePayload[] = [];
+    const safeAssetId = request.assetId.replace(/[^a-zA-Z0-9_-]/g, '_');
+
+    for (let i = 0; i < count; i += 1) {
+      const tmpRel = path.posix.join('assets', 'library', safeAssetId, `.cli_tmp_${nanoid(6)}.png`);
+      const tmpAbs = containedPath(request.projectRoot, tmpRel);
+      await fs.mkdir(path.dirname(tmpAbs), { recursive: true });
+      const refLines = (request.referenceImagePaths ?? []).map((p) => `- Reference image: ${containedPath(request.projectRoot, p)}`).join('\n');
+      const cliPrompt = [
+        `Generate a single image and save it directly to: ${tmpAbs}`,
+        request.aspectRatio ? `Aspect ratio: ${request.aspectRatio}` : '',
+        refLines,
+        `Prompt: ${request.prompt}`,
+        request.negativePrompt ? `Avoid: ${request.negativePrompt}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      try {
+        await runAntigravityCLI(cliPrompt, {
+          cwd: request.projectRoot,
+          signal: abortSignal,
+          ...(request.modelId && request.modelId !== 'default' ? { model: request.modelId } : {}),
+        });
+        const bytes = await fs.readFile(tmpAbs).catch(() => null);
+        if (!bytes || !detectImageFormat(bytes)) {
+          throw new ImagePipelineError('EMPTY_OUTPUT', 'Headless CLI did not produce a valid image file at the target path.', 502);
+        }
+        images.push({
+          bytes,
+          mimeType: 'image/png',
+          seed: typeof request.seed === 'number' ? request.seed + i : undefined,
+        });
+      } finally {
+        await fs.rm(tmpAbs, { force: true }).catch(() => {});
+      }
+    }
+
+    return { images, providerId: this.id, modelId: request.modelId || this.defaultModelId };
+  }
+}
+
+export class ComfyImageProvider implements ImageProvider {
+  readonly id = 'comfyui';
+  readonly label = 'ComfyUI (Local / Server)';
+  readonly defaultModelId = 'default';
+  readonly models: ReadonlyArray<ImageProviderModel> = [
+    { id: 'default', label: 'Configured Image Workflow', note: 'Runs project ComfyUI image workflow' },
+  ];
+  readonly capabilities: ImageProviderCapabilities = {
+    textToImage: true,
+    imageToImage: true,
+    multiReference: false,
+    maxVariations: 4,
+    aspectRatios: ['1:1', '3:4', '4:3', '16:9', '9:16'],
+  };
+
+  async availability(): Promise<ImageProviderAvailability> {
+    try {
+      const cfg = await getAIProviders();
+      if (!cfg.comfyEndpoint) return { status: 'unavailable', reason: 'No ComfyUI endpoint configured.' };
+      return { status: 'ready' };
+    } catch {
+      return { status: 'unavailable', reason: 'ComfyUI is not configured.' };
+    }
+  }
+
+  async generate(): Promise<ImageGenerationResult> {
+    throw new ImagePipelineError(
+      'COMFY_WORKFLOW_ROUTE',
+      'ComfyUI image jobs are dispatched through the ComfyUI workflow runner.',
+      400,
+    );
+  }
+}
+
+export class ExternalPromptImageProvider implements ImageProvider {
+  readonly id = 'external';
+  readonly label = 'External Generator (Prompt Copy + Import)';
+  readonly defaultModelId = 'midjourney';
+  readonly models: ReadonlyArray<ImageProviderModel> = [
+    { id: 'midjourney', label: 'Midjourney' },
+    { id: 'flux', label: 'Flux' },
+    { id: 'generic', label: 'Generic Prompt' },
+  ];
+  readonly capabilities: ImageProviderCapabilities = {
+    textToImage: false,
+    imageToImage: false,
+    multiReference: false,
+    maxVariations: 1,
+    aspectRatios: ['1:1', '3:4', '4:3', '16:9', '9:16'],
+  };
+
+  async availability(): Promise<ImageProviderAvailability> {
+    return { status: 'ready' };
+  }
+
+  async generate(): Promise<ImageGenerationResult> {
+    throw new ImagePipelineError('EXTERNAL_ONLY', 'External provider synthesizes copyable prompts; import the resulting image instead.', 400);
+  }
+}
+
+export function createRuntimeImageRegistry(): ImageProviderRegistry {
+  return new ImageProviderRegistry([
+    new ComfyImageProvider(),
+    new GeminiImageProvider(),
+    new HeadlessCliImageProvider(),
+    new ExternalPromptImageProvider(),
+  ]);
+}

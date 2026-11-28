@@ -8,6 +8,9 @@ import { videoDeliveryIssue } from './domain/timelineSummary.js';
 import { availableVideoSource, videoSourceDuration } from './domain/videoSources.js';
 import { validateRenderedVideoSource } from './services/renderedVideoSource.js';
 import { promptReferences } from './services/promptReferences.js';
+import { computeAssetSnapshots, resolveNodeAssets } from './domain/assets.js';
+import { createRuntimeImageRegistry } from './services/imageProviders.js';
+import { registerAssetRoutes } from './routes/assetRoutes.js';
 import { generationBudget, generationFailure, skillGenerationTask } from './services/generationPolicy.js';
 import { effectiveShotAspectRatio } from './domain/aspectRatio.js';
 import { attachSkillResult } from './services/skillAttachment.js';
@@ -950,11 +953,10 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
     ...(directionType ? { type: directionType } : stage === 'assembly' ? { type: 'editor.video' } : stage === 'motion_take' ? { type: 'source.motion' } : stage === 'motion' ? { type: 'editor.motion' } : stage === 'export' ? { type: 'sink.export' } : stage === 'previs' ? { type: 'previs.threejs' } : {}),
     ...getDefaultPortsForType(directionType ?? (stage === 'previs' ? 'previs.threejs' : stage)),
     versionLabel: nodeData.versionLabel || 'v1.0',
-    title: nodeData.title || (autoScriptScene?.slugline?.trim() ? autoScriptScene.slugline.trim() : `New ${stage.charAt(0).toUpperCase() + stage.slice(1)}`),
+    title: nodeData.title || `New ${stage.charAt(0).toUpperCase() + stage.slice(1)}`,
     modelEngine: nodeData.modelEngine || 'antigravity-cli',
     modelName: typeof nodeData.modelName === 'string' ? nodeData.modelName : undefined,
     prompt: nodeData.prompt || '',
-    ...(stage === 'assets' ? { assetMetadata: { category: 'character', ...nodeData.assetMetadata } } : {}),
     position: requestedPosition.data ?? placeDirectorChild(project, stage, owner),
     artifacts: directionType ? (() => {
       const options = Object.values(project.nodes).find(item => item.type === directionType)?.artifacts.metadata?.options ??
@@ -1068,37 +1070,6 @@ server.post('/api/projects/:id/direction-links', async (req, reply) => {
     project.edges[edgeId] = { id: edgeId, sourceNodeId: sourceId, sourcePortId: 'out_style', targetNodeId: targetId, targetPortId, type };
   }
   markDirectionChanges(project, before);
-  await ProjectService.saveProject(project);
-  return { success: true, project };
-});
-
-server.post('/api/projects/:id/asset-references/remove', async (req, reply) => {
-  const { id } = req.params as { id: string };
-  const { sourceId, shotId, revision } = z.object({
-    sourceId: z.string(), shotId: z.string(), revision: z.number().int().nonnegative(),
-  }).strict().parse(req.body);
-  const { project } = await resolveProjectRoot(id);
-  const asset = project?.nodes[sourceId], shot = project?.nodes[shotId];
-  if (!project || asset?.stage !== 'assets' || shot?.stage !== 'shot')
-    return reply.code(400).send({ success: false, error: 'Choose an Asset reference to a Shot.' });
-  if (revision !== (project.revision ?? 0)) return reply.code(409).send({ success: false, error: 'Project changed. Review the reference again.' });
-  const anchorId = asset.id;
-  const matching = Object.values(project.edges ?? {}).filter(edge =>
-    edge.sourceNodeId === sourceId && edge.targetNodeId === shotId && edge.targetPortId === 'in_asset');
-  if (!matching.length && !shot.boundAssetIds?.includes(anchorId))
-    return reply.code(404).send({ success: false, error: 'This Asset is no longer connected to the Shot.' });
-  for (const edge of matching) delete project.edges![edge.id];
-  shot.boundAssetIds = shot.boundAssetIds?.filter(id => id !== anchorId);
-  for (const take of Object.values(project.nodes)) {
-    if (take.shotId !== shotId || (take.stage !== 'footage')) continue;
-    const inputs = take.artifacts.metadata;
-    const plan = typeof inputs?.generatedFromPlan === 'string' ? JSON.parse(inputs.generatedFromPlan) : undefined;
-    const media = asset.artifacts.mediaUrl;
-    if ((media && inputs?.reference === media) || plan?.anchors?.some((anchor: { id: string }) => anchor.id === anchorId)) {
-      take.isStale = true;
-      take.staleReason = 'A reference used to generate this Take was removed.';
-    }
-  }
   await ProjectService.saveProject(project);
   return { success: true, project };
 });
@@ -1434,7 +1405,13 @@ server.post('/api/projects/:id/nodes/:nodeId/motion/:action', async (req, reply)
     if (action === 'prepare') { await prepareMotion(project, nodeId, job, signal, input.install); return; }
     if (action === 'render') { await renderMotion(project, nodeId, job, signal); return; }
     const shot = project.nodes[node.shotId!], scene = project.scenes.find(item => item.id === shot.sceneId);
-    const planning = { shot: { title: shot.title, prompt: shot.prompt, plannedDurationSec: shot.plannedDurationSec, shotContextOverrides: shot.shotContextOverrides, direction: effectiveDirection(project, shot), assets: (shot.boundAssetIds ?? []).map(id => ({ title: project.nodes[id]?.title, description: project.nodes[id]?.prompt })) }, scene: scene && { name: scene.name, targetDurationSec: scene.targetDurationSec }, storyboards: Object.values(project.nodes).filter(item => item.stage === 'storyboard' && item.sceneId === shot.sceneId).map(item => ({ title: item.title, prompt: item.prompt, panels: item.storyboardPanels })), ancestors: [] as unknown[], direction: effectiveDirection(project, shot), output: node.artifacts.metadata?.motion };
+    const resolvedShotAssets = resolveNodeAssets(project, shot.id).map(({ asset, variant }) => ({
+      title: asset.name,
+      category: asset.category,
+      variant: variant.label,
+      description: [asset.coreDescription, variant.promptDelta].filter(Boolean).join('. '),
+    }));
+    const planning = { shot: { title: shot.title, prompt: shot.prompt, plannedDurationSec: shot.plannedDurationSec, shotContextOverrides: shot.shotContextOverrides, direction: effectiveDirection(project, shot), assets: resolvedShotAssets }, scene: scene && { name: scene.name, targetDurationSec: scene.targetDurationSec }, storyboards: Object.values(project.nodes).filter(item => item.stage === 'storyboard' && item.sceneId === shot.sceneId).map(item => ({ title: item.title, prompt: item.prompt, panels: item.storyboardPanels })), ancestors: [] as unknown[], direction: effectiveDirection(project, shot), output: node.artifacts.metadata?.motion };
     let ancestor = project.nodes[shot.parentId ?? ''];
     while (ancestor) { planning.ancestors.push({ stage: ancestor.stage, title: ancestor.title, prompt: ancestor.prompt, text: ancestor.artifacts.logLine || ancestor.artifacts.textContent, ...(ancestor.stage === 'ideation' ? { logLine: ancestor.artifacts.logLine, protagonist: ancestor.artifacts.protagonist, opposition: ancestor.artifacts.opposition, stakes: ancestor.artifacts.stakes, dramaticQuestion: ancestor.artifacts.dramaticQuestion, endingFeel: ancestor.artifacts.endingFeel, scale: ancestor.artifacts.scale } : {}), ...(ancestor.stage === 'story' ? { payoff: ancestor.artifacts.payoff, distinction: ancestor.artifacts.distinction, structure: ancestor.artifacts.structure, pacing: ancestor.artifacts.pacing, characters: ancestor.artifacts.characters } : {}), ...(ancestor.stage === 'script' ? { spokenDialogue: compileScriptDialogue(ancestor.artifacts.scenes) || ancestor.prompt, visualAction: compileScriptAction(ancestor.artifacts.scenes) || ancestor.artifacts.textContent, scenes: ancestor.artifacts.scenes } : {}), storyboardPanels: ancestor.storyboardPanels, direction: ancestor.direction }); ancestor = project.nodes[ancestor.parentId ?? '']; }
     job.provider = node.modelEngine; job.timeoutMs = generationBudget('motion', node.modelEngine);
@@ -1631,12 +1608,19 @@ server.post('/api/projects/:id/comfy/jobs/:jobId/attach', async (req, reply) => 
   const fresh = await ProjectService.loadProject(projectRoot);
   if (!fresh.nodes[source.id]) return reply.code(409).send({ success: false, error: 'The initiating node was removed.' });
   if (!fresh.nodes[nodeId]) {
+    const resolvedShotAssets = isVideo ? resolveNodeAssets(fresh, source.id) : [];
     fresh.nodes[nodeId] = {
-      id: nodeId, parentId: source.id, sceneId: source.sceneId, shotId: isVideo ? source.id : undefined,
-      stage: isVideo ? 'footage' : 'assets', title: source.title + (isVideo ? ' · Take' : ' · Image variant'),
-      modelEngine: 'external', versionLabel: 'ComfyUI', prompt: job.prompt,
-      position: isVideo ? placeDirectorChild(fresh, 'footage', fresh.nodes[source.id])
-        : placeDirectorNode(fresh, 'assets', fresh.nodes[source.id].position),
+      id: nodeId,
+      parentId: source.id,
+      sceneId: source.sceneId,
+      shotId: isVideo ? source.id : undefined,
+      stage: 'footage',
+      title: source.title + ' · Take',
+      modelEngine: 'external',
+      versionLabel: 'ComfyUI',
+      prompt: job.prompt,
+      ...(resolvedShotAssets.length ? { inputAssetSnapshots: computeAssetSnapshots(resolvedShotAssets) } : {}),
+      position: placeDirectorChild(fresh, 'footage', fresh.nodes[source.id]),
       artifacts: {
         mediaUrl: job.media,
         metadata: { durationSec: media.duration, workflowId: job.workflowId, seed: job.seed, reference: job.reference, comfyPromptId: job.promptId, generatedFromPlan: job.shotPlan },
@@ -2107,7 +2091,7 @@ server.delete('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
 // Update node attributes (position, colorTag, title, overrides, continuity)
 server.patch('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
   const { id, nodeId } = req.params as { id: string; nodeId: string };
-  const patch = z.object({ title:z.string().optional(), prompt:z.string().optional(), versionLabel:z.string().optional(), modelEngine:z.enum(['antigravity-cli','codex-cli','claude-cli','ollama','hyperframes','external']).optional(), modelName:z.string().trim().max(200).optional(), comfyWorkflowId:z.string().trim().min(1).max(200).optional(), storyboardPanels:z.array(z.object({id:z.string().min(1),beat:z.string(),notes:z.string(),reference:z.string().optional(),duration:z.number().optional(),camera:z.string().optional(),label:z.string().optional()})).optional(), plannedDurationSec:z.number().positive().optional(), direction:nodeDirectionSchema.optional(), boundAssetIds:z.array(z.string()).optional(), artifacts:z.record(z.any()).optional(), metadata:z.record(z.any()).optional(), colorTag:z.string().optional(), width:z.number().positive().optional(), position:z.object({x:z.number(),y:z.number()}).optional(), shotContextOverrides:z.record(z.any()).optional(), continuitySnapshot:shotContinuitySnapshotSchema.optional(), vfxMetadata:z.record(z.any()).optional(), assetMetadata:z.record(z.any()).optional() }).strict().parse(req.body);
+  const patch = z.object({ title:z.string().optional(), prompt:z.string().optional(), versionLabel:z.string().optional(), modelEngine:z.enum(['antigravity-cli','codex-cli','claude-cli','ollama','hyperframes','external']).optional(), modelName:z.string().trim().max(200).optional(), comfyWorkflowId:z.string().trim().min(1).max(200).optional(), storyboardPanels:z.array(z.object({id:z.string().min(1),beat:z.string(),notes:z.string(),reference:z.string().optional(),duration:z.number().optional(),camera:z.string().optional(),label:z.string().optional()})).optional(), plannedDurationSec:z.number().positive().optional(), direction:nodeDirectionSchema.optional(), assetBindings:z.array(z.object({assetId:z.string(),variantId:z.string().optional()})).optional(), excludedAssetIds:z.array(z.string()).optional(), artifacts:z.record(z.any()).optional(), metadata:z.record(z.any()).optional(), colorTag:z.string().optional(), width:z.number().positive().optional(), position:z.object({x:z.number(),y:z.number()}).optional(), shotContextOverrides:z.record(z.any()).optional(), continuitySnapshot:shotContinuitySnapshotSchema.optional(), vfxMetadata:z.record(z.any()).optional() }).strict().parse(req.body);
   const { project } = await resolveProjectRoot(id);
   if (!project) {
     reply.status(404);
@@ -2438,23 +2422,22 @@ server.post('/api/projects/:id/nodes/:nodeId/synthesize-prompt', async (req, rep
   ].filter(Boolean).join(' ');
   const direction = effectiveDirection(project, node);
 
-  // Collect bound assets
-  const boundAssets = Object.values(project.nodes)
-    .filter((asset) => asset.stage === 'assets' && node.boundAssetIds?.includes(asset.id))
-    .map((asset) => {
-      const metadata = asset.assetMetadata;
-      const variant = metadata?.variants?.find(v => v.id === metadata.activeVariantId) || metadata?.variants?.[0];
-      return { id: asset.id, name: asset.title, coreDescription: asset.prompt,
-        variantLabel: variant?.label, variantDescription: variant?.promptDescription,
-        mediaUrl: variant?.mediaUrl || asset.artifacts.mediaUrl };
-    });
+  // Collect resolved assets (direct + group + inherited Scene/Storyboard cascade)
+  const boundAssets = resolveNodeAssets(project, node.id).map(({ asset, variant }) => ({
+    id: asset.id,
+    name: asset.name,
+    coreDescription: asset.coreDescription,
+    variantLabel: variant.label,
+    variantDescription: variant.promptDelta,
+    mediaUrl: variant.media?.mediaUrl,
+  }));
 
   const overrides = node.shotContextOverrides || {};
 
   const references = await promptReferences(project, node);
   for (const asset of boundAssets) if (asset.mediaUrl && !references.includes(asset.mediaUrl)) asset.mediaUrl = undefined;
   for (const [index, mediaUrl] of references.entries()) {
-    if (!boundAssets.some(asset => asset.mediaUrl === mediaUrl)) boundAssets.push({ id: `validated-reference-${index}`, name: 'Style reference', coreDescription: 'Project style reference', variantLabel: undefined, variantDescription: undefined, mediaUrl });
+    if (!boundAssets.some(asset => asset.mediaUrl === mediaUrl)) boundAssets.push({ id: `validated-reference-${index}`, name: 'Style reference', coreDescription: 'Project style reference', variantLabel: 'Reference', variantDescription: undefined, mediaUrl });
   }
   const synthesisResult: any = await SkillRegistry.execute(
     'skill-prompt-synthesizer',
@@ -2504,124 +2487,8 @@ server.post('/api/projects/:id/nodes/:nodeId/synthesize-prompt', async (req, rep
 const voiceService = new VoiceGenerationService(createRuntimeVoiceRegistry());
 registerVoiceRoutes(server, { voiceService, resolveProjectRoot });
 
-// Set or clear the project Master Style Anchor (Pillar 2 of Style Parity)
-server.post('/api/projects/:id/assets/master-style-anchor', async (req, reply) => {
-  const { id } = req.params as { id: string };
-  const { assetUrl, nodeId } = (req.body as any) || {};
-  const { project } = await resolveProjectRoot(id);
-  if (!project) {
-    reply.status(404);
-    return { success: false, error: 'Project not found' };
-  }
-
-  project.masterStyleAnchorAssetUrl = assetUrl;
-
-  // If a specific node was marked, update its metadata
-  for (const n of Object.values(project.nodes)) {
-    if (n.assetMetadata) {
-      n.assetMetadata.isMasterStyleAnchor = Boolean(nodeId && n.id === nodeId);
-    }
-  }
-
-  await ProjectService.saveProject(project);
-  return { success: true, masterStyleAnchorAssetUrl: project.masterStyleAnchorAssetUrl, project };
-});
-
-// Synthesize turnaround prompt for a subject asset with style parity lock
-server.post('/api/projects/:id/assets/synthesize-turnaround', async (req, reply) => {
-  const { id } = req.params as { id: string };
-  const {
-    assetName,
-    category = 'character',
-    coreDescription,
-    variantLabel = 'Turnaround Portrait',
-    turnaroundAngle = 'portrait',
-    targetPlatform = 'midjourney',
-    assetId,
-    variantId,
-  } = (req.body as any) || {};
-
-  const { project, projectRoot } = await resolveProjectRoot(id);
-  if (!project) {
-    reply.status(404);
-    return { success: false, error: 'Project not found' };
-  }
-
-  const result: any = await SkillRegistry.execute(
-    'skill-asset-generator',
-    {
-      assetName,
-      category,
-      coreDescription,
-      variantLabel,
-      turnaroundAngle,
-      masterStyleAnchorAssetUrl: project.masterStyleAnchorAssetUrl,
-      targetPlatform,
-      assetId,
-      variantId,
-    },
-    {
-      projectRoot,
-      styleGuideMd: project.styleMarkdown,
-      styleTokensJson: project.styleTokens,
-    }
-  );
-
-  return { success: true, result };
-});
-
-// Spawn a dedicated Asset Node on the 8-Stage DAG
-server.post('/api/projects/:id/assets/spawn-node', async (req, reply) => {
-  const { id } = req.params as { id: string };
-  const {
-    assetName,
-    coreDescription,
-    variantLabel = 'v1.0 (Turnaround)',
-    mediaUrl,
-  } = (req.body as any) || {};
-
-  const { project } = await resolveProjectRoot(id);
-  if (!project) {
-    reply.status(404);
-    return { success: false, error: 'Project not found' };
-  }
-
-  const nodeId = `node_asset_${nanoid(6)}`;
-
-  // Find taste node if exists to use as parent
-  const tasteNode = Object.values(project.nodes).find((n) => n.stage === 'taste');
-
-  project.nodes[nodeId] = {
-    id: nodeId,
-    parentId: tasteNode ? tasteNode.id : null,
-    stage: 'assets',
-    stageOrder: 4,
-    versionLabel: variantLabel,
-    title: assetName || 'New Asset',
-    modelEngine: 'antigravity-cli',
-    prompt: coreDescription || 'Character turnaround description',
-    assetMetadata: {
-      isMasterStyleAnchor: !project.masterStyleAnchorAssetUrl, // First asset becomes anchor by default
-      styleReferenceAssetUrl: project.masterStyleAnchorAssetUrl,
-      turnaroundAngle: 'portrait',
-    },
-    artifacts: {
-      textContent: coreDescription,
-      mediaUrl,
-    },
-    metadata: {
-      createdAt: new Date().toISOString(),
-      status: mediaUrl ? 'ready' : 'idle',
-    },
-  };
-
-  if (!project.masterStyleAnchorAssetUrl && mediaUrl) {
-    project.masterStyleAnchorAssetUrl = mediaUrl;
-  }
-
-  await ProjectService.saveProject(project);
-  return { success: true, node: project.nodes[nodeId], project };
-});
+const imageRegistry = createRuntimeImageRegistry();
+registerAssetRoutes(server, { imageRegistry, resolveProjectRoot });
 
 // ==========================================
 // 8. Multi-Tab Scoped WebSocket AG-UI Gateway

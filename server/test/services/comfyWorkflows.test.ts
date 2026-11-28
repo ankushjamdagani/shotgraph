@@ -46,20 +46,55 @@ test('deduplicates submissions, recovers provider status and reuses the output',
 });
 
 
-test('generation identity follows bound asset node edits and variants', () => {
-  const project = { scenes: [], nodes: {
-    shot: { id: 'shot', stage: 'shot', boundAssetIds: ['asset'], artifacts: {} },
-    asset: { id: 'asset', stage: 'assets', prompt: 'Blue jacket', artifacts: {},
-      assetMetadata: { activeVariantId: 'day', variants: [{ id: 'day', promptDescription: 'Day outfit' }] } },
-    other: { id: 'other', stage: 'assets', prompt: 'Unused', artifacts: {} },
-  } } as unknown as FilmProject;
+test('generation identity follows bound asset library edits and variants', () => {
+  const project = {
+    scenes: [],
+    assets: {
+      asset: {
+        id: 'asset',
+        schemaVersion: 1,
+        name: 'Hero',
+        category: 'character',
+        coreDescription: 'Blue jacket',
+        modelEngine: 'antigravity-cli',
+        defaultVariantId: 'day',
+        variants: [
+          {
+            id: 'day',
+            label: 'Day',
+            angle: 'portrait',
+            promptDelta: 'Day outfit',
+            generation: { providerId: 'comfyui' },
+            createdAt: '2026-11-28T00:00:00.000Z',
+          },
+        ],
+        createdAt: '2026-11-28T00:00:00.000Z',
+        updatedAt: '2026-11-28T00:00:00.000Z',
+      },
+      other: {
+        id: 'other',
+        schemaVersion: 1,
+        name: 'Other',
+        category: 'character',
+        coreDescription: 'Unused',
+        modelEngine: 'antigravity-cli',
+        defaultVariantId: 'v1',
+        variants: [{ id: 'v1', label: 'Default', angle: 'portrait', generation: { providerId: 'comfyui' }, createdAt: '2026-11-28T00:00:00.000Z' }],
+        createdAt: '2026-11-28T00:00:00.000Z',
+        updatedAt: '2026-11-28T00:00:00.000Z',
+      },
+    },
+    nodes: {
+      shot: { id: 'shot', stage: 'shot', assetBindings: [{ assetId: 'asset', variantId: 'day' }], artifacts: {} },
+    },
+  } as unknown as FilmProject;
   const original = mediaGenerationPlan(project, 'shot');
   expect(original).toContain('Blue jacket');
   expect(original).toContain('Day outfit');
   expect(original).not.toContain('Unused');
-  project.nodes.asset.prompt = 'Green jacket';
+  project.assets!.asset.coreDescription = 'Green jacket';
   expect(mediaGenerationPlan(project, 'shot')).not.toBe(original);
   const edited = mediaGenerationPlan(project, 'shot');
-  project.nodes.asset.assetMetadata!.variants![0].promptDescription = 'Night outfit';
+  project.assets!.asset.variants[0].promptDelta = 'Night outfit';
   expect(mediaGenerationPlan(project, 'shot')).not.toBe(edited);
 });

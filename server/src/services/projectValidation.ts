@@ -10,6 +10,9 @@ import {
     voiceControllerSchema,
     voiceTakeSchema,
 } from '../domain/voice.js';
+import {
+    projectAssetSchema,
+} from '../domain/assets.js';
 import { workingCutSequenceSchema, validateWorkingCutSequence } from './workingCutSequence.js';
 import { productionSceneSchema, validateDirectorSequence } from './directorSequence.js';
 import { z } from 'zod';
@@ -26,7 +29,9 @@ export const projectSchema = z.object({
     activeScriptId: z.string().optional(),
     projectIntent: projectIntentSchema.optional(),
     continuityLedger: continuityLedgerSchema.optional(),
-    schemaVersion: z.literal(5), edges: record, timelines: workingCutSequenceSchema, nodes: z.record(z.object({ id: z.string(), title: z.string(), stage: z.enum(['ideation', 'taste', 'story', 'script', 'scene', 'storyboard', 'shot', 'previs', 'motion', 'motion_take', 'footage', 'assets', 'voice', 'voice_take', 'sound', 'vfx', 'assembly', 'export']), parentId: z.string().nullable().optional(), continuitySnapshot: shotContinuitySnapshotSchema.optional(), artifacts: record, metadata: z.object({ createdAt: z.string(), status: z.enum(['idle', 'generating', 'ready', 'error']) }).passthrough() }).passthrough()),
+    schemaVersion: z.literal(5), edges: record, timelines: workingCutSequenceSchema,
+    assets: z.record(projectAssetSchema).optional(),
+    nodes: z.record(z.object({ id: z.string(), title: z.string(), stage: z.enum(['ideation', 'taste', 'story', 'script', 'scene', 'storyboard', 'shot', 'previs', 'motion', 'motion_take', 'footage', 'voice', 'voice_take', 'sound', 'vfx', 'assembly', 'export']), parentId: z.string().nullable().optional(), continuitySnapshot: shotContinuitySnapshotSchema.optional(), artifacts: record, metadata: z.object({ createdAt: z.string(), status: z.enum(['idle', 'generating', 'ready', 'error']) }).passthrough() }).passthrough()),
 }).passthrough();
 export function validateProject(project: FilmProject) {
     projectSchema.parse(project);

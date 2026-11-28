@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir, realpath, rename, stat, writeFile } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
 import { z } from 'zod';
+import { resolveNodeAssets } from '../domain/assets.js';
 import { effectiveShotAspectRatio } from '../domain/aspectRatio.js';
 import { resolveCreativePlan, buildPlatformPromptsFromPlan, type ShotType, type HazeLevel } from '../domain/creativePlan.js';
 import { rationalFrameRate } from '../domain/timebase.js';
@@ -124,20 +125,14 @@ export function resolveNodeCreativePlan(project: FilmProject, nodeId: string, pr
   const scene = project.scenes.find((item) => item.id === target.sceneId);
   const direction = effectiveDirection(project, target);
   const overrides = target.shotContextOverrides ?? {};
-  const assets = Object.values(project.nodes)
-    .filter((asset) => asset.stage === 'assets' && target.boundAssetIds?.includes(asset.id))
-    .map((asset) => {
-      const metadata = asset.assetMetadata;
-      const variant = metadata?.variants?.find((v) => v.id === metadata.activeVariantId) || metadata?.variants?.[0];
-      return {
-        id: asset.id,
-        name: asset.title,
-        coreDescription: asset.prompt,
-        variantLabel: variant?.label,
-        variantDescription: variant?.promptDescription,
-        mediaUrl: variant?.mediaUrl || asset.artifacts.mediaUrl,
-      };
-    });
+  const assets = resolveNodeAssets(project, nodeId).map(({ asset, variant }) => ({
+    id: asset.id,
+    name: asset.name,
+    coreDescription: asset.coreDescription,
+    variantLabel: variant.label,
+    variantDescription: variant.promptDelta,
+    mediaUrl: variant.media?.mediaUrl,
+  }));
   const durationSec = target.plannedDurationSec ?? scene?.targetDurationSec ?? 4;
   const aspectRatio = effectiveShotAspectRatio(overrides.aspectRatio, project.aspectRatio);
   return resolveCreativePlan({
@@ -256,7 +251,7 @@ export function describeWorkflowCapabilities(
 async function prepareMediaJob(project: FilmProject, input: MediaJobInput) {
   const workflow = (await listWorkflows(project)).find((item) => item?.id === input.workflowId);
   const target = project.nodes[input.nodeId];
-  if (!workflow || !target || (workflow.kind === 'image' ? target.stage !== 'assets' : target.stage !== 'shot')) {
+  if (!workflow || !target || (workflow.kind === 'video' && target.stage !== 'shot')) {
     throw new Error('Select a compatible workflow for this node.');
   }
   if (workflow.reference && !input.reference) throw new Error('Select a project reference image.');

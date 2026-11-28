@@ -19,6 +19,7 @@ export type StoryPacing = z.infer<typeof storyPacingSchema>;
 export const storyCharacterSchema = z.object({
   name: z.string().trim().min(1),
   role: z.string().trim().default(''),
+  assetId: z.string().min(1).optional(),
 });
 export type StoryCharacter = z.infer<typeof storyCharacterSchema>;
 

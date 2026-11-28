@@ -25,12 +25,23 @@ describe('generation result attachment', () => {
         characters: [{ name: 'Hana', role: 'Rooftop gardener' }],
       }),
     ).toMatchObject({ status: 'attached' });
-    const node = (await ProjectService.loadProject(root)).nodes.node_story_01;
+    const saved = await ProjectService.loadProject(root);
+    const node = saved.nodes.node_story_01;
     expect(node.prompt).toBe(premise);
     expect(node.artifacts.textContent).toBe('The kid and dog reunite beneath the neon sky.');
     expect(node.artifacts.payoff).toBe('Quiet warmth in the rain');
     expect(node.artifacts.distinction).toBe('Zero dialogue, pure visual rhythm');
-    expect(node.artifacts.characters).toEqual([{ name: 'Hana', role: 'Rooftop gardener' }]);
+    expect(node.artifacts.characters).toEqual([
+      { name: 'Hana', role: 'Rooftop gardener', assetId: expect.stringMatching(/^asset_/) },
+    ]);
+    const createdAssetId = node.artifacts.characters![0].assetId!;
+    expect(saved.assets?.[createdAssetId]).toMatchObject({
+      name: 'Hana',
+      category: 'character',
+      folder: node.title,
+      storyId: 'node_story_01',
+    });
+    expect(node.assetBindings?.some((b) => b.assetId === createdAssetId)).toBe(true);
   });
 
   it('preserves unrelated edits and target presentation edits made during generation', async () => {

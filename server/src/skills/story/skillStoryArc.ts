@@ -25,6 +25,15 @@ export const storyArcInput = z.object({
   payoff: z.string().max(1000).optional(),
   distinction: z.string().max(500).optional(),
   characters: z.array(storyCharacterSchema).optional(),
+  assets: z
+    .array(
+      z.object({
+        name: z.string(),
+        category: z.string(),
+        description: z.string().optional(),
+      }),
+    )
+    .optional(),
   idea: ideaFieldsSchema.optional(),
 });
 
@@ -83,7 +92,7 @@ export const skillStoryArc: SkillDefinition<z.infer<typeof storyArcInput>, z.inf
     }
 
     return runModelJson(
-      'Develop this selected Story into a complete cinematic narrative arc. Preserve the supplied protagonist, relationships, setting and intended ending unless the user direction asks to adjust them. If "direction" is provided, apply it to shape or revise the story as a whole (including premise if requested). Do not substitute an unrelated concept or add a promotional CTA. Respect the requested runtime, structure and pacing.\n' +
+      'Develop this selected Story into a complete cinematic narrative arc. Preserve the supplied protagonist, relationships, bound assets/props/environments, setting and intended ending unless the user direction asks to adjust them. If "direction" is provided, apply it to shape or revise the story as a whole (including premise if requested). Do not substitute an unrelated concept or add a promotional CTA. Respect the requested runtime, structure and pacing.\n' +
         JSON.stringify(input) +
         '\nReturn only JSON: {"premise":"concise 1-sentence story hook/premise","synopsis":"complete narrative arc with clear progression and resolution","payoff":"concrete ending beat or emotional resolution (under 20 words)","distinction":"what makes this angle distinct (under 12 words)","characters":[{"name":"supporting or newly introduced character name","role":"brief role in this story"}]}.',
       context.modelEngine,

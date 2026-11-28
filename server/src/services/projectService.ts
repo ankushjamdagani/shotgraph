@@ -2,6 +2,12 @@ import {
   VOICE_CONTROLLER_NODE_TYPE,
   VOICE_TAKE_NODE_TYPE,
 } from '../domain/voice.js';
+import {
+  syncDownstreamAssetStaleness,
+  type AssetBinding,
+  type InputAssetSnapshot,
+  type ProjectAsset,
+} from '../domain/assets.js';
 import { syncMotionUsage } from './motionAssembly.js';
 import { syncAssemblyUsage } from './assembly.js';
 import { importMotionSource, motionRoot } from './motionSources.js';
@@ -31,15 +37,6 @@ import type { NodeDirection } from '../domain/direction.js';
 
 const execAsync = promisify(exec);
 
-export interface AssetVariant {
-  id: string;
-  label: string; // e.g. "Formal Charcoal Blazer (Default)", "Casual Black Tee"
-  promptDescription: string;
-  mediaUrl?: string; // e.g. "assets/library/anya/var_01.png"
-  isDefault: boolean;
-  createdAt: number;
-}
-
 export type ProductionStage =
   | 'story'
   | 'scene'
@@ -49,7 +46,6 @@ export type ProductionStage =
   | 'ideation'    // 1. Premise, hooks, angles
   | 'taste'       // 2. STYLE.md, palette, lighting rules
   | 'script'      // 3. Master dialogue & scene breakdown
-  | 'assets'      // 4. Characters, products, environment anchors
   | 'shot'        // 5. Storyboard framing, lens, camera motion & rich prompt
   | 'storyboard'  // Storyboard panels
   | 'footage'     // 6. Concrete rendered MP4 video takes & audio stems
@@ -84,7 +80,9 @@ export interface VersionNode {
   modelName?: string;
   comfyWorkflowId?: string;
   prompt: string;
-  boundAssetIds?: string[];
+  assetBindings?: AssetBinding[];
+  excludedAssetIds?: string[];
+  inputAssetSnapshots?: InputAssetSnapshot[];
   position?: { x: number; y: number }; // 2D freeform spatial coordinates
   width?: number; // Custom resized width in px (default 320)
   colorTag?: 'default' | 'white' | 'blue' | 'purple' | 'emerald' | 'amber';
@@ -106,14 +104,6 @@ export interface VersionNode {
     hazeAtmosphere?: 'none' | 'subtle' | 'volumetric' | 'heavy';
   };
   continuitySnapshot?: ShotContinuitySnapshot;
-  assetMetadata?: {
-    isMasterStyleAnchor?: boolean;
-    styleReferenceAssetUrl?: string; // e.g. points to Anya var_01.png
-    turnaroundAngle?: 'portrait' | 'three_quarter' | 'full_body' | 'macro_detail';
-    category?: 'character' | 'product' | 'environment' | 'prop';
-    variants?: AssetVariant[];
-    activeVariantId?: string;
-  };
   vfxMetadata?: {
     overlayType?: 'kinetic_text' | 'ui_mockup' | 'callout_badge' | 'atmospheric_vfx';
     inPointSec?: number;
@@ -218,8 +208,8 @@ export interface FilmProject {
   variantSceneStates?: Record<string, Record<string, { sceneId: string; shots: SceneShot[] }>>;
   variantShotStates?: Record<string, Record<string, SceneShot>>;
   timelines: Record<string, WorkingCut>;
+  assets?: Record<string, ProjectAsset>;
   nodes: Record<string, VersionNode>;
-  masterStyleAnchorAssetUrl?: string; // Designates project-wide style reference
   basePresetId?: string;
   styleOverrides?: Record<string, any>;
   additionalConstraints?: string[];
@@ -490,7 +480,6 @@ export class ProjectService {
       add('node_story_01', 'story', 'node_idea_01', name, { position: { x: 520, y: 120 } });
       add('node_taste_01', 'taste', null, 'Visual Look', { type: 'direction.look', position: { x: 120, y: 400 } });
       add('node_scene_01_v1', 'script', 'node_story_01', 'Screenplay', { position: { x: 920, y: 120 } });
-      add('node_asset_01', 'assets', null, 'Lead Presenter', { position: { x: 1720, y: 450 } });
       finalScenes = scenes.map((scene, index) => {
         const sceneNodeId = 'node_scene_' + (index + 1);
         const shotId = index === 0 ? 'node_shot_01' : 'node_shot_' + (index + 1);
@@ -812,9 +801,9 @@ export class ProjectService {
       title: variantFamily(project.nodes, parent.id)[0].title.replace(/ \(Variant [A-Z]+\)$/, '') + ` (${label})`,
       modelEngine: modelEngine || parent.modelEngine,
       prompt,
-      boundAssetIds: parent.boundAssetIds ? [...parent.boundAssetIds] : undefined,
+      assetBindings: parent.assetBindings ? structuredClone(parent.assetBindings) : undefined,
+      excludedAssetIds: parent.excludedAssetIds ? [...parent.excludedAssetIds] : undefined,
       shotContextOverrides: parent.shotContextOverrides ? { ...parent.shotContextOverrides } : undefined,
-      assetMetadata: parent.assetMetadata ? { ...parent.assetMetadata } : undefined,
       vfxMetadata: parent.vfxMetadata ? { ...parent.vfxMetadata } : undefined,
       artifacts: structuredClone(parent.artifacts),
       metadata: {
@@ -895,18 +884,14 @@ export class ProjectService {
       if (target.artifacts?.audioUrl) {
         mediaFilesToDelete.push(target.artifacts.audioUrl);
       }
-      if (target.assetMetadata?.styleReferenceAssetUrl) {
-        mediaFilesToDelete.push(target.assetMetadata.styleReferenceAssetUrl);
-      }
-
       const root = project.projectRoot;
       for (const relPath of new Set(mediaFilesToDelete)) {
         const inUse = Object.values(project.nodes).some((node) => node.id !== nodeId &&
-          [node.artifacts.mediaUrl, node.artifacts.audioUrl, node.artifacts.alphaOverlayUrl,
-            node.assetMetadata?.styleReferenceAssetUrl].includes(relPath));
-        const variantUses = Object.values(project.nodes).some(node => node.id !== nodeId &&
-          node.assetMetadata?.variants?.some(variant => variant.mediaUrl === relPath));
-        if (inUse || variantUses || project.masterStyleAnchorAssetUrl === relPath) continue;
+          [node.artifacts.mediaUrl, node.artifacts.audioUrl, node.artifacts.alphaOverlayUrl].includes(relPath));
+        const usedByAsset = Object.values(project.assets ?? {}).some((asset) =>
+          asset.variants.some((v) => v.media?.mediaUrl === relPath),
+        );
+        if (inUse || usedByAsset) continue;
         if (!relPath) continue;
         const absPath = containedPath(root, relPath);
         await moveToTrash(absPath);
@@ -926,7 +911,6 @@ export class ProjectService {
     project.activePathNodeIds=undefined;
     delete project.nodes[nodeId];
     for (const node of Object.values(project.nodes)) {
-      node.boundAssetIds = node.boundAssetIds?.filter(id => id !== nodeId);
       if (
         node.type === VOICE_CONTROLLER_NODE_TYPE &&
         node.voiceController?.selectedTakeId === nodeId
@@ -980,15 +964,17 @@ export class ProjectService {
         ...(project.nodes[nodeId].shotContextOverrides || {}),
         ...(patch.shotContextOverrides || {}),
       },
-      assetMetadata: {
-        ...(project.nodes[nodeId].assetMetadata || {}),
-        ...(patch.assetMetadata || {}),
-      },
       vfxMetadata: {
         ...(project.nodes[nodeId].vfxMetadata || {}),
         ...(patch.vfxMetadata || {}),
       },
     };
+    if (
+      patch.assetBindings !== undefined ||
+      patch.excludedAssetIds !== undefined
+    ) {
+      syncDownstreamAssetStaleness(project);
+    }
 
     if (patch.continuitySnapshot !== undefined) {
       project.continuityLedger = {

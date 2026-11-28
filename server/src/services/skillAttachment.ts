@@ -1,5 +1,6 @@
 import { SCRIPT_TEXT_FORMAT, scriptVisualAction } from '../domain/scriptText.js';
 import { type ScreenplayScene } from '../domain/screenplay.js';
+import { syncStoryCharacterAssets } from '../domain/assets.js';
 import { isDeepStrictEqual } from 'node:util';
 import { ProjectService, type FilmProject } from './projectService.js';
 
@@ -48,7 +49,10 @@ export async function attachSkillResult(original: FilmProject, targetId: string,
       if (typeof result.payoff === 'string' && result.payoff.trim()) node.artifacts.payoff = result.payoff.trim();
       if (typeof result.distinction === 'string' && result.distinction.trim()) node.artifacts.distinction = result.distinction.trim();
       if (Array.isArray(result.characters)) {
-        node.artifacts.characters = result.characters.filter((c: any) => c && typeof c.name === 'string' && c.name.trim());
+        const filteredChars = result.characters.filter(
+          (c: any) => c && typeof c.name === 'string' && c.name.trim(),
+        );
+        node.artifacts.characters = syncStoryCharacterAssets(latest, node, filteredChars);
       }
     }
     if (Array.isArray(result.scenes) && node.stage === 'script') {
