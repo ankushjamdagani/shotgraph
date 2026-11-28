@@ -1,6 +1,7 @@
 import { posix } from 'node:path';
 import { realpath } from 'node:fs/promises';
 import { VOICE_CONTROLLER_NODE_TYPE, VOICE_TAKE_NODE_TYPE } from '../domain/voice.js';
+import { syncDownstreamAssetStaleness } from '../domain/assets.js';
 import type { FilmProject, VersionNode } from './projectService.js';
 import { containedPath, moveToTrash } from './fileSafety.js';
 import { syncVoiceControllerStaleness } from './voiceRelationships.js';
@@ -8,8 +9,6 @@ import { removeDeletedCutReferences } from './workingCutSequence.js';
 
 const mediaPaths = (node: VersionNode) => [
   node.artifacts.mediaUrl, node.artifacts.audioUrl, node.artifacts.alphaOverlayUrl,
-  node.assetMetadata?.styleReferenceAssetUrl,
-  ...(node.assetMetadata?.variants || []).map(variant => variant.mediaUrl),
 ].filter((file): file is string => !!file).map(file => posix.normalize(file));
 
 export function previewGraphDeletion(project: FilmProject, roots: readonly string[]) {
@@ -36,8 +35,8 @@ export function previewGraphDeletion(project: FilmProject, roots: readonly strin
   const retained: { file: string; usedBy: string[] }[] = [];
   for (const file of candidates) {
     const usedBy = nodes.filter(node => !removed.has(node.id) && mediaPaths(node).includes(file)).map(node => node.title);
-    if (project.masterStyleAnchorAssetUrl && posix.normalize(project.masterStyleAnchorAssetUrl) === file) usedBy.push('Project style reference');
-    if (usedBy.length || !/^(?:assets|raw_footage)\//.test(file) || file.split('/').includes('..'))
+    const usedByAsset = Object.values(project.assets ?? {}).some(asset => asset.variants.some(v => v.media?.mediaUrl && posix.normalize(v.media.mediaUrl) === file));
+    if (usedBy.length || usedByAsset || !/^(?:assets|raw_footage)\//.test(file) || file.split('/').includes('..'))
       retained.push({ file, usedBy });
     else eligible.push(file);
   }
@@ -87,7 +86,6 @@ export function applyGraphDeletion(project: FilmProject, impact: ReturnType<type
       continue;
     }
     node.versionOfId = clean(node.versionOfId);
-    node.boundAssetIds = node.boundAssetIds?.filter(id => !removed.has(id));
     if (
       node.type === VOICE_CONTROLLER_NODE_TYPE &&
       node.voiceController?.selectedTakeId &&
@@ -102,6 +100,7 @@ export function applyGraphDeletion(project: FilmProject, impact: ReturnType<type
       syncVoiceControllerStaleness(project, node.id);
     }
   }
+  syncDownstreamAssetStaleness(project);
 }
 
 export async function trashGraphDeletionMedia(projectRoot: string, files: readonly string[]) {

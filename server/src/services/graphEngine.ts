@@ -22,7 +22,7 @@ export interface GraphEdge {
   sourcePortId: string;
   targetNodeId: string;
   targetPortId: string;
-  type?: 'primary' | 'asset_binding' | 'effect_feed' | 'camera_control' | 'audio_sync' | 'direction_mood' | 'direction_look';
+  type?: 'primary' | 'effect_feed' | 'camera_control' | 'audio_sync' | 'direction_mood' | 'direction_look';
 }
 
 export interface UniversalGraphNode<TData = any, TArtifacts = any> {
@@ -99,7 +99,6 @@ export function getDefaultPortsForType(nodeType: string): {
       inputPorts.in_story = makePort('in_story', 'Production context', 'story', 'input');
       inputPorts.in_mood = makePort('in_mood', 'Mood & Tone', 'style', 'input');
       inputPorts.in_look = makePort('in_look', 'Visual Look', 'style', 'input');
-      inputPorts.in_asset = makePort('in_asset', 'Bound Assets', 'spatial_3d', 'input', 'urn:vs:asset-bundle:v1', true);
       outputPorts.out_story = makePort('out_story', 'Visual context', 'story', 'output', 'urn:vs:scene-spec:v1', true);
       break;
 
@@ -137,14 +136,12 @@ export function getDefaultPortsForType(nodeType: string): {
     case 'story.scene_beat':
       inputPorts['in_story'] = makePort('in_story', 'Beat Context', 'story', 'input', 'urn:vs:screenplay:v1');
       inputPorts['in_style'] = makePort('in_style', 'Style In', 'style', 'input', 'urn:vs:style:v1');
-      inputPorts['in_asset'] = makePort('in_asset', 'Bound Assets', 'spatial_3d', 'input', 'urn:vs:asset-bundle:v1', true);
       outputPorts['out_story'] = makePort('out_story', 'Scene Spec', 'story', 'output', 'urn:vs:scene-spec:v1', true);
       break;
 
     case 'cinematography.shot':
     case 'shot':
       inputPorts['in_story'] = makePort('in_story', 'Scene Beat', 'story', 'input', 'urn:vs:scene-spec:v1');
-      inputPorts['in_asset'] = makePort('in_asset', 'Asset', 'spatial_3d', 'input', 'urn:vs:gltf-mesh:v2', true);
       outputPorts['out_shot'] = makePort('out_shot', 'Shot Framing', 'story', 'output', 'urn:vs:shot-spec:v1', true);
       outputPorts['out_spatial'] = makePort('out_spatial', 'Camera Rig', 'spatial_3d', 'output', 'urn:vs:camera-spline:v1', true);
       break;
@@ -187,11 +184,6 @@ export function getDefaultPortsForType(nodeType: string): {
     case 'vfx':
       inputPorts['in_media'] = makePort('in_media', 'Media Stream', 'media', 'input', 'urn:vs:video-stream:v1');
       outputPorts['out_media'] = makePort('out_media', 'Composited Media', 'media', 'output', 'urn:vs:video-stream:v1', true);
-      break;
-
-    case 'asset.item':
-    case 'assets':
-      outputPorts['out_asset'] = makePort('out_asset', 'Asset Geometry & Prompt', 'spatial_3d', 'output', 'urn:vs:gltf-mesh:v2', true);
       break;
 
     case 'editor.video':

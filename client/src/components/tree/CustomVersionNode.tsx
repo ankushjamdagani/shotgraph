@@ -1,4 +1,5 @@
 import { TimelineNodeSummary } from '../canvas/graph/TimelineNodeSummary';
+import type { FilmProject } from '../../types.js';
 import type { TimelineSummary } from '../../../../server/src/domain/timelineSummary';
 import { motionTakeInfo } from '../../../../server/src/domain/motionTakeInfo';
 import { takeMediaInfo } from '../../../../server/src/domain/mediaInfo';
@@ -45,8 +46,8 @@ import {
 import { DirectionNodeChoices } from "../canvas/graph/DirectionNodeChoices.js";
 import { graphChildren } from "../canvas/graph/graphCreation.js";
 import { PrevisViewport3D } from "../canvas/graph/PrevisViewport3D.js";
+import { AssetPills } from "../assets/AssetPills.js";
 import {
-  AssetMonitorPreview,
   PromptTextPreview,
   SceneNodePreview,
   ScriptNodePreview,
@@ -104,6 +105,10 @@ interface CustomVersionNodeProps {
     versions?: readonly GraphVersion[];
     onSelectVersion?: (versionId: string) => void;
     onOpenDaVinciExport?: () => void;
+    project?: FilmProject;
+    isAssetHighlighted?: boolean;
+    onOpenAsset?: (assetId: string) => void;
+    onBindDroppedAsset?: (nodeId: string, payload: { assetId?: string; assetIds?: string[] }) => void;
   };
 }
 
@@ -283,7 +288,6 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
   const [titleDraft, setTitleDraft] = useState(node.title);
 
   const nextStages = graphChildren[node.stage];
-  const isMasterAnchor = Boolean(node.assetMetadata?.isMasterStyleAnchor);
 
   const handleCommitRename = () => {
     if (titleDraft.trim() && titleDraft !== node.title && onRename) {
@@ -418,19 +422,6 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
 
     if (node.stage === 'motion' || node.type === 'editor.motion') return <TimelineNodeSummary summary={data.timelineSummary} />;
     if (node.stage === 'export' || node.type === 'sink.export') return <TimelineNodeSummary summary={data.timelineSummary} delivery />;
-
-    // 3. Asset Studio Portrait Monitor
-    if (node.stage === "assets") {
-      return (
-        <AssetMonitorPreview
-          projectId={data.projectId}
-          mediaUrl={node.artifacts?.mediaUrl}
-          styleReferenceAssetUrl={node.assetMetadata?.styleReferenceAssetUrl}
-          title={node.title}
-          fps={data.fps}
-        />
-      );
-    }
 
     // 4. Script Screenplay Card
     if (node.stage === "script") {
@@ -1262,7 +1253,8 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
     node.stage,
     node.artifacts,
     node.prompt,
-    node.assetMetadata,
+    node.assetBindings,
+    node.excludedAssetIds,
     node.shotContextOverrides,
     node.plannedDurationSec,
     data.projectId,
@@ -1621,7 +1613,6 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
         onColorTag ? (color) => onColorTag(node.id, color) : undefined
       }
       width={node.width}
-      isMasterAnchor={isMasterAnchor}
       isActiveCut={isActiveCut}
       isHudOpen={isHudOpen}
       titleExtra={
@@ -1660,8 +1651,8 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
       onResyncStale={onResyncStale ? () => onResyncStale(node.id) : undefined}
       jobLabel={data.jobLabel}
       selected={isSelected}
-      isDimmed={isDimmed}
-      isDragOver={isDragOver}
+      isDimmed={isDimmed && !data.isAssetHighlighted}
+      isDragOver={isDragOver || Boolean(data.isAssetHighlighted)}
       onSelect={() => onSelect(node.id)}
       onEdit={onToggleHud ? () => onToggleHud(node.id) : undefined}
       onDelete={onDelete ? () => onDelete(node.id) : undefined}
@@ -1683,6 +1674,24 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
       onDrop={(e) => {
         e.preventDefault();
         setIsDragOver(false);
+        const droppedAssetId = e.dataTransfer.getData("application/x-shotgraph-asset");
+        const droppedAssetsJson = e.dataTransfer.getData("application/x-shotgraph-assets");
+        let droppedAssetIds: string[] | undefined;
+        if (droppedAssetsJson) {
+          try {
+            const parsed = JSON.parse(droppedAssetsJson);
+            if (Array.isArray(parsed)) droppedAssetIds = parsed.filter((x): x is string => typeof x === "string");
+          } catch {
+            // ignore malformed payload
+          }
+        }
+        if ((droppedAssetId || droppedAssetIds?.length) && data.onBindDroppedAsset) {
+          data.onBindDroppedAsset(node.id, {
+            ...(droppedAssetId ? { assetId: droppedAssetId } : {}),
+            ...(droppedAssetIds?.length ? { assetIds: droppedAssetIds } : {}),
+          });
+          return;
+        }
         if (e.dataTransfer.files && e.dataTransfer.files[0]) {
           onMediaDrop(node.id, e.dataTransfer.files[0]);
         }
@@ -1713,7 +1722,21 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
           </>
         ) : undefined
       }
-      body={stagePreview}
+      body={
+        <>
+          {stagePreview}
+          {data.project &&
+            ["story", "script", "scene", "storyboard", "shot", "previs", "vfx"].includes(
+              node.stage,
+            ) && (
+              <AssetPills
+                project={data.project}
+                nodeId={node.id}
+                onOpenAsset={data.onOpenAsset}
+              />
+            )}
+        </>
+      }
       footer={
         data.onChangeWorkflow ||
         data.onChangeEngine ||
@@ -1912,7 +1935,11 @@ export const CustomVersionNode = React.memo(
       prev.data.shotRows === next.data.shotRows &&
       prev.data.variantStatus === next.data.variantStatus &&
       prev.data.hasVariants === next.data.hasVariants &&
-      prev.data.versions === next.data.versions
+      prev.data.versions === next.data.versions &&
+      prev.data.isAssetHighlighted === next.data.isAssetHighlighted &&
+      prev.data.project?.assets === next.data.project?.assets &&
+      prev.data.node.assetBindings === next.data.node.assetBindings &&
+      prev.data.node.excludedAssetIds === next.data.node.excludedAssetIds
     );
   },
 );

@@ -29,8 +29,6 @@ function allowsReference(source: VersionNode, target: VersionNode, output: Typed
   if (kind) return target.stage === 'script' && output.id === 'out_style' && input.id === kind;
   if (input.id === 'in_mood' || input.id === 'in_look' || !arePortsCompatible(output, input)) return false;
   return (source.type === 'source.motion' && target.type === 'editor.motion' && output.type === 'code_spec' && input.id === 'in_code')
-    || (source.stage === 'assets' && input.id === 'in_asset')
-    || (output.id === 'out_asset_cascade' && (input.id === 'in_asset' || input.type === 'spatial_3d'))
     || (source.stage === 'script' && target.type === 'gen.voice' && output.type === 'story' && input.id === 'in_story')
     || (output.type === 'style' && input.id === 'in_style')
     || (output.type==='audio'&&input.type==='audio')
@@ -44,10 +42,6 @@ function allowsReference(source: VersionNode, target: VersionNode, output: Typed
 }
 
 export function isGraphConnectionValid(project: FilmProject, connection: Pick<Edge, 'source' | 'target' | 'sourceHandle' | 'targetHandle'>) {
-  if (connection.source === 'frame_asset_group_main') {
-    const target = project.nodes[connection.target];
-    return Boolean(target && (target.stage === 'scene' || target.stage === 'shot'));
-  }
   const source = project.nodes[connection.source], target = project.nodes[connection.target];
   if (!source || !target || source.id === target.id) return false;
   const output = declaredPorts(source).outputs.find(port => port.id === connection.sourceHandle);

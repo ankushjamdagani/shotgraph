@@ -16,7 +16,6 @@ import {
   Image as ImageIcon,
   ChevronRight,
   ShieldCheck,
-  Star,
   Wand2,
 } from 'lucide-react';
 
@@ -68,9 +67,9 @@ export const A2UIInspector: React.FC<A2UIInspectorProps> = ({
   const aperture = overrides.aperture || 'f/1.8';
   const cameraMove = overrides.cameraMovement || 'slow_dolly_in';
   const motionSpeed = overrides.motionSpeed || 'slow_cinematic';
-  const boundAnchorIds = node?.boundAssetIds || [];
+  const boundAnchorIds = (node?.assetBindings ?? []).map((b) => b.assetId);
 
-  const projectAssets = Object.values(project?.nodes || {}).filter(n => n.stage === 'assets');
+  const projectAssets = Object.values(project?.assets || {});
 
   // Update prompt on node change
   useEffect(() => {
@@ -86,44 +85,22 @@ export const A2UIInspector: React.FC<A2UIInspectorProps> = ({
     if (!project || !node) return;
     setIsSynthesizing(true);
     try {
-      if (node.stage === 'assets') {
-        const res = await apiFetch(`/api/projects/${project.id}/assets/synthesize-turnaround`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            assetName: node.title,
-            coreDescription: node.prompt,
-            turnaroundAngle: node.assetMetadata?.turnaroundAngle || 'portrait',
-            targetPlatform: platform === 'flux' || platform === 'comfyui' ? platform : 'midjourney',
-          }),
-        });
-        const data = await res.json();
-        if (data.success && data.result) {
-          setSynthesisCache({
-            finalPrompt: data.result.synthesizedPrompt,
-            copyableFullString: data.result.fullString,
-            negativePrompt: data.result.negativeGuards,
-            injectedStyleTokens: data.result.styleTokensInjected,
+      const res = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}/synthesize-prompt`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ targetPlatform: platform }),
+      });
+      const data = await res.json();
+      if (data.success && data.result) {
+        setSynthesisCache(data.result);
+        if (data.node && onUpdateProject) {
+          onUpdateProject({
+            ...project,
+            nodes: {
+              ...project.nodes,
+              [node.id]: data.node,
+            },
           });
-        }
-      } else {
-        const res = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}/synthesize-prompt`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ targetPlatform: platform }),
-        });
-        const data = await res.json();
-        if (data.success && data.result) {
-          setSynthesisCache(data.result);
-          if (data.node && onUpdateProject) {
-            onUpdateProject({
-              ...project,
-              nodes: {
-                ...project.nodes,
-                [node.id]: data.node,
-              },
-            });
-          }
         }
       }
     } catch (err) {
@@ -179,50 +156,26 @@ export const A2UIInspector: React.FC<A2UIInspectorProps> = ({
     }
   };
 
-  // Toggle Master Style Anchor on an Asset Node
-  const handleToggleMasterStyleAnchor = async () => {
-    if (!project || !node) return;
-    const isCurrentlyAnchor = node.assetMetadata?.isMasterStyleAnchor;
-    const newAssetUrl = isCurrentlyAnchor ? undefined : (node.artifacts.mediaUrl || `assets/library/${node.id}.png`);
-
-    try {
-      const res = await apiFetch(`/api/projects/${project.id}/assets/master-style-anchor`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ assetUrl: newAssetUrl, nodeId: isCurrentlyAnchor ? null : node.id }),
-      });
-      const data = await res.json();
-      if (data.success && onUpdateProject) {
-        onUpdateProject(data.project);
-      }
-    } catch (err) {
-      console.error('Failed to toggle master style anchor:', err);
-    }
-  };
-
-  // Toggle bound asset
+  // Toggle bound asset via Project Asset Library bindings
   const handleToggleAnchor = async (assetId: string) => {
     if (!project || !node) return;
-    const currentBound = node.boundAssetIds || [];
-    const newBound = currentBound.includes(assetId)
-      ? currentBound.filter((id) => id !== assetId)
-      : [...currentBound, assetId];
+    const current = node.assetBindings ?? [];
+    const next = current.some((b) => b.assetId === assetId)
+      ? current.filter((b) => b.assetId !== assetId)
+      : [...current, { assetId }];
 
     try {
-      const res = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}`, {
-        method: 'PATCH',
+      const res = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}/asset-bindings`, {
+        method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ boundAssetIds: newBound }),
+        body: JSON.stringify({
+          revision: project.revision ?? 0,
+          assetBindings: next,
+        }),
       });
       const data = await res.json();
-      if (data.success && onUpdateProject) {
-        onUpdateProject({
-          ...project,
-          nodes: {
-            ...project.nodes,
-            [node.id]: data.node,
-          },
-        });
+      if (data.success && data.project && onUpdateProject) {
+        onUpdateProject(data.project);
         setTimeout(() => triggerSynthesize(targetPlatform), 100);
       }
     } catch (err) {
@@ -287,7 +240,6 @@ export const A2UIInspector: React.FC<A2UIInspectorProps> = ({
 
   const activePromptDetail = synthesisCache?.allPlatformPrompts?.[targetPlatform];
   const refImages = activePromptDetail?.referenceImageUrls || synthesisCache?.referenceImageUrls || [];
-  const isAssetMode = node.stage === 'assets';
   const isVfxMode = node.stage === 'vfx';
 
   return (
@@ -296,8 +248,8 @@ export const A2UIInspector: React.FC<A2UIInspectorProps> = ({
       <div className="p-4 border-b border-slate-800/80 bg-[#0A0D14]/60">
         <div className="flex items-center justify-between mb-1.5">
           <span className="text-[11px] font-bold text-sky-400 uppercase tracking-wider flex items-center gap-1.5">
-            {isAssetMode ? <User className="w-3.5 h-3.5 text-purple-400" /> : isVfxMode ? <Wand2 className="w-3.5 h-3.5 text-orange-400" /> : <Camera className="w-3.5 h-3.5 text-sky-400" />}
-            {isAssetMode ? 'Asset Studio' : isVfxMode ? 'VFX & Overlay Compositor' : 'Shot Director & Inspector'}
+            {isVfxMode ? <Wand2 className="w-3.5 h-3.5 text-orange-400" /> : <Camera className="w-3.5 h-3.5 text-sky-400" />}
+            {isVfxMode ? 'VFX & Overlay Compositor' : 'Shot Director & Inspector'}
           </span>
           <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-slate-800 text-slate-300">
             {node.versionLabel}
@@ -307,123 +259,7 @@ export const A2UIInspector: React.FC<A2UIInspectorProps> = ({
       </div>
 
       <div className="p-4 space-y-5 flex-1">
-        {/* ======================================================== */}
-        {/* A. ASSET MODE (When node.stage === 'assets') */}
-        {/* ======================================================== */}
-        {isAssetMode ? (
-          <div className="space-y-4">
-            {/* Master Style Anchor Parity Banner */}
-            <div className={`p-3 rounded border flex flex-col gap-2 ${
-              node.assetMetadata?.isMasterStyleAnchor
-                ? 'bg-purple-950/40 border-purple-500/80'
-                : project?.masterStyleAnchorAssetUrl
-                ? 'bg-sky-950/30 border-sky-500/60'
-                : 'bg-[#111726] border-slate-800'
-            }`}>
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-white flex items-center gap-1.5">
-                  <Star className={`w-3.5 h-3.5 ${node.assetMetadata?.isMasterStyleAnchor ? 'fill-purple-400 text-purple-400' : 'text-slate-400'}`} />
-                  {node.assetMetadata?.isMasterStyleAnchor ? '⭐️ Project Master Style Anchor' : 'Style Parity Lock'}
-                </span>
-                <button
-                  onClick={handleToggleMasterStyleAnchor}
-                  className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border transition ${
-                    node.assetMetadata?.isMasterStyleAnchor
-                      ? 'bg-purple-500 text-slate-950 border-purple-400'
-                      : 'bg-slate-800 text-slate-300 border-slate-700 hover:text-white'
-                  }`}
-                >
-                  {node.assetMetadata?.isMasterStyleAnchor ? 'Active Style Anchor' : 'Set as Style Anchor'}
-                </button>
-              </div>
-              <p className="text-[11px] text-slate-300 leading-relaxed">
-                {node.assetMetadata?.isMasterStyleAnchor
-                  ? 'This asset defines the visual DNA, camera lens, lighting, and film grain for all subsequent characters, boys, and products in this film.'
-                  : project?.masterStyleAnchorAssetUrl
-                  ? `Locked to Master Style Anchor (${project.masterStyleAnchorAssetUrl}). Prompt automatically receives --sref and IP-Adapter reference to guarantee 100% style parity.`
-                  : 'Generate and approve this asset to designate it as the Master Style Anchor for the rest of your cast and products.'}
-              </p>
-            </div>
-
-            {/* Turnaround Angle Selector */}
-            <div className="p-3.5 rounded bg-[#111726]/80 border border-slate-800 space-y-2">
-              <label className="block text-[10px] uppercase font-mono text-slate-400">
-                Turnaround Angle & Framing
-              </label>
-              <div className="grid grid-cols-2 gap-1.5">
-                {[
-                  { id: 'portrait', label: 'Studio Portrait (50mm)', desc: 'Direct eye-contact, f/1.8' },
-                  { id: 'three_quarter', label: '3/4 Profile (35mm)', desc: 'Side profile & jawline' },
-                  { id: 'full_body', label: 'Full Stance (35mm)', desc: 'Complete wardrobe & stance' },
-                  { id: 'macro_detail', label: 'Macro Texture (85mm)', desc: 'Close texture & fabric' },
-                ].map((a) => (
-                  <button
-                    key={a.id}
-                    onClick={() => {
-                      if (node.assetMetadata) node.assetMetadata.turnaroundAngle = a.id as any;
-                      triggerSynthesize(targetPlatform);
-                    }}
-                    className={`p-2 rounded-lg text-left border transition ${
-                      (node.assetMetadata?.turnaroundAngle || 'portrait') === a.id
-                        ? 'bg-purple-950/60 border-purple-500 text-white'
-                        : 'bg-[#0A0D14] border-slate-800 text-slate-400 hover:border-slate-700'
-                    }`}
-                  >
-                    <div className="text-xs font-bold leading-none mb-1">{a.label}</div>
-                    <div className="text-[10px] text-slate-400">{a.desc}</div>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Synthesized Asset Prompt Card */}
-            <div className="p-3.5 rounded bg-[#111726]/80 border border-slate-800 space-y-2.5">
-              <div className="flex items-center justify-between text-xs font-bold text-white">
-                <span className="flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5 text-purple-400" />
-                  Locked Turnaround Prompt
-                </span>
-                <button
-                  onClick={() => triggerSynthesize(targetPlatform)}
-                  disabled={isSynthesizing}
-                  className="text-[10px] font-mono text-purple-400 hover:text-purple-300 disabled:opacity-50"
-                >
-                  {isSynthesizing ? 'Locking...' : 'Re-synthesize'}
-                </button>
-              </div>
-
-              <div className="p-2.5 rounded-lg bg-[#070A0F] border border-slate-800 font-mono text-xs text-slate-200 select-all leading-relaxed">
-                {synthesisCache?.copyableFullString || synthesisCache?.finalPrompt || 'Synthesizing locked turnaround prompt...'}
-              </div>
-
-              <button
-                onClick={handleCopyPrompt}
-                className="w-full py-2 px-3 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow transition"
-              >
-                {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                {copied ? 'Copied with --sref Style Lock!' : 'Copy for Midjourney / Flux / ComfyUI'}
-              </button>
-            </div>
-
-            {/* Turnaround Dropzone */}
-            <div
-              onDragOver={handleDragOver}
-              onDragLeave={handleDragLeave}
-              onDrop={handleDrop}
-              className={`p-4 rounded border-2 border-dashed transition text-center cursor-pointer ${
-                isDraggingOver
-                  ? 'bg-purple-950/40 border-purple-400 text-white'
-                  : 'bg-[#0A0D14]/60 border-slate-800/80 text-slate-400 hover:border-slate-700'
-              }`}
-            >
-              <Upload className="w-5 h-5 mx-auto mb-1.5 text-purple-400" />
-              <div className="text-xs font-semibold text-slate-200">Drop Generated PNG Turnaround Here</div>
-              <p className="text-[10px] text-slate-400 mt-0.5">
-                Automatically attaches to this version and preserves into <code className="font-mono text-slate-300">assets/library/</code>.
-              </p>
-            </div>
-          </div>
-        ) : isVfxMode ? (
+        {isVfxMode ? (
           /* ======================================================== */
           /* B. VFX & OVERLAY MODE (When node.stage === 'vfx') */
           /* ======================================================== */
@@ -646,7 +482,6 @@ export const A2UIInspector: React.FC<A2UIInspectorProps> = ({
                   <div className="flex flex-wrap gap-1.5">
                     {projectAssets.map((sub) => {
                       const isBound = boundAnchorIds.includes(sub.id);
-                      const activeVar = sub.assetMetadata?.variants?.find((v) => v.id === sub.assetMetadata?.activeVariantId) || sub.assetMetadata?.variants?.[0];
                       return (
                         <button
                           key={sub.id}
@@ -658,8 +493,8 @@ export const A2UIInspector: React.FC<A2UIInspectorProps> = ({
                           }`}
                         >
                           <span className={`w-1.5 h-1.5 rounded-full ${isBound ? 'bg-sky-400' : 'bg-slate-600'}`} />
-                          <span>{sub.title}</span>
-                          {activeVar && <span className="text-[9px] opacity-75">({activeVar.label})</span>}
+                          <span>{sub.name}</span>
+                          <span className="text-[9px] opacity-75">({sub.category})</span>
                         </button>
                       );
                     })}
