@@ -8,6 +8,7 @@ import {
   ChevronDown,
   Copy,
   Folder,
+  FolderInput,
   FolderPlus,
   Home,
   Layers,
@@ -140,6 +141,9 @@ export const AssetLibraryDrawer: React.FC<AssetLibraryDrawerProps> = ({
   const [dropTargetPath, setDropTargetPath] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [bindingBulk, setBindingBulk] = useState(false);
+  const [movingBulk, setMovingBulk] = useState(false);
+  const [moveTargetIds, setMoveTargetIds] = useState<string[] | null>(null);
+  const [movePathInput, setMovePathInput] = useState('');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [selectedFolders, setSelectedFolders] = useState<Set<string>>(new Set());
   const [playingAssetId, setPlayingAssetId] = useState<string | null>(null);
@@ -382,25 +386,61 @@ export const AssetLibraryDrawer: React.FC<AssetLibraryDrawerProps> = ({
     onPathChange(fullPath);
   };
 
+  const allFolderPaths = useMemo(() => {
+    const set = new Set<string>();
+    const addPath = (raw?: string) => {
+      const norm = normalizeFolderPath(raw ?? '');
+      if (!norm) return;
+      const parts = norm.split('/');
+      for (let i = 1; i <= parts.length; i++) {
+        set.add(parts.slice(0, i).join('/'));
+      }
+    };
+    for (const a of assets) addPath(a.folder);
+    for (const f of customFolders) addPath(f);
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [assets, customFolders]);
+
   const moveAssetsToFolder = async (assetIds: string[], targetFolder: string) => {
     const uniqueIds = Array.from(new Set(assetIds));
-    let latestProject = project;
-    for (const assetId of uniqueIds) {
-      const res = await apiFetch(`/api/projects/${project.id}/assets/${assetId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          revision: latestProject.revision ?? 0,
-          folder: targetFolder,
-        }),
-      });
-      const data = await res.json();
-      if (data.project) latestProject = data.project;
+    const normalizedTarget = normalizeFolderPath(targetFolder);
+    setMovingBulk(true);
+    try {
+      let latestProject = project;
+      for (const assetId of uniqueIds) {
+        const res = await apiFetch(`/api/projects/${project.id}/assets/${assetId}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            revision: latestProject.revision ?? 0,
+            folder: normalizedTarget,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data?.error || 'Failed to move asset');
+        if (data.project) latestProject = data.project;
+      }
+      if (normalizedTarget) {
+        setCustomFolders((prev) => Array.from(new Set([...prev, normalizedTarget])));
+      }
+      onUpdateProject(latestProject);
+      toast.success(
+        normalizedTarget
+          ? `Moved ${uniqueIds.length} to "${normalizedTarget}"`
+          : `Moved ${uniqueIds.length} to Root`,
+      );
+      clearSelection();
+    } catch (err: any) {
+      toast.error(err?.message ?? 'Failed to move assets');
+    } finally {
+      setMovingBulk(false);
     }
-    onUpdateProject(latestProject);
-    toast.success(
-      targetFolder ? `Moved ${uniqueIds.length} to "${targetFolder}"` : `Moved ${uniqueIds.length} to Root`,
-    );
+  };
+
+  const openMoveDialog = (assetIds: string[]) => {
+    if (assetIds.length === 0) return;
+    setMovePathInput(currentPath);
+    setMoveTargetIds(assetIds);
   };
 
   const toggleSelectAsset = (assetId: string) => {
@@ -549,17 +589,30 @@ export const AssetLibraryDrawer: React.FC<AssetLibraryDrawerProps> = ({
             <Check className="w-2.5 h-2.5" />
           </button>
 
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              void handleDuplicateAsset(asset);
-            }}
-            title="Duplicate asset"
-            className="absolute top-1.5 right-1.5 p-1 rounded-md bg-zinc-950/80 border border-white/20 text-white hover:bg-zinc-900 opacity-0 group-hover:opacity-100 transition shadow-sm"
-          >
-            <Copy className="w-3 h-3" />
-          </button>
+          <div className="absolute top-1.5 right-1.5 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                openMoveDialog([asset.id]);
+              }}
+              title="Move to folder"
+              className="p-1 rounded-md bg-zinc-950/80 border border-white/20 text-white hover:bg-zinc-900 shadow-sm"
+            >
+              <FolderInput className="w-3 h-3" />
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                void handleDuplicateAsset(asset);
+              }}
+              title="Duplicate asset"
+              className="p-1 rounded-md bg-zinc-950/80 border border-white/20 text-white hover:bg-zinc-900 shadow-sm"
+            >
+              <Copy className="w-3 h-3" />
+            </button>
+          </div>
         </div>
 
         <div className="min-w-0 space-y-0.5 px-0.5">
@@ -953,6 +1006,17 @@ export const AssetLibraryDrawer: React.FC<AssetLibraryDrawerProps> = ({
                   Bind to {selectedNode.title}
                 </button>
               )}
+              {resolvedSelectedAssetIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => openMoveDialog(resolvedSelectedAssetIds)}
+                  disabled={movingBulk}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-subtle bg-card hover:border-text-primary disabled:opacity-50 text-xs font-medium text-text-primary"
+                >
+                  <FolderInput className="w-3 h-3" />
+                  Move
+                </button>
+              )}
               <button
                 type="button"
                 onClick={clearSelection}
@@ -987,6 +1051,104 @@ export const AssetLibraryDrawer: React.FC<AssetLibraryDrawerProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Move Asset(s) to Path Modal */}
+      {moveTargetIds && (
+        <div
+          className="fixed inset-0 z-[150] flex items-center justify-center bg-black/60 p-4"
+          onClick={() => !movingBulk && setMoveTargetIds(null)}
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={async (e) => {
+              e.preventDefault();
+              await moveAssetsToFolder(moveTargetIds, movePathInput);
+              setMoveTargetIds(null);
+            }}
+            className="w-full max-w-sm rounded-xl border border-subtle bg-surface p-4 shadow-xl space-y-3"
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 text-xs font-semibold text-text-primary">
+                <FolderInput className="w-4 h-4 text-text-muted" />
+                <span>
+                  Move {moveTargetIds.length} {moveTargetIds.length === 1 ? 'asset' : 'assets'} to path
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMoveTargetIds(null)}
+                className="p-1 rounded text-text-muted hover:text-text-primary"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-[10px] text-text-muted">
+                Destination path (leave empty for Root)
+              </label>
+              <input
+                autoFocus
+                value={movePathInput}
+                onChange={(e) => setMovePathInput(e.target.value)}
+                placeholder="e.g. Act 1/Characters"
+                className="w-full rounded-lg border border-subtle bg-card px-2.5 py-1.5 text-xs text-text-primary focus:outline-none focus:border-text-primary"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <div className="text-[10px] text-text-muted">Existing folders</div>
+              <div className="max-h-36 overflow-y-auto space-y-1 pr-0.5">
+                <button
+                  type="button"
+                  onClick={() => setMovePathInput('')}
+                  className={`w-full flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition ${
+                    normalizeFolderPath(movePathInput) === ''
+                      ? 'bg-card border border-text-primary text-text-primary font-medium'
+                      : 'border border-transparent hover:bg-card/60 text-text-muted'
+                  }`}
+                >
+                  <Home className="w-3.5 h-3.5 shrink-0" />
+                  <span>Root (/)</span>
+                </button>
+                {allFolderPaths.map((fp) => (
+                  <button
+                    key={fp}
+                    type="button"
+                    onClick={() => setMovePathInput(fp)}
+                    className={`w-full flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition ${
+                      normalizeFolderPath(movePathInput) === fp
+                        ? 'bg-card border border-text-primary text-text-primary font-medium'
+                        : 'border border-transparent hover:bg-card/60 text-text-secondary'
+                    }`}
+                  >
+                    <Folder className="w-3.5 h-3.5 shrink-0 text-text-muted" />
+                    <span className="truncate">{fp}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={movingBulk}
+                onClick={() => setMoveTargetIds(null)}
+                className="rounded-lg border border-subtle bg-card px-3 py-1.5 text-xs text-text-muted hover:text-text-primary"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={movingBulk}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-text-primary text-surface px-3.5 py-1.5 text-xs font-semibold hover:opacity-90 disabled:opacity-50"
+              >
+                {movingBulk ? 'Moving…' : 'Move'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </aside>
   );
 };
