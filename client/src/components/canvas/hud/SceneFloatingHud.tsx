@@ -19,7 +19,6 @@ import type { TimelineRequest } from '../workingCuts';
 import { GenerationFeedback } from '../../ui/generation-feedback';
 import { cn } from '../../ui/cn';
 import { RefineBar } from './RefineBar';
-import { ShotAssetPreflight } from '../../assets/ShotAssetPreflight';
 import { NodeAssetsTab } from '../../assets/NodeAssetsTab';
 import { SceneAudioTab } from './SceneAudioTab';
 import {
@@ -45,6 +44,13 @@ type SceneRefineField =
   | 'cameraAxisNote'
   | 'enteringState'
   | 'exitingState';
+
+type SuggestedSceneAsset = {
+  name: string;
+  category: 'character' | 'prop' | 'environment' | 'product';
+  description: string;
+  reason?: string;
+};
 
 type SingleSceneField = Exclude<SceneRefineField, 'all'>;
 
@@ -97,6 +103,7 @@ export function SceneFloatingHud({
   project,
   onUpdateProject,
   onClose,
+  onFocusNode,
   onOpenAsset,
 }: {
   scene?: ProductionScene;
@@ -305,6 +312,7 @@ export function SceneFloatingHud({
         blocking?: SceneBlocking;
         continuity?: SceneContinuity;
         plannedDurationSec?: number;
+        suggestedAssets?: SuggestedSceneAsset[];
       };
       project?: FilmProject;
     }>({
@@ -329,6 +337,11 @@ export function SceneFloatingHud({
         blocking,
         continuity,
         plannedDurationSec: targetDurationSec,
+        ...(targetField === 'all'
+          ? {
+              existingAssetNames: Object.values(project.assets ?? {}).map((a) => a.name),
+            }
+          : {}),
         targetField,
         ...(trimmedInstruction ? { instruction: trimmedInstruction } : {}),
       },
@@ -339,6 +352,33 @@ export function SceneFloatingHud({
       if (res.result.environment) setEnvironment(res.result.environment);
       if (res.result.blocking) setBlocking(res.result.blocking);
       if (res.result.continuity) setContinuity(res.result.continuity);
+      if (Array.isArray(res.result.suggestedAssets)) {
+        const latestProject = res.project ?? project;
+        const existingNames = new Set(
+          Object.values(latestProject.assets ?? {}).map((a) => a.name.trim().toLowerCase()),
+        );
+        const filteredSuggestions = res.result.suggestedAssets.filter(
+          (item) => item?.name && !existingNames.has(item.name.trim().toLowerCase()),
+        );
+        try {
+          const patchRes = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              artifacts: {
+                ...(latestProject.nodes[node.id]?.artifacts ?? node.artifacts),
+                suggestedAssets: filteredSuggestions,
+              },
+            }),
+          });
+          const patchData = await patchRes.json();
+          if (patchRes.ok && patchData.project) {
+            onUpdateProject(patchData.project);
+          }
+        } catch {
+          // Non-fatal: staging draft is still preserved
+        }
+      }
       if (typeof res.result.plannedDurationSec === 'number' && res.result.plannedDurationSec > 0) {
         setTargetDurationSec(res.result.plannedDurationSec);
       }
@@ -572,6 +612,38 @@ export function SceneFloatingHud({
               )}
             </div>
 
+            {(() => {
+              const existingNames = new Set(
+                Object.values(project.assets ?? {}).map((a) => a.name.trim().toLowerCase()),
+              );
+              const pendingSuggestions = (
+                Array.isArray(node?.artifacts?.suggestedAssets)
+                  ? (node.artifacts.suggestedAssets as SuggestedSceneAsset[])
+                  : []
+              ).filter(
+                (item) => item?.name && !existingNames.has(item.name.trim().toLowerCase()),
+              );
+              if (pendingSuggestions.length === 0) return null;
+              return (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('assets')}
+                  className="w-full flex items-center justify-between gap-2 rounded-xl border border-purple-500/30 bg-purple-950/20 hover:bg-purple-950/35 px-3 py-2 text-left transition"
+                >
+                  <span className="flex items-center gap-2 text-xs text-purple-200">
+                    <Sparkles className="size-3.5 text-purple-300 shrink-0" />
+                    <span>
+                      {pendingSuggestions.length} new asset
+                      {pendingSuggestions.length === 1 ? '' : 's'} suggested for this scene
+                    </span>
+                  </span>
+                  <span className="text-[11px] font-mono text-purple-300 shrink-0">
+                    View in Assets →
+                  </span>
+                </button>
+              );
+            })()}
+
             {!hasStaging && !showManualFields && (
               <div className="rounded-xl border border-dashed border-subtle bg-canvas/40 px-4 py-5 text-center space-y-2.5">
                 {isGenerating ? (
@@ -699,44 +771,6 @@ export function SceneFloatingHud({
                 />
               </div>
             </div>
-
-            {node && (
-              <div className="pt-2 border-t border-subtle space-y-2">
-                <ShotAssetPreflight
-                  project={project}
-                  node={node}
-                  onUpdateProject={onUpdateProject}
-                />
-                {(node.assetBindings?.length ?? 0) > 0 && (
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      const bindings = node.assetBindings ?? [];
-                      for (const b of bindings) {
-                        await apiFetch(`/api/projects/${project.id}/assets/${b.assetId}/variants`, {
-                          method: 'POST',
-                          headers: { 'Content-Type': 'application/json' },
-                          body: JSON.stringify({
-                            revision: project.revision ?? 0,
-                            sceneNodeId: node.id,
-                            bindToScene: true,
-                          }),
-                        })
-                          .then((r) => r.json())
-                          .then((d) => {
-                            if (d.project) onUpdateProject(d.project);
-                          })
-                          .catch(() => {});
-                      }
-                      toast.success('Created scene-adapted variants for bound assets');
-                    }}
-                    className="w-full py-1.5 rounded-lg bg-purple-600/20 hover:bg-purple-600/30 border border-purple-500/30 text-[11px] font-medium text-purple-200 transition"
-                  >
-                    Adapt Bound Assets to Scene Mood / Look
-                  </button>
-                )}
-              </div>
-            )}
 
             {/* Continuity */}
             <div className="pt-2 border-t border-subtle space-y-2.5">
@@ -886,6 +920,7 @@ export function SceneFloatingHud({
             project={project}
             scriptScene={linkedScriptScene}
             onUpdateProject={onUpdateProject}
+            onFocusNode={onFocusNode}
           />
         )}
       </div>

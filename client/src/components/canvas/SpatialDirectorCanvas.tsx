@@ -2273,7 +2273,15 @@ function SpatialDirectorCanvasInner({
           />
         );
       case 'storyboard':
-        return <StoryboardFloatingHud key={node.id} {...commonProps} onAutoAddNextStage={handleAutoAddNextStage} />;
+        return (
+          <StoryboardFloatingHud
+            key={node.id}
+            {...commonProps}
+            onAutoAddNextStage={handleAutoAddNextStage}
+            onOpenAsset={(assetId) => setActiveAssetId(assetId)}
+            onFocusNode={jumpToNode}
+          />
+        );
       case 'shot':
         return <ShotFloatingHud key={node.id} {...commonProps} onAutoAddNextStage={handleAutoAddNextStage} />;
       case 'previs':

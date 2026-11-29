@@ -20,6 +20,7 @@ import {
   selectVoiceTake,
   updateVoiceController,
 } from '../services/voiceRelationships.js';
+import { compileScriptNarration } from '../domain/screenplay.js';
 
 export interface VoiceRoutesDeps {
   voiceService: VoiceGenerationService;
@@ -778,9 +779,17 @@ export function registerVoiceRoutes(server: FastifyInstance, deps: VoiceRoutesDe
       if (!project || !node?.voiceController) {
         return reply.code(404).send({ success: false, error: 'Voice node not found.' });
       }
+      const linkedScriptNarration =
+        node.voiceController.source.mode === 'linked-script'
+          ? compileScriptNarration(
+              project.nodes[node.voiceController.source.scriptNodeId]?.artifacts?.scenes ?? [],
+            )
+          : '';
       const transcript = (
         body.text ??
-        (node.voiceController.source.mode === 'manual' ? node.voiceController.source.text : '')
+        (node.voiceController.source.mode === 'manual'
+          ? node.voiceController.source.text
+          : linkedScriptNarration)
       ).trim();
       if (!transcript) {
         return reply.code(400).send({ success: false, error: 'Enter text before generating speech.' });

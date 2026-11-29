@@ -207,6 +207,17 @@ export class GeminiImageProvider implements ImageProvider {
   }
 }
 
+function extractImagePathFromCliOutput(text: string, projectRoot: string): string | null {
+  const matches = text.match(/(?:file:\/\/)?(?:\/[^\s"'`<>]+|[A-Za-z0-9_./-]+\.(?:png|jpe?g|webp))/gi);
+  if (!matches || matches.length === 0) return null;
+  for (let i = matches.length - 1; i >= 0; i -= 1) {
+    const raw = matches[i].replace(/^file:\/\//i, '').trim();
+    if (!/\.(?:png|jpe?g|webp)$/i.test(raw)) continue;
+    return path.isAbsolute(raw) ? raw : path.resolve(projectRoot, raw);
+  }
+  return null;
+}
+
 export class HeadlessCliImageProvider implements ImageProvider {
   readonly id = 'antigravity-cli';
   readonly label = 'Antigravity CLI (Headless)';
@@ -232,12 +243,13 @@ export class HeadlessCliImageProvider implements ImageProvider {
     const safeAssetId = request.assetId.replace(/[^a-zA-Z0-9_-]/g, '_');
 
     for (let i = 0; i < count; i += 1) {
-      const tmpRel = path.posix.join('assets', 'library', safeAssetId, `.cli_tmp_${nanoid(6)}.png`);
+      const tmpRel = path.posix.join('assets', 'library', safeAssetId, `cli_tmp_${nanoid(6)}.png`);
       const tmpAbs = containedPath(request.projectRoot, tmpRel);
       await fs.mkdir(path.dirname(tmpAbs), { recursive: true });
       const refLines = (request.referenceImagePaths ?? []).map((p) => `- Reference image: ${containedPath(request.projectRoot, p)}`).join('\n');
       const cliPrompt = [
-        `Generate a single image and save it directly to: ${tmpAbs}`,
+        `Generate a single image and copy/save the final image file directly to: ${tmpAbs}`,
+        `Wait for image generation to finish and ensure ${tmpAbs} exists on disk before replying. Reply with only the saved file path.`,
         request.aspectRatio ? `Aspect ratio: ${request.aspectRatio}` : '',
         refLines,
         `Prompt: ${request.prompt}`,
@@ -247,18 +259,35 @@ export class HeadlessCliImageProvider implements ImageProvider {
         .join('\n');
 
       try {
-        await runAntigravityCLI(cliPrompt, {
+        const { text } = await runAntigravityCLI(cliPrompt, {
           cwd: request.projectRoot,
           signal: abortSignal,
+          mode: 'auto',
+          timeoutMs: 240000,
           ...(request.modelId && request.modelId !== 'default' ? { model: request.modelId } : {}),
         });
-        const bytes = await fs.readFile(tmpAbs).catch(() => null);
-        if (!bytes || !detectImageFormat(bytes)) {
-          throw new ImagePipelineError('EMPTY_OUTPUT', 'Headless CLI did not produce a valid image file at the target path.', 502);
+        let bytes = await fs.readFile(tmpAbs).catch(() => null);
+        let format = bytes ? detectImageFormat(bytes) : null;
+        if (!format) {
+          const fallbackPath = extractImagePathFromCliOutput(text, request.projectRoot);
+          if (fallbackPath) {
+            bytes = await fs.readFile(fallbackPath).catch(() => null);
+            format = bytes ? detectImageFormat(bytes) : null;
+          }
+        }
+        if (!bytes || !format) {
+          const detail = text.trim().slice(0, 180);
+          throw new ImagePipelineError(
+            'EMPTY_OUTPUT',
+            detail
+              ? `Headless CLI did not produce a valid image file (${detail}).`
+              : 'Headless CLI did not produce a valid image file at the target path.',
+            502,
+          );
         }
         images.push({
           bytes,
-          mimeType: 'image/png',
+          mimeType: format.mimeType,
           seed: typeof request.seed === 'number' ? request.seed + i : undefined,
         });
       } finally {

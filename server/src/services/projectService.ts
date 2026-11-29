@@ -70,7 +70,7 @@ export interface VersionNode {
   parentId: string | null;
   sceneId?: string; // Optional: populated for scene, shot, footage, vfx nodes
   plannedDurationSec?: number;
-  storyboardPanels?: Array<{ id: string; beat: string; notes: string; reference?: string; duration?: number; camera?: string; label?: string }>;
+  storyboardPanels?: import('../domain/storyboard.js').StoryboardPanel[];
   shotId?: string; // Optional: links footage or vfx to a specific shot
   versionLabel: string; // e.g. "v1", "v2-humorous"
   stage: ProductionStage;
@@ -141,6 +141,12 @@ export interface VersionNode {
     environment?: import('../domain/scene.js').SceneEnvironment;
     blocking?: import('../domain/scene.js').SceneBlocking;
     continuity?: import('../domain/scene.js').SceneContinuity;
+    suggestedAssets?: Array<{
+      name: string;
+      category: 'character' | 'prop' | 'environment' | 'product';
+      description: string;
+      reason?: string;
+    }>;
     metadata?: Record<string, any>;
   };
   metadata: {

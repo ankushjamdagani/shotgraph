@@ -114,6 +114,92 @@ export const NodeAssetsTab: React.FC<NodeAssetsTabProps> = ({
     [project.assets, activeAssetIds],
   );
 
+  type SuggestedAssetItem = {
+    name: string;
+    category: AssetCategory;
+    description?: string;
+    reason?: string;
+  };
+
+  const libraryAssetByName = useMemo(() => {
+    const map = new Map<string, (typeof linkableAssets)[number]>();
+    for (const a of Object.values(project.assets ?? {})) {
+      map.set(a.name.trim().toLowerCase(), a);
+    }
+    return map;
+  }, [project.assets]);
+
+  const suggestedAssets = useMemo(() => {
+    const raw = Array.isArray(node.artifacts?.suggestedAssets)
+      ? (node.artifacts.suggestedAssets as SuggestedAssetItem[])
+      : [];
+    const seen = new Set<string>();
+    return raw
+      .filter((item) => {
+        const key = item?.name?.trim().toLowerCase();
+        if (!key || seen.has(key)) return false;
+        seen.add(key);
+        const existing = libraryAssetByName.get(key);
+        // Hide if already bound/inherited on this node
+        if (existing && activeAssetIds.has(existing.id)) return false;
+        return true;
+      })
+      .map((item) => ({
+        item,
+        existingAsset: libraryAssetByName.get(item.name.trim().toLowerCase()),
+      }));
+  }, [activeAssetIds, libraryAssetByName, node.artifacts?.suggestedAssets]);
+
+  const handleCreateSuggestedAsset = async (item: SuggestedAssetItem) => {
+    setBusy(true);
+    try {
+      const res = await apiFetch(`/api/projects/${project.id}/assets`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          revision: project.revision ?? 0,
+          name: item.name,
+          category: item.category,
+          coreDescription: item.description ?? '',
+          bindToNodeId: node.id,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.project) {
+        onUpdateProject(data.project);
+        if (data.asset?.id) onOpenAsset?.(data.asset.id);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDismissSuggestedAsset = async (name: string) => {
+    setBusy(true);
+    try {
+      const remaining = (
+        Array.isArray(node.artifacts?.suggestedAssets) ? node.artifacts.suggestedAssets : []
+      ).filter(
+        (item: SuggestedAssetItem) =>
+          item?.name?.trim().toLowerCase() !== name.trim().toLowerCase(),
+      );
+      const res = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          artifacts: {
+            ...node.artifacts,
+            suggestedAssets: remaining,
+          },
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.project) onUpdateProject(data.project);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const updateBindings = async (payload: {
     assetBindings?: Array<{ assetId: string; variantId?: string }>;
     excludedAssetIds?: string[];
@@ -420,6 +506,73 @@ export const NodeAssetsTab: React.FC<NodeAssetsTabProps> = ({
           </div>
         )}
       </div>
+
+      {/* Suggested Assets (not yet in project library) */}
+      {suggestedAssets.length > 0 && (
+        <div className="space-y-2">
+          <span className="flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-purple-300">
+            <Sparkles className="w-3 h-3" />
+            <span>Suggested for this {node.stage} ({suggestedAssets.length})</span>
+          </span>
+          <div className="space-y-1.5">
+            {suggestedAssets.map(({ item, existingAsset }) => {
+              const Icon = CATEGORY_ICON[item.category] ?? Sparkles;
+              return (
+                <div
+                  key={item.name}
+                  className="rounded-xl border border-purple-500/25 bg-purple-950/15 p-2.5 space-y-1.5"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className="w-6 h-6 rounded-md bg-purple-500/15 border border-purple-400/25 flex items-center justify-center shrink-0">
+                        <Icon className="w-3.5 h-3.5 text-purple-300" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-xs font-medium text-zinc-100 truncate">
+                          {item.name}
+                        </div>
+                        <div className="text-[10px] text-zinc-400 capitalize">
+                          {item.category}
+                          {existingAsset ? ' · in library' : ''}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          void (existingAsset
+                            ? handleLinkAsset(existingAsset.id)
+                            : handleCreateSuggestedAsset(item))
+                        }
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-purple-600/80 hover:bg-purple-500 text-[10px] font-medium text-white transition disabled:opacity-50"
+                      >
+                        {existingAsset ? <Link2 className="w-3 h-3" /> : <Plus className="w-3 h-3" />}
+                        <span>{existingAsset ? 'Link Existing' : 'Create & Link'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleDismissSuggestedAsset(item.name)}
+                        className="px-1.5 py-1 rounded-md text-[10px] text-zinc-400 hover:text-zinc-200 hover:bg-white/5 transition disabled:opacity-50"
+                        title="Dismiss suggestion"
+                      >
+                        Dismiss
+                      </button>
+                    </div>
+                  </div>
+                  {(item.description || item.reason) && (
+                    <p className="text-[11px] text-zinc-300 leading-snug">
+                      {item.description || item.reason}
+                    </p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Inherited Asset Groups */}
       {inheritedGroups.length > 0 && (

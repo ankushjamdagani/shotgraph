@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { AudioLines, Loader2, Plus, Sparkles, Volume2 } from 'lucide-react';
+import { AudioLines, ExternalLink, Loader2, Plus, Sparkles, Volume2 } from 'lucide-react';
 import type { ScreenplayScene } from '../../../../../server/src/domain/screenplay';
 import { apiJson, projectRevision } from '../../../services/api';
 import { toast } from '../../../services/toastService';
@@ -12,6 +12,7 @@ interface SceneAudioTabProps {
   project: FilmProject;
   scriptScene?: ScreenplayScene;
   onUpdateProject: (updated: FilmProject) => void;
+  onFocusNode?: (nodeId: string) => void;
 }
 
 export const SceneAudioTab: React.FC<SceneAudioTabProps> = ({
@@ -19,6 +20,7 @@ export const SceneAudioTab: React.FC<SceneAudioTabProps> = ({
   project,
   scriptScene,
   onUpdateProject,
+  onFocusNode,
 }) => {
   const [busyKey, setBusyKey] = useState<string | null>(null);
 
@@ -129,19 +131,31 @@ export const SceneAudioTab: React.FC<SceneAudioTabProps> = ({
               </p>
             </div>
           </div>
-          <Button
-            size="sm"
-            variant="secondary"
-            disabled={busyKey !== null}
-            onClick={() => void handleCreateOrSyncVoice()}
-          >
-            {busyKey === 'voice' ? (
-              <Loader2 className="size-3 animate-spin" />
-            ) : (
-              <Sparkles className="size-3" />
+          <div className="flex items-center gap-1.5">
+            {sceneVoiceNode && onFocusNode && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => onFocusNode(sceneVoiceNode.id)}
+              >
+                <ExternalLink className="size-3" />
+                <span>Open</span>
+              </Button>
             )}
-            <span>{sceneVoiceNode ? 'Sync Voice Node' : 'Create Voice Node'}</span>
-          </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={busyKey !== null}
+              onClick={() => void handleCreateOrSyncVoice()}
+            >
+              {busyKey === 'voice' ? (
+                <Loader2 className="size-3 animate-spin" />
+              ) : (
+                <Sparkles className="size-3" />
+              )}
+              <span>{sceneVoiceNode ? 'Sync Voice Node' : 'Create Voice Node'}</span>
+            </Button>
+          </div>
         </div>
       </div>
 
@@ -244,7 +258,19 @@ export const SceneAudioTab: React.FC<SceneAudioTabProps> = ({
                       <Volume2 className="size-3.5 text-text-muted" />
                       {soundNode.title}
                     </span>
-                    <Badge>{soundNode.audioSpec?.role ?? 'sfx'}</Badge>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <Badge>{soundNode.audioSpec?.role ?? 'sfx'}</Badge>
+                      {onFocusNode && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => onFocusNode(soundNode.id)}
+                        >
+                          <ExternalLink className="size-3" />
+                          <span>Open</span>
+                        </Button>
+                      )}
+                    </div>
                   </div>
                   {audioUrl && (
                     <audio

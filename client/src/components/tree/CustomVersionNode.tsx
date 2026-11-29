@@ -4,6 +4,7 @@ import type { TimelineSummary } from '../../../../server/src/domain/timelineSumm
 import { motionTakeInfo } from '../../../../server/src/domain/motionTakeInfo';
 import { takeMediaInfo } from '../../../../server/src/domain/mediaInfo';
 import { effectiveShotAspectRatio } from '../../../../server/src/domain/aspectRatio';
+import { formatStoryboardCamera } from '../../../../server/src/domain/storyboard';
 import React, { useState, useMemo, useRef, useEffect } from "react";
 import { NodeResizeControl, ResizeControlVariant } from "@xyflow/react";
 import {
@@ -448,21 +449,40 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
           id: "pnl-def",
           label: "Panel 01",
           beat: node.prompt || "Wide establishing camera angle",
-          camera: node.shotContextOverrides?.lensFocalLength
-            ? `${node.shotContextOverrides.lensFocalLength} · ${node.shotContextOverrides?.cameraMovement ?? "Static"}`
-            : "Wide 24mm Prime",
+          shotSize: "WS",
+          lens: node.shotContextOverrides?.lensFocalLength || "24mm",
+          movement: node.shotContextOverrides?.cameraMovement || "Static",
           notes: "Keyframe composition notes",
           duration: 4.0,
         };
       const totalDuration = (totalStoryboardDuration || 4.0).toFixed(1);
       const displayPanelIndex = panelIndex % Math.max(1, panels.length);
+      const refUrl = activePanel.reference?.trim();
+      const panelImageSrc = refUrl
+        ? /^https?:\/\//i.test(refUrl) || refUrl.startsWith("data:") || refUrl.startsWith("/api/")
+          ? refUrl
+          : `/api/projects/${data.projectId}/media/${refUrl.replace(/^\//, "")}`
+        : null;
 
       return (
         <div className="space-y-2.5">
           {/* Edge-to-Edge Keyframe Viewport */}
           <div className="relative overflow-hidden rounded-lg border border-blue-500/25 bg-black/65 backdrop-blur-xs">
-            {/* Simulated Keyframe Sketch Canvas */}
+            {/* Keyframe Sketch / Reference Canvas */}
             <div className="relative h-36 w-full overflow-hidden bg-gradient-to-tr from-blue-950/70 via-zinc-950 to-zinc-900 flex flex-col justify-between p-3">
+              {panelImageSrc && (
+                <>
+                  <img
+                    src={panelImageSrc}
+                    alt={activePanel.label || "Storyboard frame"}
+                    className="absolute inset-0 size-full object-cover opacity-75"
+                    onError={(e) => {
+                      (e.target as HTMLElement).style.display = "none";
+                    }}
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/35 to-black/65" />
+                </>
+              )}
               {/* Live Animatic Viewport Scrubbing Bar */}
               {isPlayingAnimatic && (
                 <div className="absolute top-0 inset-x-0 h-1 bg-black/60 z-20 overflow-hidden">
@@ -476,10 +496,17 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
               )}
 
               {/* Top Overlay: Camera Framing & Specs */}
-              <div className="flex items-center justify-between z-10">
-                <span className="rounded bg-black/70 px-2 py-0.5 font-mono text-[8.5px] font-bold text-blue-300 border border-blue-400/30 backdrop-blur-md">
-                  {activePanel.camera || "Wide 24mm Prime"}
-                </span>
+              <div className="flex items-center justify-between gap-1.5 z-10">
+                <div className="flex items-center gap-1 min-w-0">
+                  <span className="rounded bg-black/70 px-2 py-0.5 font-mono text-[8.5px] font-bold text-blue-300 border border-blue-400/30 backdrop-blur-md truncate">
+                    {formatStoryboardCamera(activePanel)}
+                  </span>
+                  {activePanel.transition && activePanel.transition !== "Cut" && (
+                    <span className="rounded bg-black/70 px-1.5 py-0.5 font-mono text-[8px] text-zinc-300 border border-white/10 shrink-0">
+                      {activePanel.transition}
+                    </span>
+                  )}
+                </div>
                 <span
                   className={cn(
                     "font-mono text-[8.5px] px-1.5 py-0.5 rounded transition flex items-center gap-1",

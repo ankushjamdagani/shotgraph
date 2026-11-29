@@ -16,6 +16,7 @@ import type { AudioSpec, FilmProject, SoundRole, SoundTakeRecord, VersionNode } 
 import { Badge } from '../../ui/badge';
 import { Button, IconButton } from '../../ui/button';
 import { cn } from '../../ui/cn';
+import { useHudDraft } from '../graph/HudDraftContext';
 
 export interface SoundFloatingHudProps {
   node: VersionNode;
@@ -85,6 +86,7 @@ export const SoundFloatingHud: React.FC<SoundFloatingHudProps> = ({
     spec.trimEndSec !== undefined ? String(spec.trimEndSec) : '',
   );
   const [busy, setBusy] = useState<'import' | 'generate' | 'save' | null>(null);
+  const [isSaved, setIsSaved] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -111,7 +113,7 @@ export const SoundFloatingHud: React.FC<SoundFloatingHudProps> = ({
   const activeDurationSec =
     activeTake?.durationSec ?? Number(node.artifacts?.metadata?.durationSec ?? 0);
 
-  const patchSpec = async (partial: Partial<AudioSpec>, quiet = false) => {
+  const patchSpec = async (partial: Partial<AudioSpec>, quiet = false): Promise<boolean> => {
     setBusy('save');
     try {
       const res = await apiJson<{ project: FilmProject }>(
@@ -126,13 +128,49 @@ export const SoundFloatingHud: React.FC<SoundFloatingHudProps> = ({
         },
       );
       onUpdateProject(res.project);
-      if (!quiet) toast.success('Saved sound settings');
+      if (!quiet) {
+        setIsSaved(true);
+        setTimeout(() => setIsSaved(false), 2000);
+      }
+      return true;
     } catch (err: any) {
       toast.error(err?.message ?? 'Failed to update sound settings');
+      return false;
     } finally {
       setBusy(null);
     }
   };
+
+  const savedTrimStart = spec.trimStartSec !== undefined ? String(spec.trimStartSec) : '';
+  const savedTrimEnd = spec.trimEndSec !== undefined ? String(spec.trimEndSec) : '';
+  const isDirty =
+    prompt !== (spec.prompt ?? '') ||
+    gainDb !== spec.gainDb ||
+    fadeInSec !== (spec.fadeInSec ?? 0) ||
+    fadeOutSec !== (spec.fadeOutSec ?? 0) ||
+    trimStartSec !== savedTrimStart ||
+    trimEndSec !== savedTrimEnd;
+
+  const handleSaveMix = () =>
+    patchSpec({
+      prompt,
+      gainDb,
+      fadeInSec,
+      fadeOutSec,
+      trimStartSec: trimStartSec === '' ? undefined : Number(trimStartSec),
+      trimEndSec: trimEndSec === '' ? undefined : Number(trimEndSec),
+    });
+
+  const handleCancelMix = () => {
+    setPrompt(spec.prompt ?? '');
+    setGainDb(spec.gainDb);
+    setFadeInSec(spec.fadeInSec ?? 0);
+    setFadeOutSec(spec.fadeOutSec ?? 0);
+    setTrimStartSec(savedTrimStart);
+    setTrimEndSec(savedTrimEnd);
+  };
+
+  useHudDraft(isDirty, handleSaveMix);
 
   const handleRoleChange = (nextRole: SoundRole) => {
     const preset = ROLE_OPTIONS.find((r) => r.value === nextRole);
@@ -246,9 +284,9 @@ export const SoundFloatingHud: React.FC<SoundFloatingHudProps> = ({
   return (
     <div
       data-testid="sound-floating-hud"
-      className="w-[420px] max-w-[calc(100vw-2rem)] max-h-[82vh] overflow-y-auto rounded-2xl border border-subtle bg-surface p-4 text-text-primary shadow-dialog space-y-3.5 z-40"
+      className="w-[420px] max-w-[calc(100vw-2rem)] max-h-[82vh] flex flex-col overflow-hidden rounded-2xl border border-subtle bg-surface text-text-primary shadow-dialog z-40"
     >
-      <div className="sticky top-0 z-20 -mx-4 -mt-4 flex items-center justify-between gap-2 rounded-t-2xl border-b border-subtle bg-surface/95 px-4 pt-3.5 pb-2.5 backdrop-blur-xl">
+      <div className="shrink-0 flex items-center justify-between gap-2 border-b border-subtle bg-surface/95 px-4 pt-3.5 pb-2.5 backdrop-blur-xl">
         <div className="flex items-center gap-2 min-w-0">
           <span className="inline-flex size-7 shrink-0 items-center justify-center rounded-md border border-subtle bg-card text-text-primary">
             <Volume2 className="size-3.5" />
@@ -269,6 +307,8 @@ export const SoundFloatingHud: React.FC<SoundFloatingHudProps> = ({
         </div>
       </div>
 
+      {/* Scrollable Body */}
+      <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3.5">
       {/* Role Selector */}
       <div className="grid grid-cols-3 gap-1 rounded-xl border border-subtle bg-card p-1">
         {ROLE_OPTIONS.map((opt) => (
@@ -475,6 +515,8 @@ export const SoundFloatingHud: React.FC<SoundFloatingHudProps> = ({
             value={gainDb}
             onChange={(e) => setGainDb(Number(e.target.value))}
             onMouseUp={() => void patchSpec({ gainDb }, true)}
+            onTouchEnd={() => void patchSpec({ gainDb }, true)}
+            onKeyUp={() => void patchSpec({ gainDb }, true)}
             className="w-full accent-primary"
           />
         </label>
@@ -530,26 +572,8 @@ export const SoundFloatingHud: React.FC<SoundFloatingHudProps> = ({
           </label>
         </div>
 
-        <div className="flex items-center justify-between pt-1">
-          <Button
-            size="sm"
-            variant="secondary"
-            disabled={busy !== null}
-            onClick={() =>
-              void patchSpec({
-                prompt,
-                gainDb,
-                fadeInSec,
-                fadeOutSec,
-                trimStartSec: trimStartSec === '' ? undefined : Number(trimStartSec),
-                trimEndSec: trimEndSec === '' ? undefined : Number(trimEndSec),
-              })
-            }
-          >
-            {busy === 'save' ? <Loader2 className="size-3 animate-spin" /> : null}
-            <span>Save Mix</span>
-          </Button>
-          {activeVideoCut && (
+        {activeVideoCut && (
+          <div className="flex items-center justify-end pt-1">
             <Button
               size="sm"
               variant="secondary"
@@ -559,8 +583,37 @@ export const SoundFloatingHud: React.FC<SoundFloatingHudProps> = ({
               <Film className="size-3" />
               <span>Add to timeline</span>
             </Button>
-          )}
-        </div>
+          </div>
+        )}
+      </div>
+      </div>
+
+      {/* Sticky Footer */}
+      <div className="shrink-0 flex items-center justify-between gap-2 border-t border-subtle bg-surface px-4 py-2.5">
+        <span className="text-[11px] font-mono text-text-muted">
+          {isDirty ? 'Unsaved changes' : isSaved ? '✓ Applied' : 'Up to date'}
+        </span>
+        {isDirty && (
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={busy !== null}
+              onClick={handleCancelMix}
+              className="h-7 px-2.5 rounded-lg bg-card hover:bg-surface border border-subtle text-[11px] font-mono text-text-muted hover:text-text-primary transition disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={busy !== null}
+              onClick={() => void handleSaveMix()}
+              className="h-7 px-2.5 rounded-lg bg-text-primary hover:opacity-90 text-surface text-[11px] font-mono font-medium inline-flex items-center gap-1 transition disabled:opacity-50"
+            >
+              {busy === 'save' ? <Loader2 className="size-3 animate-spin" /> : <Check className="size-3" />}
+              <span>{busy === 'save' ? 'Applying…' : 'Apply'}</span>
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

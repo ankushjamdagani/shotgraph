@@ -253,6 +253,7 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
       skillId: 'skill-story-arc',
       projectId: project.id,
       targetNodeId: node.id,
+      autoAttach: false,
       modelEngine: activeEngine,
       modelName: node.modelName?.trim() || undefined,
       input: {

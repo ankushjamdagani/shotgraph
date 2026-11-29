@@ -149,7 +149,7 @@ export interface UniversalGraphNode<TData = any, TArtifacts = any> {
   stageOrder?: number;
   sceneId?: string;
   plannedDurationSec?: number;
-  storyboardPanels?: Array<{ id: string; beat: string; notes: string; reference?: string; duration?: number; camera?: string; label?: string }>;
+  storyboardPanels?: import('../../server/src/domain/storyboard').StoryboardPanel[];
   shotId?: string;
   modelEngine?: ModelEngine;
   modelName?: string;
@@ -250,6 +250,12 @@ export interface VersionNode extends UniversalGraphNode {
     environment?: import('../../server/src/domain/scene').SceneEnvironment;
     blocking?: import('../../server/src/domain/scene').SceneBlocking;
     continuity?: import('../../server/src/domain/scene').SceneContinuity;
+    suggestedAssets?: Array<{
+      name: string;
+      category: 'character' | 'prop' | 'environment' | 'product';
+      description: string;
+      reason?: string;
+    }>;
     metadata?: Record<string, any>;
   };
   metadata: NodeMetadata;

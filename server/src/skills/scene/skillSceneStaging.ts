@@ -33,9 +33,19 @@ export const sceneStagingInput = z.object({
   continuity: sceneContinuitySchema.optional(),
   plannedDurationSec: z.number().positive().max(3600).optional(),
   direction: z.string().trim().max(2000).optional(),
+  existingAssetNames: z.array(z.string().trim().max(120)).optional(),
   targetField: sceneStagingTargetFieldSchema.default('all'),
   instruction: z.string().trim().max(2000).optional(),
 });
+
+export const suggestedSceneAssetSchema = z
+  .object({
+    name: z.string().trim().min(1).max(120),
+    category: z.enum(['character', 'prop', 'environment', 'product']),
+    description: z.string().trim().max(1000).default(''),
+    reason: z.string().trim().max(400).optional(),
+  })
+  .strict();
 
 export const sceneStagingOutput = z
   .object({
@@ -43,6 +53,7 @@ export const sceneStagingOutput = z
     blocking: sceneBlockingSchema.optional(),
     continuity: sceneContinuitySchema.optional(),
     plannedDurationSec: z.number().positive().max(3600).optional(),
+    suggestedAssets: z.array(suggestedSceneAssetSchema).optional(),
     locationLook: z.string().trim().max(2000).optional(),
     timeAndWeather: z.string().trim().max(500).optional(),
     lightingSetup: z.string().trim().max(1500).optional(),
@@ -146,9 +157,11 @@ export const skillSceneStaging: SkillDefinition<
       blocking?: z.infer<typeof sceneBlockingSchema>;
       continuity?: z.infer<typeof sceneContinuitySchema>;
       plannedDurationSec?: number;
+      suggestedAssets?: Array<z.infer<typeof suggestedSceneAssetSchema>>;
     }>(
       `Develop or refine the directorial Scene Staging Breakdown from the linked Script scene and context.\n` +
         `Define the physical space, lighting, spatial blocking/180-degree axis, and entering/exiting continuity so downstream Storyboard and Shot nodes share one coherent stage.\n` +
+        `Also suggest up to 5 concrete visual assets (characters, environments/locations, or key props) needed for this scene that are NOT already in existingAssetNames.\n` +
         `Do NOT write screenplay dialogue or per-shot camera/lens lists. If existing staging and an instruction are provided, apply the instruction cleanly while preserving untouched details.\n` +
         JSON.stringify(input) +
         `\nReturn ONLY valid JSON matching:\n` +
@@ -166,11 +179,40 @@ export const skillSceneStaging: SkillDefinition<
         `    "enteringState": "wardrobe, condition, and props entering the scene",\n` +
         `    "exitingState": "state changes by the end of the scene"\n` +
         `  },\n` +
-        `  "plannedDurationSec": 15\n` +
+        `  "plannedDurationSec": 15,\n` +
+        `  "suggestedAssets": [\n` +
+        `    {\n` +
+        `      "name": "Asset Name",\n` +
+        `      "category": "character | prop | environment | product",\n` +
+        `      "description": "Concise visual description for asset generation",\n` +
+        `      "reason": "Why this scene needs it"\n` +
+        `    }\n` +
+        `  ]\n` +
         `}`,
       context.modelEngine,
       { ...context, cwd: context.projectRoot, model: context.modelName },
     );
+
+    const existingLower = new Set(
+      (input.existingAssetNames ?? []).map((n) => n.trim().toLowerCase()),
+    );
+    const suggestedAssets = Array.isArray(raw.suggestedAssets)
+      ? raw.suggestedAssets
+          .filter(
+            (item): item is z.infer<typeof suggestedSceneAssetSchema> =>
+              Boolean(item && typeof item.name === 'string' && item.name.trim()),
+          )
+          .filter((item) => !existingLower.has(item.name.trim().toLowerCase()))
+          .slice(0, 6)
+          .map((item) => ({
+            name: item.name.trim().slice(0, 120),
+            category: (['character', 'prop', 'environment', 'product'].includes(item.category)
+              ? item.category
+              : 'prop') as 'character' | 'prop' | 'environment' | 'product',
+            description: (item.description ?? '').trim().slice(0, 1000),
+            ...(item.reason?.trim() ? { reason: item.reason.trim().slice(0, 400) } : {}),
+          }))
+      : undefined;
 
     return {
       environment: raw.environment,
@@ -179,6 +221,7 @@ export const skillSceneStaging: SkillDefinition<
       ...(typeof raw.plannedDurationSec === 'number' && raw.plannedDurationSec > 0
         ? { plannedDurationSec: raw.plannedDurationSec }
         : {}),
+      ...(suggestedAssets && suggestedAssets.length > 0 ? { suggestedAssets } : {}),
     };
   },
 };

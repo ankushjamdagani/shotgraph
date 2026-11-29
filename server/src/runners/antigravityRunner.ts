@@ -4,6 +4,7 @@ export interface ModelPromptOptions extends RunOptions {
     temperature?: number;
     model?: string;
     effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+    mode?: 'accept-edits' | 'auto' | 'plan';
 }
 const AGY_BIN_PATH = process.env.AGY_BIN_PATH || 'agy';
 /**
@@ -15,10 +16,17 @@ export async function runAntigravityCLI(prompt: string, options: ModelPromptOpti
     runResult: RunResult;
 }> {
     const args = ['-p', prompt];
+    if (options.mode) args.unshift(`--mode=${options.mode}`);
     if (options.model) args.unshift('--model=' + options.model);
     const runResult = await executeProcess(AGY_BIN_PATH, args, { ...options, timeoutMs: options.timeoutMs ?? 120000 });
-    if (runResult.exitCode !== 0)
-        throw new Error('Antigravity failed. Check the engine installation and authentication.');
+    if (runResult.exitCode !== 0) {
+        const detail = (runResult.stderr || runResult.stdout || '').trim().slice(0, 240);
+        throw new Error(
+            detail
+                ? `Antigravity failed (exit ${runResult.exitCode}): ${detail}`
+                : 'Antigravity failed. Check the engine installation and authentication.',
+        );
+    }
     return { text: runResult.stdout, runResult };
 }
 export async function runAntigravityCLIJson<T>(prompt: string, options: ModelPromptOptions = {}): Promise<{

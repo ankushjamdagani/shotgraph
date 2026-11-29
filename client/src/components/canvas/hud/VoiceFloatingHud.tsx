@@ -12,8 +12,10 @@ import {
   UserCheck,
   X,
 } from 'lucide-react';
+import { compileScriptNarration } from '../../../../../server/src/domain/screenplay';
 import { apiJson, projectRevision } from '../../../services/api';
 import { toast } from '../../../services/toastService';
+import { useHudDraft } from '../graph/HudDraftContext';
 import type {
   FilmProject,
   ProjectAsset,
@@ -92,6 +94,7 @@ export const VoiceFloatingHud: React.FC<VoiceFloatingHudProps> = ({
   const [settings, setSettings] = useState<VoiceSettings>(controller.settings);
   const [generatingLineId, setGeneratingLineId] = useState<string | null>(null);
   const [busy, setBusy] = useState<'sync' | 'generate' | 'save' | null>(null);
+  const [isSaved, setIsSaved] = useState(false);
   const [playingLineId, setPlayingLineId] = useState<string | null>(null);
   const [isPlayingTableRead, setIsPlayingTableRead] = useState(false);
 
@@ -272,7 +275,22 @@ export const VoiceFloatingHud: React.FC<VoiceFloatingHudProps> = ({
     }
   };
 
-  const handleSaveSettings = async () => {
+  const linkedScriptNarration = useMemo(() => {
+    if (controller.source.mode !== 'linked-script') return '';
+    const scriptNode = project.nodes?.[controller.source.scriptNodeId];
+    return compileScriptNarration(scriptNode?.artifacts?.scenes ?? []);
+  }, [controller.source, project.nodes]);
+
+  const activeNarrationText =
+    controller.source.mode === 'linked-script' ? linkedScriptNarration : manualText;
+
+  const isSceneMode = controller.source.mode === 'linked-scene';
+  const isDirty =
+    !isSceneMode &&
+    (JSON.stringify(settings) !== JSON.stringify(controller.settings) ||
+      (controller.source.mode === 'manual' && manualText !== controller.source.text));
+
+  const handleSaveSettings = async (): Promise<boolean> => {
     setBusy('save');
     try {
       const res = await apiJson<{ project: FilmProject }>(
@@ -290,18 +308,37 @@ export const VoiceFloatingHud: React.FC<VoiceFloatingHudProps> = ({
         },
       );
       onUpdateProject(res.project);
-      toast.success('Saved voice settings');
+      setIsSaved(true);
+      setTimeout(() => setIsSaved(false), 2000);
+      return true;
     } catch (err: any) {
       toast.error(err?.message ?? 'Failed to save voice settings');
+      return false;
     } finally {
       setBusy(null);
     }
   };
 
+  const handleCancelSettings = () => {
+    setSettings(controller.settings);
+    if (controller.source.mode === 'manual') {
+      setManualText(controller.source.text);
+    }
+  };
+
+  useHudDraft(isDirty, handleSaveSettings);
+
   const handleGenerateManual = async () => {
+    if (!activeNarrationText.trim()) {
+      toast.warning('No narration text to synthesize.');
+      return;
+    }
     setBusy('generate');
     try {
-      await handleSaveSettings();
+      if (isDirty) {
+        const saved = await handleSaveSettings();
+        if (!saved) return;
+      }
       const res = await apiJson<{ project: FilmProject }>(
         `/api/projects/${project.id}/voice-nodes/${node.id}/generate-inline`,
         {
@@ -309,7 +346,7 @@ export const VoiceFloatingHud: React.FC<VoiceFloatingHudProps> = ({
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             revision: projectRevision(project.id) || project.revision || 0,
-            text: manualText,
+            text: activeNarrationText,
           }),
         },
       );
@@ -325,16 +362,15 @@ export const VoiceFloatingHud: React.FC<VoiceFloatingHudProps> = ({
   const lines: VoiceLineCue[] = controller.lines ?? [];
   const dialogueLines = lines.filter((l) => l.kind === 'dialogue');
   const readyCount = dialogueLines.filter((l) => l.takes.length > 0).length;
-  const isSceneMode = controller.source.mode === 'linked-scene';
   const activeProvider = providers.find((p) => p.id === settings.providerId) ?? providers[0];
 
   return (
     <div
       data-testid="voice-floating-hud"
-      className="w-[460px] max-w-[calc(100vw-2rem)] max-h-[82vh] overflow-y-auto rounded-2xl border border-subtle bg-surface p-4 text-text-primary shadow-dialog space-y-3.5 z-40"
+      className="w-[460px] max-w-[calc(100vw-2rem)] max-h-[82vh] flex flex-col overflow-hidden rounded-2xl border border-subtle bg-surface text-text-primary shadow-dialog z-40"
     >
       {/* Sticky Header */}
-      <div className="sticky top-0 z-20 -mx-4 -mt-4 flex items-center justify-between gap-2 rounded-t-2xl border-b border-subtle bg-surface/95 px-4 pt-3.5 pb-2.5 backdrop-blur-xl">
+      <div className="shrink-0 flex items-center justify-between gap-2 border-b border-subtle bg-surface/95 px-4 pt-3.5 pb-2.5 backdrop-blur-xl">
         <div className="flex items-center gap-2 min-w-0">
           <span className="inline-flex size-7 shrink-0 items-center justify-center rounded-md border border-subtle bg-card text-text-primary">
             <AudioLines className="size-3.5" />
@@ -368,6 +404,8 @@ export const VoiceFloatingHud: React.FC<VoiceFloatingHudProps> = ({
         </div>
       </div>
 
+      {/* Scrollable Body */}
+      <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3.5">
       {/* Scene Table-Read Cue Sheet */}
       {isSceneMode ? (
         <div className="space-y-3">
@@ -560,9 +598,22 @@ export const VoiceFloatingHud: React.FC<VoiceFloatingHudProps> = ({
           )}
         </div>
       ) : (
-        /* Manual / Fallback Narration Mode */
+        /* Manual / Linked-Script Narration Mode */
         <div className="space-y-3">
-          {controller.source.mode === 'manual' && (
+          {controller.source.mode === 'linked-script' ? (
+            <div className="space-y-1">
+              <div className="max-h-36 overflow-y-auto rounded-xl border border-subtle bg-card p-3 text-xs leading-relaxed text-text-primary whitespace-pre-wrap">
+                {linkedScriptNarration || (
+                  <span className="text-text-muted italic">
+                    No narration text in linked Script yet. Add scenes or dialogue in Script.
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-text-muted">
+                Compiled from linked Script. Edit scenes or dialogue in the Script node.
+              </p>
+            </div>
+          ) : (
             <textarea
               rows={4}
               value={manualText}
@@ -642,14 +693,11 @@ export const VoiceFloatingHud: React.FC<VoiceFloatingHudProps> = ({
             className="w-full rounded-lg border border-subtle bg-card px-2.5 py-1.5 text-xs"
           />
 
-          <div className="flex items-center justify-between">
-            <Button size="sm" variant="secondary" disabled={busy !== null} onClick={() => void handleSaveSettings()}>
-              <span>Save</span>
-            </Button>
+          <div className="flex items-center justify-end">
             <Button
               size="sm"
               variant="primary"
-              disabled={busy !== null || !manualText.trim()}
+              disabled={busy !== null || !activeNarrationText.trim()}
               onClick={() => void handleGenerateManual()}
             >
               {busy === 'generate' ? (
@@ -676,6 +724,37 @@ export const VoiceFloatingHud: React.FC<VoiceFloatingHudProps> = ({
                   />
                 </div>
               ))}
+            </div>
+          )}
+        </div>
+      )}
+      </div>
+
+      {/* Sticky Footer for Narration Settings */}
+      {!isSceneMode && (
+        <div className="shrink-0 flex items-center justify-between gap-2 border-t border-subtle bg-surface px-4 py-2.5">
+          <span className="text-[11px] font-mono text-text-muted">
+            {isDirty ? 'Unsaved changes' : isSaved ? '✓ Applied' : 'Up to date'}
+          </span>
+          {isDirty && (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={busy !== null}
+                onClick={handleCancelSettings}
+                className="h-7 px-2.5 rounded-lg bg-card hover:bg-surface border border-subtle text-[11px] font-mono text-text-muted hover:text-text-primary transition disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={busy !== null}
+                onClick={() => void handleSaveSettings()}
+                className="h-7 px-2.5 rounded-lg bg-text-primary hover:opacity-90 text-surface text-[11px] font-mono font-medium inline-flex items-center gap-1 transition disabled:opacity-50"
+              >
+                {busy === 'save' ? <Loader2 className="size-3 animate-spin" /> : <Check className="size-3" />}
+                <span>{busy === 'save' ? 'Applying…' : 'Apply'}</span>
+              </button>
             </div>
           )}
         </div>

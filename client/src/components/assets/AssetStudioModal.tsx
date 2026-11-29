@@ -399,9 +399,12 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
 
   const handleGenerate = async (mode: 'generate' | 'refine') => {
     if (!selectedVariant) return;
+    if (isDirty) {
+      toast.warning('Save changes before generating');
+      return;
+    }
     setJobError(null);
-    const updated = await saveAll();
-    const rev = updated?.revision ?? project.revision ?? 0;
+    const rev = project.revision ?? 0;
     try {
       const res = await apiFetch(`/api/projects/${project.id}/assets/${asset.id}/generations`, {
         method: 'POST',
@@ -891,7 +894,7 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
               <div className="space-y-1">
                 <div className="flex items-center justify-between">
                   <label className="text-[10px] font-medium text-text-muted">
-                    Visual description
+                    Core Description (shared across variants)
                   </label>
                   <button
                     type="button"
@@ -909,6 +912,17 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
                   onChange={(e) => setCoreDescription(e.target.value)}
                   placeholder="Describe appearance, wardrobe, and materials..."
                   className="block w-full rounded-lg border border-subtle bg-card p-2 text-xs text-text-primary focus:outline-none focus:border-text-primary"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[10px] text-text-muted mb-1">Variant Name</label>
+                <input
+                  type="text"
+                  value={varLabel}
+                  onChange={(e) => setVarLabel(e.target.value)}
+                  placeholder="e.g. Default, Raincoat, Night…"
+                  className="block w-full rounded-lg border border-subtle bg-card px-2.5 py-1.5 text-xs text-text-primary focus:outline-none focus:border-text-primary"
                 />
               </div>
 
@@ -982,7 +996,7 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
 
               <div>
                 <label className="block text-[10px] text-text-muted mb-1">
-                  Variant Delta (Outfit / Lighting / Mood)
+                  Variant Description / Delta (Outfit / Lighting / Mood)
                 </label>
                 <textarea
                   rows={2}
@@ -990,6 +1004,17 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
                   onChange={(e) => setVarDelta(e.target.value)}
                   placeholder="e.g. wet olive trench coat, neon rim light..."
                   className="block w-full resize-none rounded-lg border border-subtle bg-card px-2.5 py-1.5 text-xs text-text-primary focus:outline-none focus:border-text-primary"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[10px] text-text-muted mb-1">Variant Name</label>
+                <input
+                  type="text"
+                  value={varLabel}
+                  onChange={(e) => setVarLabel(e.target.value)}
+                  placeholder="e.g. Default, Raincoat, Night…"
+                  className="block w-full rounded-lg border border-subtle bg-card px-2.5 py-1.5 text-xs text-text-primary focus:outline-none focus:border-text-primary"
                 />
               </div>
 
