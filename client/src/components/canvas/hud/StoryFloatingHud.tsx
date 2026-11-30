@@ -122,7 +122,7 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
   const cleanCharacters = (list: StoryCharacter[]) =>
     list
       .map((c) => ({
-        name: c.name.trim(),
+        name: (c.assetId ? project.assets?.[c.assetId]?.name ?? c.name : c.name).trim(),
         role: c.role.trim(),
         ...(c.assetId ? { assetId: c.assetId } : {}),
       }))
@@ -153,27 +153,7 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
       });
       const data = await res.json();
       if (data.success && data.node) {
-        let latestProject: FilmProject = data.project;
-        for (const char of normalizedChars) {
-          if (!char.assetId) continue;
-          const linked = latestProject.assets?.[char.assetId];
-          if (!linked) continue;
-          if (linked.name !== char.name) {
-            const syncRes = await apiFetch(`/api/projects/${latestProject.id}/assets/${char.assetId}`, {
-              method: 'PATCH',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                revision: latestProject.revision ?? 0,
-                name: char.name,
-              }),
-            });
-            const syncData = await syncRes.json();
-            if (syncRes.ok && syncData.project) {
-              latestProject = syncData.project;
-            }
-          }
-        }
-        onUpdateProject(latestProject);
+        onUpdateProject(data.project);
         setIsSaved(true);
         setTimeout(() => setIsSaved(false), 2000);
         return true;

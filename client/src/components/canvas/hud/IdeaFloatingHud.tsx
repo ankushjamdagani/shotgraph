@@ -69,6 +69,7 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
   const currentDraft = useRef(draft);
   currentDraft.current = draft;
 
+  const hasPendingIdeaRequest = isLoadingQuestions || isLoadingNextQuestion || isSynthesizing || isRefining;
   const isDirty =
     promptText !== (node.prompt || '') ||
     JSON.stringify(ideaFields) !== JSON.stringify(readIdeaFields(node));
@@ -109,7 +110,13 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
     return false;
   };
 
+  const requestEpoch = useRef(0);
+
   const handleCancelIdea = () => {
+    requestEpoch.current += 1;
+    setQuestions([]);
+    setQuestionIndex(0);
+    setSharpenError('');
     setPromptText(node.prompt || '');
     setIdeaFields(readIdeaFields(node));
   };
@@ -121,6 +128,7 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
       toast.error('Enter your raw pitch first.');
       return;
     }
+    const epoch = requestEpoch.current;
     setSharpenError('');
     setIsLoadingQuestions(true);
     try {
@@ -144,6 +152,7 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
         }),
       });
       const data = await res.json();
+      if (epoch !== requestEpoch.current) return;
       if (res.ok && data.result?.done) {
         setIsLoadingQuestions(false);
         await handleCompleteQuestions([]);
@@ -157,6 +166,7 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
         throw new Error(data.error || 'Could not generate questions for this idea.');
       }
     } catch (err: any) {
+      if (epoch !== requestEpoch.current) return;
       setSharpenError(err?.message || 'Could not sharpen idea with engine.');
     } finally {
       setIsLoadingQuestions(false);
@@ -167,6 +177,7 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
     answersSoFar: IdeaAnswer[],
     fromIndex: number,
   ): Promise<'next' | 'done' | 'error'> => {
+    const epoch = requestEpoch.current;
     setSharpenError('');
     setIsLoadingNextQuestion(true);
     try {
@@ -190,6 +201,7 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
         }),
       });
       const data = await res.json();
+      if (epoch !== requestEpoch.current) return 'error';
       if (!res.ok) {
         throw new Error(data.error || 'Could not load next question.');
       }
@@ -199,6 +211,7 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
       setQuestions((prev) => [...prev.slice(0, fromIndex + 1), data.result.question]);
       return 'next';
     } catch (err: any) {
+      if (epoch !== requestEpoch.current) return 'error';
       setSharpenError(err?.message || 'Could not load next question.');
       return 'error';
     } finally {
@@ -207,6 +220,7 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
   };
 
   const handleCompleteQuestions = async (answers: IdeaAnswer[]) => {
+    const epoch = requestEpoch.current;
     setSharpenError('');
     setIsSynthesizing(true);
     try {
@@ -232,6 +246,7 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
         }),
       });
       const data = await res.json();
+      if (epoch !== requestEpoch.current) return;
       if (res.ok && data.result?.idea) {
         const nextFields: IdeaStructuredFields = {
           ...EMPTY_IDEA_FIELDS,
@@ -247,6 +262,7 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
         throw new Error(data.error || 'Could not synthesize idea.');
       }
     } catch (err: any) {
+      if (epoch !== requestEpoch.current) return;
       setSharpenError(err?.message || 'Could not synthesize idea.');
     } finally {
       setIsSynthesizing(false);
@@ -259,6 +275,7 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
       toast.error('Enter a pitch or logline before refining.');
       return false;
     }
+    const epoch = requestEpoch.current;
     setSharpenError('');
     setIsRefining(true);
     try {
@@ -286,6 +303,7 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
         }),
       });
       const data = await res.json();
+      if (epoch !== requestEpoch.current) return false;
       if (res.ok && data.result?.idea) {
         const nextFields: IdeaStructuredFields = {
           ...EMPTY_IDEA_FIELDS,
@@ -300,6 +318,7 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
         throw new Error(data.error || 'Could not refine idea.');
       }
     } catch (err: any) {
+      if (epoch !== requestEpoch.current) return false;
       setSharpenError(err?.message || 'Could not refine idea.');
       return false;
     } finally {
@@ -530,7 +549,7 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
           <span className="text-[11px] font-mono text-text-muted">
             {isDirty ? 'Unsaved changes' : isSaved ? '✓ Applied' : 'Up to date'}
           </span>
-          {isDirty && (
+          {(isDirty || hasPendingIdeaRequest) && (
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
@@ -542,7 +561,7 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
               </button>
               <button
                 type="button"
-                disabled={isSaving}
+                disabled={isSaving || !isDirty}
                 onClick={() => void handleSaveIdea()}
                 className="shrink-0 flex items-center gap-1 px-2.5 py-1 rounded-lg bg-card hover:bg-surface border border-subtle text-[11px] font-mono text-text-primary transition disabled:opacity-50"
               >
