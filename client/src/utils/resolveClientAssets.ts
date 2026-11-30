@@ -72,7 +72,13 @@ export function resolveClientNodeAssets(
       });
     }
   } else if (node.stage === 'storyboard') {
-    const scene = findAncestor(project, node, 'scene');
+    const scene =
+      findAncestor(project, node, 'scene') ??
+      (node.sceneId
+        ? Object.values(project.nodes).find(
+            (candidate) => candidate.stage === 'scene' && candidate.sceneId === node.sceneId,
+          )
+        : undefined);
     if (scene) {
       const sceneResolved = resolveClientNodeAssets(project, scene.id);
       for (const entry of sceneResolved.active) {

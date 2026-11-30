@@ -12,6 +12,7 @@ import { computeAssetSnapshots, resolveNodeAssets } from './domain/assets.js';
 import { createRuntimeImageRegistry } from './services/imageProviders.js';
 import { registerAssetRoutes } from './routes/assetRoutes.js';
 import { registerSoundRoutes } from './routes/soundRoutes.js';
+import { registerStoryboardRoutes } from './routes/storyboardRoutes.js';
 import { generationBudget, generationFailure, skillGenerationTask } from './services/generationPolicy.js';
 import { effectiveShotAspectRatio } from './domain/aspectRatio.js';
 import { attachSkillResult } from './services/skillAttachment.js';
@@ -945,6 +946,19 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
   if (stage !== 'assembly' && validParents && (['motion', 'export'].includes(stage) ? owner && !validParents.includes(owner.stage) : (!owner || !validParents.includes(owner.stage)))) {
     return reply.code(400).send({ success: false, error: `Add a ${stage} from ${validParents.join(' or ')}.` });
   }
+  const panelId = stage === 'shot' && owner?.stage === 'storyboard'
+    ? nodeData.storyboardPanelId
+    : undefined;
+  let sourcePanel;
+  if (panelId !== undefined) {
+    sourcePanel = owner?.storyboardPanels?.find((panel) => panel.id === panelId);
+    if (!sourcePanel) return reply.code(404).send({ success: false, error: 'Apply this storyboard panel before creating a Shot.' });
+    const linkedShot = project.nodes[sourcePanel.linkedShotId ?? ''];
+    if (linkedShot?.stage === 'shot' && linkedShot.parentId === owner.id) {
+      return { success: true, node: linkedShot, project };
+    }
+  }
+  const storyboardReference = sourcePanel?.frame?.mediaUrl?.trim() || sourcePanel?.reference?.trim();
   const newNode = {
     id: nodeId,
     parentId: ['assembly', 'motion'].includes(stage) ? null : nodeData.parentId || null,
@@ -968,7 +982,12 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
         (directionType === 'direction.mood' ? ['Calm & reflective', 'Tense & mysterious'] : ['Editorial 35mm', 'Cyber Noir'])
           .map(title => ({ title, description: '' }));
       return { metadata: { options, selected: options[0]?.title } };
-    })() : stage==='motion_take'?{metadata:{motion:defaultMotionComposition(owner?.plannedDurationSec??5,project.fps,project.aspectRatio)}} : stage === 'scene' && autoScriptScene ? { ...(nodeData.artifacts || {}), scriptSceneId: autoScriptScene.id } : nodeData.artifacts || {},
+    })() : sourcePanel ? {
+      metadata: {
+        storyboardPanelId: sourcePanel.id,
+        ...(storyboardReference ? { referenceUrl: storyboardReference } : {}),
+      },
+    } : stage==='motion_take'?{metadata:{motion:defaultMotionComposition(owner?.plannedDurationSec??5,project.fps,project.aspectRatio)}} : stage === 'scene' && autoScriptScene ? { ...(nodeData.artifacts || {}), scriptSceneId: autoScriptScene.id } : nodeData.artifacts || {},
     metadata: {
       createdAt: new Date().toISOString(),
       status: ['motion', 'motion_take'].includes(stage) ? 'ready' : 'idle',
@@ -976,6 +995,7 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
     },
   };
 
+  if (sourcePanel) sourcePanel.linkedShotId = nodeId;
   project.nodes[nodeId] = newNode as any;
   initializeVariantIdentity(project.nodes, nodeId);
   if(stage==='motion'||stage==='assembly'){
@@ -2096,13 +2116,32 @@ server.delete('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
 // Update node attributes (position, colorTag, title, overrides, continuity)
 server.patch('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
   const { id, nodeId } = req.params as { id: string; nodeId: string };
-  const patch = z.object({ title:z.string().optional(), prompt:z.string().optional(), versionLabel:z.string().optional(), modelEngine:z.enum(['antigravity-cli','codex-cli','claude-cli','ollama','hyperframes','external']).optional(), modelName:z.string().trim().max(200).optional(), comfyWorkflowId:z.string().trim().min(1).max(200).optional(), storyboardPanels:z.array(storyboardPanelSchema).optional(), plannedDurationSec:z.number().positive().optional(), direction:nodeDirectionSchema.optional(), assetBindings:z.array(z.object({assetId:z.string(),variantId:z.string().optional()})).optional(), excludedAssetIds:z.array(z.string()).optional(), artifacts:z.record(z.any()).optional(), metadata:z.record(z.any()).optional(), colorTag:z.string().optional(), width:z.number().positive().optional(), position:z.object({x:z.number(),y:z.number()}).optional(), shotContextOverrides:z.record(z.any()).optional(), continuitySnapshot:shotContinuitySnapshotSchema.optional(), vfxMetadata:z.record(z.any()).optional() }).strict().parse(req.body);
+  const patch = z.object({ title:z.string().optional(), prompt:z.string().optional(), versionLabel:z.string().optional(), modelEngine:z.enum(['antigravity-cli','codex-cli','claude-cli','ollama','hyperframes','external']).optional(), modelName:z.string().trim().max(200).optional(), comfyWorkflowId:z.string().trim().min(1).max(200).optional(), storyboardPanels:z.array(storyboardPanelSchema).optional(), storyboardFrameSelections:z.record(z.string().min(1)).optional(), plannedDurationSec:z.number().positive().optional(), direction:nodeDirectionSchema.optional(), assetBindings:z.array(z.object({assetId:z.string(),variantId:z.string().optional()})).optional(), excludedAssetIds:z.array(z.string()).optional(), artifacts:z.record(z.any()).optional(), metadata:z.record(z.any()).optional(), colorTag:z.string().optional(), width:z.number().positive().optional(), position:z.object({x:z.number(),y:z.number()}).optional(), shotContextOverrides:z.record(z.any()).optional(), continuitySnapshot:shotContinuitySnapshotSchema.optional(), vfxMetadata:z.record(z.any()).optional() }).strict().parse(req.body);
   const { project } = await resolveProjectRoot(id);
   if (!project) {
     reply.status(404);
     return { success: false, error: 'Project not found' };
   }
-  const updatedNode = await ProjectService.updateNode(project, nodeId, patch as any);
+  const { storyboardFrameSelections, ...nodePatch } = patch;
+  if (nodePatch.storyboardPanels) {
+    const savedPanels = new Map(project.nodes[nodeId]?.storyboardPanels?.map((panel) => [panel.id, panel]));
+    nodePatch.storyboardPanels = nodePatch.storyboardPanels.map((panel) => {
+      const saved = savedPanels.get(panel.id);
+      const selectedId = storyboardFrameSelections?.[panel.id];
+      const selected = selectedId && saved?.frameTakes?.find((take) => take.id === selectedId);
+      if (selectedId && !selected && saved?.frame?.id !== selectedId) {
+        throw Object.assign(new Error('The selected storyboard take is no longer available.'), { statusCode: 409 });
+      }
+      return {
+        ...panel,
+        frame: selected || saved?.frame,
+        frameTakes: saved?.frameTakes,
+        frameError: saved?.frameError,
+        linkedShotId: saved?.linkedShotId,
+      };
+    });
+  }
+  const updatedNode = await ProjectService.updateNode(project, nodeId, nodePatch as any);
   return { success: true, node: updatedNode, project };
 });
 
@@ -2495,6 +2534,7 @@ registerSoundRoutes(server, { resolveProjectRoot });
 
 const imageRegistry = createRuntimeImageRegistry();
 registerAssetRoutes(server, { imageRegistry, voiceService, resolveProjectRoot });
+registerStoryboardRoutes(server, { imageRegistry, resolveProjectRoot });
 
 // ==========================================
 // 8. Multi-Tab Scoped WebSocket AG-UI Gateway

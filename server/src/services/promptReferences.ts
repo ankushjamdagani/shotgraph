@@ -5,8 +5,10 @@ import type { FilmProject, VersionNode } from './projectService.js';
 
 export async function promptReferences(project: FilmProject, node: VersionNode) {
   const resolved = resolveNodeAssets(project, node.id);
-  const candidates = resolved
-    .map(({ variant }) => variant.media?.mediaUrl)
+  const candidates = [
+    node.stage === 'shot' ? node.artifacts.metadata?.referenceUrl : undefined,
+    ...resolved.map(({ variant }) => variant.media?.mediaUrl),
+  ]
     .filter((value): value is string => typeof value === 'string' && !!value);
 
   const references: string[] = [];

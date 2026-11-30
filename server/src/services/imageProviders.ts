@@ -2,8 +2,11 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { nanoid } from 'nanoid';
 import { runAntigravityCLI } from '../runners/antigravityRunner.js';
+import { ComfyClient } from './comfyClient.js';
 import { getAIProviders } from './aiProviders.js';
+import { listWorkflows, runComfyImageWorkflow, type Workflow } from './comfyWorkflows.js';
 import { containedPath } from './fileSafety.js';
+import { ProjectService } from './projectService.js';
 import { ImagePipelineError, detectImageFormat } from './imageMediaPipeline.js';
 
 export interface ImageProviderCapabilities {
@@ -36,6 +39,7 @@ export interface ImageGenerationRequest {
   count?: number;
   referenceImagePaths?: string[];
   referenceStrength?: number;
+  /** Project ComfyUI workflow to run; only used by the `comfyui` provider. */
   workflowId?: string;
 }
 
@@ -318,18 +322,64 @@ export class ComfyImageProvider implements ImageProvider {
     try {
       const cfg = await getAIProviders();
       if (!cfg.comfyEndpoint) return { status: 'unavailable', reason: 'No ComfyUI endpoint configured.' };
+      await new ComfyClient(cfg.comfyEndpoint).inspect(AbortSignal.timeout(2_000));
       return { status: 'ready' };
     } catch {
-      return { status: 'unavailable', reason: 'ComfyUI is not configured.' };
+      return { status: 'unavailable', reason: 'ComfyUI is not reachable. Start or connect the runtime.' };
     }
   }
 
-  async generate(): Promise<ImageGenerationResult> {
-    throw new ImagePipelineError(
-      'COMFY_WORKFLOW_ROUTE',
-      'ComfyUI image jobs are dispatched through the ComfyUI workflow runner.',
-      400,
+  async generate(
+    request: ImageGenerationRequest,
+    abortSignal: AbortSignal,
+  ): Promise<ImageGenerationResult> {
+    const project = await ProjectService.loadProject(request.projectRoot);
+    const workflows = (await listWorkflows(project)).filter(
+      (workflow): workflow is Workflow => Boolean(workflow && workflow.kind === 'image'),
     );
+    if (workflows.length === 0) {
+      throw new ImagePipelineError(
+        'NO_COMFY_WORKFLOW',
+        'No ComfyUI image workflow is configured. Import one in Settings → AI Providers, then choose it here.',
+        400,
+      );
+    }
+    const workflow = request.workflowId
+      ? workflows.find((candidate) => candidate.id === request.workflowId)
+      : workflows[0];
+    if (!workflow) {
+      throw new ImagePipelineError(
+        'COMFY_WORKFLOW_NOT_FOUND',
+        'The selected ComfyUI image workflow is no longer available. Choose another workflow.',
+        400,
+      );
+    }
+
+    const count = Math.max(1, Math.min(4, request.count ?? 1));
+    const referencePath = request.referenceImagePaths?.[0];
+    const images: GeneratedImagePayload[] = [];
+    for (let index = 0; index < count; index += 1) {
+      const seed =
+        typeof request.seed === 'number'
+          ? request.seed + index
+          : Math.floor(Math.random() * 2 ** 32);
+      const result = await runComfyImageWorkflow({
+        projectRoot: request.projectRoot,
+        workflow,
+        prompt: request.prompt,
+        negativePrompt: request.negativePrompt,
+        ...(referencePath ? { referencePath } : {}),
+        seed,
+        ...(request.aspectRatio ? { aspectRatio: request.aspectRatio } : {}),
+        signal: abortSignal,
+      });
+      images.push({ bytes: result.bytes, mimeType: result.mimeType, seed: result.seed });
+    }
+    return {
+      images,
+      providerId: this.id,
+      modelId: request.modelId || this.defaultModelId,
+    };
   }
 }
 

@@ -101,6 +101,12 @@ function normalizePanels(
           ? Math.min(300, Math.round(numDuration * 10) / 10)
           : 4,
       reference: existing?.reference,
+      referenceAssetId: existing?.referenceAssetId,
+      referenceVariantId: existing?.referenceVariantId,
+      subjectAssetIds: existing?.subjectAssetIds,
+      frame: existing?.frame,
+      frameTakes: existing?.frameTakes,
+      frameError: existing?.frameError,
       linkedShotId: existing?.linkedShotId,
     };
   });

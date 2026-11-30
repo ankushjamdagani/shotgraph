@@ -254,7 +254,10 @@ async function prepareMediaJob(project: FilmProject, input: MediaJobInput) {
   if (!workflow || !target || (workflow.kind === 'video' && target.stage !== 'shot')) {
     throw new Error('Select a compatible workflow for this node.');
   }
-  if (workflow.reference && !input.reference) throw new Error('Select a project reference image.');
+  const panelReference = target.stage === 'shot' ? target.artifacts.metadata?.referenceUrl : undefined;
+  const reference = input.reference || (workflow.reference && typeof panelReference === 'string' &&
+    panelReference.startsWith('assets/') ? panelReference : undefined);
+  if (workflow.reference && !reference) throw new Error('Select a project reference image.');
 
   const plan = resolveNodeCreativePlan(project, input.nodeId, input.prompt)!;
   const { active } = buildPlatformPromptsFromPlan(plan, plan.shotConcept);
@@ -262,7 +265,7 @@ async function prepareMediaJob(project: FilmProject, input: MediaJobInput) {
   const negativePrompt = active.negativePrompt ?? plan.combinedNegativeGuards.join(', ');
   const capabilities = describeWorkflowCapabilities(workflow, project, input.nodeId, plan);
 
-  const referencePath = input.reference ? await realpath(containedPath(project.projectRoot, input.reference)) : undefined;
+  const referencePath = reference ? await realpath(containedPath(project.projectRoot, reference)) : undefined;
   if (referencePath) {
     containedPath(await realpath(project.projectRoot), referencePath);
     if (!['.png', '.jpg', '.jpeg', '.webp'].includes(extname(referencePath).toLowerCase())) {
@@ -296,6 +299,7 @@ async function prepareMediaJob(project: FilmProject, input: MediaJobInput) {
     capabilities,
     referenceBytes,
     referencePath,
+    reference,
     newSeed,
     comfyEndpoint,
     shotPlan,
@@ -303,7 +307,7 @@ async function prepareMediaJob(project: FilmProject, input: MediaJobInput) {
 }
 
 export async function inspectMediaJob(project: FilmProject, input: MediaJobInput) {
-  const { id, workflow, prompt, negativePrompt, capabilities } = await prepareMediaJob(project, { ...input, fresh: false });
+  const { id, workflow, prompt, negativePrompt, capabilities, reference } = await prepareMediaJob(project, { ...input, fresh: false });
   const job = await readJson<MediaJob>(fileFor(project, id));
   const cached = job?.status === 'complete' && job.media &&
     await stat(containedPath(project.projectRoot, job.media)).then(file => file.isFile(), () => false);
@@ -311,7 +315,7 @@ export async function inspectMediaJob(project: FilmProject, input: MediaJobInput
     workflowName: workflow.name,
     prompt,
     negativePrompt,
-    reference: input.reference,
+    reference,
     seed: workflow.seed ? input.seed ?? 0 : undefined,
     appliedParameters: capabilities.appliedParameters,
     supportedBindings: capabilities.supported,
@@ -321,7 +325,7 @@ export async function inspectMediaJob(project: FilmProject, input: MediaJobInput
 }
 
 export async function startMediaJob(project: FilmProject, input: MediaJobInput) {
-  const { id, workflow, prompt, negativePrompt, capabilities, referenceBytes, referencePath, newSeed, comfyEndpoint, shotPlan } =
+  const { id, workflow, prompt, negativePrompt, capabilities, referenceBytes, referencePath, reference, newSeed, comfyEndpoint, shotPlan } =
     await prepareMediaJob(project, input);
   const path = fileFor(project, id);
   const existingPending = pending.get(path);
@@ -343,7 +347,7 @@ export async function startMediaJob(project: FilmProject, input: MediaJobInput) 
       workflowId: workflow.id,
       prompt,
       negativePrompt: workflow.negativePrompt ? negativePrompt : undefined,
-      reference: input.reference,
+      reference,
       seed: workflow.seed ? newSeed : undefined,
       status: 'preparing',
       startedAt: Date.now(),
@@ -426,6 +430,127 @@ export async function requestJobCancellation(project: FilmProject, id: string) {
   pending.set(path, write);
   try { return await write; }
   finally { pending.delete(path); }
+}
+
+export interface RunComfyImageWorkflowInput {
+  projectRoot: string;
+  workflow: Workflow;
+  prompt: string;
+  negativePrompt?: string;
+  referencePath?: string;
+  seed?: number;
+  aspectRatio?: string;
+  signal?: AbortSignal;
+  timeoutMs?: number;
+}
+
+export interface RunComfyImageWorkflowResult {
+  bytes: Buffer;
+  mimeType: string;
+  seed?: number;
+}
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** Long-edge-normalized dimensions for workflows that bind width/height. */
+export function imageDimensionsForAspect(
+  aspectRatio: string | undefined,
+  longEdge = 1024,
+): { width: number; height: number } | undefined {
+  if (!aspectRatio) return undefined;
+  const match = aspectRatio.trim().match(/^(\d+(?:\.\d+)?)\s*:\s*(\d+(?:\.\d+)?)$/);
+  if (!match) return undefined;
+  const ratioWidth = Number(match[1]);
+  const ratioHeight = Number(match[2]);
+  if (!ratioWidth || !ratioHeight) return undefined;
+  const round = (value: number) => Math.max(256, Math.round(value / 64) * 64);
+  return ratioWidth >= ratioHeight
+    ? { width: longEdge, height: round((longEdge * ratioHeight) / ratioWidth) }
+    : { width: round((longEdge * ratioWidth) / ratioHeight), height: longEdge };
+}
+
+/**
+ * Run a project image workflow without a graph node. Used by the generic image
+ * provider route (Asset Studio) where only the project + workflow are known.
+ */
+export async function runComfyImageWorkflow(
+  input: RunComfyImageWorkflowInput,
+): Promise<RunComfyImageWorkflowResult> {
+  if (input.workflow.kind !== 'image') {
+    throw new Error('Select an image workflow for image generation.');
+  }
+  const { comfyEndpoint } = await getAIProviders();
+  const comfy = new ComfyClient(comfyEndpoint);
+  const graph = structuredClone(input.workflow.workflow);
+  const set = (map: z.infer<typeof binding>, value: unknown) => {
+    graph[map.nodeId].inputs[map.input] = value;
+  };
+
+  set(input.workflow.prompt, input.prompt);
+  if (input.workflow.negativePrompt) {
+    set(input.workflow.negativePrompt, input.negativePrompt ?? '');
+  }
+  if (input.workflow.seed && typeof input.seed === 'number') {
+    set(input.workflow.seed, input.seed);
+  }
+  const dimensions = imageDimensionsForAspect(input.aspectRatio);
+  if (dimensions) {
+    if (input.workflow.width) set(input.workflow.width, dimensions.width);
+    if (input.workflow.height) set(input.workflow.height, dimensions.height);
+  }
+
+  if (input.workflow.reference) {
+    if (!input.referencePath) {
+      throw new Error('This ComfyUI workflow needs a reference image.');
+    }
+    const absolute = await realpath(containedPath(input.projectRoot, input.referencePath));
+    containedPath(await realpath(input.projectRoot), absolute);
+    const extension = extname(absolute).toLowerCase();
+    if (!['.png', '.jpg', '.jpeg', '.webp'].includes(extension)) {
+      throw new Error('Choose a PNG, JPEG, or WebP reference image.');
+    }
+    const bytes = await readFile(absolute);
+    if (bytes.byteLength > 32 * 1024 * 1024) throw new Error('Reference image exceeds 32 MB.');
+    const uploaded = await comfy.uploadImage(
+      new Blob([new Uint8Array(bytes)]),
+      `${randomUUID()}${extension}`,
+      input.signal,
+    );
+    set(input.workflow.reference, uploaded);
+  }
+
+  const promptId = await comfy.submit(graph, randomUUID(), input.signal);
+  const deadline = Date.now() + (input.timeoutMs ?? 10 * 60_000);
+  for (;;) {
+    if (input.signal?.aborted) throw new Error('ComfyUI generation was cancelled.');
+    const result = await comfy.history(promptId, input.signal);
+    if (result) {
+      if (result.status.status_str === 'error') {
+        throw new Error('ComfyUI could not complete this workflow.');
+      }
+      if (result.status.completed) {
+        const outputs = result.outputs[input.workflow.outputNodeId] ?? {};
+        const candidates = Object.values(outputs).flatMap((value) => Array.isArray(value) ? value : []);
+        const output = candidates.find((candidate) =>
+          candidate?.type === 'output' &&
+          typeof candidate.filename === 'string' &&
+          ['.png', '.webp', '.jpg', '.jpeg'].includes(extname(candidate.filename).toLowerCase()),
+        );
+        if (!output) throw new Error('The mapped output node did not produce a supported image.');
+        const response = await comfy.view(output, input.signal);
+        const buffer = Buffer.from(await response.arrayBuffer());
+        if (!buffer.byteLength) throw new Error('ComfyUI returned an empty image.');
+        if (buffer.byteLength > 256 * 1024 * 1024) throw new Error('Generated image exceeds 256 MB.');
+        const extension = extname(output.filename).toLowerCase();
+        const mimeType = extension === '.jpg' || extension === '.jpeg'
+          ? 'image/jpeg'
+          : extension === '.webp' ? 'image/webp' : 'image/png';
+        return { bytes: buffer, mimeType, seed: input.seed };
+      }
+    }
+    if (Date.now() >= deadline) throw new Error('ComfyUI did not finish within the generation window.');
+    await sleep(1000);
+  }
 }
 
 export async function getMediaJob(project: FilmProject, id: string) {

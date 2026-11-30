@@ -457,7 +457,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
         };
       const totalDuration = (totalStoryboardDuration || 4.0).toFixed(1);
       const displayPanelIndex = panelIndex % Math.max(1, panels.length);
-      const refUrl = activePanel.reference?.trim();
+      const refUrl = activePanel.frame?.mediaUrl?.trim() || activePanel.reference?.trim();
       const panelImageSrc = refUrl
         ? /^https?:\/\//i.test(refUrl) || refUrl.startsWith("data:") || refUrl.startsWith("/api/")
           ? refUrl
@@ -475,7 +475,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
                   <img
                     src={panelImageSrc}
                     alt={activePanel.label || "Storyboard frame"}
-                    className="absolute inset-0 size-full object-cover opacity-75"
+                    className="absolute inset-0 size-full object-contain opacity-85"
                     onError={(e) => {
                       (e.target as HTMLElement).style.display = "none";
                     }}

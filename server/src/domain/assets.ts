@@ -46,6 +46,7 @@ export type AssetMediaRecord = z.infer<typeof assetMediaRecordSchema>;
 export const assetVariantGenerationSchema = z.object({
   providerId: z.string().min(1).default('comfyui'),
   modelId: z.string().min(1).optional(),
+  comfyWorkflowId: z.string().trim().min(1).max(200).optional(),
   aspectRatio: z.string().min(1).optional(),
   additionalPrompt: z.string().optional(),
   refinementInstruction: z.string().optional(),

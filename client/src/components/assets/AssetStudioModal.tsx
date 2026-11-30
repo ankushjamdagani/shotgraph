@@ -58,6 +58,13 @@ interface ImageProviderDescriptor {
   };
 }
 
+interface ComfyWorkflowOption {
+  id: string;
+  name: string;
+  kind: 'image' | 'video';
+  reference?: boolean;
+}
+
 type StudioTab = 'visuals' | 'voice' | 'usage';
 
 const CATEGORIES: Array<{ id: AssetCategory; label: string; icon: React.FC<{ className?: string }> }> = [
@@ -120,6 +127,13 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
   );
   const [providerId, setProviderId] = useState(selectedVariant?.generation.providerId ?? 'gemini');
   const [modelId, setModelId] = useState(selectedVariant?.generation.modelId ?? '');
+  const [comfyWorkflows, setComfyWorkflows] = useState<ComfyWorkflowOption[]>([]);
+  const [comfyWorkflowId, setComfyWorkflowId] = useState(
+    selectedVariant?.generation.comfyWorkflowId ?? '',
+  );
+  const [comfyReferenceVariantId, setComfyReferenceVariantId] = useState(
+    selectedVariant?.generation.referenceVariantId ?? '',
+  );
   const [aspectRatio, setAspectRatio] = useState(selectedVariant?.generation.aspectRatio ?? '3:4');
   const [variantCount, setVariantCount] = useState(1);
   const [refineText, setRefineText] = useState('');
@@ -140,6 +154,8 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
     setAdditionalPrompt(selectedVariant.generation.additionalPrompt ?? '');
     setProviderId(selectedVariant.generation.providerId ?? 'gemini');
     setModelId(selectedVariant.generation.modelId ?? '');
+    setComfyWorkflowId(selectedVariant.generation.comfyWorkflowId ?? '');
+    setComfyReferenceVariantId(selectedVariant.generation.referenceVariantId ?? '');
     setAspectRatio(selectedVariant.generation.aspectRatio ?? '3:4');
     setPreviewZoom(1);
     setPreviewPan({ x: 0, y: 0 });
@@ -153,6 +169,29 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
       })
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void apiFetch(`/api/projects/${project.id}/comfy/workflows`, {
+      signal: controller.signal,
+      errorToast: false,
+    })
+      .then((response) => response.json())
+      .then((data) => {
+        if (controller.signal.aborted || !Array.isArray(data?.workflows)) return;
+        setComfyWorkflows(
+          (data.workflows as ComfyWorkflowOption[]).filter((workflow) => workflow?.kind === 'image'),
+        );
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [project.id]);
+
+  useEffect(() => {
+    if (providerId === 'comfyui' && !comfyWorkflowId && comfyWorkflows[0]) {
+      setComfyWorkflowId(comfyWorkflows[0].id);
+    }
+  }, [comfyWorkflowId, comfyWorkflows, providerId]);
 
   useEffect(() => {
     if (!jobId) return;
@@ -178,6 +217,22 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
   const activeProvider = useMemo(
     () => providers.find((p) => p.id === providerId),
     [providers, providerId],
+  );
+
+  const selectedComfyWorkflow = useMemo(
+    () => comfyWorkflows.find((workflow) => workflow.id === comfyWorkflowId),
+    [comfyWorkflowId, comfyWorkflows],
+  );
+
+  const imageReferenceOptions = useMemo(
+    () =>
+      asset.variants
+        .filter(
+          (variant) =>
+            variant.media?.mediaUrl && /\.(png|jpe?g|webp)$/i.test(variant.media.mediaUrl),
+        )
+        .map((variant) => ({ id: variant.id, label: variant.label })),
+    [asset.variants],
   );
 
   const usedInNodes = useMemo(() => {
@@ -227,7 +282,7 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
   const visibleUsageItems = useMemo(() => {
     if (selectedUsageGroupId === 'all') return usedInNodes;
     return usageGroups.find((g) => g.id === selectedUsageGroupId)?.items ?? usedInNodes;
-  }, [selectedUsageGroupId, usageGroups, usedInNodes]);
+  }, [selectedUsageGroupId, selectedVariantId, usageGroups, usedInNodes]);
 
   const isDirty = useMemo(() => {
     if (name !== asset.name) return true;
@@ -241,6 +296,8 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
       if (additionalPrompt !== (selectedVariant.generation.additionalPrompt ?? '')) return true;
       if (providerId !== (selectedVariant.generation.providerId ?? 'gemini')) return true;
       if (modelId !== (selectedVariant.generation.modelId ?? '')) return true;
+      if (comfyWorkflowId !== (selectedVariant.generation.comfyWorkflowId ?? '')) return true;
+      if (comfyReferenceVariantId !== (selectedVariant.generation.referenceVariantId ?? '')) return true;
       if (aspectRatio !== (selectedVariant.generation.aspectRatio ?? '3:4')) return true;
     }
     return false;
@@ -255,6 +312,8 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
     additionalPrompt,
     providerId,
     modelId,
+    comfyWorkflowId,
+    comfyReferenceVariantId,
     aspectRatio,
     asset,
     selectedVariant,
@@ -272,6 +331,8 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
       setAdditionalPrompt(selectedVariant.generation.additionalPrompt ?? '');
       setProviderId(selectedVariant.generation.providerId ?? 'gemini');
       setModelId(selectedVariant.generation.modelId ?? '');
+      setComfyWorkflowId(selectedVariant.generation.comfyWorkflowId ?? '');
+      setComfyReferenceVariantId(selectedVariant.generation.referenceVariantId ?? '');
       setAspectRatio(selectedVariant.generation.aspectRatio ?? '3:4');
     }
   };
@@ -298,6 +359,10 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
                   generation: {
                     providerId,
                     ...(modelId ? { modelId } : {}),
+                    ...(providerId === 'comfyui' && comfyWorkflowId ? { comfyWorkflowId } : {}),
+                    ...(providerId === 'comfyui' && comfyReferenceVariantId
+                      ? { referenceVariantId: comfyReferenceVariantId }
+                      : {}),
                     aspectRatio,
                     additionalPrompt,
                   },
@@ -415,6 +480,10 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
           variantId: selectedVariant.id,
           providerId,
           ...(modelId ? { modelId } : {}),
+          ...(providerId === 'comfyui' && comfyWorkflowId ? { comfyWorkflowId } : {}),
+          ...(providerId === 'comfyui' && comfyReferenceVariantId
+            ? { referenceVariantId: comfyReferenceVariantId }
+            : {}),
           aspectRatio,
           additionalPrompt,
           mode,
@@ -1043,6 +1112,98 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
                 </div>
               </div>
 
+              {providerId === 'comfyui' && (
+                <div className="space-y-1">
+                  <label className="block text-[10px] text-text-muted">
+                    ComfyUI Image Workflow
+                  </label>
+                  {comfyWorkflows.length > 0 ? (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <button
+                          type="button"
+                          disabled={Boolean(jobId)}
+                          title="Select ComfyUI image workflow"
+                          className="flex w-full items-center justify-between gap-1.5 rounded-lg border border-subtle bg-card px-2.5 py-1.5 text-xs text-text-primary hover:border-text-muted disabled:opacity-50 transition"
+                        >
+                          <span className="truncate">
+                            {comfyWorkflows.find((workflow) => workflow.id === comfyWorkflowId)?.name ??
+                              'Choose a workflow'}
+                          </span>
+                          <ChevronDown className="w-3 h-3 shrink-0 text-text-muted" />
+                        </button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="start" className="z-[120] min-w-[220px]">
+                        <DropdownMenuRadioGroup
+                          value={comfyWorkflowId}
+                          onValueChange={(value) => setComfyWorkflowId(value)}
+                        >
+                          {comfyWorkflows.map((workflow) => (
+                            <DropdownMenuRadioItem
+                              key={workflow.id}
+                              value={workflow.id}
+                              className="text-xs py-1.5"
+                            >
+                              {workflow.name}
+                            </DropdownMenuRadioItem>
+                          ))}
+                        </DropdownMenuRadioGroup>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  ) : (
+                    <p className="rounded-lg border border-dashed border-subtle bg-card/50 px-2.5 py-2 text-xs text-text-muted">
+                      No image workflow yet. Import one in Settings → AI Providers.
+                    </p>
+                  )}
+
+                  {selectedComfyWorkflow?.reference && (
+                    <div className="space-y-1 pt-1">
+                      <label className="block text-[10px] text-text-muted">
+                        Reference Image (required by workflow)
+                      </label>
+                      {imageReferenceOptions.length > 0 ? (
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <button
+                              type="button"
+                              disabled={Boolean(jobId)}
+                              className="flex w-full items-center justify-between gap-1.5 rounded-lg border border-subtle bg-card px-2.5 py-1.5 text-xs text-text-primary hover:border-text-muted disabled:opacity-50 transition"
+                            >
+                              <span className="truncate">
+                                {imageReferenceOptions.find(
+                                  (option) => option.id === comfyReferenceVariantId,
+                                )?.label ?? 'Choose a reference image'}
+                              </span>
+                              <ChevronDown className="w-3 h-3 shrink-0 text-text-muted" />
+                            </button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="start" className="z-[120] max-h-64 min-w-[240px] overflow-y-auto">
+                            <DropdownMenuRadioGroup
+                              value={comfyReferenceVariantId}
+                              onValueChange={(value) => setComfyReferenceVariantId(value)}
+                            >
+                              {imageReferenceOptions.map((option) => (
+                                <DropdownMenuRadioItem
+                                  key={option.id}
+                                  value={option.id}
+                                  className="text-xs py-1.5"
+                                >
+                                  {option.label}
+                                </DropdownMenuRadioItem>
+                              ))}
+                            </DropdownMenuRadioGroup>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      ) : (
+                        <p className="rounded-lg border border-dashed border-subtle bg-card/50 px-2.5 py-2 text-xs text-text-muted">
+                          Generate or import an image asset first.
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
               <div className="flex items-center gap-2">
                 <DropdownMenu
                   open={openMenu === 'provider'}
@@ -1156,7 +1317,12 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
                   <button
                     type="button"
                     onClick={() => void handleGenerate('generate')}
-                    disabled={Boolean(jobId)}
+                    disabled={
+                      Boolean(jobId) ||
+                      (providerId === 'comfyui' &&
+                        (!comfyWorkflowId ||
+                          Boolean(selectedComfyWorkflow?.reference && !comfyReferenceVariantId)))
+                    }
                     className="shrink-0 inline-flex items-center justify-center gap-1.5 rounded-lg bg-text-primary text-surface px-4 py-1.5 text-xs font-semibold hover:opacity-90 disabled:opacity-50 transition"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${jobId ? 'animate-spin' : ''}`} />

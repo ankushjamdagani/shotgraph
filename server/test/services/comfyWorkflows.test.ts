@@ -1,8 +1,8 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
-import { getMediaJob, mediaGenerationPlan, saveWorkflow, startMediaJob, workflowSchema } from '../../src/services/comfyWorkflows.js';
+import { getMediaJob, imageDimensionsForAspect, inspectMediaJob, mediaGenerationPlan, runComfyImageWorkflow, saveWorkflow, startMediaJob, workflowSchema } from '../../src/services/comfyWorkflows.js';
 import type { FilmProject } from '../../src/services/projectService.js';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -45,6 +45,35 @@ test('deduplicates submissions, recovers provider status and reuses the output',
   }
 });
 
+
+test('uses the storyboard image as a Shot workflow reference and allows an explicit override', async () => {
+  const projectRoot = await mkdtemp(join(tmpdir(), 'shotgraph-comfy-board-'));
+  const reference = 'assets/board.png';
+  const project = {
+    projectRoot, scenes: [], nodes: {
+      shot: { id: 'shot', stage: 'shot', title: 'Shot', prompt: 'Mara enters.', artifacts: { metadata: { referenceUrl: reference } } },
+    },
+  } as unknown as FilmProject;
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ Example: {} })));
+  try {
+    await mkdir(join(projectRoot, 'assets'));
+    await writeFile(join(projectRoot, reference), 'board image');
+    await writeFile(join(projectRoot, 'assets/override.png'), 'other image');
+    const workflow = await saveWorkflow(project, workflowSchema.parse({
+      name: 'Video fixture', kind: 'video',
+      workflow: { prompt: { class_type: 'Example', inputs: { text: '', image: '' } } },
+      prompt: { nodeId: 'prompt', input: 'text' },
+      reference: { nodeId: 'prompt', input: 'image' },
+      outputNodeId: 'prompt',
+    }));
+    const request = { nodeId: 'shot', workflowId: workflow.id, prompt: 'Mara enters.' };
+    expect((await inspectMediaJob(project, request)).reference).toBe(reference);
+    expect((await inspectMediaJob(project, { ...request, reference: 'assets/override.png' })).reference)
+      .toBe('assets/override.png');
+  } finally {
+    await rm(projectRoot, { force: true, recursive: true });
+  }
+});
 
 test('generation identity follows bound asset library edits and variants', () => {
   const project = {
@@ -97,4 +126,69 @@ test('generation identity follows bound asset library edits and variants', () =>
   const edited = mediaGenerationPlan(project, 'shot');
   project.assets!.asset.variants[0].promptDelta = 'Night outfit';
   expect(mediaGenerationPlan(project, 'shot')).not.toBe(edited);
+});
+
+
+test('runs a standalone image workflow with prompt, seed and aspect bindings', async () => {
+  const projectRoot = await mkdtemp(join(tmpdir(), 'shotgraph-comfy-image-'));
+  const project = { projectRoot, scenes: [], nodes: { asset: { stage: 'assets' } } } as unknown as FilmProject;
+  const promptId = '5f0f06ec-8a1d-4e1e-9f36-2f4a14a5bc11';
+  const submitted: any[] = [];
+  const fetch = vi.fn(async (endpoint: string, init?: RequestInit) => {
+    const path = new URL(endpoint).pathname;
+    if (path === '/object_info') return Response.json({ Example: {} });
+    if (path === '/prompt') {
+      submitted.push(JSON.parse(String(init?.body)));
+      return Response.json({ prompt_id: promptId });
+    }
+    if (path === `/history/${promptId}`) return Response.json({
+      [promptId]: {
+        status: { status_str: 'success', completed: true },
+        outputs: { save: { images: [{ filename: 'image.png', subfolder: '', type: 'output' }] } },
+      },
+    });
+    if (path === '/view') return new Response(new Uint8Array([9, 8, 7]));
+    throw new Error(`Unexpected request: ${path}`);
+  });
+  vi.stubGlobal('fetch', fetch);
+  try {
+    const workflow = await saveWorkflow(project, workflowSchema.parse({
+      name: 'Asset image fixture',
+      kind: 'image',
+      workflow: {
+        prompt: { class_type: 'Example', inputs: { text: '', seed: 0, width: 0, height: 0 } },
+        save: { class_type: 'Example', inputs: {} },
+      },
+      prompt: { nodeId: 'prompt', input: 'text' },
+      seed: { nodeId: 'prompt', input: 'seed' },
+      width: { nodeId: 'prompt', input: 'width' },
+      height: { nodeId: 'prompt', input: 'height' },
+      outputNodeId: 'save',
+    }));
+    const result = await runComfyImageWorkflow({
+      projectRoot,
+      workflow,
+      prompt: 'Mara in the rain',
+      seed: 7,
+      aspectRatio: '3:4',
+    });
+    expect(Array.from(result.bytes)).toEqual([9, 8, 7]);
+    expect(result.mimeType).toBe('image/png');
+    expect(submitted).toHaveLength(1);
+    expect(submitted[0].prompt.prompt.inputs).toMatchObject({
+      text: 'Mara in the rain',
+      seed: 7,
+      width: 768,
+      height: 1024,
+    });
+  } finally {
+    await rm(projectRoot, { force: true, recursive: true });
+  }
+});
+
+test('maps aspect ratios to 64-pixel-aligned dimensions', () => {
+  expect(imageDimensionsForAspect('3:4')).toEqual({ width: 768, height: 1024 });
+  expect(imageDimensionsForAspect('16:9')).toEqual({ width: 1024, height: 576 });
+  expect(imageDimensionsForAspect('2.39:1')).toEqual({ width: 1024, height: 448 });
+  expect(imageDimensionsForAspect(undefined)).toBeUndefined();
 });

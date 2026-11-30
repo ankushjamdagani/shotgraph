@@ -6,6 +6,44 @@ export type StoryboardShotSize = typeof SHOT_SIZES[number];
 export const PANEL_TRANSITIONS = ['Cut', 'Match Cut', 'J-Cut', 'L-Cut', 'Dissolve', 'Whip Pan'] as const;
 export type StoryboardTransition = typeof PANEL_TRANSITIONS[number];
 
+export const STORYBOARD_FRAME_SOURCES = ['generated', 'imported'] as const;
+export type StoryboardFrameSource = typeof STORYBOARD_FRAME_SOURCES[number];
+
+export const STORYBOARD_FRAME_STYLES = ['storyboard_sketch', 'cinematic_frame'] as const;
+export type StoryboardFrameStyle = typeof STORYBOARD_FRAME_STYLES[number];
+
+/**
+ * A rendered or imported picture for a panel. `reference` on the panel stays an
+ * *input* image; this record is the *output* and carries its own provenance so a
+ * frame can be reproduced, versioned, or flagged stale.
+ */
+export const storyboardFrameSchema = z
+  .object({
+    id: z.string().min(1),
+    mediaUrl: z.string().min(1).max(2000),
+    source: z.enum(STORYBOARD_FRAME_SOURCES),
+    providerId: z.string().trim().max(80).optional(),
+    modelId: z.string().trim().max(200).optional(),
+    workflowId: z.string().trim().max(200).optional(),
+    style: z.enum(STORYBOARD_FRAME_STYLES).optional(),
+    /** Requested panel ratio, e.g. "2.39:1". */
+    aspectRatio: z.string().trim().max(40).optional(),
+    /** Ratio actually requested from the provider, e.g. "16:9" when 2.39:1 is unsupported. */
+    renderAspectRatio: z.string().trim().max(40).optional(),
+    prompt: z.string().max(12000).optional(),
+    promptHash: z.string().max(128).optional(),
+    /** Signature of the panel inputs used for this frame; drives the stale badge. */
+    panelSignature: z.string().max(160).optional(),
+    seed: z.number().int().optional(),
+    contentHash: z.string().max(128).optional(),
+    width: z.number().int().positive().optional(),
+    height: z.number().int().positive().optional(),
+    createdAt: z.string().min(1),
+  })
+  .strict();
+
+export type StoryboardFrame = z.infer<typeof storyboardFrameSchema>;
+
 export const storyboardPanelSchema = z
   .object({
     id: z.string().min(1),
@@ -19,12 +57,95 @@ export const storyboardPanelSchema = z
     eyeline: z.string().trim().max(80).optional(),
     notes: z.string().max(2000).default(''),
     duration: z.number().positive().max(300).optional(),
+    /** Input image used to condition generation (asset frame, sketch, URL). Never the output. */
     reference: z.string().max(2000).optional(),
+    referenceAssetId: z.string().trim().max(120).optional(),
+    referenceVariantId: z.string().trim().max(120).optional(),
+    /** Optional per-panel narrowing of the inherited asset pool. Empty = whole pool. */
+    subjectAssetIds: z.array(z.string().min(1)).max(50).optional(),
+    /** Current output frame. */
+    frame: storyboardFrameSchema.optional(),
+    /** Recent outputs for this panel, newest last. */
+    frameTakes: z.array(storyboardFrameSchema).max(12).optional(),
+    frameError: z.string().max(2000).optional(),
     linkedShotId: z.string().trim().min(1).optional(),
   })
   .strict();
 
 export type StoryboardPanel = z.infer<typeof storyboardPanelSchema>;
+
+export interface StoryboardPanelSignatureOptions {
+  aspectRatio?: string;
+  style?: string;
+}
+
+function fnv1a(input: string): string {
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < input.length; index += 1) {
+    hash ^= input.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(16).padStart(8, '0');
+}
+
+/**
+ * Stable, dependency-free signature of the inputs that materially change a frame.
+ * Deliberately ignores timing/transition/label, which do not affect the picture.
+ * Kept in the shared domain file so client and server compute the same value.
+ */
+export function storyboardPanelSignature(
+  panel: Pick<
+    StoryboardPanel,
+    | 'beat'
+    | 'shotSize'
+    | 'lens'
+    | 'movement'
+    | 'eyeline'
+    | 'notes'
+    | 'dialogueCue'
+    | 'reference'
+    | 'referenceAssetId'
+    | 'referenceVariantId'
+    | 'subjectAssetIds'
+  >,
+  options: StoryboardPanelSignatureOptions = {},
+): string {
+  const payload = JSON.stringify({
+    beat: panel.beat ?? '',
+    shotSize: panel.shotSize ?? '',
+    lens: panel.lens ?? '',
+    movement: panel.movement ?? '',
+    eyeline: panel.eyeline ?? '',
+    notes: panel.notes ?? '',
+    dialogueCue: panel.dialogueCue ?? '',
+    reference: panel.reference ?? '',
+    referenceAssetId: panel.referenceAssetId ?? '',
+    referenceVariantId: panel.referenceVariantId ?? '',
+    subjectAssetIds: [...(panel.subjectAssetIds ?? [])].sort(),
+    aspectRatio: options.aspectRatio ?? '',
+    style: options.style ?? '',
+  });
+  return `sbf_${fnv1a(payload)}`;
+}
+
+/**
+ * True when a generated frame no longer matches the panel inputs. Imported frames
+ * are user assets and are never considered stale.
+ */
+export function isStoryboardFrameStale(
+  panel: Pick<StoryboardPanel, 'frame' | 'beat' | 'shotSize' | 'lens' | 'movement' | 'eyeline' | 'notes' | 'dialogueCue' | 'reference' | 'referenceAssetId' | 'referenceVariantId' | 'subjectAssetIds'>,
+  options: StoryboardPanelSignatureOptions = {},
+): boolean {
+  const frame = panel.frame;
+  if (!frame || frame.source !== 'generated' || !frame.panelSignature) return false;
+  return (
+    frame.panelSignature !==
+    storyboardPanelSignature(panel, {
+      aspectRatio: options.aspectRatio,
+      style: options.style ?? frame.style,
+    })
+  );
+}
 
 export function formatStoryboardCamera(panel: Pick<StoryboardPanel, 'shotSize' | 'lens' | 'movement'>): string {
   const parts = [panel.shotSize, panel.lens, panel.movement]

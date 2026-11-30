@@ -1,3 +1,4 @@
+import { ComfyGenerationPanel } from './ComfyGenerationPanel';
 import { planningSubject } from '../../../../../server/src/domain/planningSubject';
 import { usePromptReferences } from './usePromptReferences';
 import { ShotAssetPreflight } from '../../assets/ShotAssetPreflight';
@@ -832,6 +833,7 @@ export function ShotFloatingHud({
                 <span>{copied ? 'Copied!' : `Copy for ${platform.toUpperCase()}`}</span>
               </button>
             </div>
+            <ComfyGenerationPanel node={node} project={project} onUpdateProject={onUpdateProject} />
           </>
         )}
 
