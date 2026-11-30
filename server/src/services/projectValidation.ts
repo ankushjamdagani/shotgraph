@@ -1,3 +1,4 @@
+import { soundItemSchema } from '../domain/audio.js';
 import { SUPPORTED_PROJECT_FPS } from '../domain/timebase.js';
 import { continuityLedgerSchema, shotContinuitySnapshotSchema } from '../domain/continuity.js';
 import { projectIntentSchema } from '../domain/screenplay.js';
@@ -37,6 +38,17 @@ export function validateProject(project: FilmProject) {
     projectSchema.parse(project);
     validateDirectorSequence(project);
     for (const node of Object.values(project.nodes)) {
+        if (node.soundItems) {
+            if (node.stage !== 'sound') throw Object.assign(new Error('Sound items require a Sound node.'), { statusCode: 400 });
+            const ids = new Set<string>();
+            for (const item of node.soundItems) {
+                soundItemSchema.parse(item);
+                if (ids.has(item.id) || (item.spec.selectedTakeId && !item.spec.takes.some((take) => take.id === item.spec.selectedTakeId))) {
+                    throw Object.assign(new Error('Sound item identity or selected take is invalid.'), { statusCode: 400 });
+                }
+                ids.add(item.id);
+            }
+        }
         if (node.type === 'source.motion') { motionNode(project, node.id); motionCompositionSchema.parse(node.artifacts.metadata?.motion); }
         if (node.stage === 'script') {
             if (node.artifacts?.audioUrl) {
@@ -121,10 +133,16 @@ export function validateProject(project: FilmProject) {
         if (!output || !input || output.type !== input.type)
             error('Edge ports are missing or incompatible');
         if (input?.type === 'story' && target.type === VOICE_CONTROLLER_NODE_TYPE) {
-            if (source.stage !== 'script')
-                error('A Voice node only accepts context from a Script node.');
-            if (target.voiceController?.source.mode === 'linked-script' && target.voiceController.source.scriptNodeId !== source.id)
-                error('Voice context edge must match the linked Script source.');
+            const voiceSource = target.voiceController?.source;
+            if (voiceSource?.mode === 'linked-scene') {
+                if (source.stage !== 'scene' || source.id !== voiceSource.sceneNodeId || edge.type !== 'audio_sync')
+                    error('Voice context edge must match the linked Scene source.');
+            } else {
+                if (source.stage !== 'script')
+                    error('A Voice node only accepts context from a Script node.');
+                if (voiceSource?.mode === 'linked-script' && voiceSource.scriptNodeId !== source.id)
+                    error('Voice context edge must match the linked Script source.');
+            }
         } else if (input?.type === 'story' && directorStages[target.stage]) {
             if (!directorStages[target.stage].includes(source.stage))
                 error(`A ${target.stage} accepts context from ${directorStages[target.stage].join(' or ')}.`);

@@ -1,4 +1,5 @@
 import Fastify from 'fastify';
+import { isCurrentLineTake } from '../../src/domain/voiceContracts.js';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -47,6 +48,87 @@ async function createTestApp() {
 }
 
 describe('Canonical Voice API routes (T06)', () => {
+  it('syncs the exact screenplay scene and rejects a missing binding without replacing dialogue', async () => {
+    const { server, root, projectId, scriptId } = await createTestApp();
+    try {
+      const project = await ProjectService.loadProject(root);
+      const scene = Object.values(project.nodes).find((node) => node.stage === 'scene')!;
+      scene.artifacts.scriptSceneId = 'second';
+      project.nodes[scriptId].artifacts.scenes = [
+        {
+          id: 'first', slugline: 'INT. HALL - DAY', objective: '',
+          elements: [{ id: 'line', kind: 'dialogue', speaker: 'Wrong speaker', line: 'Wrong scene', channel: 'on_screen' }],
+        },
+        {
+          id: 'second', slugline: 'INT. ROOM - DAY', objective: '',
+          elements: [
+            { id: 'line', kind: 'dialogue', speaker: 'Mara', line: 'Wait here.', delivery: 'Quietly', channel: 'on_screen' },
+            { id: 'pause', kind: 'silence', beatNote: 'They listen.' },
+            { id: 'action', kind: 'action', description: 'Mara listens.' },
+          ],
+        },
+      ];
+      await ProjectService.saveProject(project);
+
+      const opened = await server.inject({
+        method: 'POST',
+        url: `/api/projects/${projectId}/voice-nodes/scene`,
+        payload: { sceneNodeId: scene.id },
+      });
+      expect(opened.statusCode, opened.body).toBe(200);
+      const voice = opened.json().node;
+      expect(voice.voiceController.lines).toMatchObject([
+        { kind: 'dialogue', elementId: 'line', characterName: 'Mara', text: 'Wait here.', parenthetical: 'Quietly' },
+        { kind: 'silence', elementId: 'pause', pauseSec: 1.5 },
+      ]);
+
+      const rehearse = () => server.inject({
+        method: 'POST',
+        url: `/api/projects/${projectId}/voice/rehearsal`,
+        payload: { scriptId, sceneId: 'second', elementId: 'action' },
+      });
+      const audition = await rehearse();
+      expect(audition.statusCode, audition.body).toBe(200);
+      expect(audition.json().audioUrl).toMatch(/^assets\/voice\/rehearsal\//);
+      expect((await rehearse()).json()).toEqual(audition.json());
+      expect((await ProjectService.loadProject(root)).nodes[voice.id].voiceController?.lines?.[0].takes).toEqual([]);
+
+      const lineId = voice.voiceController.lines[0].id;
+      const generate = () => server.inject({
+        method: 'POST',
+        url: `/api/projects/${projectId}/voice-nodes/${voice.id}/lines/${lineId}/generate`,
+      });
+      const first = await generate();
+      expect(first.statusCode, first.body).toBe(200);
+      expect(first.json().take.settingsSnapshot.directionText).toBe('Quietly');
+      const second = await generate();
+      expect(second.statusCode, second.body).toBe(200);
+      expect(second.json().node.voiceController.lines[0].selectedTakeId).toBe(first.json().take.id);
+      const edited = await ProjectService.loadProject(root);
+      const element = edited.nodes[scriptId].artifacts.scenes?.[1].elements[0];
+      if (element?.kind !== 'dialogue') throw new Error('Dialogue fixture missing.');
+      element.line = 'Wait outside.';
+      await ProjectService.saveProject(edited);
+      const updated = edited.nodes[voice.id].voiceController!.lines![0];
+      expect(updated).toMatchObject({ id: lineId, text: 'Wait outside.' });
+      expect(updated.takes).toHaveLength(2);
+      expect(isCurrentLineTake(updated, first.json().take.settingsSnapshot)).toBe(false);
+
+      const latest = await ProjectService.loadProject(root);
+      latest.nodes[scene.id].artifacts.scriptSceneId = 'deleted';
+      await ProjectService.saveProject(latest);
+      const sync = await server.inject({
+        method: 'POST',
+        url: `/api/projects/${projectId}/voice-nodes/${voice.id}/sync-lines`,
+      });
+      expect(sync.statusCode).toBe(422);
+      const after = await ProjectService.loadProject(root);
+      expect(after.nodes[voice.id].voiceController?.lines).toEqual(edited.nodes[voice.id].voiceController?.lines);
+    } finally {
+      await server.close();
+    }
+  });
+
   it('supports provider catalog, create/reopen, patch, async generation, selection, and rejects legacy/invalid requests', async () => {
     const { server, projectId, scriptId } = await createTestApp();
     try {

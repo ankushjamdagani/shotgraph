@@ -1,3 +1,4 @@
+import { findSceneScript, useScreenplayNavigation } from './ScreenplayNavigation';
 import { useMemo, useState } from 'react';
 import type {
   SceneBlocking,
@@ -117,12 +118,9 @@ export function SceneFloatingHud({
   onFocusNode?: (nodeId: string) => void;
   onOpenAsset?: (assetId: string) => void;
 }) {
-  const parentScript = useMemo(() => {
-    if (node?.parentId && project.nodes[node.parentId]?.stage === 'script') {
-      return project.nodes[node.parentId];
-    }
-    return Object.values(project.nodes).find((n) => n.stage === 'script');
-  }, [node?.parentId, project.nodes]);
+  const navigation = useScreenplayNavigation();
+  const parentScript = findSceneScript(project, node);
+  const savedScriptSceneId = node?.artifacts.scriptSceneId;
 
   const scriptScenes: ScreenplayScene[] = useMemo(
     () => (Array.isArray(parentScript?.artifacts?.scenes) ? parentScript.artifacts.scenes : []),
@@ -175,7 +173,10 @@ export function SceneFloatingHud({
     (node?.direction?.negativeGuards ?? []).join(', '),
   );
 
-  const [activeTab, setActiveTab] = useState<SceneTab>('staging');
+  const [activeTab, setActiveTab] = useState<SceneTab>(() => {
+    const tab = navigation?.restore?.tab;
+    return tab === 'assets' || tab === 'audio' || tab === 'direction' ? tab : 'staging';
+  });
   const [refinePrompt, setRefinePrompt] = useState('');
   const [activeRefineField, setActiveRefineField] = useState<SingleSceneField | null>(null);
   const [fieldRefinePrompt, setFieldRefinePrompt] = useState('');
@@ -223,7 +224,7 @@ export function SceneFloatingHud({
   const savedSignature = useMemo(
     () =>
       JSON.stringify({
-        scriptSceneId: defaultScriptSceneId,
+        scriptSceneId: node?.artifacts?.scriptSceneId ?? '',
         environment: {
           ...EMPTY_ENV,
           ...(node?.artifacts?.environment ?? {}),
@@ -239,7 +240,7 @@ export function SceneFloatingHud({
           (node?.direction?.negativeGuards ?? []).join(', '),
         ),
       }),
-    [node, scene?.targetDurationSec, defaultScriptSceneId],
+    [node, scene?.targetDurationSec],
   );
 
   const isDirty = currentSignature !== savedSignature;
@@ -282,7 +283,7 @@ export function SceneFloatingHud({
   };
 
   const handleCancel = () => {
-    setScriptSceneId(defaultScriptSceneId);
+    setScriptSceneId(node?.artifacts?.scriptSceneId ?? '');
     setEnvironment({
       ...EMPTY_ENV,
       ...(node?.artifacts?.environment ?? {}),
@@ -536,7 +537,7 @@ export function SceneFloatingHud({
       </div>
 
       {/* Scrollable Body */}
-      <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3.5">
+      <div data-inspector-scroll className="flex-1 overflow-y-auto px-4 py-3 space-y-3.5">
         {hasStaging && generation.error && (
           <GenerationFeedback {...generation} onStop={generation.stop} />
         )}
@@ -602,6 +603,12 @@ export function SceneFloatingHud({
                 </p>
               )}
 
+              {navigation && parentScript && savedScriptSceneId && linkedScriptScene?.id === savedScriptSceneId && (
+                <button type="button" className="text-xs font-medium text-text-primary hover:underline"
+                  onClick={() => navigation.openScript({ scriptNodeId: parentScript.id, sceneId: savedScriptSceneId }, { tab: activeTab })}>
+                  Open in Script
+                </button>
+              )}
               {linkedScriptScene?.objective && (
                 <p className="text-xs text-text-muted leading-relaxed">
                   <span className="font-mono text-[10px] uppercase tracking-wider text-text-muted/80 mr-1.5">
@@ -918,7 +925,7 @@ export function SceneFloatingHud({
           <SceneAudioTab
             node={node}
             project={project}
-            scriptScene={linkedScriptScene}
+            hasScreenplayBinding={scriptScenes.some((entry) => entry.id === node.artifacts.scriptSceneId)}
             onUpdateProject={onUpdateProject}
             onFocusNode={onFocusNode}
           />

@@ -194,6 +194,7 @@ export interface UniversalGraphNode<TData = any, TArtifacts = any> {
   voiceController?: VoiceController;
   voiceTake?: VoiceTake;
   audioSpec?: AudioSpec;
+  soundItems?: import('../../server/src/domain/audio').SoundItem[];
   metadata?: NodeMetadata;
 }
 

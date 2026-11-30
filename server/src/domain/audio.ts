@@ -76,3 +76,20 @@ export function resolveActiveSoundTake(spec?: AudioSpec): SoundTakeRecord | unde
   }
   return spec.takes[spec.takes.length - 1];
 }
+
+export const SOUND_IMPORT_MAX_BYTES = 32 * 1024 * 1024;
+
+export const soundItemSchema = z.object({
+  id: z.string().min(1),
+  title: z.string().trim().min(1).max(200),
+  cue: z.object({
+    scriptNodeId: z.string().min(1),
+    scriptSceneId: z.string().min(1),
+    elementId: z.string().min(1),
+    description: z.string(),
+    type: z.enum(['sound', 'music']),
+  }).optional(),
+  spec: audioSpecSchema.omit({ sceneNodeId: true, linkedCueId: true }),
+}).strict();
+
+export type SoundItem = z.infer<typeof soundItemSchema>;

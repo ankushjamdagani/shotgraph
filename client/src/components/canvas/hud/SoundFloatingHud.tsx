@@ -1,3 +1,4 @@
+import { findSceneScript, useScreenplayNavigation } from './ScreenplayNavigation';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
@@ -11,6 +12,8 @@ import {
   X,
 } from 'lucide-react';
 import { apiJson, projectRevision } from '../../../services/api';
+import { SOUND_IMPORT_MAX_BYTES, type SoundItem } from '../../../../../server/src/domain/audio';
+import { playMixedClip, startAudition } from '../../../services/audioAudition';
 import { toast } from '../../../services/toastService';
 import type { AudioSpec, FilmProject, SoundRole, SoundTakeRecord, VersionNode } from '../../../types';
 import { Badge } from '../../ui/badge';
@@ -25,10 +28,10 @@ export interface SoundFloatingHudProps {
   onClose: () => void;
 }
 
-const ROLE_OPTIONS: Array<{ value: SoundRole; label: string; defaultLoop: boolean; defaultGainDb: number }> = [
-  { value: 'ambience', label: 'Ambience', defaultLoop: true, defaultGainDb: -14 },
-  { value: 'sfx', label: 'SFX / Foley', defaultLoop: false, defaultGainDb: 0 },
-  { value: 'music', label: 'Music', defaultLoop: false, defaultGainDb: -10 },
+const ROLE_OPTIONS: Array<{ value: SoundRole; label: string }> = [
+  { value: 'ambience', label: 'Ambience' },
+  { value: 'sfx', label: 'SFX / Foley' },
+  { value: 'music', label: 'Music' },
 ];
 
 function buildInitialSpec(node: VersionNode): AudioSpec {
@@ -65,13 +68,115 @@ function buildInitialSpec(node: VersionNode): AudioSpec {
   };
 }
 
-export const SoundFloatingHud: React.FC<SoundFloatingHudProps> = ({
-  node,
-  project,
-  onUpdateProject,
-  onClose,
-}) => {
-  const spec = buildInitialSpec(node);
+export function SoundFloatingHud(props: SoundFloatingHudProps) {
+  const { node, project, onUpdateProject } = props;
+  const navigation = useScreenplayNavigation();
+  const [selected, setSelected] = useState(navigation?.restore?.soundItemId);
+  const [adding, setAdding] = useState(false);
+  const [title, setTitle] = useState('');
+  const item = node.soundItems?.find((entry) => entry.id === selected) ?? node.soundItems?.[0];
+  const scene = project.nodes[node.audioSpec?.sceneNodeId ?? ''];
+  const script = findSceneScript(project, scene);
+  const scriptScene = script?.artifacts.scenes?.find((entry) => entry.id === scene?.artifacts.scriptSceneId);
+  const cues = scriptScene?.elements.flatMap((entry) =>
+    entry.kind === 'cue' && (entry.cueType === 'sound' || entry.cueType === 'music') ? [entry] : []) ?? [];
+
+  const add = async (cueId?: string) => {
+    setAdding(true);
+    try {
+      const result = await apiJson<{ project: FilmProject; itemId: string }>(
+        `/api/projects/${project.id}/sound-nodes/${node.id}/items`,
+        {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(cueId ? { cueId } : { title: title.trim() }),
+        },
+      );
+      onUpdateProject(result.project);
+      setSelected(result.itemId);
+      if (!cueId) setTitle('');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not add a sound item.');
+    } finally {
+      setAdding(false);
+    }
+  };
+
+  const cueSource = (entry?: SoundItem) => {
+    const cue = entry?.cue;
+    const scriptNode = cue ? project.nodes[cue.scriptNodeId] : undefined;
+    const screenplayScene = scriptNode?.stage === 'script'
+      ? scriptNode.artifacts.scenes?.find((entry) => entry.id === cue?.scriptSceneId)
+      : undefined;
+    const beat = screenplayScene?.elements.find((entry) => entry.id === cue?.elementId);
+    return {
+      sceneId: screenplayScene?.id,
+      scriptNodeId: scriptNode?.id,
+      beat: beat?.kind === 'cue' && (beat.cueType === 'sound' || beat.cueType === 'music') ? beat : undefined,
+    };
+  };
+  const source = cueSource(item);
+
+  const itemsPanel = node.soundItems ? (disabled: boolean) => (
+    <section className="space-y-2">
+      <div className="flex flex-wrap gap-1">
+        {node.soundItems?.map((entry) => {
+          const currentCue = cueSource(entry).beat;
+          const cueStatus = !entry.cue ? '' : !currentCue ? ' · Cue removed'
+            : currentCue.description !== entry.cue.description || currentCue.cueType !== entry.cue.type ? ' · Cue edited' : '';
+          return <Button key={entry.id} size="sm" variant={entry.id === item?.id ? 'primary' : 'secondary'}
+            disabled={adding || disabled} onClick={() => setSelected(entry.id)}>{entry.title}{cueStatus}</Button>;
+        })}
+      </div>
+      {navigation && source.sceneId && source.scriptNodeId && (
+        <Button size="sm" variant="ghost" disabled={adding}
+          onClick={() => navigation.openScript({
+            scriptNodeId: source.scriptNodeId!, sceneId: source.sceneId!, beatId: source.beat?.id,
+          }, { soundItemId: item?.id })}>
+          {source.beat ? 'View cue in Script' : 'View source scene in Script'}
+        </Button>
+      )}
+      {cues.length > 0 && <div className="space-y-1">
+        <p className="text-xs font-medium">Screenplay cues</p>
+        {cues.map((cue) => {
+          const linked = node.soundItems?.find((entry) => entry.cue?.scriptNodeId === script?.id &&
+            entry.cue?.scriptSceneId === scriptScene?.id && entry.cue?.elementId === cue.id);
+          return <div key={cue.id} className="flex items-center justify-between gap-2 text-xs">
+            <span className="min-w-0 flex-1">{cue.description}</span>
+            {navigation && script && scriptScene && (
+              <Button size="sm" variant="ghost" disabled={adding}
+                onClick={() => navigation.openScript({
+                  scriptNodeId: script.id, sceneId: scriptScene.id, beatId: cue.id,
+                }, { soundItemId: item?.id })}>
+                View cue in Script
+              </Button>
+            )}
+            <Button size="sm" variant="ghost" disabled={adding || disabled}
+              onClick={() => linked ? setSelected(linked.id) : void add(cue.id)}>{linked ? 'Open' : 'Add'}</Button>
+          </div>;
+        })}
+      </div>}
+      <div className="flex items-center gap-2">
+        <input aria-label="Sound item name" placeholder="Sound item name" maxLength={200} value={title}
+          onChange={(event) => setTitle(event.target.value)} className="min-w-0 flex-1 rounded border border-subtle bg-surface px-2 py-1 text-xs" />
+        <Button size="sm" variant="secondary" disabled={adding || disabled || !title.trim()}
+          onClick={() => void add()}>Add sound</Button>
+      </div>
+      {disabled && <p className="text-[11px] text-text-muted">Apply or cancel edits to switch sound items.</p>}
+    </section>
+  ) : undefined;
+
+  return <SoundItemEditor key={item?.id ?? node.id} {...props} item={item} itemsPanel={itemsPanel} />;
+}
+
+function SoundItemEditor({
+  node, project, onUpdateProject, onClose, item, itemsPanel,
+}: SoundFloatingHudProps & { item?: SoundItem; itemsPanel?: (disabled: boolean) => React.ReactNode }) {
+  const endpoint = `/api/projects/${project.id}/sound-nodes/${node.id}`;
+  const itemQuery = item ? `?itemId=${encodeURIComponent(item.id)}` : '';
+  const [playing, setPlaying] = useState(false);
+  const audition = useRef<AbortController | undefined>(undefined);
+  useEffect(() => () => audition.current?.abort(), []);
+  const spec = item?.spec ?? buildInitialSpec(node);
   const [role, setRole] = useState<SoundRole>(spec.role);
   const [prompt, setPrompt] = useState<string>(spec.prompt ?? '');
   const [durationSec, setDurationSec] = useState<number>(5);
@@ -89,21 +194,22 @@ export const SoundFloatingHud: React.FC<SoundFloatingHudProps> = ({
   const [isSaved, setIsSaved] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  const { role: savedRole, prompt: savedPrompt, loop: savedLoop, gainDb: savedGain,
+    fadeInSec: savedFadeIn, fadeOutSec: savedFadeOut, trimStartSec: savedStart, trimEndSec: savedEnd } = spec;
   useEffect(() => {
-    const next = buildInitialSpec(node);
-    setRole(next.role);
-    setPrompt(next.prompt ?? '');
-    setLoop(next.loop);
-    setGainDb(next.gainDb);
-    setFadeInSec(next.fadeInSec ?? 0);
-    setFadeOutSec(next.fadeOutSec ?? 0);
-    setTrimStartSec(next.trimStartSec !== undefined ? String(next.trimStartSec) : '');
-    setTrimEndSec(next.trimEndSec !== undefined ? String(next.trimEndSec) : '');
-  }, [node.id, node.audioSpec]);
+    setRole(savedRole);
+    setPrompt(savedPrompt ?? '');
+    setLoop(savedLoop);
+    setGainDb(savedGain);
+    setFadeInSec(savedFadeIn ?? 0);
+    setFadeOutSec(savedFadeOut ?? 0);
+    setTrimStartSec(savedStart === undefined ? '' : String(savedStart));
+    setTrimEndSec(savedEnd === undefined ? '' : String(savedEnd));
+  }, [node.id, savedRole, savedPrompt, savedLoop, savedGain, savedFadeIn, savedFadeOut, savedStart, savedEnd]);
 
   const activeTake =
     spec.takes.find((t) => t.id === spec.selectedTakeId) ?? spec.takes[spec.takes.length - 1];
-  const audioRel = activeTake?.audioUrl ?? node.artifacts?.audioUrl;
+  const audioRel = activeTake?.audioUrl ?? (item ? undefined : node.artifacts?.audioUrl);
   const audioSrc = audioRel ? `/api/projects/${project.id}/media/${audioRel}` : undefined;
   const activeWaveform = activeTake?.waveform?.length
     ? activeTake.waveform
@@ -113,11 +219,11 @@ export const SoundFloatingHud: React.FC<SoundFloatingHudProps> = ({
   const activeDurationSec =
     activeTake?.durationSec ?? Number(node.artifacts?.metadata?.durationSec ?? 0);
 
-  const patchSpec = async (partial: Partial<AudioSpec>, quiet = false): Promise<boolean> => {
+  const patchSpec = async (partial: Partial<Omit<AudioSpec, 'trimStartSec' | 'trimEndSec'>> & { trimStartSec?: number | null; trimEndSec?: number | null }, quiet = false): Promise<boolean> => {
     setBusy('save');
     try {
       const res = await apiJson<{ project: FilmProject }>(
-        `/api/projects/${project.id}/sound-nodes/${node.id}`,
+        `${endpoint}${itemQuery}`,
         {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
@@ -144,6 +250,7 @@ export const SoundFloatingHud: React.FC<SoundFloatingHudProps> = ({
   const savedTrimStart = spec.trimStartSec !== undefined ? String(spec.trimStartSec) : '';
   const savedTrimEnd = spec.trimEndSec !== undefined ? String(spec.trimEndSec) : '';
   const isDirty =
+    role !== spec.role || loop !== spec.loop ||
     prompt !== (spec.prompt ?? '') ||
     gainDb !== spec.gainDb ||
     fadeInSec !== (spec.fadeInSec ?? 0) ||
@@ -153,15 +260,17 @@ export const SoundFloatingHud: React.FC<SoundFloatingHudProps> = ({
 
   const handleSaveMix = () =>
     patchSpec({
-      prompt,
+      role, loop, prompt,
       gainDb,
       fadeInSec,
       fadeOutSec,
-      trimStartSec: trimStartSec === '' ? undefined : Number(trimStartSec),
-      trimEndSec: trimEndSec === '' ? undefined : Number(trimEndSec),
+      trimStartSec: trimStartSec === '' ? null : Number(trimStartSec),
+      trimEndSec: trimEndSec === '' ? null : Number(trimEndSec),
     });
 
   const handleCancelMix = () => {
+    setRole(spec.role);
+    setLoop(spec.loop);
     setPrompt(spec.prompt ?? '');
     setGainDb(spec.gainDb);
     setFadeInSec(spec.fadeInSec ?? 0);
@@ -172,17 +281,26 @@ export const SoundFloatingHud: React.FC<SoundFloatingHudProps> = ({
 
   useHudDraft(isDirty, handleSaveMix);
 
-  const handleRoleChange = (nextRole: SoundRole) => {
-    const preset = ROLE_OPTIONS.find((r) => r.value === nextRole);
-    setRole(nextRole);
-    const nextLoop = preset?.defaultLoop ?? loop;
-    const nextGain = preset?.defaultGainDb ?? gainDb;
-    setLoop(nextLoop);
-    setGainDb(nextGain);
-    void patchSpec({ role: nextRole, loop: nextLoop, gainDb: nextGain }, true);
+  const auditionSound = (url: string) => {
+    const run = startAudition();
+    audition.current = run;
+    setPlaying(true);
+    void playMixedClip(url, run.signal, {
+      loop, gainDb, fadeInSec, fadeOutSec,
+      trimStartSec: trimStartSec === '' ? undefined : Number(trimStartSec),
+      trimEndSec: trimEndSec === '' ? undefined : Number(trimEndSec),
+    }).catch((error) => {
+      if (!run.signal.aborted) toast.error(error.message);
+    }).finally(() => {
+      if (audition.current === run) setPlaying(false);
+    });
   };
 
   const handleImportFile = async (file: File) => {
+    if (file.size > SOUND_IMPORT_MAX_BYTES) {
+      toast.error('Audio file exceeds the 32 MB import limit.');
+      return;
+    }
     setBusy('import');
     try {
       const dataUrl = await new Promise<string>((resolve, reject) => {
@@ -192,7 +310,7 @@ export const SoundFloatingHud: React.FC<SoundFloatingHudProps> = ({
         reader.readAsDataURL(file);
       });
       const res = await apiJson<{ project: FilmProject }>(
-        `/api/projects/${project.id}/sound-nodes/${node.id}/import`,
+        `${endpoint}/import${itemQuery}`,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -219,10 +337,11 @@ export const SoundFloatingHud: React.FC<SoundFloatingHudProps> = ({
       toast.warning('Describe the sound or Foley cue first.');
       return;
     }
+    if (role !== 'sfx' || (isDirty && !(await handleSaveMix()))) return;
     setBusy('generate');
     try {
       const res = await apiJson<{ project: FilmProject }>(
-        `/api/projects/${project.id}/sound-nodes/${node.id}/generate`,
+        `${endpoint}/generate${itemQuery}`,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -246,7 +365,7 @@ export const SoundFloatingHud: React.FC<SoundFloatingHudProps> = ({
   const handleDeleteTake = async (takeId: string) => {
     try {
       const res = await apiJson<{ project: FilmProject }>(
-        `/api/projects/${project.id}/sound-nodes/${node.id}/takes/${takeId}`,
+        `${endpoint}/takes/${takeId}${itemQuery}`,
         { method: 'DELETE' },
       );
       onUpdateProject(res.project);
@@ -256,7 +375,7 @@ export const SoundFloatingHud: React.FC<SoundFloatingHudProps> = ({
     }
   };
 
-  const activeVideoCut = project.activeWorkingCutId
+  const activeVideoCut = !item && project.activeWorkingCutId
     ? project.nodes[project.activeWorkingCutId]
     : undefined;
 
@@ -308,14 +427,16 @@ export const SoundFloatingHud: React.FC<SoundFloatingHudProps> = ({
       </div>
 
       {/* Scrollable Body */}
-      <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3.5">
+      <div data-inspector-scroll className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3.5">
+      {itemsPanel?.(isDirty || busy !== null)}
+      {(!itemsPanel || item) && <>
       {/* Role Selector */}
       <div className="grid grid-cols-3 gap-1 rounded-xl border border-subtle bg-card p-1">
         {ROLE_OPTIONS.map((opt) => (
           <button
             key={opt.value}
             type="button"
-            onClick={() => handleRoleChange(opt.value)}
+            onClick={() => setRole(opt.value)}
             className={cn(
               'rounded-lg px-2 py-1.5 text-xs font-medium transition',
               role === opt.value
@@ -348,11 +469,11 @@ export const SoundFloatingHud: React.FC<SoundFloatingHudProps> = ({
           <Button
             size="sm"
             variant="ghost"
-            disabled={busy !== null}
+            disabled={busy !== null || isDirty}
             onClick={() => fileInputRef.current?.click()}
           >
             {busy === 'import' ? <Loader2 className="size-3 animate-spin" /> : <Upload className="size-3" />}
-            <span>Import file</span>
+            <span>Import audio (32 MB max)</span>
           </Button>
         </div>
 
@@ -364,7 +485,7 @@ export const SoundFloatingHud: React.FC<SoundFloatingHudProps> = ({
           className="w-full rounded-lg border border-subtle bg-surface px-2.5 py-2 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-1 focus:ring-primary"
         />
 
-        <div className="flex items-center justify-between gap-2">
+        {role === 'sfx' && <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1">
             {[2, 5, 10, 15].map((sec) => (
               <button
@@ -395,7 +516,7 @@ export const SoundFloatingHud: React.FC<SoundFloatingHudProps> = ({
             )}
             <span>Generate Foley</span>
           </Button>
-        </div>
+        </div>}
       </div>
 
       {/* Waveform & Player */}
@@ -415,10 +536,12 @@ export const SoundFloatingHud: React.FC<SoundFloatingHudProps> = ({
       )}
 
       {audioSrc ? (
-        <audio controls loop={loop} src={audioSrc} className="w-full h-9" />
+        <Button size="sm" variant="secondary" onClick={() =>
+          playing ? audition.current?.abort() : auditionSound(audioSrc)
+        }>{playing ? 'Stop audition' : 'Audition sound'}</Button>
       ) : (
         <p className="rounded-xl border border-subtle bg-card p-3 text-xs text-text-muted">
-          No audio take yet. Import a WAV/MP3 or generate a procedural Foley stem above.
+          No audio take yet. {role === 'sfx' ? 'Import audio or generate Foley.' : 'Import audio to get started.'}
         </p>
       )}
 
@@ -443,6 +566,7 @@ export const SoundFloatingHud: React.FC<SoundFloatingHudProps> = ({
                 >
                   <button
                     type="button"
+                    disabled={isDirty || busy !== null}
                     onClick={() => void patchSpec({ selectedTakeId: take.id }, true)}
                     className="flex items-center gap-2 min-w-0 flex-1 text-left"
                   >
@@ -462,8 +586,12 @@ export const SoundFloatingHud: React.FC<SoundFloatingHudProps> = ({
                       {take.durationSec.toFixed(1)}s
                     </span>
                   </button>
+                  <Button size="sm" variant="ghost" onClick={() => auditionSound(
+                    `/api/projects/${project.id}/media/${take.audioUrl}`,
+                  )}>Audition</Button>
                   <IconButton
                     size="icon-sm"
+                    disabled={isDirty || busy !== null}
                     variant="quiet"
                     label="Delete take"
                     onClick={() => void handleDeleteTake(take.id)}
@@ -485,11 +613,7 @@ export const SoundFloatingHud: React.FC<SoundFloatingHudProps> = ({
           </span>
           <button
             type="button"
-            onClick={() => {
-              const next = !loop;
-              setLoop(next);
-              void patchSpec({ loop: next }, true);
-            }}
+            onClick={() => setLoop(!loop)}
             className={cn(
               'inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition',
               loop
@@ -586,10 +710,11 @@ export const SoundFloatingHud: React.FC<SoundFloatingHudProps> = ({
           </div>
         )}
       </div>
+      </>}
       </div>
 
       {/* Sticky Footer */}
-      <div className="shrink-0 flex items-center justify-between gap-2 border-t border-subtle bg-surface px-4 py-2.5">
+      {(!itemsPanel || item) && <div className="shrink-0 flex items-center justify-between gap-2 border-t border-subtle bg-surface px-4 py-2.5">
         <span className="text-[11px] font-mono text-text-muted">
           {isDirty ? 'Unsaved changes' : isSaved ? '✓ Applied' : 'Up to date'}
         </span>
@@ -614,7 +739,7 @@ export const SoundFloatingHud: React.FC<SoundFloatingHudProps> = ({
             </button>
           </div>
         )}
-      </div>
+      </div>}
     </div>
   );
 };

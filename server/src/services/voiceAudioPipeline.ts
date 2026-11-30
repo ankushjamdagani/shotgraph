@@ -240,6 +240,7 @@ export async function normalizeAndWriteVoiceAudio(input: {
   mimeType: string;
   sampleRate?: number;
   channels?: number;
+  preserveSourceFormat?: boolean;
 }): Promise<NormalizedVoiceAudioResult> {
   if (!Buffer.isBuffer(input.audioBytes) || input.audioBytes.length < 32) {
     throw new VoicePipelineError('INVALID_AUDIO', 'Provider returned empty or truncated audio.');
@@ -272,6 +273,9 @@ export async function normalizeAndWriteVoiceAudio(input: {
         ? sourceRate
         : VOICE_CANONICAL_AUDIO_FORMAT.defaultSampleRate;
 
+    const outputFormatArgs = input.preserveSourceFormat ? [] : [
+      '-ar', String(targetRate), '-ac', String(VOICE_CANONICAL_AUDIO_FORMAT.channels),
+    ];
     const ffmpegArgs =
       parsedMime.kind === 'raw_pcm'
         ? [
@@ -286,10 +290,7 @@ export async function normalizeAndWriteVoiceAudio(input: {
             String(parsedMime.channels ?? 1),
             '-i',
             inputScratch,
-            '-ar',
-            String(targetRate),
-            '-ac',
-            String(VOICE_CANONICAL_AUDIO_FORMAT.channels),
+            ...outputFormatArgs,
             '-c:a',
             VOICE_CANONICAL_AUDIO_FORMAT.codec,
             outputScratch,
@@ -301,10 +302,7 @@ export async function normalizeAndWriteVoiceAudio(input: {
             '-i',
             inputScratch,
             '-vn',
-            '-ar',
-            String(targetRate),
-            '-ac',
-            String(VOICE_CANONICAL_AUDIO_FORMAT.channels),
+            ...outputFormatArgs,
             '-c:a',
             VOICE_CANONICAL_AUDIO_FORMAT.codec,
             outputScratch,

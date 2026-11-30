@@ -333,6 +333,7 @@ export interface ScriptPaperProps {
   sceneIdx: number;
   onSceneIdxChange: (idx: number) => void;
   editingBeatId: string | null;
+  focusedBeatId?: string;
   onEditingBeatIdChange: (id: string | null) => void;
   onUpdateScene: (sceneIdx: number, patch: Partial<ScreenplayScene>) => void;
   onRemoveScene: (sceneIdx: number) => void;
@@ -435,6 +436,7 @@ export const ScriptPaperVariant: React.FC<ScriptPaperProps> = ({
   sceneIdx,
   onSceneIdxChange,
   editingBeatId,
+  focusedBeatId,
   onEditingBeatIdChange,
   onUpdateScene,
   onRemoveScene,
@@ -444,7 +446,7 @@ export const ScriptPaperVariant: React.FC<ScriptPaperProps> = ({
   onRefineInstruction,
   refining = false,
 }) => {
-  const [beatSnapshot, setBeatSnapshot] = useState<ScriptBeat | null>(null);
+  const [beatSnapshot, setBeatSnapshot] = useState<ScriptBeat | null>(() => scenes[sceneIdx]?.elements.find((beat) => beat.id === editingBeatId) ?? null);
   const [editingSceneId, setEditingSceneId] = useState<string | null>(null);
   const [sceneSnapshot, setSceneSnapshot] = useState<Pick<ScreenplayScene, 'slugline' | 'objective'> | null>(null);
   const [sceneAiPrompt, setSceneAiPrompt] = useState('');
@@ -615,6 +617,8 @@ export const ScriptPaperVariant: React.FC<ScriptPaperProps> = ({
             return (
               <div
                 key={beat.id}
+                data-screenplay-beat={beat.id}
+                tabIndex={focusedBeatId === beat.id ? -1 : undefined}
                 draggable={!isEditing}
                 onDragStart={(e) => {
                   setDraggedIdx(beatIdx);
@@ -639,7 +643,7 @@ export const ScriptPaperVariant: React.FC<ScriptPaperProps> = ({
                   setDragOverIdx(null);
                 }}
                 className={`group flex items-start gap-1 pl-1 pr-2 rounded-md transition ${
-                  isDropTarget ? 'border-t-2 border-text-primary pt-1' : ''
+                  isDropTarget ? 'border-t-2 border-text-primary pt-1' : focusedBeatId === beat.id ? 'bg-primary/10 ring-1 ring-primary/50' : ''
                 } ${draggedIdx === beatIdx ? 'opacity-40' : ''}`}
               >
                 {/* Quiet Left Drag Handle Only */}

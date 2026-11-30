@@ -116,20 +116,22 @@ export function syncVoiceControllerSourceEdge(
   }
 
   const source = controller.voiceController.source;
-  if (source.mode !== 'linked-script') return;
+  if (source.mode === 'manual') return;
 
-  const scriptNode = project.nodes[source.scriptNodeId];
-  if (!scriptNode || scriptNode.stage !== 'script') {
+  const sourceStage = source.mode === 'linked-scene' ? 'scene' : 'script';
+  const sourceNodeId = source.mode === 'linked-scene' ? source.sceneNodeId : source.scriptNodeId;
+  const sourceNode = project.nodes[sourceNodeId];
+  if (sourceNode?.stage !== sourceStage) {
     if (options.allowBrokenSource) return;
-    throw Object.assign(new Error('Linked Script node not found.'), { statusCode: 400 });
+    throw Object.assign(new Error(`Linked ${sourceStage} node not found.`), { statusCode: 400 });
   }
 
-  if (wouldCreateCycle(scriptNode.id, controllerId, project.edges)) {
+  if (wouldCreateCycle(sourceNode.id, controllerId, project.edges)) {
     throw Object.assign(new Error('Graph cycles are not allowed.'), { statusCode: 400 });
   }
 
-  const scriptPorts = getDefaultPortsForType(scriptNode.type ?? scriptNode.stage);
-  scriptNode.outputPorts = { ...scriptPorts.outputPorts, ...scriptNode.outputPorts };
+  const sourcePorts = getDefaultPortsForType(sourceNode.type ?? sourceNode.stage);
+  sourceNode.outputPorts = { ...sourcePorts.outputPorts, ...sourceNode.outputPorts };
   const controllerPorts = getDefaultPortsForType(VOICE_CONTROLLER_NODE_TYPE);
   controller.inputPorts = { ...controllerPorts.inputPorts, ...controller.inputPorts };
   controller.outputPorts = { ...controllerPorts.outputPorts, ...controller.outputPorts };
@@ -137,11 +139,11 @@ export function syncVoiceControllerSourceEdge(
   const edgeId = `edge_voice_ctx_${nanoid(8)}`;
   project.edges[edgeId] = {
     id: edgeId,
-    sourceNodeId: scriptNode.id,
+    sourceNodeId: sourceNode.id,
     sourcePortId: 'out_story',
     targetNodeId: controllerId,
     targetPortId: 'in_story',
-    type: 'primary',
+    type: source.mode === 'linked-scene' ? 'audio_sync' : 'primary',
   };
 }
 

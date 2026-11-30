@@ -104,6 +104,8 @@ export const voiceTakeRecordSchema = z
     transcriptSnapshot: z.string(),
     inputFingerprint: z.string().trim().min(1),
     settingsSnapshot: voiceSettingsSchema,
+    speakerSnapshot: z.string().optional(),
+    characterAssetIdSnapshot: z.string().optional(),
     createdAt: z.string().trim().min(1),
   })
   .strict();
@@ -117,6 +119,7 @@ export const voiceLineCueSchema = z
     kind: z.enum(['dialogue', 'silence']),
     characterName: z.string().max(160).optional(),
     characterAssetId: z.string().min(1).optional(),
+    castOverride: z.boolean().optional(),
     text: z.string().max(4000).optional(),
     parenthetical: z.string().max(400).optional(),
     pauseSec: z.number().finite().min(0).max(60).optional(),
@@ -541,4 +544,34 @@ export function isTakeMatchingCurrentInputs(
   const takeDir = compileVoiceDirection(take.effectiveSettings, current.supportsDirection);
   const currDir = compileVoiceDirection(current.settings, current.supportsDirection);
   return takeDir === currDir;
+}
+
+
+export function resolveLineVoiceSettings(
+  fallback: VoiceSettings,
+  line: VoiceLineCue,
+  assets?: Record<string, {
+    voiceProfile?: { settings: VoiceSettings };
+    defaultVoiceVariantId?: string;
+    voiceVariants?: Array<{ id: string; settings: VoiceSettings }>;
+  }>,
+): VoiceSettings {
+  const asset = line.characterAssetId ? assets?.[line.characterAssetId] : undefined;
+  const cast = asset?.voiceVariants?.find((variant) => variant.id === asset.defaultVoiceVariantId)
+    ?? asset?.voiceVariants?.[0];
+  const settings = { ...fallback, ...(cast?.settings ?? asset?.voiceProfile?.settings), ...line.settingsOverride };
+  if (line.settingsOverride?.directionText === undefined && line.parenthetical?.trim()) {
+    settings.directionText = [settings.directionText, line.parenthetical].filter(Boolean).join(' ').slice(0, 1000);
+  }
+  return settings;
+}
+
+export function selectedLineTake(line: VoiceLineCue) {
+  return line.takes.find((take) => take.id === line.selectedTakeId) ?? line.takes.at(-1);
+}
+
+export function isCurrentLineTake(line: VoiceLineCue, settings: VoiceSettings, take = selectedLineTake(line)) {
+  return !!take && take.transcriptSnapshot.trim() === line.text?.trim() &&
+    take.speakerSnapshot === line.characterName && take.characterAssetIdSnapshot === line.characterAssetId &&
+    (Object.keys(settings) as Array<keyof VoiceSettings>).every((key) => settings[key] === take.settingsSnapshot[key]);
 }

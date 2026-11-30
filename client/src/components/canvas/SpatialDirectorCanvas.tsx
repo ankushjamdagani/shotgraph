@@ -1,3 +1,4 @@
+import { ScreenplayNavigationContext, type InspectorPosition, type ScreenplayTarget } from './hud/ScreenplayNavigation';
 import { timelineSummary } from '../../../../server/src/domain/timelineSummary';
 import { effectiveShotAspectRatio } from '../../../../server/src/domain/aspectRatio';
 import { availableVideoSource } from '../../../../server/src/domain/videoSources';
@@ -49,6 +50,7 @@ import React, {
   useState,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   lazy,
   Suspense,
@@ -189,6 +191,18 @@ function SpatialDirectorCanvasInner({
 
   // Active in-place floating HUD node ID
   const [activeHudId, setActiveHudId] = useState<string | null>(null);
+  const inspectorRef = useRef<HTMLDivElement>(null);
+  const [screenplayVisit, setScreenplayVisit] = useState<{
+    target: ScreenplayTarget;
+    originId: string;
+    originStage: string;
+    position: InspectorPosition;
+    scrollTop: number;
+  }>();
+  const [inspectorReturn, setInspectorReturn] = useState<{
+    nodeId: string; position: InspectorPosition; scrollTop: number;
+  }>();
+
 
   const hudDrafts = useRef(new Map<string, Map<string, HudDraft>>());
   const hudRegisters = useRef(
@@ -291,12 +305,52 @@ function SpatialDirectorCanvasInner({
   }, []);
   const openHud = useCallback(
     (id: string) => {
-      const show = () => setActiveHudId(id);
+      const show = () => {
+        if (activeHudId !== id) {
+          setScreenplayVisit(undefined);
+          setInspectorReturn(undefined);
+        }
+        setActiveHudId(id);
+      };
       if (activeHudId && activeHudId !== id) guardHudClose(activeHudId, show);
       else show();
     },
     [activeHudId, guardHudClose],
   );
+  const openScreenplay = (target: ScreenplayTarget, position: InspectorPosition = {}) => {
+    const origin = project.nodes[activeHudId ?? ''];
+    if (!origin || project.nodes[target.scriptNodeId]?.stage !== 'script') return;
+    const scrollTop = inspectorRef.current?.querySelector('[data-inspector-scroll]')?.scrollTop ?? 0;
+    guardHudClose(origin.id, () => {
+      setInspectorReturn(undefined);
+      setScreenplayVisit({ target, position, scrollTop, originId: origin.id, originStage: origin.stage });
+      setActiveHudId(target.scriptNodeId);
+    });
+  };
+
+  const returnFromScreenplay = () => {
+    if (!screenplayVisit || !activeHudId || !project.nodes[screenplayVisit.originId]) return;
+    const { originId, position, scrollTop } = screenplayVisit;
+    guardHudClose(activeHudId, () => {
+      setScreenplayVisit(undefined);
+      setInspectorReturn({ nodeId: originId, position, scrollTop });
+      setActiveHudId(originId);
+    });
+  };
+
+  useEffect(() => {
+    if (!activeHudId) {
+      setScreenplayVisit(undefined);
+      setInspectorReturn(undefined);
+    }
+  }, [activeHudId]);
+
+  useLayoutEffect(() => {
+    if (!inspectorReturn || inspectorReturn.nodeId !== activeHudId) return;
+    const body = inspectorRef.current?.querySelector('[data-inspector-scroll]');
+    if (body) body.scrollTop = inspectorReturn.scrollTop;
+  }, [activeHudId, inspectorReturn]);
+
   // Node deletion confirmation state
   const [deleteImpact, setDeleteImpact] = useState<{
     roots: string[];
@@ -2240,7 +2294,7 @@ function SpatialDirectorCanvasInner({
             }
             onAutoAddNextStage={handleAutoAddNextStage}
             onTimelineRequest={onTimelineRequest}
-            onFocusNode={jumpToNode}
+            onFocusNode={openHud}
           />
         );
       }
@@ -2269,7 +2323,6 @@ function SpatialDirectorCanvasInner({
             key={node.id}
             {...commonProps}
             onAutoAddNextStage={handleAutoAddNextStage}
-            onOpenVoice={openHud}
           />
         );
       case 'storyboard':
@@ -2386,6 +2439,7 @@ function SpatialDirectorCanvasInner({
   ]);
 
   const activeHudPosition = activeHudId ? hudPosition(activeHudId) : undefined;
+  const screenplayTarget = screenplayVisit?.target.scriptNodeId === activeHudId ? screenplayVisit?.target : undefined;
 
   return (
     <div className="relative w-full h-full bg-app overflow-hidden select-none flex flex-col">
@@ -3455,13 +3509,25 @@ function SpatialDirectorCanvasInner({
         {activeHudId && activeHudPosition && (
           <div
             key={activeHudId}
+            ref={inspectorRef}
             role="region"
             aria-label="Selected node inspector"
             style={activeHudPosition}
             className="studio-inspector absolute z-40 flex flex-col overflow-hidden pointer-events-auto bg-transparent border-0 rounded-2xl shadow-2xl"
           >
             <HudDraftContext.Provider value={registerFor(activeHudId)}>
-              {renderFloatingHudForNode(activeHudId)}
+              <ScreenplayNavigationContext.Provider value={{
+                target: screenplayTarget,
+                restore: inspectorReturn?.nodeId === activeHudId ? inspectorReturn.position : undefined,
+                back: screenplayTarget && screenplayVisit && project.nodes[screenplayVisit.originId] ? {
+                  label: `Back to ${screenplayVisit.originStage === 'voice' ? 'Voice' : screenplayVisit.originStage === 'sound' ? 'Sound' : 'Scene'}`,
+                  go: returnFromScreenplay,
+                } : undefined,
+                openEditor: openHud,
+                openScript: openScreenplay,
+              }}>
+                {renderFloatingHudForNode(activeHudId)}
+              </ScreenplayNavigationContext.Provider>
             </HudDraftContext.Provider>
             {closeHudReview?.id === activeHudId && (
               <div className="shrink-0 mt-1.5 flex items-center justify-between gap-2 rounded-xl bg-surface border border-subtle px-3 py-2 shadow-lg text-xs">

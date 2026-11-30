@@ -27,6 +27,7 @@ import { nanoid } from 'nanoid';
 import { ProjectRegistry } from './projectRegistry.js';
 import { readProjectFormat, readOrMigrateProjectFormat } from './projectFormat.js';
 import { migrateProjectFileOnDisk } from './projectMigration.js';
+import { refreshSceneVoiceLines } from './sceneVoice.js';
 import { syncVoiceControllerStaleness } from './voiceRelationships.js';
 import { GraphEdge, TypedPortDefinition, getDefaultPortsForType, getActiveLineageNodeIds } from './graphEngine.js';
 import { arrangeGraphNodes } from '../domain/arrangeGraphNodes.js';
@@ -118,6 +119,7 @@ export interface VersionNode {
   voiceController?: import('../domain/voice.js').VoiceController;
   voiceTake?: import('../domain/voice.js').VoiceTake;
   audioSpec?: import('../domain/audio.js').AudioSpec;
+  soundItems?: import('../domain/audio.js').SoundItem[];
   artifacts: {
     textContent?: string;
     logLine?: string;
@@ -642,6 +644,7 @@ export class ProjectService {
     const projectJsonPath = path.join(project.projectRoot, '.studio', 'project.json');
     syncMotionUsage(project);
     syncAssemblyUsage(project);
+    refreshSceneVoiceLines(project);
     const projectV3 = readProjectFormat(project);
 
     projectV3.revision = (existing.revision || 0) + 1;

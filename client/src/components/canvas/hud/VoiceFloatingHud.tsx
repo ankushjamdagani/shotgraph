@@ -1,3 +1,4 @@
+import { findSceneScript, useScreenplayNavigation } from './ScreenplayNavigation';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -7,11 +8,12 @@ import {
   Play,
   RefreshCw,
   Sparkles,
-  Square,
   Trash2,
-  UserCheck,
   X,
 } from 'lucide-react';
+import { TableReadControls } from './TableReadControls';
+import { isCurrentLineTake, resolveLineVoiceSettings, selectedLineTake } from '../../../../../server/src/domain/voiceContracts';
+import { playClip, startAudition } from '../../../services/audioAudition';
 import { compileScriptNarration } from '../../../../../server/src/domain/screenplay';
 import { apiJson, projectRevision } from '../../../services/api';
 import { toast } from '../../../services/toastService';
@@ -71,6 +73,8 @@ export const VoiceFloatingHud: React.FC<VoiceFloatingHudProps> = ({
   initialVoices,
   onClose,
 }) => {
+  const navigation = useScreenplayNavigation();
+  const screenplayDetails = useRef<HTMLDetailsElement>(null);
   const controller: VoiceController = node.voiceController ?? {
     schemaVersion: 2,
     source: { mode: 'manual', text: '' },
@@ -96,10 +100,9 @@ export const VoiceFloatingHud: React.FC<VoiceFloatingHudProps> = ({
   const [busy, setBusy] = useState<'sync' | 'generate' | 'save' | null>(null);
   const [isSaved, setIsSaved] = useState(false);
   const [playingLineId, setPlayingLineId] = useState<string | null>(null);
-  const [isPlayingTableRead, setIsPlayingTableRead] = useState(false);
-
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const tableReadCancelRef = useRef(false);
+  const [batch, setBatch] = useState(false);
+  const [batchFailures, setBatchFailures] = useState<string[]>([]);
+  const audition = useRef<AbortController | undefined>(undefined);
 
   const characterAssets = useMemo<ProjectAsset[]>(
     () =>
@@ -140,66 +143,18 @@ export const VoiceFloatingHud: React.FC<VoiceFloatingHudProps> = ({
     };
   }, [settings.providerId, settings.modelId]);
 
-  useEffect(() => {
-    return () => {
-      tableReadCancelRef.current = true;
-      audioRef.current?.pause();
-    };
-  }, []);
-
-  const stopPlayback = () => {
-    tableReadCancelRef.current = true;
-    if (audioRef.current) {
-      audioRef.current.pause();
-      audioRef.current.currentTime = 0;
-    }
-    setIsPlayingTableRead(false);
-    setPlayingLineId(null);
-  };
-
-  const playAudioUrl = (audioUrl: string): Promise<void> =>
-    new Promise((resolve) => {
-      const audio = new Audio(`/api/projects/${project.id}/media/${audioUrl}`);
-      audioRef.current = audio;
-      audio.onended = () => resolve();
-      audio.onerror = () => resolve();
-      audio.play().catch(() => resolve());
-    });
-
+  useEffect(() => () => audition.current?.abort(), []);
   const handlePlaySingleTake = async (lineId: string, audioUrl: string) => {
-    stopPlayback();
+    const run = startAudition();
+    audition.current = run;
     setPlayingLineId(lineId);
-    await playAudioUrl(audioUrl);
-    setPlayingLineId(null);
-  };
-
-  const handlePlayTableRead = async () => {
-    const lines = controller.lines ?? [];
-    if (lines.length === 0) return;
-    stopPlayback();
-    tableReadCancelRef.current = false;
-    setIsPlayingTableRead(true);
-
-    for (const line of lines) {
-      if (tableReadCancelRef.current) break;
-      setPlayingLineId(line.id);
-      if (line.kind === 'dialogue') {
-        const take =
-          line.takes.find((t) => t.id === line.selectedTakeId) ??
-          line.takes[line.takes.length - 1];
-        if (take?.audioUrl) {
-          await playAudioUrl(take.audioUrl);
-        }
-      }
-      if (tableReadCancelRef.current) break;
-      const pauseMs = Math.round((line.pauseSec ?? (line.kind === 'silence' ? 1.5 : 0.35)) * 1000);
-      if (pauseMs > 0) {
-        await new Promise((r) => setTimeout(r, pauseMs));
-      }
+    try {
+      await playClip(`/api/projects/${project.id}/media/${audioUrl}`, run.signal);
+    } catch {
+      if (!run.signal.aborted) toast.error('Could not audition this take.');
+    } finally {
+      if (audition.current === run) setPlayingLineId(null);
     }
-
-    setIsPlayingTableRead(false);
-    setPlayingLineId(null);
   };
 
   const handleSyncFromScene = async () => {
@@ -220,7 +175,7 @@ export const VoiceFloatingHud: React.FC<VoiceFloatingHudProps> = ({
 
   const handlePatchLine = async (
     lineId: string,
-    patch: { characterAssetId?: string | null; selectedTakeId?: string; text?: string },
+    patch: { characterAssetId?: string | null; selectedTakeId?: string; settingsOverride?: { directionText: string } | null },
   ) => {
     try {
       const res = await apiJson<{ project: FilmProject }>(
@@ -240,25 +195,30 @@ export const VoiceFloatingHud: React.FC<VoiceFloatingHudProps> = ({
     }
   };
 
-  const handleGenerateLine = async (lineId: string) => {
+  const generateLine = async (lineId: string) => {
     setGeneratingLineId(lineId);
     try {
       const res = await apiJson<{ project: FilmProject }>(
         `/api/projects/${project.id}/voice-nodes/${node.id}/lines/${lineId}/generate`,
         {
           method: 'POST',
+          errorToast: false,
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            revision: projectRevision(project.id) || project.revision || 0,
-          }),
+          body: JSON.stringify({ revision: projectRevision(project.id) || project.revision || 0 }),
         },
       );
       onUpdateProject(res.project);
-      toast.success('Generated voice take');
-    } catch (err: any) {
-      toast.error(err?.message ?? 'Voice synthesis failed');
     } finally {
       setGeneratingLineId(null);
+    }
+  };
+
+  const handleGenerateLine = async (lineId: string) => {
+    try {
+      await generateLine(lineId);
+      toast.success('Generated voice take');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Voice synthesis failed');
     }
   };
 
@@ -361,7 +321,35 @@ export const VoiceFloatingHud: React.FC<VoiceFloatingHudProps> = ({
 
   const lines: VoiceLineCue[] = controller.lines ?? [];
   const dialogueLines = lines.filter((l) => l.kind === 'dialogue');
-  const readyCount = dialogueLines.filter((l) => l.takes.length > 0).length;
+  const currentTake = (line: VoiceLineCue) => isCurrentLineTake(
+    line, resolveLineVoiceSettings(controller.settings, line, project.assets),
+  );
+  const readyCount = dialogueLines.filter(currentTake).length;
+  const linesToGenerate = dialogueLines.filter((line) => {
+    const effective = resolveLineVoiceSettings(controller.settings, line, project.assets);
+    return !line.takes.some((take) => isCurrentLineTake(line, effective, take));
+  });
+  const source = controller.source;
+  const scene = source.mode === 'linked-scene' ? project.nodes[source.sceneNodeId] : undefined;
+  const script = findSceneScript(project, scene);
+  const screenplayScene = script?.artifacts.scenes?.find((entry) => entry.id === scene?.artifacts.scriptSceneId);
+  const readScenes = screenplayScene ? [screenplayScene] : [];
+
+  const generateMissing = async () => {
+    setBatch(true);
+    setBatchFailures([]);
+    try {
+      for (const line of linesToGenerate) {
+        try {
+          await generateLine(line.id);
+        } catch (error) {
+          setBatchFailures((previous) => [...previous, `${line.characterName}: ${error instanceof Error ? error.message : 'Generation failed'}`]);
+        }
+      }
+    } finally {
+      setBatch(false);
+    }
+  };
   const activeProvider = providers.find((p) => p.id === settings.providerId) ?? providers[0];
 
   return (
@@ -391,7 +379,7 @@ export const VoiceFloatingHud: React.FC<VoiceFloatingHudProps> = ({
             <Button
               size="sm"
               variant="ghost"
-              disabled={busy !== null}
+              disabled={busy !== null || batch || !!generatingLineId}
               onClick={() => void handleSyncFromScene()}
             >
               <RefreshCw className={cn('size-3', busy === 'sync' && 'animate-spin')} />
@@ -405,35 +393,56 @@ export const VoiceFloatingHud: React.FC<VoiceFloatingHudProps> = ({
       </div>
 
       {/* Scrollable Body */}
-      <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3.5">
+      <div data-inspector-scroll className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3.5">
       {/* Scene Table-Read Cue Sheet */}
       {isSceneMode ? (
         <div className="space-y-3">
-          <div className="flex items-center justify-between rounded-xl border border-subtle bg-card px-3 py-2">
-            <span className="text-xs text-text-muted">
-              Cast voices come from Character Assets, or override per line below.
-            </span>
-            {isPlayingTableRead ? (
-              <Button size="sm" variant="secondary" onClick={stopPlayback}>
-                <Square className="size-3" />
-                <span>Stop</span>
-              </Button>
-            ) : (
-              <Button
-                size="sm"
-                variant="primary"
-                disabled={readyCount === 0}
-                onClick={() => void handlePlayTableRead()}
-              >
-                <Play className="size-3" />
-                <span>Play Table-Read</span>
-              </Button>
+          <section aria-label="Scene context" className="space-y-2 rounded-xl border border-subtle bg-card p-3">
+            <div className="flex items-start justify-between gap-2">
+              {screenplayScene ? (
+                <p className="text-xs font-semibold">{screenplayScene.slugline}</p>
+              ) : (
+                <p role="status" className="text-xs text-text-muted">The linked screenplay scene is unavailable.</p>
+              )}
+              {navigation && scene && (
+                <Button size="sm" variant="ghost" onClick={() => navigation.openEditor(scene.id)}>Open Scene</Button>
+              )}
+            </div>
+            {screenplayScene?.objective && <p className="text-xs text-text-muted">{screenplayScene.objective}</p>}
+            {screenplayScene && (
+              <details ref={screenplayDetails} open={navigation?.restore?.screenplayExpanded} className="text-xs">
+                <summary className="cursor-pointer font-medium">Screenplay</summary>
+                <ol className="mt-2 space-y-2 border-l border-subtle pl-3">
+                  {screenplayScene.elements.map((beat) => (
+                    <li key={beat.id} className="whitespace-pre-wrap">
+                      {beat.kind === 'dialogue' ? (
+                        <><strong>{beat.speaker}{beat.channel === 'voice_over' ? ' (V.O.)' : beat.channel === 'off_screen' ? ' (O.S.)' : ''}</strong>
+                          {beat.delivery && <span className="text-text-muted"> ({beat.delivery})</span>}
+                          <p>{beat.line}</p></>
+                      ) : beat.kind === 'cue' ? (
+                        <><span className="capitalize font-medium">{beat.cueType}</span> · {beat.description}</>
+                      ) : beat.kind === 'silence' ? (
+                        <><span className="font-medium">Pause</span>{beat.beatNote && ` · ${beat.beatNote}`}</>
+                      ) : <span className="text-text-muted">{beat.description}</span>}
+                    </li>
+                  ))}
+                </ol>
+              </details>
             )}
-          </div>
+          </section>
+          <TableReadControls project={project} scenes={readScenes}
+            scriptId={script?.id ?? ''} voice={node} />
+          <Button size="sm" variant="secondary" disabled={!screenplayScene || batch || !!generatingLineId || !linesToGenerate.length}
+            onClick={() => void generateMissing()}>
+            {batch ? 'Generating dialogue…' : 'Generate missing or outdated'}
+          </Button>
+          {batchFailures.length > 0 && <ul className="text-xs text-text-muted" role="status">
+            {batchFailures.map((failure, index) => <li key={index}>{failure}</li>)}
+          </ul>}
 
           {lines.length === 0 ? (
             <div className="rounded-xl border border-subtle bg-card p-4 text-center text-xs text-text-muted">
-              No dialogue or silence beats found in this Scene yet. Add dialogue in Script and click Sync.
+              No dialogue or silence beats found in this Scene yet. Add dialogue in Script.
             </div>
           ) : (
             <div className="space-y-2">
@@ -456,12 +465,10 @@ export const VoiceFloatingHud: React.FC<VoiceFloatingHudProps> = ({
                 const linkedAsset = line.characterAssetId
                   ? project.assets?.[line.characterAssetId]
                   : undefined;
-                const activeTake =
-                  line.takes.find((t) => t.id === line.selectedTakeId) ??
-                  line.takes[line.takes.length - 1];
-                const isStale =
-                  Boolean(activeTake) &&
-                  activeTake!.transcriptSnapshot.trim() !== (line.text ?? '').trim();
+                const activeTake = selectedLineTake(line);
+                const effective = resolveLineVoiceSettings(controller.settings, line, project.assets);
+                const isStale = !!activeTake && !currentTake(line);
+                const hasCurrentAlternative = isStale && line.takes.some((take) => isCurrentLineTake(line, effective, take));
                 const isGenerating = generatingLineId === line.id;
 
                 return (
@@ -516,7 +523,7 @@ export const VoiceFloatingHud: React.FC<VoiceFloatingHudProps> = ({
                         <Button
                           size="sm"
                           variant="secondary"
-                          disabled={isGenerating}
+                          disabled={!screenplayScene || !!generatingLineId || batch}
                           onClick={() => void handleGenerateLine(line.id)}
                         >
                           {isGenerating ? (
@@ -529,18 +536,34 @@ export const VoiceFloatingHud: React.FC<VoiceFloatingHudProps> = ({
                       </div>
                     </div>
 
-                    <p className="text-xs leading-relaxed text-text-primary">
-                      {line.text}
+                    <p className="text-xs leading-relaxed text-text-primary">{line.text}</p>
+                    <p className="text-[11px] text-text-muted">
+                      {effective.voiceId}{!linkedAsset?.voiceProfile && !linkedAsset?.voiceVariants?.length ? ' · Scene fallback' : ` · ${linkedAsset.name}`}
+                      {!activeTake ? ' · Missing take' : isStale ? '' : ' · Ready'}
+                      {hasCurrentAlternative ? ' · Select a current take for Cast Read' : ''}
                     </p>
+                    <input
+                      key={line.settingsOverride?.directionText ?? ''}
+                      aria-label="Override line delivery"
+                      placeholder="Override line delivery"
+                      defaultValue={line.settingsOverride?.directionText ?? ''}
+                      maxLength={1000}
+                      onBlur={(event) => {
+                        const directionText = event.target.value.trim();
+                        if (directionText !== (line.settingsOverride?.directionText ?? '')) {
+                          void handlePatchLine(line.id, { settingsOverride: directionText ? { directionText } : null });
+                        }
+                      }}
+                      className="w-full rounded border border-subtle bg-surface px-2 py-1 text-xs"
+                    />
 
-                    {linkedAsset?.voiceProfile && (
-                      <div className="flex items-center gap-1 text-[10px] text-text-muted">
-                        <UserCheck className="size-3 text-emerald-400" />
-                        <span>
-                          Using {linkedAsset.name} cast ({linkedAsset.voiceProfile.settings.voiceId} ·{' '}
-                          {linkedAsset.voiceProfile.settings.deliveryPreset})
-                        </span>
-                      </div>
+                    {navigation && script && screenplayScene?.elements.some((beat) => beat.id === line.elementId && beat.kind === 'dialogue') && (
+                      <button type="button" className="text-xs font-medium text-text-primary hover:underline"
+                        onClick={() => navigation.openScript({
+                          scriptNodeId: script.id, sceneId: screenplayScene.id, beatId: line.elementId, edit: true,
+                        }, { screenplayExpanded: screenplayDetails.current?.open })}>
+                        Edit in Script
+                      </button>
                     )}
 
                     {line.takes.length > 0 && (
@@ -565,7 +588,7 @@ export const VoiceFloatingHud: React.FC<VoiceFloatingHudProps> = ({
                                 className="inline-flex items-center gap-1 font-medium"
                               >
                                 {isSelected && <Check className="size-2.5 text-primary" />}
-                                <span>{take.label}</span>
+                                <span>{take.label}{isCurrentLineTake(line, effective, take) ? '' : ' · Outdated'}</span>
                                 <span className="font-mono text-[10px] opacity-75">
                                   {take.durationSec.toFixed(1)}s
                                 </span>
@@ -717,11 +740,9 @@ export const VoiceFloatingHud: React.FC<VoiceFloatingHudProps> = ({
                   className="flex items-center justify-between gap-2 rounded-lg border border-subtle bg-card px-2.5 py-1.5 text-xs"
                 >
                   <span className="font-medium">{take.label}</span>
-                  <audio
-                    controls
-                    src={`/api/projects/${project.id}/media/${take.audioUrl}`}
-                    className="h-7 flex-1"
-                  />
+                  <Button size="sm" variant="ghost" onClick={() => void handlePlaySingleTake(take.id, take.audioUrl)}>
+                    {playingLineId === take.id ? 'Playing' : 'Audition'}
+                  </Button>
                 </div>
               ))}
             </div>

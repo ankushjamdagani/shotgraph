@@ -1,6 +1,6 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useScreenplayNavigation } from './ScreenplayNavigation';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  AudioLines,
   Check,
   Copy,
   FileText,
@@ -14,7 +14,7 @@ import {
   type ScreenplayScene,
   type ScriptBeat,
 } from '../../../../../server/src/domain/screenplay';
-import { apiFetch, apiJson, projectRevision } from '../../../services/api';
+import { apiFetch } from '../../../services/api';
 import { useProjectEditor } from '../../../services/projectEditing';
 import { toast } from '../../../services/toastService.js';
 import { useSkillGeneration } from '../../../services/useSkillGeneration';
@@ -24,6 +24,7 @@ import { useHudDraft } from '../graph/HudDraftContext';
 import { LIGHTING_SUGGESTIONS, PACING_SUGGESTIONS, TONE_SUGGESTIONS } from './directionSuggestions';
 import { RefineBar } from './RefineBar';
 import { ScriptPaperVariant } from './ScriptBodyVariants';
+import { TableReadControls } from './TableReadControls';
 import { NodeAssetsTab } from '../../assets/NodeAssetsTab';
 
 interface ScriptFloatingHudProps {
@@ -32,7 +33,6 @@ interface ScriptFloatingHudProps {
   onUpdateProject: (updated: FilmProject) => void;
   onClose: () => void;
   onAutoAddNextStage?: (nodeId: string, nextStage: string) => void;
-  onOpenVoice?: (voiceNodeId: string) => void;
   onOpenAsset?: (assetId: string) => void;
 }
 
@@ -116,10 +116,12 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
   project,
   onUpdateProject,
   onClose,
-  onOpenVoice,
   onOpenAsset,
 }) => {
   const editor = useProjectEditor();
+  const navigation = useScreenplayNavigation();
+  const target = navigation?.target;
+  const scrollRef = useRef<HTMLDivElement>(null);
   const [activeTab, setActiveTab] = useState<ScriptTab>('script');
 
   const initialScenes = useMemo<ScreenplayScene[]>(
@@ -131,11 +133,13 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
   const [scenes, setScenes] = useState<ScreenplayScene[]>(initialScenes);
   const [direction, setDirection] = useState<NodeDirection>(initialDirection);
   const [refinePrompt, setRefinePrompt] = useState('');
-  const [sceneIdx, setSceneIdx] = useState(0);
-  const [editingBeatId, setEditingBeatId] = useState<string | null>(null);
+  const [sceneIdx, setSceneIdx] = useState(() => Math.max(0, initialScenes.findIndex((scene) => scene.id === target?.sceneId)));
+  const [editingBeatId, setEditingBeatId] = useState<string | null>(() =>
+    target?.edit && initialScenes[sceneIdx]?.elements.some((beat) => beat.id === target.beatId)
+      ? target.beatId ?? null : null,
+  );
   const [copied, setCopied] = useState(false);
   const [justApplied, setJustApplied] = useState(false);
-  const [isOpeningVoice, setIsOpeningVoice] = useState(false);
 
   const previousNodeId = useRef(node.id);
   useEffect(() => {
@@ -151,6 +155,14 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
   }, [node.id, initialScenes, initialDirection]);
 
   const safeSceneIdx = Math.min(sceneIdx, Math.max(0, scenes.length - 1));
+
+  const focusedBeatId = scenes[safeSceneIdx]?.id === target?.sceneId ? target?.beatId : undefined;
+  useLayoutEffect(() => {
+    if (!target?.beatId || focusedBeatId !== target.beatId) return;
+    const row = scrollRef.current?.querySelector(`[data-screenplay-beat="${CSS.escape(target.beatId)}"]`);
+    row?.scrollIntoView({ block: 'nearest' });
+    if (!target.edit && row instanceof HTMLElement) row.focus({ preventScroll: true });
+  }, [target]);
 
   const effectiveEngine = node.modelEngine === 'external' ? 'antigravity-cli' : node.modelEngine;
   const generation = useSkillGeneration(effectiveEngine, 'script');
@@ -327,35 +339,6 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
     return false;
   };
 
-  const handleOpenNarration = async () => {
-    if (!narrationPreview.trim()) {
-      toast.warning('Add screenplay scenes before creating Narration.');
-      return;
-    }
-    setIsOpeningVoice(true);
-    try {
-      if (isDirty && !(await handleSave())) return;
-      const revision = projectRevision(project.id) || project.revision || 0;
-      const data = await apiJson<{ node: VersionNode; project: FilmProject }>(
-        `/api/projects/${project.id}/voice-nodes`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            revision,
-            scriptNodeId: node.id,
-          }),
-        },
-      );
-      onUpdateProject(data.project);
-      onOpenVoice?.(data.node.id);
-    } catch (err: any) {
-      toast.error(err.message || 'Could not open Narration Voice controller');
-    } finally {
-      setIsOpeningVoice(false);
-    }
-  };
-
   const handleCopy = () => {
     if (!narrationPreview.trim()) return;
     navigator.clipboard.writeText(narrationPreview);
@@ -445,6 +428,13 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
           </div>
         </div>
 
+        {navigation?.back && (
+          <button type="button" onClick={navigation.back.go}
+            className="px-4 py-2 text-xs font-medium text-text-primary hover:underline">
+            {navigation.back.label}
+          </button>
+        )}
+
         {/* Clean Underline Tabs */}
         <div className="grid grid-cols-3">
           {(['script', 'assets', 'direction'] as const).map((tab) => (
@@ -465,11 +455,14 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
       </div>
 
       {/* Scrollable Body */}
-      <div className={`flex-1 overflow-y-auto py-3 space-y-3 ${activeTab === 'script' && scenes.length > 0 ? 'pt-0' : 'px-4'}`}>
+      <div ref={scrollRef} className={`flex-1 overflow-y-auto py-3 space-y-3 ${activeTab === 'script' && scenes.length > 0 ? 'pt-0' : 'px-4'}`}>
         {scenes.length > 0 && <GenerationFeedback {...generation} onStop={generation.stop} />}
 
         {activeTab === 'script' ? (
           <>
+            {target && !scenes.some((scene) => scene.id === target.sceneId) && (
+              <p role="status" className="px-4 py-2 text-xs text-text-muted">The linked screenplay scene is unavailable.</p>
+            )}
             {/* Scenes & Beats */}
             {scenes.length === 0 ? (
               <div className="rounded-xl border border-dashed border-subtle bg-canvas/40 px-4 py-6 text-center space-y-2.5">
@@ -527,6 +520,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
                 sceneIdx={safeSceneIdx}
                 onSceneIdxChange={setSceneIdx}
                 editingBeatId={editingBeatId}
+                focusedBeatId={focusedBeatId}
                 onEditingBeatIdChange={setEditingBeatId}
                 onUpdateScene={updateScene}
                 onRemoveScene={removeScene}
@@ -685,20 +679,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
 
       {/* Sticky Footer */}
       <div className="shrink-0 flex items-center justify-between gap-2 bg-surface px-4 py-2.5 border-t border-subtle">
-        {scenes.length > 0 ? (
-          <button
-            type="button"
-            onClick={() => void handleOpenNarration()}
-            disabled={isOpeningVoice || !narrationPreview.trim()}
-            className="h-7 px-2.5 rounded-lg bg-card hover:bg-surface border border-subtle text-[11px] font-mono text-text-primary inline-flex items-center gap-1.5 transition disabled:opacity-40"
-            title="Open writer table-read Narration voice"
-          >
-            {isOpeningVoice ? <Loader2 className="size-3 animate-spin" /> : <AudioLines className="size-3 text-emerald-400" />}
-            <span>Narration</span>
-          </button>
-        ) : (
-          <span />
-        )}
+        <TableReadControls project={project} scenes={scenes} castScenes={node.artifacts.scenes ?? []} scriptId={node.id} />
 
         <div className="flex items-center gap-1.5">
           {isDirty ? (

@@ -1,3 +1,7 @@
+import { createHash } from 'node:crypto';
+import { access } from 'node:fs/promises';
+import { buildSceneVoiceLines, findScriptSceneForNode } from '../services/sceneVoice.js';
+import { resolveLineVoiceSettings } from '../domain/voiceContracts.js';
 import type { FastifyInstance } from 'fastify';
 import { nanoid } from 'nanoid';
 import { z } from 'zod';
@@ -18,6 +22,7 @@ import {
   DEFAULT_VOICE_SETTINGS,
   createOrOpenVoiceController,
   selectVoiceTake,
+  syncVoiceControllerSourceEdge,
   updateVoiceController,
 } from '../services/voiceRelationships.js';
 import { compileScriptNarration } from '../domain/screenplay.js';
@@ -388,96 +393,33 @@ export function registerVoiceRoutes(server: FastifyInstance, deps: VoiceRoutesDe
     }
   });
 
+  server.post('/api/projects/:id/voice/rehearsal', async (req, reply) => {
+    try {
+      const { id } = req.params as { id: string };
+      const body = z.object({ scriptId: z.string(), sceneId: z.string(), elementId: z.string() }).strict().parse(req.body);
+      const { project, projectRoot } = await resolveProjectRoot(id);
+      const script = project?.nodes[body.scriptId];
+      const action = script?.stage === 'script' && script.artifacts.scenes?.find(
+        (scene) => scene.id === body.sceneId,
+      )?.elements.find((element) => element.id === body.elementId);
+      if (!action || action.kind !== 'action' || !action.description.trim()) {
+        return reply.code(404).send({ error: 'Screenplay action not found.' });
+      }
+      const settings = DEFAULT_VOICE_SETTINGS;
+      const provider = registry.get(settings.providerId);
+      const key = createHash('sha256').update(JSON.stringify([action.description, settings, provider.adapterVersion])).digest('hex');
+      const audioUrl = `assets/voice/rehearsal/${key}.wav`;
+      const cached = await access(containedPath(projectRoot, audioUrl)).then(() => true, () => false);
+      if (!cached) await voiceService.synthesizeInlineTake({
+        projectRoot, transcript: action.description, settings, targetRelPath: audioUrl,
+      });
+      return { audioUrl };
+    } catch (error) {
+      return sendVoiceError(reply, error);
+    }
+  });
+
   // ── Scene-scoped & inline Voice endpoints (no source.voice child nodes) ──
-
-  function matchCharacterAssetId(project: FilmProject, characterName?: string): string | undefined {
-    const target = characterName?.trim().toLowerCase();
-    if (!target || !project.assets) return undefined;
-    const assets = Object.values(project.assets).filter((a) => a.category === 'character');
-    const exact = assets.find((a) => a.name.trim().toLowerCase() === target);
-    if (exact) return exact.id;
-    const partial = assets.find(
-      (a) =>
-        a.name.trim().toLowerCase().includes(target) ||
-        target.includes(a.name.trim().toLowerCase()) ||
-        (a.tags ?? []).some((t) => t.trim().toLowerCase() === target),
-    );
-    return partial?.id;
-  }
-
-  function findScriptSceneForNode(project: FilmProject, sceneNode: VersionNode): {
-    scriptNode?: VersionNode;
-    scriptScene?: { id: string; elements?: Array<Record<string, any>> };
-  } {
-    const scriptSceneId = sceneNode.artifacts?.scriptSceneId;
-    let cursor: VersionNode | undefined = sceneNode.parentId ? project.nodes[sceneNode.parentId] : undefined;
-    let scriptNode: VersionNode | undefined;
-    while (cursor) {
-      if (cursor.stage === 'script') {
-        scriptNode = cursor;
-        break;
-      }
-      cursor = cursor.parentId ? project.nodes[cursor.parentId] : undefined;
-    }
-    if (!scriptNode) {
-      scriptNode = Object.values(project.nodes).find((n) => n.stage === 'script');
-    }
-    const scriptArtifacts = (scriptNode?.artifacts ?? {}) as Record<string, any>;
-    const scenes: Array<Record<string, any>> =
-      scriptArtifacts.screenplay?.scenes ??
-      scriptArtifacts.scriptData?.scenes ??
-      scriptArtifacts.metadata?.screenplay?.scenes ??
-      [];
-    const scriptScene =
-      (scriptSceneId ? scenes.find((s) => s.id === scriptSceneId) : undefined) ?? scenes[0];
-    return { scriptNode, scriptScene: scriptScene as any };
-  }
-
-  function buildSceneVoiceLines(
-    project: FilmProject,
-    sceneNode: VersionNode,
-    existingLines: VoiceLineCue[] = [],
-  ): { lines: VoiceLineCue[]; scriptNodeId?: string; scriptSceneId?: string } {
-    const { scriptNode, scriptScene } = findScriptSceneForNode(project, sceneNode);
-    const elements = Array.isArray(scriptScene?.elements) ? scriptScene.elements : [];
-    const existingByElement = new Map(existingLines.map((l) => [l.elementId, l]));
-    const lines: VoiceLineCue[] = [];
-    let order = 0;
-
-    for (const el of elements) {
-      if (el.kind !== 'dialogue' && el.kind !== 'silence') continue;
-      const prev = existingByElement.get(el.id);
-      if (el.kind === 'dialogue') {
-        const characterName = typeof el.character === 'string' ? el.character : undefined;
-        lines.push({
-          id: prev?.id ?? `vl_${nanoid(8)}`,
-          elementId: el.id,
-          order: order++,
-          kind: 'dialogue',
-          characterName,
-          characterAssetId: prev?.characterAssetId ?? matchCharacterAssetId(project, characterName),
-          text: typeof el.line === 'string' ? el.line : '',
-          parenthetical: typeof el.parenthetical === 'string' ? el.parenthetical : undefined,
-          pauseSec: prev?.pauseSec ?? 0.35,
-          settingsOverride: prev?.settingsOverride,
-          takes: prev?.takes ?? [],
-          selectedTakeId: prev?.selectedTakeId,
-          latestJobId: prev?.latestJobId,
-        });
-      } else {
-        lines.push({
-          id: prev?.id ?? `vl_${nanoid(8)}`,
-          elementId: el.id,
-          order: order++,
-          kind: 'silence',
-          pauseSec: typeof el.durationSec === 'number' ? el.durationSec : prev?.pauseSec ?? 1.5,
-          takes: [],
-        });
-      }
-    }
-
-    return { lines, scriptNodeId: scriptNode?.id, scriptSceneId: scriptScene?.id };
-  }
 
   server.post('/api/projects/:id/voice-nodes/scene', async (req, reply) => {
     try {
@@ -508,7 +450,11 @@ export function registerVoiceRoutes(server: FastifyInstance, deps: VoiceRoutesDe
       );
 
       if (existing?.voiceController) {
-        const synced = buildSceneVoiceLines(project, sceneNode, existing.voiceController.lines ?? []);
+        const previousSource = existing.voiceController.source;
+        const previousLines = previousSource.mode === 'linked-scene' &&
+          previousSource.scriptSceneId === sceneNode.artifacts.scriptSceneId
+          ? existing.voiceController.lines : [];
+        const synced = buildSceneVoiceLines(project, sceneNode, previousLines);
         existing.voiceController = {
           ...existing.voiceController,
           schemaVersion: 2,
@@ -565,15 +511,7 @@ export function registerVoiceRoutes(server: FastifyInstance, deps: VoiceRoutesDe
 
       project.nodes[nodeId] = voiceNode;
       const edgeId = `edge_${nanoid(10)}`;
-      project.edges = project.edges ?? {};
-      project.edges[edgeId] = {
-        id: edgeId,
-        sourceNodeId: sceneNode.id,
-        sourcePortId: 'out_story',
-        targetNodeId: nodeId,
-        targetPortId: 'in_story',
-        type: 'audio_sync',
-      };
+      syncVoiceControllerSourceEdge(project, nodeId);
 
       await ProjectService.saveProject(project, undefined, {
         historyLabel: 'Created scene voice',
@@ -597,7 +535,9 @@ export function registerVoiceRoutes(server: FastifyInstance, deps: VoiceRoutesDe
       if (!sceneNode) {
         return reply.code(404).send({ success: false, error: 'Linked scene node not found.' });
       }
-      const synced = buildSceneVoiceLines(project, sceneNode, node.voiceController.lines ?? []);
+      const previousLines = node.voiceController.source.scriptSceneId === sceneNode.artifacts.scriptSceneId
+        ? node.voiceController.lines : [];
+      const synced = buildSceneVoiceLines(project, sceneNode, previousLines);
       node.voiceController = {
         ...node.voiceController,
         schemaVersion: 2,
@@ -645,11 +585,15 @@ export function registerVoiceRoutes(server: FastifyInstance, deps: VoiceRoutesDe
         return reply.code(409).send({ success: false, error: 'Project changed. Reload before updating line.' });
       }
 
+      if (body.characterAssetId !== undefined) line.castOverride = true;
+      if (body.selectedTakeId && !line.takes.some((take) => take.id === body.selectedTakeId)) {
+        return reply.code(422).send({ error: 'Take does not belong to this line.' });
+      }
       if (body.characterAssetId === null) delete line.characterAssetId;
       else if (body.characterAssetId !== undefined) line.characterAssetId = body.characterAssetId;
       if (body.selectedTakeId !== undefined) line.selectedTakeId = body.selectedTakeId;
       if (body.pauseSec !== undefined) line.pauseSec = body.pauseSec;
-      if (body.text !== undefined) line.text = body.text;
+      if (body.text !== undefined) return reply.code(422).send({ error: 'Edit dialogue text in Script.' });
       if (body.settingsOverride === null) delete line.settingsOverride;
       else if (body.settingsOverride !== undefined) {
         line.settingsOverride = { ...(line.settingsOverride ?? {}), ...body.settingsOverride };
@@ -682,19 +626,18 @@ export function registerVoiceRoutes(server: FastifyInstance, deps: VoiceRoutesDe
       if (!project || !node?.voiceController || !line || line.kind !== 'dialogue') {
         return reply.code(404).send({ success: false, error: 'Dialogue line not found.' });
       }
+      const source = node.voiceController.source;
+      if (source.mode === 'linked-scene') {
+        const scene = project.nodes[source.sceneNodeId];
+        if (!scene) throw new VoicePipelineError('INVALID_INPUT', 'Scene is unavailable.', 422);
+        findScriptSceneForNode(project, scene);
+      }
       const transcript = (line.text ?? '').trim();
       if (!transcript) {
         return reply.code(400).send({ success: false, error: 'Dialogue line has no text to synthesize.' });
       }
 
-      const charSettings = line.characterAssetId
-        ? project.assets?.[line.characterAssetId]?.voiceProfile?.settings
-        : undefined;
-      const effectiveSettings = voiceSettingsSchema.parse({
-        ...node.voiceController.settings,
-        ...(charSettings ?? {}),
-        ...(line.settingsOverride ?? {}),
-      });
+      const effectiveSettings = resolveLineVoiceSettings(node.voiceController.settings, line, project.assets);
 
       const takeId = `vt_${nanoid(8)}`;
       const synthesized = await voiceService.synthesizeInlineTake({
@@ -716,17 +659,32 @@ export function registerVoiceRoutes(server: FastifyInstance, deps: VoiceRoutesDe
         transcriptSnapshot: transcript,
         inputFingerprint: synthesized.inputFingerprint,
         settingsSnapshot: effectiveSettings,
+        speakerSnapshot: line.characterName,
+        characterAssetIdSnapshot: line.characterAssetId,
         createdAt: synthesized.createdAt,
       };
-      line.takes = [...line.takes, take];
-      line.selectedTakeId = take.id;
-      node.metadata = { ...node.metadata, createdAt: node.metadata?.createdAt ?? take.createdAt, status: 'ready' };
-
-      await ProjectService.saveProject(project, undefined, {
-        historyLabel: 'Generated voice line take',
-        historyDetail: `${line.characterName ?? 'Line'} · ${take.label}`,
+      const updated = await ProjectService.mutateProject(projectRoot, (fresh) => {
+        const current = fresh.nodes[voiceId]?.voiceController;
+        const target = current?.lines?.find((entry) => entry.id === lineId);
+        if (source.mode === 'linked-scene') {
+          const scene = fresh.nodes[source.sceneNodeId];
+          if (!scene || scene.artifacts.scriptSceneId !== source.scriptSceneId) {
+            throw new VoicePipelineError('ATTACHMENT_CONFLICT', 'Scene binding changed while generating.', 409);
+          }
+        }
+        if (!current || !target || target.text?.trim() !== transcript ||
+            target.characterName !== line.characterName || target.characterAssetId !== line.characterAssetId ||
+            JSON.stringify(resolveLineVoiceSettings(current.settings, target, fresh.assets)) !== JSON.stringify(effectiveSettings)) {
+          throw new VoicePipelineError('ATTACHMENT_CONFLICT', 'Dialogue inputs changed while generating. Try again.', 409);
+        }
+        target.takes.push(take);
+        target.selectedTakeId ??= take.id;
+        fresh.nodes[voiceId].metadata.status = 'ready';
+      }, { historyLabel: 'Generated voice line take' }).catch(async (error) => {
+        await moveToTrash(containedPath(projectRoot, take.audioUrl)).catch(() => {});
+        throw error;
       });
-      return { success: true, take, node: project.nodes[voiceId], project };
+      return { success: true, take, node: updated.nodes[voiceId], project: updated };
     } catch (error) {
       return sendVoiceError(reply, error);
     }
