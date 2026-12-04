@@ -60,6 +60,10 @@ import { VideoNodePlayground } from "./VideoNodePlayground";
 import { AssetPanelPrototypes } from "../../assets/AssetPanelPrototypes";
 import { Suspense, lazy } from "react";
 
+const ExperienceLab = lazy(() => import('./experience/ExperienceLab').then((module) => ({ default: module.ExperienceLab })));
+
+const ProviderLab = lazy(() => import('./providers/ProviderLab').then((module) => ({ default: module.ProviderLab })));
+
 const NodeDesignTools = import.meta.env.DEV
   ? lazy(() => import("../../../dev/NodeDesignTools.js"))
   : null;
@@ -111,6 +115,13 @@ export interface NodePrototypesPageProps {
 }
 
 export function NodePrototypesPage(props: NodePrototypesPageProps) {
+  const lab = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("lab");
+  if (lab === "providers") {
+    return <Suspense fallback={<p className="p-6 text-sm text-text-muted">Loading provider lab…</p>}><ProviderLab /></Suspense>;
+  }
+  if (lab === "experience") {
+    return <Suspense fallback={<p className="p-6 text-sm text-text-muted">Loading prototypes…</p>}><ExperienceLab /></Suspense>;
+  }
   return (
     <ReactFlowProvider>
       <NodePrototypesPageContent {...props} />
@@ -157,6 +168,13 @@ function NodePrototypesPageContent({ onClose }: NodePrototypesPageProps) {
               <span>Back to Studio</span>
             </button>
           )}
+
+          <a href="/prototypes?lab=experience" className="rounded-md border border-white/10 px-2.5 py-1 text-xs text-zinc-200 hover:bg-white/10">
+            Experience prototypes
+          </a>
+          <a href="/prototypes?lab=providers" className="rounded-md border border-white/10 px-2.5 py-1 text-xs text-zinc-200 hover:bg-white/10">
+            AI provider lab
+          </a>
 
           <div className="flex items-center gap-2">
             <span className="flex size-7 items-center justify-center rounded-lg bg-amber-400 font-mono font-black text-xs text-black shadow-md">
