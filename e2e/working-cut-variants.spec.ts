@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from './fixtures';
 
-test('keeps alternate Videos independent across playback and reload', async ({ request, page, scratch }, info) => {
+test('keeps one film timeline across playback and reload', async ({ request, page, scratch }, info) => {
   page.setDefaultTimeout(9000);
   const created = await request.post('/api/projects/create', { data: {
     name: 'Cut variant QA', path: scratch, emptyDAG: false, ideaPrompt: 'A courier waits on an empty platform.',
@@ -48,25 +48,19 @@ test('keeps alternate Videos independent across playback and reload', async ({ r
     const createdCut = await request.post(base + '/timelines', { data: {
       revision: before.revision, sourceId: originalId, title: 'Festival Cut', start: 'copy',
     } });
-    expect(createdCut.ok(), await createdCut.text()).toBeTruthy();
-    const withVariant = (await createdCut.json()).project;
-    const variantId = Object.values(withVariant.nodes as Record<string, { id: string; title: string }>).find(item => item.title === 'Festival Cut')!.id;
-    expect(withVariant.activeWorkingCutId).toBe(originalId);
+    expect(createdCut.status()).toBe(409);
+    const duplicate = await request.post(base + '/nodes', { data: { stage: 'assembly', title: 'Another timeline' } });
+    expect(duplicate.status()).toBe(409);
     const changed = await request.patch(base + '/scenes/' + scene.sceneId + '/shots', { data: {
-      cutId: variantId, revision: withVariant.revision,
+      cutId: originalId, revision: before.revision,
       shots: [{ shotId: shot.id, trimStartSec: 1, durationSec: 2 }],
     } });
     expect(changed.ok(), await changed.text()).toBeTruthy();
     const complete = await snapshot();
-    expect(timelineScenes(complete.timelines[originalId])[0].shots[0].durationSec).toBe(3);
-    expect(timelineScenes(complete.timelines[variantId])[0].shots[0]).toMatchObject({ trimStartSec: 1, durationSec: 2 });
+    expect(timelineScenes(complete.timelines[originalId])[0].shots[0]).toMatchObject({ trimStartSec: 1, durationSec: 2 });
     await page.goto('/?projectId=' + project.id);
-    const cut = page.getByRole('combobox', { name: 'Active Video' });
-    await cut.click();
-    await page.getByRole('option', { name: 'Festival Cut' }).click();
-    await expect(cut).toContainText('Festival Cut');
+    await expect(page.getByRole('combobox', { name: 'Active Video' })).toHaveCount(0);
     await page.reload();
-    await expect(cut).toContainText('Festival Cut');
     await expect(page.getByRole('slider', { name: 'Timeline playhead' })).toHaveAttribute('aria-valuemax', '2');
     await page.getByRole('button', { name: 'Find node', exact: true }).click();
     const find = page.getByRole('textbox', { name: 'Find node' });
@@ -76,16 +70,8 @@ test('keeps alternate Videos independent across playback and reload', async ({ r
     await sceneCard.hover();
     await sceneCard.getByRole('button', { name: 'Open HUD', exact: true }).click();
     const inspector = page.getByRole('region', { name: 'Selected node inspector' });
-    await expect(inspector.getByText('Cut Duration (s)', { exact: true })).toBeVisible();
-    await inspector.getByLabel('Cut duration (s)').fill('0');
-    await page.locator('.react-flow__pane').click({ position: { x: 250, y: 65 } });
     await expect(inspector).toBeVisible();
     await inspector.getByRole('button', { name: 'Close HUD' }).click();
-    const closeReview = page.getByRole('dialog', { name: 'Save editor changes?' });
-    await closeReview.getByRole('button', { name: 'Stay', exact: true }).click();
-    await expect(inspector.getByLabel('Cut duration (s)')).toHaveValue('0');
-    await inspector.getByRole('button', { name: 'Close HUD' }).click();
-    await closeReview.getByRole('button', { name: 'Discard', exact: true }).click();
     await expect(inspector).toHaveCount(0);
     await page.getByRole('button', { name: 'Select Platform wide', exact: true }).click();
     await expect(page.getByRole('slider', { name: 'Trim Platform wide end', exact: true })).toHaveAttribute('aria-valuenow', '2');
@@ -107,7 +93,7 @@ test('keeps alternate Videos independent across playback and reload', async ({ r
     await expect(page.locator('[aria-label="Selected node inspector"]')).toHaveCount(0);
     await page.screenshot({ path: info.outputPath('working-cut-editor.png'), animations: 'disabled' });
     const state = await snapshot();
-    expect(state.activeWorkingCutId).toBe(variantId);
+    expect(state.activeWorkingCutId).toBe(originalId);
     const delivery = await request.post('/api/export/davinci', { data: { projectId: project.id } });
     expect(delivery.status()).toBe(422);
     expect((await delivery.json()).error).toContain('Platform wide');
@@ -132,10 +118,8 @@ test('keeps alternate Videos independent across playback and reload', async ({ r
     expect(moved.ok(), await moved.text()).toBeTruthy();
     const afterMove = (await moved.json()).project;
     expect(afterMove.nodes[shot.id]).toMatchObject({ parentId: destination.id, sceneId: destination.sceneId });
-    for (const id of [variantId, originalId]) {
-      expect(timelineScenes(afterMove.timelines[id]).flatMap((item: { shots: { shotId: string }[] }) => item.shots)
-        .some((item: { shotId: string }) => item.shotId === shot.id)).toBe(false);
-    }
+    expect(timelineScenes(afterMove.timelines[originalId]).flatMap((item: { shots: { shotId: string }[] }) => item.shots)
+      .some((item: { shotId: string }) => item.shotId === shot.id)).toBe(false);
   } finally {
     await request.post(base + '/remove', { data: { moveToTrash: false } });
   }

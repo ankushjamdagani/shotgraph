@@ -112,6 +112,17 @@ test('real assembly saves text sources, trim, split, undo, audio lanes and deliv
     name: 'Trim Platform end',
     exact: true,
   });
+  const handle = await trim.boundingBox();
+  expect(handle).not.toBeNull();
+  const x = handle!.x + handle!.width / 2;
+  const y = handle!.y + handle!.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x - 40, y, { steps: 5 });
+  await expect(trim).not.toHaveAttribute('aria-valuenow', '4');
+  await trim.dispatchEvent('pointercancel', { pointerId: 1, pointerType: 'mouse' });
+  await page.mouse.up();
+  await expect(trim).toHaveAttribute('aria-valuenow', '4');
   await trim.focus();
   await trim.press('ArrowLeft');
   await expect
