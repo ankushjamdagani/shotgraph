@@ -189,7 +189,7 @@ export function decodeStrictBase64Audio(encoded: string): Buffer {
   return decoded;
 }
 
-async function probeAudioStream(file: string): Promise<{
+export async function probeAudioStream(file: string): Promise<{
   durationSec: number;
   sampleRate: number;
   channels: number;

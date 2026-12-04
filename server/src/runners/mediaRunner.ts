@@ -226,6 +226,7 @@ export class MediaRunner {
       timeSec?: number;
       type: string;
       intensity?: string;
+      soundType?: string;
       pan?: 'left' | 'center' | 'right';
       gainDb?: number;
       levelDb?: number;
@@ -259,7 +260,11 @@ export class MediaRunner {
             ? 'pan=stereo|c0=0.25*c0|c1=0.85*c0'
             : 'pan=stereo|c0=0.7*c0|c1=0.7*c0';
       const label = `cue${idx}`;
-      if (cue.type === 'stinger') {
+      if (cue.soundType === 'Chime') {
+        inputs.push(
+          `sine=frequency=880:duration=0.24,afade=t=in:st=0:d=0.005,afade=t=out:st=0.035:d=0.205,volume=${level}dB,${panFilter},adelay=${delayMs}|${delayMs}[${label}]`,
+        );
+      } else if (cue.type === 'stinger') {
         inputs.push(
           `sine=frequency=90:duration=0.45,afade=t=in:st=0:d=0.02,afade=t=out:st=0.1:d=0.35,volume=${level}dB,${panFilter},adelay=${delayMs}|${delayMs}[${label}]`,
         );

@@ -48,7 +48,7 @@ export async function apiFetch(input: string, init: ApiRequestInit = {}): Promis
             const headers = new Headers(init.headers);
             if (mutation) headers.set('x-studio-token', await sessionToken());
             const revision = projectId ? revisions.get(projectId) : undefined;
-            if (mutation && revision !== undefined && !headers.has('x-project-revision')) headers.set('x-project-revision', String(revision));
+            if (mutation && revision !== undefined && !/\/timelines\/[^/]+\/prepare$/.test(url) && !headers.has('x-project-revision')) headers.set('x-project-revision', String(revision));
             sentRevision = headers.get('x-project-revision');
             // Rebase only the revision of a request queued behind our own writes.
             const requestBody = tracked && !new Headers(init.headers).has('x-project-revision') && body && body.revision === enqueuedRevision && revision !== undefined

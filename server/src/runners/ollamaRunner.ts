@@ -1,9 +1,28 @@
+import { z } from 'zod';
+import { getProviderPreferences } from '../services/providerPreferences.js';
 import { executeProcess, RunResult } from './base.js';
 import { ModelPromptOptions } from './antigravityRunner.js';
 
 export interface OllamaOptions extends ModelPromptOptions {
   host?: string; // defaults to http://127.0.0.1:11434
-  model?: string; // defaults to "llama3.2" or first available model
+  model?: string; // falls back to the saved tag, then qwen3:4b
+}
+
+const localOllama = 'http://127.0.0.1:11434';
+const ollamaModelList = z.object({ models: z.array(z.object({ name: z.string() })) });
+
+export async function listOllamaModels() {
+  const load = async (path: string) => {
+    const response = await fetch(localOllama + path, { signal: AbortSignal.timeout(4000), redirect: 'error' });
+    if (!response.ok) throw new Error(`Ollama returned HTTP ${response.status}.`);
+    return ollamaModelList.parse(await response.json()).models.map(model => model.name);
+  };
+  const [installed, loaded] = await Promise.all([load('/api/tags'), load('/api/ps').catch(() => null)]);
+  return { installed, loaded };
+}
+
+export async function resolveOllamaModel(explicit?: string) {
+  return explicit || (await getProviderPreferences()).ollamaModel || 'qwen3:4b';
 }
 
 /**
@@ -14,8 +33,8 @@ export async function runOllama(
   prompt: string,
   options: OllamaOptions = {}
 ): Promise<{ text: string; runResult: RunResult }> {
-  const host = options.host ?? 'http://127.0.0.1:11434';
-  const model = options.model ?? 'llama3.2';
+  const host = options.host ?? localOllama;
+  const model = await resolveOllamaModel(options.model);
   const startTime = Date.now();
 
   try {

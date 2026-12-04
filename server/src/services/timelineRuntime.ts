@@ -62,7 +62,7 @@ export async function prepareTimeline(project: FilmProject, nodeId: string, job:
         }
         else {
             const file = node.artifacts.alphaOverlayUrl ?? node.artifacts.mediaUrl ?? node.artifacts.audioUrl;
-            if (!file){if(node.stage==='footage')sources.push({id,kind:'pending',text:node.title+' — generate or import video to preview this Take.'});continue;}
+            if (!file){if(node.filmTimelineSource?.kind==='dialogue')continue;if(node.filmTimelineSource)sources.push({id,kind:'pending',text:node.title+' · Picture missing'});else if(node.stage==='footage')sources.push({id,kind:'pending',text:node.title+' — generate or import video to preview this Take.'});continue;}
             const image = node.artifacts.metadata?.image === true || /\.(png|jpe?g|webp|svg)$/i.test(file), audio = !node.artifacts.mediaUrl && !node.artifacts.alphaOverlayUrl;
             sources.push({ id, kind: image ? 'image' : audio ? 'audio' : 'video', url: register(file), audioUrl: !audio && node.artifacts.audioUrl ? register(node.artifacts.audioUrl) : undefined });
         }

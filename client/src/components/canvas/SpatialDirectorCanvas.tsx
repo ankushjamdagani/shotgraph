@@ -124,6 +124,7 @@ interface SpatialDirectorCanvasProps {
   onSelectNode: (nodeId: string | null) => void;
   onBranchNode: (nodeId: string) => void;
   onTimelineRequest?: (request: TimelineRequest) => void;
+  timelineSource?: { nodeId: string; beatId?: string };
   onUpdateProject: (updated: FilmProject) => void;
   onMediaDrop: (nodeId: string, file: File) => void;
   onOpenDaVinciExport?: () => void;
@@ -164,6 +165,7 @@ function SpatialDirectorCanvasInner({
   onSelectNode,
   onBranchNode,
   onTimelineRequest,
+  timelineSource,
   onUpdateProject,
   onMediaDrop,
   onOpenDaVinciExport,
@@ -192,6 +194,7 @@ function SpatialDirectorCanvasInner({
   // Active in-place floating HUD node ID
   const [activeHudId, setActiveHudId] = useState<string | null>(null);
   const inspectorRef = useRef<HTMLDivElement>(null);
+  const [focusedVoiceBeat, setFocusedVoiceBeat] = useState<{ nodeId: string; beatId: string }>();
   const [screenplayVisit, setScreenplayVisit] = useState<{
     target: ScreenplayTarget;
     originId: string;
@@ -268,17 +271,13 @@ function SpatialDirectorCanvasInner({
     [project.id, project.nodes, project.revision, onUpdateProject],
   );
   const guardHudClose = useCallback((id: string, proceed: () => void) => {
-    if (
-      ![...(hudDrafts.current.get(id)?.values() ?? [])].some((draft) =>
-        draft.dirty(),
-      )
-    )
-      proceed();
+    const dirty = [...(hudDrafts.current.get(id)?.values() ?? [])].filter(
+      (draft) => draft.dirty(),
+    );
+    if (dirty.length === 0) proceed();
+    else if (dirty.some((draft) => draft.reviewOnClose)) setCloseHudReview({ id, proceed });
     else {
       void (async () => {
-        const dirty = [...(hudDrafts.current.get(id)?.values() ?? [])].filter(
-          (draft) => draft.dirty(),
-        );
         try {
           for (const draft of dirty) {
             if (!(await draft.save())) {
@@ -304,19 +303,29 @@ function SpatialDirectorCanvasInner({
     }
   }, []);
   const openHud = useCallback(
-    (id: string) => {
+    (id: string, beatId?: string, afterOpen?: () => void) => {
       const show = () => {
+        setFocusedVoiceBeat(beatId ? { nodeId: id, beatId } : undefined);
         if (activeHudId !== id) {
           setScreenplayVisit(undefined);
           setInspectorReturn(undefined);
         }
         setActiveHudId(id);
+        afterOpen?.();
       };
       if (activeHudId && activeHudId !== id) guardHudClose(activeHudId, show);
       else show();
     },
     [activeHudId, guardHudClose],
   );
+  const lastTimelineSource = useRef(timelineSource);
+  useEffect(() => {
+    if (!timelineSource || lastTimelineSource.current === timelineSource) return;
+    lastTimelineSource.current = timelineSource;
+    if (!project.nodes[timelineSource.nodeId]) return;
+    openHud(timelineSource.nodeId, timelineSource.beatId, () => onSelectNode(timelineSource.nodeId));
+  }, [timelineSource, project.nodes, openHud, onSelectNode]);
+
   const openScreenplay = (target: ScreenplayTarget, position: InspectorPosition = {}) => {
     const origin = project.nodes[activeHudId ?? ''];
     if (!origin || project.nodes[target.scriptNodeId]?.stage !== 'script') return;
@@ -340,6 +349,7 @@ function SpatialDirectorCanvasInner({
 
   useEffect(() => {
     if (!activeHudId) {
+      setFocusedVoiceBeat(undefined);
       setScreenplayVisit(undefined);
       setInspectorReturn(undefined);
     }
@@ -622,39 +632,23 @@ function SpatialDirectorCanvasInner({
         );
 
       if (nodeStage === "voice") {
-        const parentNode = parentId ? project.nodes[parentId] : undefined;
-        if (parentNode?.stage === "scene") {
-          const result = await apiJson<{ node: VersionNode; project: FilmProject }>(
-            `/api/projects/${project.id}/voice-nodes/scene`,
-            {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                revision: projectRevision(project.id) || project.revision || 0,
-                sceneNodeId: parentId,
-              }),
-            },
-          );
-          onUpdateProject(result.project);
-          setActiveHudId(result.node.id);
+        if (!parentId || project.nodes[parentId]?.stage !== "scene") {
+          toast.error("Open a Scene to create Voice.");
           return;
         }
         const result = await apiJson<{ node: VersionNode; project: FilmProject }>(
-          `/api/projects/${project.id}/voice-nodes`,
+          `/api/projects/${project.id}/voice-nodes/scene`,
           {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               revision: projectRevision(project.id) || project.revision || 0,
-              ...(parentId && parentNode?.stage === "script"
-                ? { scriptNodeId: parentId }
-                : { manualText: "" }),
-              position: center,
+              sceneNodeId: parentId,
             }),
           },
         );
         onUpdateProject(result.project);
-        setActiveHudId(result.node.id);
+        openHud(result.node.id);
         return;
       }
 
@@ -833,21 +827,6 @@ function SpatialDirectorCanvasInner({
           )?.[0] ?? "antigravity-cli",
         );
         setDevelopStory({ nodeId: sourceNodeId, point });
-      } else if (nextStage === "voice") {
-        const result = await apiJson<{ node: VersionNode; project: FilmProject }>(
-          `/api/projects/${project.id}/voice-nodes`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              revision: projectRevision(project.id) || project.revision || 0,
-              scriptNodeId: sourceNode.stage === "script" ? sourceNodeId : undefined,
-              position: point,
-            }),
-          },
-        );
-        onUpdateProject(result.project);
-        setActiveHudId(result.node.id);
       } else await handleAddNode(nextStage, point, sourceNodeId);
     },
     [project.nodes, handleAddNode, getNode, availablePosition],
@@ -1295,27 +1274,6 @@ function SpatialDirectorCanvasInner({
         return;
       }
 
-      if (
-        source?.stage === "script" &&
-        target?.type === "gen.voice" &&
-        connection.targetHandle === "in_story"
-      ) {
-        void apiJson<{ project: FilmProject }>(
-          `/api/projects/${project.id}/voice-nodes/${target.id}`,
-          {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              revision: projectRevision(project.id) || project.revision || 0,
-              source: { mode: "linked-script", scriptNodeId: source.id },
-            }),
-          },
-        )
-          .then((result) => onUpdateProject(result.project))
-          .catch(() => {});
-        return;
-      }
-
       if (target?.type === "editor.video" || target?.type === "editor.motion") {
         void apiJson<{ project: FilmProject }>(
           `/api/projects/${project.id}/timelines/${target.id}/place-source`,
@@ -1723,6 +1681,7 @@ function SpatialDirectorCanvasInner({
 
     // 1. Version Nodes
     Object.values(project.nodes).forEach((node) => {
+      if (node.editorialAudio || node.filmTimelineSource) return;
       const isActiveCut = Boolean(selectedTakeIds.has(node.id));
 
       const stageKey = node.stage || "ideation";
@@ -1818,6 +1777,7 @@ function SpatialDirectorCanvasInner({
           onSelectVersion: activateVariant,
           onSelect: onSelectNode,
           onToggleHud: handleToggleHud,
+          onOpenVoice: node.stage === "voice" ? openHud : undefined,
           onBranch: (id: string) => void startNodeVariant(id),
           onDelete: (id: string) =>
             void reviewDeletion([id]).catch(() => {}),
@@ -2094,6 +2054,7 @@ function SpatialDirectorCanvasInner({
     toolMode,
     onSelectNode,
     handleToggleHud,
+    openHud,
     onBranchNode,
     handleRenameNode,
     handleColorTagNode,
@@ -2238,15 +2199,16 @@ function SpatialDirectorCanvasInner({
         </div>
       );
     if (node.type === "gen.voice")
-      return <VoiceFloatingHud key={node.id} {...commonProps} />;
+      return <VoiceFloatingHud key={node.id} {...commonProps}
+        focusBeatId={focusedVoiceBeat?.nodeId === node.id ? focusedVoiceBeat.beatId : undefined} />;
     if (
       node.type === "source.voice" ||
       node.type === "source.audio" ||
-      node.type === "assembly.sound" ||
       node.stage === "sound" ||
       node.stage === "voice_take"
     )
-      return <SoundFloatingHud key={node.id} {...commonProps} />;
+      return <SoundFloatingHud key={node.id} {...commonProps}
+        focusItemId={focusedVoiceBeat?.nodeId === node.id ? focusedVoiceBeat.beatId : undefined} />;
     if (node.type === "source.motion" || node.type === "editor.motion")
       return (
         <MotionFloatingHud
@@ -2294,7 +2256,6 @@ function SpatialDirectorCanvasInner({
             }
             onAutoAddNextStage={handleAutoAddNextStage}
             onTimelineRequest={onTimelineRequest}
-            onFocusNode={openHud}
           />
         );
       }
@@ -2333,6 +2294,7 @@ function SpatialDirectorCanvasInner({
             onAutoAddNextStage={handleAutoAddNextStage}
             onOpenAsset={(assetId) => setActiveAssetId(assetId)}
             onFocusNode={jumpToNode}
+            focusPanelId={focusedVoiceBeat?.nodeId === node.id ? focusedVoiceBeat.beatId : undefined}
           />
         );
       case 'shot':
@@ -3532,7 +3494,15 @@ function SpatialDirectorCanvasInner({
             {closeHudReview?.id === activeHudId && (
               <div className="shrink-0 mt-1.5 flex items-center justify-between gap-2 rounded-xl bg-surface border border-subtle px-3 py-2 shadow-lg text-xs">
                 <span className="text-text-muted truncate">Unsaved changes</span>
-                <div className="flex items-center gap-1.5 shrink-0">
+                <div className="flex flex-wrap items-center justify-end gap-1.5">
+                  <button
+                    type="button"
+                    disabled={savingHud}
+                    onClick={() => setCloseHudReview(undefined)}
+                    className="px-2.5 py-1 rounded-lg text-[11px] font-mono text-text-muted hover:text-text-primary disabled:opacity-50"
+                  >
+                    Keep editing
+                  </button>
                   <button
                     type="button"
                     disabled={savingHud}
@@ -3542,7 +3512,7 @@ function SpatialDirectorCanvasInner({
                     }}
                     className="px-2.5 py-1 rounded-lg bg-card hover:bg-surface border border-subtle text-[11px] font-mono text-text-muted hover:text-text-primary transition disabled:opacity-50"
                   >
-                    Cancel
+                    Discard
                   </button>
                   <button
                     type="button"
@@ -3564,7 +3534,7 @@ function SpatialDirectorCanvasInner({
                     }}
                     className="px-2.5 py-1 rounded-lg bg-card hover:bg-surface border border-subtle text-[11px] font-mono text-text-primary transition disabled:opacity-50"
                   >
-                    {savingHud ? 'Saving…' : 'Save'}
+                    {savingHud ? 'Applying…' : 'Apply and leave'}
                   </button>
                 </div>
               </div>

@@ -123,6 +123,7 @@ function App() {
   const [safeAreas, setSafeAreas] = useState(false);
   const [agents, setAgents] = useState<AgentPresence[]>([]);
   const [timelineRequest, setTimelineRequest] = useState<TimelineRequest>();
+  const [timelineSource, setTimelineSource] = useState<{ nodeId: string; beatId?: string }>();
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [autoArrangeProjectId, setAutoArrangeProjectId] = useState<string | null>(null);
 
@@ -130,7 +131,7 @@ function App() {
   const [isNewProjectOpen, setIsNewProjectOpen] = useState(() => isCreateProjectRoute());
   const [aiProvidersOpen, setAIProvidersOpen] = useState(false);
   const openAIProviders = () => setAIProvidersOpen(true);
-  const aiProvidersDialog = <AIProvidersDialog open={aiProvidersOpen} onClose={() => setAIProvidersOpen(false)} />;
+  const aiProvidersDialog = <AIProvidersDialog open={aiProvidersOpen} projectId={project?.id} onClose={() => setAIProvidersOpen(false)} />;
   const [isProjectSettingsOpen, setIsProjectSettingsOpen] = useState(false);
   useEffect(() => { const open = () => setIsProjectSettingsOpen(true); window.addEventListener('studio:open-settings', open); return () => window.removeEventListener('studio:open-settings', open); }, []);
   const [isDaVinciExportOpen, setIsDaVinciExportOpen] = useState(false);
@@ -661,7 +662,7 @@ function App() {
       <ProjectReview key={project.id} project={project}/>
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
       <main className="studio-main relative flex min-w-0 flex-1 flex-col overflow-hidden">
-        <ProductionAssemblyWorkspace key={project.id} project={project} onUpdateProject={updateProject} onSelectNode={selectEditorNode} selectedNodeId={selectedNodeId} timelineRequest={timelineRequest} safeAreas={safeAreas} workspaceFocus={workspaceFocus} onOpenDaVinciExport={() => setIsDaVinciExportOpen(true)}>
+        <ProductionAssemblyWorkspace key={project.id} project={project} onUpdateProject={updateProject} onSelectNode={selectEditorNode} selectedNodeId={selectedNodeId} timelineRequest={timelineRequest} onInspectSource={(nodeId, beatId) => setTimelineSource({ nodeId, beatId })} safeAreas={safeAreas} onToggleSafeAreas={() => setSafeAreas((enabled) => !enabled)} onOpenDaVinciExport={() => setIsDaVinciExportOpen(true)}>
           <SpatialDirectorCanvas
             key={`${project.id}:${historyEpoch}`}
             historyHost={canvasHistoryHost}
@@ -678,6 +679,7 @@ function App() {
             onSelectNode={selectEditorNode}
             onBranchNode={handleBranchNode}
             onTimelineRequest={setTimelineRequest}
+            timelineSource={timelineSource}
             onUpdateProject={updateProject}
             onMediaDrop={handleMediaDrop}
             onOpenDaVinciExport={() => setIsDaVinciExportOpen(true)}

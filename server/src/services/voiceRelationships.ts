@@ -1,3 +1,4 @@
+import { getDefaultAudioSpec } from '../domain/audio.js';
 import { nanoid } from 'nanoid';
 import {
   AUDIO_SOURCE_NODE_TYPE,
@@ -340,6 +341,7 @@ export function createSoundSourceNode(
     inputPorts: ports.inputPorts,
     outputPorts: ports.outputPorts,
     artifacts: {},
+    audioSpec: getDefaultAudioSpec(),
     metadata: {
       createdAt: new Date().toISOString(),
       status: 'ready',

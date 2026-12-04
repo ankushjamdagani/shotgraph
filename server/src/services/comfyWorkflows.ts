@@ -1,4 +1,5 @@
 import { getAIProviders } from './aiProviders.js';
+import { requireProviderAccess } from './providerPreferences.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir, realpath, rename, stat, writeFile } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
@@ -254,6 +255,7 @@ async function prepareMediaJob(project: FilmProject, input: MediaJobInput) {
   if (!workflow || !target || (workflow.kind === 'video' && target.stage !== 'shot')) {
     throw new Error('Select a compatible workflow for this node.');
   }
+  await requireProviderAccess('workflow:' + workflow.id, workflow.kind === 'image' ? 'Image' : 'Video');
   const panelReference = target.stage === 'shot' ? target.artifacts.metadata?.referenceUrl : undefined;
   const reference = input.reference || (workflow.reference && typeof panelReference === 'string' &&
     panelReference.startsWith('assets/') ? panelReference : undefined);
@@ -479,6 +481,7 @@ export async function runComfyImageWorkflow(
   if (input.workflow.kind !== 'image') {
     throw new Error('Select an image workflow for image generation.');
   }
+  await requireProviderAccess('workflow:' + input.workflow.id, 'Image');
   const { comfyEndpoint } = await getAIProviders();
   const comfy = new ComfyClient(comfyEndpoint);
   const graph = structuredClone(input.workflow.workflow);

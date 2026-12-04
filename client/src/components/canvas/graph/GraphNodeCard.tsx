@@ -70,7 +70,7 @@ export function resolveNodeKind(
   if (nodeType === "direction.look") return "look";
   if (nodeType === "gen.voice") return "voice";
   if (nodeType === "source.voice") return "voiceTake";
-  if (nodeType === "source.audio" || nodeType === "assembly.sound") return "sound";
+  if (nodeType === "source.audio") return "sound";
   if (nodeType === "source.motion") return "motionTake";
   if (nodeType === "editor.motion") return "motion";
   if (nodeType === "sink.export") return "export";
@@ -274,7 +274,7 @@ export function GraphNodeCard({
   const isDirectionNode = resolvedKind === "mood" || resolvedKind === "look" || Boolean(type?.startsWith("direction."));
   const isVoiceNode = resolvedKind === "voice" || type === "gen.voice";
   const isVoiceTakeNode = resolvedKind === "voiceTake" || type === "source.voice";
-  const isSoundNode = resolvedKind === "sound" || stage === "sound" || type === "source.audio" || type === "assembly.sound";
+  const isSoundNode = resolvedKind === "sound" || stage === "sound" || type === "source.audio";
   const isModernNode = isIdeaNode || isStoryNode || isScriptNode || isSceneNode || isStoryboardNode || isShotNode || isPrevisNode || isTakeNode || isVfxNode || isAssemblyNode || isMotionTakeNode || isMotionNode || isExportNode || isAssetNode || isDirectionNode || isVoiceNode || isVoiceTakeNode || isSoundNode;
 
   const getBorderClass = () => {
@@ -892,7 +892,7 @@ export function GraphNodeCard({
               >
                 {title}
               </h3>
-              {sceneCode && (
+              {sceneCode && !isVoiceNode && (
                 <span className="shrink-0 rounded-sm bg-hover px-1 font-mono text-[10px] text-text-muted">
                   {sceneCode}
                 </span>
@@ -900,7 +900,7 @@ export function GraphNodeCard({
             </div>
           )}
 
-          {sceneId && (
+          {sceneId && !isVoiceNode && (
             <div className="mt-1 flex items-center justify-end font-mono text-[9px] uppercase tracking-widest text-text-muted">
               <span>{sceneId}</span>
             </div>

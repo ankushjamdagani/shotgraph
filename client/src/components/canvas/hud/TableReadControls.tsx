@@ -1,3 +1,4 @@
+import { activeChildren, voiceForScreenplayScene } from '../../../utils/screenplayScenes';
 import { useEffect, useRef, useState } from 'react';
 import type { ScreenplayScene } from '../../../../../server/src/domain/screenplay';
 import { isCurrentLineTake, resolveLineVoiceSettings, selectedLineTake } from '../../../../../server/src/domain/voiceContracts';
@@ -42,11 +43,15 @@ export function TableReadControls({ project, scenes, castScenes = scenes, script
 
   const sceneVoice = (scene: ScreenplayScene) => {
     if (voice) return voice.voiceController;
-    return Object.values(project.nodes).find((node) => {
-      const source = node.voiceController?.source;
-      return source?.mode === 'linked-scene' && source.scriptNodeId === scriptId && source.scriptSceneId === scene.id;
-    })?.voiceController;
+    const owner = activeChildren(project, scriptId, 'scene').find((node) => node.artifacts.scriptSceneId === scene.id);
+    return voiceForScreenplayScene(project, owner?.id, scene.id)?.voiceController;
   };
+
+  const hasPlayableTake = castScenes.some((scene) => {
+    const controller = sceneVoice(scene);
+    return controller?.lines?.some((line) => line.kind === 'dialogue' &&
+      isCurrentLineTake(line, resolveLineVoiceSettings(controller.settings, line, project.assets)));
+  });
 
   const play = async (next: 'draft' | 'cast') => {
     const voices = next === 'draft' ? window.speechSynthesis?.getVoices() ?? [] : [];
@@ -117,15 +122,15 @@ export function TableReadControls({ project, scenes, castScenes = scenes, script
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
-        {mode ? <Button size="sm" onClick={() => current.current?.abort()}>Stop {mode === 'draft' ? 'Draft' : 'Cast'} Read</Button> : <>
+        {mode ? <Button size="sm" onClick={() => current.current?.abort()}>{voice ? 'Stop playback' : mode === 'draft' ? 'Stop Draft Read' : 'Stop Cast Read'}</Button> : <>
           {!voice && <Button size="sm" variant="secondary" disabled={!scenes.length}
             onClick={() => void play('draft')}>Draft Read</Button>}
-          <Button size="sm" variant="secondary" disabled={!castScenes.some((scene) => sceneVoice(scene)?.lines?.some((line) => line.takes.length))}
-            onClick={() => void play('cast')}>Cast Read</Button>
+          <Button size="sm" variant="secondary" disabled={voice ? !hasPlayableTake : !castScenes.some((scene) => sceneVoice(scene)?.lines?.some((line) => line.takes.length))}
+            onClick={() => void play('cast')}>{voice ? 'Play' : 'Cast Read'}</Button>
         </>}
         <label className="flex items-center gap-1 text-xs">
           <input type="checkbox" checked={readActions} disabled={!!mode} onChange={(event) => setReadActions(event.target.checked)} />
-          Read action
+          {voice ? 'Include action narration' : 'Read action'}
         </label>
       </div>
       {status && <p role="status" className="text-xs text-text-muted">{status}</p>}

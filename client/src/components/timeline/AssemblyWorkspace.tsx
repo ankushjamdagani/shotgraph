@@ -1,3 +1,4 @@
+import { startAudition } from '../../services/audioAudition';
 import {
   useEffect,
   useRef,
@@ -14,6 +15,9 @@ import {
   ChevronUp,
   Film,
   Layers,
+  Maximize,
+  SkipBack,
+  SkipForward,
   Repeat,
   MoreHorizontal,
   Pause,
@@ -106,7 +110,9 @@ const clock = (t: number, fps = 30) =>
   `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(Math.floor(t % 60)).padStart(2, '0')}:${String(Math.floor(t * fps) % Math.round(fps)).padStart(2, '0')}`;
 interface WorkspaceProps {
   kind?:'video'|'motion';
-  workspaceFocus?: import('../../types').WorkspaceFocusMode;
+  layoutId?: string;
+  documentScope?: string;
+  renderTimeline?: (time: number, seek: (time: number) => void) => ReactNode;
   request?: import('../canvas/workingCuts').TimelineRequest;
   children?: ReactNode;
   initial?: AssemblyDocument;
@@ -114,10 +120,13 @@ interface WorkspaceProps {
   production?: boolean;
   canEdit?: boolean;
   playbackReady?: boolean;
+  playbackBuffering?: boolean;
   fps?: number;
   onChange?: (doc: AssemblyDocument) => void;
   onEditing?: (editing: boolean) => void;
   onSelectSource?: (id: string) => void;
+  onOpenSource?: (id: string) => void;
+  sourceUpdate?: (placementId: string) => ReactNode;
   selectedSource?: string | null;
   onImport?: (file: File, placementId?: string) => Promise<void>;
   onPickSource?: (kind: 'audio' | 'overlay') => void;
@@ -128,7 +137,11 @@ interface WorkspaceProps {
     time: number,
     playing: boolean,
     pause: () => void,
+    options: { muted: boolean; guides: boolean },
   ) => ReactNode;
+  safeAreas?: boolean;
+  onToggleSafeAreas?: () => void;
+  defaultTitleSize?: number;
   takeOptions?: (
     shot: AssemblyDocument['shots'][number],
   ) => { id: string; title: string; duration?: number }[];
@@ -137,7 +150,12 @@ interface WorkspaceProps {
 }
 export function AssemblyWorkspace({
   kind='video',
-  workspaceFocus='all',
+  layoutId,
+  documentScope,
+  renderTimeline,
+  safeAreas = false,
+  onToggleSafeAreas,
+  defaultTitleSize = 32,
   request,
   children,
   initial,
@@ -145,10 +163,13 @@ export function AssemblyWorkspace({
   production = false,
   canEdit = true,
   playbackReady = true,
+  playbackBuffering = false,
   fps = 30,
   onChange,
   onEditing,
   onSelectSource,
+  onOpenSource = onSelectSource,
+  sourceUpdate,
   selectedSource,
   onImport,
   onPickSource,
@@ -159,19 +180,8 @@ export function AssemblyWorkspace({
   toolbar,
   addOptions,
 }: WorkspaceProps) {
-  const [layout, setLayout] = useState(()=>readLayout(kind));
-  const prevWorkspaceFocus = useRef(workspaceFocus);
-  useEffect(() => {
-    if (prevWorkspaceFocus.current === workspaceFocus) return;
-    prevWorkspaceFocus.current = workspaceFocus;
-    if (workspaceFocus === 'story') {
-      setLayout((old) => ({ ...old, previewCollapsed: true, timelineCollapsed: true }));
-    } else if (workspaceFocus === 'shots') {
-      setLayout((old) => ({ ...old, previewCollapsed: false, timelineCollapsed: true }));
-    } else {
-      setLayout((old) => ({ ...old, previewCollapsed: false, timelineCollapsed: false }));
-    }
-  }, [workspaceFocus]);
+  const layoutKey = layoutId ? `${layoutId}:${kind}` : kind;
+  const [layout, setLayout] = useState(()=>readLayout(layoutKey));
   const initialDoc = initial ?? {
     ...emptyAssembly,
     shots: sampleShots,
@@ -235,6 +245,16 @@ export function AssemblyWorkspace({
     onChange?.(docRef.current);
     onEditing?.(false);
   };
+  const cancelGesture = () => {
+    const previous = pendingSnapshot.current;
+    pendingSnapshot.current = undefined;
+    gesture.current = false;
+    if (previous) {
+      lastNotified.current = previous;
+      setDoc(previous);
+    }
+    onEditing?.(false);
+  };
   const undo = (redo = false) => {
     const from = redo ? future : history,
       to = redo ? history : future;
@@ -247,8 +267,22 @@ export function AssemblyWorkspace({
     onChange?.(next);
   };
   const lastNotified = useRef(doc);
+  const lastScope = useRef(documentScope);
   useEffect(() => {
-    if (doc === lastNotified.current) return;
+    if (lastScope.current !== documentScope) {
+      lastScope.current = documentScope;
+      lastNotified.current = doc;
+      pendingSnapshot.current = undefined;
+      history.current = [];
+      future.current = [];
+      setSelected((id) => doc.shots.some((clip) => clip.id === id) || doc.items.some((clip) => clip.id === id) ? id : doc.shots[0]?.id ?? '');
+      updateHistory((count) => count + 1);
+      return;
+    }
+    if (doc === lastNotified.current || !canEdit) {
+      lastNotified.current = doc;
+      return;
+    }
     const before = lastNotified.current;
     onChange?.(doc);
     const timeout = window.setTimeout(() => {
@@ -261,16 +295,30 @@ export function AssemblyWorkspace({
       updateHistory((n) => n + 1);
     }, 150);
     return () => clearTimeout(timeout);
-  }, [doc, onChange]);
+  }, [doc, onChange, documentScope, canEdit]);
   const [selected, setSelected] = useState(initialDoc.shots[0]?.id ?? '');
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);
+  useEffect(() => {
+    if (!playing) return;
+    const run = startAudition();
+    const pause = () => setPlaying(false);
+    run.signal.addEventListener('abort', pause, { once: true });
+    return () => {
+      run.signal.removeEventListener('abort', pause);
+      run.abort();
+    };
+  }, [playing]);
   const pendingPlay = useRef(false);
+  const previewPanel = useRef<HTMLElement>(null);
   useEffect(() => {
     if (!playbackReady) setPlaying(false);
     else if (pendingPlay.current) { pendingPlay.current = false; setPlaying(true); }
   }, [playbackReady]);
   const [loop, setLoop] = useState(false);
+  const [screeningMuted, setScreeningMuted] = useState(false);
+  const [screeningGuides, setScreeningGuides] = useState<boolean>();
+  const guides = onToggleSafeAreas ? safeAreas : screeningGuides ?? safeAreas;
   const [zoom, setZoom] = useState(1);
   const [notice, setNotice] = useState('');
   const upload = useRef<HTMLInputElement>(null);
@@ -350,8 +398,16 @@ export function AssemblyWorkspace({
         };
       }),
     );
-  const total = assemblyDuration(shots,items);
+  const total = assemblyDuration(shots, kind === 'motion' && shots.length ? [] : items);
   const sceneGroups=assemblyGroups(shots);
+  const sceneBands = sceneGroups.map((group, index) => {
+    const start = shotStart(shots, group.shots[0].id);
+    const next = sceneGroups[index + 1]?.shots[0];
+    const last = group.shots.at(-1)!;
+    const end = next ? shotStart(shots, next.id) : shotStart(shots, last.id) + last.duration;
+    const hue = Array.from(group.scene).reduce((hash, char) => (hash * 31 + char.charCodeAt(0)) % 360, 197);
+    return { start, end, group, hue };
+  });
   const [snapping,setSnapping]=useState(true);
   const snap=(value:number,exclude?:string)=>snapTime(value,fps,snapping?[time,...shots.filter(s=>s.id!==exclude).flatMap(s=>[shotStart(shots,s.id),shotStart(shots,s.id)+s.duration]),...items.filter(i=>i.id!==exclude).flatMap(i=>[itemStart(shots,i),itemStart(shots,i)+i.duration])]:[],.08);
   const moveScene=(from:string,to:string)=>setShots(all=>{const groups=assemblyGroups(all),a=groups.findIndex(g=>g.key===from),b=groups.findIndex(g=>g.key===to);if(a<0||b<0)return all;const [group]=groups.splice(a,1);groups.splice(b,0,group);return reconcileAssemblyTransitions(groups.flatMap(g=>g.shots),fps);});
@@ -418,17 +474,17 @@ export function AssemblyWorkspace({
     ) || shots[shots.length - 1];
   useEffect(() => {
     try {
-      localStorage.setItem('shotgraph:timeline-layout:'+kind, JSON.stringify(layout));
+      localStorage.setItem('shotgraph:timeline-layout:'+layoutKey, JSON.stringify(layout));
     } catch {
       /* Layout remains usable when storage is unavailable. */
     }
-  }, [layout]);
+  }, [layout, layoutKey]);
   useEffect(() => () => urls.current.forEach(URL.revokeObjectURL), []);
   useEffect(() => {
     setTime((t) => Math.min(t, total));
   }, [total]);
   useEffect(() => {
-    if (!playing) return;
+    if (!playing || playbackBuffering) return;
     let last = performance.now();
     const timer = window.setInterval(() => {
       const now = performance.now();
@@ -448,6 +504,7 @@ export function AssemblyWorkspace({
     return () => clearInterval(timer);
   }, [
     playing,
+    playbackBuffering,
     loop,
     shots,
     selectedShot?.id,
@@ -511,6 +568,7 @@ export function AssemblyWorkspace({
             ? 'Audio clip'
             : 'Overlay',
       text: kind === 'text' ? 'Your title' : undefined,
+      size: kind === 'text' ? defaultTitleSize : sampleItems[0].size,
       shotId:
         selectedShot?.nodeId || !production ? selectedShot?.id : undefined,
       start: 0,
@@ -590,10 +648,11 @@ export function AssemblyWorkspace({
       />
     </label>
   );
+  const shotIndex = shots.indexOf(activeShot);
   const panel = (name: Panel) => {
     const collapsed = layout[`${name}Collapsed`];
     return (
-      <section
+      <section ref={name === 'preview' ? previewPanel : undefined}
         key={name}
         aria-label={
           name === 'preview' ? 'Assembly preview' : 'Assembly timeline'
@@ -607,7 +666,16 @@ export function AssemblyWorkspace({
           <h2 className="text-xs font-semibold">
             {name === 'preview' ? 'Preview' : 'Timeline'}
           </h2>
-          {name==='timeline'&&<Button size="sm" variant="quiet" aria-pressed={snapping} onClick={()=>setSnapping(v=>!v)}>Snap</Button>}
+          {name === 'preview' && !collapsed && activeShot && <span className="min-w-0 truncate border-l border-subtle pl-2 text-xs text-text-muted" title={activeShot.name}>{activeShot.name}</span>}
+          {name === 'timeline' && !collapsed && layout.previewCollapsed && <>
+            <Button size="sm" variant="quiet" disabled={total <= 0 || !playbackReady}
+              onClick={() => { if (!playing && time >= total) setTime(0); setPlaying(!playing); }}>
+              {playing ? 'Pause' : 'Play'}
+            </Button>
+            <input type="range" aria-label="Timeline playback position" min={0} max={total || 0}
+              step={1 / fps} value={time} onChange={(event) => setTime(Number(event.target.value))} />
+          </>}
+          {name==='timeline'&&!renderTimeline&&<Button size="sm" variant="quiet" aria-pressed={snapping} onClick={()=>setSnapping(v=>!v)}>Snap</Button>}
           {name === 'timeline' && items.some((i) => overruns(shots, i)) && (
             <span
               role="status"
@@ -617,7 +685,7 @@ export function AssemblyWorkspace({
               Timing warning
             </span>
           )}
-          {name === 'timeline' && !collapsed && (
+          {name === 'timeline' && !collapsed && !renderTimeline && (
             <>
               <IconButton
                 size="icon-sm"
@@ -638,9 +706,9 @@ export function AssemblyWorkspace({
             </>
           )}
           <span className="ml-auto text-xs text-text-muted">
-            {name === 'preview' ? (kind==='motion'?'Motion':'Video') : null}
+            {name === 'preview' && (kind === 'motion' ? 'Motion' : 'Film')}
           </span>
-          {name === 'timeline' && !collapsed && (
+          {name === 'timeline' && !collapsed && !renderTimeline && (
             <>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
@@ -670,19 +738,10 @@ export function AssemblyWorkspace({
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
-              <label className="flex items-center gap-1 text-xs text-text-muted">
-                <span className="sr-only">Zoom</span>
-                <input
-                  aria-label="Timeline zoom"
-                  type="range"
-                  min={1}
-                  max={4}
-                  step={0.25}
-                  value={zoom}
-                  onChange={(e) => setZoom(Number(e.target.value))}
-                  className="w-12"
-                />
-              </label>
+              <div role="group" aria-label="Timeline zoom" className="flex items-center rounded border border-subtle">
+                <Button size="sm" variant="quiet" aria-pressed={zoom === 1} onClick={() => setZoom(1)}>Fit</Button>
+                <Button size="sm" variant="quiet" aria-pressed={zoom === 2} onClick={() => setZoom(2)}>2×</Button>
+              </div>
             </>
           )}
           <DropdownMenu>
@@ -720,12 +779,12 @@ export function AssemblyWorkspace({
             {collapsed ? <ChevronDown /> : <ChevronUp />}
           </IconButton>
         </header>
-        {!collapsed &&
+        {(!collapsed || name === 'preview') &&
           (name === 'preview' ? (
             <>
-              <div className="flex min-h-20 flex-1 items-center justify-center overflow-hidden bg-app p-3">
+              <div className={collapsed ? "hidden" : "flex min-h-20 flex-1 items-center justify-center overflow-hidden bg-app p-3"}>
                 {renderPreview ? (
-                  renderPreview(doc, time, playing, () => setPlaying(false))
+                  renderPreview(doc, time, playing, () => setPlaying(false), { muted: screeningMuted, guides })
                 ) : (
                   <div className="relative flex aspect-video max-h-full w-full items-center justify-center overflow-hidden rounded-md bg-neutral-950 text-white">
                     <div className="flex flex-col items-center gap-2 text-neutral-400">
@@ -791,7 +850,7 @@ export function AssemblyWorkspace({
                   </div>
                 )}
               </div>
-              <div className="space-y-2 border-t border-subtle p-3">
+              <div className={collapsed ? "hidden" : "space-y-2 border-t border-subtle p-3"}>
                 <input
                   aria-label="Timeline playhead"
                   aria-valuemin={0}
@@ -813,6 +872,8 @@ export function AssemblyWorkspace({
                     {clock(time, fps)} / {clock(total, fps)}
                   </span>
                   <div className="flex items-center">
+                    <IconButton size="icon-sm" label="Previous shot" disabled={shotIndex <= 0}
+                      onClick={() => { setPlaying(false); setTime(shotStart(shots, shots[shotIndex - 1]?.id)); }}><SkipBack /></IconButton>
                     <IconButton
                       size="icon-sm"
                       label="Previous frame"
@@ -826,7 +887,7 @@ export function AssemblyWorkspace({
                     <IconButton
                       size="icon-sm"
                       label={playing ? 'Pause' : 'Play'}
-                      disabled={!shots.length || !playbackReady}
+                      disabled={total <= 0 || !playbackReady}
                       onClick={() => {
                         if (time >= total) setTime(0);
                         setPlaying((p) => !p);
@@ -844,9 +905,21 @@ export function AssemblyWorkspace({
                     >
                       <StepForward />
                     </IconButton>
+                    <IconButton size="icon-sm" label="Next shot" disabled={shotIndex < 0 || shotIndex >= shots.length - 1}
+                      onClick={() => { setPlaying(false); setTime(shotStart(shots, shots[shotIndex + 1]?.id)); }}><SkipForward /></IconButton>
+                    <IconButton size="icon-sm" label="Fullscreen preview" onClick={() => {
+                      if (document.fullscreenElement === previewPanel.current) void document.exitFullscreen().catch(() => {});
+                      else void previewPanel.current?.requestFullscreen?.().catch(() => {});
+                    }}><Maximize /></IconButton>
                   </div>
                 </div>
-                <Button
+                {renderPreview && <div className="flex flex-wrap gap-1">
+                  <Button size="sm" variant="quiet" aria-pressed={screeningMuted} onClick={() => setScreeningMuted(!screeningMuted)}>
+                    {screeningMuted ? 'Audio muted' : 'Audio on'}
+                  </Button>
+                  <Button size="sm" variant="quiet" aria-pressed={guides} onClick={onToggleSafeAreas ?? (() => setScreeningGuides(!guides))}>Guides</Button>
+                </div>}
+                {!renderTimeline && <Button
                   variant={loop ? 'secondary' : 'quiet'}
                   size="sm"
                   aria-pressed={loop}
@@ -857,29 +930,31 @@ export function AssemblyWorkspace({
                 >
                   <Repeat />
                   Loop selected shot
-                </Button>
+                </Button>}
               </div>
             </>
-          ) : (
+          ) : renderTimeline ? renderTimeline(time, (next) => { setPlaying(false); setTime(next); }) : (
             <>
               <div
                 className="min-h-20 flex-1 overflow-auto"
                 inert={!canEdit || undefined}
               >
-                <div style={{ minWidth: Math.max(460, 460 * zoom) }}>
+                <div className="relative" style={{ minWidth: 460, width: `${zoom * 100}%` }}>
+                  {kind === 'video' && <div aria-hidden="true" data-testid="scene-bands" className="pointer-events-none absolute inset-y-8 left-40 right-0">
+                    {sceneBands.map(({ start, end, group, hue }) => <div key={group.key} className="absolute inset-y-0 border-l"
+                      style={{ left: `${start / (total || 1) * 100}%`, width: `${(end - start) / (total || 1) * 100}%`,
+                        backgroundColor: `hsl(${hue} 58% 55% / 0.12)`, borderColor: `hsl(${hue} 58% 55% / 0.45)` }} />)}
+                  </div>}
                   <div className="sticky top-0 z-30 flex h-8 border-b border-subtle bg-surface">
                     <span className="sticky left-0 z-40 bg-surface w-40 shrink-0 px-3 pt-1 font-mono text-xs text-text-muted">
                       {clock(time, fps)}
                     </span>
-                    <div className="flex flex-1 justify-between px-1 font-mono text-xs text-text-muted">
-                      {[0, 1, 2, 3, 4].map((n) => (
-                        <button
-                          key={n}
-                          onClick={() => setTime((total * n) / 4)}
-                        >
-                          {((total * n) / 4).toFixed(1)}s
-                        </button>
-                      ))}
+                    <div className="relative flex flex-1 justify-between px-2 font-mono text-xs text-text-muted">
+                      <input type="range" aria-label="Track ruler position" min={0} max={total} step={1 / fps} value={time}
+                        className="peer absolute inset-0 z-10 size-full cursor-ew-resize opacity-0"
+                        onChange={(event) => { setPlaying(false); setTime(event.currentTarget.valueAsNumber); }} />
+                      {[0, 1, 2, 3, 4].map((n) => <span key={n} aria-hidden="true" className="self-center">{((total * n) / 4).toFixed(1)}s</span>)}
+                      <div className="pointer-events-none absolute inset-0 peer-focus-visible:ring-1 peer-focus-visible:ring-inset peer-focus-visible:ring-focus" aria-hidden="true" />
                     </div>
                   </div>
                   <div className="flex h-7 border-b border-subtle">
@@ -887,9 +962,8 @@ export function AssemblyWorkspace({
                       Scenes
                     </span>
                     <div className="flex flex-1">
-                      {sceneGroups.map((group,index)=>{
-                        const start=shotStart(shots,group.shots[0].id),end=index<sceneGroups.length-1?shotStart(shots,sceneGroups[index+1].shots[0].id):total;
-                        return <button key={group.key} draggable className="min-w-0 truncate border-r border-subtle px-2 text-left text-xs text-text-muted focus-visible:ring-1 focus-visible:ring-focus" style={{width:`${((end-start)/(total||1))*100}%`}} aria-label={`Move scene ${group.shots[0].scene}`}
+                      {sceneBands.map(({ group, start, end, hue }, index) => {
+                        return <button key={group.key} draggable className="min-w-0 truncate border-r border-subtle px-2 text-left text-xs text-text-muted focus-visible:ring-1 focus-visible:ring-focus" style={{width:`${((end-start)/(total||1))*100}%`, backgroundColor: `hsl(${hue} 58% 55% / 0.18)`}} aria-label={`Move scene ${group.shots[0].scene}`}
                           onDragStart={event=>{dragScene.current=group.key;event.dataTransfer.setData('text/plain',group.key);}}
                           onDragOver={event=>{if(dragScene.current)event.preventDefault();}}
                           onDrop={event=>{event.preventDefault();if(dragScene.current)moveScene(dragScene.current,group.key);dragScene.current=undefined;}}
@@ -898,16 +972,29 @@ export function AssemblyWorkspace({
                       })}
                     </div>
                   </div>
+                  {kind === 'video' && shots.length > 0 && <div className="relative flex h-7 border-b border-subtle" role="group" aria-label="Shot markers">
+                    <span className="sticky left-0 z-20 w-40 shrink-0 bg-surface px-3 text-xs leading-7 text-text-muted">Shot markers</span>
+                    <div className="relative flex-1">
+                      {shots.map((shot, index) => <button key={shot.id} type="button"
+                        aria-label={`Go to shot ${index + 1}: ${shot.name}`} title={shot.name}
+                        className="absolute inset-y-1 z-10 min-w-0 truncate border-l border-focus/60 pl-1 text-left font-mono text-xs text-text-muted hover:text-text-primary focus-visible:ring-1 focus-visible:ring-focus"
+                        style={{ left: `${shotStart(shots, shot.id) / (total || 1) * 100}%`,
+                          maxWidth: `${((shots[index + 1] ? shotStart(shots, shots[index + 1].id) - shotStart(shots, shot.id) : shot.duration) / (total || 1)) * 100}%` }}
+                        onClick={() => { setPlaying(false); setSelected(shot.id); setTime(shotStart(shots, shot.id)); }}>
+                        {String(index + 1).padStart(2, '0')}
+                      </button>)}
+                    </div>
+                  </div>}
                   <div className="flex border-b border-subtle">
                     <div className="sticky left-0 z-20 flex w-40 shrink-0 items-center gap-2 bg-surface px-3 text-xs">
                       <Film size={14} />
-                      Shots
+                      Picture
                     </div>
                     <div className="relative flex h-20 flex-1 py-1">
                       {shots.map((s, index) => (
                         <div
                           key={s.id}
-                          className={`group absolute inset-y-1 min-w-0 rounded-sm border ${selected === s.id ? 'border-control bg-card' : 'border-subtle bg-app'}`}
+                          className={`group absolute inset-y-1 min-w-0 rounded-sm border ${selected === s.id ? 'border-control bg-card' : 'border-subtle bg-app/75'}`}
                           style={{
                             left:`${(shotStart(shots,s.id)/(total||1))*100}%`,width: `${(s.duration / (total || 1)) * 100}%`,zIndex:selected===s.id?15:index,
                           }}
@@ -1096,7 +1183,7 @@ export function AssemblyWorkspace({
                                   ? `Source starts at ${(s.trimStart || 0).toFixed(2)} seconds`
                                   : `${s.duration.toFixed(2)} seconds long`
                               }
-                              className={`absolute inset-y-0 z-10 w-2 cursor-ew-resize rounded-sm hover:bg-hover focus-visible:bg-focus ${edge === 'start' ? 'left-0' : 'right-0'}`}
+                              className={`absolute inset-y-0 z-10 w-[min(8px,24%)] cursor-ew-resize rounded-sm hover:bg-hover focus-visible:bg-focus ${edge === 'start' ? 'left-0' : 'right-0'}`}
                               onKeyDown={(e) => {
                                 if (
                                   e.key === 'ArrowLeft' ||
@@ -1111,7 +1198,7 @@ export function AssemblyWorkspace({
                                 }
                               }}
                               onPointerDown={(e) => {
-                                if ( s.placeholder) return;
+                                if (e.button !== 0 || s.placeholder) return;
                                 e.preventDefault();
                                 e.stopPropagation();
                                 e.currentTarget.setPointerCapture(e.pointerId);
@@ -1157,7 +1244,7 @@ export function AssemblyWorkspace({
                               }}
                               onPointerCancel={() => {
                                 trimGesture.current = undefined;
-                                endGesture();
+                                cancelGesture();
                               }}
                             />
                           ))}
@@ -1169,10 +1256,20 @@ export function AssemblyWorkspace({
                       />
                     </div>
                   </div>
-                  {lanes.map((lane) => (
-                    <div
+                  {lanes.map((lane) => {
+                    const trackItems = items.filter((item) => item.lane === lane);
+                    const ends: number[] = [];
+                    const rows = new Map(trackItems.slice().sort((a, b) => itemStart(shots, a) - itemStart(shots, b)).map((item) => {
+                      const start = itemStart(shots, item);
+                      const available = ends.findIndex((end) => end <= start + 0.00001);
+                      const row = available < 0 ? ends.length : available;
+                      ends[row] = start + item.duration;
+                      return [item.id, row];
+                    }));
+                    return <div
                       key={lane}
-                      className="flex h-10 border-b border-subtle"
+                      style={{ height: Math.max(40, ends.length * 32 + 8) }}
+                      className="flex border-b border-subtle"
                     >
                       <div className="sticky left-0 z-20 flex w-40 shrink-0 items-center gap-1 bg-surface px-2">
                         <Input
@@ -1254,13 +1351,12 @@ export function AssemblyWorkspace({
                         </DropdownMenu>
                       </div>
                       <div className="relative flex-1">
-                        {items
-                          .filter((i) => i.lane === lane)
-                          .map((i) => (
+                        {trackItems.map((i) => (
                             <div
                               key={i.id}
-                              className={`absolute top-1 h-7 rounded-sm border ${overruns(shots, i) ? 'border-danger' : selected === i.id ? 'border-control' : 'border-subtle'} ${muted.includes(lane) ? 'opacity-40' : ''}`}
+                              className={`absolute h-7 rounded-sm border ${overruns(shots, i) ? 'border-danger' : selected === i.id ? 'border-control' : 'border-subtle'} ${muted.includes(lane) ? 'opacity-40' : ''}`}
                               style={{
+                                top: 4 + (rows.get(i.id) ?? 0) * 32,
                                 left: `${(itemStart(shots, i) / (total || 1)) * 100}%`,
                                 width: `${(i.duration / (total || 1)) * 100}%`,
                               }}
@@ -1271,13 +1367,13 @@ export function AssemblyWorkspace({
                                     key={edge}
                                     aria-label={
                                       edge === 'move'
-                                        ? i.name
+                                        ? i.placeholder ? `${i.name} · Take missing` : i.name
                                         : `Trim ${i.name} ${edge}`
                                     }
                                     className={
                                       edge === 'move'
-                                        ? 'absolute inset-0 truncate rounded-sm bg-card px-2 text-left text-xs focus-visible:ring-1 focus-visible:ring-focus'
-                                        : `absolute inset-y-0 z-10 w-2 cursor-ew-resize hover:bg-hover focus-visible:bg-focus ${edge === 'start' ? 'left-0' : 'right-0'}`
+                                        ? `absolute inset-0 truncate rounded-sm px-2 text-left text-xs focus-visible:ring-1 focus-visible:ring-focus ${i.placeholder ? 'bg-surface/70 italic text-text-muted' : 'bg-card/90'}`
+                                        : `absolute inset-y-0 z-10 w-[min(8px,24%)] cursor-ew-resize hover:bg-hover focus-visible:bg-focus ${edge === 'start' ? 'left-0' : 'right-0'}`
                                     }
                                     onClick={() => {
                                       setSelected(i.id);
@@ -1380,7 +1476,7 @@ export function AssemblyWorkspace({
                                     }}
                                     onPointerCancel={() => {
                                       itemGesture.current = undefined;
-                                      endGesture();
+                                      cancelGesture();
                                     }}
                                     onKeyDown={(e) => {
                                       if (
@@ -1455,7 +1551,7 @@ export function AssemblyWorkspace({
                                             className="mr-1 inline"
                                           />
                                         ) : null}
-                                        {i.name}
+                                        {i.name}{i.placeholder ? ' · Take missing' : ''}
                                       </>
                                     ) : null}
                                   </button>
@@ -1469,11 +1565,11 @@ export function AssemblyWorkspace({
                         />
                       </div>
                     </div>
-                  ))}
+                  })}
                 </div>
               </div>
               {selectedShot&&!selectedItem&&<div className="max-h-[42%] shrink-0 overflow-y-auto border-t border-subtle p-3" inert={!canEdit||undefined}>
-                <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><h3 className="text-xs font-semibold">{selectedShot.name}</h3><Button size="sm" variant="quiet" disabled={!selectedShot.takeId} onClick={()=>onSelectSource?.(selectedShot.takeId!)}>Inspect source</Button></div>
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><h3 className="text-xs font-semibold">{selectedShot.name}</h3>{sourceUpdate?.(selectedShot.id)}<Button size="sm" variant="quiet" disabled={!onOpenSource || !(selectedShot.nodeId ?? selectedShot.takeId)} onClick={()=>{ setPlaying(false); onOpenSource?.((selectedShot.nodeId ?? selectedShot.takeId)!); }}>Open source</Button></div>
                 <div className="grid gap-2" style={{gridTemplateColumns:'repeat(auto-fit,minmax(120px,1fr))'}}>
                 {number('Clip volume (%)',selectedShot.volume??100,volume=>setShots(all=>all.map(s=>s.id===selectedShot.id?{...s,volume}:s)),0,100)}
                 <label className="text-xs text-text-muted">Transition to next
@@ -1498,9 +1594,9 @@ export function AssemblyWorkspace({
                     <h3 className="truncate text-xs font-semibold">
                       {selectedItem?.name || selectedShot?.name}
                     </h3>
-                    <span className="text-xs text-text-muted">
-                      {selectedItem ? 'Item properties' : 'Shot properties'}
-                    </span>
+                    {sourceUpdate?.(selectedItem.id)}
+                    {selectedItem.nodeId && onOpenSource && <Button size="sm" variant="quiet"
+                      onClick={() => { setPlaying(false); onOpenSource(selectedItem.nodeId!); }}>Open source node</Button>}
                   </div>
                   {selectedItem ? (
                     <div className="space-y-2">
@@ -1618,6 +1714,11 @@ export function AssemblyWorkspace({
                             </SelectContent>
                           </Select>
                         </label>
+                        {selectedItem.kind === 'audio' && <Button size="sm" variant="quiet"
+                          disabled={time < shotStart(shots, selectedItem.shotId) || (kind === 'motion' && shots.length > 0 && time + selectedItem.duration > total)}
+                          onClick={() => patch({ start: Math.max(0, time - shotStart(shots, selectedItem.shotId)) })}>
+                          Place at playhead
+                        </Button>}
                         {number(
                           'Start (s)',
                           selectedItem.start,

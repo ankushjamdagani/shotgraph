@@ -98,7 +98,7 @@ export const ProjectSettingsModal: React.FC<ProjectSettingsModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-2xl bg-surface border border-subtle rounded-lg shadow-2xl overflow-hidden flex flex-col max-h-[85vh] animate-scale-in"
+        className={`w-full ${activeTab === 'providers' ? 'max-w-5xl' : 'max-w-2xl'} bg-surface border border-subtle rounded-lg shadow-2xl overflow-hidden flex flex-col max-h-[85vh] animate-scale-in`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}

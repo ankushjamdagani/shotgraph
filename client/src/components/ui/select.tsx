@@ -26,6 +26,7 @@ export function SelectTrigger({
 }
 export function SelectContent({
   children,
+  className,
   ...props
 }: React.ComponentProps<typeof Primitive.Content>) {
   return (
@@ -33,7 +34,7 @@ export function SelectContent({
       <Primitive.Content
         position="popper"
         sideOffset={5}
-        className="z-[60] max-h-64 min-w-[var(--radix-select-trigger-width)] overflow-y-auto rounded-lg border border-subtle bg-surface p-1 text-text-primary shadow-dialog"
+        className={cn('z-[60] max-h-64 min-w-[var(--radix-select-trigger-width)] overflow-y-auto rounded-lg border border-subtle bg-surface p-1 text-text-primary shadow-dialog', className)}
         {...props}
       >
         <Primitive.Viewport>{children}</Primitive.Viewport>

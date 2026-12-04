@@ -52,7 +52,9 @@ interface ImageProviderDescriptor {
   label: string;
   defaultModelId: string;
   models: Array<{ id: string; label: string; note?: string }>;
+  availability?: { status: string; reason?: string };
   capabilities: {
+    imageToImage?: boolean;
     aspectRatios: string[];
     maxVariations: number;
   };
@@ -847,7 +849,7 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
                   />
                   <button
                     type="button"
-                    disabled={Boolean(jobId) || !refineText.trim()}
+                    disabled={Boolean(jobId) || !refineText.trim() || activeProvider?.capabilities.imageToImage === false}
                     onClick={() => void handleGenerate('refine')}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-subtle bg-card hover:border-text-primary px-3 py-1.5 text-xs font-medium disabled:opacity-40"
                   >
@@ -1245,6 +1247,7 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
                           <DropdownMenuRadioItem
                             key={`${p.id}::${m.id}`}
                             value={`${p.id}::${m.id}`}
+                            disabled={p.availability?.status === 'unavailable' && (p.id === 'bonsai' || p.id === 'klein')}
                             className="text-xs py-1.5"
                           >
                             <div className="flex items-center justify-between gap-2 w-full">
@@ -1331,6 +1334,9 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
                 )}
               </div>
 
+              {(providerId === 'bonsai' || providerId === 'klein') && <p className="text-xs text-text-muted">
+                {activeProvider?.availability?.reason ?? 'Local text-to-image preview. Generate from a prompt or choose a reference-capable provider to refine.'}
+              </p>}
               {jobError && <p className="text-xs text-destructive">{jobError}</p>}
 
               <label className="flex items-center justify-center gap-2 rounded-lg border border-dashed border-subtle bg-card/50 hover:border-text-muted hover:bg-card py-1.5 text-xs text-text-muted hover:text-text-primary cursor-pointer transition">

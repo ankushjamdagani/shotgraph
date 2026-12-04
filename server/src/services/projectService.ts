@@ -34,6 +34,7 @@ import { arrangeGraphNodes } from '../domain/arrangeGraphNodes.js';
 import type { AspectRatio } from '../domain/aspectRatio.js';
 import type { ContinuityLedger, ShotContinuitySnapshot } from '../domain/continuity.js';
 import type { ProjectIntent } from '../domain/screenplay.js';
+import { populateFilmTimeline, type FilmTimelineSource } from './filmTimeline.js';
 import type { NodeDirection } from '../domain/direction.js';
 
 const execAsync = promisify(exec);
@@ -118,6 +119,8 @@ export interface VersionNode {
   };
   voiceController?: import('../domain/voice.js').VoiceController;
   voiceTake?: import('../domain/voice.js').VoiceTake;
+  filmTimelineSource?: FilmTimelineSource;
+  editorialAudio?: { ownerId: string; itemId: string; takeId: string; kind: 'dialogue' | 'sound' };
   audioSpec?: import('../domain/audio.js').AudioSpec;
   soundItems?: import('../domain/audio.js').SoundItem[];
   artifacts: {
@@ -643,8 +646,9 @@ export class ProjectService {
   ): Promise<FilmProject> {
     const projectJsonPath = path.join(project.projectRoot, '.studio', 'project.json');
     syncMotionUsage(project);
-    syncAssemblyUsage(project);
     refreshSceneVoiceLines(project);
+    populateFilmTimeline(project);
+    syncAssemblyUsage(project);
     const projectV3 = readProjectFormat(project);
 
     projectV3.revision = (existing.revision || 0) + 1;
@@ -672,14 +676,14 @@ export class ProjectService {
    */
   static async mutateProject(
     projectRoot: string,
-    updater: (project: FilmProject) => Promise<void> | void,
+    updater: (project: FilmProject) => Promise<void | boolean> | void | boolean,
     options: { historyLabel?: string; historyDetail?: string } = {},
   ): Promise<FilmProject> {
     return serialized(projectRoot, async () => {
       const projectJsonPath = path.join(projectRoot, '.studio', 'project.json');
       const existing = JSON.parse(await fs.readFile(projectJsonPath, 'utf8'));
       const fresh = readProjectFormat(structuredClone(existing));
-      await updater(fresh);
+      if (await updater(fresh) === false) return fresh;
       return this.persistProjectLocked(existing, fresh, undefined, options);
     });
   }
@@ -787,7 +791,7 @@ export class ProjectService {
     }
 
     if (parent.stage === 'ideation') throw Object.assign(new Error('A project has one Idea. Edit the existing Idea.'), { statusCode: 400 });
-    if (parent.type === 'editor.video') throw Object.assign(new Error('Create Video variants through the Video flow.'), { statusCode: 400 });
+    if (parent.type === 'editor.video') throw Object.assign(new Error('This project has one film timeline.'), { statusCode: 400 });
     if (parent.type === VOICE_TAKE_NODE_TYPE) throw Object.assign(new Error('Voice takes are immutable. Generate another take from the Voice controller.'), { statusCode: 400 });
     const family = variantFamily(project.nodes, parent.id);
     let index = family.length;

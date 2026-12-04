@@ -1,7 +1,5 @@
-import { apiJson, projectRevision } from './api';
-import { FilmProject } from '../types.js';
-import type { VoiceJob } from '../../../server/src/domain/voiceContracts';
 import { toast } from './toastService.js';
+import { FilmProject } from '../types.js';
 
 export interface ActionContext {
   project: FilmProject | null;
@@ -133,81 +131,5 @@ studioActionRegistry.register({
   shortcut: 'Cmd+-',
   execute: (ctx) => {
     if (ctx.zoomOut) ctx.zoomOut();
-  },
-});
-
-// 3. Audio & Voice Actions
-studioActionRegistry.register({
-  id: 'audio.synthesize_voice',
-  title: 'Generate Spoken Voiceover',
-  description: 'Open or create a Voice controller and generate speech for the selected Script or Voice node',
-  category: 'audio',
-  keywords: ['voice', 'speech', 'tts', 'gemini', 'dialogue', 'audio'],
-  execute: async (ctx, params?: { nodeId?: string; text?: string }) => {
-    if (!ctx.project) return;
-    const targetNodeId = params?.nodeId || ctx.selectedNodeId;
-    if (!targetNodeId) {
-      toast.warning('Select a Script or Voice node first to generate speech');
-      return;
-    }
-    const node = ctx.project.nodes[targetNodeId];
-    if (!node) return;
-
-    let voiceNodeId = node.type === 'gen.voice' ? node.id : undefined;
-    let activeProject = ctx.project;
-
-    if (!voiceNodeId) {
-      if (node.stage === 'script' && !node.artifacts?.scenes?.length && !node.prompt?.trim()) {
-        toast.warning('Add screenplay scenes before generating narration');
-        return;
-      }
-      const created = await apiJson<{ node: { id: string }; project: FilmProject }>(
-        `/api/projects/${ctx.project.id}/voice-nodes`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            revision: projectRevision(ctx.project.id) || ctx.project.revision || 0,
-            ...(node.stage === 'script'
-              ? { scriptNodeId: node.id }
-              : { manualText: params?.text || node.prompt || '' }),
-          }),
-        },
-      );
-      voiceNodeId = created.node.id;
-      activeProject = created.project;
-      ctx.onUpdateProject(activeProject);
-    }
-
-    toast.info('Generating voice take...');
-    const started = await apiJson<{ job: VoiceJob }>(
-      `/api/projects/${activeProject.id}/voice-nodes/${voiceNodeId}/generations`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          revision: projectRevision(activeProject.id) || activeProject.revision || 0,
-          requestId: `vreq_${crypto.randomUUID()}`,
-          mode: 'full',
-        }),
-      },
-    );
-
-    for (let i = 0; i < 180; i++) {
-      const poll = await apiJson<{ job: VoiceJob; project: FilmProject }>(
-        `/api/projects/${activeProject.id}/voice-nodes/${voiceNodeId}/generations/${started.job.id}`,
-        { errorToast: false },
-      );
-      if (poll.job.status === 'complete') {
-        ctx.onUpdateProject(poll.project);
-        toast.success(`Voice take ready (${poll.job.durationSec?.toFixed(2) ?? ''}s)`);
-        return poll;
-      }
-      if (poll.job.status === 'failed' || poll.job.status === 'conflict' || poll.job.status === 'interrupted') {
-        throw new Error(poll.job.error?.message || 'Voice generation failed');
-      }
-      await new Promise((resolve) => setTimeout(resolve, 250));
-    }
-    throw new Error('Timed out waiting for voice generation.');
   },
 });

@@ -137,7 +137,8 @@ export function isStoryboardFrameStale(
   options: StoryboardPanelSignatureOptions = {},
 ): boolean {
   const frame = panel.frame;
-  if (!frame || frame.source !== 'generated' || !frame.panelSignature) return false;
+  if (!frame || frame.source !== 'generated') return false;
+  if (!frame.panelSignature) return true;
   return (
     frame.panelSignature !==
     storyboardPanelSignature(panel, {

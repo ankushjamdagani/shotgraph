@@ -567,7 +567,7 @@ export function resolveLineVoiceSettings(
 }
 
 export function selectedLineTake(line: VoiceLineCue) {
-  return line.takes.find((take) => take.id === line.selectedTakeId) ?? line.takes.at(-1);
+  return line.takes.find((take) => take.id === line.selectedTakeId);
 }
 
 export function isCurrentLineTake(line: VoiceLineCue, settings: VoiceSettings, take = selectedLineTake(line)) {

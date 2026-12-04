@@ -58,6 +58,6 @@ describe('imageMediaPipeline & imageProviders', () => {
   it('lists runtime image providers with availability without throwing', async () => {
     const registry = createRuntimeImageRegistry();
     const descriptors = await registry.listDescriptors();
-    expect(descriptors.map((d) => d.id)).toEqual(['comfyui', 'gemini', 'antigravity-cli', 'external']);
+    expect(descriptors.map((d) => d.id)).toEqual(['bonsai', 'klein', 'comfyui', 'gemini', 'antigravity-cli', 'external']);
   });
 });

@@ -17,6 +17,7 @@ export interface AssemblyShot {
 }
 export interface AssemblyItem {
   id: string;
+  placeholder?: boolean;
   nodeId?: string;
   sourceStart?: number;
   sourceDuration?: number;
@@ -131,14 +132,13 @@ export function itemStart(shots: AssemblyShot[], item: AssemblyItem) {
   return shotStart(shots, item.shotId) + item.start;
 }
 export function overruns(shots: AssemblyShot[], item: AssemblyItem) {
-  const shot = shots.find((s) => s.id === item.shotId);
-  return shot
-    ? item.start + item.duration > shot.duration + 0.00001
-    : !item.shotId &&
-        item.start + item.duration >
-          (shots.length?assemblyDuration(shots):item.start+item.duration) + 0.00001;
+  const shot = shots.find((entry) => entry.id === item.shotId);
+  return Boolean(shot && item.start + item.duration > shot.duration + 0.00001);
 }
-export function assemblyDuration(shots:AssemblyShot[],items:AssemblyItem[]=[]){return shots.length?shots.reduce((sum,s,index)=>sum+s.duration-(index<shots.length-1?s.transition?.duration??0:0),0):Math.max(0,...items.filter(i=>!i.shotId).map(i=>i.start+i.duration));}
+export function assemblyDuration(shots: AssemblyShot[], items: AssemblyItem[] = []) {
+  const picture = shots.reduce((sum, shot, index) => sum + shot.duration - (index < shots.length - 1 ? shot.transition?.duration ?? 0 : 0), 0);
+  return Math.max(picture, ...items.filter((item) => !item.shotId).map((item) => item.start + item.duration));
+}
 export function assemblyGroups(shots:AssemblyShot[]){const groups:{key:string;scene:string;shots:AssemblyShot[]}[]=[];for(const shot of shots){let group=groups.at(-1);const scene=shot.sceneId??shot.scene;if(!group||group.scene!==scene){group={key:shot.id,scene,shots:[]};groups.push(group);}group.shots.push(shot);}return groups;}
 export function snapTime(value:number,fps:number,targets:number[],threshold=.08){const nearest=targets.reduce((best,t)=>Math.abs(t-value)<Math.abs(best-value)?t:best,Infinity);return Math.round((Math.abs(nearest-value)<=threshold?nearest:value)*fps)/fps;}
 

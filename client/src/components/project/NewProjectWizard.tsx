@@ -21,7 +21,7 @@ import { ProjectSettingsFields } from '../ui/project-settings-fields';
 import { AsciiArt } from '../ui/ascii-art';
 import { getDefaultStartAppearance } from '../ui/page-background';
 import { getPageBackground } from '../ui/page-background';
-import { apiFetch, postSse, type SseStatusEvent } from '../../services/api';
+import { apiFetch, apiJson, postSse, type SseStatusEvent } from '../../services/api';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Check, FolderOpen, Loader2 } from 'lucide-react';
 import {
@@ -177,9 +177,19 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
   const [isPickingDir, setIsPickingDir] = useState(false);
 
   // Background engine verification
-  const [selectedModel] = useState<ModelEngine>(
+  const [selectedModel, setSelectedModel] = useState<ModelEngine>(
     () => ['antigravity-cli', 'claude-cli', 'ollama'].includes(initialDraft?.selectedModel) ? initialDraft.selectedModel : 'antigravity-cli',
   );
+  useEffect(() => {
+    if (initialDraft?.selectedModel) return;
+    const controller = new AbortController();
+    void apiJson<{ defaults: { Text?: string } }>('/api/ai/providers/preferences', { signal: controller.signal, errorToast: false })
+      .then(preferences => {
+        const engine = preferences.defaults.Text?.slice('engine:'.length);
+        if (!controller.signal.aborted && (engine === 'ollama' || engine === 'claude-cli' || engine === 'antigravity-cli')) setSelectedModel(engine);
+      }).catch(() => {});
+    return () => controller.abort();
+  }, [initialDraft?.selectedModel]);
   const [verifiedModel, setVerifiedModel] = useState<ModelEngine | null>(
     () => null,
   );

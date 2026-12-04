@@ -17,6 +17,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { apiJson, projectRevision } from '../../services/api';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { toast } from '../../services/toastService';
 import type {
   AssetVoiceVariant,
@@ -45,7 +46,17 @@ interface VoiceActorEntry {
   label?: string;
   description?: string;
   genderHint?: string;
+  languages?: string[];
 }
+
+type VoiceProviderOption = {
+  id: string;
+  label: string;
+  defaultModelId: string;
+  models: { id: string; label: string }[];
+  availability: { status: string };
+  capabilities: { direction: boolean };
+};
 
 const DEFAULT_SETTINGS: VoiceSettings = {
   providerId: 'gemini',
@@ -71,6 +82,9 @@ const DELIVERY_PRESETS: Array<{
 
 const buildSampleSig = (s: VoiceSettings, text: string) =>
   JSON.stringify({
+    providerId: s.providerId,
+    modelId: s.modelId,
+    language: s.language,
     voiceId: s.voiceId,
     deliveryPreset: s.deliveryPreset,
     directionText: s.directionText.trim(),
@@ -168,15 +182,33 @@ export const CharacterVoiceSection: React.FC<CharacterVoiceSectionProps> = ({
     setDuration(0);
   }, [selectedVariant?.id, selectedVariant?.sampleAudioUrl, asset.name]);
 
+  const [providers, setProviders] = useState<VoiceProviderOption[]>([]);
+  const [voiceListError, setVoiceListError] = useState('');
+  const provider = providers.find(option => option.id === settings.providerId);
+  const supportsDirection = provider?.capabilities.direction ?? settings.providerId !== 'elevenlabs';
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void apiJson<{ providers: VoiceProviderOption[] }>('/api/voice/providers', { signal: controller.signal, errorToast: false })
+      .then(result => { if (!controller.signal.aborted) setProviders(result.providers); }).catch(() => {});
+    return () => controller.abort();
+  }, []);
+
   useEffect(() => {
     let active = true;
+    setVoices([]);
+    setVoiceListError('');
     apiJson<{ voices: VoiceActorEntry[] }>(
       `/api/voice/providers/${encodeURIComponent(settings.providerId)}/voices?modelId=${encodeURIComponent(settings.modelId)}`,
     )
       .then((res) => {
-        if (active) setVoices(res.voices ?? []);
+        if (!active) return;
+        setVoices(res.voices ?? []);
+        const first = res.voices?.[0];
+        if (first) setSettings(current => current.providerId === settings.providerId && current.modelId === settings.modelId && !current.voiceId
+          ? { ...current, voiceId: first.id, language: first.languages?.[0] ?? current.language } : current);
       })
-      .catch(() => {});
+      .catch(error => { if (active) setVoiceListError(error.message); });
     return () => {
       active = false;
     };
@@ -219,6 +251,9 @@ export const CharacterVoiceSection: React.FC<CharacterVoiceSectionProps> = ({
     return (
       variantLabel !== selectedVariant.label ||
       sampleText !== savedText ||
+      settings.providerId !== selectedVariant.settings.providerId ||
+      settings.modelId !== selectedVariant.settings.modelId ||
+      settings.language !== selectedVariant.settings.language ||
       settings.voiceId !== selectedVariant.settings.voiceId ||
       settings.deliveryPreset !== selectedVariant.settings.deliveryPreset ||
       settings.directionText !== selectedVariant.settings.directionText
@@ -268,6 +303,7 @@ export const CharacterVoiceSection: React.FC<CharacterVoiceSectionProps> = ({
   };
 
   const handleSave = async () => {
+    if (!settings.voiceId) return;
     const now = new Date().toISOString();
     const nextVariants = variants.map((v) =>
       v.id === selectedVariant.id
@@ -320,6 +356,7 @@ export const CharacterVoiceSection: React.FC<CharacterVoiceSectionProps> = ({
   };
 
   const handleGenerateSample = async () => {
+    if (!settings.voiceId) { toast.warning('Select a voice before auditioning.'); return; }
     if (!sampleText.trim()) {
       toast.warning('Enter an audition test line first.');
       return;
@@ -378,7 +415,7 @@ export const CharacterVoiceSection: React.FC<CharacterVoiceSectionProps> = ({
     setCurrentTime(audio.currentTime);
   };
 
-  const voiceTitle = selectedVoiceMeta?.label ?? selectedVoiceMeta?.name ?? settings.voiceId;
+  const voiceTitle = selectedVoiceMeta?.label ?? selectedVoiceMeta?.name ?? (settings.voiceId || 'Select a voice');
 
   return (
     <div className="grid grid-cols-1 md:grid-cols-12 gap-4 h-full min-h-0">
@@ -636,6 +673,34 @@ export const CharacterVoiceSection: React.FC<CharacterVoiceSectionProps> = ({
             />
           </div>
 
+          {providers.length > 0 && <div className="grid gap-2.5 sm:grid-cols-2">
+            <div className="space-y-1">
+              <p className="text-xs text-text-muted">Voice provider</p>
+              <Select value={settings.providerId} disabled={busy !== null} onValueChange={id => {
+                const next = providers.find(option => option.id === id);
+                if (next) setSettings(current => ({ ...current, providerId: id, modelId: next.defaultModelId, voiceId: '',
+                  deliveryPreset: 'neutral', directionText: '' }));
+              }}>
+                <SelectTrigger aria-label="Voice provider" className="w-full min-w-0"><SelectValue /></SelectTrigger>
+                <SelectContent className="z-[120]">
+                  {providers.map(option => <SelectItem key={option.id} value={option.id} disabled={option.availability.status !== 'ready'}>
+                    {option.label}{option.availability.status === 'ready' ? '' : ' · needs setup'}
+                  </SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+            {provider && <div className="space-y-1">
+              <p className="text-xs text-text-muted">Voice model</p>
+              <Select value={settings.modelId} disabled={busy !== null} onValueChange={modelId => setSettings(current => ({ ...current, modelId }))}>
+                <SelectTrigger aria-label="Voice model" className="w-full min-w-0"><SelectValue /></SelectTrigger>
+                <SelectContent className="z-[120]">
+                  {provider.models.map(model => <SelectItem key={model.id} value={model.id}>{model.label}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>}
+          </div>}
+          {voiceListError && <p role="alert" className="text-xs text-danger">{voiceListError}</p>}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div className="space-y-1">
               <label className="block text-[10px] font-medium text-text-muted">Voice Actor</label>
@@ -665,7 +730,7 @@ export const CharacterVoiceSection: React.FC<CharacterVoiceSectionProps> = ({
                   <DropdownMenuRadioGroup
                     value={settings.voiceId}
                     onValueChange={(val) => {
-                      setSettings((s) => ({ ...s, voiceId: val }));
+                      setSettings((s) => ({ ...s, voiceId: val, language: voices.find(voice => voice.id === val)?.languages?.[0] ?? s.language }));
                       setOpenMenu(null);
                     }}
                   >
@@ -700,7 +765,7 @@ export const CharacterVoiceSection: React.FC<CharacterVoiceSectionProps> = ({
               </DropdownMenu>
             </div>
 
-            <div className="space-y-1">
+            {supportsDirection && <div className="space-y-1">
               <label className="block text-[10px] font-medium text-text-muted">Emotion / Delivery</label>
               <DropdownMenu
                 open={openMenu === 'emotion'}
@@ -746,7 +811,7 @@ export const CharacterVoiceSection: React.FC<CharacterVoiceSectionProps> = ({
                   </DropdownMenuRadioGroup>
                 </DropdownMenuContent>
               </DropdownMenu>
-            </div>
+            </div>}
           </div>
 
           <div className="space-y-1">
@@ -762,7 +827,7 @@ export const CharacterVoiceSection: React.FC<CharacterVoiceSectionProps> = ({
             />
           </div>
 
-          <div className="space-y-1">
+          {supportsDirection && <div className="space-y-1">
             <label className="block text-[10px] font-medium text-text-muted">
               Vocal Direction
             </label>
@@ -772,7 +837,7 @@ export const CharacterVoiceSection: React.FC<CharacterVoiceSectionProps> = ({
               placeholder="Custom prompt (e.g., dry, measured, slight rasp)..."
               className="w-full rounded-lg border border-subtle bg-card px-2.5 py-1.5 text-xs text-text-primary focus:outline-none focus:border-text-primary"
             />
-          </div>
+          </div>}
         </div>
 
         <div className="flex justify-end gap-2">
@@ -787,7 +852,7 @@ export const CharacterVoiceSection: React.FC<CharacterVoiceSectionProps> = ({
           </button>
           <button
             type="button"
-            disabled={!isDirty || busy !== null}
+            disabled={!isDirty || !settings.voiceId || busy !== null}
             onClick={() => void handleSave()}
             className="inline-flex items-center gap-1.5 rounded-lg border border-subtle bg-card hover:border-text-primary px-3 py-1.5 text-xs font-medium text-text-primary disabled:opacity-40 transition"
           >

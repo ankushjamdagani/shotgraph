@@ -6,6 +6,12 @@ export type SoundRole = z.infer<typeof soundRoleSchema>;
 export const soundTakeOriginSchema = z.enum(['imported', 'generated', 'foley']);
 export type SoundTakeOrigin = z.infer<typeof soundTakeOriginSchema>;
 
+export const musicCreditSchema = z.object({
+  sourceUrl: z.string().url().max(2000).refine(url => /^https?:\/\//i.test(url)).optional(),
+  license: z.string().trim().max(200).optional(),
+  attribution: z.string().trim().max(3000).optional(),
+}).strict();
+
 export const soundTakeRecordSchema = z
   .object({
     id: z.string().min(1),
@@ -15,6 +21,7 @@ export const soundTakeRecordSchema = z
     providerId: z.string().min(1).optional(),
     modelId: z.string().min(1).optional(),
     audioUrl: z.string().min(1),
+    musicCredit: musicCreditSchema.optional(),
     durationSec: z.number().finite().nonnegative(),
     sampleRate: z.number().int().positive().default(24000),
     channels: z.number().int().positive().default(1),
@@ -38,7 +45,6 @@ export const audioSpecSchema = z
     trimStartSec: z.number().finite().min(0).optional(),
     trimEndSec: z.number().finite().min(0).optional(),
     sceneNodeId: z.string().min(1).optional(),
-    linkedCueId: z.string().min(1).optional(),
   })
   .strict();
 export type AudioSpec = z.infer<typeof audioSpecSchema>;
@@ -69,12 +75,7 @@ export function getDefaultAudioSpec(
 }
 
 export function resolveActiveSoundTake(spec?: AudioSpec): SoundTakeRecord | undefined {
-  if (!spec || spec.takes.length === 0) return undefined;
-  if (spec.selectedTakeId) {
-    const found = spec.takes.find((t) => t.id === spec.selectedTakeId);
-    if (found) return found;
-  }
-  return spec.takes[spec.takes.length - 1];
+  return spec?.takes.find((take) => take.id === spec.selectedTakeId);
 }
 
 export const SOUND_IMPORT_MAX_BYTES = 32 * 1024 * 1024;
@@ -89,7 +90,7 @@ export const soundItemSchema = z.object({
     description: z.string(),
     type: z.enum(['sound', 'music']),
   }).optional(),
-  spec: audioSpecSchema.omit({ sceneNodeId: true, linkedCueId: true }),
+  spec: audioSpecSchema.omit({ sceneNodeId: true }),
 }).strict();
 
 export type SoundItem = z.infer<typeof soundItemSchema>;

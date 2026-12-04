@@ -1,11 +1,15 @@
+import { variantLabel as defaultVariantLabel } from "../../../../server/src/domain/variantFamilies";
+import { SoundItemList } from '../canvas/graph/SoundItemList';
+import { VoiceNodePreview } from '../canvas/graph/VoiceNodePreview';
 import { TimelineNodeSummary } from '../canvas/graph/TimelineNodeSummary';
 import type { FilmProject } from '../../types.js';
 import type { TimelineSummary } from '../../../../server/src/domain/timelineSummary';
 import { motionTakeInfo } from '../../../../server/src/domain/motionTakeInfo';
 import { takeMediaInfo } from '../../../../server/src/domain/mediaInfo';
 import { effectiveShotAspectRatio } from '../../../../server/src/domain/aspectRatio';
-import { formatStoryboardCamera } from '../../../../server/src/domain/storyboard';
-import React, { useState, useMemo, useRef, useEffect } from "react";
+import { isStoryboardFrameStale } from '../../../../server/src/domain/storyboard';
+import { resolveMediaPreviewSrc, storyboardAspectRatio } from '../../utils/storyboardPreview';
+import React, { useState, useMemo, useEffect } from "react";
 import { NodeResizeControl, ResizeControlVariant } from "@xyflow/react";
 import {
   Box,
@@ -20,7 +24,6 @@ import {
   Film,
   Image as ImageIcon,
   Layers,
-  PanelsTopLeft,
   Pause,
   Play,
   Plus,
@@ -74,6 +77,7 @@ interface CustomVersionNodeProps {
     isDimmed?: boolean;
     onSelect: (nodeId: string) => void;
     onToggleHud?: (nodeId: string) => void;
+    onOpenVoice?: (nodeId: string, beatId?: string) => void;
     onBranch: (nodeId: string) => void;
     onDelete?: (nodeId: string) => void;
     onRename?: (nodeId: string, newTitle: string) => void;
@@ -141,14 +145,11 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
     onReuseTake,
   } = data;
 
-  const [panelIndex, setPanelIndex] = useState(0);
   const [scriptSceneOffset, setScriptSceneOffset] = useState(0);
   const panels = node.storyboardPanels ?? [];
-  const panel = panels[panelIndex % Math.max(1, panels.length)];
   const [isPlayingAnimatic, setIsPlayingAnimatic] = useState(false);
   const [animaticElapsedSec, setAnimaticElapsedSec] = useState(0);
-  const panelsRef = useRef(panels);
-  panelsRef.current = panels;
+  const [failedStoryboardImages, setFailedStoryboardImages] = useState<Set<string>>(() => new Set());
 
   const [previsViewMode, setPrevisViewMode] = useState<
     "viewfinder" | "god_view"
@@ -220,46 +221,31 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
     node.plannedDurationSec,
   ]);
 
-  const totalStoryboardDuration = useMemo(() => {
-    return panels.reduce((acc, p) => acc + (p.duration ?? 4.0), 0);
-  }, [panels]);
+  const { panelStarts, totalStoryboardDuration } = useMemo(() => {
+    const panelStarts: number[] = [];
+    let totalStoryboardDuration = 0;
+    for (const panel of node.storyboardPanels ?? []) {
+      panelStarts.push(totalStoryboardDuration);
+      totalStoryboardDuration += panel.duration ?? 4;
+    }
+    return { panelStarts, totalStoryboardDuration };
+  }, [node.storyboardPanels]);
+
+  const storyboardTime = animaticElapsedSec < totalStoryboardDuration ? animaticElapsedSec : 0;
+  const nextPanelIndex = panelStarts.findIndex((start) => start > storyboardTime);
+  const storyboardIndex = Math.max(0, (nextPanelIndex < 0 ? panelStarts.length : nextPanelIndex) - 1);
 
   useEffect(() => {
-    if (!isPlayingAnimatic || panels.length === 0) {
-      setAnimaticElapsedSec(0);
-      return;
-    }
-
-    const intervalMs = 50;
-    const interval = setInterval(() => {
-      const curPanels = panelsRef.current;
-      if (curPanels.length === 0) return;
-      const total =
-        curPanels.reduce((acc, p) => acc + (p.duration ?? 4.0), 0) || 1;
-
-      setAnimaticElapsedSec((prev) => {
-        let next = prev + intervalMs / 1000;
-        if (next >= total) {
-          next = 0; // loop
-        }
-
-        let accumulated = 0;
-        let targetIndex = 0;
-        for (let i = 0; i < curPanels.length; i++) {
-          accumulated += curPanels[i].duration ?? 4.0;
-          if (next < accumulated) {
-            targetIndex = i;
-            break;
-          }
-        }
-
-        setPanelIndex(targetIndex);
-        return next;
-      });
-    }, intervalMs);
-
-    return () => clearInterval(interval);
-  }, [isPlayingAnimatic, panels.length]);
+    if (!isPlayingAnimatic || !totalStoryboardDuration) return;
+    let previous = performance.now();
+    const timer = window.setInterval(() => {
+      const now = performance.now();
+      const delta = (now - previous) / 1000;
+      previous = now;
+      setAnimaticElapsedSec((elapsed) => (elapsed + delta) % totalStoryboardDuration);
+    }, 50);
+    return () => window.clearInterval(timer);
+  }, [isPlayingAnimatic, totalStoryboardDuration]);
 
   const [isSimulatingCamera, setIsSimulatingCamera] = useState(false);
   const [simElapsedSec, setSimElapsedSec] = useState(0);
@@ -442,204 +428,85 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
       );
     }
 
-    // 5. Storyboard Keyframe Viewport & Animatic Player
     if (node.stage === "storyboard") {
-      const activePanel = panel ||
-        panels[0] || {
-          id: "pnl-def",
-          label: "Panel 01",
-          beat: node.prompt || "Wide establishing camera angle",
-          shotSize: "WS",
-          lens: node.shotContextOverrides?.lensFocalLength || "24mm",
-          movement: node.shotContextOverrides?.cameraMovement || "Static",
-          notes: "Keyframe composition notes",
-          duration: 4.0,
-        };
-      const totalDuration = (totalStoryboardDuration || 4.0).toFixed(1);
-      const displayPanelIndex = panelIndex % Math.max(1, panels.length);
-      const refUrl = activePanel.frame?.mediaUrl?.trim() || activePanel.reference?.trim();
-      const panelImageSrc = refUrl
-        ? /^https?:\/\//i.test(refUrl) || refUrl.startsWith("data:") || refUrl.startsWith("/api/")
-          ? refUrl
-          : `/api/projects/${data.projectId}/media/${refUrl.replace(/^\//, "")}`
-        : null;
+      const activePanel = panels[storyboardIndex];
+      if (!activePanel) {
+        return (
+          <p className="rounded-lg border border-dashed border-subtle px-3 py-4 text-sm text-text-muted">
+            No panels yet. Open the HUD to add one.
+          </p>
+        );
+      }
+
+      const ratio = storyboardAspectRatio(data.effectiveAspectRatio ?? node.artifacts.metadata?.aspectRatio, data.projectAspectRatio);
+      const frameSrc = resolveMediaPreviewSrc(data.projectId, activePanel.frame?.mediaUrl);
+      const referenceSrc = resolveMediaPreviewSrc(data.projectId, activePanel.reference);
+      const imageSrc = [frameSrc, referenceSrc].find((src) => src && !failedStoryboardImages.has(src));
+      const panelLabel = activePanel.label || `Panel ${storyboardIndex + 1}`;
+      const camera = [activePanel.shotSize, activePanel.lens, activePanel.movement].filter(Boolean).join(" · ");
+      const imageStatus = imageSrc === referenceSrc && imageSrc !== frameSrc
+        ? "Reference"
+        : isStoryboardFrameStale(activePanel, { aspectRatio: ratio }) ? "Outdated frame" : undefined;
 
       return (
         <div className="space-y-2.5">
-          {/* Edge-to-Edge Keyframe Viewport */}
-          <div className="relative overflow-hidden rounded-lg border border-blue-500/25 bg-black/65 backdrop-blur-xs">
-            {/* Keyframe Sketch / Reference Canvas */}
-            <div className="relative h-36 w-full overflow-hidden bg-gradient-to-tr from-blue-950/70 via-zinc-950 to-zinc-900 flex flex-col justify-between p-3">
-              {panelImageSrc && (
-                <>
-                  <img
-                    src={panelImageSrc}
-                    alt={activePanel.label || "Storyboard frame"}
-                    className="absolute inset-0 size-full object-contain opacity-85"
-                    onError={(e) => {
-                      (e.target as HTMLElement).style.display = "none";
-                    }}
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/35 to-black/65" />
-                </>
-              )}
-              {/* Live Animatic Viewport Scrubbing Bar */}
-              {isPlayingAnimatic && (
-                <div className="absolute top-0 inset-x-0 h-1 bg-black/60 z-20 overflow-hidden">
-                  <div
-                    className="h-full bg-gradient-to-r from-blue-400 via-sky-300 to-blue-500 shadow-[0_0_8px_rgba(96,165,250,0.8)] transition-all duration-75"
-                    style={{
-                      width: `${Math.min(100, (animaticElapsedSec / (Number(totalDuration) || 1)) * 100)}%`,
-                    }}
-                  />
-                </div>
-              )}
-
-              {/* Top Overlay: Camera Framing & Specs */}
-              <div className="flex items-center justify-between gap-1.5 z-10">
-                <div className="flex items-center gap-1 min-w-0">
-                  <span className="rounded bg-black/70 px-2 py-0.5 font-mono text-[8.5px] font-bold text-blue-300 border border-blue-400/30 backdrop-blur-md truncate">
-                    {formatStoryboardCamera(activePanel)}
+          <div className="relative grid h-32 place-items-center overflow-hidden rounded-lg border border-subtle bg-canvas">
+            {imageSrc ? (
+              <>
+                <img
+                  src={imageSrc}
+                  alt={panelLabel}
+                  className="absolute inset-0 size-full object-contain"
+                  onError={() => setFailedStoryboardImages((previous) => new Set(previous).add(imageSrc))}
+                />
+                {imageStatus && (
+                  <span className="absolute bottom-2 left-2 rounded bg-surface px-1.5 py-0.5 text-xs text-text-primary">
+                    {imageStatus}
                   </span>
-                  {activePanel.transition && activePanel.transition !== "Cut" && (
-                    <span className="rounded bg-black/70 px-1.5 py-0.5 font-mono text-[8px] text-zinc-300 border border-white/10 shrink-0">
-                      {activePanel.transition}
-                    </span>
-                  )}
-                </div>
-                <span
-                  className={cn(
-                    "font-mono text-[8.5px] px-1.5 py-0.5 rounded transition flex items-center gap-1",
-                    isPlayingAnimatic
-                      ? "bg-blue-500/30 text-blue-200 border border-blue-400/50 font-bold shadow-[0_0_8px_rgba(96,165,250,0.3)] animate-pulse"
-                      : "bg-black/60 text-zinc-400",
-                  )}
-                >
-                  {isPlayingAnimatic ? (
-                    <>
-                      <span className="inline-block size-1.5 rounded-full bg-blue-400 animate-ping" />
-                      <span>
-                        {animaticElapsedSec.toFixed(1)}s / {totalDuration}s
-                      </span>
-                    </>
-                  ) : (
-                    `${(activePanel.duration ?? 4.0).toFixed(1)}s`
-                  )}
-                </span>
-              </div>
-
-              {/* Center Visual Sketch Icon & Beat Highlight */}
-              <div className="text-center z-10 px-2">
-                <div
-                  className={cn(
-                    "mx-auto mb-1 flex size-7 items-center justify-center rounded-full border transition-all duration-300",
-                    isPlayingAnimatic
-                      ? "bg-blue-500/30 border-blue-400 text-cyan-200 scale-110 shadow-[0_0_12px_rgba(96,165,250,0.6)]"
-                      : "bg-blue-500/15 border-blue-400/30 text-blue-300",
-                  )}
-                >
-                  <PanelsTopLeft className="size-3.5" />
-                </div>
-                <p className="line-clamp-2 text-[11px] font-medium leading-snug text-zinc-100 font-sans">
-                  {activePanel.beat || node.prompt || "Visual beat description"}
-                </p>
-              </div>
-
-              {/* Bottom Frame Switcher Bar */}
-              <div className="flex items-center justify-between rounded-md bg-black/75 backdrop-blur-md px-2 py-1 border border-white/10 z-10 font-mono text-[8px]">
-                <div className="flex items-center gap-1.5 text-zinc-400">
-                  <span
-                    className={cn(
-                      "font-bold transition",
-                      isPlayingAnimatic
-                        ? "text-cyan-300 tracking-wider"
-                        : "text-blue-300",
-                    )}
-                  >
-                    {isPlayingAnimatic ? "▶ PLAYING " : "FRAME "}{" "}
-                    {displayPanelIndex + 1}
-                  </span>
-                  <span>/ {Math.max(1, panels.length)}</span>
-                </div>
-
-                {/* Frame Navigation Dots */}
-                {panels.length > 1 && (
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      disabled={displayPanelIndex === 0}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setPanelIndex(Math.max(0, displayPanelIndex - 1));
-                      }}
-                      className="p-0.5 text-zinc-400 hover:text-white disabled:opacity-30 disabled:hover:text-zinc-400 cursor-pointer"
-                      title="Previous frame"
-                    >
-                      <ChevronLeft className="size-2.5" />
-                    </button>
-
-                    {panels.map((_, i) => (
-                      <button
-                        key={i}
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setPanelIndex(i);
-                        }}
-                        className={cn(
-                          "size-1.5 rounded-full transition cursor-pointer",
-                          i === displayPanelIndex
-                            ? isPlayingAnimatic
-                              ? "bg-cyan-300 scale-150 shadow-[0_0_8px_rgba(103,232,249,0.9)] animate-pulse"
-                              : "bg-blue-400 scale-125 shadow-[0_0_6px_rgba(96,165,250,0.8)]"
-                            : "bg-white/30 hover:bg-white/60",
-                        )}
-                        title={`Go to Frame ${i + 1}`}
-                      />
-                    ))}
-
-                    <button
-                      type="button"
-                      disabled={displayPanelIndex === panels.length - 1}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setPanelIndex(
-                          Math.min(panels.length - 1, displayPanelIndex + 1),
-                        );
-                      }}
-                      className="p-0.5 text-zinc-400 hover:text-white disabled:opacity-30 disabled:hover:text-zinc-400 cursor-pointer"
-                      title="Next frame"
-                    >
-                      <ChevronRight className="size-2.5" />
-                    </button>
-                  </div>
                 )}
-              </div>
-            </div>
-
-            {/* Composition Notes Footer inside Viewport */}
-            {activePanel.notes && (
-              <div className="border-t border-white/5 bg-black/40 px-2.5 py-1.5 text-[9.5px] font-sans text-zinc-400 flex items-center justify-between">
-                <span className="truncate">{activePanel.notes}</span>
-                <span className="font-mono text-[8px] text-zinc-500 uppercase shrink-0 ml-1.5">
-                  {data.effectiveAspectRatio ?? data.projectAspectRatio ?? 'Ratio unknown'}
-                </span>
+              </>
+            ) : (
+              <div className="flex items-center gap-2 px-2 text-xs text-text-muted">
+                <ImageIcon className="size-4 shrink-0" />
+                <span>{frameSrc || referenceSrc ? "Frame unavailable" : "No frame yet"}</span>
               </div>
             )}
           </div>
 
-          {/* Sequence Telemetry Strip */}
-          <div className="flex items-center justify-between rounded-lg border border-white/[0.08] bg-black/50 px-2.5 py-1.5 font-mono text-[9px] text-zinc-400">
-            <span className="flex items-center gap-1.5">
-              <ImageIcon className="size-2.5 text-blue-400" />
-              <span>{Math.max(1, panels.length)} KEYFRAMES</span>
-            </span>
-            <span>·</span>
-            <span className="text-zinc-300 font-semibold">
-              {totalDuration}s ANIMATIC
-            </span>
-            <span>·</span>
-            <span className="text-blue-300 font-bold">{data.effectiveAspectRatio ?? data.projectAspectRatio ?? 'Ratio unknown'}</span>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
+              <p className="min-w-0 flex-1 truncate text-sm font-semibold text-text-primary" title={panelLabel}>{panelLabel}</p>
+              <span className="font-mono text-xs tabular-nums text-text-muted">{(activePanel.duration ?? 4).toFixed(1)}s</span>
+            </div>
+            {camera && <p className="truncate text-xs text-text-muted" title={camera}>{camera}</p>}
+            {activePanel.beat && <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-text-secondary">{activePanel.beat}</p>}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+            <span className="text-xs text-text-muted">Panel {storyboardIndex + 1} of {panels.length}</span>
+            {panels.length > 1 && (
+              <div className="flex gap-1">
+                {[
+                  { label: "Previous panel", offset: -1, icon: ChevronLeft },
+                  { label: "Next panel", offset: 1, icon: ChevronRight },
+                ].map(({ label, offset, icon: Icon }) => {
+                  const target = storyboardIndex + offset;
+                  return (
+                    <button key={label} type="button" aria-label={label} title={label}
+                      disabled={target < 0 || target >= panels.length}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        setIsPlayingAnimatic(false);
+                        setAnimaticElapsedSec(panelStarts[target]);
+                      }}
+                      className="nodrag nopan grid size-7 place-items-center rounded-md border border-subtle text-text-muted hover:bg-card hover:text-text-primary focus-visible:outline focus-visible:outline-focus disabled:opacity-40"
+                    >
+                      <Icon className="size-4" />
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       );
@@ -1293,12 +1160,10 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
     data.shotRows,
     data.sceneDurationSec,
     data.onFocusShot,
-    panel,
     panels,
-    panelIndex,
-    isPlayingAnimatic,
-    animaticElapsedSec,
-    totalStoryboardDuration,
+    storyboardIndex,
+    panelStarts,
+    failedStoryboardImages,
     isSimulatingCamera,
     simElapsedSec,
     isPrevisPlaying,
@@ -1317,7 +1182,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
     hasVariants && Boolean(data.variantStatus?.includes("Active"));
   const variantLabel =
     node.variantLabel ??
-    (data.variantStatus ? data.variantStatus.split(" · ")[0] : "Variant");
+    (data.variantStatus ? data.variantStatus.split(" · ")[0] : node.stage === "voice" ? defaultVariantLabel(0) : "Variant");
 
   const isModernNode =
     [
@@ -1401,11 +1266,11 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
       : []),
     ...(node.stage === "storyboard"
       ? [
-          {
+          ...(totalStoryboardDuration > 0 ? [{
             label: isPlayingAnimatic ? "Pause Animatic" : "Play Animatic",
             icon: isPlayingAnimatic ? Pause : Play,
             run: () => setIsPlayingAnimatic((prev) => !prev),
-          },
+          }] : []),
           ...(onAutoAddNextStage
             ? [
                 {
@@ -1599,7 +1464,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
           {
             label: "Next panel",
             icon: Layers,
-            run: () => setPanelIndex((index) => index + 1),
+            run: () => setAnimaticElapsedSec(panelStarts[(storyboardIndex + 1) % panels.length]),
           },
         ]
       : []),
@@ -1620,16 +1485,16 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
       : []),
   ];
 
-  return (
+  const renderCard = (voiceBody?: React.ReactNode, voiceFooter?: React.ReactNode) => (
     <GraphNodeCard
       stage={node.stage}
       type={node.type}
       title={node.title}
-      sceneCode={sceneCode}
-      sceneId={node.stage === "scene" ? undefined : node.sceneId}
+      sceneCode={node.stage === "voice" ? undefined : sceneCode}
+      sceneId={node.stage === "scene" || node.stage === "voice" ? undefined : node.sceneId}
       versionLabel={variantLabel}
-      hasVariants={hasVariants}
-      isActiveVariant={isActiveVariant}
+      hasVariants={hasVariants || node.stage === "voice"}
+      isActiveVariant={isActiveVariant || (node.stage === "voice" && !hasVariants)}
       onActivateVariant={
         onSelectVersion ? () => onSelectVersion(node.id) : undefined
       }
@@ -1683,7 +1548,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
       onSelect={() => onSelect(node.id)}
       onEdit={onToggleHud ? () => onToggleHud(node.id) : undefined}
       onDelete={onDelete ? () => onDelete(node.id) : undefined}
-      onBranch={node.stage === "ideation" ? undefined : () => onBranch(node.id)}
+      onBranch={node.stage === "ideation" || node.stage === "voice" ? undefined : () => onBranch(node.id)}
       isEditingTitle={isEditingTitle}
       titleDraft={titleDraft}
       onChangeTitleDraft={setTitleDraft}
@@ -1751,7 +1616,9 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
       }
       body={
         <>
-          {stagePreview}
+          {voiceBody ?? (node.stage === "sound" && node.soundItems && data.project ? (
+            <SoundItemList projectId={data.project.id} items={node.soundItems} />
+          ) : stagePreview)}
           {data.project &&
             ["story", "script", "scene", "storyboard", "shot", "previs", "vfx"].includes(
               node.stage,
@@ -1765,10 +1632,29 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
         </>
       }
       footer={
+        voiceFooter ||
         data.onChangeWorkflow ||
         data.onChangeEngine ||
         (isModernNode && otherActions.length > 0) ? (
           <div className="space-y-1.5">
+            {voiceFooter}
+            {node.stage === "storyboard" && totalStoryboardDuration > 0 && (
+              <div className="space-y-1">
+                <div
+                  role="progressbar"
+                  aria-label="Animatic progress"
+                  aria-valuemax={totalStoryboardDuration}
+                  aria-valuenow={storyboardTime}
+                  className="h-0.5 overflow-hidden rounded-full bg-subtle"
+                >
+                  <div className="h-full bg-text-primary" style={{ width: `${storyboardTime / totalStoryboardDuration * 100}%` }} />
+                </div>
+                <div className="flex flex-wrap justify-between gap-x-2 font-mono text-xs tabular-nums text-text-muted">
+                  <span>{storyboardTime.toFixed(1)}s / {totalStoryboardDuration.toFixed(1)}s</span>
+                  <span>{storyboardAspectRatio(data.effectiveAspectRatio ?? node.artifacts.metadata?.aspectRatio, data.projectAspectRatio)}</span>
+                </div>
+              </div>
+            )}
             {data.onChangeWorkflow && (
               <GraphNodeWorkflow
                 projectId={data.projectId}
@@ -1807,10 +1693,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
                         "hover:border-emerald-400/40 hover:text-emerald-200",
                       node.stage === "scene" &&
                         "hover:border-purple-400/40 hover:text-purple-200",
-                      node.stage === "storyboard" &&
-                        (isPlayingAnimatic
-                          ? "border-blue-400/80 bg-blue-500/25 text-blue-200 shadow-[0_0_8px_rgba(96,165,250,0.3)] animate-pulse"
-                          : "hover:border-blue-400/40 hover:text-blue-200"),
+                      label === "Pause Animatic" && "bg-surface text-text-primary",
                       node.stage === "shot" &&
                         (isSimulatingCamera
                           ? "border-indigo-400/80 bg-indigo-500/25 text-indigo-200 shadow-[0_0_8px_rgba(99,102,241,0.3)] animate-pulse"
@@ -1901,7 +1784,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
                     {
                       label: "Next storyboard panel",
                       icon: Layers,
-                      run: () => setPanelIndex((index) => index + 1),
+                      run: () => setAnimaticElapsedSec(panelStarts[(storyboardIndex + 1) % panels.length]),
                     },
                   ]
                 : []),
@@ -1926,6 +1809,11 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
       }
     />
   );
+  return node.stage === "voice" && data.project ? (
+    <VoiceNodePreview node={node} project={data.project} renderCard={renderCard}
+      openVoice={data.onOpenVoice ? (beatId) => data.onOpenVoice?.(node.id, beatId) : undefined} />
+  ) : renderCard();
+
 };
 
 export const CustomVersionNode = React.memo(
@@ -1953,6 +1841,11 @@ export const CustomVersionNode = React.memo(
       prev.data.isHudOpen === next.data.isHudOpen &&
       prev.data.isDimmed === next.data.isDimmed &&
       prev.data.node.artifacts === next.data.node.artifacts &&
+      (next.data.node.stage !== 'voice' || (
+        prev.data.node.voiceController === next.data.node.voiceController &&
+        prev.data.project?.nodes === next.data.project?.nodes &&
+        prev.data.onOpenVoice === next.data.onOpenVoice
+      )) &&
       prev.data.node.metadata === next.data.node.metadata &&
       prev.data.projectAspectRatio === next.data.projectAspectRatio &&
       prev.data.effectiveAspectRatio === next.data.effectiveAspectRatio &&

@@ -20,7 +20,7 @@ export function waitForPause(seconds: number, signal: AbortSignal) {
   });
 }
 
-export function playClip(url: string, signal: AbortSignal) {
+export function playClip(url: string, signal: AbortSignal, onTime?: (seconds: number) => void) {
   return new Promise<void>((resolve, reject) => {
     if (signal.aborted) return resolve();
     const audio = new Audio(url);
@@ -28,11 +28,13 @@ export function playClip(url: string, signal: AbortSignal) {
       signal.removeEventListener('abort', stop);
       audio.onended = null;
       audio.onerror = null;
+      audio.ontimeupdate = null;
       if (error) reject(error);
       else resolve();
     };
     const stop = () => { audio.pause(); finish(); };
     audio.onended = () => finish();
+    if (onTime) audio.ontimeupdate = () => onTime(audio.currentTime);
     audio.onerror = () => finish(new Error('Could not play this audio.'));
     signal.addEventListener('abort', stop, { once: true });
     void audio.play().catch((error) => finish(error));

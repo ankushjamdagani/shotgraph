@@ -1,3 +1,5 @@
+import { createLocalImageProviders } from './localImageProviders.js';
+import { getProviderPreferences } from './providerPreferences.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { nanoid } from 'nanoid';
@@ -334,9 +336,12 @@ export class ComfyImageProvider implements ImageProvider {
     abortSignal: AbortSignal,
   ): Promise<ImageGenerationResult> {
     const project = await ProjectService.loadProject(request.projectRoot);
-    const workflows = (await listWorkflows(project)).filter(
-      (workflow): workflow is Workflow => Boolean(workflow && workflow.kind === 'image'),
-    );
+    const preferences = await getProviderPreferences();
+    const workflows = (await listWorkflows(project)).filter((workflow): workflow is Workflow => {
+      if (!workflow || workflow.kind !== 'image') return false;
+      const access = preferences.models['workflow:' + workflow.id];
+      return !access || (access.enabled && access.allowed.includes('Image'));
+    });
     if (workflows.length === 0) {
       throw new ImagePipelineError(
         'NO_COMFY_WORKFLOW',
@@ -346,7 +351,7 @@ export class ComfyImageProvider implements ImageProvider {
     }
     const workflow = request.workflowId
       ? workflows.find((candidate) => candidate.id === request.workflowId)
-      : workflows[0];
+      : workflows.find(candidate => 'workflow:' + candidate.id === preferences.defaults.Image) ?? workflows[0];
     if (!workflow) {
       throw new ImagePipelineError(
         'COMFY_WORKFLOW_NOT_FOUND',
@@ -411,6 +416,7 @@ export class ExternalPromptImageProvider implements ImageProvider {
 
 export function createRuntimeImageRegistry(): ImageProviderRegistry {
   return new ImageProviderRegistry([
+    ...createLocalImageProviders(),
     new ComfyImageProvider(),
     new GeminiImageProvider(),
     new HeadlessCliImageProvider(),

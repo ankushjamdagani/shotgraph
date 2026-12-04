@@ -674,6 +674,9 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
     const targetVariant =
       asset.variants.find((v) => v.id === (body.variantId || asset.defaultVariantId)) ?? asset.variants[0];
     const provider = deps.imageRegistry.get(body.providerId);
+    if (body.mode === 'refine' && !provider.capabilities.imageToImage) {
+      return reply.code(422).send({ success: false, error: 'Choose an image provider that supports reference images to refine this asset.' });
+    }
     const availability = await provider.availability();
     if (availability.status !== 'ready') {
       return reply.code(503).send({ success: false, error: availability.reason || 'Image provider unavailable.' });
@@ -697,10 +700,10 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
         const refPaths: string[] = [];
         if (body.mode === 'refine' && targetVariant.media?.mediaUrl) {
           refPaths.push(targetVariant.media.mediaUrl);
-        } else if (body.referenceVariantId) {
+        } else if (provider.capabilities.imageToImage && body.referenceVariantId) {
           const refMedia = asset.variants.find((v) => v.id === body.referenceVariantId)?.media?.mediaUrl;
           if (refMedia) refPaths.push(refMedia);
-        } else if (targetVariant.generation.referenceVariantId) {
+        } else if (provider.capabilities.imageToImage && targetVariant.generation.referenceVariantId) {
           const refMedia = asset.variants.find((v) => v.id === targetVariant.generation.referenceVariantId)?.media?.mediaUrl;
           if (refMedia) refPaths.push(refMedia);
         }

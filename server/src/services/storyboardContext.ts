@@ -32,10 +32,6 @@ export interface StoryboardSceneContext {
 
 const DEFAULT_STORYBOARD_RATIO = '16:9';
 
-/**
- * Ownership is defined by the `parentId` chain. `sceneId` is only a fallback for
- * legacy/root-created storyboards, matching the resolver used by shots.
- */
 export function resolveStoryboardSceneNode(
   project: FilmProject,
   node: VersionNode,
@@ -47,37 +43,7 @@ export function resolveStoryboardSceneNode(
     seen.add(current.id);
     current = current.parentId ? project.nodes[current.parentId] : undefined;
   }
-  if (node.sceneId) {
-    return Object.values(project.nodes).find(
-      (candidate) => candidate.stage === 'scene' && candidate.sceneId === node.sceneId,
-    );
-  }
   return undefined;
-}
-
-/**
- * The asset pool a storyboard inherits. If the node is root-created (no parent
- * chain) but carries a `sceneId`, fall back to that scene so asset inheritance
- * does not silently diverge from scene context.
- */
-export function resolveStoryboardAssetPool(
-  project: FilmProject,
-  node: VersionNode,
-): ResolvedAssetEntry[] {
-  const direct = resolveNodeAssets(project, node.id);
-  if (direct.length > 0 || node.parentId) return direct;
-
-  const scene = resolveStoryboardSceneNode(project, node);
-  if (!scene) return direct;
-
-  const excluded = new Set(node.excludedAssetIds ?? []);
-  const resolved = new Map<string, ResolvedAssetEntry>();
-  for (const entry of resolveNodeAssets(project, scene.id)) {
-    if (excluded.has(entry.asset.id)) continue;
-    resolved.set(entry.asset.id, { ...entry, source: 'inherited' });
-  }
-  for (const entry of direct) resolved.set(entry.asset.id, entry);
-  return Array.from(resolved.values());
 }
 
 export function resolveStoryboardContext(
@@ -101,7 +67,7 @@ export function resolveStoryboardContext(
     ...(blocking ? { blocking } : {}),
     ...(continuity ? { continuity } : {}),
     direction: effectiveDirection(project, node),
-    assets: resolveStoryboardAssetPool(project, node),
+    assets: resolveNodeAssets(project, node.id),
     aspectRatio: requestedRatio,
   };
 }

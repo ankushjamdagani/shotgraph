@@ -25,6 +25,9 @@ export const timelineSchema = z.object({
     version: z.literal(1), kind: z.enum(['video', 'motion']), fps: z.number().finite().min(1).max(120), width: z.number().int().min(16).max(4096), height: z.number().int().min(16).max(4096),
     deliveryProfile: deliveryProfileSchema.optional(),
     colorSpace: timelineColorSpaceSchema.optional(),
+    filmScriptId: z.string().optional(),
+    filmAlternatives: z.record(z.string()).optional(),
+    filmSources: z.array(z.string()).optional(),
     sequence: z.array(timelineClipSchema).max(1000), lanes: z.array(timelineLaneSchema), layers: z.array(timelineLayerSchema),
 }).strict();
 export type TimelineDocument = z.infer<typeof timelineSchema>;
@@ -39,7 +42,7 @@ export function clipStarts(doc: TimelineDocument) {
     let frame = 0;
     return doc.sequence.map((clip, index) => { const start = frame; frame += clip.frames - (index < doc.sequence.length - 1 ? clip.transition?.frames ?? 0 : 0); return start; });
 }
-export function timelineFrames(doc: TimelineDocument) { const starts = clipStarts(doc); return doc.sequence.length ? starts.at(-1)! + doc.sequence.at(-1)!.frames : Math.max(0, ...doc.layers.filter(l => !l.attachmentId).map(l => l.startFrame + l.frames)); }
+export function timelineFrames(doc: TimelineDocument) { const starts = clipStarts(doc); const picture = (starts.at(-1) ?? 0) + (doc.sequence.at(-1)?.frames ?? 0); return doc.kind === 'motion' && picture ? picture : Math.max(picture, ...doc.layers.filter(l => !l.attachmentId).map(l => l.startFrame + l.frames)); }
 export function timelineIssues(doc: TimelineDocument) {
     const issues: string[] = [];
     const clipIds = new Set<string>(), layerIds = new Set<string>(), laneIds = new Set<string>();

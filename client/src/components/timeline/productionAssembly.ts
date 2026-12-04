@@ -13,15 +13,22 @@ export interface AssemblyDocument {
 }
 export const emptyAssembly: AssemblyDocument = { shots: [], items: [], lanes: [], laneNames: {}, laneKinds: {}, laneVolumes: {}, muted: [] };
 export const mediaUrl = (projectId: string, file: string) => `/api/projects/${encodeURIComponent(projectId)}/media/${file.split('/').map(encodeURIComponent).join('/')}`;
-/** Live Video additions can play before the next prepared source catalog arrives. */
+/** Live additions can play before the next prepared source catalog arrives. */
 export function previewVideoSources(project: FilmProject, view: AssemblyDocument, origin: string): TimelineSource[] {
-    return [...new Set(view.shots.flatMap(shot => shot.takeId ? [shot.takeId] : []))].flatMap(id => {
-        const node = project.nodes[id], file = node?.artifacts.mediaUrl;
-        if (!file) return [];
-        return [{ id, kind: node.artifacts.metadata?.image ? 'image' : 'video', url: new URL(mediaUrl(project.id, file), origin).href,
-            width: node.artifacts.metadata?.video?.width, height: node.artifacts.metadata?.video?.height,
-            durationSec: videoSourceDuration(node) }];
+    const audio = [...new Set(view.items.filter((item) => item.kind === 'audio').map((item) => item.nodeId))].flatMap((id): TimelineSource[] => {
+        const source = id && project.nodes[id];
+        if (!source || !source.artifacts.audioUrl) return [];
+        return [{ id: source.id, kind: 'audio', url: new URL(mediaUrl(project.id, source.artifacts.audioUrl), origin).href }];
     });
+    const picture = [...new Set(view.shots.flatMap(shot => shot.takeId ? [shot.takeId] : []))].flatMap((id): TimelineSource[] => {
+        const node = project.nodes[id], file = node?.artifacts.mediaUrl;
+        if (!file) return node?.filmTimelineSource
+            ? [{ id, kind: 'pending', text: `${node.title} · Picture missing` }]
+            : [];
+        return [{ id, kind: node.artifacts.metadata?.image ? 'image' : 'video', url: new URL(mediaUrl(project.id, file), origin).href,
+            width: node.artifacts.metadata?.video?.width, height: node.artifacts.metadata?.video?.height }];
+    });
+    return [...picture, ...audio];
 }
 export function readAssembly(project: FilmProject, doc: WorkingCut): AssemblyDocument {
     const view = structuredClone(emptyAssembly), seconds = (f: number) => framesToSeconds(f, doc.fps);
@@ -34,13 +41,13 @@ export function readAssembly(project: FilmProject, doc: WorkingCut): AssemblyDoc
             view.muted.push(lane.id);
     }
     view.shots = doc.sequence.map(c => {
-        const source = project.nodes[c.sourceId ?? ''], shot = project.nodes[c.shotId ?? ''], scene = project.scenes.find(s => s.id === c.sceneId), duration = doc.kind === 'motion' && source?.type === 'source.motion' ? source.artifacts.metadata?.motion?.durationSec : source ? videoSourceDuration(source) : undefined;
-        return { id: c.id, nodeId: c.shotId, sceneId: c.sceneId, takeId: c.sourceId, scene: scene?.name ?? 'Imported media', name: shot?.title ?? source?.title ?? scene?.name ?? 'Empty scene', duration: seconds(c.frames), take: source?.title ?? 'Choose take', trimStart: c.sourceStartSec, placeholder: !c.shotId && !c.sourceId, sourceDuration: duration, videoSourceDuration: duration, plannedSceneDuration: scene?.targetDurationSec, volume: c.volume * 100, transition: c.transition ? { kind: c.transition.kind, duration: seconds(c.transition.frames) } : undefined };
+        const source = project.nodes[c.sourceId ?? ''], origin = source?.filmTimelineSource, shot = project.nodes[c.shotId ?? ''], scene = project.scenes.find(s => s.id === c.sceneId), duration = doc.kind === 'motion' && source?.type === 'source.motion' ? source.artifacts.metadata?.motion?.durationSec : source ? videoSourceDuration(source) : undefined;
+        return { id: c.id, nodeId: c.shotId ?? (origin ? source.id : undefined), sceneId: c.sceneId, takeId: c.sourceId, scene: scene?.name ?? origin?.sceneTitle ?? 'Imported media', name: shot?.title ?? source?.title ?? scene?.name ?? 'Empty scene', duration: seconds(c.frames), take: origin?.reference ? 'Reference' : origin?.placeholder ? 'Picture missing' : source?.title ?? 'Choose take', trimStart: c.sourceStartSec, placeholder: !c.shotId && !c.sourceId, sourceDuration: duration, videoSourceDuration: duration, plannedSceneDuration: scene?.targetDurationSec, volume: c.volume * 100, transition: c.transition ? { kind: c.transition.kind, duration: seconds(c.transition.frames) } : undefined };
     });
     view.items = doc.layers.map(l => {
         const source = project.nodes[l.nodeId], style = source?.artifacts.metadata?.textStyle ?? {};
         const file = l.kind === 'sound' ? source?.artifacts.audioUrl : source?.artifacts.alphaOverlayUrl ?? source?.artifacts.mediaUrl;
-        return { id: l.id, nodeId: l.nodeId, lane: l.laneId, shotId: l.attachmentId, kind: l.kind === 'sound' ? 'audio' : l.kind, name: source?.title ?? 'Missing source', text: l.kind === 'text' ? source?.artifacts.textContent : undefined, font: style.font ?? 'sans-serif', size: style.size ?? 32, color: style.color ?? '#ffffff', align: style.align ?? 'center', start: seconds(l.startFrame), duration: seconds(l.frames), sourceStart: l.sourceStartSec, x: l.x, y: l.y, scale: l.scale * 100, opacity: l.opacity * 100, volume: l.volume * 100, fade: 0, fadeIn: seconds(l.fadeInFrames), fadeOut: seconds(l.fadeOutFrames), blendMode: l.blendMode ?? 'normal', source: file ? mediaUrl(project.id, file) : undefined, mediaType: l.kind === 'sound' ? 'audio/*' : doc.kind === 'motion' && source?.type === 'source.motion' ? 'motion' : source?.artifacts.metadata?.image ? 'image/*' : 'video/*', sourceDuration: doc.kind === 'motion' && source?.type === 'source.motion' ? source.artifacts.metadata?.motion?.durationSec : source ? videoSourceDuration(source) : undefined };
+        return { id: l.id, nodeId: l.nodeId, lane: l.laneId, shotId: l.attachmentId, kind: l.kind === 'sound' ? 'audio' : l.kind, name: source?.title ?? 'Missing source', placeholder: source?.filmTimelineSource?.placeholder, text: l.kind === 'text' ? source?.artifacts.textContent : undefined, font: style.font ?? 'sans-serif', size: style.size ?? 32, color: style.color ?? '#ffffff', align: style.align ?? 'center', start: seconds(l.startFrame), duration: seconds(l.frames), sourceStart: l.sourceStartSec, x: l.x, y: l.y, scale: l.scale * 100, opacity: l.opacity * 100, volume: l.volume * 100, fade: 0, fadeIn: seconds(l.fadeInFrames), fadeOut: seconds(l.fadeOutFrames), blendMode: l.blendMode ?? 'normal', source: file ? mediaUrl(project.id, file) : undefined, mediaType: l.kind === 'sound' ? 'audio/*' : doc.kind === 'motion' && source?.type === 'source.motion' ? 'motion' : source?.artifacts.metadata?.image ? 'image/*' : 'video/*', sourceDuration: doc.kind === 'motion' && source?.type === 'source.motion' ? source.artifacts.metadata?.motion?.durationSec : source ? videoSourceDuration(source) : undefined };
     });
     return view;
 }
@@ -57,7 +64,7 @@ export function writeAssembly(_project: FilmProject, base: WorkingCut, view: Ass
 } {
     const frames = (seconds: number) => secondsToFrames(seconds, base.fps);
     const cut = timelineSchema.parse({ ...base,
-        sequence: view.shots.map((s, index) => ({ id: s.id, sourceId: s.takeId, shotId: s.nodeId, sceneId: s.sceneId, frames: Math.max(1, frames(s.duration)), sourceStartSec: s.trimStart ?? 0, volume: (s.volume ?? 100) / 100, transition: index < view.shots.length - 1 && s.transition ? { kind: s.transition.kind, frames: Math.max(1, frames(s.transition.duration)) } : undefined })),
+        sequence: view.shots.map((s, index) => ({ id: s.id, sourceId: s.takeId, shotId: s.nodeId && !_project.nodes[s.nodeId]?.filmTimelineSource ? s.nodeId : undefined, sceneId: s.sceneId, frames: Math.max(1, frames(s.duration)), sourceStartSec: s.trimStart ?? 0, volume: (s.volume ?? 100) / 100, transition: index < view.shots.length - 1 && s.transition ? { kind: s.transition.kind, frames: Math.max(1, frames(s.transition.duration)) } : undefined })),
         lanes: view.lanes.map(id => ({ id, name: view.laneNames[id] ?? id, kind: view.laneKinds[id] === 'audio' ? 'sound' : view.laneKinds[id] ?? 'overlay', volume: (view.laneVolumes[id] ?? 100) / 100, muted: view.muted.includes(id) })),
         layers: view.items.map(i => ({ id: i.id, nodeId: i.nodeId ?? i.id, kind: i.kind === 'audio' ? 'sound' : i.kind ?? 'overlay', laneId: i.lane, attachmentId: i.shotId, startFrame: Math.max(0, frames(i.start)), frames: Math.max(1, frames(i.duration)), sourceStartSec: i.sourceStart ?? 0, x: i.x, y: i.y, scale: i.scale / 100, opacity: i.opacity / 100, volume: i.volume / 100, fadeInFrames: Math.max(0, frames(i.fadeIn ?? i.fade)), fadeOutFrames: Math.max(0, frames(i.fadeOut ?? i.fade)), ...(i.kind === 'overlay' || i.kind === 'text' ? { blendMode: i.blendMode ?? 'normal' } : {}) })) });
     const sources = [...new Map(view.items.filter(i => i.kind === 'text').map(i => [i.nodeId ?? i.id, { id: i.nodeId ?? i.id, text: i.text ?? '', font: i.font, size: i.size, color: i.color, align: i.align ?? 'center' as const }])).values()];

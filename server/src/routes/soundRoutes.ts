@@ -4,6 +4,7 @@ import { nanoid } from 'nanoid';
 import { z } from 'zod';
 import {
   audioSpecSchema,
+  musicCreditSchema,
   getDefaultAudioSpec,
   resolveActiveSoundTake,
   soundRoleSchema,
@@ -19,6 +20,7 @@ import { computeAudioWaveform } from '../services/mediaService.js';
 import { normalizeAndWriteVoiceAudio } from '../services/voiceAudioPipeline.js';
 import { createSoundSourceNode } from '../services/voiceRelationships.js';
 import { findScriptSceneForNode } from '../services/sceneVoice.js';
+import { listMusicTracks, musicTrackId, readMusicTrackAudio, saveMusicTrack, streamMusicTrack } from '../services/musicLibrary.js';
 import { spotEarshotAudioPlan } from '../skills/external/creativeSuite.js';
 
 export interface SoundRoutesDeps {
@@ -34,7 +36,6 @@ const createSoundNodeSchema = z
     role: soundRoleSchema.default('sfx'),
     prompt: z.string().max(1000).optional(),
     sceneNodeId: z.string().min(1).optional(),
-    linkedCueId: z.string().min(1).optional(),
     position: z.object({ x: z.number().finite(), y: z.number().finite() }).optional(),
   })
   .strict();
@@ -52,14 +53,15 @@ const patchSoundNodeSchema = z
   })
   .strict();
 
-const importSoundSchema = z
-  .object({
+const importSoundSchema = z.union([
+  z.object({
     revision: z.number().int().nonnegative(),
+    label: z.string().trim().min(1).max(160).optional(),
     base64: z.string().min(1),
     mimeType: z.string().min(1).default('audio/wav'),
-    label: z.string().trim().min(1).max(160).optional(),
-  })
-  .strict();
+  }).strict(),
+  z.object({ revision: z.number().int().nonnegative(), musicTrackId }).strict(),
+]);
 
 const generateSoundSchema = z
   .object({
@@ -71,34 +73,11 @@ const generateSoundSchema = z
   })
   .strict();
 
-function ensureAudioSpec(node: VersionNode): AudioSpec {
-  if (node.audioSpec) return node.audioSpec;
-  const legacyUrl = node.artifacts?.audioUrl;
-  const legacyDuration = Number(node.artifacts?.metadata?.durationSec ?? 0);
-  const legacyWaveform = Array.isArray(node.artifacts?.metadata?.waveform)
-    ? (node.artifacts.metadata.waveform as number[])
-    : [];
-  const spec = getDefaultAudioSpec('sfx');
-  if (legacyUrl) {
-    const takeId = `st_${nanoid(8)}`;
-    spec.takes = [
-      {
-        id: takeId,
-        label: 'Take 1',
-        origin: 'imported',
-        audioUrl: legacyUrl,
-        durationSec: legacyDuration,
-        sampleRate: 24000,
-        channels: 1,
-        waveform: legacyWaveform,
-        contentHash: 'legacy',
-        createdAt: node.metadata?.createdAt ?? new Date().toISOString(),
-      },
-    ];
-    spec.selectedTakeId = takeId;
+function requireAudioSpec(node: VersionNode): AudioSpec {
+  if (!node.audioSpec) {
+    throw Object.assign(new Error('This source has no editable Sound settings.'), { statusCode: 422 });
   }
-  node.audioSpec = spec;
-  return spec;
+  return node.audioSpec;
 }
 
 function syncSoundArtifacts(node: VersionNode, spec: AudioSpec): void {
@@ -135,6 +114,21 @@ function updateSoundSpec(node: VersionNode, item: SoundItem | undefined, spec: A
   }
 }
 
+function resolveSoundPatch(current: AudioSpec, audioSpec: z.infer<typeof patchSoundNodeSchema>['audioSpec']) {
+  if (!audioSpec) return undefined;
+  const patch = { ...audioSpec };
+  if (patch.trimStartSec === null) patch.trimStartSec = undefined;
+  if (patch.trimEndSec === null) patch.trimEndSec = undefined;
+  const next = audioSpecSchema.parse({ ...current, ...patch });
+  if (next.selectedTakeId && !next.takes.some((take) => take.id === next.selectedTakeId)) {
+    throw Object.assign(new Error('Take does not belong to this sound.'), { statusCode: 422 });
+  }
+  if (next.trimEndSec !== undefined && next.trimEndSec <= (next.trimStartSec ?? 0)) {
+    throw Object.assign(new Error('Trim end must be after trim start.'), { statusCode: 422 });
+  }
+  return next;
+}
+
 async function attachSoundTake(
   projectRoot: string,
   nodeId: string,
@@ -147,13 +141,17 @@ async function attachSoundTake(
       const node = fresh.nodes[nodeId];
       if (node?.stage !== 'sound') throw Object.assign(new Error('Sound node not found.'), { statusCode: 404 });
       const item = getSoundItem(node, { itemId });
-      const spec = item?.spec ?? ensureAudioSpec(node);
+      const spec = item?.spec ?? requireAudioSpec(node);
       if (take.origin === 'foley' && spec.role !== 'sfx') {
         throw Object.assign(new Error('Sound role changed while Foley was generating.'), { statusCode: 409 });
       }
+      if (take.musicCredit && spec.role !== 'music') {
+        throw Object.assign(new Error('Sound role changed while the track was importing.'), { statusCode: 409 });
+      }
       take.label = label ?? `${take.origin === 'imported' ? 'Imported' : 'Take'} ${spec.takes.length + 1}`;
       spec.takes.push(take);
-      spec.selectedTakeId ??= take.id;
+      if (take.musicCredit) spec.selectedTakeId = take.id;
+      else spec.selectedTakeId ??= take.id;
       updateSoundSpec(node, item, spec);
       node.metadata.status = 'ready';
     }, { historyLabel: take.origin === 'imported' ? 'Imported sound take' : 'Generated sound take' });
@@ -167,6 +165,21 @@ async function attachSoundTake(
 }
 
 export function registerSoundRoutes(server: FastifyInstance, deps: SoundRoutesDeps): void {
+  server.get('/api/music-library', async () => ({ success: true, tracks: await listMusicTracks() }));
+  server.post('/api/music-library', { bodyLimit: Math.ceil(SOUND_IMPORT_MAX_BYTES / 3) * 4 + 16384 }, async req => {
+    const { base64, ...input } = musicCreditSchema.extend({
+      title: z.string().trim().min(1).max(160),
+      mimeType: z.string().min(1).max(100),
+      base64: z.string().min(1),
+    }).parse(req.body);
+    return { success: true, track: await saveMusicTrack({ ...input, audioBytes: Buffer.from(base64, 'base64') }) };
+  });
+  server.get('/api/music-library/:trackId/audio', async (req, reply) => {
+    const { trackId } = z.object({ trackId: musicTrackId }).parse(req.params);
+    const track = await streamMusicTrack(trackId);
+    return reply.type(track.mimeType).send(track.stream);
+  });
+
   server.post('/api/projects/:id/sound-nodes', async (req, reply) => {
     const { id } = req.params as { id: string };
     const body = createSoundNodeSchema.parse(req.body ?? {});
@@ -200,11 +213,11 @@ export function registerSoundRoutes(server: FastifyInstance, deps: SoundRoutesDe
     soundNode.audioSpec = getDefaultAudioSpec(body.role, {
       prompt: body.prompt,
       sceneNodeId: body.sceneNodeId,
-      linkedCueId: body.linkedCueId,
     });
 
     if (sceneNode) {
       soundNode.soundItems = [];
+      soundNode.outputPorts = {};
       const sceneOutput = sceneNode.outputPorts?.out_story;
       if (!sceneOutput) {
         return reply.code(422).send({ success: false, error: 'Scene is missing its context output.' });
@@ -278,6 +291,20 @@ export function registerSoundRoutes(server: FastifyInstance, deps: SoundRoutesDe
     return { project: updated, itemId };
   });
 
+  server.delete('/api/projects/:id/sound-nodes/:nodeId/items/:itemId', async (req, reply) => {
+    const { id, nodeId, itemId } = req.params as { id: string; nodeId: string; itemId: string };
+    const { project, projectRoot } = await deps.resolveProjectRoot(id);
+    if (project?.nodes[nodeId]?.stage !== 'sound') return reply.code(404).send({ error: 'Sound node not found.' });
+    const updated = await ProjectService.mutateProject(projectRoot, (fresh) => {
+      const node = fresh.nodes[nodeId];
+      if (node?.stage !== 'sound') throw Object.assign(new Error('Sound node not found.'), { statusCode: 404 });
+      const item = getSoundItem(node, { itemId });
+      if (!item) throw Object.assign(new Error('Sound item not found.'), { statusCode: 404 });
+      node.soundItems = node.soundItems?.filter((entry) => entry.id !== item.id);
+    }, { historyLabel: 'Removed sound item' });
+    return { project: updated };
+  });
+
   server.patch('/api/projects/:id/sound-nodes/:nodeId', async (req, reply) => {
     const { id, nodeId } = req.params as { id: string; nodeId: string };
     const body = patchSoundNodeSchema.parse(req.body ?? {});
@@ -295,26 +322,53 @@ export function registerSoundRoutes(server: FastifyInstance, deps: SoundRoutesDe
       if (item) item.title = body.title;
       else node.title = body.title;
     }
-    const current = item?.spec ?? ensureAudioSpec(node);
-    if (body.audioSpec) {
-      const patch = { ...body.audioSpec };
-      if (patch.trimStartSec === null) patch.trimStartSec = undefined;
-      if (patch.trimEndSec === null) patch.trimEndSec = undefined;
-      const next = audioSpecSchema.parse({ ...current, ...patch });
-      if (next.selectedTakeId && !next.takes.some((take) => take.id === next.selectedTakeId)) {
-        return reply.code(422).send({ error: 'Take does not belong to this sound.' });
-      }
-      if (next.trimEndSec !== undefined && next.trimEndSec <= (next.trimStartSec ?? 0)) {
-        return reply.code(422).send({ error: 'Trim end must be after trim start.' });
-      }
-      updateSoundSpec(node, item, next);
-    }
+    const current = item?.spec ?? requireAudioSpec(node);
+    const next = resolveSoundPatch(current, body.audioSpec);
+    if (next) updateSoundSpec(node, item, next);
 
     await ProjectService.saveProject(project, undefined, {
       historyLabel: 'Updated sound settings',
       historyDetail: node.title,
     });
     return { success: true, node: project.nodes[nodeId], project };
+  });
+
+  server.patch('/api/projects/:id/sound-nodes/:nodeId/settings', async (req, reply) => {
+    const { id, nodeId } = req.params as { id: string; nodeId: string };
+    const { revision, edits } = z.object({
+      revision: patchSoundNodeSchema.shape.revision,
+      edits: z.array(patchSoundNodeSchema.omit({ revision: true }).extend({
+        itemId: z.string().min(1).optional(),
+      })).min(1),
+    }).strict().parse(req.body);
+    const { project } = await deps.resolveProjectRoot(id);
+    const node = project?.nodes[nodeId];
+    if (!project || !node || node.stage !== 'sound') {
+      return reply.code(404).send({ error: 'Sound node not found.' });
+    }
+    if (revision !== (project.revision ?? 0)) {
+      return reply.code(409).send({ error: 'Project changed. Reload before updating sound.' });
+    }
+
+    const seen = new Set<string | undefined>();
+    const changes = edits.map(({ itemId, title, audioSpec }) => {
+      if (seen.has(itemId)) throw Object.assign(new Error('Duplicate sound edit.'), { statusCode: 422 });
+      seen.add(itemId);
+      const item = getSoundItem(node, { itemId });
+      return { item, title, spec: resolveSoundPatch(item?.spec ?? requireAudioSpec(node), audioSpec) };
+    });
+    for (const { item, title, spec } of changes) {
+      if (title !== undefined) {
+        if (item) item.title = title;
+        else node.title = title;
+      }
+      if (spec) updateSoundSpec(node, item, spec);
+    }
+    await ProjectService.saveProject(project, undefined, {
+      historyLabel: 'Updated sound settings',
+      historyDetail: node.title,
+    });
+    return { project };
   });
 
   server.post('/api/projects/:id/sound-nodes/:nodeId/import', { bodyLimit: Math.ceil(SOUND_IMPORT_MAX_BYTES / 3) * 4 + 8192 }, async (req, reply) => {
@@ -330,10 +384,26 @@ export function registerSoundRoutes(server: FastifyInstance, deps: SoundRoutesDe
     }
 
     const item = getSoundItem(node, req.query);
-    const match = body.base64.match(/^data:([^;]+);base64,(.+)$/);
-    const mimeType = match ? match[1] : body.mimeType;
-    const rawBase64 = match ? match[2] : body.base64;
-    const audioBytes = Buffer.from(rawBase64, 'base64');
+    let audioBytes: Buffer;
+    let mimeType: string;
+    let label: string | undefined;
+    let musicCredit: z.infer<typeof musicCreditSchema> | undefined;
+    if ('musicTrackId' in body) {
+      if ((item?.spec ?? requireAudioSpec(node)).role !== 'music') {
+        return reply.code(422).send({ success: false, error: 'Choose a Music sound item to use the music library.' });
+      }
+      const entry = await readMusicTrackAudio(body.musicTrackId);
+      ({ audioBytes } = entry);
+      const { title, sourceUrl, license, attribution } = entry.track;
+      mimeType = entry.track.mimeType;
+      label = title;
+      musicCredit = { sourceUrl, license, attribution };
+    } else {
+      const match = body.base64.match(/^data:([^;]+);base64,(.+)$/);
+      mimeType = match ? match[1] : body.mimeType;
+      audioBytes = Buffer.from(match ? match[2] : body.base64, 'base64');
+      label = body.label;
+    }
     if (audioBytes.length > SOUND_IMPORT_MAX_BYTES) {
       return reply.code(413).send({ error: 'Audio file exceeds the 32 MB import limit.' });
     }
@@ -351,7 +421,8 @@ export function registerSoundRoutes(server: FastifyInstance, deps: SoundRoutesDe
 
     const take: SoundTakeRecord = {
       id: takeId,
-      label: body.label ?? 'Imported',
+      label: label ?? 'Imported',
+      ...(musicCredit && { musicCredit }),
       origin: 'imported',
       audioUrl: normalized.audioRelPath,
       durationSec: normalized.durationSec,
@@ -361,7 +432,7 @@ export function registerSoundRoutes(server: FastifyInstance, deps: SoundRoutesDe
       contentHash: normalized.contentHash,
       createdAt: new Date().toISOString(),
     };
-    const updated = await attachSoundTake(projectRoot, nodeId, item?.id, take, body.label);
+    const updated = await attachSoundTake(projectRoot, nodeId, item?.id, take, label);
     return { success: true, take, node: updated.nodes[nodeId], project: updated };
   });
 
@@ -378,7 +449,7 @@ export function registerSoundRoutes(server: FastifyInstance, deps: SoundRoutesDe
     }
 
     const item = getSoundItem(node, req.query);
-    const spec = item?.spec ?? ensureAudioSpec(node);
+    const spec = item?.spec ?? requireAudioSpec(node);
     const role = body.role ?? spec.role;
     if (role !== 'sfx' || spec.role !== 'sfx') return reply.code(422).send({ error: 'Procedural Foley is available for SFX only.' });
     const spotted = spotEarshotAudioPlan({
@@ -436,7 +507,7 @@ export function registerSoundRoutes(server: FastifyInstance, deps: SoundRoutesDe
     }
 
     const item = getSoundItem(node, req.query);
-    const spec = item?.spec ?? ensureAudioSpec(node);
+    const spec = item?.spec ?? requireAudioSpec(node);
     const removed = spec.takes.find((t) => t.id === takeId);
     if (!removed) return reply.code(404).send({ success: false, error: 'Sound take not found.' });
 

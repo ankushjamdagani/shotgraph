@@ -195,6 +195,7 @@ async function render(frame: number, playing = false, capture = false) {
         work.push(draw(r, clip.time, playing, clip.gain, capture));
     }
     for (const layer of state.layers) {
+        if (!sources.has(layer.nodeId)) continue;
         const key = 'layer:' + layer.id, r = resource(key, layer.nodeId);
         used.add(key);
         position(r, layer.x, layer.y, layer.scale, layer.opacity, 1000 + layer.z, r.source.kind === 'text');

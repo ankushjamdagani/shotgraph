@@ -353,7 +353,7 @@ export function spotEarshotAudioPlan(input: {
   const isSilentScene =
     Boolean(input.silence) ||
     /\b(?:silence|silent|funeral|grief|mourning|hushed|whisper|stillness|mute|quiet)\b/.test(lower);
-  const isChaseOrAction = /\b(?:chase|car|engine|siren|crash|tire|explosion|impact|pursuit|gun|fight|slam|run)\b/.test(lower);
+  const isChaseOrAction = /\b(?:chase|car|engine|siren|crash|tires?|hydroplan(?:e|es|ing)|explosion|impact|pursuit|gun|fight|slam|run)\b/.test(lower);
   const isRainOrWeather = /\b(?:rain|storm|wind|thunder|snow|forest|leaves|ocean|waves)\b/.test(lower);
   const isInteriorRoom = /\b(?:room|kitchen|office|atrium|hall|hospital|chapel|church|house|apartment)\b/.test(lower);
   const isUiTech = /\b(?:terminal|screen|interface|hud|keyboard|click|glass|scan|biometric|digital)\b/.test(lower);
@@ -444,6 +444,12 @@ export function spotEarshotAudioPlan(input: {
       }
       if (/\b(?:footstep|walk|step|door|knock|cup|glass|paper|page)\b/.test(lower)) {
         pushCue(duration * 0.45, 'foley', 'Character Movement Foley', `Grounded Foley derived from action: "${combined.slice(0, 80)}"`, 'moderate', 'left', -14);
+      }
+    }
+    if (/\b(?:chimes?|beeps?)\b/.test(lower)) {
+      pushCue(duration * 0.08, 'foley', 'Chime', 'Short tonal chime', 'moderate', 'center', -10);
+      if (/\b(?:repeats?|repeating|repeated)\b/.test(lower)) {
+        pushCue(duration * 0.4, 'foley', 'Chime', 'Repeat the tonal chime', 'moderate', 'center', -10);
       }
     }
     if (hasDialogue) {

@@ -21,7 +21,6 @@ import { GenerationFeedback } from '../../ui/generation-feedback';
 import { cn } from '../../ui/cn';
 import { RefineBar } from './RefineBar';
 import { NodeAssetsTab } from '../../assets/NodeAssetsTab';
-import { SceneAudioTab } from './SceneAudioTab';
 import {
   Check,
   ChevronLeft,
@@ -34,7 +33,7 @@ import {
   X,
 } from 'lucide-react';
 
-type SceneTab = 'staging' | 'assets' | 'audio' | 'direction';
+type SceneTab = 'staging' | 'assets' | 'direction';
 
 type SceneRefineField =
   | 'all'
@@ -104,7 +103,6 @@ export function SceneFloatingHud({
   project,
   onUpdateProject,
   onClose,
-  onFocusNode,
   onOpenAsset,
 }: {
   scene?: ProductionScene;
@@ -115,7 +113,6 @@ export function SceneFloatingHud({
   onClose: () => void;
   onAutoAddNextStage?: (nodeId: string, nextStage: string) => void;
   onTimelineRequest?: (req: TimelineRequest) => void;
-  onFocusNode?: (nodeId: string) => void;
   onOpenAsset?: (assetId: string) => void;
 }) {
   const navigation = useScreenplayNavigation();
@@ -175,7 +172,7 @@ export function SceneFloatingHud({
 
   const [activeTab, setActiveTab] = useState<SceneTab>(() => {
     const tab = navigation?.restore?.tab;
-    return tab === 'assets' || tab === 'audio' || tab === 'direction' ? tab : 'staging';
+    return tab === 'assets' || tab === 'direction' ? tab : 'staging';
   });
   const [refinePrompt, setRefinePrompt] = useState('');
   const [activeRefineField, setActiveRefineField] = useState<SingleSceneField | null>(null);
@@ -517,7 +514,6 @@ export function SceneFloatingHud({
           {([
             { id: 'staging', label: 'Staging' },
             { id: 'assets', label: 'Assets' },
-            { id: 'audio', label: 'Audio' },
             { id: 'direction', label: 'Direction' },
           ] as const).map((tab) => (
             <button
@@ -921,15 +917,6 @@ export function SceneFloatingHud({
           />
         )}
 
-        {activeTab === 'audio' && node && (
-          <SceneAudioTab
-            node={node}
-            project={project}
-            hasScreenplayBinding={scriptScenes.some((entry) => entry.id === node.artifacts.scriptSceneId)}
-            onUpdateProject={onUpdateProject}
-            onFocusNode={onFocusNode}
-          />
-        )}
       </div>
 
       {/* Refine Bar (Staging tab when staging exists) */}

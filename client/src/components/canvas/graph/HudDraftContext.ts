@@ -4,11 +4,13 @@ import { useProjectEditor } from '../../../services/projectEditing';
 export interface HudDraft {
   dirty: () => boolean;
   save: () => Promise<boolean>;
+  reviewOnClose?: boolean;
 }
 export interface HudDraftOptions {
   /** Changes whenever the draft changes, including edits made while already dirty. */
   signature?: string;
   valid?: boolean;
+  reviewOnClose?: boolean;
 }
 export const HudDraftContext = createContext<((key: string, draft: HudDraft | undefined) => void) | undefined>(undefined);
 
@@ -39,7 +41,7 @@ export function useHudDraft(dirty: boolean, save: () => Promise<boolean>, option
   const commitRef = useRef(commit);
   commitRef.current = commit;
   useEffect(() => {
-    register?.(key, { dirty: () => current.current.dirty, save: () => commitRef.current() });
+    register?.(key, { dirty: () => current.current.dirty, save: () => commitRef.current(), reviewOnClose: options.reviewOnClose });
     editor?.register(key, {
       dirty: () => current.current.dirty,
       valid: () => current.current.valid,
@@ -47,7 +49,7 @@ export function useHudDraft(dirty: boolean, save: () => Promise<boolean>, option
       focus: () => document.querySelector<HTMLElement>('input:invalid, textarea:invalid, [aria-invalid="true"]')?.focus(),
     });
     return () => { register?.(key, undefined); editor?.register(key, undefined); };
-  }, [key, register, editor]);
+  }, [key, register, editor, options.reviewOnClose]);
   useEffect(() => {
     editor?.refresh();
     // Drafts with a signature opt into automatic saving. Standalone stories retain explicit controls.

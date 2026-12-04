@@ -12,6 +12,8 @@ import {
   GeminiVoiceProvider,
   resolveGeminiTimeoutMs,
 } from './geminiVoiceProvider.js';
+import { KokoroVoiceProvider } from './kokoroVoiceProvider.js';
+import { ElevenLabsVoiceProvider } from './elevenLabsVoiceProvider.js';
 import { VoicePipelineError } from './voiceAudioPipeline.js';
 
 export interface VoiceSynthesisRequest {
@@ -159,7 +161,7 @@ export class VoiceProviderRegistry {
 }
 
 export function createProductionVoiceRegistry(): VoiceProviderRegistry {
-  return new VoiceProviderRegistry([new GeminiVoiceProvider()]);
+  return new VoiceProviderRegistry([new GeminiVoiceProvider(), new ElevenLabsVoiceProvider(), new KokoroVoiceProvider()]);
 }
 
 /**

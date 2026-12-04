@@ -141,17 +141,26 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
   const [copied, setCopied] = useState(false);
   const [justApplied, setJustApplied] = useState(false);
 
-  const previousNodeId = useRef(node.id);
+  const previousSource = useRef({ nodeId: node.id, scenes: JSON.stringify(initialScenes), direction: JSON.stringify(initialDirection) });
   useEffect(() => {
-    if (previousNodeId.current !== node.id) {
-      previousNodeId.current = node.id;
+    const previous = previousSource.current;
+    const incoming = { nodeId: node.id, scenes: JSON.stringify(initialScenes), direction: JSON.stringify(initialDirection) };
+    previousSource.current = incoming;
+    if (previous.nodeId !== node.id) {
       setActiveTab('script');
       setRefinePrompt('');
       setSceneIdx(0);
       setEditingBeatId(null);
+      setScenes(initialScenes);
+      setDirection(initialDirection);
+      return;
     }
-    setScenes(initialScenes);
-    setDirection(initialDirection);
+    if (incoming.scenes !== previous.scenes) {
+      setScenes((draft) => JSON.stringify(draft) === previous.scenes ? initialScenes : draft);
+    }
+    if (incoming.direction !== previous.direction) {
+      setDirection((draft) => JSON.stringify(draft) === previous.direction ? initialDirection : draft);
+    }
   }, [node.id, initialScenes, initialDirection]);
 
   const safeSceneIdx = Math.min(sceneIdx, Math.max(0, scenes.length - 1));

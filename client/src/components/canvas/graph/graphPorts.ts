@@ -9,6 +9,8 @@ export function declaredPorts(node: VersionNode) {
   const defaults = getDefaultPortsForType(node.type || node.stage);
   const isDirection = node.type === 'direction.mood' || node.type === 'direction.look';
   const ports = isDirection ? getDefaultPortsForType('taste').outputPorts : { ...defaults.outputPorts, ...node.outputPorts };
+  const isSceneAudio = node.voiceController?.source.mode === 'linked-scene' || !!node.soundItems;
+  if (isSceneAudio) delete ports.out_audio;
   const inputs = isDirection ? {} : { ...defaults.inputPorts, ...node.inputPorts };
   if (node.stage === 'script' && inputs.in_style) {
     inputs.in_mood = { ...inputs.in_style, id: 'in_mood', name: 'Mood' };
@@ -29,7 +31,6 @@ function allowsReference(source: VersionNode, target: VersionNode, output: Typed
   if (kind) return target.stage === 'script' && output.id === 'out_style' && input.id === kind;
   if (input.id === 'in_mood' || input.id === 'in_look' || !arePortsCompatible(output, input)) return false;
   return (source.type === 'source.motion' && target.type === 'editor.motion' && output.type === 'code_spec' && input.id === 'in_code')
-    || (source.stage === 'script' && target.type === 'gen.voice' && output.type === 'story' && input.id === 'in_story')
     || (output.type === 'style' && input.id === 'in_style')
     || (output.type==='audio'&&input.type==='audio')
     || ((target.type==='editor.video'||target.type==='editor.motion')&&source.type==='assembly.text'&&input.id==='in_text')

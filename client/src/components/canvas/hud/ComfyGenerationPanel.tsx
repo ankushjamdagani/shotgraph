@@ -77,7 +77,13 @@ export function ComfyGenerationPanel({ node, project, onUpdateProject }: {
   useEffect(() => {
     const controller = new AbortController();
     void request('/workflows', undefined, controller.signal)
-      .then((data) => setWorkflows(data.workflows.filter((item: Workflow) => item?.kind === kind)))
+      .then((data) => {
+        if (controller.signal.aborted) return;
+        const matching = data.workflows.filter((item: Workflow) => item?.kind === kind);
+        setWorkflows(matching);
+        const preferred = data.defaultWorkflowIds?.[kind];
+        if (matching.some((item: Workflow) => item.id === preferred)) setWorkflowId(current => current || preferred);
+      })
       .catch((failure) => { if (!controller.signal.aborted) setError(failure.message); });
     return () => controller.abort();
   }, [endpoint, kind]);
