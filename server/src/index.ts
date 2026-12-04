@@ -958,42 +958,41 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
     return reply.code(400).send({ success: false, error: 'Add a scene before planning a shot.' });
   }
   const expectedParents: Record<string, string[]> = {
-    story: ['ideation'], scene: ['script'], storyboard: ['scene'], previs: ['shot'], shot: ['scene', 'storyboard'], footage: ['shot'], motion_take: ['shot'], script: ['story'], motion: ['motion_take'], assembly: ['footage', 'vfx'], export: ['assembly', 'motion'],
+    story: ['ideation'], scene: ['script'], storyboard: ['scene'], previs: ['storyboard'], shot: ['previs'], footage: ['shot'], motion_take: ['shot'], script: ['story'], motion: ['motion_take'], assembly: ['footage', 'vfx'], export: ['assembly', 'motion'],
   };
   const validParents = expectedParents[stage];
   if (stage !== 'assembly' && validParents && (['motion', 'export'].includes(stage) ? owner && !validParents.includes(owner.stage) : (!owner || !validParents.includes(owner.stage)))) {
     return reply.code(400).send({ success: false, error: `Add a ${stage} from ${validParents.join(' or ')}.` });
   }
-  const panelId = stage === 'shot' && owner?.stage === 'storyboard'
-    ? nodeData.storyboardPanelId
-    : undefined;
-  let sourcePanel;
-  if (panelId !== undefined) {
-    sourcePanel = owner?.storyboardPanels?.find((panel) => panel.id === panelId);
-    if (!sourcePanel) return reply.code(404).send({ success: false, error: 'Apply this storyboard panel before creating a Shot.' });
-    const linkedShot = project.nodes[sourcePanel.linkedShotId ?? ''];
-    if (linkedShot?.stage === 'shot' && linkedShot.parentId === owner.id) {
-      return { success: true, node: linkedShot, project };
-    }
+  const board = stage === 'previs' ? owner : stage === 'shot' ? project.nodes[owner.parentId ?? ''] : undefined;
+  const sourcePanel = stage === 'previs'
+    ? board?.storyboardPanels?.find(panel => panel.id === nodeData.storyboardPanelId)
+    : stage === 'shot' ? board?.storyboardPanels?.find(panel => panel.linkedPrevisId === owner.id) : undefined;
+  const rehearsal = stage === 'shot' ? owner.approvedRehearsal : undefined;
+  if (stage === 'shot' || stage === 'previs') {
+    if (!sourcePanel) return reply.code(422).send({ error: 'Save the storyboard panel before creating its Previs.' });
+    const existing = project.nodes[(stage === 'previs' ? sourcePanel.linkedPrevisId : sourcePanel.linkedShotId) ?? ''];
+    if (existing?.stage === stage && existing.parentId === owner.id) return { success: true, node: existing, project };
+    if (stage === 'shot' && !rehearsal) return reply.code(422).send({ error: 'Approve the rehearsal before creating a Shot.' });
   }
-  const storyboardReference = sourcePanel?.frame?.mediaUrl;
+  const storyboardReference = rehearsal ? rehearsal.referenceUrl : sourcePanel?.frame?.mediaUrl;
   const newNode = {
     id: nodeId,
     parentId: ['assembly', 'motion'].includes(stage) ? null : nodeData.parentId || null,
     sceneId: directionType || ['ideation', 'story', 'assets', 'assembly', 'motion'].includes(stage) || (stage === 'script' && owner?.stage === 'story') ? undefined : sceneId || owner?.sceneId,
     shotId: ['assembly', 'motion'].includes(stage) ? undefined : owner?.stage === 'shot' ? owner.id : owner?.shotId,
     stage,
-    plannedDurationSec: typeof nodeData.plannedDurationSec === 'number' && nodeData.plannedDurationSec > 0
+    plannedDurationSec: rehearsal?.durationSec ?? (typeof nodeData.plannedDurationSec === 'number' && nodeData.plannedDurationSec > 0
       ? nodeData.plannedDurationSec
-      : stage === 'shot' ? scene?.targetDurationSec : owner?.plannedDurationSec ?? (stage === 'scene' ? project.targetDurationSec : undefined),
-    ...(nodeData.shotContextOverrides && typeof nodeData.shotContextOverrides === 'object' ? { shotContextOverrides: nodeData.shotContextOverrides } : {}),
+      : stage === 'shot' ? scene?.targetDurationSec : owner?.plannedDurationSec ?? (stage === 'scene' ? project.targetDurationSec : undefined)),
+    ...(stage === 'footage' && owner ? { sourceRehearsal: structuredClone(owner.sourceRehearsal), shotContextOverrides: structuredClone(owner.shotContextOverrides) } : rehearsal ? { shotContextOverrides: structuredClone(rehearsal.camera), sourceRehearsal: structuredClone(rehearsal) } : nodeData.shotContextOverrides && typeof nodeData.shotContextOverrides === 'object' ? { shotContextOverrides: nodeData.shotContextOverrides } : {}),
     ...(directionType ? { type: directionType } : stage === 'assembly' ? { type: 'editor.video' } : stage === 'motion_take' ? { type: 'source.motion' } : stage === 'motion' ? { type: 'editor.motion' } : stage === 'export' ? { type: 'sink.export' } : stage === 'previs' ? { type: 'previs.threejs' } : {}),
     ...getDefaultPortsForType(directionType ?? (stage === 'previs' ? 'previs.threejs' : stage)),
     versionLabel: nodeData.versionLabel || 'v1.0',
-    title: nodeData.title || `New ${stage.charAt(0).toUpperCase() + stage.slice(1)}`,
+    title: (stage === 'shot' ? sourcePanel?.label || owner.title : nodeData.title) || `New ${stage.charAt(0).toUpperCase() + stage.slice(1)}`,
     modelEngine: nodeData.modelEngine || 'antigravity-cli',
     modelName: typeof nodeData.modelName === 'string' ? nodeData.modelName : undefined,
-    prompt: nodeData.prompt || '',
+    prompt: (stage === 'shot' || stage === 'footage' ? owner.prompt : nodeData.prompt) || '',
     position: requestedPosition.data ?? placeDirectorChild(project, stage, owner),
     artifacts: directionType ? (() => {
       const options = Object.values(project.nodes).find(item => item.type === directionType)?.artifacts.metadata?.options ??
@@ -1013,7 +1012,16 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
     },
   };
 
-  if (sourcePanel) sourcePanel.linkedShotId = nodeId;
+  if (stage === 'previs' && sourcePanel) sourcePanel.linkedPrevisId = nodeId;
+  if (stage === 'shot' && sourcePanel) {
+    sourcePanel.linkedShotId = nodeId;
+    for (const timeline of Object.values(project.timelines).filter(doc => doc.kind === 'video')) {
+      for (const clip of timeline.sequence) {
+        const origin = project.nodes[clip.sourceId ?? '']?.filmTimelineSource;
+        if (origin?.ownerId === board?.id && origin?.itemId === sourcePanel.id) clip.shotId = nodeId;
+      }
+    }
+  }
   project.nodes[nodeId] = newNode as any;
   initializeVariantIdentity(project.nodes, nodeId);
   if(stage==='motion'||stage==='assembly'){
@@ -1207,6 +1215,7 @@ server.post('/api/projects/:id/timelines/:cutId/:action',async(req,reply)=>{
 server.delete('/api/projects/:id/timelines/:cutId/job',async req=>{const {id,cutId}=req.params as {id:string;cutId:string};cancelMotionJob(id,cutId);return{success:true};});
 server.post('/api/projects/:id/timelines/:cutId/place-source',async(req,reply)=>{
  const {id,cutId}=req.params as {id:string;cutId:string};const input=z.object({revision:z.number().int(),sourceId:z.string(),kind:z.enum(['main','layer']),attachmentId:z.string().optional(),itemId:z.string().optional(),takeId:z.string().optional()}).strict().parse(req.body);const {project}=await resolveProjectRoot(id);const doc=project?.timelines[cutId],rawSource=project?.nodes[input.sourceId];if(!project||!doc||!rawSource)return reply.code(404).send({error:'Timeline or source not found.'});if(input.revision!==project.revision)return reply.code(409).send({error:'Project changed. Reload before placing content.'});
+ if (rawSource.videoTakeArchived) return reply.code(422).send({ error: 'Restore this take before placing it.' });
  let source=rawSource;
  let editorialKind: 'dialogue' | 'sound' | undefined;
  if (input.itemId) {
@@ -1294,31 +1303,48 @@ server.post('/api/projects/:id/timelines/:cutId/replace-audio', async (req, repl
   return { success: true, project };
 });
 
-server.post('/api/projects/:id/shots/:shotId/move', async (req, reply) => {
-  const { id, shotId } = req.params as { id: string; shotId: string };
-  const { sceneId, revision } = z.object({ sceneId: z.string(), revision: z.number().int().nonnegative() }).strict().parse(req.body);
+server.post('/api/projects/:id/nodes/:nodeId/pull-rehearsal', async (req, reply) => {
+  const { id, nodeId } = req.params as { id: string; nodeId: string };
+  const { rehearsalId } = z.object({ rehearsalId: z.string() }).parse(req.body);
   const { project } = await resolveProjectRoot(id);
-  const shot = project?.nodes[shotId];
-  if (!project || shot?.stage !== 'shot') return reply.code(404).send({ success: false, error: 'Shot not found in a cut-scoped project.' });
-  if (revision !== (project.revision ?? 0)) return reply.code(409).send({ success: false, error: 'Project changed. Review the move again.' });
-  const original = project.scenes.find(scene => scene.id === shot.sceneId);
-  const destination = project.scenes.find(scene => scene.id === sceneId);
-  const owner = Object.values(project.nodes).find(node => node.stage === 'scene' && node.sceneId === sceneId);
-  if (!original || !destination || !owner || original.id === sceneId || !original.scriptId || original.scriptId !== destination.scriptId)
-    return reply.code(400).send({ success: false, error: 'Choose a different Scene from the same Script.' });
-  const priorParent = shot.parentId;
-  shot.parentId = owner.id;
-  shot.sceneId = sceneId;
-  for (const node of Object.values(project.nodes)) {
-    if (node.shotId === shotId) node.sceneId = sceneId;
+  const shot = project?.nodes[nodeId];
+  const approved = project?.nodes[shot?.parentId ?? '']?.approvedRehearsal;
+  if (!project || shot?.stage !== 'shot' || !approved || approved.id !== rehearsalId) {
+    return reply.code(409).send({ error: 'The approved rehearsal changed. Review the latest revision.' });
   }
-  for (const cut of Object.values(project.timelines)) {
-    const removed=new Set(cut.sequence.filter(c=>c.shotId===shotId).map(c=>c.id));cut.sequence=cut.sequence.filter(c=>!removed.has(c.id));cut.layers=cut.layers.filter(l=>!l.attachmentId||!removed.has(l.attachmentId));
+  shot.sourceRehearsal = structuredClone(approved);
+  shot.plannedDurationSec = approved.durationSec;
+  shot.shotContextOverrides = { ...shot.shotContextOverrides, ...approved.camera };
+  shot.artifacts.metadata = { ...shot.artifacts.metadata, referenceUrl: approved.referenceUrl };
+  await ProjectService.saveProject(project, undefined, { historyLabel: 'Updated Shot from rehearsal' });
+  return { project };
+});
+
+server.post('/api/projects/:id/nodes/:nodeId/archive-video-take', async (req, reply) => {
+  const { id, nodeId } = req.params as { id: string; nodeId: string };
+  const { archived } = z.object({ archived: z.boolean() }).parse(req.body);
+  const { project } = await resolveProjectRoot(id);
+  const take = project?.nodes[nodeId];
+  const shot = project?.nodes[take?.parentId ?? ''];
+  if (!project || take?.stage !== 'footage' || shot?.stage !== 'shot') return reply.code(404).send({ error: 'Video take not found.' });
+  take.videoTakeArchived = archived;
+  if (archived && shot.preferredVideoTakeId === nodeId) delete shot.preferredVideoTakeId;
+  await ProjectService.saveProject(project, undefined, { historyLabel: archived ? 'Archived video take' : 'Restored video take' });
+  return { project };
+});
+
+server.post('/api/projects/:id/nodes/:nodeId/prefer-video-take', async (req, reply) => {
+  const { id, nodeId } = req.params as { id: string; nodeId: string };
+  const { takeId } = z.object({ takeId: z.string() }).parse(req.body);
+  const { project } = await resolveProjectRoot(id);
+  const shot = project?.nodes[nodeId];
+  const take = project?.nodes[takeId];
+  if (!project || shot?.stage !== 'shot' || take?.stage !== 'footage' || take.parentId !== shot.id || take.videoTakeArchived || !take.artifacts.mediaUrl) {
+    return reply.code(422).send({ error: 'Choose a rendered take from this Shot.' });
   }
-  project.edges = Object.fromEntries(Object.entries(project.edges ?? {}).filter(([, edge]) =>
-    edge.sourceNodeId !== priorParent || edge.targetNodeId !== shotId));
-  await ProjectService.saveProject(project);
-  return { success: true, project };
+  shot.preferredVideoTakeId = takeId;
+  await ProjectService.saveProject(project, undefined, { historyLabel: 'Preferred video take' });
+  return { project };
 });
 
 server.post('/api/projects/:id/nodes/:takeId/reuse-take', async (req, reply) => {
@@ -1326,7 +1352,7 @@ server.post('/api/projects/:id/nodes/:takeId/reuse-take', async (req, reply) => 
   const { shotId, revision } = z.object({ shotId: z.string(), revision: z.number().int().nonnegative() }).strict().parse(req.body);
   const { project } = await resolveProjectRoot(id);
   const source = project?.nodes[takeId], shot = project?.nodes[shotId];
-  if (!project || !source || (source.stage !== 'footage') ||
+  if (!project || !source || source.videoTakeArchived || (source.stage !== 'footage') ||
       (!source.artifacts.mediaUrl && source.type !== 'source.motion') || shot?.stage !== 'shot' || !shot.sceneId)
     return reply.code(400).send({ success: false, error: 'Choose an existing media Take and destination Shot.' });
   if (revision !== (project.revision ?? 0)) return reply.code(409).send({ success: false, error: 'Project changed. Reload before reusing this take.' });
@@ -1367,6 +1393,50 @@ server.patch('/api/projects/:id/scenes/:sceneId/shots', async (req, reply) => {
   return { success: true, project };
 });
 
+server.put('/api/projects/:id/nodes/:nodeId/previs-blocking', async (req, reply) => {
+  const { id, nodeId } = req.params as { id: string; nodeId: string };
+  const { project } = await resolveProjectRoot(id);
+  const scene = project?.nodes[nodeId];
+  if (!project || scene?.stage !== 'scene') return reply.code(404).send({ error: 'Scene not found.' });
+  const input = z.object({ blocking: previsLayoutSchema, revision: z.number().int().nonnegative() }).parse(req.body);
+  if (input.revision !== (project.revision ?? 0)) return reply.code(409).send({ error: 'The project changed. Reopen scene blocking before saving.' });
+  scene.previsBlocking = input.blocking;
+  await ProjectService.saveProject(project, undefined, { historyLabel: 'Updated scene blocking' });
+  return { success: true, project };
+});
+
+server.post('/api/projects/:id/nodes/:nodeId/approve-rehearsal', async (req, reply) => {
+  const { id, nodeId } = req.params as { id: string; nodeId: string };
+  const { project } = await resolveProjectRoot(id);
+  const node = project?.nodes[nodeId];
+  if (!project || node?.stage !== 'previs') return reply.code(404).send({ error: 'Previs not found.' });
+  const board = project.nodes[node.parentId ?? ''];
+  const panel = board?.storyboardPanels?.find(entry => entry.linkedPrevisId === node.id);
+  if (!panel || !node.plannedDurationSec || node.plannedDurationSec <= 0 || node.plannedDurationSec > 300 || !Number.isFinite(node.plannedDurationSec)) {
+    return reply.code(422).send({ error: 'A saved panel and positive rehearsal duration are required.' });
+  }
+  const offset = z.tuple([z.number().finite().min(-10).max(10), z.number().finite().min(-10).max(10), z.number().finite().min(-10).max(10)]);
+  const camera = z.object({
+    cameraMovement: z.enum(['static', 'push_in', 'orbit', 'crane', 'dolly_zoom']),
+    cameraOffset: offset.optional(),
+    targetOffset: offset.optional(),
+    lensFocalLength: z.string().optional(),
+    aperture: z.string().optional(),
+  }).passthrough().safeParse({ cameraMovement: 'static', lensFocalLength: '35mm Prime', aperture: 'f/1.8', ...node.shotContextOverrides });
+  if (!camera.success) return reply.code(422).send({ error: 'Choose a supported camera move and valid framing offsets.' });
+  node.approvedRehearsal = {
+    id: nanoid(12),
+    durationSec: node.plannedDurationSec,
+    aspectRatio: project.aspectRatio,
+    fps: project.fps,
+    camera: camera.data,
+    referenceUrl: panel.frame?.mediaUrl,
+    blocking: structuredClone(project.nodes[board.parentId ?? '']?.previsBlocking),
+  };
+  await ProjectService.saveProject(project, undefined, { historyLabel: 'Approved rehearsal' });
+  return { success: true, project };
+});
+
 server.post('/api/projects/:id/nodes/:nodeId/previs-layout', async (req, reply) => {
   const { id, nodeId } = req.params as { id: string; nodeId: string };
   const { project, projectRoot } = await resolveProjectRoot(id);
@@ -1376,8 +1446,9 @@ server.post('/api/projects/:id/nodes/:nodeId/previs-layout', async (req, reply) 
   }
   const engine = languageEngine.safeParse(node.modelEngine);
   if (!engine.success) return reply.code(400).send({ error: 'Choose a model on the Previs card.' });
-  const shot = project.nodes[node.shotId ?? node.parentId ?? ''];
-  const direction = [shot?.title, shot?.prompt, node.prompt].filter(Boolean).join('\n').slice(0, 7000);
+  const board = project.nodes[node.parentId ?? ''];
+  const scene = project.nodes[board?.parentId ?? ''];
+  const direction = [scene?.title, scene?.prompt, node.prompt].filter(Boolean).join('\n').slice(0, 7000);
   const prompt = [
     'Create a Three.js scene blocking plan. Return only a JSON object with an objects array of up to 40 primitives.',
     'Each object has name, shape (box, sphere or cylinder), color (#RRGGBB), position [x,y,z] and size [width,height,depth].',
@@ -1527,7 +1598,7 @@ server.post('/api/projects/:id/nodes/:nodeId/use-in-video', async (req, reply) =
   if (!project) return reply.code(404).send({ error: 'Project not found.' });
   if (revision !== project.revision) return reply.code(409).send({ error: 'Project changed. Reload before connecting.' });
   const source=project.nodes[nodeId],doc=project.timelines[videoId],shot=project.nodes[source?.shotId??''];
-  if(doc?.kind!=='video'||!source||!availableVideoSource(source))return reply.code(422).send({error:'Choose a Video Take or a current rendered Motion source.'});
+  if(doc?.kind!=='video'||!source||source.videoTakeArchived||!availableVideoSource(source))return reply.code(422).send({error:'Choose a Video Take or a current rendered Motion source.'});
   await validateRenderedVideoSource(project,source);
   if(shot)doc.sequence=doc.sequence.filter(c=>c.shotId||c.sourceId||c.sceneId!==shot.sceneId);
   doc.sequence.push({id:nanoid(12),sourceId:source.id,shotId:source.shotId,sceneId:source.sceneId,sourceStartSec:0,frames:Math.max(1,secondsToFrames(Number(videoSourceDuration(source))||shot?.plannedDurationSec||5,doc.fps)),volume:1});await ProjectService.saveProject(project);return{project};
@@ -1718,11 +1789,12 @@ server.post('/api/projects/:id/comfy/jobs/:jobId/attach', async (req, reply) => 
       modelEngine: 'external',
       versionLabel: 'ComfyUI',
       prompt: job.prompt,
+      sourceRehearsal: job.rehearsal,
       ...(resolvedShotAssets.length ? { inputAssetSnapshots: computeAssetSnapshots(resolvedShotAssets) } : {}),
       position: placeDirectorChild(fresh, 'footage', fresh.nodes[source.id]),
       artifacts: {
         mediaUrl: job.media,
-        metadata: { durationSec: media.duration, workflowId: job.workflowId, seed: job.seed, reference: job.reference, comfyPromptId: job.promptId, generatedFromPlan: job.shotPlan },
+        metadata: { durationSec: media.duration, workflowId: job.workflowId, seed: job.seed, reference: job.reference, comfyPromptId: job.promptId, generatedFromPlan: job.shotPlan, negativePrompt: job.negativePrompt, appliedParameters: job.appliedParameters },
       },
       metadata: { createdAt: new Date().toISOString(), status: 'ready' },
     };
@@ -2199,8 +2271,16 @@ server.patch('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
     return { success: false, error: 'Project not found' };
   }
   const { storyboardFrameSelections, ...nodePatch } = patch;
+  const existing = project.nodes[nodeId];
+  if (existing?.stage === 'footage' && existing.shotId && existing.artifacts.mediaUrl && nodePatch.artifacts) {
+    return reply.code(409).send({ error: 'The media and generation details of a saved take are immutable.' });
+  }
   if (nodePatch.storyboardPanels) {
     const savedPanels = new Map(project.nodes[nodeId]?.storyboardPanels?.map((panel) => [panel.id, panel]));
+    const retained = new Set(nodePatch.storyboardPanels.map(panel => panel.id));
+    if ([...(savedPanels?.values() ?? [])].some(panel => !retained.has(panel.id) && project.nodes[panel.linkedPrevisId ?? ''])) {
+      return reply.code(409).send({ error: 'Remove the linked Previs before deleting its panel.' });
+    }
     nodePatch.storyboardPanels = nodePatch.storyboardPanels.map((panel) => {
       const saved = savedPanels.get(panel.id);
       const selectedId = storyboardFrameSelections?.[panel.id];
@@ -2213,6 +2293,7 @@ server.patch('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
         frame: selected || saved?.frame,
         frameTakes: saved?.frameTakes,
         frameError: saved?.frameError,
+        linkedPrevisId: saved?.linkedPrevisId,
         linkedShotId: saved?.linkedShotId,
       };
     });
@@ -2254,17 +2335,62 @@ server.post('/api/projects/:id/timelines/:cutId/import', { bodyLimit: 512 * 1024
   return { success: true, project, node };
 });
 
+server.post('/api/projects/:id/nodes/:nodeId/place-rehearsal', { bodyLimit: 64 * 1024 * 1024 }, async (req, reply) => {
+  const { id, nodeId } = req.params as { id: string; nodeId: string };
+  const input = z.object({ placementId: z.string(), rehearsalId: z.string(), revision: z.coerce.number().int() }).parse(req.query);
+  const { project, projectRoot } = await resolveProjectRoot(id);
+  const node = project?.nodes[nodeId];
+  const rehearsal = node?.approvedRehearsal;
+  const cut = project?.timelines[project.activeWorkingCutId ?? ''];
+  const placement = cut?.sequence.find(clip => clip.id === input.placementId);
+  const board = project?.nodes[node?.parentId ?? ''];
+  const panel = board?.storyboardPanels?.find(entry => entry.linkedPrevisId === nodeId);
+  const source = project?.nodes[placement?.sourceId ?? ''];
+  if (!project || node?.stage !== 'previs' || !board || !panel || !cut || !placement) return reply.code(404).send({ error: 'Rehearsal placement not found.' });
+  if (project.revision !== input.revision || rehearsal?.id !== input.rehearsalId) return reply.code(409).send({ error: 'The project or approved rehearsal changed. Review before retrying.' });
+  const origin = source?.filmTimelineSource;
+  const panelMatch = origin?.ownerId === board.id && origin?.itemId === panel.id;
+  const shotMatch = panel.linkedShotId && placement.shotId === panel.linkedShotId;
+  if (!panelMatch && !shotMatch) return reply.code(422).send({ error: 'Choose a placement for this panel or Shot.' });
+  if (!Buffer.isBuffer(req.body) || !req.body.length) return reply.code(400).send({ error: 'A rendered rehearsal is required.' });
+  const required = placement.sourceStartSec + framesToSeconds(placement.frames, cut.fps);
+  if (required > rehearsal.durationSec + 0.001) return reply.code(422).send({ error: 'The rehearsal is shorter than this placement. Trim the placement or approve a longer rehearsal.' });
+  const media = await importMedia(projectRoot, req.body, 'rehearsal.mp4', 0, rehearsal.durationSec);
+  if (!media.hasVideo || media.image || media.duration + 0.001 < required) return reply.code(422).send({ error: 'Rendered rehearsal does not cover the placement.' });
+  const sourceId = `node_${nanoid(12)}`;
+  project.nodes[sourceId] = {
+    id: sourceId, stage: 'footage', type: 'source.film-picture', parentId: null, sceneId: node.sceneId,
+    versionLabel: 'v1', title: `${node.title} · Rehearsal`, prompt: '', modelEngine: 'external',
+    sourceRehearsal: structuredClone(rehearsal),
+    filmTimelineSource: { kind: 'panel', ownerId: board.id, itemId: panel.id, placeholder: false },
+    artifacts: { mediaUrl: media.relative, metadata: { video: media.video, durationSec: media.duration } },
+    metadata: { createdAt: new Date().toISOString(), status: 'ready' },
+  };
+  placement.sourceId = sourceId;
+  await ProjectService.saveProject(project, undefined, { historyLabel: 'Placed approved rehearsal' });
+  return { success: true, project };
+});
+
 server.post('/api/projects/:id/nodes/:nodeId/media', { bodyLimit: 512 * 1024 * 1024 }, async (req, reply) => {
   const {id,nodeId} = req.params as {id:string;nodeId:string};
   const query = z.object({filename:z.string().min(1),start:z.coerce.number().nonnegative(),duration:z.coerce.number().positive()}).parse(req.query);
   const {project,projectRoot} = await resolveProjectRoot(id);
   if (!project?.nodes[nodeId]) return reply.code(404).send({success:false,error:'Node not found'});
   if (project.nodes[nodeId].type === 'source.motion') return reply.code(400).send({ error: 'Import source or render the composition in the Motion inspector.' });
+  if (project.nodes[nodeId].stage === 'footage' && project.nodes[nodeId].shotId && project.nodes[nodeId].artifacts.mediaUrl) {
+    return reply.code(409).send({ error: 'Add a new take to import a different video.' });
+  }
   if (!Buffer.isBuffer(req.body) || !req.body.length) return reply.code(400).send({success:false,error:'A media file is required'});
   const media = await importMedia(projectRoot,req.body,query.filename,query.start,query.duration);
   const fresh = await ProjectService.loadProject(projectRoot);
   const node = fresh.nodes[nodeId];
   if (!node) return reply.code(409).send({success:false,error:'Node was deleted during import. Original media was retained.'});
+  if (node.stage === 'footage' && node.shotId && node.artifacts.mediaUrl) {
+    return reply.code(409).send({ error: 'This take already has video. Add another take to import a different file.' });
+  }
+  if (node.stage === 'footage' && node.shotId && (!media.hasVideo || media.image)) {
+    return reply.code(422).send({ error: 'A video file is required for a Shot take.' });
+  }
   node.artifacts = {...node.artifacts, [media.hasVideo || media.image ? 'mediaUrl':'audioUrl']:media.relative, metadata:{...node.artifacts.metadata,...(media.hasVideo || media.image ? { video: media.video } : {}),sourceFile:media.source,durationSec:media.duration,waveform:media.waveform}};
   node.metadata.status = 'ready';
   await ProjectService.saveProject(fresh);

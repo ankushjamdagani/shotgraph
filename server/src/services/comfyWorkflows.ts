@@ -71,6 +71,7 @@ export type MediaJob = {
   error?: string;
   cancellationRequested?: boolean;
   shotPlan?: string;
+  rehearsal?: import('./projectService.js').RehearsalSnapshot;
   appliedParameters?: Record<string, number | string>;
   unsupportedSettings?: string[];
 };
@@ -173,6 +174,7 @@ export function mediaGenerationPlan(project: FilmProject, nodeId: string) {
     fps: plan.fps.value,
     aspectRatio: plan.aspectRatio.value,
     camera: target.shotContextOverrides,
+    rehearsalId: target.sourceRehearsal?.id,
     direction: { mood: plan.mood.value, look: plan.look.value, notes: plan.directorNotes.value },
     continuity: plan.continuityContext,
     assets: plan.assets.map((a) => ({
@@ -355,6 +357,7 @@ export async function startMediaJob(project: FilmProject, input: MediaJobInput) 
       startedAt: Date.now(),
       endpoint: comfyEndpoint,
       shotPlan,
+      rehearsal: structuredClone(project.nodes[input.nodeId]?.sourceRehearsal),
       appliedParameters: capabilities.appliedParameters,
       unsupportedSettings: capabilities.unsupportedReasons,
     };

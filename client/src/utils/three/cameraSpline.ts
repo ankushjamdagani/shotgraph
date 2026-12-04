@@ -1,3 +1,4 @@
+import type { PrevisLayout } from '../../../../server/src/services/previsLayout';
 import * as THREE from 'three';
 import { CameraKeyframe } from './coordinateAdapters.js';
 
@@ -119,10 +120,31 @@ export function createDefaultTrajectory(
   }
 }
 
+export function createRehearsalTrajectory(
+  move: Parameters<typeof createDefaultTrajectory>[0],
+  durationSec: number,
+  lensLabel?: string,
+  cameraOffset?: [number, number, number],
+  targetOffset?: [number, number, number],
+) {
+  const trajectory = createDefaultTrajectory(move, durationSec);
+  const focalLength = Number(lensLabel?.match(/(\d+(?:\.\d+)?)\s*mm/i)?.[1]);
+  if (Number.isFinite(focalLength) && focalLength > 0) {
+    for (const keyframe of trajectory.keyframes) {
+      keyframe.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(keyframe.fov) / 2) * 35 / focalLength));
+    }
+  }
+  for (const keyframe of trajectory.keyframes) {
+    if (cameraOffset) keyframe.position = [keyframe.position[0] + cameraOffset[0], keyframe.position[1] + cameraOffset[1], keyframe.position[2] + cameraOffset[2]];
+    if (targetOffset) keyframe.target = [keyframe.target[0] + targetOffset[0], keyframe.target[1] + targetOffset[1], keyframe.target[2] + targetOffset[2]];
+  }
+  return trajectory;
+}
+
 /**
  * Builds procedural low-poly staging proxies for director blocking.
  */
-export function setupPrevisScene(scene: THREE.Scene): void {
+export function setupPrevisScene(scene: THREE.Scene, blocking?: PrevisLayout): void {
   // Clear any existing children
   while (scene.children.length > 0) {
     scene.remove(scene.children[0]);
@@ -148,6 +170,19 @@ export function setupPrevisScene(scene: THREE.Scene): void {
   const rimLight = new THREE.DirectionalLight(0x38bdf8, 1.4);
   rimLight.position.set(0, 3, -3);
   scene.add(rimLight);
+
+  if (blocking) {
+    for (const proxy of blocking.objects) {
+      const geometry = proxy.shape === 'sphere' ? new THREE.SphereGeometry(0.5, 16, 12)
+        : proxy.shape === 'cylinder' ? new THREE.CylinderGeometry(0.5, 0.5, 1, 16)
+        : new THREE.BoxGeometry(1, 1, 1);
+      const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: proxy.color }));
+      mesh.position.set(...proxy.position);
+      mesh.scale.set(...proxy.size);
+      scene.add(mesh);
+    }
+    return;
+  }
 
   // 3. Low-Poly Humanoid Mannequin Proxy
   const mannequinGroup = new THREE.Group();

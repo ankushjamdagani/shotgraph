@@ -227,7 +227,7 @@ export function activeCutLayers(project: FilmProject) {
 
 const columns: Record<string, number> = {
   ideation: 120, story: 520, script: 920, scene: 1320, storyboard: 1720,
-  shot: 2120, assets: 2120, previs: 2520, footage: 2920, motion_take: 2920, motion: 3320, voice: 1320, voice_take: 1720, sound: 2920,
+  previs: 2120, assets: 2120, shot: 2520, footage: 2920, motion_take: 2920, motion: 3320, voice: 1320, voice_take: 1720, sound: 2920,
   vfx: 3320, assembly: 3720,
 };
 
@@ -262,6 +262,11 @@ export async function copyScriptScenes(project: FilmProject, original: VersionNo
     copy.versionOfId = remap(node.versionOfId) ?? undefined;
     copy.variantFamilyId = remap(node.variantFamilyId) ?? undefined;
     copy.shotId = remap(node.shotId) ?? undefined;
+    copy.preferredVideoTakeId = remap(node.preferredVideoTakeId) ?? undefined;
+    for (const panel of copy.storyboardPanels ?? []) {
+      panel.linkedPrevisId = remap(panel.linkedPrevisId) ?? undefined;
+      panel.linkedShotId = remap(panel.linkedShotId) ?? undefined;
+    }
     if (node.type === 'source.motion' && node.artifacts.metadata?.motionSourceRoot) copy.artifacts.metadata!.motionSourceRoot = await importMotionSource(project, motionRoot(project, node), node.artifacts.metadata.motion);
     const position = node.position && original.position && branch.position
       ? { x: node.position.x + branch.position.x - original.position.x, y: node.position.y + branch.position.y - original.position.y }

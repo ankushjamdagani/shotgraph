@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { itemStart, overruns, sampleItems, sampleShots } from './assemblyModel';
+import { assemblyDuration, itemStart, overruns, sampleItems, sampleShots } from './assemblyModel';
 describe('assembly timing', () => {
   it('moves attached content with reordered shots and keeps cut items fixed', () => {
     const reordered = [sampleShots[1], sampleShots[0], sampleShots[2]];
@@ -13,6 +13,7 @@ describe('assembly timing', () => {
     );
     expect(overruns(shortened, sampleItems[0])).toBe(true);
     expect(overruns(sampleShots, sampleItems[0])).toBe(false);
-    expect(overruns(shortened, sampleItems[1])).toBe(true);
+    expect(overruns(shortened, sampleItems[1])).toBe(false);
+    expect(assemblyDuration(shortened, sampleItems)).toBe(20);
   });
 });

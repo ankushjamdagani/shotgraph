@@ -1,3 +1,4 @@
+import { TakeFloatingHud } from './TakeFloatingHud';
 import { ComfyGenerationPanel } from './ComfyGenerationPanel';
 import { planningSubject } from '../../../../../server/src/domain/planningSubject';
 import { usePromptReferences } from './usePromptReferences';
@@ -19,7 +20,7 @@ import type {
 } from '../../../../../server/src/domain/continuity';
 
 type CreativePlatform = NonNullable<CreativePlanInput['targetPlatform']>;
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useHudDraft } from '../graph/HudDraftContext';
 import { apiFetch } from '../../../services/api';
 import type { FilmProject, VersionNode } from '../../../types';
@@ -32,7 +33,6 @@ import {
   Sparkles,
   Sliders,
   Film,
-  ArrowRight,
   Eye,
   Aperture,
   Compass,
@@ -150,7 +150,9 @@ export interface ShotFloatingHudProps {
   project: FilmProject;
   onUpdateProject: (updated: FilmProject) => void;
   onClose: () => void;
-  onAutoAddNextStage?: (nodeId: string, nextStage: string) => void;
+  focusTakeId?: string;
+  onApplyTake?: (node: VersionNode, placementId?: string, shorten?: boolean) => Promise<void>;
+  onMediaDrop?: (nodeId: string, file: File) => void;
   onOpenAsset?: (assetId: string) => void;
 }
 
@@ -159,10 +161,62 @@ export function ShotFloatingHud({
   project,
   onUpdateProject,
   onClose,
-  onAutoAddNextStage,
+  onApplyTake,
+  focusTakeId,
+  onMediaDrop,
   onOpenAsset,
 }: ShotFloatingHudProps) {
-  const [tab, setTab] = useState<'optics' | 'prompt' | 'direction' | 'continuity' | 'assets'>('optics');
+  const [tab, setTab] = useState<'optics' | 'prompt' | 'direction' | 'continuity' | 'assets' | 'takes'>(focusTakeId ? 'takes' : 'optics');
+  const [takeId, setTakeId] = useState<string | undefined>(focusTakeId);
+  useEffect(() => {
+    if (focusTakeId) {
+      setTakeId(focusTakeId);
+      setTab('takes');
+      setShowArchived(true);
+    }
+  }, [focusTakeId]);
+  const [placementId, setPlacementId] = useState('');
+  const [confirmShortening, setConfirmShortening] = useState(false);
+  const cut = project.timelines?.[project.activeWorkingCutId ?? ''];
+  const placements = cut?.sequence.filter(clip => clip.shotId === node.id) ?? [];
+  const placement = placements.length === 1 ? placements[0] : placements.find(clip => clip.id === placementId);
+  const [showArchived, setShowArchived] = useState(false);
+  const [takeBusy, setTakeBusy] = useState(false);
+  const takes = Object.values(project.nodes).filter(entry => entry.stage === 'footage' && entry.parentId === node.id);
+  const currentTake = takes.find(entry => entry.id === takeId && (!entry.videoTakeArchived || showArchived));
+  const duration = Number(currentTake?.artifacts.metadata?.durationSec);
+  const usableFrames = placement && cut && Number.isFinite(duration)
+    ? Math.floor((duration - placement.sourceStartSec) * cut.fps + 0.001) : placement?.frames ?? 0;
+  const latestRehearsal = project.nodes[node.parentId ?? '']?.approvedRehearsal;
+  const needsShortening = Boolean(placement && usableFrames < placement.frames);
+  const updateTakes = async (operation: 'add' | 'prefer' | 'archive' | 'pull', id?: string) => {
+    setTakeBusy(true);
+    try {
+      const root = `/api/projects/${project.id}/nodes`;
+      const url = operation === 'add' ? root : operation === 'archive' ? `${root}/${id}/archive-video-take`
+        : `${root}/${node.id}/${operation === 'pull' ? 'pull-rehearsal' : 'prefer-video-take'}`;
+      const input = operation === 'add' ? { stage: 'footage', parentId: node.id, title: `Take ${takes.length + 1}` }
+        : operation === 'archive' ? { archived: !currentTake?.videoTakeArchived }
+        : operation === 'pull' ? { rehearsalId: id } : { takeId: id };
+      const response = await apiFetch(url, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(input),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not update the take.');
+      onUpdateProject(result.project);
+      if (operation === 'add') setTakeId(result.node.id);
+      if (operation === 'pull') {
+        const updated = result.project.nodes[node.id];
+        setOverrides(canonicalOverrides(updated.shotContextOverrides ?? {}));
+        setPlannedDuration(updated.plannedDurationSec);
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not update the take.');
+    } finally {
+      setTakeBusy(false);
+    }
+  };
   const [platform, setPlatform] = useState<CreativePlatform>('runway');
   const [copied, setCopied] = useState(false);
   const [isEnriching, setIsEnriching] = useState(false);
@@ -833,7 +887,6 @@ export function ShotFloatingHud({
                 <span>{copied ? 'Copied!' : `Copy for ${platform.toUpperCase()}`}</span>
               </button>
             </div>
-            <ComfyGenerationPanel node={node} project={project} onUpdateProject={onUpdateProject} />
           </>
         )}
 
@@ -1221,6 +1274,53 @@ export function ShotFloatingHud({
           </div>
         )}
 
+        {tab === 'takes' && (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold">Video takes</h3>
+              <button type="button" onClick={() => void updateTakes('add')} disabled={takeBusy} className="rounded border border-subtle px-2 py-1 text-xs">Add take</button>
+            </div>
+            <ComfyGenerationPanel node={node} project={project} onUpdateProject={onUpdateProject} />
+            {takes.length === 0 && <p className="text-xs text-text-muted">Add a take to generate or import video for this Shot.</p>}
+            <div className="flex gap-2 overflow-x-auto">
+              {takes.filter(take => showArchived || !take.videoTakeArchived).map(take => (
+                <button type="button" key={take.id} aria-pressed={takeId === take.id} onClick={() => { setTakeId(take.id); setConfirmShortening(false); }}
+                  className="shrink-0 rounded border border-subtle px-2 py-1 text-left text-xs aria-pressed:bg-surface">
+                  {take.title}{take.videoTakeArchived ? ' · Archived' : ''}{node.preferredVideoTakeId === take.id ? ' · Preferred' : ''}
+                </button>
+              ))}
+            </div>
+            {takes.some(take => take.videoTakeArchived) && <button type="button" className="text-xs" onClick={() => setShowArchived(value => !value)}>{showArchived ? 'Hide archived' : 'Show archived'}</button>}
+            {currentTake && (
+              <>
+                {currentTake.artifacts.mediaUrl && (
+                  <div className="flex flex-wrap gap-2 text-xs">
+                    <button type="button" disabled={takeBusy || currentTake.videoTakeArchived || node.preferredVideoTakeId === currentTake.id}
+                      onClick={() => void updateTakes('prefer', currentTake.id)} className="rounded border border-subtle px-2 py-1">Prefer take</button>
+                    {onApplyTake && placements.length > 1 && <select aria-label="Timeline placement" value={placementId}
+                      onChange={event => { setPlacementId(event.target.value); setConfirmShortening(false); }} className="bg-surface">
+                      <option value="">Choose placement</option>
+                      {placements.map(clip => <option key={clip.id} value={clip.id}>Clip {cut!.sequence.indexOf(clip) + 1}</option>)}
+                    </select>}
+                    {onApplyTake && <button type="button" disabled={!cut || (placements.length > 0 && (!placement || usableFrames < 1)) || currentTake.videoTakeArchived} onClick={() => {
+                      if (needsShortening && !confirmShortening) { setConfirmShortening(true); return; }
+                      setConfirmShortening(false);
+                      void onApplyTake(currentTake, placement?.id, needsShortening).catch(() => toast.error('Could not place this take.'));
+                    }} className="rounded border border-subtle px-2 py-1 disabled:opacity-50">
+                      {confirmShortening ? 'Shorten clip and use take' : placements.length === 0 ? 'Add to timeline' : 'Use in timeline'}
+                    </button>}
+                    {confirmShortening && <button type="button" onClick={() => setConfirmShortening(false)}>Cancel</button>}
+                  </div>
+                )}
+                <button type="button" className="text-xs text-text-muted" disabled={takeBusy}
+                  onClick={() => void updateTakes('archive', currentTake.id)}>{currentTake.videoTakeArchived ? 'Restore take' : 'Archive take'}</button>
+                <TakeFloatingHud key={currentTake.id} node={currentTake} project={project}
+                  onUpdateProject={onUpdateProject} onClose={() => setTakeId(undefined)} onMediaDrop={currentTake.artifacts.mediaUrl ? undefined : onMediaDrop} onOpenAsset={onOpenAsset} />
+              </>
+            )}
+          </div>
+        )}
+
         {tab === 'assets' && (
           <NodeAssetsTab
             node={node}
@@ -1231,36 +1331,13 @@ export function ShotFloatingHud({
         )}
       </div>
 
-      {/* Footer Downstream Pipeline Actions */}
-      <div className="p-3 border-t border-zinc-800/80 bg-zinc-900/60 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 text-[10px] text-zinc-400 font-mono">
-          <Layers className="w-3.5 h-3.5 text-indigo-400" />
-          <span>Next Stage:</span>
-        </div>
-
-        <div className="flex items-center gap-2">
-          {onAutoAddNextStage && (
-            <>
-              <button
-                onClick={() => onAutoAddNextStage(node.id, 'previs')}
-                className="px-2.5 py-1.5 rounded-lg bg-amber-500/15 border border-amber-400/30 hover:bg-amber-500/25 text-amber-300 font-semibold text-xs flex items-center gap-1 transition"
-                title="Create 3D Previs Node from this Shot"
-              >
-                <span>+ 3D Previs</span>
-                <ArrowRight className="w-3 h-3" />
-              </button>
-
-              <button
-                onClick={() => onAutoAddNextStage(node.id, 'footage')}
-                className="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs flex items-center gap-1 shadow transition"
-                title="Create an empty Video Take for this Shot"
-              >
-                <span>+ Video Take</span>
-                <ArrowRight className="w-3 h-3" />
-              </button>
-            </>
-          )}
-        </div>
+      <div className="flex items-center justify-between gap-2 border-t border-subtle px-3 py-2 text-xs">
+        {latestRehearsal && latestRehearsal.id !== node.sourceRehearsal?.id
+          ? <button type="button" disabled={takeBusy || dirty} onClick={() => void updateTakes('pull', latestRehearsal.id)} className="rounded border border-subtle px-2 py-1">Update from approved rehearsal</button>
+          : <span>{node.sourceRehearsal ? 'Approved rehearsal linked' : 'Rehearsal unavailable'}</span>}
+        <button type="button" onClick={() => setTab('takes')} aria-pressed={tab === 'takes'} className="rounded border border-subtle px-2 py-1">
+          Video takes ({takes.length})
+        </button>
       </div>
     </div>
   );

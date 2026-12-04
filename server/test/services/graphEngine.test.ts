@@ -78,8 +78,8 @@ describe('Universal Graph Engine', () => {
 
   it('assigns standard typed ports based on node type', () => {
     const previsPorts = getDefaultPortsForType('previs.threejs');
-    expect(previsPorts.inputPorts['in_shot']).toBeDefined();
-    expect(previsPorts.inputPorts['in_spatial']).toBeDefined();
+    expect(previsPorts.inputPorts.in_story.schemaUri).toBe(getDefaultPortsForType('storyboard').outputPorts.out_story.schemaUri);
+    expect(previsPorts.outputPorts.out_story.schemaUri).toBe(getDefaultPortsForType('shot').inputPorts.in_story.schemaUri);
     expect(previsPorts.inputPorts['in_audio']).toBeDefined();
     expect(previsPorts.outputPorts['out_media']).toBeDefined();
     expect(previsPorts.outputPorts['out_spatial']).toBeDefined();

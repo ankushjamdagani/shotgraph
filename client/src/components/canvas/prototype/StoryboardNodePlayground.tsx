@@ -1593,7 +1593,6 @@ function StoryboardNodePlaygroundContent({ onBack }: StoryboardNodePlaygroundPro
               project={mockProject}
               onUpdateProject={() => {}}
               onClose={() => setIsHudOpen(false)}
-              onAutoAddNextStage={(nodeId, stage) => showToast(`Added child ${stage} from ${nodeId}`)}
             />
           </div>
         )}

@@ -128,44 +128,19 @@ describe('ProjectService DAG and Folder Management', () => {
     expect(project.activeWorkingCutId).toBeUndefined();
   });
 
-  it('deletes a version node and purges associated media files from system when deleteFilesFromSystem=true', async () => {
-    const project = await ProjectService.initProject(tempDir, 'Delete Node System Test');
-    
-    // Create a dummy video artifact file in the project folder
-    const dummyAssetRel = path.join('assets', 'video_clips', 'test_clip_to_delete.mp4');
-    const dummyAssetAbs = path.join(tempDir, dummyAssetRel);
-    await fs.mkdir(path.dirname(dummyAssetAbs), { recursive: true });
-    await fs.writeFile(dummyAssetAbs, 'fake video content');
-    
-    const nodeWithMedia = await ProjectService.branchVersionNode(
-      project,
-      'node_footage_01',
-      'Take 99 Delete Test',
-      'Prompt'
-    );
-    nodeWithMedia.artifacts = {
-      mediaUrl: dummyAssetRel,
-    };
-    project.nodes[nodeWithMedia.id] = nodeWithMedia;
+  it('retains rendered Shot takes and their files when hard deletion is requested', async () => {
+    const project = await ProjectService.initProject(tempDir, 'Protected video take');
+    const take = project.nodes.node_footage_01;
+    const relative = path.join('assets', 'video_clips', 'take.mp4');
+    const absolute = path.join(tempDir, relative);
+    await fs.mkdir(path.dirname(absolute), { recursive: true });
+    await fs.writeFile(absolute, 'fake video content');
+    take.artifacts.mediaUrl = relative;
     await ProjectService.saveProject(project);
 
-    // Verify dummy asset exists before deletion
-    expect(await fs.stat(dummyAssetAbs)).toBeDefined();
-
-    // Call deleteVersionNode with deleteFilesFromSystem = true
-    await ProjectService.deleteVersionNode(project, nodeWithMedia.id, true);
-
-    // Node should be removed from DAG
-    expect(project.nodes[nodeWithMedia.id]).toBeUndefined();
-
-    // File on disk should be removed / trashed
-    let fileExists = true;
-    try {
-      await fs.stat(dummyAssetAbs);
-    } catch {
-      fileExists = false;
-    }
-    expect(fileExists).toBe(false);
+    await expect(ProjectService.deleteVersionNode(project, take.id, true)).rejects.toThrow('Archive this take');
+    expect(project.nodes[take.id]).toBeDefined();
+    expect(await fs.readFile(absolute, 'utf8')).toBe('fake video content');
   });
 
   it('auto-arranges initial node positions on project creation without overlaps', async () => {

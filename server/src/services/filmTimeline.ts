@@ -98,11 +98,7 @@ export function populateFilmTimeline(project: FilmProject) {
     const sceneKey = identity(script.id, screenplay.id, 'scene');
     const prefix = [script.id, screenplay.id];
     const pictures: Candidate[] = board ? (board.storyboardPanels ?? []).map((panel, index, panels) => ({
-      key: (() => {
-        const panelKey = identity(...prefix, 'panel', panel.id);
-        const shotKey = panel.linkedShotId && identity(...prefix, 'shot', panel.linkedShotId);
-        return !seen.has(panelKey) && shotKey && seen.has(shotKey) ? shotKey : panelKey;
-      })(),
+      key: identity(...prefix, 'panel', panel.id),
       origin: { ownerId: board.id, itemId: panel.id, kind: 'panel', sceneTitle: screenplay.slugline, placeholder: !panel.frame?.mediaUrl,
         reference: !panel.frame?.mediaUrl && Boolean(localReference(panel.reference)) },
       file: panel.frame?.mediaUrl ?? localReference(panel.reference),
@@ -149,6 +145,9 @@ export function populateFilmTimeline(project: FilmProject) {
     for (const candidate of pictures) {
       const placement = doc.sequence.find(({ id }) => id === candidate.key);
       const source = project.nodes[placement?.sourceId ?? ''];
+      if (placement && project.nodes[candidate.shotId ?? '']?.sceneId === sceneId) {
+        placement.shotId = candidate.shotId;
+      }
       if (!placement && candidate.shotId && doc.sequence.some((clip) => clip.shotId === candidate.shotId)) {
         seen.add(candidate.key);
         continue;

@@ -200,8 +200,9 @@ function findOwnershipAncestor(
  * - script: parent Story bindings + Script direct bindings.
  * - scene: Story + Script + Scene direct bindings (cascades to Storyboard, Shot, Take, Motion Take, Previs).
  * - storyboard: resolved Scene (Story -> Script -> Scene) + Storyboard direct bindings, minus excludedAssetIds.
- * - shot: resolved Scene + resolved Storyboard + Shot direct bindings, minus excludedAssetIds.
- * - footage / motion_take / previs / vfx: inherits parent Shot (if any) + direct bindings/exclusions.
+ * - previs: inherited Storyboard assets plus local bindings and exclusions.
+ * - shot: inherits the production chain through Previs, plus direct bindings and exclusions.
+ * - footage / motion_take / vfx: inherits the source Shot plus direct bindings and exclusions.
  */
 export function resolveNodeAssets(project: AssetProjectLike, nodeId: string): ResolvedAssetEntry[] {
   const node = project.nodes[nodeId];
@@ -244,45 +245,15 @@ export function resolveNodeAssets(project: AssetProjectLike, nodeId: string): Re
       });
     }
     return Array.from(resolved.values());
-  } else if (node.stage === 'shot') {
-    const sceneNode =
-      findOwnershipAncestor(project, node, 'scene') ??
-      (node.sceneId
-        ? Object.values(project.nodes).find((n) => n.stage === 'scene' && n.sceneId === node.sceneId)
-        : undefined);
-    const storyboardNode = findOwnershipAncestor(project, node, 'storyboard');
-    const excluded = new Set(node.excludedAssetIds ?? []);
-    const resolved = new Map<string, ResolvedAssetEntry>();
-    if (sceneNode) {
-      for (const entry of resolveNodeAssets(project, sceneNode.id)) {
-        if (excluded.has(entry.asset.id)) continue;
-        resolved.set(entry.asset.id, { ...entry, source: 'inherited' });
-      }
-    }
-    if (storyboardNode) {
-      for (const entry of resolveNodeAssets(project, storyboardNode.id)) {
-        if (excluded.has(entry.asset.id)) continue;
-        resolved.set(entry.asset.id, { ...entry, source: 'inherited' });
-      }
-    }
-    for (const binding of directBindingsForNode(project, node)) {
-      if (excluded.has(binding.assetId)) continue;
-      const asset = assetsMap[binding.assetId];
-      if (!asset) continue;
-      resolved.set(asset.id, {
-        asset,
-        variant: resolveAssetVariant(asset, binding.variantId),
-        source: 'direct',
-        viaNodeId: node.id,
-      });
-    }
-    return Array.from(resolved.values());
-  } else if (['footage', 'motion_take', 'previs', 'vfx'].includes(node.stage)) {
-    const shotNode =
-      (node.shotId ? project.nodes[node.shotId] : undefined) ??
-      findOwnershipAncestor(project, node, 'shot');
-    if (shotNode) {
-      const inherited = resolveNodeAssets(project, shotNode.id);
+  } else if (['shot', 'previs', 'footage', 'motion_take', 'vfx'].includes(node.stage)) {
+    const inheritedFrom = node.stage === 'previs' ? findOwnershipAncestor(project, node, 'storyboard')
+      : node.stage === 'shot' ? findOwnershipAncestor(project, node, 'previs')
+        ?? findOwnershipAncestor(project, node, 'storyboard')
+        ?? findOwnershipAncestor(project, node, 'scene')
+        ?? Object.values(project.nodes).find(entry => entry.stage === 'scene' && !!node.sceneId && entry.sceneId === node.sceneId)
+      : (node.shotId ? project.nodes[node.shotId] : undefined) ?? findOwnershipAncestor(project, node, 'shot');
+    if (inheritedFrom) {
+      const inherited = resolveNodeAssets(project, inheritedFrom.id);
       const excluded = new Set(node.excludedAssetIds ?? []);
       const resolved = new Map<string, ResolvedAssetEntry>();
       for (const entry of inherited) {

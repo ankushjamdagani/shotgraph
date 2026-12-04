@@ -51,7 +51,10 @@ export function previewGraphDeletion(project: FilmProject, roots: readonly strin
           doc.sequence.some((clip) => clip.sourceId === node.id),
       ),
   );
-  const blocker = protectedVoiceTake
+  const protectedVideoTake = nodes.find(node => removed.has(node.id) && node.stage === 'footage' && node.shotId && node.artifacts.mediaUrl);
+  const blocker = protectedVideoTake
+    ? `“${protectedVideoTake.title}” has saved media. Archive the take to keep timeline and history references available.`
+    : protectedVoiceTake
     ? `"${protectedVoiceTake.title}" is placed in a timeline. Remove or replace that placement before deleting it.`
     : undefined;
   return {
@@ -86,6 +89,10 @@ export function applyGraphDeletion(project: FilmProject, impact: ReturnType<type
       continue;
     }
     node.versionOfId = clean(node.versionOfId);
+    for (const panel of node.storyboardPanels ?? []) {
+      panel.linkedPrevisId = clean(panel.linkedPrevisId);
+      panel.linkedShotId = clean(panel.linkedShotId);
+    }
     if (
       node.type === VOICE_CONTROLLER_NODE_TYPE &&
       node.voiceController?.selectedTakeId &&

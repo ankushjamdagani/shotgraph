@@ -111,7 +111,7 @@ export const TakeFloatingHud: React.FC<TakeFloatingHudProps> = ({
             motionBucket,
             seed,
           },
-          artifacts: {
+          ...(!node.artifacts.mediaUrl ? { artifacts: {
             ...node.artifacts,
             metadata: {
               ...(node.artifacts?.metadata ?? {}),
@@ -119,7 +119,7 @@ export const TakeFloatingHud: React.FC<TakeFloatingHudProps> = ({
               seed,
               motionBucket,
             },
-          },
+          } } : {}),
         }),
       });
       const result = await response.json();

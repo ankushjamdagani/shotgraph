@@ -118,7 +118,8 @@ export function validateProject(project: FilmProject) {
         story: ['ideation'],
         scene: ['script'],
         storyboard: ['scene'],
-        shot: ['scene', 'storyboard'],
+        previs: ['storyboard'],
+        shot: ['previs'],
     };
     const accepted: NonNullable<FilmProject['edges']> = {};
     for (const [id, edge] of Object.entries(project.edges || {})) {
@@ -146,6 +147,8 @@ export function validateProject(project: FilmProject) {
         } else if (input?.type === 'story' && directorStages[target.stage]) {
             if (!directorStages[target.stage].includes(source.stage))
                 error(`A ${target.stage} accepts context from ${directorStages[target.stage].join(' or ')}.`);
+            if ((target.stage === 'shot' || target.stage === 'previs') && source.id !== target.parentId)
+                error('This connection must match the owning panel or rehearsal.');
             if (target.sceneId && source.sceneId && target.sceneId !== source.sceneId)
                 error('This connection crosses scene ownership. Use a shared asset or take reference instead.');
         }

@@ -34,7 +34,6 @@ import { NodeAssetsTab } from '../../assets/NodeAssetsTab';
 import { resolveClientNodeAssets } from '../../../utils/resolveClientAssets';
 import {
   AlertTriangle,
-  ArrowRight,
   Camera,
   Check,
   ChevronDown,
@@ -166,7 +165,6 @@ interface StoryboardFloatingHudProps {
   project: FilmProject;
   onUpdateProject: (project: FilmProject) => void;
   onClose: () => void;
-  onAutoAddNextStage?: (nodeId: string, nextStage: string) => void;
   onOpenAsset?: (assetId: string) => void;
   onFocusNode?: (nodeId: string) => void;
   focusPanelId?: string;
@@ -177,7 +175,6 @@ export function StoryboardFloatingHud({
   project,
   onUpdateProject,
   onClose,
-  onAutoAddNextStage,
   onOpenAsset,
   onFocusNode,
   focusPanelId,
@@ -333,7 +330,7 @@ export function StoryboardFloatingHud({
         frame: frameSelections[panel.id] ? panel.frame : saved.frame,
         frameTakes: saved.frameTakes,
         frameError: saved.frameError,
-        linkedShotId: saved.linkedShotId,
+        linkedPrevisId: saved.linkedPrevisId,
       };
     }));
   }, [savedPanelsKey]);
@@ -734,7 +731,7 @@ export function StoryboardFloatingHud({
       ...source,
       id: `pnl-${Date.now()}`,
       label: `${source.label || `Panel ${String(index + 1).padStart(2, '0')}`} (Copy)`,
-      linkedShotId: undefined,
+      linkedPrevisId: undefined,
       frame: undefined,
       frameTakes: undefined,
       frameError: undefined,
@@ -873,7 +870,7 @@ export function StoryboardFloatingHud({
             frame: existing?.frame,
             frameTakes: existing?.frameTakes,
             frameError: existing?.frameError,
-            linkedShotId: existing?.linkedShotId,
+            linkedPrevisId: existing?.linkedPrevisId,
           };
         });
       });
@@ -886,13 +883,13 @@ export function StoryboardFloatingHud({
     }
   };
 
-  const handleCreateShotFromPanel = async (panel: StoryboardPanel, index: number) => {
-    if (panel.linkedShotId && project.nodes[panel.linkedShotId]) {
-      onFocusNode?.(panel.linkedShotId);
+  const handleCreatePrevisFromPanel = async (panel: StoryboardPanel, index: number) => {
+    if (panel.linkedPrevisId && project.nodes[panel.linkedPrevisId]) {
+      onFocusNode?.(panel.linkedPrevisId);
       return;
     }
     if (isDirty || !node.storyboardPanels?.some((saved) => saved.id === panel.id)) {
-      toast.warning('Apply storyboard changes before creating a Shot.');
+      toast.warning('Apply storyboard changes before creating Previs.');
       return;
     }
     setSpawningPanelId(panel.id);
@@ -910,7 +907,7 @@ export function StoryboardFloatingHud({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          stage: 'shot',
+          stage: 'previs',
           storyboardPanelId: panel.id,
           parentId: node.id,
           sceneId: node.sceneId ?? parentSceneNode?.sceneId,
@@ -920,7 +917,7 @@ export function StoryboardFloatingHud({
           shotContextOverrides: {
             shotType,
             ...(panel.lens ? { lensFocalLength: panel.lens } : {}),
-            ...(panel.movement ? { cameraMovement: panel.movement } : {}),
+            cameraMovement: panel.movement === 'Push-In' ? 'push_in' : panel.movement === 'Crane' ? 'crane' : 'static',
             aspectRatio: canonicalAspectRatio(aspectRatio) ?? '16:9',
             ...(panel.eyeline ? { continuityNotes: `Eyeline: ${panel.eyeline}` } : {}),
           },
@@ -928,14 +925,15 @@ export function StoryboardFloatingHud({
       });
       const result = await response.json();
       if (!response.ok || !result.node) {
-        toast.error(result.error || 'Failed to create Shot from panel');
+        toast.error(result.error || 'Failed to create Previs from panel');
         return;
       }
       if (result.project) onUpdateProject(result.project);
-      toast.success(`Created Shot from ${panel.label || `Panel ${index + 1}`}`);
+      onFocusNode?.(result.node.id);
+      toast.success(`Created Previs from ${panel.label || `Panel ${index + 1}`}`);
     } catch (err) {
       console.error('Failed to spawn shot from panel:', err);
-      toast.error('Failed to create Shot from panel');
+      toast.error('Failed to create Previs from panel');
     } finally {
       setSpawningPanelId(null);
     }
@@ -1056,7 +1054,7 @@ export function StoryboardFloatingHud({
                   <label className={fieldLabelClass}>Coverage</label>
                   <div className="mt-1 flex items-center justify-between h-7 px-2.5 rounded-lg border border-subtle bg-canvas font-mono text-[11px] text-text-primary">
                     <span>
-                      {panels.filter((p) => p.linkedShotId && project.nodes[p.linkedShotId]).length}/
+                      {panels.filter((p) => p.linkedPrevisId && project.nodes[p.linkedPrevisId]).length}/
                       {panels.length} shots
                     </span>
                   </div>
@@ -1186,9 +1184,9 @@ export function StoryboardFloatingHud({
               )}
 
               {panels.map((panel, idx) => {
-                const linkedShot =
-                  panel.linkedShotId && project.nodes[panel.linkedShotId]
-                    ? project.nodes[panel.linkedShotId]
+                const linkedPrevis =
+                  panel.linkedPrevisId && project.nodes[panel.linkedPrevisId]
+                    ? project.nodes[panel.linkedPrevisId]
                     : undefined;
                 const frameSrc = resolveMediaPreviewSrc(
                   project.id,
@@ -1690,23 +1688,23 @@ export function StoryboardFloatingHud({
                             <button
                               type="button"
                               disabled={spawningPanelId === panel.id}
-                              onClick={() => void handleCreateShotFromPanel(panel, idx)}
+                              onClick={() => void handleCreatePrevisFromPanel(panel, idx)}
                               className={cn(
                                 'h-7 px-2.5 rounded-lg border text-xs inline-flex items-center gap-1 shrink-0 transition disabled:opacity-50',
-                                linkedShot
+                                linkedPrevis
                                   ? 'border-subtle bg-canvas text-text-primary hover:bg-surface'
                                   : 'border-subtle bg-surface text-text-primary hover:bg-canvas',
                               )}
-                              title={linkedShot ? `Open ${linkedShot.title}` : 'Create Shot from this panel'}
+                              title={linkedPrevis ? `Open ${linkedPrevis.title}` : 'Create Previs from this panel'}
                             >
                               {spawningPanelId === panel.id ? (
                                 <Loader2 className="size-3 animate-spin" />
-                              ) : linkedShot ? (
+                              ) : linkedPrevis ? (
                                 <ExternalLink className="size-3" />
                               ) : (
                                 <Camera className="size-3" />
                               )}
-                              <span className="max-w-36 truncate">{linkedShot ? `Open ${linkedShot.title}` : '+ Shot'}</span>
+                              <span className="max-w-36 truncate">{linkedPrevis ? `Open ${linkedPrevis.title}` : '+ Previs'}</span>
                             </button>
                           </div>
                         </Tabs.Content>
@@ -1717,19 +1715,6 @@ export function StoryboardFloatingHud({
                 );
               })}
 
-              {onAutoAddNextStage && (
-                <div className="pt-1 flex items-center justify-end">
-                  <button
-                    type="button"
-                    onClick={() => onAutoAddNextStage(node.id, 'shot')}
-                    className="inline-flex items-center gap-1.5 h-7 rounded-lg border border-subtle bg-card hover:bg-surface px-2.5 text-[11px] font-mono text-text-primary transition"
-                    title="Add blank downstream Shot node"
-                  >
-                    <span>+ Blank Shot</span>
-                    <ArrowRight className="size-3" />
-                  </button>
-                </div>
-              )}
             </div>
           </>
         )}

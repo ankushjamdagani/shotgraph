@@ -149,6 +149,11 @@ export interface UniversalGraphNode<TData = any, TArtifacts = any> {
   stageOrder?: number;
   sceneId?: string;
   plannedDurationSec?: number;
+  previsBlocking?: import('../../server/src/services/previsLayout').PrevisLayout;
+  approvedRehearsal?: import('../../server/src/services/projectService').RehearsalSnapshot;
+  preferredVideoTakeId?: string;
+  videoTakeArchived?: boolean;
+  sourceRehearsal?: import('../../server/src/services/projectService').RehearsalSnapshot;
   storyboardPanels?: import('../../server/src/domain/storyboard').StoryboardPanel[];
   shotId?: string;
   modelEngine?: ModelEngine;
@@ -167,6 +172,8 @@ export interface UniversalGraphNode<TData = any, TArtifacts = any> {
     lensFocalLength?: string;
     aperture?: string;
     cameraMovement?: string;
+    cameraOffset?: [number, number, number];
+    targetOffset?: [number, number, number];
     motionSpeed?: 'slow_cinematic' | 'normal' | 'high_energy' | 'time_lapse';
     continuityNotes?: string;
     shutterAngle?: string;

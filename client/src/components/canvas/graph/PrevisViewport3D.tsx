@@ -1,30 +1,37 @@
+import type { PrevisLayout } from '../../../../../server/src/services/previsLayout';
 import { useRef, useEffect, useState } from 'react';
 import * as THREE from 'three';
 import {
   CameraSplineTrajectory,
-  createDefaultTrajectory,
+  createRehearsalTrajectory,
   setupPrevisScene,
 } from '../../../utils/three/cameraSpline.js';
 
 export interface PrevisViewport3DProps {
+  blocking?: PrevisLayout;
   moveType?: 'push_in' | 'orbit' | 'crane' | 'dolly_zoom' | 'static';
   durationSec?: number;
   viewMode?: 'viewfinder' | 'god_view';
   isPlaying?: boolean;
   aspectRatio?: string;
   lensLabel?: string;
+  cameraOffset?: [number, number, number];
+  targetOffset?: [number, number, number];
   apertureLabel?: string;
   showOverlay?: boolean;
   onProgress?: (progress0to1: number, currentSec: number) => void;
 }
 
 export function PrevisViewport3D({
-  moveType = 'push_in',
+  blocking,
+  moveType = 'static',
   durationSec = 3.5,
   viewMode = 'viewfinder',
   isPlaying = false,
   aspectRatio = '2.39:1',
   lensLabel = '35mm Prime',
+  cameraOffset,
+  targetOffset,
   apertureLabel = 'f/1.8',
   showOverlay = true,
   onProgress,
@@ -36,36 +43,43 @@ export function PrevisViewport3D({
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const trajectoryRef = useRef<CameraSplineTrajectory>(
-    createDefaultTrajectory(moveType, durationSec),
+    createRehearsalTrajectory(moveType, durationSec, lensLabel, cameraOffset, targetOffset),
   );
 
+  const aspectParts = aspectRatio.split(':').map(Number);
+  const ratio = aspectParts[0] / aspectParts[1];
+  const viewAspect = Number.isFinite(ratio) && ratio > 0 ? ratio : 16 / 9;
   const [currentSec, setCurrentSec] = useState(0);
+  const [unavailable, setUnavailable] = useState(false);
 
   // Initialize Three.js scene
   useEffect(() => {
     if (!canvasRef.current) return;
 
-    const width = 336;
-    const height = 180;
+    const width = Math.round(336 * Math.min(1, viewAspect));
+    const height = Math.round(width / viewAspect);
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x0a0c10);
-    setupPrevisScene(scene);
+    setupPrevisScene(scene, blocking);
     sceneRef.current = scene;
 
     const camera = new THREE.PerspectiveCamera(42.5, width / height, 0.1, 100);
     cameraRef.current = camera;
 
-    const renderer = new THREE.WebGLRenderer({
-      canvas: canvasRef.current,
-      antialias: true,
-      alpha: false,
-    });
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ canvas: canvasRef.current, antialias: true, alpha: false });
+      setUnavailable(false);
+    } catch {
+      setUnavailable(true);
+      return;
+    }
     renderer.setSize(width, height);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     rendererRef.current = renderer;
 
-    const trajectory = createDefaultTrajectory(moveType, durationSec);
+    const trajectory = createRehearsalTrajectory(moveType, durationSec, lensLabel, cameraOffset, targetOffset);
     trajectoryRef.current = trajectory;
 
     if (viewMode === 'viewfinder') {
@@ -93,11 +107,11 @@ export function PrevisViewport3D({
       cameraRef.current = null;
       rendererRef.current = null;
     };
-  }, []);
+  }, [blocking, viewAspect]);
 
   // Update trajectory when moveType or durationSec changes
   useEffect(() => {
-    trajectoryRef.current = createDefaultTrajectory(moveType, durationSec);
+    trajectoryRef.current = createRehearsalTrajectory(moveType, durationSec, lensLabel, cameraOffset, targetOffset);
     if (cameraRef.current && sceneRef.current && rendererRef.current) {
       if (viewMode === 'viewfinder') {
         trajectoryRef.current.evaluate(currentSec, cameraRef.current);
@@ -109,7 +123,7 @@ export function PrevisViewport3D({
       }
       rendererRef.current.render(sceneRef.current, cameraRef.current);
     }
-  }, [moveType, durationSec, viewMode]);
+  }, [moveType, durationSec, viewMode, lensLabel, cameraOffset, targetOffset, blocking, viewAspect]);
 
   // Animation playback loop
   useEffect(() => {
@@ -139,7 +153,7 @@ export function PrevisViewport3D({
     return () => {
       if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
     };
-  }, [isPlaying, durationSec, onProgress]);
+  }, [blocking, isPlaying, durationSec, onProgress]);
 
   // Re-render frame when currentSec or viewMode updates
   useEffect(() => {
@@ -164,11 +178,13 @@ export function PrevisViewport3D({
   }, [currentSec, viewMode, durationSec]);
 
   return (
-    <div className="relative w-full aspect-video rounded-xl overflow-hidden bg-zinc-950 border border-amber-500/20 group/viewport shadow-inner">
+    <div style={{ aspectRatio: viewAspect }} className="relative mx-auto w-full max-w-sm rounded-xl overflow-hidden bg-zinc-950 border border-amber-500/20 group/viewport shadow-inner">
       <canvas
         ref={canvasRef}
         className="nodrag w-full h-full block cursor-crosshair"
       />
+
+      {unavailable && <p role="status" className="absolute inset-0 grid place-items-center p-3 text-center text-xs text-zinc-300">3D viewport unavailable. Enable WebGL to view the rehearsal.</p>}
 
       {/* Optical Viewfinder or God View Telemetry Overlay */}
       {showOverlay && (

@@ -9,5 +9,7 @@ export const previsLayoutSchema = z.object({
     color: z.string().regex(/^#[a-f0-9]{6}$/i),
     position: z.tuple([coordinate, coordinate, coordinate]),
     size: z.tuple([dimension, dimension, dimension]),
-  }).strict()).min(1).max(40),
+  }).strict()).max(40),
 }).strict();
+
+export type PrevisLayout = z.infer<typeof previsLayoutSchema>;

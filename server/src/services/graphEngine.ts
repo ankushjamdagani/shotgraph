@@ -141,14 +141,14 @@ export function getDefaultPortsForType(nodeType: string): {
 
     case 'cinematography.shot':
     case 'shot':
-      inputPorts['in_story'] = makePort('in_story', 'Scene Beat', 'story', 'input', 'urn:vs:scene-spec:v1');
+      inputPorts['in_story'] = makePort('in_story', 'Approved rehearsal', 'story', 'input', 'urn:vs:rehearsal:v1');
       outputPorts['out_shot'] = makePort('out_shot', 'Shot Framing', 'story', 'output', 'urn:vs:shot-spec:v1', true);
       outputPorts['out_spatial'] = makePort('out_spatial', 'Camera Rig', 'spatial_3d', 'output', 'urn:vs:camera-spline:v1', true);
       break;
 
     case 'previs.threejs':
-      inputPorts['in_shot'] = makePort('in_shot', 'Shot Spec', 'story', 'input', 'urn:vs:shot-spec:v1');
-      inputPorts['in_spatial'] = makePort('in_spatial', 'Camera Rig', 'spatial_3d', 'input', 'urn:vs:camera-spline:v1');
+      inputPorts['in_story'] = makePort('in_story', 'Storyboard panel', 'story', 'input', 'urn:vs:scene-spec:v1');
+      outputPorts['out_story'] = makePort('out_story', 'Approved rehearsal', 'story', 'output', 'urn:vs:rehearsal:v1', true);
       inputPorts['in_audio'] = makePort('in_audio', 'Audio Sync', 'audio', 'input', 'urn:vs:audio-stem:v1');
       outputPorts['out_media'] = makePort('out_media', 'Animatic Video', 'media', 'output', 'urn:vs:video-stream:v1', true);
       outputPorts['out_spatial'] = makePort('out_spatial', 'Camera Matrix', 'spatial_3d', 'output', 'urn:vs:camera-matrix:v1', true);

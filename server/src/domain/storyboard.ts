@@ -68,6 +68,7 @@ export const storyboardPanelSchema = z
     /** Recent outputs for this panel, newest last. */
     frameTakes: z.array(storyboardFrameSchema).max(12).optional(),
     frameError: z.string().max(2000).optional(),
+    linkedPrevisId: z.string().trim().min(1).optional(),
     linkedShotId: z.string().trim().min(1).optional(),
   })
   .strict();

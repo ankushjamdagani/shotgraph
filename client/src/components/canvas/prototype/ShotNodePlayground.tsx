@@ -945,7 +945,6 @@ function ShotNodePlaygroundContent({ onBack }: ShotNodePlaygroundProps) {
               project={mockProject}
               onUpdateProject={() => {}}
               onClose={() => setIsHudOpen(false)}
-              onAutoAddNextStage={(_id, stage) => showToast(`+ Auto-added next stage: ${stage.toUpperCase()}`)}
             />
           </div>
         )}

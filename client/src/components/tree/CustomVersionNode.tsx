@@ -544,8 +544,12 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
           ? (simProgress - 0.5) * 12
           : 0;
 
+      const preferred = data.project?.nodes[node.preferredVideoTakeId ?? ""];
+      const preferredSrc = resolveMediaPreviewSrc(data.projectId, preferred?.artifacts.mediaUrl);
       return (
         <div className="space-y-2.5">
+          {preferredSrc && <video className="w-full rounded-lg bg-black" src={preferredSrc} preload="metadata" muted playsInline controls aria-label="Preferred take" />}
+
           {/* Edge-to-Edge Optical Viewfinder Viewport */}
           <div className="relative overflow-hidden rounded-lg border border-indigo-500/30 bg-black/75 backdrop-blur-xs transition-colors">
             {/* Viewfinder Canvas */}
@@ -699,18 +703,24 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
     // 7. Stage 7 Previs 3D Staging Viewport
     if (node.stage === "previs") {
       const overrides = node.shotContextOverrides || {};
-      const moveType = (overrides.cameraMovement || "push_in") as
+      const moveType = (overrides.cameraMovement || "static") as
         | "push_in"
         | "orbit"
         | "crane"
-        | "dolly_zoom";
+        | "dolly_zoom"
+        | "static";
+      const board = data.project?.nodes[node.parentId ?? ""];
+      const scene = data.project?.nodes[board?.parentId ?? ""];
       const duration = node.plannedDurationSec || 3.5;
       const lens = overrides.lensFocalLength || "35mm Prime";
       const aperture = overrides.aperture || "f/1.8";
 
       return (
         <div className="space-y-2.5">
-          <PrevisViewport3D
+          {isPrevisPlaying || (isSelected && !isHudOpen) ? <PrevisViewport3D
+            blocking={scene?.previsBlocking}
+            cameraOffset={overrides.cameraOffset}
+            targetOffset={overrides.targetOffset}
             moveType={moveType}
             durationSec={duration}
             viewMode={previsViewMode}
@@ -718,7 +728,11 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
             lensLabel={lens}
             apertureLabel={aperture}
             aspectRatio={data.effectiveAspectRatio ?? data.projectAspectRatio ?? "16:9"}
-          />
+          /> : (
+            <p className="rounded-lg border border-subtle bg-canvas px-2 py-3 text-xs text-text-muted">
+              {node.approvedRehearsal ? "Rehearsal approved" : "Rehearsal draft"}
+            </p>
+          )}
 
           {/* Telemetry Strip */}
           <div className="flex items-center justify-between rounded-lg border border-white/[0.08] bg-black/50 px-2.5 py-1.5 font-mono text-[9px] text-zinc-400">
@@ -1150,9 +1164,14 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
     node.assetBindings,
     node.excludedAssetIds,
     node.shotContextOverrides,
+    node.preferredVideoTakeId,
+    node.approvedRehearsal,
+    isSelected,
+    isHudOpen,
     node.plannedDurationSec,
     data.projectId,
     data.projectAspectRatio,
+    data.project?.nodes,
     data.effectiveAspectRatio,
     data.timelineSummary,
     data.fps,
@@ -1257,11 +1276,6 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
             icon: Plus,
             run: () => onAutoAddNextStage(node.id, "storyboard"),
           },
-          {
-            label: "Shot",
-            icon: Plus,
-            run: () => onAutoAddNextStage(node.id, "shot"),
-          },
         ]
       : []),
     ...(node.stage === "storyboard"
@@ -1271,15 +1285,6 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
             icon: isPlayingAnimatic ? Pause : Play,
             run: () => setIsPlayingAnimatic((prev) => !prev),
           }] : []),
-          ...(onAutoAddNextStage
-            ? [
-                {
-                  label: "Add Shot",
-                  icon: Plus,
-                  run: () => onAutoAddNextStage(node.id, "shot"),
-                },
-              ]
-            : []),
         ]
       : []),
     ...(node.stage === "shot"
@@ -1289,20 +1294,6 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
             icon: isSimulatingCamera ? Pause : Play,
             run: () => setIsSimulatingCamera((prev) => !prev),
           },
-          ...(onAutoAddNextStage
-            ? [
-                {
-                  label: "Add Previs",
-                  icon: Box,
-                  run: () => onAutoAddNextStage(node.id, "previs"),
-                },
-                {
-                  label: "Add Take",
-                  icon: Film,
-                  run: () => onAutoAddNextStage(node.id, "footage"),
-                },
-              ]
-            : []),
         ]
       : []),
     ...(node.stage === "previs"
@@ -1320,15 +1311,6 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
                 prev === "viewfinder" ? "god_view" : "viewfinder",
               ),
           },
-          ...(onAutoAddNextStage && node.shotId
-            ? [
-                {
-                  label: "Add Take",
-                  icon: Film,
-                  run: () => onAutoAddNextStage(node.shotId!, "footage"),
-                },
-              ]
-            : []),
         ]
       : []),
     ...(node.stage === "footage"
@@ -1548,7 +1530,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
       onSelect={() => onSelect(node.id)}
       onEdit={onToggleHud ? () => onToggleHud(node.id) : undefined}
       onDelete={onDelete ? () => onDelete(node.id) : undefined}
-      onBranch={node.stage === "ideation" || node.stage === "voice" ? undefined : () => onBranch(node.id)}
+      onBranch={["ideation", "voice", "previs", "shot"].includes(node.stage) ? undefined : () => onBranch(node.id)}
       isEditingTitle={isEditingTitle}
       titleDraft={titleDraft}
       onChangeTitleDraft={setTitleDraft}
@@ -1744,7 +1726,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
             versions={versions ?? []}
             onSelectVersion={onSelectVersion ?? onSelect}
             onCreateVariant={
-              node.stage === "ideation" ? undefined : () => onBranch(node.id)
+              ["ideation", "previs", "shot"].includes(node.stage) ? undefined : () => onBranch(node.id)
             }
             secondary={[
               ...(onRename

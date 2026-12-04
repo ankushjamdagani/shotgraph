@@ -15,7 +15,7 @@ export async function renderPrevisAnimaticToMP4(
   width = 640,
   height = 360
 ): Promise<Blob> {
-  const totalFrames = Math.floor(durationSec * fps);
+  const totalFrames = Math.max(1, Math.ceil(durationSec * fps));
 
   // Create headless offscreen renderer
   const renderer = new THREE.WebGLRenderer({
@@ -65,14 +65,16 @@ export async function renderPrevisAnimaticToMP4(
         const bitmap = await createImageBitmap(renderer.domElement);
         const videoFrame = new VideoFrame(bitmap, {
           timestamp: Math.round((f * 1_000_000) / fps),
+          duration: Math.round(1_000_000 / fps),
         });
 
-        encoder.encode(videoFrame, { keyFrame: f % (fps * 2) === 0 });
+        encoder.encode(videoFrame, { keyFrame: f % Math.round(fps * 2) === 0 });
         videoFrame.close();
         bitmap.close();
       }
 
       await encoder.flush();
+      encoder.close();
       muxer.finalize();
       renderer.dispose();
 

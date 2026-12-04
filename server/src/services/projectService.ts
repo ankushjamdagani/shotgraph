@@ -58,6 +58,16 @@ export type ProductionStage =
   | 'assembly'   // Video
   | 'export';     // 8. Multi-format distribution master & delivery bundle
 
+export interface RehearsalSnapshot {
+  id: string;
+  durationSec: number;
+  camera: NonNullable<VersionNode['shotContextOverrides']>;
+  referenceUrl?: string;
+  aspectRatio: string;
+  fps: number;
+  blocking?: import('./previsLayout.js').PrevisLayout;
+}
+
 export interface VersionNode {
   id: string;
   type?: string;
@@ -71,6 +81,11 @@ export interface VersionNode {
   direction?: NodeDirection;
   parentId: string | null;
   sceneId?: string; // Optional: populated for scene, shot, footage, vfx nodes
+  previsBlocking?: import('./previsLayout.js').PrevisLayout;
+  approvedRehearsal?: RehearsalSnapshot;
+  sourceRehearsal?: RehearsalSnapshot;
+  preferredVideoTakeId?: string;
+  videoTakeArchived?: boolean;
   plannedDurationSec?: number;
   storyboardPanels?: import('../domain/storyboard.js').StoryboardPanel[];
   shotId?: string; // Optional: links footage or vfx to a specific shot
@@ -97,6 +112,8 @@ export interface VersionNode {
     sensorFormat?: string;
     aperture?: string;
     cameraMovement?: string;
+    cameraOffset?: [number, number, number];
+    targetOffset?: [number, number, number];
     motionSpeed?: 'slow_cinematic' | 'normal' | 'high_energy' | 'time_lapse';
     continuityNotes?: string;
     shutterAngle?: string;
@@ -496,7 +513,17 @@ export class ProjectService {
         const sceneNodeId = 'node_scene_' + (index + 1);
         const shotId = index === 0 ? 'node_shot_01' : 'node_shot_' + (index + 1);
         add(sceneNodeId, 'scene', 'node_scene_01_v1', scene.name, { sceneId: scene.id, position: { x: 1320, y: 120 + index * 310 } });
-        add(shotId, 'shot', sceneNodeId, 'Shot ' + (index + 1), { sceneId: scene.id, position: { x: 1720, y: 120 + index * 310 } });
+        const boardId = `node_board_${index + 1}`;
+        const previsId = `node_previs_${index + 1}`;
+        const durationSec = scene.targetDurationSec || 4;
+        const rehearsal: RehearsalSnapshot = { id: nanoid(12), durationSec, aspectRatio, fps, camera: { cameraMovement: 'static' } };
+        add(boardId, 'storyboard', sceneNodeId, `Storyboard ${index + 1}`, { sceneId: scene.id,
+          storyboardPanels: [{ id: nanoid(12), label: 'Panel 1', beat: '', notes: '', duration: durationSec, linkedPrevisId: previsId, linkedShotId: shotId }],
+          position: { x: 1720, y: 120 + index * 310 } });
+        add(previsId, 'previs', boardId, `Previs ${index + 1}`, { type: 'previs.threejs', sceneId: scene.id,
+          plannedDurationSec: durationSec, approvedRehearsal: rehearsal, position: { x: 2120, y: 120 + index * 310 } });
+        add(shotId, 'shot', previsId, 'Shot ' + (index + 1), { sceneId: scene.id, plannedDurationSec: durationSec,
+          sourceRehearsal: structuredClone(rehearsal), position: { x: 2520, y: 120 + index * 310 } });
         return { ...scene, scriptId: 'node_scene_01_v1' };
       });
       add('node_footage_01', 'footage', 'node_shot_01', 'Take 1', { sceneId: scenes[0].id, shotId: 'node_shot_01', position: { x: 2120, y: 120 } });
@@ -548,7 +575,7 @@ export class ProjectService {
     }
     const stageRanks: Record<string, number> = {
       ideation: 0, story: 1, taste: 1, script: 2, scene: 3, assets: 3,
-      storyboard: 4, shot: 5, previs: 6, motion_take: 7, motion: 8,
+      storyboard: 4, previs: 5, shot: 6, motion_take: 7, motion: 8,
       footage: 7, voice: 3, voice_take: 4, sound: 7, vfx: 8, assembly: 9, render: 10,
     };
     const stageWidths: Record<string, number> = {
@@ -793,6 +820,7 @@ export class ProjectService {
     if (parent.stage === 'ideation') throw Object.assign(new Error('A project has one Idea. Edit the existing Idea.'), { statusCode: 400 });
     if (parent.type === 'editor.video') throw Object.assign(new Error('This project has one film timeline.'), { statusCode: 400 });
     if (parent.type === VOICE_TAKE_NODE_TYPE) throw Object.assign(new Error('Voice takes are immutable. Generate another take from the Voice controller.'), { statusCode: 400 });
+    if (parent.stage === 'previs' || parent.stage === 'shot') throw Object.assign(new Error('Edit the existing Previs or Shot for this panel.'), { statusCode: 409 });
     const family = variantFamily(project.nodes, parent.id);
     let index = family.length;
     while (family.some(n => n.variantLabel === variantLabel(index))) index++;
@@ -826,6 +854,11 @@ export class ProjectService {
       },
     };
 
+    if (parent.stage === 'storyboard') {
+      newNode.storyboardPanels = parent.storyboardPanels?.map(panel => ({
+        ...structuredClone(panel), linkedPrevisId: undefined, linkedShotId: undefined,
+      }));
+    }
     if (parent.type === 'source.motion' && parent.artifacts.metadata?.motionSourceRoot) {
       newNode.artifacts.metadata!.motionSourceRoot = await importMotionSource(project, motionRoot(project, parent), parent.artifacts.metadata!.motion);
     }
@@ -868,6 +901,13 @@ export class ProjectService {
   ): Promise<FilmProject> {
     const target = project.nodes[nodeId];
     if (!target) return project;
+    if ((target.stage === 'previs' || target.stage === 'storyboard') &&
+        Object.values(project.nodes).some(node => node.parentId === nodeId && (node.stage === 'previs' || node.stage === 'shot'))) {
+      throw Object.assign(new Error('Remove downstream Shots and Previs before deleting this node.'), { statusCode: 409 });
+    }
+    if (target.stage === 'footage' && target.shotId && target.artifacts.mediaUrl) {
+      throw Object.assign(new Error('Archive this take to keep timeline and history references available.'), { statusCode: 409 });
+    }
     const parentId = target.parentId;
 
     // If requested, clean up generated media files from system

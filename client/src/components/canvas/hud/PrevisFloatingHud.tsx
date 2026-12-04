@@ -1,3 +1,7 @@
+import { Color, Mesh, PerspectiveCamera, Scene } from 'three';
+import { renderPrevisAnimaticToMP4 } from '../../../utils/three/webCodecsExporter';
+import type { PrevisLayout } from '../../../../../server/src/services/previsLayout';
+import { PrevisViewport3D, type PrevisViewport3DProps } from '../graph/PrevisViewport3D';
 import { useState } from 'react';
 import { useHudDraft } from '../graph/HudDraftContext';
 import { apiFetch } from '../../../services/api';
@@ -9,7 +13,6 @@ import {
   X,
   Copy,
   Check,
-  Sparkles,
   Sliders,
   ArrowRight,
   Camera,
@@ -24,7 +27,7 @@ import {
   Share2,
 } from 'lucide-react';
 import { generateBlenderCameraScript, threeToKlingDelta } from '../../../utils/three/coordinateAdapters.js';
-import { createDefaultTrajectory } from '../../../utils/three/cameraSpline.js';
+import { createRehearsalTrajectory, setupPrevisScene } from '../../../utils/three/cameraSpline.js';
 import { NodeAssetsTab } from '../../assets/NodeAssetsTab';
 
 export interface PrevisFloatingHudProps {
@@ -33,6 +36,7 @@ export interface PrevisFloatingHudProps {
   onUpdateProject: (updated: FilmProject) => void;
   onClose: () => void;
   onAutoAddNextStage?: (nodeId: string, nextStage: string) => void;
+  onFocusNode?: (nodeId: string) => void;
   onOpenAsset?: (assetId: string) => void;
 }
 
@@ -43,6 +47,7 @@ export function PrevisFloatingHud({
   onClose,
   onAutoAddNextStage,
   onOpenAsset,
+  onFocusNode,
 }: PrevisFloatingHudProps) {
   const [tab, setTab] = useState<'spline' | 'stage' | 'export' | 'assets'>('spline');
   const [copiedBlender, setCopiedBlender] = useState(false);
@@ -57,25 +62,53 @@ export function PrevisFloatingHud({
 
   const initialOverrides = (node.shotContextOverrides as Record<string, string>) ?? {};
   const [moveType, setMoveType] = useState<string>(
-    initialOverrides.cameraMovement || 'push_in',
+    initialOverrides.cameraMovement || 'static',
   );
   const [lens, setLens] = useState<string>(
     initialOverrides.lensFocalLength || '35mm Prime',
   );
+  const [cameraOffset, setCameraOffset] = useState<[number, number, number]>(node.shotContextOverrides?.cameraOffset ?? [0, 0, 0]);
+  const [targetOffset, setTargetOffset] = useState<[number, number, number]>(node.shotContextOverrides?.targetOffset ?? [0, 0, 0]);
   const [aperture, setAperture] = useState<string>(
     initialOverrides.aperture || 'f/1.8',
   );
-  const [actorProxyCount, setActorProxyCount] = useState<number>(2);
-  const [lightingPreset, setLightingPreset] = useState<string>('3-Point Studio');
+  const board = project.nodes[node.parentId ?? ''];
+  const scene = project.nodes[board?.parentId ?? ''];
+  const [blocking, setBlocking] = useState<PrevisLayout>();
+  const [blockingRevision, setBlockingRevision] = useState(0);
+  const [savingBlocking, setSavingBlocking] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const affectedPanels = Object.values(project.nodes).filter(candidate => candidate.stage === 'previs' && candidate.sceneId === node.sceneId).length;
+  const saveBlocking = async () => {
+    if (!blocking || !scene) return;
+    setSavingBlocking(true);
+    try {
+      const response = await apiFetch(`/api/projects/${project.id}/nodes/${scene.id}/previs-blocking`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json', 'x-project-revision': String(blockingRevision) },
+        body: JSON.stringify({ blocking, revision: blockingRevision }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Check the stand-in names and positions.');
+      onUpdateProject(result.project);
+      setBlocking(undefined);
+      toast.success('Scene blocking saved');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not save scene blocking.');
+    } finally {
+      setSavingBlocking(false);
+    }
+  };
 
   const [savingPlan, setSavingPlan] = useState(false);
   const [isSaved, setIsSaved] = useState(false);
 
   const dirty =
     plannedDuration !== baselineDuration ||
-    moveType !== (initialOverrides.cameraMovement || 'push_in') ||
+    moveType !== (initialOverrides.cameraMovement || 'static') ||
     lens !== (initialOverrides.lensFocalLength || '35mm Prime') ||
-    aperture !== (initialOverrides.aperture || 'f/1.8');
+    aperture !== (initialOverrides.aperture || 'f/1.8') ||
+    cameraOffset.some((value, index) => value !== (node.shotContextOverrides?.cameraOffset?.[index] ?? 0)) ||
+    targetOffset.some((value, index) => value !== (node.shotContextOverrides?.targetOffset?.[index] ?? 0));
 
   const savePlan = async () => {
     if (!Number.isFinite(plannedDuration) || plannedDuration <= 0) return false;
@@ -91,6 +124,8 @@ export function PrevisFloatingHud({
             cameraMovement: moveType,
             lensFocalLength: lens,
             aperture,
+            cameraOffset,
+            targetOffset,
           },
         }),
       });
@@ -106,16 +141,84 @@ export function PrevisFloatingHud({
   };
 
   useHudDraft(dirty, savePlan, {
-    signature: JSON.stringify({ plannedDuration, moveType, lens, aperture }),
+    signature: JSON.stringify({ plannedDuration, moveType, lens, aperture, cameraOffset, targetOffset }),
     valid: Number.isFinite(plannedDuration) && plannedDuration > 0,
   });
+
+  const shot = Object.values(project.nodes).find(candidate => candidate.stage === 'shot' && candidate.parentId === node.id);
+  const [approving, setApproving] = useState(false);
+  const approve = async () => {
+    setApproving(true);
+    try {
+      if (dirty && !await savePlan()) throw new Error('Could not save rehearsal changes.');
+      const response = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}/approve-rehearsal`, { method: 'POST' });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not approve the rehearsal.');
+      onUpdateProject(result.project);
+      toast.success('Rehearsal approved');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not approve the rehearsal.');
+    } finally {
+      setApproving(false);
+    }
+  };
+
+  const cut = project.timelines?.[project.activeWorkingCutId ?? ''];
+  const panel = board?.storyboardPanels?.find(entry => entry.linkedPrevisId === node.id);
+  const placements = cut?.sequence.filter(clip => {
+    const origin = project.nodes[clip.sourceId ?? '']?.filmTimelineSource;
+    return (panel && origin?.ownerId === board.id && origin.itemId === panel.id) || (shot && clip.shotId === shot.id);
+  }) ?? [];
+  const [placementId, setPlacementId] = useState('');
+  const [rendering, setRendering] = useState(false);
+  const selectedPlacement = placements.length === 1 ? placements[0].id : placementId;
+  const placeRehearsal = async () => {
+    const approved = node.approvedRehearsal;
+    if (!approved || !selectedPlacement || !cut) return;
+    setRendering(true);
+    const stage = new Scene();
+    stage.background = new Color(0x0a0c10);
+    try {
+      setupPrevisScene(stage, approved.blocking);
+      const [x, y] = approved.aspectRatio.split(':').map(Number);
+      const ratio = Number.isFinite(x / y) && x / y > 0 ? x / y : cut.width / cut.height;
+      const width = Math.max(2, 2 * Math.round(320 * Math.min(1, ratio)));
+      const height = Math.max(2, 2 * Math.round(width / ratio / 2));
+      const fps = approved.fps;
+      const camera = new PerspectiveCamera(42.5, width / height, 0.1, 100);
+      const trajectory = createRehearsalTrajectory(approved.camera.cameraMovement as PrevisViewport3DProps['moveType'], approved.durationSec, approved.camera.lensFocalLength, approved.camera.cameraOffset, approved.camera.targetOffset);
+      const media = await renderPrevisAnimaticToMP4(stage, camera, trajectory, approved.durationSec, fps, width, height);
+      if (media.type !== 'video/mp4') throw new Error('This browser could not encode the rehearsal as MP4.');
+      const query = new URLSearchParams({ placementId: selectedPlacement, rehearsalId: approved.id, revision: String(project.revision ?? 0) });
+      const response = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}/place-rehearsal?${query}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: media,
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not place the rehearsal.');
+      onUpdateProject(result.project);
+      toast.success('Approved rehearsal placed in the timeline');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not place the rehearsal.');
+    } finally {
+      stage.traverse(object => {
+        if (!(object instanceof Mesh)) return;
+        object.geometry.dispose();
+        const materials = Array.isArray(object.material) ? object.material : [object.material];
+        for (const material of materials) material.dispose();
+      });
+      setRendering(false);
+    }
+  };
 
   const [isExportingBlender, setIsExportingBlender] = useState(false);
 
   const handleCopyBlenderScript = () => {
-    const trajectory = createDefaultTrajectory(
-      (moveType as 'push_in' | 'orbit' | 'crane' | 'dolly_zoom') || 'push_in',
+    const trajectory = createRehearsalTrajectory(
+      moveType as PrevisViewport3DProps['moveType'],
       plannedDuration,
+      lens,
+      cameraOffset,
+      targetOffset,
     );
     const script = generateBlenderCameraScript(trajectory.keyframes, project.fps || 24, {
       durationSec: plannedDuration,
@@ -151,9 +254,12 @@ export function PrevisFloatingHud({
   };
 
   const handleCopyDeltaMatrix = () => {
-    const trajectory = createDefaultTrajectory(
-      (moveType as 'push_in' | 'orbit' | 'crane' | 'dolly_zoom') || 'push_in',
+    const trajectory = createRehearsalTrajectory(
+      moveType as PrevisViewport3DProps['moveType'],
       plannedDuration,
+      lens,
+      cameraOffset,
+      targetOffset,
     );
     const kfs = trajectory.keyframes;
     if (kfs.length >= 2) {
@@ -168,16 +274,19 @@ export function PrevisFloatingHud({
   const handleGenerate3DLayout = async () => {
     setIsGeneratingLayout(true);
     try {
-      // Simulate procedural 3D blockout layout synthesis
-      await new Promise((r) => setTimeout(r, 900));
-      setActorProxyCount(3);
-      toast.success('3D Staging layout synthesized with actor mannequins & pedestal!');
+      const response = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}/previs-layout`, { method: 'POST' });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not suggest scene blocking.');
+      setBlocking(result.layout);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not suggest scene blocking.');
     } finally {
       setIsGeneratingLayout(false);
     }
   };
 
   const moveOptions = [
+    { id: 'static', label: 'Locked camera', icon: Camera, desc: 'Hold the framing for the panel duration' },
     { id: 'push_in', label: 'Push-In Z', icon: MoveRight, desc: 'Dynamic forward dolly towards subject' },
     { id: 'orbit', label: 'Orbit 360', icon: RotateCw, desc: '180° / 360° cylindrical subject sweep' },
     { id: 'crane', label: 'Crane Boom', icon: ChevronUp, desc: 'High overhead pedestal down-tilt' },
@@ -379,87 +488,80 @@ export function PrevisFloatingHud({
           </>
         )}
 
-        {tab === 'stage' && (
-          <>
-            {/* 3D Blocking Layout Generator */}
-            <div className="p-3 bg-zinc-900/60 rounded-xl border border-zinc-800 flex items-center justify-between gap-3">
-              <div>
-                <span className="text-xs font-bold text-zinc-200 block">AI 3D Scene Staging</span>
-                <span className="text-[10px] text-zinc-400 block">
-                  Generate actor & prop bounding proxies from script action
-                </span>
-              </div>
-              <button
-                onClick={handleGenerate3DLayout}
-                disabled={isGeneratingLayout}
-                className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-black font-bold text-xs flex items-center gap-1.5 transition shrink-0"
-              >
-                {isGeneratingLayout ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
-                <span>{isGeneratingLayout ? 'Placing…' : 'Re-Block'}</span>
-              </button>
-            </div>
-
-            {/* Stage Proxies List */}
-            <div>
-              <label className="text-[10px] text-zinc-400 uppercase tracking-wider block mb-1.5 flex items-center justify-between">
-                <span className="flex items-center gap-1">
-                  <Box className="w-3 h-3 text-amber-400" /> Active Stage Proxies
-                </span>
-                <span className="text-[9px] text-amber-300 font-mono">{actorProxyCount} Elements</span>
-              </label>
-
-              <div className="space-y-1.5">
-                <div className="p-2.5 rounded-lg bg-zinc-900 border border-zinc-800 flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <span className="w-2.5 h-2.5 rounded-full bg-zinc-500" />
-                    <div>
-                      <span className="text-xs font-semibold block text-zinc-200">Kael (Actor Mannequin)</span>
-                      <span className="text-[9px] text-zinc-500 font-mono">Position: [0.0, 0.0, 0.0] · Height: 1.8m</span>
-                    </div>
-                  </div>
-                  <span className="text-[9px] px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-300 font-mono">Hero Actor</span>
-                </div>
-
-                <div className="p-2.5 rounded-lg bg-zinc-900 border border-zinc-800 flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
-                    <div>
-                      <span className="text-xs font-semibold block text-zinc-200">Terminal Pedestal</span>
-                      <span className="text-[9px] text-zinc-500 font-mono">Position: [0.65, 0.4, 0.3] · Cylindrical</span>
-                    </div>
-                  </div>
-                  <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-300 font-mono border border-amber-500/30">Target Prop</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Lighting Rig Selection */}
-            <div>
-              <label className="text-[10px] text-zinc-400 uppercase tracking-wider block mb-1.5">
-                Previs Lighting Rig
-              </label>
-              <div className="grid grid-cols-2 gap-1.5">
-                {[
-                  '3-Point Studio',
-                  'High Contrast Rim',
-                  'Dark Moody Low-Key',
-                  'Flat Technical Grid',
-                ].map((l) => (
-                  <button
-                    key={l}
-                    onClick={() => setLightingPreset(l)}
-                    className={`p-2 rounded-lg border text-xs text-left transition ${
-                      lightingPreset === l
-                        ? 'bg-amber-950/80 border-amber-500 text-amber-200 font-semibold'
-                        : 'bg-zinc-900/60 border-zinc-800 text-zinc-400 hover:text-zinc-200'
-                    }`}
-                  >
-                    {l}
-                  </button>
+        {(tab === 'spline' || tab === 'stage') && (
+          <div className="space-y-2">
+            <PrevisViewport3D blocking={blocking ?? scene?.previsBlocking}
+              moveType={moveType as PrevisViewport3DProps['moveType']} durationSec={Math.max(0.1, plannedDuration || 0.1)}
+              cameraOffset={cameraOffset} targetOffset={targetOffset}
+              aspectRatio={project.aspectRatio} isPlaying={playing} lensLabel={lens} apertureLabel={aperture}
+              viewMode={tab === 'stage' ? 'god_view' : 'viewfinder'} />
+            {tab === 'spline' && (
+              <div className="grid gap-2">
+                {([
+                  ['Camera offset', cameraOffset, setCameraOffset],
+                  ['Aim offset', targetOffset, setTargetOffset],
+                ] as const).map(([title, coordinates, update]) => (
+                  <fieldset key={title} className="grid grid-cols-3 gap-2 rounded border border-subtle p-2 text-xs">
+                    <legend className="px-1">{title} (m)</legend>
+                    {(['X', 'Y', 'Z'] as const).map((axis, index) => <label key={axis}>{axis}
+                      <input type="number" min="-10" max="10" step="0.1" value={coordinates[index]} className="w-full bg-surface p-1"
+                        onChange={event => {
+                          const value = Number(event.target.value);
+                          if (!Number.isFinite(value) || value < -10 || value > 10) return;
+                          const next = [...coordinates] as typeof coordinates;
+                          next[index] = value;
+                          update(next);
+                        }} />
+                    </label>)}
+                  </fieldset>
                 ))}
               </div>
-            </div>
-          </>
+            )}
+            {tab === 'spline' && <button type="button" onClick={() => setPlaying(value => !value)} className="rounded border border-subtle px-2 py-1 text-xs">{playing ? 'Pause rehearsal' : 'Play rehearsal'}</button>}
+          </div>
+        )}
+
+        {tab === 'stage' && (
+          <div className="space-y-3">
+            <p className="text-xs text-text-secondary">Scene blocking is shared by {affectedPanels} {affectedPanels === 1 ? 'panel' : 'panels'}.</p>
+            {blocking ? (
+              <>
+                {blocking.objects.map((proxy, index) => (
+                  <div key={index} className="space-y-2 rounded-lg border border-subtle bg-canvas p-2">
+                    <div className="flex items-center gap-2">
+                      <input aria-label={`Stand-in ${index + 1} name`} value={proxy.name} className="min-w-0 flex-1 bg-surface p-1 text-xs"
+                        onChange={event => setBlocking({ objects: blocking.objects.map((item, i) => i === index ? { ...item, name: event.target.value } : item) })} />
+                      <button type="button" className="text-xs" onClick={() => setBlocking({ objects: blocking.objects.filter((_, i) => i !== index) })}>Remove</button>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      {(['X', 'Y', 'Z'] as const).map((axis, axisIndex) => (
+                        <label key={axis} className="text-xs text-text-muted">{axis}
+                          <input type="number" step="0.1" min="-100" max="100" value={proxy.position[axisIndex]}
+                            className="w-full bg-surface p-1 text-text-primary"
+                            onChange={event => {
+                              const position = [...proxy.position] as typeof proxy.position;
+                              position[axisIndex] = Number(event.target.value);
+                              setBlocking({ objects: blocking.objects.map((item, i) => i === index ? { ...item, position } : item) });
+                            }} />
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+                <div className="flex flex-wrap gap-2 text-xs">
+                  <button type="button" disabled={blocking.objects.length >= 40} onClick={() => setBlocking({ objects: [...blocking.objects, { name: 'Stand-in', shape: 'box', color: '#94a3b8', position: [0, 0.9, 0], size: [0.5, 1.8, 0.4] }] })}>Add stand-in</button>
+                  <button type="button" onClick={() => void handleGenerate3DLayout()} disabled={isGeneratingLayout}> {isGeneratingLayout ? 'Suggesting…' : 'Suggest setup'}</button>
+                  <button type="button" disabled={savingBlocking || isGeneratingLayout} onClick={() => setBlocking(undefined)}>Cancel</button>
+                  <button type="button" disabled={savingBlocking || isGeneratingLayout} onClick={() => void saveBlocking()} className="rounded border border-subtle px-2 py-1">Save scene blocking</button>
+                </div>
+              </>
+            ) : (
+              <button type="button" disabled={!scene} onClick={() => {
+                setBlocking(scene?.previsBlocking ?? { objects: [] });
+                setBlockingRevision(project.revision ?? 0);
+              }} className="rounded border border-subtle px-2 py-1 text-xs">Edit scene blocking</button>
+            )}
+          </div>
         )}
 
         {tab === 'export' && (
@@ -529,6 +631,18 @@ export function PrevisFloatingHud({
         )}
       </div>
 
+      {node.approvedRehearsal && placements.length > 0 && (
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-subtle px-3 py-2 text-xs">
+          {placements.length > 1 && <select aria-label="Timeline placement" value={placementId} onChange={event => setPlacementId(event.target.value)} className="bg-surface">
+            <option value="">Choose placement</option>
+            {placements.map(placement => <option key={placement.id} value={placement.id}>Clip {cut!.sequence.indexOf(placement) + 1}</option>)}
+          </select>}
+          <button type="button" onClick={() => void placeRehearsal()} disabled={rendering || !selectedPlacement} className="rounded border border-subtle px-2 py-1 disabled:opacity-50">
+            {rendering ? 'Rendering rehearsal…' : 'Use in timeline'}
+          </button>
+        </div>
+      )}
+
       {/* Footer Downstream Pipeline Actions */}
       <div className="p-3 border-t border-zinc-800/80 bg-zinc-900/60 flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-[10px] text-zinc-400 font-mono">
@@ -537,15 +651,16 @@ export function PrevisFloatingHud({
         </div>
 
         <div className="flex items-center gap-2">
+          <button type="button" onClick={() => void approve()} disabled={approving || savingPlan || Boolean(blocking)}
+            className="rounded-lg border border-subtle px-2.5 py-1.5 text-xs disabled:opacity-50">
+            {approving ? 'Approving…' : node.approvedRehearsal ? 'Approve new revision' : 'Approve rehearsal'}
+          </button>
           {onAutoAddNextStage && (
-            <button
-              onClick={() => node.shotId && onAutoAddNextStage(node.shotId, 'footage')}
-              className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-black font-bold text-xs flex items-center gap-1.5 shadow transition"
-              disabled={!node.shotId}
-              title="Add a Video Take to this Shot"
-            >
-              <span>+ Video Take</span>
-              <ArrowRight className="w-3.5 h-3.5" />
+            <button type="button" disabled={approving || (!shot && (!node.approvedRehearsal || dirty))}
+              onClick={() => shot ? onFocusNode?.(shot.id) : onAutoAddNextStage(node.id, 'shot')}
+              className="inline-flex items-center gap-1 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-black disabled:opacity-50">
+              {shot ? 'Open Shot' : 'Create Shot'}
+              <ArrowRight className="size-3" />
             </button>
           )}
         </div>
