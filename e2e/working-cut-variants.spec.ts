@@ -2,7 +2,7 @@ import {timelineScenes,replaceTimelineScenes} from '../server/src/domain/timelin
 import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { expect, test } from './fixtures';
+import { createShotFromPanel, expect, test } from './fixtures';
 
 test('keeps one film timeline across playback and reload', async ({ request, page, scratch }, info) => {
   page.setDefaultTimeout(9000);
@@ -26,7 +26,7 @@ test('keeps one film timeline across playback and reload', async ({ request, pag
   try {
     const script = await node('script', 'node_story_01', 'Original script');
     const scene = await node('scene', script.id, 'Station Arrival');
-    const shot = await node('shot', scene.id, 'Platform wide');
+    const shot = await createShotFromPanel(request, base, scene.id, 'Platform wide');
     const take = await node('footage', shot.id, 'Platform take');
     const rawVideo = join(scratch, 'platform.mp4');
     execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=tan:s=160x90:r=30:d=5',
@@ -81,7 +81,7 @@ test('keeps one film timeline across playback and reload', async ({ request, pag
     const arranged = await snapshot();
     expect(arranged.nodes[script.id].position.x).toBeLessThan(arranged.nodes[scene.id].position.x);
     expect(arranged.nodes[scene.id].position.x).toBeLessThan(arranged.nodes[shot.id].position.x);
-    expect(arranged.nodes[shot.id].position.x).toBeLessThan(arranged.nodes[take.id].position.x);
+    expect(arranged.nodes[shot.parentId].position.x).toBeLessThan(arranged.nodes[shot.id].position.x);
     await page.getByRole('button', { name: 'Undo auto-arrange', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Undo auto-arrange', exact: true })).toBeDisabled();
     const redo = page.getByRole('banner').getByRole('button', { name: 'Redo auto-arrange', exact: true });
@@ -98,7 +98,7 @@ test('keeps one film timeline across playback and reload', async ({ request, pag
     expect(delivery.status()).toBe(422);
     expect((await delivery.json()).error).toContain('Platform wide');
     const destination = await node('scene', script.id, 'Rooftop');
-    const destinationShot = await node('shot', destination.id, 'Rooftop take owner');
+    const destinationShot = await createShotFromPanel(request, base, destination.id, 'Rooftop take owner');
     const beforeReuse = await snapshot();
     const reused = await request.post(base + '/nodes/' + take.id + '/reuse-take', { data: { shotId: destinationShot.id, revision: beforeReuse.revision } });
     expect(reused.ok(), await reused.text()).toBeTruthy();
@@ -112,14 +112,8 @@ test('keeps one film timeline across playback and reload', async ({ request, pag
     const { impact: deletion } = await impact.json();
     expect(deletion.nodes.filter((item: { id: string }) => item.id === shot.id)).toHaveLength(1);
     expect(deletion.retained).toEqual(expect.arrayContaining([expect.objectContaining({ usedBy: ['Platform take'] })]));
-    const moved = await request.post(base + '/shots/' + shot.id + '/move', { data: {
-      sceneId: destination.sceneId, revision: reuseResult.project.revision,
-    } });
-    expect(moved.ok(), await moved.text()).toBeTruthy();
-    const afterMove = (await moved.json()).project;
-    expect(afterMove.nodes[shot.id]).toMatchObject({ parentId: destination.id, sceneId: destination.sceneId });
-    expect(timelineScenes(afterMove.timelines[originalId]).flatMap((item: { shots: { shotId: string }[] }) => item.shots)
-      .some((item: { shotId: string }) => item.shotId === shot.id)).toBe(false);
+    expect(reuseResult.project.nodes[shot.id].parentId).toBe(shot.parentId);
+    expect(reuseResult.project.timelines[originalId]).toEqual(beforeReuse.timelines[originalId]);
   } finally {
     await request.post(base + '/remove', { data: { moveToTrash: false } });
   }

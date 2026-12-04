@@ -1,11 +1,11 @@
-import {test,expect} from './fixtures';
+import {test,expect,createShotFromPanel} from './fixtures';
 import {emptyTimeline,timelineIssues} from '../server/src/domain/timeline';
 
 test('reordering transition clips saves valid timing, clears terminal transitions and supports undo',async({page,request,project})=>{
  const base='/api/projects/'+project.id,id=project.activeWorkingCutId,state=async()=>(await request.get(base)).json();
  const clips=[];
  for(const[label,frames]of [['A',48],['B',48],['C',6]]as const){
-  const r=await request.post(base+'/nodes',{data:{stage:'shot',parentId:project.nodes.node_shot_01.parentId,title:'Reorder '+label}});expect(r.ok(),await r.text()).toBeTruthy();const{node:shot}=await r.json();
+  const shot = await createShotFromPanel(request, base, project.nodes.node_scene_1.id, 'Reorder ' + label);
   const t=await request.post(base+'/nodes',{data:{stage:'footage',parentId:shot.id,title:'Take '+label}});expect(t.ok(),await t.text()).toBeTruthy();const{node:take}=await t.json();
   clips.push({id:label,shotId:shot.id,sceneId:shot.sceneId,sourceId:take.id,sourceStartSec:0,frames,volume:1,...(label==='A'?{transition:{kind:'dissolve' as const,frames:12}}:{})});
  }

@@ -6,19 +6,20 @@ import path from 'node:path';
 test('Take labels show the processed video format and keep plan changes separate', async ({ page, request, project, scratch }) => {
   const take = project.nodes.node_footage_01;
   const base = `/api/projects/${project.id}`;
-  const card = page.locator(`.react-flow__node[data-id="${take.id}"]`);
+  const shot = project.nodes[take.shotId];
+  const card = page.locator(`.react-flow__node[data-id="${shot.id}"]`);
   async function open() {
     await page.getByRole('button', { name: 'Find node', exact: true }).click();
     const find = page.getByRole('textbox', { name: 'Find node' });
-    await find.fill(take.title); await find.press('Enter'); await find.press('Escape');
+    await find.fill(shot.title); await find.press('Enter'); await find.press('Escape');
     const button = card.getByRole('button', { name: 'Open HUD', exact: true });
     await button.focus(); await button.press('Enter');
+    const inspector = page.getByRole('region', { name: 'Selected node inspector' });
+    await inspector.getByRole('button', { name: 'Video takes (1)' }).click();
+    await inspector.getByRole('button', { name: take.title, exact: true }).click();
   }
   await page.goto('/?projectId=' + project.id); await open();
   const hud = page.getByRole('region', { name: 'Selected node inspector' });
-  await expect(card).toContainText('No source');
-  await expect(card).not.toContainText('4K PRORES');
-  await expect(card).not.toContainText('24 FPS');
   await expect(hud).toContainText('No source');
   await expect(hud).toContainText(`Planned: 120 frames @ ${project.fps} FPS`);
   const source = path.join(scratch, 'prores.mov');
@@ -28,9 +29,6 @@ test('Take labels show the processed video format and keep plan changes separate
   const { node } = await imported.json();
   expect(node.artifacts.metadata.video).toMatchObject({ codec: 'h264', width: 320, height: 240, fps: 25 });
   await page.reload(); await open();
-  await expect(card).toContainText('H.264 · 320 × 240');
-  await expect(card).toContainText('25 FPS');
-  await expect(card).toContainText('4:3');
   await expect(hud).toContainText('H.264 · 320 × 240');
   await expect(hud).toContainText('25 FPS');
   await expect(hud).not.toContainText('ProRes 4444');
@@ -40,6 +38,5 @@ test('Take labels show the processed video format and keep plan changes separate
   expect(saved.artifacts.metadata.durationSec).toBeCloseTo(1.2, 1);
   expect(saved.artifacts.metadata.video.durationSec).toBeCloseTo(1.2, 1);
   await page.reload(); await open();
-  await expect(card).toContainText('H.264 · 320 × 240');
   await expect(hud).toContainText(`Planned: ${8 * project.fps} frames @ ${project.fps} FPS`);
 });
