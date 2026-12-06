@@ -25,14 +25,28 @@ function proxyKind(proxy: Proxy): NonNullable<Proxy['kind']> {
   return 'prop';
 }
 
-function createPrimitive(shape: Proxy['shape'], segments = 16): THREE.BufferGeometry {
-  if (shape === 'sphere') return new THREE.SphereGeometry(0.5, segments, 12);
-  if (shape === 'cylinder') return new THREE.CylinderGeometry(0.5, 0.5, 1, segments);
-  return new THREE.BoxGeometry(1, 1, 1);
+// Unit primitives shared by every proxy part; parts only differ by transform and material.
+// Flagged so scene disposal leaves them alone.
+const sharedPrimitives = new Map<Proxy['shape'], THREE.BufferGeometry>();
+
+export function isSharedPrevisGeometry(geometry: THREE.BufferGeometry) {
+  return geometry.userData.sharedPrevisPrimitive === true;
+}
+
+function createPrimitive(shape: Proxy['shape']): THREE.BufferGeometry {
+  let geometry = sharedPrimitives.get(shape);
+  if (!geometry) {
+    geometry = shape === 'sphere' ? new THREE.SphereGeometry(0.5, 16, 12)
+      : shape === 'cylinder' ? new THREE.CylinderGeometry(0.5, 0.5, 1, 16)
+        : new THREE.BoxGeometry(1, 1, 1);
+    geometry.userData.sharedPrevisPrimitive = true;
+    sharedPrimitives.set(shape, geometry);
+  }
+  return geometry;
 }
 
 function addPart(
-  parent: THREE.Group,
+  parent: THREE.Object3D,
   shape: Proxy['shape'],
   size: PartSize,
   position: PartSize,
@@ -47,21 +61,72 @@ function addPart(
   return part;
 }
 
+function actorBone(parent: THREE.Object3D, name: string, position: PartSize) {
+  const bone = new THREE.Bone();
+  bone.name = name;
+  bone.position.set(...position);
+  parent.add(bone);
+  return bone;
+}
+
+function rotationTrack(name: string, times: number[], angles: number[]) {
+  const axis = new THREE.Vector3(1, 0, 0);
+  const rotation = new THREE.Quaternion();
+  return new THREE.QuaternionKeyframeTrack(
+    `${name}.quaternion`, times, angles.flatMap(angle => rotation.setFromAxisAngle(axis, angle).toArray()),
+  );
+}
+
+const idleClip = new THREE.AnimationClip('idle', 2.4, [
+  rotationTrack('spine', [0, 1.2, 2.4], [0, 0.035, 0]),
+  rotationTrack('head', [0, 1.2, 2.4], [0, -0.02, 0]),
+]);
+
+const walkTimes = [0, 0.25, 0.5, 0.75, 1];
+const walkClip = new THREE.AnimationClip('walk', 1, [
+  rotationTrack('spine', walkTimes, [0.06, 0.1, 0.06, 0.1, 0.06]),
+  rotationTrack('head', walkTimes, [-0.04, -0.07, -0.04, -0.07, -0.04]),
+  ...['left', 'right'].flatMap((side, index) => {
+    const swing = index === 0 ? 1 : -1;
+    const knees = index === 0 ? [0.12, 0.08, 0.2, 0.62, 0.12] : [0.2, 0.62, 0.12, 0.08, 0.2];
+    return [
+      rotationTrack(`${side}UpperArm`, walkTimes, [0.36 * swing, 0, -0.36 * swing, 0, 0.36 * swing]),
+      rotationTrack(`${side}LowerArm`, walkTimes, [-0.19, -0.13, -0.19, -0.13, -0.19]),
+      rotationTrack(`${side}UpperLeg`, walkTimes, [-0.48 * swing, 0, 0.48 * swing, 0, -0.48 * swing]),
+      rotationTrack(`${side}LowerLeg`, walkTimes, knees),
+    ];
+  }),
+]);
+
+export type PrevisActorRig = ReturnType<typeof addActor>;
+
 function addActor(
   parent: THREE.Group,
   base: THREE.MeshStandardMaterial,
   trim: THREE.MeshStandardMaterial,
 ) {
-  addPart(parent, 'sphere', [0.4, 0.2, 0.56], [0, 0.4, 0], trim);
-  addPart(parent, 'sphere', [0.08, 0.035, 0.15], [0, 0.39, 0.265], trim);
-  addPart(parent, 'cylinder', [0.18, 0.1, 0.24], [0, 0.28, 0], trim);
-  addPart(parent, 'cylinder', [0.59, 0.39, 0.74], [0, 0.065, 0], base);
-  for (const side of [-1, 1]) {
-    addPart(parent, 'sphere', [0.21, 0.4, 0.32], [side * 0.36, 0.03, 0], base)
-      .rotation.z = side * 0.06;
-    addPart(parent, 'cylinder', [0.25, 0.34, 0.38], [side * 0.15, -0.27, 0], trim);
-    addPart(parent, 'box', [0.27, 0.06, 0.55], [side * 0.15, -0.47, 0.08], trim);
+  const hips = actorBone(parent, 'hips', [0, -0.11, 0]);
+  const spine = actorBone(hips, 'spine', [0, 0, 0]);
+  const head = actorBone(spine, 'head', [0, 0.45, 0]);
+  addPart(hips, 'cylinder', [0.50, 0.10, 0.55], [0, 0, 0], base);
+  addPart(spine, 'cylinder', [0.59, 0.35, 0.74], [0, 0.195, 0], base);
+  addPart(spine, 'cylinder', [0.18, 0.1, 0.24], [0, 0.39, 0], trim);
+  addPart(head, 'sphere', [0.4, 0.2, 0.56], [0, 0.06, 0], trim);
+  addPart(head, 'sphere', [0.08, 0.035, 0.15], [0, 0.05, 0.265], trim);
+  for (const [side, sign] of [['left', -1], ['right', 1]] as const) {
+    const upperArm = actorBone(spine, `${side}UpperArm`, [sign * 0.36, 0.34, 0]);
+    const lowerArm = actorBone(upperArm, `${side}LowerArm`, [0, -0.20, 0]);
+    addPart(upperArm, 'sphere', [0.21, 0.23, 0.32], [0, -0.08, 0], base);
+    addPart(lowerArm, 'sphere', [0.17, 0.22, 0.26], [0, -0.095, 0], base);
+    const upperLeg = actorBone(hips, `${side}UpperLeg`, [sign * 0.15, 0, 0]);
+    const lowerLeg = actorBone(upperLeg, `${side}LowerLeg`, [0, -0.17, 0]);
+    addPart(upperLeg, 'cylinder', [0.25, 0.18, 0.38], [0, -0.085, 0], trim);
+    addPart(lowerLeg, 'cylinder', [0.21, 0.17, 0.32], [0, -0.08, 0], trim);
+    addPart(lowerLeg, 'box', [0.27, 0.06, 0.55], [0, -0.19, 0.08], trim);
   }
+
+  const mixer = new THREE.AnimationMixer(parent);
+  return { mixer, idle: mixer.clipAction(idleClip).play(), walk: mixer.clipAction(walkClip).play() };
 }
 
 function addFurniture(
@@ -123,6 +188,7 @@ function addVehicle(
 export function createPrevisProxy(proxy: Proxy, detailLevel: PrevisDetailLevel): THREE.Group {
   const root = new THREE.Group();
   root.name = proxy.name;
+  root.userData.previsProxy = proxy;
   const initial = samplePrevisObject(proxy, 0);
   root.position.copy(initial.position);
   root.rotation.y = initial.yaw;
@@ -153,7 +219,8 @@ export function createPrevisProxy(proxy: Proxy, detailLevel: PrevisDetailLevel):
       addVehicle(model, base, trim);
       break;
     case 'actor':
-      addActor(model, base, trim);
+      root.userData.previsActorRig = addActor(model, base, trim);
+      root.userData.rehearsalMotion = proxy;
       break;
     case 'table':
     case 'chair':

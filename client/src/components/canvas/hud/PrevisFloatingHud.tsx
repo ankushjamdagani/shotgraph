@@ -98,25 +98,36 @@ export function PrevisFloatingHud({
   const [savingBlocking, setSavingBlocking] = useState(false);
   const [playing, setPlaying] = useState(false);
   const affectedPanels = Object.values(project.nodes).filter(candidate => candidate.stage === 'previs' && candidate.sceneId === node.sceneId).length;
-  const saveBlocking = async () => {
-    const target = blockingScope === 'shot' ? node : scene;
-    if (!blocking || !target) return;
+  const saveBlocking = async (
+    layout = blocking, scope = blockingScope, revision = blockingRevision,
+  ) => {
+    const target = scope === 'shot' ? node : scene;
+    if (!layout || !target) return;
     setSavingBlocking(true);
     try {
       const response = await apiFetch(`/api/projects/${project.id}/nodes/${target.id}/previs-blocking`, {
-        method: 'PUT', headers: { 'Content-Type': 'application/json', 'x-project-revision': String(blockingRevision) },
-        body: JSON.stringify({ blocking, revision: blockingRevision }),
+        method: 'PUT', headers: { 'Content-Type': 'application/json', 'x-project-revision': String(revision) },
+        body: JSON.stringify({ blocking: layout, revision }),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Check the stand-in names and positions.');
       onUpdateProject(result.project);
       setBlocking(undefined);
-      toast.success(blockingScope === 'shot' ? 'Shot blocking saved' : 'Scene blocking saved');
+      toast.success(scope === 'shot' ? 'Shot blocking saved' : 'Scene blocking saved');
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Could not save scene blocking.');
     } finally {
       setSavingBlocking(false);
     }
+  };
+
+  const changeStageBlocking = (layout: PrevisLayout) => {
+    setBlocking(layout);
+    if (blocking) return;
+    const revision = project.revision ?? 0;
+    setBlockingScope('shot');
+    setBlockingRevision(revision);
+    void saveBlocking(layout, 'shot', revision);
   };
 
   const [savingPlan, setSavingPlan] = useState(false);
@@ -246,7 +257,7 @@ export function PrevisFloatingHud({
       const fps = approved.fps;
       const camera = new PerspectiveCamera(42.5, width / height, 0.1, 500);
       const trajectory = createRehearsalTrajectory(approved.camera.cameraMovement as PrevisViewport3DProps['moveType'], approved.durationSec, approved.camera.lensFocalLength, approved.camera.cameraOffset, approved.camera.targetOffset, approved.camera.shotType, approved.blocking, width / height);
-      const media = await renderPrevisAnimaticToMP4(stage, camera, trajectory, approved.durationSec, fps, width, height);
+      const media = await renderPrevisAnimaticToMP4(stage, camera, trajectory, approved.durationSec, fps, width, height, approved.camera.lensFocalLength, approved.camera.aperture);
       if (media.type !== 'video/mp4') throw new Error('This browser could not encode the rehearsal as MP4.');
       const query = new URLSearchParams({ placementId: selectedPlacement, rehearsalId: approved.id, revision: String(project.revision ?? 0) });
       const response = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}/place-rehearsal?${query}`, {
@@ -425,7 +436,8 @@ export function PrevisFloatingHud({
               moveType={moveType as PrevisViewport3DProps['moveType']} durationSec={Math.max(0.1, plannedDuration || 0.1)}
               cameraOffset={cameraOffset} targetOffset={targetOffset}
               aspectRatio={aspectRatio} isPlaying={tab === 'spline' && playing} lensLabel={lens} apertureLabel={aperture} shotType={shotType}
-              viewMode={tab === 'stage' ? 'god_view' : 'viewfinder'} showScrubber />
+              viewMode={tab === 'stage' ? 'god_view' : 'viewfinder'}
+              onBlockingChange={tab === 'stage' && !savingBlocking && !isGeneratingLayout ? changeStageBlocking : undefined} showScrubber />
             {tab === 'spline' && (
               <div className="grid gap-3">
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">

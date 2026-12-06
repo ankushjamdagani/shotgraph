@@ -1,13 +1,17 @@
 import type { PrevisDetailLevel } from '../../../../../server/src/domain/previsDetail';
 import type { RehearsalMove } from '../../../../../server/src/domain/rehearsalIntent';
 import type { PrevisLayout } from '../../../../../server/src/services/previsLayout';
-import { useRef, useEffect, useState } from 'react';
+import { useCallback, useRef, useEffect, useState } from 'react';
 import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { TransformControls } from 'three/addons/controls/TransformControls.js';
+import { createPrevisPost } from '../../../utils/three/previsPost.js';
 import {
   applyRehearsalBlocking,
   CameraSplineTrajectory,
   configurePrevisRenderer,
   createRehearsalTrajectory,
+  disposePrevisRenderer,
   disposePrevisScene,
   setupPrevisScene,
 } from '../../../utils/three/cameraSpline.js';
@@ -27,6 +31,7 @@ export interface PrevisViewport3DProps {
   apertureLabel?: string;
   showOverlay?: boolean;
   showScrubber?: boolean;
+  onBlockingChange?: (layout: PrevisLayout) => void;
   onProgress?: (progress0to1: number, currentSec: number) => void;
 }
 
@@ -46,20 +51,60 @@ export function PrevisViewport3D({
   showOverlay = true,
   showScrubber = false,
   onProgress,
+  onBlockingChange,
 }: PrevisViewport3DProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const animFrameRef = useRef<number | null>(null);
 
   const sceneRef = useRef<THREE.Scene | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const trajectoryRef = useRef<CameraSplineTrajectory | null>(null);
+  const orbitRef = useRef<OrbitControls | null>(null);
+  const transformHelperRef = useRef<THREE.Object3D | null>(null);
+  const draggedRef = useRef<THREE.Object3D | undefined>(undefined);
+  const postRef = useRef<ReturnType<typeof createPrevisPost>>(undefined);
+  const canEditBlocking = Boolean(onBlockingChange);
+  // The playhead lives in a ref so playback renders without a React re-render per frame.
+  const timeRef = useRef(0);
+  const frameInputs = useRef({ viewMode, durationSec, onProgress, onBlockingChange });
+  frameInputs.current = { viewMode, durationSec, onProgress, onBlockingChange };
 
   const aspectParts = aspectRatio.split(':').map(Number);
   const ratio = aspectParts[0] / aspectParts[1];
   const viewAspect = Number.isFinite(ratio) && ratio > 0 ? ratio : 16 / 9;
   const [currentSec, setCurrentSec] = useState(0);
   const [unavailable, setUnavailable] = useState(false);
+
+  const renderFrame = useCallback(() => {
+    const camera = cameraRef.current, scene = sceneRef.current, renderer = rendererRef.current;
+    if (!camera || !scene || !renderer) return;
+    const { viewMode: mode, durationSec: duration } = frameInputs.current;
+    const sec = timeRef.current;
+    let focus = 3;
+    if (mode === 'viewfinder') {
+      focus = trajectoryRef.current?.evaluate(sec, camera) ?? focus;
+    } else if (orbitRef.current) {
+      focus = camera.position.distanceTo(orbitRef.current.target);
+    } else {
+      // Keep the scripted orbit during playback.
+      const angle = (sec / duration) * Math.PI * 0.4;
+      const radius = 4.8;
+      camera.position.set(Math.sin(angle) * radius, 3.2, Math.cos(angle) * radius);
+      camera.lookAt(0, 1.0, 0);
+      focus = Math.hypot(radius, 2.2);
+      camera.fov = 48;
+      camera.updateProjectionMatrix();
+    }
+    applyRehearsalBlocking(scene, sec, duration, draggedRef.current);
+    if (postRef.current) postRef.current.render(focus);
+    else renderer.render(scene, camera);
+  }, []);
+
+  const seek = useCallback((sec: number) => {
+    timeRef.current = sec;
+    setCurrentSec(sec);
+    renderFrame();
+  }, [renderFrame]);
 
   useEffect(() => {
     if (!canvasRef.current) return;
@@ -78,7 +123,8 @@ export function PrevisViewport3D({
     cameraRef.current = new THREE.PerspectiveCamera(42.5, 1, 0.1, 500);
 
     return () => {
-      renderer.dispose();
+      renderer.setAnimationLoop(null);
+      disposePrevisRenderer(renderer);
       rendererRef.current = null;
       cameraRef.current = null;
     };
@@ -88,6 +134,7 @@ export function PrevisViewport3D({
     const width = Math.max(1, Math.round(336 * Math.min(1, viewAspect)));
     const height = Math.max(1, Math.round(width / viewAspect));
     rendererRef.current?.setSize(width, height, false);
+    postRef.current?.setSize(width, height);
     if (cameraRef.current) {
       cameraRef.current.aspect = width / height;
       cameraRef.current.updateProjectionMatrix();
@@ -101,6 +148,7 @@ export function PrevisViewport3D({
     configurePrevisRenderer(rendererRef.current, scene);
     sceneRef.current = scene;
     return () => {
+      transformHelperRef.current?.removeFromParent();
       disposePrevisScene(scene);
       sceneRef.current = null;
     };
@@ -110,58 +158,155 @@ export function PrevisViewport3D({
     trajectoryRef.current = createRehearsalTrajectory(moveType, durationSec, lensLabel, cameraOffset, targetOffset, shotType, blocking, viewAspect);
   }, [moveType, durationSec, lensLabel, cameraOffset, targetOffset, shotType, blocking, viewAspect]);
 
-  // Animation playback loop
   useEffect(() => {
-    if (!isPlaying) {
-      if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
-      return;
-    }
-
-    let lastTime = performance.now();
-    const animate = (now: number) => {
-      const dt = (now - lastTime) / 1000;
-      lastTime = now;
-
-      setCurrentSec((prev) => {
-        const next = prev + dt;
-        const bounded = next >= durationSec ? 0 : next;
-        if (onProgress) {
-          onProgress(bounded / durationSec, bounded);
-        }
-        return bounded;
-      });
-
-      animFrameRef.current = requestAnimationFrame(animate);
-    };
-
-    animFrameRef.current = requestAnimationFrame(animate);
+    const renderer = rendererRef.current, scene = sceneRef.current, camera = cameraRef.current;
+    if (!renderer || !scene || !camera) return;
+    const post = createPrevisPost(renderer, scene, camera, lensLabel, apertureLabel);
+    postRef.current = post;
     return () => {
-      if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
+      post?.dispose();
+      postRef.current = undefined;
     };
-  }, [isPlaying, durationSec, onProgress]);
+  }, [blocking, detailLevel, lensLabel, apertureLabel]);
 
-  // Re-render frame when currentSec or viewMode updates
   useEffect(() => {
-    if (cameraRef.current && sceneRef.current && rendererRef.current) {
-      if (viewMode === 'viewfinder') {
-        trajectoryRef.current?.evaluate(currentSec, cameraRef.current);
-      } else {
-        // God view orbit / isometric overhead
-        const angle = (currentSec / durationSec) * Math.PI * 0.4;
-        const radius = 4.8;
-        cameraRef.current.position.set(
-          Math.sin(angle) * radius,
-          3.2,
-          Math.cos(angle) * radius,
-        );
-        cameraRef.current.lookAt(0, 1.0, 0);
-        cameraRef.current.fov = 48;
-        cameraRef.current.updateProjectionMatrix();
-      }
-      applyRehearsalBlocking(sceneRef.current, currentSec, durationSec);
-      rendererRef.current.render(sceneRef.current, cameraRef.current);
-    }
-  }, [currentSec, viewMode, durationSec, moveType, lensLabel, cameraOffset, targetOffset, shotType, blocking, detailLevel, viewAspect]);
+    const camera = cameraRef.current, canvas = canvasRef.current;
+    if (!camera || !canvas || viewMode !== 'god_view' || isPlaying) return;
+    camera.position.set(0, 3.2, 4.8);
+    camera.fov = 48;
+    camera.updateProjectionMatrix();
+    const orbit = new OrbitControls(camera, canvas);
+    orbit.target.set(0, 1, 0);
+    orbit.maxPolarAngle = Math.PI / 2;
+    orbit.update();
+    orbitRef.current = orbit;
+    orbit.addEventListener('change', renderFrame);
+    return () => {
+      orbit.removeEventListener('change', renderFrame);
+      orbit.dispose();
+      orbitRef.current = null;
+    };
+  }, [isPlaying, viewMode, renderFrame]);
+
+  useEffect(() => {
+    const orbit = orbitRef.current, scene = sceneRef.current, canvas = canvasRef.current;
+    if (!orbit || !scene || !canvas || !blocking || !canEditBlocking) return;
+    const camera = orbit.object as THREE.PerspectiveCamera;
+    const transform = new TransformControls(camera, canvas);
+    transform.setMode('translate');
+    transform.setSpace('world');
+    transform.showY = false;
+    transform.showXY = false;
+    transform.showYZ = false;
+    const helper = transform.getHelper();
+    scene.add(helper);
+    transformHelperRef.current = helper;
+
+    const roots = scene.children.filter(object => blocking.objects.includes(object.userData.previsProxy));
+    const selectable = new Set(roots);
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    const start = new THREE.Vector2();
+    const dragStart = new THREE.Vector3();
+    const onPointerDown = (event: PointerEvent) => start.set(event.clientX, event.clientY);
+    const onPointerUp = (event: PointerEvent) => {
+      if (event.button !== 0 || transform.dragging || start.distanceTo(pointer.set(event.clientX, event.clientY)) > 4) return;
+      const rect = canvas.getBoundingClientRect();
+      pointer.set(2 * (event.clientX - rect.left) / rect.width - 1, 1 - 2 * (event.clientY - rect.top) / rect.height);
+      raycaster.setFromCamera(pointer, camera);
+      let hit: THREE.Object3D | undefined = raycaster.intersectObjects(roots, true)[0]?.object;
+      while (hit && !selectable.has(hit)) hit = hit.parent ?? undefined;
+      if (hit) transform.attach(hit);
+      else transform.detach();
+      renderFrame();
+    };
+    const onDragStart = () => {
+      if (!transform.object) return;
+      draggedRef.current = transform.object;
+      dragStart.copy(transform.object.position);
+      orbit.enabled = false;
+    };
+    const onDragEnd = () => {
+      const object = draggedRef.current;
+      draggedRef.current = undefined;
+      orbit.enabled = true;
+      const change = frameInputs.current.onBlockingChange;
+      if (!object || !change || dragStart.equals(object.position)) return;
+      const progress = timeRef.current / Math.max(0.01, frameInputs.current.durationSec);
+      change({
+        ...blocking,
+        objects: blocking.objects.map(proxy => {
+          if (proxy.name !== object.name || proxy !== object.userData.previsProxy) return proxy;
+          // The dragged object sits at its interpolated pose for the playhead, so
+          // apply the drag distance to the stored marks rather than its absolute position.
+          const dx = object.position.x - dragStart.x, dz = object.position.z - dragStart.z;
+          const move = ([x, y, z]: PrevisLayout['objects'][number]['position']): PrevisLayout['objects'][number]['position'] => [
+            THREE.MathUtils.clamp(x + dx, -100, 100), y, THREE.MathUtils.clamp(z + dz, -100, 100),
+          ];
+          if (!proxy.motion) {
+            return { ...proxy, position: move(proxy.position), ...(proxy.endPosition ? { endPosition: move(proxy.endPosition) } : {}) };
+          }
+          const nearest = proxy.motion.reduce((best, mark) => Math.abs(mark.at - progress) < Math.abs(best.at - progress) ? mark : best);
+          return { ...proxy, motion: proxy.motion.map(mark => mark === nearest ? { ...mark, position: move(mark.position) } : mark) };
+        }),
+      });
+    };
+    const onPointerCancel = () => {
+      if (!draggedRef.current) return;
+      draggedRef.current = undefined;
+      transform.reset();
+      transform.pointerUp(null);
+      transform.detach();
+      orbit.enabled = true;
+      renderFrame();
+    };
+    canvas.addEventListener('pointerdown', onPointerDown, true);
+    canvas.addEventListener('pointerup', onPointerUp, true);
+    canvas.addEventListener('pointercancel', onPointerCancel);
+    transform.addEventListener('mouseDown', onDragStart);
+    transform.addEventListener('mouseUp', onDragEnd);
+    transform.addEventListener('objectChange', renderFrame);
+    return () => {
+      canvas.removeEventListener('pointerdown', onPointerDown, true);
+      canvas.removeEventListener('pointerup', onPointerUp, true);
+      canvas.removeEventListener('pointercancel', onPointerCancel);
+      transform.removeEventListener('mouseDown', onDragStart);
+      transform.removeEventListener('mouseUp', onDragEnd);
+      transform.removeEventListener('objectChange', renderFrame);
+      draggedRef.current = undefined;
+      orbit.enabled = true;
+      scene.remove(helper);
+      transformHelperRef.current = null;
+      transform.dispose();
+      if (orbitRef.current === orbit) canvas.style.touchAction = 'none';
+    };
+  }, [blocking, canEditBlocking, detailLevel, isPlaying, viewMode, renderFrame]);
+
+  // Redraw the still frame whenever the scene, camera plan or view changes.
+  useEffect(() => {
+    renderFrame();
+  }, [renderFrame, viewMode, durationSec, moveType, lensLabel, cameraOffset, targetOffset, shotType, blocking, detailLevel, viewAspect, apertureLabel, isPlaying, canEditBlocking]);
+
+  // Playback: advance the ref-held playhead inside the renderer's loop and only
+  // push the HUD clock to React when its displayed tenth changes.
+  useEffect(() => {
+    const renderer = rendererRef.current;
+    if (!renderer || !isPlaying) return;
+    let last: number | undefined;
+    renderer.setAnimationLoop((now: number) => {
+      const { durationSec: duration, onProgress: report } = frameInputs.current;
+      const dt = last === undefined ? 0 : (now - last) / 1000;
+      last = now;
+      const next = timeRef.current + dt;
+      const bounded = next >= duration ? 0 : next;
+      const shownBefore = Math.floor(timeRef.current * 10);
+      timeRef.current = bounded;
+      renderFrame();
+      report?.(bounded / duration, bounded);
+      if (Math.floor(bounded * 10) !== shownBefore) setCurrentSec(bounded);
+    });
+    return () => renderer.setAnimationLoop(null);
+  }, [isPlaying, renderFrame]);
 
   return (
     <div className="space-y-2">
@@ -224,7 +369,7 @@ export function PrevisViewport3D({
         <span className="sr-only">Rehearsal playhead</span>
         <span aria-hidden="true">{Math.min(currentSec, durationSec).toFixed(2)}s</span>
         <input type="range" min={0} max={durationSec} step="0.01"
-          value={Math.min(currentSec, durationSec)} onChange={event => setCurrentSec(Number(event.target.value))}
+          value={Math.min(currentSec, durationSec)} onChange={event => seek(Number(event.target.value))}
           className="min-w-0 flex-1 accent-current" />
         <span aria-hidden="true">{durationSec.toFixed(2)}s</span>
       </label>}

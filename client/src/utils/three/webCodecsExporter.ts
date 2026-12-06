@@ -1,10 +1,13 @@
 import * as THREE from 'three';
 import { Muxer, ArrayBufferTarget } from 'mp4-muxer';
-import { applyRehearsalBlocking, CameraSplineTrajectory, configurePrevisRenderer } from './cameraSpline.js';
+import { applyRehearsalBlocking, CameraSplineTrajectory, configurePrevisRenderer, disposePrevisRenderer } from './cameraSpline.js';
+
+import { createPrevisPost } from './previsPost.js';
 
 /**
- * Headless deterministic Constant Frame Rate (CFR 30fps) H.264 MP4 render loop.
- * Renders frame-by-frame much faster than real-time (~180ms for 3s).
+ * Headless deterministic Constant Frame Rate H.264 MP4 render loop.
+ * Each frame is a pure function of its timestamp, so output is identical across runs.
+ * Throws when the browser cannot encode H.264 with WebCodecs.
  */
 export async function renderPrevisAnimaticToMP4(
   scene: THREE.Scene,
@@ -13,80 +16,70 @@ export async function renderPrevisAnimaticToMP4(
   durationSec = 3.0,
   fps = 30,
   width = 640,
-  height = 360
+  height = 360,
+  lensLabel?: string,
+  apertureLabel?: string,
 ): Promise<Blob> {
+  if (typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined') {
+    throw new Error('This browser could not encode the rehearsal as MP4.');
+  }
   const totalFrames = Math.max(1, Math.ceil(durationSec * fps));
 
-  // Create headless offscreen renderer
-  const renderer = new THREE.WebGLRenderer({
-    antialias: true,
-    preserveDrawingBuffer: true,
-  });
-  configurePrevisRenderer(renderer, scene);
-  renderer.setSize(width, height);
+  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+  let post: ReturnType<typeof createPrevisPost>;
+  try {
+    configurePrevisRenderer(renderer, scene);
+    renderer.setSize(width, height);
+    post = createPrevisPost(renderer, scene, camera, lensLabel, apertureLabel);
 
-  // Check if WebCodecs VideoEncoder is supported in this browser
-  if (typeof window !== 'undefined' && 'VideoEncoder' in window) {
+    const target = new ArrayBufferTarget();
+    const muxer = new Muxer({
+      target,
+      video: { codec: 'avc', width, height },
+      fastStart: 'in-memory',
+    });
+
+    let encodeError: Error | null = null;
+    const encoder = new VideoEncoder({
+      output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
+      error: (e) => { encodeError = e; },
+    });
+    encoder.configure({
+      codec: 'avc1.4d001f', // H.264 Main Level 3.1
+      width,
+      height,
+      bitrate: 2_500_000,
+      framerate: fps,
+    });
+
     try {
-      const target = new ArrayBufferTarget();
-      const muxer = new Muxer({
-        target,
-        video: {
-          codec: 'avc',
-          width,
-          height,
-        },
-        fastStart: 'in-memory',
-      });
-
-      let encodeError: Error | null = null;
-      const encoder = new VideoEncoder({
-        output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
-        error: (e) => {
-          encodeError = e;
-          console.error('VideoEncoder error:', e);
-        },
-      });
-
-      await encoder.configure({
-        codec: 'avc1.4d001f', // H.264 Baseline Level 3.1
-        width,
-        height,
-        bitrate: 2_500_000,
-        framerate: fps,
-      });
-
       for (let f = 0; f < totalFrames; f++) {
         if (encodeError) throw encodeError;
-
         const timeSec = f === totalFrames - 1 && f > 0 ? durationSec : f / fps;
-        trajectory.evaluate(timeSec, camera);
+        const focus = trajectory.evaluate(timeSec, camera);
         applyRehearsalBlocking(scene, timeSec, durationSec);
-        renderer.render(scene, camera);
+        if (post) post.render(focus);
+        else renderer.render(scene, camera);
 
-        const bitmap = await createImageBitmap(renderer.domElement);
-        const videoFrame = new VideoFrame(bitmap, {
+        // VideoFrame reads the canvas directly; no intermediate ImageBitmap copy.
+        const videoFrame = new VideoFrame(renderer.domElement, {
           timestamp: Math.round((f * 1_000_000) / fps),
           duration: Math.round(1_000_000 / fps),
         });
-
         encoder.encode(videoFrame, { keyFrame: f % Math.round(fps * 2) === 0 });
         videoFrame.close();
-        bitmap.close();
       }
-
       await encoder.flush();
-      encoder.close();
-      muxer.finalize();
-      renderer.dispose();
-
-      return new Blob([target.buffer], { type: 'video/mp4' });
-    } catch (err) {
-      console.warn('WebCodecs render failed, falling back to WebM:', err);
+      if (encodeError) throw encodeError;
+    } finally {
+      if (encoder.state !== 'closed') encoder.close();
     }
+    muxer.finalize();
+    return new Blob([target.buffer], { type: 'video/mp4' });
+  } catch (error) {
+    throw new Error('This browser could not encode the rehearsal as MP4.', { cause: error });
+  } finally {
+    post?.dispose();
+    disposePrevisRenderer(renderer);
   }
-
-  // Fallback for environments where WebCodecs VideoEncoder is unavailable
-  renderer.dispose();
-  return new Blob(['previs-animatic-fallback'], { type: 'text/plain' });
 }
