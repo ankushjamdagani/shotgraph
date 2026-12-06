@@ -11,7 +11,7 @@ export interface NodeAsciiAppearance {
 
 export const defaultNodeAsciiAppearance: NodeAsciiAppearance = {
   kind: "36",
-  motion: "running",
+  motion: "paused",
   depth: 0.85,
   palette: "amber",
   hue: 38,

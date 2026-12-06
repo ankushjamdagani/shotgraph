@@ -34,7 +34,7 @@ export default function NodeDesignTools() {
         label: "ASCII Scene",
       },
       motion: {
-        value: true,
+        value: false,
         label: "Dynamic Motion",
       },
       depth: {
@@ -52,7 +52,7 @@ export default function NodeDesignTools() {
       Reset: button(() => {
         set({
           scene: "36 · Living Meadow (Default)",
-          motion: true,
+          motion: false,
           depth: 85,
           palette: "Amber (Idea Gold)",
         });

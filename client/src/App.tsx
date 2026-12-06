@@ -25,7 +25,7 @@ import {
   isPrototypesRoute,
   navigateToPrototypes,
 } from './utils/routes';
-import { NodePrototypesPage } from './components/canvas/prototype/NodePrototypesPage';
+import { NodePrototypesPage } from './components/canvas/prototypes/NodePrototypesPage';
 import { SpatialDirectorCanvas } from './components/canvas/SpatialDirectorCanvas.js';
 import { ProductionAssemblyWorkspace } from './components/timeline/ProductionAssemblyWorkspace';
 
