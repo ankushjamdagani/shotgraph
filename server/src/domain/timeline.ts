@@ -28,6 +28,7 @@ export const timelineSchema = z.object({
     filmScriptId: z.string().optional(),
     filmAlternatives: z.record(z.string()).optional(),
     filmSources: z.array(z.string()).optional(),
+    filmEdited: z.array(z.string()).optional(),
     sequence: z.array(timelineClipSchema).max(1000), lanes: z.array(timelineLaneSchema), layers: z.array(timelineLayerSchema),
 }).strict();
 export type TimelineDocument = z.infer<typeof timelineSchema>;

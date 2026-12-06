@@ -4,16 +4,17 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type DragEvent,
   type Dispatch,
   type SetStateAction,
 } from 'react';
 import {
-  ArrowDown,
   ArrowLeft,
   ArrowRight,
   ChevronDown,
   ChevronUp,
   Film,
+  GripVertical,
   Layers,
   Maximize,
   SkipBack,
@@ -32,12 +33,14 @@ import {
   Undo2,
   Redo2,
 } from 'lucide-react';
+import { Tabs } from 'radix-ui';
 import { Button, IconButton } from '../ui/button';
 import { Input } from '../ui/input';
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '../ui/dropdown-menu';
 import {
@@ -64,21 +67,34 @@ import {
 } from './assemblyModel';
 
 type Panel = 'preview' | 'timeline';
+type Dock = 'left' | 'right' | 'top' | 'bottom';
+type LayoutMode = 'docked' | 'split' | 'tabs';
+const docks: Dock[] = ['left', 'right', 'top', 'bottom'];
+const panelLabel = { preview: 'Preview', timeline: 'Timeline' };
+const defaultAxis = (dock: Dock) => dock === 'left' || dock === 'right' ? 'vertical' : 'horizontal';
+type DropTarget = { dock: Dock } | { panel: Panel; position: Dock | 'tabs' };
 type Layout = {
-  preview: 'right' | 'bottom';
-  timeline: 'right' | 'bottom';
-  width: number;
-  height: number;
+  mode: LayoutMode;
+  activeTab: Panel;
+  hidden: boolean;
+  preview: Dock;
+  timeline: Dock;
+  first: Panel;
+  splitAxis?: 'horizontal' | 'vertical';
+  sizes: Record<Dock, number>;
   rightSplit: number;
   bottomSplit: number;
   previewCollapsed: boolean;
   timelineCollapsed: boolean;
 };
 const defaults: Layout = {
+  mode: 'docked',
+  activeTab: 'timeline',
+  first: 'preview',
+  hidden: false,
   preview: 'right',
   timeline: 'bottom',
-  width: 360,
-  height: 360,
+  sizes: { left: 360, right: 360, top: 360, bottom: 360 },
   rightSplit: 0.5,
   bottomSplit: 0.5,
   previewCollapsed: false,
@@ -90,10 +106,19 @@ function readLayout(kind:string): Layout {
       localStorage.getItem('shotgraph:timeline-layout:'+kind) || '{}',
     );
     return {
-      preview: saved.preview === 'bottom' ? 'bottom' : 'right',
-      timeline: saved.timeline === 'right' ? 'right' : 'bottom',
-      width: Math.max(280, Math.min(600, Number(saved.width) || 360)),
-      height: Math.max(180, Math.min(500, Number(saved.height) || 360)),
+      mode: saved.mode === 'split' || saved.mode === 'tabs' ? saved.mode : 'docked',
+      activeTab: saved.activeTab === 'preview' ? 'preview' : 'timeline',
+      hidden: saved.hidden === true,
+      preview: saved.mode !== 'docked' && saved.preview !== saved.timeline ? 'bottom' : docks.includes(saved.preview) ? saved.preview : 'right',
+      timeline: saved.mode !== 'docked' && saved.preview !== saved.timeline ? 'bottom' : docks.includes(saved.timeline) ? saved.timeline : 'bottom',
+      first: saved.first === 'timeline' ? 'timeline' : 'preview',
+      splitAxis: saved.splitAxis === 'horizontal' || saved.splitAxis === 'vertical' ? saved.splitAxis : undefined,
+      sizes: {
+        left: Math.max(280, Math.min(900, Number(saved.sizes?.left) || 360)),
+        right: Math.max(280, Math.min(900, Number(saved.sizes?.right ?? saved.width) || 360)),
+        top: Math.max(180, Math.min(800, Number(saved.sizes?.top) || 360)),
+        bottom: Math.max(180, Math.min(800, Number(saved.sizes?.bottom ?? saved.height) || 360)),
+      },
       rightSplit: Math.max(0.2, Math.min(0.8, Number(saved.rightSplit) || 0.5)),
       bottomSplit: Math.max(
         0.2,
@@ -181,7 +206,34 @@ export function AssemblyWorkspace({
   addOptions,
 }: WorkspaceProps) {
   const layoutKey = layoutId ? `${layoutId}:${kind}` : kind;
-  const [layout, setLayout] = useState(()=>readLayout(layoutKey));
+  const [layout, setLayout] = useState(() => readLayout(layoutKey));
+  const [dragPanel, setDragPanel] = useState<Panel>();
+  const [highlight, setHighlight] = useState('');
+  const movePanel = (name: Panel, target: DropTarget) => {
+    setLayout(old => {
+      const other = name === 'preview' ? 'timeline' : 'preview';
+      const dock = 'dock' in target ? target.dock : old[target.panel];
+      if ('dock' in target) {
+        return { ...old, [name]: dock, mode: old[other] === dock ? 'split' : 'docked',
+          splitAxis: defaultAxis(dock), hidden: false, [`${name}Collapsed`]: false };
+      }
+      if (target.panel === name) return old;
+      if (target.position === 'tabs') {
+        return { ...old, [name]: dock, mode: 'tabs', activeTab: name, hidden: false };
+      }
+      const first = target.position === 'top' || target.position === 'left' ? name : other;
+      return { ...old, [name]: dock, first, mode: 'split', hidden: false,
+        splitAxis: defaultAxis(target.position) === 'vertical' ? 'horizontal' : 'vertical',
+        ...(target.position === 'left' || target.position === 'right' ? { bottomSplit: 0.5 } : { rightSplit: 0.5 }),
+        [`${name}Collapsed`]: false, [`${other}Collapsed`]: false };
+    });
+  };
+  const finishDrag = () => { setDragPanel(undefined); setHighlight(''); };
+  const startDrag = (event: DragEvent, name: Panel) => {
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('application/x-shotgraph-panel', name);
+    setDragPanel(name);
+  };
   const initialDoc = initial ?? {
     ...emptyAssembly,
     shots: sampleShots,
@@ -582,26 +634,23 @@ export function AssemblyWorkspace({
     }));
     setSelected(item.id);
   };
-  const resize = (axis: 'width' | 'height', delta: number) =>
-    setLayout((l) => ({
-      ...l,
-      [axis]: Math.max(
-        axis === 'width' ? 280 : 180,
-        Math.min(
-          axis === 'width'
-            ? Math.min(600, window.innerWidth * 0.6)
-            : Math.min(500, window.innerHeight * 0.65),
-          l[axis] + delta,
-        ),
-      ),
-    }));
-  const handle = (axis: 'width' | 'height') => (
+  const resize = (dock: Dock, axis: 'width' | 'height', delta: number) =>
+    setLayout(old => {
+      const side = axis === 'width';
+      const min = side ? 280 : 180;
+      const max = side ? Math.min(900, window.innerWidth * 0.7) : Math.min(800, window.innerHeight * 0.75);
+      return { ...old, sizes: { ...old.sizes, [dock]: Math.max(min, Math.min(max, old.sizes[dock] + delta)) } };
+    });
+  const togglePanel = (name: Panel) =>
+    setLayout(previous => ({ ...previous, [`${name}Collapsed`]: !previous[`${name}Collapsed`] }));
+  const previewHidden = layout.hidden || (layout.mode === 'tabs' ? layout.activeTab !== 'preview' : layout.previewCollapsed);
+  const handle = (axis: 'width' | 'height', dock: Dock) => (
     <div
       role="separator"
       tabIndex={0}
-      aria-label={`Resize ${axis === 'width' ? 'right' : 'bottom'} dock`}
+      aria-label={`Resize ${dock} dock`}
       aria-orientation={axis === 'width' ? 'vertical' : 'horizontal'}
-      aria-valuenow={layout[axis]}
+      aria-valuenow={layout.sizes[dock]}
       className={
         axis === 'width'
           ? 'w-1.5 shrink-0 cursor-col-resize bg-subtle hover:bg-hover focus-visible:bg-focus'
@@ -612,15 +661,17 @@ export function AssemblyWorkspace({
           ['ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown'].includes(e.key)
         ) {
           e.preventDefault();
-          resize(axis, ['ArrowLeft', 'ArrowUp'].includes(e.key) ? 20 : -20);
+          resize(dock, axis, (['ArrowLeft', 'ArrowUp'].includes(e.key) ? 20 : -20) * (dock === 'left' || dock === 'top' ? -1 : 1));
         }
       }}
+      style={{ touchAction: 'none' }}
       onPointerDown={(e) => {
+        e.preventDefault();
         e.currentTarget.setPointerCapture(e.pointerId);
       }}
       onPointerMove={(e) => {
         if (e.currentTarget.hasPointerCapture(e.pointerId))
-          resize(axis, -(axis === 'width' ? e.movementX : e.movementY));
+          resize(dock, axis, (axis === 'width' ? e.movementX : e.movementY) * (dock === 'left' || dock === 'top' ? 1 : -1));
       }}
       onPointerUp={(e) => e.currentTarget.releasePointerCapture(e.pointerId)}
     />
@@ -648,26 +699,92 @@ export function AssemblyWorkspace({
       />
     </label>
   );
+  const panelMenu = (name: Panel) => {
+    const other = name === 'preview' ? 'timeline' : 'preview';
+    return (
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild><IconButton size="icon-sm" label={`${panelLabel[name]} docking options`}><MoreHorizontal /></IconButton></DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          {docks.map(dock => (
+            <DropdownMenuItem key={dock} onSelect={() => movePanel(name, { dock })}>Dock {dock}</DropdownMenuItem>
+          ))}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => movePanel(name, { panel: other, position: 'tabs' })}>Tab with {panelLabel[other]}</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => movePanel(name, { panel: other, position: 'left' })}>Split beside {panelLabel[other]}</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => movePanel(name, { panel: other, position: 'bottom' })}>Split below {panelLabel[other]}</DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => setLayout(defaults)}>Reset docking</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    );
+  };
+
+  const dropZone = (key: string, label: string, target: DropTarget, className: string) => (
+    <div key={key} aria-label={label} data-panel-drop={key} data-active={highlight === key}
+      className={`pointer-events-auto ${className}`}
+      onDragOver={event => {
+        event.preventDefault();
+        event.stopPropagation();
+        event.dataTransfer.dropEffect = 'move';
+        setHighlight(current => current === key ? current : key);
+      }}
+      onDragLeave={() => setHighlight(current => current === key ? '' : current)}
+      onDrop={event => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (dragPanel) movePanel(dragPanel, target);
+        finishDrag();
+      }}
+    />
+  );
+
+  const dockPreview = (label: string, placement: string, style?: React.CSSProperties) => (
+    <div data-dock-preview aria-hidden="true" style={style}
+      className={`pointer-events-none absolute z-10 flex items-center justify-center border-2 border-sky-500 bg-sky-500/20 ${placement}`}>
+      <span className="max-w-[90%] rounded bg-surface px-2.5 py-1 text-center text-xs font-medium text-text-primary shadow-dialog">
+        {label}
+      </span>
+    </div>
+  );
+
+  const edgeTarget = (dock: Dock, source: Panel) => {
+    const side = dock === 'left' || dock === 'right';
+    const edge = { top: 'inset-x-0 top-0', bottom: 'inset-x-0 bottom-0',
+      left: 'inset-y-0 left-0', right: 'inset-y-0 right-0' }[dock];
+    const active = highlight === `dock-${dock}`;
+    const opposite = { left: 'right', right: 'left', top: 'bottom', bottom: 'top' }[dock];
+    const cap = layout[source === 'preview' ? 'timeline' : 'preview'] === opposite ? '42%' : '65%';
+    return (
+      <div key={dock} className="pointer-events-none absolute inset-0">
+        {active && dockPreview(`Dock ${panelLabel[source]} ${dock}`, edge,
+          side ? { width: `min(${layout.sizes[dock]}px, ${cap})` } : { height: `min(${layout.sizes[dock]}px, ${cap})` })}
+        {dropZone(`dock-${dock}`, `Dock ${dock}`, { dock },
+          `absolute z-20 ${edge} ${side ? 'w-6 border-x' : 'h-6 border-y'} border-sky-500/35 bg-sky-500/10`)}
+      </div>
+    );
+  };
+
   const shotIndex = shots.indexOf(activeShot);
-  const panel = (name: Panel) => {
-    const collapsed = layout[`${name}Collapsed`];
+  const panel = (name: Panel, tabbed = false) => {
+    const collapsed = !tabbed && layout[`${name}Collapsed`];
+    const targetPanel = tabbed && dragPanel === name ? name === 'preview' ? 'timeline' : 'preview' : name;
     return (
       <section ref={name === 'preview' ? previewPanel : undefined}
         key={name}
         aria-label={
           name === 'preview' ? 'Assembly preview' : 'Assembly timeline'
         }
-        className={`flex min-h-0 min-w-0 flex-col overflow-hidden bg-surface ${collapsed ? 'shrink-0' : 'flex-1'}`}
+        className={`relative flex min-h-0 min-w-0 flex-col overflow-hidden bg-surface ${dragPanel === name && !tabbed ? "opacity-65" : ""} ${collapsed ? 'shrink-0' : 'flex-1'}`}
       >
         <header className="flex min-h-10 shrink-0 flex-wrap items-center gap-1 border-b border-subtle px-2 py-1">
-          <span className="text-text-muted">
-            {name === 'preview' ? <Film size={14} /> : <Layers size={14} />}
-          </span>
-          <h2 className="text-xs font-semibold">
-            {name === 'preview' ? 'Preview' : 'Timeline'}
-          </h2>
+          {!tabbed && <div draggable aria-label={`Drag ${panelLabel[name]}`} title="Drag to dock"
+            onDragStart={event => startDrag(event, name)} onDragEnd={finishDrag}
+            className="flex min-h-7 cursor-grab select-none items-center gap-1.5 rounded px-1.5 hover:bg-hover active:cursor-grabbing">
+            <GripVertical aria-hidden className="size-3.5 text-text-muted" />
+            <h2 className="text-xs font-semibold">{panelLabel[name]}</h2>
+          </div>}
           {name === 'preview' && !collapsed && activeShot && <span className="min-w-0 truncate border-l border-subtle pl-2 text-xs text-text-muted" title={activeShot.name}>{activeShot.name}</span>}
-          {name === 'timeline' && !collapsed && layout.previewCollapsed && <>
+          {name === 'timeline' && !collapsed && previewHidden && <>
             <Button size="sm" variant="quiet" disabled={total <= 0 || !playbackReady}
               onClick={() => { if (!playing && time >= total) setTime(0); setPlaying(!playing); }}>
               {playing ? 'Pause' : 'Play'}
@@ -675,8 +792,8 @@ export function AssemblyWorkspace({
             <input type="range" aria-label="Timeline playback position" min={0} max={total || 0}
               step={1 / fps} value={time} onChange={(event) => setTime(Number(event.target.value))} />
           </>}
-          {name==='timeline'&&!renderTimeline&&<Button size="sm" variant="quiet" aria-pressed={snapping} onClick={()=>setSnapping(v=>!v)}>Snap</Button>}
-          {name === 'timeline' && items.some((i) => overruns(shots, i)) && (
+          {name==='timeline'&&!collapsed&&!renderTimeline&&<Button size="sm" variant="quiet" aria-pressed={snapping} onClick={()=>setSnapping(v=>!v)}>Snap</Button>}
+          {name === 'timeline' && !collapsed && items.some((i) => overruns(shots, i)) && (
             <span
               role="status"
               className="text-xs text-danger"
@@ -706,7 +823,7 @@ export function AssemblyWorkspace({
             </>
           )}
           <span className="ml-auto text-xs text-text-muted">
-            {name === 'preview' && (kind === 'motion' ? 'Motion' : 'Film')}
+            {name === 'preview' && !collapsed && (kind === 'motion' ? 'Motion' : 'Film')}
           </span>
           {name === 'timeline' && !collapsed && !renderTimeline && (
             <>
@@ -744,40 +861,15 @@ export function AssemblyWorkspace({
               </div>
             </>
           )}
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <IconButton size="icon-sm" label={`${name} placement`}>
-                <MoreHorizontal />
-              </IconButton>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent>
-              <DropdownMenuItem
-                onSelect={() => setLayout((l) => ({ ...l, [name]: 'right' }))}
-              >
-                <ArrowRight />
-                Dock right
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onSelect={() => setLayout((l) => ({ ...l, [name]: 'bottom' }))}
-              >
-                <ArrowDown />
-                Dock bottom
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => setLayout(defaults)}>
-                Reset layout
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <IconButton
+          {!tabbed && (!collapsed || layout.preview !== layout.timeline) && panelMenu(name)}
+          {!tabbed && <IconButton
             size="icon-sm"
             label={`${collapsed ? 'Restore' : 'Collapse'} ${name}`}
             aria-expanded={!collapsed}
-            onClick={() =>
-              setLayout((l) => ({ ...l, [`${name}Collapsed`]: !collapsed }))
-            }
+            onClick={() => togglePanel(name)}
           >
             {collapsed ? <ChevronDown /> : <ChevronUp />}
-          </IconButton>
+          </IconButton>}
         </header>
         {(!collapsed || name === 'preview') &&
           (name === 'preview' ? (
@@ -1920,100 +2012,134 @@ export function AssemblyWorkspace({
               )}
             </>
           ))}
+        {dragPanel && dragPanel !== targetPanel && !collapsed && (!tabbed || layout.activeTab === name) && (
+          <div className="pointer-events-none absolute inset-0 z-30 grid grid-cols-[24%_1fr_24%] grid-rows-[24%_1fr_24%]">
+            {([
+              ['top', 'Split above', 'col-span-3 col-start-1 row-start-1', 'inset-x-0 top-0 h-1/2'],
+              ['left', 'Split left', 'col-start-1 row-start-2', 'inset-y-0 left-0 w-1/2'],
+              ['tabs', 'Tab with', 'col-start-2 row-start-2', 'inset-0'],
+              ['right', 'Split right', 'col-start-3 row-start-2', 'inset-y-0 right-0 w-1/2'],
+              ['bottom', 'Split below', 'col-span-3 col-start-1 row-start-3', 'inset-x-0 bottom-0 h-1/2'],
+            ] as const).map(([position, label, hitArea, previewArea]) => {
+              const key = `${targetPanel}-${position}`;
+              return (
+                <div key={key} className="contents">
+                  {dropZone(key, label, { panel: targetPanel, position }, `z-20 ${hitArea}`)}
+                  {highlight === key && dockPreview(position === 'tabs'
+                    ? `Tab with ${panelLabel[targetPanel]}`
+                    : `${panelLabel[dragPanel]} ${position === 'left' || position === 'right' ? `${position} of` : position === 'top' ? 'above' : 'below'} ${panelLabel[targetPanel]}`, previewArea)}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </section>
     );
   };
-  const dockPanels = (names: Panel[], edge: 'right' | 'bottom') =>
-    names.length < 2
-      ? names.map(panel)
-      : names.map((name, index) => {
-          const key = edge === 'right' ? 'rightSplit' : 'bottomSplit';
-          const ratio = layout[key];
-          return (
+  const renderDock = (dock: Dock) => {
+    const second: Panel = layout.first === 'preview' ? 'timeline' : 'preview';
+    const names = [layout.first, second].filter(name => layout[name] === dock);
+    if (!names.length) return null;
+    const side = dock === 'left' || dock === 'right';
+    const opposingDock = { left: 'right', right: 'left', top: 'bottom', bottom: 'top' } as const;
+    const opposing = !layout.hidden && [layout.preview, layout.timeline].includes(opposingDock[dock]);
+    const tabbed = names.length === 2 && layout.mode === 'tabs';
+    const collapsed = !tabbed && names.every(name => layout[`${name}Collapsed`]);
+    const horizontal = (layout.splitAxis ?? defaultAxis(dock)) === 'horizontal';
+    const splitKey = horizontal ? 'bottomSplit' : 'rightSplit';
+    const ratio = layout[splitKey];
+    const resizeSplit = (value: number) => setLayout(old => ({ ...old, [splitKey]: Math.max(0.2, Math.min(0.8, value)) }));
+    const divider = names.length === 2 && names.every(name => !layout[`${name}Collapsed`]) && (
+      <div role="separator" tabIndex={0} aria-label="Resize preview and timeline split"
+        aria-orientation={horizontal ? 'vertical' : 'horizontal'} aria-valuemin={20} aria-valuemax={80}
+        aria-valuenow={Math.round(ratio * 100)}
+        className={`shrink-0 touch-none bg-subtle hover:bg-hover focus-visible:bg-focus ${horizontal ? 'w-1.5 cursor-col-resize' : 'h-1.5 cursor-row-resize'}`}
+        onKeyDown={event => {
+          const keys = horizontal ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown'];
+          if (!keys.includes(event.key)) return;
+          event.preventDefault();
+          resizeSplit(ratio + (event.key === keys[0] ? -0.05 : 0.05));
+        }}
+        onPointerDown={event => {
+          event.preventDefault();
+          event.currentTarget.setPointerCapture(event.pointerId);
+        }}
+        onPointerMove={event => {
+          if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+          const rect = event.currentTarget.closest('[data-panel-dock]')?.getBoundingClientRect();
+          if (rect) resizeSplit(horizontal ? (event.clientX - rect.left) / rect.width : (event.clientY - rect.top) / rect.height);
+        }}
+      />
+    );
+    const resizeHandle = !layout.hidden && !collapsed && handle(side ? 'width' : 'height', dock);
+    return (
+      <>
+        {(dock === 'right' || dock === 'bottom') && resizeHandle}
+        {!layout.hidden && collapsed && side && (
+          <div className="flex w-10 shrink-0 flex-col items-center gap-1 border-x border-subtle bg-surface py-1">
+            {names.map(name => (
+              <IconButton key={name} size="icon-sm" label={`Restore ${name}`} aria-expanded={false} draggable
+                onDragStart={event => startDrag(event, name)} onDragEnd={finishDrag} onClick={() => togglePanel(name)}>
+                {name === 'preview' ? <Film /> : <Layers />}
+              </IconButton>
+            ))}
+          </div>
+        )}
+        <div data-panel-dock={dock}
+          className={layout.hidden || (side && collapsed) ? 'hidden' :
+            `flex min-h-0 min-w-0 shrink-0 overflow-hidden ${side ? opposing ? 'max-w-[42%]' : 'max-w-[65%]' : opposing ? 'max-h-[42%]' : 'max-h-[65%]'} ${horizontal ? '' : 'flex-col'}`}
+          style={side ? { width: layout.sizes[dock] } : { height: collapsed ? 40 : layout.sizes[dock] }}>
+          {tabbed ? (
+            <Tabs.Root value={layout.activeTab} onValueChange={value => setLayout(old => ({ ...old, activeTab: value as Panel }))}
+              className="flex min-h-0 min-w-0 flex-1 flex-col bg-surface">
+              <Tabs.List aria-label="Editing panels" className="flex shrink-0 gap-1 border-b border-subtle px-1">
+                {names.map(name => (
+                  <div key={name} className="flex min-w-0 items-center data-[tab-drop-active=true]:bg-sky-500/20 data-[tab-drop-active=true]:ring-1 data-[tab-drop-active=true]:ring-inset data-[tab-drop-active=true]:ring-sky-500"
+                    onDragOver={event => {
+                      if (!dragPanel || dragPanel === name) return;
+                      event.preventDefault();
+                      setHighlight(`tab-${name}`);
+                    }}
+                    onDragLeave={() => setHighlight(current => current === `tab-${name}` ? '' : current)}
+                    data-tab-drop-active={highlight === `tab-${name}`}
+                    onDrop={event => {
+                      if (!dragPanel || dragPanel === name) return;
+                      event.preventDefault();
+                      const position = names[0] === name ? dragPanel : name;
+                      setLayout(old => ({ ...old, first: position, activeTab: dragPanel }));
+                      finishDrag();
+                    }}>
+                    <Tabs.Trigger value={name} draggable onDragStart={event => startDrag(event, name)} onDragEnd={finishDrag}
+                      aria-label={panelLabel[name]} title="Drag to dock"
+                      className="flex min-w-0 cursor-grab items-center gap-1 border-b-2 border-transparent px-2 py-2 text-xs text-text-muted focus-visible:ring-2 focus-visible:ring-focus data-[state=active]:border-focus data-[state=active]:text-text-primary">
+                      <GripVertical aria-hidden className="size-3.5 shrink-0" /><span className="truncate">{panelLabel[name]}</span>
+                    </Tabs.Trigger>
+                    {panelMenu(name)}
+                  </div>
+                ))}
+              </Tabs.List>
+              {names.map(name => (
+                <Tabs.Content key={name} value={name} forceMount className="flex min-h-0 min-w-0 flex-1 data-[state=inactive]:hidden">
+                  {panel(name, true)}
+                </Tabs.Content>
+              ))}
+            </Tabs.Root>
+          ) : names.map((name, index) => (
             <div key={name} className="contents">
-              <div
-                className="flex min-h-0 min-w-0 overflow-hidden"
-                style={{
-                  flex:
-                    edge === 'right' && layout[`${name}Collapsed`]
-                      ? '0 0 40px'
-                      : `${index === 0 ? ratio : 1 - ratio} 1 0%`,
-                }}
-              >
+              <div className="flex min-h-0 min-w-0 overflow-hidden" style={{
+                flex: names.length === 1 ? '1 1 0%' : layout[`${name}Collapsed`]
+                  ? `0 0 ${horizontal ? 104 : 40}px` : `${index === 0 ? ratio : 1 - ratio} 1 0%`,
+              }}>
                 {panel(name)}
               </div>
-              {index === 0 && (
-                <div
-                  role="separator"
-                  tabIndex={0}
-                  aria-label="Resize preview and timeline split"
-                  aria-orientation={
-                    edge === 'right' ? 'horizontal' : 'vertical'
-                  }
-                  aria-valuemin={20}
-                  aria-valuemax={80}
-                  aria-valuenow={Math.round(ratio * 100)}
-                  className={
-                    edge === 'right'
-                      ? 'h-1.5 shrink-0 cursor-row-resize bg-subtle hover:bg-hover focus-visible:bg-focus'
-                      : 'w-1.5 shrink-0 cursor-col-resize bg-subtle hover:bg-hover focus-visible:bg-focus'
-                  }
-                  style={{ touchAction: 'none' }}
-                  onKeyDown={(event) => {
-                    if (
-                      ![
-                        'ArrowLeft',
-                        'ArrowUp',
-                        'ArrowRight',
-                        'ArrowDown',
-                      ].includes(event.key)
-                    )
-                      return;
-                    event.preventDefault();
-                    const change = ['ArrowLeft', 'ArrowUp'].includes(event.key)
-                      ? -0.05
-                      : 0.05;
-                    setLayout((old) => ({
-                      ...old,
-                      [key]: Math.max(0.2, Math.min(0.8, old[key] + change)),
-                    }));
-                  }}
-                  onPointerDown={(event) => {
-                    event.preventDefault();
-                    event.currentTarget.setPointerCapture(event.pointerId);
-                  }}
-                  onPointerMove={(event) => {
-                    if (!event.currentTarget.hasPointerCapture(event.pointerId))
-                      return;
-                    const rect =
-                      event.currentTarget.parentElement?.parentElement?.getBoundingClientRect();
-                    if (!rect) return;
-                    const next =
-                      edge === 'right'
-                        ? (event.clientY - rect.top) / rect.height
-                        : (event.clientX - rect.left) / rect.width;
-                    setLayout((old) => ({
-                      ...old,
-                      [key]: Math.max(0.2, Math.min(0.8, next)),
-                    }));
-                  }}
-                  onPointerUp={(event) => {
-                    if (event.currentTarget.hasPointerCapture(event.pointerId))
-                      event.currentTarget.releasePointerCapture(
-                        event.pointerId,
-                      );
-                  }}
-                />
-              )}
+              {index === 0 && divider}
             </div>
-          );
-        });
-  const right = (['preview', 'timeline'] as Panel[]).filter(
-    (p) => layout[p] === 'right',
-  );
-  const bottom = (['preview', 'timeline'] as Panel[]).filter(
-    (p) => layout[p] === 'bottom',
-  );
+          ))}
+        </div>
+        {(dock === 'left' || dock === 'top') && resizeHandle}
+      </>
+    );
+  };
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden text-text-primary">
       <div className="flex min-h-8 shrink-0 flex-wrap items-center gap-2 border-b border-subtle bg-app px-3 text-xs text-text-muted">
@@ -2045,42 +2171,31 @@ export function AssemblyWorkspace({
             </Button>
           </>
         )}
-      </div>
-      <div className="flex min-h-0 flex-1">
-        <div className="relative min-h-0 min-w-0 flex-1">
-          {children || (
-            <div className="flex h-full items-center justify-center bg-app text-sm text-text-muted">
-              Your scene canvas
-            </div>
-          )}
+        <div className="ml-auto flex items-center gap-1">
+          <IconButton size="icon-sm" aria-expanded={!layout.hidden}
+            label={layout.hidden ? 'Restore editing panels' : 'Collapse editing panels'}
+            onClick={() => { if (!layout.hidden) setPlaying(false); setLayout(old => ({ ...old, hidden: !old.hidden })); }}>
+            {layout.hidden ? <ChevronDown /> : <ChevronUp />}
+          </IconButton>
         </div>
-        {right.length > 0 && (
-          <>
-            {handle('width')}
-            <aside
-              className="flex min-h-0 max-w-[60%] shrink-0 flex-col divide-y divide-subtle"
-              style={{ width: layout.width }}
-            >
-              {dockPanels(right, 'right')}
-            </aside>
-          </>
+      </div>
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+        {renderDock('top')}
+        <div className="relative flex min-h-0 flex-1">
+          {renderDock('left')}
+          <div className="relative min-h-0 min-w-0 flex-1">
+            {children || <div className="flex h-full items-center justify-center bg-app text-sm text-text-muted">Your scene canvas</div>}
+          </div>
+          {renderDock('right')}
+          {dragPanel && <div className="pointer-events-none absolute inset-0 z-40">{edgeTarget('left', dragPanel)}{edgeTarget('right', dragPanel)}</div>}
+        </div>
+        {renderDock('bottom')}
+        {dragPanel && (
+          <div className="pointer-events-none absolute inset-0 z-40">
+            {edgeTarget('top', dragPanel)}{edgeTarget('bottom', dragPanel)}
+          </div>
         )}
       </div>
-      {bottom.length > 0 && (
-        <>
-          {handle('height')}
-          <div
-            className="flex min-h-0 shrink-0 divide-x divide-subtle overflow-hidden"
-            style={{
-              height: bottom.every((p) => layout[`${p}Collapsed`])
-                ? 40
-                : layout.height,
-            }}
-          >
-            {dockPanels(bottom, 'bottom')}
-          </div>
-        </>
-      )}
       <input
         ref={upload}
         type="file"

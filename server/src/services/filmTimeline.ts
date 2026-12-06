@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { clipStarts, emptyTimeline, frameRate, framesToSeconds, layerFrames, secondsToFrames, type TimelineClip } from '../domain/timeline.js';
+import { clipStarts, emptyTimeline, framesToSeconds, layerFrames, secondsToFrames, type TimelineClip } from '../domain/timeline.js';
 import { defaultMotionComposition } from '../domain/motionComposition.js';
 import { isCurrentLineTake, resolveLineVoiceSettings, selectedLineTake } from '../domain/voiceContracts.js';
 import type { FilmProject, VersionNode } from './projectService.js';
@@ -79,16 +79,17 @@ export function populateFilmTimeline(project: FilmProject) {
   const script = project.nodes[doc.filmScriptId ?? project.activeScriptId ?? '']
     ?? Object.values(project.nodes).find((node) => node.stage === 'script' && !node.versionOfId);
   const scenes = script?.stage === 'script' ? script.artifacts.scenes ?? [] : [];
-  if (!script || !scenes.length) return;
+  if (!script || script.stage !== 'script') return;
   const sceneNodes = activeChildren(project, script.id, 'scene');
   const seen = new Set(doc.filmSources);
+  const edited = new Set(doc.filmEdited);
   const alternatives: Record<string, string> = {};
   const frameLength = (seconds: number) => Math.max(1, secondsToFrames(seconds, doc.fps));
-  const defaultDuration = Math.max(1, project.targetDurationSec / scenes.length);
+  const defaultDuration = Math.max(1, project.targetDurationSec / Math.max(1, scenes.length));
   const firstScript = doc.filmScriptId ?? script.id;
   if (firstScript !== script.id) return;
   doc.filmScriptId = firstScript;
-  for (const screenplay of scenes) {
+  const projections = scenes.map(screenplay => {
     const scene = sceneNodes.find((node) => node.artifacts.scriptSceneId === screenplay.id);
     const sceneId = scene?.sceneId ?? screenplay.id;
     const production = project.scenes.find((entry) => entry.id === sceneId);
@@ -114,6 +115,34 @@ export function populateFilmTimeline(project: FilmProject) {
       key: sceneKey, origin: { ownerId: scene?.id ?? script.id, itemId: screenplay.id, kind: 'scene', sceneTitle: screenplay.slugline, placeholder: true },
       title: screenplay.slugline, duration,
     });
+    return { screenplay, scene, sceneId, sceneKey, prefix, pictures };
+  });
+  const live = new Set(projections.flatMap(({ pictures, screenplay, prefix }) => [
+    ...pictures.map(candidate => candidate.key),
+    ...screenplay.elements.flatMap(beat => beat.kind === 'dialogue' ? [identity(...prefix, 'dialogue', beat.id)] : []),
+  ]));
+  const isPlaceholder = (sourceId?: string) => {
+    const node = project.nodes[sourceId ?? ''];
+    return node?.filmTimelineSource?.placeholder && !node.artifacts.mediaUrl && !node.artifacts.audioUrl;
+  };
+  const attachmentIds = new Set(doc.layers.flatMap(layer => layer.attachmentId ? [layer.attachmentId] : []));
+  const protectedClip = (clip: TimelineClip, index: number) =>
+    edited.has(clip.id) || clip.sourceStartSec !== 0 || clip.volume !== 1 || clip.transition ||
+    doc.sequence[index - 1]?.transition || attachmentIds.has(clip.id);
+  const replacedSceneKeys = new Set(projections.filter(({ pictures, sceneKey }) => pictures[0].key !== sceneKey).map(({ sceneKey }) => sceneKey));
+  doc.sequence = doc.sequence.filter((clip, index) =>
+    !seen.has(clip.id) || live.has(clip.id) || replacedSceneKeys.has(clip.id) || !isPlaceholder(clip.sourceId) || protectedClip(clip, index));
+  doc.layers = doc.layers.filter(layer => !seen.has(layer.id) || live.has(layer.id) ||
+    !isPlaceholder(layer.nodeId) || edited.has(layer.id) || layer.attachmentId || layer.sourceStartSec ||
+    layer.volume !== 1 || layer.fadeInFrames || layer.fadeOutFrames || layer.laneId !== 'editorial-dialogue');
+  // Keep user deletions as tombstones, but let an upstream beat reappear after an automatic removal.
+  for (const key of seen) {
+    if (!live.has(key) && !edited.has(key) && !doc.sequence.some(clip => clip.id === key) && !doc.layers.some(layer => layer.id === key)) {
+      seen.delete(key);
+    }
+  }
+
+  for (const { sceneId, sceneKey, pictures } of projections) {
     const createClip = (candidate: Candidate, frames = frameLength(candidate.duration)): TimelineClip => ({
       id: candidate.key, sceneId, shotId: project.nodes[candidate.shotId ?? '']?.sceneId === sceneId ? candidate.shotId : undefined,
       sourceId: pinSource(project, candidate), sourceStartSec: 0, volume: 1, frames,
@@ -121,25 +150,10 @@ export function populateFilmTimeline(project: FilmProject) {
     const pending = pictures.filter(({ key }) => !seen.has(key));
     const blankIndex = doc.sequence.findIndex((clip) => clip.id === sceneKey);
     const blank = doc.sequence[blankIndex];
-    if (blank && pending.length && pending[0].key !== sceneKey && blank.frames >= pending.length) {
-      const weight = pending.reduce((sum, entry) => sum + entry.duration, 0);
-      const distributable = blank.frames - pending.length;
-      let distributed = 0;
-      let totalWeight = 0;
-      const clips = pending.map((entry, index) => {
-        totalWeight += entry.duration;
-        const next = index === pending.length - 1 ? distributable : Math.round(totalWeight / weight * distributable);
-        const clip = createClip(entry, next - distributed + 1);
-        distributed = next;
-        return clip;
-      });
-      if (blank.transition && clips.at(-1)!.frames > blank.transition.frames) clips.at(-1)!.transition = blank.transition;
-      for (const layer of doc.layers) {
-        if (layer.attachmentId !== blank.id) continue;
-        layer.startFrame += clipStarts(doc)[blankIndex];
-        delete layer.attachmentId;
-      }
-      doc.sequence.splice(blankIndex, 1, ...clips);
+    if (!blank && edited.has(sceneKey) && !doc.sequence.some(clip => clip.sceneId === sceneId)) continue;
+    if (blank && pending.length && pending[0].key !== sceneKey) {
+      if (!isPlaceholder(blank.sourceId) || protectedClip(blank, blankIndex)) continue;
+      doc.sequence.splice(blankIndex, 1, ...pending.map(candidate => createClip(candidate)));
       pending.forEach(({ key }) => seen.add(key));
     }
     for (const candidate of pictures) {
@@ -152,7 +166,8 @@ export function populateFilmTimeline(project: FilmProject) {
         seen.add(candidate.key);
         continue;
       }
-      if (placement && source?.filmTimelineSource?.placeholder && (candidate.file || !source.artifacts.mediaUrl)) {
+      if (placement && isPlaceholder(placement.sourceId) && !edited.has(placement.id)) {
+        if (!protectedClip(placement, doc.sequence.indexOf(placement))) placement.frames = frameLength(candidate.duration);
         const next = pinSource(project, candidate);
         placement.sourceId = next;
         placement.sceneId = sceneId;
@@ -160,13 +175,15 @@ export function populateFilmTimeline(project: FilmProject) {
       } else if (placement && candidate.file && source?.filmTimelineSource && candidate.file !== source.artifacts.mediaUrl) {
         alternatives[placement.id] = pinSource(project, candidate);
       } else if (!seen.has(candidate.key) && !(candidate.key === sceneKey && doc.sequence.some((clip) => clip.sceneId === sceneId))) {
-        if (blank && pending.length > blank.frames) continue;
         const index = doc.sequence.reduce((last, clip, index) => clip.sceneId === sceneId ? index : last, -1);
         doc.sequence.splice(index < 0 ? doc.sequence.length : index + 1, 0, createClip(candidate));
       } else continue;
       seen.add(candidate.key);
     }
 
+  }
+
+  for (const { screenplay, scene, sceneId, prefix } of projections) {
     const sceneIndex = doc.sequence.findIndex((clip) => clip.sceneId === sceneId);
     if (sceneIndex < 0) continue;
     let cursor = framesToSeconds(clipStarts(doc)[sceneIndex], doc.fps);
@@ -190,16 +207,12 @@ export function populateFilmTimeline(project: FilmProject) {
       };
       const layer = doc.layers.find(({ id }) => id === key);
       const laneId = 'editorial-dialogue';
-      if (layer && project.nodes[layer.nodeId]?.filmTimelineSource?.placeholder) {
-        if (take && layer.sourceStartSec + framesToSeconds(layer.frames, doc.fps) > seconds) {
-          const available = Math.floor((seconds - layer.sourceStartSec) * frameRate(doc.fps));
-          if (available >= 1) {
-            layer.frames = available;
-            layer.fadeInFrames = Math.min(layer.fadeInFrames, available);
-            layer.fadeOutFrames = Math.min(layer.fadeOutFrames, available - layer.fadeInFrames);
-            layer.nodeId = pinSource(project, candidate);
-          } else alternatives[layer.id] = pinSource(project, candidate);
-        } else layer.nodeId = pinSource(project, candidate);
+      if (layer && isPlaceholder(layer.nodeId) && !edited.has(layer.id) && !layer.attachmentId &&
+          layer.sourceStartSec === 0 && layer.volume === 1 && layer.fadeInFrames === 0 && layer.fadeOutFrames === 0 &&
+          layer.laneId === laneId) {
+        layer.startFrame = secondsToFrames(cursor, doc.fps);
+        layer.frames = frameLength(seconds);
+        layer.nodeId = pinSource(project, candidate);
       } else if (layer && take && project.nodes[layer.nodeId]?.filmTimelineSource && take.audioUrl !== project.nodes[layer.nodeId]?.artifacts.audioUrl) {
         alternatives[layer.id] = pinSource(project, candidate);
       } else if (!seen.has(key) && doc.lanes.some((lane) => lane.id === laneId)) {

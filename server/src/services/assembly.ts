@@ -1,3 +1,4 @@
+import { editedPlacementIds } from './filmPlacementEdits.js';
 import { z } from 'zod';
 import { AUDIO_SOURCE_NODE_TYPE } from '../domain/voice.js';
 import type { FilmProject, VersionNode } from './projectService.js';
@@ -94,6 +95,15 @@ export function applyAssemblySources(
         align: source.align,
       },
     };
+  }
+  const before = project.timelines[cutId];
+  if (before?.filmSources) {
+    const tracked = new Set(before.filmSources);
+    const edited = editedPlacementIds(before, cut);
+    cut.filmEdited = [...new Set([...before.filmEdited ?? [], ...[...edited].filter(id => tracked.has(id))])];
+    cut.filmScriptId = before.filmScriptId;
+    cut.filmSources = before.filmSources;
+    cut.filmAlternatives = before.filmAlternatives;
   }
   project.timelines[cutId] = cut;
   syncAssemblyUsage(project);

@@ -1,7 +1,7 @@
 import { isCurrentLineTake, resolveLineVoiceSettings, resolveSelectedVoiceTake, selectedLineTake } from '../../../../server/src/domain/voiceContracts';
 import { availableVideoSource, videoSourceDuration } from '../../../../server/src/domain/videoSources';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { frameRate, timelineIssues, timelineFrames, emptyTimeline, type DeliveryProfile, type TimelineColorSpace, type TimelineDocument } from '../../../../server/src/domain/timeline';
+import { frameRate, framesToSeconds, timelineIssues, timelineFrames, emptyTimeline, type DeliveryProfile, type TimelineColorSpace, type TimelineDocument } from '../../../../server/src/domain/timeline';
 import { SUPPORTED_PROJECT_FPS, normalizeProjectFps } from '../../../../server/src/domain/timebase';
 import type { MotionJob } from '../../../../server/src/domain/motionComposition';
 import type { FilmProject, VersionNode } from '../../types';
@@ -309,6 +309,9 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
             <SelectTrigger aria-label={`Active ${adapter.label}`} className="h-8 w-44"><SelectValue /></SelectTrigger>
             <SelectContent>{roots.map(id => <SelectItem key={id} value={id}>{project.nodes[id].title}</SelectItem>)}</SelectContent>
         </Select>}{node && <Button size="sm" variant="quiet" disabled={running} onClick={() => { setVariantTitle(''); setVariantOpen(true); }}>New Variant</Button>}</>}
+        {node && adapter.kind === 'video' && <span className="text-xs tabular-nums text-text-muted">
+          Target {project.targetDurationSec}s · Timeline {framesToSeconds(timelineFrames(document), document.fps).toFixed(1)}s
+        </span>}
         {node && configControls}
         {node?.artifacts.mediaUrl && <a download href={mediaUrl(project.id, node.artifacts.mediaUrl)} className="text-xs underline underline-offset-4">Download last export{node.isStale ? ' (out of date)' : ''}</a>}
         {node && adapter.canHandoff && onOpenDaVinciExport && <Button size="sm" variant="quiet" onClick={() => void flush().then(saved => { if (saved) onOpenDaVinciExport(); })}>DaVinci handoff</Button>}

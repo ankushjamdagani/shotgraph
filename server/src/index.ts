@@ -1600,8 +1600,21 @@ server.post('/api/projects/:id/nodes/:nodeId/use-in-video', async (req, reply) =
   const source=project.nodes[nodeId],doc=project.timelines[videoId],shot=project.nodes[source?.shotId??''];
   if(doc?.kind!=='video'||!source||source.videoTakeArchived||!availableVideoSource(source))return reply.code(422).send({error:'Choose a Video Take or a current rendered Motion source.'});
   await validateRenderedVideoSource(project,source);
-  if(shot)doc.sequence=doc.sequence.filter(c=>c.shotId||c.sourceId||c.sceneId!==shot.sceneId);
-  doc.sequence.push({id:nanoid(12),sourceId:source.id,shotId:source.shotId,sceneId:source.sceneId,sourceStartSec:0,frames:Math.max(1,secondsToFrames(Number(videoSourceDuration(source))||shot?.plannedDurationSec||5,doc.fps)),volume:1});await ProjectService.saveProject(project);return{project};
+  const duration = videoSourceDuration(source) ?? shot?.plannedDurationSec ?? 5;
+  const frames = Math.max(1, secondsToFrames(duration, doc.fps));
+  const slot = shot && doc.sequence.find(clip => clip.shotId === shot.id && clip.id.startsWith('film_'));
+  if (slot) {
+    if (slot.sourceId === source.id) return { project };
+    slot.sourceId = source.id;
+    slot.sourceStartSec = 0;
+    slot.frames = Math.min(slot.frames, frames);
+  } else {
+    if (shot) doc.sequence = doc.sequence.filter(clip => clip.shotId || clip.sourceId || clip.sceneId !== shot.sceneId);
+    doc.sequence.push({ id: nanoid(12), sourceId: source.id, shotId: source.shotId,
+      sceneId: source.sceneId, sourceStartSec: 0, frames, volume: 1 });
+  }
+  await ProjectService.saveProject(project);
+  return { project };
 });
 
 server.post('/api/projects/:id/nodes/:nodeId/render-overlay', async (req, reply) => {
