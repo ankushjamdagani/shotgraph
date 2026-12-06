@@ -9,7 +9,7 @@ import { effectiveShotAspectRatio } from '../domain/aspectRatio.js';
 import { resolveCreativePlan, buildPlatformPromptsFromPlan, type ShotType, type HazeLevel } from '../domain/creativePlan.js';
 import { rationalFrameRate } from '../domain/timebase.js';
 import { selectedShotPerformance, shotGenerationBrief, type ShotGenerationBrief } from './shotGenerationBrief.js';
-import { currentApprovedRehearsal } from '../domain/shotRehearsal.js';
+import { currentGenerationRehearsal, resolveGenerationAssets } from './rehearsalContext.js';
 import { effectiveDirection } from './directorSequence.js';
 import { ComfyClient } from './comfyClient.js';
 import { atomicWrite, containedPath } from './fileSafety.js';
@@ -134,22 +134,24 @@ export function resolveNodeCreativePlan(project: FilmProject, nodeId: string, pr
     lightingStyle: target.shotContextOverrides?.lightingStyle,
     hazeAtmosphere: target.shotContextOverrides?.hazeAtmosphere,
   } : target.shotContextOverrides ?? {};
-  const assets = resolveNodeAssets(project, nodeId).map(({ asset, variant }) => ({
-    id: asset.id,
-    name: asset.name,
-    coreDescription: asset.coreDescription,
-    variantLabel: variant.label,
-    variantDescription: variant.promptDelta,
-    mediaUrl: variant.media?.mediaUrl,
-  }));
+  const assets = resolveGenerationAssets(project, target);
+  const sceneContext = rehearsal?.context?.scene;
   const durationSec = rehearsal?.durationSec ?? target.plannedDurationSec ?? scene?.targetDurationSec ?? 4;
-  const aspectRatio = effectiveShotAspectRatio(overrides.aspectRatio, rehearsal?.aspectRatio ?? project.aspectRatio);
+  const aspectRatio = effectiveShotAspectRatio(rehearsal?.aspectRatio ?? overrides.aspectRatio, project.aspectRatio);
   const brief = shotGenerationBrief(project, nodeId);
   const performance = selectedShotPerformance(brief);
+  const movingStandIns = rehearsal?.blocking?.objects.flatMap(({ name, position, endPosition }) =>
+    endPosition ? [`${name} moves from (${position.join(', ')}) to (${endPosition.join(', ')})`] : []) ?? [];
   const directionText = performance.map(beat => `${beat.kind}: ${beat.text}${beat.detail ? ` (${beat.detail})` : ''}`);
   const shotConcept = [
-    promptOverride ?? (target.prompt || target.title),
+    promptOverride?.trim() || target.prompt || target.title,
     brief?.scene?.objective && `Scene objective: ${brief.scene.objective}`,
+    sceneContext?.environment?.locationLook && `Setting: ${sceneContext.environment.locationLook}`,
+    sceneContext?.environment?.timeAndWeather && `Time and weather: ${sceneContext.environment.timeAndWeather}`,
+    sceneContext?.environment?.lightingSetup && `Scene light: ${sceneContext.environment.lightingSetup}`,
+    sceneContext?.blocking?.spatialLayout && `Spatial layout: ${sceneContext.blocking.spatialLayout}`,
+    sceneContext?.blocking?.cameraAxisNote && `Screen direction: ${sceneContext.blocking.cameraAxisNote}`,
+    movingStandIns.length ? `Blocking across the shot (metres, Y is up): ${movingStandIns.join('; ')}.` : '',
     brief?.storyboard?.dialogueCue && `Storyboard cue: ${brief.storyboard.dialogueCue}`,
     directionText.length ? `Performance, in order: ${directionText.join(' / ')}` : '',
   ].filter(Boolean).join('\n');
@@ -169,7 +171,12 @@ export function resolveNodeCreativePlan(project: FilmProject, nodeId: string, pr
     motionSpeed: overrides.motionSpeed,
     lightingStyle: overrides.lightingStyle,
     hazeAtmosphere: overrides.hazeAtmosphere as HazeLevel | undefined,
-    continuityContext: overrides.continuityNotes,
+    continuityContext: [
+      overrides.continuityNotes,
+      rehearsal?.context?.panel.eyeline && overrides.continuityNotes !== `Eyeline: ${rehearsal.context.panel.eyeline}` && `Panel eyeline: ${rehearsal.context.panel.eyeline}`,
+      sceneContext?.continuity?.enteringState && `Entering: ${sceneContext.continuity.enteringState}`,
+      sceneContext?.continuity?.exitingState && `Exiting: ${sceneContext.continuity.exitingState}`,
+    ].filter(Boolean).join(' / ') || undefined,
     continuitySnapshot: target.continuitySnapshot ?? project.continuityLedger?.entries?.[target.id],
     assets,
     direction,
@@ -185,7 +192,7 @@ export function mediaGenerationPlan(project: FilmProject, nodeId: string) {
   const plan = resolveNodeCreativePlan(project, nodeId);
   if (!plan) return undefined;
   return JSON.stringify({
-    brief: target.prompt,
+    brief: plan.shotConcept,
     duration: plan.durationSec.value,
     fps: plan.fps.value,
     aspectRatio: plan.aspectRatio.value,
@@ -275,7 +282,7 @@ async function prepareMediaJob(project: FilmProject, input: MediaJobInput) {
     throw new Error('Select a compatible workflow for this node.');
   }
   if (workflow.kind === 'video') {
-    const rehearsal = currentApprovedRehearsal(project, project.nodes[target.parentId ?? '']);
+    const rehearsal = currentGenerationRehearsal(project, project.nodes[target.parentId ?? '']);
     if (!rehearsal || rehearsal.id !== target.sourceRehearsal?.id) {
       throw Object.assign(new Error('Approve the current rehearsal in Previs and link it to this Shot.'), { statusCode: 409 });
     }
@@ -373,6 +380,7 @@ export async function startMediaJob(project: FilmProject, input: MediaJobInput) 
         return existing;
       }
     }
+    const assetIds = new Set(resolveGenerationAssets(project, project.nodes[input.nodeId]).map(asset => asset.id));
     const job: MediaJob = {
       id,
       nodeId: input.nodeId,
@@ -386,7 +394,8 @@ export async function startMediaJob(project: FilmProject, input: MediaJobInput) 
       endpoint: comfyEndpoint,
       shotPlan,
       referenceHash,
-      assetSnapshots: computeAssetSnapshots(resolveNodeAssets(project, input.nodeId)),
+      assetSnapshots: computeAssetSnapshots(resolveNodeAssets(project, input.nodeId).filter(entry =>
+        assetIds.has(entry.asset.id))),
       brief: shotGenerationBrief(project, input.nodeId),
       rehearsal: structuredClone(project.nodes[input.nodeId]?.sourceRehearsal),
       appliedParameters: capabilities.appliedParameters,

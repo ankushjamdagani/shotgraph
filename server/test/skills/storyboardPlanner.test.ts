@@ -102,6 +102,8 @@ describe('skillStoryboardPlanner', () => {
             notes: '',
             reference: 'assets/ref-frame.png',
             linkedShotId: 'shot_abc',
+            linkedPrevisId: 'previs_abc',
+            aspectRatio: '4:3',
           },
         ],
         instruction: 'Tighten opening to MCU',
@@ -110,6 +112,8 @@ describe('skillStoryboardPlanner', () => {
     );
 
     expect(result.panels).toHaveLength(2);
+    expect(mockRunModelJson.mock.calls[0][0]).not.toContain('assets/ref-frame.png');
+    expect(mockRunModelJson.mock.calls[0][0]).not.toContain('previs_abc');
     expect(result.panels[0]).toMatchObject({
       id: 'pnl-1',
       shotSize: 'MCU',
@@ -118,6 +122,8 @@ describe('skillStoryboardPlanner', () => {
       duration: 3.6,
       reference: 'assets/ref-frame.png',
       linkedShotId: 'shot_abc',
+      linkedPrevisId: 'previs_abc',
+      aspectRatio: '4:3',
       transition: 'Match Cut',
       eyeline: 'L -> R',
     });

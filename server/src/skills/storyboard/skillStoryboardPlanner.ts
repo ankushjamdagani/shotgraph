@@ -99,8 +99,9 @@ function normalizePanels(
           : '',
       duration:
         Number.isFinite(numDuration) && numDuration > 0
-          ? Math.min(300, Math.round(numDuration * 10) / 10)
+          ? Math.max(0.1, Math.min(300, Math.round(numDuration * 10) / 10))
           : 4,
+      aspectRatio: existing?.aspectRatio,
       reference: existing?.reference,
       referenceAssetId: existing?.referenceAssetId,
       referenceVariantId: existing?.referenceVariantId,
@@ -108,9 +109,16 @@ function normalizePanels(
       frame: existing?.frame,
       frameTakes: existing?.frameTakes,
       frameError: existing?.frameError,
+      linkedPrevisId: existing?.linkedPrevisId,
       linkedShotId: existing?.linkedShotId,
     };
   });
+}
+
+function panelForPlanning(panel: StoryboardPanel | undefined) {
+  if (!panel) return undefined;
+  const { id, label, aspectRatio, beat, shotSize, lens, movement, dialogueCue, transition, eyeline, notes, duration } = panel;
+  return { id, label, aspectRatio, beat, shotSize, lens, movement, dialogueCue, transition, eyeline, notes, duration };
 }
 
 export const skillStoryboardPlanner: SkillDefinition<
@@ -126,6 +134,14 @@ export const skillStoryboardPlanner: SkillDefinition<
   outputSchema: storyboardPlannerOutput,
   async execute(input, context) {
     const isRefining = !input.insertion && Boolean(input.currentPanels?.length && input.instruction);
+    const planningInput = {
+      ...input,
+      currentPanels: input.currentPanels?.map(panelForPlanning),
+      insertion: input.insertion && {
+        previous: panelForPlanning(input.insertion.previous),
+        next: panelForPlanning(input.insertion.next),
+      },
+    };
     const raw = await runModelJson<{ panels?: unknown[] }>(
       `${
         input.insertion
@@ -136,8 +152,9 @@ export const skillStoryboardPlanner: SkillDefinition<
       }\n` +
         `Respect the Scene's spatialLayout, cameraAxisNote (180-degree line), lightingSetup, continuity, scriptDialogue/scriptAction, Direction, and bound Assets.\n` +
         (input.insertion ? `Give the new panel its own plausible duration.\n` : `Make panel durations roughly sum toward scene.targetDurationSec when provided.\n`) +
-        `Use concise film terminology: shotSize (EWS|WS|MS|MCU|CU|ECU|OTS|POV|Insert), lens (e.g. 24mm, 35mm, 50mm, 85mm), movement (Static|Push-In|Pull-Out|Pan|Tilt|Dolly|Tracking|Crane|Handheld), transition (Cut|Match Cut|J-Cut|L-Cut|Dissolve|Whip Pan), eyeline (e.g. L -> R, R -> L, To Camera).\n` +
-        JSON.stringify(input) +
+        `Use concise film terminology: shotSize (EWS|WS|MS|MCU|CU|ECU|OTS|POV|Insert), lens (e.g. 24mm, 35mm, 50mm, 85mm), movement (Static|Push-In|Pull-Out|Pan|Tilt|Dolly|Tracking|Crane|Handheld|Orbit|Dolly Zoom), transition (Cut|Match Cut|J-Cut|L-Cut|Dissolve|Whip Pan), eyeline (e.g. L -> R, R -> L, To Camera).\n` +
+        `Give every panel one playable action with a visible start and end state. Name the primary subject, its position relative to a landmark, and the intended screen direction. Keep matching props and geography coherent across panels. Put only the line or cue that lands in this shot in dialogueCue.\n` +
+        JSON.stringify(planningInput) +
         `\nReturn ONLY valid JSON matching:\n` +
         `{\n` +
         `  "panels": [\n` +

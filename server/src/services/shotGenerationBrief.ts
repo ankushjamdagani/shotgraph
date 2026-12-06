@@ -1,6 +1,6 @@
-import { currentApprovedRehearsal } from '../domain/shotRehearsal.js';
+import { storyboardPanelForPrevis } from '../domain/variantFamilies.js';
+import { currentGenerationRehearsal, resolveGenerationAssets } from './rehearsalContext.js';
 import { effectiveDirection } from './directorSequence.js';
-import { resolveNodeAssets } from '../domain/assets.js';
 import { resolveLineVoiceSettings } from '../domain/voiceContracts.js';
 import type { FilmProject } from './projectService.js';
 
@@ -9,7 +9,7 @@ export function shotGenerationBrief(project: FilmProject, shotId: string) {
   if (shot?.stage !== 'shot') return undefined;
   const previs = project.nodes[shot.parentId ?? ''];
   const board = project.nodes[previs?.parentId ?? ''];
-  const panel = board?.storyboardPanels?.find(item => item.linkedPrevisId === previs?.id);
+  const panel = storyboardPanelForPrevis(project.nodes, previs);
   const scene = project.nodes[board?.parentId ?? ''];
   const script = project.nodes[scene?.parentId ?? ''];
   const story = project.nodes[script?.parentId ?? ''];
@@ -18,17 +18,19 @@ export function shotGenerationBrief(project: FilmProject, shotId: string) {
     const source = node.voiceController?.source;
     return source?.mode === 'linked-scene' && source.sceneNodeId === scene?.id;
   });
-  const assets = resolveNodeAssets(project, shotId).map(({ asset, variant, viaNodeId }) => ({
-    id: asset.id, name: asset.name, variantId: variant.id, variant: variant.label, reference: variant.media?.mediaUrl, viaNodeId,
+  const approved = shot.sourceRehearsal?.context;
+  const assets = resolveGenerationAssets(project, shot).map(asset => ({
+    id: asset.id, name: asset.name, variantId: asset.variantId, variant: asset.variantLabel,
+    reference: asset.mediaUrl, viaNodeId: asset.viaNodeId,
   }));
   const selectedBeatIds = shot.shotPerformanceBeatIds ?? [];
   return {
     selectedBeatIds,
     action: shot.prompt || panel?.beat || '',
     story: story && { id: story.id, title: story.title, payoff: story.artifacts.payoff },
-    scene: screenplay && { id: scene.id, title: screenplay.slugline, objective: screenplay.objective },
-    storyboard: panel && { id: panel.id, label: panel.label, dialogueCue: panel.dialogueCue, reference: shot.sourceRehearsal?.referenceUrl },
-    rehearsal: shot.sourceRehearsal && { id: shot.sourceRehearsal.id, current: shot.sourceRehearsal.id === currentApprovedRehearsal(project, previs)?.id, blockingCount: shot.sourceRehearsal.blocking?.objects.length ?? 0 },
+    scene: approved ? { id: scene?.id, title: approved.scene.title, objective: approved.scene.objective } : screenplay && { id: scene.id, title: screenplay.slugline, objective: screenplay.objective },
+    storyboard: panel && { id: panel.id, label: panel.label, dialogueCue: approved ? approved.panel.dialogueCue : panel.dialogueCue, reference: shot.sourceRehearsal?.referenceUrl },
+    rehearsal: shot.sourceRehearsal && { id: shot.sourceRehearsal.id, current: shot.sourceRehearsal.id === currentGenerationRehearsal(project, previs)?.id, blockingCount: shot.sourceRehearsal.blocking?.objects.length ?? 0 },
     camera: shot.sourceRehearsal?.camera,
     direction: effectiveDirection(project, shot),
     durationSec: shot.sourceRehearsal?.durationSec,

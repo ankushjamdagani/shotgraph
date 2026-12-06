@@ -195,3 +195,41 @@ test('maps aspect ratios to 64-pixel-aligned dimensions', () => {
   expect(imageDimensionsForAspect('2.39:1')).toEqual({ width: 1024, height: 448 });
   expect(imageDimensionsForAspect(undefined)).toBeUndefined();
 });
+
+test('an approved rehearsal supplies the shot format, continuity, cast and moving marks', () => {
+  const project = {
+    aspectRatio: '16:9',
+    fps: 24,
+    scenes: [],
+    nodes: {
+      shot: {
+        id: 'shot', stage: 'shot', prompt: 'Mara crosses the doorway.', artifacts: {},
+        sourceRehearsal: {
+          id: 'approved',
+          durationSec: 3,
+          aspectRatio: '4:3',
+          fps: 24,
+          camera: { aspectRatio: '16:9', cameraMovement: 'tilt' },
+          context: {
+            panel: { id: 'p1', eyeline: 'Camera left', transition: 'Match Cut' },
+            scene: {
+              environment: { lightingSetup: 'Sodium practicals' },
+              continuity: { enteringState: 'Mara carries the brass key' },
+            },
+            assets: [{ id: 'mara', name: 'Mara', coreDescription: 'Blue jacket' }],
+          },
+          blocking: { objects: [{ name: 'Mara', position: [0, 1, 0], endPosition: [1.5, 1, 0] }] },
+        },
+      },
+    },
+  } as unknown as FilmProject;
+
+  const plan = JSON.parse(mediaGenerationPlan(project, 'shot')!);
+  expect(plan).toMatchObject({ aspectRatio: '4:3', duration: 3, rehearsalId: 'approved' });
+  expect(plan.brief).toContain('Sodium practicals');
+  expect(plan.brief).toContain('Mara moves from (0, 1, 0) to (1.5, 1, 0)');
+  expect(plan.brief).not.toContain('Match Cut');
+  expect(plan.continuity).toContain('Camera left');
+  expect(plan.continuity).toContain('Mara carries the brass key');
+  expect(plan.assets).toEqual([{ id: 'mara', description: 'Blue jacket' }]);
+});
