@@ -1,3 +1,5 @@
+import { selectedPanelPrevis } from '../../../../../server/src/domain/variantFamilies';
+import { describeStagingDirection, effectiveDirection } from '../../../../../server/src/domain/direction';
 import { Popover, Tabs } from 'radix-ui';
 import { Fragment, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import {
@@ -278,19 +280,10 @@ export function StoryboardFloatingHud({
     (scene) => scene.id === parentSceneNode?.artifacts.scriptSceneId,
   );
 
-  const inheritedDirection = useMemo(() => {
-    const merged: NodeDirection = {};
-    let cur: VersionNode | undefined = node.parentId ? project.nodes[node.parentId] : undefined;
-    const chain: VersionNode[] = [];
-    while (cur) {
-      chain.unshift(cur);
-      cur = cur.parentId ? project.nodes[cur.parentId] : undefined;
-    }
-    for (const ancestor of chain) {
-      if (ancestor.direction) Object.assign(merged, ancestor.direction);
-    }
-    return merged;
-  }, [node.parentId, project.nodes]);
+  const inheritedDirection = useMemo(
+    () => effectiveDirection(project, { ...node, direction: undefined }),
+    [node, project],
+  );
 
   const imageAssetVariants = useMemo(
     () =>
@@ -677,6 +670,7 @@ export function StoryboardFloatingHud({
       id: `pnl-${Date.now()}`,
       label: `${source.label || `Panel ${String(index + 1).padStart(2, '0')}`} (Copy)`,
       linkedPrevisId: undefined,
+      linkedShotId: undefined,
       frame: undefined,
       frameTakes: undefined,
       frameError: undefined,
@@ -778,17 +772,10 @@ export function StoryboardFloatingHud({
           exitingState: String(parentSceneNode.artifacts.continuity.exitingState ?? ''),
         }
       : undefined;
-    const dirSummary = [
-      directionDraft.mood || inheritedDirection.mood,
-      directionDraft.tone || inheritedDirection.tone,
-      directionDraft.pacing || inheritedDirection.pacing,
-      directionDraft.notes || inheritedDirection.notes,
-    ]
-      .filter(Boolean)
-      .join(' · ');
+    const dirSummary = describeStagingDirection(effectiveDirection(project, { ...node, direction: directionDraft }));
 
-    const boundAssetsSummary = resolveClientNodeAssets(project, node.id).active.map(({ asset }) => ({
-      name: asset.name, category: asset.category, role: asset.coreDescription,
+    const boundAssetsSummary = resolveClientNodeAssets(project, node.id).active.map(({ asset, variant }) => ({
+      name: asset.name.slice(0, 120), category: asset.category, role: [asset.coreDescription, variant?.promptDelta].filter(Boolean).join(' · ').slice(0, 240),
     }));
     const outcome = await generation.run<{
       result: { panels: StoryboardPanel[] };
@@ -806,15 +793,15 @@ export function StoryboardFloatingHud({
             parentSceneNode?.title ||
             productionScene?.name ||
             node.title,
-          objective: linkedScriptScene?.objective || parentSceneNode?.prompt || node.prompt || '',
+          objective: (linkedScriptScene?.objective || parentSceneNode?.prompt || node.prompt || '').slice(0, 1000),
           targetDurationSec: sceneBudgetSec,
           ...(sceneEnv ? { environment: sceneEnv } : {}),
           ...(sceneBlocking ? { blocking: sceneBlocking } : {}),
           ...(sceneContinuity ? { continuity: sceneContinuity } : {}),
           ...(linkedScriptScene
             ? {
-                scriptDialogue: compileScriptDialogue([linkedScriptScene]),
-                scriptAction: compileScriptAction([linkedScriptScene]),
+                scriptDialogue: compileScriptDialogue([linkedScriptScene]).slice(0, 4000),
+                scriptAction: compileScriptAction([linkedScriptScene]).slice(0, 4000),
               }
             : {}),
         },
@@ -851,9 +838,13 @@ export function StoryboardFloatingHud({
     }
   };
 
+  const panelPrevis = (panel: StoryboardPanel) => selectedPanelPrevis(
+    project.nodes, panel, project.variantChoices?.[project.activeWorkingCutId ?? project.activeScriptId ?? 'project'],
+  );
   const handleCreatePrevisFromPanel = async (panel: StoryboardPanel) => {
-    if (panel.linkedPrevisId && project.nodes[panel.linkedPrevisId]) {
-      onFocusNode?.(panel.linkedPrevisId);
+    const existing = panelPrevis(panel);
+    if (existing) {
+      onFocusNode?.(existing.id);
       return;
     }
     if (isDirty || !node.storyboardPanels?.some((saved) => saved.id === panel.id)) {
@@ -883,7 +874,7 @@ export function StoryboardFloatingHud({
     const referenceSrc = resolveMediaPreviewSrc(project.id, panel.reference);
     const panelJob = panelJobs[panel.id];
     return {
-      linkedPrevis: panel.linkedPrevisId ? project.nodes[panel.linkedPrevisId] : undefined,
+      linkedPrevis: panelPrevis(panel),
       frameSrc,
       referenceSrc,
       shownFrame: [frameSrc, referenceSrc].find((src) => src && !failedFrameUrls.has(src)),
@@ -936,7 +927,7 @@ export function StoryboardFloatingHud({
     </Popover.Root>;
   };
 
-  const selectedPrevis = selectedPanel?.linkedPrevisId ? project.nodes[selectedPanel.linkedPrevisId] : undefined;
+  const selectedPrevis = selectedPanel && panelPrevis(selectedPanel);
 
   const renderPanelEditorBody = (panel: StoryboardPanel, idx: number) => {
     const { frameSrc, referenceSrc, shownFrame, panelJob, panelGenerating, frameIsStale } = panelView(panel);

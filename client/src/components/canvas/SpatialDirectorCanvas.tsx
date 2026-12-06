@@ -1528,7 +1528,7 @@ function SpatialDirectorCanvasInner({
   };
 
   const startNodeVariant = async (id: string) => {
-    if (["ideation", "previs", "shot"].includes(project.nodes[id]?.stage ?? "")) return;
+    if (["ideation", "shot"].includes(project.nodes[id]?.stage ?? "")) return;
     if (project.nodes[id]?.type !== "editor.video") {
       onBranchNode(id);
       return;
@@ -1677,6 +1677,7 @@ function SpatialDirectorCanvasInner({
       const explicit = family.some((n) => n.id === preferred)
         ? preferred
         : undefined;
+      if (project.nodes[id]?.stage === "previs") return id === (explicit ?? family[0]?.id);
       const used = family.filter(
         (n) =>
           Object.values(project.edges ?? {}).some(
@@ -1715,7 +1716,7 @@ function SpatialDirectorCanvasInner({
     const versionsOf = (id: string) =>
       familyOf(id).map((item, index) => ({
         id: item.id,
-        label: (item.variantLabel ?? variantLabel(index)) + " · " + item.title,
+        label: (item.stage === "previs" ? variantLabel(index) : item.variantLabel ?? variantLabel(index)) + " · " + item.title,
         status: familyActive(item.id) ? "Active" : undefined,
       }));
 
@@ -1848,7 +1849,7 @@ function SpatialDirectorCanvasInner({
             node.stage !== "ideation" && familyOf(node.id).length > 1,
           variantStatus:
             node.stage !== "ideation" && familyOf(node.id).length > 1
-              ? (node.variantLabel ??
+              ? ((node.stage === 'previs' ? undefined : node.variantLabel) ??
                   variantLabel(
                     familyOf(node.id).findIndex((n) => n.id === node.id),
                   )) + (familyActive(node.id) ? " · Active" : "")
@@ -2387,7 +2388,7 @@ function SpatialDirectorCanvasInner({
       case 'shot':
         return <ShotFloatingHud key={node.id} {...commonProps} onApplyTake={applyTake} onOpenPrevis={id => openHud(id, undefined, () => onSelectNode(id))} focusTakeId={focusedVoiceBeat?.nodeId === node.id ? focusedVoiceBeat.beatId : undefined} />;
       case 'previs':
-        return <PrevisFloatingHud key={node.id} {...commonProps} onFocusNode={id => openHud(id, undefined, () => onSelectNode(id))} onAutoAddNextStage={handleAutoAddNextStage} />;
+        return <PrevisFloatingHud key={node.id} {...commonProps} onCreateVariant={() => void startNodeVariant(node.id)} onFocusNode={id => openHud(id, undefined, () => onSelectNode(id))} onAutoAddNextStage={handleAutoAddNextStage} />;
       case 'footage':
         return <TakeFloatingHud key={node.id} {...commonProps} onAutoAddNextStage={handleAutoAddNextStage} />;
       case "vfx":
@@ -3644,7 +3645,7 @@ function SpatialDirectorCanvasInner({
                 </div>
                 {contextMenu.nodeId && (
                   <>
-                    {!["ideation", "previs", "shot"].includes(project.nodes[contextMenu.nodeId]?.stage ?? "") && (
+                    {!["ideation", "shot"].includes(project.nodes[contextMenu.nodeId]?.stage ?? "") && (
                       <button
                         onClick={() => {
                           const id = contextMenu.nodeId!;

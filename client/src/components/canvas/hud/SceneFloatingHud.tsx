@@ -1,3 +1,4 @@
+import { describeStagingDirection, effectiveDirection } from '../../../../../server/src/domain/direction';
 import { findSceneScript, useScreenplayNavigation } from './ScreenplayNavigation';
 import { useMemo, useState } from 'react';
 import type {
@@ -304,6 +305,7 @@ export function SceneFloatingHud({
     if (!node) return;
 
     const trimmedInstruction = instruction?.trim();
+    const stagingDirection = describeStagingDirection(effectiveDirection(project, { ...node, direction: cleanDirection(direction, guardsDraft) }));
     const res = await generation.run<{
       result: {
         environment?: SceneEnvironment;
@@ -335,6 +337,7 @@ export function SceneFloatingHud({
         blocking,
         continuity,
         plannedDurationSec: targetDurationSec,
+        ...(stagingDirection ? { direction: stagingDirection } : {}),
         ...(targetField === 'all'
           ? {
               existingAssetNames: Object.values(project.assets ?? {}).map((a) => a.name),

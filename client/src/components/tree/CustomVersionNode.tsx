@@ -1,3 +1,6 @@
+import { DEFAULT_PREVIS_DETAIL } from '../../../../server/src/domain/previsDetail';
+import { storyboardPanelForPrevis } from '../../../../server/src/domain/variantFamilies';
+import { rehearsalPanelAspectRatio, rehearsalPanelIntent, type RehearsalMove } from '../../../../server/src/domain/rehearsalIntent';
 import { variantLabel as defaultVariantLabel } from "../../../../server/src/domain/variantFamilies";
 import { SoundItemList } from '../canvas/graph/SoundItemList';
 import { VoiceNodePreview } from '../canvas/graph/VoiceNodePreview';
@@ -12,7 +15,6 @@ import { resolveMediaPreviewSrc, storyboardAspectRatio } from '../../utils/story
 import React, { useState, useMemo, useEffect } from "react";
 import { NodeResizeControl, ResizeControlVariant } from "@xyflow/react";
 import {
-  Box,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -515,14 +517,13 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
     // 7. Stage 7 Previs 3D Staging Viewport
     if (node.stage === "previs") {
       const overrides = node.shotContextOverrides || {};
-      const moveType = (overrides.cameraMovement || "static") as
-        | "push_in"
-        | "orbit"
-        | "crane"
-        | "dolly_zoom"
-        | "static";
+      const moveType = (overrides.cameraMovement || "static") as RehearsalMove;
       const board = data.project?.nodes[node.parentId ?? ""];
       const scene = data.project?.nodes[board?.parentId ?? ""];
+      const panel = data.project && storyboardPanelForPrevis(data.project.nodes, node);
+      const ratio = rehearsalPanelAspectRatio(panel, overrides.aspectRatio ?? board?.artifacts.metadata?.aspectRatio, data.projectAspectRatio);
+      const reference = resolveMediaPreviewSrc(data.projectId, panel && rehearsalPanelIntent(panel, ratio).referenceUrl);
+      const approved = data.project && currentApprovedRehearsal(data.project, node);
       const duration = node.plannedDurationSec || 3.5;
       const lens = overrides.lensFocalLength || "35mm Prime";
       const aperture = overrides.aperture || "f/1.8";
@@ -530,38 +531,27 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
       return (
         <div className="space-y-2.5">
           {isPrevisPlaying || (isSelected && !isHudOpen) ? <PrevisViewport3D
-            blocking={scene?.previsBlocking}
+            blocking={node.previsBlocking ?? scene?.previsBlocking}
+            detailLevel={node.previsDetailLevel}
             cameraOffset={overrides.cameraOffset}
             targetOffset={overrides.targetOffset}
             moveType={moveType}
+            shotType={overrides.shotType}
             durationSec={duration}
             viewMode={previsViewMode}
             isPlaying={isPrevisPlaying}
             lensLabel={lens}
             apertureLabel={aperture}
-            aspectRatio={data.effectiveAspectRatio ?? data.projectAspectRatio ?? "16:9"}
-          /> : (
-            <p className="rounded-lg border border-subtle bg-canvas px-2 py-3 text-xs text-text-muted">
-              {node.approvedRehearsal ? "Rehearsal approved" : "Rehearsal draft"}
-            </p>
+            aspectRatio={ratio}
+          /> : reference ? (
+            <img src={reference} alt="Storyboard reference" className="aspect-video w-full rounded-md border border-subtle bg-black object-contain" />
+          ) : (
+            <p className="rounded-md border border-dashed border-subtle px-3 py-4 text-xs text-text-muted">No storyboard frame</p>
           )}
-
-          {/* Telemetry Strip */}
-          <div className="flex items-center justify-between rounded-lg border border-white/[0.08] bg-black/50 px-2.5 py-1.5 font-mono text-[9px] text-zinc-400">
-            <span className="flex items-center gap-1.5 text-amber-300 font-semibold">
-              <Box className="size-2.5 text-amber-400" />
-              <span className="uppercase">
-                {moveType.replace("_", " ")} SPLINE
-              </span>
-            </span>
-            <span>·</span>
-            <span className="text-zinc-300">
-              {duration.toFixed(1)}s ANIMATIC
-            </span>
-            <span>·</span>
-            <span className="text-amber-400 font-bold">
-              {previsViewMode === "viewfinder" ? "POV" : "GOD VIEW"}
-            </span>
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs text-text-secondary">
+            <span>{lens} · {moveType.replaceAll("_", " ")} · {duration.toFixed(1)}s</span>
+            <span className="capitalize">{node.previsDetailLevel ?? DEFAULT_PREVIS_DETAIL}</span>
+            <span className="text-text-primary">{approved ? "Approved" : node.approvedRehearsal ? "Review changes" : "Draft"}</span>
           </div>
         </div>
       );
@@ -954,6 +944,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
     node.shotContextOverrides,
     node.preferredVideoTakeId,
     node.approvedRehearsal,
+    node.previsDetailLevel,
     isSelected,
     isHudOpen,
     node.plannedDurationSec,
@@ -1307,7 +1298,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
       onSelect={() => onSelect(node.id)}
       onEdit={onToggleHud ? () => onToggleHud(node.id) : undefined}
       onDelete={onDelete ? () => onDelete(node.id) : undefined}
-      onBranch={["ideation", "voice", "previs", "shot"].includes(node.stage) ? undefined : () => onBranch(node.id)}
+      onBranch={["ideation", "voice", "shot"].includes(node.stage) ? undefined : () => onBranch(node.id)}
       isEditingTitle={isEditingTitle}
       titleDraft={titleDraft}
       onChangeTitleDraft={setTitleDraft}
@@ -1499,7 +1490,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
             versions={versions ?? []}
             onSelectVersion={onSelectVersion ?? onSelect}
             onCreateVariant={
-              ["ideation", "previs", "shot"].includes(node.stage) ? undefined : () => onBranch(node.id)
+              ["ideation", "shot"].includes(node.stage) ? undefined : () => onBranch(node.id)
             }
             secondary={[
               ...(onRename

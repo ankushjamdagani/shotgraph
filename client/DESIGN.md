@@ -163,3 +163,9 @@ Variants share the existing wording and behavior: creation keeps selection, choo
 Graph nodes use a 12px silhouette, quiet type headers, and readable titles. Mood and Visual Look nodes expose a horizontal, snapping image carousel inside the node. Browsing is local; clicking an image explicitly saves that choice. Previous/next controls remain keyboard accessible. The minimap keeps its canvas drag behavior and adds a top-left resize handle with arrow-key resizing.
 
 The Story step owns engine verification and generation loading. Reloading an unfinished draft reattaches with the same draft identity and inputs, recovering shared in-flight work or the server's persisted successful result. Failed recovery offers Retry story directions; an empty deck never displays a zero-of-zero counter. Operational failures use Sonner toasts; recovery actions remain in context.
+
+## Previs
+
+The live card uses the linked storyboard reference with camera, duration and approval status on a quiet surface. Selecting the card opens its 3D view. The HUD defaults to Board, with paired reference and camera frames and a way to restore camera and timing from the panel. Camera owns playback and framing. Blocking distinguishes the shared scene layout from shot-specific start and end marks. Detail level switches between Blocking, Staging and Look for each Previs variant while preserving its camera, timing and marks. The card shows the saved detail level. Storyboard suggestions include recognizable proxies, named framing targets and timed action marks. Blocking previews the generated camera angle and side. Timeline placement renders the approved plan. Assets and Export stay in their own tabs.
+
+The Previs section of Node Prototypes compares blocking-first, frame-match and timing-first cards and inspectors. Frame match is the live default.

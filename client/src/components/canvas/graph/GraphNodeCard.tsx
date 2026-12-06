@@ -321,11 +321,8 @@ export function GraphNodeCard({
       return "border-white/[0.08] hover:border-white/20";
     }
     if (isPrevisNode) {
-      if (selected)
-        return "border-amber-400/80 ring-2 ring-amber-400/50 shadow-[0_0_24px_rgba(245,158,11,0.3)]";
-      if (isActiveVariant)
-        return "border-amber-400/60 ring-1 ring-amber-400/30 shadow-[0_0_16px_rgba(245,158,11,0.2)]";
-      return "border-white/[0.08] hover:border-white/20";
+      if (selected || isActiveVariant) return "border-strong";
+      return "border-subtle hover:border-strong";
     }
     if (isTakeNode) {
       if (selected)
@@ -440,7 +437,7 @@ export function GraphNodeCard({
                   : isShotNode
                     ? "bg-gradient-to-b from-indigo-500/10 via-zinc-950/95 to-zinc-950 backdrop-blur-xl shadow-xl"
                     : isPrevisNode
-                      ? "bg-gradient-to-b from-amber-500/10 via-zinc-950/95 to-zinc-950 backdrop-blur-xl shadow-xl"
+                      ? "bg-surface shadow-lg"
                       : isTakeNode
                         ? "bg-gradient-to-b from-rose-500/10 via-zinc-950/95 to-zinc-950 backdrop-blur-xl shadow-xl"
                         : isVfxNode
