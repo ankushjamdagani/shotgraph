@@ -4,7 +4,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import http from 'node:http';
 import { createRequire } from 'node:module';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
+import { inflateSync } from 'node:zlib';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { build } from 'esbuild';
@@ -24,7 +25,91 @@ interface Prepared { signature: string; server: http.Server; url: string; render
 const prepared = new Map<string, Prepared>();
 const jobs = new Map<string, MotionJob & { controller: AbortController }>();
 const key = (projectId: string, nodeId: string) => projectId + ':' + nodeId;
-const mime: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.woff2': 'font/woff2', '.woff': 'font/woff', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.mp4': 'video/mp4' };
+const mime: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.wasm': 'application/wasm', '.woff2': 'font/woff2', '.woff': 'font/woff', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.mp4': 'video/mp4' };
+export const VENDORED_THREE_PREFIX = '/__vendor/three/';
+let cachedThreeRoot: string | undefined;
+async function vendoredThreeRoot() {
+  if (!cachedThreeRoot) {
+    const entry = require.resolve('three');
+    cachedThreeRoot = await fs.realpath(path.resolve(path.dirname(entry), '..'));
+  }
+  return cachedThreeRoot;
+}
+const THREE_SOURCE_PATTERN =
+  /\bfrom\s+['"](?:three(?:\/[^'"]*)?|\/__vendor\/three\/[^'"]+)['"]|['"]three['"]\s*:|\/__vendor\/three\/|\bTHREE\.WebGLRenderer\b/;
+export function usesThreeJs(files: Record<string, string>): boolean {
+  return Object.values(files).some(content => THREE_SOURCE_PATTERN.test(content));
+}
+function paethPredictor(a: number, b: number, c: number): number {
+  const p = a + b - c;
+  const pa = Math.abs(p - a);
+  const pb = Math.abs(p - b);
+  const pc = Math.abs(p - c);
+  if (pa <= pb && pa <= pc) return a;
+  return pb <= pc ? b : c;
+}
+function decodePngPixels(png: Buffer): { width: number; height: number; bpp: number; pixels: Buffer } {
+  const signature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+  if (png.length < 8 || signature.some((byte, index) => png[index] !== byte)) {
+    throw new Error('Captured screenshot is not a valid PNG.');
+  }
+  let offset = 8, width = 0, height = 0, bitDepth = 0, colorType = 0, interlace = 0;
+  const idat: Buffer[] = [];
+  while (offset + 8 <= png.length) {
+    const length = png.readUInt32BE(offset);
+    const type = png.subarray(offset + 4, offset + 8).toString('ascii');
+    const data = png.subarray(offset + 8, offset + 8 + length);
+    offset += 12 + length;
+    if (type === 'IHDR') {
+      width = data.readUInt32BE(0); height = data.readUInt32BE(4);
+      bitDepth = data[8]; colorType = data[9]; interlace = data[12];
+    } else if (type === 'IDAT') {
+      idat.push(data);
+    } else if (type === 'IEND') {
+      break;
+    }
+  }
+  const channels: Record<number, number> = { 0: 1, 2: 3, 4: 2, 6: 4 };
+  const bpp = channels[colorType];
+  if (!width || !height || bitDepth !== 8 || interlace !== 0 || !bpp) {
+    throw new Error(`Unsupported PNG format for pixel verification (bitDepth=${bitDepth}, colorType=${colorType}, interlace=${interlace}).`);
+  }
+  const raw = inflateSync(Buffer.concat(idat));
+  const stride = width * bpp;
+  if (raw.length < height * (1 + stride)) {
+    throw new Error('Truncated PNG image data.');
+  }
+  const pixels = Buffer.allocUnsafe(height * stride);
+  for (let y = 0; y < height; y++) {
+    const scanStart = y * (1 + stride);
+    const filter = raw[scanStart];
+    const rowStart = y * stride;
+    const prevRowStart = (y - 1) * stride;
+    for (let i = 0; i < stride; i++) {
+      const val = raw[scanStart + 1 + i];
+      const a = i >= bpp ? pixels[rowStart + i - bpp] : 0;
+      const b = y > 0 ? pixels[prevRowStart + i] : 0;
+      const c = y > 0 && i >= bpp ? pixels[prevRowStart + i - bpp] : 0;
+      let decoded = val;
+      if (filter === 1) decoded = (val + a) & 0xff;
+      else if (filter === 2) decoded = (val + b) & 0xff;
+      else if (filter === 3) decoded = (val + ((a + b) >> 1)) & 0xff;
+      else if (filter === 4) decoded = (val + paethPredictor(a, b, c)) & 0xff;
+      else if (filter !== 0) throw new Error(`Unsupported PNG filter ${filter}.`);
+      pixels[rowStart + i] = decoded;
+    }
+  }
+  return { width, height, bpp, pixels };
+}
+function isUniformFrame(pixels: Buffer, bpp: number): boolean {
+  if (pixels.length < bpp) return true;
+  for (let i = bpp; i < pixels.length; i += bpp) {
+    for (let c = 0; c < bpp; c++) {
+      if (pixels[i + c] !== pixels[c]) return false;
+    }
+  }
+  return true;
+}
 // The bridge exposes transport only. The iframe never receives a project token or filesystem API.
 function webBridge(config: MotionComposition) {
   return `(()=>{window.__CAPTURE = true; window.__SIM_CONFIG = ${JSON.stringify({ ...config.parameters, duration: config.durationSec, fps: config.fps }).replace(/</g, '\u003c')};
@@ -119,7 +204,7 @@ export async function prepareMotion(project: FilmProject, nodeId: string, job: M
         if (src && /^(https?:|\/\/)/.test(src)) continue;
         const outfile = path.join(buildRoot, `module-${index++}.js`);
         const input = src ? { entryPoints: [containedPath(root, path.relative(root, path.resolve(path.dirname(entry), src)))] } : { stdin: { contents: script[2], resolveDir: path.dirname(entry), sourcefile: 'inline.js', loader: 'js' as const } };
-        await build({ ...options, ...input, outfile });
+        await build({ ...options, external: ['three', 'three/*', '/__vendor/*'], ...input, outfile });
         html = html.replace(script[0], `<script type="module" src="/${path.basename(outfile)}"></script>`);
       }
       html = html.replace(/<head([^>]*)>/i, '<head$1><script src="/__motion-bridge.js"></script>');
@@ -134,6 +219,19 @@ export async function prepareMotion(project: FilmProject, nodeId: string, job: M
       try {
         const requested = decodeURIComponent(new URL(request.url ?? '/', 'http://localhost').pathname);
         if (requested === pagePath || requested === '/') { response.setHeader('Content-Type', 'text/html'); response.end(html); return; }
+        if (requested.startsWith(VENDORED_THREE_PREFIX)) {
+          const vendorRelative = requested.slice(VENDORED_THREE_PREFIX.length);
+          if ((!vendorRelative.startsWith('build/') && !vendorRelative.startsWith('examples/jsm/')) || vendorRelative.split('/').some(part => !part || part.startsWith('.'))) {
+            response.writeHead(404).end(); return;
+          }
+          const threeRoot = await vendoredThreeRoot();
+          const file = containedPath(threeRoot, vendorRelative), real = await fs.realpath(file);
+          if (real !== file) { response.writeHead(404).end(); return; }
+          const content = await fs.readFile(file);
+          response.setHeader('Content-Type', mime[path.extname(file)] ?? 'application/octet-stream');
+          response.end(content);
+          return;
+        }
         const relative = requested.replace(/^\//, '');
         if (relative.split('/').some(part => part.startsWith('.') || part === 'node_modules')) throw new Error('Not found');
         for (const directory of sourceRoots) {
@@ -163,14 +261,21 @@ export async function validateGeneratedMotion(project: FilmProject, nodeId: stri
     signal.throwIfAborted(); job.message = 'Checking generated composition…';
     const ready = await prepareMotion(trial, nodeId, { ...job }, signal);
     if (composition.runtime === 'web') {
+      const checkThreeJs = usesThreeJs(files);
       browser = await chromium.launch({ headless: true });
-      const page = await browser.newPage({ viewport: { width: composition.width, height: composition.height } });
+      const page = await browser.newPage({ viewport: { width: composition.width, height: composition.height }, deviceScaleFactor: 1 });
       page.setDefaultTimeout(10000);
+      const pageErrors: string[] = [];
+      page.on('pageerror', err => { pageErrors.push(err.message); });
       await page.goto(ready.url, { timeout: 15000 });
+      if (pageErrors.length) throw new Error(`Page error while loading composition: ${pageErrors[0]}`);
       await page.waitForFunction(() => typeof (window as any).SIM?.render === 'function' || typeof (window as any).renderFrame === 'function' || typeof (window as any).render === 'function');
-      for (const time of [0, composition.durationSec / 2, Math.max(0, composition.durationSec - 1 / composition.fps)]) {
+      const sampleTimes = [0, composition.durationSec / 2, Math.max(0, composition.durationSec - 1 / composition.fps)];
+      const frameHashes: string[] = [];
+      for (const time of sampleTimes) {
         signal.throwIfAborted();
         await page.evaluate(async t => { await (window as any).__SHOTGRAPH_RENDER(t); }, time);
+        if (pageErrors.length) throw new Error(`Page error at t=${time.toFixed(2)}s: ${pageErrors[0]}`);
         await page.evaluate(() => {
           // Only the declared canvas is constrained. Animated children may leave the frame.
           const roots = document.querySelectorAll('[data-shotgraph-root]');
@@ -181,11 +286,33 @@ export async function validateGeneratedMotion(project: FilmProject, nodeId: stri
             throw new Error('The composition canvas is clipped or does not fill the declared frame. Keep its root aligned at (0,0) and animate its children.');
           }
         });
+        if (checkThreeJs) {
+          const png = await page.screenshot({ type: 'png' });
+          const { pixels, bpp } = decodePngPixels(png);
+          if (isUniformFrame(pixels, bpp)) {
+            throw new Error(`Three.js frame at t=${time.toFixed(2)}s rendered blank.`);
+          }
+          frameHashes.push(createHash('sha256').update(pixels).digest('hex'));
+        }
+      }
+      if (checkThreeJs) {
+        const recheckIndex = 1;
+        const recheckTime = sampleTimes[recheckIndex];
+        signal.throwIfAborted();
+        await page.evaluate(async t => { await (window as any).__SHOTGRAPH_RENDER(t); }, recheckTime);
+        if (pageErrors.length) throw new Error(`Page error at t=${recheckTime.toFixed(2)}s: ${pageErrors[0]}`);
+        const png = await page.screenshot({ type: 'png' });
+        const { pixels } = decodePngPixels(png);
+        const recheckHash = createHash('sha256').update(pixels).digest('hex');
+        if (recheckHash !== frameHashes[recheckIndex]) {
+          throw new Error(`Three.js composition is non-deterministic: rendering t=${recheckTime.toFixed(2)}s twice produced different pixels.`);
+        }
       }
     }
   } catch (error) {
     signal.throwIfAborted();
-    throw Object.assign(new Error('Generated composition failed its source check. Retry generation or choose another engine. Existing work was preserved.'), { code: 'SOURCE_INVALID', cause: error });
+    const detail = error instanceof Error && error.message ? ` (${error.message.replace(/\.$/, '')})` : '';
+    throw Object.assign(new Error(`Generated composition failed its source check${detail}. Retry generation or choose another engine. Existing work was preserved.`), { code: 'SOURCE_INVALID', cause: error });
   } finally {
     clearTimeout(deadline); signal.removeEventListener('abort', stop); await browser?.close();
     const ready = prepared.get(key(trial.id, nodeId)); prepared.delete(key(trial.id, nodeId));
@@ -200,7 +327,7 @@ function planningSignature(project: FilmProject, nodeId: string) {
   const shot = project.nodes[node.shotId!], ancestors: unknown[] = [];
   let current = shot;
   while (current) {
-    ancestors.push({ id: current.id, prompt: current.prompt, text: current.artifacts.textContent, duration: current.plannedDurationSec, context: current.shotContextOverrides, panels: current.storyboardPanels });
+    ancestors.push({ id: current.id, prompt: current.prompt, text: current.artifacts.textContent, duration: current.plannedDurationSec, context: current.shotContextOverrides, panels: current.storyboardPanels, blocking: current.sourceRehearsal?.blocking ?? current.approvedRehearsal?.blocking ?? current.previsBlocking });
     current = project.nodes[current.parentId ?? ''];
   }
   return JSON.stringify({ sceneId: shot.sceneId, prompt: node.prompt, ancestors, direction: effectiveDirection(project, shot),
