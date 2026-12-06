@@ -1,3 +1,6 @@
+import { DEFAULT_PREVIS_DETAIL } from './previsDetail.js';
+import { storyboardPanelForPrevis } from './variantFamilies.js';
+import { rehearsalPanelAspectRatio, rehearsalPanelIntent } from './rehearsalIntent.js';
 import type { FilmProject, VersionNode } from '../services/projectService.js';
 
 function cameraPlan(camera: VersionNode['shotContextOverrides']) {
@@ -19,11 +22,21 @@ function cameraPlan(camera: VersionNode['shotContextOverrides']) {
 export function currentApprovedRehearsal(project: FilmProject, previs: VersionNode | undefined) {
   if (previs?.stage !== 'previs' || !previs.approvedRehearsal) return undefined;
   const approved = previs.approvedRehearsal;
+  if ((previs.previsDetailLevel ?? DEFAULT_PREVIS_DETAIL) !== (approved.detailLevel ?? DEFAULT_PREVIS_DETAIL)) return undefined;
   const board = project.nodes[previs.parentId ?? ''];
-  const panel = board?.storyboardPanels?.find(item => item.linkedPrevisId === previs.id);
+  const panel = storyboardPanelForPrevis(project.nodes, previs);
   const scene = project.nodes[board?.parentId ?? ''];
-  if (!panel || previs.plannedDurationSec !== approved.durationSec || panel.frame?.mediaUrl !== approved.referenceUrl) return undefined;
+  if (!board || !panel || previs.plannedDurationSec !== approved.durationSec) return undefined;
+  if (approved.context) {
+    if (project.fps !== approved.fps) return undefined;
+    const ratio = rehearsalPanelAspectRatio(panel, previs.shotContextOverrides?.aspectRatio ?? board.artifacts.metadata?.aspectRatio, project.aspectRatio);
+    if (ratio !== approved.aspectRatio) return undefined;
+    const current = rehearsalPanelIntent(panel, ratio);
+    if (JSON.stringify(current) !== JSON.stringify(approved.context.panel)) return undefined;
+  } else if (panel.frame?.mediaUrl !== approved.referenceUrl) return undefined;
   if (JSON.stringify(cameraPlan(previs.shotContextOverrides)) !== JSON.stringify(cameraPlan(approved.camera))) return undefined;
-  if (JSON.stringify(scene?.previsBlocking?.objects ?? []) !== JSON.stringify(approved.blocking?.objects ?? [])) return undefined;
+  const blocking = previs.previsBlocking ?? scene?.previsBlocking;
+  if (JSON.stringify(blocking?.objects ?? []) !== JSON.stringify(approved.blocking?.objects ?? [])) return undefined;
+  if (JSON.stringify(blocking?.camera) !== JSON.stringify(approved.blocking?.camera)) return undefined;
   return approved;
 }

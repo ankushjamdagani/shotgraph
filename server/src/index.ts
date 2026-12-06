@@ -1,4 +1,4 @@
-import { currentApprovedRehearsal } from './domain/shotRehearsal.js';
+import { storyboardPanelForPrevis } from './domain/variantFamilies.js';
 import { shotVideoProvider } from './services/shotVideoProviders.js';
 import { shotGenerationBrief } from './services/shotGenerationBrief.js';
 import { SUPPORTED_PROJECT_FPS, rationalFrameRate } from './domain/timebase.js';
@@ -36,7 +36,10 @@ import { assemblyWarnings } from './services/workingCutSequence.js';
 import { previewProjectHistory, restoreProjectHistory } from './services/projectHistoryActions.js';
 import { listProjectHistory, currentHistoryEntryId } from './services/projectHistory.js';
 import { saveProjectPoint } from './services/projectSavePoints.js';
-import { previsLayoutSchema } from './services/previsLayout.js';
+import { REHEARSAL_MOVES, rehearsalPanelAspectRatio, rehearsalPanelIntent, storyboardRehearsalCamera } from './domain/rehearsalIntent.js';
+import { currentGenerationRehearsal, rehearsalAction, resolveRehearsalContext } from './services/rehearsalContext.js';
+import { DEFAULT_PREVIS_DETAIL, PREVIS_DETAIL_LEVELS } from './domain/previsDetail.js';
+import { completePrevisCamera, normalizeGeneratedPrevis, previsContinuityObjects, previsLayoutSchema } from './services/previsLayout.js';
 import { applyGraphDeletion, previewGraphDeletion, trashGraphDeletionMedia } from './services/graphDeletion.js';
 import { createWorkingCutVariant, workingCutSchema } from './services/workingCutSequence.js';
 import { managedComfyStatus, runManagedComfy, shutdownManagedComfy, stopManagedComfy } from './services/managedComfy.js';
@@ -970,32 +973,39 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
   const board = stage === 'previs' ? owner : stage === 'shot' ? project.nodes[owner.parentId ?? ''] : undefined;
   const sourcePanel = stage === 'previs'
     ? board?.storyboardPanels?.find(panel => panel.id === nodeData.storyboardPanelId)
-    : stage === 'shot' ? board?.storyboardPanels?.find(panel => panel.linkedPrevisId === owner.id) : undefined;
-  const rehearsal = stage === 'shot' ? currentApprovedRehearsal(project, owner) : undefined;
+    : stage === 'shot' ? storyboardPanelForPrevis(project.nodes, owner) : undefined;
+  const rehearsal = stage === 'shot' ? currentGenerationRehearsal(project, owner) : undefined;
   if (stage === 'shot' || stage === 'previs') {
     if (!sourcePanel) return reply.code(422).send({ error: 'Save the storyboard panel before creating its Previs.' });
     const existing = project.nodes[(stage === 'previs' ? sourcePanel.linkedPrevisId : sourcePanel.linkedShotId) ?? ''];
-    if (existing?.stage === stage && existing.parentId === owner.id) return { success: true, node: existing, project };
+    if (existing?.stage === stage && (stage === 'shot' || existing.parentId === owner.id)) return { success: true, node: existing, project };
     if (stage === 'shot' && !rehearsal) return reply.code(422).send({ error: 'Approve the rehearsal before creating a Shot.' });
   }
-  const storyboardReference = rehearsal ? rehearsal.referenceUrl : sourcePanel?.frame?.mediaUrl;
+  const panelRatio = rehearsalPanelAspectRatio(sourcePanel, nodeData.shotContextOverrides?.aspectRatio ?? board?.artifacts.metadata?.aspectRatio, project.aspectRatio);
+  const panelIntent = sourcePanel && rehearsalPanelIntent(sourcePanel, panelRatio);
+  const panelCamera = stage === 'previs' && sourcePanel ? {
+    ...nodeData.shotContextOverrides,
+    ...storyboardRehearsalCamera(sourcePanel),
+    aspectRatio: panelRatio,
+  } : undefined;
+  const storyboardReference = rehearsal ? rehearsal.referenceUrl : panelIntent?.referenceUrl;
   const newNode = {
     id: nodeId,
     parentId: ['assembly', 'motion'].includes(stage) ? null : nodeData.parentId || null,
     sceneId: directionType || ['ideation', 'story', 'assets', 'assembly', 'motion'].includes(stage) || (stage === 'script' && owner?.stage === 'story') ? undefined : sceneId || owner?.sceneId,
     shotId: ['assembly', 'motion'].includes(stage) ? undefined : owner?.stage === 'shot' ? owner.id : owner?.shotId,
     stage,
-    plannedDurationSec: rehearsal?.durationSec ?? (typeof nodeData.plannedDurationSec === 'number' && nodeData.plannedDurationSec > 0
+    plannedDurationSec: rehearsal?.durationSec ?? (stage === 'previs' ? sourcePanel?.duration : undefined) ?? (typeof nodeData.plannedDurationSec === 'number' && nodeData.plannedDurationSec > 0
       ? nodeData.plannedDurationSec
-      : stage === 'shot' ? scene?.targetDurationSec : stage === 'scene' ? project.targetDurationSec / Math.max(1, scriptScenes.length) : owner?.plannedDurationSec),
-    ...(stage === 'footage' && owner ? { sourceRehearsal: structuredClone(owner.sourceRehearsal), shotContextOverrides: structuredClone(owner.shotContextOverrides) } : rehearsal ? { shotContextOverrides: structuredClone(rehearsal.camera), sourceRehearsal: structuredClone(rehearsal) } : nodeData.shotContextOverrides && typeof nodeData.shotContextOverrides === 'object' ? { shotContextOverrides: nodeData.shotContextOverrides } : {}),
+      : stage === 'previs' ? 4 : stage === 'shot' ? scene?.targetDurationSec : stage === 'scene' ? project.targetDurationSec / Math.max(1, scriptScenes.length) : owner?.plannedDurationSec),
+    ...(stage === 'footage' && owner ? { sourceRehearsal: structuredClone(owner.sourceRehearsal), shotContextOverrides: structuredClone(owner.shotContextOverrides) } : rehearsal ? { shotContextOverrides: structuredClone(rehearsal.camera), sourceRehearsal: structuredClone(rehearsal) } : panelCamera ? { shotContextOverrides: panelCamera } : nodeData.shotContextOverrides && typeof nodeData.shotContextOverrides === 'object' ? { shotContextOverrides: nodeData.shotContextOverrides } : {}),
     ...(directionType ? { type: directionType } : stage === 'assembly' ? { type: 'editor.video' } : stage === 'motion_take' ? { type: 'source.motion' } : stage === 'motion' ? { type: 'editor.motion' } : stage === 'export' ? { type: 'sink.export' } : stage === 'previs' ? { type: 'previs.threejs' } : {}),
     ...getDefaultPortsForType(directionType ?? (stage === 'previs' ? 'previs.threejs' : stage)),
     versionLabel: nodeData.versionLabel || 'v1.0',
-    title: (stage === 'shot' ? sourcePanel?.label || owner.title : nodeData.title) || `New ${stage.charAt(0).toUpperCase() + stage.slice(1)}`,
+    title: (stage === 'shot' ? sourcePanel?.label || owner.title : nodeData.title || (stage === 'previs' ? sourcePanel?.label || `Panel ${(board?.storyboardPanels?.findIndex(item => item.id === sourcePanel?.id) ?? 0) + 1}` : undefined)) || `New ${stage.charAt(0).toUpperCase() + stage.slice(1)}`,
     modelEngine: nodeData.modelEngine || 'antigravity-cli',
     modelName: typeof nodeData.modelName === 'string' ? nodeData.modelName : undefined,
-    prompt: (stage === 'shot' || stage === 'footage' ? owner.prompt : nodeData.prompt) || '',
+    prompt: (stage === 'shot' ? rehearsal?.action ?? owner.prompt : stage === 'footage' ? owner.prompt : stage === 'previs' && panelIntent ? rehearsalAction(panelIntent) : nodeData.prompt) || '',
     position: requestedPosition.data ?? placeDirectorChild(project, stage, owner),
     artifacts: directionType ? (() => {
       const options = Object.values(project.nodes).find(item => item.type === directionType)?.artifacts.metadata?.options ??
@@ -1308,13 +1318,25 @@ server.post('/api/projects/:id/timelines/:cutId/replace-audio', async (req, repl
 
 server.post('/api/projects/:id/nodes/:nodeId/pull-rehearsal', async (req, reply) => {
   const { id, nodeId } = req.params as { id: string; nodeId: string };
-  const { rehearsalId } = z.object({ rehearsalId: z.string() }).parse(req.body);
+  const { rehearsalId, previsId } = z.object({ rehearsalId: z.string(), previsId: z.string().optional() }).parse(req.body);
   const { project } = await resolveProjectRoot(id);
   const shot = project?.nodes[nodeId];
-  const approved = project && currentApprovedRehearsal(project, project.nodes[shot?.parentId ?? '']);
-  if (!project || shot?.stage !== 'shot' || !approved || approved.id !== rehearsalId) {
-    return reply.code(409).send({ error: 'The approved rehearsal changed. Review the latest revision.' });
+  const previousPrevis = project?.nodes[shot?.parentId ?? ''];
+  const candidate = project?.nodes[previsId ?? previousPrevis?.id ?? ''];
+  const panel = project && storyboardPanelForPrevis(project.nodes, candidate);
+  const approved = project && currentGenerationRehearsal(project, candidate);
+  if (!project || shot?.stage !== 'shot' || !candidate || !approved || approved.id !== rehearsalId ||
+    (previsId && (candidate.parentId !== previousPrevis?.parentId || panel?.linkedShotId !== shot.id))) {
+    return reply.code(409).send({ error: 'Choose an approved rehearsal from this Shot’s storyboard panel.' });
   }
+  if (shot.parentId !== candidate.id) {
+    for (const edge of Object.values(project.edges ?? {})) {
+      if (edge.type === 'primary' && edge.sourceNodeId === shot.parentId && edge.targetNodeId === shot.id) edge.sourceNodeId = candidate.id;
+    }
+    shot.parentId = candidate.id;
+  }
+  const previousAction = shot.sourceRehearsal?.action ?? previousPrevis?.prompt;
+  if (approved.action !== undefined && (!shot.prompt || shot.prompt === previousAction)) shot.prompt = approved.action;
   shot.sourceRehearsal = structuredClone(approved);
   shot.plannedDurationSec = approved.durationSec;
   shot.shotContextOverrides = { ...shot.shotContextOverrides, ...approved.camera };
@@ -1399,12 +1421,17 @@ server.patch('/api/projects/:id/scenes/:sceneId/shots', async (req, reply) => {
 server.put('/api/projects/:id/nodes/:nodeId/previs-blocking', async (req, reply) => {
   const { id, nodeId } = req.params as { id: string; nodeId: string };
   const { project } = await resolveProjectRoot(id);
-  const scene = project?.nodes[nodeId];
-  if (!project || scene?.stage !== 'scene') return reply.code(404).send({ error: 'Scene not found.' });
+  const node = project?.nodes[nodeId];
+  if (!project || !node || (node.stage !== 'scene' && node.stage !== 'previs')) {
+    return reply.code(404).send({ error: 'Scene or Previs not found.' });
+  }
   const input = z.object({ blocking: previsLayoutSchema, revision: z.number().int().nonnegative() }).parse(req.body);
-  if (input.revision !== (project.revision ?? 0)) return reply.code(409).send({ error: 'The project changed. Reopen scene blocking before saving.' });
-  scene.previsBlocking = input.blocking;
-  await ProjectService.saveProject(project, undefined, { historyLabel: 'Updated scene blocking' });
+  if (input.revision !== (project.revision ?? 0)) return reply.code(409).send({ error: 'The project changed. Reopen blocking before saving.' });
+  if (node.stage === 'scene' && (input.blocking.camera || input.blocking.objects.some(item => item.endPosition || item.motion))) {
+    return reply.code(422).send({ error: 'Set moving stand-ins in shot blocking.' });
+  }
+  node.previsBlocking = input.blocking;
+  await ProjectService.saveProject(project, undefined, { historyLabel: node.stage === 'scene' ? 'Updated scene blocking' : 'Updated shot blocking' });
   return { success: true, project };
 });
 
@@ -1414,27 +1441,32 @@ server.post('/api/projects/:id/nodes/:nodeId/approve-rehearsal', async (req, rep
   const node = project?.nodes[nodeId];
   if (!project || node?.stage !== 'previs') return reply.code(404).send({ error: 'Previs not found.' });
   const board = project.nodes[node.parentId ?? ''];
-  const panel = board?.storyboardPanels?.find(entry => entry.linkedPrevisId === node.id);
-  if (!panel || !node.plannedDurationSec || node.plannedDurationSec <= 0 || node.plannedDurationSec > 300 || !Number.isFinite(node.plannedDurationSec)) {
+  const panel = storyboardPanelForPrevis(project.nodes, node);
+  if (!board || !panel || !node.plannedDurationSec || node.plannedDurationSec <= 0 || node.plannedDurationSec > 300 || !Number.isFinite(node.plannedDurationSec)) {
     return reply.code(422).send({ error: 'A saved panel and positive rehearsal duration are required.' });
   }
   const offset = z.tuple([z.number().finite().min(-10).max(10), z.number().finite().min(-10).max(10), z.number().finite().min(-10).max(10)]);
   const camera = z.object({
-    cameraMovement: z.enum(['static', 'push_in', 'orbit', 'crane', 'dolly_zoom']),
+    cameraMovement: z.enum(REHEARSAL_MOVES),
     cameraOffset: offset.optional(),
     targetOffset: offset.optional(),
     lensFocalLength: z.string().optional(),
     aperture: z.string().optional(),
   }).passthrough().safeParse({ cameraMovement: 'static', lensFocalLength: '35mm Prime', aperture: 'f/1.8', ...node.shotContextOverrides });
   if (!camera.success) return reply.code(422).send({ error: 'Choose a supported camera move and valid framing offsets.' });
+  const aspectRatio = rehearsalPanelAspectRatio(panel, camera.data.aspectRatio ?? board.artifacts.metadata?.aspectRatio, project.aspectRatio);
+  const context = resolveRehearsalContext(project, board, panel, aspectRatio, node);
   node.approvedRehearsal = {
     id: nanoid(12),
     durationSec: node.plannedDurationSec,
-    aspectRatio: project.aspectRatio,
+    aspectRatio,
     fps: project.fps,
     camera: camera.data,
-    referenceUrl: panel.frame?.mediaUrl,
-    blocking: structuredClone(project.nodes[board.parentId ?? '']?.previsBlocking),
+    context,
+    action: rehearsalAction(context.panel),
+    referenceUrl: context.panel.referenceUrl,
+    detailLevel: node.previsDetailLevel ?? DEFAULT_PREVIS_DETAIL,
+    blocking: structuredClone(node.previsBlocking ?? project.nodes[board.parentId ?? '']?.previsBlocking),
   };
   await ProjectService.saveProject(project, undefined, { historyLabel: 'Approved rehearsal' });
   return { success: true, project };
@@ -1450,19 +1482,60 @@ server.post('/api/projects/:id/nodes/:nodeId/previs-layout', async (req, reply) 
   const engine = languageEngine.safeParse(node.modelEngine);
   if (!engine.success) return reply.code(400).send({ error: 'Choose a model on the Previs card.' });
   const board = project.nodes[node.parentId ?? ''];
-  const scene = project.nodes[board?.parentId ?? ''];
-  const direction = [scene?.title, scene?.prompt, node.prompt].filter(Boolean).join('\n').slice(0, 7000);
+  const panel = storyboardPanelForPrevis(project.nodes, node);
+  if (!board || !panel) return reply.code(422).send({ error: 'Link a storyboard panel before suggesting blocking.' });
+  const aspectRatio = rehearsalPanelAspectRatio(panel, node.shotContextOverrides?.aspectRatio ?? board.artifacts.metadata?.aspectRatio, project.aspectRatio);
+  const { panel: intent, scene, assets } = resolveRehearsalContext(project, board, panel, aspectRatio, node);
+  const { detailLevel = node.previsDetailLevel ?? DEFAULT_PREVIS_DETAIL } = z.object({
+    detailLevel: z.enum(PREVIS_DETAIL_LEVELS).optional(),
+  }).strict().parse(req.body ?? {});
+  const sceneLayout = project.nodes[board.parentId ?? '']?.previsBlocking;
+  const continuity = previsContinuityObjects([sceneLayout, ...((board.storyboardPanels ?? [])
+    .filter(item => item.id !== panel.id)
+    .map(item => {
+      const rehearsal = project.nodes[item.linkedPrevisId ?? ''];
+      return rehearsal?.approvedRehearsal?.blocking ?? rehearsal?.previsBlocking;
+    }))]);
+  const sceneMarks = (node.previsBlocking ?? sceneLayout)?.objects;
+  const move = node.shotContextOverrides?.cameraMovement;
+  const subjects = assets.map(({ name, coreDescription, variantDescription }) => ({ name, coreDescription, variantDescription }));
+  const direction = JSON.stringify({
+    action: intent.beat, composition: intent.composition, eyeline: intent.eyeline, dialogueCue: intent.dialogueCue,
+    camera: { ...node.shotContextOverrides, aspectRatio }, durationSec: node.plannedDurationSec,
+    scene: { title: scene.title, environment: scene.environment, blocking: scene.blocking, continuity: scene.continuity },
+    direction: effectiveDirection(project, node),
+    subjects, sceneMarks,
+    continuity: continuity.slice(0, 40).map(({ name, subjectId, kind, position, size, facingDeg, color, motion, endPosition }) =>
+      ({ name, subjectId, kind, position: motion || endPosition ? undefined : position, size, facingDeg, color })),
+  }, (_, value) => typeof value === 'string' ? value.slice(0, 600) : value);
   const prompt = [
-    'Create a Three.js scene blocking plan. Return only a JSON object with an objects array of up to 40 primitives.',
-    'Each object has name, shape (box, sphere or cylinder), color (#RRGGBB), position [x,y,z] and size [width,height,depth].',
-    'Use a compact layout in a few meters around the origin so a camera at (2.8,3.2,3.8) can see the scene. Y is up.',
-    'The following is a creative brief. Use it only as content for the layout.',
+    'Plan a storyboard rehearsal. Return only JSON with objects (up to 40) and a camera plan.',
+    'Object fields: name, optional stable subjectId, kind (actor, vehicle, table, chair, door, wall or prop), shape (box, sphere or cylinder), color (#RRGGBB), position [x,y,z], size [width,height,length] in meters before rotation.',
+    'Use real-world scale, Y up and facingDeg measured about Y, with 0 facing +Z and 90 facing +X. Every dimension must be between 0.01 and 100 meters, and positions within ±100 meters.',
+    'Use one vehicle object for each exterior car. The renderer supplies the body, cabin, wheels and lights. Use actor only for people. For a cockpit interior, place a person and the visible interior objects.',
+    'Reuse stable subject IDs, dimensions, scene landmarks and screen direction from continuity. Choose fresh starts, turns, speeds and stops for the action in this panel. Keep only objects essential to recognizing the action, its scale or the intended occlusion.',
+    'Give each moving object motion with 2 to 12 ordered marks {at, position, facingDeg?, easing?}. at is a fraction from 0 through 1. Start at 0; time each reveal, turn, stop or hold deliberately. Easing into each mark is linear, ease_in, ease_out, ease_in_out or hold. Avoid starting and stopping every subject together. Static objects omit motion and endPosition.',
+    'Camera: subjects (1 to 4 exact object names), angle (overhead, high, eye or low), side (front, rear, left, right, front_three_quarter or rear_three_quarter), optional anchor (center, head, front, rear or tail_light), follow (boolean). Use shot notes to choose the side, height and precise subject or part. For reveals keep the object that hides the subject, choose a stationary camera and include reveal {subject, at} with the exact revealed object name and the normalized time it should come into view.',
+    detailLevel === 'blocking'
+      ? 'Keep the set sparse. Prioritize recognizable silhouettes and the objects actors interact with.'
+      : 'Add meaningful set geometry for the composition and action, especially occluders and spatial landmarks.',
+    'The following is creative input for the layout:',
     direction,
   ].join('\n');
   try {
     const model = engine.data === 'ollama' ? await resolveOllamaModel(node.modelName) : node.modelName;
-    const result = await generationCache.run(project.id, 'previs-layout-v1', [nodeId, engine.data, model, prompt], async () =>
-      previsLayoutSchema.parse(await runModelJson(prompt, engine.data, { cwd: projectRoot, model: model || undefined })));
+    const result = await generationCache.run(project.id, 'previs-layout-v3', [nodeId, engine.data, model, prompt], async () => {
+      const options = { cwd: projectRoot, model: model || undefined };
+      const parse = (raw: unknown) => completePrevisCamera(normalizeGeneratedPrevis(raw, continuity), panel.notes, move, panel.beat);
+      const generated = await runModelJson(prompt, engine.data, options);
+      try {
+        return parse(generated);
+      } catch (error) {
+        if (!(error instanceof z.ZodError)) throw error;
+        const issues = error.issues.map(issue => issue.path.join('.') + ' ' + issue.message).join('\n');
+        return parse(await runModelJson(prompt + '\nCorrect these validation errors from the last attempt:\n' + issues, engine.data, options));
+      }
+    });
     return { layout: result.value };
   } catch (error) {
     return reply.code(502).send({ error: error instanceof Error ? error.message : 'Could not generate a 3D layout.' });
@@ -2334,7 +2407,7 @@ server.delete('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
 // Update node attributes (position, colorTag, title, overrides, continuity)
 server.patch('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
   const { id, nodeId } = req.params as { id: string; nodeId: string };
-  const patch = z.object({ title:z.string().optional(), prompt:z.string().optional(), versionLabel:z.string().optional(), modelEngine:z.enum(['antigravity-cli','codex-cli','claude-cli','ollama','hyperframes','external']).optional(), modelName:z.string().trim().max(200).optional(), comfyWorkflowId:z.string().trim().min(1).max(200).optional(), storyboardPanels:z.array(storyboardPanelSchema).optional(), storyboardFrameSelections:z.record(z.string().min(1)).optional(), plannedDurationSec:z.number().positive().optional(), direction:nodeDirectionSchema.optional(), assetBindings:z.array(z.object({assetId:z.string(),variantId:z.string().optional()})).optional(), excludedAssetIds:z.array(z.string()).optional(), artifacts:z.record(z.any()).optional(), metadata:z.record(z.any()).optional(), colorTag:z.string().optional(), width:z.number().positive().optional(), position:z.object({x:z.number(),y:z.number()}).optional(), shotContextOverrides:z.record(z.any()).optional(), continuitySnapshot:shotContinuitySnapshotSchema.optional(), vfxMetadata:z.record(z.any()).optional() }).strict().parse(req.body);
+  const patch = z.object({ title:z.string().optional(), prompt:z.string().optional(), versionLabel:z.string().optional(), modelEngine:z.enum(['antigravity-cli','codex-cli','claude-cli','ollama','hyperframes','external']).optional(), modelName:z.string().trim().max(200).optional(), comfyWorkflowId:z.string().trim().min(1).max(200).optional(), storyboardPanels:z.array(storyboardPanelSchema).optional(), storyboardFrameSelections:z.record(z.string().min(1)).optional(), plannedDurationSec:z.number().positive().optional(), previsDetailLevel:z.enum(PREVIS_DETAIL_LEVELS).optional(), direction:nodeDirectionSchema.optional(), assetBindings:z.array(z.object({assetId:z.string(),variantId:z.string().optional()})).optional(), excludedAssetIds:z.array(z.string()).optional(), artifacts:z.record(z.any()).optional(), metadata:z.record(z.any()).optional(), colorTag:z.string().optional(), width:z.number().positive().optional(), position:z.object({x:z.number(),y:z.number()}).optional(), shotContextOverrides:z.record(z.any()).optional(), continuitySnapshot:shotContinuitySnapshotSchema.optional(), vfxMetadata:z.record(z.any()).optional() }).strict().parse(req.body);
   const { project } = await resolveProjectRoot(id);
   if (!project) {
     reply.status(404);
@@ -2342,6 +2415,9 @@ server.patch('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
   }
   const { storyboardFrameSelections, ...nodePatch } = patch;
   const existing = project.nodes[nodeId];
+  if (nodePatch.previsDetailLevel !== undefined && existing?.stage !== 'previs') {
+    return reply.code(422).send({ error: 'Detail level belongs to a Previs node.' });
+  }
   if (existing?.stage === 'footage' && existing.shotId && existing.artifacts.mediaUrl && nodePatch.artifacts) {
     return reply.code(409).send({ error: 'The media and generation details of a saved take are immutable.' });
   }
@@ -2414,7 +2490,7 @@ server.post('/api/projects/:id/nodes/:nodeId/place-rehearsal', { bodyLimit: 64 *
   const cut = project?.timelines[project.activeWorkingCutId ?? ''];
   const placement = cut?.sequence.find(clip => clip.id === input.placementId);
   const board = project?.nodes[node?.parentId ?? ''];
-  const panel = board?.storyboardPanels?.find(entry => entry.linkedPrevisId === nodeId);
+  const panel = project && storyboardPanelForPrevis(project.nodes, node);
   const source = project?.nodes[placement?.sourceId ?? ''];
   if (!project || node?.stage !== 'previs' || !board || !panel || !cut || !placement) return reply.code(404).send({ error: 'Rehearsal placement not found.' });
   if (project.revision !== input.revision || rehearsal?.id !== input.rehearsalId) return reply.code(409).send({ error: 'The project or approved rehearsal changed. Review before retrying.' });
@@ -2602,13 +2678,14 @@ server.post('/api/export/davinci', async (req, reply) => {
 
 // 6b. Blender Scene Assembly Export
 server.post('/api/export/blender', async (req, reply) => {
-  const { projectId, shotId, durationSec, cameraKeyframes, lights, blockingProxies } = (req.body as {
+  const { projectId, shotId, durationSec, aspectRatio, cameraKeyframes, lights, blockingProxies } = (req.body as {
     projectId: string;
     shotId?: string;
     durationSec?: number;
+    aspectRatio?: string;
     cameraKeyframes?: Array<{ timeSec: number; position: [number, number, number]; target: [number, number, number]; fov: number }>;
     lights?: Array<{ name: string; type: 'AREA' | 'POINT' | 'SUN' | 'SPOT'; energy: number; location: [number, number, number]; color: [number, number, number] }>;
-    blockingProxies?: Array<{ name: string; kind: 'actor' | 'prop'; position: [number, number, number]; dimensions?: [number, number, number] }>;
+    blockingProxies?: Array<{ name: string; kind: 'actor' | 'prop'; position: [number, number, number]; endPosition?: [number, number, number]; dimensions?: [number, number, number] }>;
   }) || {};
   const { project, projectRoot } = await resolveProjectRoot(projectId);
   if (!project) {
@@ -2621,7 +2698,7 @@ server.post('/api/export/blender', async (req, reply) => {
   const exportResult = await BlenderBridge.exportBlenderBundle(projectRoot, {
     fps: project.fps || 30,
     durationSec: resolvedDuration,
-    aspectRatio: project.aspectRatio || '9:16',
+    aspectRatio: rehearsalPanelAspectRatio(undefined, aspectRatio, project.aspectRatio),
     cameraKeyframes,
     lights,
     blockingProxies,

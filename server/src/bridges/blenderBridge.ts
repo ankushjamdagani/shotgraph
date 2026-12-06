@@ -22,6 +22,7 @@ export interface BlenderBlockingProxy {
   name: string;
   kind: 'actor' | 'prop';
   position: [number, number, number];
+  endPosition?: [number, number, number];
   dimensions?: [number, number, number];
 }
 
@@ -124,7 +125,15 @@ export class BlenderBridge {
         const by = -p.position[2];
         const bz = p.position[1];
         const dims = p.dimensions ?? (p.kind === 'actor' ? [0.5, 0.3, 1.75] : [0.6, 0.6, 0.6]);
-        return `    add_proxy(${JSON.stringify(p.name)}, (${bx.toFixed(3)}, ${by.toFixed(3)}, ${bz.toFixed(3)}), (${dims[0].toFixed(3)}, ${dims[2].toFixed(3)}, ${dims[1].toFixed(3)}))`;
+        const create = `add_proxy(${JSON.stringify(p.name)}, (${bx.toFixed(3)}, ${by.toFixed(3)}, ${bz.toFixed(3)}), (${dims[0].toFixed(3)}, ${dims[2].toFixed(3)}, ${dims[1].toFixed(3)}))`;
+        if (!p.endPosition || frameEnd <= 1) return `    ${create}`;
+        const [endX, endY, endZ] = p.endPosition;
+        return [
+          `    proxy = ${create}`,
+          '    proxy.keyframe_insert(data_path="location", frame=1)',
+          `    proxy.location = (${endX.toFixed(3)}, ${(-endZ).toFixed(3)}, ${endY.toFixed(3)})`,
+          `    proxy.keyframe_insert(data_path="location", frame=${frameEnd})`,
+        ].join('\n');
       })
       .join('\n');
 
