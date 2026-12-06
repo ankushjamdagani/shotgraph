@@ -1,4 +1,21 @@
+import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures';
+
+async function openMood(page: Page) {
+  await page.getByRole('button', { name: 'Skip', exact: true }).click();
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Set the mood.' })).toBeVisible();
+}
+
+async function generateStory(page: Page) {
+  await openMood(page);
+  await page.getByRole('button', { name: 'Generate Story', exact: true }).click();
+}
+
+async function resumeDraft(page: Page) {
+  await page.reload();
+  await page.getByRole('button', { name: 'Resume draft', exact: true }).click();
+}
 
 test.describe('Genesis Wizard Project Creation Flow', () => {
   test('navigates to /projects/new, preserves state, supports one story and custom direction, and shows AI moods', async ({
@@ -75,7 +92,7 @@ test.describe('Genesis Wizard Project Creation Flow', () => {
     await promptTextarea.fill('Cinematic cyberpunk chase sequence through neon rain in Neo-Tokyo.');
 
     // 4. Test State Preservation on Load: Reload page directly at /projects/new
-    await page.reload();
+    await resumeDraft(page);
     await expect(page).toHaveURL(/\/projects\/new/);
     await expect(page.getByRole('heading', { name: /Start with an idea/i })).toBeVisible();
 
@@ -84,37 +101,22 @@ test.describe('Genesis Wizard Project Creation Flow', () => {
       'Cinematic cyberpunk chase sequence through neon rain in Neo-Tokyo.',
     );
 
-    await page.getByRole('button', { name: /Generate story directions/i }).click();
-    await expect(page.getByText(/Find your story direction/i)).toBeVisible({ timeout: 10000 });
-
-    const storyChoices = page.getByRole('radiogroup', { name: 'Story directions' });
-    await expect(storyChoices).toBeVisible();
-    await expect(storyChoices.getByRole('radio', { checked: true })).toHaveCount(1);
-
-    await page.getByRole('button', { name: 'Or write your own direction' }).click();
-    const customStory = page.locator('#custom-story-direction');
-    await customStory.pressSequentially('A quiet arrival');
-    await expect(customStory).toHaveValue('A quiet arrival');
-    await customStory.press('ArrowLeft');
-    await customStory.press('X');
-    await expect(customStory).toHaveValue('A quiet arrivaXl');
-    await page.getByRole('button', { name: 'Use my direction', exact: true }).click();
-    await expect(storyChoices.getByRole('radio', { checked: true })).toHaveCount(1);
-
-    // Select story direction and continue to Step 5 (Mood)
-    await page.getByRole('button', { name: /Continue/i }).click();
-    await expect(page.getByText(/Set the mood/i)).toBeVisible();
+    await openMood(page);
 
     // 5. Verify Horizontal List is the Main Focus of Step 5
     const carousel = page.locator('[role="region"][aria-label="Mood"]');
     await expect(carousel).toBeVisible();
 
     // Verify AI suggested mood card is present in the list
-    await expect(carousel.getByRole('button', { name: /Bold & energetic/i })).toBeVisible();
+    const suggestMood = page.getByRole('button', { name: 'Suggest mood', exact: true });
+    const aiMood = carousel.getByRole('button', { name: /^Bold & energetic/i });
+    await expect(suggestMood.or(aiMood).first()).toBeVisible();
+    if (await suggestMood.isVisible()) await suggestMood.click();
+    await expect(aiMood).toBeVisible();
 
     // Verify Custom Prompt card is present in the list
     await expect(carousel.getByRole('button', { name: /Custom prompt/i })).toHaveCount(0);
-    await expect(page.locator('#project-mood')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Or describe your own mood' })).toBeVisible();
 
     // Verify Previous and Next arrow buttons wrap the option title
     const prevBtn = carousel.getByLabel('Previous option');
@@ -137,17 +139,36 @@ test.describe('Genesis Wizard Project Creation Flow', () => {
     await prevBtn.click();
 
     // Alternate prompt textarea appears for custom prompt notes
+    await page.getByRole('button', { name: 'Or describe your own mood' }).click();
     const moodNotesTextarea = page.locator('#project-mood');
     await expect(moodNotesTextarea).toBeVisible();
     await moodNotesTextarea.fill('Heavy bass drone, rain texture, slow motion reflections.');
 
     // 6. Test direct URL load with preserved state at Step 5
-    await page.reload();
+    await resumeDraft(page);
     await expect(page).toHaveURL(/\/projects\/new/);
     await expect(page.getByText(/Set the mood/i)).toBeVisible();
+    await page.getByRole('button', { name: 'Or describe your own mood' }).click();
     await expect(page.locator('#project-mood')).toHaveValue(
       'Heavy bass drone, rain texture, slow motion reflections.',
     );
+
+    await page.getByRole('button', { name: 'Generate Story', exact: true }).click();
+    await expect(page.getByText(/Find your story direction/i)).toBeVisible({ timeout: 10000 });
+
+    const storyChoices = page.getByRole('radiogroup', { name: 'Story directions' });
+    await expect(storyChoices).toBeVisible();
+    await expect(storyChoices.getByRole('radio', { checked: true })).toHaveCount(1);
+
+    await page.getByRole('button', { name: 'Or write your own direction' }).click();
+    const customStory = page.locator('#custom-story-direction');
+    await customStory.pressSequentially('A quiet arrival');
+    await expect(customStory).toHaveValue('A quiet arrival');
+    await customStory.press('ArrowLeft');
+    await customStory.press('X');
+    await expect(customStory).toHaveValue('A quiet arrivaXl');
+    await page.getByRole('button', { name: 'Use my direction', exact: true }).click();
+    await expect(storyChoices.getByRole('radio', { checked: true })).toHaveCount(1);
 
     // Continue to Step 6 (Look)
     await page.getByRole('button', { name: /Continue/i }).click();
@@ -177,7 +198,7 @@ test.describe('Genesis Wizard Project Creation Flow', () => {
   });
 });
 
-test('waits for the background engine after Brief and allows retry', async ({page}) => {
+test('waits for the background engine after Mood and allows retry', async ({page}) => {
   let finishTest!: () => void;
   const gate = new Promise<void>(resolve => { finishTest = resolve; });
   let retry = false;
@@ -190,15 +211,15 @@ test('waits for the background engine after Brief and allows retry', async ({pag
     await route.fulfill({json:{success:true,directions:[{title:'A quiet arrival',beats:[{label:'Opening',text:'A train arrives.'}]}]}});
   });
   await page.goto('/projects/new');
-  await page.getByRole('button',{name:'Generate story directions',exact:true}).click();
-  const status = page.getByRole('status').filter({hasText:'Checking the creative engine'});
+  await generateStory(page);
+  const status = page.getByRole('status').filter({hasText:'Checking creative engine'});
   await expect(status).toBeVisible();
   await expect(status.getByText('Creative brief captured')).toBeVisible();
   await expect(status.getByText('Checking creative engine')).toBeVisible();
   await expect(status.getByText('Generate story directions')).toBeVisible();
   finishTest();
   await expect(page.getByRole('heading', {name: 'Find your story direction.'})).toBeVisible();
-  await expect(page.locator('[data-sonner-toast][data-type=error]')).toContainText('Engine unavailable');
+  await expect(page.getByRole('status')).toContainText('Engine unavailable');
   retry = true;
   await page.getByRole('button',{name:'Retry story directions'}).click();
   await expect(page.getByRole('status').filter({hasText:'Generating story directions'})).toContainText('Creative engine connected');
@@ -212,7 +233,7 @@ test('direct reload keeps creation visible and exposes compact footer variants',
   await page.getByPlaceholder(/A story, a scene, a character/).fill('Study https://vimeo.com/123456');
   await expect(page.getByRole('list',{name:'Reference links'})).toContainText('vimeo.com');
   for (let i=0;i<3;i++) {
-    await page.reload();
+    await resumeDraft(page);
     await expect(page.getByRole('heading',{name:'Start with an idea.'})).toBeVisible();
     await expect(page.getByLabel('Project title',{exact:true})).toHaveCount(0);
     await expect(page.getByPlaceholder(/A story, a scene, a character/)).toHaveValue('Study https://vimeo.com/123456');
@@ -223,7 +244,7 @@ test('direct reload keeps creation visible and exposes compact footer variants',
   await page.setViewportSize({width:390,height:844});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBeTruthy();
   await page.evaluate(()=>localStorage.setItem('studio_theme','paper-ink'));
-  await page.reload();
+  await resumeDraft(page);
   await expect(page.getByRole('heading',{name:'Start with an idea.'})).toBeVisible();
   await page.getByPlaceholder(/A story, a scene, a character/).fill('Lighting study https://vimeo.com/123456');
 });
@@ -233,7 +254,7 @@ test('closing discards the creation draft and reopening starts fresh', async ({p
   await page.route('**/api/ai/test-connection', route => route.fulfill({json:{success:true,engine:'antigravity-cli'}}));
   await page.goto('/projects/new');
   await page.getByPlaceholder(/A story, a scene, a character/).fill('Discard https://example.com/reference');
-  await page.getByRole('button',{name:'Generate story directions',exact:true}).click();
+  await openMood(page);
   await page.getByRole('button',{name:'Close create project'}).click();
   await expect(page).toHaveURL('/');
   expect(await page.evaluate(()=>localStorage.getItem('shotgraph_create_project_draft_v1'))).toBeNull();
@@ -263,15 +284,15 @@ test('reload reconnects pending directions and preserves a successful response',
     await route.fulfill({json:{success:true,directions:[{title:'Recovered original',story:'The original successful concept.'}]}}).catch(() => {});
   });
   await page.goto('/projects/new');
-  await page.getByRole('button', {name:'Generate story directions',exact:true}).click();
+  await generateStory(page);
   await expect.poll(() => calls).toBe(1);
-  await page.reload();
+  await resumeDraft(page);
   await expect.poll(() => calls).toBe(2);
   expect(new Set(drafts).size).toBe(1);
   await expect(page.getByText('0 of 0')).toHaveCount(0);
   complete();
   await expect(page.getByRole('heading', {name:'Recovered original',exact:true})).toBeVisible();
-  await page.reload();
+  await resumeDraft(page);
   await expect(page.getByRole('heading', {name:'Recovered original',exact:true})).toBeVisible();
   expect(calls).toBe(2);
 });
@@ -289,7 +310,7 @@ test('failed story generation preserves the brief and allows manual continuation
   await page.route('**/api/ai/suggest-moods', route => route.fulfill({ json: { success: true, moods: [{ key: 'warm', title: 'Warm', desc: 'An intimate celebration.' }] } }));
   await page.goto('/projects/new');
   await page.getByPlaceholder(/A story, a scene, a character/).fill(brief);
-  await page.getByRole('button', { name: 'Generate story directions', exact: true }).click();
+  await generateStory(page);
   const failure = page.getByRole('status').filter({ hasText: 'Story generation failed.' });
   await expect(failure).toContainText('The selected engine timed out.');
   await expect(page.getByText('0 of 0')).toHaveCount(0);
@@ -309,5 +330,5 @@ test('failed story generation preserves the brief and allows manual continuation
   expect(draft.prompt).toBe(brief);
   expect(draft.customVariations[0].story).toBe(story);
   await page.getByRole('button', { name: 'Continue', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Mood', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Define the visual language.' })).toBeVisible();
 });

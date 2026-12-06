@@ -448,7 +448,7 @@ export class ProjectService {
             ...(branch.distinction ? { distinction: branch.distinction } : {}),
             ...(branch.characters?.length ? { characters: branch.characters } : {}),
             structure: 'three_act',
-            pacing: 'fast_escalation',
+            ...(genConfig.pacing?.toLowerCase().includes('unhurried') ? { pacing: 'slow_burn' as const } : {}),
             metadata: {
               genesisConfig: { ...genConfig, branches: [branch] },
               aesthetic: branch.aesthetic,

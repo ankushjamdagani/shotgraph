@@ -20,7 +20,7 @@ describe('ProjectService DAG and Folder Management', () => {
     const concept = 'A traveler reconnects with their hometown through an unexpected encounter.';
     const project = await ProjectService.initProject(tempDir, 'Story concept', {
       initGit: false,
-      genesisConfig: { customSpecs: 'Keep all dialogue in French.', branches: [{ id: 1, title: 'Home again', aesthetic: 'Editorial 35mm', summary: 'An unexpected reunion.', story: concept }] },
+      genesisConfig: { pacing: 'Unhurried & contemplative', customSpecs: 'Keep all dialogue in French.', branches: [{ id: 1, title: 'Home again', aesthetic: 'Editorial 35mm', summary: 'An unexpected reunion.', story: concept }] },
     });
     expect(project.scenes).toEqual([]);
     const idea = Object.values(project.nodes).find(node => node.stage === 'ideation');
@@ -29,7 +29,7 @@ describe('ProjectService DAG and Folder Management', () => {
     expect(story?.prompt).toBe('An unexpected reunion.');
     expect(story?.artifacts?.textContent).toBe(concept);
     expect(story?.artifacts?.structure).toBe('three_act');
-    expect(story?.artifacts?.pacing).toBe('fast_escalation');
+    expect(story?.artifacts?.pacing).toBe('slow_burn');
     expect(story?.artifacts?.metadata?.genesisConfig.customSpecs).toBe('Keep all dialogue in French.');
     expect((await ProjectService.loadProject(tempDir)).nodes[story!.id].artifacts.textContent).toBe(concept);
   });

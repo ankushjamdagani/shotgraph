@@ -2,6 +2,9 @@ import { toast } from './toastService';
 import { projectSaveState } from './projectSaveState';
 const revisions = new Map<string, number>();
 export function projectRevision(projectId: string) { return revisions.get(projectId) ?? 0; }
+export function rememberProjectRevision(project: { id: string; revision?: number }) {
+    revisions.set(project.id, Math.max(projectRevision(project.id), project.revision ?? 0));
+}
 let tokenPromise: Promise<string> | null = null;
 export function sessionToken(): Promise<string> {
     return tokenPromise ||= fetch('/api/session').then(async (response) => {
@@ -32,7 +35,9 @@ export async function apiFetch(input: string, init: ApiRequestInit = {}): Promis
     const url = input;
     const method = (init.method ?? 'GET').toUpperCase();
     const mutation = !['GET', 'HEAD'].includes(method);
-    let projectId = url.match(/\/api\/projects\/([^/?]+)/)?.[1];
+    const projectSegment = url.match(/^\/api\/projects\/([^/?]+)/)?.[1];
+    let projectId = projectSegment && !['create', 'open', 'pick-directory', 'default-location'].includes(projectSegment)
+        ? projectSegment : undefined;
     let body: any;
     if (typeof init.body === 'string') {
         try { body = JSON.parse(init.body); projectId ||= body.projectId; } catch { /* Non-JSON bodies are unchanged. */ }
@@ -64,7 +69,7 @@ export async function apiFetch(input: string, init: ApiRequestInit = {}): Promis
             }
             const project = data?.project || (data?.id && data?.nodes ? data : null);
             if (project) {
-                revisions.set(project.id, Math.max(revisions.get(project.id) ?? 0, project.revision ?? 0));
+                rememberProjectRevision(project);
                 if (state) state.acknowledge();
                 if (mutation && typeof window !== 'undefined') {
                     window.dispatchEvent(new CustomEvent('studio:project-saved', { detail: project }));

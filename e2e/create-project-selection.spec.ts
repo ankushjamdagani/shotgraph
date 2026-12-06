@@ -16,7 +16,9 @@ test('creation keeps exactly one story through look, review and submission, and 
   await expect(page.getByRole('heading', { name: 'Start with an idea.' })).toBeVisible();
   await page.getByRole('button', { name: 'Close create project' }).click();
   await page.getByRole('button', { name: 'New Project', exact: true }).first().click();
-  await page.getByRole('button', { name: 'Generate story directions', exact: true }).click();
+  await page.getByRole('button', { name: 'Skip', exact: true }).click();
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
+  await page.getByRole('button', { name: 'Generate Story', exact: true }).click();
   await expect(page.getByRole('article', { name: 'Selected story' })).toHaveCount(1);
   await expect(page.getByRole('heading', {name: 'Second story', exact: true})).toHaveCount(0);
   await page.getByRole('button', {name: 'Next story direction'}).click();
@@ -25,7 +27,6 @@ test('creation keeps exactly one story through look, review and submission, and 
   await expect(page.getByRole('radio', { checked: true })).toHaveCount(1);
   await page.getByRole('button', {name: 'Next story direction'}).click();
   await expect(page.getByRole('radio', { checked: true })).toHaveCount(1);
-  await page.getByRole('button', { name: 'Continue', exact: true }).click();
   await page.getByRole('button', { name: 'Continue', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Visual look' })).toHaveCount(1);
   await expect(page.getByRole('heading', { name: 'Third story', exact: true })).toHaveCount(0);
@@ -62,11 +63,11 @@ test('older drafts with multiple stories restore a single visual choice', async 
   });
   await page.route('**/api/ai/test-connection', route => route.fulfill({ json: { success: true, engine: 'antigravity-cli' } }));
   await page.goto('/projects/new');
+  await page.getByRole('button', { name: 'Resume draft', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Visual look' })).toHaveCount(1);
   await expect(page.getByRole('heading', { name: 'Restored story 2', exact: true })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Restored story 1', exact: true })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Restored story 3', exact: true })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Back', exact: true }).click();
   await page.getByRole('button', { name: 'Back', exact: true }).click();
   await expect(page.getByRole('radio', { checked: true })).toHaveCount(1);
   await expect(page.getByRole('radio', { name: 'Restored story 2', checked: true })).toBeVisible();
@@ -85,10 +86,12 @@ test('approved creation defaults retain input and report a duplicate folder in a
   await expect(page.locator('form').getByRole('button', { name: /Create empty project/ })).toHaveCount(0);
   await expect(page.getByRole('radiogroup', { name: 'Format', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: /Create empty project/ }).click();
+  await page.getByRole('textbox', { name: 'Project title' }).fill('An existing project');
+  await page.getByRole('button', { name: 'Create project', exact: true }).click();
   await expect(page.locator('[data-sonner-toast][data-type="error"]')).toContainText('A project already exists in the folder');
   await expect(page.locator('form')).not.toContainText('A project already exists in the folder');
-  await expect(page.getByPlaceholder(/A story, a scene, a character/)).toHaveValue('An existing project idea');
-  await expect(page.getByRole('button', { name: /Create empty project/ })).toBeEnabled();
+  await expect(page.getByRole('textbox', { name: 'Project title' })).toHaveValue('An existing project');
+  await expect(page.getByRole('button', { name: 'Create project', exact: true })).toBeEnabled();
 });
 
 
@@ -103,14 +106,16 @@ test('a manually edited review title survives changing stories and reloading', a
   });
   await page.route('**/api/ai/test-connection', route => route.fulfill({ json: { success: true, engine: 'antigravity-cli' } }));
   await page.goto('/projects/new');
+  await page.getByRole('button', { name: 'Resume draft' }).click();
   await expect(page.getByLabel('Project title', { exact: true })).toHaveValue('Story 1');
   await page.getByLabel('Project title', { exact: true }).fill('My film');
   await page.getByLabel('Project folder', { exact: true }).fill('/tmp/my-film');
-  for (let i = 0; i < 3; i++) await page.getByRole('button', { name: 'Back', exact: true }).click();
+  for (let i = 0; i < 2; i++) await page.getByRole('button', { name: 'Back', exact: true }).click();
   await page.getByRole('button', { name: 'Next story direction' }).click();
-  for (let i = 0; i < 3; i++) await page.getByRole('button', { name: 'Continue', exact: true }).click();
+  for (let i = 0; i < 2; i++) await page.getByRole('button', { name: 'Continue', exact: true }).click();
   await expect(page.getByLabel('Project title', { exact: true })).toHaveValue('My film');
   await page.reload();
+  await page.getByRole('button', { name: 'Resume draft' }).click();
   await expect(page.getByLabel('Project title', { exact: true })).toHaveValue('My film');
   await expect(page.getByLabel('Project folder', { exact: true })).toHaveValue('/tmp/my-film');
   await page.setViewportSize({ width: 390, height: 844 });

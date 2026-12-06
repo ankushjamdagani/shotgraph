@@ -95,13 +95,35 @@ const loadSavedDraft = () => {
   }
 };
 
-export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
+export const NewProjectWizard: React.FC<NewProjectWizardProps> = (props) => {
+  const [draft] = useState(loadSavedDraft);
+  const [choice, setChoice] = useState<'resume' | 'fresh'>();
+  if (draft && !choice) {
+    return (
+      <Primitive.Root open={props.isOpen} onOpenChange={open => { if (!open) props.onClose(); }}>
+        <Primitive.Portal>
+          <Primitive.Overlay className="fixed inset-0 z-50 bg-black/50" />
+          <Primitive.Content className="fixed left-1/2 top-1/2 z-50 w-[min(26rem,90vw)] -translate-x-1/2 -translate-y-1/2 space-y-4 rounded-xl border border-subtle bg-surface p-5 text-text-primary">
+            <Primitive.Title className="font-semibold">Continue your project draft?</Primitive.Title>
+            <Primitive.Description className="text-sm text-text-muted">Start fresh replaces the current wizard draft.</Primitive.Description>
+            <div className="flex justify-end gap-2">
+              <Button variant="secondary" onClick={() => setChoice('fresh')}>Start fresh</Button>
+              <Button onClick={() => setChoice('resume')}>Resume draft</Button>
+            </div>
+          </Primitive.Content>
+        </Primitive.Portal>
+      </Primitive.Root>
+    );
+  }
+  return <ProjectWizardForm {...props} initialDraft={choice === 'resume' ? draft : null} />;
+};
+
+const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: ReturnType<typeof loadSavedDraft> }> = ({
   isOpen,
   onClose,
   onProjectCreated,
+  initialDraft,
 }) => {
-  // Restore draft state from localStorage on load
-  const initialDraft = useRef(loadSavedDraft()).current;
   const [draftId] = useState(() => initialDraft?.draftId ?? crypto.randomUUID());
   const draftActive = useRef(true);
 
@@ -126,6 +148,7 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
       : 1;
   });
   const [isExiting, setIsExiting] = useState(false);
+  const [emptySetupFrom, setEmptySetupFrom] = useState<number | undefined>(initialDraft?.emptySetupFrom);
 
   // Step 1: Creative Concept & Location
   const [defaultLocation, setDefaultLocation] = useState<{
@@ -354,12 +377,18 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
         draftId,
         currentStep,
         furthestStep,
+        emptySetupFrom,
         title,
         titleEdited,
         prompt,
         folderPath,
         selectedAspect,
         selectedDuration,
+        selectedFps,
+        selectedMode,
+        selectedGenre,
+        selectedTone,
+        selectedPacing,
         customSpecs,
         selectedModel,
         selectedCards: Array.from(selectedCards),
@@ -384,12 +413,18 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
     draftId,
     currentStep,
     furthestStep,
+    emptySetupFrom,
     title,
     titleEdited,
     prompt,
     folderPath,
     selectedAspect,
     selectedDuration,
+    selectedFps,
+    selectedMode,
+    selectedGenre,
+    selectedTone,
+    selectedPacing,
     customSpecs,
     selectedModel,
     selectedCards,
@@ -455,12 +490,8 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
   }, [currentStep, isOpen]);
 
   // Real AI Mood Call with caching
-  const triggerAiMoodAnalysis = async (
-    premisePrompt: string,
-    engineOverride?: ModelEngine,
-  ) => {
-    const engine = engineOverride || selectedModel;
-    if (verifiedModel !== engine && !engineOverride) return;
+  const triggerAiMoodAnalysis = async (premisePrompt: string) => {
+    const engine = selectedModel;
     const textToAnalyze = premisePrompt.trim() || 'A high-impact cinematic film concept';
 
     moodGeneration.current?.abort();
@@ -498,7 +529,15 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
 
   // Skip direct to studio
   const skipDirectToStudio = () => {
-    handleStartProduction(true);
+    ++navigationRun.current;
+    generation.current?.abort();
+    engineTest.current?.abort();
+    setWaitingForEngine(false);
+    setIsAmbientGenerating(false);
+    setIsSharpening(false);
+    setIsSynthesizingIdea(false);
+    setEmptySetupFrom(currentStep);
+    advanceToStep(7);
   };
 
   // Fetch story directions for the current brief and format
@@ -816,6 +855,11 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
   const goBack = () => {
     ++navigationRun.current;
     setWaitingForEngine(false);
+    if (currentStep === 7 && emptySetupFrom !== undefined) {
+      setCurrentStep(emptySetupFrom);
+      setEmptySetupFrom(undefined);
+      return;
+    }
     if (currentStep === 3) {
       setCurrentStep(sharpenQuestions.length > 0 ? 2 : 1);
       dialogRef.current?.scrollTo({ top: 0, behavior: 'instant' });
@@ -1048,7 +1092,7 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
       } else {
         void triggerAmbientGeneration();
       }
-    } else if (currentStep === 7) void handleStartProduction();
+    } else if (currentStep === 7) void handleStartProduction(emptySetupFrom !== undefined);
     else advanceToStep(currentStep + 1);
   };
 
@@ -1574,6 +1618,13 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
                                 <span>Elapsed</span>
                                 <span aria-hidden="true" className="font-mono tabular-nums">{storyElapsed}s</span>
                               </p>
+                              <Button variant="secondary" onClick={() => {
+                                ++navigationRun.current;
+                                engineTest.current?.abort();
+                                generation.current?.abort();
+                                setWaitingForEngine(false);
+                                setIsAmbientGenerating(false);
+                              }}>Stop waiting and write a direction</Button>
                             </div>
                           </div>
                         ) : (
@@ -1657,13 +1708,13 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
                             <p id="project-folder-help" className="break-all text-xs text-text-muted">Save to: {displayedLocation}</p>
                           </div>
                         </div>
-                        <SetupReview
+                        {emptySetupFrom === undefined && <SetupReview
                           name={projectTitle.trim() || chosenStory?.title || 'Untitled Video Project'}
                           showProjectDetails={false}
                           location={displayedLocation}
                           engine={selectedModel}
-                          mood={selectedMood || (customMood.trim() ? 'Custom mood' : '')}
-                          moodNotes={selectedMood === 'Custom prompt' ? customMood : ''}
+                          mood={selectedMood || (customMood.trim() || selectedTone || selectedPacing ? 'Custom direction' : '')}
+                          moodNotes={[selectedMood === 'Custom prompt' ? customMood : '', selectedTone, selectedPacing].filter(Boolean).join(' · ')}
                           directions={chosenStoryIds.map((id) => ({
                             id,
                             title:
@@ -1672,7 +1723,7 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
                             look: branchAesthetics[id] || 'Warm 35mm Film',
                             customLook: branchAesthetics[id] === 'Custom look' ? customAesthetics[id] || '' : '',
                           }))}
-                        />
+                        />}
                         <ProjectSettingsFields
                           aspect={selectedAspect}
                           onAspectChange={setSelectedAspect}
@@ -1695,7 +1746,7 @@ export const NewProjectWizard: React.FC<NewProjectWizardProps> = ({
                 </SetupFlow>
               </form>
 
-          <EmptyProjectAction disabled={isSubmitting} onClick={skipDirectToStudio} />
+          {emptySetupFrom === undefined && <EmptyProjectAction disabled={isSubmitting} onClick={skipDirectToStudio} />}
 
           {VisualListTools && (
             <React.Suspense fallback={null}>

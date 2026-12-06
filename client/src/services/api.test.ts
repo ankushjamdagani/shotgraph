@@ -3,6 +3,21 @@ vi.mock('./toastService', () => ({ toast: { error: vi.fn() } }));
 afterEach(() => { vi.unstubAllGlobals(); vi.resetModules(); });
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 describe('project mutation transport', () => {
+  it('allows a new project to recover from a destination conflict without clearing saved projects', async () => {
+    let requests = 0;
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/session') return json({ token: 'test-token' });
+      expect(new Headers(init?.headers).has('x-project-revision')).toBe(false);
+      return ++requests === 1 ? json({ error: 'Folder already contains a project' }, 409)
+        : json({ project: { id: 'new-film', nodes: {}, revision: 3 } });
+    }));
+    const { apiFetch, projectRevision } = await import('./api');
+    const options = { method: 'POST', errorToast: false, body: '{}' };
+    await expect(apiFetch('/api/projects/create', options)).rejects.toMatchObject({ status: 409 });
+    await apiFetch('/api/projects/create', options);
+    expect(requests).toBe(2);
+    expect(projectRevision('new-film')).toBe(3);
+  });
   it('sends queued writes with the latest acknowledged revision', async () => {
     const seen: { revision: string | null; bodyRevision: number }[] = [];
     let revision = 10;

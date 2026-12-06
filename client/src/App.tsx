@@ -14,7 +14,7 @@ import { AIProvidersDialog } from './components/settings/AIProvidersDialog';
 import { useDialog } from './components/common/useDialog';
 import { ProjectReview } from './components/project/ProjectReview';
 import { toast } from './services/toastService';
-import { apiFetch, sessionToken, projectRevision } from './services/api';
+import { apiFetch, sessionToken, projectRevision, rememberProjectRevision } from './services/api';
 import { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import { FilmProject, AgentPresence, WorkspaceFocusMode } from './types.js';
 import {
@@ -347,7 +347,10 @@ function App() {
           let msg; try {msg=JSON.parse(event.data);}catch{return;}
           if (msg.event === 'agent:presence') setAgents(prev => [...prev.filter(a=>a.agentId!==msg.data.agentId),msg.data]);
           if (historyTransition.current && ['state:timeline_sync', 'project:updated'].includes(msg.event)) return;
-          if (msg.event === 'project:updated') setProject(prev => prev?.id===msg.data.id && (prev?.revision||0)<=(msg.data.revision||0)?msg.data:prev);
+          if (msg.event === 'project:updated' && msg.data.id === project.id && !projectSaveState(project.id).hasUnsavedChanges()) {
+            rememberProjectRevision(msg.data);
+            setProject(prev => prev?.id === msg.data.id && (prev?.revision ?? 0) <= (msg.data.revision ?? 0) ? msg.data : prev);
+          }
         };
         ws.onclose = () => { if (!disposed) { setConnection('Reconnecting');setAgents([]);timer=setTimeout(connect,Math.min(15000,1000*2**attempts++)); } };
         ws.onerror = () => ws?.close();
