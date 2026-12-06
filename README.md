@@ -47,6 +47,10 @@ npm run build-storybook    # static catalogue in client/storybook-static
 
 Storybook includes a theme toolbar, component states, accessibility checks and interaction examples. Projects is the first migrated screen; other screens move onto the system as they are reviewed.
 
+### Local generation
+
+See the [local generation guide](docs/local-generation.md) for Ollama, Bonsai, FLUX.2 Klein, Kokoro, Foley, and the music library.
+
 ### ComfyUI image and video workflows
 
 Open **AI Providers** from Projects, the studio header, or a Shot or Asset node. Connect an existing loopback server, or use **Set up for me** on Apple Silicon to download and start a Shotgraph-managed ComfyUI runtime. Managed setup requires Git and uv on PATH, and uses loopback port 8190. Set `STUDIO_COMFYUI_URL` on the Shotgraph server to manage the address through the environment. Install the models and custom nodes required by your workflows in ComfyUI, then export each graph in API format.
