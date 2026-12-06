@@ -17,6 +17,7 @@ import { apiFetch } from '../../services/api';
 import type { AssetCategory, FilmProject, VersionNode } from '../../types';
 import { resolveClientNodeAssets, type ClientResolvedAsset } from '../../utils/resolveClientAssets';
 import { mediaUrl } from '../timeline/productionAssembly';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -431,18 +432,14 @@ export const NodeAssetsTab: React.FC<NodeAssetsTabProps> = ({
           {!options.isInherited && asset.variants.length > 1 && (
             <div className="pt-0.5 flex items-center gap-1.5">
               <span className="text-[10px] text-zinc-500">Variant:</span>
-              <select
-                value={variant.id}
-                disabled={busy}
-                onChange={(e) => void handleChangeVariant(asset.id, e.target.value)}
-                className="rounded bg-black/50 border border-white/10 px-1.5 py-0.5 text-[10px] text-zinc-200"
-              >
-                {asset.variants.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.label}
-                  </option>
-                ))}
-              </select>
+              <Select value={variant.id} disabled={busy} onValueChange={(id) => void handleChangeVariant(asset.id, id)}>
+                <SelectTrigger aria-label={`Variant for ${asset.name}`} className="h-7 min-w-0 max-w-full px-2 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {asset.variants.map((option) => <SelectItem key={option.id} value={option.id}>{option.label}</SelectItem>)}
+                </SelectContent>
+              </Select>
             </div>
           )}
         </div>

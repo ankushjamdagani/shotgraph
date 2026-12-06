@@ -85,6 +85,7 @@ export interface VersionNode {
   approvedRehearsal?: RehearsalSnapshot;
   sourceRehearsal?: RehearsalSnapshot;
   preferredVideoTakeId?: string;
+  shotPerformanceBeatIds?: string[];
   videoTakeArchived?: boolean;
   plannedDurationSec?: number;
   storyboardPanels?: import('../domain/storyboard.js').StoryboardPanel[];
@@ -991,6 +992,7 @@ export class ProjectService {
     const current = project.nodes[nodeId];
     const planChanged = (current.stage === 'shot' || current.stage === 'script') && (
       (patch.prompt !== undefined && patch.prompt !== current.prompt) ||
+      (patch.shotPerformanceBeatIds !== undefined && JSON.stringify(patch.shotPerformanceBeatIds) !== JSON.stringify(current.shotPerformanceBeatIds)) ||
       (patch.direction !== undefined && JSON.stringify(patch.direction) !== JSON.stringify(current.direction)) ||
       (patch.artifacts?.textContent !== undefined && patch.artifacts.textContent !== current.artifacts.textContent) ||
       (patch.artifacts?.scenes !== undefined &&

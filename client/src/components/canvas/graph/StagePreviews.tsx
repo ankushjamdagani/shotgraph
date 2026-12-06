@@ -295,9 +295,11 @@ export function PromptTextPreview({
 export function ScrollableNodeText({
   text,
   placeholder,
+  bare = false,
 }: {
   text?: string;
   placeholder: string;
+  bare?: boolean;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [fade, setFade] = useState({ up: false, down: false });
@@ -332,7 +334,7 @@ export function ScrollableNodeText({
           : undefined;
 
   return (
-    <div className="rounded-lg border border-white/[0.08] bg-black/65 backdrop-blur-xs p-3">
+    <div className={bare ? "min-w-0" : "rounded-lg border border-white/[0.08] bg-black/65 backdrop-blur-xs p-3"}>
       <div
         ref={scrollRef}
         onScroll={updateFade}
@@ -345,6 +347,40 @@ export function ScrollableNodeText({
       >
         <p className="whitespace-pre-wrap break-words">{content}</p>
       </div>
+    </div>
+  );
+}
+
+export function StoryCardPreview({ synopsis, premise, payoff, cast, structure, pacing }: {
+  synopsis?: string;
+  premise?: string;
+  payoff?: string;
+  cast: string[];
+  structure?: string;
+  pacing?: string;
+}) {
+  const text = synopsis?.trim() || premise?.trim();
+  const ending = payoff?.trim();
+  const rhythm = [structure, pacing].filter(Boolean).join(' · ');
+
+  return (
+    <div className="space-y-2.5 border-l border-sky-300/45 pl-3">
+      <div>
+        {text && <h4 className="mb-1 text-[11px] font-semibold text-sky-200">{synopsis?.trim() ? 'Synopsis' : 'Premise'}</h4>}
+        <ScrollableNodeText bare text={text} placeholder="Open Story to write a synopsis." />
+      </div>
+      {ending && ending !== text && (
+        <div className="border-t border-white/10 pt-2">
+          <h4 className="mb-0.5 text-[11px] font-semibold text-sky-200">Ending payoff</h4>
+          <p className="line-clamp-2 break-words text-[11.5px] leading-relaxed text-zinc-300">{ending}</p>
+        </div>
+      )}
+      {(cast.length > 0 || rhythm) && (
+        <div className="space-y-1 border-t border-white/10 pt-2 text-[11px] text-zinc-300">
+          {cast.length > 0 && <p className="truncate" title={cast.join(', ')}><span className="mr-1.5 font-medium text-sky-200">Cast</span>{cast.join(', ')}</p>}
+          {rhythm && <p>{rhythm}</p>}
+        </div>
+      )}
     </div>
   );
 }

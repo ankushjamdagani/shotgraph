@@ -1,3 +1,4 @@
+import { createPanelPrevis } from "../../services/createPanelPrevis";
 import { ScreenplayNavigationContext, type InspectorPosition, type ScreenplayTarget } from './hud/ScreenplayNavigation';
 import { timelineSummary } from '../../../../server/src/domain/timelineSummary';
 import { effectiveShotAspectRatio } from '../../../../server/src/domain/aspectRatio';
@@ -155,6 +156,54 @@ const STAGE_DEFAULT_X: Record<string, number> = {
   render: 2580,
 };
 
+function computeMinimalPanIntoBounds({
+  nodeLeft,
+  nodeTop,
+  nodeWidth,
+  nodeHeight,
+  boundsLeft,
+  boundsTop,
+  boundsRight,
+  boundsBottom,
+}: {
+  nodeLeft: number;
+  nodeTop: number;
+  nodeWidth: number;
+  nodeHeight: number;
+  boundsLeft: number;
+  boundsTop: number;
+  boundsRight: number;
+  boundsBottom: number;
+}): { dx: number; dy: number } | null {
+  const usableWidth = boundsRight - boundsLeft;
+  const usableHeight = boundsBottom - boundsTop;
+  if (usableWidth <= 0 || usableHeight <= 0) return null;
+
+  const nodeRight = nodeLeft + nodeWidth;
+  const nodeBottom = nodeTop + nodeHeight;
+
+  let dx = 0;
+  if (nodeWidth <= usableWidth) {
+    if (nodeLeft < boundsLeft) dx = boundsLeft - nodeLeft;
+    else if (nodeRight > boundsRight) dx = boundsRight - nodeRight;
+  } else {
+    if (nodeLeft > boundsLeft) dx = boundsLeft - nodeLeft;
+    else if (nodeRight < boundsRight) dx = boundsRight - nodeRight;
+  }
+
+  let dy = 0;
+  if (nodeHeight <= usableHeight) {
+    if (nodeTop < boundsTop) dy = boundsTop - nodeTop;
+    else if (nodeBottom > boundsBottom) dy = boundsBottom - nodeBottom;
+  } else {
+    if (nodeTop > boundsTop) dy = boundsTop - nodeTop;
+    else if (nodeBottom < boundsBottom) dy = boundsBottom - nodeBottom;
+  }
+
+  if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return null;
+  return { dx, dy };
+}
+
 function SpatialDirectorCanvasInner({
   project,
   agents,
@@ -180,6 +229,7 @@ function SpatialDirectorCanvasInner({
     zoomTo,
     screenToFlowPosition,
     setCenter,
+    setViewport,
     getViewport,
     getNode,
     getNodes,
@@ -808,9 +858,22 @@ function SpatialDirectorCanvasInner({
     [project.id, onUpdateProject],
   );
 
+  const addPanelPrevis = useCallback(async (boardId: string, panelId: string, point?: { x: number; y: number }) => {
+    const board = projectRef.current.nodes[boardId];
+    const panel = board?.storyboardPanels?.find(({ id }) => id === panelId);
+    if (!panel) return;
+    try {
+      const result = await createPanelPrevis(projectRef.current, board, panel, point);
+      onUpdateProject(result.project);
+      openHud(result.node.id);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not create Previs for this panel.');
+    }
+  }, [onUpdateProject, openHud]);
+
   // Handle auto-adding next stage node
   const handleAutoAddNextStage = useCallback(
-    async (sourceNodeId: string, nextStage: string) => {
+    async (sourceNodeId: string, nextStage: string, panelId?: string) => {
       for (const draft of hudDrafts.current.get(sourceNodeId)?.values() ?? []) {
         if (draft.dirty() && !await draft.save()) return;
       }
@@ -823,7 +886,9 @@ function SpatialDirectorCanvasInner({
         x: origin.x + (card?.measured?.width ?? sourceNode.width ?? 265) + 56,
         y: origin.y,
       });
-      if (nextStage === "story") {
+      if (nextStage === "previs" && panelId) {
+        await addPanelPrevis(sourceNodeId, panelId, point);
+      } else if (nextStage === "story") {
         setStoryEngine(
           nodeLanguageEngines.find(
             ([id]) => id === sourceNode.modelEngine,
@@ -832,7 +897,7 @@ function SpatialDirectorCanvasInner({
         setDevelopStory({ nodeId: sourceNodeId, point });
       } else await handleAddNode(nextStage, point, sourceNodeId);
     },
-    [project.nodes, handleAddNode, getNode, availablePosition],
+    [project.nodes, handleAddNode, getNode, availablePosition, addPanelPrevis],
   );
 
   // Sticky Note Operations
@@ -2132,33 +2197,45 @@ function SpatialDirectorCanvasInner({
     };
   };
 
+  const panNodeIntoView = useCallback((id: string) => {
+    const savedNode = projectRef.current.nodes[id];
+    if (!savedNode?.position) return;
+    const area = canvasArea.current?.getBoundingClientRect();
+    if (!area || area.width <= 0 || area.height <= 0) return;
+    const flowNode = getNode(id);
+    const nodeX = flowNode?.position.x ?? savedNode.position.x;
+    const nodeY = flowNode?.position.y ?? savedNode.position.y;
+    const nodeWidth =
+      flowNode?.measured?.width ?? flowNode?.width ?? savedNode.width ?? 280;
+    const nodeHeight =
+      flowNode?.measured?.height ?? flowNode?.height ?? 160;
+    const { x, y, zoom } = getViewport();
+    const pan = computeMinimalPanIntoBounds({
+      nodeLeft: nodeX * zoom + x,
+      nodeTop: nodeY * zoom + y,
+      nodeWidth: nodeWidth * zoom,
+      nodeHeight: nodeHeight * zoom,
+      boundsLeft: 56,
+      boundsTop: 56,
+      boundsRight: area.width - 16,
+      boundsBottom: area.height - 16,
+    });
+    if (pan) {
+      void setViewport(
+        { x: x + pan.dx, y: y + pan.dy, zoom },
+        { duration: 240 },
+      );
+    }
+  }, [getNode, getViewport, setViewport]);
+
   useEffect(() => {
     if (!selectedNodeId) return;
     if (justCreatedNode.current === selectedNodeId) {
       justCreatedNode.current = undefined;
       return;
     }
-    const node = project.nodes[selectedNodeId];
-    if (!node) return;
-    if (!node.position) return;
-    const area = canvasArea.current?.getBoundingClientRect();
-    const { x, y, zoom } = getViewport();
-    if (!area) return;
-    const left = node.position.x * zoom + x;
-    const top = node.position.y * zoom + y;
-    if (
-      zoom < 0.5 ||
-      left < 48 ||
-      top < 45 ||
-      left + 280 * zoom > area.width ||
-      top + 160 * zoom > area.height
-    ) {
-      void setCenter(node.position.x + 230, node.position.y + 95, {
-        zoom: 0.74,
-        duration: 320,
-      });
-    }
-  }, [selectedNodeId, getViewport, setCenter]);
+    panNodeIntoView(selectedNodeId);
+  }, [selectedNodeId, panNodeIntoView]);
 
   // Render HUD for a given node
   const renderFloatingHudForNode = (nodeId: string) => {
@@ -2308,7 +2385,7 @@ function SpatialDirectorCanvasInner({
           />
         );
       case 'shot':
-        return <ShotFloatingHud key={node.id} {...commonProps} onApplyTake={applyTake} focusTakeId={focusedVoiceBeat?.nodeId === node.id ? focusedVoiceBeat.beatId : undefined} />;
+        return <ShotFloatingHud key={node.id} {...commonProps} onApplyTake={applyTake} onOpenPrevis={id => openHud(id, undefined, () => onSelectNode(id))} focusTakeId={focusedVoiceBeat?.nodeId === node.id ? focusedVoiceBeat.beatId : undefined} />;
       case 'previs':
         return <PrevisFloatingHud key={node.id} {...commonProps} onFocusNode={id => openHud(id, undefined, () => onSelectNode(id))} onAutoAddNextStage={handleAutoAddNextStage} />;
       case 'footage':
@@ -2396,7 +2473,7 @@ function SpatialDirectorCanvasInner({
               )
             : previous,
         );
-      } else if (project.nodes[id]) onSelectNode(id);
+      }
     };
     document.addEventListener("pointerdown", dismissOnOutside, true);
     return () =>
@@ -3282,6 +3359,12 @@ function SpatialDirectorCanvasInner({
           }}
           onEdgesChange={onEdgesChange}
           onNodeDragStop={handleNodeDragStop}
+          onNodeClick={(event, node) => {
+            if (!project.nodes[node.id] || !(event.target instanceof Element) ||
+              event.target.closest('button, a, input, textarea, select, [role="button"], [contenteditable], .react-flow__handle')) return;
+            if (selectedNodeId === node.id) panNodeIntoView(node.id);
+            else onSelectNode(node.id);
+          }}
           onNodeDoubleClick={(event, node) => {
             if (
               project.nodes[node.id] &&
@@ -3622,7 +3705,19 @@ function SpatialDirectorCanvasInner({
             }}
             className="fixed z-50 w-44 space-y-1 rounded-md border border-subtle bg-surface p-1"
           >
-            {(
+            {project.nodes[growthPicker.sourceNodeId]?.stage === "storyboard" ? (
+              <div className="max-h-56 overflow-auto">
+                <p className="px-2 py-1 text-xs text-text-muted">Choose a panel for Previs</p>
+                {project.nodes[growthPicker.sourceNodeId].storyboardPanels?.map((panel, index) => (
+                  <Button key={panel.id} variant="quiet" className="w-full justify-start" onClick={() => {
+                    void addPanelPrevis(growthPicker.sourceNodeId, panel.id, { x: growthPicker.flowX, y: growthPicker.flowY });
+                    setGrowthPicker(null);
+                  }}>
+                    <span className="truncate">{panel.label || `Panel ${index + 1}`}</span>
+                  </Button>
+                ))}
+              </div>
+            ) : (
               graphChildren[project.nodes[growthPicker.sourceNodeId]?.stage] ??
               []
             ).map((option) => (

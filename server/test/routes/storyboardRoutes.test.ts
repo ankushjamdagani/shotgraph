@@ -277,7 +277,7 @@ describe('storyboard frame routes', () => {
     const generate = () => app.inject({
       method: 'POST',
       url: url + '/storyboard-frames/batch',
-      payload: { providerId: 'fake' },
+      payload: { providerId: 'fake', style: 'cinematic_frame' },
     });
     const first = await generate();
     await waitForJob(first.json().job.id);
@@ -287,6 +287,7 @@ describe('storyboard frame routes', () => {
     })).json().staleFrames;
     expect(await status()).toEqual({});
     const original = project.nodes.sb_1!.storyboardPanels![0]!.frame!;
+    expect(original.style).toBe('cinematic_frame');
     project.nodes.scene_1!.artifacts.environment!.lightingSetup = 'Soft daylight';
     expect(await status()).toMatchObject({ p1: original.id });
     const second = await generate();

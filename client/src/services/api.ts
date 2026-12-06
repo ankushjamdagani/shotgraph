@@ -24,7 +24,7 @@ function isAuthoringWrite(url: string, method: string) {
     if (!/^\/api\/projects\/[^/]+(?:\/|$)/.test(url)) return false;
     if (/\/timelines\/[^/]+\/(prepare|export|source-export|job)(?:\/|$)/.test(url)) return false;
     if (/\/voice-nodes\/[^/]+\/(?:generations(?:\/|$)|lines\/[^/]+\/generate$)/.test(url)) return false;
-    if (/\/voice\/rehearsal$/.test(url)) return false;
+    if (/\/voice\/rehearsal$/.test(url) || /\/shot-video\/[^/]+\/(review|generate|jobs\/[^/]+\/cancel)$/.test(url)) return false;
     return !/\/(copy|restore|save-as|duplicate|remove|render-overlay|synthesize-[^/]+|previs-layout|workflows)(?:\/|$)/.test(url)
         && (!/\/comfy\/jobs(?:\/|$)/.test(url) || /\/attach$/.test(url));
 }

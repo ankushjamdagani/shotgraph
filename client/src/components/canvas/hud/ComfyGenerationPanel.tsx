@@ -16,10 +16,13 @@ const statuses: Record<string, string> = {
   failed: 'Generation failed',
 };
 
-export function ComfyGenerationPanel({ node, project, onUpdateProject }: {
+export function ComfyGenerationPanel({ node, project, onUpdateProject, expanded, blocked, embedded }: {
   node: VersionNode;
   project: FilmProject;
   onUpdateProject: (project: FilmProject) => void;
+  expanded?: boolean;
+  blocked?: boolean;
+  embedded?: boolean;
 }) {
   const kind = node.stage === 'shot' ? 'video' : 'image';
   const endpoint = `/api/projects/${project.id}/comfy`;
@@ -29,7 +32,8 @@ export function ComfyGenerationPanel({ node, project, onUpdateProject }: {
   useEffect(() => { if (node.comfyWorkflowId) setWorkflowId(node.comfyWorkflowId); }, [node.comfyWorkflowId]);
   const [jobId, setJobId] = useState(() => localStorage.getItem(storage + ':job') ?? '');
   const [job, setJob] = useState<Job>();
-  const [prompt, setPrompt] = useState(node.prompt);
+  const [promptOverride, setPromptOverride] = useState<string>();
+  const prompt = promptOverride ?? node.prompt;
   const storedFrame = node.artifacts.metadata?.referenceUrl;
   const storyboardReference = typeof storedFrame === 'string' &&
     storedFrame.startsWith('assets/') && /\.(png|jpe?g|webp)$/i.test(storedFrame) ? storedFrame : '';
@@ -41,18 +45,19 @@ export function ComfyGenerationPanel({ node, project, onUpdateProject }: {
   const [elapsed, setElapsed] = useState(0);
   const [review, setReview] = useState<{
     workflowName: string;
+    reviewId?: string;
     prompt: string;
     reference?: string;
     seed?: number;
     cachedJob?: Job;
-    resolvedPlan?: { width: number; height: number; frames: number; fps: number; requestedDurationSec: number; negativePrompt: string };
+    appliedParameters?: Record<string, number>;
     unsupportedSettings?: string[];
   }>();
   const inputs = { nodeId: node.id, workflowId, prompt, reference: reference || undefined, seed: workflowId ? seed : undefined };
   const reviewGeneration = async () => {
     setSubmitting(true);
     setError('');
-    try { setReview((await request('/jobs/review', inputs)).review); }
+    try { setReview((await submitRequest('review', inputs)).review); }
     catch (error) { setError((error as Error).message); }
     finally { setSubmitting(false); }
   };
@@ -62,15 +67,30 @@ export function ComfyGenerationPanel({ node, project, onUpdateProject }: {
       .filter((v) => v.media?.mediaUrl && /\.(png|jpe?g|webp)$/i.test(v.media.mediaUrl))
       .map((v) => ({ id: `${asset.id}:${v.id}`, label: `${asset.name} (${v.label})`, url: v.media!.mediaUrl })),
   );
-  const busy = submitting || saving || Boolean(jobId && !job) || job?.status === 'waiting';
+  const busy = blocked || submitting || saving || Boolean(jobId && !job) || job?.status === 'waiting';
 
   async function request(path: string, data?: unknown, signal?: AbortSignal) {
-    const response = await apiFetch(endpoint + path, {
+    const base = kind === 'video' && path !== '/workflows'
+      ? `/api/projects/${project.id}/shot-video/comfyui`
+      : endpoint;
+    const response = await apiFetch(base + path, {
       errorToast: false, signal,
       ...(data === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }),
     });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error ?? 'ComfyUI request failed.');
+    return result;
+  }
+
+  async function submitRequest(action: 'review' | 'generate', input: typeof inputs & { fresh?: boolean }) {
+    if (kind !== 'video') return request(action === 'review' ? '/jobs/review' : '/jobs', input);
+    const { workflowId: modelId, ...fields } = input;
+    const response = await apiFetch(`/api/projects/${project.id}/shot-video/comfyui/${action}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, errorToast: false,
+      body: JSON.stringify({ ...fields, modelId, ...(action === 'generate' ? { reviewId: review?.reviewId } : {}) }),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error ?? 'Shot video request failed.');
     return result;
   }
 
@@ -134,7 +154,7 @@ export function ComfyGenerationPanel({ node, project, onUpdateProject }: {
     setSubmitting(true);
     setError('');
     try {
-      const result = await request('/jobs', { nodeId: node.id, workflowId, prompt, reference: reference || undefined, seed: workflow.seed ? seed : undefined, fresh });
+      const result = await submitRequest('generate', { nodeId: node.id, workflowId, prompt, reference: reference || undefined, seed: workflow.seed ? seed : undefined, fresh });
       setJob(result.job);
       setJobId(result.job.id);
       localStorage.setItem(storage + ':job', result.job.id);
@@ -168,23 +188,21 @@ export function ComfyGenerationPanel({ node, project, onUpdateProject }: {
       onUpdateProject((await response.json()).project);
     }
   };
-  return <details className="space-y-3 border-t border-subtle p-4 text-text-primary" open={Boolean(jobId) || undefined}>
-    <summary className="cursor-pointer text-sm font-medium">Generate {kind} with ComfyUI</summary>
+  const content = <>
     {!workflows.length && <p className="text-xs text-text-muted">Import a workflow in Settings → AI Providers.</p>}
     <Select value={workflowId} disabled={busy} onValueChange={(value) => void chooseWorkflow(value).catch(() => {})}>
       <SelectTrigger aria-label="ComfyUI workflow" className="w-full"><SelectValue placeholder="Choose a workflow" /></SelectTrigger>
       <SelectContent>{workflows.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}</SelectContent>
     </Select>
     {workflow && <>
-      <Textarea aria-label="Generation prompt" value={prompt} disabled={busy} onChange={(event) => setPrompt(event.target.value)} />
+      {kind === 'image' && <Textarea aria-label="Generation prompt" value={prompt} disabled={busy} onChange={event => setPromptOverride(event.target.value)} />}
       {workflow.reference && <Select value={reference} disabled={busy} onValueChange={setReference}>
         <SelectTrigger aria-label="Reference image" className="w-full"><SelectValue placeholder="Choose a project image" /></SelectTrigger>
         <SelectContent>{storyboardReference && <SelectItem value={storyboardReference}>Storyboard frame</SelectItem>}{references.filter((item) => item.url !== storyboardReference).map((item) => <SelectItem key={item.id} value={item.url}>{item.label}</SelectItem>)}</SelectContent>
       </Select>}
       {workflow.seed && <label className="block text-xs">Seed<Input type="number" min="0" step="1" value={seed} disabled={busy} onChange={(event) => setSeed(Number(event.target.value))} /></label>}
       <div className="flex flex-wrap gap-2">
-        <Button disabled={busy || job?.status === 'submitting' || !prompt.trim() || (workflow.reference && !reference)} onClick={() => void reviewGeneration()}>Generate</Button>
-        <Button variant="quiet" disabled={busy || job?.status === 'submitting' || !prompt.trim() || (workflow.reference && !reference)} onClick={() => void reviewGeneration()}>Review new variant</Button>
+        <Button disabled={busy || job?.status === 'submitting' || !prompt.trim() || (workflow.reference && !reference)} onClick={() => void reviewGeneration()}>Review generation inputs</Button>
       </div>
       {workflow.bindings && workflow.bindings.length > 0 && (
         <p className="text-[11px] text-text-muted">Workflow bindings: {workflow.bindings.join(', ')}</p>
@@ -195,11 +213,12 @@ export function ComfyGenerationPanel({ node, project, onUpdateProject }: {
         <DialogTitle>Review generation</DialogTitle>
         <DialogDescription>{review?.workflowName} · ComfyUI. An estimated cost is unavailable.</DialogDescription>
         <p className="max-h-40 overflow-y-auto whitespace-pre-wrap text-sm">{review?.prompt}</p>
-        {review?.resolvedPlan && (
+        {review?.appliedParameters && Object.keys(review.appliedParameters).length > 0 && (
           <p className="text-xs text-text-muted">
-            Target plan: {review.resolvedPlan.width}×{review.resolvedPlan.height} · {review.resolvedPlan.fps} fps · {review.resolvedPlan.frames} frames ({review.resolvedPlan.requestedDurationSec}s)
+            Applied settings · {Object.entries(review.appliedParameters).map(([key, value]) => `${{ width: 'Width', height: 'Height', fps: 'FPS', frames: 'Frames', durationSec: 'Duration (s)' }[key] ?? key} ${value}`).join(' · ')}
           </p>
         )}
+        {kind === 'video' && <p className="text-xs text-text-muted">Action, camera direction and selected screenplay beats are passed as prompt text.</p>}
         {review?.unsupportedSettings && review.unsupportedSettings.length > 0 && (
           <div className="rounded border border-subtle bg-card p-2 text-xs text-text-muted">
             {review.unsupportedSettings.map((item, idx) => <div key={idx}>• {item}</div>)}
@@ -225,7 +244,12 @@ export function ComfyGenerationPanel({ node, project, onUpdateProject }: {
       {submitting ? 'Preparing and submitting the request…' : saving ? 'Attaching the variant…' : job?.phase === 'queued' && job.status === 'waiting' ? 'Queued in ComfyUI' : job?.phase === 'running' && job.status === 'waiting' ? 'Generating in ComfyUI' : statuses[job?.status ?? '']}
       {job?.status === 'waiting' && <span aria-hidden="true"> · {elapsed}s elapsed</span>}
     </p>}
-    {job?.status === 'complete' && <Button disabled={saving} onClick={() => void attach()}>Save variant to canvas</Button>}
+    {job?.status === 'complete' && <Button disabled={saving} onClick={() => void attach()}>Save take to Shot</Button>}
     {(error || job?.error) && <p role="alert" className="text-xs text-danger">{error || job?.error}</p>}
+  </>;
+  if (embedded) return expanded || jobId ? <section aria-label="Generation settings" className="space-y-3 border-t border-subtle pt-3">{content}</section> : null;
+  return <details className="space-y-3 border-t border-subtle p-4 text-text-primary" open={expanded || Boolean(jobId) || undefined}>
+    <summary className="cursor-pointer text-sm font-medium">Generate {kind} with ComfyUI</summary>
+    {content}
   </details>;
 }

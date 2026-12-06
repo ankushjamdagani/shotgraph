@@ -211,6 +211,7 @@ describe('Departmental Fixes & Integration Verification (F06, F08, F12–F26)', 
         outputNodeId: 'save',
       });
 
+      const rehearsal = { id: 'approved', durationSec: 4, aspectRatio: '4:3', fps: 24, camera: { aperture: 'f/8' } };
       const project = {
         id: 'p1',
         name: 'Test',
@@ -223,12 +224,16 @@ describe('Departmental Fixes & Integration Verification (F06, F08, F12–F26)', 
         styleMarkdown: '',
         styleTokens: {},
         nodes: {
+          board: { id: 'board', stage: 'storyboard', storyboardPanels: [{ linkedPrevisId: 'previs' }] },
+          previs: { id: 'previs', stage: 'previs', parentId: 'board', plannedDurationSec: 4,
+            shotContextOverrides: rehearsal.camera, approvedRehearsal: rehearsal },
           shot_1: {
             id: 'shot_1',
             stage: 'shot',
             title: 'Shot 1',
             versionLabel: 'v1',
-            parentId: null,
+            parentId: 'previs',
+            sourceRehearsal: rehearsal,
             prompt: 'Courtyard rain',
             modelEngine: 'external',
             plannedDurationSec: 4,

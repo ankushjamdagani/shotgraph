@@ -152,6 +152,7 @@ export interface UniversalGraphNode<TData = any, TArtifacts = any> {
   previsBlocking?: import('../../server/src/services/previsLayout').PrevisLayout;
   approvedRehearsal?: import('../../server/src/services/projectService').RehearsalSnapshot;
   preferredVideoTakeId?: string;
+  shotPerformanceBeatIds?: string[];
   videoTakeArchived?: boolean;
   sourceRehearsal?: import('../../server/src/services/projectService').RehearsalSnapshot;
   storyboardPanels?: import('../../server/src/domain/storyboard').StoryboardPanel[];

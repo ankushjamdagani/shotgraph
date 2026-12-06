@@ -12,6 +12,7 @@ export interface RefineBarProps {
   submitLabel?: string;
   runningLabel?: string;
   className?: string;
+  trailingAction?: React.ReactNode;
 }
 
 export const RefineBar: React.FC<RefineBarProps> = ({
@@ -25,6 +26,7 @@ export const RefineBar: React.FC<RefineBarProps> = ({
   submitLabel,
   runningLabel,
   className = '',
+  trailingAction,
 }) => {
   const buttonLabel = running
     ? runningLabel ?? (mode === 'generate' ? 'Generating…' : 'Refining…')
@@ -60,6 +62,7 @@ export const RefineBar: React.FC<RefineBarProps> = ({
         {running ? <Loader2 className="size-3 animate-spin" /> : <Sparkles className="size-3" />}
         <span>{buttonLabel}</span>
       </button>
+      {trailingAction}
     </div>
   );
 };

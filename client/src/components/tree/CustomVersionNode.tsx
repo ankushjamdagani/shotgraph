@@ -6,14 +6,13 @@ import type { FilmProject } from '../../types.js';
 import type { TimelineSummary } from '../../../../server/src/domain/timelineSummary';
 import { motionTakeInfo } from '../../../../server/src/domain/motionTakeInfo';
 import { takeMediaInfo } from '../../../../server/src/domain/mediaInfo';
-import { effectiveShotAspectRatio } from '../../../../server/src/domain/aspectRatio';
+import { currentApprovedRehearsal } from '../../../../server/src/domain/shotRehearsal';
 import { isStoryboardFrameStale } from '../../../../server/src/domain/storyboard';
 import { resolveMediaPreviewSrc, storyboardAspectRatio } from '../../utils/storyboardPreview';
 import React, { useState, useMemo, useEffect } from "react";
 import { NodeResizeControl, ResizeControlVariant } from "@xyflow/react";
 import {
   Box,
-  Camera,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -56,6 +55,7 @@ import {
   SceneNodePreview,
   ScriptNodePreview,
   ScrollableNodeText,
+  StoryCardPreview,
 } from "../canvas/graph/StagePreviews.js";
 
 interface CustomVersionNodeProps {
@@ -85,7 +85,7 @@ interface CustomVersionNodeProps {
     onMediaDrop: (nodeId: string, file: File) => void;
     onResyncStale?: (nodeId: string) => void;
     onResize?: (nodeId: string, width: number) => void;
-    onAutoAddNextStage?: (nodeId: string, nextStage: string) => void;
+    onAutoAddNextStage?: (nodeId: string, nextStage: string, panelId?: string) => void;
     sceneCode?: string;
     sceneDurationSec?: number;
     sceneIndexLabel?: string;
@@ -247,29 +247,6 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
     return () => window.clearInterval(timer);
   }, [isPlayingAnimatic, totalStoryboardDuration]);
 
-  const [isSimulatingCamera, setIsSimulatingCamera] = useState(false);
-  const [simElapsedSec, setSimElapsedSec] = useState(0);
-  const shotDurationSec = node.plannedDurationSec || 4.0;
-
-  useEffect(() => {
-    if (!isSimulatingCamera) {
-      setSimElapsedSec(0);
-      return;
-    }
-
-    const intervalMs = 50;
-    const interval = setInterval(() => {
-      setSimElapsedSec((prev) => {
-        const next = prev + intervalMs / 1000;
-        if (next >= shotDurationSec) {
-          return 0; // loop
-        }
-        return next;
-      });
-    }, intervalMs);
-
-    return () => clearInterval(interval);
-  }, [isSimulatingCamera, shotDurationSec]);
   const [isDragOver, setIsDragOver] = useState(false);
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(node.title);
@@ -432,13 +409,13 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
       const activePanel = panels[storyboardIndex];
       if (!activePanel) {
         return (
-          <p className="rounded-lg border border-dashed border-subtle px-3 py-4 text-sm text-text-muted">
+          <p className="grid h-32 place-items-center rounded-lg border border-dashed border-subtle bg-canvas px-3 text-center text-sm text-text-muted">
             No panels yet. Open the HUD to add one.
           </p>
         );
       }
 
-      const ratio = storyboardAspectRatio(data.effectiveAspectRatio ?? node.artifacts.metadata?.aspectRatio, data.projectAspectRatio);
+      const ratio = storyboardAspectRatio(activePanel.aspectRatio ?? data.effectiveAspectRatio ?? node.artifacts.metadata?.aspectRatio, data.projectAspectRatio);
       const frameSrc = resolveMediaPreviewSrc(data.projectId, activePanel.frame?.mediaUrl);
       const referenceSrc = resolveMediaPreviewSrc(data.projectId, activePanel.reference);
       const imageSrc = [frameSrc, referenceSrc].find((src) => src && !failedStoryboardImages.has(src));
@@ -451,6 +428,25 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
       return (
         <div className="space-y-2.5">
           <div className="relative grid h-32 place-items-center overflow-hidden rounded-lg border border-subtle bg-canvas">
+            {panels.length > 1 && [
+              { label: "Previous panel", offset: -1, icon: ChevronLeft, positionClass: "left-2" },
+              { label: "Next panel", offset: 1, icon: ChevronRight, positionClass: "right-2" },
+            ].map(({ label, offset, icon: Icon, positionClass }) => {
+              const target = storyboardIndex + offset;
+              return (
+                <button key={label} type="button" aria-label={label} title={label}
+                  disabled={target < 0 || target >= panels.length}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    setIsPlayingAnimatic(false);
+                    setAnimaticElapsedSec(panelStarts[target]);
+                  }}
+                  className={`nodrag nopan absolute top-2 ${positionClass} z-10 grid size-7 place-items-center rounded-md border border-subtle bg-surface/90 text-text-muted backdrop-blur-sm hover:bg-surface hover:text-text-primary focus-visible:outline focus-visible:outline-focus disabled:opacity-40`}
+                >
+                  <Icon className="size-4" />
+                </button>
+              );
+            })}
             {imageSrc ? (
               <>
                 <img
@@ -479,222 +475,38 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
               <span className="font-mono text-xs tabular-nums text-text-muted">{(activePanel.duration ?? 4).toFixed(1)}s</span>
             </div>
             {camera && <p className="truncate text-xs text-text-muted" title={camera}>{camera}</p>}
-            {activePanel.beat && <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-text-secondary">{activePanel.beat}</p>}
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-            <span className="text-xs text-text-muted">Panel {storyboardIndex + 1} of {panels.length}</span>
-            {panels.length > 1 && (
-              <div className="flex gap-1">
-                {[
-                  { label: "Previous panel", offset: -1, icon: ChevronLeft },
-                  { label: "Next panel", offset: 1, icon: ChevronRight },
-                ].map(({ label, offset, icon: Icon }) => {
-                  const target = storyboardIndex + offset;
-                  return (
-                    <button key={label} type="button" aria-label={label} title={label}
-                      disabled={target < 0 || target >= panels.length}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        setIsPlayingAnimatic(false);
-                        setAnimaticElapsedSec(panelStarts[target]);
-                      }}
-                      className="nodrag nopan grid size-7 place-items-center rounded-md border border-subtle text-text-muted hover:bg-card hover:text-text-primary focus-visible:outline focus-visible:outline-focus disabled:opacity-40"
-                    >
-                      <Icon className="size-4" />
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+            {activePanel.beat && activePanel.beat.trim() !== panelLabel.trim() && <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-text-secondary">{activePanel.beat}</p>}
           </div>
         </div>
       );
     }
 
-    // 6. Shot Optics & Camera Motion Viewfinder
+    // Shot production status and take preview
     if (node.stage === "shot") {
-      const overrides = node.shotContextOverrides || {};
-      const lens = overrides.lensFocalLength || "35mm Prime";
-      const aperture = overrides.aperture || "f/1.8";
-      const cameraMove = overrides.cameraMovement || "Dynamic Push-In";
-      const shutter = overrides.shutterAngle || "180°";
-      const elevation = overrides.elevation || "Eye Level";
-      const duration = (node.plannedDurationSec || 4.0).toFixed(1);
-      const hasMedia = Boolean(node.artifacts?.mediaUrl);
-      const mediaSrc =
-        hasMedia && data.projectId
-          ? `/api/projects/${data.projectId}/media/${node.artifacts!.mediaUrl!.replace(/^\//, "")}`
-          : null;
-
-      // Viewport simulation offsets
-      const simProgress = isSimulatingCamera
-        ? Math.min(1, simElapsedSec / (parseFloat(duration) || 1))
-        : 0;
-      const zoomScale =
-        isSimulatingCamera && cameraMove.toLowerCase().includes("push")
-          ? 1 + simProgress * 0.25
-          : 1;
-      const panOffset =
-        isSimulatingCamera && cameraMove.toLowerCase().includes("pan")
-          ? (simProgress - 0.5) * 28
-          : 0;
-      const tiltOffset =
-        isSimulatingCamera && cameraMove.toLowerCase().includes("tilt")
-          ? (simProgress - 0.5) * 12
-          : 0;
-
-      const preferred = data.project?.nodes[node.preferredVideoTakeId ?? ""];
-      const preferredSrc = resolveMediaPreviewSrc(data.projectId, preferred?.artifacts.mediaUrl);
+      const project = data.project;
+      const previs = project?.nodes[node.parentId ?? ""];
+      const rehearsal = project && currentApprovedRehearsal(project, previs);
+      const takes = Object.values(project?.nodes ?? {}).filter(take =>
+        take.parentId === node.id && take.stage === "footage" && !take.videoTakeArchived && take.artifacts.mediaUrl);
+      const preview = takes.find(take => take.id === node.preferredVideoTakeId) ?? takes.at(-1);
+      const previewSrc = resolveMediaPreviewSrc(data.projectId, preview?.artifacts.mediaUrl);
+      const reference = resolveMediaPreviewSrc(data.projectId, node.sourceRehearsal?.referenceUrl);
+      const ready = Boolean(rehearsal && rehearsal.id === node.sourceRehearsal?.id);
       return (
         <div className="space-y-2.5">
-          {preferredSrc && <video className="w-full rounded-lg bg-black" src={preferredSrc} preload="metadata" muted playsInline controls aria-label="Preferred take" />}
-
-          {/* Edge-to-Edge Optical Viewfinder Viewport */}
-          <div className="relative overflow-hidden rounded-lg border border-indigo-500/30 bg-black/75 backdrop-blur-xs transition-colors">
-            {/* Viewfinder Canvas */}
-            <div className="relative h-36 w-full overflow-hidden bg-gradient-to-tr from-indigo-950/70 via-zinc-950 to-zinc-900 flex flex-col justify-between p-3 select-none">
-              {/* If media exists, render background footage */}
-              {mediaSrc && (
-                <div
-                  className="absolute inset-0 z-0 transition-transform duration-100 ease-out"
-                  style={{
-                    transform: `scale(${zoomScale}) translate(${panOffset}px, ${tiltOffset}px)`,
-                  }}
-                >
-                  <img
-                    src={mediaSrc}
-                    alt={node.title}
-                    className="size-full object-cover opacity-60"
-                    onError={(e) => {
-                      (e.target as HTMLElement).style.display = "none";
-                    }}
-                  />
-                </div>
-              )}
-
-              {/* Cinema Optical Reticle Corners (ARRI / RED Style) */}
-              <div className="absolute top-2 left-2 size-3 border-t-2 border-l-2 border-indigo-400/60 pointer-events-none z-10" />
-              <div className="absolute top-2 right-2 size-3 border-t-2 border-r-2 border-indigo-400/60 pointer-events-none z-10" />
-              <div className="absolute bottom-2 left-2 size-3 border-b-2 border-l-2 border-indigo-400/60 pointer-events-none z-10" />
-              <div className="absolute bottom-2 right-2 size-3 border-b-2 border-r-2 border-indigo-400/60 pointer-events-none z-10" />
-
-              {/* Live Scrub Progress Line during Simulation */}
-              {isSimulatingCamera && (
-                <div className="absolute top-0 inset-x-0 h-1 bg-black/60 z-20 overflow-hidden">
-                  <div
-                    className="h-full bg-gradient-to-r from-indigo-400 via-violet-300 to-indigo-500 shadow-[0_0_8px_rgba(129,140,248,0.8)] transition-all duration-75"
-                    style={{
-                      width: `${Math.min(100, (simElapsedSec / (parseFloat(duration) || 1)) * 100)}%`,
-                    }}
-                  />
-                </div>
-              )}
-
-              {/* Viewfinder Top Telemetry HUD */}
-              <div className="flex items-center justify-between z-10 font-mono text-[8.5px]">
-                <div className="flex items-center gap-1.5">
-                  <span className="rounded bg-black/80 px-2 py-0.5 font-bold text-indigo-300 border border-indigo-400/30 backdrop-blur-md">
-                    {lens}
-                  </span>
-                  <span className="rounded bg-black/60 px-1.5 py-0.5 text-zinc-300 border border-white/5">
-                    {aperture}
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-1.5">
-                  <span className="rounded bg-black/60 px-1.5 py-0.5 text-zinc-400">
-                    {shutter}
-                  </span>
-                  <span
-                    className={cn(
-                      "px-1.5 py-0.5 rounded transition font-bold flex items-center gap-1",
-                      isSimulatingCamera
-                        ? "bg-red-500/25 text-red-200 border border-red-400/50 animate-pulse shadow-[0_0_8px_rgba(244,63,94,0.3)]"
-                        : "bg-black/60 text-zinc-400",
-                    )}
-                  >
-                    {isSimulatingCamera ? (
-                      <>
-                        <span className="size-1.5 rounded-full bg-red-500 animate-ping" />
-                        <span>
-                          REC {simElapsedSec.toFixed(1)}s / {duration}s
-                        </span>
-                      </>
-                    ) : (
-                      `${duration}s`
-                    )}
-                  </span>
-                </div>
-              </div>
-
-              {/* Center Optical Crosshairs & Camera Vector */}
-              <div
-                className="relative flex flex-col items-center justify-center my-auto transition-transform duration-100 ease-out z-10"
-                style={{
-                  transform: `scale(${zoomScale}) translate(${panOffset}px, ${tiltOffset}px)`,
-                }}
-              >
-                {/* Center Crosshairs */}
-                <div className="relative size-10 flex items-center justify-center">
-                  <div className="absolute inset-x-0 h-px bg-indigo-400/40" />
-                  <div className="absolute inset-y-0 w-px bg-indigo-400/40" />
-                  <div className="size-3.5 rounded-full border border-dashed border-indigo-400/50" />
-                </div>
-
-                {/* Trajectory Direction Pill */}
-                <span
-                  className={cn(
-                    "mt-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[8px] font-bold tracking-wide transition shadow-xs",
-                    isSimulatingCamera
-                      ? "bg-indigo-500/40 text-indigo-100 border border-indigo-400 shadow-[0_0_12px_rgba(99,102,241,0.5)] animate-pulse"
-                      : "bg-indigo-500/20 text-indigo-300 border border-indigo-400/30",
-                  )}
-                >
-                  <Compass className="size-2.5" />
-                  <span>{cameraMove}</span>
-                </span>
-              </div>
-
-              {/* Viewfinder Bottom Status: Sensor & Coverage Tag */}
-              <div className="flex items-center justify-between rounded-md bg-black/75 backdrop-blur-md px-2 py-1 border border-white/10 z-10 font-mono text-[8px]">
-                <span className="text-zinc-400 uppercase tracking-wider">
-                  {effectiveShotAspectRatio(overrides.aspectRatio, data.projectAspectRatio)} · {elevation}
-                </span>
-
-                <span
-                  className={cn(
-                    "rounded px-1.5 py-0.2 font-bold uppercase tracking-wider",
-                    hasMedia
-                      ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
-                      : "bg-zinc-800 text-zinc-400 border border-white/5",
-                  )}
-                >
-                  {hasMedia ? "✓ Covered" : "Ready"}
-                </span>
-              </div>
-            </div>
-
-            {/* Prompt Preview Snippet inside Viewport Container */}
-            {node.prompt && (
-              <div className="border-t border-white/5 bg-black/50 px-2.5 py-1.5 text-[10.5px] font-sans text-zinc-300 line-clamp-2 leading-relaxed">
-                {node.prompt}
-              </div>
-            )}
-          </div>
-
-          {/* Sequence Telemetry Strip */}
-          <div className="flex items-center justify-between rounded-lg border border-white/[0.08] bg-black/50 px-2.5 py-1.5 font-mono text-[9px] text-zinc-400">
-            <span className="flex items-center gap-1.5 text-indigo-300 font-bold">
-              <Camera className="size-2.5 text-indigo-400" />
-              <span>{lens}</span>
-            </span>
-            <span>·</span>
-            <span className="text-zinc-300">{aperture}</span>
-            <span>·</span>
-            <span className="text-zinc-300">{cameraMove}</span>
-            <span>·</span>
-            <span className="text-indigo-300 font-bold">{duration}s</span>
+          {previewSrc ? (
+            <video className="nodrag nopan aspect-video w-full rounded-md bg-black object-contain" src={previewSrc}
+              preload="metadata" muted playsInline controls aria-label={preview?.title || "Video take"} />
+          ) : reference && (
+            <figure className="overflow-hidden rounded-md border border-white/10 bg-black">
+              <img src={reference} alt="Approved storyboard frame" className="aspect-video w-full object-contain" />
+              <figcaption className="px-2 py-1 text-xs text-zinc-300">Storyboard reference</figcaption>
+            </figure>
+          )}
+          {node.prompt?.trim() && <p className="line-clamp-2 break-words text-xs leading-relaxed text-zinc-200">{node.prompt}</p>}
+          <div className="flex items-center justify-between gap-2 border-t border-white/10 pt-2 text-[11px] text-zinc-300">
+            <span>{ready ? takes.length ? 'Rehearsal approved' : 'Ready to generate' : 'Review Previs'}</span>
+            <span className="shrink-0 tabular-nums">{takes.length} {takes.length === 1 ? 'take' : 'takes'}</span>
           </div>
         </div>
       );
@@ -967,39 +779,15 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
       const pacingLabel = node.artifacts?.pacing
         ? pacingLabels[node.artifacts.pacing]
         : undefined;
-      const payoff = node.artifacts?.payoff;
-      const characterCount = node.artifacts?.characters?.length ?? 0;
       return (
-        <div className="space-y-2">
-          <ScrollableNodeText
-            text={node.artifacts?.textContent || node.prompt}
-            placeholder="Enter story beat or treatment..."
-          />
-          {payoff && (
-            <p className="text-[11px] leading-snug text-text-muted border-l-2 border-subtle pl-2 line-clamp-2">
-              {payoff}
-            </p>
-          )}
-          {(structureLabel || pacingLabel || characterCount > 0) && (
-            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-              {structureLabel && (
-                <span className="rounded border border-subtle bg-surface px-1.5 py-0.5 font-mono text-[9.5px] uppercase text-text-muted">
-                  {structureLabel}
-                </span>
-              )}
-              {pacingLabel && (
-                <span className="rounded border border-subtle bg-surface px-1.5 py-0.5 font-mono text-[9.5px] uppercase text-text-muted">
-                  {pacingLabel}
-                </span>
-              )}
-              {characterCount > 0 && (
-                <span className="rounded border border-subtle bg-surface px-1.5 py-0.5 font-mono text-[9.5px] uppercase text-text-muted">
-                  +{characterCount} {characterCount === 1 ? "character" : "characters"}
-                </span>
-              )}
-            </div>
-          )}
-        </div>
+        <StoryCardPreview
+          synopsis={node.artifacts?.textContent}
+          premise={node.prompt}
+          payoff={node.artifacts?.payoff}
+          cast={(node.artifacts?.characters ?? []).map(character => character.name.trim()).filter(Boolean)}
+          structure={structureLabel}
+          pacing={pacingLabel}
+        />
       );
     }
 
@@ -1183,8 +971,6 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
     storyboardIndex,
     panelStarts,
     failedStoryboardImages,
-    isSimulatingCamera,
-    simElapsedSec,
     isPrevisPlaying,
     previsViewMode,
     isTakePlaying,
@@ -1285,15 +1071,6 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
             icon: isPlayingAnimatic ? Pause : Play,
             run: () => setIsPlayingAnimatic((prev) => !prev),
           }] : []),
-        ]
-      : []),
-    ...(node.stage === "shot"
-      ? [
-          {
-            label: isSimulatingCamera ? "Pause Sim" : "Simulate Camera",
-            icon: isSimulatingCamera ? Pause : Play,
-            run: () => setIsSimulatingCamera((prev) => !prev),
-          },
         ]
       : []),
     ...(node.stage === "previs"
@@ -1473,7 +1250,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
       type={node.type}
       title={node.title}
       sceneCode={node.stage === "voice" ? undefined : sceneCode}
-      sceneId={node.stage === "scene" || node.stage === "voice" ? undefined : node.sceneId}
+      sceneId={["scene", "voice", "storyboard"].includes(node.stage) ? undefined : node.sceneId}
       versionLabel={variantLabel}
       hasVariants={hasVariants || node.stage === "voice"}
       isActiveVariant={isActiveVariant || (node.stage === "voice" && !hasVariants)}
@@ -1602,7 +1379,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
             <SoundItemList projectId={data.project.id} items={node.soundItems} />
           ) : stagePreview)}
           {data.project &&
-            ["story", "script", "scene", "storyboard", "shot", "previs", "vfx"].includes(
+            ["story", "script", "scene", "storyboard", "previs", "vfx"].includes(
               node.stage,
             ) && (
               <AssetPills
@@ -1614,7 +1391,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
         </>
       }
       footer={
-        voiceFooter ||
+        node.stage === "shot" ? undefined : voiceFooter ||
         data.onChangeWorkflow ||
         data.onChangeEngine ||
         (isModernNode && otherActions.length > 0) ? (
@@ -1640,7 +1417,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
             {data.onChangeWorkflow && (
               <GraphNodeWorkflow
                 projectId={data.projectId}
-                kind={node.stage === "shot" ? "video" : "image"}
+                kind="image"
                 workflowId={node.comfyWorkflowId}
                 onChange={data.onChangeWorkflow}
               />
@@ -1676,10 +1453,6 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
                       node.stage === "scene" &&
                         "hover:border-purple-400/40 hover:text-purple-200",
                       label === "Pause Animatic" && "bg-surface text-text-primary",
-                      node.stage === "shot" &&
-                        (isSimulatingCamera
-                          ? "border-indigo-400/80 bg-indigo-500/25 text-indigo-200 shadow-[0_0_8px_rgba(99,102,241,0.3)] animate-pulse"
-                          : "hover:border-indigo-400/40 hover:text-indigo-200"),
                       node.stage === "assembly" && "hover:border-amber-400/50 hover:text-amber-200",
                       node.stage === "vfx" &&
                         (isVfxPlaying
@@ -1712,10 +1485,10 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
         <GraphNodePorts
           variants={data.hasVariants}
           ports={data.ports}
-          childrenTypes={nextStages}
+          childrenTypes={node.stage === "storyboard" && panels.length === 0 ? undefined : nextStages}
           onAdd={
             onAutoAddNextStage
-              ? (stage) => onAutoAddNextStage(node.id, stage)
+              ? (stage) => onAutoAddNextStage(node.id, stage, stage === "previs" ? panels[storyboardIndex]?.id : undefined)
               : undefined
           }
         />

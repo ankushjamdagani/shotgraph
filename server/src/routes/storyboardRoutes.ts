@@ -193,7 +193,7 @@ async function generateFrameForPanel(options: {
     panel,
     style: frameOptions.style,
     supportedAspectRatios: provider.capabilities.aspectRatios,
-    ...(frameOptions.aspectRatio ? { aspectRatio: frameOptions.aspectRatio } : {}),
+    aspectRatio: frameOptions.aspectRatio ?? panel.aspectRatio,
   });
 
   const referenceImagePaths = capReferenceImages(
@@ -203,6 +203,9 @@ async function generateFrameForPanel(options: {
 
   let modelId = frameOptions.modelId || provider.defaultModelId;
   if (provider.id === 'gemini' && referenceImagePaths.length > 0 && modelId.startsWith('imagen-')) {
+    if (frameOptions.modelId) {
+      throw new ImagePipelineError('INVALID_INPUT', 'Imagen cannot use the image references for this panel. Choose Gemini Flash Image or another model that accepts references.');
+    }
     modelId = 'gemini-2.5-flash-image';
   }
 
@@ -344,19 +347,20 @@ function frameNeedsGeneration(
   project: FilmProject,
   node: VersionNode,
   panel: StoryboardPanel,
-  options: Pick<StoryboardFrameOptions, 'style' | 'aspectRatio'>,
+  options: Partial<Pick<StoryboardFrameOptions, 'style' | 'aspectRatio'>>,
 ): boolean {
   const frame = panel.frame;
   if (!frame) return true;
   if (frame.source === 'imported') return false;
-  const aspectRatio = options.aspectRatio || resolveStoryboardContext(project, node).aspectRatio;
-  if (isStoryboardFrameStale(panel, { aspectRatio, style: options.style })) return true;
+  const aspectRatio = panel.aspectRatio || options.aspectRatio || resolveStoryboardContext(project, node).aspectRatio;
+  const style = options.style ?? frame.style ?? 'storyboard_sketch';
+  if (isStoryboardFrameStale(panel, { aspectRatio, style })) return true;
   if (!frame.promptHash) return true;
   const current = buildStoryboardFramePrompt({
     project,
     node,
     panel,
-    style: options.style,
+    style,
     aspectRatio,
     supportedAspectRatios: frame.renderAspectRatio ? [frame.renderAspectRatio] : [],
   });
@@ -483,7 +487,7 @@ export function registerStoryboardRoutes(server: FastifyInstance, deps: Storyboa
 
   server.get('/api/projects/:id/nodes/:nodeId/storyboard-frame-status', async (req, reply) => {
     const { id, nodeId } = req.params as { id: string; nodeId: string };
-    const options = frameOptionsSchema.parse(req.query);
+    const options = frameOptionsSchema.extend({ style: z.enum(STORYBOARD_FRAME_STYLES).optional() }).parse(req.query);
     const { project } = await deps.resolveProjectRoot(id);
     if (!project) return reply.code(404).send({ success: false, error: 'Project not found' });
     const node = requireNode(project, nodeId);
@@ -547,7 +551,7 @@ export function registerStoryboardRoutes(server: FastifyInstance, deps: Storyboa
         panelId: panel.id,
         bytes,
         source: 'imported',
-        aspectRatio: context.aspectRatio,
+        aspectRatio: panel.aspectRatio ?? context.aspectRatio,
         existingFrames: panel.frameTakes,
       });
       const updated = await updateStoryboardPanelFrame(projectRoot, node.id, panel.id, { frame });

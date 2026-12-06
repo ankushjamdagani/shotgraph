@@ -131,4 +131,24 @@ describe('skillStoryboardPlanner', () => {
       duration: 4,
     });
   });
+  it('requires one new panel for an insertion between two existing panels', async () => {
+    const input = {
+      targetPanels: 1,
+      aspectRatio: '9:16',
+      insertion: {
+        previous: { id: 'before', beat: 'She reaches the door', notes: '' },
+        next: { id: 'after', beat: 'She steps outside', notes: '' },
+      },
+      instruction: 'Hold on the handle',
+    };
+    const context = { projectRoot: '/tmp', modelEngine: 'antigravity-cli' } as const;
+    mockRunModelJson.mockResolvedValueOnce({ panels: [{ beat: 'Her hand turns the handle' }] });
+    const result = await skillStoryboardPlanner.execute(input, context);
+    expect(result.panels).toHaveLength(1);
+    expect(mockRunModelJson.mock.calls[0][0]).toContain('Draft exactly one new storyboard panel');
+    expect(mockRunModelJson.mock.calls[0][0]).toContain('She steps outside');
+    mockRunModelJson.mockResolvedValueOnce({ panels: [{ beat: 'One' }, { beat: 'Two' }] });
+    await expect(skillStoryboardPlanner.execute(input, context)).rejects.toThrow('exactly one panel');
+  });
+
 });

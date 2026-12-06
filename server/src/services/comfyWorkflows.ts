@@ -4,10 +4,12 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir, realpath, rename, stat, writeFile } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
 import { z } from 'zod';
-import { resolveNodeAssets } from '../domain/assets.js';
+import { computeAssetSnapshots, resolveNodeAssets, type InputAssetSnapshot } from '../domain/assets.js';
 import { effectiveShotAspectRatio } from '../domain/aspectRatio.js';
 import { resolveCreativePlan, buildPlatformPromptsFromPlan, type ShotType, type HazeLevel } from '../domain/creativePlan.js';
 import { rationalFrameRate } from '../domain/timebase.js';
+import { selectedShotPerformance, shotGenerationBrief, type ShotGenerationBrief } from './shotGenerationBrief.js';
+import { currentApprovedRehearsal } from '../domain/shotRehearsal.js';
 import { effectiveDirection } from './directorSequence.js';
 import { ComfyClient } from './comfyClient.js';
 import { atomicWrite, containedPath } from './fileSafety.js';
@@ -41,9 +43,6 @@ export const workflowSchema = z.object({
   if (!Object.hasOwn(value.workflow, value.outputNodeId)) {
     context.addIssue({ code: 'custom', path: ['outputNodeId'], message: 'Select an existing workflow output node.' });
   }
-  if (value.kind === 'video' && !value.reference) {
-    context.addIssue({ code: 'custom', path: ['reference'], message: 'Map the image input for image-to-video.' });
-  }
 });
 
 export type Workflow = z.infer<typeof workflowSchema> & { id: string };
@@ -71,6 +70,9 @@ export type MediaJob = {
   error?: string;
   cancellationRequested?: boolean;
   shotPlan?: string;
+  assetSnapshots?: InputAssetSnapshot[];
+  brief?: ShotGenerationBrief;
+  referenceHash?: string;
   rehearsal?: import('./projectService.js').RehearsalSnapshot;
   appliedParameters?: Record<string, number | string>;
   unsupportedSettings?: string[];
@@ -119,14 +121,19 @@ const pending = new Map<string, Promise<MediaJob | undefined>>();
 const fileFor = (project: FilmProject, id: string) =>
   join(directory(project), 'job-' + z.string().regex(/^[a-f0-9]{64}$/).parse(id) + '.json');
 
-type MediaJobInput = { nodeId: string; workflowId: string; prompt: string; reference?: string; seed?: number; fresh?: boolean };
+type MediaJobInput = { nodeId: string; workflowId: string; prompt: string; reference?: string; seed?: number; fresh?: boolean; reviewId?: string };
 
 export function resolveNodeCreativePlan(project: FilmProject, nodeId: string, promptOverride?: string) {
   const target = project.nodes[nodeId];
   if (!target) return undefined;
   const scene = project.scenes.find((item) => item.id === target.sceneId);
   const direction = effectiveDirection(project, target);
-  const overrides = target.shotContextOverrides ?? {};
+  const rehearsal = target.stage === 'shot' ? target.sourceRehearsal : undefined;
+  const overrides = rehearsal ? {
+    ...rehearsal.camera,
+    lightingStyle: target.shotContextOverrides?.lightingStyle,
+    hazeAtmosphere: target.shotContextOverrides?.hazeAtmosphere,
+  } : target.shotContextOverrides ?? {};
   const assets = resolveNodeAssets(project, nodeId).map(({ asset, variant }) => ({
     id: asset.id,
     name: asset.name,
@@ -135,14 +142,23 @@ export function resolveNodeCreativePlan(project: FilmProject, nodeId: string, pr
     variantDescription: variant.promptDelta,
     mediaUrl: variant.media?.mediaUrl,
   }));
-  const durationSec = target.plannedDurationSec ?? scene?.targetDurationSec ?? 4;
-  const aspectRatio = effectiveShotAspectRatio(overrides.aspectRatio, project.aspectRatio);
+  const durationSec = rehearsal?.durationSec ?? target.plannedDurationSec ?? scene?.targetDurationSec ?? 4;
+  const aspectRatio = effectiveShotAspectRatio(overrides.aspectRatio, rehearsal?.aspectRatio ?? project.aspectRatio);
+  const brief = shotGenerationBrief(project, nodeId);
+  const performance = selectedShotPerformance(brief);
+  const directionText = performance.map(beat => `${beat.kind}: ${beat.text}${beat.detail ? ` (${beat.detail})` : ''}`);
+  const shotConcept = [
+    promptOverride ?? (target.prompt || target.title),
+    brief?.scene?.objective && `Scene objective: ${brief.scene.objective}`,
+    brief?.storyboard?.dialogueCue && `Storyboard cue: ${brief.storyboard.dialogueCue}`,
+    directionText.length ? `Performance, in order: ${directionText.join(' / ')}` : '',
+  ].filter(Boolean).join('\n');
   return resolveCreativePlan({
-    shotConcept: promptOverride ?? (target.prompt || target.title),
+    shotConcept,
     targetPlatform: 'comfyui',
     aspectRatio,
     durationSec,
-    fps: project.fps,
+    fps: rehearsal?.fps ?? project.fps,
     shotType: (overrides.shotType as ShotType | undefined) ?? 'medium_shot',
     lensFocalLength: overrides.lensFocalLength,
     sensorFormat: overrides.sensorFormat,
@@ -175,6 +191,7 @@ export function mediaGenerationPlan(project: FilmProject, nodeId: string) {
     aspectRatio: plan.aspectRatio.value,
     camera: target.shotContextOverrides,
     rehearsalId: target.sourceRehearsal?.id,
+    performance: selectedShotPerformance(shotGenerationBrief(project, nodeId)),
     direction: { mood: plan.mood.value, look: plan.look.value, notes: plan.directorNotes.value },
     continuity: plan.continuityContext,
     assets: plan.assets.map((a) => ({
@@ -257,10 +274,16 @@ async function prepareMediaJob(project: FilmProject, input: MediaJobInput) {
   if (!workflow || !target || (workflow.kind === 'video' && target.stage !== 'shot')) {
     throw new Error('Select a compatible workflow for this node.');
   }
+  if (workflow.kind === 'video') {
+    const rehearsal = currentApprovedRehearsal(project, project.nodes[target.parentId ?? '']);
+    if (!rehearsal || rehearsal.id !== target.sourceRehearsal?.id) {
+      throw Object.assign(new Error('Approve the current rehearsal in Previs and link it to this Shot.'), { statusCode: 409 });
+    }
+  }
   await requireProviderAccess('workflow:' + workflow.id, workflow.kind === 'image' ? 'Image' : 'Video');
-  const panelReference = target.stage === 'shot' ? target.artifacts.metadata?.referenceUrl : undefined;
-  const reference = input.reference || (workflow.reference && typeof panelReference === 'string' &&
-    panelReference.startsWith('assets/') ? panelReference : undefined);
+  const panelReference = target.stage === 'shot' ? target.sourceRehearsal?.referenceUrl : undefined;
+  const inheritedReference = typeof panelReference === 'string' && panelReference.startsWith('assets/') ? panelReference : undefined;
+  const reference = workflow.reference ? input.reference || inheritedReference : undefined;
   if (workflow.reference && !reference) throw new Error('Select a project reference image.');
 
   const plan = resolveNodeCreativePlan(project, input.nodeId, input.prompt)!;
@@ -283,7 +306,7 @@ async function prepareMediaJob(project: FilmProject, input: MediaJobInput) {
   const newSeed = input.fresh && workflow.seed ? Math.floor(Math.random() * 2 ** 32) : seed;
   const { comfyEndpoint } = await getAIProviders();
   const shotPlan = mediaGenerationPlan(project, input.nodeId);
-  const id = hash([
+  const intent = [
     input.nodeId,
     workflow.id,
     comfyEndpoint,
@@ -291,10 +314,13 @@ async function prepareMediaJob(project: FilmProject, input: MediaJobInput) {
     negativePrompt,
     capabilities.appliedParameters,
     referenceHash,
-    newSeed,
     shotPlan,
-    input.fresh ? randomUUID() : undefined,
-  ]);
+  ];
+  const reviewId = hash([...intent, workflow.seed ? seed : undefined]);
+  if (input.reviewId && reviewId !== input.reviewId) {
+    throw Object.assign(new Error('Generation inputs changed. Review the Shot again.'), { statusCode: 409 });
+  }
+  const id = input.fresh ? hash([reviewId, newSeed, randomUUID()]) : reviewId;
   return {
     id,
     workflow,
@@ -303,6 +329,7 @@ async function prepareMediaJob(project: FilmProject, input: MediaJobInput) {
     capabilities,
     referenceBytes,
     referencePath,
+    referenceHash,
     reference,
     newSeed,
     comfyEndpoint,
@@ -311,11 +338,12 @@ async function prepareMediaJob(project: FilmProject, input: MediaJobInput) {
 }
 
 export async function inspectMediaJob(project: FilmProject, input: MediaJobInput) {
-  const { id, workflow, prompt, negativePrompt, capabilities, reference } = await prepareMediaJob(project, { ...input, fresh: false });
+  const { id, workflow, prompt, negativePrompt, capabilities, reference } = await prepareMediaJob(project, { ...input, fresh: false, reviewId: undefined });
   const job = await readJson<MediaJob>(fileFor(project, id));
   const cached = job?.status === 'complete' && job.media &&
     await stat(containedPath(project.projectRoot, job.media)).then(file => file.isFile(), () => false);
   return {
+    reviewId: id,
     workflowName: workflow.name,
     prompt,
     negativePrompt,
@@ -329,7 +357,7 @@ export async function inspectMediaJob(project: FilmProject, input: MediaJobInput
 }
 
 export async function startMediaJob(project: FilmProject, input: MediaJobInput) {
-  const { id, workflow, prompt, negativePrompt, capabilities, referenceBytes, referencePath, reference, newSeed, comfyEndpoint, shotPlan } =
+  const { id, workflow, prompt, negativePrompt, capabilities, referenceBytes, referencePath, referenceHash, reference, newSeed, comfyEndpoint, shotPlan } =
     await prepareMediaJob(project, input);
   const path = fileFor(project, id);
   const existingPending = pending.get(path);
@@ -357,6 +385,9 @@ export async function startMediaJob(project: FilmProject, input: MediaJobInput) 
       startedAt: Date.now(),
       endpoint: comfyEndpoint,
       shotPlan,
+      referenceHash,
+      assetSnapshots: computeAssetSnapshots(resolveNodeAssets(project, input.nodeId)),
+      brief: shotGenerationBrief(project, input.nodeId),
       rehearsal: structuredClone(project.nodes[input.nodeId]?.sourceRehearsal),
       appliedParameters: capabilities.appliedParameters,
       unsupportedSettings: capabilities.unsupportedReasons,
@@ -422,11 +453,12 @@ export async function latestMediaJob(project: FilmProject, nodeId: string) {
   return (await listMediaJobs(project)).find(job => job.nodeId === nodeId);
 }
 
-export async function requestJobCancellation(project: FilmProject, id: string) {
+export async function requestJobCancellation(project: FilmProject, id: string, requiredStage?: 'shot') {
   const path = fileFor(project, id);
   while (pending.has(path)) await pending.get(path);
   const write = (async () => {
     const job = await readJson<MediaJob>(path);
+    if (requiredStage && (!job || project.nodes[job.nodeId]?.stage !== requiredStage)) return undefined;
     if (!job || job.status !== 'waiting') return job;
     job.cancellationRequested = true;
     await writeJson(path, job);

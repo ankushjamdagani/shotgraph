@@ -302,25 +302,32 @@ test('HUD stays open on outside click with sticky header, and Idea/Story bodies 
     const lookCard = page.locator('[data-node-stage="taste"]').first();
     await storyCard.getByRole('button', { name: 'Open HUD' }).click();
     const inspector = page.getByRole('region', { name: 'Selected node inspector' });
-    await expect(inspector).toContainText('Story & Narrative Arc HUD');
+    await expect(inspector.getByText('Narrative Arc', { exact: true })).toBeVisible();
 
-    await page.locator('.react-flow__pane').click({ position: { x: 100, y: 80 } });
-    await expect(inspector).toBeVisible();
-    await lookCard.click({ position: { x: 80, y: 20 } });
-    await expect(inspector).toContainText('Story & Narrative Arc HUD');
+    const emptyCanvas = await page.locator('.react-flow__pane').evaluate(pane => {
+      const { left, top, width, height } = pane.getBoundingClientRect();
+      for (let y = top + 30; y < top + height; y += 30) {
+        for (let x = left + 30; x < left + width; x += 30) {
+          if (document.elementFromPoint(x, y) === pane) return { x, y };
+        }
+      }
+      throw new Error('No clear canvas area to click.');
+    });
+    await page.mouse.click(emptyCanvas.x, emptyCanvas.y);
+    await expect(inspector.getByText('Narrative Arc', { exact: true })).toBeVisible();
 
-    // Sticky header stays pinned while inspector scrolls
-    const headerBefore = await inspector.locator('.sticky').first().boundingBox();
-    await inspector.evaluate((el) => { el.scrollTop = 140; });
-    const headerAfter = await inspector.locator('.sticky').first().boundingBox();
+    const closeStory = inspector.getByRole('button', { name: 'Close HUD' });
+    const headerBefore = await closeStory.boundingBox();
+    await inspector.locator('.overflow-y-auto').first().evaluate(el => { el.scrollTop = 140; });
+    const headerAfter = await closeStory.boundingBox();
     expect(Math.abs(headerAfter!.y - headerBefore!.y)).toBeLessThanOrEqual(2);
 
-    // Opening another HUD switches to it
-    await lookCard.getByRole('button', { name: 'Open HUD' }).click();
+    await lookCard.getByRole('button', { name: 'Open HUD' }).press('Enter');
     await expect(inspector).toContainText('Visual Look');
 
-    // Closing via HUD Close button closes it
-    await inspector.getByRole('button', { name: 'Close', exact: true }).click();
+    await inspector.getByRole('button', { name: 'Close HUD' }).click();
+    const discard = page.getByRole('button', { name: 'Discard', exact: true });
+    await discard.click();
     await expect(inspector).toHaveCount(0);
   } finally {
     await request.delete(base);

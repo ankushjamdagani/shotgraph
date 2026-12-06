@@ -1,5 +1,5 @@
-import { Tabs } from 'radix-ui';
-import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { Popover, Tabs } from 'radix-ui';
+import { Fragment, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import {
   ASPECT_RATIOS,
   canonicalAspectRatio,
@@ -18,31 +18,31 @@ import {
   type StoryboardPanel,
 } from '../../../../../server/src/domain/storyboard';
 import type { FilmProject, NodeDirection, VersionNode } from '../../../types';
-import { apiFetch } from '../../../services/api';
-import { toast } from '../../../services/toastService';
+import { ApiError, apiFetch } from '../../../services/api';
+import { createPanelPrevis } from '../../../services/createPanelPrevis';
 import { useSkillGeneration } from '../../../services/useSkillGeneration';
 import { useHudDraft } from '../graph/HudDraftContext';
 import { GenerationFeedback } from '../../ui/generation-feedback';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select';
 import { cn } from '../../ui/cn';
 import { InlineRename } from '../../ui/inline-rename';
 import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
+  DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '../../ui/dropdown-menu';
-import { RefineBar } from './RefineBar';
+import { Button } from '../../ui/button';
+import { StoryboardFieldMenu, StoryboardGenerationSettings, StoryboardMenu, StoryboardMenuContent, StoryboardMenuContext, StoryboardTextSettings } from './StoryboardGenerationSettings';
+import { useStoryboardFrameModels, useStoryboardTextModels } from './useStoryboardModels';
 import { NodeAssetsTab } from '../../assets/NodeAssetsTab';
 import { resolveClientNodeAssets } from '../../../utils/resolveClientAssets';
 import {
+  AlertCircle,
   AlertTriangle,
   Camera,
   Check,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
-  ChevronUp,
-  Clock,
   Copy,
   ExternalLink,
-  Film,
   Image as ImageIcon,
   Loader2,
   MoreHorizontal,
@@ -54,12 +54,15 @@ import {
   Trash2,
   Upload,
   UserRound,
-  Wand2,
   X,
 } from 'lucide-react';
 
+type PanelGap = { index: number; previous?: StoryboardPanel; next?: StoryboardPanel; ratio: string };
+const menuOptions = (values: readonly string[]) => values.map((id) => ({ id, label: id }));
+
 type StoryboardTab = 'panels' | 'assets' | 'direction';
 
+const FRAMING_LABELS = { EWS: 'Extreme wide shot', WS: 'Wide shot', MS: 'Medium shot', MCU: 'Medium close-up', CU: 'Close-up', ECU: 'Extreme close-up', OTS: 'Over the shoulder', POV: 'Point of view', Insert: 'Insert' };
 const LENS_OPTIONS = ['18mm', '24mm', '35mm', '50mm', '85mm', '135mm'];
 const MOVEMENT_OPTIONS = [
   'Static',
@@ -71,8 +74,9 @@ const MOVEMENT_OPTIONS = [
   'Tracking',
   'Crane',
   'Handheld',
+  'Orbit',
+  'Dolly Zoom',
 ];
-const EYELINE_OPTIONS = ['L -> R', 'R -> L', 'To Camera', 'Neutral'];
 const PACING_SUGGESTIONS = ['Tight & urgent', 'Measured', 'Lingering & still', 'Building tension'];
 const MOOD_SUGGESTIONS = ['Tense & claustrophobic', 'Warm & nostalgic', 'Cold & clinical', 'Electric dusk'];
 
@@ -81,42 +85,82 @@ const FRAME_STYLE_OPTIONS: Array<{ id: StoryboardFrameStyle; label: string }> = 
   { id: 'cinematic_frame', label: 'Cinematic frame' },
 ];
 
-interface FrameProviderDescriptor {
-  id: string;
-  label: string;
-  defaultModelId: string;
-  availability: { status: 'ready' | 'missing_credentials' | 'unavailable'; reason?: string };
-}
-
 interface PanelFrameJobState {
   jobId: string;
   status: 'queued' | 'running' | 'complete' | 'failed';
   error?: string;
 }
 
-interface BatchFrameJobState {
-  jobId: string;
-  status: 'queued' | 'running' | 'complete' | 'failed';
-  total: number;
-  completed: number;
-  error?: string;
+interface ReferenceAsset {
+  id: string;
+  label: string;
+  url: string;
+}
+
+function ReferenceAssetPicker({ assets, value, projectId, onChange }: {
+  assets: ReferenceAsset[];
+  value?: string;
+  projectId: string;
+  onChange: (asset?: ReferenceAsset) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const results = assets.filter(({ label }) => label.toLowerCase().includes(query.trim().toLowerCase()));
+  const selected = assets.find(({ id }) => id === value);
+  const choose = (asset?: ReferenceAsset) => {
+    onChange(asset);
+    setOpen(false);
+    setQuery('');
+  };
+
+  return (
+    <Popover.Root open={open} onOpenChange={(next) => { setOpen(next); if (!next) setQuery(''); }}>
+      <Popover.Trigger asChild>
+        <button type="button" aria-label="Pick a reference asset" title={selected?.label}
+          className="flex h-7 w-32 shrink-0 items-center justify-between gap-1 rounded-md border border-subtle bg-canvas px-2 text-xs focus-visible:outline focus-visible:outline-focus">
+          <span className="truncate">{selected?.label ?? 'Pick asset'}</span>
+          <ChevronDown aria-hidden className="size-3 shrink-0" />
+        </button>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content data-preserve-canvas-draft aria-label="Reference assets" align="start" sideOffset={4}
+          className="z-[100] w-64 max-w-[90vw] rounded-lg border border-subtle bg-surface p-2 shadow-lg">
+          <input aria-label="Search reference assets" placeholder="Search assets" value={query}
+            onChange={(event) => setQuery(event.target.value)} className={inputClass} />
+          <ul className="mt-1 max-h-48 overflow-y-auto">
+            {results.map((asset) => {
+              const src = resolveMediaPreviewSrc(projectId, asset.url);
+              return (
+                <li key={asset.id}>
+                  <button type="button" aria-pressed={asset.id === value} onClick={() => choose(asset)}
+                    className="flex w-full items-center gap-2 rounded-md p-1.5 text-left text-xs hover:bg-canvas focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-focus">
+                    <span className="relative grid size-7 shrink-0 place-items-center overflow-hidden rounded-md bg-canvas">
+                      <ImageIcon aria-hidden className="size-3 text-text-muted" />
+                      {src && <img src={src} alt="" loading="lazy" className="absolute inset-0 size-full object-cover"
+                        onError={(event) => { event.currentTarget.hidden = true; }} />}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate">{asset.label}</span>
+                    {asset.id === value && <Check aria-hidden className="size-3 shrink-0" />}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          {results.length === 0 && <p role="status" className="px-2 py-2 text-xs text-text-muted">No matching assets</p>}
+          {selected && (
+            <button type="button" onClick={() => choose()} className="mt-1 rounded px-2 py-1 text-xs text-text-muted hover:text-text-primary">
+              Clear reference
+            </button>
+          )}
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
 }
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
-
-const SHOT_SIZE_TO_TYPE: Record<string, string> = {
-  EWS: 'extreme_wide',
-  WS: 'wide_establishing',
-  MS: 'medium_shot',
-  MCU: 'medium_close_up',
-  CU: 'close_up',
-  ECU: 'extreme_close_up',
-  OTS: 'over_the_shoulder',
-  POV: 'pov',
-  Insert: 'macro_detail',
-};
 
 const fieldLabelClass = 'block text-[10px] font-mono uppercase tracking-wider text-text-muted';
 const inputClass =
@@ -143,6 +187,7 @@ function normalizePanelPayload(panel: StoryboardPanel): StoryboardPanel {
     beat: panel.beat ?? '',
     notes: panel.notes ?? '',
   };
+  if (panel.aspectRatio) next.aspectRatio = panel.aspectRatio;
   if (panel.label?.trim()) next.label = panel.label.trim();
   if (panel.shotSize?.trim()) next.shotSize = panel.shotSize.trim();
   if (panel.lens?.trim()) next.lens = panel.lens.trim();
@@ -201,25 +246,30 @@ export function StoryboardFloatingHud({
 
   const [refinePrompt, setRefinePrompt] = useState('');
   const [copied, setCopied] = useState(false);
+  const [copyIssue, setCopyIssue] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [saveIssue, setSaveIssue] = useState<{ message: string; conflict?: boolean }>();
+  const [plannerInstruction, setPlannerInstruction] = useState<string>();
+  const [plannerIssueDismissed, setPlannerIssueDismissed] = useState(false);
+  const [plannerGap, setPlannerGap] = useState<PanelGap>();
+  const [openGap, setOpenGap] = useState<number>();
+  const [gapRatio, setGapRatio] = useState<string>();
+  const [gapPrompt, setGapPrompt] = useState('');
+  const [activeMenu, setActiveMenu] = useState<string | null>(null);
+  const [plannerAction, setPlannerAction] = useState<'insert' | 'refine' | 'breakdown'>('breakdown');
+  const [draftPrompt, setDraftPrompt] = useState('');
   const [justApplied, setJustApplied] = useState(false);
   const [spawningPanelId, setSpawningPanelId] = useState<string | null>(null);
-  const [providers, setProviders] = useState<FrameProviderDescriptor[]>([]);
-  const [providerId, setProviderId] = useState('');
-  const [providersLoading, setProvidersLoading] = useState(true);
-  const providerReady = providers.some((provider) => provider.id === providerId && provider.availability.status === 'ready');
-  const [workflows, setWorkflows] = useState<Array<{ id: string; name: string; kind: string }>>([]);
-  const [workflowId, setWorkflowId] = useState('');
   const [staleFrames, setStaleFrames] = useState<Record<string, string>>({});
   const [frameSelections, setFrameSelections] = useState<Record<string, string>>({});
-  const workflowMissing = providerId === 'comfyui' && !workflows.some((workflow) => workflow.id === workflowId);
-  const [frameStyle, setFrameStyle] = useState<StoryboardFrameStyle>('storyboard_sketch');
   const [panelJobs, setPanelJobs] = useState<Record<string, PanelFrameJobState>>({});
-  const [batchJob, setBatchJob] = useState<BatchFrameJobState | null>(null);
-
-  const activeEngine =
-    node.modelEngine === 'external' ? 'antigravity-cli' : node.modelEngine || 'antigravity-cli';
-  const generation = useSkillGeneration(activeEngine, 'script');
+  const frameModels = useStoryboardFrameModels(project.id);
+  const textModels = useStoryboardTextModels(node.modelEngine, node.modelName);
+  const breakdownModel = textModels('breakdown');
+  const refineModel = textModels('refine');
+  const generation = useSkillGeneration(
+    (plannerAction === 'refine' ? refineModel.engine : breakdownModel.engine) ?? 'antigravity-cli', 'script',
+  );
 
   const sceneParent = project.nodes[node.parentId ?? ''];
   const parentSceneNode = sceneParent?.stage === 'scene' ? sceneParent : undefined;
@@ -261,23 +311,29 @@ export function StoryboardFloatingHud({
   const totalDuration = panels.reduce((seconds, panel) => seconds + (panel.duration ?? 4), 0);
 
   const [rename, setRename] = useState<{ panelId: string; value: string } | null>(null);
-  const [expandedPanelId, setExpandedPanelId] = useState<string | null>(
+  const [selectedPanelId, setSelectedPanelId] = useState<string | null>(
     () => focusPanelId ?? initialPanels[0]?.id ?? null,
   );
-  const panelScrollRef = useRef<HTMLDivElement>(null);
-  const scrollToPanel = (panelId: string) => requestAnimationFrame(() => {
-    const viewport = panelScrollRef.current;
-    const panel = document.getElementById(`storyboard-${node.id}-${panelId}`);
-    if (viewport && panel) {
-      viewport.scrollTop += panel.getBoundingClientRect().top - viewport.getBoundingClientRect().top - 12;
-    }
+  // Selection falls back to the first panel when the selected one is removed or replaced.
+  const selectedIndex = Math.max(0, panels.findIndex((panel) => panel.id === selectedPanelId));
+  const selectedPanel = panels[selectedIndex];
+  const thumbnailStripRef = useRef<HTMLDivElement>(null);
+  const revealThumbnail = (panelId: string) => requestAnimationFrame(() => {
+    thumbnailStripRef.current
+      ?.querySelector<HTMLElement>(`[data-panel-id="${CSS.escape(panelId)}"]`)
+      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   });
+  const selectPanel = (panelId: string) => {
+    setRename(null);
+    setSelectedPanelId(panelId);
+    revealThumbnail(panelId);
+  };
 
   useEffect(() => {
     if (!focusPanelId || !initialPanels.some((panel) => panel.id === focusPanelId)) return;
     setActiveTab('panels');
-    setExpandedPanelId(focusPanelId);
-    const frame = scrollToPanel(focusPanelId);
+    setSelectedPanelId(focusPanelId);
+    const frame = revealThumbnail(focusPanelId);
     return () => cancelAnimationFrame(frame);
   }, [focusPanelId, node.id]);
 
@@ -335,57 +391,14 @@ export function StoryboardFloatingHud({
     }));
   }, [savedPanelsKey]);
 
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      try {
-        const response = await apiFetch('/api/assets/providers', { errorToast: false });
-        const data = await response.json().catch(() => ({}));
-        if (cancelled || !Array.isArray(data.providers)) return;
-        const list = data.providers as FrameProviderDescriptor[];
-        setProviders(list);
-        const ready =
-          list.find(provider => ['bonsai', 'klein'].includes(provider.id) && provider.availability.status === 'ready')
-          ?? list.find(provider => provider.id === 'antigravity-cli' && provider.availability.status === 'ready')
-          ?? list.find(provider => provider.availability.status === 'ready');
-        if (ready) setProviderId(ready.id);
-        else if (list[0]) setProviderId(list[0].id);
-      } catch {
-        if (!cancelled) setProviders([]);
-      } finally {
-        if (!cancelled) setProvidersLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
   const castAssets = useMemo(
     () => resolveClientNodeAssets(project, node.id).active,
     [node.id, project],
   );
 
   useEffect(() => {
-    if (providerId !== 'comfyui') return;
     const controller = new AbortController();
-    void apiFetch(`/api/projects/${project.id}/comfy/workflows`, {
-      signal: controller.signal, errorToast: false,
-    }).then(async (response) => {
-      if (!response.ok) return;
-      const data = await response.json();
-      if (controller.signal.aborted) return;
-      setWorkflows((data.workflows ?? []).filter((workflow: { kind: string } | null) => workflow?.kind === 'image'));
-    }).catch(() => {});
-    return () => controller.abort();
-  }, [project.id, providerId]);
-
-  const selectedWorkflowId = providerId === 'comfyui' ? workflowId : '';
-  useEffect(() => {
-    const controller = new AbortController();
-    const query = new URLSearchParams({
-      style: frameStyle, aspectRatio,
-    });
+    const query = new URLSearchParams({ aspectRatio });
     void apiFetch(`/api/projects/${project.id}/nodes/${node.id}/storyboard-frame-status?${query}`, {
       signal: controller.signal, errorToast: false,
     }).then(async (response) => {
@@ -394,28 +407,28 @@ export function StoryboardFloatingHud({
       if (!controller.signal.aborted) setStaleFrames(data.staleFrames ?? {});
     }).catch(() => {});
     return () => controller.abort();
-  }, [project.id, project.revision, node.id, frameStyle, aspectRatio]);
+  }, [project.id, project.revision, node.id, aspectRatio]);
 
   const frameIsOutdated = (panel: StoryboardPanel) =>
     Boolean(panel.frame && staleFrames[panel.id] === panel.frame.id) ||
-    isStoryboardFrameStale(panel, { aspectRatio });
+    isStoryboardFrameStale(panel, { aspectRatio: panel.aspectRatio ?? aspectRatio });
 
-  const batchRunning = batchJob?.status === 'running' || batchJob?.status === 'queued';
   const singleJobsRunning = Object.values(panelJobs).some(
     (job) => job.status === 'queued' || job.status === 'running',
   );
-  const framesToGenerate = panels.filter((panel) => !panel.frame || frameIsOutdated(panel)).length;
 
   const persistStoryboard = async (): Promise<boolean> => {
-    if (singleJobsRunning || batchRunning) {
-      toast.warning('Wait for the frame job to finish before applying.');
+    if (singleJobsRunning) {
+      setSaveIssue({ message: 'Wait for frame generation to finish, then try Apply again.' });
       return false;
     }
+    setSaveIssue(undefined);
     setIsSaving(true);
     try {
       const cleanedDir = cleanDirection(directionDraft, guardsDraft);
       const response = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}`, {
         method: 'PATCH',
+        errorToast: false,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           storyboardPanels: panels.map(normalizePanelPayload),
@@ -432,7 +445,7 @@ export function StoryboardFloatingHud({
       });
       const result = await response.json();
       if (!response.ok || !result.project) {
-        toast.error(result.error || 'Failed to save storyboard changes');
+        setSaveIssue({ message: result.error || 'The service did not confirm the save.' });
         return false;
       }
       onUpdateProject(result.project);
@@ -442,7 +455,10 @@ export function StoryboardFloatingHud({
       return true;
     } catch (err) {
       console.error('Failed to save storyboard HUD:', err);
-      toast.error('Failed to save storyboard changes');
+      setSaveIssue({
+        message: err instanceof Error ? err.message : 'The service did not confirm the save.',
+        conflict: err instanceof ApiError && err.status === 409,
+      });
       return false;
     } finally {
       setIsSaving(false);
@@ -452,6 +468,7 @@ export function StoryboardFloatingHud({
   useHudDraft(isDirty, persistStoryboard, { reviewOnClose: true });
 
   const handleCancel = () => {
+    setSaveIssue(undefined);
     setPanels(node.storyboardPanels ?? []);
     setFrameSelections({});
     setAspectRatio(initialAspectRatio);
@@ -465,6 +482,11 @@ export function StoryboardFloatingHud({
       items.map((item) => (item.id === id ? { ...item, ...changes } : item)),
     );
   };
+
+  const showPanelIssue = (panelId: string, error: string) => setPanelJobs((previous) => ({
+    ...previous,
+    [panelId]: { jobId: previous[panelId]?.jobId ?? '', status: 'failed', error },
+  }));
 
   const pollPanelFrameJob = async (panelId: string, jobId: string) => {
     for (let attempt = 0; attempt < 240; attempt += 1) {
@@ -484,14 +506,13 @@ export function StoryboardFloatingHud({
           ...previous,
           [panelId]: { jobId, status: 'failed', error: message },
         }));
-        toast.error(message);
         return;
       }
       if (!aliveRef.current) return;
       const job = data.job;
       setPanelJobs((previous) => ({
         ...previous,
-        [panelId]: { jobId, status: job.status, error: job.error },
+        [panelId]: { jobId, status: job.status, error: job.error || (job.status === 'failed' ? 'Frame generation failed.' : undefined) },
       }));
       if (job.status === 'complete') {
         if (data.project) onUpdateProject(data.project);
@@ -500,12 +521,10 @@ export function StoryboardFloatingHud({
           delete next[panelId];
           return next;
         });
-        toast.success('Frame generated');
         return;
       }
       if (job.status === 'failed') {
         if (data.project) onUpdateProject(data.project);
-        toast.error(job.error || 'Frame generation failed.');
         return;
       }
     }
@@ -516,20 +535,20 @@ export function StoryboardFloatingHud({
   };
 
   const handleGenerateFrame = async (panel: StoryboardPanel) => {
+    const { option, style } = frameModels(panel);
+    if (!option || option.disabled) return;
     if (isDirectionDirty) {
-      toast.warning('Apply Direction changes before generating a frame.');
+      showPanelIssue(panel.id, 'Apply Direction changes before generating a frame.');
       return;
     }
     const existingJob = panelJobs[panel.id];
     if (
-      (existingJob && (existingJob.status === 'queued' || existingJob.status === 'running')) ||
-      batchJob?.status === 'running' ||
-      batchJob?.status === 'queued'
+      (existingJob && (existingJob.status === 'queued' || existingJob.status === 'running'))
     ) {
       return;
     }
     if (!(node.storyboardPanels ?? []).some((saved) => saved.id === panel.id)) {
-      toast.warning('Apply this panel before generating a frame.');
+      showPanelIssue(panel.id, 'Apply this panel before generating a frame.');
       return;
     }
     const savedInput = normalizePanelPayload(panel);
@@ -553,20 +572,22 @@ export function StoryboardFloatingHud({
         `/api/projects/${project.id}/nodes/${node.id}/storyboard-panels/${panel.id}/frames`,
         {
           method: 'POST',
+          errorToast: false,
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            providerId,
-            ...(selectedWorkflowId ? { workflowId: selectedWorkflowId } : {}),
+            providerId: option.providerId,
+            modelId: option.modelId,
+            workflowId: option.workflowId,
             requestId: crypto.randomUUID(),
-            style: frameStyle,
-            aspectRatio,
+            style,
+            aspectRatio: panel.aspectRatio ?? aspectRatio,
             panelSnapshot,
           }),
         },
       );
       const data: any = await response.json().catch(() => ({}));
       if (!response.ok || !data.job) {
-        toast.error(data.error || 'Could not start frame generation.');
+        showPanelIssue(panel.id, data.error || 'Could not start frame generation.');
         return;
       }
       setPanelJobs((previous) => ({
@@ -576,100 +597,17 @@ export function StoryboardFloatingHud({
       void pollPanelFrameJob(panel.id, data.job.id);
     } catch (error) {
       console.error('Failed to start storyboard frame generation:', error);
-      toast.error('Could not start frame generation.');
-    }
-  };
-
-  const pollBatchFrameJob = async (jobId: string) => {
-    for (let attempt = 0; attempt < 1600; attempt += 1) {
-      await sleep(attempt === 0 ? 500 : 1500);
-      if (!aliveRef.current) return;
-      let data;
-      try {
-        const response = await apiFetch(
-          `/api/projects/${project.id}/nodes/${node.id}/storyboard-jobs/${jobId}`,
-          { errorToast: false },
-        );
-        data = await response.json();
-      } catch (error) {
-        if (!aliveRef.current) return;
-        const message = error instanceof Error ? error.message : 'Could not check frame generation.';
-        setBatchJob((previous) => (previous ? { ...previous, status: 'failed' } : previous));
-        toast.error(message);
-        return;
-      }
-      if (!aliveRef.current) return;
-      const job = data.job;
-      setBatchJob({
-        jobId,
-        status: job.status,
-        total: job.panelIds?.length ?? 0,
-        completed: job.completedPanelIds?.length ?? 0,
-        ...(job.error ? { error: job.error } : {}),
-      });
-      if (job.status === 'complete' || job.status === 'failed') {
-        if (data.project) onUpdateProject(data.project);
-        if (job.status === 'complete') {
-          const failedCount = job.failed?.length ?? 0;
-          toast.success(`Generated ${job.completedPanelIds?.length ?? 0} frame(s)`);
-          if (failedCount > 0) toast.warning(`${failedCount} panel(s) failed to generate.`);
-        } else {
-          toast.error(job.error || 'Batch frame generation failed.');
-        }
-        return;
-      }
-    }
-    setBatchJob((previous) => (previous ? { ...previous, status: 'failed' } : previous));
-    toast.error('Batch frame generation timed out.');
-  };
-
-  const handleGenerateMissingFrames = async () => {
-    if (batchJob?.status === 'running' || batchJob?.status === 'queued') return;
-    if (isDirty) {
-      toast.warning('Apply or discard panel edits before batch generation.');
-      return;
-    }
-    try {
-      const response = await apiFetch(
-        `/api/projects/${project.id}/nodes/${node.id}/storyboard-frames/batch`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            providerId,
-            ...(selectedWorkflowId ? { workflowId: selectedWorkflowId } : {}),
-            requestId: crypto.randomUUID(),
-            style: frameStyle,
-            aspectRatio,
-            onlyMissing: true,
-          }),
-        },
-      );
-      const data: any = await response.json().catch(() => ({}));
-      if (!response.ok || !data.job) {
-        toast.warning(data.error || 'Nothing to generate.');
-        return;
-      }
-      setBatchJob({
-        jobId: data.job.id,
-        status: 'queued',
-        total: data.job.panelIds?.length ?? 0,
-        completed: 0,
-      });
-      void pollBatchFrameJob(data.job.id);
-    } catch (error) {
-      console.error('Failed to start storyboard batch generation:', error);
-      toast.error('Could not start batch generation.');
+      showPanelIssue(panel.id, error instanceof Error ? error.message : 'Could not start frame generation.');
     }
   };
 
   const handleImportFrame = async (panel: StoryboardPanel, file: File) => {
     if (!node.storyboardPanels?.some((saved) => saved.id === panel.id)) {
-      toast.warning('Apply this panel before importing a frame.');
+      showPanelIssue(panel.id, 'Apply this panel before importing a frame.');
       return;
     }
     if (file.size > 12 * 1024 * 1024) {
-      toast.error('Frame image must be under 12 MB.');
+      showPanelIssue(panel.id, 'Frame image must be under 12 MB.');
       return;
     }
     try {
@@ -683,20 +621,25 @@ export function StoryboardFloatingHud({
         `/api/projects/${project.id}/nodes/${node.id}/storyboard-panels/${panel.id}/import`,
         {
           method: 'POST',
+          errorToast: false,
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ base64 }),
         },
       );
       const data: any = await response.json().catch(() => ({}));
       if (!response.ok || !data.frame) {
-        toast.error(data.error || 'Could not import frame.');
+        showPanelIssue(panel.id, data.error || 'Could not import frame.');
         return;
       }
       if (data.project) onUpdateProject(data.project);
-      toast.success('Frame imported');
+      setPanelJobs((previous) => {
+        const next = { ...previous };
+        delete next[panel.id];
+        return next;
+      });
     } catch (error) {
       console.error('Failed to import storyboard frame:', error);
-      toast.error('Could not import frame.');
+      showPanelIssue(panel.id, error instanceof Error ? error.message : 'Could not import frame.');
     }
   };
 
@@ -715,6 +658,8 @@ export function StoryboardFloatingHud({
   };
 
   const movePanel = (index: number, direction: -1 | 1) => {
+    const moved = panels[index];
+    if (moved) revealThumbnail(moved.id);
     setPanels((items) => {
       const target = index + direction;
       if (target < 0 || target >= items.length) return items;
@@ -741,23 +686,36 @@ export function StoryboardFloatingHud({
       next.splice(index + 1, 0, copy);
       return next;
     });
+    selectPanel(copy.id);
   };
 
   const removePanel = (id: string) => {
-    if (panels.length <= 1) {
-      toast.warning('A storyboard must have at least one keyframe panel.');
-      return;
-    }
+    if (panels.length <= 1) return;
+    const index = panels.findIndex((item) => item.id === id);
+    const neighbor = panels[index + 1] ?? panels[index - 1];
+    if (id === selectedPanel?.id && neighbor) selectPanel(neighbor.id);
     setPanels((items) => items.filter((item) => item.id !== id));
     setFrameSelections((previous) => Object.fromEntries(
       Object.entries(previous).filter(([panelId]) => panelId !== id),
     ));
   };
 
-  const addPanel = () => {
+  const insertPanel = (gap: PanelGap, panel: StoryboardPanel) => {
+    setPanels((items) => {
+      const next = items.findIndex(({ id }) => id === gap.next?.id);
+      const previous = items.findIndex(({ id }) => id === gap.previous?.id);
+      const index = next >= 0 ? next : previous >= 0 ? previous + 1 : Math.min(gap.index, items.length);
+      return [...items.slice(0, index), panel, ...items.slice(index)];
+    });
+    setOpenGap(undefined);
+    selectPanel(panel.id);
+  };
+
+  const addPanel = (gap: PanelGap) => {
     const nextIdx = panels.length + 1;
     const newPanel: StoryboardPanel = {
-      id: `pnl-${Date.now()}`,
+      id: crypto.randomUUID(),
+      aspectRatio: gap.ratio === aspectRatio ? undefined : gap.ratio,
       label: `Panel ${String(nextIdx).padStart(2, '0')}`,
       beat: '',
       shotSize: 'MS',
@@ -770,12 +728,11 @@ export function StoryboardFloatingHud({
       duration: 3.5,
       reference: '',
     };
-    setPanels((items) => [...items, newPanel]);
-    setExpandedPanelId(newPanel.id);
-    scrollToPanel(newPanel.id);
+    insertPanel(gap, newPanel);
   };
 
-  const handleCopyStoryboard = () => {
+  const handleCopyStoryboard = async () => {
+    setCopyIssue(false);
     const lines = [
       `STORYBOARD: ${node.title.toUpperCase()}`,
       `ASPECT RATIO: ${aspectRatio} · RUNTIME: ${totalDuration.toFixed(1)}s · ${panels.length} PANELS`,
@@ -785,13 +742,23 @@ export function StoryboardFloatingHud({
           `[${i + 1}] ${p.label || `Panel ${i + 1}`} (${(p.duration ?? 4.0).toFixed(1)}s) · ${[p.shotSize, p.lens, p.movement].filter(Boolean).join(' · ')}${p.transition ? ` · ${p.transition}` : ''}\nBEAT: ${p.beat}${p.dialogueCue ? `\nAUDIO/CUE: ${p.dialogueCue}` : ''}${p.eyeline ? `\nEYELINE: ${p.eyeline}` : ''}${p.notes ? `\nNOTES: ${p.notes}` : ''}\n`,
       ),
     ];
-    navigator.clipboard.writeText(lines.join('\n'));
-    setCopied(true);
-    toast.success('Storyboard shotlist copied to clipboard');
-    setTimeout(() => setCopied(false), 2000);
+    try {
+      await navigator.clipboard.writeText(lines.join('\n'));
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopyIssue(true);
+    }
   };
 
-  const runPlanner = async (instruction?: string) => {
+  const runPlanner = async (action: typeof plannerAction, instruction?: string, gap?: PanelGap) => {
+    const model = action === 'refine' ? refineModel : breakdownModel;
+    if (!model.available || generation.running || isSaving || (action === 'breakdown' && panels.length > 0)) return;
+    setPlannerAction(action);
+    setPlannerInstruction(instruction);
+    setPlannerGap(gap);
+    if (gap) setOpenGap(undefined);
+    setPlannerIssueDismissed(false);
     const sceneEnv = parentSceneNode?.artifacts?.environment
       ? {
           locationLook: String(parentSceneNode.artifacts.environment.locationLook ?? ''),
@@ -830,8 +797,8 @@ export function StoryboardFloatingHud({
       skillId: 'skill-storyboard-planner',
       targetNodeId: node.id,
       autoAttach: false,
-      modelEngine: node.modelEngine,
-      modelName: node.modelName,
+      modelEngine: model.engine,
+      modelName: model.model,
       input: {
         scene: {
           slugline:
@@ -853,93 +820,456 @@ export function StoryboardFloatingHud({
         },
         ...(dirSummary ? { direction: dirSummary } : {}),
         ...(boundAssetsSummary.length > 0 ? { assets: boundAssetsSummary } : {}),
-        aspectRatio,
-        targetPanels: instruction ? panels.length : Math.max(3, Math.min(6, panels.length || 4)),
-        ...(instruction ? { currentPanels: panels.map(normalizePanelPayload), instruction } : {}),
+        aspectRatio: gap?.ratio ?? aspectRatio,
+        ...(gap ? { insertion: {
+          previous: gap.previous && normalizePanelPayload(gap.previous),
+          next: gap.next && normalizePanelPayload(gap.next),
+        } } : {}),
+        targetPanels: gap ? 1 : action === 'refine' ? panels.length : 4,
+        ...(instruction ? { instruction } : {}),
+        ...(action === 'refine' ? { currentPanels: panels.map(normalizePanelPayload) } : {}),
       },
     });
 
     const nextPanels = outcome?.result.panels;
+    if (gap) {
+      const drafted = nextPanels?.[0];
+      if (drafted) insertPanel(gap, { ...normalizePanelPayload(drafted), id: crypto.randomUUID(), aspectRatio: gap.ratio });
+      return;
+    }
     if (Array.isArray(nextPanels) && nextPanels.length > 0) {
       setPanels((currentPanels) => {
-        const existingById = new Map(currentPanels.map((panel) => [panel.id, panel]));
-        return nextPanels.map((panel) => {
-          const existing = existingById.get(panel.id);
-          return {
-            ...panel,
-            frame: existing?.frame,
-            frameTakes: existing?.frameTakes,
-            frameError: existing?.frameError,
-            linkedPrevisId: existing?.linkedPrevisId,
-          };
+        if (action === 'breakdown') return currentPanels.length ? currentPanels : nextPanels;
+        const edits = new Map(nextPanels.map((panel) => [panel.id, panel]));
+        return currentPanels.map((panel) => {
+          const edit = edits.get(panel.id);
+          return edit ? { ...panel, ...normalizePanelPayload(edit), aspectRatio: panel.aspectRatio } : panel;
         });
       });
-      if (instruction) setRefinePrompt('');
-      toast.success(
-        instruction
-          ? 'Refined storyboard panels in draft — click Apply to save'
-          : `Drafted ${nextPanels.length} storyboard panels — click Apply to save`,
-      );
+      if (action === 'refine') setRefinePrompt('');
+      else setDraftPrompt('');
     }
   };
 
-  const handleCreatePrevisFromPanel = async (panel: StoryboardPanel, index: number) => {
+  const handleCreatePrevisFromPanel = async (panel: StoryboardPanel) => {
     if (panel.linkedPrevisId && project.nodes[panel.linkedPrevisId]) {
       onFocusNode?.(panel.linkedPrevisId);
       return;
     }
     if (isDirty || !node.storyboardPanels?.some((saved) => saved.id === panel.id)) {
-      toast.warning('Apply storyboard changes before creating Previs.');
+      showPanelIssue(panel.id, 'Apply storyboard changes before creating Previs.');
       return;
     }
     setSpawningPanelId(panel.id);
+    setPanelJobs((previous) => {
+      const next = { ...previous };
+      if (next[panel.id]?.status === 'failed') delete next[panel.id];
+      return next;
+    });
     try {
-      const shotPrompt = [
-        panel.beat,
-        panel.notes ? `Composition: ${panel.notes}` : '',
-        panel.dialogueCue ? `Cue: ${panel.dialogueCue}` : '',
-      ]
-        .filter(Boolean)
-        .join('\n');
-
-      const shotType = (panel.shotSize && SHOT_SIZE_TO_TYPE[panel.shotSize]) || 'medium_shot';
-      const response = await apiFetch(`/api/projects/${project.id}/nodes`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          stage: 'previs',
-          storyboardPanelId: panel.id,
-          parentId: node.id,
-          sceneId: node.sceneId ?? parentSceneNode?.sceneId,
-          title: panel.label || `Shot ${index + 1}`,
-          prompt: shotPrompt,
-          plannedDurationSec: panel.duration ?? 4.0,
-          shotContextOverrides: {
-            shotType,
-            ...(panel.lens ? { lensFocalLength: panel.lens } : {}),
-            cameraMovement: panel.movement === 'Push-In' ? 'push_in' : panel.movement === 'Crane' ? 'crane' : 'static',
-            aspectRatio: canonicalAspectRatio(aspectRatio) ?? '16:9',
-            ...(panel.eyeline ? { continuityNotes: `Eyeline: ${panel.eyeline}` } : {}),
-          },
-        }),
-      });
-      const result = await response.json();
-      if (!response.ok || !result.node) {
-        toast.error(result.error || 'Failed to create Previs from panel');
-        return;
-      }
+      const result = await createPanelPrevis(project, node, panel, undefined, aspectRatio);
       if (result.project) onUpdateProject(result.project);
       onFocusNode?.(result.node.id);
-      toast.success(`Created Previs from ${panel.label || `Panel ${index + 1}`}`);
     } catch (err) {
       console.error('Failed to spawn shot from panel:', err);
-      toast.error('Failed to create Previs from panel');
+      showPanelIssue(panel.id, err instanceof Error ? err.message : 'Could not create Previs for this panel.');
     } finally {
       setSpawningPanelId(null);
     }
   };
 
+  const panelView = (panel: StoryboardPanel) => {
+    const frameSrc = resolveMediaPreviewSrc(project.id, panel.frame?.mediaUrl);
+    const referenceSrc = resolveMediaPreviewSrc(project.id, panel.reference);
+    const panelJob = panelJobs[panel.id];
+    return {
+      linkedPrevis: panel.linkedPrevisId ? project.nodes[panel.linkedPrevisId] : undefined,
+      frameSrc,
+      referenceSrc,
+      shownFrame: [frameSrc, referenceSrc].find((src) => src && !failedFrameUrls.has(src)),
+      panelJob,
+      panelGenerating: panelJob?.status === 'queued' || panelJob?.status === 'running',
+      frameIsStale: frameIsOutdated(panel),
+    };
+  };
+
+  const renderGap = (index: number) => {
+    const previous = panels[index - 1];
+    const next = panels[index];
+    const label = previous && next ? `Insert between panels ${index} and ${index + 1}`
+      : previous ? 'Insert after last panel' : next ? 'Insert before first panel' : 'Insert first panel';
+    const selectedRatio = gapRatio ?? aspectRatio;
+    const gap = { index, previous, next, ratio: selectedRatio };
+    return <Popover.Root open={openGap === index} onOpenChange={(open) => {
+      setOpenGap((current) => open ? index : current === index ? undefined : current);
+      if (open) { setActiveMenu(null); setGapPrompt(''); setGapRatio(undefined); }
+    }}>
+      <Popover.Trigger asChild>
+        <Button variant="quiet" size="icon-sm" aria-label={label} title={label} disabled={generation.running || isSaving}
+          className="mt-4 w-6 shrink-0 rounded-md border border-dashed border-subtle aria-expanded:border-focus"><Plus /></Button>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content aria-label="Insert storyboard panel" data-preserve-canvas-draft align="start" sideOffset={8}
+          onInteractOutside={(event) => {
+            if (event.target instanceof Element && event.target.closest('[role="menu"], [role="dialog"]')) event.preventDefault();
+          }}
+          className="z-[80] w-72 max-w-[calc(100vw-24px)] space-y-3 rounded-xl border border-subtle bg-surface p-3 text-text-primary shadow-dialog">
+          <div>
+            <p className="text-sm font-semibold">Insert a panel</p>
+            <p className="text-xs text-text-muted">{label}</p>
+          </div>
+          <label className="block space-y-1 text-xs">Direction <span className="text-text-muted">(optional)</span>
+            <textarea rows={2} maxLength={2000} value={gapPrompt} onChange={(event) => setGapPrompt(event.target.value)}
+              placeholder="Hold on her hand before the cut…" className={inputClass} />
+          </label>
+          <StoryboardFieldMenu label="Panel aspect ratio" value={selectedRatio} options={menuOptions(ASPECT_RATIOS)} onChange={setGapRatio} />
+          <div className="flex items-center justify-between gap-2">
+            <Button size="sm" variant="quiet" onClick={() => addPanel(gap)}>Add blank</Button>
+            <StoryboardTextSettings action="panel draft" model={breakdownModel} actionButton={
+              <Button size="sm" variant="ghost" disabled={!breakdownModel.available} onClick={() => void runPlanner('insert', gapPrompt.trim() || undefined, gap)}>
+                <Sparkles />Draft panel
+              </Button>
+            } />
+          </div>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>;
+  };
+
+  const selectedPrevis = selectedPanel?.linkedPrevisId ? project.nodes[selectedPanel.linkedPrevisId] : undefined;
+
+  const renderPanelEditorBody = (panel: StoryboardPanel, idx: number) => {
+    const { frameSrc, referenceSrc, shownFrame, panelJob, panelGenerating, frameIsStale } = panelView(panel);
+    const frameModel = frameModels(panel);
+    return (
+      <>
+        {/* Visual-first frame canvas (output), separate from the reference input */}
+        <div className="grid grid-cols-[minmax(0,1fr)_minmax(148px,38%)] items-start gap-3">
+          <div className={cn("relative aspect-video overflow-hidden rounded-lg border border-subtle", shownFrame ? "bg-black" : "bg-canvas")}>
+            {shownFrame ? (
+              <img
+                src={shownFrame}
+                alt={panel.label || `Panel ${idx + 1}`}
+                className="absolute inset-0 size-full object-contain"
+                onError={() => setFailedFrameUrls((previous) => new Set(previous).add(shownFrame))}
+              />
+            ) : (
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 text-text-muted">
+                <ImageIcon className="size-5" />
+                <span className="text-[10px] font-mono">{frameSrc || referenceSrc ? 'Image could not be loaded' : 'No frame yet'}</span>
+              </div>
+            )}
+
+            <div className="absolute left-1.5 top-1.5 flex items-center gap-1">
+              {shownFrame && shownFrame === frameSrc ? (
+                <span
+                  className={cn(
+                    'rounded px-1.5 py-0.5 text-[9px] font-mono font-semibold',
+                    frameIsStale
+                      ? 'bg-amber-400 text-black'
+                      : 'bg-emerald-400 text-black',
+                  )}
+                >
+                  {frameIsStale ? 'STALE' : 'FRAME'}
+                </span>
+              ) : shownFrame && shownFrame === referenceSrc ? (
+                <span className="rounded bg-blue-500/90 px-1.5 py-0.5 text-[9px] font-mono font-semibold text-white">
+                  REFERENCE
+                </span>
+              ) : null}
+            </div>
+
+            {panel.aspectRatio && (
+              <span className="absolute bottom-1.5 left-1.5 rounded bg-surface/90 px-1.5 py-0.5 text-xs tabular-nums">{panel.aspectRatio}</span>
+            )}
+
+            {panelGenerating && (
+              <div className="absolute inset-0 flex items-center justify-center bg-black/60">
+                <span className="inline-flex items-center gap-1.5 rounded-md bg-surface/95 px-2 py-1 text-[10px] font-mono text-text-primary">
+                  <Loader2 className="size-3 animate-spin" />
+                  {panelJob?.status === 'queued' ? 'Queued…' : 'Generating…'}
+                </span>
+              </div>
+            )}
+          </div>
+
+          <div className="grid gap-2">
+            <label className="flex h-8 items-center gap-1.5 rounded-md border border-subtle bg-canvas px-2 text-xs text-text-secondary focus-within:ring-1 focus-within:ring-focus">
+              <span>Duration</span>
+              <input
+                type="number"
+                aria-label={`Panel ${idx + 1} duration`}
+                step="0.5"
+                min="0.5"
+                max="300"
+                value={panel.duration ?? 4.0}
+                onChange={(e) =>
+                  patchPanel(panel.id, {
+                    duration: Math.max(0.5, parseFloat(e.target.value) || 1.0),
+                  })
+                }
+                className="w-10 bg-transparent text-right font-mono font-medium tabular-nums text-text-primary outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
+              />
+              <span>s</span>
+            </label>
+              <StoryboardGenerationSettings action="frame generation" actionButton={<button
+                type="button"
+                onClick={() => void handleGenerateFrame(panel)}
+                disabled={!frameModel.option || frameModel.option.disabled || panelGenerating}
+                className="inline-flex h-8 items-center justify-center gap-1.5 flex-1 rounded-l-md px-2 text-xs font-medium text-text-primary hover:bg-canvas disabled:opacity-40"
+              >
+                {panelGenerating ? (
+                  <Loader2 className="size-3 animate-spin" />
+                ) : panel.frame ? (
+                  <RefreshCw className="size-3" />
+                ) : (
+                  <Sparkles className="size-3" />
+                )}
+                <span>
+                  {panelGenerating
+                    ? 'Generating…'
+                    : panel.frame
+                      ? 'Regenerate'
+                      : 'Generate Frame'}
+                </span>
+              </button>}
+                selected={frameModel.option?.label ?? 'No model selected'}
+                value={frameModel.option?.id ?? ''} options={frameModel.options} onChange={frameModel.onChange}>
+                {!frameModel.option && (
+                  <DropdownMenuItem disabled>
+                    {frameModel.loading ? 'Loading image models…' : 'Enable an image model in Settings'}
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuSeparator />
+                <DropdownMenuRadioGroup aria-label="Frame style" value={frameModel.style}
+                  onValueChange={(style) => frameModel.onStyleChange(style as StoryboardFrameStyle)}>
+                  <div className="px-3 py-1 text-xs font-medium text-text-muted">Frame style</div>
+                  {FRAME_STYLE_OPTIONS.map(({ id, label }) => (
+                    <DropdownMenuRadioItem key={id} value={id}>{label}</DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </StoryboardGenerationSettings>
+
+            <label className="inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-md border border-subtle px-2 text-xs text-text-secondary hover:bg-canvas focus-within:ring-1 focus-within:ring-focus">
+              <Upload aria-hidden="true" className="size-3" />
+              <span>Upload</span>
+              <input
+                type="file"
+                aria-label={`Upload frame for panel ${idx + 1}`}
+                accept="image/png,image/jpeg,image/webp"
+                className="sr-only"
+                onChange={(event) => handleFrameFile(panel, event)}
+              />
+            </label>
+
+
+
+            {(panel.frameTakes?.length ?? 0) > 1 && (
+              <StoryboardFieldMenu label="Select take"
+                options={panel.frameTakes?.map(({ id }, index) => ({ id, label: `Take ${index + 1}` })) ?? []}
+                value={panel.frame?.id ?? ''}
+                onChange={(id) => {
+                  const take = panel.frameTakes?.find(
+                    (item) => item.id === id,
+                  );
+                  if (take) {
+                    setFrameSelections((previous) => {
+                      const next = { ...previous };
+                      const saved = node.storyboardPanels?.find((entry) => entry.id === panel.id);
+                      if (saved?.frame?.id === take.id) delete next[panel.id];
+                      else next[panel.id] = take.id;
+                      return next;
+                    });
+                    patchPanel(panel.id, { frame: take });
+                  }
+                }} />
+            )}
+          </div>
+
+          {(panelJob?.error || panel.frameError) && (
+            <div role="alert" className="col-span-full flex items-start gap-1 text-xs text-danger">
+              <AlertTriangle className="mt-0.5 size-3 shrink-0" />
+              <span className="min-w-0 break-words">
+                {panelJob?.error || panel.frameError}
+              </span>
+            </div>
+          )}
+        </div>
+
+        <Tabs.Root defaultValue="shot">
+          <Tabs.List aria-label="Panel details" className="flex flex-wrap gap-x-4 border-b border-subtle">
+            {[
+              ['shot', 'Shot & continuity'],
+              ['subjects', 'Subjects & reference'],
+            ].map(([value, label]) => (
+              <Tabs.Trigger key={value} value={value}
+                className="border-b-2 border-transparent py-1.5 text-xs font-medium text-text-muted hover:text-text-primary focus-visible:outline focus-visible:outline-focus data-[state=active]:border-text-primary data-[state=active]:text-text-primary">
+                {label}
+              </Tabs.Trigger>
+            ))}
+          </Tabs.List>
+          <Tabs.Content value="shot" className="space-y-4 pt-3">
+            <div className="grid grid-cols-2 items-start gap-3">
+              <label className="block min-w-0 space-y-1 text-xs text-text-muted">
+                <span>Action in frame</span>
+                <textarea value={panel.beat} onChange={(event) => patchPanel(panel.id, { beat: event.target.value })}
+                  rows={3} className={cn(inputClass, 'resize-y')} placeholder="Describe the action the audience should see…" />
+              </label>
+              <label className="block min-w-0 space-y-1 text-xs text-text-muted">
+                <span>Composition &amp; lighting</span>
+                <textarea value={panel.notes ?? ''} onChange={(event) => patchPanel(panel.id, { notes: event.target.value })}
+                  rows={3} className={cn(inputClass, 'resize-y')} placeholder="Lighting, depth of field, continuity…" />
+              </label>
+            </div>
+
+            <section className="space-y-2 border-t border-subtle pt-3">
+              <h3 className="flex items-center gap-1.5 text-xs font-semibold"><Camera aria-hidden className="size-3.5" />Camera direction</h3>
+              <div className="grid grid-cols-[1.4fr_.85fr_1fr] gap-2">
+                <div className="min-w-0">
+                  <p className="mb-1 text-xs text-text-muted">
+                    Framing
+                  </p>
+                  <StoryboardFieldMenu label="Framing" value={panel.shotSize ?? 'WS'}
+                    options={SHOT_SIZES.map((id) => ({ id, label: FRAMING_LABELS[id] }))}
+                    onChange={(shotSize) => patchPanel(panel.id, { shotSize })} />
+                </div>
+
+                <div className="min-w-0">
+                  <p className="mb-1 text-xs text-text-muted">
+                    Lens
+                  </p>
+                  <StoryboardFieldMenu label="Lens" value={panel.lens || 'unspecified'}
+                    options={[{ id: 'unspecified', label: 'Unspecified' }, ...menuOptions([...new Set([...LENS_OPTIONS, ...(panel.lens ? [panel.lens] : [])])])]}
+                    onChange={(lens) => patchPanel(panel.id, { lens: lens === 'unspecified' ? undefined : lens })} />
+                </div>
+
+                <div className="min-w-0">
+                  <p className="mb-1 text-xs text-text-muted">
+                    Movement
+                  </p>
+                  <StoryboardFieldMenu label="Movement" value={panel.movement || 'unspecified'}
+                    options={[{ id: 'unspecified', label: 'Unspecified' }, ...menuOptions([...new Set([...MOVEMENT_OPTIONS, ...(panel.movement ? [panel.movement] : [])])])]}
+                    onChange={(movement) => patchPanel(panel.id, { movement: movement === 'unspecified' ? undefined : movement })} />
+                </div>
+              </div>
+            </section>
+
+            <div className="space-y-3 border-t border-subtle pt-3">
+              <label className="block space-y-1 text-xs text-text-muted">
+                <span>Eyeline</span>
+                <input value={panel.eyeline ?? ''} onChange={(event) => patchPanel(panel.id, { eyeline: event.target.value })}
+                  className={inputClass} aria-describedby={`eyeline-help-${panel.id}`} placeholder="Looks screen-right toward the door" />
+              </label>
+              <p id={`eyeline-help-${panel.id}`} className="text-xs text-text-muted">Where the subject is looking in this shot.</p>
+              <div className="grid grid-cols-[1.45fr_1fr] gap-2">
+                <label className="block min-w-0 space-y-1 text-xs text-text-muted">
+                  <span>Dialogue / Audio Cue</span>
+                  <input value={panel.dialogueCue ?? ''} onChange={(event) => patchPanel(panel.id, { dialogueCue: event.target.value })}
+                    className={inputClass} placeholder="Spoken line or sound cue…" />
+                </label>
+                <div className="min-w-0 space-y-1">
+                  <p className="text-xs text-text-muted">Audio Cut</p>
+                <StoryboardFieldMenu label="Audio Cut" value={panel.transition || 'Cut'}
+                  options={menuOptions([...new Set([...PANEL_TRANSITIONS, ...(panel.transition ? [panel.transition] : [])])])}
+                  onChange={(transition) => patchPanel(panel.id, { transition })} />
+                </div>
+              </div>
+            </div>
+          </Tabs.Content>
+          <Tabs.Content value="subjects" className="pt-3">
+            {/* Reference image = conditioning input, never the generated output */}
+            <div className="space-y-1.5">
+              <label className="text-xs text-text-muted flex items-center gap-1">
+                <ImageIcon className="size-2.5" />
+                <span>Reference Image</span>
+                <span className="text-[9px] text-text-muted opacity-70">(input)</span>
+              </label>
+              <div className="flex items-center gap-1.5">
+                {imageAssetVariants.length > 0 && (
+                  <ReferenceAssetPicker
+                    assets={imageAssetVariants}
+                    value={imageAssetVariants.find((variant) => variant.url === panel.reference)?.id}
+                    projectId={project.id}
+                    onChange={(variant) => {
+                      const [assetId, variantId] = variant?.id.split(':') ?? [];
+                      patchPanel(panel.id, {
+                        reference: variant?.url,
+                        referenceAssetId: assetId,
+                        referenceVariantId: variantId,
+                      });
+                    }}
+                  />
+                )}
+                <input
+                  type="text"
+                  value={panel.reference ?? ''}
+                  onChange={(event) =>
+                    patchPanel(panel.id, {
+                      reference: event.target.value,
+                      referenceAssetId: undefined,
+                      referenceVariantId: undefined,
+                    })
+                  }
+                  placeholder="Sketch path or https://…"
+                  className="flex-1 min-w-0 h-7 rounded-lg border border-subtle bg-canvas px-2 text-xs text-text-primary placeholder:text-text-muted focus:border-text-primary focus:outline-none truncate"
+                />
+              </div>
+
+              {castAssets.length > 0 && (
+                <section aria-label="Subjects in frame" className="space-y-2 pt-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-xs font-semibold">Subjects in frame</h3>
+                    {panel.subjectAssetIds?.length ? (
+                      <button
+                        type="button"
+                        onClick={() => patchPanel(panel.id, { subjectAssetIds: undefined })}
+                        className="text-xs text-text-muted underline underline-offset-2 hover:text-text-primary"
+                      >
+                        Use all subjects
+                      </button>
+                    ) : <span className="text-xs text-text-muted">Using all available subjects</span>}
+                  </div>
+                  <p className="text-xs text-text-muted">Select the subjects visible in this panel to narrow the frame references.</p>
+                  <ul className="grid grid-cols-2 gap-2">
+                    {castAssets.map(({ asset, variant }) => {
+                      const selected = panel.subjectAssetIds?.includes(asset.id) ?? false;
+                      const src = resolveMediaPreviewSrc(project.id, variant?.media?.mediaUrl);
+                      return (
+                        <li key={asset.id} className="min-w-0">
+                          <button
+                            type="button"
+                            aria-pressed={selected}
+                            onClick={() => togglePanelSubject(panel, asset.id)}
+                            className="flex w-full items-center gap-2 rounded-md border border-subtle px-2 py-1.5 text-left hover:bg-canvas focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-focus"
+                          >
+                            <span className="grid size-8 shrink-0 place-items-center overflow-hidden rounded-md border border-subtle bg-canvas text-text-muted">
+                              {src && !failedFrameUrls.has(src) ? (
+                                <img src={src} alt="" loading="lazy" className="size-full object-cover"
+                                  onError={() => setFailedFrameUrls((previous) => new Set(previous).add(src))} />
+                              ) : <UserRound className="size-4" />}
+                            </span>
+                            <span className="min-w-0 flex-1 truncate text-xs font-medium">{asset.name}</span>
+                            {selected && <Check className="size-4 shrink-0" />}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
+              )}
+            </div>
+
+          </Tabs.Content>
+
+        </Tabs.Root>
+      </>
+    );
+  };
+
+  const selectedLabel = selectedPanel ? selectedPanel.label || `Panel ${selectedIndex + 1}` : '';
+
   return (
+    <StoryboardMenuContext.Provider value={{ active: activeMenu, setActive: setActiveMenu }}>
     <div className="w-[460px] max-w-full flex-initial min-h-0 max-h-[82vh] flex flex-col overflow-hidden rounded-2xl bg-surface border border-subtle shadow-2xl text-text-primary select-none z-30 animate-in fade-in zoom-in-95 duration-150">
       {/* Sticky Header & Tabs */}
       <div className="shrink-0 bg-surface border-b border-subtle">
@@ -955,6 +1285,17 @@ export function StoryboardFloatingHud({
               </span>
             </div>
           </div>
+          <div className="flex shrink-0 items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleCopyStoryboard()}
+                  disabled={!panels.length}
+                  className=" inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs text-text-muted hover:bg-card hover:text-text-primary disabled:opacity-40"
+                  title="Copy Shotlist"
+                >
+                  {copied ? <Check className="size-3" /> : <Copy className="size-3" />}
+                  <span>{copied ? 'Copied' : 'Copy shot list'}</span>
+                </button>
           <button
             type="button"
             onClick={onClose}
@@ -963,9 +1304,10 @@ export function StoryboardFloatingHud({
           >
             <X className="w-3.5 h-3.5" />
           </button>
+          </div>
         </div>
 
-        <div className="flex items-center gap-1 px-4 py-1.5">
+        <div className="flex flex-wrap items-center gap-1 px-4 py-1.5">
           {(
             [
               ['panels', 'Panels'],
@@ -990,734 +1332,202 @@ export function StoryboardFloatingHud({
         </div>
       </div>
 
-      {activeTab === 'panels' && (
-        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-subtle bg-surface px-4 py-2">
-          <div className="flex min-w-0 items-center gap-2">
-            <h2 className="text-sm font-semibold">Panel sequence</h2>
-            <span aria-label={`${panels.length} panels`} className="rounded-md bg-card px-1.5 py-0.5 font-mono text-xs tabular-nums text-text-muted">
-              {panels.length}
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={addPanel}
-            disabled={isSaving}
-            className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-subtle bg-card px-2.5 text-xs font-medium hover:bg-canvas disabled:opacity-40"
-          >
-            <Plus className="size-3.5" />
-            Add panel
-          </button>
-        </div>
-      )}
+      {copyIssue && <p role="alert" className="px-4 py-2 text-xs text-danger">Could not copy the shot list. Check clipboard access and try again.</p>}
 
-      {/* Scrollable Body */}
-      <div ref={panelScrollRef} inert={isSaving} className="flex-1 min-h-0 min-w-0 overflow-y-auto px-4 py-3 space-y-3.5 custom-scrollbar">
-        {activeTab === 'panels' && (
-          <>
-            {/* Deck Telemetry & Actions */}
-            <div className="rounded-xl border border-subtle bg-card p-3 space-y-2.5">
-              <div className="flex items-center justify-between">
-                <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-text-muted flex items-center gap-1.5">
-                  <Film className="size-3" />
-                  <span>Animatic Deck</span>
-                </span>
-                <div className="flex items-center gap-1.5 font-mono text-[10px]">
-                  <Clock className="size-3 text-text-muted" />
-                  <span className="font-semibold text-text-primary tabular-nums">
-                    {totalDuration.toFixed(1)}s
-                  </span>
-                  {sceneBudgetSec !== undefined && (
-                    <span className="text-text-muted tabular-nums">
-                      / {sceneBudgetSec.toFixed(1)}s scene
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className={fieldLabelClass}>Aspect Ratio</label>
-                  <select
-                    value={aspectRatio}
-                    onChange={(e) => setAspectRatio(e.target.value)}
-                    className="mt-1 w-full h-7 rounded-lg border border-subtle bg-canvas px-2 text-xs font-mono text-text-primary focus:border-text-primary focus:outline-none"
-                  >
-                    {ASPECT_RATIOS.map((ratio) => (
-                      <option key={ratio} value={ratio}>
-                        {ratio}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className={fieldLabelClass}>Coverage</label>
-                  <div className="mt-1 flex items-center justify-between h-7 px-2.5 rounded-lg border border-subtle bg-canvas font-mono text-[11px] text-text-primary">
-                    <span>
-                      {panels.filter((p) => p.linkedPrevisId && project.nodes[p.linkedPrevisId]).length}/
-                      {panels.length} shots
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              <details className="rounded-md border border-subtle p-2">
-                <summary className="cursor-pointer text-xs font-medium">Frame generation</summary>
-                <div className="mt-2 space-y-2">
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className={fieldLabelClass}>Frame Provider</label>
-                  <select
-                    value={providerId}
-                    aria-label="Frame provider"
-                    disabled={!providers.length}
-                    onChange={(e) => setProviderId(e.target.value)}
-                    className="mt-1 w-full h-7 rounded-lg border border-subtle bg-canvas px-2 text-[11px] font-mono text-text-primary focus:border-text-primary focus:outline-none"
-                  >
-                    {providers.length === 0 && <option value="">{providersLoading ? 'Loading providers…' : 'No providers available'}</option>}
-                    {providers.map((provider) => (
-                      <option key={provider.id} value={provider.id}>
-                        {provider.label}
-                        {provider.availability.status !== 'ready' ? ' (unavailable)' : ''}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className={fieldLabelClass}>Frame Style</label>
-                  <select
-                    value={frameStyle}
-                    onChange={(e) => setFrameStyle(e.target.value as StoryboardFrameStyle)}
-                    className="mt-1 w-full h-7 rounded-lg border border-subtle bg-canvas px-2 text-[11px] font-mono text-text-primary focus:border-text-primary focus:outline-none"
-                  >
-                    {FRAME_STYLE_OPTIONS.map((option) => (
-                      <option key={option.id} value={option.id}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              {providerId === 'comfyui' && (
-                <div>
-                  <label className={fieldLabelClass}>Image Workflow</label>
-                  <Select value={workflowId} onValueChange={setWorkflowId}>
-                    <SelectTrigger aria-label="Storyboard image workflow" className="mt-1 h-7 w-full">
-                      <SelectValue placeholder={workflows.length ? 'Choose a workflow' : 'Import an image workflow in Project Settings'} />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {workflows.map((workflow) => (
-                        <SelectItem key={workflow.id} value={workflow.id}>{workflow.name}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              )}
-
-              <button
-                type="button"
-                onClick={() => void handleGenerateMissingFrames()}
-                disabled={!providerReady || batchRunning || singleJobsRunning || workflowMissing || isDirty || framesToGenerate === 0}
-                className="w-full inline-flex items-center justify-center gap-1.5 h-7 rounded-lg border border-subtle bg-surface hover:bg-canvas px-2.5 text-[11px] font-mono font-medium text-text-primary transition disabled:opacity-40 disabled:pointer-events-none"
-                title={
-                  isDirty
-                    ? 'Apply or discard edits before batch generation.'
-                    : framesToGenerate === 0
-                      ? 'Every panel already has a current frame.'
-                      : 'Generate frames for panels with no frame or stale input'
-                }
-              >
-                {batchRunning ? <Loader2 className="size-3 animate-spin" /> : <Wand2 className="size-3" />}
-                <span>
-                  {batchRunning && batchJob
-                    ? `Generating frames ${batchJob.completed}/${batchJob.total}…`
-                    : singleJobsRunning
-                      ? 'A frame is generating…'
-                      : framesToGenerate > 0
-                        ? `Generate Missing Frames (${framesToGenerate})`
-                        : 'Frames up to date'}
-                </span>
-              </button>
-
-                </div>
-              </details>
-
-              <div className="flex items-center gap-2 pt-0.5">
-                <button
-                  type="button"
-                  onClick={() => void runPlanner()}
-                  disabled={generation.running}
-                  className="flex-1 inline-flex items-center justify-center gap-1.5 h-7 rounded-lg border border-subtle bg-surface hover:bg-canvas px-2.5 text-[11px] font-mono font-medium text-text-primary transition disabled:opacity-50"
+      <Tabs.Root value={selectedPanel?.id ?? ''} onValueChange={selectPanel} className="flex min-h-0 flex-1 flex-col">
+        {activeTab === 'panels' && panels.length > 0 && (
+          <div className="shrink-0 border-b border-subtle bg-surface px-4 pt-2">
+                <Tabs.List
+                  ref={thumbnailStripRef}
+                  aria-label="Storyboard panels"
+                  className="-mx-1 flex snap-x gap-1 overflow-x-auto bg-surface px-1 pb-2 pt-1 custom-scrollbar"
                 >
-                  {generation.running ? (
-                    <Loader2 className="size-3 animate-spin" />
-                  ) : (
-                    <Sparkles className="size-3" />
-                  )}
-                  <span>
-                    {generation.running ? 'Drafting…' : 'AI Breakdown from Scene'}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleCopyStoryboard}
-                  className="inline-flex items-center justify-center gap-1 h-7 rounded-lg border border-subtle bg-surface hover:bg-canvas px-2.5 text-[11px] font-mono text-text-muted hover:text-text-primary transition shrink-0"
-                  title="Copy Shotlist"
-                >
-                  {copied ? <Check className="size-3" /> : <Copy className="size-3" />}
-                  <span>{copied ? 'Copied' : 'Copy'}</span>
-                </button>
-              </div>
-
-              {(generation.running || generation.error) && (
-                <GenerationFeedback {...generation} onStop={generation.stop} />
-              )}
-            </div>
-
-            <div className="space-y-2">
-              {panels.length === 0 && (
-                <p className="rounded-lg border border-subtle px-3 py-2 text-xs text-text-muted">
-                  Add a panel to start the storyboard, or plan panels from the linked Scene.
-                </p>
-              )}
-
-              {panels.map((panel, idx) => {
-                const linkedPrevis =
-                  panel.linkedPrevisId && project.nodes[panel.linkedPrevisId]
-                    ? project.nodes[panel.linkedPrevisId]
-                    : undefined;
-                const frameSrc = resolveMediaPreviewSrc(
-                  project.id,
-                  panel.frame?.mediaUrl,
-                );
-                const referenceSrc = resolveMediaPreviewSrc(project.id, panel.reference);
-                const shownFrame = [frameSrc, referenceSrc].find((src) => src && !failedFrameUrls.has(src));
-                const panelJob = panelJobs[panel.id];
-                const panelGenerating =
-                  panelJob?.status === 'queued' || panelJob?.status === 'running';
-                const frameIsStale = frameIsOutdated(panel);
-
-                const expanded = expandedPanelId === panel.id;
-                const panelLabel = panel.label || `Panel ${idx + 1}`;
-                const cameraSummary = [panel.shotSize, panel.lens, panel.movement].filter(Boolean).join(' · ');
-                const detailsId = `storyboard-details-${node.id}-${panel.id}`;
-
-                return (
-                  <div
-                    key={panel.id}
-                    id={`storyboard-${node.id}-${panel.id}`}
-                    className="rounded-lg border border-subtle bg-card"
-                  >
-                    <div className="flex items-center">
-                      <div className="relative flex min-w-0 flex-1 items-center gap-2.5 px-3 py-2">
-                        <button
-                          type="button"
-                          aria-expanded={expanded}
-                          aria-controls={detailsId}
-                          aria-label={`Panel ${idx + 1}: ${panelLabel}`}
-                          onClick={() => setExpandedPanelId(expanded ? null : panel.id)}
-                          className="absolute inset-0 rounded-lg hover:bg-canvas focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-focus"
-                        />
-                        <ChevronRight className={cn('pointer-events-none relative size-3.5 shrink-0 text-text-muted', expanded && 'rotate-90')} />
-                        <span className="pointer-events-none relative grid aspect-video w-12 shrink-0 place-items-center overflow-hidden rounded border border-subtle bg-canvas text-text-muted">
+                  {panels.map((panel, idx) => {
+                    const { shownFrame, panelJob, panelGenerating, frameIsStale, linkedPrevis } = panelView(panel);
+                    const panelLabel = panel.label || `Panel ${idx + 1}`;
+                    const frameFailed = panelJob?.status === 'failed' || Boolean(panel.frameError);
+                    const frameOutdated = Boolean(panel.frame) && frameIsStale;
+                    const status = panelGenerating
+                      ? 'generating frame'
+                      : frameFailed
+                        ? 'frame issue'
+                        : frameOutdated
+                          ? 'frame outdated'
+                          : linkedPrevis
+                            ? 'Previs linked'
+                            : undefined;
+                    return (
+                      <Fragment key={panel.id}>
+                      {renderGap(idx)}
+                      <Tabs.Trigger
+                        value={panel.id}
+                        data-panel-id={panel.id}
+                        aria-label={`Panel ${idx + 1}: ${panelLabel}${status ? `, ${status}` : ''}`}
+                        aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight"
+                        title={`${panelLabel} · Alt+Arrow keys reorder`}
+                        onKeyDown={(event) => {
+                          // Radix roving focus ignores modified arrows, so Alt+Arrow is free for reordering.
+                          if (!event.altKey || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return;
+                          event.preventDefault();
+                          movePanel(idx, event.key === 'ArrowLeft' ? -1 : 1);
+                        }}
+                        className="group w-[86px] shrink-0 snap-start rounded-md p-1 text-left text-text-muted hover:bg-card focus-visible:outline focus-visible:outline-focus data-[state=active]:bg-card data-[state=active]:text-text-primary"
+                      >
+                        <span className="relative grid aspect-video w-full place-items-center overflow-hidden rounded-md border border-subtle bg-canvas text-text-muted group-data-[state=active]:border-text-primary">
                           {shownFrame ? (
-                            <img src={shownFrame} alt="" className="size-full object-cover"
+                            <img src={shownFrame} alt="" loading="lazy" className="size-full object-cover"
                               onError={() => setFailedFrameUrls((previous) => new Set(previous).add(shownFrame))} />
-                          ) : <ImageIcon className="size-3.5" />}
-                        </span>
-                        <div className="pointer-events-none relative min-w-0 flex-1">
-                          <div className="relative flex h-7 items-center gap-1">
-                            {rename?.panelId === panel.id ? (
-                              <div className="pointer-events-auto absolute inset-0">
-                                <InlineRename
-                                  label={`Panel ${idx + 1} label`}
-                                  value={rename.value}
-                                  onChange={(value) => setRename({ panelId: panel.id, value })}
-                                  onSave={() => {
-                                    patchPanel(panel.id, { label: rename.value.trim() });
-                                    setRename(null);
-                                  }}
-                                  onCancel={() => setRename(null)}
-                                />
-                              </div>
-                            ) : (
-                              <>
-                                <span className="truncate text-xs font-semibold" title={panelLabel}>{panelLabel}</span>
-                                <button
-                                  type="button"
-                                  aria-label={`Rename panel ${idx + 1}`}
-                                  title="Rename panel"
-                                  onClick={() => setRename({ panelId: panel.id, value: panelLabel })}
-                                  className="pointer-events-auto grid size-7 shrink-0 place-items-center rounded-md text-text-muted hover:bg-canvas hover:text-text-primary focus-visible:outline focus-visible:outline-focus"
-                                >
-                                  <Pencil className="size-3.5" />
-                                </button>
-                              </>
-                            )}
-                          </div>
-                          {cameraSummary && (
-                            <span className="block truncate text-xs text-text-muted">{cameraSummary}</span>
-                          )}
-                        </div>
-                        <span className="pointer-events-none relative shrink-0 font-mono text-xs tabular-nums text-text-muted">{(panel.duration ?? 4).toFixed(1)}s</span>
-                      </div>
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <button type="button" aria-label={`Actions for panel ${idx + 1}`}
-                            className="mr-2 grid size-7 shrink-0 place-items-center rounded-md text-text-muted hover:bg-canvas hover:text-text-primary">
-                            <MoreHorizontal className="size-4" />
-                          </button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                          <DropdownMenuItem disabled={idx === 0} onSelect={() => movePanel(idx, -1)}>
-                            <ChevronUp /> Move earlier
-                          </DropdownMenuItem>
-                          <DropdownMenuItem disabled={idx === panels.length - 1} onSelect={() => movePanel(idx, 1)}>
-                            <ChevronDown /> Move later
-                          </DropdownMenuItem>
-                          <DropdownMenuItem onSelect={() => duplicatePanel(idx)}>
-                            <Copy /> Duplicate panel
-                          </DropdownMenuItem>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem destructive disabled={panels.length <= 1} onSelect={() => removePanel(panel.id)}>
-                            <Trash2 /> Delete panel
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </div>
-                    <div id={detailsId} hidden={!expanded} className="border-t border-subtle">
-                      {expanded && <div className="space-y-3 p-3">
-                      {/* Visual-first frame canvas (output), separate from the reference input */}
-                      <div className="grid grid-cols-[minmax(0,1fr)_minmax(7.5rem,34%)] gap-3">
-                        <div className="relative min-h-32 overflow-hidden rounded-lg border border-subtle bg-black">
-                          {shownFrame ? (
-                            <img
-                              src={shownFrame}
-                              alt={panel.label || `Panel ${idx + 1}`}
-                              className="absolute inset-0 size-full object-contain"
-                              onError={() => setFailedFrameUrls((previous) => new Set(previous).add(shownFrame))}
-                            />
-                          ) : (
-                            <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 text-text-muted">
-                              <ImageIcon className="size-5" />
-                              <span className="text-[10px] font-mono">{frameSrc || referenceSrc ? 'Image could not be loaded' : 'No frame yet'}</span>
-                            </div>
-                          )}
-
-                          <div className="absolute left-1.5 top-1.5 flex items-center gap-1">
-                            {shownFrame && shownFrame === frameSrc ? (
-                              <span
-                                className={cn(
-                                  'rounded px-1.5 py-0.5 text-[9px] font-mono font-semibold',
-                                  frameIsStale
-                                    ? 'bg-amber-400 text-black'
-                                    : 'bg-emerald-400 text-black',
-                                )}
-                              >
-                                {frameIsStale ? 'STALE' : 'FRAME'}
-                              </span>
-                            ) : shownFrame && shownFrame === referenceSrc ? (
-                              <span className="rounded bg-blue-500/90 px-1.5 py-0.5 text-[9px] font-mono font-semibold text-white">
-                                REFERENCE
-                              </span>
-                            ) : null}
-                          </div>
-
-                          {panelGenerating && (
-                            <div className="absolute inset-0 flex items-center justify-center bg-black/60">
-                              <span className="inline-flex items-center gap-1.5 rounded-md bg-surface/95 px-2 py-1 text-[10px] font-mono text-text-primary">
+                          ) : <ImageIcon aria-hidden className="size-4" />}
+                          <span className="absolute left-1 top-1 rounded bg-surface/90 px-1 font-mono text-[10px] tabular-nums text-text-primary">
+                            {String(idx + 1).padStart(2, '0')}
+                          </span>
+                          {status && (
+                            <span aria-hidden className="absolute right-1 top-1 grid size-4 place-items-center rounded bg-surface/90">
+                              {panelGenerating ? (
                                 <Loader2 className="size-3 animate-spin" />
-                                {panelJob?.status === 'queued' ? 'Queued…' : 'Generating…'}
-                              </span>
-                            </div>
+                              ) : frameFailed ? (
+                                <AlertTriangle className="size-3 text-danger" />
+                              ) : frameOutdated ? (
+                                <span className="size-1.5 rounded-full bg-amber-400" />
+                              ) : (
+                                <Camera className="size-3 text-text-primary" />
+                              )}
+                            </span>
                           )}
-                        </div>
+                        </span>
+                        <span className="mt-1 block truncate px-0.5 text-xs font-medium">{panelLabel}</span>
+                        <span className="block px-0.5 font-mono text-[10px] tabular-nums text-text-muted">
+                          {(panel.duration ?? 4).toFixed(1)}s
+                        </span>
+                      </Tabs.Trigger>
+                      </Fragment>
+                    );
+                  })}
+                  {renderGap(panels.length)}
+                </Tabs.List>
+          </div>
+        )}
 
-                        <div className="grid content-start gap-1.5">
-                          <label className="flex h-8 items-center gap-1.5 rounded-md border border-subtle bg-canvas px-2 text-xs text-text-secondary focus-within:ring-1 focus-within:ring-focus">
-                            <span>Duration</span>
-                            <input
-                              type="number"
-                              aria-label={`Panel ${idx + 1} duration`}
-                              step="0.5"
-                              min="0.5"
-                              max="300"
-                              value={panel.duration ?? 4.0}
-                              onChange={(e) =>
-                                patchPanel(panel.id, {
-                                  duration: Math.max(0.5, parseFloat(e.target.value) || 1.0),
-                                })
-                              }
-                              className="min-w-0 flex-1 bg-transparent text-right font-mono font-medium tabular-nums text-text-primary outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
-                            />
-                            <span>s</span>
-                          </label>
+        <div inert={isSaving} className="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-3 custom-scrollbar">
+        {activeTab === 'panels' && (selectedPanel ? (
+
+                <Tabs.Content
+                  value={selectedPanel.id}
+                  className="focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus"
+                >
+                  <div className="flex min-w-0 items-center gap-2 pb-3">
+                    <div className="relative flex h-7 min-w-0 flex-1 items-center gap-1">
+                      {rename?.panelId === selectedPanel.id ? (
+                        <div className="absolute inset-0">
+                          <InlineRename
+                            label={`Panel ${selectedIndex + 1} label`}
+                            value={rename.value}
+                            onChange={(value) => setRename({ panelId: selectedPanel.id, value })}
+                            onSave={() => {
+                              patchPanel(selectedPanel.id, { label: rename.value.trim() });
+                              setRename(null);
+                            }}
+                            onCancel={() => setRename(null)}
+                          />
+                        </div>
+                      ) : (
+                        <>
+                          <span className="truncate text-xs font-semibold" title={selectedLabel}>{selectedLabel}</span>
                           <button
                             type="button"
-                            onClick={() => void handleGenerateFrame(panel)}
-                            disabled={!providerReady || panelGenerating || batchRunning || workflowMissing}
-                            className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-subtle bg-surface px-2 text-xs font-medium text-text-primary hover:bg-canvas disabled:opacity-40"
+                            aria-label={`Rename panel ${selectedIndex + 1}`}
+                            title="Rename panel"
+                            onClick={() => setRename({ panelId: selectedPanel.id, value: selectedLabel })}
+                            className="grid size-7 shrink-0 place-items-center rounded-md text-text-muted hover:bg-canvas hover:text-text-primary focus-visible:outline focus-visible:outline-focus"
                           >
-                            {panelGenerating ? (
-                              <Loader2 className="size-3 animate-spin" />
-                            ) : panel.frame ? (
-                              <RefreshCw className="size-3" />
-                            ) : (
-                              <Sparkles className="size-3" />
-                            )}
-                            <span>
-                              {panelGenerating
-                                ? 'Generating…'
-                                : panel.frame
-                                  ? 'Regenerate'
-                                  : 'Generate Frame'}
-                            </span>
+                            <Pencil className="size-3.5" />
                           </button>
-
-                          <label className="inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-md border border-subtle px-2 text-xs text-text-secondary hover:bg-canvas focus-within:ring-1 focus-within:ring-focus">
-                            <Upload aria-hidden="true" className="size-3" />
-                            <span>Upload</span>
-                            <input
-                              type="file"
-                              aria-label={`Upload frame for panel ${idx + 1}`}
-                              accept="image/png,image/jpeg,image/webp"
-                              className="sr-only"
-                              onChange={(event) => handleFrameFile(panel, event)}
-                            />
-                          </label>
-
-                          {(panel.frameTakes?.length ?? 0) > 1 && (
-                            <select
-                              value={panel.frame?.id ?? ''}
-                              onChange={(event) => {
-                                const take = panel.frameTakes?.find(
-                                  (item) => item.id === event.target.value,
-                                );
-                                if (take) {
-                                  setFrameSelections((previous) => {
-                                    const next = { ...previous };
-                                    const saved = node.storyboardPanels?.find((entry) => entry.id === panel.id);
-                                    if (saved?.frame?.id === take.id) delete next[panel.id];
-                                    else next[panel.id] = take.id;
-                                    return next;
-                                  });
-                                  patchPanel(panel.id, { frame: take });
-                                }
-                              }}
-                              title="Select take"
-                              className="h-7 min-w-0 rounded-md border border-subtle bg-canvas px-2 text-xs text-text-primary focus:border-text-primary focus:outline-none"
-                            >
-                              {panel.frameTakes!.map((take, takeIndex) => (
-                                <option key={take.id} value={take.id}>
-                                  Take {takeIndex + 1}
-                                </option>
-                              ))}
-                            </select>
-                          )}
-                        </div>
-
-                        {(panel.frameError || panelJob?.error) && (
-                          <div className="col-span-full flex items-start gap-1 text-xs text-danger">
-                            <AlertTriangle className="mt-0.5 size-3 shrink-0" />
-                            <span className="min-w-0 break-words">
-                              {panel.frameError || panelJob?.error}
-                            </span>
-                          </div>
-                        )}
-                      </div>
-
-                      <Tabs.Root defaultValue="shot">
-                        <Tabs.List aria-label="Panel details" className="flex flex-wrap gap-x-4 border-b border-subtle">
-                          {[
-                            ['shot', 'Shot'],
-                            ['subjects', 'Subjects & reference'],
-                            ['continuity', 'Continuity'],
-                          ].map(([value, label]) => (
-                            <Tabs.Trigger key={value} value={value}
-                              className="border-b-2 border-transparent py-1.5 text-xs font-medium text-text-muted hover:text-text-primary focus-visible:outline focus-visible:outline-focus data-[state=active]:border-text-primary data-[state=active]:text-text-primary">
-                              {label}
-                            </Tabs.Trigger>
-                          ))}
-                        </Tabs.List>
-                        <Tabs.Content value="shot" className="space-y-3 pt-3">
-                          {/* Structured Camera Row */}
-                          <div className="grid grid-cols-3 gap-1.5">
-                            <div>
-                              <label className="text-xs text-text-muted block mb-0.5">
-                                Framing
-                              </label>
-                              <select
-                                aria-label="Framing"
-                                value={panel.shotSize ?? 'WS'}
-                                onChange={(e) => patchPanel(panel.id, { shotSize: e.target.value })}
-                                className="w-full h-7 rounded-lg border border-subtle bg-canvas px-1.5 text-xs font-mono text-text-primary focus:border-text-primary focus:outline-none"
-                              >
-                                {SHOT_SIZES.map((sz) => (
-                                  <option key={sz} value={sz}>
-                                    {sz}
-                                  </option>
-                                ))}
-                              </select>
-                            </div>
-
-                            <div>
-                              <label className="text-xs text-text-muted block mb-0.5">
-                                Lens
-                              </label>
-                              <input
-                                type="text"
-                                aria-label="Lens"
-                                list={`lens-opts-${panel.id}`}
-                                value={panel.lens ?? ''}
-                                onChange={(e) => patchPanel(panel.id, { lens: e.target.value })}
-                                placeholder="35mm"
-                                className="w-full h-7 rounded-lg border border-subtle bg-canvas px-2 text-xs font-mono text-text-primary focus:border-text-primary focus:outline-none"
-                              />
-                              <datalist id={`lens-opts-${panel.id}`}>
-                                {LENS_OPTIONS.map((opt) => (
-                                  <option key={opt} value={opt} />
-                                ))}
-                              </datalist>
-                            </div>
-
-                            <div>
-                              <label className="text-xs text-text-muted block mb-0.5">
-                                Movement
-                              </label>
-                              <input
-                                type="text"
-                                aria-label="Movement"
-                                list={`move-opts-${panel.id}`}
-                                value={panel.movement ?? ''}
-                                onChange={(e) => patchPanel(panel.id, { movement: e.target.value })}
-                                placeholder="Static"
-                                className="w-full h-7 rounded-lg border border-subtle bg-canvas px-2 text-xs font-mono text-text-primary focus:border-text-primary focus:outline-none"
-                              />
-                              <datalist id={`move-opts-${panel.id}`}>
-                                {MOVEMENT_OPTIONS.map((opt) => (
-                                  <option key={opt} value={opt} />
-                                ))}
-                              </datalist>
-                            </div>
-                          </div>
-                          {/* Visual Beat */}
-                          <div>
-                            <label className="text-xs text-text-muted block mb-0.5">
-                              Visual Beat & Action
-                            </label>
-                            <textarea
-                              value={panel.beat}
-                              onChange={(e) => patchPanel(panel.id, { beat: e.target.value })}
-                              rows={2}
-                              className={cn(inputClass, 'resize-none')}
-                              placeholder="Describe subject action, staging, and key visual beat…"
-                            />
-                          </div>
-
-                        </Tabs.Content>
-                        <Tabs.Content value="subjects" className="pt-3">
-                          {/* Reference image = conditioning input, never the generated output */}
-                          <div className="space-y-1.5">
-                            <label className="text-xs text-text-muted flex items-center gap-1">
-                              <ImageIcon className="size-2.5" />
-                              <span>Reference Image</span>
-                              <span className="text-[9px] text-text-muted opacity-70">(input)</span>
-                            </label>
-                            <div className="flex items-center gap-1.5">
-                              {imageAssetVariants.length > 0 && (
-                                <select
-                                  value={
-                                    imageAssetVariants.find((v) => v.url === panel.reference)?.id ?? ''
-                                  }
-                                  onChange={(event) => {
-                                    const variant = imageAssetVariants.find(
-                                      (item) => item.id === event.target.value,
-                                    );
-                                    if (!variant) {
-                                      patchPanel(panel.id, {
-                                        reference: undefined,
-                                        referenceAssetId: undefined,
-                                        referenceVariantId: undefined,
-                                      });
-                                      return;
-                                    }
-                                    const [assetId, variantId] = variant.id.split(':');
-                                    patchPanel(panel.id, {
-                                      reference: variant.url,
-                                      referenceAssetId: assetId,
-                                      referenceVariantId: variantId,
-                                    });
-                                  }}
-                                  className="w-32 shrink-0 h-7 rounded-lg border border-subtle bg-canvas px-1.5 text-xs text-text-primary focus:border-text-primary focus:outline-none"
-                                >
-                                  <option value="">Pick asset…</option>
-                                  {imageAssetVariants.map((v) => (
-                                    <option key={v.id} value={v.id}>
-                                      {v.label}
-                                    </option>
-                                  ))}
-                                </select>
-                              )}
-                              <input
-                                type="text"
-                                value={panel.reference ?? ''}
-                                onChange={(event) =>
-                                  patchPanel(panel.id, {
-                                    reference: event.target.value,
-                                    referenceAssetId: undefined,
-                                    referenceVariantId: undefined,
-                                  })
-                                }
-                                placeholder="Sketch path or https://…"
-                                className="flex-1 min-w-0 h-7 rounded-lg border border-subtle bg-canvas px-2 text-xs text-text-primary placeholder:text-text-muted focus:border-text-primary focus:outline-none truncate"
-                              />
-                            </div>
-
-                            {castAssets.length > 0 && (
-                              <section aria-label="Subjects in frame" className="space-y-2 pt-2">
-                                <div className="flex items-center justify-between gap-2">
-                                  <h3 className="text-xs font-semibold">Subjects in frame</h3>
-                                  {panel.subjectAssetIds?.length ? (
-                                    <button
-                                      type="button"
-                                      onClick={() => patchPanel(panel.id, { subjectAssetIds: undefined })}
-                                      className="text-xs text-text-muted underline underline-offset-2 hover:text-text-primary"
-                                    >
-                                      Use all subjects
-                                    </button>
-                                  ) : <span className="text-xs text-text-muted">All subjects</span>}
-                                </div>
-                                <ul className="grid grid-cols-2 gap-2">
-                                  {castAssets.map(({ asset, variant }) => {
-                                    const selected = panel.subjectAssetIds?.includes(asset.id) ?? false;
-                                    const src = resolveMediaPreviewSrc(project.id, variant?.media?.mediaUrl);
-                                    return (
-                                      <li key={asset.id} className="min-w-0">
-                                        <button
-                                          type="button"
-                                          aria-pressed={selected}
-                                          onClick={() => togglePanelSubject(panel, asset.id)}
-                                          className="flex w-full items-center gap-2 rounded-md border border-subtle px-2 py-1.5 text-left hover:bg-canvas focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-focus"
-                                        >
-                                          <span className="grid size-8 shrink-0 place-items-center overflow-hidden rounded-md border border-subtle bg-canvas text-text-muted">
-                                            {src && !failedFrameUrls.has(src) ? (
-                                              <img src={src} alt="" loading="lazy" className="size-full object-cover"
-                                                onError={() => setFailedFrameUrls((previous) => new Set(previous).add(src))} />
-                                            ) : <UserRound className="size-4" />}
-                                          </span>
-                                          <span className="min-w-0 flex-1 truncate text-xs font-medium">{asset.name}</span>
-                                          {selected && <Check className="size-4 shrink-0" />}
-                                        </button>
-                                      </li>
-                                    );
-                                  })}
-                                </ul>
-                              </section>
-                            )}
-                          </div>
-
-                        </Tabs.Content>
-                        <Tabs.Content value="continuity" className="space-y-3 pt-3">
-                          {/* Dialogue / Audio Cue + Transition + Eyeline */}
-                          <div className="grid grid-cols-12 gap-1.5">
-                            <div className="col-span-6">
-                              <label className="text-xs text-text-muted block mb-0.5">
-                                Dialogue / Audio Cue
-                              </label>
-                              <input
-                                type="text"
-                                value={panel.dialogueCue ?? ''}
-                                onChange={(e) => patchPanel(panel.id, { dialogueCue: e.target.value })}
-                                placeholder="Spoken line or SFX…"
-                                className="w-full h-7 rounded-lg border border-subtle bg-canvas px-2 text-xs text-text-primary placeholder:text-text-muted focus:border-text-primary focus:outline-none"
-                              />
-                            </div>
-                            <div className="col-span-3">
-                              <label className="text-xs text-text-muted block mb-0.5">
-                                Cut
-                              </label>
-                              <select
-                                value={panel.transition ?? 'Cut'}
-                                onChange={(e) => patchPanel(panel.id, { transition: e.target.value })}
-                                className="w-full h-7 rounded-lg border border-subtle bg-canvas px-1 text-xs text-text-primary focus:border-text-primary focus:outline-none"
-                              >
-                                {PANEL_TRANSITIONS.map((t) => (
-                                  <option key={t} value={t}>
-                                    {t}
-                                  </option>
-                                ))}
-                              </select>
-                            </div>
-                            <div className="col-span-3">
-                              <label className="text-xs text-text-muted block mb-0.5">
-                                Eyeline
-                              </label>
-                              <input
-                                type="text"
-                                list={`eye-opts-${panel.id}`}
-                                value={panel.eyeline ?? ''}
-                                onChange={(e) => patchPanel(panel.id, { eyeline: e.target.value })}
-                                placeholder="L -> R"
-                                className="w-full h-7 rounded-lg border border-subtle bg-canvas px-1.5 text-xs text-text-primary focus:border-text-primary focus:outline-none"
-                              />
-                              <datalist id={`eye-opts-${panel.id}`}>
-                                {EYELINE_OPTIONS.map((opt) => (
-                                  <option key={opt} value={opt} />
-                                ))}
-                              </datalist>
-                            </div>
-                          </div>
-
-                          {/* Notes & Shot Link Footer */}
-                          <div className="flex items-end gap-2">
-                            <div className="flex-1 min-w-0">
-                              <label className="text-xs text-text-muted block mb-0.5">
-                                Director / Lighting Notes
-                              </label>
-                              <input
-                                type="text"
-                                value={panel.notes ?? ''}
-                                onChange={(e) => patchPanel(panel.id, { notes: e.target.value })}
-                                placeholder="Lighting, depth of field, continuity…"
-                                className="w-full h-7 rounded-lg border border-subtle bg-canvas px-2 text-xs text-text-primary placeholder:text-text-muted focus:border-text-primary focus:outline-none"
-                              />
-                            </div>
-
-                            <button
-                              type="button"
-                              disabled={spawningPanelId === panel.id}
-                              onClick={() => void handleCreatePrevisFromPanel(panel, idx)}
-                              className={cn(
-                                'h-7 px-2.5 rounded-lg border text-xs inline-flex items-center gap-1 shrink-0 transition disabled:opacity-50',
-                                linkedPrevis
-                                  ? 'border-subtle bg-canvas text-text-primary hover:bg-surface'
-                                  : 'border-subtle bg-surface text-text-primary hover:bg-canvas',
-                              )}
-                              title={linkedPrevis ? `Open ${linkedPrevis.title}` : 'Create Previs from this panel'}
-                            >
-                              {spawningPanelId === panel.id ? (
-                                <Loader2 className="size-3 animate-spin" />
-                              ) : linkedPrevis ? (
-                                <ExternalLink className="size-3" />
-                              ) : (
-                                <Camera className="size-3" />
-                              )}
-                              <span className="max-w-36 truncate">{linkedPrevis ? `Open ${linkedPrevis.title}` : '+ Previs'}</span>
-                            </button>
-                          </div>
-                        </Tabs.Content>
-                      </Tabs.Root>
-                      </div>}
+                        </>
+                      )}
                     </div>
-                  </div>
-                );
-              })}
 
-            </div>
-          </>
-        )}
+                    <button
+                      type="button"
+                      disabled={spawningPanelId === selectedPanel.id || (!selectedPrevis && isDirty)}
+                      onClick={() => void handleCreatePrevisFromPanel(selectedPanel)}
+                      className={cn(
+                        'h-7 px-2.5 rounded-lg border text-xs inline-flex items-center gap-1 shrink-0 transition disabled:opacity-50',
+                        selectedPrevis
+                          ? 'border-subtle bg-canvas text-text-primary hover:bg-surface'
+                          : 'border-subtle bg-surface text-text-primary hover:bg-canvas',
+                      )}
+                      title={selectedPrevis ? `Open ${selectedPrevis.title}` : 'Create Previs from this panel'}
+                    >
+                      {spawningPanelId === selectedPanel.id ? (
+                        <Loader2 className="size-3 animate-spin" />
+                      ) : selectedPrevis ? (
+                        <ExternalLink className="size-3" />
+                      ) : (
+                        <Camera className="size-3" />
+                      )}
+                      <span className="max-w-36 truncate">
+                        {selectedPrevis ? `Open ${selectedPrevis.title}` : 'Create Previs'}
+                      </span>
+                    </button>
+                    <StoryboardMenu id="panel-actions">
+                      <DropdownMenuTrigger asChild>
+                        <button type="button" data-storyboard-menu-trigger aria-label={`Actions for panel ${selectedIndex + 1}`}
+                          className="grid size-7 shrink-0 place-items-center rounded-md text-text-muted hover:bg-canvas hover:text-text-primary">
+                          <MoreHorizontal className="size-4" />
+                        </button>
+                      </DropdownMenuTrigger>
+                      <StoryboardMenuContent id="panel-actions">
+                        <DropdownMenuItem disabled={selectedIndex === 0} onSelect={() => movePanel(selectedIndex, -1)}>
+                          <ChevronLeft /> Move earlier
+                        </DropdownMenuItem>
+                        <DropdownMenuItem disabled={selectedIndex === panels.length - 1} onSelect={() => movePanel(selectedIndex, 1)}>
+                          <ChevronRight /> Move later
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onSelect={() => duplicatePanel(selectedIndex)}>
+                          <Copy /> Duplicate panel
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem destructive disabled={panels.length <= 1} onSelect={() => removePanel(selectedPanel.id)}>
+                          <Trash2 /> Delete panel
+                        </DropdownMenuItem>
+                      </StoryboardMenuContent>
+                    </StoryboardMenu>
+                  </div>
+                  <div className="space-y-4">
+                    {renderPanelEditorBody(selectedPanel, selectedIndex)}
+                  </div>
+                </Tabs.Content>
+            ) : (
+              <form className="space-y-4 py-1" onSubmit={(event) => {
+                if (event.target !== event.currentTarget) return;
+                event.preventDefault();
+                void runPlanner('breakdown', draftPrompt.trim() || undefined);
+              }}>
+                <label className="block space-y-1.5 text-xs font-medium">
+                  <span>Direction <span className="font-normal text-text-muted">(optional)</span></span>
+                  <textarea aria-label="Scene draft direction" rows={3} maxLength={2000} value={draftPrompt}
+                    onChange={(event) => setDraftPrompt(event.target.value)} placeholder="What should the sequence emphasize?"
+                    className={inputClass} />
+                </label>
+                <div className="flex flex-wrap items-end gap-2">
+                  <div className="w-24 space-y-1 text-xs text-text-muted">
+                    <span>Aspect ratio</span>
+                    <StoryboardFieldMenu label="Aspect ratio" value={aspectRatio} options={menuOptions(ASPECT_RATIOS)} onChange={setAspectRatio} />
+                  </div>
+                  <div className="ml-auto flex flex-wrap items-center gap-2">
+                    <Button size="sm" variant="quiet" disabled={generation.running || isSaving}
+                      onClick={() => addPanel({ index: 0, ratio: aspectRatio })}>Add blank</Button>
+                    <StoryboardTextSettings action="scene breakdown" model={breakdownModel} actionButton={
+                      <Button type="submit" size="sm" variant="ghost" disabled={generation.running || !breakdownModel.available || isSaving}>
+                        {generation.running ? <Loader2 className="animate-spin" /> : <Sparkles />}
+                        {generation.running ? 'Drafting…' : 'Draft panels from scene'}
+                      </Button>
+                    } />
+                  </div>
+                </div>
+                {generation.running && plannerAction === 'breakdown' && <GenerationFeedback {...generation} onStop={generation.stop} />}
+              </form>
+            ))}
 
         {activeTab === 'assets' && (
           <NodeAssetsTab
@@ -1836,20 +1646,61 @@ export function StoryboardFloatingHud({
         )}
       </div>
 
+      </Tabs.Root>
+
       {/* Refine Bar */}
       {activeTab === 'panels' && panels.length > 0 && (
         <div className="shrink-0 px-4 py-2 border-t border-subtle bg-surface">
-          <RefineBar
-            mode="refine"
-            prompt={refinePrompt}
-            onPromptChange={setRefinePrompt}
-            placeholder="Refine panels, framing, pacing, or cuts…"
-            onSubmit={() => void runPlanner(refinePrompt)}
-            running={generation.running}
-            disabled={isSaving || !refinePrompt.trim()}
-            submitLabel="Refine"
-            runningLabel={generation.elapsedSec > 0 ? `${generation.elapsedSec}s…` : 'Refining…'}
-          />
+          <form className="flex gap-2" onSubmit={(event) => {
+            if (event.target !== event.currentTarget) return;
+            event.preventDefault();
+            if (!isSaving && refinePrompt.trim() && !generation.running) void runPlanner('refine', refinePrompt.trim());
+          }}>
+            <input aria-label="Refine storyboard" value={refinePrompt} onChange={(event) => setRefinePrompt(event.target.value)}
+              placeholder="Refine panels, framing, pacing, or cuts…" className={cn(inputClass, 'min-w-0 flex-1')} />
+            <StoryboardTextSettings action="storyboard refinement" model={refineModel} actionButton={
+              <Button type="submit" size="sm" variant="ghost" disabled={isSaving || generation.running || !refinePrompt.trim() || !refineModel.available}>
+                <Sparkles />Refine
+              </Button>
+            } />
+          </form>
+        </div>
+      )}
+
+      {(saveIssue || (generation.error && !plannerIssueDismissed) || (generation.running && plannerAction !== 'breakdown')) && (
+        <div className="max-h-[24vh] shrink-0 space-y-2 overflow-y-auto border-t border-subtle bg-surface px-4 py-2">
+          {generation.error && !plannerIssueDismissed && (
+            <div className="rounded-lg border border-subtle bg-card px-3 py-2">
+              <div className="flex items-center gap-2 text-xs font-semibold">
+                <AlertCircle aria-hidden className="size-4 shrink-0 text-danger" />
+                {plannerAction === 'insert' ? 'Panel draft unavailable' : plannerAction === 'breakdown' ? 'Scene breakdown unavailable' : 'Storyboard refinement unavailable'}
+                <button type="button" aria-label="Dismiss generation error" onClick={() => setPlannerIssueDismissed(true)}
+                  className="ml-auto grid size-7 place-items-center rounded-md text-text-muted hover:bg-canvas hover:text-text-primary focus-visible:outline focus-visible:outline-focus">
+                  <X aria-hidden className="size-3.5" />
+                </button>
+              </div>
+              <GenerationFeedback {...generation} onStop={generation.stop} />
+              <button type="button" disabled={isSaving || generation.running || (plannerAction === 'breakdown' && panels.length > 0)} onClick={() => void runPlanner(plannerAction, plannerInstruction, plannerGap)}
+                className="rounded px-2 py-1 text-xs font-medium underline underline-offset-2 hover:bg-canvas focus-visible:outline focus-visible:outline-focus">
+                Retry {plannerAction === 'insert' ? 'panel draft' : plannerAction === 'breakdown' ? 'breakdown' : 'refinement'}
+              </button>
+            </div>
+          )}
+          {generation.running && plannerAction !== 'breakdown' && (
+            <GenerationFeedback {...generation} onStop={generation.stop} />
+          )}
+          {saveIssue && (
+            <div role="alert" className="flex gap-2 rounded-lg border border-subtle bg-card px-3 py-2 text-xs">
+              <AlertCircle aria-hidden className="mt-0.5 size-4 shrink-0 text-danger" />
+              <div className="min-w-0 space-y-1 break-words">
+                <p className="font-semibold">Storyboard changes weren’t saved</p>
+                <p className="whitespace-pre-wrap text-text-muted">{saveIssue.message}</p>
+                <p>{saveIssue.conflict
+                  ? 'Your edits are still here. Use the project save controls to review the conflict.'
+                  : 'Your edits are still here. Use Apply to retry or Cancel to discard them.'}</p>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -1869,7 +1720,7 @@ export function StoryboardFloatingHud({
           </button>
           <button
             type="button"
-            disabled={!isDirty || isSaving || batchRunning || singleJobsRunning}
+            disabled={!isDirty || isSaving || singleJobsRunning}
             onClick={() => void persistStoryboard()}
             className="h-7 px-2.5 rounded-lg bg-text-primary hover:opacity-90 text-surface text-[11px] font-mono font-medium inline-flex items-center gap-1 transition disabled:opacity-40 disabled:pointer-events-none"
           >
@@ -1879,5 +1730,6 @@ export function StoryboardFloatingHud({
         </div>
       </div>
     </div>
+    </StoryboardMenuContext.Provider>
   );
 }

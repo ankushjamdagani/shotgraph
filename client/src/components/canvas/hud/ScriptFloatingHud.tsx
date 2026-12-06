@@ -522,6 +522,17 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
                     </button>
                   </>
                 )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (generating) generation.stop();
+                    setScenes([createEmptyScene(0)]);
+                    setSceneIdx(0);
+                  }}
+                  className="h-7 rounded-lg border border-subtle px-3 text-xs"
+                >
+                  Write first scene
+                </button>
               </div>
             ) : (
               <ScriptPaperVariant

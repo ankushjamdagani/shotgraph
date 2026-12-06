@@ -1,3 +1,6 @@
+import { currentApprovedRehearsal } from './domain/shotRehearsal.js';
+import { shotVideoProvider } from './services/shotVideoProviders.js';
+import { shotGenerationBrief } from './services/shotGenerationBrief.js';
 import { SUPPORTED_PROJECT_FPS, rationalFrameRate } from './domain/timebase.js';
 import { compileScriptAction, compileScriptDialogue, projectIntentSchema } from './domain/screenplay.js';
 import { ideaFieldsSchema } from './domain/idea.js';
@@ -8,7 +11,7 @@ import { videoDeliveryIssue } from './domain/timelineSummary.js';
 import { availableVideoSource, videoSourceDuration } from './domain/videoSources.js';
 import { validateRenderedVideoSource } from './services/renderedVideoSource.js';
 import { promptReferences } from './services/promptReferences.js';
-import { computeAssetSnapshots, resolveNodeAssets } from './domain/assets.js';
+import { resolveNodeAssets } from './domain/assets.js';
 import { createRuntimeImageRegistry } from './services/imageProviders.js';
 import { registerAssetRoutes } from './routes/assetRoutes.js';
 import { resolveActiveSoundTake } from './domain/audio.js';
@@ -56,7 +59,7 @@ import { importMedia, probeMedia } from './services/mediaService.js';
 import { z } from 'zod';
 import { randomBytes } from 'node:crypto';
 import { containedPath } from './services/fileSafety.js';
-import Fastify from 'fastify';
+import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 import cors from '@fastify/cors';
 import websocket from '@fastify/websocket';
 import fastifyStatic from '@fastify/static';
@@ -968,7 +971,7 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
   const sourcePanel = stage === 'previs'
     ? board?.storyboardPanels?.find(panel => panel.id === nodeData.storyboardPanelId)
     : stage === 'shot' ? board?.storyboardPanels?.find(panel => panel.linkedPrevisId === owner.id) : undefined;
-  const rehearsal = stage === 'shot' ? owner.approvedRehearsal : undefined;
+  const rehearsal = stage === 'shot' ? currentApprovedRehearsal(project, owner) : undefined;
   if (stage === 'shot' || stage === 'previs') {
     if (!sourcePanel) return reply.code(422).send({ error: 'Save the storyboard panel before creating its Previs.' });
     const existing = project.nodes[(stage === 'previs' ? sourcePanel.linkedPrevisId : sourcePanel.linkedShotId) ?? ''];
@@ -984,7 +987,7 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
     stage,
     plannedDurationSec: rehearsal?.durationSec ?? (typeof nodeData.plannedDurationSec === 'number' && nodeData.plannedDurationSec > 0
       ? nodeData.plannedDurationSec
-      : stage === 'shot' ? scene?.targetDurationSec : owner?.plannedDurationSec ?? (stage === 'scene' ? project.targetDurationSec : undefined)),
+      : stage === 'shot' ? scene?.targetDurationSec : stage === 'scene' ? project.targetDurationSec / Math.max(1, scriptScenes.length) : owner?.plannedDurationSec),
     ...(stage === 'footage' && owner ? { sourceRehearsal: structuredClone(owner.sourceRehearsal), shotContextOverrides: structuredClone(owner.shotContextOverrides) } : rehearsal ? { shotContextOverrides: structuredClone(rehearsal.camera), sourceRehearsal: structuredClone(rehearsal) } : nodeData.shotContextOverrides && typeof nodeData.shotContextOverrides === 'object' ? { shotContextOverrides: nodeData.shotContextOverrides } : {}),
     ...(directionType ? { type: directionType } : stage === 'assembly' ? { type: 'editor.video' } : stage === 'motion_take' ? { type: 'source.motion' } : stage === 'motion' ? { type: 'editor.motion' } : stage === 'export' ? { type: 'sink.export' } : stage === 'previs' ? { type: 'previs.threejs' } : {}),
     ...getDefaultPortsForType(directionType ?? (stage === 'previs' ? 'previs.threejs' : stage)),
@@ -1308,7 +1311,7 @@ server.post('/api/projects/:id/nodes/:nodeId/pull-rehearsal', async (req, reply)
   const { rehearsalId } = z.object({ rehearsalId: z.string() }).parse(req.body);
   const { project } = await resolveProjectRoot(id);
   const shot = project?.nodes[nodeId];
-  const approved = project?.nodes[shot?.parentId ?? '']?.approvedRehearsal;
+  const approved = project && currentApprovedRehearsal(project, project.nodes[shot?.parentId ?? '']);
   if (!project || shot?.stage !== 'shot' || !approved || approved.id !== rehearsalId) {
     return reply.code(409).send({ error: 'The approved rehearsal changed. Review the latest revision.' });
   }
@@ -1722,6 +1725,52 @@ const comfyJobInput = z.object({
   fresh: z.boolean().optional(),
 }).strict();
 
+const shotVideoInput = comfyJobInput.omit({ workflowId: true }).extend({ modelId: z.string().min(1), reviewId: z.string().optional() }).strict();
+
+server.post('/api/projects/:id/shot-video/:providerId/:action', async (req, reply) => {
+  const { id, providerId, action } = z.object({
+    id: z.string(), providerId: z.string(), action: z.enum(['review', 'generate']),
+  }).parse(req.params);
+  const { project } = await resolveProjectRoot(id);
+  const input = shotVideoInput.parse(req.body);
+  const provider = shotVideoProvider(providerId);
+  if (!project || project.nodes[input.nodeId]?.stage !== 'shot' || !provider)
+    return reply.code(404).send({ error: 'Shot or video provider not found.' });
+  if (action === 'review') return { provider: provider.id, review: await provider.review(project, input) };
+  if (!input.reviewId) return reply.code(422).send({ error: 'Review the Shot inputs before generating.' });
+  return { provider: provider.id, job: await provider.start(project, input) };
+});
+
+server.get('/api/projects/:id/shot-video/:providerId/nodes/:nodeId/latest', async (req, reply) => {
+  const { id, providerId, nodeId } = req.params as { id: string; providerId: string; nodeId: string };
+  const { project } = await resolveProjectRoot(id);
+  const provider = shotVideoProvider(providerId);
+  if (!project || project.nodes[nodeId]?.stage !== 'shot' || !provider)
+    return reply.code(404).send({ error: 'Shot or video provider not found.' });
+  const job = await provider.latest(project, nodeId);
+  return { success: true, job: job && !project.nodes[provider.takeId(job.id)] ? job : undefined };
+});
+
+server.get('/api/projects/:id/shot-video/:providerId/jobs/:jobId', async (req, reply) => {
+  const { id, providerId, jobId } = req.params as { id: string; providerId: string; jobId: string };
+  const { project } = await resolveProjectRoot(id);
+  const provider = shotVideoProvider(providerId);
+  if (!project || !provider) return reply.code(404).send({ error: 'Project or video provider not found.' });
+  const job = await provider.get(project, jobId);
+  if (project.nodes[job.nodeId]?.stage !== 'shot') return reply.code(404).send({ error: 'Video job not found.' });
+  return { success: true, job };
+});
+
+server.post('/api/projects/:id/shot-video/:providerId/jobs/:jobId/cancel', async (req, reply) => {
+  const { id, providerId, jobId } = req.params as { id: string; providerId: string; jobId: string };
+  const { project } = await resolveProjectRoot(id);
+  const provider = shotVideoProvider(providerId);
+  if (!project || !provider) return reply.code(404).send({ error: 'Project or video provider not found.' });
+  const job = await provider.cancel(project, jobId);
+  if (!job) return reply.code(404).send({ error: 'Video job not found.' });
+  return { success: true, job };
+});
+
 server.post('/api/projects/:id/comfy/jobs/review', async (req, reply) => {
   const { id } = req.params as { id: string };
   const { project } = await resolveProjectRoot(id);
@@ -1753,7 +1802,11 @@ server.post('/api/projects/:id/comfy/jobs', async (req, reply) => {
   const { id } = req.params as { id: string };
   const { project } = await resolveProjectRoot(id);
   if (!project) return reply.code(404).send({ success: false, error: 'Project not found.' });
-  return { success: true, job: await startMediaJob(project, comfyJobInput.parse(req.body)) };
+  const input = comfyJobInput.parse(req.body);
+  if (project.nodes[input.nodeId]?.stage === 'shot') {
+    return reply.code(422).send({ success: false, error: 'Review and generate video through the Shot provider.' });
+  }
+  return { success: true, job: await startMediaJob(project, input) };
 });
 
 server.get('/api/projects/:id/comfy/nodes/:nodeId/latest', async (req, reply) => {
@@ -1771,15 +1824,18 @@ server.get('/api/projects/:id/comfy/jobs/:jobId', async (req, reply) => {
   return { success: true, job: await getMediaJob(project, jobId) };
 });
 
-server.post('/api/projects/:id/comfy/jobs/:jobId/attach', async (req, reply) => {
-  const { id, jobId } = req.params as { id: string; jobId: string };
+async function attachGeneratedMedia(req: FastifyRequest, reply: FastifyReply) {
+  const { id, jobId, providerId } = req.params as { id: string; jobId: string; providerId?: string };
+  const provider = shotVideoProvider(providerId ?? 'comfyui');
+  if (!provider) return reply.code(404).send({ error: 'Video provider not found.' });
   const { project, projectRoot } = await resolveProjectRoot(id);
   if (!project) return reply.code(404).send({ success: false, error: 'Project not found.' });
-  const job = await getMediaJob(project, jobId);
+  const job = await provider.get(project, jobId);
+  if (providerId && project.nodes[job.nodeId]?.stage !== 'shot') return reply.code(404).send({ error: 'Video job not found.' });
   if (job.status !== 'complete' || !job.media) {
     return reply.code(409).send({ success: false, error: 'Wait for the generated media before saving.' });
   }
-  const nodeId = 'node_comfy_' + job.id;
+  const nodeId = provider.takeId(job.id);
   const source = project.nodes[job.nodeId];
   if (!source) return reply.code(409).send({ success: false, error: 'The initiating node was removed.' });
   if (project.nodes[nodeId]) return { success: true, project, node: project.nodes[nodeId] };
@@ -1787,11 +1843,10 @@ server.post('/api/projects/:id/comfy/jobs/:jobId/attach', async (req, reply) => 
   const mediaPath = containedPath(projectRoot, job.media);
   containedPath(await fs.realpath(projectRoot), await fs.realpath(mediaPath));
   const media = await probeMedia(mediaPath);
-  if (isVideo && !media.hasVideo) return reply.code(422).send({ success: false, error: 'ComfyUI did not return video.' });
+  if (isVideo && !media.hasVideo) return reply.code(422).send({ success: false, error: provider.label + ' did not return video.' });
   const fresh = await ProjectService.loadProject(projectRoot);
   if (!fresh.nodes[source.id]) return reply.code(409).send({ success: false, error: 'The initiating node was removed.' });
   if (!fresh.nodes[nodeId]) {
-    const resolvedShotAssets = isVideo ? resolveNodeAssets(fresh, source.id) : [];
     fresh.nodes[nodeId] = {
       id: nodeId,
       parentId: source.id,
@@ -1800,14 +1855,14 @@ server.post('/api/projects/:id/comfy/jobs/:jobId/attach', async (req, reply) => 
       stage: 'footage',
       title: source.title + ' · Take',
       modelEngine: 'external',
-      versionLabel: 'ComfyUI',
+      versionLabel: provider.label,
       prompt: job.prompt,
       sourceRehearsal: job.rehearsal,
-      ...(resolvedShotAssets.length ? { inputAssetSnapshots: computeAssetSnapshots(resolvedShotAssets) } : {}),
+      ...(job.assetSnapshots?.length ? { inputAssetSnapshots: job.assetSnapshots } : {}),
       position: placeDirectorChild(fresh, 'footage', fresh.nodes[source.id]),
       artifacts: {
         mediaUrl: job.media,
-        metadata: { durationSec: media.duration, workflowId: job.workflowId, seed: job.seed, reference: job.reference, comfyPromptId: job.promptId, generatedFromPlan: job.shotPlan, negativePrompt: job.negativePrompt, appliedParameters: job.appliedParameters },
+        metadata: { durationSec: media.duration, workflowId: job.workflowId, seed: job.seed, reference: job.reference, comfyPromptId: job.promptId, generationProvider: provider.id, shotBrief: job.brief, referenceHash: job.referenceHash, generatedFromPlan: job.shotPlan, negativePrompt: job.negativePrompt, appliedParameters: job.appliedParameters },
       },
       metadata: { createdAt: new Date().toISOString(), status: 'ready' },
     };
@@ -1819,7 +1874,9 @@ server.post('/api/projects/:id/comfy/jobs/:jobId/attach', async (req, reply) => 
     await ProjectService.saveProject(fresh);
   }
   return { success: true, project: fresh, node: fresh.nodes[nodeId] };
-});
+}
+server.post('/api/projects/:id/comfy/jobs/:jobId/attach', attachGeneratedMedia);
+server.post('/api/projects/:id/shot-video/:providerId/jobs/:jobId/attach', attachGeneratedMedia);
 
 // Remove project from recent list (and optionally move to trash)
 server.post('/api/projects/:id/remove', async (req) => {
@@ -2627,6 +2684,33 @@ server.get('/api/projects/:id/nodes/:nodeId/prompt-references', async (req, repl
   const node = project?.nodes[nodeId];
   if (!project || !node) return reply.code(404).send({ error: 'Node not found.' });
   return { references: await promptReferences(project, node), direction: effectiveDirection(project, node) };
+});
+
+server.patch('/api/projects/:id/nodes/:nodeId/shot-brief', async (req, reply) => {
+  const { id, nodeId } = req.params as { id: string; nodeId: string };
+  const { action, performanceBeatIds } = z.object({
+    action: z.string().trim().min(1).max(12000),
+    performanceBeatIds: z.array(z.string().min(1)).max(100),
+  }).strict().parse(req.body);
+  const { project } = await resolveProjectRoot(id);
+  const brief = project && shotGenerationBrief(project, nodeId);
+  if (!project || !brief) return reply.code(404).send({ error: 'Shot not found.' });
+  const valid = new Set(brief.performance.map(beat => beat.id));
+  if (performanceBeatIds.some(id => !valid.has(id))) {
+    return reply.code(422).send({ error: 'A selected beat is no longer on this scene. Review the screenplay.' });
+  }
+  const node = await ProjectService.updateNode(project, nodeId, {
+    prompt: action, shotPerformanceBeatIds: [...new Set(performanceBeatIds)],
+  });
+  return { project, node, brief: shotGenerationBrief(project, nodeId) };
+});
+
+server.get('/api/projects/:id/nodes/:nodeId/shot-brief', async (req, reply) => {
+  const { id, nodeId } = req.params as { id: string; nodeId: string };
+  const { project } = await resolveProjectRoot(id);
+  const brief = project && shotGenerationBrief(project, nodeId);
+  if (!brief) return reply.code(404).send({ error: 'Shot not found.' });
+  return { brief };
 });
 
 server.get('/api/projects/:id/nodes/:nodeId/creative-plan', async (req, reply) => {

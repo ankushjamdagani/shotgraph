@@ -14,6 +14,7 @@ export const graphChildren: Record<string, { stage: string; label: string }[]> =
     { stage: 'voice', label: 'Add Voice' },
     { stage: 'sound', label: 'Add Sound' },
   ],
+  storyboard: [{ stage: 'previs', label: 'Add Previs' }],
   motion_take: [{ stage: 'motion', label: 'Compose Motion' }],
   shot: [{ stage: 'motion_take', label: 'Add Motion Take' }],
   footage: [{ stage: 'assembly', label: 'Assemble Video' }],

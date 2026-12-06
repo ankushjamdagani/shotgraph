@@ -48,6 +48,7 @@ export const storyboardPanelSchema = z
   .object({
     id: z.string().min(1),
     label: z.string().trim().max(160).optional(),
+    aspectRatio: z.string().trim().min(1).max(40).optional(),
     beat: z.string().max(2000).default(''),
     shotSize: z.string().trim().max(40).optional(),
     lens: z.string().trim().max(60).optional(),

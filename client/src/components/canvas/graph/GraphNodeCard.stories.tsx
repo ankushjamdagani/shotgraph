@@ -15,6 +15,7 @@ import {
   ScriptBeatPreview,
   ShotOpticsPreview,
   StoryboardPanelPreview,
+  StoryCardPreview,
   VideoTakePreview,
 } from "./StagePreviews";
 import { Button } from "../../ui/button";
@@ -109,9 +110,12 @@ const samplePreviews: Record<
   },
   story: {
     body: (
-      <PromptTextPreview
-        text="Three interconnected chapters spanning the rain-slicked transit hubs of New Kowloon."
-        label="Story Beat"
+      <StoryCardPreview
+        synopsis="A night courier finds a missing passenger's parcel and follows its trail through the transit hubs of New Kowloon."
+        payoff="She delivers the parcel to the passenger's daughter at the first morning train."
+        cast={["Mei", "Lina"]}
+        structure="Three-Act"
+        pacing="Slow Burn"
       />
     ),
     footer: (

@@ -37,7 +37,7 @@ test('creates an image, reuses it for a video take, and recovers a queued job', 
       for await (const chunk of req) chunks.push(chunk);
       const body = JSON.parse(Buffer.concat(chunks).toString());
       const kind = body.prompt.save.class_type === 'SaveVideo' ? 'video' : 'image';
-      if (kind === 'video') usedReference = body.prompt.load.inputs.image === uploaded;
+      if (kind === 'video' && body.prompt.load) usedReference = body.prompt.load.inputs.image === uploaded;
       const id = randomUUID();
       jobs.set(id, { kind, polls: 0 });
       return json({ prompt_id: id });
@@ -85,22 +85,37 @@ test('creates an image, reuses it for a video take, and recovers a queued job', 
     const idea = await add('ideation', 'A bridge crossing');
     const story = await add('story', 'The crossing', idea.id);
     const script = await add('script', 'Screenplay', story.id);
-    const sceneNode = await add('scene', 'Bridge', script.id);
+    const screenplay = await request.patch(`${api}/nodes/${script.id}`, { data: { artifacts: {
+      ...script.artifacts,
+      scenes: [{
+        id: 'bridge', slugline: 'EXT. BRIDGE - DAY', objective: 'Reach the far side.',
+        elements: [
+          { id: 'wait', kind: 'silence', beatNote: 'Hold for a breath.' },
+          { id: 'line', kind: 'dialogue', speaker: 'Eli', line: 'We made it.' },
+        ],
+      }],
+    } } });
+    expect(screenplay.ok(), await screenplay.text()).toBeTruthy();
+    const sceneResponse = await request.post(`${api}/nodes`, {
+      data: { stage: 'scene', title: 'Bridge', parentId: script.id, artifacts: { scriptSceneId: 'bridge' } },
+    });
+    expect(sceneResponse.ok(), await sceneResponse.text()).toBeTruthy();
+    const { node: sceneNode } = await sceneResponse.json();
     const shot = await createShotFromPanel(request, api, sceneNode.id, 'Cross the bridge');
-    const configure = async (kind: 'image' | 'video') => {
+    const configure = async (kind: 'image' | 'video', useReference = kind === 'video') => {
       const configuration = {
-        name: kind === 'image' ? 'Image fixture' : 'Video fixture', kind,
+        name: kind === 'image' ? 'Image fixture' : useReference ? 'Video fixture' : 'Text video fixture', kind,
         workflow: {
           text: { class_type: 'Prompt', inputs: { text: '', seed: 0 } },
           save: { class_type: kind === 'image' ? 'SaveImage' : 'SaveVideo', inputs: {} },
-          ...(kind === 'video' ? { load: { class_type: 'LoadImage', inputs: { image: '' } } } : {}),
+          ...(useReference ? { load: { class_type: 'LoadImage', inputs: { image: '' } } } : {}),
         },
         prompt: { nodeId: 'text', input: 'text' },
         seed: { nodeId: 'text', input: 'seed' },
-        reference: kind === 'video' ? { nodeId: 'load', input: 'image' } : undefined,
+        reference: useReference ? { nodeId: 'load', input: 'image' } : undefined,
         outputNodeId: 'save',
       };
-      if (kind === 'video') {
+      if (kind === 'video' && useReference) {
         await page.goto(`/?projectId=${projectId}`);
         await page.getByRole('button', { name: 'Settings', exact: true }).click();
         const settings = page.getByRole('dialog', { name: 'Project Settings' });
@@ -127,8 +142,8 @@ test('creates an image, reuses it for a video take, and recovers a queued job', 
       expect(response.ok(), await response.text()).toBeTruthy();
       return (await response.json()).job;
     };
-    const attach = async (id: string) => {
-      const response = await request.post(`${api}/comfy/jobs/${id}/attach`, { data: {} });
+    const attach = async (id: string, provider = 'comfy') => {
+      const response = await request.post(`${api}/${provider}/jobs/${id}/attach`, { data: {} });
       expect(response.ok(), await response.text()).toBeTruthy();
       return (await response.json()).node;
     };
@@ -140,33 +155,96 @@ test('creates an image, reuses it for a video take, and recovers a queued job', 
     const shotCard = page.locator(`.react-flow__node[data-id="${shot.id}"]`);
     await shotCard.getByRole('button', { name: 'Open HUD', exact: true }).press('Enter');
     const hud = page.getByRole('region', { name: 'Selected node inspector' });
-    await hud.getByRole('button', { name: 'Video takes (0)' }).click();
-    await hud.getByText('Generate video with ComfyUI', { exact: true }).click();
+    const shotTabs = hud.getByRole('tablist', { name: 'Shot workspace' });
+    await expect(shotTabs.getByRole('tab')).toHaveCount(2);
+    await expect(shotCard.getByText('Ready to generate', { exact: true })).toBeVisible();
+    await hud.getByRole('button', { name: 'Generate Shot', exact: true }).click();
+    await expect(hud.getByText('Approved rehearsal linked', { exact: true })).toBeVisible();
     await hud.getByRole('combobox', { name: 'ComfyUI workflow' }).click();
     await page.getByRole('option', { name: 'Video fixture' }).click();
     await expect.poll(async () => (await (await request.get(api)).json()).nodes[shot.id].comfyWorkflowId).toBe(videoWorkflow);
+    const brief = hud.getByRole('region', { name: 'Shot generation brief' });
+    await brief.getByRole('textbox', { name: 'Action in this shot' }).fill('Camera follows the lead across the bridge.');
+    await expect(hud.getByRole('button', { name: 'Review generation inputs' })).toBeDisabled();
+    await brief.getByText('Choose scene action, dialogue, pauses and cues').click();
+    await brief.getByRole('checkbox', { name: /We made it/ }).check();
+    await brief.getByRole('checkbox', { name: /Hold for a breath/ }).check();
+    await brief.getByRole('button', { name: 'Save brief' }).click();
+    await expect(brief.getByRole('button', { name: 'Save brief' })).toHaveCount(0);
+    expect((await (await request.get(api)).json()).nodes[shot.id].prompt).toBe('Camera follows the lead across the bridge.');
     const input = { nodeId: shot.id, workflowId: videoWorkflow, prompt: 'Camera moves forward', reference: reference.artifacts.mediaUrl };
-    const take = await start(input);
-    const queued = await (await request.get(`${api}/comfy/jobs/${take.id}`)).json();
+    const videoRequest = { nodeId: shot.id, modelId: videoWorkflow, prompt: input.prompt, reference: input.reference };
+    const review = await request.post(`${api}/shot-video/comfyui/review`, { data: videoRequest });
+    expect(review.ok(), await review.text()).toBeTruthy();
+    const { review: reviewed } = await review.json();
+    expect(reviewed.prompt).toContain('Reach the far side.');
+    expect(reviewed.prompt).toContain('We made it.');
+    expect(reviewed.prompt.indexOf('Hold for a breath.')).toBeLessThan(reviewed.prompt.indexOf('We made it.'));
+    const reviewId = reviewed.reviewId;
+    const changed = await request.post(`${api}/shot-video/comfyui/generate`, { data: { ...videoRequest, reviewId, prompt: 'Changed after review' } });
+    expect(changed.status()).toBe(409);
+    const generated = await request.post(`${api}/shot-video/comfyui/generate`, { data: { ...videoRequest, reviewId } });
+    expect(generated.ok(), await generated.text()).toBeTruthy();
+    const take = (await generated.json()).job;
+    const queued = await (await request.get(`${api}/shot-video/comfyui/jobs/${take.id}`)).json();
     expect(queued.job.phase).toBe('queued');
-    const recovered = await (await request.get(`${api}/comfy/nodes/${shot.id}/latest`)).json();
+    const recovered = await (await request.get(`${api}/shot-video/comfyui/nodes/${shot.id}/latest`)).json();
     expect(recovered.job.id).toBe(take.id);
-    const saved = await attach(take.id);
+    const saved = await attach(take.id, 'shot-video/comfyui');
+    expect((await attach(take.id, 'shot-video/comfyui')).id).toBe(saved.id);
     expect(saved.shotId).toBe(shot.id);
     expect(saved.artifacts.metadata.durationSec).toBe(2);
     expect(saved.artifacts.metadata.reference).toBe(reference.artifacts.mediaUrl);
-    expect((await start(input)).id).toBe(take.id);
+    expect(saved.artifacts.metadata.generationProvider).toBe('comfyui');
+    expect(saved.artifacts.metadata.shotBrief.rehearsal.id).toBe(shot.sourceRehearsal.id);
+    const retry = await request.post(`${api}/shot-video/comfyui/generate`, { data: { ...videoRequest, reviewId } });
+    expect(retry.ok(), await retry.text()).toBeTruthy();
+    expect((await retry.json()).job.id).toBe(take.id);
     expect(jobs.size).toBe(2);
     expect(uploads).toBe(1);
     expect(usedReference).toBeTruthy();
+
+    const textModelId = await configure('video', false);
+    const textReview = await request.post(`${api}/shot-video/comfyui/review`, {
+      data: { ...videoRequest, modelId: textModelId },
+    });
+    expect(textReview.ok(), await textReview.text()).toBeTruthy();
+    expect((await textReview.json()).review.reference).toBeUndefined();
+    expect(uploads).toBe(1);
 
     const current = await (await request.get(api)).json();
     const select = await request.post(`${api}/nodes/${saved.id}/use-in-video`, {
       data: { revision: current.revision, videoId: current.activeWorkingCutId },
     });
     expect(select.ok(), await select.text()).toBeTruthy();
+    const { project: placed } = await select.json();
+    const placements = placed.timelines[placed.activeWorkingCutId].sequence.filter((clip: { shotId?: string }) => clip.shotId === shot.id);
+    expect(placements).toHaveLength(1);
+    expect(placements[0].sourceId).toBe(saved.id);
     await page.goto(`/?projectId=${projectId}`);
     await expect.poll(() => page.frameLocator('iframe[title="Timeline composition preview"]').locator('video').evaluate((element: HTMLVideoElement) => element.videoWidth)).toBe(160);
+
+    await page.locator(`.react-flow__node[data-id="${shot.id}"]`).getByRole('button', { name: 'Open HUD', exact: true }).press('Enter');
+    await hud.getByRole('tab', { name: 'Takes (1)', exact: true }).click();
+    await expect(hud.getByRole('tabpanel', { name: 'Takes (1)' }).locator('video')).toBeVisible();
+    await expect(hud.getByRole('button', { name: 'In timeline', exact: true })).toBeDisabled();
+
+    const changedPrevis = await request.patch(`${api}/nodes/${shot.parentId}`, {
+      data: { plannedDurationSec: shot.sourceRehearsal.durationSec + 1 },
+    });
+    expect(changedPrevis.ok(), await changedPrevis.text()).toBeTruthy();
+    const stalePrevis = await request.post(`${api}/shot-video/comfyui/review`, { data: videoRequest });
+    expect(stalePrevis.status()).toBe(409);
+    const approved = await request.post(`${api}/nodes/${shot.parentId}/approve-rehearsal`);
+    expect(approved.ok(), await approved.text()).toBeTruthy();
+    const newRehearsal = (await approved.json()).project.nodes[shot.parentId].approvedRehearsal;
+    const unlinked = await request.post(`${api}/shot-video/comfyui/review`, { data: videoRequest });
+    expect(unlinked.status()).toBe(409);
+    const linked = await request.post(`${api}/nodes/${shot.id}/pull-rehearsal`, { data: { rehearsalId: newRehearsal.id } });
+    expect(linked.ok(), await linked.text()).toBeTruthy();
+    const freshReview = await request.post(`${api}/shot-video/comfyui/review`, { data: videoRequest });
+    expect(freshReview.ok(), await freshReview.text()).toBeTruthy();
+    expect((await freshReview.json()).review.reviewId).not.toBe(reviewId);
   } finally {
     if (projectId) await request.post(`/api/projects/${projectId}/remove`, { data: { moveToTrash: false } });
     provider.closeAllConnections();

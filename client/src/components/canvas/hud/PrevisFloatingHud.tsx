@@ -304,7 +304,7 @@ export function PrevisFloatingHud({
           <div>
             <div className="flex items-center gap-2">
               <span className="text-[10px] font-mono uppercase tracking-wider text-amber-400 font-semibold">
-                Stage 7 · Previs
+                Previs
               </span>
               <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-mono">
                 Three.js 3D Simulator

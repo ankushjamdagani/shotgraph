@@ -49,9 +49,12 @@ test('deduplicates submissions, recovers provider status and reuses the output',
 test('uses the storyboard image as a Shot workflow reference and allows an explicit override', async () => {
   const projectRoot = await mkdtemp(join(tmpdir(), 'shotgraph-comfy-board-'));
   const reference = 'assets/board.png';
+  const rehearsal = { id: 'approved', durationSec: 4, aspectRatio: '16:9', fps: 24, camera: {}, referenceUrl: reference };
   const project = {
     projectRoot, scenes: [], nodes: {
-      shot: { id: 'shot', stage: 'shot', title: 'Shot', prompt: 'Mara enters.', artifacts: { metadata: { referenceUrl: reference } } },
+      board: { id: 'board', stage: 'storyboard', storyboardPanels: [{ linkedPrevisId: 'previs', frame: { mediaUrl: reference } }] },
+      previs: { id: 'previs', stage: 'previs', parentId: 'board', plannedDurationSec: 4, approvedRehearsal: rehearsal },
+      shot: { id: 'shot', stage: 'shot', parentId: 'previs', title: 'Shot', prompt: 'Mara enters.', sourceRehearsal: rehearsal, artifacts: {} },
     },
   } as unknown as FilmProject;
   vi.stubGlobal('fetch', vi.fn(async () => Response.json({ Example: {} })));

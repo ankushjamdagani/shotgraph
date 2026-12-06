@@ -34,6 +34,7 @@ export const storyboardPlannerInput = z.object({
   aspectRatio: z.string().trim().max(40).default('16:9'),
   targetPanels: z.number().int().min(1).max(16).default(4),
   currentPanels: z.array(storyboardPanelSchema).optional(),
+  insertion: z.object({ previous: storyboardPanelSchema.optional(), next: storyboardPanelSchema.optional() }).optional(),
   instruction: z.string().trim().max(2000).optional(),
 });
 
@@ -124,15 +125,17 @@ export const skillStoryboardPlanner: SkillDefinition<
   inputSchema: storyboardPlannerInput,
   outputSchema: storyboardPlannerOutput,
   async execute(input, context) {
-    const isRefining = Boolean(input.currentPanels?.length && input.instruction);
+    const isRefining = !input.insertion && Boolean(input.currentPanels?.length && input.instruction);
     const raw = await runModelJson<{ panels?: unknown[] }>(
       `${
-        isRefining
-          ? 'Refine the existing Storyboard panel sequence according to the director instruction while preserving coherence and untouched beats.'
+        input.insertion
+          ? 'Draft exactly one new storyboard panel for the gap between insertion.previous and insertion.next. A missing neighbor marks the start or end of the sequence. Respect the optional instruction and continuity of the neighboring panels. Return only the new panel.'
+          : isRefining
+          ? 'Refine the existing Storyboard panels according to the director instruction. Keep the same panel IDs and order. Do not add or remove panels.'
           : `Break this Scene into ${input.targetPanels} sequential Storyboard panels for a ${input.aspectRatio} animatic.`
       }\n` +
         `Respect the Scene's spatialLayout, cameraAxisNote (180-degree line), lightingSetup, continuity, scriptDialogue/scriptAction, Direction, and bound Assets.\n` +
-        `Make panel durations roughly sum toward scene.targetDurationSec when provided.\n` +
+        (input.insertion ? `Give the new panel its own plausible duration.\n` : `Make panel durations roughly sum toward scene.targetDurationSec when provided.\n`) +
         `Use concise film terminology: shotSize (EWS|WS|MS|MCU|CU|ECU|OTS|POV|Insert), lens (e.g. 24mm, 35mm, 50mm, 85mm), movement (Static|Push-In|Pull-Out|Pan|Tilt|Dolly|Tracking|Crane|Handheld), transition (Cut|Match Cut|J-Cut|L-Cut|Dissolve|Whip Pan), eyeline (e.g. L -> R, R -> L, To Camera).\n` +
         JSON.stringify(input) +
         `\nReturn ONLY valid JSON matching:\n` +
@@ -157,6 +160,9 @@ export const skillStoryboardPlanner: SkillDefinition<
       { ...context, cwd: context.projectRoot, model: context.modelName },
     );
 
+    if (input.insertion && raw.panels?.length !== 1) {
+      throw new Error('The planner must return exactly one panel for an insertion. Try drafting the panel again.');
+    }
     return {
       panels: normalizePanels(raw.panels, input.currentPanels),
     };
