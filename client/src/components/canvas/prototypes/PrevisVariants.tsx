@@ -99,7 +99,8 @@ function MatchCard() {
 
 function MatchHud() {
   return (
-    <ProtoHud icon={Box} type="Previs" title={title} footer={<ApproveFooter />}>
+    <ProtoHud icon={Box} type="Previs" title={title} footer={<ApproveFooter />} tabs={[
+      { value: 'compare', label: 'Compare frames', content: (<>
       <div className="grid grid-cols-2 gap-2">
         <figure className="space-y-1">
           <figcaption className="flex justify-between text-[10px] text-text-muted"><span>Storyboard intent</span><span className="font-mono">locked</span></figcaption>
@@ -113,7 +114,9 @@ function MatchHud() {
         </figure>
       </div>
       <Note tone="warn">Frame is tighter than the board asks for. Widen to 32mm or pull back 0.6 m.</Note>
-      <HudGroup title="Camera" hint="owned here"><CameraFields /></HudGroup>
+      </>) },
+      { value: 'camera', label: 'Camera', content: <CameraFields /> },
+      { value: 'changes', label: 'Revision', content: (
       <HudGroup title="Since last approval">
         <ul className="space-y-1 rounded-lg border border-subtle bg-card p-2.5 text-[11px]">
           <li className="flex items-center gap-2"><AlertTriangle className="size-3 text-amber-400" />Storyboard 1B frame redrawn</li>
@@ -121,7 +124,8 @@ function MatchHud() {
           <li className="flex items-center gap-2 text-text-muted"><Check className="size-3" />Scene blocking unchanged</li>
         </ul>
       </HudGroup>
-    </ProtoHud>
+      ) },
+    ]} />
   );
 }
 
@@ -189,7 +193,7 @@ function TimedHud() {
 }
 
 export const previsVariants: PrototypeVariant[] = [
-  { id: 'god', name: 'A · God view', idea: 'Top-down staging is the card. HUD tabs: Staging (marks) · Camera (lens/move) · Context (locked Storyboard, Scene axis, Voice).', Card: GodCard, Panel: GodHud },
+  { id: 'god', name: 'A · Blocking-first', idea: 'Top-down staging is the card. HUD tabs: Staging (marks) · Camera (lens/move) · Context (locked Storyboard, Scene axis, Voice).', Card: GodCard, Panel: GodHud },
   { id: 'match', name: 'B · Match the board', idea: 'Previs exists to realise the Storyboard frame: board vs lens view side by side, with drift since approval.', Card: MatchCard, Panel: MatchHud },
-  { id: 'timed', name: 'C · Timed rehearsal', idea: 'Previs owns time. Keyframe lanes for camera and actor, with the dialogue lane inherited from Voice.', Card: TimedCard, Panel: TimedHud },
+  { id: 'timed', name: 'C · Timing-first', idea: 'Previs owns time. Keyframe lanes for camera and actor, with the dialogue lane inherited from Voice.', Card: TimedCard, Panel: TimedHud },
 ];

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Muxer, ArrayBufferTarget } from 'mp4-muxer';
-import { CameraSplineTrajectory } from './cameraSpline.js';
+import { applyRehearsalBlocking, CameraSplineTrajectory, configurePrevisRenderer } from './cameraSpline.js';
 
 /**
  * Headless deterministic Constant Frame Rate (CFR 30fps) H.264 MP4 render loop.
@@ -22,6 +22,7 @@ export async function renderPrevisAnimaticToMP4(
     antialias: true,
     preserveDrawingBuffer: true,
   });
+  configurePrevisRenderer(renderer, scene);
   renderer.setSize(width, height);
 
   // Check if WebCodecs VideoEncoder is supported in this browser
@@ -58,8 +59,9 @@ export async function renderPrevisAnimaticToMP4(
       for (let f = 0; f < totalFrames; f++) {
         if (encodeError) throw encodeError;
 
-        const timeSec = f / fps;
+        const timeSec = f === totalFrames - 1 && f > 0 ? durationSec : f / fps;
         trajectory.evaluate(timeSec, camera);
+        applyRehearsalBlocking(scene, timeSec, durationSec);
         renderer.render(scene, camera);
 
         const bitmap = await createImageBitmap(renderer.domElement);

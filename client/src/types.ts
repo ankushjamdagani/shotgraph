@@ -149,6 +149,7 @@ export interface UniversalGraphNode<TData = any, TArtifacts = any> {
   stageOrder?: number;
   sceneId?: string;
   plannedDurationSec?: number;
+  previsDetailLevel?: import('../../server/src/domain/previsDetail').PrevisDetailLevel;
   previsBlocking?: import('../../server/src/services/previsLayout').PrevisLayout;
   approvedRehearsal?: import('../../server/src/services/projectService').RehearsalSnapshot;
   preferredVideoTakeId?: string;

@@ -1,12 +1,17 @@
+import type { PrevisDetailLevel } from '../../../../server/src/domain/previsDetail';
+import type { RehearsalMove } from '../../../../server/src/domain/rehearsalIntent';
 import type { PrevisLayout } from '../../../../server/src/services/previsLayout';
 import * as THREE from 'three';
 import { CameraKeyframe } from './coordinateAdapters.js';
+import { planPrevisCamera } from './previsCamera.js';
+import { samplePrevisObject } from './previsMotion.js';
+import { createPrevisProxy } from './previsAppearance.js';
 
 export class CameraSplineTrajectory {
   keyframes: CameraKeyframe[];
   durationSec: number;
 
-  constructor(keyframes: CameraKeyframe[], durationSec = 3.0) {
+  constructor(keyframes: CameraKeyframe[], durationSec = 3.0, private linear = false) {
     this.keyframes = keyframes.sort((a, b) => a.timeSec - b.timeSec);
     this.durationSec = durationSec;
   }
@@ -44,7 +49,7 @@ export class CameraSplineTrajectory {
     const span = Math.max(0.0001, next.timeSec - prev.timeSec);
     const alpha = (clampedTime - prev.timeSec) / span;
     // Smooth cubic ease-in-out
-    const t = alpha * alpha * (3 - 2 * alpha);
+    const t = this.linear ? alpha : alpha * alpha * (3 - 2 * alpha);
 
     const x = prev.position[0] + (next.position[0] - prev.position[0]) * t;
     const y = prev.position[1] + (next.position[1] - prev.position[1]) * t;
@@ -67,7 +72,7 @@ export class CameraSplineTrajectory {
  * Creates standard camera move trajectories based on cinematic directives.
  */
 export function createDefaultTrajectory(
-  moveType: 'push_in' | 'orbit' | 'crane' | 'dolly_zoom' | 'static' = 'push_in',
+  moveType: RehearsalMove = 'push_in',
   durationSec = 3.0
 ): CameraSplineTrajectory {
   switch (moveType) {
@@ -108,6 +113,38 @@ export function createDefaultTrajectory(
         durationSec
       );
 
+    case 'pull_out': {
+      const push = createDefaultTrajectory('push_in', durationSec);
+      return new CameraSplineTrajectory(push.keyframes.map(frame => ({ ...frame, timeSec: durationSec - frame.timeSec })), durationSec);
+    }
+    case 'pan':
+    case 'tilt':
+    case 'tracking':
+    case 'handheld': {
+      const position: CameraKeyframe['position'] = [0, 1.35, 2.8];
+      const target: CameraKeyframe['target'] = [0, 1.2, 0];
+      const start = { timeSec: 0, position, target, fov: 42.5 };
+      const end: CameraKeyframe = { ...start, timeSec: durationSec };
+      if (moveType === 'pan') {
+        start.target = [-0.65, 1.2, 0];
+        end.target = [0.65, 1.2, 0];
+      }
+      if (moveType === 'tilt') {
+        start.target = [0, 0.65, 0];
+        end.target = [0, 1.7, 0];
+      }
+      if (moveType === 'tracking') {
+        start.position = [-0.75, 1.35, 2.8];
+        end.position = [0.75, 1.35, 2.8];
+      }
+      const keyframes = moveType === 'handheld'
+        ? Array.from({ length: 9 }, (_, index): CameraKeyframe => ({
+            ...start, timeSec: durationSec * index / 8,
+            position: [Math.sin(index * 2.4) * 0.035, 1.35 + Math.sin(index * 1.7) * 0.025, 2.8],
+          }))
+        : [start, end];
+      return new CameraSplineTrajectory(keyframes, durationSec);
+    }
     case 'static':
     default:
       return new CameraSplineTrajectory(
@@ -126,7 +163,12 @@ export function createRehearsalTrajectory(
   lensLabel?: string,
   cameraOffset?: [number, number, number],
   targetOffset?: [number, number, number],
+  shotType?: string,
+  blocking?: PrevisLayout,
+  aspect = 16 / 9,
 ) {
+  const planned = blocking && planPrevisCamera(blocking, move ?? 'push_in', durationSec, lensLabel, aspect, shotType, cameraOffset, targetOffset);
+  if (planned) return new CameraSplineTrajectory(planned, durationSec, true);
   const trajectory = createDefaultTrajectory(move, durationSec);
   const focalLength = Number(lensLabel?.match(/(\d+(?:\.\d+)?)\s*mm/i)?.[1]);
   if (Number.isFinite(focalLength) && focalLength > 0) {
@@ -134,7 +176,16 @@ export function createRehearsalTrajectory(
       keyframe.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(keyframe.fov) / 2) * 35 / focalLength));
     }
   }
+  const framing: Record<string, number> = {
+    extreme_wide: 2.45, wide_establishing: 1.6, medium_close_up: 0.8,
+    close_up: 0.62, extreme_close_up: 0.4, macro_detail: 0.43,
+  };
+  const distanceScale = framing[shotType ?? ''] ?? 1;
   for (const keyframe of trajectory.keyframes) {
+    const [x, y, z] = keyframe.position;
+    keyframe.position = [x * distanceScale, y, z * distanceScale];
+    if (shotType === 'over_the_shoulder') keyframe.position[0] -= 0.45;
+    if (shotType === 'pov') keyframe.position[1] += 0.25;
     if (cameraOffset) keyframe.position = [keyframe.position[0] + cameraOffset[0], keyframe.position[1] + cameraOffset[1], keyframe.position[2] + cameraOffset[2]];
     if (targetOffset) keyframe.target = [keyframe.target[0] + targetOffset[0], keyframe.target[1] + targetOffset[1], keyframe.target[2] + targetOffset[2]];
   }
@@ -144,74 +195,92 @@ export function createRehearsalTrajectory(
 /**
  * Builds procedural low-poly staging proxies for director blocking.
  */
-export function setupPrevisScene(scene: THREE.Scene, blocking?: PrevisLayout): void {
-  // Clear any existing children
-  while (scene.children.length > 0) {
-    scene.remove(scene.children[0]);
+export function setupPrevisScene(
+  scene: THREE.Scene,
+  blocking?: PrevisLayout,
+  detailLevel: PrevisDetailLevel = 'blocking',
+): void {
+  disposePrevisScene(scene);
+  const look = detailLevel === 'look';
+  scene.userData.previsDetailLevel = detailLevel;
+  scene.background = new THREE.Color(look ? 0x28313a : 0x0a0c10);
+
+  if (look) {
+    const floorSpan = blocking?.camera
+      ? Math.max(30, ...blocking.objects.map(object => 2 * Math.max(Math.abs(object.position[0]), Math.abs(object.position[2])) + Math.max(...object.size)))
+      : 30;
+    const floor = new THREE.Mesh(
+      new THREE.PlaneGeometry(floorSpan, floorSpan),
+      new THREE.MeshStandardMaterial({ color: 0x494c50, roughness: 0.86 }),
+    );
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    scene.add(floor);
+  } else {
+    const grid = new THREE.GridHelper(10, 20, detailLevel === 'staging' ? 0x52525b : 0x38bdf8, 0x27272a);
+    scene.add(grid);
   }
 
-  // 1. Studio Grid Floor
-  const grid = new THREE.GridHelper(10, 20, 0x38bdf8, 0x27272a);
-  grid.position.y = 0;
-  scene.add(grid);
+  scene.add(new THREE.AmbientLight(0xffffff, look ? 0.5 : 0.35));
 
-  // 2. Three-Point Lighting Rig
-  const ambientLight = new THREE.AmbientLight(0xffffff, 0.35);
-  scene.add(ambientLight);
-
-  const keyLight = new THREE.DirectionalLight(0xfff8ee, 1.8);
+  const keyLight = new THREE.DirectionalLight(look ? 0xffe1b7 : 0xfff8ee, look ? 2.1 : 1.8);
   keyLight.position.set(3, 4, 3);
+  keyLight.castShadow = look;
+  if (look) {
+    keyLight.shadow.mapSize.set(1024, 1024);
+    keyLight.shadow.normalBias = 0.025;
+  }
   scene.add(keyLight);
 
-  const fillLight = new THREE.DirectionalLight(0x93c5fd, 0.8);
+  const fillLight = new THREE.DirectionalLight(0x93c5fd, look ? 0.65 : 0.8);
   fillLight.position.set(-3, 2, 2);
   scene.add(fillLight);
 
-  const rimLight = new THREE.DirectionalLight(0x38bdf8, 1.4);
+  const rimLight = new THREE.DirectionalLight(look ? 0xcde0ff : 0x38bdf8, look ? 1.15 : 1.4);
   rimLight.position.set(0, 3, -3);
   scene.add(rimLight);
 
   if (blocking) {
     for (const proxy of blocking.objects) {
-      const geometry = proxy.shape === 'sphere' ? new THREE.SphereGeometry(0.5, 16, 12)
-        : proxy.shape === 'cylinder' ? new THREE.CylinderGeometry(0.5, 0.5, 1, 16)
-        : new THREE.BoxGeometry(1, 1, 1);
-      const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: proxy.color }));
-      mesh.position.set(...proxy.position);
-      mesh.scale.set(...proxy.size);
-      scene.add(mesh);
+      scene.add(createPrevisProxy(proxy, detailLevel));
     }
     return;
   }
 
-  // 3. Low-Poly Humanoid Mannequin Proxy
-  const mannequinGroup = new THREE.Group();
-  mannequinGroup.position.set(0, 0, 0);
+  if (detailLevel !== 'blocking') {
+    scene.add(createPrevisProxy({
+      name: 'Stand-in', kind: 'actor', shape: 'cylinder', color: '#75869b',
+      position: [0, 0.9, 0], size: [0.52, 1.8, 0.36],
+    }, detailLevel));
+  } else {
+    const mannequinGroup = new THREE.Group();
+    mannequinGroup.position.set(0, 0, 0);
 
-  const mannequinMat = new THREE.MeshStandardMaterial({
-    color: 0x3f3f46,
-    roughness: 0.4,
-    metalness: 0.2,
-  });
+    const mannequinMat = new THREE.MeshStandardMaterial({
+      color: 0x3f3f46,
+      roughness: 0.4,
+      metalness: 0.2,
+    });
 
-  const headGeo = new THREE.SphereGeometry(0.12, 16, 16);
-  const head = new THREE.Mesh(headGeo, mannequinMat);
-  head.position.y = 1.62;
-  mannequinGroup.add(head);
+    const headGeo = new THREE.SphereGeometry(0.12, 16, 16);
+    const head = new THREE.Mesh(headGeo, mannequinMat);
+    head.position.y = 1.62;
+    mannequinGroup.add(head);
 
-  const torsoGeo = new THREE.CylinderGeometry(0.18, 0.14, 0.65, 12);
-  const torso = new THREE.Mesh(torsoGeo, mannequinMat);
-  torso.position.y = 1.22;
-  mannequinGroup.add(torso);
+    const torsoGeo = new THREE.CylinderGeometry(0.18, 0.14, 0.65, 12);
+    const torso = new THREE.Mesh(torsoGeo, mannequinMat);
+    torso.position.y = 1.22;
+    mannequinGroup.add(torso);
 
-  const legsGeo = new THREE.CylinderGeometry(0.14, 0.1, 0.9, 12);
-  const legs = new THREE.Mesh(legsGeo, mannequinMat);
-  legs.position.y = 0.45;
-  mannequinGroup.add(legs);
+    const legsGeo = new THREE.CylinderGeometry(0.14, 0.1, 0.9, 12);
+    const legs = new THREE.Mesh(legsGeo, mannequinMat);
+    legs.position.y = 0.45;
+    mannequinGroup.add(legs);
 
-  scene.add(mannequinGroup);
+    scene.add(mannequinGroup);
+  }
 
-  // 4. Hero Product Pedestal Proxy
+  // Keep the demo props at the same marks as the demo stand-in.
   const pedestalGeo = new THREE.CylinderGeometry(0.3, 0.35, 0.8, 16);
   const pedestalMat = new THREE.MeshStandardMaterial({
     color: 0x18181b,
@@ -219,6 +288,9 @@ export function setupPrevisScene(scene: THREE.Scene, blocking?: PrevisLayout): v
     metalness: 0.8,
   });
   const pedestal = new THREE.Mesh(pedestalGeo, pedestalMat);
+  pedestal.name = 'Demo pedestal';
+  pedestal.castShadow = look;
+  pedestal.receiveShadow = look;
   pedestal.position.set(0.65, 0.4, 0.3);
   scene.add(pedestal);
 
@@ -231,7 +303,40 @@ export function setupPrevisScene(scene: THREE.Scene, blocking?: PrevisLayout): v
     metalness: 0.9,
   });
   const heroProp = new THREE.Mesh(heroPropGeo, heroPropMat);
+  heroProp.name = 'Demo prop';
+  heroProp.castShadow = look;
   heroProp.position.set(0.65, 0.92, 0.3);
   heroProp.rotation.x = Math.PI / 3;
   scene.add(heroProp);
+}
+
+export function configurePrevisRenderer(renderer: THREE.WebGLRenderer, scene: THREE.Scene) {
+  const look = scene.userData.previsDetailLevel === 'look';
+  renderer.shadowMap.enabled = look;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.toneMapping = look ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
+}
+
+export function disposePrevisScene(scene: THREE.Scene) {
+  const materials = new Set<THREE.Material>();
+  scene.traverse(object => {
+    if (object instanceof THREE.DirectionalLight) object.dispose();
+    if (object instanceof THREE.Mesh || object instanceof THREE.LineSegments) {
+      object.geometry.dispose();
+      for (const material of [object.material].flat()) materials.add(material);
+    }
+  });
+  for (const material of materials) material.dispose();
+  scene.clear();
+}
+
+export function applyRehearsalBlocking(scene: THREE.Scene, timeSec: number, durationSec: number) {
+  const progress = THREE.MathUtils.clamp(timeSec / Math.max(0.01, durationSec), 0, 1);
+  for (const object of scene.children) {
+    const motion = object.userData.rehearsalMotion;
+    if (!motion) continue;
+    const pose = samplePrevisObject(motion, progress);
+    object.position.copy(pose.position);
+    object.rotation.y = pose.yaw;
+  }
 }
