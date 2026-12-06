@@ -23,6 +23,10 @@ export function activateNodeVariant(project: FilmProject, nodeId: string, option
     const timelineId = options.consumerId ?? project.activeWorkingCutId, doc = project.timelines[timelineId ?? ''], scope = timelineId ?? project.activeScriptId ?? 'project', root = variantRoot(project.nodes, nodeId);
     project.variantChoices ??= {};
     project.variantChoices[scope] ??= {};
+    if (node.stage === 'previs') {
+        project.variantChoices[scope][root] = node.id;
+        return;
+    }
     if (node.stage === 'story') {
         project.activeStoryId = node.id;
         const scripts = Object.values(project.nodes).filter(n => n.stage === 'script' && n.parentId === node.id);

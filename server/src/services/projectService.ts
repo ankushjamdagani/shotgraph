@@ -11,10 +11,10 @@ import {
 import { syncMotionUsage } from './motionAssembly.js';
 import { syncAssemblyUsage } from './assembly.js';
 import { importMotionSource, motionRoot } from './motionSources.js';
-import { variantFamily, variantRoot, variantLabel } from '../domain/variantFamilies.js';
+import { storyboardPanelForPrevis, variantFamily, variantRoot, variantLabel } from '../domain/variantFamilies.js';
 import { recordProjectHistory, readProjectHistorySnapshot, describeProjectChange, describeProjectChangeDetail } from './projectHistory.js';
 import { removeDeletedCutReferences, type WorkingCut } from './workingCutSequence.js';
-import { copyScriptScenes } from './directorSequence.js';
+import { copyScriptScenes, placeDirectorChild } from './directorSequence.js';
 import { validateProject } from './projectValidation.js';
 import { EventEmitter } from 'node:events';
 export const projectEvents = new EventEmitter();
@@ -63,9 +63,12 @@ export interface RehearsalSnapshot {
   durationSec: number;
   camera: NonNullable<VersionNode['shotContextOverrides']>;
   referenceUrl?: string;
+  context?: ReturnType<typeof import('./rehearsalContext.js').resolveRehearsalContext>;
+  action?: string;
   aspectRatio: string;
   fps: number;
   blocking?: import('./previsLayout.js').PrevisLayout;
+  detailLevel?: import('../domain/previsDetail.js').PrevisDetailLevel;
 }
 
 export interface VersionNode {
@@ -82,6 +85,7 @@ export interface VersionNode {
   parentId: string | null;
   sceneId?: string; // Optional: populated for scene, shot, footage, vfx nodes
   previsBlocking?: import('./previsLayout.js').PrevisLayout;
+  previsDetailLevel?: import('../domain/previsDetail.js').PrevisDetailLevel;
   approvedRehearsal?: RehearsalSnapshot;
   sourceRehearsal?: RehearsalSnapshot;
   preferredVideoTakeId?: string;
@@ -821,7 +825,11 @@ export class ProjectService {
     if (parent.stage === 'ideation') throw Object.assign(new Error('A project has one Idea. Edit the existing Idea.'), { statusCode: 400 });
     if (parent.type === 'editor.video') throw Object.assign(new Error('This project has one film timeline.'), { statusCode: 400 });
     if (parent.type === VOICE_TAKE_NODE_TYPE) throw Object.assign(new Error('Voice takes are immutable. Generate another take from the Voice controller.'), { statusCode: 400 });
-    if (parent.stage === 'previs' || parent.stage === 'shot') throw Object.assign(new Error('Edit the existing Previs or Shot for this panel.'), { statusCode: 409 });
+    if (parent.stage === 'shot') throw Object.assign(new Error('Edit the existing Previs or Shot for this panel.'), { statusCode: 409 });
+    const panel = parent.stage === 'previs' ? storyboardPanelForPrevis(project.nodes, parent) : undefined;
+    if (parent.stage === 'previs' && !panel) {
+      throw Object.assign(new Error('Link the Previs to a storyboard panel before branching.'), { statusCode: 409 });
+    }
     const family = variantFamily(project.nodes, parent.id);
     let index = family.length;
     while (family.some(n => n.variantLabel === variantLabel(index))) index++;
@@ -854,6 +862,14 @@ export class ProjectService {
         status: 'idle',
       },
     };
+
+    if (panel) {
+      newNode.approvedRehearsal = undefined;
+      newNode.prompt = parent.prompt;
+      newNode.previsBlocking = structuredClone(parent.previsBlocking);
+      newNode.artifacts.metadata = { ...newNode.artifacts.metadata, storyboardPanelId: panel.id };
+      newNode.position = placeDirectorChild(project, 'previs', project.nodes[parent.parentId!]);
+    }
 
     if (parent.stage === 'storyboard') {
       newNode.storyboardPanels = parent.storyboardPanels?.map(panel => ({
