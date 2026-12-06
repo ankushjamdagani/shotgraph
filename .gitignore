@@ -49,3 +49,10 @@ exports/drafts/
 # Local studio working tree project metadata
 .studio/
 server/.studio/
+
+# Audit evidence stays local; write-ups (*.md, *.txt) and the data-flow map are tracked
+audits/**/*.png
+audits/**/*.json
+audits/**/*.patch
+audits/**/*.html
+!audits/workflow-data-flow/index.html

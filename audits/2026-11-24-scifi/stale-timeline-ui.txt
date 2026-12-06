@@ -1,0 +1,184 @@
+SG
+SHOTGRAPH
+Projects
+Sci-fi Red Hat — Browser Audit
+Prototypes
+Settings
+Export
+MP4 export ready.
+Video
+Video
+New Variant
+Output settings
+Prepare preview
+Export MP4
+Export sources
+Download last export
+DaVinci handoff
+Generation jobs
+Auto-arrange
+                                       .                                  .     .                                . .                                                                       .                                  .      .                                 .      .                                   +                                 ..::''                            +   *'/*///                            * //*+//*/// /                    * *.//*//////.//*////  /*/*/*/*/*/* * ////*///+////////////*////////////////////////.::::+:::::::::::::::::::::::::::::::::.:::::::::::::::::::::::::::::::::::::
+IDEA
+Sci-fi Red Hat — Browser Audit
+
+A scifi scene of a street where a small kid is running in red hat with hist dog
+
+Antigravity CLI
+Codex CLI
+Claude CLI
+Ollama
+                                       .                                  .     .                                . .                                                                    .  .                                     .   .                                      + .                                .  ''                                .'/*                              +* //*+//*///                        * //*//////.//*////  /   / /*/*/* * ///.*///+////////////*//*/*/*/////////////////.::::+:::::::::::::::::::::::::::::::::.:::::::::::::::::::::::::::::::::::::
+STORY
+Variant A
+Active
+Neon Curfew
+
+ACT I: Setup - A scifi scene of a street where a small kid is running in red hat with hist dog ACT II: Conflict escalation and midpoint reversal. ACT III: Climax and conclusive thematic resolution.
+
+                                                                          .  .                                                                         .    .                                  .                                                                       .                                                                        .                                        .   .                                        .                                                                      .  +                                                                       .   /                             +  *  /*/                                // +////                            * //*:::*::                         *.::::::'::.''''' '                 * '':'*:'//////// // /        /  * * // //*///+/////////// / * /* * */// ///////////.////+///////////////////////////////////////////////////////////////////////.:::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+STORY
+Variant B
+Catching the Solar Tide
+
+On a terraformed colony boulevard bathed in twilight, Leo tugs his oversized red knitted cap and bolts joyfully across chromatic pavement with his augmented golden retriever, Dash. A rare celestial alignment is about to pass over the colony's biodome for merely thirty seconds. Racing against the fleeting planetary eclipse, Leo must dodge bewildered commuters and glide-taxis to reach the observation ledge in time. The breathless run resolves into a breathtaking spectacle of cosmic wonder, cementing an unbreakable bond between boy and beast.
+
+                                                                                                                .  .                                   .    .                                                                        .                                                                       .                                  .                                                                              .   .                                                                              .                                   +                                  .                                    .                                        '/'                            +  * '**/                                /  +////                            * //*//*///                         *./////::::.: :                     * : ::*:::':::''''' ' '       ' ' '  *'':::'::+/////////// / * /* * *  * * /////*/////////////// / / ///////// ///////////.////+/////////////////////////////////./////////////////////////////////////::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+STORY
+Variant C
+The Beacon Rendezvous
+
+In a bustling subterranean colony avenue glowing with holographic transit signage, young Miri in an oversized crimson knit cap sprints shoulder-to-shoulder with her three-legged mechanical pup, Sparky. The colony's deep-space communications tower has just announced the unexpected early docking of an exploration cruiser carrying Miri's long-absent mother. Weaving through dense crowds of androids and alien commuters, the duo battles the closing automated gate timers to reach the terminal before debarkation ends. The sprint delivers pure, tearful warmth, turning an industrial frontier into an emotional homecoming.
+
+                                                                .  .                                   .                            .                                                              .                             .                                      .                             .                                       .                             +                                                              . //                         +   / :*::                         * :*+'':'''                    * ':::////.// /                * .///*////////// / / //*/*/*/* *////*//+/////////////**/////////////////.////+////////////////////////////.:::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+DIRECTION
+Visual Look
+
+Liquid Glass
+
+1 / 4
+
+Translucent layers, cool light and crisp reflections.
+
+                                                                          .  .  .                                . .                                                                       .                                  .      .                                 .      .                                   +                                  .: :                                *. :'''''                          +   :'+////                          * * //*///*.*///                    * /.//*/////////*////  /*/*/*/*/*/*/* ////*///+////+///////*////////////////////////..:::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+SCRIPT
+New Screenplay Beat
+DIALOGUE BEAT
+
+"Awaiting dialogue script..."
+
+Antigravity CLI
+Codex CLI
+Claude CLI
+Ollama
+                                                                              .   .                                                                            .     .                                   .                                                                           .                                                                           .                                           .   .                                                                                   .                                    +                                    .                                      .  ' '                                      /                               +  *  /*///                              * //*+////                              / ///::::::: :                        *.::*:::'':.':':':''                  *':::':':///////// / / /   / / */ * * */////*//+////////// /////*/****/// / ///////////./////+/////////////////// ///////////////////////////////////////////////////////.:::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+SCENE
+New Scene
+SCENE_GKWUWY-P
+EXT. PRODUCTION LOCATION - SEQUENCE
+ANCHOR
+
+ATMOSPHERE & MOOD
+Atmosphere and lighting rules inherited by child shots.
+
+COVERAGE MANIFEST
+5.0s / 30.0s · 1/1 COVERED
+310377d1-3f9a-4d1e-955a-8c5a7f1cdd48
+New Shot Optics
+5.0s
+TAKE COVERED
+Play Scene Cut
+Add Shot
+                                                                                                                      .   .                                    .     .                                                                           .                                                                           .                                                                           .                                                                                   .   .                                                                                   .                                    +                                    .                                      .                                           :                               +  *  *'/'                                 / '/*///                             *  //*+////                              / //////////                          *.//*//::::.*::: :                    * ::::::::''::':':':'' ' ' ' ' ' ':'* ''''''*':+:///////// / / /*/*/ * */ * ///////////./////+////////////*////// / /////////////////////////////////////////////////////.///////////////////////////////////////::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+SHOT
+New Shot Optics
+SCENE_GKWUWY-P
+35mm Prime
+f/1.8
+180°
+5.0s
+Dynamic Push-In
+9:16 · EYE LEVEL
+READY
+35mm Prime
+·
+f/1.8
+·
+Dynamic Push-In
+·
+5.0s
+Choose ComfyUI workflow
+Preview
+Simulate Camera
+Add Previs
+Add Take
+Choose take
+                                                                                                                      .   .                                    .     .                                                                           .                                                                           .                                                                           .                                                                                   .   .                                                                                   .                                    +                                    .                                      .                                           :                               +  *  *'/'                                 / '/*///                             *  //*+////                              / //////////                          *.//*//::::.*::: :                    * ::::::::''::':':':'' ' ' ' ' ' ':'* ''''''*':+:///////// / / /*/*/ * */ * ///////////./////+////////////*////// / /////////////////////////////////////////////////////.///////////////////////////////////////::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+FOOTAGE
+New Video Take
+SCENE_GKWUWY-P
+No source
+·
+No source
+No source
+No source
+Frames unknown
+00:00.0
+antigravity-cli
+No source
+Play Video
+Make Hero Cut
+Assemble Video
+                                                                                  .                                   .                                        .     .                                                                           .                                                                           .                                   .                                                                                   .   .                                           .                                                                         .  +                                                                           .  '/'                              +  * '* /                                  /  /*///                              * //*+//// /                            /////::::.:: :                        *.::*:::''::':':':''             '  *'*':::':+:///////// / / / / / * */ * * //////*///////////// /////*/***//// / ///////////./////+/////////////////// ///////////////.///////////////////////////////////////::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+MOTION TAKE
+New Motion Take
+SCENE_GKWUWY-P
+Configured: Web
+Configured: 5s · 30 FPS
+Placeholder preview
+Open Motion editor to preview source
+Source linked
+720 × 1280
+00:00.0
+Placeholder animation
+5s configured
+
+Rendered file: H.264 · 720 × 1280 · 30 FPS · 5s
+
+Play placeholder
+Compose Motion
+                                                                              .   .                                          .                                 .                                         .                                   .                                                                           .                                           .   .                                           .                                    +                                    .                                      . / /                               +  *  /*/                                  // +::::                              * ::*:''*:':' '                       *.::*':////.*/// /                  * *///////////////// /// /*/ * */*/ * *///////*//+//////////////////*////// /////////////./////+///////////////////////////////////.:::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+VIDEO
+Video
+
+720 × 1280 · 30 FPS · 5s
+
+1 placements · 0 layers
+
+New Shot Optics · 5s · New Motion Take
+
+0 placements without source · 0 outdated sources
+
+Open Video timeline
+DaVinci FCPXML
+Export Master
+React Flow
+Preview
+Video
+00:00:00 / 00:00:00
+Loop selected shot
+Timeline
+Snap
+Add
+Zoom
+00:00:00
+0.0s
+0.0s
+0.0s
+0.0s
+0.0s
+Scenes
+Shots
+All changes saved
+/Users/ankushjamdagani/Movies/VS_Projects/sci-fi_red_hat___browser_audit
+Connected
+History

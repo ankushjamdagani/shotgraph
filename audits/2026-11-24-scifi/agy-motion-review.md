@@ -1,0 +1,8 @@
+### 1. Viewport & Stage Clipping
+- **Diagnosis Confirmed:** Flexbox centering already positions `#stage` at center. Adding `translate(-50%, -50%)` without `top: 50%; left: 50%` offsets `#stage` by (-360px, -640px), moving 75% of the canvas out of view. The root cause is definitively double-centering in the generated source/CSS, not iframe sizing.
+- **Fix Endorsed:** Standardize on one centering strategy (e.g., flexbox parent with pure `scale()` and `transform-origin: center`). Replacing JS-error-only checks with geometric bounds assertion (`getBoundingClientRect()` verifying `x, y >= 0`) and rolling back on failure is necessary; zero console errors cannot validate rendered visual layout.
+- **Uncertainty:** Letterboxing edge cases on varied aspect ratios, dynamic resizing, and potential CSS/transform collisions with downstream animation libraries.
+
+### 2. Prepare 409 & Concurrency Gating
+- **Fix & Qualification Endorsed:** Concurrent tab activity mutating an optimistic concurrency / revision-tracked entity directly explains HTTP 409. Gating UI control enablement on an explicit `await` of the project revision refresh is the correct defensive fix.
+- **Attribution Rigor:** Refraining from claiming a proven single-tab root cause is technically sound. Asynchronous race conditions within a single tab—such as background polling overlapping completion handlers, stale closure state, or out-of-order promise resolution—can produce identical 409 collisions. Correlating revision tokens (`ETag`/`If-Match`), request payloads, and server logs is required before ruling out single-tab race conditions.

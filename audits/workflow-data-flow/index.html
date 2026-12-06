@@ -1,0 +1,1883 @@
+<!doctype html>
+<html lang="en" data-type="software">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="page-type" content="software">
+<meta name="site-kind" content="software">
+<title>Workflow data flow · Film workflow audit</title>
+<style>
+:root{color-scheme:dark;--bg:#141613;--panel:#1c201b;--line:#363e32;--text:#f2f1e5;--mute:#bac3b3;--green:#c6e292;--amber:#f3c38a;--blue:#a8d5ed;--lav:#d3b9f4}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 system-ui,sans-serif}a{color:var(--green);text-underline-offset:3px}button,input,textarea,select{font:inherit;color:inherit}button,select{background:#222820;border:1px solid var(--line);border-radius:5px;cursor:pointer;padding:.45rem .75rem}button:hover,select:hover{border-color:var(--green)}button:active{transform:translateY(1px)}button[aria-pressed=true],.selected{background:var(--green);color:#182014;border-color:var(--green)}:focus-visible{outline:2px solid var(--amber);outline-offset:3px}[hidden]{display:none!important}
+main{max-width:1480px;margin:auto;padding:36px clamp(16px,4vw,64px) 70px}header{display:grid;grid-template-columns:1fr auto;align-items:end;gap:24px;padding-bottom:26px;border-bottom:1px solid var(--line)}h1,h2,h3,p{margin:0}h1,h2{font-family:Georgia,serif;font-weight:400;line-height:1.02;letter-spacing:-.035em}h1{font-size:clamp(42px,7vw,96px);margin-bottom:14px}h2{font-size:clamp(33px,5vw,58px)}h3{font-size:17px;margin-bottom:10px}p{color:var(--mute)}.small,.eyebrow,code,.meta{font:12px/1.45 ui-monospace,monospace}.eyebrow{letter-spacing:.1em;text-transform:uppercase;color:var(--green);margin-bottom:10px}.status{color:var(--amber);padding-bottom:4px}.toolbar,.filters,.chiplist,.actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.toolbar{justify-content:space-between;margin:20px 0 12px}.toolbar input{background:#10130f;border:1px solid var(--line);padding:.55rem .7rem;border-radius:5px;width:min(100%,310px)}.map{background:var(--panel);border:1px solid var(--line);overflow:auto;border-radius:8px}.map svg{display:block;width:100%;min-width:850px}.edge{fill:none;stroke-width:1.6;opacity:.22;pointer-events:none}.edge.related{opacity:.9;stroke-width:2.2}.edge.owns{stroke:var(--green)}.edge.context{stroke:var(--amber);stroke-dasharray:5 5}.edge.media{stroke:var(--blue)}.edge.document{stroke:var(--lav);stroke-dasharray:2 5}.map-node{cursor:pointer;outline:none}.map-node rect{fill:#232a22;stroke:#55614e}.map-node:hover rect,.map-node:focus rect{stroke:var(--amber);stroke-width:2}.map-node.chosen rect{fill:var(--green);stroke:var(--green)}.map-node text{fill:var(--text);font-size:13px;pointer-events:none}.map-node.chosen text{fill:#182014;font-weight:700}.map-node.faded{opacity:.48}.map-label{fill:var(--mute);font:11px ui-monospace,monospace;letter-spacing:1px}.legend{display:flex;gap:15px;flex-wrap:wrap;margin:9px 0;color:var(--mute)}.legend span::before{content:'';display:inline-block;width:13px;border-top:2px solid var(--ink);margin:0 6px 4px 0}
+.workspace{display:grid;grid-template-columns:215px minmax(0,1fr);gap:clamp(18px,4vw,55px);margin-top:28px}.sidebar{border-top:1px solid var(--line);padding-top:12px}.sidebar h3{font:12px ui-monospace,monospace;color:var(--mute);margin:14px 0 6px;text-transform:uppercase}.sidebar button{width:100%;text-align:left;margin:2px 0;background:transparent;border-color:transparent}.sidebar button[aria-current=true]{background:var(--green);color:#182014}.sidebar button:hover{border-color:var(--green)}.detail{min-width:0}.detail h2{margin:.1rem 0 .55rem}.tabs{display:flex;flex-wrap:wrap;gap:7px;margin:20px 0 18px}.section{margin:23px 0}.scroll{overflow:auto;border:1px solid var(--line);border-radius:6px}table{border-collapse:collapse;width:100%;min-width:595px;text-align:left}th,td{padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}th{font-size:12px;color:var(--green);background:var(--panel)}td{font-size:14px}td:first-child{font-weight:650}td:nth-child(3){overflow-wrap:anywhere}tr:last-child td{border-bottom:0}.callout{padding:14px 16px;border-left:3px solid var(--amber);background:#26231a;margin-top:18px}.callout p{color:var(--text)}details{border-top:1px solid var(--line);padding:10px 0}summary{cursor:pointer;font-weight:650}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#10130f;border:1px solid var(--line);padding:15px;font:12px/1.6 ui-monospace,monospace;max-height:530px;overflow:auto}.source{display:inline-block;margin:5px 14px 3px 0;overflow-wrap:anywhere}.tag{color:var(--amber)}.edge-list{list-style:none;padding:0}.edge-list li{display:grid;gap:6px;grid-template-columns:145px 115px 1fr;align-items:center;padding:7px 0;border-bottom:1px solid var(--line)}.edge-list button{text-align:left}.stage-strip{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0}.stage-strip button{background:var(--panel)}.timing-demo{margin-top:14px;padding:12px;border:1px solid var(--line);border-radius:6px}.timing-demo label{display:inline-flex;gap:8px;align-items:center;margin:5px 13px 5px 0}.timing-demo input{width:100px;accent-color:var(--green)}.timing-demo output{display:block;margin-top:8px}.timing-demo svg{display:block;width:100%;height:66px}.timing-demo text{fill:var(--text);font:12px system-ui,sans-serif}textarea{display:block;width:100%;resize:vertical;min-height:125px;background:#111410;border:1px solid var(--line);padding:12px;border-radius:5px;margin:9px 0}.actions{margin-top:10px}.actions span{color:var(--mute)}footer{border-top:1px solid var(--line);margin-top:45px;padding-top:14px}.empty{color:var(--mute);padding:10px 0}@media(max-width:720px){header,.workspace{grid-template-columns:1fr}header{gap:12px}.sidebar{display:flex;gap:6px;flex-wrap:wrap}.sidebar h3{width:100%}.sidebar button{width:auto;margin:0}.edge-list li{grid-template-columns:1fr 1fr}.edge-list li span:last-child{grid-column:1/-1}}@media(prefers-reduced-motion:no-preference){header{animation:appear .35s ease-out}@keyframes appear{from{opacity:.6;transform:translateY(5px)}}}
+</style>
+</head>
+<body>
+<main>
+<header data-enter><div><p class="eyebrow">Film workflow audit</p><h1>Workflow data flow</h1><p>Follow what each node reads, saves, sends to a model, and passes downstream.</p></div><div><p class="small">Working tree snapshot · 06 Dec 2026</p><p class="small">Claude Code review incorporated</p></div></header>
+<div class="toolbar"><div class="filters" id="filters" aria-label="Map connection type"></div><input id="search" type="search" placeholder="Search nodes, fields or prompts" aria-label="Search audit"></div>
+<div class="map" tabindex="0" aria-label="Scrollable workflow map"><svg id="map" viewBox="0 0 1120 353" role="group" aria-label="Interactive workflow connections"></svg></div>
+<div class="legend small"><span style="--ink:var(--green)">Ownership</span><span style="--ink:var(--amber)">Context</span><span style="--ink:var(--blue)">Media / source</span><span style="--ink:var(--lav)">Timeline document</span></div>
+<div class="workspace"><nav class="sidebar" id="sidebar" aria-label="Workflow nodes"></nav><article id="detail" class="detail"></article></div>
+<footer><p>Code inspection of the current working tree. Prompt excerpts are source templates and request builders. Runtime provider output and project-specific values vary. Edges show inspected paths, including the current rehearsal flow. Older projects can retain other ownership paths.</p><p>Claude Code independently checked the audit against the current source. Its review informed the rehearsal, Shot prompt, export ownership and film projection descriptions. The projection wording follows the code’s pinned Script lookup.</p></footer>
+</main>
+<script id="audit-data" type="application/json">{
+ "nodes": [
+  {
+   "id": "idea",
+   "title": "Idea",
+   "group": "Development",
+   "role": "Turn a raw pitch into a structured brief.",
+   "rows": [
+    [
+     "Raw pitch",
+     "Creator",
+     "node.prompt",
+     "Story directions use it in the wizard and as fallback on canvas."
+    ],
+    [
+     "Logline",
+     "Manual or synthesized",
+     "artifacts.logLine",
+     "Canvas prefers it over the raw pitch."
+    ],
+    [
+     "Protagonist",
+     "Manual or synthesized",
+     "artifacts.protagonist.{nameOrRole,want,flaw}",
+     "Story model context."
+    ],
+    [
+     "Dramatic question, opposition, stakes",
+     "Manual or synthesized",
+     "artifacts.{dramaticQuestion,opposition,stakes}",
+     "Story model context."
+    ],
+    [
+     "Ending feel and scale",
+     "Manual or synthesized",
+     "artifacts.{endingFeel,scale}",
+     "Story model context when the structured payload is included."
+    ],
+    [
+     "Q&A history",
+     "Creator choices and skips",
+     "Transient draft",
+     "Used during sharpening."
+    ]
+   ],
+   "actions": [
+    [
+     "Sharpen",
+     "Asks one tailored question at a time using pitch, genre, eligible existing details and prior answers. Synthesis returns Idea JSON."
+    ],
+    [
+     "Refine",
+     "Uses pitch, genre, current fields and steering note. Refines all or a selected field. Runtime is sent by the HUD and omitted by the templates."
+    ],
+    [
+     "Save, cancel, copy",
+     "Persist the brief, restore saved fields or copy draft text. No model call."
+    ],
+    [
+     "Generate alternatives",
+     "The wizard sends more creative settings. Canvas uses the saved logline first. Both request three concepts."
+    ]
+   ],
+   "question": "Should both entry points retain the raw pitch alongside the logline and send the same creative settings?",
+   "refs": [
+    [
+     "client/src/components/canvas/hud/IdeaFloatingHud.tsx",
+     77
+    ],
+    [
+     "server/src/index.ts",
+     626
+    ],
+    [
+     "client/src/components/canvas/SpatialDirectorCanvas.tsx",
+     2662
+    ]
+   ],
+   "snips": [
+    {
+     "name": "Next question template",
+     "path": "server/src/skills/ideation/skillIdeaSharpen.ts",
+     "line": 202,
+     "body": "      const prompt = `You are a seasoned filmmaker and story development executive.\nA creator pitched this raw film idea:\n\"${input.rawIdea}\"\n${input.genre ? `Genre: ${input.genre}` : ''}\n${input.existingIdea ? `Existing details (do not re-ask unless clearly incomplete): ${JSON.stringify(input.existingIdea)}` : ''}\n\nSO FAR (Question ${priorAnswers.length + 1} of up to ${input.maxQuestions}):\n${historyBlock}\n\nAnalyze what is already clear from the pitch and the creator's previous answers, and decide the SINGLE highest-leverage remaining missing or vague dramatic pillar among:\n- Protagonist (who they are, what they want, what flaw holds them back)\n- Opposition & Stakes (what pushes back, what they lose if they fail)\n- Ending Feel (triumphant, bittersweet, tragic, ambiguous)\n- Production Scale (contained single location, few locations, or expansive world-building)\n\nRules:\n1. Never ask about details the user already stated in the pitch or already answered/skipped above.\n2. CRITICAL: Your question AND every option MUST directly build on the creator's previous answers so far (never generic or disconnected from earlier choices).\n3. Ask 1 concise, plain-English question (no film-school jargon).\n4. Provide 3 to 4 concrete, vivid options tailored specifically to this idea and prior choices.\n5. Put your strongest dramatic choice first and mark \"recommended\": true on that first option only.\n6. If all essential dramatic pillars are already clear and no further question is needed, return {\"done\": true}.\n\nReturn JSON only with this exact structure:\n{\n  \"done\": false,\n  \"question\": {\n    \"id\": \"q${priorAnswers.length + 1}\",\n    \"topic\": \"stakes\",\n    \"question\": \"\u003c1 concise question>\",\n    \"options\": [\n      { \"label\": \"\u003cstrongest tailored choice>\", \"description\": \"\u003c1-line dramatic reason>\", \"recommended\": true },\n      { \"label\": \"\u003calternative choice>\", \"description\": \"\u003c1-line dramatic reason>\" },\n      { \"label\": \"\u003calternative choice>\", \"description\": \"\u003c1-line dramatic reason>\" }\n    ]\n  }\n}`;"
+    },
+    {
+     "name": "Refine templates",
+     "path": "server/src/skills/ideation/skillIdeaSharpen.ts",
+     "line": 262,
+     "body": "          dramaticQuestion: '{\"dramaticQuestion\":\"single Will X...? question\"}',\n          protagonist: '{\"protagonist\":{\"nameOrRole\":\"who they are\",\"want\":\"external goal\",\"flaw\":\"internal blindspot\"}}',\n          opposition: '{\"opposition\":\"who or what pushes back\"}',\n          stakes: '{\"stakes\":\"what they lose if they fail\"}',\n        };\n        const raw = await runModelJson\u003cRecord\u003cstring, any>>(\n          `Refine ONLY the \"${target}\" field for this film Idea based on the creator's direction and existing Idea context.\\n` +\n            JSON.stringify({ rawPitch: input.rawIdea, genre: input.genre, existingIdea: baseIdea, direction: input.direction }) +\n            `\\nReturn JSON only: ${fieldSpec[target]}.`,\n          context.modelEngine,\n          { ...context, cwd: context.projectRoot, model: context.modelName },\n        );\n        const merged = {\n          ...baseIdea,\n          ...(target === 'protagonist' && raw?.protagonist\n            ? {\n                protagonist: {\n                  nameOrRole: String(raw.protagonist.nameOrRole ?? baseIdea.protagonist.nameOrRole).trim(),\n                  want: String(raw.protagonist.want ?? baseIdea.protagonist.want).trim(),\n                  flaw: String(raw.protagonist.flaw ?? baseIdea.protagonist.flaw).trim(),\n                },\n              }\n            : {}),\n          ...(target !== 'protagonist' && typeof raw?.[target] === 'string' && raw[target].trim()\n            ? { [target]: raw[target].trim() }\n            : {}),\n        };\n        return IdeaSharpenOutputSchema.parse({ idea: merged });\n      }\n\n      const raw = await runModelJson\u003cunknown>(\n        `Refine this structured film Idea as a whole based on the creator's direction. Keep unchanged parts faithful.\\n` +\n          JSON.stringify({ rawPitch: input.rawIdea, genre: input.genre, existingIdea: baseIdea, direction: input.direction }) +\n          '\\nReturn JSON only: {\"idea\":{\"logLine\":\"...\",\"protagonist\":{\"nameOrRole\":\"...\",\"want\":\"...\",\"flaw\":\"...\"},\"opposition\":\"...\",\"stakes\":\"...\",\"dramaticQuestion\":\"...\",\"endingFeel\":\"...\",\"scale\":\"contained\"}}.',\n        context.modelEngine,\n        { ...context, cwd: context.projectRoot, model: context.modelName },\n      );\n      return IdeaSharpenOutputSchema.parse(normalizeSynthesizeResponse(raw, baseIdea));\n    }\n\n    const answersBlock = (input.answers ?? [])"
+    },
+    {
+     "name": "Synthesis template",
+     "path": "server/src/skills/ideation/skillIdeaSharpen.ts",
+     "line": 309,
+     "body": "\nRAW PITCH:\n\"${input.rawIdea}\"\n${input.genre ? `GENRE: ${input.genre}` : ''}\n${input.existingIdea ? `Existing fields: ${JSON.stringify(input.existingIdea)}` : ''}\n\nCREATOR ANSWERS:\n${answersBlock || '(No extra answers provided; infer the strongest dramatic defaults faithful to the pitch.)'}\n\nRules:\n1. Keep everything faithful to the raw pitch and the creator's answers. Do not invent unrelated subplots.\n2. \"logLine\": 1 to 2 crisp sentences (protagonist + inciting incident + goal + stakes).\n3. \"dramaticQuestion\": A single \"Will X...?\" tension question the audience waits to see answered.\n4. \"scale\": Must be exactly one of \"contained\", \"multi_location\", or \"expansive\".\n5. \"endingFeel\": Short label like \"hopeful\", \"bittersweet\", \"tragic\", \"triumphant\", or \"ambiguous\".\n\nReturn JSON only with this exact structure:\n{\n  \"idea\": {\n    \"logLine\": \"\u003c1-2 sentences>\",\n    \"protagonist\": {\n      \"nameOrRole\": \"\u003cwho the protagonist is>\",\n      \"want\": \"\u003ctangible external goal>\",\n      \"flaw\": \"\u003cinternal blindspot or habit holding them back>\"\n    },\n    \"opposition\": \"\u003cwho or what pushes back>\",\n    \"stakes\": \"\u003cwhat happens if they fail>\",\n    \"dramaticQuestion\": \"\u003cWill they...? question>\",\n    \"endingFeel\": \"\u003cemotional landing>\",\n    \"scale\": \"contained\"\n  }\n}`;\n\n    const raw = await runModelJson\u003cunknown>(prompt, context.modelEngine, {\n      ...context,"
+    },
+    {
+     "name": "Story directions template",
+     "path": "server/src/index.ts",
+     "line": 626,
+     "body": "  const prompt = `Suggest three distinct story concepts for this brief: ${JSON.stringify(input)}.\nThis is ideation before scriptwriting. Describe the premise, central character or subject, main tension, and emotional promise in 60–90 words of flowing prose. Keep each concept suitable for the requested duration without dividing it into scenes or timestamps. Do not generate a script, dialogue, shot list, timed beats, scene breakdown, or production instructions. The script stage handles those later.\nAlso provide alternate concise descriptions of the SAME concept for comparison: subject (under 12 words), tension (under 18 words), payoff (under 18 words), pitch (two sentences, at most 40 words), and distinction (under 12 words explaining what makes this direction different). These are conceptual descriptions, never scene beats.\nReturn JSON with the exact structure:\n{\"directions\":[{\"title\":\"short evocative title\",\"summary\":\"one sentence premise under 120 characters\",\"story\":\"one short paragraph describing the story concept\",\"subject\":\"central subject\",\"tension\":\"main tension\",\"payoff\":\"emotional promise\",\"pitch\":\"two sentence pitch\",\"distinction\":\"what makes it different\",\"characters\":[{\"name\":\"newly introduced character if any\",\"role\":\"brief role\"}]}]}`;"
+    },
+    {
+     "name": "Idea schema",
+     "path": "server/src/domain/idea.ts",
+     "line": 3,
+     "body": "export const ideaScaleSchema = z.enum(['contained', 'multi_location', 'expansive']);\nexport type IdeaScale = z.infer\u003ctypeof ideaScaleSchema>;\n\nexport const ideaProtagonistSchema = z.object({\n  nameOrRole: z.string().default(''),\n  want: z.string().default(''),\n  flaw: z.string().default(''),\n});\nexport type IdeaProtagonist = z.infer\u003ctypeof ideaProtagonistSchema>;\n\nexport const ideaFieldsSchema = z.object({\n  logLine: z.string().optional(),\n  protagonist: ideaProtagonistSchema.optional(),\n  opposition: z.string().optional(),\n  stakes: z.string().optional(),\n  dramaticQuestion: z.string().optional(),\n  endingFeel: z.string().optional(),\n  scale: ideaScaleSchema.optional(),\n});\nexport type IdeaFields = z.infer\u003ctypeof ideaFieldsSchema>;"
+    }
+   ]
+  },
+  {
+   "id": "story",
+   "title": "Story",
+   "group": "Development",
+   "role": "Develop a concept into a premise, synopsis and character list.",
+   "rows": [
+    [
+     "Premise and synopsis",
+     "Manual or selected direction",
+     "prompt and artifacts.textContent",
+     "Script drafting and refinement."
+    ],
+    [
+     "Payoff and distinction",
+     "Generated or edited",
+     "artifacts.{payoff,distinction}",
+     "Draft Script appends payoff to synopsis. Distinction stays on Story in the draft path."
+    ],
+    [
+     "Structure and pacing",
+     "Defaults or author choices",
+     "artifacts.{structure,pacing}",
+     "Story refinement. The draft Script request omits both."
+    ],
+    [
+     "Characters",
+     "Model or author",
+     "artifacts.characters[]",
+     "Script drafting receives characters and can include character asset descriptions."
+    ],
+    [
+     "Idea context",
+     "Reads parent Idea, with project Idea fallback",
+     "Resolved at generation",
+     "Structured fields sent to Story arc refinement."
+    ]
+   ],
+   "actions": [
+    [
+     "Develop or write",
+     "Accept generated direction or create a blank Story under Idea."
+    ],
+    [
+     "Refine or add characters",
+     "Story arc uses premise, synopsis, runtime, structure, pacing, Idea, attached asset descriptions and optional direction. A premise is required."
+    ],
+    [
+     "Save",
+     "Persists premise and artifacts. Script reads current Story data when a generation action runs."
+    ]
+   ],
+   "question": "Should the Script drafting prompt inherit Story structure, pacing and distinction?",
+   "refs": [
+    [
+     "client/src/components/canvas/hud/StoryFloatingHud.tsx",
+     60
+    ],
+    [
+     "client/src/components/canvas/hud/StoryFloatingHud.tsx",
+     210
+    ],
+    [
+     "client/src/components/canvas/hud/ScriptFloatingHud.tsx",
+     276
+    ]
+   ],
+   "snips": [
+    {
+     "name": "Story arc templates",
+     "path": "server/src/skills/story/skillStoryArc.ts",
+     "line": 60,
+     "body": "    if (target === 'characters') {\n      const res = await runModelJson\u003c{ characters?: Array\u003c{ name: string; role: string }> }>(\n        'Create one or more newly introduced story characters (supporting ally, foil, or embodied antagonist) based on the user direction and story/idea context. Do not duplicate the Idea protagonist.\\n' +\n          JSON.stringify(input) +\n          '\\nReturn only JSON: {\"characters\":[{\"name\":\"character name\",\"role\":\"concise role in this story\"}]}.',\n        context.modelEngine,\n        { ...context, cwd: context.projectRoot, model: context.modelName },\n      );\n      const existing = input.characters ?? [];\n      const created = Array.isArray(res.characters) ? res.characters : [];\n      const seen = new Set(existing.map((c) => c.name.trim().toLowerCase()));\n      const merged = [\n        ...existing,\n        ...created.filter((c) => c.name?.trim() && !seen.has(c.name.trim().toLowerCase())),\n      ];\n      return { characters: merged };\n    }\n\n    if (target !== 'all') {\n      const fieldSpec: Record\u003cExclude\u003cStoryArcTargetField, 'all' | 'characters'>, string> = {\n        premise: '{\"premise\":\"concise 1-sentence story hook/premise\"}',\n        synopsis: '{\"synopsis\":\"complete narrative arc with clear progression and resolution\"}',\n        payoff: '{\"payoff\":\"concrete ending beat or emotional resolution (under 20 words)\"}',\n        distinction: '{\"distinction\":\"what makes this story angle distinct (under 12 words)\"}',\n      };\n      return runModelJson(\n        `Refine ONLY the \"${target}\" field for this Story based on the user direction and surrounding story/idea context. Respect runtime, structure, and pacing.\\n` +\n          JSON.stringify(input) +\n          `\\nReturn only JSON: ${fieldSpec[target]}.`,\n        context.modelEngine,\n        { ...context, cwd: context.projectRoot, model: context.modelName },\n      );\n    }\n\n    return runModelJson(\n      'Develop this selected Story into a complete cinematic narrative arc. Preserve the supplied protagonist, relationships, bound assets/props/environments, setting and intended ending unless the user direction asks to adjust them. If \"direction\" is provided, apply it to shape or revise the story as a whole (including premise if requested). Do not substitute an unrelated concept or add a promotional CTA. Respect the requested runtime, structure and pacing.\\n' +\n        JSON.stringify(input) +\n        '\\nReturn only JSON: {\"premise\":\"concise 1-sentence story hook/premise\",\"synopsis\":\"complete narrative arc with clear progression and resolution\",\"payoff\":\"concrete ending beat or emotional resolution (under 20 words)\",\"distinction\":\"what makes this angle distinct (under 12 words)\",\"characters\":[{\"name\":\"supporting or newly introduced character name\",\"role\":\"brief role in this story\"}]}.',\n      context.modelEngine,\n      { ...context, cwd: context.projectRoot, model: context.modelName },\n    );\n  },\n};"
+    },
+    {
+     "name": "Story arc request and response",
+     "path": "server/src/skills/story/skillStoryArc.ts",
+     "line": 17,
+     "body": "export const storyArcInput = z.object({\n  premise: z.string().trim().min(1).max(12000),\n  synopsis: z.string().max(24000).default(''),\n  structure: z.string().min(1).max(100),\n  pacing: z.string().min(1).max(100),\n  durationSec: z.number().positive().max(86400),\n  targetField: storyArcTargetFieldSchema.default('all'),\n  direction: z.string().trim().max(2000).optional(),\n  payoff: z.string().max(1000).optional(),\n  distinction: z.string().max(500).optional(),\n  characters: z.array(storyCharacterSchema).optional(),\n  assets: z\n    .array(\n      z.object({\n        name: z.string(),\n        category: z.string(),\n        description: z.string().optional(),\n      }),\n    )\n    .optional(),\n  idea: ideaFieldsSchema.optional(),\n});\n\nexport const storyArcOutput = z\n  .object({\n    premise: z.string().trim().min(1).max(4000).optional(),\n    synopsis: z.string().trim().min(1).max(24000).optional(),\n    payoff: z.string().trim().max(1000).optional(),\n    distinction: z.string().trim().max(500).optional(),\n    characters: z.array(storyCharacterSchema).optional(),\n  })\n  .strict();\n"
+    }
+   ]
+  },
+  {
+   "id": "script",
+   "title": "Script",
+   "group": "Development",
+   "role": "Author the canonical ordered screenplay and its stable references.",
+   "rows": [
+    [
+     "Premise, synopsis, payoff, characters",
+     "Story and character assets",
+     "Assembled at draft time",
+     "Screenplay writer input."
+    ],
+    [
+     "Intent and runtime",
+     "Project mode, genre, language and duration",
+     "Project fields",
+     "Draft prompt. Refine also gets language and runtime."
+    ],
+    [
+     "Scenes",
+     "Draft, refine or manual edit",
+     "artifacts.scenes[]",
+     "Scene nodes link by artifacts.scriptSceneId."
+    ],
+    [
+     "Beats",
+     "Ordered action, dialogue, silence and cue",
+     "scenes[].elements[]",
+     "Scene staging, Storyboard planning, scene Voice and film timeline."
+    ]
+   ],
+   "actions": [
+    [
+     "Draft",
+     "Requests timed screenplay as structured scenes and beats. Premise and synopsis are length-capped in the HUD."
+    ],
+    [
+     "Refine",
+     "Sends current scenes, creator instruction, runtime, language and capped Story premise plus synopsis."
+    ],
+    [
+     "Save / add Scene",
+     "Save screenplay, then materialize a Scene linked to a screenplay scene ID."
+    ]
+   ],
+   "question": "Which downstream artifacts should be flagged when a screenplay beat is rewritten or removed?",
+   "refs": [
+    [
+     "client/src/components/canvas/hud/ScriptFloatingHud.tsx",
+     197
+    ],
+    [
+     "client/src/components/canvas/hud/ScriptFloatingHud.tsx",
+     254
+    ],
+    [
+     "server/src/index.ts",
+     934
+    ]
+   ],
+   "snips": [
+    {
+     "name": "Draft screenplay template",
+     "path": "server/src/skills/script/skillScreenplayWriter.ts",
+     "line": 61,
+     "body": "    const prompt = `You are a film screenwriter developing a concise, timed screenplay.\nWrite in language \"${input.language}\" for project mode \"${input.mode}\"${input.genre ? ` (genre: ${input.genre})` : ''}.\n\nTITLE: ${input.title}\nPREMISE: ${input.premise}\nSYNOPSIS: ${input.synopsis || 'None provided beyond premise.'}\nTARGET TOTAL DURATION: ${input.targetDurationSec} seconds\nCAST:\n${castBlock}\n${input.callToAction ? `EXPLICIT CTA: ${input.callToAction}` : 'DO NOT add any creator hook, subscribe prompt, or promotional call to action.'}\n\nSTYLE & DIRECTION CONTEXT:\n${context.styleGuideMd || 'Respect dramatic tone and subtext.'}\n\nRULES:\n1. Structure the screenplay into scenes with id, slugline (e.g. \"INT. LOCATION - NIGHT\"), objective, and elements[].\n2. Each element has id and one of:\n   - \"action\": { kind: \"action\", description }\n   - \"dialogue\": { kind: \"dialogue\", speaker, line, delivery? (brief tone/parenthetical), channel (\"on_screen\" | \"off_screen\" | \"voice_over\") }\n   - \"silence\": { kind: \"silence\", beatNote }\n   - \"cue\": { kind: \"cue\", cueType (\"sound\" | \"music\" | \"title\" | \"vfx\"), description }\n3. Keep spoken dialogue natural and paced for the target runtime (~${input.targetDurationSec}s total).\n4. Preserve all factual names, relationships, and intended ending.\n\nReturn valid JSON matching:\n{\n  \"scenes\": [\n    {\n      \"id\": \"sc_1\",\n      \"slugline\": \"INT. LOCATION - DAY\",\n      \"objective\": \"What changes dramatically in this scene\",\n      \"elements\": [\n        { \"id\": \"b_1\", \"kind\": \"action\", \"description\": \"...\" },\n        { \"id\": \"b_2\", \"kind\": \"silence\", \"beatNote\": \"They sit without speaking.\" }\n      ]\n    }\n  ]\n}`;\n"
+    },
+    {
+     "name": "Refine screenplay template",
+     "path": "server/src/skills/script/skillScriptRefine.ts",
+     "line": 43,
+     "body": "    const prompt = `You are a film script doctor revising an existing screenplay.\nWrite in language \"${input.language}\".\n${input.targetDurationSec ? `TARGET TOTAL DURATION: ~${input.targetDurationSec} seconds` : ''}\n${input.storyContext ? `STORY CONTEXT:\\n${input.storyContext}\\n` : ''}\nSTYLE & DIRECTION CONTEXT:\n${context.styleGuideMd || 'Preserve dramatic tone and subtext.'}\n\nCURRENT SCREENPLAY SCENES:\n${JSON.stringify(input.scenes, null, 2)}\n\nREVISION INSTRUCTION:\n${input.instruction}\n\nRULES:\n1. Apply the revision instruction cleanly while preserving scene structure, names, and elements not asked to change.\n2. Keep every element typed as \"action\", \"dialogue\", \"silence\", or \"cue\".\n\nReturn valid JSON matching:\n{\n  \"scenes\": [\n    {\n      \"id\": \"sc_1\",\n      \"slugline\": \"INT. LOCATION - DAY\",\n      \"objective\": \"What changes dramatically in this scene\",\n      \"elements\": [\n        { \"id\": \"b_1\", \"kind\": \"action\", \"description\": \"...\" }\n      ]\n    }\n  ]\n}`;\n"
+    },
+    {
+     "name": "Screenplay scene and beat schemas",
+     "path": "server/src/domain/screenplay.ts",
+     "line": 44,
+     "body": "export const DIALOGUE_CHANNELS = ['on_screen', 'off_screen', 'voice_over'] as const;\nexport type DialogueChannel = (typeof DIALOGUE_CHANNELS)[number];\n\nexport const scriptActionBeatSchema = z\n  .object({\n    id: z.string().min(1),\n    kind: z.literal('action'),\n    description: z.string().trim().min(1).max(4000),\n  })\n  .strict();\n\nexport const scriptDialogueBeatSchema = z\n  .object({\n    id: z.string().min(1),\n    kind: z.literal('dialogue'),\n    speaker: z.string().trim().min(1).max(120),\n    line: z.string().trim().min(1).max(4000),\n    delivery: z.string().trim().max(300).optional(),\n    channel: z.enum(DIALOGUE_CHANNELS).optional().default('on_screen'),\n  })\n  .strict();\n\nexport const scriptSilenceBeatSchema = z\n  .object({\n    id: z.string().min(1),\n    kind: z.literal('silence'),\n    beatNote: z.string().trim().min(1).max(1000),\n  })\n  .strict();\n\nexport const scriptCueBeatSchema = z\n  .object({\n    id: z.string().min(1),\n    kind: z.literal('cue'),\n    cueType: z.enum(['sound', 'music', 'title', 'vfx']),\n    description: z.string().trim().min(1).max(1000),\n  })\n  .strict();\n\nexport const scriptBeatSchema = z.discriminatedUnion('kind', [\n  scriptActionBeatSchema,\n  scriptDialogueBeatSchema,\n  scriptSilenceBeatSchema,\n  scriptCueBeatSchema,\n]);\nexport type ScriptBeat = z.infer\u003ctypeof scriptBeatSchema>;\n\nexport const screenplaySceneSchema = z\n  .object({\n    id: z.string().min(1),\n    slugline: z.string().trim().min(1).max(240),\n    objective: z.string().trim().max(1000).default(''),\n    elements: z.array(scriptBeatSchema).min(1),\n  })\n  .strict();\nexport type ScreenplayScene = z.infer\u003ctypeof screenplaySceneSchema>;\n\nexport const screenplayScenesSchema = z.array(screenplaySceneSchema).min(1);"
+    }
+   ]
+  },
+  {
+   "id": "scene",
+   "title": "Scene",
+   "group": "Development",
+   "role": "Stage a screenplay scene for visual planning, performance and production.",
+   "rows": [
+    [
+     "Screenplay link",
+     "Parent Script scene ID",
+     "artifacts.scriptSceneId; sceneId for production identity",
+     "Resolves ordered beats, slugline and objective."
+    ],
+    [
+     "Environment",
+     "Manual or staged",
+     "artifacts.environment",
+     "Board planner and Scene layout context."
+    ],
+    [
+     "Blocking and continuity",
+     "Manual or staged",
+     "artifacts.{blocking,continuity}",
+     "Board planner. Editable spatial layout uses separate previsBlocking."
+    ],
+    [
+     "Suggested assets",
+     "Scene staging",
+     "artifacts.suggestedAssets",
+     "Suggestions can be used to prepare project assets."
+    ],
+    [
+     "Duration",
+     "Scene plan or production-scene budget",
+     "plannedDurationSec / production scene",
+     "Board planning and editorial placeholders."
+    ]
+   ],
+   "actions": [
+    [
+     "Stage or refine",
+     "Scene staging skill uses linked screenplay, current staging and steering context to produce environment, blocking, continuity and optional asset suggestions."
+    ],
+    [
+     "Add Board, Voice or Sound",
+     "Board owns visual panel planning. Scene voice resolves dialogue against the screenplay. Scene sound can seed cue items."
+    ]
+   ],
+   "question": "Are staging text and saved spatial blocking expected to stay synchronized after either is edited?",
+   "refs": [
+    [
+     "client/src/components/canvas/hud/SceneFloatingHud.tsx",
+     249
+    ],
+    [
+     "client/src/components/canvas/hud/SceneFloatingHud.tsx",
+     306
+    ],
+    [
+     "server/src/index.ts",
+     934
+    ]
+   ],
+   "snips": [
+    {
+     "name": "Staging templates",
+     "path": "server/src/skills/scene/skillSceneStaging.ts",
+     "line": 117,
+     "body": "      const raw = await runModelJson\u003cRecord\u003cstring, string>>(\n        `Refine ONLY the \"${target}\" field (${spec.desc}) for this Scene staging breakdown.\\n` +\n          `Respect the linked Script scene, surrounding environment/blocking/continuity, and user instruction.\\n` +\n          JSON.stringify(input) +\n          `\\nReturn ONLY valid JSON: {\"${target}\":\"...\"}`,\n        context.modelEngine,\n        { ...context, cwd: context.projectRoot, model: context.modelName },\n      );\n\n      const value = typeof raw?.[target] === 'string' ? raw[target].trim() : '';\n      if (spec.group === 'environment') {\n        return {\n          environment: {\n            locationLook: input.environment?.locationLook ?? '',\n            timeAndWeather: input.environment?.timeAndWeather ?? '',\n            lightingSetup: input.environment?.lightingSetup ?? '',\n            [target]: value,\n          },\n        };\n      }\n      if (spec.group === 'blocking') {\n        return {\n          blocking: {\n            spatialLayout: input.blocking?.spatialLayout ?? '',\n            cameraAxisNote: input.blocking?.cameraAxisNote ?? '',\n            [target]: value,\n          },\n        };\n      }\n      return {\n        continuity: {\n          enteringState: input.continuity?.enteringState ?? '',\n          exitingState: input.continuity?.exitingState ?? '',\n          [target]: value,\n        },\n      };\n    }\n\n    const raw = await runModelJson\u003c{\n      environment?: z.infer\u003ctypeof sceneEnvironmentSchema>;\n      blocking?: z.infer\u003ctypeof sceneBlockingSchema>;\n      continuity?: z.infer\u003ctypeof sceneContinuitySchema>;\n      plannedDurationSec?: number;\n      suggestedAssets?: Array\u003cz.infer\u003ctypeof suggestedSceneAssetSchema>>;\n    }>(\n      `Develop or refine the directorial Scene Staging Breakdown from the linked Script scene and context.\\n` +\n        `Define the physical space, lighting, spatial blocking/180-degree axis, and entering/exiting continuity so downstream Storyboard and Shot nodes share one coherent stage.\\n` +\n        `Also suggest up to 5 concrete visual assets (characters, environments/locations, or key props) needed for this scene that are NOT already in existingAssetNames.\\n` +\n        `Do NOT write screenplay dialogue or per-shot camera/lens lists. If existing staging and an instruction are provided, apply the instruction cleanly while preserving untouched details.\\n` +\n        JSON.stringify(input) +\n        `\\nReturn ONLY valid JSON matching:\\n` +\n        `{\\n` +\n        `  \"environment\": {\\n` +\n        `    \"locationLook\": \"physical set details, surfaces, key props\",\\n` +\n        `    \"timeAndWeather\": \"time of day and atmospheric/weather conditions\",\\n` +\n        `    \"lightingSetup\": \"motivated key/fill sources, practicals, contrast & color temp\"\\n` +\n        `  },\\n` +\n        `  \"blocking\": {\\n` +\n        `    \"spatialLayout\": \"character positions and movement paths in the space\",\\n` +\n        `    \"cameraAxisNote\": \"180-degree line and screen-direction rule\"\\n` +\n        `  },\\n` +\n        `  \"continuity\": {\\n` +"
+    },
+    {
+     "name": "Scene staging schema",
+     "path": "server/src/domain/scene.ts",
+     "line": 3,
+     "body": "export const sceneEnvironmentSchema = z\n  .object({\n    locationLook: z.string().trim().max(2000).default(''),\n    timeAndWeather: z.string().trim().max(500).default(''),\n    lightingSetup: z.string().trim().max(1500).default(''),\n  })\n  .strict();\nexport type SceneEnvironment = z.infer\u003ctypeof sceneEnvironmentSchema>;\n\nexport const sceneBlockingSchema = z\n  .object({\n    spatialLayout: z.string().trim().max(2000).default(''),\n    cameraAxisNote: z.string().trim().max(1000).default(''),\n  })\n  .strict();\nexport type SceneBlocking = z.infer\u003ctypeof sceneBlockingSchema>;\n\nexport const sceneContinuitySchema = z\n  .object({\n    enteringState: z.string().trim().max(1500).default(''),\n    exitingState: z.string().trim().max(1500).default(''),\n  })\n  .strict();\nexport type SceneContinuity = z.infer\u003ctypeof sceneContinuitySchema>;\n\nexport const sceneStagingSchema = z\n  .object({\n    scriptSceneId: z.string().trim().min(1).optional(),\n    environment: sceneEnvironmentSchema.optional(),\n    blocking: sceneBlockingSchema.optional(),\n    continuity: sceneContinuitySchema.optional(),\n    plannedDurationSec: z.number().positive().max(3600).optional(),\n  })\n  .strict();\nexport type SceneStaging = z.infer\u003ctypeof sceneStagingSchema>;"
+    }
+   ]
+  },
+  {
+   "id": "board",
+   "title": "Storyboard",
+   "group": "Production",
+   "role": "Break a Scene into panels and track visual frames.",
+   "rows": [
+    [
+     "Scene context",
+     "Linked screenplay and parent Scene",
+     "Resolved at generation",
+     "Slugline, objective, action, dialogue, staging and runtime."
+    ],
+    [
+     "Panel plan",
+     "Model or manual",
+     "storyboardPanels[]",
+     "Panel ID, beat, framing, lens, movement, timing, cue and continuity notes feed Previs and editorial."
+    ],
+    [
+     "Frame or reference",
+     "Generate, import or set reference",
+     "panel.frame / panel.reference",
+     "Still image; frame metadata includes prompt and signatures where applicable."
+    ],
+    [
+     "Panel links",
+     "Node creation and placement",
+     "linkedPrevisId / linkedShotId",
+     "Connect panel to rehearsal and production Shot."
+    ]
+   ],
+   "actions": [
+    [
+     "Plan, refine, insert",
+     "Planner receives scene, direction, assets and ratio. Refine includes current panels. Insert includes neighboring panels and requests one panel."
+    ],
+    [
+     "Generate frame",
+     "Frame builder compiles panel, scene, selected style and reference inputs to an image workflow with positive/negative prompt."
+    ],
+    [
+     "Import / create Previs",
+     "Import records frame metadata. Previs snapshots relevant panel choices into a child node."
+    ]
+   ],
+   "question": "Frame changes can invalidate rehearsal approval. Beat, notes and cue are copied into Previs at creation and can drift when the panel text changes. Should those edits flag the rehearsal?",
+   "refs": [
+    [
+     "client/src/components/canvas/hud/StoryboardFloatingHud.tsx",
+     797
+    ],
+    [
+     "server/src/routes/storyboardRoutes.ts",
+     190
+    ],
+    [
+     "client/src/services/createPanelPrevis.ts",
+     20
+    ]
+   ],
+   "snips": [
+    {
+     "name": "Panel planning template",
+     "path": "server/src/skills/storyboard/skillStoryboardPlanner.ts",
+     "line": 129,
+     "body": "    const raw = await runModelJson\u003c{ panels?: unknown[] }>(\n      `${\n        input.insertion\n          ? 'Draft exactly one new storyboard panel for the gap between insertion.previous and insertion.next. A missing neighbor marks the start or end of the sequence. Respect the optional instruction and continuity of the neighboring panels. Return only the new panel.'\n          : isRefining\n          ? 'Refine the existing Storyboard panels according to the director instruction. Keep the same panel IDs and order. Do not add or remove panels.'\n          : `Break this Scene into ${input.targetPanels} sequential Storyboard panels for a ${input.aspectRatio} animatic.`\n      }\\n` +\n        `Respect the Scene's spatialLayout, cameraAxisNote (180-degree line), lightingSetup, continuity, scriptDialogue/scriptAction, Direction, and bound Assets.\\n` +\n        (input.insertion ? `Give the new panel its own plausible duration.\\n` : `Make panel durations roughly sum toward scene.targetDurationSec when provided.\\n`) +\n        `Use concise film terminology: shotSize (EWS|WS|MS|MCU|CU|ECU|OTS|POV|Insert), lens (e.g. 24mm, 35mm, 50mm, 85mm), movement (Static|Push-In|Pull-Out|Pan|Tilt|Dolly|Tracking|Crane|Handheld), transition (Cut|Match Cut|J-Cut|L-Cut|Dissolve|Whip Pan), eyeline (e.g. L -> R, R -> L, To Camera).\\n` +\n        JSON.stringify(input) +\n        `\\nReturn ONLY valid JSON matching:\\n` +\n        `{\\n` +\n        `  \"panels\": [\\n` +\n        `    {\\n` +\n        `      \"id\": \"pnl-1\",\\n` +\n        `      \"label\": \"Panel 01: Establishing\",\\n` +\n        `      \"shotSize\": \"WS\",\\n` +\n        `      \"lens\": \"24mm\",\\n` +\n        `      \"movement\": \"Static\",\\n` +\n        `      \"duration\": 4.0,\\n` +\n        `      \"beat\": \"Visual action and framing description\",\\n` +\n        `      \"dialogueCue\": \"Optional spoken line or SFX cue\",\\n` +\n        `      \"transition\": \"Cut\",\\n` +"
+    },
+    {
+     "name": "Frame prompt compiler",
+     "path": "server/src/services/storyboardFramePrompt.ts",
+     "line": 147,
+     "body": "export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): StoryboardFramePrompt {\n  const { project, node, panel, style } = input;\n  const context = resolveStoryboardContext(project, node);\n  const requestedRatio = input.aspectRatio?.trim() || context.aspectRatio || DEFAULT_RATIO;\n  const { renderAspectRatio, letterboxed } = pickProviderAspectRatio(\n    requestedRatio,\n    input.supportedAspectRatios,\n  );\n\n  const subjectAssets = resolveStoryboardSubjectAssets(context.assets, panel.subjectAssetIds);\n  // Explicit casting narrows the conditioner set: do not fall back to the whole pool.\n  const referencePool = panel.subjectAssetIds?.length ? subjectAssets : context.assets;\n  const referenceImagePaths = orderReferenceImages(\n    panel.reference,\n    subjectAssets,\n    referencePool,\n  );\n\n  const environment = context.environment;\n  const blocking = context.blocking;\n  const continuity = context.continuity;\n  const direction = context.direction;\n\n  const subjectDescriptions = subjectAssets\n    .slice(0, 8)\n    .map(describeSubject)\n    .filter(Boolean);\n\n  const assembledPrompt = [\n    STYLE_LEADS[style],\n    `Frame aspect ratio: ${requestedRatio}.`,\n    `Framing: ${formatStoryboardCamera(panel)}${panel.eyeline ? ` (Eyeline ${panel.eyeline})` : ''}.`,\n    panel.label ? `Panel: ${panel.label}.` : '',\n    panel.beat ? `Action beat: ${panel.beat}.` : '',\n    panel.dialogueCue ? `Dialogue/audio cue: ${panel.dialogueCue}.` : '',\n    panel.notes ? `Composition & lighting notes: ${panel.notes}.` : '',\n    environment?.locationLook ? `Location: ${environment.locationLook}.` : '',\n    environment?.timeAndWeather ? `Time & weather: ${environment.timeAndWeather}.` : '',\n    environment?.lightingSetup ? `Lighting: ${environment.lightingSetup}.` : '',\n    blocking?.spatialLayout ? `Spatial layout: ${blocking.spatialLayout}.` : '',\n    blocking?.cameraAxisNote ? `Camera axis / 180-degree line: ${blocking.cameraAxisNote}.` : '',\n    continuity?.enteringState ? `Continuity entering state: ${continuity.enteringState}.` : '',\n    continuity?.exitingState ? `Continuity exiting state: ${continuity.exitingState}.` : '',\n    direction.look ? `Visual look: ${direction.look}.` : '',\n    direction.mood || direction.tone\n      ? `Mood/Tone: ${[direction.mood, direction.tone].filter(Boolean).join(', ')}.`\n      : '',\n    direction.notes ? `Director notes: ${direction.notes}.` : '',\n    subjectDescriptions.length > 0\n      ? `Subjects/Assets in frame: ${subjectDescriptions.join(' | ')}.`\n      : '',\n    referenceImagePaths.length > 0\n      ? `Use the supplied reference images to keep subjects, wardrobe, and environment consistent.`\n      : '',\n  ]\n    .filter(Boolean)\n    .join(' ');\n  const prompt =\n    assembledPrompt.length > MAX_PROMPT_LENGTH\n      ? `${assembledPrompt.slice(0, MAX_PROMPT_LENGTH - 1)}…`\n      : assembledPrompt;\n\n  const negativePrompt = [\n    'text, watermark, subtitle, speech bubble, split panel, comic grid, collage',\n    ...(direction.negativeGuards ?? []),\n  ]\n    .filter(Boolean)\n    .join(', ');\n\n  const panelSignature = storyboardPanelSignature(panel, {\n    aspectRatio: requestedRatio,\n    style,\n  });"
+    },
+    {
+     "name": "Frame generation payload",
+     "path": "server/src/routes/storyboardRoutes.ts",
+     "line": 184,
+     "body": "  node: VersionNode;\n  panel: StoryboardPanel;\n  frameOptions: StoryboardFrameOptions;\n  provider: ImageProvider;\n}): Promise\u003cStoryboardFrame> {\n  const { projectRoot, project, node, panel, frameOptions, provider } = options;\n  const prompt = buildStoryboardFramePrompt({\n    project,\n    node,\n    panel,\n    style: frameOptions.style,\n    supportedAspectRatios: provider.capabilities.aspectRatios,\n    aspectRatio: frameOptions.aspectRatio ?? panel.aspectRatio,\n  });\n\n  const referenceImagePaths = capReferenceImages(\n    prompt.referenceImagePaths,\n    provider.capabilities,\n  );\n\n  let modelId = frameOptions.modelId || provider.defaultModelId;\n  if (provider.id === 'gemini' && referenceImagePaths.length > 0 && modelId.startsWith('imagen-')) {\n    if (frameOptions.modelId) {\n      throw new ImagePipelineError('INVALID_INPUT', 'Imagen cannot use the image references for this panel. Choose Gemini Flash Image or another model that accepts references.');\n    }\n    modelId = 'gemini-2.5-flash-image';\n  }\n\n  const result = await provider.generate(\n    {\n      projectRoot,\n      assetId: `storyboard_${node.id}`,\n      prompt: prompt.prompt,\n      negativePrompt: prompt.negativePrompt,\n      modelId,\n      workflowId: frameOptions.workflowId,\n      aspectRatio: prompt.renderAspectRatio,\n      count: 1,\n      referenceImagePaths,\n    },\n    new AbortController().signal,\n  );"
+    },
+    {
+     "name": "Panel and frame schemas",
+     "path": "server/src/domain/storyboard.ts",
+     "line": 20,
+     "body": "export const storyboardFrameSchema = z\n  .object({\n    id: z.string().min(1),\n    mediaUrl: z.string().min(1).max(2000),\n    source: z.enum(STORYBOARD_FRAME_SOURCES),\n    providerId: z.string().trim().max(80).optional(),\n    modelId: z.string().trim().max(200).optional(),\n    workflowId: z.string().trim().max(200).optional(),\n    style: z.enum(STORYBOARD_FRAME_STYLES).optional(),\n    /** Requested panel ratio, e.g. \"2.39:1\". */\n    aspectRatio: z.string().trim().max(40).optional(),\n    /** Ratio actually requested from the provider, e.g. \"16:9\" when 2.39:1 is unsupported. */\n    renderAspectRatio: z.string().trim().max(40).optional(),\n    prompt: z.string().max(12000).optional(),\n    promptHash: z.string().max(128).optional(),\n    /** Signature of the panel inputs used for this frame; drives the stale badge. */\n    panelSignature: z.string().max(160).optional(),\n    seed: z.number().int().optional(),\n    contentHash: z.string().max(128).optional(),\n    width: z.number().int().positive().optional(),\n    height: z.number().int().positive().optional(),\n    createdAt: z.string().min(1),\n  })\n  .strict();\n\nexport type StoryboardFrame = z.infer\u003ctypeof storyboardFrameSchema>;\n\nexport const storyboardPanelSchema = z\n  .object({\n    id: z.string().min(1),\n    label: z.string().trim().max(160).optional(),\n    aspectRatio: z.string().trim().min(1).max(40).optional(),\n    beat: z.string().max(2000).default(''),\n    shotSize: z.string().trim().max(40).optional(),\n    lens: z.string().trim().max(60).optional(),\n    movement: z.string().trim().max(80).optional(),\n    dialogueCue: z.string().max(1000).optional(),\n    transition: z.string().trim().max(40).optional(),\n    eyeline: z.string().trim().max(80).optional(),\n    notes: z.string().max(2000).default(''),\n    duration: z.number().positive().max(300).optional(),\n    /** Input image used to condition generation (asset frame, sketch, URL). Never the output. */\n    reference: z.string().max(2000).optional(),\n    referenceAssetId: z.string().trim().max(120).optional(),\n    referenceVariantId: z.string().trim().max(120).optional(),\n    /** Optional per-panel narrowing of the inherited asset pool. Empty = whole pool. */\n    subjectAssetIds: z.array(z.string().min(1)).max(50).optional(),\n    /** Current output frame. */\n    frame: storyboardFrameSchema.optional(),\n    /** Recent outputs for this panel, newest last. */\n    frameTakes: z.array(storyboardFrameSchema).max(12).optional(),\n    frameError: z.string().max(2000).optional(),\n    linkedPrevisId: z.string().trim().min(1).optional(),\n    linkedShotId: z.string().trim().min(1).optional(),\n  })\n  .strict();\n\nexport type StoryboardPanel = z.infer\u003ctypeof storyboardPanelSchema>;"
+    }
+   ]
+  },
+  {
+   "id": "previs",
+   "title": "Previs",
+   "group": "Production",
+   "role": "Rehearse camera, layout and timing before locking a production Shot.",
+   "rows": [
+    [
+     "Panel seed",
+     "Storyboard panel",
+     "prompt, plannedDurationSec, shotContextOverrides",
+     "Beat, composition, cue, lens, framing, movement and ratio are mapped at creation."
+    ],
+    [
+     "Spatial blocking",
+     "Scene layout editor or generated layout",
+     "Scene.previsBlocking",
+     "Shared layout context for rehearsal."
+    ],
+    [
+     "Approved rehearsal",
+     "Camera, duration, ratio, fps and optional blocking",
+     "approvedRehearsal",
+     "Approved snapshot for creating Shot; optional panel-frame reference captured at approval."
+    ]
+   ],
+   "actions": [
+    [
+     "Compose or suggest layout",
+     "Edit camera and blocking in the canvas. Layout endpoint proposes spatial blocking."
+    ],
+    [
+     "Approve / Create Shot",
+     "Approval saves camera, timing, blocking and the panel frame URL. Create Shot requires a current approval, copies the snapshot and updates the panel and matching clip links."
+    ],
+    [
+     "Use in timeline",
+     "Renders rehearsal MP4 in the browser and places it on a matching clip as a separate root picture source. This action creates no Shot."
+    ],
+    [
+     "Export Blender",
+     "Exports staging/camera data for use outside the editor."
+    ]
+   ],
+   "question": "Panel movement mapping only recognizes a few names and otherwise uses static. Which panel moves should carry through?",
+   "refs": [
+    [
+     "client/src/services/createPanelPrevis.ts",
+     20
+    ],
+    [
+     "server/src/index.ts",
+     1399
+    ],
+    [
+     "server/src/index.ts",
+     2408
+    ],
+    [
+     "server/src/domain/shotRehearsal.ts",
+     19
+    ]
+   ],
+   "snips": [
+    {
+     "name": "Panel to Previs mapping",
+     "path": "client/src/services/createPanelPrevis.ts",
+     "line": 20,
+     "body": "  Crane: 'crane',\n  Orbit: 'orbit',\n  'Dolly Zoom': 'dolly_zoom',\n};\n\nexport function createPanelPrevis(project: FilmProject, board: VersionNode, panel: StoryboardPanel, position?: { x: number; y: number }, aspectRatio?: string) {\n  const index = board.storyboardPanels?.findIndex(({ id }) => id === panel.id) ?? 0;\n  const prompt = [\n    panel.beat,\n    panel.notes && `Composition: ${panel.notes}`,\n    panel.dialogueCue && `Cue: ${panel.dialogueCue}`,\n  ].filter(Boolean).join('\\n');\n\n  return apiJson\u003c{ project: FilmProject; node: VersionNode }>(`/api/projects/${project.id}/nodes`, {\n    method: 'POST',\n    headers: { 'Content-Type': 'application/json' },\n    errorToast: false,\n    body: JSON.stringify({\n      stage: 'previs',\n      storyboardPanelId: panel.id,\n      parentId: board.id,\n      sceneId: board.sceneId ?? project.nodes[board.parentId ?? '']?.sceneId,\n      title: panel.label || `Panel ${index + 1}`,\n      prompt,\n      position,\n      plannedDurationSec: panel.duration ?? 4,\n      shotContextOverrides: {\n        shotType: shotTypes[panel.shotSize ?? ''] ?? 'medium_shot',\n        lensFocalLength: panel.lens,\n        cameraMovement: rehearsalMoves[panel.movement ?? ''] ?? 'static',\n        aspectRatio: canonicalAspectRatio(panel.aspectRatio ?? aspectRatio ?? board.artifacts.metadata?.aspectRatio)\n          ?? canonicalAspectRatio(project.aspectRatio) ?? '16:9',\n        continuityNotes: panel.eyeline ? `Eyeline: ${panel.eyeline}` : undefined,\n      },"
+    },
+    {
+     "name": "Approval snapshot",
+     "path": "server/src/index.ts",
+     "line": 1411,
+     "body": "server.post('/api/projects/:id/nodes/:nodeId/approve-rehearsal', async (req, reply) => {\n  const { id, nodeId } = req.params as { id: string; nodeId: string };\n  const { project } = await resolveProjectRoot(id);\n  const node = project?.nodes[nodeId];\n  if (!project || node?.stage !== 'previs') return reply.code(404).send({ error: 'Previs not found.' });\n  const board = project.nodes[node.parentId ?? ''];\n  const panel = board?.storyboardPanels?.find(entry => entry.linkedPrevisId === node.id);\n  if (!panel || !node.plannedDurationSec || node.plannedDurationSec \u003c= 0 || node.plannedDurationSec > 300 || !Number.isFinite(node.plannedDurationSec)) {\n    return reply.code(422).send({ error: 'A saved panel and positive rehearsal duration are required.' });\n  }\n  const offset = z.tuple([z.number().finite().min(-10).max(10), z.number().finite().min(-10).max(10), z.number().finite().min(-10).max(10)]);\n  const camera = z.object({\n    cameraMovement: z.enum(['static', 'push_in', 'orbit', 'crane', 'dolly_zoom']),\n    cameraOffset: offset.optional(),\n    targetOffset: offset.optional(),\n    lensFocalLength: z.string().optional(),\n    aperture: z.string().optional(),\n  }).passthrough().safeParse({ cameraMovement: 'static', lensFocalLength: '35mm Prime', aperture: 'f/1.8', ...node.shotContextOverrides });\n  if (!camera.success) return reply.code(422).send({ error: 'Choose a supported camera move and valid framing offsets.' });\n  node.approvedRehearsal = {\n    id: nanoid(12),\n    durationSec: node.plannedDurationSec,\n    aspectRatio: project.aspectRatio,\n    fps: project.fps,\n    camera: camera.data,\n    referenceUrl: panel.frame?.mediaUrl,\n    blocking: structuredClone(project.nodes[board.parentId ?? '']?.previsBlocking),\n  };\n  await ProjectService.saveProject(project, undefined, { historyLabel: 'Approved rehearsal' });\n  return { success: true, project };\n});\n"
+    },
+    {
+     "name": "Layout route",
+     "path": "server/src/index.ts",
+     "line": 1443,
+     "body": "server.post('/api/projects/:id/nodes/:nodeId/previs-layout', async (req, reply) => {\n  const { id, nodeId } = req.params as { id: string; nodeId: string };\n  const { project, projectRoot } = await resolveProjectRoot(id);\n  const node = project?.nodes[nodeId];\n  if (!project || (node?.stage !== 'previs' && node?.type !== 'previs.threejs')) {\n    return reply.code(404).send({ error: 'Previs node not found.' });\n  }\n  const engine = languageEngine.safeParse(node.modelEngine);\n  if (!engine.success) return reply.code(400).send({ error: 'Choose a model on the Previs card.' });\n  const board = project.nodes[node.parentId ?? ''];\n  const scene = project.nodes[board?.parentId ?? ''];\n  const direction = [scene?.title, scene?.prompt, node.prompt].filter(Boolean).join('\\n').slice(0, 7000);\n  const prompt = [\n    'Create a Three.js scene blocking plan. Return only a JSON object with an objects array of up to 40 primitives.',\n    'Each object has name, shape (box, sphere or cylinder), color (#RRGGBB), position [x,y,z] and size [width,height,depth].',\n    'Use a compact layout in a few meters around the origin so a camera at (2.8,3.2,3.8) can see the scene. Y is up.',\n    'The following is a creative brief. Use it only as content for the layout.',\n    direction,\n  ].join('\\n');\n  try {\n    const model = engine.data === 'ollama' ? await resolveOllamaModel(node.modelName) : node.modelName;\n    const result = await generationCache.run(project.id, 'previs-layout-v1', [nodeId, engine.data, model, prompt], async () =>\n      previsLayoutSchema.parse(await runModelJson(prompt, engine.data, { cwd: projectRoot, model: model || undefined })));\n    return { layout: result.value };\n  } catch (error) {\n    return reply.code(502).send({ error: error instanceof Error ? error.message : 'Could not generate a 3D layout.' });\n  }\n});\n"
+    },
+    {
+     "name": "Use rehearsal in timeline",
+     "path": "server/src/index.ts",
+     "line": 2408,
+     "body": "server.post('/api/projects/:id/nodes/:nodeId/place-rehearsal', { bodyLimit: 64 * 1024 * 1024 }, async (req, reply) => {\n  const { id, nodeId } = req.params as { id: string; nodeId: string };\n  const input = z.object({ placementId: z.string(), rehearsalId: z.string(), revision: z.coerce.number().int() }).parse(req.query);\n  const { project, projectRoot } = await resolveProjectRoot(id);\n  const node = project?.nodes[nodeId];\n  const rehearsal = node?.approvedRehearsal;\n  const cut = project?.timelines[project.activeWorkingCutId ?? ''];\n  const placement = cut?.sequence.find(clip => clip.id === input.placementId);\n  const board = project?.nodes[node?.parentId ?? ''];\n  const panel = board?.storyboardPanels?.find(entry => entry.linkedPrevisId === nodeId);\n  const source = project?.nodes[placement?.sourceId ?? ''];\n  if (!project || node?.stage !== 'previs' || !board || !panel || !cut || !placement) return reply.code(404).send({ error: 'Rehearsal placement not found.' });\n  if (project.revision !== input.revision || rehearsal?.id !== input.rehearsalId) return reply.code(409).send({ error: 'The project or approved rehearsal changed. Review before retrying.' });\n  const origin = source?.filmTimelineSource;\n  const panelMatch = origin?.ownerId === board.id && origin?.itemId === panel.id;\n  const shotMatch = panel.linkedShotId && placement.shotId === panel.linkedShotId;\n  if (!panelMatch && !shotMatch) return reply.code(422).send({ error: 'Choose a placement for this panel or Shot.' });\n  if (!Buffer.isBuffer(req.body) || !req.body.length) return reply.code(400).send({ error: 'A rendered rehearsal is required.' });\n  const required = placement.sourceStartSec + framesToSeconds(placement.frames, cut.fps);\n  if (required > rehearsal.durationSec + 0.001) return reply.code(422).send({ error: 'The rehearsal is shorter than this placement. Trim the placement or approve a longer rehearsal.' });\n  const media = await importMedia(projectRoot, req.body, 'rehearsal.mp4', 0, rehearsal.durationSec);\n  if (!media.hasVideo || media.image || media.duration + 0.001 \u003c required) return reply.code(422).send({ error: 'Rendered rehearsal does not cover the placement.' });\n  const sourceId = `node_${nanoid(12)}`;\n  project.nodes[sourceId] = {\n    id: sourceId, stage: 'footage', type: 'source.film-picture', parentId: null, sceneId: node.sceneId,\n    versionLabel: 'v1', title: `${node.title} · Rehearsal`, prompt: '', modelEngine: 'external',\n    sourceRehearsal: structuredClone(rehearsal),\n    filmTimelineSource: { kind: 'panel', ownerId: board.id, itemId: panel.id, placeholder: false },\n    artifacts: { mediaUrl: media.relative, metadata: { video: media.video, durationSec: media.duration } },\n    metadata: { createdAt: new Date().toISOString(), status: 'ready' },\n  };\n  placement.sourceId = sourceId;\n  await ProjectService.saveProject(project, undefined, { historyLabel: 'Placed approved rehearsal' });\n  return { success: true, project };\n});\n\nserver.post('/api/projects/:id/nodes/:nodeId/media', { bodyLimit: 512 * 1024 * 1024 }, async (req, reply) => {"
+    }
+   ]
+  },
+  {
+   "id": "shot",
+   "title": "Shot",
+   "group": "Production",
+   "role": "Bind an approved rehearsal and creative intent to a generation request.",
+   "rows": [
+    [
+     "Action and IDs",
+     "Previs/panel and owner relationships",
+     "prompt, parentId, sceneId",
+     "Action and provenance for production."
+    ],
+    [
+     "Camera and timing",
+     "Approved Previs snapshot",
+     "sourceRehearsal and shotContextOverrides",
+     "Camera, duration, ratio, fps and reference."
+    ],
+    [
+     "Performance beats",
+     "Screenplay/linked Voice and user selection",
+     "shotPerformanceBeatIds[]",
+     "Resolved brief can include action, speech delivery, silence and cues; selected IDs filter the bundle."
+    ],
+    [
+     "Direction and assets",
+     "Hierarchy, graph links, asset bindings",
+     "Resolved at request time",
+     "Creative plan and provider-specific prompt."
+    ]
+   ],
+   "actions": [
+    [
+     "Review and generate",
+     "Compile creative plan, provider prompt, capability details and reference. The review brief exposes Story payoff. The provider concept adds Scene objective, panel cue and selected performance to the saved action. The inherited Previs text can already contain the cue, so it can appear twice. Provider workflow can bind negative prompt, frame count, dimensions, fps and seed when supported."
+    ],
+    [
+     "Prefer, reuse, archive",
+     "Update selected Take or its eligibility. Existing editorial placements retain their own source references unless explicitly edited."
+    ]
+   ],
+   "question": "The brief resolver follows Shot → Previs → Storyboard → Scene. What context should a legacy direct Scene or Storyboard Shot receive?",
+   "refs": [
+    [
+     "server/src/services/shotGenerationBrief.ts",
+     7
+    ],
+    [
+     "server/src/services/comfyWorkflows.ts",
+     126
+    ],
+    [
+     "server/src/index.ts",
+     1326
+    ]
+   ],
+   "snips": [
+    {
+     "name": "Resolved generation brief",
+     "path": "server/src/services/shotGenerationBrief.ts",
+     "line": 7,
+     "body": "export function shotGenerationBrief(project: FilmProject, shotId: string) {\n  const shot = project.nodes[shotId];\n  if (shot?.stage !== 'shot') return undefined;\n  const previs = project.nodes[shot.parentId ?? ''];\n  const board = project.nodes[previs?.parentId ?? ''];\n  const panel = board?.storyboardPanels?.find(item => item.linkedPrevisId === previs?.id);\n  const scene = project.nodes[board?.parentId ?? ''];\n  const script = project.nodes[scene?.parentId ?? ''];\n  const story = project.nodes[script?.parentId ?? ''];\n  const screenplay = script?.artifacts.scenes?.find(item => item.id === scene?.artifacts.scriptSceneId);\n  const voice = Object.values(project.nodes).find(node => {\n    const source = node.voiceController?.source;\n    return source?.mode === 'linked-scene' && source.sceneNodeId === scene?.id;\n  });\n  const assets = resolveNodeAssets(project, shotId).map(({ asset, variant, viaNodeId }) => ({\n    id: asset.id, name: asset.name, variantId: variant.id, variant: variant.label, reference: variant.media?.mediaUrl, viaNodeId,\n  }));\n  const selectedBeatIds = shot.shotPerformanceBeatIds ?? [];\n  return {\n    selectedBeatIds,\n    action: shot.prompt || panel?.beat || '',\n    story: story && { id: story.id, title: story.title, payoff: story.artifacts.payoff },\n    scene: screenplay && { id: scene.id, title: screenplay.slugline, objective: screenplay.objective },\n    storyboard: panel && { id: panel.id, label: panel.label, dialogueCue: panel.dialogueCue, reference: shot.sourceRehearsal?.referenceUrl },\n    rehearsal: shot.sourceRehearsal && { id: shot.sourceRehearsal.id, current: shot.sourceRehearsal.id === currentApprovedRehearsal(project, previs)?.id, blockingCount: shot.sourceRehearsal.blocking?.objects.length ?? 0 },\n    camera: shot.sourceRehearsal?.camera,\n    direction: effectiveDirection(project, shot),\n    durationSec: shot.sourceRehearsal?.durationSec,\n    assets,\n    performance: (screenplay?.elements ?? []).flatMap(beat => {\n      const line = voice?.voiceController?.lines?.find(entry => entry.elementId === beat.id);\n      switch (beat.kind) {\n        case 'action': return [{ id: beat.id, kind: beat.kind as string, text: beat.description, detail: undefined }];\n        case 'dialogue': return [{ id: beat.id, kind: beat.kind as string, text: `${beat.speaker} · ${beat.line}`, detail: [line && voice?.voiceController ? resolveLineVoiceSettings(voice.voiceController.settings, line, project.assets).directionText : undefined, line?.parenthetical || beat.delivery].filter(Boolean).join(' · ') || undefined }];\n        case 'silence': return [{ id: beat.id, kind: beat.kind as string, text: beat.beatNote, detail: line?.pauseSec === undefined ? undefined : `${line.pauseSec}s` }];\n        case 'cue': return [{ id: beat.id, kind: beat.cueType as string, text: beat.description, detail: undefined }];\n        default: return [];\n      }\n    }),\n  };\n}\n\nexport type ShotGenerationBrief = NonNullable\u003cReturnType\u003ctypeof shotGenerationBrief>>;\n\nexport function selectedShotPerformance(brief: ShotGenerationBrief | undefined) {\n  const selection = new Set(brief?.selectedBeatIds ?? []);\n  return (brief?.performance ?? []).filter(beat => selection.has(beat.id));\n}"
+    },
+    {
+     "name": "Platform prompt builder excerpt",
+     "path": "server/src/domain/creativePlan.ts",
+     "line": 518,
+     "body": "export function buildPlatformPromptsFromPlan(\n  plan: ResolvedCreativePlan,\n  enrichedConcept: string,\n): {\n  allPlatformPrompts: Record\u003cstring, PlatformPromptDetail>;\n  active: PlatformPromptDetail;\n} {\n  const moveDetails =\n    CAMERA_MOVE_DESCRIPTORS[plan.cameraMovement.value] || CAMERA_MOVE_DESCRIPTORS.slow_dolly_in;\n  const shotTypeLabel = SHOT_TYPE_LABELS[plan.shotType.value] || 'cinematic shot';\n  const depthText = plan.deepFocus ? 'deep focus' : 'selective focus';\n  const grainText =\n    plan.grainIntensity.value === 0\n      ? 'clean grain-free image'\n      : plan.grainIntensity.value \u003c= 25\n      ? `subtle ${plan.grainIntensity.value}% film grain`\n      : plan.grainIntensity.value \u003c= 65\n      ? `moderate ${plan.grainIntensity.value}% tactile film grain`\n      : `pronounced ${plan.grainIntensity.value}% film grain`;\n  const hazeText =\n    plan.hazeAtmosphere.value === 'none'\n      ? 'clear crisp air with no haze'\n      : plan.hazeAtmosphere.value === 'volumetric'\n      ? 'volumetric atmospheric depth'\n      : plan.hazeAtmosphere.value === 'heavy'\n      ? 'dense atmospheric fog and haze'\n      : '';\n  const colorClause = plan.monochrome\n    ? 'monochrome black-and-white tonal palette'\n    : `color palette guided by ${plan.palette.background} and ${plan.palette.accent}`;\n  const directionParts = [\n    plan.mood.value ? `mood: ${plan.mood.value}` : '',\n    plan.look.value ? `look: ${plan.look.value}` : '',\n    plan.directorNotes.value ? `direction: ${plan.directorNotes.value}` : '',\n  ].filter(Boolean);\n  const directionClause = directionParts.length ? `, ${directionParts.join(', ')}` : '';\n\n  const assetDescriptions = plan.assets.map((anchor) => {\n    let desc = `${anchor.name} (${anchor.coreDescription})`;\n    if (anchor.variantDescription) desc += `, featuring ${anchor.variantDescription}`;\n    return desc;\n  });\n  const assetPromptText = assetDescriptions.length ? `featuring ${assetDescriptions.join('; ')}. ` : '';\n\n  const opticsAndLighting = [\n    `shot on ${plan.lensFocalLength.value} lens at ${plan.aperture.value} (${depthText})`,\n    `${plan.shutterAngle.value} shutter`,\n    `${plan.cameraElevation.value.toLowerCase()} angle`,\n    `${plan.lighting.value}${plan.allowRimLight ? '' : ', no rim light'}`,\n    hazeText,\n    grainText,\n    colorClause,\n  ]\n    .filter(Boolean)\n    .join(', ');\n\n  const continuityText = plan.continuityContext ? ` Continuity: ${plan.continuityContext}.` : '';\n  const spokenText = plan.spokenVoiceover ? ` Spoken line aligned: \"${plan.spokenVoiceover}\".` : '';\n  const negativeString = plan.combinedNegativeGuards.join(', ');\n\n  const motionSpeedMap: Record\u003cstring, { runwayMotion: number; label: string }> = {\n    slow_cinematic: { runwayMotion: 3, label: 'gentle cinematic cadence' },\n    normal: { runwayMotion: 5, label: 'natural steady speed' },\n    high_energy: { runwayMotion: 8, label: 'dynamic high-energy motion' },\n    time_lapse: { runwayMotion: 9, label: 'accelerated time-lapse pacing' },\n  };\n  const motionInfo = motionSpeedMap[plan.motionSpeed.value] || motionSpeedMap.slow_cinematic;\n  const requestedDurationSec = plan.durationSec.value;\n  const runwayProviderDurationSec = requestedDurationSec \u003c= 5 ? 5 : 10;\n  const runwayDurationLabel = `${runwayProviderDurationSec}s`;\n  const durationDiverges = Math.abs(runwayProviderDurationSec - requestedDurationSec) > 0.01;\n  const rate = rationalFrameRate(plan.fps.value);\n\n  const allPlatformPrompts: Record\u003cstring, PlatformPromptDetail> = {};\n\n  // Generic (exact requested parameters, no provider quantization)\n  const genericPrompt = `${assetPromptText}${enrichedConcept}, ${shotTypeLabel}, ${moveDetails.narrative}, ${opticsAndLighting}${directionClause}.${continuityText}`;\n  allPlatformPrompts.generic = {"
+    },
+    {
+     "name": "Workflow preparation excerpt",
+     "path": "server/src/services/comfyWorkflows.ts",
+     "line": 286,
+     "body": "  const reference = workflow.reference ? input.reference || inheritedReference : undefined;\n  if (workflow.reference && !reference) throw new Error('Select a project reference image.');\n\n  const plan = resolveNodeCreativePlan(project, input.nodeId, input.prompt)!;\n  const { active } = buildPlatformPromptsFromPlan(plan, plan.shotConcept);\n  const prompt = active.prompt;\n  const negativePrompt = active.negativePrompt ?? plan.combinedNegativeGuards.join(', ');\n  const capabilities = describeWorkflowCapabilities(workflow, project, input.nodeId, plan);\n\n  const referencePath = reference ? await realpath(containedPath(project.projectRoot, reference)) : undefined;\n  if (referencePath) {\n    containedPath(await realpath(project.projectRoot), referencePath);\n    if (!['.png', '.jpg', '.jpeg', '.webp'].includes(extname(referencePath).toLowerCase())) {\n      throw new Error('Choose a PNG, JPEG, or WebP reference image.');\n    }\n  }\n  if (referencePath && (await stat(referencePath)).size > 32 * 1024 * 1024) throw new Error('Reference image exceeds 32 MB.');\n  const referenceBytes = referencePath ? await readFile(referencePath) : undefined;\n  const referenceHash = referenceBytes ? createHash('sha256').update(referenceBytes).digest('hex') : undefined;\n  const seed = input.seed ?? 0;\n  const newSeed = input.fresh && workflow.seed ? Math.floor(Math.random() * 2 ** 32) : seed;\n  const { comfyEndpoint } = await getAIProviders();\n  const shotPlan = mediaGenerationPlan(project, input.nodeId);\n  const intent = [\n    input.nodeId,\n    workflow.id,\n    comfyEndpoint,\n    prompt,\n    negativePrompt,\n    capabilities.appliedParameters,\n    referenceHash,\n    shotPlan,\n  ];\n  const reviewId = hash([...intent, workflow.seed ? seed : undefined]);\n  if (input.reviewId && reviewId !== input.reviewId) {"
+    }
+   ]
+  },
+  {
+   "id": "take",
+   "title": "Video Take",
+   "group": "Production",
+   "role": "Store a concrete picture result from a production Shot.",
+   "rows": [
+    [
+     "Render or import",
+     "Provider job or external media",
+     "artifacts.mediaUrl, media metadata",
+     "Timeline picture source."
+    ],
+    [
+     "Shot and rehearsal",
+     "Owning Shot or job snapshot",
+     "parentId, shotId, sceneId, sourceRehearsal",
+     "Trace source back to production plan."
+    ],
+    [
+     "Pick status",
+     "Shot preference or archive action",
+     "preferredVideoTakeId on Shot; videoTakeArchived on Take",
+     "Selection and source availability."
+    ]
+   ],
+   "actions": [
+    [
+     "Attach result",
+     "Attach finished job media as a Shot-owned Take with generation provenance."
+    ],
+    [
+     "Enrich / external fallback",
+     "Take HUD exposes prompt enrichment and external prompt workflow. Prompt generation for the production request is documented on Shot."
+    ]
+   ],
+   "question": "Which generation settings should remain visible from a Take after the Shot or workflow changes?",
+   "refs": [
+    [
+     "server/src/index.ts",
+     1827
+    ],
+    [
+     "client/src/components/canvas/hud/TakeFloatingHud.tsx",
+     150
+    ],
+    [
+     "server/src/index.ts",
+     1326
+    ]
+   ],
+   "snips": [
+    {
+     "name": "Provider output attachment",
+     "path": "server/src/index.ts",
+     "line": 1841,
+     "body": "  if (project.nodes[nodeId]) return { success: true, project, node: project.nodes[nodeId] };\n  const isVideo = source.stage === 'shot';\n  const mediaPath = containedPath(projectRoot, job.media);\n  containedPath(await fs.realpath(projectRoot), await fs.realpath(mediaPath));\n  const media = await probeMedia(mediaPath);\n  if (isVideo && !media.hasVideo) return reply.code(422).send({ success: false, error: provider.label + ' did not return video.' });\n  const fresh = await ProjectService.loadProject(projectRoot);\n  if (!fresh.nodes[source.id]) return reply.code(409).send({ success: false, error: 'The initiating node was removed.' });\n  if (!fresh.nodes[nodeId]) {\n    fresh.nodes[nodeId] = {\n      id: nodeId,\n      parentId: source.id,\n      sceneId: source.sceneId,\n      shotId: isVideo ? source.id : undefined,\n      stage: 'footage',\n      title: source.title + ' · Take',\n      modelEngine: 'external',\n      versionLabel: provider.label,\n      prompt: job.prompt,\n      sourceRehearsal: job.rehearsal,\n      ...(job.assetSnapshots?.length ? { inputAssetSnapshots: job.assetSnapshots } : {}),\n      position: placeDirectorChild(fresh, 'footage', fresh.nodes[source.id]),\n      artifacts: {\n        mediaUrl: job.media,\n        metadata: { durationSec: media.duration, workflowId: job.workflowId, seed: job.seed, reference: job.reference, comfyPromptId: job.promptId, generationProvider: provider.id, shotBrief: job.brief, referenceHash: job.referenceHash, generatedFromPlan: job.shotPlan, negativePrompt: job.negativePrompt, appliedParameters: job.appliedParameters },\n      },\n      metadata: { createdAt: new Date().toISOString(), status: 'ready' },\n    };\n    initializeVariantIdentity(fresh.nodes, nodeId);\n    if (job.shotPlan && job.shotPlan !== mediaGenerationPlan(fresh, job.nodeId)) {\n      fresh.nodes[nodeId].isStale = true;\n      fresh.nodes[nodeId].staleReason = 'The generation inputs changed while this Take was running.';\n    }\n    await ProjectService.saveProject(fresh);\n  }\n  return { success: true, project: fresh, node: fresh.nodes[nodeId] };"
+    },
+    {
+     "name": "Prompt enrichment request",
+     "path": "client/src/components/canvas/hud/TakeFloatingHud.tsx",
+     "line": 160,
+     "body": "  const handleEnrichPrompt = async () => {\n    setIsEnriching(true);\n    try {\n      const res = await apiFetch('/api/skills/enrich-prompt', {\n        method: 'POST',\n        headers: { 'Content-Type': 'application/json' },\n        body: JSON.stringify({\n          prompt: `${promptDraft} [Coverage: ${coverageType}]`,\n          stage: 'take',\n          activeSkillIds: activeSkills,\n        }),\n      });\n      const data = await res.json();\n      if (data.success && data.enrichedPrompt) {\n        setPromptDraft(data.enrichedPrompt);\n        toast.success('Prompt enriched with Take-One consistency!');\n      }\n    } catch {\n      toast.error('Failed to enrich prompt');\n    } finally {\n      setIsEnriching(false);\n    }\n  };\n\n  const handleMakeActiveCut = async () => {\n    if (!cutId || !cut || placements.length !== 1) {\n      toast.warning(\n        placements.length > 1\n          ? 'Choose the target shot placement in the timeline.'"
+    }
+   ]
+  },
+  {
+   "id": "motion-take",
+   "title": "Motion Take",
+   "group": "Production",
+   "role": "Keep an editable, Shot-owned motion source.",
+   "rows": [
+    [
+     "Shot context",
+     "Parent Shot and ancestors",
+     "parentId, shotId, sceneId",
+     "Generation context and staleness identity."
+    ],
+    [
+     "Composition",
+     "Defaults, imports or edits",
+     "artifacts.metadata.motion and motionSourceRoot",
+     "Dimensions, fps, duration, runtime and editable files."
+    ],
+    [
+     "Preview and render",
+     "Motion runtime",
+     "Generated source files or rendered media",
+     "Referenced by Motion and eligible video source paths."
+    ]
+   ],
+   "actions": [
+    [
+     "Import, edit or generate",
+     "Motion endpoints prepare source, validate generated files, preview and render. Current source generation receives a package of the Shot lineage and scene boards."
+    ],
+    [
+     "Compose Motion",
+     "Places editable source into a Motion composition."
+    ]
+   ],
+   "question": "Should inherited context changes invalidate the generated source, its preview, or both?",
+   "refs": [
+    [
+     "server/src/index.ts",
+     1472
+    ],
+    [
+     "server/src/index.ts",
+     1548
+    ],
+    [
+     "server/src/services/motionRuntime.ts",
+     195
+    ]
+   ],
+   "snips": [
+    {
+     "name": "Motion action and generation request",
+     "path": "server/src/index.ts",
+     "line": 1548,
+     "body": "server.post('/api/projects/:id/nodes/:nodeId/motion/:action', async (req, reply) => {\n  const { id, nodeId, action } = req.params as { id: string; nodeId: string; action: string };\n  if (!['prepare', 'render', 'generate'].includes(action)) return reply.code(404).send({ error: 'Unknown Motion action.' });\n  const input = z.object({ revision: z.number().int(), install: z.boolean().optional(), fresh: z.boolean().optional() }).strict().parse(req.body);\n  const { project } = await resolveProjectRoot(id);\n  if (!project) return reply.code(404).send({ error: 'Project not found.' });\n  if (input.revision !== project.revision) return reply.code(409).send({ error: 'Project changed. Reload before continuing.' });\n  const node = motionNode(project, nodeId);\n  if (action === 'generate' && node.type !== 'source.motion') return reply.code(400).send({ error: 'Generate Motion Takes from a Shot. Add them to Motion to compose the result.' });\n  if (action === 'generate' && !languageEngine.safeParse(node.modelEngine).success) return reply.code(400).send({ error: 'Choose a language model for this Motion node.' });\n  const inputIdentity = motionIdentity(project, node);\n  const job = startMotionJob(project, nodeId, action as 'prepare' | 'render' | 'generate', async (job, signal) => {\n    if (action === 'prepare') { await prepareMotion(project, nodeId, job, signal, input.install); return; }\n    if (action === 'render') { await renderMotion(project, nodeId, job, signal); return; }\n    const shot = project.nodes[node.shotId!], scene = project.scenes.find(item => item.id === shot.sceneId);\n    const resolvedShotAssets = resolveNodeAssets(project, shot.id).map(({ asset, variant }) => ({\n      title: asset.name,\n      category: asset.category,\n      variant: variant.label,\n      description: [asset.coreDescription, variant.promptDelta].filter(Boolean).join('. '),\n    }));\n    const planning = { shot: { title: shot.title, prompt: shot.prompt, plannedDurationSec: shot.plannedDurationSec, shotContextOverrides: shot.shotContextOverrides, direction: effectiveDirection(project, shot), assets: resolvedShotAssets }, scene: scene && { name: scene.name, targetDurationSec: scene.targetDurationSec }, storyboards: Object.values(project.nodes).filter(item => item.stage === 'storyboard' && item.sceneId === shot.sceneId).map(item => ({ title: item.title, prompt: item.prompt, panels: item.storyboardPanels })), ancestors: [] as unknown[], direction: effectiveDirection(project, shot), output: node.artifacts.metadata?.motion };\n    let ancestor = project.nodes[shot.parentId ?? ''];\n    while (ancestor) { planning.ancestors.push({ stage: ancestor.stage, title: ancestor.title, prompt: ancestor.prompt, text: ancestor.artifacts.logLine || ancestor.artifacts.textContent, ...(ancestor.stage === 'ideation' ? { logLine: ancestor.artifacts.logLine, protagonist: ancestor.artifacts.protagonist, opposition: ancestor.artifacts.opposition, stakes: ancestor.artifacts.stakes, dramaticQuestion: ancestor.artifacts.dramaticQuestion, endingFeel: ancestor.artifacts.endingFeel, scale: ancestor.artifacts.scale } : {}), ...(ancestor.stage === 'story' ? { payoff: ancestor.artifacts.payoff, distinction: ancestor.artifacts.distinction, structure: ancestor.artifacts.structure, pacing: ancestor.artifacts.pacing, characters: ancestor.artifacts.characters } : {}), ...(ancestor.stage === 'script' ? { spokenDialogue: compileScriptDialogue(ancestor.artifacts.scenes) || ancestor.prompt, visualAction: compileScriptAction(ancestor.artifacts.scenes) || ancestor.artifacts.textContent, scenes: ancestor.artifacts.scenes } : {}), storyboardPanels: ancestor.storyboardPanels, direction: ancestor.direction }); ancestor = project.nodes[ancestor.parentId ?? '']; }\n    job.provider = node.modelEngine; job.timeoutMs = generationBudget('motion', node.modelEngine);\n    job.message = 'Generating a complete composition from the Shot plan…';\n    const model = node.modelEngine === 'ollama' ? await resolveOllamaModel(node.modelName) : node.modelName;\n    const generated = await generationCache.run(project.id, 'motion-source-v4', [node.modelEngine, model, node.prompt, planning], async () => { const candidate = z.object({ composition: motionCompositionSchema, files: z.record(z.string()) }).strict().parse(await runModelJson(\n      'Create a complete motion graphics composition following this production plan: ' + JSON.stringify(planning) + '\\nMotion direction: ' + node.prompt +\n      '\\nReturn JSON only: {composition:{runtime:\"web\",entry:\"index.html\",exportName:\"default\",compositionId:\"Main\",durationSec:number,fps:number,width:1280,height:720,parameters:{}},files:{\"index.html\":\"complete HTML source\"}}. Use a self-contained HTML composition with deterministic window.render(t) where t is absolute seconds. Set window.__CAPTURE mode to disable autonomous playback. Render the whole scene, typography, effects and transitions. No placeholders. The full-frame canvas must have exactly one data-shotgraph-root attribute; keep that root aligned at (0,0) at the declared output width and height at every frame. Animate children, never translate or scale the root. Use a single centering strategy: do not combine flex centering with translate(-50%,-50%). You may use Three.js via a module import. Duration follows the Shot plan. Do not access local files, environment variables or external services.',\n      node.modelEngine, { cwd: project.projectRoot, model: model || undefined, signal, timeoutMs: job.timeoutMs }));\n      await validateGeneratedMotion(project, nodeId, candidate.composition, candidate.files, job, signal);\n      return candidate;\n    }, { fresh: input.fresh });\n    const result = generated.value;\n    signal.throwIfAborted();\n    const fresh = await ProjectService.loadProject(project.projectRoot);\n    if (motionIdentity(fresh, motionNode(fresh, nodeId)) !== inputIdentity) throw new Error('The plan or source changed during generation. Generate again with the latest plan.');\n    const target = motionNode(fresh, nodeId), root = await writeMotionSource(fresh, result.files, result.composition);\n    updateMotionSource(target, result.composition, root);\n    await ProjectService.saveProject(fresh, undefined, { historyLabel: 'Generated Motion composition from Shot' });\n    job.message = 'Source composition generated. Prepare preview to inspect it.';\n  });\n  return { job };\n});\nserver.delete('/api/projects/:id/nodes/:nodeId/motion/job', async req => {\n  const { id, nodeId } = req.params as { id: string; nodeId: string };\n  cancelMotionJob(id, nodeId); return { success: true };\n});\nserver.post('/api/projects/:id/nodes/:nodeId/use-in-video', async (req, reply) => {\n  const { id, nodeId } = req.params as { id: string; nodeId: string };\n  const { videoId, revision } = z.object({ videoId: z.string(), revision: z.number().int() }).strict().parse(req.body);\n  const { project } = await resolveProjectRoot(id);\n  if (!project) return reply.code(404).send({ error: 'Project not found.' });\n  if (revision !== project.revision) return reply.code(409).send({ error: 'Project changed. Reload before connecting.' });\n  const source=project.nodes[nodeId],doc=project.timelines[videoId],shot=project.nodes[source?.shotId??''];\n  if(doc?.kind!=='video'||!source||source.videoTakeArchived||!availableVideoSource(source))return reply.code(422).send({error:'Choose a Video Take or a current rendered Motion source.'});\n  await validateRenderedVideoSource(project,source);\n  const duration = videoSourceDuration(source) ?? shot?.plannedDurationSec ?? 5;\n  const frames = Math.max(1, secondsToFrames(duration, doc.fps));\n  const slot = shot && doc.sequence.find(clip => clip.shotId === shot.id && clip.id.startsWith('film_'));\n  if (slot) {\n    if (slot.sourceId === source.id) return { project };\n    slot.sourceId = source.id;\n    slot.sourceStartSec = 0;\n    slot.frames = Math.min(slot.frames, frames);\n  } else {\n    if (shot) doc.sequence = doc.sequence.filter(clip => clip.shotId || clip.sourceId || clip.sceneId !== shot.sceneId);\n    doc.sequence.push({ id: nanoid(12), sourceId: source.id, shotId: source.shotId,\n      sceneId: source.sceneId, sourceStartSec: 0, frames, volume: 1 });\n  }"
+    },
+    {
+     "name": "Composition schema",
+     "path": "server/src/domain/motionComposition.ts",
+     "line": 1,
+     "body": "import { z } from 'zod';\nconst relativeFile = z.string().min(1).max(500).refine(value => !value.startsWith('/') && !value.includes('\\\\') && !value.split('/').some(p => p === '..' || p === '.' || !p), 'Use a path inside the composition project.');\nexport const motionCompositionSchema = z.object({\n  runtime: z.enum(['web', 'remotion']), entry: relativeFile,\n  exportName: z.string().regex(/^[A-Za-z_$][A-Za-z0-9_$]*$/).default('default'),\n  compositionId: z.string().regex(/^[A-Za-z0-9_-]+$/).default('Main'),\n  durationSec: z.number().finite().positive().max(3600), fps: z.number().finite().min(1).max(120),\n  width: z.number().int().min(16).max(4096), height: z.number().int().min(16).max(4096),\n  parameters: z.record(z.unknown()).default({}), audioFile: relativeFile.optional(),\n}).strict();\nexport type MotionComposition = z.infer\u003ctypeof motionCompositionSchema>;\nexport function defaultMotionComposition(durationSec = 5, fps = 30, aspectRatio = '16:9'): MotionComposition {\n  const [width, height] = aspectRatio === '9:16' ? [720, 1280] : aspectRatio === '1:1' ? [720, 720] : aspectRatio === '2.39:1' ? [1280, 536] : [1280, 720];\n  return { runtime: 'web', entry: 'index.html', exportName: 'default', compositionId: 'Main', durationSec, fps, width, height, parameters: {} };\n}\nexport interface MotionJob { id: string; nodeId: string; action: 'prepare' | 'render' | 'generate'; status: 'running' | 'complete' | 'failed' | 'cancelled'; progress: number; message: string; provider?: string; timeoutMs?: number; elapsedMs?: number; errorCode?: string; error?: string; previewUrl?: string; }"
+    }
+   ]
+  },
+  {
+   "id": "motion",
+   "title": "Motion",
+   "group": "Editorial",
+   "role": "Sequence editable motion sources and render a composition.",
+   "rows": [
+    [
+     "Sequence and layers",
+     "Motion Takes and editor changes",
+     "project.timelines[nodeId] with kind motion",
+     "Preview and render consume frame-based timeline."
+    ],
+    [
+     "Source provenance",
+     "Clip source nodes and their Shots",
+     "sequence[].sourceId, shotId, sceneId",
+     "Motion output can become a Video source."
+    ],
+    [
+     "Rendered output",
+     "Motion renderer",
+     "Composition node artifacts and render identity",
+     "Existing node is updated on render."
+    ]
+   ],
+   "actions": [
+    [
+     "Compose, edit, preview, render",
+     "Resolves editable sources and layers, computes usage/staleness and renders the timeline. Assembly itself is a deterministic operation."
+    ],
+    [
+     "Export",
+     "Use composition deliverable flow."
+    ]
+   ],
+   "question": "Which source changes should invalidate a rendered Motion clip already placed in Video?",
+   "refs": [
+    [
+     "server/src/services/motionAssembly.ts",
+     4
+    ],
+    [
+     "server/src/services/timelineRuntime.ts",
+     262
+    ],
+    [
+     "server/src/index.ts",
+     1472
+    ]
+   ],
+   "snips": [
+    {
+     "name": "Source and render identity",
+     "path": "server/src/services/motionAssembly.ts",
+     "line": 4,
+     "body": "export function motionSegments(project: FilmProject, node: VersionNode) {\n    const doc = project.timelines[node.id];\n    if (!doc || doc.kind !== 'motion')\n        throw new Error('Motion timeline not found.');\n    const starts = clipStarts(doc);\n    return doc.sequence.map((c, index) => ({ id: c.id, takeId: c.sourceId!, shotId: c.shotId!, sceneId: c.sceneId!, trimStartSec: c.sourceStartSec, durationSec: framesToSeconds(c.frames, doc.fps), startSec: framesToSeconds(starts[index], doc.fps) }));\n}\nexport function motionIdentity(project: FilmProject, node: VersionNode): string {\n    const doc = project.timelines[node.id];\n    if (doc)\n        return JSON.stringify([doc, [...new Set([...doc.sequence.flatMap(c => c.sourceId ? [c.sourceId] : []), ...doc.layers.map(l => l.nodeId)])].map(id => { const source = project.nodes[id]; return source?.type === 'source.motion' ? motionIdentity(project, source) : [id, source?.artifacts, source?.prompt]; })]);\n    const plan: unknown[] = [];\n    let ancestor: VersionNode | undefined = project.nodes[node.shotId ?? ''];\n    while (ancestor) {\n        plan.push([ancestor.id, ancestor.prompt, ancestor.artifacts.textContent, ancestor.plannedDurationSec, ancestor.shotContextOverrides, ancestor.storyboardPanels, ancestor.direction]);\n        ancestor = project.nodes[ancestor.parentId ?? ''];\n    }\n    return JSON.stringify([node.artifacts.metadata?.motionSourceRoot, node.artifacts.metadata?.motion, node.prompt, plan, effectiveDirection(project, project.nodes[node.shotId!]), Object.values(project.nodes).filter(n => n.stage === 'storyboard' && n.sceneId === node.sceneId).map(n => [n.id, n.prompt, n.storyboardPanels])]);\n}"
+    },
+    {
+     "name": "Shared timeline schema",
+     "path": "server/src/domain/timeline.ts",
+     "line": 10,
+     "body": "export const transitionSchema = z.object({ kind: z.enum(['dissolve', 'fade-black']), frames: z.number().int().positive() }).strict();\nexport const timelineClipSchema = z.object({\n    id: z.string().min(1), sourceId: z.string().min(1).optional(), shotId: z.string().min(1).optional(), sceneId: z.string().min(1).optional(),\n    sourceStartSec: z.number().finite().nonnegative(), frames: z.number().int().positive(), volume: z.number().min(0).max(1).default(1), transition: transitionSchema.optional(),\n    sourceTimecode: z.string().optional(), reelName: z.string().optional(), colorSpace: z.string().optional(),\n}).strict();\nexport const timelineLaneSchema = z.object({ id: z.string().min(1), name: z.string().trim().min(1).max(100), kind: z.enum(['sound', 'overlay', 'text']), muted: z.boolean().default(false), volume: z.number().min(0).max(1).default(1) }).strict();\nexport const timelineLayerSchema = z.object({\n    id: z.string().min(1), nodeId: z.string().min(1), kind: z.enum(['sound', 'overlay', 'text']), laneId: z.string().min(1), attachmentId: z.string().min(1).optional(),\n    startFrame: z.number().int().nonnegative(), frames: z.number().int().positive(), sourceStartSec: z.number().finite().nonnegative().default(0),\n    x: z.number().finite().min(0).max(100).default(50), y: z.number().finite().min(0).max(100).default(50), scale: z.number().finite().min(.1).max(4).default(1), opacity: z.number().min(0).max(1).default(1), volume: z.number().min(0).max(1).default(1),\n    fadeInFrames: z.number().int().nonnegative().default(0), fadeOutFrames: z.number().int().nonnegative().default(0),\n    blendMode: blendModeSchema.optional(),\n}).strict();\nexport const timelineSchema = z.object({\n    version: z.literal(1), kind: z.enum(['video', 'motion']), fps: z.number().finite().min(1).max(120), width: z.number().int().min(16).max(4096), height: z.number().int().min(16).max(4096),\n    deliveryProfile: deliveryProfileSchema.optional(),\n    colorSpace: timelineColorSpaceSchema.optional(),\n    filmScriptId: z.string().optional(),\n    filmAlternatives: z.record(z.string()).optional(),\n    filmSources: z.array(z.string()).optional(),\n    filmEdited: z.array(z.string()).optional(),\n    sequence: z.array(timelineClipSchema).max(1000), lanes: z.array(timelineLaneSchema), layers: z.array(timelineLayerSchema),\n}).strict();\nexport type TimelineDocument = z.infer\u003ctypeof timelineSchema>;"
+    }
+   ]
+  },
+  {
+   "id": "voice",
+   "title": "Voice",
+   "group": "Audio & references",
+   "role": "Prepare spoken performance and select takes.",
+   "rows": [
+    [
+     "Transcript source",
+     "Manual, linked Script, or linked Scene",
+     "voiceController.source",
+     "Whole transcript or scene cue resolution."
+    ],
+    [
+     "Provider settings",
+     "Controller, per-line and asset voice overrides",
+     "voiceController.settings and lines[]",
+     "Effective synthesis settings and direction."
+    ],
+    [
+     "Line cues",
+     "Screenplay elements and line overrides",
+     "voiceController.lines[]",
+     "Dialogue, delivery, pauses and selected line takes."
+    ]
+   ],
+   "actions": [
+    [
+     "Resolve and preview",
+     "Resolve spoken text and compile delivery direction. Preview uses short excerpt or line depending on flow."
+    ],
+    [
+     "Generate and select",
+     "TTS provider gets transcript/line plus effective settings. Whole reads and scene cue takes are represented separately."
+    ]
+   ],
+   "question": "Should line selection changes update already edited audio placements or surface an alternate?",
+   "refs": [
+    [
+     "server/src/domain/voiceContracts.ts",
+     70
+    ],
+    [
+     "server/src/domain/voiceContracts.ts",
+     330
+    ],
+    [
+     "server/src/routes/voiceRoutes.ts",
+     560
+    ]
+   ],
+   "snips": [
+    {
+     "name": "Transcript source schema",
+     "path": "server/src/domain/voiceContracts.ts",
+     "line": 70,
+     "body": "export const voiceSourceSchema = z.discriminatedUnion('mode', [\n  z\n    .object({\n      mode: z.literal('linked-script'),\n      scriptNodeId: z.string().trim().min(1),\n    })\n    .strict(),\n  z\n    .object({\n      mode: z.literal('linked-scene'),\n      sceneNodeId: z.string().trim().min(1),\n      scriptNodeId: z.string().trim().min(1).optional(),\n      scriptSceneId: z.string().trim().min(1).optional(),\n    })\n    .strict(),\n  z\n    .object({\n      mode: z.literal('manual'),\n      text: z.string().max(12000),\n    })\n    .strict(),\n]);\nexport type VoiceSource = z.infer\u003ctypeof voiceSourceSchema>;"
+    },
+    {
+     "name": "Voice cue and controller schemas",
+     "path": "server/src/domain/voiceContracts.ts",
+     "line": 114,
+     "body": "export const voiceLineCueSchema = z\n  .object({\n    id: z.string().trim().min(1),\n    elementId: z.string().trim().min(1),\n    order: z.number().int().nonnegative(),\n    kind: z.enum(['dialogue', 'silence']),\n    characterName: z.string().max(160).optional(),\n    characterAssetId: z.string().min(1).optional(),\n    castOverride: z.boolean().optional(),\n    text: z.string().max(4000).optional(),\n    parenthetical: z.string().max(400).optional(),\n    pauseSec: z.number().finite().min(0).max(60).optional(),\n    settingsOverride: voiceSettingsSchema.partial().optional(),\n    takes: z.array(voiceTakeRecordSchema).default([]),\n    selectedTakeId: z.string().trim().min(1).optional(),\n    latestJobId: z.string().trim().min(1).optional(),\n  })\n  .strict();\nexport type VoiceLineCue = z.infer\u003ctypeof voiceLineCueSchema>;\n\nexport const voiceControllerSchema = z\n  .object({\n    schemaVersion: z.union([z.literal(1), z.literal(2)]).default(1),\n    source: voiceSourceSchema,\n    settings: voiceSettingsSchema,\n    lines: z.array(voiceLineCueSchema).optional(),\n    takes: z.array(voiceTakeRecordSchema).optional(),\n    selectedTakeId: z.string().trim().min(1).optional(),\n    latestJobId: z.string().trim().min(1).optional(),\n  })\n  .strict();\nexport type VoiceController = z.infer\u003ctypeof voiceControllerSchema>;"
+    },
+    {
+     "name": "Voice direction compiler",
+     "path": "server/src/domain/voiceContracts.ts",
+     "line": 414,
+     "body": "export function compileVoiceDirection(\n  settings: Pick\u003cVoiceSettings, 'deliveryPreset' | 'directionText'>,\n  supportsDirection: boolean,\n): string {\n  if (!supportsDirection) return '';\n  const presetCue = DELIVERY_PRESET_DETAILS[settings.deliveryPreset]?.cue ?? '';\n  const custom = settings.directionText.trim();\n  if (settings.deliveryPreset === 'neutral' && !custom) return '';\n  return [presetCue, custom].filter(Boolean).join(' ');\n}\n\n/**\n * Extracts a bounded preview excerpt (first complete sentence, capped at maxChars)."
+    }
+   ]
+  },
+  {
+   "id": "voice-take",
+   "title": "Voice Take",
+   "group": "Audio & references",
+   "role": "Preserve an immutable generated whole-transcript voice source.",
+   "rows": [
+    [
+     "Transcript snapshot and settings",
+     "Voice generation",
+     "voiceTake",
+     "Ties audio to exact synthesis inputs."
+    ],
+    [
+     "Audio",
+     "Provider result",
+     "Voice Take media and format fields",
+     "Timeline sound source. Scene line takes also live within cue records."
+    ],
+    [
+     "Owner",
+     "Voice controller",
+     "parentId",
+     "Selection and current-input checks."
+    ]
+   ],
+   "actions": [
+    [
+     "Select / place",
+     "Select a Voice Take then place it or use applicable scene line audio in the film timeline. No new model prompt in placement."
+    ]
+   ],
+   "question": "Where should the editor show an outdated take whose transcript differs from current Voice settings?",
+   "refs": [
+    [
+     "server/src/domain/voiceContracts.ts",
+     94
+    ],
+    [
+     "server/src/domain/voiceContracts.ts",
+     147
+    ],
+    [
+     "server/src/domain/voiceContracts.ts",
+     501
+    ]
+   ],
+   "snips": [
+    {
+     "name": "Immutable Voice Take schema",
+     "path": "server/src/domain/voiceContracts.ts",
+     "line": 147,
+     "body": "export const voiceTakeSchema = z\n  .object({\n    controllerId: z.string().trim().min(1),\n    requestId: z.string().trim().min(1),\n    providerId: z.string().trim().min(1),\n    modelId: z.string().trim().min(1),\n    voiceId: z.string().trim().min(1),\n    effectiveSettings: voiceSettingsSchema,\n    transcriptSnapshot: z.string(),\n    inputFingerprint: z.string().trim().min(1),\n    adapterVersion: z.string().trim().min(1),\n    durationSec: z.number().finite().positive(),\n    sampleRate: z.number().int().positive(),\n    channels: z.number().int().positive(),\n    contentHash: z.string().trim().min(1),\n    createdAt: z.string().trim().min(1),\n    migratedFrom: z\n      .object({\n        sourceNodeId: z.string().min(1),\n        presetHint: z.string().optional(),\n        legacyAudioPath: z.string().optional(),\n      })\n      .strict()\n      .optional(),\n  })\n  .strict();\nexport type VoiceTake = z.infer\u003ctypeof voiceTakeSchema>;"
+    }
+   ]
+  },
+  {
+   "id": "sound",
+   "title": "Sound",
+   "group": "Audio & references",
+   "role": "Import or generate non-dialogue audio and place takes.",
+   "rows": [
+    [
+     "Role and request",
+     "Author or scene cue",
+     "audioSpec/soundItems; ambience, sfx, music",
+     "Controls source defaults and generation."
+    ],
+    [
+     "Takes and selection",
+     "Import or generation",
+     "items[].takes / selectedTakeId and audio metadata",
+     "Selectable sound results."
+    ],
+    [
+     "Editorial audio",
+     "Chosen source and timing",
+     "Timeline sound layer, sometimes pinned source",
+     "Audio is placed by source ID, offset, duration and mix settings."
+    ]
+   ],
+   "actions": [
+    [
+     "Import / generate",
+     "Import existing audio or submit cue description and requested settings to sound generation."
+    ],
+    [
+     "Select / place",
+     "Materializes the chosen take in timeline. Placement does not generate audio."
+    ]
+   ],
+   "question": "How should changing a selected Sound Take affect previously placed layers?",
+   "refs": [
+    [
+     "server/src/domain/audio.ts",
+     15
+    ],
+    [
+     "server/src/domain/audio.ts",
+     83
+    ],
+    [
+     "server/src/routes/soundRoutes.ts",
+     456
+    ],
+    [
+     "client/src/components/canvas/hud/SoundFloatingHud.tsx",
+     443
+    ]
+   ],
+   "snips": [
+    {
+     "name": "Sound take and audio settings schemas",
+     "path": "server/src/domain/audio.ts",
+     "line": 15,
+     "body": "export const soundTakeRecordSchema = z\n  .object({\n    id: z.string().min(1),\n    label: z.string().trim().min(1).max(160),\n    origin: soundTakeOriginSchema,\n    prompt: z.string().max(1000).optional(),\n    providerId: z.string().min(1).optional(),\n    modelId: z.string().min(1).optional(),\n    audioUrl: z.string().min(1),\n    musicCredit: musicCreditSchema.optional(),\n    durationSec: z.number().finite().nonnegative(),\n    sampleRate: z.number().int().positive().default(24000),\n    channels: z.number().int().positive().default(1),\n    waveform: z.array(z.number().min(0).max(1)).default([]),\n    contentHash: z.string().min(1),\n    createdAt: z.string().min(1),\n  })\n  .strict();\nexport type SoundTakeRecord = z.infer\u003ctypeof soundTakeRecordSchema>;\n\nexport const audioSpecSchema = z\n  .object({\n    role: soundRoleSchema.default('sfx'),\n    prompt: z.string().max(1000).optional(),\n    takes: z.array(soundTakeRecordSchema).default([]),\n    selectedTakeId: z.string().min(1).optional(),\n    loop: z.boolean().default(false),\n    gainDb: z.number().finite().min(-60).max(12).default(0),\n    fadeInSec: z.number().finite().min(0).max(30).default(0),\n    fadeOutSec: z.number().finite().min(0).max(30).default(0),\n    trimStartSec: z.number().finite().min(0).optional(),\n    trimEndSec: z.number().finite().min(0).optional(),\n    sceneNodeId: z.string().min(1).optional(),\n  })\n  .strict();\nexport type AudioSpec = z.infer\u003ctypeof audioSpecSchema>;\n"
+    },
+    {
+     "name": "Sound item schema",
+     "path": "server/src/domain/audio.ts",
+     "line": 83,
+     "body": "export const soundItemSchema = z.object({\n  id: z.string().min(1),\n  title: z.string().trim().min(1).max(200),\n  cue: z.object({\n    scriptNodeId: z.string().min(1),\n    scriptSceneId: z.string().min(1),\n    elementId: z.string().min(1),\n    description: z.string(),\n    type: z.enum(['sound', 'music']),\n  }).optional(),\n  spec: audioSpecSchema.omit({ sceneNodeId: true }),\n}).strict();\n\nexport type SoundItem = z.infer\u003ctypeof soundItemSchema>;"
+    },
+    {
+     "name": "Sound request payload",
+     "path": "server/src/routes/soundRoutes.ts",
+     "line": 453,
+     "body": "    const role = body.role ?? spec.role;\n    if (role !== 'sfx' || spec.role !== 'sfx') return reply.code(422).send({ error: 'Procedural Foley is available for SFX only.' });\n    const spotted = spotEarshotAudioPlan({\n      sceneDescription: body.prompt,\n      durationSec: body.durationSec,\n    });\n\n    const takeId = `st_${nanoid(8)}`;\n    const rawRelPath = `.studio/sound-tmp/${takeId}.raw.wav`;\n    const rawAbsPath = containedPath(projectRoot, rawRelPath);\n    await fs.mkdir(containedPath(projectRoot, '.studio/sound-tmp'), { recursive: true });\n    const rawBytes = await (async () => {\n      try {\n        await MediaRunner.synthesizeProceduralFoleyStem(spotted.cues, body.durationSec, rawAbsPath, {\n          silencePresent: spotted.silencePresent,\n        });\n        return await fs.readFile(rawAbsPath);\n      } finally {\n        await fs.rm(rawAbsPath, { force: true }).catch(() => {});\n      }\n    })();"
+    }
+   ]
+  },
+  {
+   "id": "mood",
+   "title": "Mood & Tone",
+   "group": "Audio & references",
+   "role": "Provide emotional direction through links and defaults.",
+   "rows": [
+    [
+     "Mood, tone, pacing, notes",
+     "Wizard, creator or model",
+     "node.direction and direction options/metadata",
+     "Resolved with defaults, ancestor links and local overrides."
+    ],
+    [
+     "Direction link",
+     "Canvas graph",
+     "edges of type direction_mood",
+     "Controls where direction applies without transferring ownership."
+    ]
+   ],
+   "actions": [
+    [
+     "Refine",
+     "Sends current direction and steering note to a director-role prompt. Applying changes can invalidate downstream visuals."
+    ]
+   ],
+   "question": "Which generation routes resolve the same direction chain versus assembling their own subset?",
+   "refs": [
+    [
+     "server/src/domain/direction.ts",
+     6
+    ],
+    [
+     "server/src/services/directorSequence.ts",
+     158
+    ],
+    [
+     "server/src/skills/taste/skillDirectionRefine.ts",
+     33
+    ]
+   ],
+   "snips": [
+    {
+     "name": "Mood and Look templates",
+     "path": "server/src/skills/taste/skillDirectionRefine.ts",
+     "line": 29,
+     "body": "  inputSchema: directionRefineInput,\n  outputSchema: directionRefineOutput,\n  async execute(input, context) {\n    const isLook = input.kind === 'look';\n    const prompt = isLook\n      ? `You are a cinematographer and production designer. Refine this Visual Look direction based on the creator's steering note while keeping unaffected choices coherent.\\n${JSON.stringify(\n          input,\n        )}\\nReturn JSON only: {\"selected\":\"concise visual look title\",\"direction\":{\"look\":\"visual look description\",\"lighting\":\"lighting & atmosphere\",\"paletteAccent\":\"#HEX or omit\",\"hazeAtmosphere\":\"none|subtle|volumetric|heavy or omit\",\"grainIntensity\":0-100,\"monochrome\":false,\"negativeGuards\":[\"...\"],\"notes\":\"concise palette/texture notes\"}}.`\n      : `You are a film director. Refine this Mood & Tone direction based on the creator's steering note while keeping unaffected choices coherent.\\n${JSON.stringify(\n          input,\n        )}\\nReturn JSON only: {\"selected\":\"concise mood title\",\"direction\":{\"mood\":\"mood description\",\"tone\":\"tone / feel\",\"pacing\":\"pacing / rhythm\",\"notes\":\"concise mood & direction notes\"}}.`;\n\n    const raw = await runModelJson\u003cRecord\u003cstring, any>>(prompt, context.modelEngine, {\n      ...context,\n      cwd: context.projectRoot,\n      model: context.modelName,\n    });\n\n    return directionRefineOutput.parse({"
+    },
+    {
+     "name": "Direction schema",
+     "path": "server/src/domain/direction.ts",
+     "line": 6,
+     "body": "export const nodeDirectionSchema = z.object({\n  // Mood & Tone fields\n  mood: z.string().max(500).optional(),\n  tone: z.string().max(500).optional(),\n  pacing: z.string().max(300).optional(),\n\n  // Visual Look fields (replaces Taste + Look)\n  look: z.string().max(500).optional(),\n  basePresetId: z.string().max(100).optional(),\n  paletteAccent: z.string().max(50).optional(),\n  lighting: z.string().max(500).optional(),\n  grainIntensity: z.number().min(0).max(100).optional(),\n  hazeAtmosphere: hazeAtmosphereSchema.optional(),\n  monochrome: z.boolean().optional(),\n  negativeGuards: z.array(z.string().max(300)).max(30).optional(),\n\n  // Shared director notes\n  notes: z.string().max(4000).optional(),\n});\n\nexport type NodeDirection = z.infer\u003ctypeof nodeDirectionSchema>;"
+    }
+   ]
+  },
+  {
+   "id": "look",
+   "title": "Visual Look",
+   "group": "Audio & references",
+   "role": "Provide visual treatment and production styling.",
+   "rows": [
+    [
+     "Look, lighting, grade and guards",
+     "Wizard, creator or model",
+     "node.direction and metadata",
+     "Resolved into visual context where supported."
+    ],
+    [
+     "Direction link",
+     "Canvas graph",
+     "edges of type direction_look",
+     "Contributes context without changing ownership."
+    ]
+   ],
+   "actions": [
+    [
+     "Refine",
+     "Sends existing Look fields and steering note to a cinematographer / production designer prompt."
+    ]
+   ],
+   "question": "Which visual defaults should carry to the provider when its inputs cannot accept negative guards?",
+   "refs": [
+    [
+     "server/src/domain/direction.ts",
+     6
+    ],
+    [
+     "server/src/services/directorSequence.ts",
+     158
+    ],
+    [
+     "server/src/skills/taste/skillDirectionRefine.ts",
+     33
+    ]
+   ],
+   "snips": [
+    {
+     "name": "Mood and Look templates",
+     "path": "server/src/skills/taste/skillDirectionRefine.ts",
+     "line": 29,
+     "body": "  inputSchema: directionRefineInput,\n  outputSchema: directionRefineOutput,\n  async execute(input, context) {\n    const isLook = input.kind === 'look';\n    const prompt = isLook\n      ? `You are a cinematographer and production designer. Refine this Visual Look direction based on the creator's steering note while keeping unaffected choices coherent.\\n${JSON.stringify(\n          input,\n        )}\\nReturn JSON only: {\"selected\":\"concise visual look title\",\"direction\":{\"look\":\"visual look description\",\"lighting\":\"lighting & atmosphere\",\"paletteAccent\":\"#HEX or omit\",\"hazeAtmosphere\":\"none|subtle|volumetric|heavy or omit\",\"grainIntensity\":0-100,\"monochrome\":false,\"negativeGuards\":[\"...\"],\"notes\":\"concise palette/texture notes\"}}.`\n      : `You are a film director. Refine this Mood & Tone direction based on the creator's steering note while keeping unaffected choices coherent.\\n${JSON.stringify(\n          input,\n        )}\\nReturn JSON only: {\"selected\":\"concise mood title\",\"direction\":{\"mood\":\"mood description\",\"tone\":\"tone / feel\",\"pacing\":\"pacing / rhythm\",\"notes\":\"concise mood & direction notes\"}}.`;\n\n    const raw = await runModelJson\u003cRecord\u003cstring, any>>(prompt, context.modelEngine, {\n      ...context,\n      cwd: context.projectRoot,\n      model: context.modelName,\n    });\n\n    return directionRefineOutput.parse({"
+    },
+    {
+     "name": "Direction precedence",
+     "path": "server/src/services/directorSequence.ts",
+     "line": 158,
+     "body": "export function effectiveDirection(project: FilmProject, target: VersionNode): NodeDirection {\n  const chain = resolveHierarchyChain(project, target);\n  const storyNode = chain.find((n) => n.stage === 'story') ?? Object.values(project.nodes).find((n) => n.stage === 'story');\n  const ideaNode = chain.find((n) => n.stage === 'ideation') ?? Object.values(project.nodes).find((n) => n.stage === 'ideation');\n  const setup = storyNode?.artifacts.metadata?.genesisConfig;\n\n  const findRootDirection = (kind: 'mood' | 'look') => {\n    const type = `direction.${kind}`;\n    const edgeType = `direction_${kind}`;\n    const connectedToIdea = ideaNode\n      ? Object.values(project.edges ?? {}).find((e) => e.targetNodeId === ideaNode.id && e.type === edgeType)\n      : undefined;\n    if (connectedToIdea && project.nodes[connectedToIdea.sourceNodeId]) {\n      return project.nodes[connectedToIdea.sourceNodeId];\n    }\n    const childOfIdea = ideaNode\n      ? Object.values(project.nodes).find((n) => n.type === type && n.parentId === ideaNode.id)\n      : undefined;\n    if (childOfIdea) return childOfIdea;\n    return Object.values(project.nodes).find((n) => n.type === type && n.artifacts.metadata?.projectDefault === true);\n  };\n\n  let resolved: NodeDirection = {};\n  if (setup?.customMood || setup?.mood) {\n    resolved.mood = setup.customMood || setup.mood;\n  }\n  if (setup?.branches?.[0]?.customLook || setup?.branches?.[0]?.aesthetic) {\n    resolved.look = setup.branches[0].customLook || setup.branches[0].aesthetic;\n  }\n  if (setup?.customSpecs || setup?.directorDirective) {\n    resolved.notes = setup.customSpecs || setup.directorDirective;\n  }\n\n  resolved = mergeDirection(resolved, directionNodeFields(findRootDirection('mood')));\n  resolved = mergeDirection(resolved, directionNodeFields(findRootDirection('look')));\n\n  for (const node of chain) {\n    const linkedMood = Object.values(project.edges ?? {}).find((e) => e.targetNodeId === node.id && e.type === 'direction_mood');\n    if (linkedMood && project.nodes[linkedMood.sourceNodeId]) {\n      resolved = mergeDirection(resolved, directionNodeFields(project.nodes[linkedMood.sourceNodeId]));\n    }\n    const linkedLook = Object.values(project.edges ?? {}).find((e) => e.targetNodeId === node.id && e.type === 'direction_look');\n    if (linkedLook && project.nodes[linkedLook.sourceNodeId]) {\n      resolved = mergeDirection(resolved, directionNodeFields(project.nodes[linkedLook.sourceNodeId]));\n    }\n    resolved = mergeDirection(resolved, node.direction);\n  }\n\n  return resolved;\n}"
+    }
+   ]
+  },
+  {
+   "id": "asset",
+   "title": "Asset",
+   "group": "Audio & references",
+   "role": "Maintain reusable identity, visual references and variants.",
+   "rows": [
+    [
+     "Identity",
+     "Creator, Story characters or Scene suggestions",
+     "project.assets[id], category, coreDescription",
+     "Bound to compatible nodes and inherited across ancestry."
+    ],
+    [
+     "Variants and media",
+     "Import, generation or editing",
+     "variants[], defaultVariantId and media records",
+     "Variant descriptions and reference images feed supported generators."
+    ],
+    [
+     "Bindings and exclusions",
+     "Local selection",
+     "assetBindings / excludedAssetIds",
+     "Control inheritance and variant selection."
+    ],
+    [
+     "Snapshots",
+     "Generation time",
+     "inputAssetSnapshots",
+     "Detect changed asset inputs after generation."
+    ]
+   ],
+   "actions": [
+    [
+     "Generate or suggest variants",
+     "Description and variant delta form media context. Separate text prompts can propose descriptions and variants."
+    ],
+    [
+     "Bind / exclude",
+     "Resolve effective bindings with provenance and mark affected downstream output where snapshots differ."
+    ]
+   ],
+   "question": "Which generators use variant descriptions only, and which actually submit images?",
+   "refs": [
+    [
+     "server/src/domain/assets.ts",
+     92
+    ],
+    [
+     "server/src/domain/assets.ts",
+     207
+    ],
+    [
+     "server/src/routes/assetRoutes.ts",
+     576
+    ]
+   ],
+   "snips": [
+    {
+     "name": "Asset and binding schemas",
+     "path": "server/src/domain/assets.ts",
+     "line": 92,
+     "body": "export const projectAssetSchema = z.object({\n  id: z.string().min(1),\n  schemaVersion: z.literal(1).default(1),\n  name: z.string().trim().min(1),\n  category: assetCategorySchema.default('character'),\n  folder: z.string().trim().max(120).optional(),\n  coreDescription: z.string().default(''),\n  negativeGuards: z.string().optional(),\n  tags: z.array(z.string()).optional(),\n  storyId: z.string().min(1).nullable().optional(),\n  modelEngine: z\n    .enum(['antigravity-cli', 'codex-cli', 'claude-cli', 'ollama', 'external'])\n    .default('antigravity-cli'),\n  modelName: z.string().optional(),\n  defaultVariantId: z.string().min(1),\n  variants: z.array(assetVariantSchema).min(1),\n  voiceProfile: assetVoiceProfileSchema.optional(),\n  voiceVariants: z.array(assetVoiceVariantSchema).optional(),\n  defaultVoiceVariantId: z.string().min(1).optional(),\n  createdAt: z.string().min(1),\n  updatedAt: z.string().min(1),\n});\nexport type ProjectAsset = z.infer\u003ctypeof projectAssetSchema>;\n\nexport const assetBindingSchema = z.object({\n  assetId: z.string().min(1),\n  variantId: z.string().min(1).optional(),\n});\nexport type AssetBinding = z.infer\u003ctypeof assetBindingSchema>;\n\nexport const inputAssetSnapshotSchema = z.object({\n  assetId: z.string().min(1),\n  variantId: z.string().min(1),\n  mediaContentHash: z.string().min(1).optional(),\n  descriptionHash: z.string().min(1),\n});\nexport type InputAssetSnapshot = z.infer\u003ctypeof inputAssetSnapshotSchema>;"
+    },
+    {
+     "name": "Asset text templates",
+     "path": "server/src/routes/assetRoutes.ts",
+     "line": 576,
+     "body": "    const prompt = [\n      `Draft a concise, production-ready visual identity for a ${asset.category} asset named \"${asset.name}\".`,\n      `Brief: ${body.brief}`,\n      project.styleMarkdown ? `Project Style Guide:\\n${project.styleMarkdown.slice(0, 1500)}` : '',\n      'Return JSON: { \"coreDescription\": string, \"negativeGuards\": string, \"tags\": string[] }',\n    ]\n      .filter(Boolean)\n      .join('\\n\\n');\n\n    const drafted = await runModelJson\u003c{ coreDescription: string; negativeGuards?: string; tags?: string[] }>(\n      prompt,\n      asset.modelEngine,\n      { model: asset.modelName },\n    );\n    return { success: true, drafted };\n  });\n\n  server.post('/api/projects/:id/assets/:assetId/propose-variants', async (req, reply) => {\n    const { id, assetId } = req.params as { id: string; assetId: string };\n    const body = z\n      .object({ count: z.number().int().min(2).max(4).default(3), goal: z.string().max(1000).optional() })\n      .strict()\n      .parse(req.body ?? {});\n    const { project } = await deps.resolveProjectRoot(id);\n    const asset = project?.assets?.[assetId];\n    if (!project || !asset) return reply.code(404).send({ success: false, error: 'Asset not found' });\n\n    const prompt = [\n      `Propose ${body.count} distinct visual variants for the ${asset.category} asset \"${asset.name}\".`,\n      `Base description: ${asset.coreDescription}`,\n      body.goal ? `Goal: ${body.goal}` : '',\n      'Return JSON: { \"variants\": Array\u003c{ \"label\": string, \"angle\": \"portrait\" | \"three_quarter\" | \"full_body\" | \"macro_detail\" | \"wide_plate\" | \"elevation\" | \"custom\", \"promptDelta\": string }> }',\n    ]\n      .filter(Boolean)\n      .join('\\n\\n');\n\n    const proposed = await runModelJson\u003c{ variants: Array\u003c{ label: string; angle: string; promptDelta: string }> }>(\n      prompt,\n      asset.modelEngine,\n      { model: asset.modelName },"
+    },
+    {
+     "name": "Asset image-generation request excerpt",
+     "path": "server/src/routes/assetRoutes.ts",
+     "line": 705,
+     "body": "          if (refMedia) refPaths.push(refMedia);\n        } else if (provider.capabilities.imageToImage && targetVariant.generation.referenceVariantId) {\n          const refMedia = asset.variants.find((v) => v.id === targetVariant.generation.referenceVariantId)?.media?.mediaUrl;\n          if (refMedia) refPaths.push(refMedia);\n        }\n\n        const compiled: any = await SkillRegistry.execute(\n          'skill-asset-generator',\n          {\n            assetName: asset.name,\n            category: asset.category,\n            coreDescription: [\n              asset.coreDescription,\n              targetVariant.promptDelta,\n              body.additionalPrompt ?? targetVariant.generation.additionalPrompt,\n              body.mode === 'refine' ? body.refinementInstruction ?? targetVariant.generation.refinementInstruction : undefined,\n            ]\n              .filter(Boolean)\n              .join('. '),\n            variantLabel: targetVariant.label,\n            turnaroundAngle: targetVariant.angle === 'custom' ? 'portrait' : targetVariant.angle,\n            targetPlatform: 'generic',\n          },\n          {\n            projectRoot,\n            styleGuideMd: project.styleMarkdown,\n            styleTokensJson: project.styleTokens,\n          },\n        );\n\n        let effectiveModelId = body.modelId || targetVariant.generation.modelId || provider.defaultModelId;\n        if (provider.id === 'gemini' && refPaths.length > 0 && effectiveModelId.startsWith('imagen-')) {\n          effectiveModelId = 'gemini-2.5-flash-image';\n        }\n\n        const result = await provider.generate(\n          {\n            projectRoot,\n            assetId,\n            prompt: compiled.synthesizedPrompt || asset.coreDescription,\n            negativePrompt: [asset.negativeGuards, compiled.negativeGuards].filter(Boolean).join(', '),\n            modelId: effectiveModelId,\n            aspectRatio: body.aspectRatio || targetVariant.generation.aspectRatio,"
+    }
+   ]
+  },
+  {
+   "id": "effect",
+   "title": "Effect / VFX",
+   "group": "Audio & references",
+   "role": "Create an optional overlay source for editorial.",
+   "rows": [
+    [
+     "Overlay specification",
+     "Author",
+     "vfxMetadata and prompt",
+     "Type, in point, duration and blend mode."
+    ],
+    [
+     "Rendered overlay",
+     "Render or import",
+     "artifacts.alphaOverlayUrl",
+     "Video overlay lane consumes source reference."
+    ]
+   ],
+   "actions": [
+    [
+     "Render overlay",
+     "HUD calls a dedicated overlay render action. Placement uses time, mix and blend settings."
+    ]
+   ],
+   "question": "Should the effect render identity include every visual input used by the overlay renderer?",
+   "refs": [
+    [
+     "client/src/components/canvas/hud/VfxFloatingHud.tsx",
+     82
+    ],
+    [
+     "server/src/index.ts",
+     1623
+    ]
+   ],
+   "snips": [
+    {
+     "name": "Overlay rendering route excerpt",
+     "path": "server/src/index.ts",
+     "line": 1623,
+     "body": "server.post('/api/projects/:id/nodes/:nodeId/render-overlay', async (req, reply) => {\n  const { id, nodeId } = req.params as { id: string; nodeId: string };\n  const { composition } = z.object({ composition: z.string().trim().min(1).max(1000) }).strict().parse(req.body);\n  const { project, projectRoot } = await resolveProjectRoot(id);\n  const original = project?.nodes[nodeId];\n  if (!project || original?.stage !== 'vfx') {\n    return reply.code(404).send({ success: false, error: 'Create an effects node before rendering a composition.' });\n  }\n  const root = await fs.realpath(projectRoot);\n  const compositionRoot = await fs.realpath(containedPath(root, 'compositions'));\n  containedPath(root, compositionRoot);\n  const input = await fs.realpath(containedPath(compositionRoot, composition));\n  containedPath(compositionRoot, input);\n  const outputDirectory = containedPath(root, 'assets/overlays');\n  await fs.mkdir(outputDirectory, { recursive: true });\n  containedPath(root, await fs.realpath(outputDirectory));\n  const alternateId = 'node_' + nanoid(8);\n  const relative = `assets/overlays/${alternateId}.mp4`;\n  const output = containedPath(root, relative);\n  const controller = new AbortController();\n  const cancel = () => { if (!reply.raw.writableEnded) controller.abort(); };\n  reply.raw.on('close', cancel);\n  try {\n    await HyperFramesRunner.renderComposition(input, output, { signal: controller.signal, outputFormat: 'mp4' });\n    const info = await probeMedia(output);\n    if (!info.hasVideo || !Number.isFinite(info.duration) || info.duration \u003c= 0) throw new Error('The renderer produced no playable video.');\n    const fresh = await ProjectService.loadProject(projectRoot);\n    if (!fresh.nodes[nodeId]) return reply.code(409).send({ success: false, error: 'The initiating effects node was removed.' });\n    const alternate: FilmProject['nodes'][string] = {\n      id: alternateId,\n      stage: 'vfx',\n      parentId: original.parentId,\n      versionOfId: original.id,\n      title: original.title + ' · Render',\n      sceneId: original.sceneId,\n      shotId: original.shotId,\n      position: placeDirectorNode(fresh, 'vfx', fresh.nodes[nodeId].position),\n      modelEngine: 'hyperframes',\n      versionLabel: 'Overlay',\n      prompt: original.prompt,\n      artifacts: { mediaUrl: relative, metadata: { composition, durationSec: info.duration, renderer: 'hyperframes' } },\n      metadata: { createdAt: new Date().toISOString(), status: 'ready' },\n    };\n    fresh.nodes[alternate.id] = alternate;\n    initializeVariantIdentity(fresh.nodes, alternate.id);"
+    }
+   ]
+  },
+  {
+   "id": "video",
+   "title": "Video",
+   "group": "Editorial",
+   "role": "Own a working cut, preview and render picture plus sound.",
+   "rows": [
+    [
+     "Picture sources",
+     "Video Takes, rendered Motion, imports, editorial placeholders",
+     "timeline.sequence[].sourceId",
+     "Sequenced picture with trims, frame lengths and transitions."
+    ],
+    [
+     "Sound, overlays and text",
+     "Voice, Sound, Effect and text source",
+     "timeline.layers[].nodeId and laneId",
+     "Timed layers with mixing and transforms."
+    ],
+    [
+     "Output",
+     "Timeline preview or render",
+     "Video node and render identity",
+     "Used for delivery, with optional interchange export."
+    ]
+   ],
+   "actions": [
+    [
+     "Assemble / edit",
+     "Create or patch a working cut. Picture and layer placements reference actual sources."
+    ],
+    [
+     "Preview / render",
+     "Validate source readiness, evaluate frames, prepare media and render. Ordinary rendering uses deterministic timeline evaluation."
+    ],
+    [
+     "Montage recipe",
+     "Video HUD includes a separate recipe action. See its source for request contract."
+    ]
+   ],
+   "question": "Should placeholder counts and unavailable sources be shown before the user opens export?",
+   "refs": [
+    [
+     "server/src/services/assembly.ts",
+     18
+    ],
+    [
+     "server/src/index.ts",
+     1162
+    ],
+    [
+     "server/src/services/timelineRuntime.ts",
+     262
+    ],
+    [
+     "client/src/components/canvas/hud/VideoFloatingHud.tsx",
+     67
+    ]
+   ],
+   "snips": [
+    {
+     "name": "Working cut schema",
+     "path": "server/src/domain/timeline.ts",
+     "line": 10,
+     "body": "export const transitionSchema = z.object({ kind: z.enum(['dissolve', 'fade-black']), frames: z.number().int().positive() }).strict();\nexport const timelineClipSchema = z.object({\n    id: z.string().min(1), sourceId: z.string().min(1).optional(), shotId: z.string().min(1).optional(), sceneId: z.string().min(1).optional(),\n    sourceStartSec: z.number().finite().nonnegative(), frames: z.number().int().positive(), volume: z.number().min(0).max(1).default(1), transition: transitionSchema.optional(),\n    sourceTimecode: z.string().optional(), reelName: z.string().optional(), colorSpace: z.string().optional(),\n}).strict();\nexport const timelineLaneSchema = z.object({ id: z.string().min(1), name: z.string().trim().min(1).max(100), kind: z.enum(['sound', 'overlay', 'text']), muted: z.boolean().default(false), volume: z.number().min(0).max(1).default(1) }).strict();\nexport const timelineLayerSchema = z.object({\n    id: z.string().min(1), nodeId: z.string().min(1), kind: z.enum(['sound', 'overlay', 'text']), laneId: z.string().min(1), attachmentId: z.string().min(1).optional(),\n    startFrame: z.number().int().nonnegative(), frames: z.number().int().positive(), sourceStartSec: z.number().finite().nonnegative().default(0),\n    x: z.number().finite().min(0).max(100).default(50), y: z.number().finite().min(0).max(100).default(50), scale: z.number().finite().min(.1).max(4).default(1), opacity: z.number().min(0).max(1).default(1), volume: z.number().min(0).max(1).default(1),\n    fadeInFrames: z.number().int().nonnegative().default(0), fadeOutFrames: z.number().int().nonnegative().default(0),\n    blendMode: blendModeSchema.optional(),\n}).strict();\nexport const timelineSchema = z.object({\n    version: z.literal(1), kind: z.enum(['video', 'motion']), fps: z.number().finite().min(1).max(120), width: z.number().int().min(16).max(4096), height: z.number().int().min(16).max(4096),\n    deliveryProfile: deliveryProfileSchema.optional(),\n    colorSpace: timelineColorSpaceSchema.optional(),\n    filmScriptId: z.string().optional(),\n    filmAlternatives: z.record(z.string()).optional(),\n    filmSources: z.array(z.string()).optional(),\n    filmEdited: z.array(z.string()).optional(),\n    sequence: z.array(timelineClipSchema).max(1000), lanes: z.array(timelineLaneSchema), layers: z.array(timelineLayerSchema),\n}).strict();\nexport type TimelineDocument = z.infer\u003ctypeof timelineSchema>;"
+    },
+    {
+     "name": "Montage recipe request",
+     "path": "client/src/components/canvas/hud/VideoFloatingHud.tsx",
+     "line": 60,
+     "body": "    const frames = Math.floor((seconds % 1) * fps);\n    return `${hrs.toString().padStart(2, '0')}:${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}:${frames.toString().padStart(2, '0')}`;\n  };\n\n  const handleGenerateCookRecipe = async () => {\n    setIsCooking(true);\n    try {\n      const res = await apiFetch('/api/skills/cook/montage-recipe', {\n        method: 'POST',\n        headers: { 'Content-Type': 'application/json' },\n        body: JSON.stringify({\n          projectName: project.name,\n          durationSec: totalFrames > 0 ? totalFrames / fps : project.targetDurationSec,\n          bpm: targetBpm,\n        }),\n      });\n      const data = await res.json();\n      if (data.success && data.recipe) {\n        setRecipe(data.recipe);\n        toast.success(`Cook generated ${data.recipe.cuts?.length || 0} rhythm-matched cuts!`);\n      } else {\n        toast.error('Failed to cook montage recipe');\n      }\n    } catch (err: any) {\n      console.error('Cook error:', err);\n      toast.error('Cook loop service unreachable');"
+    }
+   ]
+  },
+  {
+   "id": "timeline",
+   "title": "Timeline",
+   "group": "Editorial",
+   "role": "Inspect the shared, frame-based Video or Motion document and the film projection into it.",
+   "rows": [
+    [
+     "Document",
+     "Video or Motion editor",
+     "version, kind, fps, width, height, deliveryProfile, colorSpace",
+     "Stored in project.timelines keyed by owner node ID."
+    ],
+    [
+     "Picture sequence",
+     "Editor or projected plan",
+     "id, sourceId, sceneId, shotId, sourceStartSec, frames, volume, transition, sourceTimecode, reelName, colorSpace",
+     "Clip starts derive from sequence order and transition overlap."
+    ],
+    [
+     "Lanes",
+     "Editor / film timeline scaffold",
+     "id, name, kind, muted, volume",
+     "Sound, overlay and text grouping."
+    ],
+    [
+     "Layers",
+     "Placement and mix controls",
+     "id, nodeId, kind, laneId, attachmentId, startFrame, frames, sourceStartSec, x, y, scale, opacity, volume, fades, blendMode",
+     "Frames position layers. Source offsets are seconds."
+    ],
+    [
+     "Film projection",
+     "Active or pinned Script and selected nodes",
+     "filmScriptId, filmSources, filmAlternatives, filmEdited",
+     "Tracks seeded sources, alternates and manual edits."
+    ]
+   ],
+   "actions": [
+    [
+     "Open film timeline",
+     "Opens or creates an active Video cut and adds Dialogue/Sound lanes. Projection retains its pinned Script when the active Script changes."
+    ],
+    [
+     "Populate picture",
+     "Uses the first active board with panels, then direct Scene-owned Shot placeholders or one Scene placeholder. Panel frames and local references become separate sources. Rendered Takes and rehearsal MP4s require explicit placement."
+    ],
+    [
+     "Populate dialogue",
+     "Uses current selected line takes from a linked-scene Voice. Whole-transcript Voice Takes are placed separately."
+    ],
+    [
+     "Protect edits",
+     "Stable IDs and edit tracking preserve relevant manual changes and deletions. Changed media on an already filled placement is surfaced as an alternate."
+    ],
+    [
+     "Place and render",
+     "Edit a revision-checked document, place source or replace audio, evaluate and render; no model prompt in the timeline evaluator."
+    ]
+   ],
+   "question": "The Shot-only fallback queries direct Scene-owned Shots. Current Shot creation requires Previs ownership, so that fallback serves older data. Should projection recognize other approved picture paths?",
+   "refs": [
+    [
+     "server/src/domain/timeline.ts",
+     10
+    ],
+    [
+     "server/src/services/filmTimeline.ts",
+     50
+    ],
+    [
+     "server/src/services/filmPlacementEdits.ts",
+     14
+    ],
+    [
+     "server/src/index.ts",
+     1185
+    ]
+   ],
+   "snips": [
+    {
+     "name": "Exact timeline schema",
+     "path": "server/src/domain/timeline.ts",
+     "line": 10,
+     "body": "export const transitionSchema = z.object({ kind: z.enum(['dissolve', 'fade-black']), frames: z.number().int().positive() }).strict();\nexport const timelineClipSchema = z.object({\n    id: z.string().min(1), sourceId: z.string().min(1).optional(), shotId: z.string().min(1).optional(), sceneId: z.string().min(1).optional(),\n    sourceStartSec: z.number().finite().nonnegative(), frames: z.number().int().positive(), volume: z.number().min(0).max(1).default(1), transition: transitionSchema.optional(),\n    sourceTimecode: z.string().optional(), reelName: z.string().optional(), colorSpace: z.string().optional(),\n}).strict();\nexport const timelineLaneSchema = z.object({ id: z.string().min(1), name: z.string().trim().min(1).max(100), kind: z.enum(['sound', 'overlay', 'text']), muted: z.boolean().default(false), volume: z.number().min(0).max(1).default(1) }).strict();\nexport const timelineLayerSchema = z.object({\n    id: z.string().min(1), nodeId: z.string().min(1), kind: z.enum(['sound', 'overlay', 'text']), laneId: z.string().min(1), attachmentId: z.string().min(1).optional(),\n    startFrame: z.number().int().nonnegative(), frames: z.number().int().positive(), sourceStartSec: z.number().finite().nonnegative().default(0),\n    x: z.number().finite().min(0).max(100).default(50), y: z.number().finite().min(0).max(100).default(50), scale: z.number().finite().min(.1).max(4).default(1), opacity: z.number().min(0).max(1).default(1), volume: z.number().min(0).max(1).default(1),\n    fadeInFrames: z.number().int().nonnegative().default(0), fadeOutFrames: z.number().int().nonnegative().default(0),\n    blendMode: blendModeSchema.optional(),\n}).strict();\nexport const timelineSchema = z.object({\n    version: z.literal(1), kind: z.enum(['video', 'motion']), fps: z.number().finite().min(1).max(120), width: z.number().int().min(16).max(4096), height: z.number().int().min(16).max(4096),\n    deliveryProfile: deliveryProfileSchema.optional(),\n    colorSpace: timelineColorSpaceSchema.optional(),\n    filmScriptId: z.string().optional(),\n    filmAlternatives: z.record(z.string()).optional(),\n    filmSources: z.array(z.string()).optional(),\n    filmEdited: z.array(z.string()).optional(),\n    sequence: z.array(timelineClipSchema).max(1000), lanes: z.array(timelineLaneSchema), layers: z.array(timelineLayerSchema),\n}).strict();\nexport type TimelineDocument = z.infer\u003ctypeof timelineSchema>;"
+    },
+    {
+     "name": "Frame conversion and validation",
+     "path": "server/src/domain/timeline.ts",
+     "line": 39,
+     "body": "export const framesToSeconds = (frames: number, fps: number) => frames / frameRate(fps);\nexport const secondsToFrames = (seconds: number, fps: number) => Math.round(seconds * frameRate(fps));\nexport function emptyTimeline(kind: TimelineDocument['kind'], fps = 30, width = 1280, height = 720): TimelineDocument { return { version: 1, kind, fps, width, height, sequence: [], lanes: [], layers: [] }; }\nexport function clipStarts(doc: TimelineDocument) {\n    let frame = 0;\n    return doc.sequence.map((clip, index) => { const start = frame; frame += clip.frames - (index \u003c doc.sequence.length - 1 ? clip.transition?.frames ?? 0 : 0); return start; });\n}\nexport function timelineFrames(doc: TimelineDocument) { const starts = clipStarts(doc); const picture = (starts.at(-1) ?? 0) + (doc.sequence.at(-1)?.frames ?? 0); return doc.kind === 'motion' && picture ? picture : Math.max(picture, ...doc.layers.filter(l => !l.attachmentId).map(l => l.startFrame + l.frames)); }\nexport function timelineIssues(doc: TimelineDocument) {\n    const issues: string[] = [];\n    const clipIds = new Set\u003cstring>(), layerIds = new Set\u003cstring>(), laneIds = new Set\u003cstring>();\n    for (const lane of doc.lanes) {\n        if (laneIds.has(lane.id))\n            issues.push('Track IDs must be unique.');\n        laneIds.add(lane.id);\n    }\n    doc.sequence.forEach((clip, index) => {\n        if (clipIds.has(clip.id))\n            issues.push('Placement IDs must be unique.');\n        clipIds.add(clip.id);\n        const next = doc.sequence[index + 1];\n        if (clip.transition && (!next || clip.transition.frames >= Math.min(clip.frames, next.frames)))\n            issues.push('A transition needs two adjacent placements with enough frames.');\n        const incoming = index > 0 ? doc.sequence[index - 1].transition?.frames ?? 0 : 0;\n        if (incoming + (clip.transition?.frames ?? 0) > clip.frames)\n            issues.push('Transitions must fit inside their placement.');\n    });\n    for (const layer of doc.layers) {\n        if (layerIds.has(layer.id))\n            issues.push('Layer IDs must be unique.');\n        layerIds.add(layer.id);\n        const lane = doc.lanes.find(l => l.id === layer.laneId);\n        if (!lane || lane.kind !== layer.kind)\n            issues.push('Place content in a compatible track.');\n        if (layer.attachmentId && !clipIds.has(layer.attachmentId))\n            issues.push('A layer attachment must refer to a placement.');\n        if (layer.fadeInFrames + layer.fadeOutFrames > layer.frames)\n            issues.push('Audio fades must fit within their clip.');\n    }\n    return issues;\n}\n/** One evaluation contract for preview, capture, audio mixing and editing handoff. */"
+    },
+    {
+     "name": "Open and populate picture",
+     "path": "server/src/services/filmTimeline.ts",
+     "line": 50,
+     "body": "export function openFilmTimeline(project: FilmProject): boolean {\n  const active = project.activeWorkingCutId;\n  const existing = active && project.timelines[active]?.kind === 'video' ? active\n    : Object.keys(project.timelines).find((id) => project.timelines[id].kind === 'video');\n  const id = existing ?? identity('timeline', project.id);\n  const doc = project.timelines[id];\n  if (doc?.filmSources && active === id) return false;\n  if (!doc) {\n    const size = defaultMotionComposition(1, project.fps, project.aspectRatio);\n    project.nodes[id] = {\n      id, type: 'editor.video', stage: 'assembly', title: 'Timeline', parentId: null,\n      prompt: '', modelEngine: 'external', versionLabel: 'v1', artifacts: {},\n      metadata: { createdAt: new Date().toISOString(), status: 'ready' },\n    };\n    project.timelines[id] = emptyTimeline('video', size.fps, size.width, size.height);\n  }\n  const film = project.timelines[id];\n  film.filmSources ??= [];\n  for (const [id, name] of [['editorial-dialogue', 'Dialogue'], ['editorial-sound', 'Sound']]) {\n    if (!film.lanes.some((lane) => lane.id === id)) film.lanes.push({ id, name, kind: 'sound', muted: false, volume: 1 });\n  }\n  project.activeWorkingCutId = id;\n  return true;\n}\n\n/** Runs inside the project save lock, after screenplay dialogue has been refreshed. */\nexport function populateFilmTimeline(project: FilmProject) {\n  const doc = project.timelines[project.activeWorkingCutId ?? ''];\n  if (doc?.kind !== 'video' || !doc.filmSources) return;\n  const script = project.nodes[doc.filmScriptId ?? project.activeScriptId ?? '']\n    ?? Object.values(project.nodes).find((node) => node.stage === 'script' && !node.versionOfId);\n  const scenes = script?.stage === 'script' ? script.artifacts.scenes ?? [] : [];\n  if (!script || script.stage !== 'script') return;\n  const sceneNodes = activeChildren(project, script.id, 'scene');\n  const seen = new Set(doc.filmSources);\n  const edited = new Set(doc.filmEdited);\n  const alternatives: Record\u003cstring, string> = {};\n  const frameLength = (seconds: number) => Math.max(1, secondsToFrames(seconds, doc.fps));\n  const defaultDuration = Math.max(1, project.targetDurationSec / Math.max(1, scenes.length));\n  const firstScript = doc.filmScriptId ?? script.id;\n  if (firstScript !== script.id) return;\n  doc.filmScriptId = firstScript;\n  const projections = scenes.map(screenplay => {\n    const scene = sceneNodes.find((node) => node.artifacts.scriptSceneId === screenplay.id);\n    const sceneId = scene?.sceneId ?? screenplay.id;\n    const production = project.scenes.find((entry) => entry.id === sceneId);\n    const duration = scene?.plannedDurationSec ?? production?.targetDurationSec ?? defaultDuration;\n    const board = scene && activeChildren(project, scene.id, 'storyboard').find((node) => node.storyboardPanels?.length);\n    const shots = scene ? activeChildren(project, scene.id, 'shot') : [];\n    const sceneKey = identity(script.id, screenplay.id, 'scene');\n    const prefix = [script.id, screenplay.id];\n    const pictures: Candidate[] = board ? (board.storyboardPanels ?? []).map((panel, index, panels) => ({\n      key: identity(...prefix, 'panel', panel.id),\n      origin: { ownerId: board.id, itemId: panel.id, kind: 'panel', sceneTitle: screenplay.slugline, placeholder: !panel.frame?.mediaUrl,\n        reference: !panel.frame?.mediaUrl && Boolean(localReference(panel.reference)) },\n      file: panel.frame?.mediaUrl ?? localReference(panel.reference),\n      duration: panel.duration ?? duration / panels.length,\n      title: panel.label || `Panel ${index + 1}`,\n      shotId: panel.linkedShotId,\n    })) : shots.map((shot) => ({\n      key: identity(...prefix, 'shot', shot.id),\n      origin: { ownerId: shot.id, itemId: shot.id, kind: 'shot' as const, sceneTitle: screenplay.slugline, placeholder: true },\n      title: shot.title, duration: shot.plannedDurationSec ?? duration / shots.length, shotId: shot.id,\n    }));\n    if (!pictures.length) pictures.push({\n      key: sceneKey, origin: { ownerId: scene?.id ?? script.id, itemId: screenplay.id, kind: 'scene', sceneTitle: screenplay.slugline, placeholder: true },"
+    },
+    {
+     "name": "Project dialogue audio",
+     "path": "server/src/services/filmTimeline.ts",
+     "line": 188,
+     "body": "    if (sceneIndex \u003c 0) continue;\n    let cursor = framesToSeconds(clipStarts(doc)[sceneIndex], doc.fps);\n    const voice = scene && Object.values(project.nodes).find((node) => {\n      const source = node.voiceController?.source;\n      return source?.mode === 'linked-scene' && source.sceneNodeId === scene.id && source.scriptSceneId === screenplay.id;\n    });\n    const controller = voice?.voiceController;\n    for (const beat of screenplay.elements) {\n      const line = controller?.lines?.find((entry) => entry.elementId === beat.id);\n      if (beat.kind === 'silence') cursor += line?.pauseSec ?? 1.5;\n      if (beat.kind !== 'dialogue') continue;\n      const selected = line && selectedLineTake(line);\n      const take = line && controller && selected\n        && isCurrentLineTake(line, resolveLineVoiceSettings(controller.settings, line, project.assets), selected) ? selected : undefined;\n      const seconds = take?.durationSec ?? Math.max(0.6, beat.line.trim().split(/\\s+/).length / 2.5);\n      const key = identity(...prefix, 'dialogue', beat.id);\n      const candidate: Candidate = {\n        key, origin: { ownerId: voice?.id ?? script.id, itemId: beat.id, kind: 'dialogue', placeholder: !take },\n        title: `${beat.speaker} · ${beat.line.slice(0, 80)}`, duration: seconds, file: take?.audioUrl,\n      };\n      const layer = doc.layers.find(({ id }) => id === key);\n      const laneId = 'editorial-dialogue';\n      if (layer && isPlaceholder(layer.nodeId) && !edited.has(layer.id) && !layer.attachmentId &&\n          layer.sourceStartSec === 0 && layer.volume === 1 && layer.fadeInFrames === 0 && layer.fadeOutFrames === 0 &&\n          layer.laneId === laneId) {\n        layer.startFrame = secondsToFrames(cursor, doc.fps);\n        layer.frames = frameLength(seconds);\n        layer.nodeId = pinSource(project, candidate);\n      } else if (layer && take && project.nodes[layer.nodeId]?.filmTimelineSource && take.audioUrl !== project.nodes[layer.nodeId]?.artifacts.audioUrl) {\n        alternatives[layer.id] = pinSource(project, candidate);\n      } else if (!seen.has(key) && doc.lanes.some((lane) => lane.id === laneId)) {\n        doc.layers.push(layerFrames(doc, { id: key, nodeId: pinSource(project, candidate), kind: 'sound', laneId,\n          offsetSec: cursor, durationSec: seconds }));\n      }\n      seen.add(key);\n      cursor = Math.max(cursor, layer ? framesToSeconds(layer.startFrame + layer.frames, doc.fps) : cursor + seconds) + (line?.pauseSec ?? 0.35);\n    }\n  }\n  doc.filmSources = [...seen];\n  doc.filmAlternatives = alternatives;\n}\n\nfunction localReference(reference?: string) {"
+    }
+   ]
+  },
+  {
+   "id": "export",
+   "title": "Export",
+   "group": "Editorial",
+   "role": "Deliver a rendered cut, composition or interchange package.",
+   "rows": [
+    [
+     "Source and owner",
+     "Video or Motion output",
+     "Optional parentId plus output or working cut reference",
+     "Delivery settings and media reference."
+    ],
+    [
+     "Profiles",
+     "Timeline choices",
+     "deliveryProfile and colorSpace",
+     "Preview/delivery targets depend on the selected renderer/export path."
+    ],
+    [
+     "Interchange",
+     "Resolved cut and media",
+     "Export files and copied references",
+     "DaVinci, FCPXML or other supported output paths."
+    ]
+   ],
+   "actions": [
+    [
+     "Render / package",
+     "Delivery actions resolve sources and generate files. FCPXML builder serializes editorial structure."
+    ]
+   ],
+   "question": "Do render and interchange routes report the same missing media and unsupported layer cases?",
+   "refs": [
+    [
+     "client/src/components/canvas/hud/ExportFloatingHud.tsx",
+     1
+    ],
+    [
+     "server/src/index.ts",
+     2470
+    ],
+    [
+     "server/src/skills/export/skillFCPXMLBuilder.ts",
+     1
+    ]
+   ],
+   "snips": [
+    {
+     "name": "Export node editor excerpt",
+     "path": "client/src/components/canvas/hud/ExportFloatingHud.tsx",
+     "line": 1,
+     "body": "import type { FilmProject, VersionNode } from '../../../types';\nimport { Button } from '../../ui/button';\nimport { TimelineExportActions } from './TimelineExportActions';\n\nexport interface ExportFloatingHudProps {\n  node: VersionNode;\n  project: FilmProject;\n  onUpdateProject: (project: FilmProject) => void;\n  onClose: () => void;\n  onOpenDaVinciExport?: () => void;\n}\n\nexport function ExportFloatingHud({ node, project, onUpdateProject, onClose, onOpenDaVinciExport }: ExportFloatingHudProps) {\n  const sources = [...new Set([\n    ...Object.values(project.edges ?? {}).filter(edge => edge.targetNodeId === node.id).map(edge => edge.sourceNodeId),\n    ...(node.parentId ? [node.parentId] : []),\n  ])].filter(id => project.timelines[id]);\n  return \u003csection className=\"w-[440px] max-w-[calc(100vw-2rem)] space-y-4 rounded-xl border border-subtle bg-card p-4 text-text-primary\">\n    \u003cheader className=\"sticky top-0 z-20 -mx-4 -mt-4 flex items-center justify-between gap-3 rounded-t-xl border-b border-subtle bg-card/95 px-4 pt-3.5 pb-2.5 backdrop-blur-xl\">\u003ch3 className=\"font-semibold\">{node.title}\u003c/h3>\u003cButton size=\"sm\" variant=\"quiet\" onClick={onClose}>Close\u003c/Button>\u003c/header>\n    \u003cp className=\"text-sm text-text-muted\">Export an H.264 MP4 at the timeline’s native dimensions and frame rate, or save its editable sources to a local folder.\u003c/p>\n    {sources.length ? sources.map(id => \u003csection key={id} className=\"space-y-2\">\n      \u003ch4 className=\"text-sm font-medium\">{project.nodes[id]?.title}\u003c/h4>\n      \u003cTimelineExportActions project={project} timelineId={id} onUpdateProject={onUpdateProject} />\n    \u003c/section>) : \u003cp role=\"status\" className=\"text-sm text-text-muted\">Connect a Video or Motion timeline to export.\u003c/p>}\n    {onOpenDaVinciExport && \u003cButton variant=\"secondary\" onClick={onOpenDaVinciExport}>Export active Video to DaVinci Resolve\u003c/Button>}\n  \u003c/section>;\n}"
+    },
+    {
+     "name": "Timeline export action dispatch",
+     "path": "server/src/index.ts",
+     "line": 1212,
+     "body": "server.post('/api/projects/:id/timelines/:cutId/:action',async(req,reply)=>{\n const {id,cutId,action}=req.params as {id:string;cutId:string;action:string};if(!['prepare','export','source-export'].includes(action))return reply.code(404).send({error:'Unknown timeline operation.'});\n const {revision}=z.object({revision:z.number().int()}).strict().parse(req.body);const {project}=await resolveProjectRoot(id);if(!project?.timelines[cutId])return reply.code(404).send({error:'Timeline not found.'});if(action !== 'prepare' && project.revision!==revision)return reply.code(409).send({error:'Project changed. Reload before continuing.'});\n if(action==='source-export')return{folder:await exportTimelineSources(project,cutId)};\n const job=startMotionJob(project,cutId,action==='prepare'?'prepare':'render',async(job,signal)=>{if(action==='prepare')await prepareTimeline(project,cutId,job,signal);else await renderTimeline(project,cutId,job,signal);});return{job};\n});\nserver.delete('/api/projects/:id/timelines/:cutId/job',async req=>{const {id,cutId}=req.params as {id:string;cutId:string};cancelMotionJob(id,cutId);return{success:true};});"
+    }
+   ]
+  },
+  {
+   "id": "schema",
+   "title": "Project schema",
+   "group": "Editorial",
+   "role": "Inspect the shared project envelope and distinguish ownership from references.",
+   "rows": [
+    [
+     "Project",
+     "Project service",
+     "nodes, edges, scenes, assets, timelines, revision, active IDs",
+     "Canonical project state for editors and persistence."
+    ],
+    [
+     "VersionNode",
+     "Node creation and editing",
+     "id, parentId, stage, type, title, prompt, model, artifacts, metadata",
+     "Owner chain is parentId. Many stages add top-level fields."
+    ],
+    [
+     "Graph edge",
+     "Explicit link",
+     "sourceNodeId, targetNodeId, type",
+     "Direction and other references resolve separately from ownership."
+    ],
+    [
+     "Editorial source",
+     "Editor and film projection",
+     "sourceId/nodeId plus optional sceneId, shotId and filmTimelineSource",
+     "Cut can reference a source owned elsewhere or pinned as root."
+    ],
+    [
+     "Variants",
+     "Sibling alternatives and selected family choices",
+     "variantFamilyId, versionOfId, variantChoices",
+     "Selection can change the active inputs projected downstream."
+    ]
+   ],
+   "actions": [
+    [
+     "Save and reload",
+     "Project service persists source-of-truth state. Several mutations run validation and projection in the save pipeline."
+    ]
+   ],
+   "question": "Which context edges should be visible when someone inspects a selected node in the app?",
+   "refs": [
+    [
+     "server/src/services/projectService.ts",
+     42
+    ],
+    [
+     "server/src/services/projectService.ts",
+     223
+    ],
+    [
+     "docs/node-relationships.md",
+     1
+    ]
+   ],
+   "snips": [
+    {
+     "name": "VersionNode fields",
+     "path": "server/src/services/projectService.ts",
+     "line": 71,
+     "body": "export interface VersionNode {\n  id: string;\n  type?: string;\n  inputPorts?: Record\u003cstring, TypedPortDefinition>;\n  outputPorts?: Record\u003cstring, TypedPortDefinition>;\n  hash?: string;\n  isDirty?: boolean;\n  variantFamilyId?: string;\n  variantLabel?: string;\n  versionOfId?: string;\n  direction?: NodeDirection;\n  parentId: string | null;\n  sceneId?: string; // Optional: populated for scene, shot, footage, vfx nodes\n  previsBlocking?: import('./previsLayout.js').PrevisLayout;\n  approvedRehearsal?: RehearsalSnapshot;\n  sourceRehearsal?: RehearsalSnapshot;\n  preferredVideoTakeId?: string;\n  shotPerformanceBeatIds?: string[];\n  videoTakeArchived?: boolean;\n  plannedDurationSec?: number;\n  storyboardPanels?: import('../domain/storyboard.js').StoryboardPanel[];\n  shotId?: string; // Optional: links footage or vfx to a specific shot\n  versionLabel: string; // e.g. \"v1\", \"v2-humorous\"\n  stage: ProductionStage;\n  stageOrder?: number; // 1 to 8 for horizontal layout\n  title: string;\n  modelEngine: 'antigravity-cli' | 'codex-cli' | 'claude-cli' | 'ollama' | 'hyperframes' | 'external' | 'chatgpt';\n  modelName?: string;\n  comfyWorkflowId?: string;\n  prompt: string;\n  assetBindings?: AssetBinding[];\n  excludedAssetIds?: string[];\n  inputAssetSnapshots?: InputAssetSnapshot[];\n  position?: { x: number; y: number }; // 2D freeform spatial coordinates\n  width?: number; // Custom resized width in px (default 320)\n  colorTag?: 'default' | 'white' | 'blue' | 'purple' | 'emerald' | 'amber';\n  isPinned?: boolean;\n  isStale?: boolean;\n  staleReason?: string;\n  shotContextOverrides?: {\n    shotType?: string;\n    lensFocalLength?: string;\n    sensorFormat?: string;\n    aperture?: string;\n    cameraMovement?: string;\n    cameraOffset?: [number, number, number];\n    targetOffset?: [number, number, number];\n    motionSpeed?: 'slow_cinematic' | 'normal' | 'high_energy' | 'time_lapse';\n    continuityNotes?: string;\n    shutterAngle?: string;\n    elevation?: string;\n    aspectRatio?: string;\n    lightingStyle?: string;\n    hazeAtmosphere?: 'none' | 'subtle' | 'volumetric' | 'heavy';\n  };\n  continuitySnapshot?: ShotContinuitySnapshot;\n  vfxMetadata?: {\n    overlayType?: 'kinetic_text' | 'ui_mockup' | 'callout_badge' | 'atmospheric_vfx';\n    inPointSec?: number;\n    durationSec?: number;\n    blendMode?: 'normal' | 'screen' | 'multiply' | 'additive';\n  };\n  externalFallback?: {\n    platform: string;\n    synthesizedPrompt: string;\n    status: 'prompt_copied' | 'asset_imported';\n  };\n  voiceController?: import('../domain/voice.js').VoiceController;\n  voiceTake?: import('../domain/voice.js').VoiceTake;\n  filmTimelineSource?: FilmTimelineSource;\n  editorialAudio?: { ownerId: string; itemId: string; takeId: string; kind: 'dialogue' | 'sound' };\n  audioSpec?: import('../domain/audio.js').AudioSpec;\n  soundItems?: import('../domain/audio.js').SoundItem[];\n  artifacts: {\n    textContent?: string;\n    logLine?: string;\n    protagonist?: import('../domain/idea.js').IdeaProtagonist;\n    opposition?: string;\n    stakes?: string;\n    dramaticQuestion?: string;\n    endingFeel?: string;\n    scale?: import('../domain/idea.js').IdeaScale;\n    payoff?: string;\n    distinction?: string;\n    structure?: import('../domain/story.js').StoryStructure;\n    pacing?: import('../domain/story.js').StoryPacing;\n    characters?: import('../domain/story.js').StoryCharacter[];\n    mediaUrl?: string; // e.g. MP4, PNG, WAV\n    audioUrl?: string; // Voice stem or sound design WAV/MP3\n    alphaOverlayUrl?: string; // ProRes 4444 MOV with alpha\n    wordTimingsJson?: string;\n    scenes?: import('../domain/screenplay.js').ScreenplayScene[];\n    scriptSceneId?: string;\n    environment?: import('../domain/scene.js').SceneEnvironment;\n    blocking?: import('../domain/scene.js').SceneBlocking;\n    continuity?: import('../domain/scene.js').SceneContinuity;\n    suggestedAssets?: Array\u003c{\n      name: string;\n      category: 'character' | 'prop' | 'environment' | 'product';\n      description: string;\n      reason?: string;\n    }>;\n    metadata?: Record\u003cstring, any>;\n  };\n  metadata: {\n    createdAt: string;\n    status: 'idle' | 'generating' | 'ready' | 'error';\n    errorLog?: string;\n    castRole?: {\n      scriptNodeId: string;\n      characterName: string;\n    };\n  };\n}"
+    },
+    {
+     "name": "FilmProject fields",
+     "path": "server/src/services/projectService.ts",
+     "line": 223,
+     "body": "export interface FilmProject {\n  revision?: number;\n  id: string;\n  name: string;\n  projectRoot: string;\n  targetDurationSec: number;\n  aspectRatio: AspectRatio;\n  fps: number;\n  projectIntent?: ProjectIntent;\n  continuityLedger?: ContinuityLedger;\n  scenes: ProductionScene[];\n  activeStoryId?: string;\n  activeScriptId?: string;\n  activeWorkingCutId?: string;\n  variantChoices?: Record\u003cstring, Record\u003cstring, string>>;\n  variantSceneStates?: Record\u003cstring, Record\u003cstring, { sceneId: string; shots: SceneShot[] }>>;\n  variantShotStates?: Record\u003cstring, Record\u003cstring, SceneShot>>;\n  timelines: Record\u003cstring, WorkingCut>;\n  assets?: Record\u003cstring, ProjectAsset>;\n  nodes: Record\u003cstring, VersionNode>;\n  basePresetId?: string;\n  styleOverrides?: Record\u003cstring, any>;\n  additionalConstraints?: string[];\n  styleMarkdown: string;\n  styleTokens: Record\u003cstring, any>;\n  stickyNotes?: Array\u003c{\n    id: string;\n    text: string;\n    color: 'yellow' | 'cyan' | 'rose' | 'emerald';\n    isPinned?: boolean;\n    position: { x: number; y: number };\n  }>;\n  schemaVersion?: number;\n  edges?: Record\u003cstring, GraphEdge>;\n  activeSinkNodeId?: string;\n  activePathNodeIds?: string[];\n}"
+    }
+   ]
+  }
+ ],
+ "links": [
+  [
+   "idea",
+   "story",
+   "owns",
+   "Idea owns Story alternatives"
+  ],
+  [
+   "story",
+   "script",
+   "owns",
+   "Story owns screenplay drafts"
+  ],
+  [
+   "script",
+   "scene",
+   "owns",
+   "Script owns Scene nodes linked by scriptSceneId"
+  ],
+  [
+   "scene",
+   "board",
+   "owns",
+   "Scene owns Storyboard"
+  ],
+  [
+   "board",
+   "previs",
+   "owns",
+   "Panel creates linked Previs under Storyboard"
+  ],
+  [
+   "previs",
+   "shot",
+   "owns",
+   "Create Shot under Previs from current rehearsal approval"
+  ],
+  [
+   "previs",
+   "timeline",
+   "media",
+   "Use in timeline replaces a matching clip source with a rehearsal MP4"
+  ],
+  [
+   "shot",
+   "take",
+   "owns",
+   "Shot owns footage Takes"
+  ],
+  [
+   "shot",
+   "motion-take",
+   "owns",
+   "Shot owns editable Motion Takes"
+  ],
+  [
+   "voice",
+   "voice-take",
+   "owns",
+   "Voice owns generated whole-transcript Takes"
+  ],
+  [
+   "scene",
+   "voice",
+   "context",
+   "Scene Voice resolves linked screenplay scene/dialogue"
+  ],
+  [
+   "script",
+   "voice",
+   "context",
+   "Linked Script can supply spoken dialogue"
+  ],
+  [
+   "scene",
+   "sound",
+   "context",
+   "Scene cues can seed Sound items"
+  ],
+  [
+   "mood",
+   "script",
+   "context",
+   "Explicit direction links can target the Script"
+  ],
+  [
+   "look",
+   "shot",
+   "context",
+   "Effective direction can resolve through Shot ancestry"
+  ],
+  [
+   "asset",
+   "shot",
+   "context",
+   "Bound assets resolve across hierarchy"
+  ],
+  [
+   "asset",
+   "board",
+   "context",
+   "Bound assets contribute descriptions and visual references"
+  ],
+  [
+   "voice",
+   "shot",
+   "context",
+   "Scene voice line delivery can enrich selected performance beats"
+  ],
+  [
+   "motion-take",
+   "motion",
+   "media",
+   "Motion timeline references ordered editable sources"
+  ],
+  [
+   "take",
+   "video",
+   "media",
+   "Working cut references footage by source ID"
+  ],
+  [
+   "motion",
+   "video",
+   "media",
+   "Rendered Motion can provide picture"
+  ],
+  [
+   "voice-take",
+   "video",
+   "media",
+   "Generated speech is a sound layer source"
+  ],
+  [
+   "sound",
+   "video",
+   "media",
+   "Selected audio can be placed as a layer"
+  ],
+  [
+   "effect",
+   "video",
+   "media",
+   "Rendered effect supplies overlay"
+  ],
+  [
+   "script",
+   "timeline",
+   "context",
+   "Screenplay drives film placeholder and dialogue projection"
+  ],
+  [
+   "board",
+   "timeline",
+   "media",
+   "Storyboard frames or references populate picture"
+  ],
+  [
+   "voice",
+   "timeline",
+   "media",
+   "Current line audio can fill dialogue placeholders"
+  ],
+  [
+   "video",
+   "timeline",
+   "document",
+   "Video owns a working-cut document keyed by node ID"
+  ],
+  [
+   "motion",
+   "timeline",
+   "document",
+   "Motion uses the same timeline schema with kind motion"
+  ],
+  [
+   "video",
+   "export",
+   "owns",
+   "Export can be owned by Video and uses its delivery context"
+  ],
+  [
+   "motion",
+   "export",
+   "owns",
+   "Export can be owned by Motion and uses its deliverable source"
+  ]
+ ]
+}</script>
+<script>
+const {nodes,links}=JSON.parse(document.querySelector('#audit-data').textContent);
+const byId=Object.fromEntries(nodes.map(node=>[node.id,node]));
+const coords={idea:[22,48],story:[144,48],script:[266,48],scene:[388,48],board:[510,48],previs:[632,48],shot:[754,48],take:[876,48],
+  mood:[22,152],look:[144,152],asset:[266,152],voice:[388,152],sound:[510,152],effect:[632,152],'voice-take':[388,207],'motion-take':[754,152],motion:[876,152],
+  schema:[22,293],timeline:[632,293],video:[876,293],export:[998,293]};
+const modes={all:'All links',owns:'Ownership',context:'Context',media:'Media',document:'Documents'};
+const tabs={fields:'Fields & context',prompts:'Actions & prompts',links:'Connections',notes:'Concerns'};
+const root=new URL('../../',location.href);
+const storageKey='workflow-data-flow-concerns-v1';
+let store={};let storageAvailable=true;
+try{store=JSON.parse(localStorage.getItem(storageKey)||'{}')||{}}catch{storageAvailable=false}
+let selected='idea',tab='fields',mode='all',query='';
+const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+const source=(path,line)=>'<a class="source small" href="'+esc(new URL(path,root).href)+'#L'+line+'" target="_blank" rel="noopener">'+esc(path)+':'+line+'</a>';
+const button=(id,label)=>'<button type="button" data-node="'+id+'">'+esc(label??byId[id].title)+'</button>';
+const table=(headers,rows)=>'<div class="scroll" role="region" aria-label="'+esc(headers.join(', '))+'" tabindex="0"><table><thead><tr>'+headers.map(t=>'<th scope="col">'+esc(t)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map((v,i)=>i===0?'<th scope="row">'+esc(v)+'</th>':'<td>'+esc(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+const match=node=>query.toLowerCase().split(/\s+/).every(word=>JSON.stringify(node).toLowerCase().includes(word));
+function renderMap(){
+  const map=document.querySelector('#map');
+  const defs='<defs>'+Object.keys(modes).filter(k=>k!=='all').map(k=>'<marker id="arrow-'+k+'" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L8 4L0 8Z" fill="context-stroke"/></marker>').join('')+'</defs>';
+  const edges=links.filter(([a,b,k])=>mode==='all'||mode===k).sort((a,b)=>Number(a.includes(selected))-Number(b.includes(selected))).map(([a,b,k])=>{
+    const [ax,ay]=coords[a], [bx,by]=coords[b];
+    const same=ay===by;
+    const forward=bx>=ax;
+    const sx=same?(forward?ax+100:ax):ax+50, sy=same?ay+16:(by>ay?ay+32:ay);
+    const ex=same?(forward?bx:bx+100):bx+50, ey=same?by+16:(by>ay?by:by+32);
+    const lift=Math.abs(bx-ax)>135?18:0;
+    const mid=(sy+ey)/2;
+    const path=same?'M'+sx+' '+sy+' C'+(sx+12)+' '+(sy-lift)+' '+(ex-12)+' '+(ey-lift)+' '+ex+' '+ey:'M'+sx+' '+sy+' C'+sx+' '+mid+' '+ex+' '+mid+' '+ex+' '+ey;
+    return '<path d="'+path+'" class="edge '+k+(a===selected||b===selected?' related':'')+'" marker-end="url(#arrow-'+k+')"/>';
+  }).join('');
+  const labels=[[22,26,'DEVELOPMENT → PRODUCTION'],[22,130,'DIRECTION, ASSETS & AUDIO'],[754,130,'EDITABLE MOTION'],[22,271,'DATA MODEL'],[632,271,'EDITORIAL & DELIVERY']].map(([x,y,t])=>'<text class="map-label" x="'+x+'" y="'+y+'">'+t+'</text>').join('');
+  const items=nodes.map(node=>{
+    const [x,y]=coords[node.id];
+    const title={mood:'Mood & Tone','motion-take':'Motion Take',take:'Video Take',effect:'Effect / VFX',schema:'Project schema'}[node.id]??node.title;
+    return '<g role="button" tabindex="0" aria-label="'+esc(node.title)+'" aria-pressed="'+(node.id===selected)+'" data-map-node="'+node.id+'" class="map-node '+(node.id===selected?'chosen':'')+(!match(node)?' faded':'')+'" transform="translate('+x+' '+y+')"><rect width="100" height="32" rx="5"/><text x="50" y="20" text-anchor="middle">'+esc(title)+'</text></g>';
+  }).join('');
+  map.innerHTML=defs+edges+labels+items;
+}
+function renderSidebar(){
+  const groups=[...new Set(nodes.map(n=>n.group))];
+  const markup=groups.map(g=>{
+    const hits=nodes.filter(n=>n.group===g&&match(n));
+    return hits.length?'<h3>'+esc(g)+'</h3>'+hits.map(n=>'<button type="button" aria-current="'+(selected===n.id)+'" data-node="'+n.id+'">'+esc(n.title)+(store[n.id]?.trim()?' ·':'')+'</button>').join(''):'';
+  }).join('');
+  document.querySelector('#sidebar').innerHTML=markup||'<p class="empty">No matching nodes.</p>';
+}
+function timelineWalk(){
+  return '<section class="section"><h3>Follow an editorial source</h3><div class="stage-strip">'+button('script')+' → '+button('board')+' → '+button('timeline','Picture clip')+' → '+button('video')+' → '+button('export')+'</div><div class="stage-strip">'+button('script')+' → '+button('voice')+' → '+button('timeline','Dialogue layer')+'</div><div class="timing-demo"><h3>Transition overlap example</h3><p>Clip A is 90 frames. Clip B is 60 frames.</p><label>Frame rate <select id="exampleFps"><option>24</option><option>25</option><option selected>30</option><option>60</option></select></label><label>Overlap <input type="range" id="exampleOverlap" min="0" max="30" value="12"> <span id="overlapValue">12 frames</span></label><svg viewBox="0 0 600 58" role="img" aria-label="Clip A and Clip B overlap on the timeline"><rect x="0" y="5" width="360" height="20" rx="3" fill="#526644"/><text x="8" y="19">Clip A</text><g id="clipB" transform="translate(312 0)"><rect y="31" width="240" height="20" rx="3" fill="#376078"/><text x="8" y="45">Clip B</text></g></svg><output id="frameExample">90 frames = 3.00 seconds. Clip B starts at frame 78. Picture runs 138 frames.</output></div></section>';
+}
+function renderDetail(){
+  const n=byId[selected];
+  let content='';
+  if(tab==='fields'){
+    content=(selected==='timeline'?timelineWalk():'')+table(['Field or record','Input','Saved or resolved as','Downstream use'],n.rows);
+    content+='<div class="callout"><p class="small tag">Audit question</p><p>'+esc(n.question)+'</p></div>';
+  }
+  if(tab==='prompts'){
+    content=table(['Action','Behavior and prompt inputs'],n.actions)+'<section class="section"><h3>Source templates and contracts</h3>'+n.snips.map(s=>'<details><summary>'+esc(s.name)+'</summary>'+source(s.path,s.line)+'<pre><code>'+esc(s.body)+'</code></pre></details>').join('')+'</section>';
+  }
+  if(tab==='links'){
+    content=['Incoming','Outgoing'].map((name,i)=>{
+      const items=links.filter(edge=>edge[i===0?1:0]===selected);
+      return '<section class="section"><h3>'+name+'</h3>'+(items.length?'<ul class="edge-list">'+items.map(e=>'<li>'+button(e[i===0?0:1])+'<span class="small tag">'+modes[e[2]]+'</span><span>'+esc(e[3])+'</span></li>').join('')+'</ul>':'<p>No '+name.toLowerCase()+' links in this map.</p>')+'</section>';
+    }).join('');
+  }
+  if(tab==='notes'){
+    content='<div class="callout"><p>'+esc(n.question)+'</p></div><section class="section"><label for="note">Your concerns about '+esc(n.title)+'</label><textarea id="note" placeholder="Record a gap, a question, or a case to reproduce.">'+esc(store[selected]||'')+'</textarea><div class="actions"><button type="button" id="exportNotes">Download all notes</button><span id="noteStatus" role="status">'+(storageAvailable?'Notes stay in this browser.':'Storage unavailable. Download notes before closing.')+'</span></div></section>';
+  }
+  document.querySelector('#detail').innerHTML='<p class="eyebrow">'+esc(n.group)+'</p><h2 id="nodeTitle" tabindex="-1">'+esc(n.title)+'</h2><p>'+esc(n.role)+'</p><div class="tabs" aria-label="Inspection views">'+Object.entries(tabs).map(([id,label])=>'<button type="button" data-view="'+id+'" aria-pressed="'+(tab===id)+'">'+label+'</button>').join('')+'</div>'+content+'<section class="section"><h3>Source references</h3>'+n.refs.map(([p,l])=>source(p,l)).join('')+'</section>';
+}
+function updateURL(){
+  history.replaceState(null,'','#'+selected+(tab==='fields'?'':'/'+tab));
+}
+function choose(id,view='fields',focus=false){
+  if(!byId[id])return;
+  selected=id;tab=view;updateURL();renderMap();renderSidebar();renderDetail();
+  if(focus)document.querySelector('#nodeTitle').focus();
+}
+function renderFilters(){
+  document.querySelector('#filters').innerHTML=Object.entries(modes).map(([id,label])=>'<button type="button" aria-pressed="'+(id===mode)+'" data-mode="'+id+'">'+label+'</button>').join('');
+}
+document.addEventListener('click',event=>{
+  const target=event.target.closest('[data-node],[data-map-node],[data-view],[data-mode],#exportNotes');
+  if(!target)return;
+  const {node,mapNode,view,mode:modeButton}=target.dataset;
+  if(node||mapNode)choose(node||mapNode,'fields',true);
+  if(view){tab=view;updateURL();renderDetail();document.querySelector('[data-view="'+view+'"]').focus()}
+  if(modeButton){mode=modeButton;renderMap();renderFilters();document.querySelector('[data-mode="'+mode+'"]').focus()}
+  if(target.id==='exportNotes'){
+    const notes=nodes.filter(n=>store[n.id]?.trim()).map(n=>'## '+n.title+'\n\n'+store[n.id].trim()).join('\n\n');
+    const url=URL.createObjectURL(new Blob(['# Workflow audit concerns\n\n'+notes+'\n'],{type:'text/markdown'}));
+    const a=document.createElement('a');a.href=url;a.download='workflow-audit-concerns.md';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }
+});
+document.querySelector('#map').addEventListener('keydown',event=>{
+  const id=event.target.dataset.mapNode;
+  if(id&&['Enter',' '].includes(event.key)){event.preventDefault();choose(id,'fields',true)}
+});
+document.querySelector('#search').addEventListener('input',event=>{query=event.target.value.trim();renderMap();renderSidebar()});
+document.querySelector('#detail').addEventListener('input',event=>{
+  if(event.target.id==='note'){
+    store[selected]=event.target.value;
+    try{localStorage.setItem(storageKey,JSON.stringify(store));document.querySelector('#noteStatus').textContent='Saved in this browser.'}
+    catch{storageAvailable=false;document.querySelector('#noteStatus').textContent='Storage unavailable. Download notes before closing.'}
+    renderSidebar();
+  }
+  if(['exampleFps','exampleOverlap'].includes(event.target.id)){
+    const fps=Number(document.querySelector('#exampleFps').value);
+    const overlap=Number(document.querySelector('#exampleOverlap').value);
+    const start=90-overlap;
+    document.querySelector('#overlapValue').textContent=overlap+' frames';
+    document.querySelector('#clipB').setAttribute('transform','translate('+(start*4)+' 0)');
+    document.querySelector('#frameExample').textContent='90 frames = '+(90/fps).toFixed(2)+' seconds. Clip B starts at frame '+start+'. Picture runs '+(start+60)+' frames.';
+  }
+});
+function readHash(){
+  const [id,view]=location.hash.slice(1).split('/');
+  selected=Object.hasOwn(byId,id)?id:'idea';tab=Object.hasOwn(tabs,view)?view:'fields';
+  renderMap();renderSidebar();renderDetail();
+}
+window.addEventListener('hashchange',readHash);renderFilters();readHash();
+</script>
+</body>
+</html>
