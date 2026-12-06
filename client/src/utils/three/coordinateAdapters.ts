@@ -3,12 +3,8 @@
  * Canonical Source: Three.js (Right-Handed, Y-Up).
  */
 
-export interface CameraKeyframe {
-  timeSec: number;
-  position: [number, number, number]; // [x, y, z] in Three.js coordinates
-  target: [number, number, number];   // [tx, ty, tz] look-at target
-  fov: number;                       // Vertical Field of View in degrees
-}
+export type { CameraKeyframe } from '../../../../server/src/domain/previs/camera';
+import type { CameraKeyframe } from '../../../../server/src/domain/previs/camera';
 
 /**
  * Transforms Three.js (Right-Handed, Y-Up) coordinates to Blender (Right-Handed, Z-Up).
