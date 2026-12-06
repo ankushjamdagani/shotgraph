@@ -1,5 +1,5 @@
 import type { FilmProject, VersionNode } from './projectService.js';
-import { effectiveDirection } from './directorSequence.js';
+import { effectiveDirection } from '../domain/direction.js';
 import { resolveNodeAssets, type ResolvedAssetEntry } from '../domain/assets.js';
 import { canonicalAspectRatio } from '../domain/aspectRatio.js';
 

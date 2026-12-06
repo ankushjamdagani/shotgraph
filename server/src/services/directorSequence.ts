@@ -2,7 +2,8 @@ import {timelineScenes,layerSeconds,framesToSeconds} from '../domain/timeline.js
 import { importMotionSource, motionRoot } from './motionSources.js';
 import { nanoid } from 'nanoid';
 import { z } from 'zod';
-import type { NodeDirection } from '../domain/direction.js';
+import { effectiveDirection } from '../domain/direction.js';
+export { directionNodeValue, effectiveDirection } from '../domain/direction.js';
 import type { FilmProject, VersionNode } from './projectService.js';
 
 export const shotLayerSchema = z.object({
@@ -58,86 +59,6 @@ export function resolveVideoSequence(project:FilmProject){
  return doc.sequence.map(c=>({title:project.nodes[c.shotId??c.sourceId??'']?.title??'Scene',take:project.nodes[c.sourceId??''],trimStartSec:c.sourceStartSec,durationSec:framesToSeconds(c.frames,doc.fps),layers:doc.layers.filter(l=>l.attachmentId===c.id).map(l=>layerSeconds(doc,l))}));
 }
 
-export function directionNodeValue(node: VersionNode | undefined): string | undefined {
-  if (!node) return undefined;
-  const selected = node.artifacts.metadata?.selected;
-  const options: { title: string; description?: string }[] = node.artifacts.metadata?.options ?? [];
-  const option = Array.isArray(options) ? options.find(item => item.title === selected) : undefined;
-  return typeof selected === 'string' && selected ? [selected, option?.description, node.direction?.notes].filter(Boolean).join(' / ') : undefined;
-}
-
-function directionNodeFields(node: VersionNode | undefined): NodeDirection {
-  if (!node) return {};
-  const label = directionNodeValue(node);
-  const base: NodeDirection = { ...(node.direction ?? {}) };
-  if (node.type === 'direction.mood' && label && !base.mood?.trim()) {
-    base.mood = label;
-  }
-  if (node.type === 'direction.look' && label && !base.look?.trim()) {
-    base.look = label;
-  }
-  return base;
-}
-
-function mergeDirection(base: NodeDirection, patch: NodeDirection | undefined): NodeDirection {
-  if (!patch) return base;
-  const next: NodeDirection = { ...base };
-  const stringKeys = ['mood', 'tone', 'pacing', 'look', 'basePresetId', 'paletteAccent', 'lighting', 'notes'] as const;
-  for (const key of stringKeys) {
-    const val = patch[key];
-    if (typeof val === 'string' && val.trim()) {
-      next[key] = val.trim();
-    }
-  }
-  if (typeof patch.grainIntensity === 'number' && Number.isFinite(patch.grainIntensity)) {
-    next.grainIntensity = patch.grainIntensity;
-  }
-  if (patch.hazeAtmosphere) {
-    next.hazeAtmosphere = patch.hazeAtmosphere;
-  }
-  if (typeof patch.monochrome === 'boolean') {
-    next.monochrome = patch.monochrome;
-  }
-  if (Array.isArray(patch.negativeGuards) && patch.negativeGuards.length > 0) {
-    next.negativeGuards = patch.negativeGuards.filter((item) => typeof item === 'string' && item.trim());
-  }
-  return next;
-}
-
-function resolveHierarchyChain(project: FilmProject, target: VersionNode): VersionNode[] {
-  const seen = new Set<string>();
-  const chain: VersionNode[] = [];
-  let cursor: VersionNode | undefined = target;
-  while (cursor && !seen.has(cursor.id)) {
-    seen.add(cursor.id);
-    chain.push(cursor);
-    if (cursor.parentId && project.nodes[cursor.parentId]) {
-      cursor = project.nodes[cursor.parentId];
-      continue;
-    }
-    if ((cursor.stage === 'footage' || cursor.stage === 'motion_take') && cursor.shotId && project.nodes[cursor.shotId]) {
-      cursor = project.nodes[cursor.shotId];
-      continue;
-    }
-    if (cursor.stage === 'shot' && cursor.sceneId) {
-      const sceneNode = Object.values(project.nodes).find((n) => n.stage === 'scene' && n.sceneId === cursor!.sceneId);
-      if (sceneNode && !seen.has(sceneNode.id)) {
-        cursor = sceneNode;
-        continue;
-      }
-    }
-    if (cursor.stage === 'scene' && cursor.sceneId) {
-      const scene = project.scenes.find((s) => s.id === cursor!.sceneId);
-      if (scene?.scriptId && project.nodes[scene.scriptId] && !seen.has(scene.scriptId)) {
-        cursor = project.nodes[scene.scriptId];
-        continue;
-      }
-    }
-    cursor = undefined;
-  }
-  return chain.reverse();
-}
-
 export function markDirectionChanges(project: FilmProject, before: Record<string, string>) {
   for (const take of Object.values(project.nodes)) {
     if ((take.stage !== 'footage' && take.stage !== 'motion_take') || !take.shotId || !project.nodes[take.shotId]) continue;
@@ -153,57 +74,6 @@ export function markDirectionChanges(project: FilmProject, before: Record<string
 export function captureShotDirection(project: FilmProject) {
   return Object.fromEntries(Object.values(project.nodes).filter(node => node.stage === 'shot')
     .map(node => [node.id, JSON.stringify(effectiveDirection(project, node))]));
-}
-
-export function effectiveDirection(project: FilmProject, target: VersionNode): NodeDirection {
-  const chain = resolveHierarchyChain(project, target);
-  const storyNode = chain.find((n) => n.stage === 'story') ?? Object.values(project.nodes).find((n) => n.stage === 'story');
-  const ideaNode = chain.find((n) => n.stage === 'ideation') ?? Object.values(project.nodes).find((n) => n.stage === 'ideation');
-  const setup = storyNode?.artifacts.metadata?.genesisConfig;
-
-  const findRootDirection = (kind: 'mood' | 'look') => {
-    const type = `direction.${kind}`;
-    const edgeType = `direction_${kind}`;
-    const connectedToIdea = ideaNode
-      ? Object.values(project.edges ?? {}).find((e) => e.targetNodeId === ideaNode.id && e.type === edgeType)
-      : undefined;
-    if (connectedToIdea && project.nodes[connectedToIdea.sourceNodeId]) {
-      return project.nodes[connectedToIdea.sourceNodeId];
-    }
-    const childOfIdea = ideaNode
-      ? Object.values(project.nodes).find((n) => n.type === type && n.parentId === ideaNode.id)
-      : undefined;
-    if (childOfIdea) return childOfIdea;
-    return Object.values(project.nodes).find((n) => n.type === type && n.artifacts.metadata?.projectDefault === true);
-  };
-
-  let resolved: NodeDirection = {};
-  if (setup?.customMood || setup?.mood) {
-    resolved.mood = setup.customMood || setup.mood;
-  }
-  if (setup?.branches?.[0]?.customLook || setup?.branches?.[0]?.aesthetic) {
-    resolved.look = setup.branches[0].customLook || setup.branches[0].aesthetic;
-  }
-  if (setup?.customSpecs || setup?.directorDirective) {
-    resolved.notes = setup.customSpecs || setup.directorDirective;
-  }
-
-  resolved = mergeDirection(resolved, directionNodeFields(findRootDirection('mood')));
-  resolved = mergeDirection(resolved, directionNodeFields(findRootDirection('look')));
-
-  for (const node of chain) {
-    const linkedMood = Object.values(project.edges ?? {}).find((e) => e.targetNodeId === node.id && e.type === 'direction_mood');
-    if (linkedMood && project.nodes[linkedMood.sourceNodeId]) {
-      resolved = mergeDirection(resolved, directionNodeFields(project.nodes[linkedMood.sourceNodeId]));
-    }
-    const linkedLook = Object.values(project.edges ?? {}).find((e) => e.targetNodeId === node.id && e.type === 'direction_look');
-    if (linkedLook && project.nodes[linkedLook.sourceNodeId]) {
-      resolved = mergeDirection(resolved, directionNodeFields(project.nodes[linkedLook.sourceNodeId]));
-    }
-    resolved = mergeDirection(resolved, node.direction);
-  }
-
-  return resolved;
 }
 
 export function activeWorkingCut(project: FilmProject) {
