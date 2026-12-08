@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import { ATTR, currentTraceId, recordEvent, recordInput, recordPrompt, setAttrs, withSpan } from '../observability/trace.js';
 import { nanoid } from 'nanoid';
 import { z } from 'zod';
 import {
@@ -187,19 +188,33 @@ async function generateFrameForPanel(options: {
   provider: ImageProvider;
 }): Promise<StoryboardFrame> {
   const { projectRoot, project, node, panel, frameOptions, provider } = options;
-  const prompt = buildStoryboardFramePrompt({
-    project,
-    node,
-    panel,
-    style: frameOptions.style,
-    supportedAspectRatios: provider.capabilities.aspectRatios,
-    aspectRatio: frameOptions.aspectRatio ?? panel.aspectRatio,
+  return withSpan('storyboard.frame', 'stage', { [ATTR.nodeId]: node.id, [ATTR.panelId]: panel.id, [ATTR.provider]: provider.id, 'studio.frame.style': frameOptions.style }, () =>
+    generateFrameForPanelTraced(projectRoot, project, node, panel, frameOptions, provider));
+}
+
+async function generateFrameForPanelTraced(projectRoot: string, project: FilmProject, node: VersionNode, panel: StoryboardPanel, frameOptions: StoryboardFrameOptions, provider: ImageProvider): Promise<StoryboardFrame> {
+  const prompt = await withSpan('prompt.assemble storyboard-frame', 'prompt', {}, async span => {
+    const built = buildStoryboardFramePrompt({
+      project,
+      node,
+      panel,
+      style: frameOptions.style,
+      supportedAspectRatios: provider.capabilities.aspectRatios,
+      aspectRatio: frameOptions.aspectRatio ?? panel.aspectRatio,
+    });
+    recordInput({ panel, frameOptions }, span);
+    recordPrompt({ prompt: built.prompt, negative: built.negativePrompt, sections: built.sections, references: built.referenceTrace }, span);
+    setAttrs({ 'studio.prompt.hash': built.promptHash, 'studio.panel.signature': built.panelSignature, 'studio.image.aspect_ratio': built.renderAspectRatio }, span);
+    return built;
   });
 
   const referenceImagePaths = capReferenceImages(
     prompt.referenceImagePaths,
     provider.capabilities,
   );
+  if (referenceImagePaths.length < prompt.referenceImagePaths.length) {
+    recordEvent('references.capped', { kept: referenceImagePaths, dropped: prompt.referenceImagePaths.filter(path => !referenceImagePaths.includes(path)), reason: `${provider.id} accepts ${referenceImagePaths.length}` });
+  }
 
   let modelId = frameOptions.modelId || provider.defaultModelId;
   if (provider.id === 'gemini' && referenceImagePaths.length > 0 && modelId.startsWith('imagen-')) {
@@ -229,7 +244,7 @@ async function generateFrameForPanel(options: {
     throw new ImagePipelineError('EMPTY_OUTPUT', 'Provider returned no image.', 502);
   }
 
-  return persistStoryboardFrame({
+  return withSpan('persist storyboard-frame', 'persist', {}, () => persistStoryboardFrame({
     projectRoot,
     nodeId: node.id,
     panelId: panel.id,
@@ -246,7 +261,8 @@ async function generateFrameForPanel(options: {
     panelSignature: prompt.panelSignature,
     ...(typeof image.seed === 'number' ? { seed: image.seed } : {}),
     existingFrames: panel.frameTakes,
-  });
+    traceId: currentTraceId(),
+  }));
 }
 
 // Order to fall back through when an image provider is out of quota. ChatGPT (via Codex) first: it has its own
@@ -325,7 +341,9 @@ async function generateFrameWithFallback(
       if (!isQuotaError(error)) throw error;
       lastError = error;
       quotaCooldown.set(provider.id, Date.now() + quotaCooldownMs(error));
+      const from = provider.id;
       provider = await nextReadyProvider(deps, tried);
+      recordEvent('image.fallback', { from, to: provider?.id ?? 'none', reason: error instanceof Error ? error.message.slice(0, 300) : 'quota' });
     }
   }
   throw lastError;

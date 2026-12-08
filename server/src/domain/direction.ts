@@ -72,7 +72,8 @@ function mergeDirection(base: NodeDirection, patch: NodeDirection | undefined): 
   return next;
 }
 
-function resolveHierarchyChain(project: FilmProject, target: VersionNode): VersionNode[] {
+/** Idea → … → target, following parents, shot → scene and scene → script links. */
+export function resolveHierarchyChain(project: FilmProject, target: VersionNode): VersionNode[] {
   const seen = new Set<string>();
   const chain: VersionNode[] = [];
   let cursor: VersionNode | undefined = target;
@@ -106,7 +107,50 @@ function resolveHierarchyChain(project: FilmProject, target: VersionNode): Versi
   return chain.reverse();
 }
 
+export type DirectionLayerVia = 'genesis' | 'root_mood' | 'root_look' | 'edge_mood' | 'edge_look' | 'own';
+export interface DirectionLayer {
+  via: DirectionLayerVia;
+  /** Node whose fields this layer applied (the story node for genesis, the direction node for links). */
+  nodeId?: string;
+  /** For edge/own layers: the chain node the layer was resolved for. */
+  forNodeId?: string;
+}
+export interface DirectionFieldSource extends DirectionLayer {
+  field: keyof NodeDirection;
+  value: unknown;
+  /** Earlier values this layer replaced, oldest first. */
+  overridden: { value: unknown; via: DirectionLayerVia; nodeId?: string }[];
+}
+
 export function effectiveDirection(project: FilmProject, target: VersionNode): NodeDirection {
+  return resolveDirection(project, target);
+}
+
+/**
+ * Same result as `effectiveDirection`, plus which layer (genesis setup, root mood/look node, linked direction node,
+ * or a node's own direction) supplied each final field and what it overrode. Answers "why is the look X?".
+ */
+export function effectiveDirectionTrace(project: FilmProject, target: VersionNode): { direction: NodeDirection; fields: DirectionFieldSource[]; chain: string[] } {
+  const sources = new Map<string, DirectionFieldSource>();
+  const direction = resolveDirection(project, target, (before, after, layer) => {
+    for (const field of Object.keys(after) as (keyof NodeDirection)[]) {
+      if (JSON.stringify(before[field]) === JSON.stringify(after[field])) continue;
+      const previous = sources.get(field);
+      sources.set(field, {
+        field, value: after[field], ...layer,
+        overridden: previous ? [...previous.overridden, { value: previous.value, via: previous.via, nodeId: previous.nodeId }] : [],
+      });
+    }
+  });
+  return { direction, fields: [...sources.values()], chain: resolveHierarchyChain(project, target).map(node => node.id) };
+}
+
+function resolveDirection(project: FilmProject, target: VersionNode, onLayer?: (before: NodeDirection, after: NodeDirection, layer: DirectionLayer) => void): NodeDirection {
+  const apply = (base: NodeDirection, patch: NodeDirection | undefined, layer: DirectionLayer) => {
+    const next = mergeDirection(base, patch);
+    onLayer?.(base, next, layer);
+    return next;
+  };
   const chain = resolveHierarchyChain(project, target);
   const storyNode = chain.find((n) => n.stage === 'story') ?? Object.values(project.nodes).find((n) => n.stage === 'story');
   const ideaNode = chain.find((n) => n.stage === 'ideation') ?? Object.values(project.nodes).find((n) => n.stage === 'ideation');
@@ -138,20 +182,22 @@ export function effectiveDirection(project: FilmProject, target: VersionNode): N
   if (setup?.customSpecs || setup?.directorDirective) {
     resolved.notes = setup.customSpecs || setup.directorDirective;
   }
+  onLayer?.({}, resolved, { via: 'genesis', nodeId: storyNode?.id });
 
-  resolved = mergeDirection(resolved, directionNodeFields(findRootDirection('mood')));
-  resolved = mergeDirection(resolved, directionNodeFields(findRootDirection('look')));
+  const rootMood = findRootDirection('mood'), rootLook = findRootDirection('look');
+  resolved = apply(resolved, directionNodeFields(rootMood), { via: 'root_mood', nodeId: rootMood?.id });
+  resolved = apply(resolved, directionNodeFields(rootLook), { via: 'root_look', nodeId: rootLook?.id });
 
   for (const node of chain) {
     const linkedMood = Object.values(project.edges ?? {}).find((e) => e.targetNodeId === node.id && e.type === 'direction_mood');
     if (linkedMood && project.nodes[linkedMood.sourceNodeId]) {
-      resolved = mergeDirection(resolved, directionNodeFields(project.nodes[linkedMood.sourceNodeId]));
+      resolved = apply(resolved, directionNodeFields(project.nodes[linkedMood.sourceNodeId]), { via: 'edge_mood', nodeId: linkedMood.sourceNodeId, forNodeId: node.id });
     }
     const linkedLook = Object.values(project.edges ?? {}).find((e) => e.targetNodeId === node.id && e.type === 'direction_look');
     if (linkedLook && project.nodes[linkedLook.sourceNodeId]) {
-      resolved = mergeDirection(resolved, directionNodeFields(project.nodes[linkedLook.sourceNodeId]));
+      resolved = apply(resolved, directionNodeFields(project.nodes[linkedLook.sourceNodeId]), { via: 'edge_look', nodeId: linkedLook.sourceNodeId, forNodeId: node.id });
     }
-    resolved = mergeDirection(resolved, node.id === target.id ? target.direction : node.direction);
+    resolved = apply(resolved, node.id === target.id ? target.direction : node.direction, { via: 'own', nodeId: node.id, forNodeId: node.id });
   }
 
   return resolved;

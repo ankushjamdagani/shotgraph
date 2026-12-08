@@ -1,4 +1,5 @@
 import { createLocalImageProviders } from './localImageProviders.js';
+import { ATTR, recordOutput, recordPrompt, withSpan } from '../observability/trace.js';
 import { getProviderPreferences } from './providerPreferences.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -77,6 +78,24 @@ export interface ImageProviderDescriptor {
   availability: ImageProviderAvailability;
 }
 
+/**
+ * Every image generation, from any route, becomes an `image.call` span with the exact prompt, negative prompt,
+ * references, model and output summary. Wrapping at registration covers storyboard, asset and fallback paths.
+ */
+export function tracedImageProvider(provider: ImageProvider): ImageProvider {
+  const traced = Object.create(provider) as ImageProvider;
+  Object.defineProperty(traced, 'generate', {
+    value: (request: ImageGenerationRequest, abortSignal: AbortSignal) =>
+      withSpan(`image.call ${provider.id}`, 'image', { [ATTR.provider]: provider.id, [ATTR.model]: request.modelId, 'studio.asset.id': request.assetId, 'studio.image.aspect_ratio': request.aspectRatio, 'studio.image.seed': request.seed, 'studio.image.workflow_id': request.workflowId }, async span => {
+        recordPrompt({ prompt: request.prompt, negative: request.negativePrompt, references: request.referenceImagePaths });
+        const result = await provider.generate.call(provider, request, abortSignal);
+        recordOutput({ providerId: result.providerId, modelId: result.modelId, images: result.images.map(image => ({ mimeType: image.mimeType, bytes: image.bytes.length, seed: image.seed })) }, span);
+        return result;
+      }),
+  });
+  return traced;
+}
+
 export class ImageProviderRegistry {
   private readonly providers = new Map<string, ImageProvider>();
 
@@ -85,7 +104,7 @@ export class ImageProviderRegistry {
   }
 
   register(provider: ImageProvider): void {
-    this.providers.set(provider.id, provider);
+    this.providers.set(provider.id, tracedImageProvider(provider));
   }
 
   get(providerId: string): ImageProvider {

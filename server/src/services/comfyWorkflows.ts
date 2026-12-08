@@ -1,4 +1,5 @@
 import { getAIProviders } from './aiProviders.js';
+import { ATTR, currentTraceId, recordInput, recordPrompt, setAttrs, withSpan } from '../observability/trace.js';
 import { requireProviderAccess } from './providerPreferences.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir, realpath, rename, stat, writeFile } from 'node:fs/promises';
@@ -6,7 +7,8 @@ import { basename, extname, join } from 'node:path';
 import { z } from 'zod';
 import { computeAssetSnapshots, resolveNodeAssets, type InputAssetSnapshot } from '../domain/assets.js';
 import { effectiveShotAspectRatio } from '../domain/aspectRatio.js';
-import { resolveCreativePlan, buildPlatformPromptsFromPlan, type ShotType, type HazeLevel } from '../domain/creativePlan.js';
+import { resolveCreativePlan, buildPlatformPromptsFromPlan, creativePlanFieldSources, type ShotType, type HazeLevel } from '../domain/creativePlan.js';
+import { locateSections } from '../domain/promptProvenance.js';
 import { rationalFrameRate } from '../domain/timebase.js';
 import { selectedShotPerformance, shotGenerationBrief, type ShotGenerationBrief } from './shotGenerationBrief.js';
 import { currentGenerationRehearsal, resolveGenerationAssets } from './rehearsalContext.js';
@@ -56,6 +58,8 @@ export interface WorkflowCapabilities {
 export type MediaJob = {
   id: string;
   nodeId: string;
+  /** Trace of the request that started the job; the generated take links back to it. */
+  traceId?: string;
   workflowId: string;
   prompt: string;
   negativePrompt?: string;
@@ -294,8 +298,10 @@ async function prepareMediaJob(project: FilmProject, input: MediaJobInput) {
   if (workflow.reference && !reference) throw new Error('Select a project reference image.');
 
   const plan = resolveNodeCreativePlan(project, input.nodeId, input.prompt)!;
-  const { active } = buildPlatformPromptsFromPlan(plan, plan.shotConcept);
+  const { active, sections: planSections } = buildPlatformPromptsFromPlan(plan, plan.shotConcept);
   const prompt = active.prompt;
+  const promptSections = locateSections(prompt, planSections);
+  const planFieldSources = creativePlanFieldSources(plan);
   const negativePrompt = active.negativePrompt ?? plan.combinedNegativeGuards.join(', ');
   const capabilities = describeWorkflowCapabilities(workflow, project, input.nodeId, plan);
 
@@ -341,6 +347,8 @@ async function prepareMediaJob(project: FilmProject, input: MediaJobInput) {
     newSeed,
     comfyEndpoint,
     shotPlan,
+    promptSections,
+    planFieldSources,
   };
 }
 
@@ -365,7 +373,13 @@ export async function inspectMediaJob(project: FilmProject, input: MediaJobInput
 
 export async function startMediaJob(project: FilmProject, input: MediaJobInput) {
   const { id, workflow, prompt, negativePrompt, capabilities, referenceBytes, referencePath, referenceHash, reference, newSeed, comfyEndpoint, shotPlan } =
-    await prepareMediaJob(project, input);
+    await withSpan('prompt.assemble media-job', 'prompt', { [ATTR.nodeId]: input.nodeId, 'studio.workflow.id': input.workflowId }, async span => {
+      const prepared = await prepareMediaJob(project, input);
+      recordInput({ input, shotPlan: prepared.shotPlan, workflowId: prepared.workflow.id }, span);
+      recordPrompt({ prompt: prepared.prompt, negative: prepared.negativePrompt, sections: prepared.promptSections, references: prepared.reference ? [prepared.reference] : [] }, span);
+      setAttrs({ [ATTR.contextSources]: prepared.planFieldSources }, span);
+      return prepared;
+    });
   const path = fileFor(project, id);
   const existingPending = pending.get(path);
   if (existingPending) {
@@ -391,6 +405,7 @@ export async function startMediaJob(project: FilmProject, input: MediaJobInput) 
       seed: workflow.seed ? newSeed : undefined,
       status: 'preparing',
       startedAt: Date.now(),
+      traceId: currentTraceId(),
       endpoint: comfyEndpoint,
       shotPlan,
       referenceHash,

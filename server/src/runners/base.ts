@@ -1,5 +1,6 @@
 import { basename } from 'node:path';
 import { spawn, ChildProcess } from 'child_process';
+import { cancelledError, recordOutput, setAttrs, withSpan } from '../observability/trace.js';
 
 export class ProcessTimeoutError extends Error {
   readonly code = 'PROCESS_TIMEOUT';
@@ -36,6 +37,31 @@ export async function executeProcess(
   args: string[],
   options: RunOptions = {}
 ): Promise<RunResult> {
+  // Long args are prompts; the parent llm/image span already holds them in full.
+  const shownArgs = args.map(arg => (arg.length > 240 ? `${arg.slice(0, 240)}… [${arg.length} chars]` : arg));
+  return withSpan('process.exec', 'process', { 'process.command': basename(command), 'process.command_args': shownArgs, 'process.cwd': options.cwd, 'studio.timeout_ms': options.timeoutMs ?? 180000 }, async span => {
+    const result = await executeProcessUntraced(command, args, options);
+    setAttrs({ 'process.exit_code': result.exitCode, 'studio.duration_ms': result.durationMs }, span);
+    recordOutput({ stdout: tail(result.stdout), stderr: tail(result.stderr) }, span);
+    return result;
+  });
+}
+
+const TAIL_BYTES = 64 * 1024;
+function tail(text: string) {
+  return text.length > TAIL_BYTES ? `[…${text.length - TAIL_BYTES} chars dropped…]` + text.slice(-TAIL_BYTES) : text;
+}
+
+/** Attach captured process output to an error, so the trace keeps the real reason behind a friendly message. */
+export function withProcessOutput<E extends Error>(error: E, result: Pick<RunResult, 'stdout' | 'stderr'> & { exitCode?: number }): E {
+  return Object.assign(error, { stdout: result.stdout, stderr: result.stderr, exitCode: result.exitCode });
+}
+
+async function executeProcessUntraced(
+  command: string,
+  args: string[],
+  options: RunOptions = {}
+): Promise<RunResult> {
   const startTime = Date.now();
   const timeoutMs = options.timeoutMs ?? 180000; // 3 minutes default
 
@@ -52,7 +78,7 @@ export async function executeProcess(
       signal('SIGTERM');
       escalation = setTimeout(() => signal('SIGKILL'), 1000);
     };
-    const abort = () => { stopped = true; terminate(); reject(new Error('Job canceled')); };
+    const abort = () => { stopped = true; terminate(); reject(cancelledError()); };
     options.signal?.addEventListener('abort', abort, { once: true });
 
     try {

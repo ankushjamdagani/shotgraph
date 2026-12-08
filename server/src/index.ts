@@ -1,4 +1,11 @@
 import { isDeepStrictEqual } from 'node:util';
+import { initTracing } from './observability/otel.js';
+import { registerTracing } from './observability/fastifyTracing.js';
+import { loggerOptions } from './observability/logger.js';
+import { ATTR, bindProject, cancelledError, currentTraceId, recordError, recordEvent, recordInput, recordPrompt, setAttrs, withSpan } from './observability/trace.js';
+import { locateSections, type PromptSource } from './domain/promptProvenance.js';
+import { consumeSkillTrace, rememberSkillTrace, stampTrace } from './observability/lineage.js';
+import { lineage, listTraces, loadTrace } from './observability/traceStore.js';
 import { storyboardPanelForPrevis } from './domain/variantFamilies.js';
 import { shotVideoProvider } from './services/shotVideoProviders.js';
 import { shotGenerationBrief } from './services/shotGenerationBrief.js';
@@ -51,7 +58,7 @@ import { getProviderPreferences, patchProviderPreferences, providerPreferencePat
 import { HyperFramesRunner } from './runners/hyperframesRunner.js';
 import { MediaRunner } from './runners/mediaRunner.js';
 import { getMediaJob, mediaGenerationPlan, resolveNodeCreativePlan, describeWorkflowCapabilities, inspectMediaJob, listMediaJobs, requestJobCancellation, latestMediaJob, listWorkflows, saveWorkflow, startMediaJob, workflowSchema } from './services/comfyWorkflows.js';
-import { filmCameraApproach, nodeDirectionSchema } from './domain/direction.js';
+import { effectiveDirectionTrace, filmCameraApproach, nodeDirectionSchema } from './domain/direction.js';
 import { storyboardPanelSchema } from './domain/storyboard.js';
 import { activeCutLayers, captureShotDirection, markDirectionChanges, effectiveDirection, placeDirectorChild, placeDirectorNode, productionSceneSchema, resolveVideoSequence, sceneShotSchema, shotLayerSchema } from './services/directorSequence.js';
 import { getDefaultPortsForType } from './services/graphEngine.js';
@@ -65,7 +72,7 @@ import { importMedia, probeMedia } from './services/mediaService.js';
 import { z } from 'zod';
 import { randomBytes } from 'node:crypto';
 import { containedPath } from './services/fileSafety.js';
-import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
+import Fastify, { LogController, type FastifyReply, type FastifyRequest } from 'fastify';
 import cors from '@fastify/cors';
 import websocket from '@fastify/websocket';
 import fastifyStatic from '@fastify/static';
@@ -107,9 +114,18 @@ const DEFAULT_WORKSPACE_ROOT = process.cwd();
 initializeSkills();
 await ProjectRegistry.initialize();
 
-const server = Fastify({ logger: false });
+const tracing = initTracing();
+// Request lines come from the tracing hooks (with trace ids), so Fastify's own request logs stay off.
+const server = Fastify({ logger: loggerOptions, logController: new LogController({ disableRequestLogging: true }) });
+registerTracing(server, { resolveProjectRoot: async id => (await ProjectRegistry.getProjectEntry(id))?.path });
 
 const sessionToken = randomBytes(32).toString('hex');
+
+function planningAncestorIds(project: FilmProject, node: { parentId?: string | null }) {
+  const ids: string[] = [];
+  for (let current = project.nodes[node.parentId ?? '']; current && ids.length < 50; current = project.nodes[current.parentId ?? '']) ids.push(current.id);
+  return ids;
+}
 const allowedOrigins = new Set((process.env.STUDIO_ORIGINS || 'http://localhost:3000,http://127.0.0.1:3000,http://localhost:3030,http://127.0.0.1:3030').split(','));
 if (process.env.VERCEL_URL) {
   allowedOrigins.add(`https://${process.env.VERCEL_URL}`);
@@ -126,7 +142,7 @@ function isOriginAllowed(origin?: string): boolean {
   return false;
 }
 
-await server.register(cors, { origin: (origin, callback) => callback(null, isOriginAllowed(origin)) });
+await server.register(cors, { origin: (origin, callback) => callback(null, isOriginAllowed(origin)), exposedHeaders: ['x-trace-id'] });
 server.addHook('onRequest', async (req, reply) => {
   const origin = req.headers.origin;
   if (origin && !isOriginAllowed(origin)) return reply.code(403).send({ success: false, error: 'Origin is not allowed' });
@@ -151,9 +167,13 @@ server.get('/api/session', async (_req, reply) => {
   reply.header('Cache-Control', 'no-store');
   return { token: sessionToken };
 });
-server.setErrorHandler((error: any, _request, reply) => {
+server.setErrorHandler((error: any, request, reply) => {
   const status = error instanceof z.ZodError ? 400 : error.statusCode || 500;
-  reply.code(status).send({ success: false, error: error instanceof z.ZodError ? error.issues.map(i => `${i.path.join('.')}: ${i.message}`).join('; ') : error.message });
+  const traceId = currentTraceId();
+  recordError(error, request.studioSpan);
+  if (status >= 500) request.log.error({ err: error, route: request.routeOptions?.url }, 'request failed');
+  else request.log.warn({ status, route: request.routeOptions?.url, message: error.message }, 'request rejected');
+  reply.code(status).send({ success: false, error: error instanceof z.ZodError ? error.issues.map(i => `${i.path.join('.')}: ${i.message}`).join('; ') : error.message, ...(traceId ? { traceId } : {}) });
 });
 await server.register(websocket);
 
@@ -361,10 +381,12 @@ server.post('/api/projects/create', async (req, reply) => {
     });
 
     ensureProjectWatcher(resolvedPath, project.id);
+    bindProject(project.id, resolvedPath);
     return { success: true, project };
   } catch (err: any) {
+    recordError(err);
     reply.status(err.statusCode || 500);
-    return { success: false, error: err.message };
+    return { success: false, error: err.message, traceId: currentTraceId() };
   }
 });
 
@@ -375,7 +397,7 @@ const languageEngine = z.enum(['antigravity-cli', 'codex-cli', 'claude-cli', 'ol
 const setupEngine = z.enum(['antigravity-cli', 'claude-cli', 'ollama']);
 const draftScope = z.string().uuid().optional();
 
-server.addHook('onClose', async () => { shutdownManagedComfy(); shutdownMotionRuntime();shutdownTimelineRuntime(); });
+server.addHook('onClose', async () => { shutdownManagedComfy(); shutdownMotionRuntime();shutdownTimelineRuntime(); await tracing.flush().catch(() => undefined); });
 
 server.get('/api/ai/providers/comfyui/runtime', async () => ({ success: true, ...await managedComfyStatus() }));
 server.post('/api/ai/providers/comfyui/runtime', async (req, reply) => {
@@ -520,6 +542,11 @@ function openSseStream(req: any, reply: any) {
     Connection: 'keep-alive',
     'X-Accel-Buffering': 'no',
   };
+  const traceId = currentTraceId();
+  if (traceId) {
+    headers['x-trace-id'] = traceId;
+    headers['Access-Control-Expose-Headers'] = 'x-trace-id';
+  }
   if (typeof origin === 'string' && origin) {
     headers['Access-Control-Allow-Origin'] = origin;
     headers['Vary'] = 'Origin';
@@ -563,7 +590,7 @@ server.post('/api/ai/sharpen-idea', async (req, reply) => {
     draftId: draftScope,
   }).parse(req.body);
 
-  const startedAt = Date.now(), requestId = nanoid(12);
+  const startedAt = Date.now(), requestId = currentTraceId() ?? nanoid(12);
   const sse = wantsSse(req) ? openSseStream(req, reply) : null;
   const controller = new AbortController();
   if (sse) req.raw.on('close', () => controller.abort());
@@ -609,7 +636,7 @@ server.post('/api/ai/sharpen-idea', async (req, reply) => {
     return payload;
   } catch (error: any) {
     const diagnostics = { ...generationFailure(error, modelEngine, Date.now() - startedAt), requestId };
-    console.warn('Idea sharpen failed', diagnostics);
+    req.log.warn({ diagnostics }, 'Idea sharpen failed');
     if (sse) {
       sse.send('error', { success: false, error: diagnostics.message, diagnostics });
       sse.close();
@@ -639,7 +666,7 @@ Also provide alternate concise descriptions of the SAME concept for comparison: 
 Return JSON with the exact structure:
 {"directions":[{"title":"short evocative title","summary":"one sentence premise under 120 characters","story":"one short paragraph describing the story concept","subject":"central subject","tension":"main tension","payoff":"emotional promise","pitch":"two sentence pitch","distinction":"what makes it different","characters":[{"name":"newly introduced character if any","role":"brief role"}]}]}`;
 
-  const startedAt = Date.now(), requestId = nanoid(12);
+  const startedAt = Date.now(), requestId = currentTraceId() ?? nanoid(12);
   const sse = wantsSse(req) ? openSseStream(req, reply) : null;
   const controller = new AbortController();
   if (sse) req.raw.on('close', () => controller.abort());
@@ -703,7 +730,7 @@ Return JSON with the exact structure:
     return payload;
   } catch (error: any) {
     const diagnostics = { ...generationFailure(error, input.modelEngine, Date.now() - startedAt), requestId };
-    console.warn('Story generation failed', diagnostics);
+    req.log.warn({ diagnostics }, 'Story generation failed');
     if (sse) {
       sse.send('error', { success: false, error: diagnostics.message, diagnostics });
       sse.close();
@@ -738,6 +765,32 @@ server.post('/api/projects/:id/save', async (req, reply) => {
   const entry = await ProjectRegistry.getProjectEntry(id);
   if (!entry) return reply.code(404).send({ success: false, error: 'Project not found' });
   return { success: true, ...await saveProjectPoint(entry.path, revision) };
+});
+
+// Observability: local traces and lineage (see docs/observability.md).
+server.get('/api/projects/:id/traces', async (req, reply) => {
+  const { id } = req.params as { id: string };
+  const query = z.object({ nodeId: z.string().optional(), panelId: z.string().optional(), limit: z.coerce.number().int().min(1).max(500).optional(), status: z.literal('error').optional() }).parse(req.query);
+  const { project } = await resolveProjectRoot(id);
+  if (!project) return reply.code(404).send({ success: false, error: 'Project not found' });
+  return { success: true, traces: await listTraces(project.projectRoot, query) };
+});
+server.get('/api/projects/:id/traces/:traceId', async (req, reply) => {
+  const { id, traceId } = req.params as { id: string; traceId: string };
+  const { project } = await resolveProjectRoot(id);
+  if (!project) return reply.code(404).send({ success: false, error: 'Project not found' });
+  const trace = await loadTrace(project.projectRoot, traceId);
+  if (!trace) return reply.code(404).send({ success: false, error: 'Trace not found. It may be older than the retention window.' });
+  return { success: true, ...trace };
+});
+server.get('/api/projects/:id/lineage/:nodeId', async (req, reply) => {
+  const { id, nodeId } = req.params as { id: string; nodeId: string };
+  const { panelId } = z.object({ panelId: z.string().optional() }).parse(req.query);
+  const { project } = await resolveProjectRoot(id);
+  if (!project) return reply.code(404).send({ success: false, error: 'Project not found' });
+  const result = await lineage(project, nodeId, panelId);
+  if (!result) return reply.code(404).send({ success: false, error: 'Node not found' });
+  return { success: true, ...result };
 });
 
 server.get('/api/projects/:id/history', async (req, reply) => {
@@ -1443,6 +1496,8 @@ server.put('/api/projects/:id/nodes/:nodeId/previs-blocking', async (req, reply)
     return reply.code(422).send({ error: 'Set moving stand-ins in shot blocking.' });
   }
   node.previsBlocking = input.blocking;
+  const suggested = consumeSkillTrace(project.id, nodeId);
+  if (suggested) stampTrace(node, suggested.traceId, suggested.skillId);
   await ProjectService.saveProject(project, undefined, { historyLabel: node.stage === 'scene' ? 'Updated scene blocking' : 'Updated shot blocking' });
   return { success: true, project };
 });
@@ -1511,7 +1566,7 @@ server.post('/api/projects/:id/nodes/:nodeId/previs-layout', async (req, reply) 
   const sceneMarks = (node.previsBlocking ?? sceneLayout)?.objects;
   const move = node.shotContextOverrides?.cameraMovement;
   const subjects = assets.map(({ name, coreDescription, variantDescription }) => ({ name, coreDescription, variantDescription }));
-  const direction = JSON.stringify({
+  const directionInput = {
     action: intent.beat, composition: intent.composition, eyeline: intent.eyeline, dialogueCue: intent.dialogueCue,
     camera: { ...node.shotContextOverrides, aspectRatio }, durationSec: node.plannedDurationSec,
     scene: { title: scene.title, environment: scene.environment, blocking: scene.blocking, continuity: scene.continuity },
@@ -1520,7 +1575,14 @@ server.post('/api/projects/:id/nodes/:nodeId/previs-layout', async (req, reply) 
     subjects, sceneMarks,
     continuity: continuity.slice(0, 40).map(({ name, subjectId, kind, position, size, facingDeg, color, motion, endPosition }) =>
       ({ name, subjectId, kind, position: motion || endPosition ? undefined : position, size, facingDeg, color })),
-  }, (_, value) => typeof value === 'string' ? value.slice(0, 600) : value);
+  };
+  const clipStrings = (_: string, value: unknown) => typeof value === 'string' ? value.slice(0, 600) : value;
+  const direction = JSON.stringify(directionInput, clipStrings);
+  await withSpan('context.resolve previs-layout', 'context', { [ATTR.panelId]: panel.id, 'studio.storyboard.id': board.id, 'studio.scene_node.id': board.parentId }, span => recordInput({
+    panelIntent: intent, scene, subjects, sceneMarksFrom: node.previsBlocking ? nodeId : sceneLayout ? board.parentId : undefined,
+    continuityFromPanels: (board.storyboardPanels ?? []).filter(item => item.id !== panel.id && item.linkedPrevisId).map(item => ({ panelId: item.id, previsId: item.linkedPrevisId })),
+    direction: effectiveDirectionTrace(project, node), detailLevel,
+  }, span));
   const prompt = [
     'Plan a storyboard rehearsal. Return only JSON with objects (up to 40) and a camera plan.',
     'Object fields: name, optional stable subjectId, kind (actor, vehicle, bird, building, road, bridge, barrier, table, chair, door, wall or prop), shape (box, sphere or cylinder), color (#RRGGBB), position [x,y,z], size [width,height,length] in meters before rotation.',
@@ -1539,6 +1601,26 @@ server.post('/api/projects/:id/nodes/:nodeId/previs-layout', async (req, reply) 
     'The following is creative input for the layout:',
     direction,
   ].join('\n');
+  // Trace: the instructions are fixed; each member of the creative-input JSON names the node/field it came from.
+  const panelPath = (field: string) => ({ stage: 'storyboard', nodeId: board.id, path: `storyboardPanels[${panel.id}].${field}` });
+  const memberSources: Record<keyof typeof directionInput, PromptSource> = {
+    action: panelPath('beat'), composition: panelPath('notes'), eyeline: panelPath('eyeline'), dialogueCue: panelPath('dialogueCue'),
+    camera: { stage: 'previs', nodeId, path: 'shotContextOverrides + aspectRatio(panel/board/project)' },
+    durationSec: { stage: 'previs', nodeId, path: 'plannedDurationSec' },
+    scene: { stage: 'scene', nodeId: board.parentId ?? undefined, path: 'resolveRehearsalContext(scene): title, environment, blocking, continuity' },
+    direction: { stage: 'direction', nodeId, path: 'effectiveDirection(previs)', note: 'per-field winners in context.resolve previs-layout' },
+    filmCameraApproach: { stage: 'ideation', path: 'filmCameraApproach(project)' },
+    subjects: { stage: 'asset', path: 'resolveRehearsalContext(assets)', assetIds: assets.map(asset => asset.id).filter(Boolean) as string[] },
+    sceneMarks: { stage: node.previsBlocking ? 'previs' : 'scene', nodeId: node.previsBlocking ? nodeId : board.parentId ?? undefined, path: 'previsBlocking.objects' },
+    continuity: { stage: 'previs', path: 'previsContinuityObjects(scene layout + sibling panel rehearsals)', note: 'up to 40 objects' },
+  };
+  const previsSections = locateSections(prompt, [
+    { key: 'instructions', text: prompt.slice(0, prompt.indexOf('\nThe following is creative input')), source: { stage: 'system', path: 'previs-layout instructions', note: `detailLevel=${detailLevel}` } },
+    ...Object.entries(directionInput).filter(([, value]) => value !== undefined).map(([key, value]) => ({
+      key: `input.${key}`, text: `${JSON.stringify(key)}:${JSON.stringify(value, clipStrings)}`, source: memberSources[key as keyof typeof directionInput],
+    })),
+  ]);
+  await withSpan('prompt.assemble previs-layout', 'prompt', { [ATTR.nodeId]: nodeId, [ATTR.panelId]: panel.id }, span => recordPrompt({ prompt, sections: previsSections }, span));
   try {
     const model = engine.data === 'ollama' ? await resolveOllamaModel(node.modelName) : node.modelName;
     const parse = (raw: unknown) => completePrevisCamera(normalizeGeneratedPrevis(raw, continuity), [panel.notes, panel.movement, panel.shotSize?.toUpperCase() === 'POV' && 'POV'].filter(Boolean).join('. '), move, panel.beat);
@@ -1552,14 +1634,17 @@ server.post('/api/projects/:id/nodes/:nodeId/previs-layout', async (req, reply) 
       } catch (error) {
         if (!(error instanceof z.ZodError)) throw error;
         const issues = error.issues.map(issue => issue.path.join('.') + ' ' + issue.message).join('\n');
+        recordEvent('previs.layout.retry', { issues });
         const corrected = await runModelJson(prompt + '\nCorrect these validation errors from the last attempt:\n' + issues, engine.data, options);
         parse(corrected);
         return corrected;
       }
     });
-    return { layout: parse(result.value) };
+    rememberSkillTrace(project.id, nodeId, 'previs-layout');
+    return { layout: parse(result.value), traceId: currentTraceId() };
   } catch (error) {
-    return reply.code(502).send({ error: error instanceof Error ? error.message : 'Could not generate a 3D layout.' });
+    recordError(error);
+    return reply.code(502).send({ error: error instanceof Error ? error.message : 'Could not generate a 3D layout.', traceId: currentTraceId() });
   }
 });
 
@@ -1664,10 +1749,12 @@ server.post('/api/projects/:id/nodes/:nodeId/motion/:action', async (req, reply)
     const planning = { shot: { title: shot.title, prompt: shot.prompt, plannedDurationSec: shot.plannedDurationSec, shotContextOverrides: shot.shotContextOverrides, direction: effectiveDirection(project, shot), assets: resolvedShotAssets }, scene: scene && { name: scene.name, targetDurationSec: scene.targetDurationSec }, storyboards: Object.values(project.nodes).filter(item => item.stage === 'storyboard' && item.sceneId === shot.sceneId).map(item => ({ title: item.title, prompt: item.prompt, panels: item.storyboardPanels })), ancestors: [] as unknown[], direction: effectiveDirection(project, shot), output: node.artifacts.metadata?.motion, ...(previsSeed ? { previs: previsSeed } : {}) };
     let ancestor = project.nodes[shot.parentId ?? ''];
     while (ancestor) { planning.ancestors.push({ stage: ancestor.stage, title: ancestor.title, prompt: ancestor.prompt, text: ancestor.artifacts.logLine || ancestor.artifacts.textContent, ...(ancestor.stage === 'ideation' ? { logLine: ancestor.artifacts.logLine, protagonist: ancestor.artifacts.protagonist, opposition: ancestor.artifacts.opposition, stakes: ancestor.artifacts.stakes, dramaticQuestion: ancestor.artifacts.dramaticQuestion, endingFeel: ancestor.artifacts.endingFeel, scale: ancestor.artifacts.scale } : {}), ...(ancestor.stage === 'story' ? { payoff: ancestor.artifacts.payoff, distinction: ancestor.artifacts.distinction, structure: ancestor.artifacts.structure, pacing: ancestor.artifacts.pacing, characters: ancestor.artifacts.characters } : {}), ...(ancestor.stage === 'script' ? { spokenDialogue: compileScriptDialogue(ancestor.artifacts.scenes) || ancestor.prompt, visualAction: compileScriptAction(ancestor.artifacts.scenes) || ancestor.artifacts.textContent, scenes: ancestor.artifacts.scenes } : {}), storyboardPanels: ancestor.storyboardPanels, direction: ancestor.direction }); ancestor = project.nodes[ancestor.parentId ?? '']; }
+    await withSpan('context.resolve motion-planning', 'context', { 'studio.shot.id': shot.id, 'studio.scene.id': scene?.id }, span => recordInput({ planning, ancestorIds: planningAncestorIds(project, shot), previsSeed: Boolean(previsSeed) }, span));
     job.provider = node.modelEngine; job.timeoutMs = generationBudget('motion', node.modelEngine);
     job.message = 'Generating a complete composition from the Shot plan…';
     const model = node.modelEngine === 'ollama' ? await resolveOllamaModel(node.modelName) : node.modelName;
-    const { prompt: generationPrompt, cacheKey } = buildMotionGenerationPrompt({ planning, motionDirection: node.prompt, hasPrevisBlocking: Boolean(previsSeed) });
+    const { prompt: generationPrompt, cacheKey, sections: motionSections } = buildMotionGenerationPrompt({ planning, motionDirection: node.prompt, hasPrevisBlocking: Boolean(previsSeed), owners: { motionNodeId: node.id, shotId: shot.id } });
+    await withSpan('prompt.assemble motion-source', 'prompt', { [ATTR.nodeId]: node.id, 'studio.motion.cache_key': cacheKey }, span => recordPrompt({ prompt: generationPrompt, sections: motionSections }, span));
     const generated = await generationCache.run(project.id, cacheKey, [node.modelEngine, model, node.prompt, planning], async () => { const candidate = z.object({ composition: motionCompositionSchema, files: z.record(z.string()) }).strict().parse(await runModelJson(
       generationPrompt,
       node.modelEngine, { cwd: project.projectRoot, model: model || undefined, signal, timeoutMs: job.timeoutMs }));
@@ -1680,6 +1767,7 @@ server.post('/api/projects/:id/nodes/:nodeId/motion/:action', async (req, reply)
     if (motionIdentity(fresh, motionNode(fresh, nodeId)) !== inputIdentity) throw new Error('The plan or source changed during generation. Generate again with the latest plan.');
     const target = motionNode(fresh, nodeId), root = await writeMotionSource(fresh, result.files, result.composition);
     updateMotionSource(target, result.composition, root);
+    stampTrace(target, generated.cached ? undefined : job.traceId);
     await ProjectService.saveProject(fresh, undefined, { historyLabel: 'Generated Motion composition from Shot' });
     job.message = 'Source composition generated. Prepare preview to inspect it.';
   });
@@ -1957,7 +2045,7 @@ async function attachGeneratedMedia(req: FastifyRequest, reply: FastifyReply) {
       position: placeDirectorChild(fresh, 'footage', fresh.nodes[source.id]),
       artifacts: {
         mediaUrl: job.media,
-        metadata: { durationSec: media.duration, workflowId: job.workflowId, seed: job.seed, reference: job.reference, comfyPromptId: job.promptId, generationProvider: provider.id, shotBrief: job.brief, referenceHash: job.referenceHash, generatedFromPlan: job.shotPlan, negativePrompt: job.negativePrompt, appliedParameters: job.appliedParameters },
+        metadata: { durationSec: media.duration, workflowId: job.workflowId, seed: job.seed, reference: job.reference, comfyPromptId: job.promptId, generationProvider: provider.id, shotBrief: job.brief, referenceHash: job.referenceHash, generatedFromPlan: job.shotPlan, negativePrompt: job.negativePrompt, appliedParameters: job.appliedParameters, ...(job.traceId ? { lastTraceId: job.traceId, attachedTraceId: currentTraceId() } : {}) },
       },
       metadata: { createdAt: new Date().toISOString(), status: 'ready' },
     };
@@ -2066,8 +2154,11 @@ server.post('/api/skills/execute', async (req, reply) => {
     modelName: z.string().trim().min(1).max(200).optional(),
     projectId: z.string().optional(),
     fresh: z.boolean().optional(),
+    /** Where the client took each input field from: `{ "sceneObjective": { nodeId, path } }`. Trace-only. */
+    contextSources: z.record(z.object({ nodeId: z.string().optional(), stage: z.string().optional(), path: z.string() }).passthrough()).optional(),
   }).parse(req.body);
   const { skillId, input, targetNodeId, projectId } = request;
+  setAttrs({ 'studio.skill.id': skillId, [ATTR.nodeId]: targetNodeId, [ATTR.contextSources]: request.contextSources, 'studio.skill.auto_attach': request.autoAttach !== false });
 
   const { projectRoot, project } = await resolveProjectRoot(projectId);
   if (!project) {
@@ -2084,7 +2175,7 @@ server.post('/api/skills/execute', async (req, reply) => {
   const explicitModel = request.modelName ?? (modelEngine === target?.modelEngine ? target.modelName || undefined : undefined);
   const modelName = modelEngine === 'ollama' ? await resolveOllamaModel(explicitModel) : explicitModel;
 
-  const startedAt = Date.now(), requestId = nanoid(12), timeoutMs = generationBudget(skillGenerationTask(skillId), modelEngine);
+  const startedAt = Date.now(), requestId = currentTraceId() ?? nanoid(12), timeoutMs = generationBudget(skillGenerationTask(skillId), modelEngine);
   const controller=new AbortController();const cancel=()=>{if(!reply.raw.writableEnded)controller.abort();};reply.raw.on('close',cancel);
   // Update agent status to working
   const agentId =
@@ -2156,10 +2247,12 @@ server.post('/api/skills/execute', async (req, reply) => {
       : { value: await execution(), cached: false };
     const result = generated.value;
 
-    if(controller.signal.aborted) throw new Error('Job canceled');
+    if(controller.signal.aborted) throw cancelledError();
     reply.raw.off('close',cancel);
+    if (generated.cached) recordEvent('skill.cached_result', { skillId });
+    if (targetNodeId) rememberSkillTrace(project.id, targetNodeId, skillId);
     const attachment = targetNodeId && request.autoAttach !== false
-      ? await attachSkillResult(project, targetNodeId, result)
+      ? await attachSkillResult(project, targetNodeId, result, { skillId })
       : undefined;
 
     AgentManager.updatePresence(agentId, {
@@ -2465,6 +2558,13 @@ server.patch('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
         linkedShotId: saved?.linkedShotId,
       };
     });
+  }
+  const changesContent = nodePatch.prompt !== undefined || nodePatch.artifacts !== undefined || nodePatch.storyboardPanels !== undefined || nodePatch.direction !== undefined;
+  const appliedSkill = existing && changesContent ? consumeSkillTrace(project.id, nodeId) : undefined;
+  if (appliedSkill && existing) {
+    const carrier = { artifacts: { ...(nodePatch.artifacts ?? existing.artifacts) } };
+    stampTrace(carrier, appliedSkill.traceId, appliedSkill.skillId);
+    nodePatch.artifacts = carrier.artifacts;
   }
   const updatedNode = await ProjectService.updateNode(project, nodeId, nodePatch as any);
   return { success: true, node: updatedNode, project };
@@ -3016,9 +3116,9 @@ server.get('/ws/ag-ui', { websocket: true }, (connection, req) => {
 if (!process.env.VERCEL) {
   try {
     await server.listen({ port: PORT, host: HOST });
-    console.log(`[Shotgraph Backend] Running on http://${HOST}:${PORT}`);
+    server.log.info({ traces: tracing.remote ?? 'local only' }, `[Shotgraph Backend] Running on http://${HOST}:${PORT}`);
   } catch (err) {
-    console.error('[Shotgraph Backend] Start failure:', err);
+    server.log.fatal({ err }, '[Shotgraph Backend] Start failure');
     process.exit(1);
   }
 }

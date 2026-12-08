@@ -31,7 +31,8 @@
     "graphify": "graphify",
     "storybook": "npm --workspace=client run storybook",
     "build-storybook": "npm --workspace=client run build-storybook",
-    "test:client": "vitest run --config client/vitest.config.ts"
+    "test:client": "vitest run --config client/vitest.config.ts",
+    "trace": "tsx scripts/trace.ts"
   },
   "devDependencies": {
     "@ast-grep/cli": "^0.51.2",

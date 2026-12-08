@@ -1,4 +1,4 @@
-import { executeProcess, RunResult } from './base.js';
+import { executeProcess, RunResult, withProcessOutput } from './base.js';
 import { ModelPromptOptions } from './antigravityRunner.js';
 /**
  * Headless Claude Code CLI runner.
@@ -11,7 +11,7 @@ export async function runClaudeCLI(prompt: string, options: ModelPromptOptions =
     if (options.model) args.unshift('--model=' + options.model);
     const runResult = await executeProcess('claude', args, { ...options, timeoutMs: options.timeoutMs ?? 120000 });
     if (runResult.exitCode !== 0)
-        throw new Error('Claude failed. Check the engine installation and authentication.');
+        throw withProcessOutput(new Error('Claude failed. Check the engine installation and authentication.'), runResult);
     return { text: runResult.stdout, runResult };
 }
 export async function runClaudeCLIJson<T>(prompt: string, options: ModelPromptOptions = {}): Promise<{
@@ -24,7 +24,7 @@ export async function runClaudeCLIJson<T>(prompt: string, options: ModelPromptOp
     try {
         return { data: JSON.parse(match?.[1] || text), rawText: text, runResult };
     }
-    catch {
-        throw new Error('Claude returned invalid JSON. Retry or choose another engine.');
+    catch (cause) {
+        throw withProcessOutput(new Error('Claude returned invalid JSON. Retry or choose another engine.', { cause }), runResult);
     }
 }

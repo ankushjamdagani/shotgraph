@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { getProviderPreferences } from '../services/providerPreferences.js';
 import { executeProcess, RunResult } from './base.js';
 import { ModelPromptOptions } from './antigravityRunner.js';
+import { cancelledError } from '../observability/trace.js';
 
 export interface OllamaOptions extends ModelPromptOptions {
   host?: string; // defaults to http://127.0.0.1:11434
@@ -68,7 +69,7 @@ export async function runOllama(
       },
     };
   } catch (error) {
-    if (options.signal?.aborted) throw new Error('Job canceled');
+    if (options.signal?.aborted) throw cancelledError();
     const cause = (error as Error).cause as NodeJS.ErrnoException | undefined;
     if (cause?.code !== 'ECONNREFUSED') throw error;
   }

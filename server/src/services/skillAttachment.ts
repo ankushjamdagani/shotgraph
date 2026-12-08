@@ -1,4 +1,5 @@
 import { SCRIPT_TEXT_FORMAT, scriptVisualAction } from '../domain/scriptText.js';
+import { stampTrace } from '../observability/lineage.js';
 import { type ScreenplayScene } from '../domain/screenplay.js';
 import { syncStoryCharacterAssets } from '../domain/assets.js';
 import { isDeepStrictEqual } from 'node:util';
@@ -26,7 +27,7 @@ function attachmentBasis(project: FilmProject, targetId: string) {
 }
 
 /** Re-read after generation; every retry still uses the normal revision guard. */
-export async function attachSkillResult(original: FilmProject, targetId: string, result: any) {
+export async function attachSkillResult(original: FilmProject, targetId: string, result: any, options: { skillId?: string } = {}) {
   const basis = attachmentBasis(original, targetId);
   for (let attempt = 0; attempt < 3; attempt++) {
     const latest = await ProjectService.loadProject(original.projectRoot, { trackOpened: false });
@@ -84,6 +85,7 @@ export async function attachSkillResult(original: FilmProject, targetId: string,
       if (result.palette) latest.styleTokens = result;
     }
     node.metadata.status = 'ready';
+    stampTrace(node, undefined, options.skillId);
     try {
       await ProjectService.saveProject(latest);
       return { status: 'attached' as const, project: latest };

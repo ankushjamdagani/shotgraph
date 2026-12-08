@@ -4,8 +4,11 @@ import {
   HAZE_LEVELS,
   resolveCreativePlan,
   buildPlatformPromptsFromPlan,
+  creativePlanFieldSources,
   type ResolvedCreativePlan,
 } from '../../domain/creativePlan.js';
+import { locateSections } from '../../domain/promptProvenance.js';
+import { ATTR, recordPrompt, setAttrs, withSpan } from '../../observability/trace.js';
 import { z } from 'zod';
 import { SkillDefinition, SkillExecutionContext } from '../core/types.js';
 import { enrichPromptWithCreativeSkills } from '../external/creativeSuite.js';
@@ -163,7 +166,12 @@ export const skillPromptSynthesizer: SkillDefinition<PromptSynthesizerInput, Pro
     plan.appliedSkillNotes = creativeResult.skillDirectives;
     plan.overriddenDirectives = creativeResult.overriddenDirectives;
 
-    const { allPlatformPrompts, active } = buildPlatformPromptsFromPlan(plan, creativeResult.enrichedPrompt);
+    const { allPlatformPrompts, active, sections } = buildPlatformPromptsFromPlan(plan, creativeResult.enrichedPrompt);
+    // Trace: which plan field produced each phrase of the active prompt, and where every plan value came from.
+    await withSpan('prompt.assemble platform-prompt', 'prompt', { 'studio.platform': input.targetPlatform }, span => {
+      recordPrompt({ prompt: active.prompt, negative: active.negativePrompt, sections: locateSections(active.prompt, sections), references: plan.referenceImageUrls }, span);
+      setAttrs({ [ATTR.contextSources]: creativePlanFieldSources(plan) }, span);
+    });
 
     return {
       targetPlatform: input.targetPlatform,

@@ -35,6 +35,8 @@ export const storyboardFrameSchema = z
     /** Signature of the panel inputs used for this frame; drives the stale badge. */
     panelSignature: z.string().max(160).optional(),
     seed: z.number().int().optional(),
+    /** Trace that generated this frame: `<project>/.studio/runs/<date>/<traceId>.jsonl` (or Langfuse). */
+    traceId: z.string().max(64).optional(),
     contentHash: z.string().max(128).optional(),
     width: z.number().int().positive().optional(),
     height: z.number().int().positive().optional(),

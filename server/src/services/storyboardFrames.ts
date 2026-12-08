@@ -27,6 +27,7 @@ export interface PersistStoryboardFrameOptions {
   promptHash?: string;
   panelSignature?: string;
   seed?: number;
+  traceId?: string;
   /** Existing takes, used to dedupe identical bytes and avoid orphaning files. */
   existingFrames?: StoryboardFrame[];
 }
@@ -93,6 +94,7 @@ export async function persistStoryboardFrame(
     ...(options.promptHash ? { promptHash: options.promptHash } : {}),
     ...(options.panelSignature ? { panelSignature: options.panelSignature } : {}),
     ...(typeof options.seed === 'number' ? { seed: options.seed } : {}),
+    ...(options.traceId ? { traceId: options.traceId } : {}),
     contentHash,
     ...(width ? { width } : {}),
     ...(height ? { height } : {}),

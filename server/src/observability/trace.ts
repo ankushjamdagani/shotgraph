@@ -1,0 +1,207 @@
+import { context, createContextKey, SpanStatusCode, trace, type Attributes, type Context, type Span } from '@opentelemetry/api';
+import { redact, redactText } from './redact.js';
+
+/**
+ * Studio tracing helpers.
+ *
+ * Every generation is a trace: a tree of spans `request → stage → context.resolve → prompt.assemble →
+ * llm.call | image.call | process.exec → parse.validate → persist`. The active span travels through
+ * AsyncLocalStorage, so deep code (runners, prompt builders) records into it without threading params.
+ *
+ * Attribute keys are studio-owned (`studio.*`). Exporters translate them (see `remoteExporter.ts`).
+ */
+
+export const TRACER_NAME = 'studio';
+export type SpanKindName = 'request' | 'stage' | 'context' | 'prompt' | 'llm' | 'image' | 'process' | 'parse' | 'persist' | 'job' | 'cache' | 'step';
+
+export const ATTR = {
+  kind: 'studio.kind',
+  projectId: 'studio.project.id',
+  projectRoot: 'studio.project.root',
+  nodeId: 'studio.node.id',
+  panelId: 'studio.panel.id',
+  action: 'studio.action',
+  input: 'studio.input',
+  output: 'studio.output',
+  prompt: 'studio.prompt',
+  negativePrompt: 'studio.prompt.negative',
+  promptSections: 'studio.prompt.sections',
+  references: 'studio.prompt.references',
+  contextSources: 'studio.context.sources',
+  provider: 'studio.provider',
+  model: 'studio.model',
+  errorCode: 'studio.error.code',
+  errorDetail: 'studio.error.detail',
+} as const;
+
+/** Mutable per-request scope shared by every span in one async chain. Lets late code bind the project. */
+export interface TraceScope {
+  projectId?: string;
+  projectRoot?: string;
+  action?: string;
+}
+const SCOPE_KEY = createContextKey('studio.trace.scope');
+
+export function scopeFrom(ctx: Context): TraceScope | undefined {
+  return ctx.getValue(SCOPE_KEY) as TraceScope | undefined;
+}
+export function currentScope(): TraceScope | undefined {
+  return scopeFrom(context.active());
+}
+export function withScope(scope: TraceScope, ctx: Context = context.active()): Context {
+  return ctx.setValue(SCOPE_KEY, scope);
+}
+
+export function tracer() {
+  return trace.getTracer(TRACER_NAME);
+}
+export function activeSpan(): Span | undefined {
+  return trace.getActiveSpan();
+}
+export function currentTraceId(): string | undefined {
+  const span = trace.getActiveSpan();
+  const id = span?.spanContext().traceId;
+  return id && !/^0+$/.test(id) ? id : undefined;
+}
+
+/** Attach the project to the current request scope and active span (for routes where the project id is in the body). */
+export function bindProject(projectId: string | undefined, projectRoot: string | undefined) {
+  const scope = currentScope();
+  if (scope) {
+    if (projectId) scope.projectId = projectId;
+    if (projectRoot) scope.projectRoot = projectRoot;
+  }
+  const span = activeSpan();
+  if (projectId) span?.setAttribute(ATTR.projectId, projectId);
+  if (projectRoot) span?.setAttribute(ATTR.projectRoot, projectRoot);
+}
+
+export function serialize(value: unknown): string {
+  if (typeof value === 'string') return redactText(value);
+  try {
+    return JSON.stringify(redact(value)) ?? 'null';
+  } catch {
+    return String(value);
+  }
+}
+
+export function setAttrs(attrs: Record<string, unknown>, span: Span | undefined = activeSpan()) {
+  if (!span) return;
+  for (const [key, value] of Object.entries(attrs)) {
+    if (value === undefined || value === null) continue;
+    span.setAttribute(key, typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? (typeof value === 'string' ? redactText(value) : value) : serialize(value));
+  }
+}
+
+export function recordInput(value: unknown, span?: Span) {
+  setAttrs({ [ATTR.input]: serialize(value) }, span);
+}
+export function recordOutput(value: unknown, span?: Span) {
+  setAttrs({ [ATTR.output]: serialize(value) }, span);
+}
+
+export interface PromptRecord {
+  prompt: string;
+  negative?: string;
+  /** Section-level provenance, see `domain/promptProvenance.ts`. */
+  sections?: unknown[];
+  references?: unknown[];
+}
+export function recordPrompt(record: PromptRecord, span?: Span) {
+  setAttrs({
+    [ATTR.prompt]: record.prompt,
+    [ATTR.negativePrompt]: record.negative,
+    [ATTR.promptSections]: record.sections?.length ? serialize(record.sections) : undefined,
+    [ATTR.references]: record.references?.length ? serialize(record.references) : undefined,
+  }, span);
+}
+
+export function recordEvent(name: string, data: Record<string, unknown> = {}, span: Span | undefined = activeSpan()) {
+  if (!span) return;
+  const attrs: Attributes = {};
+  for (const [key, value] of Object.entries(data)) {
+    if (value === undefined || value === null) continue;
+    attrs[key] = typeof value === 'number' || typeof value === 'boolean' ? value : typeof value === 'string' ? redactText(value) : serialize(value);
+  }
+  span.addEvent(name, attrs);
+}
+
+export interface ErrorDetail {
+  name: string;
+  message: string;
+  code?: string;
+  statusCode?: number;
+  stack?: string;
+  stdout?: string;
+  stderr?: string;
+  cause?: ErrorDetail;
+  issues?: unknown;
+}
+
+/** Full error with cause chain, so the real reason survives even when users see a friendly message. */
+export function errorDetail(error: unknown, depth = 0): ErrorDetail {
+  if (!(error instanceof Error)) return { name: 'NonError', message: redactText(String(error)) };
+  const anyError = error as any;
+  const tail = (text: unknown) => (typeof text === 'string' && text ? redactText(text.slice(-8000)) : undefined);
+  return {
+    name: error.name,
+    message: redactText(error.message),
+    ...(typeof anyError.code === 'string' ? { code: anyError.code } : {}),
+    ...(typeof anyError.statusCode === 'number' ? { statusCode: anyError.statusCode } : {}),
+    ...(error.stack ? { stack: redactText(error.stack) } : {}),
+    ...(tail(anyError.stdout) ? { stdout: tail(anyError.stdout) } : {}),
+    ...(tail(anyError.stderr) ? { stderr: tail(anyError.stderr) } : {}),
+    ...(Array.isArray(anyError.issues) ? { issues: redact(anyError.issues) } : {}),
+    ...(error.cause !== undefined && depth < 5 ? { cause: errorDetail(error.cause, depth + 1) } : {}),
+  };
+}
+
+const recordedErrors = new WeakSet<object>();
+
+/**
+ * Record an error on a span. The full detail (stack, cause chain, process output) is stored once, on the span
+ * closest to where it was thrown; ancestors that see the same error only get the error status and code.
+ */
+/** A user-requested stop. Traces mark it as cancelled, not failed (timeouts stay failures). */
+export function cancelledError(message = 'Job canceled') {
+  return Object.assign(new Error(message), { name: 'AbortError', code: 'CANCELLED' });
+}
+const isCancellation = (error: unknown) => error instanceof Error && error.name === 'AbortError' && (error as { code?: unknown }).code === 'CANCELLED';
+
+export function recordError(error: unknown, span: Span | undefined = activeSpan(), code?: string) {
+  if (!span) return;
+  if (isCancellation(error)) {
+    span.setAttribute('studio.cancelled', true);
+    span.addEvent('cancelled', { message: (error as Error).message });
+    return;
+  }
+  if (error && typeof error === 'object' && recordedErrors.has(error)) {
+    span.setStatus({ code: SpanStatusCode.ERROR, message: (error instanceof Error ? error.message : String(error)).slice(0, 500) });
+    if (code) span.setAttribute(ATTR.errorCode, code);
+    return;
+  }
+  if (error && typeof error === 'object') recordedErrors.add(error);
+  const detail = errorDetail(error);
+  span.recordException(error instanceof Error ? { name: detail.name, message: detail.message, stack: detail.stack } : detail.message);
+  span.setStatus({ code: SpanStatusCode.ERROR, message: detail.message.slice(0, 500) });
+  span.setAttribute(ATTR.errorDetail, serialize(detail));
+  if (code ?? detail.code) span.setAttribute(ATTR.errorCode, (code ?? detail.code)!);
+}
+
+/**
+ * Run `fn` inside a child span. Records duration, status and the full exception (once — outer spans
+ * get only the status so the stack is not duplicated up the tree).
+ */
+export async function withSpan<T>(name: string, kind: SpanKindName, attrs: Record<string, unknown>, fn: (span: Span) => Promise<T> | T): Promise<T> {
+  return tracer().startActiveSpan(name, async span => {
+    setAttrs({ [ATTR.kind]: kind, ...attrs }, span);
+    try {
+      return await fn(span);
+    } catch (error) {
+      recordError(error, span);
+      throw error;
+    } finally {
+      span.end();
+    }
+  });
+}

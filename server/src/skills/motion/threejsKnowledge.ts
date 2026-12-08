@@ -1,3 +1,4 @@
+import { placeSections, type PromptSection } from '../../domain/promptProvenance.js';
 // Distilled from CloudAI-X/threejs-skills (MIT) for ShotGraph motion generation (three@0.187.0).
 
 export const VENDORED_THREE_BASE = '/__vendor/three';
@@ -86,26 +87,24 @@ export function buildMotionGenerationPrompt(options: {
   planning: unknown;
   motionDirection: string;
   hasPrevisBlocking: boolean;
-}): { prompt: string; includeThreeJs: boolean; cacheKey: string } {
+  /** Trace-only owners for the sections. */
+  owners?: { motionNodeId?: string; shotId?: string };
+}): { prompt: string; includeThreeJs: boolean; cacheKey: string; sections: PromptSection[] } {
   const includeThreeJs = options.hasPrevisBlocking || motionDirectionRequests3D(options.motionDirection);
-  const basePrompt =
-    'Create a complete motion graphics composition following this production plan: ' +
-    JSON.stringify(options.planning) +
-    '\nMotion direction: ' +
-    options.motionDirection +
-    '\nReturn JSON only: {composition:{runtime:"web",entry:"index.html",exportName:"default",compositionId:"Main",durationSec:number,fps:number,width:1280,height:720,parameters:{}},files:{"index.html":"complete HTML source"}}. Use a self-contained HTML composition with deterministic window.render(t) where t is absolute seconds. Set window.__CAPTURE mode to disable autonomous playback. Render the whole scene, typography, effects and transitions. No placeholders. The full-frame canvas must have exactly one data-shotgraph-root attribute; keep that root aligned at (0,0) at the declared output width and height at every frame. Animate children, never translate or scale the root. Use a single centering strategy: do not combine flex centering with translate(-50%,-50%). You may use Three.js via a module import. Duration follows the Shot plan. Do not access local files, environment variables or external services.';
-
-  if (!includeThreeJs) {
-    return { prompt: basePrompt, includeThreeJs: false, cacheKey: motionGenerationCacheKey(false) };
+  const system = (key: string, text: string, note?: string): PromptSection => ({ key, text, source: { stage: 'system', path: `buildMotionGenerationPrompt.${key}`, ...(note ? { note } : {}) } });
+  const planningText = JSON.stringify(options.planning);
+  const planningKeys = options.planning && typeof options.planning === 'object' ? Object.keys(options.planning as object) : [];
+  const sections: PromptSection[] = [
+    system('lead', 'Create a complete motion graphics composition following this production plan: '),
+    { key: 'planning', text: planningText, source: { stage: 'shot', nodeId: options.owners?.shotId, path: 'motion planning payload', note: `keys: ${planningKeys.join(', ')}; see context.resolve motion-planning for per-node inputs` } },
+    system('directionLabel', '\nMotion direction: '),
+    { key: 'motionDirection', text: options.motionDirection, source: { stage: 'motion_take', nodeId: options.owners?.motionNodeId, path: 'prompt' } },
+    system('outputContract', '\nReturn JSON only: {composition:{runtime:"web",entry:"index.html",exportName:"default",compositionId:"Main",durationSec:number,fps:number,width:1280,height:720,parameters:{}},files:{"index.html":"complete HTML source"}}. Use a self-contained HTML composition with deterministic window.render(t) where t is absolute seconds. Set window.__CAPTURE mode to disable autonomous playback. Render the whole scene, typography, effects and transitions. No placeholders. The full-frame canvas must have exactly one data-shotgraph-root attribute; keep that root aligned at (0,0) at the declared output width and height at every frame. Animate children, never translate or scale the root. Use a single centering strategy: do not combine flex centering with translate(-50%,-50%). You may use Three.js via a module import. Duration follows the Shot plan. Do not access local files, environment variables or external services.'),
+  ];
+  if (includeThreeJs) {
+    if (options.hasPrevisBlocking) sections.push(system('previsGuidance', '\nSeed the 3D scene directly from planning.previs (objects, motion marks, cameraPlan, cameraKeyframes) while upgrading geometry, lighting, materials and atmosphere to match the Shot direction.', 'added because the Shot has approved previs blocking'));
+    sections.push(system('threejsKnowledge', `\n\n${THREEJS_KNOWLEDGE_PACK}`, options.hasPrevisBlocking ? 'previs blocking present' : 'motion direction asks for 3D'));
   }
-
-  const previsGuidance = options.hasPrevisBlocking
-    ? '\nSeed the 3D scene directly from planning.previs (objects, motion marks, cameraPlan, cameraKeyframes) while upgrading geometry, lighting, materials and atmosphere to match the Shot direction.'
-    : '';
-
-  return {
-    prompt: `${basePrompt}${previsGuidance}\n\n${THREEJS_KNOWLEDGE_PACK}`,
-    includeThreeJs: true,
-    cacheKey: motionGenerationCacheKey(true),
-  };
+  const placed = placeSections(sections, '', Number.MAX_SAFE_INTEGER);
+  return { prompt: sections.map(section => section.text).join(''), includeThreeJs, cacheKey: motionGenerationCacheKey(includeThreeJs), sections: placed };
 }

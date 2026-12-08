@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { currentTraceId } from '../observability/trace.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { FilmProject } from './projectService.js';
@@ -11,6 +12,8 @@ export interface ProjectHistoryEntry {
   detail?: string;
   kind: 'automatic' | 'manual';
   restoredFromId?: string;
+  /** Trace of the request that caused this save. */
+  traceId?: string;
 }
 export function describeProjectChange(before: FilmProject, after: FilmProject): string {
   if (before.name !== after.name) return 'Renamed project';
@@ -69,7 +72,7 @@ export async function recordProjectHistory(project: FilmProject, label: string, 
   try { previous = JSON.parse(await fs.readFile(metadata, 'utf8')); }
   catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
   if (previous && (kind === 'automatic' || previous.kind === 'manual')) return previous;
-  const entry: ProjectHistoryEntry = { id, revision: project.revision ?? 0, savedAt: previous?.savedAt ?? new Date().toISOString(), label: previous?.label ?? label, kind, ...(previous?.restoredFromId || restoredFromId ? { restoredFromId: previous?.restoredFromId ?? restoredFromId } : {}), ...(previous?.detail || detail ? { detail: previous?.detail ?? detail } : {}) };
+  const entry: ProjectHistoryEntry = { id, revision: project.revision ?? 0, savedAt: previous?.savedAt ?? new Date().toISOString(), label: previous?.label ?? label, kind, ...(previous?.restoredFromId || restoredFromId ? { restoredFromId: previous?.restoredFromId ?? restoredFromId } : {}), ...(previous?.detail || detail ? { detail: previous?.detail ?? detail } : {}), ...(previous?.traceId ?? currentTraceId() ? { traceId: previous?.traceId ?? currentTraceId() } : {}) };
   if (!previous) await atomicWrite(path.join(folder, `${id}.json`), content);
   await atomicWrite(metadata, JSON.stringify(entry, null, 2));
   return entry;

@@ -1,4 +1,4 @@
-import { executeProcess, RunOptions, RunResult } from './base.js';
+import { executeProcess, RunOptions, RunResult, withProcessOutput } from './base.js';
 export interface ModelPromptOptions extends RunOptions {
     systemPrompt?: string;
     temperature?: number;
@@ -21,11 +21,11 @@ export async function runAntigravityCLI(prompt: string, options: ModelPromptOpti
     const runResult = await executeProcess(AGY_BIN_PATH, args, { ...options, timeoutMs: options.timeoutMs ?? 120000 });
     if (runResult.exitCode !== 0) {
         const detail = (runResult.stderr || runResult.stdout || '').trim().slice(0, 240);
-        throw new Error(
+        throw withProcessOutput(new Error(
             detail
                 ? `Antigravity failed (exit ${runResult.exitCode}): ${detail}`
                 : 'Antigravity failed. Check the engine installation and authentication.',
-        );
+        ), runResult);
     }
     return { text: runResult.stdout, runResult };
 }
@@ -39,7 +39,7 @@ export async function runAntigravityCLIJson<T>(prompt: string, options: ModelPro
     try {
         return { data: JSON.parse(match?.[1] || text), rawText: text, runResult };
     }
-    catch {
-        throw new Error('Antigravity returned invalid JSON. Retry or choose another engine.');
+    catch (cause) {
+        throw withProcessOutput(new Error('Antigravity returned invalid JSON. Retry or choose another engine.', { cause }), runResult);
     }
 }

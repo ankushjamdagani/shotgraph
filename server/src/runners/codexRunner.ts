@@ -1,4 +1,4 @@
-import { executeProcess } from './base.js';
+import { executeProcess, withProcessOutput } from './base.js';
 import type { ModelPromptOptions } from './antigravityRunner.js';
 
 export async function runCodexJson<T>(prompt: string, options: ModelPromptOptions): Promise<T> {
@@ -6,7 +6,7 @@ export async function runCodexJson<T>(prompt: string, options: ModelPromptOption
   if (options.model) args.push('--model', options.model);
   args.push('--', prompt + '\nReturn only valid JSON. Do not use tools.');
   const result = await executeProcess('codex', args, { ...options, onStdoutChunk: undefined, timeoutMs: options.timeoutMs ?? 120000 });
-  if (result.exitCode !== 0) throw new Error('Codex CLI failed. Check its installation and authentication.');
+  if (result.exitCode !== 0) throw withProcessOutput(new Error('Codex CLI failed. Check its installation and authentication.'), result);
   const messages: string[] = [];
   for (const line of result.stdout.split('\n').filter(Boolean)) {
     try {
@@ -22,7 +22,7 @@ export async function runCodexJson<T>(prompt: string, options: ModelPromptOption
   options.onStdoutChunk?.(text);
   const fenced = text.match(/```(?:json)?\s*([\s\S]*?)\s*```/);
   try { return JSON.parse(fenced?.[1] ?? text); }
-  catch { throw new Error('Codex returned invalid JSON. Retry or choose another engine.'); }
+  catch (cause) { throw withProcessOutput(new Error('Codex returned invalid JSON. Retry or choose another engine.', { cause }), { stdout: text, stderr: result.stderr }); }
 }
 
 /**
@@ -47,6 +47,6 @@ export async function runCodexImage(prompt: string, options: ModelPromptOptions 
     }
   }
   const text = [...messages, result.stderr].join('\n').trim();
-  if (result.exitCode !== 0 && !messages.length) throw new Error(`Codex CLI failed. ${text.slice(-240)}`);
+  if (result.exitCode !== 0 && !messages.length) throw withProcessOutput(new Error(`Codex CLI failed. ${text.slice(-240)}`), result);
   return { text };
 }

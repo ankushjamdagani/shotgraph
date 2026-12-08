@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { generationBudget, generationFailure } from '../../src/services/generationPolicy.js';
 import { ProcessTimeoutError } from '../../src/runners/base.js';
+import { SkillInputError } from '../../src/skills/core/registry.js';
 afterEach(() => vi.unstubAllEnvs());
 describe('generation policy', () => {
   it('supports task and provider budgets while rejecting invalid limits', () => {
@@ -23,6 +24,11 @@ describe('generation policy', () => {
     const parsed = z.string().safeParse(42);
     expect(generationFailure(parsed.success ? null : parsed.error, 'codex-cli', 1).code).toBe('SCHEMA_REJECTED');
     expect(generationFailure(new Error('The plan or source changed during generation.'), 'codex-cli', 1).code).toBe('ATTACHMENT_CONFLICT');
+    const input = z.object({ sceneObjective: z.string() }).safeParse({});
+    const rejected = generationFailure(new SkillInputError('skill-x', input.success ? (null as never) : input.error), 'codex-cli', 1);
+    expect(rejected).toMatchObject({ code: 'INPUT_INVALID', fields: ['sceneObjective'] });
+    expect(rejected.message).toContain('sceneObjective');
+    expect(rejected.message).not.toContain('unsupported response');
     expect(generationFailure(new Error('PRIVATE PROMPT'), 'codex-cli', 1).message).not.toContain('PRIVATE');
   });
 });

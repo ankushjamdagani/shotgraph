@@ -11,6 +11,8 @@ import {
   type StoryboardSceneContext,
 } from './storyboardContext.js';
 import type { FilmProject, VersionNode } from './projectService.js';
+import { effectiveDirectionTrace, type DirectionFieldSource } from '../domain/direction.js';
+import { nonEmptySections, placeSections, type PromptSection, type PromptSource, type ReferenceImageTrace } from '../domain/promptProvenance.js';
 
 export interface StoryboardFramePromptInput {
   project: FilmProject;
@@ -36,6 +38,10 @@ export interface StoryboardFramePrompt {
   letterboxed: boolean;
   panelSignature: string;
   promptHash: string;
+  /** Which node/field produced each piece of `prompt`, in order, with offsets into the final prompt. */
+  sections: PromptSection[];
+  /** Every reference image considered, whether it was used, and why not. */
+  referenceTrace: ReferenceImageTrace[];
 }
 
 const DEFAULT_RATIO = '16:9';
@@ -221,6 +227,7 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
     .filter((url) => !assetReferences.includes(url))
     .slice(0, Math.max(0, MAX_REFERENCE_IMAGES - assetReferences.length));
   const referenceImagePaths = [...assetReferences, ...continuityFrames];
+  const referenceTrace = traceReferences(panel.reference, subjectAssets, referencePool, castReferences, assetReferences, candidateFrames, continuityFrames);
 
   const environment = context.environment;
   const blocking = context.blocking;
@@ -240,45 +247,80 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
     .map(describeSubject)
     .filter(Boolean);
 
-  const assembledPrompt = [
-    STYLE_LEADS[style],
-    `Frame aspect ratio: ${requestedRatio}.`,
-    `Framing: ${formatStoryboardCamera(panel)}${panel.eyeline ? ` (Eyeline ${panel.eyeline})` : ''}.`,
-    panel.label ? `Panel: ${panel.label}.` : '',
-    isPointOfViewPanel(panel) ? POV_RULE : '',
-    panel.beat ? `Action beat: ${panel.beat}.` : '',
-    panel.dialogueCue ? `Dialogue/audio cue: ${panel.dialogueCue}.` : '',
-    panel.notes ? `Composition & lighting notes: ${panel.notes}.` : '',
-    environment?.locationLook ? `Location: ${environment.locationLook}.` : '',
-    environment?.timeAndWeather ? `Time & weather: ${environment.timeAndWeather}.` : '',
-    environment?.lightingSetup ? `Lighting: ${environment.lightingSetup}.` : '',
-    blocking?.spatialLayout
-      ? `Scene geography (covers the whole scene, for orientation only; draw just this panel's action beat, not events from other moments of the scene): ${blocking.spatialLayout}.`
-      : '',
-    blocking?.cameraAxisNote ? `Camera axis / 180-degree line: ${blocking.cameraAxisNote}.` : '',
-    opensScene && continuity?.enteringState ? `Continuity entering state: ${continuity.enteringState}.` : '',
-    closesScene && continuity?.exitingState ? `Continuity exiting state: ${continuity.exitingState}.` : '',
-    direction.look ? `Visual look: ${direction.look}.` : '',
-    direction.mood || direction.tone
-      ? `Mood/Tone: ${[direction.mood, direction.tone].filter(Boolean).join(', ')}.`
-      : '',
-    direction.notes ? `Director notes: ${direction.notes}.` : '',
-    subjectDescriptions.length > 0
-      ? `Subjects/Assets in frame: ${subjectDescriptions.join(' | ')}.`
-      : '',
-    assetReferences.length > 0
-      ? `Use the supplied reference images to keep subjects, wardrobe, and environment consistent.`
-      : '',
-  ]
-    .filter(Boolean)
-    .join(' ');
+  // Each section names its owner so a trace can show which stage put which words into the prompt.
+  const sceneId = context.sceneNode?.id;
+  const panelPath = (field: string) => `storyboardPanels[${panel.id}].${field}`;
+  const fromPanel = (field: string): PromptSource => ({ stage: 'storyboard', nodeId: node.id, path: panelPath(field) });
+  const fromScene = (field: string): PromptSource => ({ stage: 'scene', nodeId: sceneId, path: `artifacts.${field}` });
+  const directionSources = new Map(effectiveDirectionTrace(project, node).fields.map((field) => [field.field, field]));
+  const fromDirection = (...fields: DirectionFieldSource['field'][]): PromptSource => {
+    const found = fields.map((field) => directionSources.get(field)).filter((entry): entry is DirectionFieldSource => Boolean(entry));
+    return {
+      stage: 'direction',
+      path: fields.map((field) => `direction.${field}`).join(','),
+      ...(found[0]?.nodeId ? { nodeId: found[0].nodeId } : {}),
+      ...(found.length ? { via: found.map((entry) => `${entry.field}:${entry.via}${entry.nodeId ? `@${entry.nodeId}` : ''}`).join(' ') } : {}),
+    };
+  };
+  const ratioSource: PromptSource = input.aspectRatio?.trim()
+    ? { stage: 'request', path: 'aspectRatio' }
+    : node.artifacts?.metadata?.aspectRatio
+      ? { stage: 'storyboard', nodeId: node.id, path: 'artifacts.metadata.aspectRatio' }
+      : { stage: 'project', path: project.aspectRatio ? 'aspectRatio' : 'default' };
+
+  const specSections = nonEmptySections([
+    { key: 'style_lead', text: STYLE_LEADS[style], source: { stage: 'system', path: `STYLE_LEADS.${style}` } },
+    { key: 'aspect_ratio', text: `Frame aspect ratio: ${requestedRatio}.`, source: ratioSource },
+    { key: 'framing', text: `Framing: ${formatStoryboardCamera(panel)}${panel.eyeline ? ` (Eyeline ${panel.eyeline})` : ''}.`, source: fromPanel('shotSize,lens,movement,eyeline') },
+    { key: 'label', text: panel.label ? `Panel: ${panel.label}.` : '', source: fromPanel('label') },
+    { key: 'pov_rule', text: isPointOfViewPanel(panel) ? POV_RULE : '', source: { stage: 'system', path: 'POV_RULE', nodeId: node.id, note: 'triggered by POV in panel shotSize/movement/label' } },
+    { key: 'beat', text: panel.beat ? `Action beat: ${panel.beat}.` : '', source: fromPanel('beat') },
+    { key: 'dialogue_cue', text: panel.dialogueCue ? `Dialogue/audio cue: ${panel.dialogueCue}.` : '', source: fromPanel('dialogueCue') },
+    { key: 'notes', text: panel.notes ? `Composition & lighting notes: ${panel.notes}.` : '', source: fromPanel('notes') },
+    { key: 'location', text: environment?.locationLook ? `Location: ${environment.locationLook}.` : '', source: fromScene('environment.locationLook') },
+    { key: 'time_weather', text: environment?.timeAndWeather ? `Time & weather: ${environment.timeAndWeather}.` : '', source: fromScene('environment.timeAndWeather') },
+    { key: 'lighting', text: environment?.lightingSetup ? `Lighting: ${environment.lightingSetup}.` : '', source: fromScene('environment.lightingSetup') },
+    {
+      key: 'scene_geography',
+      text: blocking?.spatialLayout
+        ? `Scene geography (covers the whole scene, for orientation only; draw just this panel's action beat, not events from other moments of the scene): ${blocking.spatialLayout}.`
+        : '',
+      source: fromScene('blocking.spatialLayout'),
+    },
+    { key: 'camera_axis', text: blocking?.cameraAxisNote ? `Camera axis / 180-degree line: ${blocking.cameraAxisNote}.` : '', source: fromScene('blocking.cameraAxisNote') },
+    { key: 'entering_state', text: opensScene && continuity?.enteringState ? `Continuity entering state: ${continuity.enteringState}.` : '', source: { ...fromScene('continuity.enteringState'), note: 'opening panel only' } },
+    { key: 'exiting_state', text: closesScene && continuity?.exitingState ? `Continuity exiting state: ${continuity.exitingState}.` : '', source: { ...fromScene('continuity.exitingState'), note: 'closing panel only' } },
+    { key: 'look', text: direction.look ? `Visual look: ${direction.look}.` : '', source: fromDirection('look') },
+    {
+      key: 'mood_tone',
+      text: direction.mood || direction.tone ? `Mood/Tone: ${[direction.mood, direction.tone].filter(Boolean).join(', ')}.` : '',
+      source: fromDirection('mood', 'tone'),
+    },
+    { key: 'director_notes', text: direction.notes ? `Director notes: ${direction.notes}.` : '', source: fromDirection('notes') },
+    {
+      key: 'subjects',
+      text: subjectDescriptions.length > 0 ? `Subjects/Assets in frame: ${subjectDescriptions.join(' | ')}.` : '',
+      source: { stage: 'asset', path: 'assets[].coreDescription + variant.promptDelta', assetIds: subjectAssets.slice(0, 8).map((entry) => entry.asset.id), note: panel.subjectAssetIds?.length ? 'panel cast (subjectAssetIds)' : 'inherited asset pool' },
+    },
+    {
+      key: 'reference_note',
+      text: assetReferences.length > 0 ? `Use the supplied reference images to keep subjects, wardrobe, and environment consistent.` : '',
+      source: { stage: 'system', path: 'reference_note', note: `${assetReferences.length} asset reference(s)` },
+    },
+  ]);
+  const assembledPrompt = specSections.map((section) => section.text).join(' ');
   const continuityNote = continuityFrames.length > 0
     ? ' Earlier storyboard frames from this film are attached as continuity references: match their drawing style and colour treatment, the characters\' faces, hair and wardrobe, and the vehicle designs and colours. Take the composition, camera angle and action only from this prompt, not from those frames.'
     : '';
   const closer = STYLE_CLOSERS[style] ?? '';
   const limit = MAX_PROMPT_LENGTH - continuityNote.length - closer.length;
-  const specPrompt = assembledPrompt.length > limit ? `${assembledPrompt.slice(0, limit - 1)}…` : assembledPrompt;
+  const truncated = assembledPrompt.length > limit;
+  const specPrompt = truncated ? `${assembledPrompt.slice(0, limit - 1)}…` : assembledPrompt;
   const prompt = specPrompt + closer + continuityNote;
+  const sections = placeSections(specSections, ' ', truncated ? limit - 1 : assembledPrompt.length, [
+    { key: 'style_closer', text: closer, source: { stage: 'system', path: `STYLE_CLOSERS.${style}` } },
+    { key: 'continuity_note', text: continuityNote, source: { stage: 'system', path: 'continuity_note', note: `${continuityFrames.length} earlier frame(s) attached` } },
+  ], specPrompt.length);
 
   const negativePrompt = [
     'text, watermark, subtitle, speech bubble, split panel, comic grid, collage',
@@ -318,5 +360,44 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
     letterboxed,
     panelSignature,
     promptHash,
+    sections,
+    referenceTrace,
   };
+}
+
+function normalizeReferencePath(path: string) {
+  return path.replace(/^\.\//, '').replace(/^\/+/, '');
+}
+
+/** Explain the reference image choice: every candidate, its origin, and whether the 4-slot budget kept it. */
+function traceReferences(
+  explicitReference: string | undefined,
+  subjectAssets: ResolvedAssetEntry[],
+  pool: ResolvedAssetEntry[],
+  castReferences: string[],
+  assetReferences: string[],
+  candidateFrames: string[],
+  continuityFrames: string[],
+): ReferenceImageTrace[] {
+  const origin = new Map<string, Pick<ReferenceImageTrace, 'kind' | 'assetId'>>();
+  if (isLocalProjectPath(explicitReference)) origin.set(normalizeReferencePath(explicitReference), { kind: 'explicit' });
+  for (const entry of subjectAssets) {
+    const url = entry.variant?.media?.mediaUrl;
+    if (isLocalProjectPath(url) && !origin.has(normalizeReferencePath(url))) origin.set(normalizeReferencePath(url), { kind: 'cast', assetId: entry.asset.id });
+  }
+  for (const entry of pool) {
+    const url = entry.variant?.media?.mediaUrl;
+    if (isLocalProjectPath(url) && !origin.has(normalizeReferencePath(url))) origin.set(normalizeReferencePath(url), { kind: 'pool', assetId: entry.asset.id });
+  }
+  const traces: ReferenceImageTrace[] = castReferences.map((path) => ({
+    path,
+    ...(origin.get(path) ?? { kind: 'pool' as const }),
+    used: assetReferences.includes(path),
+    ...(assetReferences.includes(path) ? {} : { reason: `over the ${MAX_REFERENCE_IMAGES}-image budget (one slot kept for continuity)` }),
+  }));
+  for (const path of candidateFrames) {
+    if (traces.some((trace) => trace.path === path)) continue;
+    traces.push({ path, kind: 'continuity', used: continuityFrames.includes(path), ...(continuityFrames.includes(path) ? {} : { reason: 'no slot left after cast references' }) });
+  }
+  return traces;
 }

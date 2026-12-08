@@ -1,4 +1,6 @@
 import { generationFailure } from './generationPolicy.js';
+import { ATTR, currentTraceId, recordEvent, withSpan } from '../observability/trace.js';
+import { log } from '../observability/logger.js';
 import { motionIdentity } from './motionAssembly.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -153,7 +155,9 @@ export function startMotionJob(project: FilmProject, nodeId: string, action: Mot
   const job = { id: randomUUID(), nodeId, action, status: 'running' as const, progress: 0, message: 'Starting…', controller: new AbortController() } as MotionJob & { controller: AbortController };
   jobs.set(id, job);
   const startedAt = Date.now();
-  void operation(job, job.controller.signal).then(() => {
+  job.traceId = currentTraceId();
+  // The job outlives its HTTP request; its span stays in the request's trace so the take links back to it.
+  void withSpan(`motion.job ${action}`, 'job', { [ATTR.nodeId]: nodeId, 'studio.job.id': job.id, 'studio.job.action': action }, () => operation(job, job.controller.signal)).then(() => {
     job.status = 'complete'; job.progress = 1;
   }).catch(error => {
     job.elapsedMs = Date.now() - startedAt;
@@ -165,10 +169,23 @@ export function startMotionJob(project: FilmProject, nodeId: string, action: Mot
     job.status = 'failed';
     const failure = generationFailure(error, job.provider ?? 'Motion', job.elapsedMs);
     job.errorCode = failure.code;
-    job.error = action === 'generate' ? failure.message : error instanceof Error ? error.message : 'Motion operation failed.';
+    // A source-check failure names the concrete reason (page error, blank frame…); keep it visible.
+    job.error = action === 'generate' && failure.code !== 'SOURCE_INVALID' ? failure.message : error instanceof Error ? error.message : 'Motion operation failed.';
     job.message = job.error;
-  });
+  }).finally(() => persistMotionJob(project.projectRoot, job));
   return currentMotionJob(project.id, nodeId)!;
+}
+/** Keep finished job records on disk so a failure survives a server restart. */
+async function persistMotionJob(projectRoot: string | undefined, job: MotionJob & { controller?: AbortController }) {
+  if (!projectRoot) return;
+  try {
+    const { controller, ...record } = job;
+    const file = containedPath(projectRoot, `.studio/motion-runtime/jobs/${job.id}.json`);
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, JSON.stringify({ ...record, finishedAt: new Date().toISOString() }, null, 2));
+  } catch (error) {
+    log.warn({ err: error, jobId: job.id }, 'Could not save motion job record');
+  }
 }
 export async function prepareMotion(project: FilmProject, nodeId: string, job: MotionJob, signal: AbortSignal, install = false) {
   const node = motionNode(project, nodeId), config = node.artifacts.metadata!.motion as MotionComposition;
@@ -249,6 +266,9 @@ export async function prepareMotion(project: FilmProject, nodeId: string, job: M
 // Check generated web code away from the real node before caching or attaching it.
 // Samples catch runtime failures; a successful check is not a full render guarantee.
 export async function validateGeneratedMotion(project: FilmProject, nodeId: string, composition: MotionComposition, files: Record<string, string>, job: MotionJob, signal: AbortSignal) {
+  return withSpan('motion.validate', 'step', { [ATTR.nodeId]: nodeId, 'studio.motion.runtime': composition.runtime, 'studio.motion.files': Object.keys(files) }, () => validateGeneratedMotionUntraced(project, nodeId, composition, files, job, signal));
+}
+async function validateGeneratedMotionUntraced(project: FilmProject, nodeId: string, composition: MotionComposition, files: Record<string, string>, job: MotionJob, signal: AbortSignal) {
   const trial = structuredClone(project); trial.id = 'validation-' + randomUUID();
   const { writeMotionSource, updateMotionSource } = await import('./motionSources.js');
   const relative = await writeMotionSource(trial, files, composition);
@@ -266,7 +286,8 @@ export async function validateGeneratedMotion(project: FilmProject, nodeId: stri
       const page = await browser.newPage({ viewport: { width: composition.width, height: composition.height }, deviceScaleFactor: 1 });
       page.setDefaultTimeout(10000);
       const pageErrors: string[] = [];
-      page.on('pageerror', err => { pageErrors.push(err.message); });
+      page.on('pageerror', err => { pageErrors.push(err.message); recordEvent('motion.page_error', { message: err.message, stack: err.stack }); });
+      page.on('console', message => { if (message.type() === 'error' || message.type() === 'warning') recordEvent('motion.console', { type: message.type(), text: message.text().slice(0, 2000) }); });
       await page.goto(ready.url, { timeout: 15000 });
       if (pageErrors.length) throw new Error(`Page error while loading composition: ${pageErrors[0]}`);
       await page.waitForFunction(() => typeof (window as any).SIM?.render === 'function' || typeof (window as any).renderFrame === 'function' || typeof (window as any).render === 'function');

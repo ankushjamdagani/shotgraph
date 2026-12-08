@@ -3,6 +3,7 @@ import { ASPECT_RATIOS, type AspectRatio } from './aspectRatio.js';
 import { rationalFrameRate } from './timebase.js';
 import { summarizeContinuityForPrompt, type ShotContinuitySnapshot } from './continuity.js';
 import type { ProjectIntent } from './screenplay.js';
+import type { PromptSection, PromptSource } from './promptProvenance.js';
 
 export const SHOT_TYPES = [
   'extreme_close_up',
@@ -567,12 +568,33 @@ export interface PlatformPromptDetail {
   parameters?: Record<string, any>;
 }
 
+/** Where each resolved plan field came from, for the trace. */
+export function creativePlanFieldSources(plan: ResolvedCreativePlan): Record<string, { value: unknown; source: ProvenanceSource }> {
+  const out: Record<string, { value: unknown; source: ProvenanceSource }> = {};
+  for (const [key, field] of Object.entries(plan)) {
+    if (field && typeof field === 'object' && 'source' in field && 'value' in field) out[key] = { value: (field as ResolvedField<unknown>).value, source: (field as ResolvedField<unknown>).source };
+  }
+  return out;
+}
+
+const planSource = (plan: ResolvedCreativePlan, ...fields: (keyof ResolvedCreativePlan)[]): PromptSource => {
+  const sources = fields.map(field => [field, (plan[field] as ResolvedField<unknown> | undefined)?.source ?? 'derived'] as const);
+  const owners = [...new Set(sources.map(([, source]) => source))];
+  return {
+    stage: owners.length === 1 ? owners[0] : 'mixed',
+    path: fields.map(field => `creativePlan.${String(field)}`).join(' + '),
+    ...(owners.length > 1 ? { note: sources.map(([field, source]) => `${String(field)}=${source}`).join(', ') } : {}),
+  };
+};
+
 export function buildPlatformPromptsFromPlan(
   plan: ResolvedCreativePlan,
   enrichedConcept: string,
 ): {
   allPlatformPrompts: Record<string, PlatformPromptDetail>;
   active: PlatformPromptDetail;
+  /** Building blocks of every platform prompt, each with the plan field(s) it came from. Locate them with `locateSections`. */
+  sections: PromptSection[];
 } {
   const moveDetails =
     CAMERA_MOVE_DESCRIPTORS[plan.cameraMovement.value] || CAMERA_MOVE_DESCRIPTORS.slow_dolly_in;
@@ -625,6 +647,19 @@ export function buildPlatformPromptsFromPlan(
 
   const continuityText = plan.continuityContext ? ` Continuity: ${plan.continuityContext}.` : '';
   const spokenText = plan.spokenVoiceover ? ` Spoken line aligned: "${plan.spokenVoiceover}".` : '';
+  const sections: PromptSection[] = [
+    ...plan.assets.map((anchor, index) => ({ key: `asset.${anchor.name}`, text: assetDescriptions[index], source: { stage: 'asset', path: 'creativePlan.assets', assetIds: [anchor.id] } })),
+    { key: 'concept', text: enrichedConcept, source: { stage: enrichedConcept === plan.shotConcept ? 'shot' : 'mixed', path: 'creativePlan.shotConcept', ...(enrichedConcept !== plan.shotConcept ? { note: 'shot concept enriched by creative skills' } : {}) } },
+    { key: 'shotType', text: shotTypeLabel, source: planSource(plan, 'shotType') },
+    { key: 'cameraMovement', text: moveDetails.narrative, source: planSource(plan, 'cameraMovement') },
+    { key: 'opticsAndLighting', text: opticsAndLighting.replace(`, ${colorClause}`, ''), source: planSource(plan, 'lensFocalLength', 'aperture', 'shutterAngle', 'cameraElevation', 'lighting', 'hazeAtmosphere', 'grainIntensity') },
+    { key: 'colour', text: colorClause, source: { stage: plan.monochromeSource, path: plan.monochrome ? 'creativePlan.monochrome' : 'creativePlan.palette', note: `monochrome=${plan.monochrome} from ${plan.monochromeSource}` } },
+    ...(plan.mood.value ? [{ key: 'direction.mood', text: `mood: ${plan.mood.value}`, source: planSource(plan, 'mood') }] : []),
+    ...(plan.look.value ? [{ key: 'direction.look', text: `look: ${plan.look.value}`, source: planSource(plan, 'look') }] : []),
+    ...(plan.directorNotes.value ? [{ key: 'direction.notes', text: `direction: ${plan.directorNotes.value}`, source: planSource(plan, 'directorNotes') }] : []),
+    ...(continuityText ? [{ key: 'continuity', text: continuityText.trim(), source: { stage: 'continuity', path: 'creativePlan.continuityContext' } }] : []),
+    ...(spokenText ? [{ key: 'voiceover', text: spokenText.trim(), source: { stage: 'voice', path: 'creativePlan.spokenVoiceover' } }] : []),
+  ];
   const negativeString = plan.combinedNegativeGuards.join(', ');
 
   const motionSpeedMap: Record<string, { runwayMotion: number; label: string }> = {
@@ -794,5 +829,5 @@ export function buildPlatformPromptsFromPlan(
   };
 
   const active = allPlatformPrompts[plan.targetPlatform] || allPlatformPrompts.generic;
-  return { allPlatformPrompts, active };
+  return { allPlatformPrompts, active, sections };
 }
