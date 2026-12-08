@@ -32,16 +32,22 @@
     "storybook": "npm --workspace=client run storybook",
     "build-storybook": "npm --workspace=client run build-storybook",
     "test:client": "vitest run --config client/vitest.config.ts",
-    "trace": "tsx scripts/trace.ts"
+    "trace": "tsx scripts/trace.ts",
+    "lint": "eslint client/src server/src server/test scripts e2e",
+    "analyze:unused": "knip --no-exit-code"
   },
   "devDependencies": {
     "@ast-grep/cli": "^0.51.2",
     "@playwright/test": "^1.65.1",
     "@types/node": "^22.13.0",
+    "eslint": "^10.12.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "knip": "^6.53.0",
     "playwright": "^1.65.0",
     "repomix": "^1.19.0",
     "tsx": "^4.19.2",
     "typescript": "^5.7.3",
+    "typescript-eslint": "^8.75.0",
     "vitest": "^3.0.5"
   }
 }

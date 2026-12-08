@@ -1,0 +1,16 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "ignoreBinaries": ["ffmpeg", "graphify", "rtk"],
+  "workspaces": {
+    ".": {
+      "entry": ["scripts/**/*.ts", "audits/**/*.ts"]
+    },
+    "client": {
+      "entry": [
+        "src/main.tsx",
+        "src/components/timeline/timelinePlayer.ts",
+        "scripts/**/*.mjs"
+      ]
+    }
+  }
+}

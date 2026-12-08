@@ -152,7 +152,7 @@ export const FramedWelcome: Story = {
 };
 
 export const WelcomeBackgrounds: Story = {
-  render: () => {
+  render: function CollectionHoverPreview() {
     const [choice, setChoice] = useState<string>('36 · ASCII living meadow');
     return <div className="w-[min(1100px,90vw)]">
       <div className="mb-4 flex flex-wrap gap-2">

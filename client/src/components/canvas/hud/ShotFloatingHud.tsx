@@ -89,7 +89,7 @@ export function ShotFloatingHud({
   };
 
   const confirmingShorten = Boolean(currentTake && shortenTakeId === currentTake.id);
-  const useTake = async () => {
+  const applyTake = async () => {
     if (!currentTake || !onApplyTake) return;
     if (needsShortening && !confirmingShorten) {
       setShortenTakeId(currentTake.id);
@@ -173,7 +173,7 @@ export function ShotFloatingHud({
                 {placements.map(clip => <option key={clip.id} value={clip.id}>Clip {cut!.sequence.indexOf(clip) + 1}</option>)}
               </select>}
               {onApplyTake && <Button size="sm" loading={placing} disabled={!cut || isPlaced || currentTake.videoTakeArchived ||
-                (placements.length > 0 && (!placement || usableFrames < 1))} onClick={() => void useTake()}>
+                (placements.length > 0 && (!placement || usableFrames < 1))} onClick={() => void applyTake()}>
                 {isPlaced ? 'In timeline' : confirmingShorten ? 'Shorten clip and use take' : placements.length ? 'Use in timeline' : 'Add to timeline'}
               </Button>}
               {confirmingShorten && <Button size="sm" variant="quiet" onClick={() => setShortenTakeId(undefined)}>Cancel</Button>}

@@ -4,6 +4,8 @@ A local node-graph studio for developing briefs, branching production ideas, imp
 
 ## Run locally
 
+Use Node.js 22.13+ on the 22.x line or Node.js 24+.
+
 ```sh
 npm install
 npm run dev
@@ -21,10 +23,14 @@ Export requires real footage for each scene. It produces FCPXML, a primary-video
 
 ```sh
 npm run check
+npm run lint
+npm run analyze:unused
 npm test
 npm run test:e2e
 npm run build
 ```
+
+ESLint reports existing effect dependency findings as warnings. Knip reports unused code candidates for review, including exports that may only need to become private.
 
 Server tests use disposable registries. Browser tests start separate servers on ports 3100/3131 and create disposable projects under `.tmp-e2e`, rather than reusing your recent projects. They require Chromium installed for Playwright and FFmpeg/FFprobe for the real media fixture.
 

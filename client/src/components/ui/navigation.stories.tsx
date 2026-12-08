@@ -134,7 +134,7 @@ export const Help: Story = {
 };
 
 export const ProjectSort: Story = {
-  render: () => {
+  render: function NavigationSortPreview() {
     const [value,setValue] = useState<CollectionSortValue>({by:'opened',direction:'desc'});
     return <div className="space-y-4"><CollectionSort value={value} onChange={setValue}/><p className="text-xs text-text-muted">{value.by} · {value.direction}</p></div>;
   },
