@@ -1,0 +1,153 @@
+# Observability: traces, prompt provenance and lineage
+
+Every generation in the studio is recorded as a **trace**. When a frame, take or plan looks wrong, the trace tells you what each stage received, which upstream node put which words into the final prompt, what the model actually returned, and the real reason behind a failure.
+
+## What gets recorded
+
+A trace is a tree of spans. One HTTP request (or one background job it started) is one trace:
+
+```
+request  POST /api/projects/:id/nodes/:nodeId/storyboard-panels/:panelId/frames
+└─ stage  storyboard.frame                 node, panel, provider
+   ├─ prompt  prompt.assemble storyboard-frame   input panel, prompt sections with sources, reference choice
+   ├─ image   image.call gemini              exact prompt, negative prompt, references, model, output summary
+   └─ persist persist storyboard-frame
+```
+
+| Span kind | Where it comes from | What it holds |
+|---|---|---|
+| `request` | every non-GET `/api/*` call (GETs only with `x-studio-trace: 1`) | route, project, node, panel, UI action (`x-studio-action`), HTTP status |
+| `stage` | `SkillRegistry.execute` (every skill), storyboard frames | skill id, validated input, output, client `contextSources` |
+| `context` | previs layout, motion planning | the resolved context and the direction provenance |
+| `prompt` | storyboard frame prompt, media (Comfy/video) job prompt | final prompt, **sections with sources**, references |
+| `llm` | `runModelJson` (all text generation) | engine, model, full prompt, parsed output, raw response (Ollama) |
+| `process` | `executeProcess` (codex, claude, agy, ollama CLI) | command, args (long args clipped), exit code, stdout/stderr tail (64 KB) |
+| `image` | every image provider, via the registry | provider, model, prompt, negative prompt, references, seed, output size |
+| `parse` | skill input/output validation | Zod failures with issues |
+| `job` / `step` | motion jobs, motion source check | page errors and console errors from the headless browser |
+
+Events on spans mark notable moments: `cache.hit` (with the trace that produced the cached value), `cache.miss`, `image.fallback` (quota fallback to another provider), `references.capped`, `previs.layout.retry`, `lineage.applies_skill_trace`, `motion.page_error`.
+
+Errors keep their full detail on the span that threw: message, stack, `cause` chain, `code`, and the process stdout/stderr. Users still see the short friendly message; `diagnostics.cause` and `diagnostics.traceId` are added to it.
+
+## Prompt provenance
+
+`buildStoryboardFramePrompt` builds the prompt from **sections**. Each section records its owner:
+
+```json
+{ "key": "lighting", "text": "Lighting: hard sodium streetlight from frame left.",
+  "source": { "stage": "scene", "nodeId": "node_scene_ab12", "path": "artifacts.environment.lightingSetup" },
+  "offset": 412, "length": 51 }
+```
+
+Direction fields also say which layer won: `via: "look:edge_look@node_look_9x mood:root_mood@node_mood_2"`. Layers, in merge order: `genesis` (story setup), `root_mood` / `root_look`, `edge_mood` / `edge_look` (direction nodes linked to a node in the chain), `own` (a node's own direction). `effectiveDirectionTrace()` in `server/src/domain/direction.ts` returns the same result as `effectiveDirection()` plus every field's winner and what it overrode.
+
+The reference image choice is recorded too: every candidate (explicit, cast, pool, continuity), whether it was used, and why not (`over the 4-image budget`).
+
+Sections joined together are byte-identical to the prompt that was sent; the existing prompt tests guard this.
+
+## Lineage: from an asset back to the idea
+
+Generated content is stamped with the trace that produced it:
+
+- storyboard frames: `frame.traceId`
+- skill results (attached or applied later through the HUD): `node.artifacts.metadata.lastTraceId`, `lastSkillId`
+- previs blocking suggested by the model and then saved: `lastTraceId`
+- motion takes: `lastTraceId` (not set when the result came from the cache; the cache event points at the original trace)
+- footage takes: `artifacts.metadata.lastTraceId` (the job's trace) and `attachedTraceId`
+- media jobs: `.studio/comfy/job-*.json` → `traceId`
+- motion jobs: `.studio/motion-runtime/jobs/<id>.json` → `traceId` (kept across restarts)
+- history snapshots: `.studio/history/<sha>.meta.json` → `traceId` of the save
+
+Walking back: frame → its trace (prompt sections name the scene node, direction nodes, assets) → those nodes' `lastTraceId` → their traces (skill input, `contextSources`) → … → idea.
+
+The HUDs usually run a skill with `autoAttach: false` and save the reviewed result with a node PATCH. The server remembers, per target node, the last skill trace for an hour and stamps it on the next content-changing PATCH, so this flow keeps its lineage too.
+
+## Where traces live
+
+- `<project>/.studio/runs/<YYYY-MM-DD>/<traceId>.jsonl`: one JSON line per finished span (git-ignored with `.studio/`).
+- `<project>/.studio/runs/blobs/<sha256>.txt`: values over 32 KB (long prompts, motion source), referenced as `{ "$blob": "<sha>" }`.
+- `~/.studio/runs/`: traces with no project (draft-time mood, idea and story suggestions).
+- Retention: dated folders older than `STUDIO_TRACE_RETENTION_DAYS` (default 30) are deleted on first write after startup.
+
+Secrets are scrubbed before anything is written: secret-named keys (`…token`, `…api_key`, `authorization`, `cookie`…), values of secret-named environment variables, and common key formats.
+
+## Reading traces
+
+Every traced response carries an `x-trace-id` header. Failures also return `traceId` in the body and `diagnostics.traceId`; the **Failure details** panel shows it with a copy button.
+
+```bash
+npm run trace -- <project id or path> --list
+```
+
+```bash
+npm run trace -- <project id or path> --list --errors
+```
+
+```bash
+npm run trace -- <project id or path> <traceId>
+```
+
+```bash
+npm run trace -- <project id or path> <storyboardNodeId> <panelId>
+```
+
+Add `--json` for machine-readable output. The same data is served at:
+
+- `GET /api/projects/:id/traces?nodeId=&panelId=&status=error&limit=`
+- `GET /api/projects/:id/traces/:traceId` (span tree, blobs inlined)
+- `GET /api/projects/:id/lineage/:nodeId?panelId=` (chain to the idea, each node's last trace, direction winners)
+
+Server logs are JSON (pino) and every line inside a request carries `traceId` and `spanId`. Set `STUDIO_LOG_LEVEL=debug` for more.
+
+## Langfuse (optional)
+
+Traces are also exported over OTLP when configured. Langfuse renders `llm` and `image` spans as generations with input, output and model; the project id becomes the Langfuse session, so one project's runs group together.
+
+1. Start Langfuse locally (UI on http://localhost:3300; ports avoid the studio's 3000/3030):
+
+   ```bash
+   cp docker/langfuse/.env.example docker/langfuse/.env
+   ```
+
+   Replace every `CHANGEME` (`openssl rand -hex 32` gives a good value). `ENCRYPTION_KEY` must be exactly 64 hex characters and `LANGFUSE_INIT_USER_PASSWORD` at least 8, or `langfuse-web` will not start. Then:
+
+   ```bash
+   docker compose -f docker/langfuse/docker-compose.yml --env-file docker/langfuse/.env up -d
+   ```
+
+2. Add the same keys to `server/.env`:
+
+   ```
+   LANGFUSE_PUBLIC_KEY=pk-lf-...
+   LANGFUSE_SECRET_KEY=sk-lf-...
+   LANGFUSE_HOST=http://localhost:3300
+   ```
+
+3. Restart the server. The startup log line says `traces: langfuse http://localhost:3300`.
+
+Langfuse 4 runs in events-only mode: the old read API (`/api/public/traces/<id>`) answers with an error. Read traces in the UI, or from scripts via `GET /api/public/v2/observations?traceId=<id>` with the same Basic auth keys.
+
+Any other OTLP backend works with `OTEL_EXPORTER_OTLP_ENDPOINT` (and `OTEL_EXPORTER_OTLP_HEADERS`).
+
+Prompts contain your story. The default target is a Langfuse on your own machine. Pointing `LANGFUSE_HOST` at Langfuse Cloud sends prompts there; set `STUDIO_TRACE_PAYLOADS=hashes` to export only hashes of prompts and payloads (local traces stay complete).
+
+## Settings
+
+| Variable | Default | Effect |
+|---|---|---|
+| `STUDIO_TRACE_LOCAL` | on | `off` stops writing `.studio/runs` |
+| `STUDIO_TRACE_RETENTION_DAYS` | 30 | days of local traces to keep |
+| `STUDIO_TRACE_REMOTE` | on when configured | `off` disables OTLP export |
+| `STUDIO_TRACE_PAYLOADS` | `full` | `hashes` replaces prompt/input/output bodies in the remote export |
+| `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_HOST` | unset, unset, `http://localhost:3300` | export to Langfuse |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS` | unset | export to another OTLP collector |
+| `STUDIO_LOG_LEVEL` | `info` (`silent` in tests) | server log level |
+
+## Adding tracing to new code
+
+- New LLM or image work goes through `runModelJson` or a registered image provider: it is traced automatically.
+- Wrap a new pipeline stage in `withSpan(name, kind, attrs, fn)` from `server/src/observability/trace.ts`; record what it consumed with `recordInput`, what it built with `recordPrompt({ prompt, sections, references })`, and what it produced with `recordOutput`.
+- When a prompt is assembled from several sources, build it from `PromptSection`s (`server/src/domain/promptProvenance.ts`) instead of a bare string array.
+- Stamp generated content with `stampTrace(node)` (`server/src/observability/lineage.ts`).
+- When the client assembles a skill input, pass `contextSources` (field → `{ stage, nodeId, path }`) to `/api/skills/execute`, as the storyboard planner does.
