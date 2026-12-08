@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { nanoid } from 'nanoid';
@@ -34,6 +34,8 @@ import {
 } from './voiceProviders.js';
 import { redactProviderSecrets } from './geminiVoiceProvider.js';
 import { syncVoiceControllerStaleness } from './voiceRelationships.js';
+import { stampTrace } from '../observability/lineage.js';
+import { ATTR, currentTraceId, recordError, recordEvent, recordOutput, setAttrs, withSpan } from '../observability/trace.js';
 
 interface CachedVoiceMediaEntry {
   inputFingerprint: string;
@@ -46,6 +48,7 @@ interface CachedVoiceMediaEntry {
   adapterVersion: string;
   waveform: number[];
   createdAt: string;
+  traceId?: string;
 }
 
 const PREVIEW_TTL_MS = 24 * 60 * 60 * 1000;
@@ -81,6 +84,7 @@ export class VoiceGenerationService {
     contentHash: string;
     inputFingerprint: string;
     createdAt: string;
+    traceId?: string;
   }> {
     const provider = this.registry.get(input.settings.providerId);
     const compiledDirection = compileVoiceDirection(
@@ -99,26 +103,17 @@ export class VoiceGenerationService {
     });
 
     const controller = new AbortController();
-    const synth = await provider.synthesize(
-      {
-        transcript: input.transcript,
-        compiledDirection,
-        modelId: input.settings.modelId,
-        voiceId: input.settings.voiceId,
-        language: input.settings.language,
-        mode: 'full',
-        timeoutMs: this.timeoutMs(),
-      },
-      controller.signal,
-    );
-
-    const normalized = await normalizeAndWriteVoiceAudio({
+    const { normalized, traceId } = await this.synthesizeAndNormalize({
       projectRoot: input.projectRoot,
+      provider,
+      transcript: input.transcript,
+      compiledDirection,
+      modelId: input.settings.modelId,
+      voiceId: input.settings.voiceId,
+      language: input.settings.language,
+      mode: 'full',
       targetRelPath: input.targetRelPath,
-      audioBytes: synth.audioBytes,
-      mimeType: synth.mimeType,
-      sampleRate: synth.sampleRate,
-      channels: synth.channels,
+      signal: controller.signal,
     });
     const waveform = await computeAudioWaveform(normalized.audioAbsPath).catch(() => []);
     return {
@@ -130,7 +125,74 @@ export class VoiceGenerationService {
       contentHash: normalized.contentHash,
       inputFingerprint,
       createdAt: new Date().toISOString(),
+      ...(traceId ? { traceId } : {}),
     };
+  }
+
+  private async synthesizeAndNormalize(input: {
+    projectRoot: string;
+    provider: VoiceProvider;
+    transcript: string;
+    compiledDirection: string;
+    modelId: string;
+    voiceId: string;
+    language: string;
+    mode: VoiceJobMode;
+    targetRelPath: string;
+    signal: AbortSignal;
+  }) {
+    return withSpan(
+      'voice.call',
+      'voice',
+      {
+        [ATTR.provider]: input.provider.id,
+        [ATTR.model]: input.modelId,
+        [ATTR.voiceId]: input.voiceId,
+        [ATTR.voiceText]: input.transcript,
+        ...(input.compiledDirection ? { [ATTR.voiceDirection]: input.compiledDirection } : {}),
+        'studio.voice.mode': input.mode,
+      },
+      async (span) => {
+        const synth = await input.provider.synthesize(
+          {
+            transcript: input.transcript,
+            compiledDirection: input.compiledDirection,
+            modelId: input.modelId,
+            voiceId: input.voiceId,
+            language: input.language,
+            mode: input.mode,
+            timeoutMs: this.timeoutMs(),
+          },
+          input.signal,
+        );
+        const normalized = await normalizeAndWriteVoiceAudio({
+          projectRoot: input.projectRoot,
+          targetRelPath: input.targetRelPath,
+          audioBytes: synth.audioBytes,
+          mimeType: synth.mimeType,
+          sampleRate: synth.sampleRate,
+          channels: synth.channels,
+        });
+        setAttrs(
+          {
+            'studio.voice.path': normalized.audioRelPath,
+            'studio.voice.duration_sec': normalized.durationSec,
+          },
+          span,
+        );
+        recordOutput(
+          {
+            path: normalized.audioRelPath,
+            durationSec: normalized.durationSec,
+            sampleRate: normalized.sampleRate,
+            channels: normalized.channels,
+            contentHash: normalized.contentHash,
+          },
+          span,
+        );
+        return { synth, normalized, traceId: currentTraceId() };
+      },
+    );
   }
 
   private jobsDir(projectRoot: string): string {
@@ -347,6 +409,7 @@ export class VoiceGenerationService {
     if (!input.fresh) {
       const hit = await this.validateCachedMedia(input.projectRoot, input.inputFingerprint);
       if (hit) {
+        recordEvent('cache.hit', { key: input.inputFingerprint, sourceTraceId: hit.traceId });
         return { entry: hit, cached: true };
       }
     }
@@ -354,35 +417,29 @@ export class VoiceGenerationService {
     const cacheKey = `${input.projectRoot}:${input.inputFingerprint}:${input.fresh ? randomUUID() : 'shared'}`;
     const existingInflight = !input.fresh ? this.inflightCache.get(cacheKey) : undefined;
     if (existingInflight) {
+      recordEvent('cache.shared', { key: input.inputFingerprint });
       return { entry: await existingInflight, cached: true };
     }
 
+    recordEvent('cache.miss', { key: input.inputFingerprint, fresh: input.fresh });
     const task = (async (): Promise<CachedVoiceMediaEntry> => {
-      const synth = await input.provider.synthesize(
-        {
-          transcript: input.transcript,
-          compiledDirection: input.compiledDirection,
-          modelId: input.modelId,
-          voiceId: input.voiceId,
-          language: input.language,
-          mode: input.mode,
-          timeoutMs: this.timeoutMs(),
-        },
-        input.signal,
-      );
-
+      const suffix = randomBytes(6).toString('hex');
       const targetRelPath =
         input.mode === 'preview'
-          ? `.studio/voice-preview/${input.inputFingerprint}.wav`
-          : `assets/voice/cache/${input.inputFingerprint}.wav`;
+          ? `.studio/voice-preview/${input.inputFingerprint}${suffix}.wav`
+          : `assets/voice/cache/${input.inputFingerprint}-${suffix}.wav`;
 
-      const normalized = await normalizeAndWriteVoiceAudio({
+      const { synth, normalized, traceId } = await this.synthesizeAndNormalize({
         projectRoot: input.projectRoot,
+        provider: input.provider,
+        transcript: input.transcript,
+        compiledDirection: input.compiledDirection,
+        modelId: input.modelId,
+        voiceId: input.voiceId,
+        language: input.language,
+        mode: input.mode,
         targetRelPath,
-        audioBytes: synth.audioBytes,
-        mimeType: synth.mimeType,
-        sampleRate: synth.sampleRate,
-        channels: synth.channels,
+        signal: input.signal,
       });
 
       const waveform = await computeAudioWaveform(normalized.audioAbsPath).catch(() => []);
@@ -398,6 +455,7 @@ export class VoiceGenerationService {
         adapterVersion: synth.adapterVersion,
         waveform,
         createdAt: new Date().toISOString(),
+        ...(traceId ? { traceId } : {}),
       };
 
       const cacheFolder = this.cacheDir(input.projectRoot);
@@ -600,210 +658,220 @@ export class VoiceGenerationService {
       const worker = (async () => {
         await workerGate;
         if (startAborted) return;
-        try {
-          await this.saveJob(project.projectRoot, {
-            ...initialJob,
-            status: 'running',
-            updatedAt: new Date().toISOString(),
-          });
+        await withSpan(
+          'voice.job',
+          'job',
+          { [ATTR.nodeId]: voiceNodeId, 'studio.job.id': jobId, 'studio.voice.mode': input.mode },
+          async (jobSpan) => {
+            try {
+              await this.saveJob(project.projectRoot, {
+                ...initialJob,
+                status: 'running',
+                updatedAt: new Date().toISOString(),
+              });
 
-          const { entry, cached } = await this.generateOrReuseMedia({
-            projectRoot: project.projectRoot,
-            provider,
-            mode: input.mode,
-            fresh: Boolean(input.fresh),
-            transcript: effectiveText,
-            compiledDirection,
-            modelId: controller.settings.modelId,
-            voiceId: controller.settings.voiceId,
-            language: controller.settings.language,
-            inputFingerprint,
-            signal: abortController.signal,
-          });
+              const { entry, cached } = await this.generateOrReuseMedia({
+                projectRoot: project.projectRoot,
+                provider,
+                mode: input.mode,
+                fresh: Boolean(input.fresh),
+                transcript: effectiveText,
+                compiledDirection,
+                modelId: controller.settings.modelId,
+                voiceId: controller.settings.voiceId,
+                language: controller.settings.language,
+                inputFingerprint,
+                signal: abortController.signal,
+              });
 
-        if (input.mode === 'preview') {
-          await this.saveJob(project.projectRoot, {
-            ...initialJob,
-            status: 'complete',
-            updatedAt: new Date().toISOString(),
-            elapsedMs: Date.now() - startedAt,
-            cached,
-            previewUrl: entry.audioRelPath,
-            durationSec: entry.durationSec,
-          });
-          return;
-        }
-
-        // Full take attachment: copy immutable take file so each take owns its bytes independently,
-        // then inspect latest persisted project inside the write lock without overwriting concurrent edits.
-        const takeNodeId = `node_voicetake_${nanoid(8)}`;
-        const takeRelPath = `assets/voice/takes/${takeNodeId}.wav`;
-        const takeAbsPath = containedPath(project.projectRoot, takeRelPath);
-        await fs.mkdir(path.dirname(takeAbsPath), { recursive: true });
-        await fs.copyFile(containedPath(project.projectRoot, entry.audioRelPath), takeAbsPath);
-
-        let attachmentConflictReason: string | undefined;
-        await ProjectService.mutateProject(
-          project.projectRoot,
-          async (freshProject) => {
-            const freshControllerNode = freshProject.nodes[voiceNodeId];
-            if (
-              !freshControllerNode ||
-              freshControllerNode.type !== VOICE_CONTROLLER_NODE_TYPE ||
-              !freshControllerNode.voiceController
-            ) {
-              attachmentConflictReason =
-                'Voice controller was removed while generating. Audio remains cached.';
-              return;
-            }
-
-            const freshCtrl = freshControllerNode.voiceController;
-            const freshResolved = resolveVoiceControllerTranscript(
-              freshCtrl,
-              freshProject.nodes,
-            );
-            if (freshResolved.brokenSource || !freshResolved.transcript) {
-              attachmentConflictReason =
-                'Linked Script changed or was removed while generating. Audio remains cached.';
-              return;
-            }
-            const freshCompiled = compileVoiceDirection(
-              freshCtrl.settings,
-              provider.capabilities.direction,
-            );
-            const freshFingerprint = computeVoiceInputFingerprint({
-              transcript: freshResolved.transcript,
-              providerId: freshCtrl.settings.providerId,
-              modelId: freshCtrl.settings.modelId,
-              voiceId: freshCtrl.settings.voiceId,
-              language: freshCtrl.settings.language,
-              compiledDirection: freshCompiled,
-              adapterVersion: provider.adapterVersion,
-              mode: 'full',
-            });
-
-            if (freshFingerprint !== inputFingerprint) {
-              attachmentConflictReason =
-                'Voice settings or Script dialogue changed while generating. Existing work was preserved and completed audio remains cached.';
-              return;
-            }
-
-            const existingTakes = listControllerTakes(freshProject.nodes, voiceNodeId);
-            const takeIndex = existingTakes.length + 1;
-            const takeData: VoiceTake = voiceTakeSchema.parse({
-              controllerId: voiceNodeId,
-              requestId: input.requestId,
-              providerId: provider.id,
-              modelId: freshCtrl.settings.modelId,
-              voiceId: freshCtrl.settings.voiceId,
-              effectiveSettings: freshCtrl.settings,
-              transcriptSnapshot: freshResolved.transcript,
-              inputFingerprint,
-              adapterVersion: entry.adapterVersion,
-              durationSec: entry.durationSec,
-              sampleRate: entry.sampleRate,
-              channels: entry.channels,
-              contentHash: entry.contentHash,
-              createdAt: new Date().toISOString(),
-            });
-
-            const ports = getDefaultPortsForType(VOICE_TAKE_NODE_TYPE);
-            const takeNode: VersionNode = {
-              id: takeNodeId,
-              type: VOICE_TAKE_NODE_TYPE,
-              stage: 'voice_take',
-              parentId: voiceNodeId,
-              versionLabel: `Take ${takeIndex}`,
-              title: `${freshControllerNode.title} · Take ${takeIndex}`,
-              modelEngine: 'external',
-              prompt: '',
-              position: {
-                x: (freshControllerNode.position?.x ?? 1320) + 380,
-                y: (freshControllerNode.position?.y ?? 120) + existingTakes.length * 160,
-              },
-              inputPorts: ports.inputPorts,
-              outputPorts: ports.outputPorts,
-              voiceTake: takeData,
-              artifacts: {
-                audioUrl: takeRelPath,
-                metadata: {
+              if (input.mode === 'preview') {
+                await this.saveJob(project.projectRoot, {
+                  ...initialJob,
+                  status: 'complete',
+                  updatedAt: new Date().toISOString(),
+                  elapsedMs: Date.now() - startedAt,
+                  cached,
+                  previewUrl: entry.audioRelPath,
                   durationSec: entry.durationSec,
-                  sampleRate: entry.sampleRate,
-                  channels: entry.channels,
-                  waveform: entry.waveform,
+                });
+                return;
+              }
+
+              // Full take attachment: copy immutable take file so each take owns its bytes independently,
+              // then inspect latest persisted project inside the write lock without overwriting concurrent edits.
+              const takeNodeId = `node_voicetake_${nanoid(8)}`;
+              const takeRelPath = `assets/voice/takes/${takeNodeId}.wav`;
+              const takeAbsPath = containedPath(project.projectRoot, takeRelPath);
+              await fs.mkdir(path.dirname(takeAbsPath), { recursive: true });
+              await fs.copyFile(containedPath(project.projectRoot, entry.audioRelPath), takeAbsPath);
+
+              let attachmentConflictReason: string | undefined;
+              await ProjectService.mutateProject(
+                project.projectRoot,
+                async (freshProject) => {
+                  const freshControllerNode = freshProject.nodes[voiceNodeId];
+                  if (
+                    !freshControllerNode ||
+                    freshControllerNode.type !== VOICE_CONTROLLER_NODE_TYPE ||
+                    !freshControllerNode.voiceController
+                  ) {
+                    attachmentConflictReason =
+                      'Voice controller was removed while generating. Audio remains cached.';
+                    return;
+                  }
+
+                  const freshCtrl = freshControllerNode.voiceController;
+                  const freshResolved = resolveVoiceControllerTranscript(
+                    freshCtrl,
+                    freshProject.nodes,
+                  );
+                  if (freshResolved.brokenSource || !freshResolved.transcript) {
+                    attachmentConflictReason =
+                      'Linked Script changed or was removed while generating. Audio remains cached.';
+                    return;
+                  }
+                  const freshCompiled = compileVoiceDirection(
+                    freshCtrl.settings,
+                    provider.capabilities.direction,
+                  );
+                  const freshFingerprint = computeVoiceInputFingerprint({
+                    transcript: freshResolved.transcript,
+                    providerId: freshCtrl.settings.providerId,
+                    modelId: freshCtrl.settings.modelId,
+                    voiceId: freshCtrl.settings.voiceId,
+                    language: freshCtrl.settings.language,
+                    compiledDirection: freshCompiled,
+                    adapterVersion: provider.adapterVersion,
+                    mode: 'full',
+                  });
+
+                  if (freshFingerprint !== inputFingerprint) {
+                    attachmentConflictReason =
+                      'Voice settings or Script dialogue changed while generating. Existing work was preserved and completed audio remains cached.';
+                    return;
+                  }
+
+                  const existingTakes = listControllerTakes(freshProject.nodes, voiceNodeId);
+                  const takeIndex = existingTakes.length + 1;
+                  const takeData: VoiceTake = voiceTakeSchema.parse({
+                    controllerId: voiceNodeId,
+                    requestId: input.requestId,
+                    providerId: provider.id,
+                    modelId: freshCtrl.settings.modelId,
+                    voiceId: freshCtrl.settings.voiceId,
+                    effectiveSettings: freshCtrl.settings,
+                    transcriptSnapshot: freshResolved.transcript,
+                    inputFingerprint,
+                    adapterVersion: entry.adapterVersion,
+                    durationSec: entry.durationSec,
+                    sampleRate: entry.sampleRate,
+                    channels: entry.channels,
+                    contentHash: entry.contentHash,
+                    ...(entry.traceId ? { traceId: entry.traceId } : {}),
+                    createdAt: new Date().toISOString(),
+                  });
+
+                  const ports = getDefaultPortsForType(VOICE_TAKE_NODE_TYPE);
+                  const takeNode: VersionNode = {
+                    id: takeNodeId,
+                    type: VOICE_TAKE_NODE_TYPE,
+                    stage: 'voice_take',
+                    parentId: voiceNodeId,
+                    versionLabel: `Take ${takeIndex}`,
+                    title: `${freshControllerNode.title} · Take ${takeIndex}`,
+                    modelEngine: 'external',
+                    prompt: '',
+                    position: {
+                      x: (freshControllerNode.position?.x ?? 1320) + 380,
+                      y: (freshControllerNode.position?.y ?? 120) + existingTakes.length * 160,
+                    },
+                    inputPorts: ports.inputPorts,
+                    outputPorts: ports.outputPorts,
+                    voiceTake: takeData,
+                    artifacts: {
+                      audioUrl: takeRelPath,
+                      metadata: {
+                        durationSec: entry.durationSec,
+                        sampleRate: entry.sampleRate,
+                        channels: entry.channels,
+                        waveform: entry.waveform,
+                      },
+                    },
+                    metadata: {
+                      createdAt: takeData.createdAt,
+                      status: 'ready',
+                    },
+                  };
+                  stampTrace(takeNode, entry.traceId);
+
+                  freshProject.nodes[takeNodeId] = takeNode;
+                  const nextSelected = freshCtrl.selectedTakeId ?? takeNodeId;
+                  freshControllerNode.voiceController = voiceControllerSchema.parse({
+                    ...freshCtrl,
+                    selectedTakeId: nextSelected,
+                    latestJobId: jobId,
+                  });
+                  freshControllerNode.metadata = {
+                    ...freshControllerNode.metadata,
+                    status: 'ready',
+                  };
+                  syncVoiceControllerStaleness(
+                    freshProject,
+                    voiceNodeId,
+                    provider.capabilities.direction,
+                  );
                 },
-              },
-              metadata: {
-                createdAt: takeData.createdAt,
-                status: 'ready',
-              },
-            };
+                {
+                  historyLabel: 'Generated voice take',
+                  historyDetail: `${controller.settings.voiceId} (${controller.settings.deliveryPreset})`,
+                },
+              ).catch(async (err) => {
+                await fs.rm(takeAbsPath, { force: true }).catch(() => {});
+                throw err;
+              });
 
-            freshProject.nodes[takeNodeId] = takeNode;
-            const nextSelected = freshCtrl.selectedTakeId ?? takeNodeId;
-            freshControllerNode.voiceController = voiceControllerSchema.parse({
-              ...freshCtrl,
-              selectedTakeId: nextSelected,
-              latestJobId: jobId,
-            });
-            freshControllerNode.metadata = {
-              ...freshControllerNode.metadata,
-              status: 'ready',
-            };
-            syncVoiceControllerStaleness(
-              freshProject,
-              voiceNodeId,
-              provider.capabilities.direction,
-            );
+              if (attachmentConflictReason) {
+                await fs.rm(takeAbsPath, { force: true }).catch(() => {});
+                await this.saveJob(project.projectRoot, {
+                  ...initialJob,
+                  status: 'conflict',
+                  updatedAt: new Date().toISOString(),
+                  elapsedMs: Date.now() - startedAt,
+                  cached,
+                  error: {
+                    code: 'ATTACHMENT_CONFLICT',
+                    message: attachmentConflictReason,
+                    providerId: provider.id,
+                    retryable: true,
+                  },
+                });
+                return;
+              }
+
+              await this.saveJob(project.projectRoot, {
+                ...initialJob,
+                status: 'complete',
+                updatedAt: new Date().toISOString(),
+                elapsedMs: Date.now() - startedAt,
+                cached,
+                takeNodeId,
+                durationSec: entry.durationSec,
+              });
+            } catch (error) {
+              recordError(error, jobSpan);
+              const mapped = this.mapProviderError(error, provider.id);
+              await this.saveJob(project.projectRoot, {
+                ...initialJob,
+                status: mapped.code === 'INTERRUPTED' ? 'interrupted' : 'failed',
+                updatedAt: new Date().toISOString(),
+                elapsedMs: Date.now() - startedAt,
+                error: mapped,
+              }).catch(() => {});
+            } finally {
+              this.activeWorkers.delete(jobId);
+            }
           },
-          {
-            historyLabel: 'Generated voice take',
-            historyDetail: `${controller.settings.voiceId} (${controller.settings.deliveryPreset})`,
-          },
-        ).catch(async (err) => {
-          await fs.rm(takeAbsPath, { force: true }).catch(() => {});
-          throw err;
-        });
-
-        if (attachmentConflictReason) {
-          await fs.rm(takeAbsPath, { force: true }).catch(() => {});
-          await this.saveJob(project.projectRoot, {
-            ...initialJob,
-            status: 'conflict',
-            updatedAt: new Date().toISOString(),
-            elapsedMs: Date.now() - startedAt,
-            cached,
-            error: {
-              code: 'ATTACHMENT_CONFLICT',
-              message: attachmentConflictReason,
-              providerId: provider.id,
-              retryable: true,
-            },
-          });
-          return;
-        }
-
-        await this.saveJob(project.projectRoot, {
-          ...initialJob,
-          status: 'complete',
-          updatedAt: new Date().toISOString(),
-          elapsedMs: Date.now() - startedAt,
-          cached,
-          takeNodeId,
-          durationSec: entry.durationSec,
-        });
-      } catch (error) {
-        const mapped = this.mapProviderError(error, provider.id);
-        await this.saveJob(project.projectRoot, {
-          ...initialJob,
-          status: mapped.code === 'INTERRUPTED' ? 'interrupted' : 'failed',
-          updatedAt: new Date().toISOString(),
-          elapsedMs: Date.now() - startedAt,
-          error: mapped,
-        }).catch(() => {});
-      } finally {
-        this.activeWorkers.delete(jobId);
-      }
+        );
       })();
 
       this.activeWorkers.set(jobId, { controller: abortController, promise: worker });

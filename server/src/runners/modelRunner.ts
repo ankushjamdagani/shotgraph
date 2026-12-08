@@ -1,9 +1,9 @@
 import { getProviderPreferences, requireProviderAccess } from '../services/providerPreferences.js';
-import { runCodexJson } from './codexRunner.js';
+import { runCodexJsonDetailed } from './codexRunner.js';
 import { runAntigravityCLIJson, ModelPromptOptions } from './antigravityRunner.js';
 import { runClaudeCLIJson } from './claudeRunner.js';
 import { runOllama } from './ollamaRunner.js';
-import { ATTR, recordEvent, recordOutput, recordPrompt, withSpan } from '../observability/trace.js';
+import { ATTR, recordEvent, recordOutput, recordPrompt, recordUsage, setAttrs, withSpan, type TokenUsage } from '../observability/trace.js';
 export async function defaultLanguageEngine() {
   const { defaults } = await getProviderPreferences();
   const engine = defaults.Text?.slice('engine:'.length);
@@ -20,24 +20,36 @@ export async function runModelJson<T>(prompt: string, engine: string | undefined
   const resolvedEngine = engine;
   return withSpan('llm.call', 'llm', { [ATTR.provider]: resolvedEngine, [ATTR.model]: options.model, 'studio.timeout_ms': options.timeoutMs }, async span => {
     recordPrompt({ prompt });
-    const data = await runModelJsonUntraced<T>(prompt, resolvedEngine, options, raw => recordEvent('llm.raw_response', { text: raw }));
-    recordOutput(data, span);
-    return data;
+    const result = await runModelJsonUntraced<T>(prompt, resolvedEngine, options, raw => recordEvent('llm.raw_response', { [ATTR.rawResponse]: raw }));
+    const resolvedModel = result.model || options.model;
+    if (resolvedModel) setAttrs({ [ATTR.model]: resolvedModel }, span);
+    recordUsage(result.usage, span);
+    recordOutput(result.data, span);
+    return result.data;
   });
 }
 
-async function runModelJsonUntraced<T>(prompt: string, engine: string, options: ModelPromptOptions, onRaw: (text: string) => void): Promise<T> {
+async function runModelJsonUntraced<T>(
+  prompt: string,
+  engine: string,
+  options: ModelPromptOptions,
+  onRaw: (text: string) => void,
+): Promise<{ data: T; model?: string; usage?: TokenUsage }> {
   await requireProviderAccess('engine:' + engine, 'Text');
-  if (engine === 'codex-cli') return runCodexJson<T>(prompt, options);
-  if (engine === 'claude-cli') return (await runClaudeCLIJson<T>(prompt, options)).data;
+  if (engine === 'codex-cli') return runCodexJsonDetailed<T>(prompt, options);
+  if (engine === 'claude-cli') {
+    const res = await runClaudeCLIJson<T>(prompt, options);
+    return { data: res.data, model: res.model, usage: res.usage };
+  }
   if (engine === 'ollama') {
-    const {text} = await runOllama(prompt + '\nReturn only valid JSON.', options);
+    const { text, model, usage } = await runOllama(prompt + '\nReturn only valid JSON.', options);
     onRaw(text);
     const fenced = text.match(/```(?:json)?\s*([\s\S]*?)\s*```/);
-    try { return JSON.parse(fenced?.[1] || text); } catch (cause) { throw Object.assign(new Error('Ollama returned invalid JSON. Retry or choose another engine.', { cause }), { stdout: text }); }
+    try { return { data: JSON.parse(fenced?.[1] || text), model, usage }; } catch (cause) { throw Object.assign(new Error('Ollama returned invalid JSON. Retry or choose another engine.', { cause }), { stdout: text }); }
   }
   if (engine === 'antigravity-cli' || !engine) {
-    return (await runAntigravityCLIJson<T>(prompt, options)).data;
+    const res = await runAntigravityCLIJson<T>(prompt, options) as { data: T; model?: string; usage?: TokenUsage };
+    return { data: res.data, model: res.model, usage: res.usage };
   }
   throw new Error('Select a language model engine to generate text.');
 }

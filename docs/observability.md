@@ -20,11 +20,12 @@ request  POST /api/projects/:id/nodes/:nodeId/storyboard-panels/:panelId/frames
 | `stage` | `SkillRegistry.execute` (every skill), storyboard frames | skill id, validated input, output, client `contextSources` |
 | `context` | previs layout, motion planning | the resolved context and the direction provenance |
 | `prompt` | storyboard frame prompt, media (Comfy/video) job prompt | final prompt, **sections with sources**, references |
-| `llm` | `runModelJson` (all text generation) | engine, model, full prompt, parsed output, raw response (Ollama) |
-| `process` | `executeProcess` (codex, claude, agy, ollama CLI) | command, args (long args clipped), exit code, stdout/stderr tail (64 KB) |
-| `image` | every image provider, via the registry | provider, model, prompt, negative prompt, references, seed, output size |
+| `llm` | `runModelJson` (all text generation) | engine, resolved model, full prompt, parsed output, token usage (`gen_ai.usage.*`), raw response (Ollama) |
+| `process` | `executeProcess` (codex, claude, agy, ollama CLI) and timeline `ffmpeg` encode | command, args (long args clipped), exit code, stdout/stderr tail |
+| `image` | every image provider, via the registry | provider, model, prompt, negative prompt, references, seed, output size, token usage (Gemini) |
+| `voice` | `VoiceGenerationService` (`voice.call`) | provider, model, voice id, text, direction, normalized path & duration, token usage (Gemini TTS) |
 | `parse` | skill input/output validation | Zod failures with issues |
-| `job` / `step` | motion jobs, motion source check | page errors and console errors from the headless browser |
+| `job` / `step` | motion/voice jobs, timeline export, motion source check | export profile, fps, frames, colour space; page/console errors from headless browser |
 
 Events on spans mark notable moments: `cache.hit` (with the trace that produced the cached value), `cache.miss`, `image.fallback` (quota fallback to another provider), `references.capped`, `previs.layout.retry`, `lineage.applies_skill_trace`, `motion.page_error`.
 
@@ -51,6 +52,8 @@ Sections joined together are byte-identical to the prompt that was sent; the exi
 Generated content is stamped with the trace that produced it:
 
 - storyboard frames: `frame.traceId`
+- voice takes: `take.traceId` (line takes) and `voiceTake.traceId` / `artifacts.metadata.lastTraceId` (full-take voice nodes; cache hits keep the original producer trace)
+- sound takes: `take.traceId` (procedural Foley takes)
 - skill results (attached or applied later through the HUD): `node.artifacts.metadata.lastTraceId`, `lastSkillId`
 - previs blocking suggested by the model and then saved: `lastTraceId`
 - motion takes: `lastTraceId` (not set when the result came from the cache; the cache event points at the original trace)
@@ -130,7 +133,15 @@ Langfuse 4 runs in events-only mode: the old read API (`/api/public/traces/<id>`
 
 Any other OTLP backend works with `OTEL_EXPORTER_OTLP_ENDPOINT` (and `OTEL_EXPORTER_OTLP_HEADERS`).
 
-Prompts contain your story. The default target is a Langfuse on your own machine. Pointing `LANGFUSE_HOST` at Langfuse Cloud sends prompts there; set `STUDIO_TRACE_PAYLOADS=hashes` to export only hashes of prompts and payloads (local traces stay complete).
+Prompts contain your story. The default target is a Langfuse on your own machine. Pointing `LANGFUSE_HOST` at Langfuse Cloud sends prompts there; set `STUDIO_TRACE_PAYLOADS=hashes` to export only hashes of prompts and payloads (both span attributes and span events, covering any `studio.payload.*` or registered payload attribute; local traces stay complete).
+
+### Token usage and cost
+
+When a runner or provider reports token counts, spans record standard OTel GenAI attributes `gen_ai.usage.input_tokens` and `gen_ai.usage.output_tokens` alongside the resolved `gen_ai.request.model`:
+- Text runners: Ollama (`prompt_eval_count` / `eval_count`), Codex JSONL usage events, and Claude CLI `--output-format json` usage when available.
+- Direct Gemini providers: `GeminiImageProvider` and `GeminiVoiceProvider` record `usageMetadata` (`promptTokenCount` / `candidatesTokenCount`) on their `image.call` / `voice.call` spans.
+
+If a provider or CLI does not report usage, those attributes are omitted (no trace-wide totals are aggregated). Cost calculation in Langfuse depends on Langfuse having matching model price definitions for the reported `gen_ai.request.model` values.
 
 ## Settings
 

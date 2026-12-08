@@ -27,6 +27,7 @@ export const soundTakeRecordSchema = z
     channels: z.number().int().positive().default(1),
     waveform: z.array(z.number().min(0).max(1)).default([]),
     contentHash: z.string().min(1),
+    traceId: z.string().max(64).optional(),
     createdAt: z.string().min(1),
   })
   .strict();

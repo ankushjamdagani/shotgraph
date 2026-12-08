@@ -1,5 +1,5 @@
 import { createLocalImageProviders } from './localImageProviders.js';
-import { ATTR, recordOutput, recordPrompt, withSpan } from '../observability/trace.js';
+import { ATTR, recordOutput, recordPrompt, recordUsage, setAttrs, withSpan } from '../observability/trace.js';
 import { getProviderPreferences } from './providerPreferences.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -89,6 +89,7 @@ export function tracedImageProvider(provider: ImageProvider): ImageProvider {
       withSpan(`image.call ${provider.id}`, 'image', { [ATTR.provider]: provider.id, [ATTR.model]: request.modelId, 'studio.asset.id': request.assetId, 'studio.image.aspect_ratio': request.aspectRatio, 'studio.image.seed': request.seed, 'studio.image.workflow_id': request.workflowId }, async span => {
         recordPrompt({ prompt: request.prompt, negative: request.negativePrompt, references: request.referenceImagePaths });
         const result = await provider.generate.call(provider, request, abortSignal);
+        if (result.modelId && result.modelId !== request.modelId) setAttrs({ [ATTR.model]: result.modelId }, span);
         recordOutput({ providerId: result.providerId, modelId: result.modelId, images: result.images.map(image => ({ mimeType: image.mimeType, bytes: image.bytes.length, seed: image.seed })) }, span);
         return result;
       }),
@@ -181,7 +182,16 @@ export class GeminiImageProvider implements ImageProvider {
         const text = await response.text().catch(() => '');
         throw new ImagePipelineError('PROVIDER_ERROR', `Gemini Imagen request failed (${response.status}): ${text.slice(0, 200)}`, 502, response.status >= 500 || response.status === 429);
       }
-      const payload = (await response.json()) as { predictions?: Array<{ bytesBase64Encoded?: string; mimeType?: string }> };
+      const payload = (await response.json()) as {
+        predictions?: Array<{ bytesBase64Encoded?: string; mimeType?: string }>;
+        usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
+      };
+      if (payload.usageMetadata) {
+        recordUsage({
+          ...(typeof payload.usageMetadata.promptTokenCount === 'number' ? { input: payload.usageMetadata.promptTokenCount } : {}),
+          ...(typeof payload.usageMetadata.candidatesTokenCount === 'number' ? { output: payload.usageMetadata.candidatesTokenCount } : {}),
+        });
+      }
       for (const pred of payload.predictions ?? []) {
         if (!pred.bytesBase64Encoded) continue;
         images.push({
@@ -200,27 +210,51 @@ export class GeminiImageProvider implements ImageProvider {
         const fmt = detectImageFormat(raw);
         if (fmt) refParts.push({ inlineData: { mimeType: fmt.mimeType, data: raw.toString('base64') } });
       }
-      for (let i = 0; i < count; i += 1) {
-        const response = await fetch(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-          signal: abortSignal,
-          body: JSON.stringify({
-            contents: [{ role: 'user', parts: [...refParts, { text: request.prompt }] }],
-            generationConfig: { responseModalities: ['IMAGE', 'TEXT'] },
-          }),
-        });
-        if (!response.ok) {
-          const text = await response.text().catch(() => '');
-          throw new ImagePipelineError('PROVIDER_ERROR', `Gemini image request failed (${response.status}): ${text.slice(0, 200)}`, 502, response.status >= 500 || response.status === 429);
+      let inputTokens = 0;
+      let outputTokens = 0;
+      let hasInputTokens = false;
+      let hasOutputTokens = false;
+      try {
+        for (let i = 0; i < count; i += 1) {
+          const response = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+            signal: abortSignal,
+            body: JSON.stringify({
+              contents: [{ role: 'user', parts: [...refParts, { text: request.prompt }] }],
+              generationConfig: { responseModalities: ['IMAGE', 'TEXT'] },
+            }),
+          });
+          if (!response.ok) {
+            const text = await response.text().catch(() => '');
+            throw new ImagePipelineError('PROVIDER_ERROR', `Gemini image request failed (${response.status}): ${text.slice(0, 200)}`, 502, response.status >= 500 || response.status === 429);
+          }
+          const payload = (await response.json()) as {
+            candidates?: Array<{ content?: { parts?: Array<{ inlineData?: { data: string; mimeType?: string } }> } }>;
+            usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
+          };
+          if (typeof payload.usageMetadata?.promptTokenCount === 'number') {
+            inputTokens += payload.usageMetadata.promptTokenCount;
+            hasInputTokens = true;
+          }
+          if (typeof payload.usageMetadata?.candidatesTokenCount === 'number') {
+            outputTokens += payload.usageMetadata.candidatesTokenCount;
+            hasOutputTokens = true;
+          }
+          const part = payload.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data);
+          if (part?.inlineData?.data) {
+            images.push({
+              bytes: Buffer.from(part.inlineData.data, 'base64'),
+              mimeType: part.inlineData.mimeType || 'image/png',
+              seed: typeof request.seed === 'number' ? request.seed + i : undefined,
+            });
+          }
         }
-        const payload = (await response.json()) as { candidates?: Array<{ content?: { parts?: Array<{ inlineData?: { data: string; mimeType?: string } }> } }> };
-        const part = payload.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data);
-        if (part?.inlineData?.data) {
-          images.push({
-            bytes: Buffer.from(part.inlineData.data, 'base64'),
-            mimeType: part.inlineData.mimeType || 'image/png',
-            seed: typeof request.seed === 'number' ? request.seed + i : undefined,
+      } finally {
+        if (hasInputTokens || hasOutputTokens) {
+          recordUsage({
+            ...(hasInputTokens ? { input: inputTokens } : {}),
+            ...(hasOutputTokens ? { output: outputTokens } : {}),
           });
         }
       }

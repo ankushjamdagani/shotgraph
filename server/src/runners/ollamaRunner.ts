@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { getProviderPreferences } from '../services/providerPreferences.js';
 import { executeProcess, ProcessTimeoutError, RunResult } from './base.js';
 import { ModelPromptOptions } from './antigravityRunner.js';
-import { cancelledError } from '../observability/trace.js';
+import { cancelledError, type TokenUsage } from '../observability/trace.js';
 
 export interface OllamaOptions extends ModelPromptOptions {
   host?: string; // defaults to http://127.0.0.1:11434
@@ -47,7 +47,7 @@ export async function resolveOllamaModel(explicit?: string) {
 export async function runOllama(
   prompt: string,
   options: OllamaOptions = {}
-): Promise<{ text: string; runResult: RunResult }> {
+): Promise<{ text: string; runResult: RunResult; model?: string; usage?: TokenUsage }> {
   const host = options.host ?? localOllama;
   const model = await resolveOllamaModel(options.model);
   const startTime = Date.now();
@@ -72,11 +72,25 @@ export async function runOllama(
       const detail = await res.json().then((body: { error?: unknown }) => typeof body.error === 'string' ? body.error : '', () => '');
       throw new Error(`Ollama returned HTTP ${res.status}${detail ? `: ${detail}` : ''} (model ${model}).`);
     }
-    const data = (await res.json()) as { response?: string };
+    const data = (await res.json()) as {
+      response?: string;
+      model?: string;
+      prompt_eval_count?: number;
+      eval_count?: number;
+    };
     const text = data.response ?? '';
+    const usage: TokenUsage | undefined =
+      typeof data.prompt_eval_count === 'number' || typeof data.eval_count === 'number'
+        ? {
+            ...(typeof data.prompt_eval_count === 'number' ? { input: data.prompt_eval_count } : {}),
+            ...(typeof data.eval_count === 'number' ? { output: data.eval_count } : {}),
+          }
+        : undefined;
     options.onStdoutChunk?.(text);
     return {
       text,
+      model: data.model || model,
+      ...(usage ? { usage } : {}),
       runResult: {
         exitCode: 0,
         stdout: text,
@@ -108,6 +122,7 @@ export async function runOllama(
 
   return {
     text: runResult.stdout,
+    model,
     runResult,
   };
 }

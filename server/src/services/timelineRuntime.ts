@@ -21,6 +21,7 @@ import { rationalFrameRate } from '../domain/timebase.js';
 import { MediaRunner } from '../runners/mediaRunner.js';
 import { timelineSchema, timelineFrames, framesToSeconds, clipStarts, timelineIssues, type TimelineDocument, type TimelineSource } from '../domain/timeline.js';
 import type { MotionJob } from '../domain/motionComposition.js';
+import { recordOutput, setAttrs, withSpan } from '../observability/trace.js';
 interface Prepared {
     url: string;
     server: http.Server;
@@ -276,6 +277,14 @@ export async function renderTimeline(project: FilmProject, nodeId: string, job: 
     const isProResMaster = deliveryProfile === 'prores_422_hq';
     const container: 'mp4' | 'mov' = isProResMaster ? 'mov' : 'mp4';
     const output = path.join(folder, `${randomUUID()}.${container}`);
+    const count = timelineFrames(doc);
+    setAttrs({
+        'studio.export.profile': deliveryProfile,
+        'studio.export.fps': doc.fps,
+        'studio.export.frames': count,
+        'studio.export.color_space': colorSpace,
+        'studio.export.kind': doc.kind,
+    });
     const browser = await chromium.launch({ headless: true });
     const stop = () => { void browser.close(); };
     signal.addEventListener('abort', stop, { once: true });
@@ -289,30 +298,44 @@ export async function renderTimeline(project: FilmProject, nodeId: string, job: 
         const codecArgs = isProResMaster
             ? ['-c:v', 'prores_ks', '-profile:v', '3', '-pix_fmt', 'yuv422p10le', '-vendor', 'apl0', '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2']
             : ['-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2', '-movflags', '+faststart'];
-        const ffmpeg = spawn('ffmpeg', ['-v', 'error', '-y', '-f', 'image2pipe', '-framerate', rate.ffmpegRate, '-i', 'pipe:0', ...codecArgs, output], { signal, stdio: ['pipe', 'ignore', 'pipe'] });
-        ffmpeg.stdin.on('error', () => { });
-        let errors = '';
-        ffmpeg.stderr.on('data', chunk => { errors = (errors + chunk).slice(-8000); });
-        const completion = new Promise<void>((resolve, reject) => { ffmpeg.on('error', reject); ffmpeg.on('close', code => code === 0 ? resolve() : reject(new Error(errors || 'Encoding failed.'))); });
-        void completion.catch(() => { });
-        try {
-            const count = timelineFrames(doc);
-            for (let frame = 0; frame < count; frame++) {
-                signal.throwIfAborted();
-                await page.evaluate(async (f) => { await (window as any).__TIMELINE_RENDER(f); }, frame);
-                const png = await page.screenshot({ type: 'png' });
-                if (!ffmpeg.stdin.write(png))
-                    await once(ffmpeg.stdin, 'drain');
-                job.progress = .8 * (frame + 1) / count;
-                job.message = `Exporting frame ${frame + 1} of ${count}…`;
+        const ffmpegArgs = ['-v', 'error', '-y', '-f', 'image2pipe', '-framerate', rate.ffmpegRate, '-i', 'pipe:0', ...codecArgs, output];
+        await withSpan('process.exec', 'process', { 'process.command': 'ffmpeg', 'process.command_args': ffmpegArgs, 'process.cwd': project.projectRoot }, async encodeSpan => {
+            const ffmpeg = spawn('ffmpeg', ffmpegArgs, { signal, stdio: ['pipe', 'ignore', 'pipe'] });
+            ffmpeg.stdin.on('error', () => { });
+            let errors = '';
+            let exitCode: number | null = null;
+            ffmpeg.stderr.on('data', chunk => { errors = (errors + chunk).slice(-8000); });
+            const completion = new Promise<void>((resolve, reject) => {
+                ffmpeg.on('error', reject);
+                ffmpeg.on('close', code => {
+                    exitCode = code;
+                    if (code === 0) resolve();
+                    else reject(Object.assign(new Error(errors || 'Encoding failed.'), { stderr: errors, exitCode: code ?? 1 }));
+                });
+            });
+            void completion.catch(() => { });
+            try {
+                for (let frame = 0; frame < count; frame++) {
+                    signal.throwIfAborted();
+                    await page.evaluate(async (f) => { await (window as any).__TIMELINE_RENDER(f); }, frame);
+                    const png = await page.screenshot({ type: 'png' });
+                    if (!ffmpeg.stdin.write(png))
+                        await once(ffmpeg.stdin, 'drain');
+                    job.progress = .8 * (frame + 1) / count;
+                    job.message = `Exporting frame ${frame + 1} of ${count}…`;
+                }
+                ffmpeg.stdin.end();
+                await completion;
             }
-            ffmpeg.stdin.end();
-            await completion;
-        }
-        catch (e) {
-            ffmpeg.kill('SIGTERM');
-            throw e;
-        }
+            catch (e) {
+                ffmpeg.kill('SIGTERM');
+                throw e;
+            }
+            finally {
+                if (exitCode !== null) setAttrs({ 'process.exit_code': exitCode }, encodeSpan);
+                if (errors) recordOutput({ stderr: errors }, encodeSpan);
+            }
+        });
         const audioSummary = await renderAudio(project, doc, output, job, signal, container);
         signal.throwIfAborted();
         const fresh = await ProjectService.loadProject(project.projectRoot);

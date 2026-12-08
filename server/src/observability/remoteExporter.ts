@@ -1,14 +1,20 @@
 import { createHash } from 'node:crypto';
 import type { Attributes } from '@opentelemetry/api';
 import type { ReadableSpan, SpanExporter } from '@opentelemetry/sdk-trace';
-import { ATTR } from './trace.js';
+import { ATTR, isPayloadAttr } from './trace.js';
 
 export type PayloadMode = 'full' | 'hashes';
 
-const PAYLOAD_ATTRS = [ATTR.input, ATTR.output, ATTR.prompt, ATTR.negativePrompt, ATTR.promptSections, ATTR.errorDetail] as const;
-
 function hash(value: unknown) {
   return 'sha256:' + createHash('sha256').update(String(value)).digest('hex');
+}
+
+function hashAttributes(attrs: Attributes): Attributes {
+  const out: Attributes = {};
+  for (const [key, value] of Object.entries(attrs)) {
+    out[key] = value !== undefined && isPayloadAttr(key) ? hash(value) : value;
+  }
+  return out;
 }
 
 /**
@@ -18,12 +24,11 @@ function hash(value: unknown) {
  */
 export function toRemoteAttributes(span: ReadableSpan, mode: PayloadMode): Attributes {
   const a = span.attributes;
-  const out: Attributes = { ...a };
-  if (mode === 'hashes') for (const key of PAYLOAD_ATTRS) if (out[key] !== undefined) out[key] = hash(out[key]);
+  const out: Attributes = mode === 'hashes' ? hashAttributes(a) : { ...a };
   const kind = a[ATTR.kind];
-  const generation = kind === 'llm' || kind === 'image';
+  const generation = kind === 'llm' || kind === 'image' || kind === 'voice';
   out['langfuse.observation.type'] = generation ? 'generation' : 'span';
-  const input = generation ? (out[ATTR.prompt] ?? out[ATTR.input]) : out[ATTR.input];
+  const input = generation ? (out[ATTR.prompt] ?? out[ATTR.voiceText] ?? out[ATTR.input]) : out[ATTR.input];
   if (input !== undefined) out['langfuse.observation.input'] = input;
   if (out[ATTR.output] !== undefined) out['langfuse.observation.output'] = out[ATTR.output];
   if (a[ATTR.model] !== undefined) out['gen_ai.request.model'] = a[ATTR.model];
@@ -32,6 +37,11 @@ export function toRemoteAttributes(span: ReadableSpan, mode: PayloadMode): Attri
   if (!span.parentSpanContext) out['langfuse.trace.name'] = (a[ATTR.action] as string | undefined) ?? span.name;
   delete out[ATTR.projectRoot]; // local filesystem path: not useful remotely
   return out;
+}
+
+export function toRemoteEvents(events: ReadableSpan['events'], mode: PayloadMode): ReadableSpan['events'] {
+  if (mode !== 'hashes' || !events.length) return events;
+  return events.map(event => (event.attributes ? { ...event, attributes: hashAttributes(event.attributes) } : event));
 }
 
 export class RemoteTraceExporter implements SpanExporter {
@@ -47,10 +57,10 @@ export class RemoteTraceExporter implements SpanExporter {
         parentSpanContext: span.parentSpanContext,
         startTime: span.startTime,
         endTime: span.endTime,
-        status: span.status,
+        status: this.mode === 'hashes' && span.status.message ? { ...span.status, message: hash(span.status.message) } : span.status,
         attributes: toRemoteAttributes(span, this.mode),
         links: span.links,
-        events: span.events,
+        events: toRemoteEvents(span.events, this.mode),
         duration: span.duration,
         ended: span.ended,
         resource: span.resource,

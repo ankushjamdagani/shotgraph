@@ -20,6 +20,7 @@ import { computeAudioWaveform } from '../services/mediaService.js';
 import { normalizeAndWriteVoiceAudio } from '../services/voiceAudioPipeline.js';
 import { createSoundSourceNode } from '../services/voiceRelationships.js';
 import { findScriptSceneForNode } from '../services/sceneVoice.js';
+import { currentTraceId } from '../observability/trace.js';
 import { listMusicTracks, musicTrackId, readMusicTrackAudio, saveMusicTrack, streamMusicTrack } from '../services/musicLibrary.js';
 import { spotEarshotAudioPlan } from '../skills/external/creativeSuite.js';
 
@@ -480,6 +481,7 @@ export function registerSoundRoutes(server: FastifyInstance, deps: SoundRoutesDe
     });
     const waveform = await computeAudioWaveform(normalized.audioAbsPath).catch(() => []);
 
+    const traceId = currentTraceId();
     const take: SoundTakeRecord = {
       id: takeId,
       label: body.label ?? 'Take',
@@ -492,6 +494,7 @@ export function registerSoundRoutes(server: FastifyInstance, deps: SoundRoutesDe
       channels: normalized.channels,
       waveform,
       contentHash: normalized.contentHash,
+      ...(traceId ? { traceId } : {}),
       createdAt: new Date().toISOString(),
     };
     const updated = await attachSoundTake(projectRoot, nodeId, item?.id, take, body.label);

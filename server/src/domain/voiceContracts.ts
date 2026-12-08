@@ -105,6 +105,7 @@ export const voiceTakeRecordSchema = z
     settingsSnapshot: voiceSettingsSchema,
     speakerSnapshot: z.string().optional(),
     characterAssetIdSnapshot: z.string().optional(),
+    traceId: z.string().max(64).optional(),
     createdAt: z.string().trim().min(1),
   })
   .strict();
@@ -158,6 +159,7 @@ export const voiceTakeSchema = z
     sampleRate: z.number().int().positive(),
     channels: z.number().int().positive(),
     contentHash: z.string().trim().min(1),
+    traceId: z.string().max(64).optional(),
     createdAt: z.string().trim().min(1),
   })
   .strict();

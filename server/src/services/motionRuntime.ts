@@ -1,5 +1,5 @@
 import { generationFailure } from './generationPolicy.js';
-import { ATTR, currentTraceId, recordEvent, withSpan } from '../observability/trace.js';
+import { ATTR, currentTraceId, PAYLOAD_PREFIX, recordEvent, withSpan } from '../observability/trace.js';
 import { log } from '../observability/logger.js';
 import { motionIdentity } from './motionAssembly.js';
 import fs from 'node:fs/promises';
@@ -286,8 +286,8 @@ async function validateGeneratedMotionUntraced(project: FilmProject, nodeId: str
       const page = await browser.newPage({ viewport: { width: composition.width, height: composition.height }, deviceScaleFactor: 1 });
       page.setDefaultTimeout(10000);
       const pageErrors: string[] = [];
-      page.on('pageerror', err => { pageErrors.push(err.message); recordEvent('motion.page_error', { message: err.message, stack: err.stack }); });
-      page.on('console', message => { if (message.type() === 'error' || message.type() === 'warning') recordEvent('motion.console', { type: message.type(), text: message.text().slice(0, 2000) }); });
+      page.on('pageerror', err => { pageErrors.push(err.message); recordEvent('motion.page_error', { [`${PAYLOAD_PREFIX}message`]: err.message, [`${PAYLOAD_PREFIX}stack`]: err.stack }); });
+      page.on('console', message => { if (message.type() === 'error' || message.type() === 'warning') recordEvent('motion.console', { type: message.type(), [`${PAYLOAD_PREFIX}text`]: message.text().slice(0, 2000) }); });
       await page.goto(ready.url, { timeout: 15000 });
       if (pageErrors.length) throw new Error(`Page error while loading composition: ${pageErrors[0]}`);
       await page.waitForFunction(() => typeof (window as any).SIM?.render === 'function' || typeof (window as any).renderFrame === 'function' || typeof (window as any).render === 'function');

@@ -12,7 +12,9 @@ import { redact, redactText } from './redact.js';
  */
 
 export const TRACER_NAME = 'studio';
-export type SpanKindName = 'request' | 'stage' | 'context' | 'prompt' | 'llm' | 'image' | 'process' | 'parse' | 'persist' | 'job' | 'cache' | 'step';
+export type SpanKindName = 'request' | 'stage' | 'context' | 'prompt' | 'llm' | 'image' | 'voice' | 'process' | 'parse' | 'persist' | 'job' | 'cache' | 'step';
+
+export const PAYLOAD_PREFIX = 'studio.payload.';
 
 export const ATTR = {
   kind: 'studio.kind',
@@ -30,9 +32,33 @@ export const ATTR = {
   contextSources: 'studio.context.sources',
   provider: 'studio.provider',
   model: 'studio.model',
+  voiceId: 'studio.voice.id',
+  voiceText: `${PAYLOAD_PREFIX}voice.text`,
+  voiceDirection: `${PAYLOAD_PREFIX}voice.direction`,
+  rawResponse: `${PAYLOAD_PREFIX}raw_response`,
+  reason: `${PAYLOAD_PREFIX}reason`,
+  inputTokens: 'gen_ai.usage.input_tokens',
+  outputTokens: 'gen_ai.usage.output_tokens',
   errorCode: 'studio.error.code',
   errorDetail: 'studio.error.detail',
 } as const;
+
+export const PAYLOAD_ATTRS = new Set<string>([
+  ATTR.input,
+  ATTR.output,
+  ATTR.prompt,
+  ATTR.negativePrompt,
+  ATTR.promptSections,
+  ATTR.contextSources,
+  ATTR.errorDetail,
+  'process.command_args',
+  'exception.message',
+  'exception.stacktrace',
+]);
+
+export function isPayloadAttr(key: string): boolean {
+  return key.startsWith(PAYLOAD_PREFIX) || PAYLOAD_ATTRS.has(key);
+}
 
 /** Mutable per-request scope shared by every span in one async chain. Lets late code bind the project. */
 export interface TraceScope {
@@ -98,6 +124,19 @@ export function recordInput(value: unknown, span?: Span) {
 }
 export function recordOutput(value: unknown, span?: Span) {
   setAttrs({ [ATTR.output]: serialize(value) }, span);
+}
+
+export interface TokenUsage {
+  input?: number;
+  output?: number;
+}
+
+export function recordUsage(usage: TokenUsage | undefined, span?: Span) {
+  if (!usage) return;
+  setAttrs({
+    ...(typeof usage.input === 'number' ? { [ATTR.inputTokens]: usage.input } : {}),
+    ...(typeof usage.output === 'number' ? { [ATTR.outputTokens]: usage.output } : {}),
+  }, span);
 }
 
 export interface PromptRecord {

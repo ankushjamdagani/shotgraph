@@ -554,6 +554,7 @@ export function registerVoiceRoutes(server: FastifyInstance, deps: VoiceRoutesDe
         settingsSnapshot: effectiveSettings,
         speakerSnapshot: line.characterName,
         characterAssetIdSnapshot: line.characterAssetId,
+        ...(synthesized.traceId ? { traceId: synthesized.traceId } : {}),
         createdAt: synthesized.createdAt,
       };
       const updated = await ProjectService.mutateProject(projectRoot, (fresh) => {

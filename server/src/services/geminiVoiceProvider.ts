@@ -14,6 +14,7 @@ import type {
   VoiceSynthesisRequest,
   VoiceSynthesisResponse,
 } from './voiceProviders.js';
+import { recordUsage } from '../observability/trace.js';
 
 export const GEMINI_TTS_ADAPTER_VERSION = 'gemini-tts-v1';
 export const GEMINI_API_ENDPOINT_BASE = 'https://generativelanguage.googleapis.com/v1beta';
@@ -374,6 +375,14 @@ export class GeminiVoiceProvider implements VoiceProvider {
         502,
         response.status >= 500,
       );
+    }
+
+    const usage = payload?.usageMetadata;
+    if (usage && typeof usage === 'object') {
+      recordUsage({
+        ...(typeof usage.promptTokenCount === 'number' ? { input: usage.promptTokenCount } : {}),
+        ...(typeof usage.candidatesTokenCount === 'number' ? { output: usage.candidatesTokenCount } : {}),
+      });
     }
 
     if (payload?.promptFeedback?.blockReason) {

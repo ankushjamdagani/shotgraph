@@ -326,27 +326,29 @@ async function generateFrameWithFallback(
   deps: StoryboardRouteDeps,
   options: Omit<Parameters<typeof generateFrameForPanel>[0], 'provider'> & { provider: ImageProvider },
 ) {
-  const tried = new Set([options.provider.id]);
-  let lastError: unknown;
-  let first: ImageProvider | undefined = options.provider;
-  if ((quotaCooldown.get(first.id) ?? 0) > Date.now()) first = await nextReadyProvider(deps, tried) ?? options.provider;
-  for (let provider: ImageProvider | undefined = first; provider;) {
-    try {
-      const frameOptions = provider === options.provider
-        ? options.frameOptions
-        : { ...options.frameOptions, providerId: provider.id, modelId: undefined, workflowId: undefined };
-      const current = provider;
-      return await withProviderSlot(current.id, () => generateFrameForPanel({ ...options, frameOptions, provider: current }));
-    } catch (error) {
-      if (!isQuotaError(error)) throw error;
-      lastError = error;
-      quotaCooldown.set(provider.id, Date.now() + quotaCooldownMs(error));
-      const from = provider.id;
-      provider = await nextReadyProvider(deps, tried);
-      recordEvent('image.fallback', { from, to: provider?.id ?? 'none', reason: error instanceof Error ? error.message.slice(0, 300) : 'quota' });
+  return withSpan('storyboard.job', 'job', { [ATTR.nodeId]: options.node.id, [ATTR.panelId]: options.panel.id }, async () => {
+    const tried = new Set([options.provider.id]);
+    let lastError: unknown;
+    let first: ImageProvider | undefined = options.provider;
+    if ((quotaCooldown.get(first.id) ?? 0) > Date.now()) first = await nextReadyProvider(deps, tried) ?? options.provider;
+    for (let provider: ImageProvider | undefined = first; provider;) {
+      try {
+        const frameOptions = provider === options.provider
+          ? options.frameOptions
+          : { ...options.frameOptions, providerId: provider.id, modelId: undefined, workflowId: undefined };
+        const current = provider;
+        return await withProviderSlot(current.id, () => generateFrameForPanel({ ...options, frameOptions, provider: current }));
+      } catch (error) {
+        if (!isQuotaError(error)) throw error;
+        lastError = error;
+        quotaCooldown.set(provider.id, Date.now() + quotaCooldownMs(error));
+        const from = provider.id;
+        provider = await nextReadyProvider(deps, tried);
+        recordEvent('image.fallback', { from, to: provider?.id ?? 'none', [ATTR.reason]: error instanceof Error ? error.message.slice(0, 300) : 'quota' });
+      }
     }
-  }
-  throw lastError;
+    throw lastError;
+  });
 }
 
 async function runPanelJob(
