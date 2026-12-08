@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { VisualChoiceList, type VisualListVariant, type VisualChoice } from './visual-choice-list';
-import { getMoodVisual, moodVisuals } from './mood-visuals';
+import { getMoodVisual } from './mood-visuals';
 import { Textarea, Label } from './input';
 import { Button } from './button';
 import { PenLine, Sparkles } from 'lucide-react';
@@ -59,6 +59,7 @@ export interface MoodPickerProps {
   hasIdea?: boolean;
   onRetry?: () => void;
   variant?: VisualListVariant;
+  genre?: string;
   extraOptions?: ReactNode;
 }
 
@@ -73,6 +74,7 @@ export function MoodPicker({
   hasIdea,
   onRetry,
   variant = 'Arched fan',
+  genre,
   extraOptions,
 }: MoodPickerProps) {
   const [writing, setWriting] = useState(false);
@@ -84,7 +86,7 @@ export function MoodPicker({
 
   // 1. AI Suggested Card
   if (suggestion) {
-    const visual = getMoodVisual(suggestion.title, suggestion.desc);
+    const visual = getMoodVisual(suggestion.title, suggestion.desc, genre);
     options.push({
       value: suggestion.title,
       label: suggestion.title,
@@ -105,14 +107,15 @@ export function MoodPicker({
   }
 
   // 2. Curated presets
-  presetMoods.forEach((mood, index) => {
+  presetMoods.forEach((mood) => {
     // Avoid exact duplicate title if suggestion matches a preset title
     if (suggestion && mood.value.toLowerCase() === suggestion.title.toLowerCase()) return;
+    const visual = getMoodVisual(mood.value, mood.description, genre);
     options.push({
       ...mood,
-      image: `/look-previews/${moodVisuals[index].image}`,
-      grade: moodVisuals[index].grade,
-      detail: `${moodVisuals[index].pace} · ${moodVisuals[index].light}`,
+      image: `/look-previews/${visual.image}`,
+      grade: visual.grade,
+      detail: `${visual.pace} · ${visual.light}`,
     });
   });
 

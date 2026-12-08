@@ -1,69 +1,64 @@
 import { VisualChoiceList, type VisualListVariant, type VisualChoice } from './visual-choice-list';
 import { Input, Label } from './input';
 import { cn } from './cn';
+import { LOOK_SLUGS, lookImage } from './mood-visuals';
 
 export const visualLooks = [
   {
     value: 'Naturalistic Daylight',
-    image: '/look-previews/editorial.jpg',
     description: 'Available light, true-to-life color and natural skin tones.',
   },
   {
     value: 'Warm 35mm Film',
-    image: '/look-previews/editorial.jpg',
     description: 'Warm tones, soft highlight roll-off and subtle organic grain.',
   },
   {
     value: 'Gritty 16mm',
-    image: '/look-previews/editorial.jpg',
     description: 'Tactile heavy grain, muted earthy palette and raw texture.',
   },
   {
     value: 'Moody Chiaroscuro',
-    image: '/look-previews/cyber-noir.jpg',
     description: 'Deep shadows, cool hard contrast and motivated key light.',
   },
   {
     value: 'Atmospheric Neon & Haze',
-    image: '/look-previews/cyber-noir.jpg',
     description: 'Volumetric haze, saturated practicals and moody color washes.',
   },
   {
     value: 'Crisp Studio Digital',
-    image: '/look-previews/liquid-glass.svg',
     description: 'Clean, sharp, grain-free and neutral controlled color.',
   },
   {
     value: 'Graphic / Illustrated',
-    image: '/look-previews/pop-kinetic.svg',
     description: 'Painterly, comic halftone or stylized animation look.',
   },
   {
     value: 'Monochrome Silver',
-    image: '/look-previews/cyber-noir.jpg',
     description: 'Classic high-contrast black and white silver halide.',
   },
 ];
 
+/** The look's reference still: the genre's scene (or a neutral one) rendered in that look. */
+export function lookVisual(value: string, genre?: string) {
+  const look = visualLooks.find((item) => item.value === value) || visualLooks[0];
+  return { ...look, image: `/look-previews/${lookImage(LOOK_SLUGS[look.value], genre)}`, grade: undefined as string | undefined };
+}
+
 export function LookThumbnail({
   value,
+  genre,
   className,
 }: {
   value: string;
+  genre?: string;
   className?: string;
 }) {
-  const look = visualLooks.find((item) => item.value === value) || visualLooks[0];
+  const look = lookVisual(value, genre);
   return (
     <img
       src={look.image}
       alt={`${look.value} visual reference`}
-      className={cn(
-        'rounded-md object-cover',
-        look.value === 'Warm 35mm Film' && 'sepia-[.35] saturate-75',
-        look.value === 'Gritty 16mm' && 'sepia-[.45] contrast-110 saturate-50',
-        look.value === 'Monochrome Silver' && 'grayscale contrast-125',
-        className,
-      )}
+      className={cn('rounded-md object-cover', look.grade, className)}
       loading="lazy"
     />
   );
@@ -76,6 +71,8 @@ export interface LookPickerProps {
   onChange: (value: string) => void;
   onCustomLookChange?: (value: string) => void;
   variant?: VisualListVariant;
+  /** Genre or idea text; picks the photograph the photographic looks are graded on. */
+  genre?: string;
 }
 
 export function LookPicker({
@@ -85,14 +82,14 @@ export function LookPicker({
   onChange,
   onCustomLookChange,
   variant = 'Arched fan',
+  genre,
 }: LookPickerProps) {
   // Build options array with:
   // 1. Curated visual looks
   // 2. Custom look prompt card
   const options: VisualChoice[] = visualLooks.map((look) => ({
-    ...look,
+    ...lookVisual(look.value, genre),
     label: look.value,
-    grade: look.value === 'Editorial 35mm' ? 'sepia-[.35] saturate-75' : undefined,
   }));
 
   const isCustomActive = value === 'custom' || value === 'Custom look';

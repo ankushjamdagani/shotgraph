@@ -40,6 +40,7 @@ import {
 } from '../canvas/hud/directionSuggestions';
 import { cn } from '../ui/cn';
 import { AspectRatio, FilmProject, ModelEngine } from '../../types';
+import { inferAspectRatio } from '../../utils/inferAspectRatio';
 import type { ProjectMode } from '../../../../server/src/domain/screenplay';
 
 const VisualListTools = import.meta.env.DEV
@@ -223,8 +224,9 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
 
   // Step 3: Format & Specs
   const [selectedAspect, setSelectedAspect] = useState<AspectRatio>(
-    () => initialDraft?.selectedAspect || '9:16',
+    () => initialDraft?.selectedAspect || '16:9',
   );
+  const [aspectEdited, setAspectEdited] = useState(false);
   const [selectedDuration, setSelectedDuration] = useState<number>(
     () => initialDraft?.selectedDuration || 30,
   );
@@ -697,6 +699,10 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
   };
 
   const advanceToStep = (step: number) => {
+    if (currentStep === 1 && step !== 1 && !aspectEdited) {
+      const inferred = inferAspectRatio(prompt);
+      if (inferred) setSelectedAspect(inferred);
+    }
     setCurrentStep(step);
     setFurthestStep((previous) => Math.max(previous, step));
     setErrorMsg('');
@@ -809,6 +815,8 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
   };
 
   const startSynthesizeIdea = async (explicitAnswers?: IdeaAnswer[]) => {
+    // A follow-up question still loading is moot once the idea is synthesized; its late failure would land on this step.
+    nextQuestionAbortRef.current?.abort();
     setSharpenError('');
     setErrorMsg('');
     setSsePhase('starting');
@@ -1463,6 +1471,7 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
                         <div className="w-full mx-auto px-2">
                           <MoodPicker
                             variant={visualListVariant}
+                            genre={selectedGenre.trim() || prompt}
                             value={selectedMood}
                             customMood={customMood}
                             onChange={(selectedTitle) => {
@@ -1669,6 +1678,7 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
                             <div className="w-full mx-auto px-2">
                               <LookPicker
                                 variant={visualListVariant}
+                                genre={selectedGenre.trim() || prompt}
                                 label="Visual look"
                                 value={branchAesthetics[id] || 'Warm 35mm Film'}
                                 customLook={customAesthetics[id] || ''}
@@ -1708,10 +1718,27 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
                             <p id="project-folder-help" className="break-all text-xs text-text-muted">Save to: {displayedLocation}</p>
                           </div>
                         </div>
+                        <ProjectSettingsFields
+                          aspect={selectedAspect}
+                          onAspectChange={(aspect) => {
+                            setSelectedAspect(aspect);
+                            setAspectEdited(true);
+                          }}
+                          duration={selectedDuration}
+                          onDurationChange={setSelectedDuration}
+                          fps={selectedFps}
+                          onFpsChange={setSelectedFps}
+                          projectMode={selectedMode}
+                          onProjectModeChange={setSelectedMode}
+                          notes={customSpecs}
+                          onNotesChange={value => handleTextChangeWithUrlExtraction(2, value, setCustomSpecs)}
+                          references={<ReferenceLinks urls={stepUrls[2] || []} onRemove={url => removeUrl(2, url)} />}
+                        />
                         {emptySetupFrom === undefined && <SetupReview
                           name={projectTitle.trim() || chosenStory?.title || 'Untitled Video Project'}
                           showProjectDetails={false}
                           location={displayedLocation}
+                          genre={selectedGenre.trim() || prompt}
                           engine={selectedModel}
                           mood={selectedMood || (customMood.trim() || selectedTone || selectedPacing ? 'Custom direction' : '')}
                           moodNotes={[selectedMood === 'Custom prompt' ? customMood : '', selectedTone, selectedPacing].filter(Boolean).join(' · ')}
@@ -1724,19 +1751,6 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
                             customLook: branchAesthetics[id] === 'Custom look' ? customAesthetics[id] || '' : '',
                           }))}
                         />}
-                        <ProjectSettingsFields
-                          aspect={selectedAspect}
-                          onAspectChange={setSelectedAspect}
-                          duration={selectedDuration}
-                          onDurationChange={setSelectedDuration}
-                          fps={selectedFps}
-                          onFpsChange={setSelectedFps}
-                          projectMode={selectedMode}
-                          onProjectModeChange={setSelectedMode}
-                          notes={customSpecs}
-                          onNotesChange={value => handleTextChangeWithUrlExtraction(2, value, setCustomSpecs)}
-                          references={<ReferenceLinks urls={stepUrls[2] || []} onRemove={url => removeUrl(2, url)} />}
-                        />
                       </div>
                     )}
                     </div>
