@@ -5,14 +5,15 @@ import { ATTR, isPayloadAttr } from './trace.js';
 
 export type PayloadMode = 'full' | 'hashes';
 
-function hash(value: unknown) {
+export function hashPayloadValue(value: unknown) {
   return 'sha256:' + createHash('sha256').update(String(value)).digest('hex');
 }
 
-function hashAttributes(attrs: Attributes): Attributes {
+export function sanitizePayloadAttributes(attrs: Attributes, mode: PayloadMode): Attributes {
+  if (mode !== 'hashes') return { ...attrs };
   const out: Attributes = {};
   for (const [key, value] of Object.entries(attrs)) {
-    out[key] = value !== undefined && isPayloadAttr(key) ? hash(value) : value;
+    out[key] = value !== undefined && isPayloadAttr(key) ? hashPayloadValue(value) : value;
   }
   return out;
 }
@@ -24,7 +25,7 @@ function hashAttributes(attrs: Attributes): Attributes {
  */
 export function toRemoteAttributes(span: ReadableSpan, mode: PayloadMode): Attributes {
   const a = span.attributes;
-  const out: Attributes = mode === 'hashes' ? hashAttributes(a) : { ...a };
+  const out: Attributes = sanitizePayloadAttributes(a, mode);
   const kind = a[ATTR.kind];
   const generation = kind === 'llm' || kind === 'image' || kind === 'voice';
   out['langfuse.observation.type'] = generation ? 'generation' : 'span';
@@ -41,7 +42,26 @@ export function toRemoteAttributes(span: ReadableSpan, mode: PayloadMode): Attri
 
 export function toRemoteEvents(events: ReadableSpan['events'], mode: PayloadMode): ReadableSpan['events'] {
   if (mode !== 'hashes' || !events.length) return events;
-  return events.map(event => (event.attributes ? { ...event, attributes: hashAttributes(event.attributes) } : event));
+  return events.map(event => (event.attributes ? { ...event, attributes: sanitizePayloadAttributes(event.attributes, mode) } : event));
+}
+
+export function sanitizeStoredSpanTree<T extends {
+  statusMessage?: string;
+  attributes: Record<string, unknown>;
+  events: { name: string; time: string; attributes: Record<string, unknown> }[];
+  children?: T[];
+}>(nodes: T[], mode: PayloadMode): T[] {
+  if (mode !== 'hashes') return nodes;
+  return nodes.map((node) => ({
+    ...node,
+    ...(node.statusMessage ? { statusMessage: hashPayloadValue(node.statusMessage) } : {}),
+    attributes: sanitizePayloadAttributes(node.attributes as Attributes, mode) as Record<string, unknown>,
+    events: node.events.map((event) => ({
+      ...event,
+      attributes: sanitizePayloadAttributes(event.attributes as Attributes, mode) as Record<string, unknown>,
+    })),
+    ...(node.children ? { children: sanitizeStoredSpanTree(node.children, mode) } : {}),
+  }));
 }
 
 export class RemoteTraceExporter implements SpanExporter {
@@ -57,7 +77,7 @@ export class RemoteTraceExporter implements SpanExporter {
         parentSpanContext: span.parentSpanContext,
         startTime: span.startTime,
         endTime: span.endTime,
-        status: this.mode === 'hashes' && span.status.message ? { ...span.status, message: hash(span.status.message) } : span.status,
+        status: this.mode === 'hashes' && span.status.message ? { ...span.status, message: hashPayloadValue(span.status.message) } : span.status,
         attributes: toRemoteAttributes(span, this.mode),
         links: span.links,
         events: toRemoteEvents(span.events, this.mode),

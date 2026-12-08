@@ -60,15 +60,6 @@ function hashSha256(text: string): string {
   return 'sha256:' + createHash('sha256').update(text).digest('hex');
 }
 
-function nodeHasGeneratedTrace(
-  node: { artifacts?: { metadata?: Record<string, any> } } | undefined,
-  traceId: string,
-): boolean {
-  const history = node?.artifacts?.metadata?.traceHistory;
-  if (!Array.isArray(history)) return false;
-  return history.some((entry: any) => entry?.kind === 'generated' && entry?.traceId === traceId);
-}
-
 function notFoundError(message: string) {
   return Object.assign(new Error(message), { statusCode: 404 });
 }
@@ -77,68 +68,102 @@ function mismatchError(message: string) {
   return Object.assign(new Error(message), { statusCode: 422 });
 }
 
-/** Validate that `output` belongs to `project` and its stamped producer trace matches `output.traceId`. */
-export function validateOutputInProject(project: FilmProject, output: RatedOutput): void {
+export interface ResolvedProjectOutput {
+  nodeId: string;
+  panelId?: string;
+  traceId?: string;
+  validTraceIds: string[];
+  hasTrace: (traceId: string) => boolean;
+}
+
+/** Look up an output strictly within `project` so callers (ratings & debug-bundle) share ownership validation. */
+export function resolveProjectOutput(
+  project: FilmProject,
+  kind: RatingOutputKind,
+  id: string,
+): ResolvedProjectOutput {
   const nodes = Object.values(project.nodes);
-  if (output.kind === 'node') {
-    const node = project.nodes[output.id];
-    if (!node) throw notFoundError(`Output node "${output.id}" was not found in this project.`);
-    if (!nodeHasGeneratedTrace(node, output.traceId)) {
-      throw mismatchError(`Trace ${output.traceId} is not stamped on node "${output.id}".`);
-    }
-    return;
+  if (kind === 'node') {
+    const node = project.nodes[id];
+    if (!node) throw notFoundError(`Output node "${id}" was not found in this project.`);
+    const history: any[] = Array.isArray(node.artifacts?.metadata?.traceHistory) ? node.artifacts.metadata.traceHistory : [];
+    const generated = history.filter((entry) => entry?.kind === 'generated' && typeof entry.traceId === 'string').map((e) => e.traceId as string);
+    return {
+      nodeId: node.id,
+      traceId: generated[0],
+      validTraceIds: generated,
+      hasTrace: (traceId) => generated.includes(traceId),
+    };
   }
-  if (output.kind === 'take') {
-    const take = project.nodes[output.id];
+  if (kind === 'take') {
+    const take = project.nodes[id];
     if (!take || take.stage !== 'footage') {
-      throw notFoundError(`Shot take "${output.id}" was not found in this project.`);
+      throw notFoundError(`Shot take "${id}" was not found in this project.`);
     }
-    if (!nodeHasGeneratedTrace(take, output.traceId)) {
-      throw mismatchError(`Trace ${output.traceId} is not stamped on take "${output.id}".`);
-    }
-    return;
+    const history: any[] = Array.isArray(take.artifacts?.metadata?.traceHistory) ? take.artifacts.metadata.traceHistory : [];
+    const generated = history.filter((entry) => entry?.kind === 'generated' && typeof entry.traceId === 'string').map((e) => e.traceId as string);
+    return {
+      nodeId: take.id,
+      traceId: generated[0],
+      validTraceIds: generated,
+      hasTrace: (traceId) => generated.includes(traceId),
+    };
   }
-  if (output.kind === 'frame') {
+  if (kind === 'frame') {
     for (const node of nodes) {
       if (node.stage !== 'storyboard') continue;
       for (const panel of node.storyboardPanels ?? []) {
         const frames = [panel.frame, ...(panel.frameTakes ?? [])].filter(Boolean);
-        const match = frames.find((frame) => frame!.id === output.id);
+        const match = frames.find((frame) => frame!.id === id);
         if (!match) continue;
-        if (match.traceId !== output.traceId) {
-          throw mismatchError(`Trace ${output.traceId} is not stamped on frame "${output.id}".`);
-        }
-        return;
+        return {
+          nodeId: node.id,
+          panelId: panel.id,
+          traceId: match.traceId,
+          validTraceIds: match.traceId ? [match.traceId] : [],
+          hasTrace: (traceId) => match.traceId === traceId,
+        };
       }
     }
-    throw notFoundError(`Storyboard frame "${output.id}" was not found in this project.`);
+    throw notFoundError(`Storyboard frame "${id}" was not found in this project.`);
   }
-  if (output.kind === 'voiceTake') {
+  if (kind === 'voiceTake') {
     for (const node of nodes) {
       const records = node.voiceController?.lines?.flatMap((line) => line.takes) ?? [];
-      const match = records.find((take) => take.id === output.id);
+      const match = records.find((take) => take.id === id);
       if (!match) continue;
-      if (match.traceId !== output.traceId) {
-        throw mismatchError(`Trace ${output.traceId} is not stamped on voice take "${output.id}".`);
-      }
-      return;
+      return {
+        nodeId: node.id,
+        traceId: match.traceId,
+        validTraceIds: match.traceId ? [match.traceId] : [],
+        hasTrace: (traceId) => match.traceId === traceId,
+      };
     }
-    throw notFoundError(`Voice take "${output.id}" was not found in this project.`);
+    throw notFoundError(`Voice take "${id}" was not found in this project.`);
   }
-  if (output.kind === 'soundTake') {
-    for (const node of nodes) {
-      const records = [
-        ...(node.audioSpec?.takes ?? []),
-        ...(node.soundItems?.flatMap((item) => item.spec.takes) ?? []),
-      ];
-      const match = records.find((take) => take.id === output.id);
-      if (!match) continue;
-      if (match.traceId !== output.traceId) {
-        throw mismatchError(`Trace ${output.traceId} is not stamped on sound take "${output.id}".`);
-      }
-      return;
-    }
-    throw notFoundError(`Sound take "${output.id}" was not found in this project.`);
+  for (const node of nodes) {
+    const records = [
+      ...(node.audioSpec?.takes ?? []),
+      ...(node.soundItems?.flatMap((item) => item.spec.takes) ?? []),
+    ];
+    const match = records.find((take) => take.id === id);
+    if (!match) continue;
+    return {
+      nodeId: node.id,
+      traceId: match.traceId,
+      validTraceIds: match.traceId ? [match.traceId] : [],
+      hasTrace: (traceId) => match.traceId === traceId,
+    };
+  }
+  throw notFoundError(`Sound take "${id}" was not found in this project.`);
+}
+
+/** Validate that `output` belongs to `project` and its stamped producer trace matches `output.traceId`. */
+export function validateOutputInProject(project: FilmProject, output: RatedOutput): void {
+  const resolved = resolveProjectOutput(project, output.kind, output.id);
+  if (!resolved.hasTrace(output.traceId)) {
+    const kindLabel = output.kind === 'take' ? 'take' : output.kind === 'voiceTake' ? 'voice take' : output.kind === 'soundTake' ? 'sound take' : output.kind === 'frame' ? 'frame' : 'node';
+    throw mismatchError(`Trace ${output.traceId} is not stamped on ${kindLabel} "${output.id}".`);
   }
 }
 

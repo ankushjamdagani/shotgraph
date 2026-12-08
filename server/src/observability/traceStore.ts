@@ -116,8 +116,12 @@ export function summarize(spans: StoredSpan[], file: string): TraceSummary | und
   };
 }
 
-export async function loadTrace(projectRoot: string | undefined, traceId: string) {
-  const file = await findTraceFile(projectRoot, traceId);
+export async function loadTrace(
+  projectRoot: string | undefined,
+  traceId: string,
+  options: { includeShared?: boolean } = {},
+) {
+  const file = await findTraceFile(projectRoot, traceId, options);
   if (!file) return undefined;
   const spans = await inlineBlobs(await readSpans(file), file);
   return { summary: summarize(spans, file)!, tree: buildTree(spans) };
@@ -180,12 +184,17 @@ function stepFor(node: VersionNode): LineageStep {
  * From a node (and optionally one storyboard panel) back to the idea: every upstream node with the trace that
  * last generated it, plus the direction nodes that supplied the effective look/mood/notes.
  */
-export async function lineage(project: FilmProject, nodeId: string, panelId?: string) {
+export async function lineage(
+  project: FilmProject,
+  nodeId: string,
+  panelId?: string,
+  options: { includeShared?: boolean } = {},
+) {
   const target = project.nodes[nodeId];
   if (!target) return undefined;
   const summaryOf = async (traceId?: string) => {
     if (!traceId) return undefined;
-    const file = await findTraceFile(project.projectRoot, traceId);
+    const file = await findTraceFile(project.projectRoot, traceId, options);
     return file ? summarize(await readSpans(file), file) : undefined;
   };
   const chain = resolveHierarchyChain(project, target).reverse();

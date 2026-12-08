@@ -67,6 +67,7 @@ import { homedir } from 'node:os';
 import { GenerationCache } from './services/generationCache.js';
 import { defaultLanguageEngine, runModelJson } from './runners/modelRunner.js';
 import { listOllamaModels, resolveOllamaModel } from './runners/ollamaRunner.js';
+import { buildDebugBundle } from './observability/debugBundle.js';
 import { readRatingsSnapshot, ratingInputSchema, ratingValueSchema, recordRating } from './observability/ratings.js';
 import { langfuseTraceUrlTemplate } from './observability/traceLinks.js';
 import { testModelConnection } from './services/modelConnection.js';
@@ -816,6 +817,15 @@ server.get('/api/projects/:id/lineage/:nodeId', async (req, reply) => {
   const result = await lineage(project, nodeId, panelId);
   if (!result) return reply.code(404).send({ success: false, error: 'Node not found' });
   return { success: true, ...result };
+});
+server.get('/api/projects/:id/debug-bundle', async (req, reply) => {
+  const { id } = req.params as { id: string };
+  const { output } = z.object({ output: z.string().min(3).max(240) }).parse(req.query);
+  const { project } = await resolveProjectRoot(id);
+  if (!project) return reply.code(404).send({ success: false, error: 'Project not found' });
+  const { bundle, filename } = await buildDebugBundle(project, output);
+  reply.header('Content-Disposition', `attachment; filename="${filename}"`);
+  return bundle;
 });
 
 server.get('/api/projects/:id/history', async (req, reply) => {

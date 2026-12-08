@@ -64,7 +64,7 @@ Generated content is stamped with the trace that produced it:
 
 Walking back: frame → its trace (prompt sections name the scene node, direction nodes, assets) → those nodes' `lastTraceId` → their traces (skill input, `contextSources`) → … → idea.
 
-The HUDs usually run a skill with `autoAttach: false` and save the reviewed result with a node PATCH. The server remembers, per target node, the last skill trace for an hour and stamps it on the next content-changing PATCH, so this flow keeps its lineage too.
+The HUDs usually run a skill with `autoAttach: false` and return a `draftId` (the execution trace id). When the user saves or closes the HUD (including history restores), the save payload carries `appliedDrafts: string[]` and the server appends `kind: 'generated'` entries to `artifacts.metadata.traceHistory` (newest first, capped at 20). Direct content edits without `appliedDrafts` record `kind: 'manual-edit'`, while `lastTraceId` always tracks the newest `generated` entry.
 
 ## Where traces live
 
@@ -97,9 +97,11 @@ npm run trace -- <project id or path> <storyboardNodeId> <panelId>
 
 Add `--json` for machine-readable output. The same data is served at:
 
-- `GET /api/projects/:id/traces?nodeId=&panelId=&status=error&limit=`
+- `GET /api/projects/:id/traces?nodeId=&panelId=&status=error&includeCancelled=&rating=&limit=`
 - `GET /api/projects/:id/traces/:traceId` (span tree, blobs inlined)
 - `GET /api/projects/:id/lineage/:nodeId?panelId=` (chain to the idea, each node's last trace, direction winners)
+- `GET /api/projects/:id/ratings` and `POST /api/projects/:id/ratings` (output-scoped thumbs votes stored in `.studio/runs/ratings.jsonl` and mirrored to Langfuse)
+- `GET /api/projects/:id/debug-bundle?output=<kind:id>` (self-contained redacted JSON bundle for remote debugging)
 
 Server logs are JSON (pino) and every line inside a request carries `traceId` and `spanId`. Set `STUDIO_LOG_LEVEL=debug` for more.
 
@@ -142,6 +144,32 @@ When a runner or provider reports token counts, spans record standard OTel GenAI
 - Direct Gemini providers: `GeminiImageProvider` and `GeminiVoiceProvider` record `usageMetadata` (`promptTokenCount` / `candidatesTokenCount`) on their `image.call` / `voice.call` spans.
 
 If a provider or CLI does not report usage, those attributes are omitted (no trace-wide totals are aggregated). Cost calculation in Langfuse depends on Langfuse having matching model price definitions for the reported `gen_ai.request.model` values.
+
+## Ratings, Generations list, and Debug bundles
+
+### Output ratings
+- Votes are tied to a specific output identity `{ kind: 'node' | 'frame' | 'take' | 'voiceTake' | 'soundTake', id, traceId }` rather than just a trace id, and appear next to trace links in the node HUD footer, `Generations` popover, storyboard frame corner, Shot take row, and Voice line take rows.
+- `POST /api/projects/:id/ratings` validates that the output belongs to the project and appends the vote (`up` / `down` + optional `"What was wrong?"` note) to `<project>/.studio/runs/ratings.jsonl` (latest vote per `(kind, id)` replaces earlier votes).
+- Ratings are mirrored asynchronously per output to Langfuse `/api/public/scores` using a stable `{ id, name, timestamp }` when the producer trace exists in `<project>/.studio/runs` (traces from `~/.studio/runs` or unverified ids stay local and log `rating.mirror_skipped`). In `STUDIO_TRACE_PAYLOADS=hashes` mode, both the Langfuse score comment and the span `studio.payload.rating.note` attribute are hashed.
+- Filter down-voted runs with `GET /api/projects/:id/traces?rating=down`.
+
+### Generations list (`Generations (n)`)
+- Every node HUD footer displays a `Generations (n)` popover combining `artifacts.metadata.traceHistory` (`Generated`, `Edited by hand`) with failed or cancelled runs from `GET /api/projects/:id/traces?nodeId=...&status=error&includeCancelled=true` (`Failed`, `Cancelled`).
+- Each row shows the action, relative timestamp, kind badge, `Open trace` link, and thumbs rating controls on `Generated` rows.
+
+### Debug bundle
+- `GET /api/projects/:id/debug-bundle?output=<kind:id>` exports a self-contained `debug-bundle-<output>.json` attachment containing `{ generatedAt, project, output, note, lineage, traces, ratings, missing }`.
+- `note` reminds readers that **lineage reflects the current graph, not the graph at the time the output was made**.
+- `traces` inlines referenced blobs from `<project>/.studio/runs` only (never `~/.studio/runs`), scrubs secrets via `redact.ts`, and replaces payload attributes with hashes when `STUDIO_TRACE_PAYLOADS=hashes`. The bundle is capped at 200 traces and ~20 MB; unfound traces appear under `missing` as `reason: 'missing'` and overflow as `reason: 'limit'`.
+- Click **Export debug bundle** inside the `Generations` popover (node), storyboard frame corner (`frame`), or Shot take row (`take`).
+
+## Debugging a weak shot
+
+1. **Open take trace**: On the weak Shot take (or storyboard frame / voice take / node HUD), click **Open take trace** (`Open trace`) to inspect the exact prompt, direction winners, references, model/provider, and raw output or error detail.
+2. **Check `Generations (n)`**: Open the node's `Generations (n)` popover to see recent retries, failures, cancellations, or `Edited by hand` overrides alongside the active generation.
+3. **Walk upstream lineage**: Fetch `GET /api/projects/:id/lineage/<nodeId>` (or `npm run trace -- <project> <nodeId>`) to follow `lastTraceId` back through Shot → Previs → Storyboard → Scene → Script → Story → Idea and spot the first weak upstream stage or direction override (`direction.fields`).
+4. **Surface weak runs across the project**: Filter downvoted generations via `GET /api/projects/:id/traces?rating=down`.
+5. **Hand off from another machine**: When traces live on someone else's machine, click **Export debug bundle** (or call `GET /api/projects/:id/debug-bundle?output=take:<takeId>`) and inspect the returned `lineage`, `traces`, `ratings`, and `missing` manifest locally.
 
 ## Settings
 

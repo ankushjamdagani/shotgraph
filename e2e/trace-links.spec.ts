@@ -137,6 +137,19 @@ test('applying a generated Idea draft records traceHistory, syncs footer & popov
   await page.keyboard.press('Escape');
   await expect(page.getByRole('textbox', { name: 'What was wrong?' })).toBeHidden();
   await expect(footerDown).toBeFocused();
+
+  // Export debug bundle from the Generations popover and check downloaded JSON includes producer trace.
+  await hud.getByRole('button', { name: 'Generations (1)', exact: true }).click();
+  const downloadPromise = page.waitForEvent('download');
+  await page.getByLabel('Generations').getByRole('link', { name: 'Export debug bundle', exact: true }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe(`debug-bundle-node-${idea.id}.json`);
+  const stream = await download.createReadStream();
+  const chunks: Buffer[] = [];
+  for await (const chunk of stream) chunks.push(Buffer.from(chunk));
+  const downloadedBundle = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  expect(downloadedBundle.note).toBe('Lineage reflects the current graph, not the graph at the time the output was made.');
+  expect(downloadedBundle.output).toMatchObject({ kind: 'node', id: idea.id, traceId: draftId });
 });
 
 test('real mocked voice generation stamps producer trace, rates take in Voice HUD, and persists after reload', async ({ page, request, project }) => {
@@ -205,6 +218,13 @@ test('real mocked voice generation stamps producer trace, rates take in Voice HU
 
     const filtered = await (await request.get(`${base}/traces?rating=down`)).json();
     expect(filtered.traces.some((t: any) => t.traceId === take.traceId)).toBe(true);
+
+    const bundleRes = await request.get(`${base}/debug-bundle?output=${encodeURIComponent(`voiceTake:${take.id}`)}`);
+    expect(bundleRes.ok(), await bundleRes.text()).toBeTruthy();
+    expect(bundleRes.headers()['content-disposition']).toContain(`debug-bundle-voiceTake-${take.id}.json`);
+    const voiceBundle = await bundleRes.json();
+    expect(voiceBundle.traces[take.traceId]).toBeDefined();
+    expect(voiceBundle.ratings[`voiceTake:${take.id}`]).toMatchObject({ value: 'down', note: 'Pacing rushed' });
   } finally {
     await new Promise<void>((resolve) => mockGemini.close(() => resolve()));
   }

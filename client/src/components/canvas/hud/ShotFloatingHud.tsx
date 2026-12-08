@@ -6,7 +6,7 @@ import type { FilmProject, VersionNode } from '../../../types';
 import { apiFetch } from '../../../services/api';
 import { toast } from '../../../services/toastService';
 import { Button, IconButton } from '../../ui/button';
-import { OutputRating, TraceLink } from '../../ui/generation-feedback';
+import { DebugBundleLink, OutputRating, TraceLink } from '../../ui/generation-feedback';
 import { Input } from '../../ui/input';
 import { ComfyGenerationPanel } from './ComfyGenerationPanel';
 import { ShotGenerationReview } from './ShotGenerationReview';
@@ -192,6 +192,10 @@ export function ShotFloatingHud({
                 />
               )}
               <TraceLink traceId={currentTake.artifacts.metadata?.lastTraceId} projectId={project.id} label="Open take trace" />
+              <DebugBundleLink
+                projectId={project.id}
+                output={{ kind: 'take', id: currentTake.id }}
+              />
             </span>
           </div>}
         </Tabs.Content>

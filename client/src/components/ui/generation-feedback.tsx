@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useState } from 'react';
-import { History, ThumbsDown, ThumbsUp } from 'lucide-react';
+import { Download, History, ThumbsDown, ThumbsUp } from 'lucide-react';
 import { Popover } from 'radix-ui';
 import { Button, IconButton } from './button';
 import { cn } from './cn';
@@ -55,6 +55,30 @@ export function TraceLink({ traceId, projectId, label = 'Open trace' }: { traceI
   if (typeof traceId !== 'string' || !TRACE_ID_RE.test(traceId)) return null;
   return <a href={traceHref(traceId, projectId)} target="_blank" rel="noreferrer"
     className="text-xs text-text-muted underline underline-offset-2 hover:text-text-primary">{label}</a>;
+}
+
+export function debugBundleHref(projectId: string, output: Pick<RatedOutput, 'kind' | 'id'>) {
+  return `/api/projects/${encodeURIComponent(projectId)}/debug-bundle?output=${encodeURIComponent(`${output.kind}:${output.id}`)}`;
+}
+
+export function DebugBundleLink({ projectId, output, compact = false }: {
+  projectId?: string;
+  output?: Pick<RatedOutput, 'kind' | 'id'>;
+  compact?: boolean;
+}) {
+  if (!projectId || !output) return null;
+  return (
+    <a
+      href={debugBundleHref(projectId, output)}
+      download
+      aria-label="Export debug bundle"
+      title="Export debug bundle"
+      className="inline-flex items-center gap-1 text-xs text-text-muted underline underline-offset-2 hover:text-text-primary"
+    >
+      <Download className="size-3.5" aria-hidden="true" />
+      {!compact && <span>Export debug bundle</span>}
+    </a>
+  );
 }
 
 export function OutputRating({ output, projectId, compact = false }: {
@@ -223,6 +247,10 @@ export function GenerationsPopover({ nodeId, traceHistory, projectId }: {
             aria-label="Generations"
             className="z-50 max-h-80 w-80 overflow-y-auto rounded-xl border border-subtle bg-surface p-2 text-xs text-text-primary shadow-xl"
           >
+            <div className="flex items-center justify-between gap-2 border-b border-subtle pb-1.5 mb-1">
+              <span className="font-medium text-text-secondary">Generations</span>
+              <DebugBundleLink projectId={projectId} output={{ kind: 'node', id: nodeId }} />
+            </div>
             {rows.length === 0 ? (
               <p className="px-2 py-1 text-text-muted">No recorded runs yet.</p>
             ) : (
