@@ -114,7 +114,7 @@ import {
   RotateCw,
 } from "lucide-react";
 import { toast } from "../../services/toastService.js";
-import { TraceLink } from "../ui/generation-feedback.js";
+import { GenerationsPopover } from "../ui/generation-feedback.js";
 
 interface SpatialDirectorCanvasProps {
   project: FilmProject;
@@ -3548,9 +3548,13 @@ function SpatialDirectorCanvasInner({
                 {renderFloatingHudForNode(activeHudId)}
               </ScreenplayNavigationContext.Provider>
             </HudDraftContext.Provider>
-            {typeof project.nodes[activeHudId]?.artifacts.metadata?.lastTraceId === 'string' && (
+            {project.nodes[activeHudId] && (
               <div className="shrink-0 mt-1 flex justify-end px-2">
-                <TraceLink traceId={project.nodes[activeHudId].artifacts.metadata!.lastTraceId} projectId={project.id} label="Open last generation trace" />
+                <GenerationsPopover
+                  nodeId={activeHudId}
+                  traceHistory={project.nodes[activeHudId].artifacts.metadata?.traceHistory}
+                  projectId={project.id}
+                />
               </div>
             )}
             {closeHudReview?.id === activeHudId && (

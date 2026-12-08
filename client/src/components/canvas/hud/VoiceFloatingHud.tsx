@@ -24,6 +24,7 @@ import type {
 } from '../../../types';
 import { VoiceTakeStatus, voiceTakeStatus } from './VoiceTakeStatus';
 import { Button, IconButton } from '../../ui/button';
+import { OutputRating, TraceLink } from '../../ui/generation-feedback';
 import { cn } from '../../ui/cn';
 
 export interface VoiceFloatingHudProps {
@@ -305,6 +306,16 @@ function SceneVoiceEditor({
                                 {take.id === newTakeId && <span role="status"> · New</span>}
                               </span>
                             </div>
+                            {take.traceId && (
+                              <span className="flex items-center gap-1 shrink-0">
+                                <OutputRating
+                                  projectId={project.id}
+                                  output={{ kind: 'voiceTake', id: take.id, traceId: take.traceId }}
+                                  compact
+                                />
+                                <TraceLink traceId={take.traceId} projectId={project.id} />
+                              </span>
+                            )}
                             {isSelected ? <span className="flex items-center gap-1 text-text-muted">
                               <Check className="size-3" aria-hidden="true" /> Selected
                             </span> : <Button size="sm" variant="quiet" aria-label={`Select ${take.label}`} disabled={applying || !!generatingLineId}

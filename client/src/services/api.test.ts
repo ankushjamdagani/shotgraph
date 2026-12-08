@@ -104,5 +104,22 @@ describe('project mutation transport', () => {
     expect(checkpoint).toHaveBeenCalledOnce();
     expect(projectSaveState('direct-retry').getSnapshot().status).toBe('saved');
   });
+  it('excludes only /api/projects/:id/ratings from authoring revision headers, keeping /nodes/ratings tracked', async () => {
+    const sent: Array<{ url: string; hasRevision: boolean }> = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/session') return json({ token: 'test-token' });
+      if (!init?.method) return json({ id: 'rate-test', nodes: {}, revision: 7 });
+      sent.push({ url, hasRevision: new Headers(init.headers).has('x-project-revision') });
+      return json({ project: { id: 'rate-test', nodes: {}, revision: 8 }, success: true });
+    }));
+    const { apiFetch } = await import('./api');
+    await apiFetch('/api/projects/rate-test');
+    await apiFetch('/api/projects/rate-test/ratings', { method: 'POST', body: '{}' });
+    await apiFetch('/api/projects/rate-test/nodes/ratings', { method: 'PATCH', body: '{}' });
+    expect(sent).toEqual([
+      { url: '/api/projects/rate-test/ratings', hasRevision: false },
+      { url: '/api/projects/rate-test/nodes/ratings', hasRevision: true },
+    ]);
+  });
 
 });

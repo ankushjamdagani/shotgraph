@@ -67,6 +67,7 @@ import { homedir } from 'node:os';
 import { GenerationCache } from './services/generationCache.js';
 import { defaultLanguageEngine, runModelJson } from './runners/modelRunner.js';
 import { listOllamaModels, resolveOllamaModel } from './runners/ollamaRunner.js';
+import { readRatingsSnapshot, ratingInputSchema, ratingValueSchema, recordRating } from './observability/ratings.js';
 import { langfuseTraceUrlTemplate } from './observability/traceLinks.js';
 import { testModelConnection } from './services/modelConnection.js';
 import { importMedia, probeMedia } from './services/mediaService.js';
@@ -156,7 +157,7 @@ server.addHook('preHandler', async (req, reply) => {
  // Routes that check their own target for concurrent edits instead of the whole-project revision.
  // previs-layout and frame starts only read the project (a frame job carries its own panel snapshot for staleness),
  // so a stale revision cannot clobber anything; background frame jobs bump the revision constantly.
- if(['/api/projects/:id/nodes/:nodeId/previs-blocking','/api/projects/:id/nodes/:nodeId/previs-layout','/api/projects/:id/nodes/:nodeId/storyboard-panels/:panelId/frames'].includes(req.routeOptions.url??''))return;
+ if(['/api/projects/:id/nodes/:nodeId/previs-blocking','/api/projects/:id/nodes/:nodeId/previs-layout','/api/projects/:id/nodes/:nodeId/storyboard-panels/:panelId/frames','/api/projects/:id/ratings'].includes(req.routeOptions.url??''))return;
  const id=(req.params as any)?.id || (req.body as any)?.projectId;
  if(!id)return;
  const entry=await ProjectRegistry.getProjectEntry(id);if(!entry)return;
@@ -766,13 +767,27 @@ server.post('/api/projects/:id/save', async (req, reply) => {
   return { success: true, ...await saveProjectPoint(entry.path, revision) };
 });
 
-// Observability: local traces and lineage (see docs/observability.md).
+// Observability: local traces, ratings and lineage (see docs/observability.md).
 server.get('/api/projects/:id/traces', async (req, reply) => {
   const { id } = req.params as { id: string };
-  const query = z.object({ nodeId: z.string().optional(), panelId: z.string().optional(), limit: z.coerce.number().int().min(1).max(500).optional(), status: z.literal('error').optional() }).parse(req.query);
+  const query = z.object({ nodeId: z.string().optional(), panelId: z.string().optional(), limit: z.coerce.number().int().min(1).max(500).optional(), status: z.literal('error').optional(), includeCancelled: z.coerce.boolean().optional(), rating: ratingValueSchema.optional() }).parse(req.query);
   const { project } = await resolveProjectRoot(id);
   if (!project) return reply.code(404).send({ success: false, error: 'Project not found' });
   return { success: true, traces: await listTraces(project.projectRoot, query) };
+});
+server.get('/api/projects/:id/ratings', async (req, reply) => {
+  const { id } = req.params as { id: string };
+  const { project } = await resolveProjectRoot(id);
+  if (!project) return reply.code(404).send({ success: false, error: 'Project not found' });
+  return { success: true, ...(await readRatingsSnapshot(project.projectRoot)) };
+});
+server.post('/api/projects/:id/ratings', async (req, reply) => {
+  const { id } = req.params as { id: string };
+  const input = ratingInputSchema.parse(req.body);
+  const { project } = await resolveProjectRoot(id);
+  if (!project) return reply.code(404).send({ success: false, error: 'Project not found' });
+  const { rating, version } = await recordRating(project, input);
+  return { success: true, rating, version };
 });
 server.get('/api/projects/:id/traces/:traceId', async (req, reply) => {
   const { id, traceId } = req.params as { id: string; traceId: string };

@@ -6,7 +6,7 @@ import type { FilmProject, VersionNode } from '../../../types';
 import { apiFetch } from '../../../services/api';
 import { toast } from '../../../services/toastService';
 import { Button, IconButton } from '../../ui/button';
-import { TraceLink } from '../../ui/generation-feedback';
+import { OutputRating, TraceLink } from '../../ui/generation-feedback';
 import { Input } from '../../ui/input';
 import { ComfyGenerationPanel } from './ComfyGenerationPanel';
 import { ShotGenerationReview } from './ShotGenerationReview';
@@ -183,7 +183,16 @@ export function ShotFloatingHud({
             <Button size="sm" variant="quiet" disabled={takeBusy} onClick={() => void updateTakes('archive', currentTake.id)}>
               {currentTake.videoTakeArchived ? 'Restore take' : 'Archive take'}
             </Button>
-            <span className="ml-auto"><TraceLink traceId={currentTake.artifacts.metadata?.lastTraceId} projectId={project.id} label="Open take trace" /></span>
+            <span className="ml-auto flex items-center gap-1.5">
+              {typeof currentTake.artifacts.metadata?.lastTraceId === 'string' && (
+                <OutputRating
+                  projectId={project.id}
+                  output={{ kind: 'take', id: currentTake.id, traceId: currentTake.artifacts.metadata.lastTraceId }}
+                  compact
+                />
+              )}
+              <TraceLink traceId={currentTake.artifacts.metadata?.lastTraceId} projectId={project.id} label="Open take trace" />
+            </span>
           </div>}
         </Tabs.Content>
       </Tabs.Root>

@@ -25,7 +25,7 @@ import { createPanelPrevis } from '../../../services/createPanelPrevis';
 import { previsAllPanels, type PrevisBatchProgress } from '../../../services/previsAllPanels';
 import { useAppliedDrafts, useSkillGeneration } from '../../../services/useSkillGeneration';
 import { useHudDraft } from '../graph/HudDraftContext';
-import { GenerationFeedback, TraceLink } from '../../ui/generation-feedback';
+import { GenerationFeedback, OutputRating, TraceLink } from '../../ui/generation-feedback';
 import { cn } from '../../ui/cn';
 import { InlineRename } from '../../ui/inline-rename';
 import {
@@ -1098,7 +1098,12 @@ export function StoryboardFloatingHud({
             )}
 
             {shownFrame && shownFrame === frameSrc && panel.frame?.traceId && (
-              <span className="absolute bottom-1.5 right-1.5 rounded bg-surface/90 px-1.5 py-0.5">
+              <span className="absolute bottom-1.5 right-1.5 flex items-center gap-1.5 rounded bg-surface/90 px-1.5 py-0.5">
+                <OutputRating
+                  projectId={project.id}
+                  output={{ kind: 'frame', id: panel.frame.id, traceId: panel.frame.traceId }}
+                  compact
+                />
                 <TraceLink traceId={panel.frame.traceId} projectId={project.id} />
               </span>
             )}

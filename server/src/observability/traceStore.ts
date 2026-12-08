@@ -1,6 +1,7 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { isBlobRef, isTraceId, runsRoot, type StoredSpan } from './localSink.js';
+import { readRatings, type RatingValue } from './ratings.js';
 import { ATTR } from './trace.js';
 import { effectiveDirectionTrace, resolveHierarchyChain } from '../domain/direction.js';
 import type { FilmProject, VersionNode } from '../services/projectService.js';
@@ -122,8 +123,12 @@ export async function loadTrace(projectRoot: string | undefined, traceId: string
   return { summary: summarize(spans, file)!, tree: buildTree(spans) };
 }
 
-export async function listTraces(projectRoot: string, filter: { nodeId?: string; panelId?: string; limit?: number; status?: 'error' } = {}): Promise<TraceSummary[]> {
+export async function listTraces(projectRoot: string, filter: { nodeId?: string; panelId?: string; limit?: number; status?: 'error'; includeCancelled?: boolean; rating?: RatingValue } = {}): Promise<TraceSummary[]> {
   const limit = Math.min(Math.max(filter.limit ?? 50, 1), 500);
+  const ratedTraceIds = filter.rating
+    ? new Set(Object.values(await readRatings(projectRoot)).filter(r => r.value === filter.rating).map(r => r.output.traceId))
+    : undefined;
+  if (ratedTraceIds && ratedTraceIds.size === 0) return [];
   const root = runsRoot(projectRoot);
   const out: TraceSummary[] = [];
   for (const dir of await datedDirs(root)) {
@@ -137,7 +142,8 @@ export async function listTraces(projectRoot: string, filter: { nodeId?: string;
       if (!summary) continue;
       if (filter.nodeId && !summary.nodeIds.includes(filter.nodeId)) continue;
       if (filter.panelId && !summary.panelIds.includes(filter.panelId)) continue;
-      if (filter.status && summary.status !== filter.status) continue;
+      if (filter.status && summary.status !== filter.status && !(filter.includeCancelled && summary.cancelled)) continue;
+      if (ratedTraceIds && !ratedTraceIds.has(summary.traceId)) continue;
       out.push(summary);
       if (out.length >= limit) return out;
     }

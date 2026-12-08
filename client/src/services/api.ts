@@ -33,11 +33,14 @@ function defaultAction(url: string, body: any): string | undefined {
     return undefined;
 }
 
+const RATINGS_ROUTE_RE = /^\/api\/projects\/[^/]+\/ratings(?:\/|$|\?)/;
+
 /** Long-running jobs stay outside the authoring write queue. */
 function isAuthoringWrite(url: string, method: string) {
     if (['GET', 'HEAD'].includes(method)) return false;
     if (/^\/api\/tree\/(branch|active-cut)$/.test(url)) return true;
     if (!/^\/api\/projects\/[^/]+(?:\/|$)/.test(url)) return false;
+    if (RATINGS_ROUTE_RE.test(url)) return false;
     if (/\/timelines\/[^/]+\/(prepare|export|source-export|job)(?:\/|$)/.test(url)) return false;
     if (/\/voice-nodes\/[^/]+\/(?:generations(?:\/|$)|lines\/[^/]+\/generate$)/.test(url)) return false;
     // Storyboard frame renders are jobs: they never write the project, so they must not wait on or block authoring saves.
@@ -73,7 +76,7 @@ export async function apiFetch(input: string, init: ApiRequestInit = {}): Promis
             const actionName = action ?? defaultAction(url, body);
             if (actionName && /^[\w.:-]{1,80}$/.test(actionName)) headers.set('x-studio-action', actionName);
             const revision = projectId ? revisions.get(projectId) : undefined;
-            if (mutation && revision !== undefined && !/\/timelines\/[^/]+\/prepare$/.test(url) && !headers.has('x-project-revision')) headers.set('x-project-revision', String(revision));
+            if (mutation && revision !== undefined && !RATINGS_ROUTE_RE.test(url) && !/\/timelines\/[^/]+\/prepare$/.test(url) && !headers.has('x-project-revision')) headers.set('x-project-revision', String(revision));
             sentRevision = headers.get('x-project-revision');
             // Rebase only the revision of a request queued behind our own writes.
             const requestBody = tracked && !new Headers(init.headers).has('x-project-revision') && body && body.revision === enqueuedRevision && revision !== undefined

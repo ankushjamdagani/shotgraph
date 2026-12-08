@@ -37,6 +37,7 @@ export const ATTR = {
   voiceDirection: `${PAYLOAD_PREFIX}voice.direction`,
   rawResponse: `${PAYLOAD_PREFIX}raw_response`,
   reason: `${PAYLOAD_PREFIX}reason`,
+  ratingNote: `${PAYLOAD_PREFIX}rating.note`,
   inputTokens: 'gen_ai.usage.input_tokens',
   outputTokens: 'gen_ai.usage.output_tokens',
   errorCode: 'studio.error.code',
