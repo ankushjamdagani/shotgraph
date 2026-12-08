@@ -3,6 +3,7 @@ import {
   IdeaSharpenInputSchema,
   IdeaSharpenOutputSchema,
   normalizeNextQuestionResponse,
+  normalizeSynthesizeResponse,
 } from '../../src/skills/ideation/skillIdeaSharpen.js';
 
 describe('skill-idea-sharpen sequential mode', () => {
@@ -86,5 +87,25 @@ describe('skill-idea-sharpen sequential mode', () => {
     expect(parsed.mode).toBe('refine');
     expect(parsed.targetField).toBe('stakes');
     expect(parsed.direction).toBe('Raise the personal cost');
+  });
+
+  it('infers scale from fallback text when synthesize output omits scale', () => {
+    const parsed = IdeaSharpenOutputSchema.parse(
+      normalizeSynthesizeResponse(
+        {
+          idea: {
+            logLine: 'A courier outruns rival crews.',
+            protagonist: { nameOrRole: 'Kai', want: 'Deliver the drive', flaw: 'Trusts no one' },
+            opposition: 'Three syndicate crews',
+            stakes: 'Captured if caught',
+            dramaticQuestion: 'Will Kai reach the border?',
+            endingFeel: 'bittersweet',
+          },
+        },
+        undefined,
+        'A multi-vehicle highway chase across the desert',
+      ),
+    );
+    expect(parsed.idea?.scale).toBe('multi_location');
   });
 });

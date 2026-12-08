@@ -168,3 +168,13 @@ export function describeStagingDirection(direction: NodeDirection) {
     direction.negativeGuards?.length && `Avoid: ${direction.negativeGuards.join(', ')}`,
   ].filter(Boolean).join(' · ').slice(0, 2000);
 }
+
+// The idea often names the film's signature coverage ("shot from a head-mounted sparrow cam", "all drone aerials").
+// Direction nodes carry look and mood but not this, so storyboard and previs passes read it from the idea itself.
+const cameraLanguage = /\b(pov|point[- ]of[- ]view|first[- ]person|bird'?s[- ]eye|aerial|overhead|top[- ]down|drone|fpv|head[- ]?(mounted|mount|cam)|helmet[- ]?cam|body[- ]?cam|gopro|handheld|steadicam|cameras?|cam|shot (from|on|in|with|through)|filmed|lens|macro|slow[- ]motion|one[- ]take|long take|single take)\b/i;
+
+export function filmCameraApproach(project: Pick<FilmProject, 'nodes'>): string | undefined {
+  const idea = Object.values(project.nodes).find(node => node.stage === 'ideation');
+  const sentences = (idea?.prompt ?? '').split(/(?<=[.!?])\s+/).filter(sentence => cameraLanguage.test(sentence));
+  return sentences.join(' ').trim().slice(0, 600) || undefined;
+}

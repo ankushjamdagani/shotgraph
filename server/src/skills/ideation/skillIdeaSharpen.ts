@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { SkillDefinition, SkillExecutionContext } from '../core/types.js';
 import { runModelJson } from '../../runners/modelRunner.js';
-import { ideaFieldsSchema, ideaScaleSchema, type IdeaScale } from '../../domain/idea.js';
+import { ideaFieldsSchema, ideaScaleSchema, inferIdeaScale, type IdeaScale } from '../../domain/idea.js';
 
 export const IdeaQuestionOptionSchema = z.object({
   label: z.string().min(1),
@@ -88,24 +88,9 @@ function normalizeScale(rawScale: unknown): IdeaScale {
   return 'contained';
 }
 
-export function normalizeNextQuestionResponse(raw: unknown, nextIndex = 0): unknown {
-  if (!raw || typeof raw !== 'object') return raw;
-  const obj = raw as Record<string, any>;
-  if (obj.done === true) {
-    return { done: true };
-  }
-
-  const candidate =
-    obj.question && typeof obj.question === 'object'
-      ? obj.question
-      : Array.isArray(obj.questions) && obj.questions.length > 0
-        ? obj.questions[0]
-        : typeof obj.question === 'string'
-          ? obj
-          : null;
-
-  if (!candidate || typeof candidate.question !== 'string' || !candidate.question.trim()) {
-    return { done: true };
+function normalizeSingleQuestion(candidate: any, index: number): z.infer<typeof IdeaQuestionSchema> | null {
+  if (!candidate || typeof candidate !== 'object' || typeof candidate.question !== 'string' || !candidate.question.trim()) {
+    return null;
   }
 
   const rawOptions = Array.isArray(candidate.options) ? candidate.options : [];
@@ -128,36 +113,66 @@ export function normalizeNextQuestionResponse(raw: unknown, nextIndex = 0): unkn
         ...(opt.recommended === true ? { recommended: true } : {}),
       };
     })
-    .filter(Boolean)
+    .filter((opt: any): opt is z.infer<typeof IdeaQuestionOptionSchema> => Boolean(opt))
     .slice(0, 5);
 
   if (options.length < 2) {
+    return null;
+  }
+
+  return {
+    id:
+      typeof candidate.id === 'string' && candidate.id.trim()
+        ? candidate.id.trim()
+        : `q${index + 1}`,
+    topic: normalizeTopic(candidate.topic),
+    question: candidate.question.trim(),
+    options,
+  };
+}
+
+export function normalizeNextQuestionResponse(raw: unknown, nextIndex = 0): unknown {
+  if (!raw || typeof raw !== 'object') return raw;
+  const obj = raw as Record<string, any>;
+  if (obj.done === true) {
+    return { done: true };
+  }
+
+  const candidate =
+    obj.question && typeof obj.question === 'object'
+      ? obj.question
+      : Array.isArray(obj.questions) && obj.questions.length > 0
+        ? obj.questions[0]
+        : typeof obj.question === 'string'
+          ? obj
+          : null;
+
+  const normalized = normalizeSingleQuestion(candidate, nextIndex);
+  if (!normalized) {
     return { done: true };
   }
 
   return {
     done: false,
-    question: {
-      id:
-        typeof candidate.id === 'string' && candidate.id.trim()
-          ? candidate.id.trim()
-          : `q${nextIndex + 1}`,
-      topic: normalizeTopic(candidate.topic),
-      question: candidate.question.trim(),
-      options,
-    },
+    question: normalized,
   };
 }
 
-function normalizeSynthesizeResponse(raw: unknown, fallback?: Partial<z.infer<typeof ideaFieldsSchema>>): unknown {
+export function normalizeSynthesizeResponse(
+  raw: unknown,
+  fallback?: Partial<z.infer<typeof ideaFieldsSchema>>,
+  fallbackText?: string,
+): unknown {
   if (!raw || typeof raw !== 'object') return raw;
   const obj = raw as Record<string, any>;
   const src = obj.idea && typeof obj.idea === 'object' ? obj.idea : obj;
   const prot = src.protagonist && typeof src.protagonist === 'object' ? src.protagonist : {};
+  const logLine = String(src.logLine ?? src.logline ?? '').trim() || fallback?.logLine || '';
+  const hasExplicitScale = typeof src.scale === 'string' && src.scale.trim().length > 0;
 
   return {
     idea: {
-      logLine: String(src.logLine ?? src.logline ?? '').trim() || fallback?.logLine || '',
+      logLine,
       protagonist: {
         nameOrRole: String(prot.nameOrRole ?? prot.name ?? '').trim() || fallback?.protagonist?.nameOrRole || '',
         want: String(prot.want ?? '').trim() || fallback?.protagonist?.want || '',
@@ -168,7 +183,9 @@ function normalizeSynthesizeResponse(raw: unknown, fallback?: Partial<z.infer<ty
       dramaticQuestion:
         String(src.dramaticQuestion ?? src.dramatic_question ?? '').trim() || fallback?.dramaticQuestion || '',
       endingFeel: String(src.endingFeel ?? src.ending_feel ?? '').trim() || fallback?.endingFeel || '',
-      scale: src.scale ? normalizeScale(src.scale) : (fallback?.scale ?? 'contained'),
+      scale: hasExplicitScale
+        ? normalizeScale(src.scale)
+        : (fallback?.scale ?? inferIdeaScale(fallbackText || logLine)),
     },
   };
 }
@@ -319,7 +336,7 @@ Rules:
 1. Keep everything faithful to the raw pitch and the creator's answers. Do not invent unrelated subplots.
 2. "logLine": 1 to 2 crisp sentences (protagonist + inciting incident + goal + stakes).
 3. "dramaticQuestion": A single "Will X...?" tension question the audience waits to see answered.
-4. "scale": Must be exactly one of "contained", "multi_location", or "expansive".
+4. "scale": REQUIRED — infer from the idea and answers, and set to exactly one of "contained" (1 location, 1-2 characters), "multi_location" (chases, journeys, road trips, several places, or a crew), or "expansive" (world-building, wars, many factions).
 5. "endingFeel": Short label like "hopeful", "bittersweet", "tragic", "triumphant", or "ambiguous".
 
 Return JSON only with this exact structure:
@@ -335,7 +352,7 @@ Return JSON only with this exact structure:
     "stakes": "<what happens if they fail>",
     "dramaticQuestion": "<Will they...? question>",
     "endingFeel": "<emotional landing>",
-    "scale": "contained"
+    "scale": "contained | multi_location | expansive"
   }
 }`;
 
@@ -344,6 +361,10 @@ Return JSON only with this exact structure:
       cwd: context.projectRoot,
       model: context.modelName,
     });
-    return IdeaSharpenOutputSchema.parse(normalizeSynthesizeResponse(raw));
+    const fallbackText = [
+      input.rawIdea,
+      ...(input.answers ?? []).filter((a) => !a.skipped).map((a) => a.answer),
+    ].join(' ');
+    return IdeaSharpenOutputSchema.parse(normalizeSynthesizeResponse(raw, undefined, fallbackText));
   },
 };
