@@ -1626,7 +1626,7 @@ server.post('/api/projects/:id/nodes/:nodeId/previs-layout', async (req, reply) 
     const parse = (raw: unknown) => completePrevisCamera(normalizeGeneratedPrevis(raw, continuity), [panel.notes, panel.movement, panel.shotSize?.toUpperCase() === 'POV' && 'POV'].filter(Boolean).join('. '), move, panel.beat);
     // Cache the model's raw layout, not the parsed one, so normalization and camera fixes apply to cached answers.
     const result = await generationCache.run(project.id, 'previs-layout-raw-v1', [nodeId, engine.data, model, prompt], async () => {
-      const options = { cwd: projectRoot, model: model || undefined };
+      const options = { cwd: projectRoot, model: model || undefined, timeoutMs: generationBudget('previs', engine.data) };
       const generated = await runModelJson(prompt, engine.data, options);
       try {
         parse(generated);

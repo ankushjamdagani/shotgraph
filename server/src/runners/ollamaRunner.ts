@@ -1,12 +1,12 @@
 import { z } from 'zod';
 import { getProviderPreferences } from '../services/providerPreferences.js';
-import { executeProcess, RunResult } from './base.js';
+import { executeProcess, ProcessTimeoutError, RunResult } from './base.js';
 import { ModelPromptOptions } from './antigravityRunner.js';
 import { cancelledError } from '../observability/trace.js';
 
 export interface OllamaOptions extends ModelPromptOptions {
   host?: string; // defaults to http://127.0.0.1:11434
-  model?: string; // falls back to the saved tag, then qwen3:4b
+  model?: string; // falls back to the saved tag, then DEFAULT_OLLAMA_MODEL when installed
 }
 
 const localOllama = 'http://127.0.0.1:11434';
@@ -22,8 +22,22 @@ export async function listOllamaModels() {
   return { installed, loaded };
 }
 
+export const DEFAULT_OLLAMA_MODEL = 'qwen3:4b';
+
+/**
+ * Explicit tag, then the saved preference, then the default — but only when it is installed.
+ * Never silently swaps in another installed model: a different model changes output quality.
+ */
 export async function resolveOllamaModel(explicit?: string) {
-  return explicit || (await getProviderPreferences()).ollamaModel || 'qwen3:4b';
+  const chosen = explicit || (await getProviderPreferences()).ollamaModel;
+  if (chosen) return chosen;
+  const installed = await listOllamaModels().then(result => result.installed, () => null);
+  // Ollama unreachable: keep the default so the request fails with the connection error, not a model error.
+  if (!installed || installed.includes(DEFAULT_OLLAMA_MODEL)) return DEFAULT_OLLAMA_MODEL;
+  throw Object.assign(new Error(
+    `Ollama model ${DEFAULT_OLLAMA_MODEL} is not installed${installed.length ? ` (installed: ${installed.join(', ')})` : ''}. `
+    + `Choose a model in AI Providers or run "ollama pull ${DEFAULT_OLLAMA_MODEL}".`,
+  ), { code: 'MODEL_NOT_INSTALLED', statusCode: 400 });
 }
 
 /**
@@ -37,10 +51,11 @@ export async function runOllama(
   const host = options.host ?? localOllama;
   const model = await resolveOllamaModel(options.model);
   const startTime = Date.now();
+  const timeoutMs = options.timeoutMs ?? 120000;
 
   try {
     // Attempt HTTP API call
-    const timeout = AbortSignal.timeout(options.timeoutMs ?? 120000);
+    const timeout = AbortSignal.timeout(timeoutMs);
     const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
     const res = await fetch(`${host}/api/generate`, {
       signal,
@@ -54,7 +69,8 @@ export async function runOllama(
     });
 
     if (!res.ok) {
-      throw new Error(`Ollama returned HTTP ${res.status}.`);
+      const detail = await res.json().then((body: { error?: unknown }) => typeof body.error === 'string' ? body.error : '', () => '');
+      throw new Error(`Ollama returned HTTP ${res.status}${detail ? `: ${detail}` : ''} (model ${model}).`);
     }
     const data = (await res.json()) as { response?: string };
     const text = data.response ?? '';
@@ -70,6 +86,7 @@ export async function runOllama(
     };
   } catch (error) {
     if (options.signal?.aborted) throw cancelledError();
+    if ((error as Error).name === 'TimeoutError') throw new ProcessTimeoutError('ollama', timeoutMs, Date.now() - startTime);
     const cause = (error as Error).cause as NodeJS.ErrnoException | undefined;
     if (cause?.code !== 'ECONNREFUSED') throw error;
   }
