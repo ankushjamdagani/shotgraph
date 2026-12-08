@@ -211,6 +211,13 @@ export function DirectionChoiceHud({
           ? { premise: ideaNode.artifacts?.logLine || ideaNode.prompt }
           : {}),
       },
+      // Trace-only: which node/field each input came from.
+      contextSources: {
+        steer: { stage: 'user', path: 'steer prompt' },
+        selected: { stage: 'direction', nodeId: node.id, path: 'draft.selected' },
+        direction: { stage: 'direction', nodeId: node.id, path: 'draft.direction' },
+        premise: { stage: 'ideation', nodeId: ideaNode?.id, path: ideaNode?.artifacts?.logLine ? 'artifacts.logLine' : 'prompt' },
+      },
     });
     if (res?.result?.direction) {
       if (res.project) onUpdateProject(res.project);

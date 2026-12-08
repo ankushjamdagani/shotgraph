@@ -304,6 +304,17 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
         language: project.projectIntent?.language || 'en',
         targetDurationSec: targetSec,
       },
+      // Trace-only: which node/field each input came from.
+      contextSources: {
+        premise: premise ? { stage: 'story', nodeId: parentNode?.id, path: 'prompt' } : { stage: 'story', nodeId: parentNode?.id, path: 'artifacts.textContent' },
+        synopsis: { stage: 'story', nodeId: parentNode?.id, path: 'artifacts.textContent + artifacts.payoff' },
+        characters: { stage: 'mixed', path: 'idea.artifacts.protagonist + story.artifacts.characters + character assets', nodeId: ideaNode?.id, assetIds: storyCharacters.flatMap((c) => ('id' in c && c.id ? [c.id] : [])) },
+        title: { stage: 'project', path: 'project.name' },
+        mode: { stage: 'project', path: 'project.projectIntent.mode' },
+        genre: { stage: 'project', path: 'project.projectIntent.genre' },
+        language: { stage: 'project', path: 'project.projectIntent.language' },
+        targetDurationSec: { stage: 'project', path: 'project.targetDurationSec' },
+      },
     });
     if (result?.result?.scenes) {
       if (result.project) onUpdateProject(result.project);
@@ -336,6 +347,13 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
         ...(targetSec ? { targetDurationSec: targetSec } : {}),
         ...(storyContext ? { storyContext: storyContext.slice(0, 4000) } : {}),
         language: project.projectIntent?.language || 'en',
+      },
+      contextSources: {
+        instruction: { stage: 'user', path: 'refine instruction' },
+        scenes: { stage: 'script', nodeId: node.id, path: 'draft.scenes' },
+        targetDurationSec: { stage: 'project', path: 'project.targetDurationSec' },
+        storyContext: { stage: 'story', nodeId: parentNode?.id, path: 'prompt + artifacts.textContent' },
+        language: { stage: 'project', path: 'project.projectIntent.language' },
       },
     });
     if (result?.result?.scenes) {

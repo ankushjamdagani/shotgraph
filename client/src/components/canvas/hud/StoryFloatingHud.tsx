@@ -250,6 +250,20 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
         ...(boundAssets.length ? { assets: boundAssets } : {}),
         idea: readParentIdea(node, project),
       },
+      // Trace-only: which node/field each input came from.
+      contextSources: {
+        premise: { stage: 'story', nodeId: node.id, path: 'draft.premise' },
+        synopsis: { stage: 'story', nodeId: node.id, path: 'draft.synopsis' },
+        structure: { stage: 'story', nodeId: node.id, path: 'draft.structure' },
+        pacing: { stage: 'story', nodeId: node.id, path: 'draft.pacing' },
+        durationSec: { stage: 'project', path: 'project.targetDurationSec' },
+        payoff: { stage: 'story', nodeId: node.id, path: 'draft.payoff' },
+        distinction: { stage: 'story', nodeId: node.id, path: 'draft.distinction' },
+        characters: { stage: 'story', nodeId: node.id, path: 'draft.characters' },
+        assets: { stage: 'asset', path: 'resolveNodeAssets(story).active', assetIds: resolveClientNodeAssets(project, node.id).active.map(({ asset }) => asset.id) },
+        idea: { stage: 'ideation', nodeId: (node.parentId && project.nodes[node.parentId]?.stage === 'ideation' ? node.parentId : Object.values(project.nodes).find((n) => n.stage === 'ideation')?.id), path: 'artifacts (logLine, protagonist, opposition, stakes, dramaticQuestion)' },
+        ...(trimmedDirection ? { direction: { stage: 'user', path: 'refine instruction' } } : {}),
+      },
     });
     if (result?.result) {
       if (result.project) onUpdateProject(result.project);

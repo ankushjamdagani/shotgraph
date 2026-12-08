@@ -838,6 +838,15 @@ export function StoryboardFloatingHud({
       autoAttach: false,
       modelEngine: model.engine,
       modelName: model.model,
+      // Trace-only: where each input came from, so a bad panel plan can be followed back to the field that fed it.
+      contextSources: storyboardPlannerContextSources({
+        storyboardId: node.id,
+        sceneNodeId: parentSceneNode?.id,
+        scriptNodeId: findSceneScript(project, parentSceneNode)?.id,
+        scriptSceneId: linkedScriptScene?.id,
+        productionSceneId: productionScene?.id,
+        assetIds: resolveClientNodeAssets(project, node.id).active.map(({ asset }) => asset.id),
+      }),
       input: {
         scene: {
           slugline:
@@ -1856,4 +1865,25 @@ export function StoryboardFloatingHud({
     </div>
     </StoryboardMenuContext.Provider>
   );
+}
+
+/** Field → owner map for the storyboard planner input (recorded on the server trace, never used for generation). */
+function storyboardPlannerContextSources(ids: {
+  storyboardId: string; sceneNodeId?: string; scriptNodeId?: string; scriptSceneId?: string; productionSceneId?: string; assetIds: string[];
+}) {
+  const scene = (path: string) => ({ stage: 'scene', nodeId: ids.sceneNodeId, path });
+  const script = (path: string) => ({ stage: 'script', nodeId: ids.scriptNodeId, path: `artifacts.scenes[${ids.scriptSceneId ?? '?'}].${path}` });
+  return {
+    'scene.slugline': ids.scriptSceneId ? script('slugline') : scene('title'),
+    'scene.objective': ids.scriptSceneId ? script('objective') : scene('prompt'),
+    'scene.targetDurationSec': { stage: 'scene', path: `project.scenes[${ids.productionSceneId ?? '?'}].targetDurationSec` },
+    'scene.environment': scene('artifacts.environment'),
+    'scene.blocking': scene('artifacts.blocking'),
+    'scene.continuity': scene('artifacts.continuity'),
+    'scene.scriptDialogue': script('elements (dialogue)'),
+    'scene.scriptAction': script('elements (action)'),
+    direction: { stage: 'direction', nodeId: ids.storyboardId, path: 'effectiveDirection(storyboard) + filmCameraApproach(idea)' },
+    assets: { stage: 'asset', path: 'resolveNodeAssets(storyboard).active', assetIds: ids.assetIds },
+    currentPanels: { stage: 'storyboard', nodeId: ids.storyboardId, path: 'storyboardPanels' },
+  };
 }

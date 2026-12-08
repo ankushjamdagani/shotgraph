@@ -346,6 +346,17 @@ export function SceneFloatingHud({
         targetField,
         ...(trimmedInstruction ? { instruction: trimmedInstruction } : {}),
       },
+      // Trace-only: which node/field each input came from.
+      contextSources: {
+        scriptScene: { stage: 'script', nodeId: parentScript?.id, path: `artifacts.scenes[${linkedScriptScene?.id ?? 'none'}]` },
+        environment: { stage: 'scene', nodeId: node.id, path: 'draft.environment' },
+        blocking: { stage: 'scene', nodeId: node.id, path: 'draft.blocking' },
+        continuity: { stage: 'scene', nodeId: node.id, path: 'draft.continuity' },
+        plannedDurationSec: { stage: 'scene', nodeId: node.id, path: 'draft.plannedDurationSec' },
+        direction: { stage: 'direction', nodeId: node.id, path: 'effectiveDirection(scene + draft direction)' },
+        existingAssetNames: { stage: 'asset', path: 'project.assets[*].name' },
+        ...(trimmedInstruction ? { instruction: { stage: 'user', path: 'refine instruction' } } : {}),
+      },
     });
 
     if (res?.result) {

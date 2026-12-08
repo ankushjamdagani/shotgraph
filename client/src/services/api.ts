@@ -12,9 +12,25 @@ export function sessionToken(): Promise<string> {
         return (await response.json()).token;
     }).catch(error => { tokenPromise = null; throw error; });
 }
-export type ApiRequestInit = RequestInit & { errorToast?: boolean };
+/** `action` names the UI action (e.g. `storyboard.plan`) in the server trace; it defaults from the route. */
+export type ApiRequestInit = RequestInit & { errorToast?: boolean; action?: string };
 export class ApiError extends Error {
-    constructor(message: string, readonly status: number, readonly diagnostics?: unknown) { super(message); }
+    constructor(message: string, readonly status: number, readonly diagnostics?: unknown, readonly traceId?: string) { super(message); }
+}
+
+/** Trace id of a response: server header first, then the body. Open it under `<project>/.studio/runs` or Langfuse. */
+export function responseTraceId(response: Response | undefined, data?: any): string | undefined {
+    const id = response?.headers.get('x-trace-id') || data?.traceId || data?.diagnostics?.traceId;
+    return typeof id === 'string' && id ? id : undefined;
+}
+
+let lastTrace: string | undefined;
+/** Most recent trace id the server returned; handy for bug reports. */
+export function lastTraceId() { return lastTrace; }
+
+function defaultAction(url: string, body: any): string | undefined {
+    if (url === '/api/skills/execute' && typeof body?.skillId === 'string') return `skill.${body.skillId}`;
+    return undefined;
 }
 
 /** Long-running jobs stay outside the authoring write queue. */
@@ -33,7 +49,7 @@ function isAuthoringWrite(url: string, method: string) {
 
 /** Same-origin transport. Ordinary writes execute in order against acknowledged revisions. */
 export async function apiFetch(input: string, init: ApiRequestInit = {}): Promise<Response> {
-    const { errorToast = true, ...requestInit } = init;
+    const { errorToast = true, action, ...requestInit } = init;
     const url = input;
     const method = (init.method ?? 'GET').toUpperCase();
     const mutation = !['GET', 'HEAD'].includes(method);
@@ -54,6 +70,8 @@ export async function apiFetch(input: string, init: ApiRequestInit = {}): Promis
             if (state?.getSnapshot().status === 'conflict') throw new ApiError('Project changed elsewhere. Review the latest project before saving.', 409);
             const headers = new Headers(init.headers);
             if (mutation) headers.set('x-studio-token', await sessionToken());
+            const actionName = action ?? defaultAction(url, body);
+            if (actionName && /^[\w.:-]{1,80}$/.test(actionName)) headers.set('x-studio-action', actionName);
             const revision = projectId ? revisions.get(projectId) : undefined;
             if (mutation && revision !== undefined && !/\/timelines\/[^/]+\/prepare$/.test(url) && !headers.has('x-project-revision')) headers.set('x-project-revision', String(revision));
             sentRevision = headers.get('x-project-revision');
@@ -72,9 +90,11 @@ export async function apiFetch(input: string, init: ApiRequestInit = {}): Promis
             }
             const data = response.headers.get('content-type')?.includes('application/json')
                 ? await response.clone().json().catch(() => null) : null;
+            const traceId = responseTraceId(response, data);
+            if (traceId) lastTrace = traceId;
             if (!response.ok || data?.success === false) {
                 const message = data?.error || `Request failed (${response.status})`;
-                throw new ApiError(message, response.status, data?.diagnostics);
+                throw new ApiError(message, response.status, data?.diagnostics, traceId);
             }
             const project = data?.project || (data?.id && data?.nodes ? data : null);
             if (project) {
@@ -154,7 +174,7 @@ export async function postSse<T = any>(
         const parsed = JSON.parse(dataLines.join('\n'));
         if (eventName === 'status') options.onStatus?.(parsed);
         else if (eventName === 'chunk' && typeof parsed?.text === 'string') options.onChunk?.(parsed.text);
-        else if (eventName === 'error') throw new ApiError(parsed?.error || 'Request failed.', 502, parsed?.diagnostics);
+        else if (eventName === 'error') throw new ApiError(parsed?.error || 'Request failed.', 502, parsed?.diagnostics, parsed?.diagnostics?.traceId ?? responseTraceId(response));
         else if (eventName === 'done') donePayload = parsed as T;
     };
 
