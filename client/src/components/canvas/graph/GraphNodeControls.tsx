@@ -1,7 +1,7 @@
 import { apiJson } from "../../../services/api";
 import { useRef, useState } from "react";
 import { ChevronDown, Plus, Slash } from "lucide-react";
-import type { ModelEngine, VersionNode } from "../../../types";
+import type { VersionNode } from "../../../types";
 import { IconButton } from "../../ui/button";
 import {
   DropdownMenu,
@@ -90,56 +90,6 @@ export function GraphNodeAdd({
         </DropdownMenu>
       )}
     </span>
-  );
-}
-
-export function GraphNodeModel({
-  engine,
-  model,
-  onChange,
-  className,
-}: {
-  engine: ModelEngine;
-  model?: string;
-  onChange: (engine: ModelEngine) => Promise<void>;
-  className?: string;
-}) {
-  const [saving, setSaving] = useState(false);
-  const label =
-    nodeLanguageEngines.find(([value]) => value === engine)?.[1] ?? engine;
-  return (
-    <div
-      className={`nodrag nopan ${className ?? ""}`}
-      onClick={(event) => event.stopPropagation()}
-    >
-      <select
-        aria-label="Model"
-        className="graph-model-select w-full truncate rounded px-1 py-0.5 text-[10px] text-text-primary"
-        title={model ? label + " · " + model : label}
-        value={engine}
-        disabled={saving}
-        onChange={async (event) => {
-          setSaving(true);
-          try {
-            await onChange(event.target.value as ModelEngine);
-          } finally {
-            setSaving(false);
-          }
-        }}
-      >
-        {!nodeLanguageEngines.some(([value]) => value === engine) && (
-          <option value={engine} disabled>
-            {label}
-          </option>
-        )}
-        {nodeLanguageEngines.map(([value, title]) => (
-          <option key={value} value={value}>
-            {title}
-            {value === engine && model ? " · " + model : ""}
-          </option>
-        ))}
-      </select>
-    </div>
   );
 }
 

@@ -213,7 +213,6 @@ input, textarea { caret-color: var(--accent-primary); }
   pointer-events: auto;
 }
 
-.graph-model-select,
 .graph-model-trigger {
   appearance: none;
   border: 1px solid transparent;
@@ -224,19 +223,10 @@ input, textarea { caret-color: var(--accent-primary); }
   visibility: hidden;
 }
 
-.group:hover .graph-model-select,
-.group:focus-within .graph-model-select,
-.react-flow__node.selected .graph-model-select,
-.graph-card-selected .graph-model-select {
-  appearance: auto;
-}
-
-.group:hover .graph-model-select,
-.group:focus-within .graph-model-select,
 .group:hover .graph-model-trigger,
 .group:focus-within .graph-model-trigger,
-.react-flow__node.selected :is(.graph-model-select, .graph-model-trigger),
-.graph-card-selected :is(.graph-model-select, .graph-model-trigger) {
+.react-flow__node.selected .graph-model-trigger,
+.graph-card-selected .graph-model-trigger {
   border-color: var(--border-subtle);
   background: var(--bg-card);
 }

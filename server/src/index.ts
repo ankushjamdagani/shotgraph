@@ -2909,14 +2909,6 @@ server.post('/api/projects/:id/nodes/:nodeId/resolve-stale', async (req, reply) 
   return { success: true, project: saved, node: saved.nodes[nodeId] };
 });
 
-server.get('/api/projects/:id/nodes/:nodeId/prompt-references', async (req, reply) => {
-  const { id, nodeId } = req.params as { id: string; nodeId: string };
-  const { project } = await resolveProjectRoot(id);
-  const node = project?.nodes[nodeId];
-  if (!project || !node) return reply.code(404).send({ error: 'Node not found.' });
-  return { references: await promptReferences(project, node), direction: effectiveDirection(project, node) };
-});
-
 server.patch('/api/projects/:id/nodes/:nodeId/shot-brief', async (req, reply) => {
   const { id, nodeId } = req.params as { id: string; nodeId: string };
   const { action, performanceBeatIds } = z.object({

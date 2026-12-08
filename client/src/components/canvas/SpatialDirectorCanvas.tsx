@@ -101,7 +101,6 @@ import { AssetPanel } from "../assets/AssetPanel.js";
 import { ScriptFloatingHud } from "./hud/ScriptFloatingHud.js";
 import { ShotFloatingHud } from "./hud/ShotFloatingHud.js";
 import { PrevisFloatingHud } from "./hud/PrevisFloatingHud.js";
-import { TakeFloatingHud } from "./hud/TakeFloatingHud.js";
 import { VfxFloatingHud } from "./hud/VfxFloatingHud.js";
 import { VideoFloatingHud } from "./hud/VideoFloatingHud.js";
 import { MotionFloatingHud } from "./hud/MotionFloatingHud.js";
@@ -2414,8 +2413,6 @@ function SpatialDirectorCanvasInner({
         return <ShotFloatingHud key={node.id} {...commonProps} onApplyTake={applyTake} onOpenPrevis={id => openHud(id, undefined, () => onSelectNode(id))} focusTakeId={focusedVoiceBeat?.nodeId === node.id ? focusedVoiceBeat.beatId : undefined} />;
       case 'previs':
         return <PrevisFloatingHud key={node.id} {...commonProps} onCreateVariant={() => void startNodeVariant(node.id)} onFocusNode={id => openHud(id, undefined, () => onSelectNode(id))} onAutoAddNextStage={handleAutoAddNextStage} />;
-      case 'footage':
-        return <TakeFloatingHud key={node.id} {...commonProps} onAutoAddNextStage={handleAutoAddNextStage} />;
       case "vfx":
         return (
           <VfxFloatingHud
