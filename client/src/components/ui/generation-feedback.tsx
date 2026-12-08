@@ -21,9 +21,21 @@ export function traceIdOf(diagnostics: unknown): string | undefined {
   return typeof id === 'string' && /^[0-9a-f]{32}$/.test(id) ? id : undefined;
 }
 
-export function TraceIdLine({ traceId }: { traceId: string }) {
+export function TraceIdLine({ traceId, projectId }: { traceId: string; projectId?: string }) {
   return <p className="flex items-center gap-2 py-1 text-text-muted">
     <span>Trace <code className="font-mono">{traceId}</code></span>
     <Button size="sm" variant="quiet" onClick={() => void navigator.clipboard?.writeText(traceId)}>Copy</Button>
+    <TraceLink traceId={traceId} projectId={projectId} />
   </p>;
+}
+
+/** Opens the trace in Langfuse when configured, else the local trace JSON (the open project's runs, then draft runs). */
+export function traceHref(traceId: string, projectId = new URLSearchParams(window.location.search).get('projectId') ?? undefined) {
+  return `/api/traces/${traceId}/open${projectId ? `?projectId=${encodeURIComponent(projectId)}` : ''}`;
+}
+
+export function TraceLink({ traceId, projectId, label = 'Open trace' }: { traceId: unknown; projectId?: string; label?: string }) {
+  if (typeof traceId !== 'string' || !/^[0-9a-f]{32}$/.test(traceId)) return null;
+  return <a href={traceHref(traceId, projectId)} target="_blank" rel="noreferrer"
+    className="text-xs text-text-muted underline underline-offset-2 hover:text-text-primary">{label}</a>;
 }

@@ -67,6 +67,7 @@ import { homedir } from 'node:os';
 import { GenerationCache } from './services/generationCache.js';
 import { defaultLanguageEngine, runModelJson } from './runners/modelRunner.js';
 import { listOllamaModels, resolveOllamaModel } from './runners/ollamaRunner.js';
+import { langfuseTraceUrlTemplate } from './observability/traceLinks.js';
 import { testModelConnection } from './services/modelConnection.js';
 import { importMedia, probeMedia } from './services/mediaService.js';
 import { z } from 'zod';
@@ -780,6 +781,17 @@ server.get('/api/projects/:id/traces/:traceId', async (req, reply) => {
   const { project } = await resolveProjectRoot(id);
   if (!project) return reply.code(404).send({ success: false, error: 'Project not found' });
   const trace = await loadTrace(project.projectRoot, traceId);
+  if (!trace) return reply.code(404).send({ success: false, error: 'Trace not found. It may be older than the retention window.' });
+  return { success: true, ...trace };
+});
+// "Open trace" links: Langfuse when configured and reachable, else the local trace JSON (project runs, then draft runs).
+server.get('/api/traces/:traceId/open', async (req, reply) => {
+  const { traceId } = z.object({ traceId: z.string().regex(/^[0-9a-f]{32}$/) }).parse(req.params);
+  const { projectId } = z.object({ projectId: z.string().optional() }).parse(req.query);
+  const template = await langfuseTraceUrlTemplate();
+  if (template) return reply.redirect(template.replace('{traceId}', traceId));
+  const projectRoot = projectId ? (await resolveProjectRoot(projectId)).project?.projectRoot : undefined;
+  const trace = (projectRoot && await loadTrace(projectRoot, traceId)) || await loadTrace(undefined, traceId);
   if (!trace) return reply.code(404).send({ success: false, error: 'Trace not found. It may be older than the retention window.' });
   return { success: true, ...trace };
 });

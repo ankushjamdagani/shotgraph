@@ -28,14 +28,21 @@ export interface RemoteTarget {
   label: string;
 }
 
+/** Langfuse host and basic-auth header when LANGFUSE_* keys are set and remote export is on. */
+export function langfuseTarget(env: NodeJS.ProcessEnv = process.env): { host: string; authorization: string } | undefined {
+  if (env.STUDIO_TRACE_REMOTE === 'off' || !env.LANGFUSE_PUBLIC_KEY || !env.LANGFUSE_SECRET_KEY) return undefined;
+  const host = (env.LANGFUSE_HOST || env.LANGFUSE_BASE_URL || 'http://localhost:3300').replace(/\/$/, '');
+  const auth = Buffer.from(`${env.LANGFUSE_PUBLIC_KEY}:${env.LANGFUSE_SECRET_KEY}`).toString('base64');
+  addKnownSecret(auth);
+  return { host, authorization: `Basic ${auth}` };
+}
+
 /** Langfuse (via its OTLP endpoint) when LANGFUSE_* keys are set, else a generic OTLP collector, else none. */
 export function remoteTarget(env: NodeJS.ProcessEnv = process.env): RemoteTarget | undefined {
   if (env.STUDIO_TRACE_REMOTE === 'off') return undefined;
-  if (env.LANGFUSE_PUBLIC_KEY && env.LANGFUSE_SECRET_KEY) {
-    const host = (env.LANGFUSE_HOST || env.LANGFUSE_BASE_URL || 'http://localhost:3300').replace(/\/$/, '');
-    const auth = Buffer.from(`${env.LANGFUSE_PUBLIC_KEY}:${env.LANGFUSE_SECRET_KEY}`).toString('base64');
-    addKnownSecret(auth);
-    return { url: `${host}/api/public/otel/v1/traces`, headers: { Authorization: `Basic ${auth}` }, label: `langfuse ${host}` };
+  const langfuse = langfuseTarget(env);
+  if (langfuse) {
+    return { url: `${langfuse.host}/api/public/otel/v1/traces`, headers: { Authorization: langfuse.authorization }, label: `langfuse ${langfuse.host}` };
   }
   const endpoint = env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT || (env.OTEL_EXPORTER_OTLP_ENDPOINT && `${env.OTEL_EXPORTER_OTLP_ENDPOINT.replace(/\/$/, '')}/v1/traces`);
   if (!endpoint) return undefined;
