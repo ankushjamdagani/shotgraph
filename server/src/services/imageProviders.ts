@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { nanoid } from 'nanoid';
 import { runAntigravityCLI } from '../runners/antigravityRunner.js';
+import { runCodexImage } from '../runners/codexRunner.js';
 import { ComfyClient } from './comfyClient.js';
 import { getAIProviders } from './aiProviders.js';
 import { listWorkflows, runComfyImageWorkflow, type Workflow } from './comfyWorkflows.js';
@@ -224,13 +225,20 @@ function extractImagePathFromCliOutput(text: string, projectRoot: string): strin
   return null;
 }
 
+type CliImageRunner = (prompt: string, options: { cwd: string; signal: AbortSignal; timeoutMs: number; model?: string; referenceImages: string[] }) => Promise<{ text: string }>;
+
 export class HeadlessCliImageProvider implements ImageProvider {
-  readonly id = 'antigravity-cli';
-  readonly label = 'Antigravity CLI (Headless)';
   readonly defaultModelId = 'default';
-  readonly models: ReadonlyArray<ImageProviderModel> = [
-    { id: 'default', label: 'Default CLI Image Agent', note: 'Invokes headless CLI with project-contained output path' },
-  ];
+  readonly models: ReadonlyArray<ImageProviderModel>;
+
+  constructor(
+    readonly id = 'antigravity-cli',
+    readonly label = 'Antigravity CLI (Headless)',
+    private readonly run: CliImageRunner = (prompt, { referenceImages: _references, ...options }) =>
+      runAntigravityCLI(prompt, { ...options, mode: 'auto' }),
+  ) {
+    this.models = [{ id: 'default', label: 'Default CLI Image Agent', note: 'Invokes headless CLI with project-contained output path' }];
+  }
   readonly capabilities: ImageProviderCapabilities = {
     textToImage: true,
     imageToImage: true,
@@ -265,11 +273,11 @@ export class HeadlessCliImageProvider implements ImageProvider {
         .join('\n');
 
       try {
-        const { text } = await runAntigravityCLI(cliPrompt, {
+        const { text } = await this.run(cliPrompt, {
           cwd: request.projectRoot,
           signal: abortSignal,
-          mode: 'auto',
           timeoutMs: 240000,
+          referenceImages: (request.referenceImagePaths ?? []).map((p) => containedPath(request.projectRoot, p)),
           ...(request.modelId && request.modelId !== 'default' ? { model: request.modelId } : {}),
         });
         let bytes = await fs.readFile(tmpAbs).catch(() => null);
@@ -282,7 +290,18 @@ export class HeadlessCliImageProvider implements ImageProvider {
           }
         }
         if (!bytes || !format) {
-          const detail = text.trim().slice(0, 180);
+          // The CLI narrates first and states the cause last (capacity, safety filter), so keep the tail.
+          const output = text.trim();
+          const detail = output.length > 240 ? '…' + output.slice(-240) : output;
+          const quota = /exhausted your capacity|quota will reset after ([\dhms]+)/i.exec(output);
+          if (quota) {
+            const reset = /reset after ([\dhms]+)/i.exec(output)?.[1];
+            throw new ImagePipelineError(
+              'QUOTA_EXHAUSTED',
+              `This image model's quota is used up${reset ? ` (resets in ${reset})` : ''}. Choose another frame model and try again.`,
+              429,
+            );
+          }
           throw new ImagePipelineError(
             'EMPTY_OUTPUT',
             detail
@@ -420,6 +439,8 @@ export function createRuntimeImageRegistry(): ImageProviderRegistry {
     new ComfyImageProvider(),
     new GeminiImageProvider(),
     new HeadlessCliImageProvider(),
+    new HeadlessCliImageProvider('chatgpt', 'ChatGPT (Codex CLI)', (prompt, { referenceImages, ...options }) =>
+      runCodexImage(prompt, { ...options, referenceImages })),
     new ExternalPromptImageProvider(),
   ]);
 }

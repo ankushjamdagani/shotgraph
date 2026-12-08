@@ -70,6 +70,8 @@ export async function executeProcess(
     } catch (err) {
       return reject(new Error(`Failed to spawn process "${command}": ${(err as Error).message}`));
     }
+    // No runner writes to stdin. Close it so CLIs that read piped stdin until EOF (codex exec) do not hang.
+    proc.stdin?.end();
 
     timer = setTimeout(() => {
       stopped = true;

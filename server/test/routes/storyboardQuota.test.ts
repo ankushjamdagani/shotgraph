@@ -1,0 +1,57 @@
+import { describe, expect, test } from 'vitest';
+import { isQuotaError, quotaCooldownMs } from '../../src/routes/storyboardRoutes.js';
+import { ImagePipelineError } from '../../src/services/imageMediaPipeline.js';
+
+describe('frame provider quota fallback', () => {
+  test('recognises quota failures from each image provider', () => {
+    expect(isQuotaError(new ImagePipelineError('QUOTA_EXHAUSTED', 'used up', 429))).toBe(true);
+    expect(isQuotaError(new Error('Gemini image request failed (429): You exceeded your current quota'))).toBe(true);
+    expect(isQuotaError(new Error('RESOURCE_EXHAUSTED'))).toBe(true);
+    expect(isQuotaError(new Error('Headless CLI did not produce a valid image file (…exhausted your capacity on this model.)'))).toBe(true);
+  });
+
+  test('does not treat other failures as quota', () => {
+    expect(isQuotaError(new ImagePipelineError('INVALID_INPUT', 'Imagen cannot use the image references', 400))).toBe(false);
+    expect(isQuotaError(new Error('Headless CLI did not produce a valid image file at the target path.'))).toBe(false);
+  });
+
+  test('skips an exhausted provider until its stated reset', () => {
+    expect(quotaCooldownMs(new Error('quota is used up (resets in 4h19m5s)'))).toBe(((4 * 60 + 19) * 60 + 5) * 1000);
+    expect(quotaCooldownMs(new Error('Your quota will reset after 2m'))).toBe(120_000);
+    expect(quotaCooldownMs(new Error('You exceeded your current quota'))).toBe(15 * 60_000);
+  });
+});
+
+describe('withProviderSlot', () => {
+  test('caps concurrent renders per provider and queues the rest', async () => {
+    const { withProviderSlot } = await import('../../src/routes/storyboardRoutes.js');
+    let active = 0;
+    let peak = 0;
+    const render = () => withProviderSlot('antigravity-cli', async () => {
+      active++;
+      peak = Math.max(peak, active);
+      await new Promise(resolve => setTimeout(resolve, 5));
+      active--;
+      return 'ok';
+    });
+    const results = await Promise.all(Array.from({ length: 6 }, render));
+    expect(results).toEqual(Array(6).fill('ok'));
+    expect(peak).toBe(2);
+
+    peak = 0;
+    await Promise.all(Array.from({ length: 6 }, () => withProviderSlot('chatgpt', async () => {
+      active++;
+      peak = Math.max(peak, active);
+      await new Promise(resolve => setTimeout(resolve, 5));
+      active--;
+    })));
+    expect(peak).toBe(4);
+  });
+
+  test('frees the slot when a render throws', async () => {
+    const { withProviderSlot } = await import('../../src/routes/storyboardRoutes.js');
+    await expect(withProviderSlot('gemini', async () => { throw new Error('boom'); })).rejects.toThrow('boom');
+    const results = await Promise.all(Array.from({ length: 3 }, () => withProviderSlot('gemini', async () => 1)));
+    expect(results).toEqual([1, 1, 1]);
+  });
+});

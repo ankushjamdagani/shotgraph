@@ -249,6 +249,88 @@ async function generateFrameForPanel(options: {
   });
 }
 
+// Order to fall back through when an image provider is out of quota. ChatGPT (via Codex) first: it has its own
+// account quota separate from Google's.
+const QUOTA_FALLBACK_ORDER = ['chatgpt', 'gemini', 'antigravity-cli'];
+
+export function isQuotaError(error: unknown) {
+  if (error instanceof ImagePipelineError && error.code === 'QUOTA_EXHAUSTED') return true;
+  const message = error instanceof Error ? error.message : '';
+  return /quota|RESOURCE_EXHAUSTED|exhausted your capacity|\(429\)/i.test(message);
+}
+
+// Providers that reported an exhausted quota, until when. Skipping them saves a failed round trip per frame.
+const quotaCooldown = new Map<string, number>();
+
+/** Parses "resets in 4h19m5s" style hints; defaults to 15 minutes. */
+export function quotaCooldownMs(error: unknown) {
+  const message = error instanceof Error ? error.message : '';
+  const reset = /reset(?:s)?\s+(?:in|after)\s+((?:\d+h)?(?:\d+m)?(?:\d+s)?)/i.exec(message)?.[1];
+  if (!reset) return 15 * 60_000;
+  const part = (unit: string) => Number(new RegExp(`(\\d+)${unit}`).exec(reset)?.[1] ?? 0);
+  return Math.max(60_000, ((part('h') * 60 + part('m')) * 60 + part('s')) * 1000);
+}
+
+async function nextReadyProvider(deps: StoryboardRouteDeps, tried: Set<string>) {
+  for (const id of QUOTA_FALLBACK_ORDER.filter(id => !tried.has(id))) {
+    tried.add(id);
+    if ((quotaCooldown.get(id) ?? 0) > Date.now()) continue;
+    try {
+      return await resolveProvider(deps, id);
+    } catch {
+      // Not installed or not ready; try the next one.
+    }
+  }
+  return undefined;
+}
+
+// Renders each provider runs at once across all requests (several storyboards or users at the same time). The
+// antigravity CLI returns capacity errors above two.
+const PROVIDER_SLOTS: Record<string, number> = { 'antigravity-cli': 2, gemini: 3, chatgpt: 4 };
+const providerSlots = new Map<string, { active: number; waiting: (() => void)[] }>();
+
+export async function withProviderSlot<T>(providerId: string, run: () => Promise<T>): Promise<T> {
+  const limit = PROVIDER_SLOTS[providerId] ?? 3;
+  const slot = providerSlots.get(providerId) ?? { active: 0, waiting: [] };
+  providerSlots.set(providerId, slot);
+  if (slot.active >= limit) await new Promise<void>(resolve => slot.waiting.push(resolve));
+  else slot.active++;
+  try {
+    return await run();
+  } finally {
+    // Hand the slot straight to the next waiter, or free it.
+    const next = slot.waiting.shift();
+    if (next) next();
+    else slot.active--;
+  }
+}
+
+/** Generates with the chosen provider, switching to the next ready provider when one is out of quota. */
+async function generateFrameWithFallback(
+  deps: StoryboardRouteDeps,
+  options: Omit<Parameters<typeof generateFrameForPanel>[0], 'provider'> & { provider: ImageProvider },
+) {
+  const tried = new Set([options.provider.id]);
+  let lastError: unknown;
+  let first: ImageProvider | undefined = options.provider;
+  if ((quotaCooldown.get(first.id) ?? 0) > Date.now()) first = await nextReadyProvider(deps, tried) ?? options.provider;
+  for (let provider: ImageProvider | undefined = first; provider;) {
+    try {
+      const frameOptions = provider === options.provider
+        ? options.frameOptions
+        : { ...options.frameOptions, providerId: provider.id, modelId: undefined, workflowId: undefined };
+      const current = provider;
+      return await withProviderSlot(current.id, () => generateFrameForPanel({ ...options, frameOptions, provider: current }));
+    } catch (error) {
+      if (!isQuotaError(error)) throw error;
+      lastError = error;
+      quotaCooldown.set(provider.id, Date.now() + quotaCooldownMs(error));
+      provider = await nextReadyProvider(deps, tried);
+    }
+  }
+  throw lastError;
+}
+
 async function runPanelJob(
   job: StoryboardPanelJob,
   deps: StoryboardRouteDeps,
@@ -263,7 +345,7 @@ async function runPanelJob(
     const savedPanel = requirePanel(node, job.panelId);
     const panel = effectivePanel(savedPanel, job.options.panelSnapshot);
 
-    const frame = await generateFrameForPanel({
+    const frame = await generateFrameWithFallback(deps, {
       projectRoot,
       project,
       node,
@@ -309,7 +391,7 @@ async function runBatchJob(
           if (!project) throw new Error('Project not found');
           const node = requireNode(project, job.nodeId);
           const panel = requirePanel(node, panelId);
-          const frame = await generateFrameForPanel({
+          const frame = await generateFrameWithFallback(deps, {
             projectRoot,
             project,
             node,
@@ -330,7 +412,8 @@ async function runBatchJob(
       }
     };
 
-    await Promise.all([worker(), worker()]);
+    // In panel order, one at a time: each frame uses the previous one as a continuity reference.
+    await worker();
     job.status = job.completedPanelIds.length === 0 && job.failed.length > 0 ? 'failed' : 'complete';
     if (job.status === 'failed') {
       job.error = job.failed[0]?.error ?? 'Frame generation failed.';

@@ -24,8 +24,10 @@ function isAuthoringWrite(url: string, method: string) {
     if (!/^\/api\/projects\/[^/]+(?:\/|$)/.test(url)) return false;
     if (/\/timelines\/[^/]+\/(prepare|export|source-export|job)(?:\/|$)/.test(url)) return false;
     if (/\/voice-nodes\/[^/]+\/(?:generations(?:\/|$)|lines\/[^/]+\/generate$)/.test(url)) return false;
+    // Storyboard frame renders are jobs: they never write the project, so they must not wait on or block authoring saves.
+    if (/\/storyboard-panels\/[^/]+\/frames$/.test(url) || /\/storyboard-frames\/batch$/.test(url)) return false;
     if (/\/voice\/rehearsal$/.test(url) || /\/shot-video\/[^/]+\/(review|generate|jobs\/[^/]+\/cancel)$/.test(url)) return false;
-    return !/\/(copy|restore|save-as|duplicate|remove|render-overlay|synthesize-[^/]+|previs-layout|workflows)(?:\/|$)/.test(url)
+    return !/\/(copy|restore|save-as|duplicate|remove|render-overlay|synthesize-[^/]+|previs-layout|previs-blocking|workflows)(?:\/|$)/.test(url)
         && (!/\/comfy\/jobs(?:\/|$)/.test(url) || /\/attach$/.test(url));
 }
 
@@ -59,8 +61,15 @@ export async function apiFetch(input: string, init: ApiRequestInit = {}): Promis
             const requestBody = tracked && !new Headers(init.headers).has('x-project-revision') && body && body.revision === enqueuedRevision && revision !== undefined
                 ? JSON.stringify({ ...body, revision }) : requestInit.body;
             sentBody = requestBody;
-            const response = await fetch(url, { ...requestInit, body: requestBody, headers });
-            if (response.status === 401) tokenPromise = null;
+            let response = await fetch(url, { ...requestInit, body: requestBody, headers });
+            if (response.status === 401 && mutation) {
+                // The server mints a new token on every restart. The token check runs before any handler,
+                // so a rejected request had no effect and can be replayed once with a fresh token.
+                tokenPromise = null;
+                headers.set('x-studio-token', await sessionToken());
+                response = await fetch(url, { ...requestInit, body: requestBody, headers });
+                if (response.status === 401) tokenPromise = null;
+            }
             const data = response.headers.get('content-type')?.includes('application/json')
                 ? await response.clone().json().catch(() => null) : null;
             if (!response.ok || data?.success === false) {

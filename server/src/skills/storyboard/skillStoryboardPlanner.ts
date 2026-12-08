@@ -32,7 +32,7 @@ export const storyboardPlannerInput = z.object({
     )
     .optional(),
   aspectRatio: z.string().trim().max(40).default('16:9'),
-  targetPanels: z.number().int().min(1).max(16).default(4),
+  targetPanels: z.number().int().min(1).max(16).optional(),
   currentPanels: z.array(storyboardPanelSchema).optional(),
   insertion: z.object({ previous: storyboardPanelSchema.optional(), next: storyboardPanelSchema.optional() }).optional(),
   instruction: z.string().trim().max(2000).optional(),
@@ -115,6 +115,26 @@ function normalizePanels(
   });
 }
 
+const actionPace = /\b(action|chase|pursuit|race|racing|kinetic|rapid|fast[- ]paced|high[- ]octane|fight|crash|stunt|explosion|heist|adrenaline)\b/i;
+
+/**
+ * Panels for a fresh breakdown: an explicit "6-8 panels" in the director's words wins, otherwise the scene
+ * length decides, cut faster for action (about 1.6 s a panel) than for drama (about 3.5 s).
+ */
+export function plannedPanelCount(input: Pick<z.infer<typeof storyboardPlannerInput>, 'targetPanels' | 'instruction' | 'direction' | 'scene'>) {
+  if (input.targetPanels) return input.targetPanels;
+  const words = [input.instruction, input.direction].filter(Boolean).join(' ');
+  const range = words.match(/\b(\d{1,2})\s*(?:-|–|to)\s*(\d{1,2})\s+(?:\w+\s+)?(?:panels|shots)\b/i);
+  const single = words.match(/\b(\d{1,2})\s+(?:\w+\s+)?(?:panels|shots)\b/i);
+  const clamp = (value: number) => Math.max(1, Math.min(16, Math.round(value)));
+  if (range) return clamp((Number(range[1]) + Number(range[2])) / 2);
+  if (single) return clamp(Number(single[1]));
+  const duration = input.scene?.targetDurationSec;
+  if (!duration) return 4;
+  const fast = actionPace.test([words, input.scene?.objective, input.scene?.scriptAction].filter(Boolean).join(' '));
+  return Math.max(3, Math.min(12, Math.round(duration / (fast ? 1.6 : 3.5))));
+}
+
 function panelForPlanning(panel: StoryboardPanel | undefined) {
   if (!panel) return undefined;
   const { id, label, aspectRatio, beat, shotSize, lens, movement, dialogueCue, transition, eyeline, notes, duration } = panel;
@@ -148,11 +168,14 @@ export const skillStoryboardPlanner: SkillDefinition<
           ? 'Draft exactly one new storyboard panel for the gap between insertion.previous and insertion.next. A missing neighbor marks the start or end of the sequence. Respect the optional instruction and continuity of the neighboring panels. Return only the new panel.'
           : isRefining
           ? 'Refine the existing Storyboard panels according to the director instruction. Keep the same panel IDs and order. Do not add or remove panels.'
-          : `Break this Scene into ${input.targetPanels} sequential Storyboard panels for a ${input.aspectRatio} animatic.`
+          : `Break this Scene into ${plannedPanelCount(input)} sequential Storyboard panels for a ${input.aspectRatio} animatic.`
       }\n` +
         `Respect the Scene's spatialLayout, cameraAxisNote (180-degree line), lightingSetup, continuity, scriptDialogue/scriptAction, Direction, and bound Assets.\n` +
         (input.insertion ? `Give the new panel its own plausible duration.\n` : `Make panel durations roughly sum toward scene.targetDurationSec when provided.\n`) +
-        `Use concise film terminology: shotSize (EWS|WS|MS|MCU|CU|ECU|OTS|POV|Insert), lens (e.g. 24mm, 35mm, 50mm, 85mm), movement (Static|Push-In|Pull-Out|Pan|Tilt|Dolly|Tracking|Crane|Handheld|Orbit|Dolly Zoom), transition (Cut|Match Cut|J-Cut|L-Cut|Dissolve|Whip Pan), eyeline (e.g. L -> R, R -> L, To Camera).\n` +
+        `Use concise film terminology: shotSize (EWS|WS|MS|MCU|CU|ECU|OTS|POV|Insert), lens (e.g. 24mm, 35mm, 50mm, 85mm), movement (Static|Push-In|Pull-Out|Pan|Tilt|Dolly|Tracking|Crane|Handheld|Orbit|Dolly Zoom|Whip Pan|Crash Zoom|Drone Dive|Chase), transition (Cut|Match Cut|J-Cut|L-Cut|Dissolve|Whip Pan|Smash Cut), eyeline (e.g. L -> R, R -> L, To Camera).\n` +
+        `For action and chase sequences, cut like an action director: vary shot size every panel, mix wide geography shots with bumper, hood, wheel, under-car, side-mount and interior car rigs, low angles, dutch angles, drone dives, whip pans and crash zooms. Keep panels short (0.8 to 3 s) and keep screen direction consistent for each vehicle. Name the camera rig or angle in notes (e.g. "front bumper cam aimed at the truck", "dutch 20 degrees", "under-car cam", "heavy shake on impact").\n` +
+        `When the Direction names a film camera approach (head-mounted or body POV cams, a creature's-eye view, bird's-eye or aerial coverage, a single rig), treat it as the film's signature coverage: build most panels around it, put the exact rig in notes (e.g. "head-mounted sparrow POV cam", "bird's-eye overhead looking straight down"), and use other angles only where geography or a reveal needs them.\n` +
+        `For animals and other non-human subjects use their real scale and speed (a house sparrow is about 15 cm long and flies 8 to 12 m/s), and stage coverage at their eye level, on their back or head, or from above.\n` +
         `Give every panel one playable action with a visible start and end state. Name the primary subject, its position relative to a landmark, and the intended screen direction. Keep matching props and geography coherent across panels. Put only the line or cue that lands in this shot in dialogueCue.\n` +
         JSON.stringify(planningInput) +
         `\nReturn ONLY valid JSON matching:\n` +

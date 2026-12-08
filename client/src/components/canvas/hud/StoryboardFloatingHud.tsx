@@ -1,5 +1,5 @@
 import { selectedPanelPrevis } from '../../../../../server/src/domain/variantFamilies';
-import { describeStagingDirection, effectiveDirection } from '../../../../../server/src/domain/direction';
+import { describeStagingDirection, effectiveDirection, filmCameraApproach } from '../../../../../server/src/domain/direction';
 import { Popover, Tabs } from 'radix-ui';
 import { Fragment, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import {
@@ -22,6 +22,7 @@ import {
 import type { FilmProject, NodeDirection, VersionNode } from '../../../types';
 import { ApiError, apiFetch } from '../../../services/api';
 import { createPanelPrevis } from '../../../services/createPanelPrevis';
+import { previsAllPanels, type PrevisBatchProgress } from '../../../services/previsAllPanels';
 import { useSkillGeneration } from '../../../services/useSkillGeneration';
 import { useHudDraft } from '../graph/HudDraftContext';
 import { GenerationFeedback } from '../../ui/generation-feedback';
@@ -262,6 +263,8 @@ export function StoryboardFloatingHud({
   const [draftPrompt, setDraftPrompt] = useState('');
   const [justApplied, setJustApplied] = useState(false);
   const [spawningPanelId, setSpawningPanelId] = useState<string | null>(null);
+  const [previsBatch, setPrevisBatch] = useState<Record<string, PrevisBatchProgress> | null>(null);
+  const [startingFrames, setStartingFrames] = useState(false);
   const [staleFrames, setStaleFrames] = useState<Record<string, string>>({});
   const [frameSelections, setFrameSelections] = useState<Record<string, string>>({});
   const [panelJobs, setPanelJobs] = useState<Record<string, PanelFrameJobState>>({});
@@ -481,7 +484,7 @@ export function StoryboardFloatingHud({
     [panelId]: { jobId: previous[panelId]?.jobId ?? '', status: 'failed', error },
   }));
 
-  const pollPanelFrameJob = async (panelId: string, jobId: string) => {
+  const pollPanelFrameJob = async (panelId: string, jobId: string): Promise<'complete' | 'failed' | undefined> => {
     for (let attempt = 0; attempt < 240; attempt += 1) {
       await sleep(attempt === 0 ? 300 : 1200);
       if (!aliveRef.current) return;
@@ -499,7 +502,7 @@ export function StoryboardFloatingHud({
           ...previous,
           [panelId]: { jobId, status: 'failed', error: message },
         }));
-        return;
+        return 'failed';
       }
       if (!aliveRef.current) return;
       const job = data.job;
@@ -514,20 +517,21 @@ export function StoryboardFloatingHud({
           delete next[panelId];
           return next;
         });
-        return;
+        return 'complete';
       }
       if (job.status === 'failed') {
         if (data.project) onUpdateProject(data.project);
-        return;
+        return 'failed';
       }
     }
     setPanelJobs((previous) => ({
       ...previous,
       [panelId]: { jobId, status: 'failed', error: 'Generation timed out.' },
     }));
+    return 'failed';
   };
 
-  const handleGenerateFrame = async (panel: StoryboardPanel) => {
+  const handleGenerateFrame = async (panel: StoryboardPanel): Promise<'complete' | 'failed' | undefined> => {
     const { option, style } = frameModels(panel);
     if (!option || option.disabled) return;
     if (isDirectionDirty) {
@@ -587,7 +591,7 @@ export function StoryboardFloatingHud({
         ...previous,
         [panel.id]: { jobId: data.job.id, status: 'queued' },
       }));
-      void pollPanelFrameJob(panel.id, data.job.id);
+      return pollPanelFrameJob(panel.id, data.job.id);
     } catch (error) {
       console.error('Failed to start storyboard frame generation:', error);
       showPanelIssue(panel.id, error instanceof Error ? error.message : 'Could not start frame generation.');
@@ -753,26 +757,74 @@ export function StoryboardFloatingHud({
     setPlannerGap(gap);
     if (gap) setOpenGap(undefined);
     setPlannerIssueDismissed(false);
-    const sceneEnv = parentSceneNode?.artifacts?.environment
+    // An unstaged scene gives the planner no spatial layout or screen direction. Stage it first and save the result
+    // on the Scene, so every later storyboard and previs pass reuses it.
+    let sceneArtifacts = parentSceneNode?.artifacts;
+    if (action === 'breakdown' && parentSceneNode && linkedScriptScene && !sceneArtifacts?.environment && !sceneArtifacts?.blocking) {
+      const staged = await generation.run<{ result: { environment?: unknown; blocking?: unknown; continuity?: unknown } }>({
+        skillId: 'skill-scene-staging',
+        projectId: project.id,
+        targetNodeId: parentSceneNode.id,
+        autoAttach: false,
+        modelEngine: model.engine,
+        modelName: model.model,
+        input: {
+          scriptScene: {
+            id: linkedScriptScene.id,
+            slugline: linkedScriptScene.slugline,
+            objective: linkedScriptScene.objective,
+            elements: linkedScriptScene.elements,
+          },
+          plannedDurationSec: sceneBudgetSec,
+          targetField: 'all',
+        },
+      });
+      if (staged?.result && (staged.result.environment || staged.result.blocking)) {
+        sceneArtifacts = {
+          ...parentSceneNode.artifacts,
+          ...(staged.result.environment ? { environment: staged.result.environment } : {}),
+          ...(staged.result.blocking ? { blocking: staged.result.blocking } : {}),
+          ...(staged.result.continuity ? { continuity: staged.result.continuity } : {}),
+        } as typeof sceneArtifacts;
+        try {
+          const response = await apiFetch(`/api/projects/${project.id}/nodes/${parentSceneNode.id}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            errorToast: false,
+            body: JSON.stringify({ artifacts: sceneArtifacts }),
+          });
+          const data = await response.json();
+          if (data.project) onUpdateProject(data.project);
+        } catch (error) {
+          // Drafting can still use the staging even when saving it to the Scene failed.
+          console.warn('Could not save automatic scene staging:', error);
+        }
+      }
+    }
+    const sceneEnv = sceneArtifacts?.environment
       ? {
-          locationLook: String(parentSceneNode.artifacts.environment.locationLook ?? ''),
-          timeAndWeather: String(parentSceneNode.artifacts.environment.timeAndWeather ?? ''),
-          lightingSetup: String(parentSceneNode.artifacts.environment.lightingSetup ?? ''),
+          locationLook: String(sceneArtifacts.environment.locationLook ?? ''),
+          timeAndWeather: String(sceneArtifacts.environment.timeAndWeather ?? ''),
+          lightingSetup: String(sceneArtifacts.environment.lightingSetup ?? ''),
         }
       : undefined;
-    const sceneBlocking = parentSceneNode?.artifacts?.blocking
+    const sceneBlocking = sceneArtifacts?.blocking
       ? {
-          spatialLayout: String(parentSceneNode.artifacts.blocking.spatialLayout ?? ''),
-          cameraAxisNote: String(parentSceneNode.artifacts.blocking.cameraAxisNote ?? ''),
+          spatialLayout: String(sceneArtifacts.blocking.spatialLayout ?? ''),
+          cameraAxisNote: String(sceneArtifacts.blocking.cameraAxisNote ?? ''),
         }
       : undefined;
-    const sceneContinuity = parentSceneNode?.artifacts?.continuity
+    const sceneContinuity = sceneArtifacts?.continuity
       ? {
-          enteringState: String(parentSceneNode.artifacts.continuity.enteringState ?? ''),
-          exitingState: String(parentSceneNode.artifacts.continuity.exitingState ?? ''),
+          enteringState: String(sceneArtifacts.continuity.enteringState ?? ''),
+          exitingState: String(sceneArtifacts.continuity.exitingState ?? ''),
         }
       : undefined;
-    const dirSummary = describeStagingDirection(effectiveDirection(project, { ...node, direction: directionDraft }));
+    const cameraApproach = filmCameraApproach(project);
+    const dirSummary = [
+      describeStagingDirection(effectiveDirection(project, { ...node, direction: directionDraft })),
+      cameraApproach && `Film camera approach: ${cameraApproach}`,
+    ].filter(Boolean).join(' · ').slice(0, 2000);
 
     const boundAssetsSummary = resolveClientNodeAssets(project, node.id).active.map(({ asset, variant }) => ({
       name: asset.name.slice(0, 120), category: asset.category, role: [asset.coreDescription, variant?.promptDelta].filter(Boolean).join(' · ').slice(0, 240),
@@ -812,7 +864,7 @@ export function StoryboardFloatingHud({
           previous: gap.previous && normalizePanelPayload(gap.previous),
           next: gap.next && normalizePanelPayload(gap.next),
         } } : {}),
-        targetPanels: gap ? 1 : action === 'refine' ? panels.length : 4,
+        ...(gap ? { targetPanels: 1 } : action === 'refine' ? { targetPanels: panels.length } : {}),
         ...(instruction ? { instruction } : {}),
         ...(action === 'refine' ? { currentPanels: panels.map(normalizePanelPayload) } : {}),
       },
@@ -866,6 +918,55 @@ export function StoryboardFloatingHud({
       showPanelIssue(panel.id, err instanceof Error ? err.message : 'Could not create Previs for this panel.');
     } finally {
       setSpawningPanelId(null);
+    }
+  };
+
+  const previsBatchRunning = Boolean(previsBatch && Object.values(previsBatch).some(item => !['done', 'failed'].includes(item.status)));
+  const panelsNeedingPrevis = (node.storyboardPanels ?? []).filter((panel) => !panelPrevis(panel)?.previsBlocking).length;
+  const previsBatchDone = previsBatch ? Object.values(previsBatch).filter(item => item.status === 'done').length : 0;
+  const handlePrevisAllPanels = async () => {
+    if (isDirty) {
+      if (selectedPanel) showPanelIssue(selectedPanel.id, 'Apply storyboard changes before creating Previs.');
+      return;
+    }
+    setPrevisBatch({});
+    try {
+      await previsAllPanels(project, node, {
+        aspectRatio,
+        previsFor: (current, panel) => selectedPanelPrevis(
+          current.nodes, panel, current.variantChoices?.[current.activeWorkingCutId ?? current.activeScriptId ?? 'project'],
+        ),
+        onProject: onUpdateProject,
+        onProgress: (progress) => {
+          setPrevisBatch(previous => ({ ...previous, [progress.panelId]: progress }));
+          if (progress.status === 'failed') showPanelIssue(progress.panelId, progress.error ?? 'Could not prepare Previs.');
+        },
+      });
+    } finally {
+      setPrevisBatch(previous => previous && Object.keys(previous).length ? previous : null);
+    }
+  };
+
+  const panelsNeedingFrames = (node.storyboardPanels ?? []).filter((panel) => {
+    const job = panelJobs[panel.id];
+    return !(job && (job.status === 'queued' || job.status === 'running')) && (!panel.frame || frameIsOutdated(panel));
+  });
+  const framesRunning = Object.values(panelJobs).filter((job) => job.status === 'queued' || job.status === 'running').length;
+  const handleGenerateAllFrames = async () => {
+    setStartingFrames(true);
+    try {
+      // One at a time in panel order: each frame is drawn with the previous one as a continuity reference, so it
+      // has to exist first. Retry a failed panel once.
+      const queue = [...panelsNeedingFrames];
+      const worker = async () => {
+        for (let saved = queue.shift(); saved; saved = queue.shift()) {
+          const panel = panels.find((item) => item.id === saved!.id) ?? saved;
+          if (await handleGenerateFrame(panel) === 'failed' && aliveRef.current) await handleGenerateFrame(panel);
+        }
+      };
+      await worker();
+    } finally {
+      setStartingFrames(false);
     }
   };
 
@@ -1320,6 +1421,38 @@ export function StoryboardFloatingHud({
               {label}
             </button>
           ))}
+          {activeTab === 'panels' && panels.length > 0 && (
+            <button
+              type="button"
+              disabled={startingFrames || isDirty || panelsNeedingFrames.length === 0}
+              onClick={() => void handleGenerateAllFrames()}
+              title="Generate a storyboard frame for every panel that has none or an outdated one"
+              className="ml-auto inline-flex h-7 items-center gap-1 rounded-lg border border-subtle bg-surface px-2.5 text-xs text-text-primary transition hover:bg-canvas disabled:opacity-50"
+            >
+              {startingFrames || framesRunning ? <Loader2 className="size-3 animate-spin" /> : <ImageIcon className="size-3" />}
+              <span role="status">
+                {framesRunning ? `Frames ${framesRunning} rendering…` : panelsNeedingFrames.length ? `Frames for ${panelsNeedingFrames.length}` : 'Frames ready'}
+              </span>
+            </button>
+          )}
+          {activeTab === 'panels' && panels.length > 0 && (
+            <button
+              type="button"
+              disabled={previsBatchRunning || isDirty || panelsNeedingPrevis === 0}
+              onClick={() => void handlePrevisAllPanels()}
+              title="Create a Previs for every panel and suggest its 3D blocking"
+              className="inline-flex h-7 items-center gap-1 rounded-lg border border-subtle bg-surface px-2.5 text-xs text-text-primary transition hover:bg-canvas disabled:opacity-50"
+            >
+              {previsBatchRunning ? <Loader2 className="size-3 animate-spin" /> : <Camera className="size-3" />}
+              <span role="status">
+                {previsBatchRunning
+                  ? `Previs ${previsBatchDone}/${Object.keys(previsBatch ?? {}).length}…`
+                  : previsBatch && Object.keys(previsBatch).length
+                    ? `Previs ready ${previsBatchDone}/${Object.keys(previsBatch).length}`
+                    : panelsNeedingPrevis ? `Previs for ${panelsNeedingPrevis}` : 'Previs ready'}
+              </span>
+            </button>
+          )}
         </div>
       </div>
 
