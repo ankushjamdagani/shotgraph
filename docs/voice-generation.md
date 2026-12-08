@@ -47,12 +47,6 @@ Legacy `GET /api/voice/presets` and `POST /api/projects/:id/nodes/:nodeId/synthe
 - **Restart recovery**: Unfinished `queued`/`running` jobs found after a server restart transition to `interrupted`; completed takes and cache entries survive.
 - **Conflict safety**: Synthesis runs outside the project write lock. On completion, the server reloads the latest project and attaches the take only if the controller and input fingerprint still match. Unrelated edits are preserved; matching source changes report `conflict` (`ATTACHMENT_CONFLICT`) while keeping generated audio cached.
 
-## Schema v4 to v5 migration
+## Project schema
 
-Opening a schema `v4` project or restoring a `v4` history snapshot runs an atomic migration (`server/src/services/projectMigration.ts`):
-
-- Archives the original `v4` JSON to `.studio/migrations/` and `.studio/project.json.v4.bak`.
-- Converts Script-owned `artifacts.audioUrl` into `gen.voice` + `source.voice` with `providerId: 'unknown'` / `voiceId: 'unknown'` (preserving `presetHint` in provenance without guessing which fallback voice spoke).
-- Converts `assembly.sound` and unambiguous untyped sound nodes into `source.audio` at stage `sound`.
-- Rewrites timeline sound layers and graph references to immutable takes and removes superseded `out_audio` / `audioUrl` fields from Script nodes.
-- Rejects missing audio files or ambiguous nodes with a `422` error without overwriting original files.
+Projects use schema version 5. Pre-release builds do not migrate older projects: opening a project or history snapshot with another version fails with `422` and leaves the files untouched.

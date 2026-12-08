@@ -1,15 +1,13 @@
 import fs from 'node:fs/promises';
 import { ProjectService, type FilmProject } from './projectService.js';
-import { readOrMigrateProjectFormat } from './projectFormat.js';
+import { readProjectFormat } from './projectFormat.js';
 import { validateProject } from './projectValidation.js';
 import { containedPath } from './fileSafety.js';
 import { listMediaJobs } from './comfyWorkflows.js';
 import { listProjectHistory, readProjectHistorySnapshot, recordProjectHistory } from './projectHistory.js';
 
 export async function historyAuthoringState(snapshot: FilmProject, current: FilmProject): Promise<FilmProject> {
-  const { project: restored } = await readOrMigrateProjectFormat(structuredClone(snapshot), {
-    projectRoot: current.projectRoot,
-  });
+  const restored = readProjectFormat(structuredClone(snapshot));
   restored.id = current.id;
   restored.projectRoot = current.projectRoot;
   restored.revision = current.revision ?? 0;

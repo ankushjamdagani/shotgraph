@@ -2281,8 +2281,8 @@ server.post('/api/skills/execute', async (req, reply) => {
       project.id
     );
 
-    // The Hook HUD supports reviewing unattached results. Older callers must still
-    // receive a conflict so they cannot apply stale generated fields locally.
+    // The Hook HUD reviews unattached results itself; every other HUD gets a 409
+    // so it cannot apply stale generated fields locally.
     if (attachment?.status === 'conflict' && skillId !== 'skill-idea-sharpen') {
       return reply.code(409).send({ success: false, error: attachment.message, result, cached: generated.cached, attachment });
     }

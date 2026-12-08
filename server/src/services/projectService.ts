@@ -25,8 +25,7 @@ import { exec } from 'child_process';
 import { promisify } from 'util';
 import { nanoid } from 'nanoid';
 import { ProjectRegistry } from './projectRegistry.js';
-import { readProjectFormat, readOrMigrateProjectFormat } from './projectFormat.js';
-import { migrateProjectFileOnDisk } from './projectMigration.js';
+import { readProjectFormat } from './projectFormat.js';
 import { refreshSceneVoiceLines } from './sceneVoice.js';
 import { syncVoiceControllerStaleness } from './voiceRelationships.js';
 import { GraphEdge, TypedPortDefinition, getDefaultPortsForType, getActiveLineageNodeIds } from './graphEngine.js';
@@ -634,25 +633,7 @@ export class ProjectService {
       const data = await fs.readFile(projectJsonPath, 'utf-8');
       const raw = JSON.parse(data);
       if (!raw || typeof raw.id !== 'string' || typeof raw.name !== 'string' || !raw.nodes || !Array.isArray(raw.scenes)) throw new Error('Invalid project state');
-      const project =
-        raw.schemaVersion === 4
-          ? await serialized(projectRoot, async () => {
-              const latestData = await fs.readFile(projectJsonPath, 'utf-8');
-              const latestRaw = JSON.parse(latestData);
-              if (
-                !latestRaw ||
-                typeof latestRaw.id !== 'string' ||
-                typeof latestRaw.name !== 'string' ||
-                !latestRaw.nodes ||
-                !Array.isArray(latestRaw.scenes)
-              ) {
-                throw new Error('Invalid project state');
-              }
-              return latestRaw.schemaVersion === 4
-                ? await migrateProjectFileOnDisk(projectRoot, latestRaw)
-                : readProjectFormat(latestRaw);
-            })
-          : readProjectFormat(raw);
+      const project = readProjectFormat(raw);
 
 
       // Read-only operations such as copying must preserve the source recency.
@@ -663,7 +644,10 @@ export class ProjectService {
       });
       return project;
     } catch (error: any) {
-      throw Object.assign(new Error(error.code === 'ENOENT' ? 'Project not found' : 'Project could not be read. Original files were preserved.'), {
+      const message = error.code === 'ENOENT' ? 'Project not found'
+        : error.code === 'SCHEMA_UNSUPPORTED' ? `${error.message} Original files were preserved.`
+        : 'Project could not be read. Original files were preserved.';
+      throw Object.assign(new Error(message), {
         statusCode: error.code === 'ENOENT' ? 404 : 422,
         cause: error,
       });
@@ -739,9 +723,7 @@ export class ProjectService {
     return serialized(sourceRoot, async () => {
       const current = await this.loadProject(sourceRoot, { trackOpened: false });
       const source = options.historyId
-        ? (await readOrMigrateProjectFormat(await readProjectHistorySnapshot(current, options.historyId), {
-            projectRoot: sourceRoot,
-          })).project
+        ? readProjectFormat(await readProjectHistorySnapshot(current, options.historyId))
         : current;
       if (options.historyId) validateProject(source);
       if (options.revision !== undefined && options.revision !== (current.revision ?? 0)) {

@@ -128,7 +128,6 @@ export function getDefaultPortsForType(nodeType: string): {
       break;
 
     case 'source.audio':
-    case 'assembly.sound':
     case 'sound':
       outputPorts['out_audio'] = makePort('out_audio', 'Audio Source', 'audio', 'output', 'urn:vs:audio-stem:v1', true);
       break;

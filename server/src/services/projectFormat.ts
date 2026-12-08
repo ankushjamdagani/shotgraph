@@ -1,32 +1,22 @@
-import { recoverLegacyScriptText } from '../domain/scriptText.js';
-import {
-  type AudioMetadataInspector,
-  CURRENT_PROJECT_SCHEMA_VERSION,
-  migrateProjectToCanonical,
-} from './projectMigration.js';
 import type { FilmProject } from './projectService.js';
 import { validateProject } from './projectValidation.js';
 
-export function readProjectFormat(raw: unknown): FilmProject {
-  if (raw && typeof raw === 'object' && (raw as any).schemaVersion === CURRENT_PROJECT_SCHEMA_VERSION) {
-    const project = raw as FilmProject;
-    validateProject(project);
-    for (const node of Object.values(project.nodes)) {
-      recoverLegacyScriptText(node);
-      // Scene records own the plan duration; old graph copies could disagree.
-      if (node.stage === 'scene' && node.plannedDurationSec !== undefined) {
-        const scene = project.scenes.find(item => item.id === node.sceneId);
-        if (scene) node.plannedDurationSec = scene.targetDurationSec;
-      }
-    }
-    return project;
-  }
-  throw new Error('Legacy project schemas must pass through migrateProjectToCanonical.');
-}
+export const CURRENT_PROJECT_SCHEMA_VERSION = 5 as const;
 
-export async function readOrMigrateProjectFormat(
-  raw: unknown,
-  options: { projectRoot?: string; inspectAudio?: AudioMetadataInspector } = {},
-): Promise<{ project: FilmProject; migrated: boolean }> {
-  return migrateProjectToCanonical(raw, options);
+/** Pre-release: only the current schema opens. Older projects are not migrated. */
+export function readProjectFormat(raw: unknown): FilmProject {
+  const version = raw && typeof raw === 'object' ? (raw as { schemaVersion?: unknown }).schemaVersion : undefined;
+  if (version !== CURRENT_PROJECT_SCHEMA_VERSION) {
+    throw Object.assign(new Error(`Unsupported project schema version (${String(version)}). This build opens version ${CURRENT_PROJECT_SCHEMA_VERSION} projects only.`), { statusCode: 422, code: 'SCHEMA_UNSUPPORTED' });
+  }
+  const project = raw as FilmProject;
+  validateProject(project);
+  // Scene records own the plan duration; keep the graph copy in step.
+  for (const node of Object.values(project.nodes)) {
+    if (node.stage === 'scene' && node.plannedDurationSec !== undefined) {
+      const scene = project.scenes.find(item => item.id === node.sceneId);
+      if (scene) node.plannedDurationSec = scene.targetDurationSec;
+    }
+  }
+  return project;
 }

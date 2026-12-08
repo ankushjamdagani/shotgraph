@@ -4,7 +4,6 @@ import { compileScriptNarration, type ScreenplayScene } from './screenplay.js';
 export const VOICE_CONTROLLER_NODE_TYPE = 'gen.voice' as const;
 export const VOICE_TAKE_NODE_TYPE = 'source.voice' as const;
 export const AUDIO_SOURCE_NODE_TYPE = 'source.audio' as const;
-export const LEGACY_SOUND_NODE_TYPE = 'assembly.sound' as const;
 
 export const VOICE_CANONICAL_AUDIO_FORMAT = {
   container: 'wav',
@@ -160,14 +159,6 @@ export const voiceTakeSchema = z
     channels: z.number().int().positive(),
     contentHash: z.string().trim().min(1),
     createdAt: z.string().trim().min(1),
-    migratedFrom: z
-      .object({
-        sourceNodeId: z.string().min(1),
-        presetHint: z.string().optional(),
-        legacyAudioPath: z.string().optional(),
-      })
-      .strict()
-      .optional(),
   })
   .strict();
 export type VoiceTake = z.infer<typeof voiceTakeSchema>;

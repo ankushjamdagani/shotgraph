@@ -1,5 +1,4 @@
 import { test, expect } from './fixtures';
-import { SCRIPT_TEXT_FORMAT } from '../server/src/domain/scriptText';
 
 test('generated script survives reopen, edits, voice synthesis and scene creation', async ({ page, request, project }) => {
   const script = project.nodes.node_scene_01_v1;
@@ -14,7 +13,7 @@ test('generated script survives reopen, edits, voice synthesis and scene creatio
   // Model output is controlled; persistence, reloading and native voice synthesis are real.
   await page.route('**/api/skills/execute', async route => {
     const response = await request.patch(`${base}/nodes/${script.id}`, { data: {
-      prompt: spoken, artifacts: { textContent: visual, scriptBeats: beats, metadata: { scriptTextFormat: SCRIPT_TEXT_FORMAT } },
+      prompt: spoken, artifacts: { textContent: visual, scriptBeats: beats },
     } });
     expect(response.ok(), await response.text()).toBeTruthy();
     const { project: saved } = await response.json();

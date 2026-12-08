@@ -1,4 +1,4 @@
-import { SCRIPT_TEXT_FORMAT, scriptVisualAction } from '../domain/scriptText.js';
+import { scriptVisualAction } from '../domain/scriptText.js';
 import { stampTrace } from '../observability/lineage.js';
 import { type ScreenplayScene } from '../domain/screenplay.js';
 import { syncStoryCharacterAssets } from '../domain/assets.js';
@@ -65,13 +65,15 @@ export async function attachSkillResult(original: FilmProject, targetId: string,
       if (result.continuity) node.artifacts.continuity = result.continuity;
       if (typeof result.plannedDurationSec === 'number' && result.plannedDurationSec > 0) {
         node.plannedDurationSec = result.plannedDurationSec;
+        // The scene record owns the duration; saving re-derives the node copy from it.
+        const scene = latest.scenes.find(item => item.id === node.sceneId);
+        if (scene) scene.targetDurationSec = result.plannedDurationSec;
       }
     }
     if (result.fullSpokenScript) {
       if (node.stage === 'script') {
         node.prompt = result.fullSpokenScript;
         node.artifacts.textContent = scriptVisualAction(result.beats);
-        node.artifacts.metadata = { ...node.artifacts.metadata, scriptTextFormat: SCRIPT_TEXT_FORMAT };
       } else node.artifacts.textContent = result.fullSpokenScript;
     }
     if ((node.type === 'direction.mood' || node.type === 'direction.look') && result.direction) {
