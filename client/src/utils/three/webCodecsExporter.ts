@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Muxer, ArrayBufferTarget } from 'mp4-muxer';
-import { applyRehearsalBlocking, CameraSplineTrajectory, configurePrevisRenderer, disposePrevisRenderer } from './cameraSpline.js';
+import { applyRehearsalBlocking, CameraSplineTrajectory, updatePrevisSubjectMarkers, configurePrevisRenderer, disposePrevisRenderer } from './cameraSpline.js';
 
 import { createPrevisPost } from './previsPost.js';
 
@@ -57,7 +57,13 @@ export async function renderPrevisAnimaticToMP4(
         if (encodeError) throw encodeError;
         const timeSec = f === totalFrames - 1 && f > 0 ? durationSec : f / fps;
         const focus = trajectory.evaluate(timeSec, camera);
+        // Match the viewfinder: a POV names its own near plane, and small subjects get their callout.
+        if (trajectory.near !== undefined && camera.near !== trajectory.near) {
+          camera.near = trajectory.near;
+          camera.updateProjectionMatrix();
+        }
         applyRehearsalBlocking(scene, timeSec, durationSec);
+        updatePrevisSubjectMarkers(scene, camera);
         if (post) post.render(focus);
         else renderer.render(scene, camera);
 

@@ -1,8 +1,37 @@
 import { canonicalAspectRatio } from './aspectRatio.js';
 import { isStoryboardFrameStale, storyboardPanelSignature, type StoryboardPanel } from './storyboard.js';
 
-export const REHEARSAL_MOVES = ['static', 'push_in', 'pull_out', 'pan', 'tilt', 'tracking', 'crane', 'handheld', 'orbit', 'dolly_zoom'] as const;
+export const REHEARSAL_MOVES = [
+  'static', 'push_in', 'pull_out', 'pan', 'tilt', 'tracking', 'crane', 'handheld', 'orbit', 'dolly_zoom',
+  'whip_pan', 'crash_zoom', 'drone_dive', 'chase',
+] as const;
 export type RehearsalMove = typeof REHEARSAL_MOVES[number];
+
+// Storyboard and LLM movement labels are free text. Map the common action-film names onto the moves the
+// previs camera can perform instead of silently falling back to a static camera.
+const moveSynonyms: [RegExp, RehearsalMove][] = [
+  [/\bwhip\b|\bswish\b/, 'whip_pan'],
+  [/\b(crash|snap|smash)[ _-]?zoom\b|\bzoom[ _-]?in\b/, 'crash_zoom'],
+  [/\b(drone|fpv)\b|\bdive\b/, 'drone_dive'],
+  [/\b(chase|car[ _-]?(mount|rig)|bumper|hood|follow[ _-]?car|russian[ _-]?arm|pursuit)\b/, 'chase'],
+  [/\bdolly[ _-]?zoom\b|\bvertigo\b/, 'dolly_zoom'],
+  [/\b(dolly|truck)[ _-]?(in|forward)\b|\bpush\b/, 'push_in'],
+  [/\b(dolly|truck)[ _-]?(out|back)\b|\bpull\b/, 'pull_out'],
+  [/\b(track|tracking|dolly|truck|steadicam)\b/, 'tracking'],
+  [/\b(crane|jib|boom|pedestal)\b/, 'crane'],
+  [/\b(handheld|shaky|hand[ _-]?held)\b/, 'handheld'],
+  [/\b(orbit|arc|circle)\b/, 'orbit'],
+  [/\bpan\b/, 'pan'],
+  [/\btilt\b/, 'tilt'],
+];
+
+export function parseRehearsalMove(movement: string | undefined): RehearsalMove {
+  const key = movement?.trim().toLowerCase().replace(/[\s-]+/g, '_') ?? '';
+  const exact = REHEARSAL_MOVES.find(item => item === key);
+  if (exact) return exact;
+  const words = key.replace(/_/g, ' ');
+  return moveSynonyms.find(([pattern]) => pattern.test(words))?.[1] ?? 'static';
+}
 
 const shotTypes: Record<string, string> = {
   EWS: 'extreme_wide', WS: 'wide_establishing', MS: 'medium_shot', MCU: 'medium_close_up',
@@ -10,11 +39,9 @@ const shotTypes: Record<string, string> = {
 };
 
 export function storyboardRehearsalCamera(panel: StoryboardPanel) {
-  const requestedMove = panel.movement?.trim().toLowerCase().replace(/[\s-]+/g, '_');
-  const move = requestedMove === 'dolly' ? 'tracking' : requestedMove;
   return {
     shotType: shotTypes[panel.shotSize?.toUpperCase() ?? ''] ?? 'medium_shot',
-    cameraMovement: REHEARSAL_MOVES.find(item => item === move) ?? 'static',
+    cameraMovement: parseRehearsalMove(panel.movement),
     ...(panel.lens ? { lensFocalLength: panel.lens } : {}),
     ...(panel.eyeline ? { continuityNotes: `Eyeline: ${panel.eyeline}` } : {}),
   };

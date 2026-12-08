@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { storyboardPanelForPrevis } from './domain/variantFamilies.js';
 import { shotVideoProvider } from './services/shotVideoProviders.js';
 import { shotGenerationBrief } from './services/shotGenerationBrief.js';
@@ -11,7 +12,7 @@ import { videoDeliveryIssue } from './domain/timelineSummary.js';
 import { availableVideoSource, videoSourceDuration } from './domain/videoSources.js';
 import { validateRenderedVideoSource } from './services/renderedVideoSource.js';
 import { promptReferences } from './services/promptReferences.js';
-import { resolveNodeAssets } from './domain/assets.js';
+import { resolveNodeAssets, syncDownstreamAssetStaleness } from './domain/assets.js';
 import { createRuntimeImageRegistry } from './services/imageProviders.js';
 import { registerAssetRoutes } from './routes/assetRoutes.js';
 import { resolveActiveSoundTake } from './domain/audio.js';
@@ -50,7 +51,7 @@ import { getProviderPreferences, patchProviderPreferences, providerPreferencePat
 import { HyperFramesRunner } from './runners/hyperframesRunner.js';
 import { MediaRunner } from './runners/mediaRunner.js';
 import { getMediaJob, mediaGenerationPlan, resolveNodeCreativePlan, describeWorkflowCapabilities, inspectMediaJob, listMediaJobs, requestJobCancellation, latestMediaJob, listWorkflows, saveWorkflow, startMediaJob, workflowSchema } from './services/comfyWorkflows.js';
-import { nodeDirectionSchema } from './domain/direction.js';
+import { filmCameraApproach, nodeDirectionSchema } from './domain/direction.js';
 import { storyboardPanelSchema } from './domain/storyboard.js';
 import { activeCutLayers, captureShotDirection, markDirectionChanges, effectiveDirection, placeDirectorChild, placeDirectorNode, productionSceneSchema, resolveVideoSequence, sceneShotSchema, shotLayerSchema } from './services/directorSequence.js';
 import { getDefaultPortsForType } from './services/graphEngine.js';
@@ -136,6 +137,10 @@ server.addHook('onRequest', async (req, reply) => {
 server.addHook('preHandler', async (req, reply) => {
  const expected=req.headers['x-project-revision'];
  if(expected===undefined || !['POST','PATCH','DELETE','PUT'].includes(req.method))return;
+ // Routes that check their own target for concurrent edits instead of the whole-project revision.
+ // previs-layout and frame starts only read the project (a frame job carries its own panel snapshot for staleness),
+ // so a stale revision cannot clobber anything; background frame jobs bump the revision constantly.
+ if(['/api/projects/:id/nodes/:nodeId/previs-blocking','/api/projects/:id/nodes/:nodeId/previs-layout','/api/projects/:id/nodes/:nodeId/storyboard-panels/:panelId/frames'].includes(req.routeOptions.url??''))return;
  const id=(req.params as any)?.id || (req.body as any)?.projectId;
  if(!id)return;
  const entry=await ProjectRegistry.getProjectEntry(id);if(!entry)return;
@@ -1427,8 +1432,13 @@ server.put('/api/projects/:id/nodes/:nodeId/previs-blocking', async (req, reply)
   if (!project || !node || (node.stage !== 'scene' && node.stage !== 'previs')) {
     return reply.code(404).send({ error: 'Scene or Previs not found.' });
   }
-  const input = z.object({ blocking: previsLayoutSchema, revision: z.number().int().nonnegative() }).parse(req.body);
-  if (input.revision !== (project.revision ?? 0)) return reply.code(409).send({ error: 'The project changed. Reopen blocking before saving.' });
+  const input = z.object({
+    blocking: previsLayoutSchema, revision: z.number().int().nonnegative(), base: previsLayoutSchema.nullable().optional(),
+  }).parse(req.body);
+  // Unrelated writes (storyboard frame renders, other nodes) bump the project revision. Only refuse when this
+  // node's stored blocking moved away from the layout the edit started from.
+  const untouched = input.base !== undefined && isDeepStrictEqual(node.previsBlocking ?? null, input.base);
+  if (input.revision !== (project.revision ?? 0) && !untouched) return reply.code(409).send({ error: 'The project changed. Reopen blocking before saving.' });
   if (node.stage === 'scene' && (input.blocking.camera || input.blocking.objects.some(item => item.endPosition || item.motion))) {
     return reply.code(422).send({ error: 'Set moving stand-ins in shot blocking.' });
   }
@@ -1506,18 +1516,23 @@ server.post('/api/projects/:id/nodes/:nodeId/previs-layout', async (req, reply) 
     camera: { ...node.shotContextOverrides, aspectRatio }, durationSec: node.plannedDurationSec,
     scene: { title: scene.title, environment: scene.environment, blocking: scene.blocking, continuity: scene.continuity },
     direction: effectiveDirection(project, node),
+    filmCameraApproach: filmCameraApproach(project),
     subjects, sceneMarks,
     continuity: continuity.slice(0, 40).map(({ name, subjectId, kind, position, size, facingDeg, color, motion, endPosition }) =>
       ({ name, subjectId, kind, position: motion || endPosition ? undefined : position, size, facingDeg, color })),
   }, (_, value) => typeof value === 'string' ? value.slice(0, 600) : value);
   const prompt = [
     'Plan a storyboard rehearsal. Return only JSON with objects (up to 40) and a camera plan.',
-    'Object fields: name, optional stable subjectId, kind (actor, vehicle, table, chair, door, wall or prop), shape (box, sphere or cylinder), color (#RRGGBB), position [x,y,z], size [width,height,length] in meters before rotation.',
-    'Use real-world scale, Y up and facingDeg measured about Y, with 0 facing +Z and 90 facing +X. Every dimension must be between 0.01 and 100 meters, and positions within ±100 meters.',
+    'Object fields: name, optional stable subjectId, kind (actor, vehicle, bird, building, road, bridge, barrier, table, chair, door, wall or prop), shape (box, sphere or cylinder), color (#RRGGBB), position [x,y,z], size [width,height,length] in meters before rotation.',
+    'Use real-world scale, Y up and facingDeg measured about Y, with 0 facing +Z and 90 facing +X. Every dimension must be between 0.01 and 600 meters, and positions within ±600 meters.',
+    'Vehicles move at real speed: 100 km/h is 28 m/s, 200 km/h is 56 m/s, so a 4 second shot at 200 km/h covers about 220 m. For driving shots lay a road (or bridge) along the direction of travel that is long enough for the whole move, typically 3.5 m per lane, 0.1 m thick, centred at y=0.05, and place vehicles on it. Use barrier for jersey barriers and guard rails. Roads draw their own lane lines, so never add lane-dash objects.',
     'Use one vehicle object for each exterior car. The renderer supplies the body, cabin, wheels and lights. Use actor only for people. For a cockpit interior, place a person and the visible interior objects.',
+    'Use bird for every bird (including chicks in a nest). Its size is [wingspan, body height, body length]: a house sparrow is about [0.23, 0.08, 0.15], a pigeon [0.65, 0.18, 0.32], a hawk [1.1, 0.25, 0.5], a chick [0.08, 0.06, 0.08]. The renderer supplies body, head, beak, tail and wings, flaps or glides them, and turns, pitches and banks the bird along its path, so its position is its body centre. Birds fly at real speed (a sparrow 8 to 12 m/s, a stooping hawk 25 to 40 m/s) along curved 3D paths: give flights 4 to 12 marks that change height and weave around obstacles, never through them. A perched bird sits on its perch (body centre about half its height above the surface). Stage a strike, snatch or near miss at true distance: at the moment of the strike the attacker passes within one or two of its own body lengths of its target (a hawk\'s talons within about 1 m of the sparrow), not metres away.',
+    'Use building for city buildings and towers: size [width, height, depth], centred at y = height / 2. The renderer draws floors, windows and a roof parapet. Lay out streets, canyons and rooftops at real scale (storeys about 3.2 m, a street canyon 15 to 30 m wide) and keep landmarks where continuity puts them.',
     'Reuse stable subject IDs, dimensions, scene landmarks and screen direction from continuity. Choose fresh starts, turns, speeds and stops for the action in this panel. Keep only objects essential to recognizing the action, its scale or the intended occlusion.',
     'Give each moving object motion with 2 to 12 ordered marks {at, position, facingDeg?, easing?}. at is a fraction from 0 through 1. Start at 0; time each reveal, turn, stop or hold deliberately. Easing into each mark is linear, ease_in, ease_out, ease_in_out or hold. Avoid starting and stopping every subject together. Static objects omit motion and endPosition.',
     'Camera: subjects (1 to 4 exact object names), angle (overhead, high, eye or low), side (front, rear, left, right, front_three_quarter or rear_three_quarter), optional anchor (center, head, front, rear or tail_light), follow (boolean). Use shot notes to choose the side, height and precise subject or part. For reveals keep the object that hides the subject, choose a stationary camera and include reveal {subject, at} with the exact revealed object name and the normalized time it should come into view.',
+    'Optional action camera: mount (front_bumper, hood, roof, rear_bumper, side, wheel, under or interior) rigs the camera to the first subject, which must be a moving vehicle; a second subject becomes what the rig aims at (for example the car being chased). mount pov is a head-mounted camera on the first subject (any moving bird, person or vehicle): it looks where the subject travels, pitches into climbs and dives and banks with it; a second subject ahead of it becomes what it looks at. Use pov for POV, head-mounted, helmet or creature-cam notes, and make the first subject\'s path carry the shot (its curve is the camera move). roll is a dutch angle in degrees (-60 to 60). shake (0 to 1) adds operator or engine vibration. Use these when the notes ask for car rigs, dutch angles, impacts or handheld energy.',
     detailLevel === 'blocking'
       ? 'Keep the set sparse. Prioritize recognizable silhouettes and the objects actors interact with.'
       : 'Add meaningful set geometry for the composition and action, especially occluders and spatial landmarks.',
@@ -1526,19 +1541,23 @@ server.post('/api/projects/:id/nodes/:nodeId/previs-layout', async (req, reply) 
   ].join('\n');
   try {
     const model = engine.data === 'ollama' ? await resolveOllamaModel(node.modelName) : node.modelName;
-    const result = await generationCache.run(project.id, 'previs-layout-v3', [nodeId, engine.data, model, prompt], async () => {
+    const parse = (raw: unknown) => completePrevisCamera(normalizeGeneratedPrevis(raw, continuity), [panel.notes, panel.movement, panel.shotSize?.toUpperCase() === 'POV' && 'POV'].filter(Boolean).join('. '), move, panel.beat);
+    // Cache the model's raw layout, not the parsed one, so normalization and camera fixes apply to cached answers.
+    const result = await generationCache.run(project.id, 'previs-layout-raw-v1', [nodeId, engine.data, model, prompt], async () => {
       const options = { cwd: projectRoot, model: model || undefined };
-      const parse = (raw: unknown) => completePrevisCamera(normalizeGeneratedPrevis(raw, continuity), panel.notes, move, panel.beat);
       const generated = await runModelJson(prompt, engine.data, options);
       try {
-        return parse(generated);
+        parse(generated);
+        return generated;
       } catch (error) {
         if (!(error instanceof z.ZodError)) throw error;
         const issues = error.issues.map(issue => issue.path.join('.') + ' ' + issue.message).join('\n');
-        return parse(await runModelJson(prompt + '\nCorrect these validation errors from the last attempt:\n' + issues, engine.data, options));
+        const corrected = await runModelJson(prompt + '\nCorrect these validation errors from the last attempt:\n' + issues, engine.data, options);
+        parse(corrected);
+        return corrected;
       }
     });
-    return { layout: result.value };
+    return { layout: parse(result.value) };
   } catch (error) {
     return reply.code(502).send({ error: error instanceof Error ? error.message : 'Could not generate a 3D layout.' });
   }
@@ -2756,6 +2775,26 @@ server.get('/api/projects/:id/nodes/:nodeId/upstream-review', async (req, reply)
   const fields = [...new Set([...Object.keys(previous), ...Object.keys(current)])];
   return { success: true, shotId, changes: fields.filter(field => JSON.stringify(previous[field]) !== JSON.stringify(current[field]))
     .map(field => ({ field, previous: previous[field], current: current[field] })) };
+});
+
+// The director confirms a planning node (scene, storyboard, previs) still holds after an upstream change.
+// Asset drift is re-derived afterwards, so a node whose bound assets really changed stays stale.
+server.post('/api/projects/:id/nodes/:nodeId/resolve-stale', async (req, reply) => {
+  const { id, nodeId } = req.params as { id: string; nodeId: string };
+  const { project } = await resolveProjectRoot(id);
+  const node = project?.nodes[nodeId];
+  if (!project || !node) return reply.code(404).send({ success: false, error: 'Node not found.' });
+  if (!['scene', 'storyboard', 'previs'].includes(node.stage)) {
+    return reply.code(422).send({ success: false, error: 'Review this node\'s upstream changes instead.' });
+  }
+  const saved = await ProjectService.mutateProject(project.projectRoot, (fresh) => {
+    const target = fresh.nodes[nodeId];
+    if (!target?.isStale) return false;
+    target.isStale = false;
+    delete target.staleReason;
+    syncDownstreamAssetStaleness(fresh);
+  }, { historyLabel: 'Marked up to date', historyDetail: node.title });
+  return { success: true, project: saved, node: saved.nodes[nodeId] };
 });
 
 server.get('/api/projects/:id/nodes/:nodeId/prompt-references', async (req, reply) => {

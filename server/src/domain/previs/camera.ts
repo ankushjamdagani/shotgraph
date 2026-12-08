@@ -1,14 +1,154 @@
 // Pure previs math shared by the client viewport and the server motion seed.
-import { Box3, MathUtils, PerspectiveCamera, Ray, Vector3 } from 'three';
+import { Box3, MathUtils, PerspectiveCamera, Quaternion, Ray, Vector3 } from 'three';
 import type { PrevisLayout, PrevisObject } from '../../services/previsLayout.js';
 import type { RehearsalMove } from '../rehearsalIntent.js';
-import { samplePrevisObject } from './motion.js';
+import { samplePrevisObject, samplePrevisPose } from './motion.js';
 
 export interface CameraKeyframe {
   timeSec: number;
   position: [number, number, number]; // [x, y, z] in Three.js coordinates
   target: [number, number, number];   // [tx, ty, tz] look-at target
   fov: number;                       // Vertical Field of View in degrees
+  roll?: number;                     // Dutch angle in degrees about the view axis (positive = clockwise)
+  near?: number;                     // Near clip plane in metres, when the lens rides centimetres from things (POV)
+}
+
+type CameraPlan = NonNullable<PrevisLayout['camera']>;
+type CameraMount = NonNullable<CameraPlan['mount']>;
+
+const smooth = (edge0: number, edge1: number, x: number) => {
+  const t = MathUtils.clamp((x - edge0) / (edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
+};
+
+// Deterministic camera-operator noise: a function of time only, so renders and captures repeat exactly.
+const shakeNoise = (sec: number, seed: number) =>
+  Math.sin(sec * 23.7 + seed * 1.9) * 0.55 + Math.sin(sec * 61.3 + seed * 4.1) * 0.3 + Math.sin(sec * 7.9 + seed) * 0.15;
+
+/**
+ * A camera rigidly attached to a moving subject (car rigs in chase work). Offsets are in the subject's frame:
+ * x to its right, y up from its centre, z forward. With a second subject the rig aims at it (bumper cam on the
+ * hero looking at the truck); otherwise each mount has its conventional framing.
+ */
+type RigAdjust = { flip: boolean; shift: [number, number, number] };
+const NO_ADJUST: RigAdjust = { flip: false, shift: [0, 0, 0] };
+
+/**
+ * Head-mounted POV: the camera rides the wearer's head and looks where it travels, pitching into climbs and dives
+ * and banking with a bird's turns. A second subject ahead of the wearer becomes what it looks at.
+ */
+function povCamera(subjects: PrevisObject[], t: number, duration: number, obstacles: PrevisObject[] = []) {
+  const wearer = subjects[0];
+  const pose = samplePrevisPose(wearer, t, duration);
+  const [width, height, length] = wearer.size;
+  const flat = new Vector3(Math.sin(pose.yaw), 0, Math.cos(pose.yaw));
+  const look = new Vector3(Math.sin(pose.yaw) * Math.cos(pose.pitch), Math.sin(pose.pitch), Math.cos(pose.yaw) * Math.cos(pose.pitch));
+  const head = pose.position.clone();
+  if (wearer.kind === 'bird') head.addScaledVector(look, length * 0.45).addScaledVector(up, height * 0.3);
+  else if (wearer.kind === 'vehicle') head.addScaledVector(up, height * 0.22).addScaledVector(flat, length * 0.02)
+    .addScaledVector(new Vector3(-Math.cos(pose.yaw), 0, Math.sin(pose.yaw)), -width * 0.18);
+  else head.addScaledVector(up, height * 0.43).addScaledVector(flat, Math.max(0.08, length * 0.3));
+  // A head dipping into a nest would put the lens inside a chick: hold it a few centimetres off anything solid
+  // nearby. The push grows with the overlap, so it stays continuous in t. Crumbs and crusts (carried) are skipped.
+  const clearance = Math.max(0.03, Math.max(width, height, length) * 0.2);
+  // A few passes: backing out of a chick must not push the lens back into the nest around it.
+  const keepClear = () => { for (let pass = 0; pass < 4; pass += 1) for (const object of obstacles) {
+    if (object === wearer || Math.max(...object.size) < 0.06 || Math.max(...object.size) > 2) continue;
+    const center = samplePrevisObject(object, t).position;
+    const reachXZ = Math.max(object.size[0], object.size[2]) / 2;
+    const closest = new Vector3(
+      MathUtils.clamp(head.x, center.x - reachXZ, center.x + reachXZ),
+      MathUtils.clamp(head.y, center.y - object.size[1] / 2, center.y + object.size[1] / 2),
+      MathUtils.clamp(head.z, center.z - reachXZ, center.z + reachXZ),
+    );
+    const away = head.clone().sub(closest);
+    const gap = away.length();
+    if (gap >= clearance) continue;
+    if (gap > 1e-6) {
+      head.addScaledVector(away.divideScalar(gap), clearance - gap);
+      continue;
+    }
+    // Inside the box (a path flown through a vent): leave through the nearest face, plus the clearance.
+    const half = [reachXZ, object.size[1] / 2, reachXZ];
+    const offset = head.clone().sub(center).toArray();
+    let axis = 0;
+    for (let i = 1; i < 3; i += 1) if (half[i]! - Math.abs(offset[i]!) < half[axis]! - Math.abs(offset[axis]!)) axis = i;
+    const side = offset[axis]! < 0 ? -1 : 1;
+    head.setComponent(axis, center.getComponent(axis) + side * (half[axis]! + clearance));
+  } };
+  keepClear();
+  // Turn toward a second subject (the hawk, the crust on the table) while it is in front of the wearer and not
+  // already in its beak or hands; once carried, the head looks where it flies. A bigger pursuer closing in from
+  // behind pulls the head round over the shoulder (up to ~150 degrees), so a talon dodge shows the talons.
+  // Every weight is continuous in t, so the head never snaps.
+  let gaze = look;
+  const aim = subjects[1];
+  if (aim) {
+    const toAim = samplePrevisObject(aim, t).position.sub(head);
+    const reach = toAim.length();
+    toAim.normalize();
+    const front = MathUtils.smoothstep(toAim.dot(look), -0.1, 0.45);
+    const pursuer = Math.max(...aim.size) > Math.max(...wearer.size) * 2 && Boolean(aim.motion || aim.endPosition);
+    const threat = pursuer ? 1 - MathUtils.smoothstep(reach, 4, 9) : 0;
+    // Only something that travels with the wearer (a crust in the beak) fades out up close; a nest it lowers its
+    // head into stays the point of attention.
+    const carried = Boolean(aim.motion || aim.endPosition);
+    const weight = Math.max(front, threat) * (carried ? MathUtils.smoothstep(reach, 0.6, 2) : 1);
+    const angle = Math.acos(MathUtils.clamp(look.dot(toAim), -1, 1));
+    const axis = new Vector3().crossVectors(look, toAim);
+    if (axis.lengthSq() > 1e-8) gaze = look.clone().applyAxisAngle(axis.normalize(), Math.min(angle, 2.6) * weight);
+    // Looking into something it has reached (a bird over its nest), a 24 mm lens a few centimetres away sees only
+    // the nest wall. Like a rig on the bird's back, ease the lens back along the gaze to a viewing distance that
+    // holds the whole thing, then keep it clear of solids again.
+    if (!carried && wearer.kind === 'bird') {
+      const standoff = Math.max(0.3, Math.max(...aim.size) * 1.4);
+      const pull = Math.max(0, standoff - reach) * weight;
+      if (pull > 0) {
+        head.addScaledVector(gaze, -pull);
+        keepClear();
+      }
+    }
+  }
+  const target = head.clone().addScaledVector(gaze, 25);
+  return { position: head, target, roll: -MathUtils.radToDeg(pose.bank) * 0.6, near: Math.max(0.005, clearance * 0.4) };
+}
+
+function mountedCamera(subjects: PrevisObject[], mount: CameraMount, plan: CameraPlan, t: number, adjust: RigAdjust = NO_ADJUST, duration = 4, obstacles: PrevisObject[] = []) {
+  if (mount === 'pov') return povCamera(subjects, t, duration, obstacles);
+  const rig = subjects[0];
+  const { position, yaw } = samplePrevisObject(rig, t);
+  const [width, height, length] = rig.size;
+  const forward = new Vector3(Math.sin(yaw), 0, Math.cos(yaw));
+  const right = new Vector3(-Math.cos(yaw), 0, Math.sin(yaw));
+  const lateral = (plan.side === 'left' ? -1 : 1) * (adjust.flip ? -1 : 1);
+  const local: Record<Exclude<CameraMount, 'pov'>, [number, number, number, 'back' | 'forward' | 'backward']> = {
+    front_bumper: [0, -height * 0.18, length * 0.5 + 0.15, 'back'],
+    hood: [0, height * 0.32, length * 0.32, 'back'],
+    roof: [0, height * 0.5 + 0.28, -length * 0.08, 'forward'],
+    rear_bumper: [0, -height * 0.12, -length * 0.5 - 0.15, 'backward'],
+    side: [lateral * (width * 0.5 + 0.18), height * 0.05, length * 0.05, 'forward'],
+    wheel: [lateral * (width * 0.5 + 0.14), -height * 0.32, length * 0.22, 'forward'],
+    under: [0, -height * 0.5 + 0.1, length * 0.15, 'backward'],
+    interior: [-width * 0.18, height * 0.18, -length * 0.06, 'forward'],
+  };
+  const occupant = subjects[1];
+  if (mount === 'interior' && occupant?.kind === 'actor') {
+    // Dash-mounted camera facing the driver: sit just ahead of their face, offset toward the cabin centre.
+    const seat = samplePrevisObject(occupant, t).position;
+    const face = seat.clone().addScaledVector(up, occupant.size[1] * 0.3);
+    const camera = face.clone().addScaledVector(forward, 0.75).addScaledVector(right, 0.22).addScaledVector(up, -0.05);
+    return { position: camera, target: face };
+  }
+  const [x, y, z, look] = local[mount];
+  const camera = position.clone().addScaledVector(right, x + adjust.shift[0]).addScaledVector(up, y + adjust.shift[1])
+    .addScaledVector(forward, z + adjust.shift[2]);
+  const aimed = subjects[1] && samplePrevisObject(subjects[1], t).position;
+  const target = aimed ?? (look === 'back'
+    ? position.clone().addScaledVector(up, height * 0.18)
+    : camera.clone().addScaledVector(forward, look === 'forward' ? 30 : -30)
+      .addScaledVector(up, mount === 'under' ? 0.1 : -0.4)
+      .addScaledVector(right, mount === 'side' || mount === 'wheel' ? -lateral * 1.2 : 0));
+  return { position: camera, target };
 }
 
 const up = new Vector3(0, 1, 0);
@@ -92,7 +232,8 @@ function findRevealCamera(
         direction.subVectors(stage.target, spot);
         const length = direction.length();
         ray.set(spot, direction.normalize());
-        return stage.blockers.some(box => ray.intersectBox(box, hit) && hit.distanceToSquared(spot) < (length - 0.12) ** 2) ? 0 : 1;
+        return stage.blockers.some(box => !box.containsPoint(stage.target) && ray.intersectBox(box, hit) &&
+          hit.distanceToSquared(spot) < (length - 0.12) ** 2) ? 0 : 1;
       });
       if (visibility[2] !== 1) continue;
       const score = (visibility[0] === 0 ? 5 : 0) + (visibility[1] === 0 ? 4 : 0)
@@ -103,32 +244,82 @@ function findRevealCamera(
   return best && best.score > 4 ? best : undefined;
 }
 
+/**
+ * Car rigs aimed at another subject can be blocked by traffic passing between them. Try the other side, a raised
+ * arm and small lateral shifts, and keep the clearest (ties keep the requested rig).
+ */
+function chooseRigAdjust(objects: PrevisObject[], subjects: PrevisObject[], mount: CameraMount, plan: CameraPlan): RigAdjust {
+  const aimed = subjects[1];
+  if (!aimed || mount === 'interior' || mount === 'pov') return NO_ADJUST;
+  const ray = new Ray();
+  const direction = new Vector3();
+  const hit = new Vector3();
+  const times = Array.from({ length: 11 }, (_, index) => index / 10);
+  const others = objects.filter(object => object !== aimed && object.kind !== 'road' && object.kind !== 'bridge');
+  const blocked = (adjust: RigAdjust) => times.filter(t => {
+    const { position, target } = mountedCamera(subjects, mount, plan, t, adjust);
+    direction.subVectors(target, position);
+    const length = direction.length();
+    ray.set(position, direction.normalize());
+    return others.some(object => {
+      const box = subjectBounds([object], t);
+      // A camera mounted inside its own vehicle's proxy box (hood, interior) cannot be blocked by it, and a subject
+      // inside another object (a core inside a truck) is framed through its container.
+      if (box.containsPoint(position) || box.containsPoint(target)) return false;
+      return ray.intersectBox(box, hit) !== null && hit.distanceTo(position) < length - 0.3;
+    });
+  }).length;
+  const lateral = mount === 'side' || mount === 'wheel';
+  const candidates: RigAdjust[] = [
+    NO_ADJUST,
+    ...(lateral ? [{ flip: true, shift: [0, 0, 0] as [number, number, number] }] : []),
+    { flip: false, shift: [0, 0.6, 0] }, { flip: false, shift: [0.7, 0, 0] }, { flip: false, shift: [-0.7, 0, 0] },
+    { flip: false, shift: [0, 1.2, 0] },
+  ];
+  let best = { adjust: NO_ADJUST, score: -Infinity };
+  for (const [index, adjust] of candidates.entries()) {
+    const score = -blocked(adjust) - index * 0.01;
+    if (score > best.score) best = { adjust, score };
+    if (index === 0 && score > -2) return NO_ADJUST;
+  }
+  return best.adjust;
+}
+
 function chooseVisibleCamera(
   objects: PrevisObject[],
   subjects: PrevisObject[],
-  poses: (time: number, turn: number, scale: number, lift: number) => CameraKeyframe,
+  poses: (time: number, turn: number, scale: number, lift: number, share: number) => CameraKeyframe,
   aspect: number,
+  extras: PrevisObject[] = [],
 ) {
   const sampleTimes = [0, 0.22, 0.5, 0.78, 1];
   const stages = sampleTimes.map(t => ({
     targets: subjects.map(object => samplePrevisObject(object, t).position),
-    blockers: objects.filter(object => !subjects.includes(object)).map(object => subjectBounds([object], t)),
+    // Other named subjects (the hawk pulling away behind the sparrow) are worth keeping in frame, below the lead.
+    extras: extras.map(object => samplePrevisObject(object, t).position),
+    blockers: objects.filter(object => !subjects.includes(object) && !extras.includes(object)).map(object => subjectBounds([object], t)),
   }));
   const camera = new PerspectiveCamera(45, aspect, 0.1, 500);
   const ray = new Ray();
   const direction = new Vector3();
   const hit = new Vector3();
-  let best = { turn: 0, scale: 1, lift: 0, score: -Infinity };
-
-  for (const [turn, scale, lift] of [
+  let best = { turn: 0, scale: 1, lift: 0, share: 0, score: -Infinity };
+  const rigs = [
     [0, 1, 0], [0, 0.74, 0], [0, 0.58, 0], [0, 1.3, 0],
     ...[-1, 1].flatMap(side => [0.46, 0.91, 1.32, 1.9].flatMap(angle =>
       [[side * angle, 0.75, 0], [side * angle, 1, 0], [side * angle, 0.8, 1.1]])),
     [0, 1, 1.1], [0, 1, 3.4],
-  ]) {
-    let score = -Math.abs(turn) * 0.8 - Math.abs(scale - 1) * 2 - lift * 1.2;
+    // A two-shot may only exist from round the far side (the hawk leaving behind the planned camera).
+    ...(extras.length ? [-1, 1].flatMap(side => [[side * 2.5, 0.75, 0], [side * 2.5, 1, 0]]).concat([[Math.PI, 0.75, 0], [Math.PI, 1, 0], [Math.PI, 0.8, 1.1]]) : []),
+  ];
+  // With a second subject, also try a two-shot: the gaze turned part of the way toward it, so the lead sits to one
+  // side and the other (a hawk pulling away) fills the open side of the frame.
+  const shares = extras.length ? [0, 0.3, 0.45, 0.6] : [0];
+
+  for (const [turn, scale, lift, share] of shares.flatMap(share => rigs.map(([turn, scale, lift]) => [turn, scale, lift, share]))) {
+    let score = -Math.abs(turn) * 0.8 - Math.abs(scale - 1) * 2 - lift * 1.2 - share;
     for (const [index, stage] of stages.entries()) {
-      const frame = poses(sampleTimes[index], turn, scale, lift);
+      const frame = poses(sampleTimes[index], turn, scale, lift, share);
       camera.position.set(...frame.position);
       camera.lookAt(...frame.target);
       camera.fov = frame.fov;
@@ -138,18 +329,23 @@ function chooseVisibleCamera(
         score -= 20;
         continue;
       }
-      const visible = stage.targets.filter(target => {
+      const seen = (target: Vector3, margin = 1) => {
         const point = target.clone().project(camera);
-        if (Math.abs(point.x) > 0.93 || Math.abs(point.y) > 0.9 || Math.abs(point.z) >= 1) return false;
+        if (Math.abs(point.x) > 0.93 * margin || Math.abs(point.y) > 0.9 * margin || Math.abs(point.z) >= 1) return false;
         direction.subVectors(target, camera.position);
         const length = direction.length();
         ray.set(camera.position, direction.normalize());
-        return !stage.blockers.some(box => ray.intersectBox(box, hit) &&
+        // A container around the subject (a glowing core inside a truck) is what the shot frames, not an occluder.
+        return !stage.blockers.some(box => !box.containsPoint(target) && ray.intersectBox(box, hit) &&
           hit.distanceToSquared(camera.position) < Math.max(0, length - 0.15) ** 2);
-      }).length;
-      score += visible ? 8 + visible * 2 : -5;
+      };
+      const visible = stage.targets.filter(target => seen(target)).length;
+      // A second subject counts, and counts again when it sits clear of the frame edge (a hawk in the top corner
+      // reads as cut off).
+      score += (visible ? 8 + visible * 2 : -5) + stage.extras.filter(target => seen(target)).length * 2
+        + stage.extras.filter(target => seen(target, 0.8)).length;
     }
-    if (score > best.score) best = { turn, scale, lift, score };
+    if (score > best.score) best = { turn, scale, lift, share, score };
   }
   return best;
 }
@@ -171,18 +367,70 @@ export function planPrevisCamera(
   const subject = subjects[0];
   const marks = subjects.flatMap(object => object.motion?.map(mark => mark.at) ?? []);
   const samples = [...new Set([...marks, ...Array.from({ length: 25 }, (_, i) => i / 24)])].sort((a, b) => a - b);
-  const follow = plan.follow ?? (move === 'tracking' || move === 'pan');
+  const follow = plan.follow ?? (move === 'tracking' || move === 'pan' || move === 'chase' || move === 'drone_dive');
   const overhead = plan.angle === 'overhead';
   const anchored = plan.anchor && plan.anchor !== 'center';
   const wide = shotType === 'extreme_wide' || shotType === 'wide_establishing';
-  const framedSubjects = overhead || (wide && move !== 'pull_out') ? subjects : [subject];
+  // A following overhead rides the lead subject down (a drone over a diving sparrow); a static overhead frames the
+  // group, but never stretches to a wall or building named alongside the movers.
+  const setPiece = (object: PrevisObject) => ['building', 'wall', 'road', 'bridge', 'barrier'].includes(object.kind ?? '');
+  const groupSubjects = subjects.some(object => !setPiece(object)) ? subjects.filter(object => !setPiece(object)) : subjects;
+  const framedSubjects = overhead ? (follow ? [subject] : groupSubjects)
+    : wide && move !== 'pull_out' ? subjects : [subject];
   const opening = subjectBounds(framedSubjects, 0);
   const swept = samples.reduce((bounds, t) => bounds.union(subjectBounds(framedSubjects, t)), opening.clone());
   const landing = move === 'pull_out' && !follow && !overhead;
   const framing = landing ? subjectBounds(framedSubjects, 1) : overhead || !follow ? swept : opening;
-  const span = follow && !overhead
+  // A bird crossing a street is a pixel in an overhead framed on its whole path. Like a drone operator, track
+  // small subjects from above at a framing a few dozen body lengths wide instead.
+  const bodyScale = Math.max(...framedSubjects.map(object => Math.max(...object.size)));
+  const sweptSize = swept.getSize(new Vector3());
+  const closeShot = /close/.test(shotType ?? '');
+  const trackExtent = bodyScale * (wide ? 20 : closeShot ? 5 : 8);
+  const travel = Math.max(sweptSize.x, sweptSize.z, sweptSize.y);
+  const trackOverhead = overhead && (follow ? travel > bodyScale * 3 : Math.max(sweptSize.x, sweptSize.z) > trackExtent * 1.5);
+  // A symmetric window smooths a weaving path; it narrows at the ends so the frame never lags a fast subject.
+  const overheadCenter = (t: number) => {
+    const reach = Math.min(1, t / 0.12, (1 - t) / 0.12);
+    return [-0.12, -0.08, -0.04, 0, 0.04, 0.08, 0.12]
+      .reduce((sum, offset) => sum.add(subjectBounds(framedSubjects, t + offset * reach).getCenter(new Vector3())), new Vector3())
+      .divideScalar(7);
+  };
+  // A wide following overhead stays on the lead but opens up toward the others (a hawk peeling off), up to twice the
+  // track width, so the lead never shrinks to a pixel.
+  const companions = overhead && follow && wide ? groupSubjects : framedSubjects;
+  const span = trackOverhead
+    ? new Vector3(Math.max(trackExtent, Math.min(companions === framedSubjects ? Infinity : trackExtent * 2,
+      samples.reduce((maximum, t) => {
+        const size = subjectBounds(companions, t).getSize(new Vector3());
+        return Math.max(maximum, size.x, size.z);
+      }, 0))), 0, 0)
+    : follow && !overhead
     ? samples.reduce((maximum, t) => maximum.max(subjectBounds(framedSubjects, t).getSize(new Vector3())), new Vector3())
     : framing.getSize(new Vector3());
+  // A companion that closes on the lead (the hawk stooping on the sparrow) joins the framing: the lens rises above
+  // its top, or a hawk a few metres under the drone sits beside the lens instead of in the frame, and the frame
+  // shifts toward the pair. Both blend with horizontal distance, so the camera stays continuous in t.
+  const others = companions.filter(object => !framedSubjects.includes(object));
+  const withCompanions = (focus: Vector3, t: number) => {
+    if (!others.length) return focus;
+    const lead = subjectBounds(framedSubjects, t);
+    const group = subjectBounds(others, t);
+    const leadCenter = lead.getCenter(new Vector3());
+    const groupCenter = group.getCenter(new Vector3());
+    const apart = Math.hypot(groupCenter.x - leadCenter.x, groupCenter.z - leadCenter.z);
+    const join = 1 - MathUtils.smoothstep(apart, bodyScale * 27, bodyScale * 54);
+    if (join <= 0) return focus;
+    focus.y = Math.max(focus.y, MathUtils.lerp(focus.y, group.max.y, join));
+    focus.x += (groupCenter.x - leadCenter.x) * 0.5 * join;
+    focus.z += (groupCenter.z - leadCenter.z) * 0.5 * join;
+    return focus;
+  };
+  const tiltedDive = overhead && trackOverhead && move === 'drone_dive' && others.length > 0;
+  // While tilted, aim between the lead and the others so both are in the opening frame.
+  const opening2Shot = (focus: Vector3, t: number) => tiltedDive
+    ? focus.lerp(subjectBounds(others, t).getCenter(new Vector3()), 0.5 * (1 - smooth(0, 0.45, t)))
+    : focus;
   const center = framing.getCenter(new Vector3());
   if (landing) center.lerp(opening.getCenter(new Vector3()), 0.25);
   const [width, height, length] = subject.size;
@@ -208,7 +456,21 @@ export function planPrevisCamera(
   const positionOffset = new Vector3(...(cameraOffset ?? [0, 0, 0]));
   const aimOffset = new Vector3(...(targetOffset ?? [0, 0, 0]));
 
-  const pose = (t: number, turn = 0, scale = 1, lift = 0): CameraKeyframe => {
+  const mounted = plan.mount && !overhead ? plan.mount : undefined;
+  const rigAdjust = mounted ? chooseRigAdjust(layout.objects, subjects, mounted, plan) : NO_ADJUST;
+  const secondary = move === 'whip_pan' ? undefined : subjects.find(object => !framedSubjects.includes(object) && !setPiece(object));
+  const pose = (t: number, turn = 0, scale = 1, lift = 0, share = 0): CameraKeyframe => {
+    if (mounted) {
+      const rig = mountedCamera(subjects, mounted, plan, t, rigAdjust, duration, layout.objects);
+      return {
+        timeSec: t * duration,
+        position: rig.position.add(positionOffset).toArray(),
+        target: rig.target.add(aimOffset).toArray(),
+        fov,
+        ...('roll' in rig && rig.roll ? { roll: rig.roll } : {}),
+        ...('near' in rig && rig.near ? { near: rig.near } : {}),
+      };
+    }
     if (reveal) return {
       timeSec: t * duration,
       position: reveal.position.clone().add(positionOffset).toArray(),
@@ -216,32 +478,93 @@ export function planPrevisCamera(
       fov,
     };
     const trackPosition = follow && move !== 'pan' && !overhead;
-    const yaw = overhead ? 0 : (trackPosition ? samplePrevisObject(subject, t).yaw : openingYaw) + sides[plan.side];
+    const yaw = overhead ? (tiltedDive ? openingYaw + Math.PI : 0) : (trackPosition ? samplePrevisObject(subject, t).yaw : openingYaw) + sides[plan.side];
     const subjectCenter = subjectBounds(framedSubjects, t).getCenter(new Vector3());
-    const focus = overhead ? center.clone()
-      : anchored ? subjectAnchor(subject, follow ? t : 0, plan.anchor)
+    // Overhead frames the top plane of the action: a sparrow diving off a ledge stays below the lens, never above it.
+    const focus = overhead ? (trackOverhead
+      ? opening2Shot(withCompanions(overheadCenter(t).setY(subjectBounds(framedSubjects, t).max.y), t), t)
+      : center.clone().setY(framing.max.y))
+      : anchored ? subjectAnchor(subject, follow ? t : landing ? 1 : 0, plan.anchor)
         : follow ? subjectCenter : center.clone();
     const origin = move === 'pan' && follow && !overhead
       ? anchored ? subjectAnchor(subject, 0, plan.anchor) : opening.getCenter(new Vector3())
       : focus.clone();
-    const orbit = move === 'orbit' && !overhead ? (t - 0.5) * 0.9 : 0;
+    const orbit = move === 'orbit' && !overhead ? (t - 0.5) * 0.9
+      : move === 'chase' && !overhead ? Math.sin(t * Math.PI) * 0.35 : 0;
+    // Drone dive: starts high and wide, then drops to a low chase position behind or beside the subject.
+    const dive = move === 'drone_dive' ? smooth(0, 0.85, t) : 0;
     const zoom = move === 'push_in' ? 1.15 - 0.3 * t
-      : move === 'pull_out' || move === 'dolly_zoom' ? 0.85 + 0.3 * t : 1;
-    const elevation = move === 'crane' && !overhead ? pitch + (1 - t) * 0.55
-      : move === 'tilt' && !overhead ? pitch + (t - 0.5) * 0.32 : pitch;
-    const radius = distance * zoom * scale;
+      : move === 'pull_out' || move === 'dolly_zoom' ? 0.85 + 0.3 * t
+        // Over a tracked small subject the dive starts lower, or a sparrow begins the shot as a speck.
+        : move === 'drone_dive' ? (trackOverhead ? 1.7 - 1.0 * dive : 2.6 - 1.9 * dive)
+          : move === 'chase' ? 0.72 : 1;
+    // A drone dive with a second subject far off the lead (the hawk still on its facade) opens on a high tilted
+    // angle that holds both, then pitches down to top-down as it dives.
+    const elevation = overhead ? (tiltedDive ? MathUtils.lerp(0.55, pitch, smooth(0, 0.45, t)) : pitch)
+      : move === 'crane' ? pitch + (1 - t) * 0.55
+        : move === 'tilt' ? pitch + (t - 0.5) * 0.32
+          : move === 'drone_dive' ? 1.2 - 1.14 * dive
+            : move === 'chase' ? Math.min(pitch, 0.02) - 0.05 : pitch;
+    const radius = distance * zoom * scale * (tiltedDive ? 1 + 0.9 * (1 - smooth(0, 0.45, t)) : 1);
     const horizontal = Math.cos(elevation) * radius;
     const position = origin.add(new Vector3(Math.sin(yaw + orbit + turn) * horizontal,
       Math.sin(elevation) * radius + lift, Math.cos(yaw + orbit + turn) * horizontal));
     if (!overhead) position.y = Math.max(0.23, position.y);
     if (move === 'handheld') position.x += Math.sin(t * 34) * 0.027;
+    // Crash zoom: hold, then slam the focal length in over a few frames and hold on the detail.
+    const crash = move === 'crash_zoom' ? 1 - 0.68 * smooth(0.36, 0.5, t) : 1;
+    const zoomedFov = move === 'dolly_zoom' ? MathUtils.radToDeg(2 * Math.atan(Math.tan(vfov / 2) / zoom))
+      : move === 'crash_zoom' ? MathUtils.radToDeg(2 * Math.atan(Math.tan(vfov / 2) * crash)) : fov;
+    if (share && secondary) {
+      // Two-shot: turn the gaze toward the second subject, keeping the focus distance on the lead.
+      const toLead = focus.clone().sub(position);
+      const reach = toLead.length();
+      const toOther = samplePrevisObject(secondary, t).position.sub(position).normalize();
+      const turnTo = new Quaternion().setFromUnitVectors(toLead.normalize(), toOther);
+      const gaze = toLead.applyQuaternion(new Quaternion().slerp(turnTo, share));
+      focus.copy(position).addScaledVector(gaze, reach);
+    }
     return {
       timeSec: t * duration, position: position.add(positionOffset).toArray(),
       target: focus.add(aimOffset).toArray(),
-      fov: move === 'dolly_zoom' ? MathUtils.radToDeg(2 * Math.atan(Math.tan(vfov / 2) / zoom)) : fov,
+      fov: zoomedFov,
     };
   };
-  if (reveal || overhead || plan.anchor === 'tail_light') return samples.map(t => pose(t));
-  const visible = chooseVisibleCamera(layout.objects, framedSubjects, pose, aspect);
-  return samples.map(t => pose(t, visible.turn, visible.scale, visible.lift));
+
+  // Whip pan: a locked-off camera that holds away from the action, then whips onto it in a few frames.
+  // With two subjects it whips from the second onto the first.
+  const whip = (frame: CameraKeyframe, t: number): CameraKeyframe => {
+    if (move !== 'whip_pan' || mounted) return frame;
+    const settle = smooth(0.38, 0.54, t);
+    const position = new Vector3(...frame.position);
+    const onSubject = new Vector3(...frame.target);
+    const away = subjects[1]
+      ? samplePrevisObject(subjects[1], t).position
+      : onSubject.clone().sub(position).applyAxisAngle(up, 1.75).add(position);
+    const target = away.lerp(onSubject, settle);
+    return { ...frame, target: target.toArray() };
+  };
+
+  const roll = MathUtils.clamp(plan.roll ?? 0, -60, 60);
+  const shake = MathUtils.clamp(plan.shake ?? (move === 'chase' ? 0.35 : mounted ? 0.25 : move === 'drone_dive' ? 0.12 : 0), 0, 1);
+  const finish = (frame: CameraKeyframe, t: number): CameraKeyframe => {
+    const framed = whip(frame, t);
+    if (!shake && !roll) return framed;
+    if (!shake) return { ...framed, roll: (framed.roll ?? 0) + roll };
+    const sec = t * duration;
+    // Jitter is sized to the shot: centimetres on a car rig, millimetres on a sparrow's head or a macro framing.
+    const scale = mounted ? MathUtils.clamp(Math.max(width, length) / 2, 0.12, 1) : MathUtils.clamp(distance / 4, 0.1, 1);
+    const amplitude = shake * (mounted ? 0.03 : 0.09) * scale;
+    const position = framed.position.map((value, axis) =>
+      value + shakeNoise(sec, axis + 1) * amplitude * (axis === 1 ? 0.6 : 1)) as CameraKeyframe['position'];
+    return { ...framed, position, roll: (framed.roll ?? 0) + roll + shakeNoise(sec, 7) * shake * 2.4 };
+  };
+  // Fast moves and shake need dense keys: the trajectory interpolates linearly between them.
+  const fast = shake > 0 || move === 'whip_pan' || move === 'crash_zoom';
+  const keyTimes = fast ? [...new Set([...samples, ...Array.from({ length: 97 }, (_, i) => i / 96)])].sort((a, b) => a - b) : samples;
+  if (mounted || reveal || overhead || plan.anchor === 'tail_light') return keyTimes.map(t => finish(pose(t), t));
+  const visible = chooseVisibleCamera(layout.objects, framedSubjects, pose, aspect,
+    // A whip pan's second subject is where it starts looking, handled by whip() itself.
+    move === 'whip_pan' ? [] : subjects.filter(object => !framedSubjects.includes(object)));
+  return keyTimes.map(t => finish(pose(t, visible.turn, visible.scale, visible.lift, visible.share), t));
 }

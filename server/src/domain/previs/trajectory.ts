@@ -13,7 +13,11 @@ export class CameraSplineTrajectory {
     this.durationSec = durationSec;
   }
 
+  /** Near plane the last evaluated keyframes ask for (a head-mounted POV), else undefined. */
+  near: number | undefined;
+
   evaluate(timeSec: number, camera: THREE.PerspectiveCamera): number {
+    this.near = undefined;
     const clampedTime = Math.max(0, Math.min(this.durationSec, timeSec));
 
     if (this.keyframes.length === 0) {
@@ -26,6 +30,7 @@ export class CameraSplineTrajectory {
       const kf = this.keyframes[0];
       camera.position.set(...kf.position);
       camera.lookAt(...kf.target);
+      if (kf.roll) camera.rotateZ(-THREE.MathUtils.degToRad(kf.roll));
       camera.fov = kf.fov;
       camera.updateProjectionMatrix();
       return Math.hypot(...kf.target.map((value, index) => value - kf.position[index]));
@@ -57,10 +62,16 @@ export class CameraSplineTrajectory {
     const tz = prev.target[2] + (next.target[2] - prev.target[2]) * t;
 
     const fov = prev.fov + (next.fov - prev.fov) * t;
+    const roll = (prev.roll ?? 0) + ((next.roll ?? 0) - (prev.roll ?? 0)) * t;
 
     camera.position.set(x, y, z);
     camera.lookAt(tx, ty, tz);
+    if (roll) camera.rotateZ(-THREE.MathUtils.degToRad(roll));
     camera.fov = fov;
+    if (prev.near !== undefined || next.near !== undefined) {
+      this.near = Math.min(prev.near ?? Infinity, next.near ?? Infinity);
+      camera.near = this.near;
+    }
     camera.updateProjectionMatrix();
     return Math.hypot(tx - x, ty - y, tz - z);
   }
@@ -109,6 +120,43 @@ export function createDefaultTrajectory(
           { timeSec: durationSec, position: [0, 1.3, 3.5], target: [0, 1.2, 0], fov: 24 },
         ],
         durationSec
+      );
+
+    case 'crash_zoom':
+      return new CameraSplineTrajectory(
+        [0, 0.36, 0.42, 0.5, 1].map((at, index) => ({
+          timeSec: durationSec * at, position: [0, 1.35, 3.2], target: [0, 1.2, 0],
+          fov: [42.5, 42.5, 30, 15, 15][index],
+        })),
+        durationSec, true,
+      );
+
+    case 'whip_pan':
+      return new CameraSplineTrajectory(
+        [0, 0.38, 0.54, 1].map((at, index) => ({
+          timeSec: durationSec * at, position: [0, 1.35, 2.8], target: index < 2 ? [-2.8, 1.2, 0.4] : [0, 1.2, 0], fov: 42.5,
+        })),
+        durationSec, true,
+      );
+
+    case 'drone_dive':
+      return new CameraSplineTrajectory(
+        [
+          { timeSec: 0, position: [0, 9, 7], target: [0, 0.6, 0], fov: 50 },
+          { timeSec: durationSec * 0.85, position: [0.4, 0.6, 2.6], target: [0, 0.8, 0], fov: 50 },
+          { timeSec: durationSec, position: [0.4, 0.55, 2.4], target: [0, 0.8, 0], fov: 50 },
+        ],
+        durationSec,
+      );
+
+    case 'chase':
+      return new CameraSplineTrajectory(
+        Array.from({ length: 9 }, (_, index): CameraKeyframe => ({
+          timeSec: durationSec * index / 8,
+          position: [-1.6 + index * 0.2, 0.55 + Math.sin(index * 2.1) * 0.03, 2.2],
+          target: [0, 0.7, 0], fov: 50, roll: Math.sin(index * 1.7) * 1.2,
+        })),
+        durationSec,
       );
 
     case 'pull_out': {

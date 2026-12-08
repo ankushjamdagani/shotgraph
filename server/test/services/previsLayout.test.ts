@@ -32,4 +32,34 @@ describe('generated Previs layout', () => {
       ...car, motion: [{ at: 0.5, position: [0, 0, 0] }, { at: 0.25, position: [1, 0, 0] }],
     }] }).success).toBe(false);
   });
+
+  it('accepts high-speed chase bounds with a 500 m road at z=300 and a vehicle moving 0 to 300 m', () => {
+    const chase = previsLayoutSchema.safeParse({
+      objects: [
+        {
+          name: 'Highway', kind: 'road', shape: 'box', color: '#1f2226',
+          position: [0, -0.1, 300], size: [14.4, 0.2, 500],
+        },
+        {
+          name: 'Overpass', kind: 'bridge', shape: 'box', color: '#1f2226',
+          position: [0, 8, 250], size: [14.4, 0.8, 120],
+        },
+        {
+          name: 'Median barrier', kind: 'barrier', shape: 'box', color: '#b8bcc2',
+          position: [0, 0.5, 300], size: [0.6, 1, 500],
+        },
+        {
+          name: 'Interceptor', kind: 'vehicle', shape: 'box', color: '#1b263b',
+          position: [2, 0.725, 0], endPosition: [2, 0.725, 300], size: [1.8, 1.45, 4.4],
+        },
+      ],
+    });
+    expect(chase.success).toBe(true);
+    expect(previsLayoutSchema.safeParse({
+      objects: [{ name: 'Too far', kind: 'road', shape: 'box', color: '#1f2226', position: [0, 0, 601], size: [10, 0.2, 100] }],
+    }).success).toBe(false);
+    expect(previsLayoutSchema.safeParse({
+      objects: [{ name: 'Too long', kind: 'road', shape: 'box', color: '#1f2226', position: [0, 0, 0], size: [10, 0.2, 601] }],
+    }).success).toBe(false);
+  });
 });

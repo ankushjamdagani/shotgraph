@@ -3,9 +3,11 @@ import type { PrevisLayout } from '../../../../server/src/services/previsLayout'
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { resolvePrevisCameraSubjects } from './previsCamera.js';
-import { previsDistanceTravelled, samplePrevisObject } from './previsMotion.js';
-import { createPrevisProxy, isSharedPrevisGeometry, type PrevisActorRig } from './previsAppearance.js';
+import { previsDistanceTravelled, samplePrevisObject, samplePrevisPose } from './previsMotion.js';
+import { addPrevisSubjectMarkers } from './previsMarkers.js';
+import { birdWingPose, createPrevisProxy, isSharedPrevisGeometry, poseBirdWings, previsBirdNestled, previsRoofInhabited, type PrevisActorRig, type PrevisBirdRig } from './previsAppearance.js';
 
+export { updatePrevisSubjectMarkers } from './previsMarkers.js';
 export { CameraSplineTrajectory, createDefaultTrajectory, createRehearsalTrajectory } from '../../../../server/src/domain/previs/trajectory';
 
 /**
@@ -20,12 +22,16 @@ export function setupPrevisScene(
   const look = detailLevel === 'look';
   scene.userData.previsDetailLevel = detailLevel;
   scene.userData.previsFocusSubject = resolvePrevisCameraSubjects(blocking)[0]?.name;
-  scene.background = new THREE.Color(look ? 0x28313a : 0x0a0c10);
+  // Outdoors the backdrop is sky: a dark studio void would swallow a hawk or a sparrow seen from below.
+  const exterior = (blocking?.objects ?? []).some(object => object.kind === 'building' || object.kind === 'road' || object.kind === 'bridge');
+  scene.background = new THREE.Color(exterior ? (look ? 0x8a9bb0 : 0x5b6b7e) : look ? 0x28313a : 0x0a0c10);
 
+  // Cover every object, including where moving vehicles travel, so chases do not drive off the world.
+  const reach = (blocking?.objects ?? []).flatMap(object => [object.position, object.endPosition, ...(object.motion ?? []).map(mark => mark.position)]
+    .filter((point): point is [number, number, number] => Boolean(point))
+    .map(point => 2 * Math.max(Math.abs(point[0]), Math.abs(point[2])) + Math.max(...object.size)));
+  const floorSpan = Math.min(1400, Math.max(30, ...reach));
   if (look) {
-    const floorSpan = blocking?.camera
-      ? Math.max(30, ...blocking.objects.map(object => 2 * Math.max(Math.abs(object.position[0]), Math.abs(object.position[2])) + Math.max(...object.size)))
-      : 30;
     const floor = new THREE.Mesh(
       new THREE.PlaneGeometry(floorSpan, floorSpan),
       new THREE.MeshStandardMaterial({ color: 0x494c50, roughness: 0.86 }),
@@ -34,7 +40,8 @@ export function setupPrevisScene(
     floor.receiveShadow = true;
     scene.add(floor);
   } else {
-    const grid = new THREE.GridHelper(10, 20, detailLevel === 'staging' ? 0x52525b : 0x38bdf8, 0x27272a);
+    const gridSpan = floorSpan > 40 ? Math.ceil(floorSpan / 10) * 10 : 10;
+    const grid = new THREE.GridHelper(gridSpan, gridSpan > 10 ? Math.min(140, gridSpan / 5) : 20, detailLevel === 'staging' ? 0x52525b : 0x38bdf8, 0x27272a);
     scene.add(grid);
   }
 
@@ -59,9 +66,34 @@ export function setupPrevisScene(
   scene.add(rimLight);
 
   if (blocking) {
+    // Interior and under-car rigs sit inside the rig vehicle's proxy shell, which would fill the frame.
+    // Hide that vehicle; its interior props (dash, wheel, seats) are separate objects and stay visible.
+    // A head-mounted POV sits inside its wearer's head.
+    const mount = blocking.camera?.mount;
+    const rig = mount === 'interior' || mount === 'under' || mount === 'pov' ? resolvePrevisCameraSubjects(blocking)[0] : undefined;
+    const wearerScale = rig && mount === 'pov' ? Math.max(...rig.size) : 0;
+    const unmarked = new Set<PrevisLayout['objects'][number]>(rig ? [rig] : []);
+    const nests = new Set<PrevisLayout['objects'][number]>();
     for (const proxy of blocking.objects) {
-      scene.add(createPrevisProxy(proxy, detailLevel));
+      const object = createPrevisProxy(proxy, detailLevel, {
+        bareRoof: proxy.kind === 'building' && previsRoofInhabited(proxy, blocking.objects),
+      });
+      if (proxy === rig) object.visible = false;
+      const birdRig = object.userData.previsBirdRig as PrevisBirdRig | undefined;
+      if (birdRig && previsBirdNestled(proxy, blocking.objects)) {
+        birdRig.nestled = true;
+        poseBirdWings(birdRig, 0, 1, 0);
+        unmarked.add(proxy);
+        for (const nest of blocking.objects) if (nest.kind === 'prop' && previsBirdNestled(proxy, [nest])) nests.add(nest);
+      }
+      // Small props the POV wearer picks up (a crust in the beak) would fill the frame from a few centimetres away.
+      if (rig && mount === 'pov' && proxy !== rig && (proxy.motion || proxy.endPosition) && Math.max(...proxy.size) <= wearerScale * 2) {
+        object.userData.previsPovCarry = { wearer: rig, radius: Math.max(0.3, wearerScale * 1.5) };
+        object.userData.rehearsalMotion ??= proxy;
+      }
+      scene.add(object);
     }
+    addPrevisSubjectMarkers(scene, resolvePrevisCameraSubjects(blocking), unmarked, nests);
     return;
   }
 
@@ -188,6 +220,21 @@ export function applyRehearsalBlocking(scene: THREE.Scene, timeSec: number, dura
   for (const object of scene.children) {
     const motion = object.userData.rehearsalMotion;
     if (!motion || object === draggedObject) continue;
+    const carry = object.userData.previsPovCarry as { wearer: PrevisLayout['objects'][number]; radius: number } | undefined;
+    if (carry) {
+      object.visible = samplePrevisObject(motion, progress).position
+        .distanceTo(samplePrevisObject(carry.wearer, progress).position) > carry.radius;
+    }
+    const bird = object.userData.previsBirdRig as PrevisBirdRig | undefined;
+    if (bird) {
+      const flight = samplePrevisPose(motion, progress, duration);
+      object.position.copy(flight.position);
+      object.rotation.order = 'YXZ';
+      object.rotation.set(-flight.pitch, flight.yaw, -flight.bank);
+      const wings = birdWingPose(bird.span, flight.speed, flight.pitch, sec);
+      poseBirdWings(bird, wings.flap, wings.fold, bird.nestled ? 0 : wings.perched);
+      continue;
+    }
     const pose = samplePrevisObject(motion, progress);
     object.position.copy(pose.position);
     object.rotation.y = pose.yaw;

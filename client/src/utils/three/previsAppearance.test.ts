@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { BufferGeometry, DirectionalLight, Group, Mesh, MeshStandardMaterial, Scene } from 'three';
+import { BufferGeometry, DirectionalLight, Group, InstancedMesh, Material, Mesh, MeshStandardMaterial, Scene } from 'three';
 import { PREVIS_DETAIL_LEVELS } from '../../../../server/src/domain/previsDetail';
 import type { PrevisLayout } from '../../../../server/src/services/previsLayout';
 import { applyRehearsalBlocking, disposePrevisScene, setupPrevisScene } from './cameraSpline.js';
-import { isSharedPrevisGeometry, type PrevisActorRig } from './previsAppearance.js';
+import { isSharedPrevisGeometry, previsBirdNestled, previsRoofInhabited, type PrevisActorRig, type PrevisBirdRig } from './previsAppearance.js';
 
 const blocking: PrevisLayout = {
   objects: [
@@ -131,6 +131,119 @@ describe('Previs 3D detail', () => {
     let reused = false;
     scene.traverse(object => { if (object instanceof Mesh && geometries.has(object.geometry)) reused = true; });
     expect(reused).toBe(true);
+    disposePrevisScene(scene);
+  });
+
+  it('builds road, bridge, and barrier groups with bounded meshes and disposes InstancedMesh cleanly', () => {
+    const chase: PrevisLayout = {
+      objects: [
+        {
+          name: 'Highway', kind: 'road', shape: 'box', color: '#1f2226',
+          position: [0, -0.1, 300], size: [14.4, 0.2, 600],
+        },
+        {
+          name: 'Overpass', kind: 'bridge', shape: 'box', color: '#1f2226',
+          position: [0, 8, 250], size: [10.8, 0.8, 120],
+        },
+        {
+          name: 'Jersey barrier', kind: 'barrier', shape: 'box', color: '#b8bcc2',
+          position: [-7.5, 0.5, 300], size: [0.6, 1, 50],
+        },
+      ],
+    };
+
+    const scene = new Scene();
+    for (const level of PREVIS_DETAIL_LEVELS) {
+      setupPrevisScene(scene, chase, level);
+      for (const name of ['Highway', 'Overpass', 'Jersey barrier']) {
+        const group = scene.getObjectByName(name)!;
+        let meshCount = 0;
+        group.traverse(object => { if (object instanceof Mesh) meshCount++; });
+        expect(meshCount).toBeGreaterThan(0);
+        if (name === 'Highway') expect(meshCount).toBeLessThan(12);
+      }
+    }
+
+    setupPrevisScene(scene, chase, 'staging');
+    const highway = scene.getObjectByName('Highway')!;
+    const instancedMeshes: InstancedMesh[] = [];
+    const lineMaterials = new Set<Material>();
+    const allMaterials = new Set<Material>();
+    highway.traverse(object => {
+      if (object instanceof InstancedMesh) {
+        instancedMeshes.push(object);
+        lineMaterials.add(object.material as Material);
+      }
+      if (object instanceof Mesh) {
+        expect(isSharedPrevisGeometry(object.geometry)).toBe(true);
+        allMaterials.add(object.material as Material);
+      }
+    });
+    expect(instancedMeshes).toHaveLength(1);
+    expect(instancedMeshes[0].count).toBeGreaterThan(100);
+    expect(lineMaterials.size).toBe(1);
+    expect(allMaterials.size).toBe(2);
+
+    let instancedDisposed = 0;
+    instancedMeshes[0].addEventListener('dispose', () => instancedDisposed++);
+    let materialsDisposed = 0;
+    for (const material of allMaterials) material.addEventListener('dispose', () => materialsDisposed++);
+
+    disposePrevisScene(scene);
+    expect(instancedDisposed).toBe(1);
+    expect(materialsDisposed).toBe(2);
+  });
+
+  it('stands a perched bird on its legs nose-up and tucks the legs in flight', () => {
+    const layout: PrevisLayout = {
+      objects: [{
+        name: 'Parent Sparrow', kind: 'bird', shape: 'sphere', color: '#8a6a4a', position: [0, 0.16, 0], size: [0.23, 0.08, 0.15],
+        motion: [{ at: 0, position: [0, 0.16, 0] }, { at: 0.3, position: [0, 0.16, 0], easing: 'hold' }, { at: 1, position: [0, 3, 12] }],
+      }],
+    };
+    const scene = new Scene();
+    setupPrevisScene(scene, layout, 'staging');
+    const rig = scene.getObjectByName('Parent Sparrow')?.userData.previsBirdRig as PrevisBirdRig | undefined
+      ?? (() => { let found: PrevisBirdRig | undefined; scene.traverse(object => { found ??= object.userData.previsBirdRig; }); return found; })();
+    expect(rig).toBeDefined();
+    applyRehearsalBlocking(scene, 0.2, 4);
+    expect(rig!.posture.rotation.x).toBeLessThan(-0.3);
+    expect(rig!.legs.every(leg => leg.scale.y > 0.9)).toBe(true);
+    applyRehearsalBlocking(scene, 2.8, 4);
+    expect(rig!.posture.rotation.x).toBeGreaterThan(-0.05);
+    expect(rig!.legs.every(leg => leg.scale.y < 0.05)).toBe(true);
+    disposePrevisScene(scene);
+  });
+
+  it('leaves the invented parapet off a roof the layout already dresses', () => {
+    const building = { name: 'Rooftop building', kind: 'building' as const, shape: 'box' as const, color: '#6e6a64', position: [0, 16, 8] as [number, number, number], size: [20, 32, 16] as [number, number, number] };
+    const nest = { name: 'Nest', kind: 'prop' as const, shape: 'cylinder' as const, color: '#7a5c3e', position: [-2, 32.25, 0.5] as [number, number, number], size: [0.22, 0.1, 0.22] as [number, number, number] };
+    const street = { name: 'Street', kind: 'road' as const, shape: 'box' as const, color: '#333333', position: [0, 0.05, -10] as [number, number, number], size: [10, 0.1, 80] as [number, number, number] };
+    expect(previsRoofInhabited(building, [building, nest, street])).toBe(true);
+    expect(previsRoofInhabited(building, [building, street])).toBe(false);
+  });
+  it('draws a nest as an open bowl and tucks the birds sitting in it', () => {
+    const layout: PrevisLayout = {
+      objects: [
+        { name: 'woven_nest', kind: 'prop', shape: 'cylinder', color: '#7a5c3e', position: [0, 0.05, 0], size: [0.22, 0.1, 0.22] },
+        { name: 'chick_1', kind: 'bird', shape: 'sphere', color: '#9a8a6a', position: [0.02, 0.07, 0], size: [0.08, 0.06, 0.08] },
+        { name: 'parent', kind: 'bird', shape: 'sphere', color: '#8a6a4a', position: [1, 0.06, 0], size: [0.23, 0.08, 0.15] },
+      ],
+    };
+    expect(previsBirdNestled(layout.objects[1]!, layout.objects)).toBe(true);
+    expect(previsBirdNestled(layout.objects[2]!, layout.objects)).toBe(false);
+    const scene = new Scene();
+    setupPrevisScene(scene, layout, 'staging');
+    const lathes: string[] = [];
+    scene.getObjectByName('woven_nest')?.traverse(object => { if ((object as Mesh).geometry?.type === 'LatheGeometry') lathes.push(object.name); });
+    expect(lathes.length).toBe(1);
+    const rigs = new Map<string, PrevisBirdRig>();
+    scene.traverse(object => { if (object.userData.previsBirdRig) rigs.set(object.name, object.userData.previsBirdRig); });
+    const chick = rigs.get('chick_1') ?? [...rigs.values()].find(rig => rig.nestled);
+    expect(chick?.nestled).toBe(true);
+    applyRehearsalBlocking(scene, 1, 4);
+    expect(chick!.legs.every(leg => leg.scale.y < 0.05)).toBe(true);
+    expect(chick!.posture.rotation.x).toBeGreaterThan(-0.05);
     disposePrevisScene(scene);
   });
 });

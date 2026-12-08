@@ -4,15 +4,117 @@ import type { PrevisObject } from '../../services/previsLayout.js';
 
 const radians = MathUtils.degToRad;
 
+const easeFraction = (fraction: number, easing: NonNullable<PrevisObject['motion']>[number]['easing']) => {
+  switch (easing) {
+    case 'ease_in': return fraction * fraction;
+    case 'ease_out': return 1 - (1 - fraction) ** 2;
+    case 'ease_in_out': return fraction * fraction * (3 - 2 * fraction);
+    case 'hold': return fraction < 1 ? 0 : 1;
+    default: return fraction;
+  }
+};
+
+/** Centripetal Catmull-Rom between p1 and p2 (no overshoot on uneven spacing, no cusps). */
+function centripetal(p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, t: number) {
+  const knot = (a: Vector3, b: Vector3) => Math.max(1e-4, Math.sqrt(a.distanceTo(b)));
+  const t1 = knot(p0, p1);
+  const t2 = t1 + knot(p1, p2);
+  const t3 = t2 + knot(p2, p3);
+  const u = t1 + (t2 - t1) * t;
+  const mix = (a: Vector3, b: Vector3, ta: number, tb: number) =>
+    a.clone().multiplyScalar((tb - u) / (tb - ta)).addScaledVector(b, (u - ta) / (tb - ta));
+  const a1 = mix(p0, p1, 0, t1);
+  const a2 = mix(p1, p2, t1, t2);
+  const a3 = mix(p2, p3, t2, t3);
+  const b1 = mix(a1, a2, 0, t2);
+  const b2 = mix(a2, a3, t1, t3);
+  return mix(b1, b2, t1, t2);
+}
+
+/** Birds fly curves, not polylines: a spline through their marks, still passing every mark at its time. */
+function birdPosition(object: PrevisObject, progress: number) {
+  const marks = object.motion!;
+  const p = MathUtils.clamp(progress, 0, 1);
+  const found = marks.findIndex(mark => mark.at > p);
+  const next = found > 0 ? found : marks.length - 1;
+  const start = marks[next - 1];
+  const end = marks[next];
+  const t = easeFraction(MathUtils.clamp((p - start.at) / (end.at - start.at), 0, 1), end.easing);
+  const p1 = new Vector3(...start.position);
+  const p2 = new Vector3(...end.position);
+  // Perched or hovering in place: no curve to fly.
+  if (p1.distanceTo(p2) < 0.01) return p1;
+  // A perch on either side stops the curve from swinging through it.
+  const before = marks[next - 2] && new Vector3(...marks[next - 2].position);
+  const after = marks[next + 1] && new Vector3(...marks[next + 1].position);
+  const p0 = before && before.distanceTo(p1) >= 0.01 ? before : p1.clone().multiplyScalar(2).sub(p2);
+  const p3 = after && after.distanceTo(p2) >= 0.01 ? after : p2.clone().multiplyScalar(2).sub(p1);
+  return centripetal(p0, p1, p2, p3, t);
+}
+
+function birdRestYaw(object: PrevisObject, progress: number) {
+  const marks = object.motion!;
+  const current = [...marks].reverse().find(mark => mark.at <= progress) ?? marks[0];
+  if (current.facingDeg !== undefined) return radians(current.facingDeg);
+  // Face where it is about to fly, else where it came from.
+  const ordered = [...marks.filter(mark => mark.at > current.at), ...[...marks].reverse().filter(mark => mark.at <= current.at)];
+  const from = new Vector3(...current.position);
+  for (const mark of ordered) {
+    const dx = mark.position[0] - from.x;
+    const dz = mark.position[2] - from.z;
+    if (Math.hypot(dx, dz) > 0.05) return mark.at > current.at ? Math.atan2(dx, dz) : Math.atan2(-dx, -dz);
+  }
+  return radians(object.facingDeg ?? 0);
+}
+
+const wrapAngle = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
+
+/**
+ * Full flight pose for a bird: heading and pitch from its path, bank from how hard it turns at its real speed.
+ * speed is metres per second for the given shot duration. Pure in progress, so renders repeat exactly.
+ */
+export function samplePrevisPose(object: PrevisObject, progress: number, durationSec = 4) {
+  const { position, yaw } = samplePrevisObject(object, progress);
+  if (object.kind !== 'bird' || !object.motion) return { position, yaw, pitch: 0, bank: 0, speed: 0 };
+  const h = 0.004;
+  const a = birdPosition(object, progress - h);
+  const b = birdPosition(object, progress + h);
+  const span = Math.min(1, progress + h) - Math.max(0, progress - h);
+  const velocity = b.sub(a).divideScalar(Math.max(1e-6, span * durationSec));
+  const speed = velocity.length();
+  const flying = MathUtils.smoothstep(speed, 0.15, 1.2);
+  const horizontal = Math.hypot(velocity.x, velocity.z);
+  const pitch = flying * MathUtils.clamp(Math.atan2(velocity.y, Math.max(1e-6, horizontal)), -1.2, 1.2);
+  const yawBefore = samplePrevisObject(object, Math.max(0, progress - h)).yaw;
+  const yawAfter = samplePrevisObject(object, Math.min(1, progress + h)).yaw;
+  const turnRate = wrapAngle(yawAfter - yawBefore) / Math.max(1e-6, span * durationSec);
+  const bank = flying * MathUtils.clamp(Math.atan2(horizontal * turnRate, 9.81), -0.95, 0.95);
+  return { position, yaw, pitch, bank, speed };
+}
+
 export function samplePrevisObject(object: PrevisObject, progress: number) {
   const position = new Vector3(...object.position);
   const marks = object.motion;
+  if (marks && object.kind === 'bird') {
+    position.copy(birdPosition(object, progress));
+    const h = 0.004;
+    const ahead = birdPosition(object, progress + h);
+    const behind = birdPosition(object, progress - h);
+    const dx = ahead.x - behind.x;
+    const dz = ahead.z - behind.z;
+    const rest = birdRestYaw(object, progress);
+    // Speed in metres per unit of shot progress; below a slow hop the bird keeps its perched heading.
+    const travel = Math.hypot(dx, dz) / (2 * h);
+    const weight = MathUtils.smoothstep(travel, 0.4, 3);
+    const heading = travel > 1e-4 ? Math.atan2(dx, dz) : rest;
+    return { position, yaw: rest + wrapAngle(heading - rest) * weight };
+  }
   if (!marks) {
     const end = object.endPosition && new Vector3(...object.endPosition);
     const t = MathUtils.clamp(progress, 0, 1);
     if (end) position.lerp(end, t * t * (3 - 2 * t));
     const delta = end?.sub(new Vector3(...object.position));
-    const alignsToMotion = object.kind === 'actor' || object.kind === 'vehicle'
+    const alignsToMotion = object.kind === 'actor' || object.kind === 'vehicle' || object.kind === 'bird'
       || /\b(actor|character|person|stand-in|mannequin)\b/i.test(object.name);
     const yaw = object.facingDeg !== undefined ? radians(object.facingDeg)
       : alignsToMotion && delta ? Math.atan2(delta.x, delta.z) : 0;

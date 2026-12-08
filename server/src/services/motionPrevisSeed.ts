@@ -1,4 +1,4 @@
-import { REHEARSAL_MOVES, type RehearsalMove } from '../domain/rehearsalIntent.js';
+import { parseRehearsalMove } from '../domain/rehearsalIntent.js';
 import type { PrevisDetailLevel } from '../domain/previsDetail.js';
 import type { CameraKeyframe } from '../domain/previs/camera.js';
 import { createRehearsalTrajectory } from '../domain/previs/trajectory.js';
@@ -39,11 +39,8 @@ function compactKeyframe(kf: CameraKeyframe): CameraKeyframe {
     position: [round4(kf.position[0]), round4(kf.position[1]), round4(kf.position[2])],
     target: [round4(kf.target[0]), round4(kf.target[1]), round4(kf.target[2])],
     fov: round4(kf.fov),
+    ...(kf.roll ? { roll: round4(kf.roll) } : {}),
   };
-}
-
-function parseMove(move: string | undefined): RehearsalMove {
-  return REHEARSAL_MOVES.find((candidate) => candidate === move) ?? 'static';
 }
 
 export function resolveShotPrevisSeed(
@@ -68,7 +65,7 @@ export function resolveShotPrevisSeed(
   const camera = rehearsal?.camera ?? shot.shotContextOverrides;
   const aspect = numericAspectRatio(rehearsal?.aspectRatio ?? camera?.aspectRatio ?? project.aspectRatio);
   const trajectory = createRehearsalTrajectory(
-    parseMove(camera?.cameraMovement),
+    parseRehearsalMove(camera?.cameraMovement),
     durationSec,
     camera?.lensFocalLength,
     camera?.cameraOffset,

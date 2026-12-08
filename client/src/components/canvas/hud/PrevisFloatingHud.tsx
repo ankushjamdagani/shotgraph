@@ -88,6 +88,9 @@ export function PrevisFloatingHud({
   const scene = project.nodes[board?.parentId ?? ''];
   const [blocking, setBlocking] = useState<PrevisLayout>();
   const [blockingRevision, setBlockingRevision] = useState(0);
+  // The stored layout this edit started from. The server accepts the save if that layout is unchanged,
+  // even when unrelated work (frame renders, other nodes) has bumped the project revision meanwhile.
+  const [blockingBase, setBlockingBase] = useState<PrevisLayout | null>(null);
   const [blockingScope, setBlockingScope] = useState<'shot' | 'scene'>('shot');
   const effectiveBlocking = node.previsBlocking ?? scene?.previsBlocking;
   const framing = (blocking ?? effectiveBlocking)?.camera;
@@ -99,15 +102,15 @@ export function PrevisFloatingHud({
   const [playing, setPlaying] = useState(false);
   const affectedPanels = Object.values(project.nodes).filter(candidate => candidate.stage === 'previs' && candidate.sceneId === node.sceneId).length;
   const saveBlocking = async (
-    layout = blocking, scope = blockingScope, revision = blockingRevision,
+    layout = blocking, scope = blockingScope, revision = blockingRevision, base = blockingBase,
   ) => {
     const target = scope === 'shot' ? node : scene;
     if (!layout || !target) return;
     setSavingBlocking(true);
     try {
       const response = await apiFetch(`/api/projects/${project.id}/nodes/${target.id}/previs-blocking`, {
-        method: 'PUT', headers: { 'Content-Type': 'application/json', 'x-project-revision': String(revision) },
-        body: JSON.stringify({ blocking: layout, revision }),
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ blocking: layout, revision, base }),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Check the stand-in names and positions.');
@@ -125,9 +128,11 @@ export function PrevisFloatingHud({
     setBlocking(layout);
     if (blocking) return;
     const revision = project.revision ?? 0;
+    const base = node.previsBlocking ?? null;
     setBlockingScope('shot');
     setBlockingRevision(revision);
-    void saveBlocking(layout, 'shot', revision);
+    setBlockingBase(base);
+    void saveBlocking(layout, 'shot', revision, base);
   };
 
   const [savingPlan, setSavingPlan] = useState(false);
@@ -255,7 +260,7 @@ export function PrevisFloatingHud({
       const width = Math.max(2, 2 * Math.round(320 * Math.min(1, ratio)));
       const height = Math.max(2, 2 * Math.round(width / ratio / 2));
       const fps = approved.fps;
-      const camera = new PerspectiveCamera(42.5, width / height, 0.1, 500);
+      const camera = new PerspectiveCamera(42.5, width / height, 0.1, 2000);
       const trajectory = createRehearsalTrajectory(approved.camera.cameraMovement as PrevisViewport3DProps['moveType'], approved.durationSec, approved.camera.lensFocalLength, approved.camera.cameraOffset, approved.camera.targetOffset, approved.camera.shotType, approved.blocking, width / height);
       const media = await renderPrevisAnimaticToMP4(stage, camera, trajectory, approved.durationSec, fps, width, height, approved.camera.lensFocalLength, approved.camera.aperture);
       if (media.type !== 'video/mp4') throw new Error('This browser could not encode the rehearsal as MP4.');
@@ -368,6 +373,7 @@ export function PrevisFloatingHud({
     setBlockingScope(scope);
     setBlocking(scope === 'shot' ? effectiveBlocking ?? { objects: [] } : scene?.previsBlocking ?? { objects: [] });
     setBlockingRevision(project.revision ?? 0);
+    setBlockingBase((scope === 'shot' ? node.previsBlocking : scene?.previsBlocking) ?? null);
   };
   const lenses = ['18mm', '24mm', '35mm Prime', '50mm', '85mm', '135mm'];
   const panelFields = [

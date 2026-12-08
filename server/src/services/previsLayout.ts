@@ -1,8 +1,8 @@
 import { z } from 'zod';
 
-const coordinate = z.number().finite().min(-100).max(100);
+const coordinate = z.number().finite().min(-600).max(600);
 const vector = z.tuple([coordinate, coordinate, coordinate]);
-const dimension = z.number().finite().min(0.01).max(100);
+const dimension = z.number().finite().min(0.01).max(600);
 const time = z.number().finite().min(0).max(1);
 const name = z.string().trim().min(1).max(80);
 const motionSchema = z.array(z.object({
@@ -14,6 +14,9 @@ const motionSchema = z.array(z.object({
   marks => marks[0].at === 0 && marks.every((mark, index) => index === 0 || mark.at > marks[index - 1].at),
   'Motion must begin at 0 and use strictly increasing timestamps.',
 );
+export const PREVIS_CAMERA_MOUNTS = ['front_bumper', 'hood', 'roof', 'rear_bumper', 'side', 'wheel', 'under', 'interior', 'pov'] as const;
+export const PREVIS_OBJECT_KINDS = ['actor', 'vehicle', 'bird', 'building', 'table', 'chair', 'door', 'wall', 'road', 'bridge', 'barrier', 'prop'] as const;
+
 const cameraSchema = z.object({
   subjects: z.array(name).min(1).max(4),
   angle: z.enum(['overhead', 'high', 'eye', 'low']),
@@ -21,6 +24,9 @@ const cameraSchema = z.object({
   anchor: z.enum(['center', 'head', 'front', 'rear', 'tail_light']).optional(),
   follow: z.boolean().optional(),
   reveal: z.object({ subject: name, at: time }).strict().optional(),
+  mount: z.enum(PREVIS_CAMERA_MOUNTS).optional(),
+  roll: z.number().finite().min(-60).max(60).optional(),
+  shake: z.number().finite().min(0).max(1).optional(),
 }).strict();
 
 export const previsLayoutSchema = z.object({
@@ -29,7 +35,7 @@ export const previsLayoutSchema = z.object({
     name,
     subjectId: name.optional(),
     shape: z.enum(['box', 'sphere', 'cylinder']),
-    kind: z.enum(['actor', 'vehicle', 'table', 'chair', 'door', 'wall', 'prop']).optional(),
+    kind: z.enum(PREVIS_OBJECT_KINDS).optional(),
     facingDeg: z.number().finite().min(-360).max(360).optional(),
     material: z.enum(['matte', 'wood', 'metal', 'fabric', 'glass']).optional(),
     color: z.string().regex(/^#[a-f0-9]{6}$/i),
@@ -48,6 +54,20 @@ export function previsSubjectKey(name: string) {
 }
 
 const vehicleName = /\b(car|coupe|sedan|truck|van|suv|hatchback|vehicle|wagon|pickup)\b/;
+const birdName = /\b(birds?|sparrows?|hawks?|pigeons?|doves?|crows?|ravens?|gulls?|seagulls?|falcons?|eagles?|finch(es)?|robins?|starlings?|swallows?|swifts?|owls?|parrots?|chicks?|fledglings?|nestlings?|hatchlings?|kestrels?|magpies?|blackbirds?|wrens?|sparrowhawks?)\b/;
+const birdPart = /\b(nest|feeder|perch|cage|house|bath|shadow|silhouette|feathers?|egg|eggs|crumbs?|seed|seeds)\b/;
+const buildingName = /\b(building|tower|high[- ]?rise|skyscraper|apartment|tenement|office block|city block|block|facade|warehouse|church|hotel|storefront)\b/;
+
+/** Typical [wingspan, body height, body length], used when a model gives a bird human or toy dimensions. */
+const BIRD_SIZES: [RegExp, PrevisObject['size']][] = [
+  [/\b(chicks?|fledglings?|nestlings?|hatchlings?)\b/, [0.08, 0.06, 0.08]],
+  [/\b(hawks?|sparrowhawks?|falcons?|kestrels?|owls?|ravens?)\b/, [1.1, 0.25, 0.5]],
+  [/\b(eagles?)\b/, [2, 0.4, 0.85]],
+  [/\b(pigeons?|doves?|crows?|magpies?|parrots?)\b/, [0.65, 0.18, 0.32]],
+  [/\b(gulls?|seagulls?)\b/, [1.2, 0.25, 0.5]],
+];
+const birdSize = (subject: string): PrevisObject['size'] =>
+  BIRD_SIZES.find(([pattern]) => pattern.test(subject))?.[1] ?? [0.23, 0.08, 0.15];
 const componentName = /\b(cabin|driver|passenger|body|wheel|tire|dash|dashboard|seat|mirror|door|window|glass|windshield|roof|hood|floor|lamp|headlight|taillight|tail light)\b/;
 
 function vehicleKey(object: Pick<PrevisObject, 'name' | 'subjectId' | 'kind'>) {
@@ -84,6 +104,24 @@ export function normalizeGeneratedPrevis(raw: unknown, continuity: PrevisObject[
     }),
   });
   layout.objects = layout.objects.map(object => {
+    const subject = previsSubjectKey(`${object.name} ${object.subjectId ?? ''}`);
+    if (object.kind !== 'vehicle' && (object.kind === 'bird' || (birdName.test(subject) && !birdPart.test(subject)))) {
+      // Birds render with their own body and wings, sized [wingspan, body height, body length].
+      const [span, height, length] = object.size;
+      // Wings outspan the body and a bird is longer than it is tall; a person-shaped or building-sized box is not a bird.
+      const plausible = Math.max(span, height, length) <= 3 && Math.min(span, length) >= 0.03
+        && height <= span && height <= length * 1.2;
+      return { ...object, kind: 'bird' as const, size: plausible ? object.size : birdSize(subject) };
+    }
+    if ((object.kind === 'wall' || object.kind === 'prop' || !object.kind) && object.shape === 'box' && buildingName.test(subject) && object.size[1] >= 6) {
+      return { ...object, kind: 'building' as const };
+    }
+    // Roads, bridges and barriers render along their local length (+Z). Models often give the long side
+    // as width instead; turn those a quarter so lane lines and rails run the way traffic drives.
+    if ((object.kind === 'road' || object.kind === 'bridge' || object.kind === 'barrier') && object.size[0] > object.size[2]) {
+      const [width, height, length] = object.size;
+      return { ...object, size: [length, height, width], facingDeg: ((object.facingDeg ?? 0) + 90) % 360 };
+    }
     const key = vehicleKey(object);
     if (!key) {
       const part = vehicleName.test(previsSubjectKey(object.name)) && componentName.test(previsSubjectKey(object.name));
@@ -108,22 +146,110 @@ export function normalizeGeneratedPrevis(raw: unknown, continuity: PrevisObject[
       motion: object.motion?.map(mark => ({ ...mark, position: snapToGround(mark.position) })),
     };
   });
+  layout.objects = settleResting(layout.objects);
   return previsLayoutSchema.parse(layout);
+}
+
+// A bird stands on its legs (feet 0.72 body heights below its centre); a prop rests on its base.
+const BIRD_STANCE = 0.72;
+const SURFACE_KINDS = new Set(['road', 'bridge', 'building', 'wall', 'table', 'chair', 'barrier', 'prop']);
+
+/**
+ * Lifts a bird or small prop that sinks into the surface under it (a sparrow on the road, a crust in a tabletop)
+ * so it stands on top. Only penetration is corrected: a bird above a surface may be flying.
+ */
+function settleResting(objects: PrevisObject[]): PrevisObject[] {
+  const surfaces = objects.filter(object => SURFACE_KINDS.has(object.kind ?? 'prop') && !object.motion && !object.endPosition
+    && Math.max(object.size[0], object.size[2]) >= 0.3);
+  // Small containers (a nest, a planter): a bird on the rim stands on top; one well inside (a chick) stays nestled.
+  const containers = objects.filter(object => (object.kind ?? 'prop') === 'prop' && !object.motion && !object.endPosition
+    && Math.max(object.size[0], object.size[2]) >= 0.12 && Math.max(object.size[0], object.size[2]) < 0.3);
+  const topUnder = (self: PrevisObject, [x, y, z]: PrevisObject['position'], stance: number) => {
+    let best: number | undefined;
+    const rimReach = self.kind === 'bird' ? self.size[2] * 0.4 : 0;
+    for (const surface of [...surfaces, ...(self.kind === 'bird' ? containers : [])]) {
+      if (surface === self) continue;
+      const yaw = ((surface.facingDeg ?? 0) * Math.PI) / 180;
+      const dx = x - surface.position[0];
+      const dz = z - surface.position[2];
+      const localX = Math.cos(yaw) * dx - Math.sin(yaw) * dz;
+      const localZ = Math.sin(yaw) * dx + Math.cos(yaw) * dz;
+      const container = containers.includes(surface);
+      const [halfX, halfZ] = [surface.size[0] / 2, surface.size[2] / 2];
+      if (container) {
+        const onRim = Math.abs(localX) <= halfX + rimReach && Math.abs(localZ) <= halfZ + rimReach;
+        const inside = Math.abs(localX) <= halfX && Math.abs(localZ) <= halfZ;
+        if (!onRim || inside) continue;
+      } else if (Math.abs(localX) > halfX || Math.abs(localZ) > halfZ) continue;
+      const top = surface.position[1] + surface.size[1] / 2;
+      if (top > y - stance + 0.005 && top <= y + 0.1 && (best === undefined || top > best)) best = top;
+    }
+    return best;
+  };
+  return objects.map(object => {
+    const small = object.kind !== 'bird' && object.kind !== 'vehicle' && object.kind !== 'actor'
+      && (object.kind ?? 'prop') === 'prop' && Math.max(...object.size) <= 0.6;
+    if (object.kind !== 'bird' && !small) return object;
+    const stance = object.kind === 'bird' ? object.size[1] * BIRD_STANCE : object.size[1] / 2;
+    const settle = (position: PrevisObject['position']): PrevisObject['position'] => {
+      const top = topUnder(object, position, stance);
+      return top === undefined ? position : [position[0], top + stance, position[2]];
+    };
+    return {
+      ...object,
+      position: settle(object.position),
+      ...(object.endPosition ? { endPosition: settle(object.endPosition) } : {}),
+      ...(object.motion ? { motion: object.motion.map(mark => ({ ...mark, position: settle(mark.position) })) } : {}),
+    };
+  });
+}
+
+const mountPatterns: [RegExp, typeof PREVIS_CAMERA_MOUNTS[number]][] = [
+  [/\b(under[- ]?(car|carriage|body|chassis)|undercarriage|belly cam)\b/, 'under'],
+  [/\b(front )?bumper (cam|mount)\b|\bgrille (cam|mount)\b/, 'front_bumper'],
+  [/\brear bumper\b|\btrunk (cam|mount)\b/, 'rear_bumper'],
+  [/\bhood (cam|mount)\b|\bbonnet (cam|mount)\b/, 'hood'],
+  [/\broof (cam|mount)\b/, 'roof'],
+  [/\bwheel (cam|mount)\b|\bhub (cam|mount)\b|\btire[- ]level\b/, 'wheel'],
+  [/\b(door|side|mirror) (cam|mount)\b|\bcar[- ]?mount\b/, 'side'],
+  [/\b(interior|in[- ]car|cockpit|dashboard|dash cam|driver pov)\b/, 'interior'],
+  [/\b(pov|point[- ]of[- ]view|first[- ]person|head[- ]?(mounted|mount|cam)|helmet[- ]?cam|body[- ]?cam|gopro|(sparrow|bird|hawk|pigeon|creature|animal|dog|cat|rider)[- ]?cam)\b/, 'pov'],
+];
+
+// Camera language only: "a dark overhead shadow" or "looking down into the canyon" is not an overhead shot.
+const overheadNote = /\b(overhead(?! (shadows?|lights?|lamps?|wires?|cables?|power|lines?|signs?|bins?|branch(es)?|canop(y|ies)|awnings?|beams?|fans?|rails?|threat|danger|hawk|predator))|top[- ]down|bird.s[- ]eye|looking straight down)\b/;
+
+function inferredMount(note: string) {
+  return mountPatterns.find(([pattern]) => pattern.test(note))?.[1];
 }
 
 export function completePrevisCamera(layout: PrevisLayout, notes: string, move: unknown, action = ''): PrevisLayout {
   if (!layout.objects.length) return layout;
   const note = notes.toLowerCase();
-  const overhead = /\b(overhead|top[- ]down|bird.s.eye)\b/.test(note);
+  const proposedMount = layout.camera?.mount ?? inferredMount(note);
+  // A head-mounted POV names its own viewpoint; "bird's-eye" in the same note describes what the bird sees.
+  const overhead = proposedMount !== 'pov' && overheadNote.test(note);
   const tailLight = layout.camera?.anchor === 'tail_light' || /\btail[- ]?lights?\b/.test(note);
   const low = /\b(wheel[- ]height|low angle|ground[- ]level|low beside)\b/.test(note);
+  const moverNames = new Set(layout.objects.filter(object => object.motion || object.endPosition).map(object => object.name));
+  // Car rigs need a moving vehicle; a POV needs any moving subject.
+  const mount = proposedMount === 'pov'
+    ? (layout.objects.some(object => moverNames.has(object.name)) ? proposedMount : undefined)
+    : proposedMount;
+  const dutch = /\b(dutch|canted|tilted horizon)\b/.test(note);
+  const roll = layout.camera?.roll ?? (dutch ? 18 : undefined);
+  const shake = layout.camera?.shake ?? (/\b(shaky|shake|rattling|vibrat\w*|impact)\b/.test(note) ? 0.5 : undefined);
   const moving = layout.objects.filter(object => object.motion || object.endPosition);
   const vehicles = layout.objects.filter(object => object.kind === 'vehicle');
   const match = (subject: string, object: PrevisObject) => [object.name, object.subjectId].some(name =>
     name && previsSubjectKey(name) === previsSubjectKey(subject));
   const named = (layout.camera?.subjects ?? []).filter(subject => layout.objects.some(object => match(subject, object)));
-  const candidates = vehicles.length ? vehicles : moving;
   const actionKey = previsSubjectKey(action);
+  // The creature or person the action is about outranks background traffic.
+  const actionWords = new Set(actionKey.split(' '));
+  const featured = moving.filter(object => (object.kind === 'bird' || (object.kind === 'actor' && !/\b(driver|passenger)\b/.test(previsSubjectKey(object.name))))
+    && actionWords.has(previsSubjectKey(object.name).split(' ').at(-1) ?? ''));
+  const candidates = featured.length ? featured : vehicles.length ? vehicles : moving;
   const mentionedVehicle = vehicles.filter(object => {
     const words = previsSubjectKey(object.name).split(' ');
     const className = words.find(word => vehicleName.test(word));
@@ -141,12 +267,32 @@ export function completePrevisCamera(layout: PrevisLayout, notes: string, move: 
     return start >= 0 && revealMatch.test(actionKey.slice(start + subject.length, start + subject.length + 24));
   });
   const proposedReveal = layout.camera?.reveal;
-  const reveal = overhead || tailLight ? undefined
+  const reveal = overhead || tailLight || mount ? undefined
     : proposedReveal && layout.objects.some(object => match(proposedReveal.subject, object))
       ? proposedReveal : visibleAfter ? { subject: visibleAfter.name, at: 0.55 } : undefined;
-  const subjects = overhead && candidates.length > 1
-    ? candidates.slice(0, 4).map(object => object.name)
-    : tailVehicle ? [tailVehicle.name] : named.length ? named : [fallback.name];
+  // The POV wearer is the first subject: the named mover, else the mover the action names, else any mover.
+  // Of several named movers, the one that travels wears the camera: a parent hopping to the nest, not a chick bobbing in it.
+  const travel = (object: PrevisObject) => [object.position, ...(object.motion ?? []).map(mark => mark.position), ...(object.endPosition ? [object.endPosition] : [])]
+    .reduce((sum, point, index, points) => index ? sum + Math.hypot(...point.map((value, axis) => value - points[index - 1][axis])) : 0, 0);
+  // A note that names the wearer ("head-mounted sparrow POV cam") outranks travel: the hawk covers more ground in a
+  // talon dodge, but the film is shot from the sparrow.
+  const noteWords = new Set(note.split(/[^a-z]+/));
+  const namedInNote = (object: PrevisObject) => object.name.toLowerCase().split(/[^a-z]+/).some(word => word.length >= 4 && noteWords.has(word));
+  const povWearer = mount === 'pov' ? (
+    moving.filter(object => named.some(subject => match(subject, object)))
+      .sort((a, b) => Number(namedInNote(b)) - Number(namedInNote(a)) || travel(b) - travel(a))[0]
+    ?? moving.find(object => actionKey.includes(previsSubjectKey(object.name)))
+    ?? moving.find(object => object.kind === 'bird' || object.kind === 'actor') ?? moving[0]
+  ) : undefined;
+  const subjects = povWearer
+    ? [povWearer.name, ...named.filter(subject => !match(subject, povWearer))].slice(0, 4)
+    : overhead && (named.length || candidates.length > 1)
+      ? (named.length ? [...featured.map(object => object.name).filter(name => !named.some(subject => previsSubjectKey(subject) === previsSubjectKey(name))), ...named]
+        : candidates.map(object => object.name)).slice(0, 4)
+      : tailVehicle ? [tailVehicle.name]
+        : named.length ? (featured.length && !featured.some(object => named.some(subject => match(subject, object)))
+          ? [featured[0].name, ...named].slice(0, 4) : named)
+          : [fallback.name];
   if (reveal && !subjects.some(subject => previsSubjectKey(subject) === previsSubjectKey(reveal.subject))) {
     subjects.splice(3);
     subjects.push(reveal.subject);
@@ -155,11 +301,20 @@ export function completePrevisCamera(layout: PrevisLayout, notes: string, move: 
     ...layout,
     camera: {
       subjects,
-      angle: overhead ? 'overhead' : low ? 'low' : layout.camera?.angle ?? 'eye',
+      angle: overhead ? 'overhead' : low ? 'low'
+        : mount === 'pov' && layout.camera?.angle === 'overhead' ? 'high' : layout.camera?.angle ?? 'eye',
       side: tailVehicle ? 'rear' : layout.camera?.side ?? 'front_three_quarter',
       anchor: tailVehicle ? 'tail_light' : layout.camera?.anchor ?? 'center',
-      follow: overhead || reveal ? false : Boolean(tailVehicle) || (layout.camera?.follow ?? (move === 'tracking' || move === 'pan')),
+      // A top-down drone can ride a mover (a dive, a chase down the street); a static or panning overhead holds the group.
+      follow: reveal ? false
+        : overhead ? (move === 'tracking' || move === 'chase' || move === 'drone_dive') 
+            && moving.some(object => match(subjects[0], object))
+          : Boolean(tailVehicle || mount) ||
+            (layout.camera?.follow ?? (move === 'tracking' || move === 'pan' || move === 'chase' || move === 'drone_dive')),
       ...(reveal ? { reveal } : {}),
+      ...(mount && !overhead && !tailVehicle ? { mount } : {}),
+      ...(roll ? { roll } : {}),
+      ...(shake !== undefined ? { shake } : {}),
     },
   };
 }

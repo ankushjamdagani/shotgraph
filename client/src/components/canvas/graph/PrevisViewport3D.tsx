@@ -8,6 +8,7 @@ import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { createPrevisPost } from '../../../utils/three/previsPost.js';
 import {
   applyRehearsalBlocking,
+  updatePrevisSubjectMarkers,
   CameraSplineTrajectory,
   configurePrevisRenderer,
   createRehearsalTrajectory,
@@ -83,6 +84,13 @@ export function PrevisViewport3D({
     let focus = 3;
     if (mode === 'viewfinder') {
       focus = trajectoryRef.current?.evaluate(sec, camera) ?? focus;
+      // Close framings of small subjects (a sparrow at 40 cm) would clip against a fixed 10 cm near plane.
+      // A head-mounted POV names its own near plane (centimetres from a nest wall).
+      const near = trajectoryRef.current?.near ?? THREE.MathUtils.clamp(focus * 0.12, 0.01, 0.1);
+      if (camera.near !== near) {
+        camera.near = near;
+        camera.updateProjectionMatrix();
+      }
     } else if (orbitRef.current) {
       focus = camera.position.distanceTo(orbitRef.current.target);
     } else {
@@ -96,6 +104,7 @@ export function PrevisViewport3D({
       camera.updateProjectionMatrix();
     }
     applyRehearsalBlocking(scene, sec, duration, draggedRef.current);
+    updatePrevisSubjectMarkers(scene, camera);
     if (postRef.current) postRef.current.render(focus);
     else renderer.render(scene, camera);
   }, []);
@@ -120,7 +129,7 @@ export function PrevisViewport3D({
 
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     rendererRef.current = renderer;
-    cameraRef.current = new THREE.PerspectiveCamera(42.5, 1, 0.1, 500);
+    cameraRef.current = new THREE.PerspectiveCamera(42.5, 1, 0.1, 2000);
 
     return () => {
       renderer.setAnimationLoop(null);
@@ -241,7 +250,7 @@ export function PrevisViewport3D({
           // apply the drag distance to the stored marks rather than its absolute position.
           const dx = object.position.x - dragStart.x, dz = object.position.z - dragStart.z;
           const move = ([x, y, z]: PrevisLayout['objects'][number]['position']): PrevisLayout['objects'][number]['position'] => [
-            THREE.MathUtils.clamp(x + dx, -100, 100), y, THREE.MathUtils.clamp(z + dz, -100, 100),
+            THREE.MathUtils.clamp(x + dx, -600, 600), y, THREE.MathUtils.clamp(z + dz, -600, 600),
           ];
           if (!proxy.motion) {
             return { ...proxy, position: move(proxy.position), ...(proxy.endPosition ? { endPosition: move(proxy.endPosition) } : {}) };
