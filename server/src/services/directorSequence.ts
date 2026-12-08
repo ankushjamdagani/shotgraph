@@ -1,4 +1,4 @@
-import {timelineScenes,layerSeconds,framesToSeconds} from '../domain/timeline.js';
+import {layerSeconds,framesToSeconds} from '../domain/timeline.js';
 import { importMotionSource, motionRoot } from './motionSources.js';
 import { nanoid } from 'nanoid';
 import { z } from 'zod';
@@ -76,18 +76,9 @@ export function captureShotDirection(project: FilmProject) {
     .map(node => [node.id, JSON.stringify(effectiveDirection(project, node))]));
 }
 
-export function activeWorkingCut(project: FilmProject) {
+function activeWorkingCut(project: FilmProject) {
   const id = project.activeWorkingCutId;
   return id ? project.nodes[id] : undefined;
-}
-
-export function activeCutScenes(project: FilmProject) {
-  const cutId = activeWorkingCut(project)?.id;
-  const cut = project.timelines[cutId ?? ''];
-  return (cut ? timelineScenes(cut) : []).flatMap(({ sceneId, shots }) => {
-    const scene = project.scenes.find(candidate => candidate.id === sceneId);
-    return scene ? [{ ...scene, shots }] : [];
-  });
 }
 
 export function activeCutLayers(project: FilmProject) {

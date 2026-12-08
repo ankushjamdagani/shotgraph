@@ -1,5 +1,5 @@
 import {expect,test} from 'vitest';
-import {emptyTimeline,timelineSchema,evaluateTimeline,timelineFrames,secondsToFrames,framesToSeconds,timelineIssues,timelineScenes,replaceTimelineScenes} from '../../src/domain/timeline.js';
+import {emptyTimeline,evaluateTimeline,timelineFrames,secondsToFrames,framesToSeconds,timelineIssues,timelineScenes,replaceTimelineScenes} from '../../src/domain/timeline.js';
 const clip=(id:string,frames=48)=>({id,sourceId:id,shotId:'shot-'+id,sceneId:'scene',frames,sourceStartSec:1,volume:1});
 test('mixed source frame rates keep explicit source seconds and exact output frames',()=>{
  expect(secondsToFrames(1001,29.97)).toBe(30000);expect(framesToSeconds(30000,29.97)).toBe(1001);

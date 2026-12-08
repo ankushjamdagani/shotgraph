@@ -30,7 +30,7 @@ import { generationBudget, generationFailure, skillGenerationTask } from './serv
 import { effectiveShotAspectRatio } from './domain/aspectRatio.js';
 import { attachSkillResult } from './services/skillAttachment.js';
 import {prepareTimeline,renderTimeline,timelinePreviewUrl,exportTimelineSources,shutdownTimelineRuntime} from './services/timelineRuntime.js';
-import {emptyTimeline,timelineSchema,timelineScenes,timelineFrames,replaceTimelineScenes,secondsToFrames,framesToSeconds,layerFrames,layerSeconds} from './domain/timeline.js';
+import {emptyTimeline,timelineScenes,timelineFrames,replaceTimelineScenes,secondsToFrames,framesToSeconds,layerFrames} from './domain/timeline.js';
 import { motionIdentity } from './services/motionAssembly.js';
 import { defaultMotionComposition, motionCompositionSchema } from './domain/motionComposition.js';
 import { motionNode, motionRoot, motionDescription, importMotionSource, updateMotionSource, writeMotionSource } from './services/motionSources.js';
@@ -57,10 +57,10 @@ import { connectComfyProvider, getAIProviders } from './services/aiProviders.js'
 import { getProviderPreferences, patchProviderPreferences, providerPreferencePatch, requireProviderAccess } from './services/providerPreferences.js';
 import { HyperFramesRunner } from './runners/hyperframesRunner.js';
 import { MediaRunner } from './runners/mediaRunner.js';
-import { getMediaJob, mediaGenerationPlan, resolveNodeCreativePlan, describeWorkflowCapabilities, inspectMediaJob, listMediaJobs, requestJobCancellation, latestMediaJob, listWorkflows, saveWorkflow, startMediaJob, workflowSchema } from './services/comfyWorkflows.js';
+import { getMediaJob, mediaGenerationPlan, resolveNodeCreativePlan, inspectMediaJob, listMediaJobs, requestJobCancellation, latestMediaJob, listWorkflows, saveWorkflow, startMediaJob, workflowSchema } from './services/comfyWorkflows.js';
 import { effectiveDirectionTrace, filmCameraApproach, nodeDirectionSchema } from './domain/direction.js';
 import { storyboardPanelSchema } from './domain/storyboard.js';
-import { activeCutLayers, captureShotDirection, markDirectionChanges, effectiveDirection, placeDirectorChild, placeDirectorNode, productionSceneSchema, resolveVideoSequence, sceneShotSchema, shotLayerSchema } from './services/directorSequence.js';
+import { activeCutLayers, captureShotDirection, markDirectionChanges, effectiveDirection, placeDirectorChild, placeDirectorNode, productionSceneSchema, resolveVideoSequence, sceneShotSchema } from './services/directorSequence.js';
 import { getDefaultPortsForType } from './services/graphEngine.js';
 import { ComfyClient } from './services/comfyClient.js';
 import { homedir } from 'node:os';
@@ -86,7 +86,6 @@ import {
   SkillRegistry,
   CREATIVE_SKILLS_CATALOG,
   enrichPromptWithCreativeSkills,
-  generateEarshotAudioCues,
   spotEarshotAudioPlan,
   generateCookMontageRecipe,
 } from './skills/index.js';
@@ -395,7 +394,6 @@ const generationCache = new GenerationCache(
   path.join(process.env.STUDIO_HOME || path.join(homedir(), '.studio'), 'generation-cache'),
 );
 const languageEngine = z.enum(['antigravity-cli', 'codex-cli', 'claude-cli', 'ollama']);
-const setupEngine = z.enum(['antigravity-cli', 'claude-cli', 'ollama']);
 const draftScope = z.string().uuid().optional();
 
 server.addHook('onClose', async () => { shutdownManagedComfy(); shutdownMotionRuntime();shutdownTimelineRuntime(); await tracing.flush().catch(() => undefined); });

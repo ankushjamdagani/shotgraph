@@ -148,7 +148,7 @@ export async function prepareTimeline(project: FilmProject, nodeId: string, job:
     job.message = 'Timeline preview ready.';
     return value;
 }
-async function renderAudio(project: FilmProject, nodeId: string, doc: TimelineDocument, output: string, job: MotionJob, signal: AbortSignal, container: 'mp4' | 'mov' = 'mp4') {
+async function renderAudio(project: FilmProject, doc: TimelineDocument, output: string, job: MotionJob, signal: AbortSignal, container: 'mp4' | 'mov' = 'mp4') {
     const starts = clipStarts(doc), temporary: string[] = [], audioFiles = new Map<string, string | undefined>();
     const ids = [...new Set([...doc.sequence.flatMap(c => c.sourceId ? [c.sourceId] : []), ...doc.layers.filter(l => l.kind !== 'text').map(l => l.nodeId)])];
     try {
@@ -313,7 +313,7 @@ export async function renderTimeline(project: FilmProject, nodeId: string, job: 
             ffmpeg.kill('SIGTERM');
             throw e;
         }
-        const audioSummary = await renderAudio(project, nodeId, doc, output, job, signal, container);
+        const audioSummary = await renderAudio(project, doc, output, job, signal, container);
         signal.throwIfAborted();
         const fresh = await ProjectService.loadProject(project.projectRoot);
         if (await contentIdentity(fresh, nodeId) !== signature)

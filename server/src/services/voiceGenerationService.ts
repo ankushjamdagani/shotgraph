@@ -5,7 +5,6 @@ import { nanoid } from 'nanoid';
 import {
   VOICE_CONTROLLER_NODE_TYPE,
   VOICE_TAKE_NODE_TYPE,
-  type VoiceController,
   type VoiceError,
   type VoiceJob,
   type VoiceJobMode,

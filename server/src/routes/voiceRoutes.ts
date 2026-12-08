@@ -10,7 +10,6 @@ import {
   voiceJobModeSchema,
   voiceSettingsSchema,
   voiceSourceSchema,
-  type VoiceLineCue,
   type VoiceTakeRecord,
 } from '../domain/voice.js';
 import { containedPath, moveToTrash } from '../services/fileSafety.js';
@@ -405,7 +404,6 @@ export function registerVoiceRoutes(server: FastifyInstance, deps: VoiceRoutesDe
       };
 
       project.nodes[nodeId] = voiceNode;
-      const edgeId = `edge_${nanoid(10)}`;
       syncVoiceControllerSourceEdge(project, nodeId);
 
       await ProjectService.saveProject(project, undefined, {

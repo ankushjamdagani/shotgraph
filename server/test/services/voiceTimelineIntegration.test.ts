@@ -15,7 +15,6 @@ import { ProjectService } from '../../src/services/projectService.js';
 import { exportTimelineSources } from '../../src/services/timelineRuntime.js';
 import { createOrOpenVoiceController, selectVoiceTake } from '../../src/services/voiceRelationships.js';
 import { z } from 'zod';
-import { nanoid } from 'nanoid';
 
 const tempDirs: string[] = [];
 

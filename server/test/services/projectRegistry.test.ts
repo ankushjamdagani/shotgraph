@@ -67,11 +67,11 @@ describe('ProjectRegistry & Cascading Style System', () => {
     const testProjDir1 = path.join(testStudioHome, 'proj_alpha');
     const testProjDir2 = path.join(testStudioHome, 'proj_beta');
 
-    const proj1 = await ProjectService.initProject(testProjDir1, 'Project Alpha', {
+    await ProjectService.initProject(testProjDir1, 'Project Alpha', {
       preset: 'reel_9_16',
       initGit: false,
     });
-    const proj2 = await ProjectService.initProject(testProjDir2, 'Project Beta', {
+    await ProjectService.initProject(testProjDir2, 'Project Beta', {
       preset: 'youtube_16_9',
       initGit: false,
     });

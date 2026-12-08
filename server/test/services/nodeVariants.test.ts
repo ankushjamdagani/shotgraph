@@ -9,7 +9,6 @@ import {
 } from '../../src/services/nodeVariants.js';
 import {
   variantFamily,
-  variantLabel,
 } from '../../src/domain/variantFamilies.js';
 function fixture(): FilmProject {
   const node = (

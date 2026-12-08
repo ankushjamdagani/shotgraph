@@ -207,8 +207,8 @@ export function wouldCreateCycle(
   const queue = [targetNodeId];
   const visited = new Set<string>();
 
-  while (queue.length > 0) {
-    const curr = queue.shift()!;
+  for (let index = 0; index < queue.length; index++) {
+    const curr = queue[index];
     if (curr === sourceNodeId) return true;
     if (visited.has(curr)) continue;
     visited.add(curr);
@@ -228,7 +228,7 @@ export function wouldCreateCycle(
  * Computes topological sort of the graph using Kahn's algorithm.
  * Returns array of node IDs in execution order.
  */
-export function getTopologicalOrder(
+function getTopologicalOrder(
   nodes: Record<string, UniversalGraphNode>,
   edges: Record<string, GraphEdge>
 ): string[] {
@@ -255,8 +255,8 @@ export function getTopologicalOrder(
   }
 
   const result: string[] = [];
-  while (queue.length > 0) {
-    const curr = queue.shift()!;
+  for (let index = 0; index < queue.length; index++) {
+    const curr = queue[index];
     result.push(curr);
 
     for (const neighbor of adj.get(curr) || []) {
@@ -295,8 +295,8 @@ export function getActiveLineageNodeIds(
   const activeSet = new Set<string>();
   const queue = [activeSinkId];
 
-  while (queue.length > 0) {
-    const curr = queue.shift()!;
+  for (let index = 0; index < queue.length; index++) {
+    const curr = queue[index];
     if (activeSet.has(curr)) continue;
     activeSet.add(curr);
 
@@ -311,36 +311,4 @@ export function getActiveLineageNodeIds(
   // Return in topological order for clean sequential flow
   const topo = getTopologicalOrder(nodes, edges);
   return topo.filter((id) => activeSet.has(id));
-}
-
-/**
- * Identifies all nodes downstream from startNodeId (used for dirty cache invalidation).
- */
-export function getDownstreamNodeIds(
-  startNodeId: string,
-  edges: Record<string, GraphEdge>
-): string[] {
-  const adj = new Map<string, string[]>();
-  for (const edge of Object.values(edges)) {
-    if (!adj.has(edge.sourceNodeId)) {
-      adj.set(edge.sourceNodeId, []);
-    }
-    adj.get(edge.sourceNodeId)!.push(edge.targetNodeId);
-  }
-
-  const downstream = new Set<string>();
-  const queue = [startNodeId];
-
-  while (queue.length > 0) {
-    const curr = queue.shift()!;
-    const neighbors = adj.get(curr) || [];
-    for (const next of neighbors) {
-      if (!downstream.has(next)) {
-        downstream.add(next);
-        queue.push(next);
-      }
-    }
-  }
-
-  return Array.from(downstream);
 }
