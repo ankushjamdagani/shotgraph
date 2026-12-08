@@ -101,15 +101,27 @@ const columns: Record<string, number> = {
   vfx: 3320, assembly: 3720,
 };
 
+export function cardHeight(node: { stage: string; height?: number; storyboardPanels?: unknown[] }): number {
+  if (typeof node.height === 'number' && Number.isFinite(node.height) && node.height > 0) return node.height;
+  if (node.stage === 'storyboard') return (node.storyboardPanels?.length ?? 0) > 0 ? 440 : 300;
+  if (node.stage === 'previs' || node.stage === 'shot') return 360;
+  return 310;
+}
+
 export function placeDirectorNode(project: FilmProject, stage: string, preferred?: { x: number; y: number }) {
   const { x, y: start } = preferred ?? { x: columns[stage] ?? 120, y: 120 };
+  // A new storyboard grows once panels are drafted, so reserve its full height up front.
+  const newHeight = cardHeight({ stage, storyboardPanels: stage === 'storyboard' ? [{}] : undefined });
   const occupied = Object.values(project.nodes).flatMap(node => node.position ? [{
-    ...node.position, width: node.width ?? 320,
+    ...node.position, width: node.width ?? 320, height: cardHeight(node),
   }] : []);
   const blockers = occupied.filter(other => x < other.x + other.width + 42 && x + 362 > other.x);
-  const candidates = [start, ...blockers.flatMap(other => [other.y + 310, other.y - 310])]
-    .sort((left, right) => Math.abs(left - start) - Math.abs(right - start) || right - left);
-  const y = candidates.find(candidate => blockers.every(other => Math.abs(candidate - other.y) >= 310)) ?? start;
+  const candidates = [start, ...blockers.flatMap(other => [other.y + other.height + 32, other.y - newHeight - 32])]
+    // Prefer slots below the preferred one so scenes and their storyboards read top to bottom in script order.
+    .sort((left, right) => (left < start ? 1e5 : 0) + Math.abs(left - start) - (right < start ? 1e5 : 0) - Math.abs(right - start));
+  const y = candidates.find(candidate =>
+    blockers.every(other => candidate >= other.y + other.height + 32 || candidate + newHeight + 32 <= other.y)
+  ) ?? start;
   return { x, y };
 }
 

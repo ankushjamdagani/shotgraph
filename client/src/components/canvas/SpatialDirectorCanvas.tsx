@@ -1,4 +1,5 @@
 import { createPanelPrevis } from "../../services/createPanelPrevis";
+import { createAllScenes } from "../../services/createAllScenes";
 import { ScreenplayNavigationContext, type InspectorPosition, type ScreenplayTarget } from './hud/ScreenplayNavigation';
 import { timelineSummary } from '../../../../server/src/domain/timelineSummary';
 import { effectiveShotAspectRatio } from '../../../../server/src/domain/aspectRatio';
@@ -14,7 +15,7 @@ import { useProjectEditor } from "../../services/projectEditing";
 import { createPortal } from "react-dom";
 import { IconButton } from "../ui/button";
 import { Tooltip } from "../ui/tooltip";
-import { Search, Undo2, Redo2 } from "lucide-react";
+import { Loader2, Search, Undo2, Redo2 } from "lucide-react";
 import { DraggableGraphMinimap } from "./graph/DraggableGraphMinimap";
 import { graphPorts, isGraphConnectionValid } from "./graph/graphPorts";
 import { nodeLanguageEngines } from "./graph/GraphNodeControls";
@@ -479,6 +480,7 @@ function SpatialDirectorCanvasInner({
     flowX: number;
     flowY: number;
   } | null>(null);
+  const [addingAllScenes, setAddingAllScenes] = useState(false);
 
   const handleToggleHud = useCallback(
     (id: string) => {
@@ -564,9 +566,16 @@ function SpatialDirectorCanvasInner({
     nodeId: string;
     shotId: string;
     changes: { field: string; previous?: unknown; current?: unknown }[];
+    /** Planning nodes (scene, storyboard, previs) have no generation plan to diff; the director confirms them. */
+    manual?: boolean;
   }>();
   const handleResyncStale = useCallback(
     async (nodeId: string) => {
+      const stage = project.nodes[nodeId]?.stage;
+      if (stage === 'scene' || stage === 'storyboard' || stage === 'previs') {
+        setUpstreamReview({ nodeId, shotId: nodeId, changes: [], manual: true });
+        return;
+      }
       const response = await apiFetch(
         `/api/projects/${project.id}/nodes/${nodeId}/upstream-review`,
       );
@@ -575,7 +584,7 @@ function SpatialDirectorCanvasInner({
         setUpstreamReview({ nodeId, shotId, changes });
       }
     },
-    [project.id],
+    [project.id, project.nodes],
   );
 
   const handleNodeDragStop = useCallback(
@@ -870,6 +879,22 @@ function SpatialDirectorCanvasInner({
       toast.error(error instanceof Error ? error.message : 'Could not create Previs for this panel.');
     }
   }, [onUpdateProject, openHud]);
+
+  const handleAddAllScenes = useCallback(async (scriptNodeId: string) => {
+    const scriptNode = projectRef.current.nodes[scriptNodeId];
+    if (!scriptNode || addingAllScenes) return;
+    setAddingAllScenes(true);
+    try {
+      const { created } = await createAllScenes(projectRef.current, scriptNode, onUpdateProject);
+      if (created > 0) toast.success(`Added ${created} scene${created === 1 ? "" : "s"}`);
+      else toast.info("All script scenes already have Scene nodes.");
+      setGrowthPicker(null);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not add all scenes.");
+    } finally {
+      setAddingAllScenes(false);
+    }
+  }, [addingAllScenes, onUpdateProject]);
 
   // Handle auto-adding next stage node
   const handleAutoAddNextStage = useCallback(
@@ -2883,6 +2908,34 @@ function SpatialDirectorCanvasInner({
               </div>
             ))}
           </div>
+          {upstreamReview?.manual ? (
+            <div className="space-y-3">
+              <p className="text-xs text-text-muted">
+                Check this node against the change, update it if needed, then mark it up to date.
+              </p>
+              <Button
+                loading={relationBusy}
+                onClick={async () => {
+                  if (!upstreamReview) return;
+                  setRelationBusy(true);
+                  try {
+                    const response = await apiFetch(
+                      `/api/projects/${project.id}/nodes/${upstreamReview.nodeId}/resolve-stale`,
+                      { method: "POST" },
+                    );
+                    if (response.ok) {
+                      onUpdateProject((await response.json()).project);
+                      setUpstreamReview(undefined);
+                    }
+                  } finally {
+                    setRelationBusy(false);
+                  }
+                }}
+              >
+                Mark up to date
+              </Button>
+            </div>
+          ) : (
           <div className="flex flex-wrap gap-2">
             <Button
               loading={relationBusy}
@@ -2917,6 +2970,7 @@ function SpatialDirectorCanvasInner({
               Open generation settings
             </Button>
           </div>
+          )}
         </DialogContent>
       </Dialog>
       <Dialog
@@ -3719,42 +3773,58 @@ function SpatialDirectorCanvasInner({
                 ))}
               </div>
             ) : (
-              graphChildren[project.nodes[growthPicker.sourceNodeId]?.stage] ??
-              []
-            ).map((option) => (
-              <Button
-                key={option.stage}
-                variant="quiet"
-                className="w-full justify-start"
-                onClick={() => {
-                  const point = {
-                    x: growthPicker.flowX,
-                    y: growthPicker.flowY,
-                  };
-                  if (option.stage === "story") {
-                    setStoryEngine(
-                      nodeLanguageEngines.find(
-                        ([id]) =>
-                          id ===
-                          project.nodes[growthPicker.sourceNodeId]?.modelEngine,
-                      )?.[0] ?? "antigravity-cli",
-                    );
-                    setDevelopStory({
-                      nodeId: growthPicker.sourceNodeId,
-                      point,
-                    });
-                  } else
-                    void handleAddNode(
-                      option.stage,
-                      point,
-                      growthPicker.sourceNodeId,
-                    );
-                  setGrowthPicker(null);
-                }}
-              >
-                {option.label}
-              </Button>
-            ))}
+              <>
+                {(
+                  graphChildren[project.nodes[growthPicker.sourceNodeId]?.stage] ??
+                  []
+                ).map((option) => (
+                  <Button
+                    key={option.stage}
+                    variant="quiet"
+                    className="w-full justify-start"
+                    disabled={addingAllScenes}
+                    onClick={() => {
+                      const point = {
+                        x: growthPicker.flowX,
+                        y: growthPicker.flowY,
+                      };
+                      if (option.stage === "story") {
+                        setStoryEngine(
+                          nodeLanguageEngines.find(
+                            ([id]) =>
+                              id ===
+                              project.nodes[growthPicker.sourceNodeId]?.modelEngine,
+                          )?.[0] ?? "antigravity-cli",
+                        );
+                        setDevelopStory({
+                          nodeId: growthPicker.sourceNodeId,
+                          point,
+                        });
+                      } else
+                        void handleAddNode(
+                          option.stage,
+                          point,
+                          growthPicker.sourceNodeId,
+                        );
+                      setGrowthPicker(null);
+                    }}
+                  >
+                    {option.label}
+                  </Button>
+                ))}
+                {project.nodes[growthPicker.sourceNodeId]?.stage === "script" && (
+                  <Button
+                    variant="quiet"
+                    className="w-full justify-start"
+                    disabled={addingAllScenes}
+                    onClick={() => void handleAddAllScenes(growthPicker.sourceNodeId)}
+                  >
+                    {addingAllScenes && <Loader2 className="mr-1.5 size-3.5 animate-spin" />}
+                    Add all scenes
+                  </Button>
+                )}
+              </>
+            )}
           </div>
         )}
       </div>

@@ -222,9 +222,11 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
         }
     };
     const sourceKey = JSON.stringify([...new Set([...view.shots.flatMap(s => s.takeId ? [s.takeId] : []), ...view.items.map(i => i.nodeId ?? i.id)])].sort().map(id => { const n = project.nodes[id]; return [id, n?.type, n?.artifacts.mediaUrl, n?.artifacts.audioUrl, n?.artifacts.alphaOverlayUrl, n?.artifacts.metadata?.motionSourceRoot, n?.artifacts.metadata?.motion]; }));
+    // Before any shot has media (storyboard and previs work) there is nothing to render, so skip the preview job.
+    const hasRenderableSource = (JSON.parse(sourceKey) as unknown[][]).some(entry => entry.slice(2).some(Boolean));
     const preparedKey = useRef('');
     useEffect(() => {
-        if (!node || initialStatus || job?.status === 'running' || signature !== baseline.current || preparedKey.current === sourceKey)
+        if (!node || initialStatus || !hasRenderableSource || job?.status === 'running' || signature !== baseline.current || preparedKey.current === sourceKey)
             return;
         preparedKey.current = sourceKey;
         void apiJson<{
