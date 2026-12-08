@@ -4,6 +4,7 @@ import { rationalFrameRate } from './timebase.js';
 import { summarizeContinuityForPrompt, type ShotContinuitySnapshot } from './continuity.js';
 import type { ProjectIntent } from './screenplay.js';
 import type { PromptSection, PromptSource } from './promptProvenance.js';
+import { asksFor, mentionInProse } from './proseIntent.js';
 
 export const SHOT_TYPES = [
   'extreme_close_up',
@@ -293,19 +294,9 @@ export function normalizeCameraMovementKey(raw: string | undefined): string {
 }
 
 const MONOCHROME_WORDS = /\b(?:black[\s-]+and[\s-]+white|b&w|b\/w|monochrome|monochromatic|greyscale|grayscale)\b/gi;
-const NEGATED_BEFORE = /(?:\b(?:no|not|never|without|avoid|avoiding|instead of|rather than)\s+(?:\w+\s+){0,2}|\bnon-?)$/i;
-const NEGATIVE_VALUE_AFTER = /^\W{0,3}\s*(?::|=|-)?\s*(?:no|false|off|none|disabled)\b/i;
-const POSITIVE_VALUE_AFTER = /^\W{0,3}\s*(?::|=|-)\s*(?:yes|true|on|enabled)\b/i;
-
 /** true / false when the text asks for or rules out black-and-white, undefined when it does not say. */
 export function monochromeInProse(text: string): boolean | undefined {
-  let affirmed = false, negated = false;
-  for (const match of text.matchAll(MONOCHROME_WORDS)) {
-    const before = text.slice(Math.max(0, match.index - 40), match.index), after = text.slice(match.index + match[0].length, match.index + match[0].length + 20);
-    if (NEGATIVE_VALUE_AFTER.test(after) || NEGATED_BEFORE.test(before)) negated = true;
-    else if (POSITIVE_VALUE_AFTER.test(after) || !/^\W{0,3}\s*[:=]/.test(after)) affirmed = true;
-  }
-  return affirmed ? true : negated ? false : undefined;
+  return mentionInProse(text, MONOCHROME_WORDS);
 }
 
 export function resolveCreativePlan(input: CreativePlanInput): ResolvedCreativePlan {
@@ -332,7 +323,7 @@ export function resolveCreativePlan(input: CreativePlanInput): ResolvedCreativeP
   const lensFocalLength = input.lensFocalLength?.trim() || '35mm';
   const aperture = input.aperture?.trim() || 'f/2.8';
   const apertureNum = parseApertureNumber(aperture);
-  const explicitDeepFocus = /\bdeep\s+focus\b/i.test(styleText);
+  const explicitDeepFocus = asksFor(styleText, /\bdeep\s+focus\b/i);
   const deepFocus = explicitDeepFocus || (apertureNum !== undefined && apertureNum >= 5.6);
 
   const cameraMoveKey = normalizeCameraMovementKey(input.cameraMovement);
@@ -434,20 +425,20 @@ export function resolveCreativePlan(input: CreativePlanInput): ResolvedCreativeP
   const allowAnimation =
     input.guardOverrides?.allowStylizedAnimation ||
     mode === 'animation' ||
-    /\b(?:anime|animated|animation|cartoon|cel[-\s]?shaded|illustrated|2d|3d\s+animated)\b/i.test(styleText);
+    asksFor(styleText, /\b(?:anime|animated|animation|cartoon|cel[-\s]?shaded|illustrated|2d|3d\s+animated)\b/i);
   const allowText =
     input.guardOverrides?.allowTextOverlays ||
     mode === 'motion_graphics' ||
     mode === 'commercial' ||
-    /\b(?:title\s+card|subtitle|caption|kinetic\s+text|on[-\s]?screen\s+text|text\s+overlay)\b/i.test(styleText);
+    asksFor(styleText, /\b(?:title\s+card|subtitle|caption|kinetic\s+text|on[-\s]?screen\s+text|text\s+overlay)\b/i);
   const allowSurreal =
     input.guardOverrides?.allowSurrealFloating ||
     mode === 'experimental' ||
-    /\b(?:floating|levitat|zero[-\s]?gravity|surreal|dream)\b/i.test(styleText);
+    asksFor(styleText, /\b(?:floating|levitat\w*|zero[-\s]?gravity|surreal|dream)\b/i);
   const allowNonStandardAnatomy =
     input.guardOverrides?.allowNonStandardAnatomy ||
     mode === 'animation' ||
-    /\b(?:prosthetic|amputee|missing\s+limb|nonhuman|alien|creature|robot)\b/i.test(styleText);
+    asksFor(styleText, /\b(?:prosthetic|amputee|missing\s+limb|nonhuman|alien|creature|robot)\b/i);
 
   const projectNegativeConstraints: string[] = Array.isArray(tokens.negativeConstraints)
     ? tokens.negativeConstraints.filter((item: unknown): item is string => typeof item === 'string' && Boolean(item.trim()))

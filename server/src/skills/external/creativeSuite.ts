@@ -1,3 +1,4 @@
+import { asksFor } from '../../domain/proseIntent.js';
 export interface CreativeSkillMeta {
   id: string;
   name: string;
@@ -224,12 +225,12 @@ export function enrichPromptWithCreativeSkills(
   const contextText = [basePrompt, constraints.styleGuideMd ?? ''].join('\n').toLowerCase();
   const fStopMatch = constraints.aperture?.match(/f\s*\/?\s*(\d+(?:\.\d+)?)/i);
   const fStop = fStopMatch ? Number(fStopMatch[1]) : undefined;
-  const deepFocus = Boolean(constraints.deepFocus || (fStop !== undefined && fStop >= 5.6) || /\bdeep\s+focus\b/i.test(contextText));
+  const deepFocus = Boolean(constraints.deepFocus || (fStop !== undefined && fStop >= 5.6) || asksFor(contextText, /\bdeep\s+focus\b/i));
   const noHaze = constraints.hazeAtmosphere === 'none' || /\bno\s+(?:haze|fog|mist|volumetric)\b|\bhaze[-\s]?free\b/i.test(contextText);
   const noRim = constraints.allowRimLight === false || /\bno\s+rim(?:\s+light)?\b/i.test(contextText);
   const staticCam = (constraints.cameraMovement ?? '').toLowerCase().includes('static');
   const fps = constraints.fps;
-  const isAnamorphic = constraints.aspectRatio === '2.39:1' || /\banamorphic\b/i.test(contextText);
+  const isAnamorphic = constraints.aspectRatio === '2.39:1' || asksFor(contextText, /\banamorphic\b/i);
 
   const addClause = (clause: string) => {
     enriched += `, ${clause}`;
