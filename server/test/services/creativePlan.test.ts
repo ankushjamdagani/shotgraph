@@ -202,3 +202,29 @@ describe('Creative Plan & Style Truthfulness (F01–F05, F07, F09–F11, F14, F1
     }
   });
 });
+
+describe('monochrome resolution', () => {
+  const plan = (input: Record<string, unknown>) => resolveCreativePlan({ shotConcept: 'A sparrow dives between wet rooftops', ...input } as never);
+  const generatedStyle = '### 2. Photographed Image & Lighting\n- Lighting Mood: `Motivated Natural Key`\n- Monochrome: No\n- Contrast / Saturation: balanced / natural';
+
+  it('reads the generated STYLE.md line "Monochrome: No" as colour', () => {
+    const resolved = plan({ styleGuideMd: generatedStyle, direction: { look: 'teal noir' } });
+    expect(resolved.monochrome).toBe(false);
+    expect(buildPlatformPromptsFromPlan(resolved, resolved.shotConcept).active.prompt).not.toContain('black-and-white');
+    expect(plan({ styleGuideMd: generatedStyle.replace('Monochrome: No', 'Monochrome: Yes') })).toMatchObject({ monochrome: true, monochromeSource: 'project_style' });
+  });
+
+  it('honours negated prose and appended "monochrome: false" direction text', () => {
+    expect(plan({ styleGuideMd: 'Shoot in colour, not black and white.' }).monochrome).toBe(false);
+    expect(plan({ styleGuideMd: 'look: teal noir\nmonochrome: false' }).monochrome).toBe(false);
+    expect(plan({ styleGuideMd: 'no rim light, monochrome silver tones' }).monochrome).toBe(true);
+  });
+
+  it('lets explicit settings and specific prose beat project-wide style', () => {
+    expect(plan({ styleGuideMd: '- Monochrome: Yes', direction: { monochrome: false } })).toMatchObject({ monochrome: false, monochromeSource: 'direction_node' });
+    expect(plan({ styleTokens: { imageTreatment: { monochrome: true } }, direction: { notes: 'shoot it in black and white' } })).toMatchObject({ monochrome: true, monochromeSource: 'direction_node' });
+    expect(plan({ styleTokens: { imageTreatment: { monochrome: true } }, monochrome: false })).toMatchObject({ monochrome: false, monochromeSource: 'shot' });
+    expect(plan({ styleTokens: { imageTreatment: { monochrome: false } }, styleGuideMd: 'monochrome' })).toMatchObject({ monochrome: false, monochromeSource: 'project_style' });
+    expect(plan({})).toMatchObject({ monochrome: false, monochromeSource: 'default' });
+  });
+});

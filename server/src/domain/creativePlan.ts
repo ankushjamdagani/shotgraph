@@ -118,6 +118,7 @@ export interface ResolvedCreativePlan {
   hazeAtmosphere: ResolvedField<HazeLevel>;
   grainIntensity: ResolvedField<number>;
   monochrome: boolean;
+  monochromeSource: ProvenanceSource;
   mood: ResolvedField<string | undefined>;
   look: ResolvedField<string | undefined>;
   directorNotes: ResolvedField<string | undefined>;
@@ -290,6 +291,22 @@ export function normalizeCameraMovementKey(raw: string | undefined): string {
   return 'slow_dolly_in';
 }
 
+const MONOCHROME_WORDS = /\b(?:black[\s-]+and[\s-]+white|b&w|b\/w|monochrome|monochromatic|greyscale|grayscale)\b/gi;
+const NEGATED_BEFORE = /(?:\b(?:no|not|never|without|avoid|avoiding|instead of|rather than)\s+(?:\w+\s+){0,2}|\bnon-?)$/i;
+const NEGATIVE_VALUE_AFTER = /^\W{0,3}\s*(?::|=|-)?\s*(?:no|false|off|none|disabled)\b/i;
+const POSITIVE_VALUE_AFTER = /^\W{0,3}\s*(?::|=|-)\s*(?:yes|true|on|enabled)\b/i;
+
+/** true / false when the text asks for or rules out black-and-white, undefined when it does not say. */
+export function monochromeInProse(text: string): boolean | undefined {
+  let affirmed = false, negated = false;
+  for (const match of text.matchAll(MONOCHROME_WORDS)) {
+    const before = text.slice(Math.max(0, match.index - 40), match.index), after = text.slice(match.index + match[0].length, match.index + match[0].length + 20);
+    if (NEGATIVE_VALUE_AFTER.test(after) || NEGATED_BEFORE.test(before)) negated = true;
+    else if (POSITIVE_VALUE_AFTER.test(after) || !/^\W{0,3}\s*[:=]/.test(after)) affirmed = true;
+  }
+  return affirmed ? true : negated ? false : undefined;
+}
+
 export function resolveCreativePlan(input: CreativePlanInput): ResolvedCreativePlan {
   const tokens = input.styleTokens ?? {};
   const src = input.sources ?? {};
@@ -335,12 +352,18 @@ export function resolveCreativePlan(input: CreativePlanInput): ResolvedCreativeP
   // Rim light suppression when explicitly disabled
   const allowRimLight = !/\bno\s+rim(?:\s+light)?\b/i.test(styleText);
 
-  // Monochrome check
-  const monochrome =
-    input.monochrome === true ||
-    direction.monochrome === true ||
-    tokens.imageTreatment?.monochrome === true ||
-    /\b(?:black\s+and\s+white|b&w|monochrome)\b/i.test(styleText);
+  // Monochrome: explicit settings win over prose, specific (shot, direction) over project-wide (tokens, STYLE.md).
+  // Prose is read with negation, so the generated STYLE.md line "Monochrome: No" means colour.
+  const directionProse = monochromeInProse([direction.mood, direction.look, direction.notes].join('\n'));
+  const conceptProse = monochromeInProse(input.shotConcept ?? '');
+  const [monochrome, monochromeSource]: [boolean, ProvenanceSource] =
+    typeof input.monochrome === 'boolean' ? [input.monochrome, src.monochrome ?? 'shot']
+    : typeof direction.monochrome === 'boolean' ? [direction.monochrome, src.monochrome ?? 'direction_node']
+    : directionProse !== undefined ? [directionProse, 'direction_node']
+    : conceptProse !== undefined ? [conceptProse, 'shot']
+    : typeof tokens.imageTreatment?.monochrome === 'boolean' ? [tokens.imageTreatment.monochrome, 'project_style']
+    : monochromeInProse(input.styleGuideMd ?? '') !== undefined ? [monochromeInProse(input.styleGuideMd ?? '')!, 'project_style']
+    : [false, 'default'];
 
   // Grain resolution: 0 MUST stay 0!
   const tokenGrain =
@@ -494,6 +517,7 @@ export function resolveCreativePlan(input: CreativePlanInput): ResolvedCreativeP
     hazeAtmosphere: { value: hazeAtmosphere, source: hazeSource },
     grainIntensity: { value: grainIntensity, source: grainSource },
     monochrome,
+    monochromeSource,
     mood: {
       value: direction.mood?.trim() || undefined,
       source: direction.mood?.trim() ? src.mood ?? 'direction_node' : 'default',
