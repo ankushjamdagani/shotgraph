@@ -2,7 +2,7 @@ import {timelineScenes,replaceTimelineScenes} from '../server/src/domain/timelin
 import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { test, expect } from './fixtures';
+import { test, expect, createShotFromPanel } from './fixtures';
 
 test('a scene owns its shots and Script variants preserve the independent Video', async ({ request, scratch, page }) => {
   const created = await request.post('/api/projects/create', { data: {
@@ -28,9 +28,8 @@ test('a scene owns its shots and Script variants preserve the independent Video'
     const saved = await request.patch(api, { data: { scenes: [scene] } });
     expect(saved.ok(), await saved.text()).toBeTruthy();
     const sceneNode = Object.values((await saved.json()).project.nodes).find((node: any) => node.stage === 'scene') as { id: string };
-    const board = await add('storyboard', sceneNode.id, 'Bridge storyboard');
-    const first = await add('shot', board, 'Wide shot');
-    const second = await add('shot', sceneNode.id, 'Close-up');
+    const first = (await createShotFromPanel(request, api, sceneNode.id, 'Wide shot')).id as string;
+    const second = (await createShotFromPanel(request, api, sceneNode.id, 'Close-up')).id as string;
     const video = await add('footage', first, 'Wide take');
     const closeUp = await add('footage', second, 'Close-up take');
     const source = join(scratch, 'source.mp4');
@@ -66,7 +65,7 @@ test('a scene owns its shots and Script variants preserve the independent Video'
     const addedScene = await request.patch(api, { data: { revision: edited.revision, scenes: [...edited.scenes, secondScene] } });
     expect(addedScene.ok(), await addedScene.text()).toBeTruthy();
     const handoffNode = Object.values((await addedScene.json()).project.nodes).find((node: any) => node.stage === 'scene' && node.sceneId === 'handoff') as { id: string };
-    const handoff = await add('shot', handoffNode.id, 'Package detail');
+    const handoff = (await createShotFromPanel(request, api, handoffNode.id, 'Package detail')).id as string;
     const beforeHandoff = await (await request.get(api)).json();
     const currentCut = beforeHandoff.timelines[videoNode];
     const handoffScene = await request.patch(`${api}/timelines/${videoNode}`, { data: { revision: beforeHandoff.revision, document: replaceTimelineScenes(structuredClone(currentCut),[...timelineScenes(currentCut),{sceneId:'handoff',shots:[]}]) } });
@@ -111,7 +110,7 @@ test('a scene owns its shots and Script variants preserve the independent Video'
 
     await page.goto(`/?projectId=${project.id}`);
     await expect(page.getByRole('combobox', { name: 'Video script branch' })).toHaveCount(0);
-    await expect(page.getByRole('combobox', { name: 'Active Video' })).toContainText('Crossing Video');
+    await expect(page.locator('.react-flow__node').filter({ hasText: 'Crossing Video' })).toBeVisible();
 
   } finally {
     await request.post(`${api}/remove`, { data: { moveToTrash: false } });

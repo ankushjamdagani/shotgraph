@@ -36,11 +36,11 @@ test('clicking and dragging the + creates children without warnings, including m
   const sceneCard = page.locator(`[data-id="${scene.id}"]`);
   const plus = sceneCard.getByRole('button', { name: 'Add child node', exact: true });
   await plus.click();
-  await expect(page.getByRole('menuitem', { name: 'Add shot', exact: true })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Add storyboard', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(plus).toBeFocused();
   await plus.press('ArrowDown');
-  await expect(page.getByRole('menuitem', { name: 'Add shot', exact: true })).toBeFocused();
+  await expect(page.getByRole('menuitem', { name: 'Add storyboard', exact: true })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(plus).toBeFocused();
   const bounds = (await plus.boundingBox())!;
@@ -52,19 +52,19 @@ test('clicking and dragging the + creates children without warnings, including m
   await page.mouse.up();
   const picker = page.getByTestId('canvas-node-drop-menu');
   await expect(picker).toBeVisible();
-  await expect(page.getByRole('menuitem', { name: 'Add shot', exact: true })).toHaveCount(0);
-  await picker.getByRole('button', { name: 'Add shot', exact: true }).click();
-  const shot = page.locator('[data-node-stage="shot"]');
+  await expect(page.getByRole('menuitem', { name: 'Add storyboard', exact: true })).toHaveCount(0);
+  await picker.getByRole('button', { name: 'Add storyboard', exact: true }).click();
+  const shot = page.locator('[data-node-stage="storyboard"]');
   await expect(shot).toHaveCount(1);
   const saved = await (await request.get(base)).json();
-  const savedShot = Object.values(saved.nodes as Record<string, any>).find(n => n.stage === 'shot');
-  expect(savedShot.parentId).toBe(scene.id);
-  expect(savedShot.sceneId).toBe(scene.sceneId);
+  const savedBoard = Object.values(saved.nodes as Record<string, any>).find(n => n.stage === 'storyboard');
+  expect(savedBoard.parentId).toBe(scene.id);
+  expect(savedBoard.sceneId).toBe(scene.sceneId);
   await expect(page.locator('[data-sonner-toast][data-type="error"], [data-sonner-toast][data-type="warning"]')).toHaveCount(0);
   expect(failures).toEqual([]);
   // A used connector must still grow children after its existing wire is selected.
   await findNode('Scene');
-  const wire = page.locator(`.react-flow__edge[data-id="e-${scene.id}-${savedShot.id}"] .react-flow__edge-interaction`);
+  const wire = page.locator(`.react-flow__edge[data-id="e-${scene.id}-${savedBoard.id}"] .react-flow__edge-interaction`);
   await wire.click({ force: true });
   await page.keyboard.press('Escape');
   const used = (await plus.boundingBox())!;
@@ -73,12 +73,12 @@ test('clicking and dragging the + creates children without warnings, including m
   await page.mouse.move(used.x + 120, used.y - 120, { steps: 15 });
   await page.mouse.up();
   await expect(picker).toBeVisible();
-  await picker.getByRole('button', { name: 'Add storyboard', exact: true }).click();
-  await expect(page.locator('[data-node-stage="storyboard"]')).toHaveCount(1);
+  await picker.getByRole('button', { name: 'Add Sound', exact: true }).click();
+  await expect(page.locator('[data-node-stage="sound"]')).toHaveCount(1);
   await expect(page.locator('[data-sonner-toast][data-type="error"], [data-sonner-toast][data-type="warning"]')).toHaveCount(0);
   expect(failures).toEqual([]);
   await page.reload();
-  await expect(page.locator('[data-node-stage="shot"]')).toHaveCount(1);
+  await expect(page.locator('[data-node-stage="storyboard"]')).toHaveCount(1);
 });
 
 

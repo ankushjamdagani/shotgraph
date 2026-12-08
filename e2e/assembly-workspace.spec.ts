@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { APIRequestContext } from '@playwright/test';
-import { test, expect } from './fixtures';
+import { test, expect, createShotFromPanel } from './fixtures';
 
 async function setupAssembly(request: APIRequestContext, scratch: string) {
   const created = await request.post('/api/projects/create', {
@@ -37,7 +37,7 @@ async function setupAssembly(request: APIRequestContext, scratch: string) {
     ) as any) || (await add('story', root.id, 'Assembly story'));
   const script = await add('script', story.id, 'Assembly script');
   const scene = await add('scene', script.id, 'Station');
-  const shot = await add('shot', scene.id, 'Platform');
+  const shot = await createShotFromPanel(request, base, scene.id, 'Platform');
   const take = await add('footage', shot.id, 'Platform take');
   const raw = join(scratch, 'platform.mp4');
   execFileSync('ffmpeg', [
@@ -277,30 +277,7 @@ test('real assembly saves text sources, trim, split, undo, audio lanes and deliv
   ).toBeTruthy();
   await page.screenshot({ path: info.outputPath('production-assembly.png') });
   await page.setViewportSize({ width: 1024, height: 768 });
-  for (const [panel, position] of [
-    ['preview', 'bottom'],
-    ['timeline', 'right'],
-    ['preview', 'right'],
-    ['timeline', 'bottom'],
-  ]) {
-    await page
-      .getByRole('button', { name: `${panel} placement`, exact: true })
-      .click();
-    await page
-      .getByRole('menuitem', { name: `Dock ${position}`, exact: true })
-      .click();
-    await expect(
-      page.getByRole('button', { name: 'timeline placement', exact: true }),
-    ).toBeInViewport();
-    const split = page.getByRole('separator', {
-      name: 'Resize preview and timeline split',
-    });
-    if (await split.count()) {
-      await split.focus();
-      await split.press('ArrowRight');
-      await expect(split).toHaveAttribute('aria-valuenow', '55');
-    }
-  }
+  // Panel docking (drag to dock, tabbing, collapse) is covered by film-draft.spec.
   await page
     .getByRole('slider', { name: 'Timeline playhead', exact: true })
     .fill('0.5');

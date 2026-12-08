@@ -50,3 +50,21 @@ export async function createShotFromPanel(request: APIRequestContext, base: stri
     expect(approved.ok(), await approved.text()).toBeTruthy();
     return create({ stage: 'shot', parentId: previs.id });
 }
+
+/** Create a library asset (optionally with an imported image on its default variant) and bind it to a node. */
+export async function createBoundAsset(request: APIRequestContext, base: string, nodeId: string, fields: { name: string; coreDescription: string; imagePng?: string }) {
+    const created = await request.post(`${base}/assets`, { data: { name: fields.name, category: 'character', coreDescription: fields.coreDescription } });
+    expect(created.ok(), await created.text()).toBeTruthy();
+    let { asset, project } = await created.json();
+    if (fields.imagePng) {
+        const imported = await request.post(`${base}/assets/${asset.id}/variants/${asset.defaultVariantId}/import`, { data: { base64: fields.imagePng } });
+        expect(imported.ok(), await imported.text()).toBeTruthy();
+        ({ asset, project } = await imported.json());
+    }
+    const bound = await request.post(`${base}/nodes/${nodeId}/asset-bindings`, { data: { revision: project.revision, assetBindings: [{ assetId: asset.id }] } });
+    expect(bound.ok(), await bound.text()).toBeTruthy();
+    return { asset, project: (await bound.json()).project };
+}
+
+/** 1×1 PNG for reference-image fixtures. */
+export const PNG_1X1 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';

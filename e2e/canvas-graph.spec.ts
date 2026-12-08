@@ -84,7 +84,7 @@ test.describe('Spatial Director Canvas & Composable DAG', () => {
   });
 });
 
-test('creates a Script from the Story edge, configures its engine and drags the card body', async ({ page, request, scratch }, info) => {
+test('creates a Script from the Story edge and drags the card body', async ({ page, request, scratch }, info) => {
   page.setDefaultTimeout(9000);
   const response = await request.post('/api/projects/create', { data: {
     name: 'Canvas controls review', path: scratch, emptyDAG: false, ideaPrompt: 'An archivist crosses a dark station.',
@@ -117,9 +117,9 @@ test('creates a Script from the Story edge, configures its engine and drags the 
     await expect(page.getByRole('textbox', { name: 'Find node' })).toHaveCount(0);
     await page.getByRole('button', { name: 'Find node', exact: true }).click();
     const find = page.getByRole('textbox', { name: 'Find node' });
-    await find.fill('New Screenplay Beat');
+    await find.fill('New Script');
     await expect(page.locator('.react-flow__node.graph-search-match')).toHaveCount(1);
-    await expect(page.getByRole('button', { name: 'New Screenplay Beat', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'New Script', exact: true })).toHaveCount(0);
     await find.press('Enter');
     await find.press('Escape');
     await card.hover();
@@ -128,14 +128,12 @@ test('creates a Script from the Story edge, configures its engine and drags the 
     await expect(card.getByText('Inspect HUD')).toHaveCount(0);
     await expect(card.locator('.react-flow__handle-top, .react-flow__handle-bottom')).toHaveCount(0);
     await expect(card.getByRole('button', { name: 'Rename title' })).toBeVisible();
-    await card.getByRole('combobox', { name: 'Model' }).selectOption('codex-cli');
     const readScript = async () => {
       const current = await (await request.get(base)).json();
       return Object.values(current.nodes as Record<string, { stage: string; modelEngine: string; position: { x: number; y: number } }>).find(node => node.stage === 'script');
     };
-    await expect.poll(async () => (await readScript())?.modelEngine).toBe('codex-cli');
     const before = (await readScript())?.position;
-    const body = await card.getByText('New Screenplay Beat', { exact: true }).boundingBox();
+    const body = await card.getByText('New Script', { exact: true }).boundingBox();
     expect(body).toBeTruthy();
     const x = body!.x + body!.width / 2, y = body!.y + body!.height / 2;
     await page.mouse.move(x, y);
@@ -144,20 +142,20 @@ test('creates a Script from the Story edge, configures its engine and drags the 
     await page.mouse.up();
     await expect.poll(async () => (await readScript())?.position).not.toEqual(before);
     await page.reload();
-    await expect(card.getByRole('combobox', { name: 'Model' })).toHaveValue('codex-cli');
     await expect(card).toBeVisible();
     await page.getByRole('button', { name: /Fit canvas to screen/i }).click();
     await expect(card).toBeInViewport();
-    await expect(page.locator('[data-node-stage="assembly"]')).toHaveCount(0);
+    // The single film Timeline is created automatically; creating a Script adds no other editor.
+    await expect(page.locator('[data-node-stage="assembly"]')).toHaveCount(1);
     await page.screenshot({ path: info.outputPath('canvas-controls.png'), animations: 'disabled' });
     await page.getByRole('button', { name: 'Reset zoom to 100%' }).click();
     await expect.poll(() => page.locator('.react-flow__viewport').evaluate(element =>
       new DOMMatrixReadOnly(getComputedStyle(element).transform).a)).toBe(1);
     await page.getByRole('button', { name: 'Find node', exact: true }).click();
-    await find.fill('New Screenplay Beat');
+    await find.fill('New Script');
     await find.press('Enter');
     await find.press('Escape');
-    const scriptPlus = card.getByRole('button', { name: 'Add child node', exact: true });
+    const scriptPlus = card.getByRole('button', { name: 'Add scene', exact: true });
     await scriptPlus.hover();
     const scriptPort = (await scriptPlus.boundingBox())!;
     const sceneDrop = { x: scriptPort.x + 100, y: scriptPort.y + 85 };
@@ -174,37 +172,34 @@ test('creates a Script from the Story edge, configures its engine and drags the 
     await page.screenshot({ path: info.outputPath('connector-drop-100.png'), animations: 'disabled' });
     await page.getByRole('button', { name: /Fit canvas to screen/i }).click();
     await sceneCard.getByRole('button', { name: 'Add child node' }).click();
-    await page.getByRole('menuitem', { name: 'Add shot' }).click();
-    const shotCard = page.locator('[data-node-stage="shot"]');
+    await page.getByRole('menuitem', { name: 'Add storyboard' }).click();
+    const shotCard = page.locator('[data-node-stage="storyboard"]');
     await expect(shotCard).toBeVisible();
     await expect.poll(async () => { const [child, owner] = await Promise.all([shotCard.boundingBox(), sceneCard.boundingBox()]); const zoom = await page.locator('.react-flow__viewport').evaluate(el => new DOMMatrixReadOnly(getComputedStyle(el).transform).a); return Math.abs(child!.x - (owner!.x + owner!.width + 56 * zoom)); }).toBeLessThan(2);
     await expect.poll(async () => { const [child, owner] = await Promise.all([shotCard.boundingBox(), sceneCard.boundingBox()]); return Math.abs(child!.y - owner!.y); }).toBeLessThan(2);
     await page.screenshot({ path: info.outputPath('child-adjacent.png'), animations: 'disabled' });
     const current = await (await request.get(base)).json();
-    const shot = Object.values(current.nodes as Record<string, { id: string; stage: string }>).find(node => node.stage === 'shot')!;
-    const add = async (stage: string, title: string, parentId: string) => {
-      const result = await request.post(base + '/nodes', { data: { stage, title, parentId } });
-      expect(result.ok(), await result.text()).toBeTruthy();
-      return (await result.json()).node;
-    };
-    const previs = await add('previs', 'Annex blocking', shot.id);
+    const board = Object.values(current.nodes as Record<string, { id: string; stage: string }>).find(node => node.stage === 'storyboard')!;
+    const panelId = 'panel-annex';
+    const panels = await request.patch(`${base}/nodes/${board.id}`, { data: { storyboardPanels: [{ id: panelId, label: 'Annex', duration: 3 }] } });
+    expect(panels.ok(), await panels.text()).toBeTruthy();
+    const created = await request.post(base + '/nodes', { data: { stage: 'previs', title: 'Annex blocking', parentId: board.id, storyboardPanelId: panelId } });
+    expect(created.ok(), await created.text()).toBeTruthy();
+    const previs = (await created.json()).node;
     await page.reload();
     await page.getByRole('button', { name: 'Find node', exact: true }).click();
     await find.fill('Annex blocking');
     await find.press('Enter');
     const previsCard = page.locator(`[data-id="${previs.id}"]`);
     await previsCard.hover();
-    await previsCard.getByRole('combobox', { name: 'Model' }).selectOption('claude-cli');
-    await expect.poll(async () => (await (await request.get(base)).json()).nodes[previs.id].modelEngine).toBe('claude-cli');
     await previsCard.getByText('Annex blocking', { exact: true }).dblclick();
     const inspector = page.getByRole('region', { name: 'Selected node inspector' });
-    await expect(inspector.getByRole('heading', { name: '3D Camera Staging & Spline HUD' })).toBeVisible();
-    await inspector.getByRole('spinbutton').first().fill('4');
+    await expect(inspector.getByRole('heading', { name: 'Annex blocking' })).toBeVisible();
+    await inspector.getByRole('tab', { name: 'Camera', exact: true }).click();
+    await inspector.getByRole('spinbutton', { name: 'Duration (s)' }).fill('4');
     expect(Object.values((await (await request.get(base)).json()).nodes).filter((node: any) => node.type === 'source.motion')).toHaveLength(0);
+    // Clicking the canvas closes the HUD; its pending plan edit is saved, not dropped.
     await page.locator('.react-flow__pane').click({ position: { x: 300, y: 52 } });
-    await expect(inspector).toBeVisible();
-    await expect(page.locator('.graph-card-selected')).toHaveCount(0);
-    await inspector.getByRole('button', { name: 'Close HUD' }).click();
     await expect(inspector).toHaveCount(0);
     await expect.poll(async () => (await (await request.get(base)).json()).nodes[previs.id].plannedDurationSec).toBe(4);
   } finally {

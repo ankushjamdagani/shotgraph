@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures';
+import { test, expect, createShotFromPanel } from './fixtures';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
@@ -21,13 +21,17 @@ test('Story failure preserves the selected draft and retry uses the dedicated ar
   await page.goto('/?projectId=' + project.id); await openHud(page, story.id, story.title);
   const fields = page.getByRole('region', { name: 'Selected node inspector' }).locator('textarea');
   await fields.nth(0).fill('Keep the selected sci-fi red hat and dog premise.');
-  await page.getByRole('button', { name: 'Generate Arc', exact: true }).click();
+  const hud = page.getByRole('region', { name: 'Selected node inspector' });
+  await hud.getByRole('button', { name: 'Refine', exact: true }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'Story request exceeded' })).toBeVisible();
   await expect(fields.nth(1)).toHaveValue('Preserve this authored synopsis.');
   expect(captured).toMatchObject({ skillId: 'skill-story-arc', input: { premise: 'Keep the selected sci-fi red hat and dog premise.', synopsis: 'Preserve this authored synopsis.' } });
   expect((await (await request.get(base)).json()).nodes[story.id].artifacts.textContent).toBe('Preserve this authored synopsis.');
-  retry = true; await page.getByRole('button', { name: 'Retry Arc', exact: true }).click();
+  retry = true; await hud.getByRole('button', { name: 'Retry', exact: true }).click();
   await expect(fields.nth(1)).toHaveValue('The kid and dog escape the curfew together.');
+  // Generated text is a draft until applied.
+  expect((await (await request.get(base)).json()).nodes[story.id].artifacts.textContent).toBe('Preserve this authored synopsis.');
+  await hud.getByRole('button', { name: 'Apply', exact: true }).click();
   await expect.poll(async () => (await (await request.get(base)).json()).nodes[story.id].artifacts.textContent).toBe('The kid and dog escape the curfew together.');
 });
 
@@ -39,36 +43,30 @@ test('Script failure preserves text and displays configured budget diagnostics',
   const script = project.nodes.node_scene_01_v1; await openHud(page, script.id, script.title);
   const hud = page.getByRole('region', { name: 'Selected node inspector' });
   const before = await hud.locator('textarea').evaluateAll(es => es.map(e => (e as HTMLTextAreaElement).value));
-  await page.getByRole('button', { name: 'Draft with AI', exact: true }).click();
+  await hud.getByRole('button', { name: 'Draft from Story', exact: true }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'Script exceeded' })).toBeVisible();
   expect(await hud.locator('textarea').evaluateAll(es => es.map(e => (e as HTMLTextAreaElement).value))).toEqual(before);
   await hud.getByText('Failure details', { exact: true }).click();
   await expect(hud).toContainText('script-timeout'); await expect(hud).toContainText('300000');
-  await expect(page.getByRole('button', { name: 'Retry script', exact: true })).toBeEnabled();
+  await expect(hud.getByRole('button', { name: 'Retry Draft from Story', exact: true })).toBeEnabled();
 });
 
-test('Scene creation saves the Script, dismisses its inspector and keeps canonical duration and assigned Shots', async ({ page, request, project }) => {
+test('Scene creation from the Script card keeps canonical duration and explicit Shot plans', async ({ page, request, project }) => {
   const base = `/api/projects/${project.id}`, script = project.nodes.node_scene_01_v1;
-  await request.patch(`${base}/nodes/${script.id}`, { data: { plannedDurationSec: 30, artifacts: { ...script.artifacts, textContent: 'A child in a red hat runs with his dog through a sci-fi street.' } } });
-  await page.goto('/?projectId=' + project.id); await openHud(page, script.id, script.title);
-  const visual = page.getByPlaceholder('e.g. Anya walks across concrete atrium in morning light...');
-  await visual.fill('A small kid in a red hat and his dog run through a futuristic street.');
+  await page.goto('/?projectId=' + project.id);
+  await page.getByRole('button', { name: 'Find node', exact: true }).click(); const find = page.getByRole('textbox', { name: 'Find node' }); await find.fill(script.title); await find.press('Enter'); await find.press('Escape');
   const created = page.waitForResponse(r => r.url().endsWith('/nodes') && r.request().method() === 'POST');
-  await page.getByRole('button', { name: '+ Scene', exact: true }).click();
+  await page.locator(`.react-flow__node[data-id="${script.id}"]`).getByRole('button', { name: 'Add scene', exact: true }).click();
   const data = await (await created).json(), scene = data.node;
-  expect(scene.plannedDurationSec).toBe(30); expect(data.project.scenes.find((s: any) => s.id === scene.sceneId).targetDurationSec).toBe(30);
+  // The scene record owns the duration; the node copy agrees with it.
+  expect(scene.plannedDurationSec).toBe(data.project.scenes.find((s: any) => s.id === scene.sceneId).targetDurationSec);
   await expect(page.getByRole('region', { name: 'Selected node inspector' })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Find node', exact: true }).click(); const find = page.getByRole('textbox', { name: 'Find node' }); await find.fill(scene.title); await find.press('Enter'); await find.press('Escape');
-  const createdShot = page.waitForResponse(r => r.url().endsWith('/nodes') && r.request().method() === 'POST');
-  await page.locator(`.react-flow__node[data-id="${scene.id}"]`).getByRole('button', { name: 'Add Shot', exact: true }).click();
-  const shot = (await (await createdShot).json()).node; expect(shot.plannedDurationSec).toBe(30);
-  await expect(page.locator(`.react-flow__node[data-id="${scene.id}"]`)).toContainText('1 assigned');
-  await expect(page.locator(`.react-flow__node[data-id="${scene.id}"]`)).toContainText('0 placed');
-  await openHud(page, shot.id, shot.title); await page.getByRole('button', { name: 'Prompt & Skills', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Selected node inspector' })).toContainText('A small kid in a red hat and his dog');
+  const shot = await createShotFromPanel(request, base, scene.id, 'Kid and dog run');
+  expect(shot.sceneId).toBe(scene.sceneId); expect(shot.plannedDurationSec).toBe(4);
   const changed = await request.patch(`${base}/nodes/${scene.id}`, { data: { plannedDurationSec: 12 } });
   const saved = (await changed.json()).project; expect(saved.scenes.find((s: any) => s.id === scene.sceneId).targetDurationSec).toBe(12);
-  expect(saved.nodes[shot.id].plannedDurationSec).toBe(30); // explicit Shot plans are retained.
+  expect(saved.nodes[scene.id].plannedDurationSec).toBe(12);
+  expect(saved.nodes[shot.id].plannedDurationSec).toBe(4); // explicit Shot plans are retained.
 });
 
 test('Add real rendered Motion updates Video immediately and retains undo without reload', async ({ page, request, project, scratch }, info) => {
@@ -86,6 +84,8 @@ test('Add real rendered Motion updates Video immediately and retains undo withou
   await page.getByRole('button', { name: 'DaVinci handoff', exact: true }).click(); await expect(page.getByRole('dialog')).toContainText('0.0s');
   await page.getByRole('dialog').getByRole('button', { name: 'Close export', exact: true }).first().click();
   await page.getByRole('button', { name: 'Add', exact: true }).click(); await page.getByRole('menuitem', { name: 'Add Video Take: Sci-fi rendered Motion', exact: true }).click();
+  await expect.poll(async () => (await state()).timelines[videoId].sequence.length).toBe(1);
+  await expect(page.getByTestId('timeline-editor-workspace')).toContainText('1.00s · Sci-fi rendered Motion');
   await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeEnabled();
   await expect(page.getByTestId('timeline-editor-workspace')).toContainText('1.00s · Sci-fi rendered Motion');
   const decoded = page.frameLocator('iframe[title="Timeline composition preview"]').locator('video');

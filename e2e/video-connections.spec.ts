@@ -16,8 +16,8 @@ test('a rendered Shot take can be added to the film timeline and previewed', asy
   await page.goto(`/?projectId=${project.id}`);
   await page.locator(`.react-flow__node[data-id="${shot.id}"]`).getByRole('button', { name: 'Open HUD', exact: true }).press('Enter');
   const hud = page.getByRole('region', { name: 'Selected node inspector' });
-  await hud.getByRole('button', { name: 'Video takes (1)' }).click();
-  await hud.getByRole('button', { name: take.title, exact: true }).click();
+  await hud.getByRole('tab', { name: 'Takes (1)', exact: true }).click();
+  await hud.getByRole('button', { name: new RegExp(`^${take.title}`) }).click();
   await hud.getByRole('button', { name: 'Add to timeline', exact: true }).click();
   const snapshot = async () => (await request.get(base)).json();
   await expect.poll(async () => (await snapshot()).timelines[videoId].sequence.some((clip: { sourceId?: string }) => clip.sourceId === take.id)).toBe(true);
