@@ -33,7 +33,8 @@ test('one film timeline grows from screenplay placeholders and shares the previe
   await expect(timeline.getByRole('group', { name: 'Shot markers' }).getByRole('button')).toHaveCount(2);
   await expect(timeline.getByTestId('scene-bands').locator(':scope > div')).toHaveCount(2);
   await expect(timeline.getByRole('button', { name: /Mara.*Take missing/ })).toBeVisible();
-  await expect(preview.frameLocator('iframe').getByText('INT. PREVIEW ROOM - DAY · Picture missing')).toBeVisible();
+  // Placeholders have no media yet, so no preview job runs.
+  await expect(preview).toContainText('Add sources and prepare the timeline preview.');
 
   await timeline.getByRole('button', { name: 'Go to shot 2: INT. HALL - NIGHT' }).click();
   const ruler = timeline.getByRole('slider', { name: 'Track ruler position' });

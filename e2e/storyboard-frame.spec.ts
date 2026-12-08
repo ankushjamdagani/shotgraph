@@ -127,7 +127,8 @@ test('Storyboard batches HUD edits and accepts a frame through a keyboard-access
   await inspector.getByRole('textbox', { name: 'Scene draft direction' }).fill('Build toward the house.');
   await inspector.getByRole('button', { name: 'Draft panels from scene' }).click();
   await expect(inspector.getByRole('alert').filter({ hasText: 'Storyboard planner is unavailable.' })).toBeVisible();
-  expect(breakdownRequest).toMatchObject({ modelEngine: 'claude-cli', modelName: 'sonnet', input: { instruction: 'Build toward the house.', targetPanels: 4 } });
+  expect(breakdownRequest).toMatchObject({ modelEngine: 'claude-cli', modelName: 'sonnet', input: { instruction: 'Build toward the house.' } });
+  expect(breakdownRequest).not.toHaveProperty('input.targetPanels'); // the planner derives the count from the scene duration
   await expect(inspector.getByText('Scene breakdown unavailable')).toBeVisible();
   await expect(inspector.getByText('Failure details')).toBeVisible();
   await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'Storyboard planner is unavailable.' })).toHaveCount(0);
