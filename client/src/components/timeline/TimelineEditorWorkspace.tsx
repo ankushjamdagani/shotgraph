@@ -66,6 +66,8 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
     settingsRef.current = settings;
     const initial = JSON.stringify({ view, settings }), baseline = useRef(initial), external = useRef(JSON.stringify(base ? readAssembly(project,base) : null));
     const signature = JSON.stringify({ view, settings });
+    // Bumped whenever `baseline` moves: the project can arrive (live update) before the save response sets it.
+    const [baselineVersion, setBaselineVersion] = useState(0);
     const route = `/api/projects/${project.id}/timelines/${node?.id ?? ''}`, editor = useProjectEditor();
     let document: TimelineDocument = base ?? emptyTimeline(adapter.kind, settings.fps, settings.width, settings.height), valid = true;
     try {
@@ -94,6 +96,7 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
                     project: FilmProject;
                 }>(route, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision: projectRevision(p.id) || p.revision || 0, document: result.cut, sources: result.sources }) });
                 baseline.current = serialized;
+                setBaselineVersion(v => v + 1);
                 external.current = JSON.stringify(readAssembly(response.project,response.project.timelines[node.id]));
                 latest.current = response.project;
                 onUpdateProject(response.project);
@@ -232,7 +235,7 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
         void apiJson<{
             job: MotionJob;
         }>(route + '/prepare', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision: projectRevision(project.id) || latest.current.revision || 0 }) }).then(value => {setJob(value.job);if(value.job.previewUrl)setPreview(value.job.previewUrl);}).catch(() => { });
-    }, [sourceKey, project.revision, signature, job?.status]);
+    }, [sourceKey, project.revision, signature, job?.status, baselineVersion]);
     const running = busy || job?.status === 'running';
     const roots = Object.keys(project.timelines).filter(id => project.timelines[id].kind === adapter.kind);
     const [openingError, setOpeningError] = useState(false);

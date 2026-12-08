@@ -524,11 +524,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
                       <p className="text-[11px] text-text-muted">
                         Generate a screenplay draft from your Story node.
                       </p>
-                      {generation.error && (
-                        <p role="alert" className="text-[11px] text-red-400 pt-1">
-                          {generation.error}
-                        </p>
-                      )}
+                      <GenerationFeedback {...generation} onStop={generation.stop} />
                     </div>
                     <button
                       type="button"
