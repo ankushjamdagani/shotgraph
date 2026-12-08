@@ -15,6 +15,7 @@ import {
 import { containedPath, moveToTrash } from '../services/fileSafety.js';
 import { getDefaultPortsForType } from '../services/graphEngine.js';
 import { ProjectService, type FilmProject, type VersionNode } from '../services/projectService.js';
+import { stampTrace } from '../observability/lineage.js';
 import { VoicePipelineError } from '../services/voiceAudioPipeline.js';
 import { VoiceGenerationService } from '../services/voiceGenerationService.js';
 import {
@@ -574,6 +575,7 @@ export function registerVoiceRoutes(server: FastifyInstance, deps: VoiceRoutesDe
         target.takes.push(take);
         target.selectedTakeId ??= take.id;
         fresh.nodes[voiceId].metadata.status = 'ready';
+        stampTrace(fresh.nodes[voiceId], take.traceId, { action: 'voice.line.generate' });
       }, { historyLabel: 'Generated voice line take' }).catch(async (error) => {
         await moveToTrash(containedPath(projectRoot, take.audioUrl)).catch(() => {});
         throw error;

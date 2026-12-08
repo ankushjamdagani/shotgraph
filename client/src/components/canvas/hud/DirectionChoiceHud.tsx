@@ -9,6 +9,7 @@ import {
   SlidersHorizontal,
   X,
 } from 'lucide-react';
+import { useAppliedDrafts } from '../../../services/useSkillGeneration';
 import { apiJson } from '../../../services/api';
 import { toast } from '../../../services/toastService.js';
 import { useSkillGeneration } from '../../../services/useSkillGeneration';
@@ -96,6 +97,7 @@ export function DirectionChoiceHud({
 
   const activeEngine = node.modelEngine === 'external' ? 'antigravity-cli' : node.modelEngine;
   const generation = useSkillGeneration(activeEngine, 'story');
+  const drafts = useAppliedDrafts();
   const isRefining = generation.running;
 
   useEffect(() => {
@@ -138,6 +140,7 @@ export function DirectionChoiceHud({
   const save = async () => {
     setBusy(true);
     try {
+      const appliedDrafts = drafts.list();
       const result = await apiJson<{ project: FilmProject }>(
         `/api/projects/${project.id}/direction/${node.id}`,
         {
@@ -148,9 +151,11 @@ export function DirectionChoiceHud({
             selected: selected.trim() || undefined,
             notes: normalizedDirection.notes ?? '',
             direction: normalizedDirection,
+            ...(appliedDrafts.length ? { appliedDrafts } : {}),
           }),
         },
       );
+      drafts.clear();
       onUpdateProject(result.project);
       setIsSaved(true);
       setTimeout(() => setIsSaved(false), 2000);
@@ -163,6 +168,7 @@ export function DirectionChoiceHud({
   };
 
   const handleCancel = () => {
+    drafts.clear();
     setSelected(node.artifacts.metadata?.selected ?? '');
     setDirection({ ...(node.direction ?? {}) });
     setGuardsDraft((node.direction?.negativeGuards ?? []).join(', '));
@@ -195,6 +201,7 @@ export function DirectionChoiceHud({
     const res = await generation.run<{
       result?: { selected?: string; direction?: NodeDirection };
       project?: FilmProject;
+      draftId?: string;
     }>({
       skillId: 'skill-direction-refine',
       projectId: project.id,
@@ -220,6 +227,7 @@ export function DirectionChoiceHud({
       },
     });
     if (res?.result?.direction) {
+      drafts.set(res.draftId);
       if (res.project) onUpdateProject(res.project);
       if (res.result.selected) setSelected(res.result.selected);
       setDirection((prev) => ({ ...prev, ...res.result!.direction }));

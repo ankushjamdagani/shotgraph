@@ -15,7 +15,7 @@ import type {
 } from '../../../types';
 import { apiFetch } from '../../../services/api';
 import { toast } from '../../../services/toastService';
-import { useSkillGeneration } from '../../../services/useSkillGeneration';
+import { useAppliedDrafts, useSkillGeneration } from '../../../services/useSkillGeneration';
 import { useHudDraft } from '../graph/HudDraftContext';
 import type { TimelineRequest } from '../workingCuts';
 import { GenerationFeedback } from '../../ui/generation-feedback';
@@ -199,6 +199,7 @@ export function SceneFloatingHud({
 
   const activeEngine = node?.modelEngine === 'external' ? 'antigravity-cli' : node?.modelEngine || 'antigravity-cli';
   const generation = useSkillGeneration(activeEngine, 'script');
+  const drafts = useAppliedDrafts();
   const isGenerating = generation.running;
 
   const cleanedDirection = useMemo(
@@ -247,6 +248,7 @@ export function SceneFloatingHud({
     if (!node) return true;
     setIsSaving(true);
     try {
+      const appliedDrafts = drafts.list();
       const res = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
@@ -260,10 +262,12 @@ export function SceneFloatingHud({
             blocking,
             continuity,
           },
+          ...(appliedDrafts.length ? { appliedDrafts } : {}),
         }),
       });
       const data = await res.json();
       if (res.ok && data.project) {
+        drafts.clear();
         onUpdateProject(data.project);
         setJustApplied(true);
         setTimeout(() => setJustApplied(false), 2000);
@@ -281,6 +285,7 @@ export function SceneFloatingHud({
   };
 
   const handleCancel = () => {
+    drafts.clear();
     setScriptSceneId(node?.artifacts?.scriptSceneId ?? '');
     setEnvironment({
       ...EMPTY_ENV,
@@ -315,6 +320,7 @@ export function SceneFloatingHud({
         suggestedAssets?: SuggestedSceneAsset[];
       };
       project?: FilmProject;
+      draftId?: string;
     }>({
       skillId: 'skill-scene-staging',
       projectId: project.id,
@@ -360,6 +366,8 @@ export function SceneFloatingHud({
     });
 
     if (res?.result) {
+      if (targetField === 'all') drafts.set(res.draftId);
+      else drafts.add(res.draftId);
       if (res.project) onUpdateProject(res.project);
       if (res.result.environment) setEnvironment(res.result.environment);
       if (res.result.blocking) setBlocking(res.result.blocking);
@@ -381,6 +389,7 @@ export function SceneFloatingHud({
                 ...(latestProject.nodes[node.id]?.artifacts ?? node.artifacts),
                 suggestedAssets: filteredSuggestions,
               },
+              ...(res.draftId ? { appliedDrafts: [res.draftId] } : {}),
             }),
           });
           const patchData = await patchRes.json();

@@ -10,6 +10,7 @@ import {
   readImageDimensions,
 } from './imageMediaPipeline.js';
 import { ProjectService, type FilmProject } from './projectService.js';
+import { stampTrace } from '../observability/lineage.js';
 
 export interface PersistStoryboardFrameOptions {
   projectRoot: string;
@@ -137,6 +138,7 @@ export async function updateStoryboardPanelFrame(
         ? takes
         : [...takes, options.frame].slice(-12);
       delete panel.frameError;
+      stampTrace(node, options.frame.traceId, { action: 'storyboard.frame.generate' });
     } else if (options.error) {
       panel.frameError = options.error;
     }

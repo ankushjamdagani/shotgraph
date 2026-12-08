@@ -13,6 +13,7 @@ import { PrevisViewport3D, type PrevisViewport3DProps } from '../graph/PrevisVie
 import { useId, useState } from 'react';
 import { useHudDraft } from '../graph/HudDraftContext';
 import { apiFetch } from '../../../services/api';
+import { useAppliedDrafts } from '../../../services/useSkillGeneration';
 import type { FilmProject, VersionNode } from '../../../types';
 import { toast } from '../../../services/toastService';
 import {
@@ -100,29 +101,35 @@ export function PrevisFloatingHud({
   };
   const [savingBlocking, setSavingBlocking] = useState(false);
   const [playing, setPlaying] = useState(false);
+  const blockingDrafts = useAppliedDrafts();
   const affectedPanels = Object.values(project.nodes).filter(candidate => candidate.stage === 'previs' && candidate.sceneId === node.sceneId).length;
   const saveBlocking = async (
     layout = blocking, scope = blockingScope, revision = blockingRevision, base = blockingBase,
-  ) => {
+  ): Promise<boolean> => {
     const target = scope === 'shot' ? node : scene;
-    if (!layout || !target) return;
+    if (!layout || !target) return false;
     setSavingBlocking(true);
     try {
+      const appliedDrafts = blockingDrafts.list();
       const response = await apiFetch(`/api/projects/${project.id}/nodes/${target.id}/previs-blocking`, {
         method: 'PUT', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ blocking: layout, revision, base }),
+        body: JSON.stringify({ blocking: layout, revision, base, ...(appliedDrafts.length ? { appliedDrafts } : {}) }),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Check the stand-in names and positions.');
+      blockingDrafts.clear();
       onUpdateProject(result.project);
       setBlocking(undefined);
       toast.success(scope === 'shot' ? 'Shot blocking saved' : 'Scene blocking saved');
+      return true;
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Could not save scene blocking.');
+      return false;
     } finally {
       setSavingBlocking(false);
     }
   };
+  useHudDraft(Boolean(blocking), () => saveBlocking(), { reviewOnClose: true });
 
   const changeStageBlocking = (layout: PrevisLayout) => {
     setBlocking(layout);
@@ -361,6 +368,7 @@ export function PrevisFloatingHud({
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Could not suggest scene blocking.');
+      blockingDrafts.set(result.draftId ?? result.traceId);
       setBlocking(result.layout);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Could not suggest scene blocking.');
@@ -370,6 +378,7 @@ export function PrevisFloatingHud({
   };
 
   const editBlocking = (scope: 'shot' | 'scene') => {
+    blockingDrafts.clear();
     setBlockingScope(scope);
     setBlocking(scope === 'shot' ? effectiveBlocking ?? { objects: [] } : scene?.previsBlocking ?? { objects: [] });
     setBlockingRevision(project.revision ?? 0);
@@ -618,7 +627,7 @@ export function PrevisFloatingHud({
                 <div className="flex flex-wrap gap-2 text-xs">
                   <button type="button" disabled={blocking.objects.length >= 40} onClick={() => setBlocking({ ...blocking, objects: [...blocking.objects, { name: 'Stand-in', kind: 'actor', shape: 'box', color: '#94a3b8', position: [0, 0.9, 0], size: [0.5, 1.8, 0.4] }] })}>Add stand-in</button>
                   {blockingScope === 'shot' && <button type="button" onClick={() => void handleGenerate3DLayout()} disabled={isGeneratingLayout}>{isGeneratingLayout ? 'Suggesting…' : 'Suggest from storyboard'}</button>}
-                  <button type="button" disabled={savingBlocking || isGeneratingLayout} onClick={() => setBlocking(undefined)}>Cancel</button>
+                  <button type="button" disabled={savingBlocking || isGeneratingLayout} onClick={() => { blockingDrafts.clear(); setBlocking(undefined); }}>Cancel</button>
                   <button type="button" disabled={savingBlocking || isGeneratingLayout} onClick={() => void saveBlocking()} className="rounded border border-subtle px-2 py-1">{blockingScope === 'shot' ? 'Save shot blocking' : 'Save scene blocking'}</button>
                 </div>
               </>

@@ -34,9 +34,19 @@ async function datedDirs(root: string) {
   return entries.filter(entry => entry.isDirectory() && /^\d{4}-\d{2}-\d{2}$/.test(entry.name)).map(entry => entry.name).sort().reverse();
 }
 
-export async function findTraceFile(projectRoot: string | undefined, traceId: string): Promise<string | undefined> {
+export async function findTraceFile(
+  projectRoot: string | undefined,
+  traceId: string,
+  options: { includeShared?: boolean } = {},
+): Promise<string | undefined> {
   if (!isTraceId(traceId)) return undefined;
-  for (const root of [runsRoot(projectRoot), ...(projectRoot ? [runsRoot(undefined)] : [])]) {
+  const includeShared = options.includeShared !== false;
+  const roots = projectRoot
+    ? [runsRoot(projectRoot), ...(includeShared ? [runsRoot(undefined)] : [])]
+    : includeShared
+      ? [runsRoot(undefined)]
+      : [];
+  for (const root of roots) {
     for (const dir of await datedDirs(root)) {
       const file = path.join(root, dir, `${traceId}.jsonl`);
       if (await fs.access(file).then(() => true, () => false)) return file;

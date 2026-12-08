@@ -4,7 +4,7 @@ import { registerTracing } from './observability/fastifyTracing.js';
 import { loggerOptions } from './observability/logger.js';
 import { ATTR, bindProject, cancelledError, currentTraceId, recordError, recordEvent, recordInput, recordPrompt, setAttrs, withSpan } from './observability/trace.js';
 import { locateSections, type PromptSource } from './domain/promptProvenance.js';
-import { consumeSkillTrace, rememberSkillTrace, stampTrace } from './observability/lineage.js';
+import { appliedDraftsSchema, applyNodeSaveAttribution, resolveAppliedDraftEntries, stampTrace } from './observability/lineage.js';
 import { lineage, listTraces, loadTrace } from './observability/traceStore.js';
 import { storyboardPanelForPrevis } from './domain/variantFamilies.js';
 import { shotVideoProvider } from './services/shotVideoProviders.js';
@@ -1148,17 +1148,21 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
 
 server.patch('/api/projects/:id/direction/:nodeId', async (req, reply) => {
   const { id, nodeId } = req.params as { id: string; nodeId: string };
-  const { revision, selected, notes, direction } = z.object({
+  const { revision, selected, notes, direction, appliedDrafts } = z.object({
     revision: z.number().int().nonnegative(),
     selected: z.string().min(1).max(500).optional(),
     notes: z.string().max(4000).optional(),
     direction: nodeDirectionSchema.optional(),
+    appliedDrafts: appliedDraftsSchema.optional(),
   }).strict().parse(req.body);
   const { project } = await resolveProjectRoot(id);
   const node = project?.nodes[nodeId];
   if (!project || !node || (node.type !== 'direction.mood' && node.type !== 'direction.look'))
     return reply.code(404).send({ success: false, error: 'Direction node not found.' });
   if (revision !== (project.revision ?? 0)) return reply.code(409).send({ success: false, error: 'Project changed. Reload before selecting direction.' });
+  const resolvedDrafts = appliedDrafts?.length
+    ? await resolveAppliedDraftEntries(project.projectRoot, appliedDrafts, 'skill.skill-direction-refine')
+    : undefined;
   const before = captureShotDirection(project);
   if (selected) node.artifacts.metadata = { ...node.artifacts.metadata, selected };
   if (direction !== undefined || notes !== undefined) {
@@ -1168,6 +1172,12 @@ server.patch('/api/projects/:id/direction/:nodeId', async (req, reply) => {
       ...(notes !== undefined ? { notes } : {}),
     };
   }
+  const changesContent = selected !== undefined || direction !== undefined || notes !== undefined;
+  applyNodeSaveAttribution(node, {
+    appliedDrafts: resolvedDrafts,
+    changesContent,
+    requestTraceId: currentTraceId(),
+  });
   markDirectionChanges(project, before);
   await ProjectService.saveProject(project);
   return { success: true, project };
@@ -1496,7 +1506,10 @@ server.put('/api/projects/:id/nodes/:nodeId/previs-blocking', async (req, reply)
     return reply.code(404).send({ error: 'Scene or Previs not found.' });
   }
   const input = z.object({
-    blocking: previsLayoutSchema, revision: z.number().int().nonnegative(), base: previsLayoutSchema.nullable().optional(),
+    blocking: previsLayoutSchema,
+    revision: z.number().int().nonnegative(),
+    base: previsLayoutSchema.nullable().optional(),
+    appliedDrafts: appliedDraftsSchema.optional(),
   }).parse(req.body);
   // Unrelated writes (storyboard frame renders, other nodes) bump the project revision. Only refuse when this
   // node's stored blocking moved away from the layout the edit started from.
@@ -1505,9 +1518,16 @@ server.put('/api/projects/:id/nodes/:nodeId/previs-blocking', async (req, reply)
   if (node.stage === 'scene' && (input.blocking.camera || input.blocking.objects.some(item => item.endPosition || item.motion))) {
     return reply.code(422).send({ error: 'Set moving stand-ins in shot blocking.' });
   }
+  const resolvedDrafts = input.appliedDrafts?.length
+    ? await resolveAppliedDraftEntries(project.projectRoot, input.appliedDrafts, 'previs-layout')
+    : undefined;
+  const changesContent = !isDeepStrictEqual(node.previsBlocking ?? null, input.blocking);
   node.previsBlocking = input.blocking;
-  const suggested = consumeSkillTrace(project.id, nodeId);
-  if (suggested) stampTrace(node, suggested.traceId, suggested.skillId);
+  applyNodeSaveAttribution(node, {
+    appliedDrafts: resolvedDrafts,
+    changesContent,
+    requestTraceId: currentTraceId(),
+  });
   await ProjectService.saveProject(project, undefined, { historyLabel: node.stage === 'scene' ? 'Updated scene blocking' : 'Updated shot blocking' });
   return { success: true, project };
 });
@@ -1650,8 +1670,8 @@ server.post('/api/projects/:id/nodes/:nodeId/previs-layout', async (req, reply) 
         return corrected;
       }
     });
-    rememberSkillTrace(project.id, nodeId, 'previs-layout');
-    return { layout: parse(result.value), traceId: currentTraceId() };
+    const traceId = currentTraceId();
+    return { layout: parse(result.value), ...(traceId ? { traceId, draftId: traceId } : {}) };
   } catch (error) {
     recordError(error);
     return reply.code(502).send({ error: error instanceof Error ? error.message : 'Could not generate a 3D layout.', traceId: currentTraceId() });
@@ -1777,7 +1797,7 @@ server.post('/api/projects/:id/nodes/:nodeId/motion/:action', async (req, reply)
     if (motionIdentity(fresh, motionNode(fresh, nodeId)) !== inputIdentity) throw new Error('The plan or source changed during generation. Generate again with the latest plan.');
     const target = motionNode(fresh, nodeId), root = await writeMotionSource(fresh, result.files, result.composition);
     updateMotionSource(target, result.composition, root);
-    stampTrace(target, generated.cached ? undefined : job.traceId);
+    if (!generated.cached) stampTrace(target, job.traceId, { action: 'motion.generate' });
     await ProjectService.saveProject(fresh, undefined, { historyLabel: 'Generated Motion composition from Shot' });
     job.message = 'Source composition generated. Prepare preview to inspect it.';
   });
@@ -2055,10 +2075,11 @@ async function attachGeneratedMedia(req: FastifyRequest, reply: FastifyReply) {
       position: placeDirectorChild(fresh, 'footage', fresh.nodes[source.id]),
       artifacts: {
         mediaUrl: job.media,
-        metadata: { durationSec: media.duration, workflowId: job.workflowId, seed: job.seed, reference: job.reference, comfyPromptId: job.promptId, generationProvider: provider.id, shotBrief: job.brief, referenceHash: job.referenceHash, generatedFromPlan: job.shotPlan, negativePrompt: job.negativePrompt, appliedParameters: job.appliedParameters, ...(job.traceId ? { lastTraceId: job.traceId, attachedTraceId: currentTraceId() } : {}) },
+        metadata: { durationSec: media.duration, workflowId: job.workflowId, seed: job.seed, reference: job.reference, comfyPromptId: job.promptId, generationProvider: provider.id, shotBrief: job.brief, referenceHash: job.referenceHash, generatedFromPlan: job.shotPlan, negativePrompt: job.negativePrompt, appliedParameters: job.appliedParameters, ...(job.traceId ? { attachedTraceId: currentTraceId() } : {}) },
       },
       metadata: { createdAt: new Date().toISOString(), status: 'ready' },
     };
+    stampTrace(fresh.nodes[nodeId], job.traceId, { action: 'shot.generate' });
     initializeVariantIdentity(fresh.nodes, nodeId);
     if (job.shotPlan && job.shotPlan !== mediaGenerationPlan(fresh, job.nodeId)) {
       fresh.nodes[nodeId].isStale = true;
@@ -2260,7 +2281,7 @@ server.post('/api/skills/execute', async (req, reply) => {
     if(controller.signal.aborted) throw cancelledError();
     reply.raw.off('close',cancel);
     if (generated.cached) recordEvent('skill.cached_result', { skillId });
-    if (targetNodeId) rememberSkillTrace(project.id, targetNodeId, skillId);
+    const draftId = currentTraceId();
     const attachment = targetNodeId && request.autoAttach !== false
       ? await attachSkillResult(project, targetNodeId, result, { skillId })
       : undefined;
@@ -2285,7 +2306,7 @@ server.post('/api/skills/execute', async (req, reply) => {
       return reply.code(409).send({ success: false, error: attachment.message, result, cached: generated.cached, attachment });
     }
     return {
-      success: true, result, cached: generated.cached, diagnostics: { requestId, provider: modelEngine, timeoutMs, elapsedMs: Date.now() - startedAt },
+      success: true, result, cached: generated.cached, ...(draftId ? { draftId } : {}), diagnostics: { requestId, provider: modelEngine, timeoutMs, elapsedMs: Date.now() - startedAt },
       attachment: attachment && {
         status: attachment.status,
         message: attachment.status === 'conflict' ? attachment.message : undefined,
@@ -2532,13 +2553,13 @@ server.delete('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
 // Update node attributes (position, colorTag, title, overrides, continuity)
 server.patch('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
   const { id, nodeId } = req.params as { id: string; nodeId: string };
-  const patch = z.object({ title:z.string().optional(), prompt:z.string().optional(), versionLabel:z.string().optional(), modelEngine:z.enum(['antigravity-cli','codex-cli','claude-cli','ollama','hyperframes','external']).optional(), modelName:z.string().trim().max(200).optional(), comfyWorkflowId:z.string().trim().min(1).max(200).optional(), storyboardPanels:z.array(storyboardPanelSchema).optional(), storyboardFrameSelections:z.record(z.string().min(1)).optional(), plannedDurationSec:z.number().positive().optional(), previsDetailLevel:z.enum(PREVIS_DETAIL_LEVELS).optional(), direction:nodeDirectionSchema.optional(), assetBindings:z.array(z.object({assetId:z.string(),variantId:z.string().optional()})).optional(), excludedAssetIds:z.array(z.string()).optional(), artifacts:z.record(z.any()).optional(), metadata:z.record(z.any()).optional(), colorTag:z.string().optional(), width:z.number().positive().optional(), position:z.object({x:z.number(),y:z.number()}).optional(), shotContextOverrides:z.record(z.any()).optional(), continuitySnapshot:shotContinuitySnapshotSchema.optional(), vfxMetadata:z.record(z.any()).optional() }).strict().parse(req.body);
+  const patch = z.object({ title:z.string().optional(), prompt:z.string().optional(), versionLabel:z.string().optional(), modelEngine:z.enum(['antigravity-cli','codex-cli','claude-cli','ollama','hyperframes','external']).optional(), modelName:z.string().trim().max(200).optional(), comfyWorkflowId:z.string().trim().min(1).max(200).optional(), storyboardPanels:z.array(storyboardPanelSchema).optional(), storyboardFrameSelections:z.record(z.string().min(1)).optional(), plannedDurationSec:z.number().positive().optional(), previsDetailLevel:z.enum(PREVIS_DETAIL_LEVELS).optional(), direction:nodeDirectionSchema.optional(), assetBindings:z.array(z.object({assetId:z.string(),variantId:z.string().optional()})).optional(), excludedAssetIds:z.array(z.string()).optional(), artifacts:z.record(z.any()).optional(), metadata:z.record(z.any()).optional(), colorTag:z.string().optional(), width:z.number().positive().optional(), position:z.object({x:z.number(),y:z.number()}).optional(), shotContextOverrides:z.record(z.any()).optional(), continuitySnapshot:shotContinuitySnapshotSchema.optional(), vfxMetadata:z.record(z.any()).optional(), appliedDrafts:appliedDraftsSchema.optional() }).strict().parse(req.body);
   const { project } = await resolveProjectRoot(id);
   if (!project) {
     reply.status(404);
     return { success: false, error: 'Project not found' };
   }
-  const { storyboardFrameSelections, ...nodePatch } = patch;
+  const { storyboardFrameSelections, appliedDrafts, ...nodePatch } = patch;
   const existing = project.nodes[nodeId];
   if (nodePatch.previsDetailLevel !== undefined && existing?.stage !== 'previs') {
     return reply.code(422).send({ error: 'Detail level belongs to a Previs node.' });
@@ -2569,12 +2590,30 @@ server.patch('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
       };
     });
   }
-  const changesContent = nodePatch.prompt !== undefined || nodePatch.artifacts !== undefined || nodePatch.storyboardPanels !== undefined || nodePatch.direction !== undefined;
-  const appliedSkill = existing && changesContent ? consumeSkillTrace(project.id, nodeId) : undefined;
-  if (appliedSkill && existing) {
-    const carrier = { artifacts: { ...(nodePatch.artifacts ?? existing.artifacts) } };
-    stampTrace(carrier, appliedSkill.traceId, appliedSkill.skillId);
-    nodePatch.artifacts = carrier.artifacts;
+  const changesContent = nodePatch.prompt !== undefined || nodePatch.artifacts !== undefined || nodePatch.storyboardPanels !== undefined || nodePatch.direction !== undefined || nodePatch.plannedDurationSec !== undefined || nodePatch.previsDetailLevel !== undefined || nodePatch.shotContextOverrides !== undefined;
+  if (existing && (appliedDrafts?.length || changesContent)) {
+    const resolvedDrafts = appliedDrafts?.length
+      ? await resolveAppliedDraftEntries(project.projectRoot, appliedDrafts)
+      : undefined;
+    const existingMeta = existing.artifacts?.metadata;
+    const incomingMeta = nodePatch.artifacts?.metadata;
+    const nextArtifacts = {
+      ...(nodePatch.artifacts ?? existing.artifacts),
+      metadata: {
+        ...(existingMeta ?? {}),
+        ...(incomingMeta ?? {}),
+        ...(Array.isArray(existingMeta?.traceHistory) ? { traceHistory: existingMeta.traceHistory } : {}),
+      },
+    };
+    applyNodeSaveAttribution(
+      { artifacts: nextArtifacts },
+      {
+        appliedDrafts: resolvedDrafts,
+        changesContent,
+        requestTraceId: currentTraceId(),
+      },
+    );
+    nodePatch.artifacts = nextArtifacts;
   }
   const updatedNode = await ProjectService.updateNode(project, nodeId, nodePatch as any);
   return { success: true, node: updatedNode, project };

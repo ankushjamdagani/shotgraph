@@ -17,7 +17,7 @@ import {
 import { apiFetch } from '../../../services/api';
 import { useProjectEditor } from '../../../services/projectEditing';
 import { toast } from '../../../services/toastService.js';
-import { useSkillGeneration } from '../../../services/useSkillGeneration';
+import { useAppliedDrafts, useSkillGeneration } from '../../../services/useSkillGeneration';
 import type { FilmProject, NodeDirection, VersionNode } from '../../../types.js';
 import { GenerationFeedback } from '../../ui/generation-feedback';
 import { useHudDraft } from '../graph/HudDraftContext';
@@ -175,6 +175,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
 
   const effectiveEngine = node.modelEngine === 'external' ? 'antigravity-cli' : node.modelEngine;
   const generation = useSkillGeneration(effectiveEngine, 'script');
+  const drafts = useAppliedDrafts();
   const generating = generation.running;
 
   const narrationPreview = useMemo(() => compileScriptNarration(scenes), [scenes]);
@@ -194,6 +195,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
     }
 
     try {
+      const appliedDrafts = drafts.list();
       const res = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
@@ -203,10 +205,12 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
             ...node.artifacts,
             scenes: cleanedScenes,
           },
+          ...(appliedDrafts.length ? { appliedDrafts } : {}),
         }),
       });
       const data = await res.json();
       if (data.success && data.node) {
+        drafts.clear();
         onUpdateProject(data.project);
         setScenes(cleanedScenes);
         setJustApplied(true);
@@ -224,6 +228,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
   useHudDraft(isDirty, handleSave);
 
   const handleCancel = () => {
+    drafts.clear();
     setScenes(initialScenes);
     setDirection(initialDirection);
   };
@@ -287,6 +292,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
       result: { scenes: ScreenplayScene[] };
       project?: FilmProject;
       cached?: boolean;
+      draftId?: string;
     }>({
       skillId: 'skill-screenplay-writer',
       projectId: project.id,
@@ -317,6 +323,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
       },
     });
     if (result?.result?.scenes) {
+      drafts.set(result.draftId);
       if (result.project) onUpdateProject(result.project);
       setScenes(result.result.scenes);
       toast.success(result.cached ? 'Reused saved screenplay' : 'Screenplay drafted');
@@ -334,6 +341,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
     const result = await generation.run<{
       result: { scenes: ScreenplayScene[] };
       project?: FilmProject;
+      draftId?: string;
     }>({
       skillId: 'skill-script-refine',
       projectId: project.id,
@@ -357,6 +365,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
       },
     });
     if (result?.result?.scenes) {
+      drafts.set(result.draftId);
       if (result.project) onUpdateProject(result.project);
       setScenes(result.result.scenes);
       if (!customInstruction) setRefinePrompt('');

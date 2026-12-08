@@ -21,6 +21,7 @@ import { normalizeAndWriteVoiceAudio } from '../services/voiceAudioPipeline.js';
 import { createSoundSourceNode } from '../services/voiceRelationships.js';
 import { findScriptSceneForNode } from '../services/sceneVoice.js';
 import { currentTraceId } from '../observability/trace.js';
+import { stampTrace } from '../observability/lineage.js';
 import { listMusicTracks, musicTrackId, readMusicTrackAudio, saveMusicTrack, streamMusicTrack } from '../services/musicLibrary.js';
 import { spotEarshotAudioPlan } from '../skills/external/creativeSuite.js';
 
@@ -155,6 +156,7 @@ async function attachSoundTake(
       else spec.selectedTakeId ??= take.id;
       updateSoundSpec(node, item, spec);
       node.metadata.status = 'ready';
+      if (take.traceId) stampTrace(node, take.traceId, { action: 'sound.generate' });
     }, { historyLabel: take.origin === 'imported' ? 'Imported sound take' : 'Generated sound take' });
   } catch (error) {
     const status = (error as { statusCode?: number })?.statusCode;

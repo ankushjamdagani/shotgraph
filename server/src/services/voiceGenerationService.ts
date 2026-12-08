@@ -802,7 +802,7 @@ export class VoiceGenerationService {
                       status: 'ready',
                     },
                   };
-                  stampTrace(takeNode, entry.traceId);
+                  stampTrace(takeNode, entry.traceId, { action: 'voice.generate' });
 
                   freshProject.nodes[takeNodeId] = takeNode;
                   const nextSelected = freshCtrl.selectedTakeId ?? takeNodeId;

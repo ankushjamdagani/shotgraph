@@ -87,7 +87,7 @@ export async function attachSkillResult(original: FilmProject, targetId: string,
       if (result.palette) latest.styleTokens = result;
     }
     node.metadata.status = 'ready';
-    stampTrace(node, undefined, options.skillId);
+    stampTrace(node, undefined, { skillId: options.skillId, action: options.skillId ? `skill.${options.skillId}` : 'skill.attach' });
     try {
       await ProjectService.saveProject(latest);
       return { status: 'attached' as const, project: latest };

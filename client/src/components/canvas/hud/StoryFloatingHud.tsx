@@ -1,4 +1,4 @@
-import { useSkillGeneration } from '../../../services/useSkillGeneration';
+import { useAppliedDrafts, useSkillGeneration } from '../../../services/useSkillGeneration';
 import { GenerationFeedback } from '../../ui/generation-feedback';
 import type {
   FilmProject as ResultProject,
@@ -117,6 +117,7 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
 
   const activeEngine = node.modelEngine === 'external' ? 'antigravity-cli' : node.modelEngine;
   const generation = useSkillGeneration(activeEngine, 'story');
+  const drafts = useAppliedDrafts();
   const isGenerating = generation.running;
 
   const cleanCharacters = (list: StoryCharacter[]) =>
@@ -134,6 +135,7 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
     setIsSaving(true);
     try {
       const normalizedChars = cleanCharacters(characters);
+      const appliedDrafts = drafts.list();
       const res = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
@@ -149,10 +151,12 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
             structure,
             pacing,
           },
+          ...(appliedDrafts.length ? { appliedDrafts } : {}),
         }),
       });
       const data = await res.json();
       if (data.success && data.node) {
+        drafts.clear();
         onUpdateProject(data.project);
         setIsSaved(true);
         setTimeout(() => setIsSaved(false), 2000);
@@ -178,6 +182,7 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
     JSON.stringify(cleanedDirection) !== JSON.stringify(node.direction ?? {});
 
   const handleCancelStory = () => {
+    drafts.clear();
     setPremiseText(node.prompt || '');
     setSynopsisText(node.artifacts?.textContent || '');
     setPayoff(node.artifacts?.payoff || '');
@@ -229,6 +234,7 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
         characters?: StoryCharacter[];
       };
       project?: ResultProject;
+      draftId?: string;
     }>({
       skillId: 'skill-story-arc',
       projectId: project.id,
@@ -266,6 +272,8 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
       },
     });
     if (result?.result) {
+      if (targetField === 'all') drafts.set(result.draftId);
+      else drafts.add(result.draftId);
       if (result.project) onUpdateProject(result.project);
       if (result.result.premise) setPremiseText(result.result.premise);
       if (result.result.synopsis) setSynopsisText(result.result.synopsis);

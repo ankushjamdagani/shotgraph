@@ -43,7 +43,7 @@ export async function previsAllPanels(
   }
 
   let saves = Promise.resolve();
-  const save = (panelId: string, previsId: string, layout: unknown) => {
+  const save = (panelId: string, previsId: string, layout: unknown, draftId?: string) => {
     saves = saves.then(async () => {
       options.onProgress({ panelId, status: 'saving' });
       try {
@@ -52,7 +52,7 @@ export async function previsAllPanels(
           headers: { 'Content-Type': 'application/json' },
           errorToast: false,
           // base null: the batch only fills previs nodes that had no blocking, so unrelated writes never conflict.
-          body: JSON.stringify({ blocking: layout, revision: projectRevision(project.id), base: null }),
+          body: JSON.stringify({ blocking: layout, revision: projectRevision(project.id), base: null, ...(draftId ? { appliedDrafts: [draftId] } : {}) }),
         });
         project = (await response.json()).project;
         options.onProject(project);
@@ -70,13 +70,13 @@ export async function previsAllPanels(
       const { panel, previsId } = next;
       options.onProgress({ panelId: panel.id, status: 'blocking' });
       try {
-        const { layout } = await apiJson<{ layout: unknown }>(`/api/projects/${project.id}/nodes/${previsId}/previs-layout`, {
+        const { layout, draftId, traceId } = await apiJson<{ layout: unknown; draftId?: string; traceId?: string }>(`/api/projects/${project.id}/nodes/${previsId}/previs-layout`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           errorToast: false,
           body: '{}',
         });
-        await save(panel.id, previsId, layout);
+        await save(panel.id, previsId, layout, draftId ?? traceId);
       } catch (error) {
         options.onProgress({ panelId: panel.id, status: 'failed', error: error instanceof Error ? error.message : 'Could not suggest blocking.' });
       }

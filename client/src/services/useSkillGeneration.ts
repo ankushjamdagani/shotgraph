@@ -1,5 +1,36 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, apiJson } from './api';
+
+const TRACE_ID_RE = /^[0-9a-f]{32}$/;
+
+/** Pure store backing `useAppliedDrafts` so client unit tests can verify add/set/clear without a DOM. */
+export function createAppliedDrafts() {
+  let current: string[] = [];
+  return {
+    add: (draftId?: string) => {
+      if (typeof draftId !== 'string' || !TRACE_ID_RE.test(draftId) || current.includes(draftId)) return;
+      current = [...current, draftId];
+    },
+    set: (draftId?: string) => {
+      current = typeof draftId === 'string' && TRACE_ID_RE.test(draftId) ? [draftId] : [];
+    },
+    list: () => current,
+    clear: () => {
+      current = [];
+    },
+  };
+}
+
+/** Tracks skill draft ids applied to a HUD's local draft until saved or discarded. */
+export function useAppliedDrafts() {
+  const storeRef = useRef<ReturnType<typeof createAppliedDrafts> | null>(null);
+  if (!storeRef.current) storeRef.current = createAppliedDrafts();
+  const add = useCallback((draftId?: string) => storeRef.current!.add(draftId), []);
+  const set = useCallback((draftId?: string) => storeRef.current!.set(draftId), []);
+  const list = useCallback(() => storeRef.current!.list(), []);
+  const clear = useCallback(() => storeRef.current!.clear(), []);
+  return useMemo(() => ({ add, set, list, clear }), [add, set, list, clear]);
+}
 
 export function useSkillGeneration(provider: string, task: 'story' | 'script') {
   const [running, setRunning] = useState(false), [error, setError] = useState('');

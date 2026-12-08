@@ -23,7 +23,7 @@ import type { FilmProject, NodeDirection, VersionNode } from '../../../types';
 import { ApiError, apiFetch } from '../../../services/api';
 import { createPanelPrevis } from '../../../services/createPanelPrevis';
 import { previsAllPanels, type PrevisBatchProgress } from '../../../services/previsAllPanels';
-import { useSkillGeneration } from '../../../services/useSkillGeneration';
+import { useAppliedDrafts, useSkillGeneration } from '../../../services/useSkillGeneration';
 import { useHudDraft } from '../graph/HudDraftContext';
 import { GenerationFeedback, TraceLink } from '../../ui/generation-feedback';
 import { cn } from '../../ui/cn';
@@ -275,6 +275,7 @@ export function StoryboardFloatingHud({
   const generation = useSkillGeneration(
     (plannerAction === 'refine' ? refineModel.engine : breakdownModel.engine) ?? 'antigravity-cli', 'script',
   );
+  const drafts = useAppliedDrafts();
 
   const sceneParent = project.nodes[node.parentId ?? ''];
   const parentSceneNode = sceneParent?.stage === 'scene' ? sceneParent : undefined;
@@ -422,6 +423,7 @@ export function StoryboardFloatingHud({
     setIsSaving(true);
     try {
       const cleanedDir = cleanDirection(directionDraft, guardsDraft);
+      const appliedDrafts = drafts.list();
       const response = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}`, {
         method: 'PATCH',
         errorToast: false,
@@ -437,6 +439,7 @@ export function StoryboardFloatingHud({
               aspectRatio: canonicalAspectRatio(aspectRatio) ?? aspectRatio,
             },
           },
+          ...(appliedDrafts.length ? { appliedDrafts } : {}),
         }),
       });
       const result = await response.json();
@@ -444,6 +447,7 @@ export function StoryboardFloatingHud({
         setSaveIssue({ message: result.error || 'The service did not confirm the save.' });
         return false;
       }
+      drafts.clear();
       onUpdateProject(result.project);
       setFrameSelections({});
       setJustApplied(true);
@@ -465,6 +469,7 @@ export function StoryboardFloatingHud({
 
   const handleCancel = () => {
     setSaveIssue(undefined);
+    drafts.clear();
     setPanels(node.storyboardPanels ?? []);
     setFrameSelections({});
     setAspectRatio(initialAspectRatio);
@@ -761,7 +766,7 @@ export function StoryboardFloatingHud({
     // on the Scene, so every later storyboard and previs pass reuses it.
     let sceneArtifacts = parentSceneNode?.artifacts;
     if (action === 'breakdown' && parentSceneNode && linkedScriptScene && !sceneArtifacts?.environment && !sceneArtifacts?.blocking) {
-      const staged = await generation.run<{ result: { environment?: unknown; blocking?: unknown; continuity?: unknown } }>({
+      const staged = await generation.run<{ result: { environment?: unknown; blocking?: unknown; continuity?: unknown }; draftId?: string }>({
         skillId: 'skill-scene-staging',
         projectId: project.id,
         targetNodeId: parentSceneNode.id,
@@ -791,7 +796,10 @@ export function StoryboardFloatingHud({
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
             errorToast: false,
-            body: JSON.stringify({ artifacts: sceneArtifacts }),
+            body: JSON.stringify({
+              artifacts: sceneArtifacts,
+              ...(staged.draftId ? { appliedDrafts: [staged.draftId] } : {}),
+            }),
           });
           const data = await response.json();
           if (data.project) onUpdateProject(data.project);
@@ -831,6 +839,7 @@ export function StoryboardFloatingHud({
     }));
     const outcome = await generation.run<{
       result: { panels: StoryboardPanel[] };
+      draftId?: string;
     }>({
       projectId: project.id,
       skillId: 'skill-storyboard-planner',
@@ -882,10 +891,14 @@ export function StoryboardFloatingHud({
     const nextPanels = outcome?.result.panels;
     if (gap) {
       const drafted = nextPanels?.[0];
-      if (drafted) insertPanel(gap, { ...normalizePanelPayload(drafted), id: crypto.randomUUID(), aspectRatio: gap.ratio });
+      if (drafted) {
+        drafts.add(outcome?.draftId);
+        insertPanel(gap, { ...normalizePanelPayload(drafted), id: crypto.randomUUID(), aspectRatio: gap.ratio });
+      }
       return;
     }
     if (Array.isArray(nextPanels) && nextPanels.length > 0) {
+      if (action !== 'breakdown' || panels.length === 0) drafts.set(outcome?.draftId);
       setPanels((currentPanels) => {
         if (action === 'breakdown') return currentPanels.length ? currentPanels : nextPanels;
         const edits = new Map(nextPanels.map((panel) => [panel.id, panel]));

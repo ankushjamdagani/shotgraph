@@ -1,5 +1,6 @@
 import { useHudDraft } from '../graph/HudDraftContext';
 import { apiFetch } from '../../../services/api';
+import { useAppliedDrafts } from '../../../services/useSkillGeneration';
 import React, { useRef, useState } from 'react';
 import { VersionNode, FilmProject } from '../../../types.js';
 import { Lightbulb, Copy, Check, X, Sparkles, Loader2, ChevronLeft, ChevronRight } from 'lucide-react';
@@ -68,6 +69,7 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
   const draft = { promptText, ideaFields };
   const currentDraft = useRef(draft);
   currentDraft.current = draft;
+  const drafts = useAppliedDrafts();
 
   const hasPendingIdeaRequest = isLoadingQuestions || isLoadingNextQuestion || isSynthesizing || isRefining;
   const isDirty =
@@ -77,6 +79,7 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
   const handleSaveIdea = async () => {
     setIsSaving(true);
     try {
+      const appliedDrafts = drafts.list();
       const res = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
@@ -92,10 +95,12 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
             endingFeel: ideaFields.endingFeel,
             scale: ideaFields.scale,
           },
+          ...(appliedDrafts.length ? { appliedDrafts } : {}),
         }),
       });
       const data = await res.json();
       if (data.success && data.node) {
+        drafts.clear();
         onUpdateProject(data.project);
         setIsSaved(true);
         setTimeout(() => setIsSaved(false), 2000);
@@ -114,6 +119,7 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
 
   const handleCancelIdea = () => {
     requestEpoch.current += 1;
+    drafts.clear();
     setQuestions([]);
     setQuestionIndex(0);
     setSharpenError('');
@@ -253,6 +259,7 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
           ...data.result.idea,
         };
         setIdeaFields(nextFields);
+        drafts.set(data.draftId);
         if (data.project) onUpdateProject(data.project);
         setQuestions([]);
         setQuestionIndex(0);
@@ -310,6 +317,8 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
           ...data.result.idea,
         };
         setIdeaFields(nextFields);
+        if (targetField === 'all') drafts.set(data.draftId);
+        else drafts.add(data.draftId);
         if (data.project) onUpdateProject(data.project);
         if (targetField === 'all') setIdeaDirection('');
         toast.success(targetField === 'all' ? 'Refined Idea' : `Refined ${targetField}`);
