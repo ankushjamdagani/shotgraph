@@ -6,6 +6,7 @@ import type { FilmProject, VersionNode } from '../../../types';
 import { apiFetch } from '../../../services/api';
 import { toast } from '../../../services/toastService';
 import { Button, IconButton } from '../../ui/button';
+import { TraceLink } from '../../ui/generation-feedback';
 import { Input } from '../../ui/input';
 import { ComfyGenerationPanel } from './ComfyGenerationPanel';
 import { ShotGenerationReview } from './ShotGenerationReview';
@@ -182,6 +183,7 @@ export function ShotFloatingHud({
             <Button size="sm" variant="quiet" disabled={takeBusy} onClick={() => void updateTakes('archive', currentTake.id)}>
               {currentTake.videoTakeArchived ? 'Restore take' : 'Archive take'}
             </Button>
+            <span className="ml-auto"><TraceLink traceId={currentTake.artifacts.metadata?.lastTraceId} projectId={project.id} label="Open take trace" /></span>
           </div>}
         </Tabs.Content>
       </Tabs.Root>

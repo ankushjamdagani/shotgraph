@@ -23,3 +23,21 @@ test('a node HUD links to the trace of its last generation', async ({ page, requ
   const res = await request.get(`/api/traces/${traceId}/open?projectId=${project.id}`, { maxRedirects: 0 });
   expect([302, 404]).toContain(res.status());
 });
+
+test('the Shot HUD links the selected take to the trace that generated it', async ({ page, request, project }) => {
+  const traceId = 'cd'.repeat(16);
+  const shot = project.nodes.node_shot_01;
+  const take = project.nodes.node_footage_01;
+  const patched = await request.patch(`/api/projects/${project.id}/nodes/${take.id}`, {
+    data: { artifacts: { ...take.artifacts, metadata: { ...(take.artifacts.metadata ?? {}), lastTraceId: traceId } } },
+  });
+  expect(patched.ok(), await patched.text()).toBeTruthy();
+
+  await page.goto('/?projectId=' + project.id);
+  await page.locator(`.react-flow__node[data-id="${shot.id}"]`).getByRole('button', { name: 'Open HUD', exact: true }).press('Enter');
+  const inspector = page.getByRole('region', { name: 'Selected node inspector' });
+  await inspector.getByRole('tab', { name: /^Takes \(/ }).click();
+  await inspector.getByRole('list', { name: 'Video takes' }).getByRole('button').first().click();
+  await expect(inspector.getByRole('link', { name: 'Open take trace' }))
+    .toHaveAttribute('href', `/api/traces/${traceId}/open?projectId=${encodeURIComponent(project.id)}`);
+});
