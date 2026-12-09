@@ -12,9 +12,6 @@ build/
 # Studio Local Render Cache (transient scratch frames)
 .studio/cache/
 compositions/**/.render-cache/
-server/5Fci78IA/
-server/XnbqBqR1/
-server/Vguj34w5/
 server/projects/
 
 # Testing & Playwright
@@ -50,9 +47,5 @@ exports/drafts/
 .studio/
 server/.studio/
 
-# Audit evidence stays local; write-ups (*.md, *.txt) and the data-flow map are tracked
-audits/**/*.png
-audits/**/*.json
-audits/**/*.patch
-audits/**/*.html
-!audits/workflow-data-flow/index.html
+# Audit evidence is session-local; durable findings become e2e tests
+audits/

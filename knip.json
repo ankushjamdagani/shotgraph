@@ -3,7 +3,7 @@
   "ignoreBinaries": ["ffmpeg", "graphify", "rtk"],
   "workspaces": {
     ".": {
-      "entry": ["scripts/**/*.ts", "audits/**/*.ts"]
+      "entry": ["scripts/**/*.ts"]
     },
     "client": {
       "entry": [

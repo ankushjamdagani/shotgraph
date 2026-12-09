@@ -4,7 +4,7 @@
 
 Shotgraph is a local-first visual studio for developing and producing AI-assisted videos. Start with an idea, a script, references or an empty project. Develop the story, write a script, plan scenes, storyboards, and shots, test in a rough preview before actual generation (threejs or blender), and generate or import the material you want to use. Keep alternatives visible as branches throughout the work. Assemble a cut for DaVinci Resolve, or produce a different deliverable such as a Three.js scene, motion graphic, animation, or Blender scene.
 
-The approved Projects and New Project screens provide the design baseline. The [director graph behavior review](graph-action-parity.md) records the current editor, the agreed changes, and the checks required before adopting them on the project page.
+The approved Projects and New Project screens provide the design baseline.
 
 ## 1. The intended workflow
 
@@ -102,4 +102,4 @@ The requested specialist candidates include Video Director, Take One, Rossark Mo
 - **Antigravity · App Design Revamp And Toggles**, **Remove Theme Switcher Icon Toggle**, and **Horizontal Cards Layout And Flow**. Canvas primacy, design experiments, Paper/Film Lab and creation options. Later Codex decisions supersede earlier multiple-story setup, explicit engine step, early specs, and visible progress variants.
 - [Codex · Validate app screen by screen](codex://threads/01a1e4de-48db-7143-b777-f3bff957afbb) and [Review project list and creation flow](codex://threads/01a1ea51-1b4c-7cd0-980e-7c11e9781941). Library approval, draft lifecycle, and background engine verification.
 - [Codex · Refine create project flow UI](codex://threads/01a1ea73-561a-7f50-a720-fea43fc01548) and [Revamp project pages](codex://threads/01a1ead0-9bdb-7891-83f3-7a65903300cc). Final creation defaults, single story selection in setup, and storyboard as an optional intermediate before shot planning.
-- Checkout `2781ec7`. [Creation design review](reviews/create-project-design-system.md), [implementation audit](../audits/2026-11-16/IMPLEMENTATION.md), [graph ports](../server/src/services/graphEngine.ts), [playback dock](../client/src/components/canvas/BottomPlaybackDock.tsx), and [engine verification](../server/src/services/modelConnection.ts). The older [Spatial Studio V2 plan](../SPATIAL_STUDIO_V2_MASTER_PLAN.md) provides design history. The later conversation decisions govern where the two differ.
+- Checkout `2781ec7`. The creation design review, implementation audit, graph action review and Spatial Studio V2 plan were removed; they are in git history at `61eebac`. See [graph ports](../server/src/services/graphEngine.ts), [playback dock](../client/src/components/canvas/BottomPlaybackDock.tsx), and [engine verification](../server/src/services/modelConnection.ts). The later conversation decisions govern where the two differ.

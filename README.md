@@ -40,8 +40,6 @@ The frontend proxies `/api` and `/ws` to the backend. Mutations require the per-
 
 Project reads never create projects. Explicit creation refuses an existing project folder. Saves retain `.studio/project.json.bak`, use atomic replacement, and reject stale revisions. Automatic edits and explicit saves also record project snapshots in `.studio/history`; open the History popover from the footer to browse saved states. Save as in the project dropdown copies the project and managed media to a new folder. Click a history entry to move the saved project to that point; newer entries stay selectable, and the Current marker survives reloads. Each move saves current edits first and retains later history. Active generation must finish before moving between saved states. The row menu can also open a state as an independent project. Snapshots contain project state rather than media copies, so keep normal backups of the project and source media.
 
-See [the audit](audits/2026-11-16/AUDIT.md) and [implementation evidence](audits/2026-11-16/IMPLEMENTATION.md).
-
 ## UI design system
 
 The evolving Radix UI + Tailwind component library lives in `client/src/components/ui`. Read [the UI conventions](client/AGENTS.md) and [design system](client/DESIGN.md) before frontend changes.
