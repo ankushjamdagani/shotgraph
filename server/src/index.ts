@@ -34,6 +34,10 @@ import {emptyTimeline,timelineScenes,timelineFrames,replaceTimelineScenes,second
 import { motionIdentity } from './services/motionAssembly.js';
 import { defaultMotionComposition, motionCompositionSchema } from './domain/motionComposition.js';
 import { motionNode, motionRoot, motionDescription, importMotionSource, updateMotionSource, writeMotionSource } from './services/motionSources.js';
+import { recordGenerationSafely } from './services/generationLedger.js';
+import { schedulePruneProjectCaches } from './services/cachePruning.js';
+import { invalidateProjectStorage } from './services/projectStorage.js';
+import { registerGenerationRoutes } from './routes/generationRoutes.js';
 import { validateGeneratedMotion, currentMotionJob, motionPreviewUrl, cancelMotionJob, startMotionJob, prepareMotion, renderMotion, shutdownMotionRuntime } from './services/motionRuntime.js';
 import { resolveShotPrevisSeed } from './services/motionPrevisSeed.js';
 import { buildMotionGenerationPrompt } from './skills/motion/threejsKnowledge.js';
@@ -158,7 +162,8 @@ server.addHook('preHandler', async (req, reply) => {
  // Routes that check their own target for concurrent edits instead of the whole-project revision.
  // previs-layout and frame starts only read the project (a frame job carries its own panel snapshot for staleness),
  // so a stale revision cannot clobber anything; background frame jobs bump the revision constantly.
- if(['/api/projects/:id/nodes/:nodeId/previs-blocking','/api/projects/:id/nodes/:nodeId/previs-layout','/api/projects/:id/nodes/:nodeId/storyboard-panels/:panelId/frames','/api/projects/:id/ratings'].includes(req.routeOptions.url??''))return;
+ // Generation deletes re-check references inside the project lock.
+ if(['/api/projects/:id/nodes/:nodeId/previs-blocking','/api/projects/:id/nodes/:nodeId/previs-layout','/api/projects/:id/nodes/:nodeId/storyboard-panels/:panelId/frames','/api/projects/:id/ratings','/api/projects/:id/generations'].includes(req.routeOptions.url??''))return;
  const id=(req.params as any)?.id || (req.body as any)?.projectId;
  if(!id)return;
  const entry=await ProjectRegistry.getProjectEntry(id);if(!entry)return;
@@ -248,6 +253,7 @@ function ensureProjectWatcher(projectRoot: string, projectId: string) {
   );
 
   watcher.on('all', (event, filePath) => {
+    invalidateProjectStorage(projectRoot);
     const relative = path.relative(projectRoot, filePath);
     broadcastAGUI(
       {
@@ -1824,6 +1830,7 @@ server.post('/api/projects/:id/nodes/:nodeId/motion/:action', async (req, reply)
     updateMotionSource(target, result.composition, root);
     if (!generated.cached) stampTrace(target, job.traceId, { action: 'motion.generate' });
     await ProjectService.saveProject(fresh, undefined, { historyLabel: 'Generated Motion composition from Shot' });
+    await recordGenerationSafely(fresh.projectRoot, { path: root, kind: 'motionSource', nodeId, traceId: job.traceId, provider: node.modelEngine });
     job.message = 'Source composition generated. Prepare preview to inspect it.';
   });
   return { job };
@@ -1904,6 +1911,7 @@ server.post('/api/projects/:id/nodes/:nodeId/render-overlay', async (req, reply)
     fresh.nodes[alternate.id] = alternate;
     initializeVariantIdentity(fresh.nodes, alternate.id);
     await ProjectService.saveProject(fresh);
+    await recordGenerationSafely(projectRoot, { path: relative, kind: 'overlay', nodeId: alternate.id, provider: 'hyperframes' });
     return { success: true, project: fresh, node: alternate };
   } finally {
     reply.raw.off('close', cancel);
@@ -2476,6 +2484,7 @@ server.post('/api/projects/:id/skills/earshot/synthesize', async (req, reply) =>
     historyLabel: 'Synthesized procedural Foley stem',
     historyDetail: soundNode.title,
   });
+  await recordGenerationSafely(project.projectRoot, { path: relPath, kind: 'foley', nodeId: soundNode.id, provider: 'earshot-foley' });
   return {
     success: true,
     node: project.nodes[soundNode.id] ?? soundNode,
@@ -3115,6 +3124,7 @@ server.post('/api/projects/:id/nodes/:nodeId/synthesize-prompt', async (req, rep
 const voiceService = new VoiceGenerationService(createRuntimeVoiceRegistry());
 registerVoiceRoutes(server, { voiceService, resolveProjectRoot });
 registerSoundRoutes(server, { resolveProjectRoot });
+registerGenerationRoutes(server, { resolveProjectRoot });
 
 const imageRegistry = createRuntimeImageRegistry();
 registerAssetRoutes(server, { imageRegistry, voiceService, resolveProjectRoot });
@@ -3182,6 +3192,7 @@ server.get('/ws/ag-ui', { websocket: true }, (connection, req) => {
 if (!process.env.VERCEL) {
   try {
     await server.listen({ port: PORT, host: HOST });
+    void ProjectRegistry.listRecentProjects().then(entries => { for (const entry of entries) schedulePruneProjectCaches(entry.path); }).catch(err => server.log.warn({ err }, 'Startup cache pruning skipped'));
     server.log.info({ traces: tracing.remote ?? 'local only' }, `[Shotgraph Backend] Running on http://${HOST}:${PORT}`);
   } catch (err) {
     server.log.fatal({ err }, '[Shotgraph Backend] Start failure');

@@ -16,6 +16,8 @@ import {
 } from '../domain/assets.js';
 import { runModelJson } from '../runners/modelRunner.js';
 import { containedPath, moveToTrash } from '../services/fileSafety.js';
+import { normalizeProjectPath, readLedger, recordGenerationSafely } from '../services/generationLedger.js';
+import { collectMediaReferences, hardReferences } from '../services/mediaReferences.js';
 import { ImagePipelineError, persistAssetImage } from '../services/imageMediaPipeline.js';
 import type { ImageProviderRegistry } from '../services/imageProviders.js';
 import { ProjectService, type FilmProject } from '../services/projectService.js';
@@ -143,15 +145,12 @@ const updateBindingsBodySchema = z
   })
   .strict();
 
+/** Trash a replaced file nothing references. Ledger-recorded generations are kept until deleted from the gallery. */
 async function trashIfUnshared(project: FilmProject, projectRoot: string, relPath?: string): Promise<void> {
   if (!relPath) return;
-  const usedInAssets = Object.values(project.assets ?? {}).some((asset) =>
-    asset.variants.some((v) => v.media?.mediaUrl === relPath),
-  );
-  const usedInNodes = Object.values(project.nodes).some((node) =>
-    [node.artifacts?.mediaUrl, node.artifacts?.audioUrl, node.artifacts?.alphaOverlayUrl].includes(relPath),
-  );
-  if (usedInAssets || usedInNodes) return;
+  const normalized = normalizeProjectPath(relPath);
+  if (hardReferences(collectMediaReferences(project), normalized).length) return;
+  if ((await readLedger(projectRoot)).some((entry) => entry.path === normalized)) return;
   await moveToTrash(containedPath(projectRoot, relPath)).catch(() => {});
 }
 
@@ -904,6 +903,13 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
       transcript: sampleText,
       settings,
       targetRelPath: `assets/voice/samples/${assetId}_${nanoid(6)}.wav`,
+    });
+    await recordGenerationSafely(projectRoot, {
+      path: result.audioUrl,
+      kind: 'voiceSample',
+      ref: { assetId },
+      traceId: result.traceId,
+      provider: settings.providerId,
     });
 
     const previousSample = targetVariant?.sampleAudioUrl ?? asset.voiceProfile?.sampleAudioUrl;

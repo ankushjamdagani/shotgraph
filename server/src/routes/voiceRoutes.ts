@@ -13,6 +13,7 @@ import {
   type VoiceTakeRecord,
 } from '../domain/voice.js';
 import { containedPath, moveToTrash } from '../services/fileSafety.js';
+import { recordGenerationSafely } from '../services/generationLedger.js';
 import { getDefaultPortsForType } from '../services/graphEngine.js';
 import { ProjectService, type FilmProject, type VersionNode } from '../services/projectService.js';
 import { stampTrace } from '../observability/lineage.js';
@@ -579,6 +580,14 @@ export function registerVoiceRoutes(server: FastifyInstance, deps: VoiceRoutesDe
       }, { historyLabel: 'Generated voice line take' }).catch(async (error) => {
         await moveToTrash(containedPath(projectRoot, take.audioUrl)).catch(() => {});
         throw error;
+      });
+      await recordGenerationSafely(projectRoot, {
+        path: take.audioUrl,
+        kind: 'voiceTake',
+        nodeId: voiceId,
+        ref: { lineId, takeId },
+        traceId: take.traceId,
+        provider: effectiveSettings.providerId,
       });
       return { success: true, take, node: updated.nodes[voiceId], project: updated };
     } catch (error) {

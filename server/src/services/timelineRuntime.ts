@@ -13,6 +13,8 @@ import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { ProjectService, type FilmProject } from './projectService.js';
 import { containedPath } from './fileSafety.js';
+import { recordGenerationSafely } from './generationLedger.js';
+import { registerLiveBuildRoots, schedulePruneProjectCaches } from './cachePruning.js';
 import { probeMedia } from './mediaService.js';
 import { prepareMotion, renderMotion, command } from './motionRuntime.js';
 import { motionIdentity } from './motionAssembly.js';
@@ -31,6 +33,7 @@ interface Prepared {
     sources: TimelineSource[];
 }
 const prepared = new Map<string, Prepared>();
+registerLiveBuildRoots(() => [...prepared.values()].map(value => value.root));
 const key = (projectId: string, nodeId: string) => projectId + ':' + nodeId;
 export function timelinePreviewUrl(project: FilmProject, nodeId: string) { const value = prepared.get(key(project.id, nodeId)); return value?.signature === sourceIdentity(project, nodeId) ? value.url : undefined; }
 function sourceIdentity(project: FilmProject, nodeId: string) { const doc = project.timelines[nodeId]; return JSON.stringify([...new Set([...doc.sequence.flatMap(c => c.sourceId ? [c.sourceId] : []), ...doc.layers.map(l => l.nodeId)])].sort().map(id => { const n = project.nodes[id]; return n?.type === 'source.motion' ? motionIdentity(project, n) : [id, n?.artifacts]; })); }
@@ -145,6 +148,7 @@ export async function prepareTimeline(project: FilmProject, nodeId: string, job:
         }).port}/`, server, root, signature, contentSignature, document: doc, sources };
     prepared.set(cacheKey, value);
     old?.server.close();
+    schedulePruneProjectCaches(project.projectRoot);
     job.previewUrl = value.url;
     job.message = 'Timeline preview ready.';
     return value;
@@ -347,6 +351,8 @@ export async function renderTimeline(project: FilmProject, nodeId: string, job: 
         node.isStale = false;
         delete node.staleReason;
         await ProjectService.saveProject(fresh, undefined, { historyLabel: `Exported ${doc.kind === 'motion' ? 'Motion' : 'Video'} ${isProResMaster ? 'ProRes MOV' : 'MP4'}` });
+        const { video, durationSec, renderContentIdentity, renderInputIdentity, output: outputSettings, audioMastering } = node.artifacts.metadata!;
+        await recordGenerationSafely(fresh.projectRoot, { path: mediaUrl, kind: 'export', nodeId, provider: deliveryProfile, restore: { video, durationSec, renderContentIdentity, renderInputIdentity, output: outputSettings, audioMastering } });
         job.message = `${isProResMaster ? 'ProRes 422 HQ MOV' : 'MP4'} export ready.`;
     }
     catch (e) {

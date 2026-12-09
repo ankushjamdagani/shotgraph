@@ -19,12 +19,15 @@ import type { FilmProject } from './projectService.js';
 import { ProjectService } from './projectService.js';
 import { motionNode, motionRoot, sourceSignature } from './motionSources.js';
 import { containedPath } from './fileSafety.js';
+import { recordGenerationSafely } from './generationLedger.js';
+import { registerLiveBuildRoots, schedulePruneProjectCaches } from './cachePruning.js';
 import { syncAssemblyUsage } from './assembly.js';
 import { effectiveDirection } from './directorSequence.js';
 import { probeMedia } from './mediaService.js';
 const require = createRequire(import.meta.url);
 interface Prepared { signature: string; server: http.Server; url: string; rendererEntry?: string; root: string; buildRoot: string; composition: MotionComposition; identity: string }
 const prepared = new Map<string, Prepared>();
+registerLiveBuildRoots(() => [...prepared.values()].map(value => value.buildRoot));
 const jobs = new Map<string, MotionJob & { controller: AbortController }>();
 const key = (projectId: string, nodeId: string) => projectId + ':' + nodeId;
 const mime: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.wasm': 'application/wasm', '.woff2': 'font/woff2', '.woff': 'font/woff', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.mp4': 'video/mp4' };
@@ -260,7 +263,7 @@ export async function prepareMotion(project: FilmProject, nodeId: string, job: M
     await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); }); server.unref();
     const port = (server.address() as { port: number }).port;
     const value: Prepared = { signature, server, url: `http://127.0.0.1:${port}${pagePath}?capture=1`, root, buildRoot, rendererEntry, composition: config, identity: motionIdentity(project, node) };
-    prepared.set(cacheKey, value); old?.server.close(); job.previewUrl = value.url; job.message = 'Composition ready.'; return value;
+    prepared.set(cacheKey, value); old?.server.close(); schedulePruneProjectCaches(project.projectRoot); job.previewUrl = value.url; job.message = 'Composition ready.'; return value;
   } catch (error) { await fs.rm(buildRoot, { recursive: true, force: true }); throw error; }
 }
 // Check generated web code away from the real node before caching or attaching it.
@@ -402,7 +405,10 @@ export async function renderMotion(project: FilmProject, nodeId: string, job: Mo
     const mediaUrl = path.relative(fresh.projectRoot, output).split(path.sep).join('/');
     node.artifacts = { ...node.artifacts, mediaUrl, metadata: { ...node.artifacts.metadata, video: media.video ? { ...media.video, mediaUrl } : undefined, durationSec: media.duration, renderSourceSignature: ready.signature, renderSource: config } };
     node.isStale = false; delete node.staleReason; node.metadata.status = 'ready';
-    syncAssemblyUsage(fresh); await ProjectService.saveProject(fresh, undefined, { historyLabel: 'Rendered Motion composition' }); job.message = 'Rendered output is ready on this node.'; return output;
+    syncAssemblyUsage(fresh); await ProjectService.saveProject(fresh, undefined, { historyLabel: 'Rendered Motion composition' });
+    const restore = { video: node.artifacts.metadata?.video, durationSec: media.duration, renderSourceSignature: ready.signature, renderSource: config };
+    await recordGenerationSafely(fresh.projectRoot, { path: mediaUrl, kind: 'motionRender', nodeId, traceId: job.traceId, provider: config.runtime, restore });
+    job.message = 'Rendered output is ready on this node.'; return output;
   } catch (error) { await fs.rm(output, { force: true }); throw error; }
   finally { await browser?.close(); }
 }

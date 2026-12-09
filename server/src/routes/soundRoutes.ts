@@ -15,6 +15,7 @@ import {
 } from '../domain/audio.js';
 import { MediaRunner } from '../runners/mediaRunner.js';
 import { containedPath } from '../services/fileSafety.js';
+import { recordGenerationSafely } from '../services/generationLedger.js';
 import { ProjectService, type FilmProject, type VersionNode } from '../services/projectService.js';
 import { computeAudioWaveform } from '../services/mediaService.js';
 import { normalizeAndWriteVoiceAudio } from '../services/voiceAudioPipeline.js';
@@ -436,6 +437,7 @@ export function registerSoundRoutes(server: FastifyInstance, deps: SoundRoutesDe
       createdAt: new Date().toISOString(),
     };
     const updated = await attachSoundTake(projectRoot, nodeId, item?.id, take, label);
+    await recordGenerationSafely(projectRoot, { path: take.audioUrl, kind: 'soundTake', nodeId, ref: { takeId }, provider: musicCredit ? 'music-library' : 'import' });
     return { success: true, take, node: updated.nodes[nodeId], project: updated };
   });
 
@@ -500,6 +502,7 @@ export function registerSoundRoutes(server: FastifyInstance, deps: SoundRoutesDe
       createdAt: new Date().toISOString(),
     };
     const updated = await attachSoundTake(projectRoot, nodeId, item?.id, take, body.label);
+    await recordGenerationSafely(projectRoot, { path: take.audioUrl, kind: 'soundTake', nodeId, ref: { takeId }, traceId, provider: 'earshot-foley' });
     return { success: true, take, node: updated.nodes[nodeId], project: updated };
   });
 

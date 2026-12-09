@@ -19,6 +19,7 @@ import {
   voiceTakeSchema,
 } from '../domain/voice.js';
 import { atomicWrite, containedPath, serialized } from './fileSafety.js';
+import { recordGenerationSafely } from './generationLedger.js';
 import { getDefaultPortsForType } from './graphEngine.js';
 import { computeAudioWaveform, probeMedia } from './mediaService.js';
 import { ProjectService, type FilmProject, type VersionNode } from './projectService.js';
@@ -405,6 +406,7 @@ export class VoiceGenerationService {
     language: string;
     inputFingerprint: string;
     signal: AbortSignal;
+    nodeId?: string;
   }): Promise<{ entry: CachedVoiceMediaEntry; cached: boolean }> {
     if (!input.fresh) {
       const hit = await this.validateCachedMedia(input.projectRoot, input.inputFingerprint);
@@ -467,6 +469,14 @@ export class VoiceGenerationService {
 
       if (input.mode === 'preview') {
         await this.prunePreviewCache(input.projectRoot);
+      } else {
+        await recordGenerationSafely(input.projectRoot, {
+          path: normalized.audioRelPath,
+          kind: 'voiceCache',
+          ...(input.nodeId ? { nodeId: input.nodeId } : {}),
+          traceId,
+          provider: input.provider.id,
+        });
       }
 
       return entry;
@@ -682,6 +692,7 @@ export class VoiceGenerationService {
                 language: controller.settings.language,
                 inputFingerprint,
                 signal: abortController.signal,
+                nodeId: voiceNodeId,
               });
 
               if (input.mode === 'preview') {
@@ -847,6 +858,14 @@ export class VoiceGenerationService {
                 });
                 return;
               }
+              await recordGenerationSafely(project.projectRoot, {
+                path: takeRelPath,
+                kind: 'voiceTake',
+                nodeId: voiceNodeId,
+                ref: { takeId: takeNodeId },
+                traceId: entry.traceId,
+                provider: provider.id,
+              });
 
               await this.saveJob(project.projectRoot, {
                 ...initialJob,

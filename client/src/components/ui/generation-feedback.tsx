@@ -6,6 +6,7 @@ import { cn } from './cn';
 import { formatHistoryTime } from '../project/historyTime';
 import { apiJson } from '../../services/api';
 import { traceHref } from '../../utils/traceHref';
+import { openGenerationsGallery } from '../../services/generations';
 import {
   mergeGenerationRows,
   outputRatingKey,
@@ -247,7 +248,11 @@ export function GenerationsPopover({ nodeId, traceHistory, projectId }: {
           >
             <div className="flex items-center justify-between gap-2 border-b border-subtle pb-1.5 mb-1">
               <span className="font-medium text-text-secondary">Generations</span>
-              <DebugBundleLink projectId={projectId} output={{ kind: 'node', id: nodeId }} />
+              <div className="flex items-center gap-2">
+                <button type="button" onClick={() => { setOpen(false); openGenerationsGallery({ nodeId }); }}
+                  className="text-xs text-text-muted underline underline-offset-2 hover:text-text-primary">See all files</button>
+                <DebugBundleLink projectId={projectId} output={{ kind: 'node', id: nodeId }} />
+              </div>
             </div>
             {rows.length === 0 ? (
               <p className="px-2 py-1 text-text-muted">No recorded runs yet.</p>

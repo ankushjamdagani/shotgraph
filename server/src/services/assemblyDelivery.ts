@@ -99,6 +99,9 @@ export async function materializeAssemblyLayer(
   await fs.mkdir(path.dirname(output), { recursive: true });
   try {
     await fs.access(output);
+    // Cache hit: mark as recently used so cache pruning keeps it.
+    const now = new Date();
+    await fs.utimes(output, now, now).catch(() => {});
   } catch {
     const temporary = output + `.tmp.${kind === 'sound' ? 'wav' : 'mov'}`;
     let args: string[];

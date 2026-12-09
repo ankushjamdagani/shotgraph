@@ -6,6 +6,7 @@ import {
   VOICE_TAKE_NODE_TYPE,
   listControllerTakes,
 } from '../../src/domain/voice.js';
+import { readLedger } from '../../src/services/generationLedger.js';
 import { ProjectService } from '../../src/services/projectService.js';
 import { VoiceGenerationService } from '../../src/services/voiceGenerationService.js';
 import {
@@ -106,6 +107,13 @@ describe('VoiceGenerationService cache, jobs, concurrency, and preview lifecycle
     expect(job3.status).toBe('complete');
     expect(job3.cached).toBe(false);
     expect(calls).toBe(2);
+
+    // Every take file and every fresh cache WAV is a ledger row owned by the controller.
+    const ledger = await readLedger(root);
+    const takeRows = ledger.filter((entry) => entry.kind === 'voiceTake');
+    expect(takeRows.map((entry) => entry.ref?.takeId).sort()).toEqual(listControllerTakes((await ProjectService.loadProject(root)).nodes, voiceId).map((take) => take.id).sort());
+    expect(takeRows.every((entry) => entry.nodeId === voiceId)).toBe(true);
+    expect(ledger.filter((entry) => entry.kind === 'voiceCache')).toHaveLength(2);
 
     // 5. Deleting cached WAV file forces regeneration on next non-fresh request
     const cacheFiles = await fs.readdir(path.join(root, 'assets/voice/cache'));

@@ -1,4 +1,4 @@
-> Status: planned, not started (saved 2026-12-09).
+> Status: implemented 2026-12-09 (saved 2026-12-09).
 
 # Generations ledger, project size, generations gallery
 
@@ -102,3 +102,13 @@ take records from the gallery (shown as unused files, deletable, not "Use"-able)
   panel frame; delete an unused take → gone from gallery, in-use delete blocked.
 - `npm test`, both typechecks, lint, full `npx playwright test` (canvas-graph:87 known flaky).
 - Manual: open gallery in the preview server, screenshot grouping and status-bar breakdown.
+
+## Implementation notes
+- Ledger rows also carry `restore` (pointer state for "Use this": the full storyboard frame, render/export
+  signatures), and `variantId` in `ref`. Extra kind `voiceSample` (asset voice auditions).
+- Ledger-recorded files are never auto-trashed (asset variant replace kept them; `trashIfUnshared` now skips them).
+- Hidden files (`.DS_Store`) under generated roots are not generations.
+- Gallery deletes trash all files in one Finder call; gallery DELETE is exempt from the whole-project revision
+  header (it re-checks references in the lock) and is not a client authoring write (an in-use 409 is not a save conflict).
+- Storyboard take picker already scrolled (`max-h-[60vh]`), so lifting the 12-frame cap needed no UI change.
+- Implemented in one session without agy/Codex rounds or per-round commits; nothing committed.

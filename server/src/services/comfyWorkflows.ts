@@ -15,6 +15,7 @@ import { currentGenerationRehearsal, resolveGenerationAssets } from './rehearsal
 import { effectiveDirection } from './directorSequence.js';
 import { ComfyClient } from './comfyClient.js';
 import { atomicWrite, containedPath } from './fileSafety.js';
+import { recordGenerationSafely } from './generationLedger.js';
 import type { FilmProject } from './projectService.js';
 
 const node = z.object({ class_type: z.string().min(1), inputs: z.record(z.unknown()) }).passthrough();
@@ -670,6 +671,14 @@ export async function getMediaJob(project: FilmProject, id: string) {
         const staging = destination + '.' + randomUUID();
         await writeFile(staging, bytes, { flag: 'wx' });
         await rename(staging, destination);
+        await recordGenerationSafely(project.projectRoot, {
+          path: relative,
+          kind: workflow.kind === 'image' ? 'image' : 'shotVideo',
+          nodeId: job.nodeId,
+          ref: { takeId: 'node_comfy_' + job.id },
+          traceId: job.traceId,
+          provider: 'comfyui',
+        });
         job.media = relative;
         job.status = 'complete';
       }

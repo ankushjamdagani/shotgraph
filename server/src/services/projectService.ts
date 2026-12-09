@@ -11,6 +11,8 @@ import {
 import { syncMotionUsage } from './motionAssembly.js';
 import { syncAssemblyUsage } from './assembly.js';
 import { importMotionSource, motionRoot } from './motionSources.js';
+import { collectMediaReferences, hardReferences } from './mediaReferences.js';
+import { normalizeProjectPath, readLedger, tombstoneGenerations } from './generationLedger.js';
 import { storyboardPanelForPrevis, variantFamily, variantRoot, variantLabel } from '../domain/variantFamilies.js';
 import { recordProjectHistory, readProjectHistorySnapshot, describeProjectChange, describeProjectChangeDetail } from './projectHistory.js';
 import { removeDeletedCutReferences, type WorkingCut } from './workingCutSequence.js';
@@ -938,17 +940,17 @@ export class ProjectService {
         mediaFilesToDelete.push(target.artifacts.audioUrl);
       }
       const root = project.projectRoot;
+      const references = collectMediaReferences(project);
+      const trashed = new Set<string>();
       for (const relPath of new Set(mediaFilesToDelete)) {
-        const inUse = Object.values(project.nodes).some((node) => node.id !== nodeId &&
-          [node.artifacts.mediaUrl, node.artifacts.audioUrl, node.artifacts.alphaOverlayUrl].includes(relPath));
-        const usedByAsset = Object.values(project.assets ?? {}).some((asset) =>
-          asset.variants.some((v) => v.media?.mediaUrl === relPath),
-        );
-        if (inUse || usedByAsset) continue;
         if (!relPath) continue;
+        if (hardReferences(references, path.posix.normalize(relPath), nodeId).length) continue;
         const absPath = containedPath(root, relPath);
         await moveToTrash(absPath);
+        trashed.add(normalizeProjectPath(relPath));
       }
+      const ledger = await readLedger(root);
+      await tombstoneGenerations(root, ledger.filter((entry) => trashed.has(entry.path)).map((entry) => entry.id));
     }
 
     // Re-link children to parent

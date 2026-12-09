@@ -4,6 +4,7 @@ import path from 'node:path';
 import { nanoid } from 'nanoid';
 import type { AssetMediaRecord } from '../domain/assets.js';
 import { containedPath } from './fileSafety.js';
+import { recordGenerationSafely } from './generationLedger.js';
 
 export class ImagePipelineError extends Error {
   constructor(
@@ -111,6 +112,12 @@ export async function persistAssetImage(options: {
   await fs.rename(tmpPath, absPath);
   const contentHash = createHash('sha256').update(options.bytes).digest('hex');
   const { width, height } = readImageDimensions(options.bytes, format.ext);
+  await recordGenerationSafely(options.projectRoot, {
+    path: relPath,
+    kind: 'image',
+    ref: { assetId: options.assetId, ...(options.variantId ? { variantId: options.variantId } : {}) },
+    provider: options.providerId ?? options.source,
+  });
 
   return {
     mediaUrl: relPath,

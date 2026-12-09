@@ -5,6 +5,8 @@ import { updateWorkingCut } from './components/canvas/workingCuts';
 import { ProjectHistoryPanel } from './components/project/ProjectHistoryPanel';
 import { SaveProjectAsDialog } from './components/project/SaveProjectAsDialog';
 import { ProjectSaveControls } from './components/ui/project-save-controls';
+import { ProjectSizeChip } from './components/generations/ProjectSizeChip';
+import { notifyProjectFilesChanged, onOpenGenerationsGallery } from './services/generations';
 import { ProjectEditingContext, useProjectSaveState } from './services/projectEditing';
 import { projectSaveState } from './services/projectSaveState';
 import type { TimelineRequest } from './components/canvas/workingCuts';
@@ -46,6 +48,7 @@ const MediaTrimmerModal = lazy(() =>
 const NewProjectWizard = lazy(() =>
   import('./components/project/NewProjectWizard.js').then((m) => ({ default: m.NewProjectWizard }))
 );
+const GenerationsGallery = lazy(() => import('./components/generations/GenerationsGallery'));
 const ProjectSettingsModal = lazy(() =>
   import('./components/project/ProjectSettingsModal.js').then((m) => ({ default: m.ProjectSettingsModal }))
 );
@@ -57,6 +60,7 @@ import {
   Settings,
   Trash2,
   Sparkles,
+  Images,
 } from 'lucide-react';
 
 function App() {
@@ -133,6 +137,8 @@ function App() {
   const openAIProviders = () => setAIProvidersOpen(true);
   const aiProvidersDialog = <AIProvidersDialog open={aiProvidersOpen} projectId={project?.id} onClose={() => setAIProvidersOpen(false)} />;
   const [isProjectSettingsOpen, setIsProjectSettingsOpen] = useState(false);
+  const [galleryRequest, setGalleryRequest] = useState<{ nodeId?: string } | null>(null);
+  useEffect(() => onOpenGenerationsGallery((options) => setGalleryRequest(options)), []);
   useEffect(() => { const open = () => setIsProjectSettingsOpen(true); window.addEventListener('studio:open-settings', open); return () => window.removeEventListener('studio:open-settings', open); }, []);
   const [isDaVinciExportOpen, setIsDaVinciExportOpen] = useState(false);
   const [isReadinessOpen, setIsReadinessOpen] = useState(false);
@@ -347,6 +353,7 @@ function App() {
           let msg; try {msg=JSON.parse(event.data);}catch{return;}
           if (msg.event === 'agent:presence') setAgents(prev => [...prev.filter(a=>a.agentId!==msg.data.agentId),msg.data]);
           if (historyTransition.current && ['state:timeline_sync', 'project:updated'].includes(msg.event)) return;
+          if (msg.event === 'project:file_changed' || msg.event === 'project:updated') notifyProjectFilesChanged(project.id);
           if (msg.event === 'project:updated' && msg.data.id === project.id && !projectSaveState(project.id).hasUnsavedChanges()) {
             rememberProjectRevision(msg.data);
             setProject(prev => prev?.id === msg.data.id && (prev?.revision ?? 0) <= (msg.data.revision ?? 0) ? msg.data : prev);
@@ -368,7 +375,7 @@ function App() {
   useEffect(() => {
     setSaveAsOpen(false);setHistoryOpen(false);
     setAgents([]);setTrimmerData(null);setIsProjectSettingsOpen(false);
-    setIsDaVinciExportOpen(false);setIsCmdPaletteOpen(false);setIsDeleteModalOpen(false);
+    setIsDaVinciExportOpen(false);setIsCmdPaletteOpen(false);setIsDeleteModalOpen(false);setGalleryRequest(null);
   }, [project?.id]);
   const updateProject = useCallback((updated: FilmProject) => setProject(prev => prev?.id === updated.id && (prev?.revision||0) > (updated.revision||0) ? prev : updated), []);
 
@@ -633,6 +640,15 @@ function App() {
           </button>
 
           <button
+            onClick={() => setGalleryRequest({})}
+            className="flex items-center gap-1.5 px-2.5 h-7 rounded text-xs font-medium bg-card border border-subtle hover:bg-subtle text-text-primary transition active:scale-[0.98]"
+            title="Every generated file in this project"
+          >
+            <Images className="w-3.5 h-3.5 text-text-muted" />
+            <span>Generations</span>
+          </button>
+
+          <button
             onClick={() => setIsProjectSettingsOpen(true)}
             className="flex items-center gap-1.5 px-2.5 h-7 rounded text-xs font-medium bg-card border border-subtle hover:bg-subtle text-text-primary transition active:scale-[0.98]"
             title="Settings (⌘,)"
@@ -693,6 +709,7 @@ function App() {
       </main>
       </div>
       <ProjectSaveControls state={saveState} projectRoot={project.projectRoot} connection={connection}
+        storageControl={<ProjectSizeChip projectId={project.id} />}
         historyOpen={historyOpen} onHistoryChange={open => { if (!historyBusy) setHistoryOpen(open); }}
         historyContent={<ProjectHistoryPanel key={project.id} projectId={project.id} revision={project.revision ?? 0} busy={historyBusy} onClose={() => { if (!historyBusy) setHistoryOpen(false); }}
           onRestore={id => applyHistory(id, 'restore')} onCopy={id => applyHistory(id, 'copy')} />}
@@ -723,6 +740,16 @@ function App() {
               handleSelectProject(newProj);
               setIsNewProjectOpen(false);
             }}
+          />
+        )}
+
+        {galleryRequest && (
+          <GenerationsGallery
+            key={`${project.id}:${galleryRequest.nodeId ?? ''}`}
+            project={project}
+            initialNodeId={galleryRequest.nodeId}
+            onClose={() => setGalleryRequest(null)}
+            onUpdateProject={updateProject}
           />
         )}
 
@@ -826,6 +853,7 @@ function App() {
         onClose={() => setIsCmdPaletteOpen(false)}
         onOpenProjectSettings={() => setIsProjectSettingsOpen(true)}
         onOpenDaVinciExport={() => setIsDaVinciExportOpen(true)}
+        onOpenGenerations={() => setGalleryRequest({})}
         onBranchSelected={() => selectedNodeId && handleBranchNode(selectedNodeId)}
         onSelectModel={async (engine) => {
           if (!selectedNodeId) return toast.warning('Select a node first');

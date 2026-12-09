@@ -68,8 +68,8 @@ export const storyboardPanelSchema = z
     subjectAssetIds: z.array(z.string().min(1)).max(50).optional(),
     /** Current output frame. */
     frame: storyboardFrameSchema.optional(),
-    /** Recent outputs for this panel, newest last. */
-    frameTakes: z.array(storyboardFrameSchema).max(12).optional(),
+    /** Every output kept for this panel, newest last. */
+    frameTakes: z.array(storyboardFrameSchema).optional(),
     frameError: z.string().max(2000).optional(),
     linkedPrevisId: z.string().trim().min(1).optional(),
     linkedShotId: z.string().trim().min(1).optional(),

@@ -1,7 +1,7 @@
 import { useDialog } from '../common/useDialog';
 import React, { useEffect } from 'react';
 import { Command } from 'cmdk';
-import { Film, GitBranch, Cpu, ShieldAlert, Sparkles, Settings } from 'lucide-react';
+import { Film, GitBranch, Cpu, ShieldAlert, Sparkles, Settings, Images } from 'lucide-react';
 
 interface CommandPaletteProps {
   isOpen: boolean;
@@ -9,6 +9,7 @@ interface CommandPaletteProps {
   onSaveProject?: () => void;
   onOpenProjectSettings?: () => void;
   onOpenDaVinciExport: () => void;
+  onOpenGenerations?: () => void;
   onBranchSelected: () => void;
   onSelectModel: (engine: any) => void;
   onToggleSafeAreas: () => void;
@@ -20,6 +21,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   onSaveProject,
   onOpenProjectSettings,
   onOpenDaVinciExport,
+  onOpenGenerations,
   onBranchSelected,
   onSelectModel,
   onToggleSafeAreas,
@@ -59,6 +61,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               {onSaveProject && <Command.Item onSelect={() => { onSaveProject(); onClose(); }}
                 className="flex cursor-pointer items-center gap-2 rounded-lg p-2 text-text-primary hover:bg-card">
                 Save project
+              </Command.Item>}
+              {onOpenGenerations && <Command.Item onSelect={() => { onOpenGenerations(); onClose(); }}
+                className="flex cursor-pointer items-center gap-2 rounded-lg p-2 text-text-primary hover:bg-card">
+                <Images className="w-4 h-4 text-accent-primary" />
+                Open generations gallery
               </Command.Item>}
               {onOpenProjectSettings && (
                 <Command.Item

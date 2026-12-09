@@ -1,0 +1,78 @@
+import { describe, expect, it } from 'vitest';
+import {
+  DEFAULT_GALLERY_FILTERS,
+  filterGenerations,
+  formatBytes,
+  groupGenerations,
+  partitionForDelete,
+  previewKind,
+  sortGenerations,
+  type GenerationRow,
+} from './generations';
+
+const row = (overrides: Partial<GenerationRow> & Pick<GenerationRow, 'id'>): GenerationRow => ({
+  path: `assets/x/${overrides.id}.png`, kind: 'frame', recorded: true, exists: true, bytes: 100,
+  createdAt: '2026-12-09T10:00:00.000Z', inUse: [], current: false, canUse: false, ...overrides,
+});
+
+const sceneA = { sceneId: 's1', sceneName: 'Opening', sceneOrder: 0 };
+const sceneB = { sceneId: 's2', sceneName: 'Chase', sceneOrder: 1 };
+const rows: GenerationRow[] = [
+  row({ id: 'shotTake', kind: 'shotVideo', path: 'assets/generated/a.mp4', bytes: 5000, owner: { nodeId: 'shot', title: 'Shot 1', stage: 'shot', ...sceneB } }),
+  row({ id: 'frameNew', owner: { nodeId: 'sb', title: 'Board', stage: 'storyboard', ...sceneA }, current: true, inUse: [{ field: 'nodes.sb.x', nodeId: 'sb', soft: false }], rating: { output: { kind: 'frame', id: 'f2', traceId: 'a'.repeat(32) }, value: 'up' } }),
+  row({ id: 'frameOld', createdAt: '2026-11-01T10:00:00.000Z', owner: { nodeId: 'sb', title: 'Board', stage: 'storyboard', ...sceneA } }),
+  row({ id: 'voice', kind: 'voiceTake', path: 'assets/voice/takes/v.wav', owner: { nodeId: 'voice', title: 'Voice', stage: 'voice', ...sceneA } }),
+  row({ id: 'export', kind: 'export', path: 'assets/exports/e.mp4', bytes: 9000, owner: { nodeId: 'cut', title: 'Cut', stage: 'assembly' } }),
+  row({ id: 'unrecorded:assets/motion/m.mp4', kind: 'motionRender', path: 'assets/motion/m.mp4', recorded: false }),
+];
+
+describe('generations gallery model', () => {
+  it('formats sizes like a status bar', () => {
+    expect(formatBytes(0)).toBe('0 B');
+    expect(formatBytes(512)).toBe('512 B');
+    expect(formatBytes(1536)).toBe('1.5 KB');
+    expect(formatBytes(4.2 * 1024 ** 3)).toBe('4.2 GB');
+    expect(formatBytes(25 * 1024 ** 2)).toBe('25 MB');
+  });
+
+  it('groups by scene in scene order, then node by stage, with project-wide files last', () => {
+    const groups = groupGenerations(sortGenerations(rows, 'date'), 'scene');
+    expect(groups.map(group => group.label)).toEqual(['Opening', 'Chase', 'Project-wide']);
+    expect(groups[0]!.sections.map(section => section.label)).toEqual(['Board', 'Voice']);
+    expect(groups[0]!.sections[0]!.rows.map(item => item.id)).toEqual(['frameNew', 'frameOld']);
+    expect(groups[2]!.sections.map(section => section.label)).toEqual(['Cut', 'Unrecorded files']);
+    expect(groups[0]).toMatchObject({ count: 3, bytes: 300 });
+  });
+
+  it('groups by kind and by day', () => {
+    expect(groupGenerations(rows, 'kind').map(group => group.key)).toEqual(['frame', 'shotVideo', 'motionRender', 'export', 'voiceTake']);
+    expect(groupGenerations(sortGenerations(rows, 'date'), 'date').map(group => group.key)).toEqual(['2026-12-09', '2026-11-01']);
+  });
+
+  it('filters by usage, kind, rating, age and owner node', () => {
+    const ids = (filters: Partial<typeof DEFAULT_GALLERY_FILTERS>) =>
+      filterGenerations(rows, { ...DEFAULT_GALLERY_FILTERS, ...filters }, Date.parse('2026-12-10T00:00:00.000Z')).map(item => item.id);
+    expect(ids({ usage: 'inUse' })).toEqual(['frameNew']);
+    expect(ids({ usage: 'unused' })).not.toContain('frameNew');
+    expect(ids({ kind: 'frame' })).toEqual(['frameNew', 'frameOld']);
+    expect(ids({ rating: 'up' })).toEqual(['frameNew']);
+    expect(ids({ rating: 'unrated' })).not.toContain('frameNew');
+    expect(ids({ olderThanDays: 30 })).toEqual(['frameOld']);
+    expect(ids({ nodeId: 'sb' })).toEqual(['frameNew', 'frameOld']);
+  });
+
+  it('sorts by size and keeps in-use rows out of bulk deletes', () => {
+    expect(sortGenerations(rows, 'size').slice(0, 2).map(item => item.id)).toEqual(['export', 'shotTake']);
+    const plan = partitionForDelete(rows.filter(item => item.kind === 'frame'));
+    expect(plan.deletable.map(item => item.id)).toEqual(['frameOld']);
+    expect(plan.skipped.map(item => item.id)).toEqual(['frameNew']);
+    expect(plan.bytes).toBe(100);
+  });
+
+  it('picks a preview element from mime type or extension', () => {
+    expect(previewKind({ kind: 'frame', path: 'a.png', mime: 'image/png' })).toBe('image');
+    expect(previewKind({ kind: 'export', path: 'a.mov' })).toBe('video');
+    expect(previewKind({ kind: 'voiceTake', path: 'a.wav', mime: 'audio/wav' })).toBe('audio');
+    expect(previewKind({ kind: 'motionSource', path: 'compositions/motion/x', mime: 'inode/directory' })).toBe('folder');
+  });
+});

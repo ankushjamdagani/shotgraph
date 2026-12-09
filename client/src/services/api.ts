@@ -58,6 +58,8 @@ function isAuthoringWrite(url: string, method: string) {
     if (/^\/api\/tree\/(branch|active-cut)$/.test(url)) return true;
     if (!/^\/api\/projects\/[^/]+(?:\/|$)/.test(url)) return false;
     if (RATINGS_ROUTE_RE.test(url)) return false;
+    // Gallery deletes re-check references in the project lock; an in-use 409 is not a save conflict.
+    if (method === 'DELETE' && /\/generations$/.test(url)) return false;
     if (/\/timelines\/[^/]+\/(prepare|export|source-export|job)(?:\/|$)/.test(url)) return false;
     if (/\/voice-nodes\/[^/]+\/(?:generations(?:\/|$)|lines\/[^/]+\/generate$)/.test(url)) return false;
     // Storyboard frame renders are jobs: they never write the project, so they must not wait on or block authoring saves.

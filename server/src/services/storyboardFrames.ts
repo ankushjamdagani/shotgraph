@@ -4,6 +4,7 @@ import path from 'node:path';
 import { nanoid } from 'nanoid';
 import type { StoryboardFrame } from '../domain/storyboard.js';
 import { containedPath } from './fileSafety.js';
+import { recordGenerationSafely } from './generationLedger.js';
 import {
   ImagePipelineError,
   detectImageFormat,
@@ -80,9 +81,9 @@ export async function persistStoryboardFrame(
   }
 
   const { width, height } = readImageDimensions(options.bytes, format.ext);
-
-  return {
-    id: `sbf_${nanoid(8)}`,
+  const frameId = `sbf_${nanoid(8)}`;
+  const frame: StoryboardFrame = {
+    id: frameId,
     mediaUrl: relPath,
     source: options.source,
     ...(options.providerId ? { providerId: options.providerId } : {}),
@@ -101,6 +102,16 @@ export async function persistStoryboardFrame(
     ...(height ? { height } : {}),
     createdAt: new Date().toISOString(),
   };
+  await recordGenerationSafely(options.projectRoot, {
+    path: relPath,
+    kind: 'frame',
+    nodeId: options.nodeId,
+    ref: { panelId: options.panelId, frameId },
+    traceId: options.traceId,
+    provider: options.providerId ?? options.source,
+    restore: { frame },
+  });
+  return frame;
 }
 
 export interface UpdateStoryboardPanelOptions {
@@ -136,7 +147,7 @@ export async function updateStoryboardPanelFrame(
       const takes = panel.frameTakes ?? [];
       panel.frameTakes = takes.some((take) => take.id === options.frame!.id)
         ? takes
-        : [...takes, options.frame].slice(-12);
+        : [...takes, options.frame];
       delete panel.frameError;
       stampTrace(node, options.frame.traceId, { action: 'storyboard.frame.generate' });
     } else if (options.error) {
