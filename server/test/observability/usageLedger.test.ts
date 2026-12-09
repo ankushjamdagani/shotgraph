@@ -105,6 +105,28 @@ describe('usage ledger file', () => {
     }
   });
 
+  it('returns [] and warns when the ledger is unreadable', async () => {
+    const root = await tmp();
+    await fs.mkdir(usageFile(root), { recursive: true });
+    const warn = vi.spyOn(log, 'warn').mockImplementation(() => undefined);
+    try {
+      expect(await readUsage(root)).toEqual([]);
+      expect(warn).toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('skips rows with an unparseable timestamp so since stays valid', async () => {
+    const root = await tmp();
+    await appendUsage(root, row('ok1', { at: '2026-03-01T00:00:00.000Z' }));
+    await appendUsage(root, row('bad', { at: 'not-a-date' }));
+    await appendUsage(root, row('ok2', { at: '2026-02-01T00:00:00.000Z' }));
+    const rows = await readUsage(root);
+    expect(rows.map(r => r.spanId)).toEqual(['ok1', 'ok2']);
+    expect(summarizeUsage(rows, { localTracing: true }).since).toBe('2026-02-01T00:00:00.000Z');
+  });
+
   it('skips rows whose field types are wrong', async () => {
     const root = await tmp();
     await appendUsage(root, row('good', { inputTokens: 3 }));

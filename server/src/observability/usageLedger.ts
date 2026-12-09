@@ -92,12 +92,13 @@ export async function appendUsage(projectRoot: string, row: UsageRow): Promise<v
 }
 
 export async function readUsage(projectRoot: string): Promise<UsageRow[]> {
+  const file = usageFile(projectRoot);
   let raw: string;
   try {
-    raw = await fs.readFile(usageFile(projectRoot), 'utf8');
+    raw = await fs.readFile(file, 'utf8');
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
-    throw error;
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') log.warn({ err: error, file }, 'usage ledger read failed');
+    return [];
   }
   const seen = new Set<string>();
   const rows: UsageRow[] = [];
@@ -107,7 +108,7 @@ export async function readUsage(projectRoot: string): Promise<UsageRow[]> {
     try { parsed = JSON.parse(line); } catch { continue; }
     const r = parsed as Partial<UsageRow> | null;
     if (!r || typeof r !== 'object' || typeof r.traceId !== 'string' || typeof r.spanId !== 'string' || !USAGE_KINDS.has(r.kind as string)) continue;
-    if (typeof r.durationMs !== 'number' || !Number.isFinite(r.durationMs) || typeof r.at !== 'string' || !STATUSES.has(r.status as string)) continue;
+    if (typeof r.durationMs !== 'number' || !Number.isFinite(r.durationMs) || typeof r.at !== 'string' || Number.isNaN(Date.parse(r.at)) || !STATUSES.has(r.status as string)) continue;
     if (r.inputTokens !== undefined && num(r.inputTokens) === undefined) continue;
     if (r.outputTokens !== undefined && num(r.outputTokens) === undefined) continue;
     const key = `${r.traceId}:${r.spanId}`;
@@ -139,13 +140,13 @@ export interface UsageSummary {
 
 /** Aggregates rows. Unknown tokens or prices stay unknown: they are counted, never treated as zero. */
 export function summarizeUsage(rows: UsageRow[], options: { localTracing: boolean }): UsageSummary {
-  let since: string | null = null;
+  let sinceMs = Infinity;
   let input = 0, inputCalls = 0, output = 0, outputCalls = 0;
   let estimate = 0, priced = 0, noPrice = 0, missingUsage = 0;
   let subCalls = 0, subIn = 0, subInCalls = 0, subOut = 0, subOutCalls = 0;
   let localCalls = 0, localDurationMs = 0;
   for (const row of rows) {
-    if (since === null || Date.parse(row.at) < Date.parse(since) || Number.isNaN(Date.parse(since))) since = row.at;
+    sinceMs = Math.min(sinceMs, Date.parse(row.at));
     if (row.inputTokens !== undefined) { input += row.inputTokens; inputCalls += 1; }
     if (row.outputTokens !== undefined) { output += row.outputTokens; outputCalls += 1; }
     const price = priceFor(row.kind, row.provider, row.model);
@@ -165,7 +166,7 @@ export function summarizeUsage(rows: UsageRow[], options: { localTracing: boolea
     }
   }
   return {
-    since,
+    since: Number.isFinite(sinceMs) ? new Date(sinceMs).toISOString() : null,
     localTracing: options.localTracing,
     calls: rows.length,
     inputTokens: inputCalls ? input : null,

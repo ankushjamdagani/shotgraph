@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { deleteGenerations, listGenerations, useGeneration } from '../services/generationGallery.js';
+import { isLocalTracingEnabled } from '../observability/otel.js';
 import { readUsage, summarizeUsage } from '../observability/usageLedger.js';
 import { getProjectStorage } from '../services/projectStorage.js';
 import type { FilmProject } from '../services/projectService.js';
@@ -22,7 +23,7 @@ export function registerGenerationRoutes(server: FastifyInstance, deps: Generati
     const { id } = req.params as { id: string };
     const { project, projectRoot } = await deps.resolveProjectRoot(id);
     if (!project) return reply.code(404).send({ success: false, error: 'Project not found' });
-    const usage = summarizeUsage(await readUsage(projectRoot), { localTracing: process.env.STUDIO_TRACE_LOCAL !== 'off' });
+    const usage = summarizeUsage(await readUsage(projectRoot), { localTracing: isLocalTracingEnabled() });
     return { success: true, usage };
   });
 
