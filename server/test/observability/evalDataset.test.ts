@@ -575,4 +575,18 @@ describe('eval dataset sync', () => {
     ]);
     void itemStatuses;
   });
+
+  it('does not move the item to a new generation whose prompt is only in a $blob', async () => {
+    const lf = fakeLangfuse();
+    configureEvalSync({ env: ENV, fetchFn: lf.fetchFn, retryDelaysMs: [0, 0] });
+    const { root, project } = await setup();
+    await writeTrace(root, imageTrace(TRACE_B, { [ATTR.prompt]: { $blob: 'd'.repeat(64), bytes: 40000 }, [ATTR.negativePrompt]: undefined }));
+    stampTrace(project.nodes.node_idea_01, TRACE_B, { action: 'skill.frame' });
+    await rate(project, TRACE_A, 'down');
+    const res = await rate(project, TRACE_B, 'down');
+    expect(await res.datasetSyncPromise).toBe('skipped');
+    expect(lf.items()).toHaveLength(1);
+    expect(lf.items()[0]!.body).toMatchObject({ sourceTraceId: TRACE_A, input: { prompt: 'A rainy street at night' } });
+    expect((await readLog(root))[targetKey()][evalItemId(DEFAULT_EVAL_DATASET, project.id, NODE)]).toMatchObject({ producer: { sourceTraceId: TRACE_A } });
+  });
 });

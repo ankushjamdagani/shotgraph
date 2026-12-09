@@ -343,13 +343,14 @@ async function reconcileNow(projectRoot: string, projectId: string, output: Outp
     if (intent && intent.desired === 'ACTIVE' && !intent.pending && intent.ratingAt === record.at) return 'noop';
     const producer = await producerFor(projectRoot, record.output.traceId);
     if (!producer.readable) return 'skipped';
-    // Langfuse's upsert keeps omitted fields and ignores explicit nulls (verified on 4.86.0), so a metadata-only
-    // ACTIVE for a new trace would leave the old generation's input and observation on the item. Skip it.
-    if (!producer.span && intent?.producer && intent.producer.sourceTraceId !== record.output.traceId) {
-      log.info({ outputKind: output.kind, outputId: output.id, traceId: record.output.traceId, itemTraceId: intent.producer.sourceTraceId }, 'Eval dataset sync skipped: no producer span for a new generation');
+    const payload = buildEvalItem({ datasetName: target.datasetName, projectId, projectRoot, record, span: producer.span, status: 'ACTIVE', env: opts.env });
+    // Langfuse's upsert keeps omitted fields and ignores explicit nulls (verified on 4.86.0). Moving the item to a
+    // new generation is safe only when the payload replaces the input (and so the observation); otherwise the item
+    // would mix the new trace with the old generation's input and observation. Skip it.
+    if (intent?.producer && intent.producer.sourceTraceId !== payload.sourceTraceId && !payload.input) {
+      log.info({ outputKind: output.kind, outputId: output.id, traceId: payload.sourceTraceId, itemTraceId: intent.producer.sourceTraceId }, 'Eval dataset sync skipped: new generation has no inline input');
       return 'skipped';
     }
-    const payload = buildEvalItem({ datasetName: target.datasetName, projectId, projectRoot, record, span: producer.span, status: 'ACTIVE', env: opts.env });
     await writeIntent(projectRoot, target.key, itemId, prev => ({
       desired: 'ACTIVE',
       pending: true,
