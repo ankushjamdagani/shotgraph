@@ -2,6 +2,7 @@ import { Button } from '../ui/button';
 import { useHudDraft } from '../canvas/graph/HudDraftContext';
 import { AIProvidersPanel } from '../settings/AIProvidersDialog';
 import { useDialog } from '../common/useDialog';
+import { buildProjectIntent } from './projectIntentForm';
 import { apiFetch } from '../../services/api';
 import React, { useState } from 'react';
 import { FilmProject } from '../../types.js';
@@ -44,13 +45,7 @@ export const ProjectSettingsModal: React.FC<ProjectSettingsModalProps> = ({
 
   const dialogRef = useDialog(isOpen, onClose);
 
-  const projectIntent = {
-    ...(project.projectIntent || {}),
-    mode: projectMode,
-    ...(genre.trim() ? { genre: genre.trim() } : {}),
-    language: language.trim() || 'en',
-    constraints: project.projectIntent?.constraints ?? [],
-  };
+  const projectIntent = buildProjectIntent(project.projectIntent, { mode: projectMode, genre, language });
   const values = { name, aspectRatio, targetDurationSec: Number(targetDurationSec), fps: Number(fps), projectIntent };
   const signature = JSON.stringify(values);
   const [savedSignature, setSavedSignature] = useState(signature);

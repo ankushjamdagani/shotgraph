@@ -156,3 +156,16 @@ test('the global Save shortcut commits an inline project rename', async ({ page,
   await expect.poll(async () => (await (await request.get('/api/projects/' + project.id)).json()).name).toBe('Renamed by global Save');
   await expect(page.getByRole('button', { name: 'Renamed by global Save', exact: true })).toBeVisible();
 });
+
+test('clearing the genre in settings removes it from the saved project', async ({ page, project, request }) => {
+  const genreOf = async () => (await (await request.get('/api/projects/' + project.id)).json()).projectIntent?.genre;
+  await page.goto('/?projectId=' + project.id);
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const genre = page.getByPlaceholder('e.g. Drama, Noir, Documentary');
+  await genre.fill('Noir');
+  await page.keyboard.press(saveShortcut);
+  await expect.poll(genreOf).toBe('Noir');
+  await genre.fill('');
+  await page.keyboard.press(saveShortcut);
+  await expect.poll(genreOf).toBeUndefined();
+});
