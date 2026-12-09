@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto';
+import { homedir } from 'node:os';
+
 // Matches key names that *end* in a secret word: `x-studio-token`, `sessionToken`, `GEMINI_API_KEY`.
 // Plurals such as `styleTokens` / `maxTokens` are deliberately not matched.
 const SECRET_KEY = /(token|secret|password|passwd|api[-_]?key|authorization|cookie|credentials?|private[-_]?key)$/i;
@@ -43,4 +46,39 @@ export function redact<T>(value: T, seen = new WeakSet<object>()): T {
     out[key] = SECRET_KEY.test(key) && item != null && typeof item !== 'object' ? '[REDACTED]' : redact(item, seen);
   }
   return out as T;
+}
+
+const PATH_TAIL = String.raw`[^\s"'<>\x60]*`;
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// Absolute POSIX paths under the usual user/temp roots, not when preceded by a URL host or word character.
+const LOCAL_POSIX_PATH = new RegExp(String.raw`(?<![\w.~:/-])/(?:Users|home|private|tmp|var)(?=/|$|[\s"'<>\x60),;])` + PATH_TAIL, 'g');
+const WINDOWS_PATH = new RegExp(String.raw`(?<![A-Za-z0-9])[A-Za-z]:[\\/]` + PATH_TAIL, 'g');
+
+/**
+ * Replace local filesystem paths with `[PATH]`: the project root and the home dir (each with the rest of the
+ * path that follows), absolute POSIX paths under /Users, /home, /private, /tmp or /var, and Windows drive paths.
+ */
+export function scrubPaths(text: string, projectRoot?: string): string {
+  let out = text;
+  const roots = [projectRoot, homedir()]
+    .filter((root): root is string => typeof root === 'string' && root.replace(/[\\/]+$/, '').length > 1)
+    .map(root => root.replace(/[\\/]+$/, ''))
+    .sort((a, b) => b.length - a.length);
+  for (const root of roots) out = out.replace(new RegExp(escapeRegExp(root) + PATH_TAIL, 'g'), '[PATH]');
+  return out.replace(LOCAL_POSIX_PATH, '[PATH]').replace(WINDOWS_PATH, '[PATH]');
+}
+
+/**
+ * The one gate for free text leaving the machine outside OTLP export: `redactText`, then `scrubPaths`, then an
+ * optional cut to `maxChars`, then a `sha256:` hash when `STUDIO_TRACE_PAYLOADS=hashes`.
+ */
+export function sanitizeOutbound(
+  text: string,
+  projectRoot?: string,
+  options: { env?: NodeJS.ProcessEnv | Record<string, string | undefined>; maxChars?: number } = {},
+): string {
+  let out = scrubPaths(redactText(text), projectRoot);
+  if (options.maxChars !== undefined && out.length > options.maxChars) out = out.slice(0, options.maxChars);
+  const env = options.env ?? process.env;
+  return env.STUDIO_TRACE_PAYLOADS === 'hashes' ? 'sha256:' + createHash('sha256').update(out).digest('hex') : out;
 }

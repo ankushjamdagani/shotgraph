@@ -3,6 +3,7 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { z } from 'zod';
 import { runsRoot } from './localSink.js';
+import { reconcileEvalItem, type EvalSyncOutcome } from './evalDataset.js';
 import { langfuseTarget } from './otel.js';
 import { redactText } from './redact.js';
 import { ATTR, recordEvent, setAttrs } from './trace.js';
@@ -243,6 +244,9 @@ export function langfuseScoreId(projectId: string, output: Pick<RatedOutput, 'ki
 
 export type MirrorOutcome = 'sent' | 'skipped' | 'failed';
 
+/** Bounded retry delays for Langfuse writes (score mirror and eval dataset sync). */
+export const LANGFUSE_RETRY_DELAYS_MS: readonly number[] = [50, 150];
+
 /**
  * Mirror a rating to Langfuse `/api/public/scores` using stable `{ id, name, timestamp }` replacement
  * semantics and explicit `comment: ''` when clearing a prior note. Never throws.
@@ -256,7 +260,7 @@ export async function mirrorRatingToLangfuse(
   const target = langfuseTarget(env);
   if (!target) return 'skipped';
   const fetchFn = options.fetchFn ?? fetch;
-  const delays = options.retryDelaysMs ?? [50, 150];
+  const delays = options.retryDelaysMs ?? LANGFUSE_RETRY_DELAYS_MS;
   const hashesMode = env.STUDIO_TRACE_PAYLOADS === 'hashes';
   const redactedNote = record.note ? redactText(record.note) : undefined;
   const comment = redactedNote ? (hashesMode ? hashSha256(redactedNote) : redactedNote) : '';
@@ -348,7 +352,7 @@ export async function recordRating(
   project: FilmProject,
   input: RatingInput,
   options: RecordRatingOptions = {},
-): Promise<{ rating: RatingRecord; version: number; mirrorPromise: Promise<MirrorOutcome> }> {
+): Promise<{ rating: RatingRecord; version: number; mirrorPromise: Promise<MirrorOutcome>; datasetSyncPromise: Promise<EvalSyncOutcome> }> {
   const parsed = ratingInputSchema.parse(input);
   validateOutputInProject(project, parsed.output);
   const note = parsed.note?.trim() || undefined;
@@ -381,5 +385,7 @@ export async function recordRating(
     return { scoreTimestamp: stableTimestamp, version: nextVersion };
   });
   const mirrorPromise = enqueueMirror(project.projectRoot, project.id, record, scoreTimestamp, options);
-  return { rating: record, version, mirrorPromise };
+  // Own per-output chain: the dataset item follows the latest persisted rating whatever the score mirror does.
+  const datasetSyncPromise = reconcileEvalItem(project.projectRoot, project.id, record.output);
+  return { rating: record, version, mirrorPromise, datasetSyncPromise };
 }

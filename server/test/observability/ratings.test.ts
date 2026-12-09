@@ -1,7 +1,7 @@
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { context } from '@opentelemetry/api';
 import type { ReadableSpan } from '@opentelemetry/sdk-trace';
 import { initTracing } from '../../src/observability/otel.js';
@@ -17,6 +17,7 @@ import {
 } from '../../src/observability/ratings.js';
 import { ATTR, cancelledError, recordError, withScope, withSpan } from '../../src/observability/trace.js';
 import { listTraces } from '../../src/observability/traceStore.js';
+import { configureEvalSync, evalItemId, evalSyncFile, flushEvalSync, resetEvalSyncState } from '../../src/observability/evalDataset.js';
 import { ProjectService } from '../../src/services/projectService.js';
 
 let tracing: ReturnType<typeof initTracing>;
@@ -36,8 +37,15 @@ beforeAll(() => {
   });
 });
 
+beforeEach(() => {
+  resetEvalSyncState();
+  configureEvalSync({ env: {} as NodeJS.ProcessEnv });
+});
+
 afterEach(async () => {
   await flushRatingMirrors();
+  await flushEvalSync();
+  resetEvalSyncState();
   exportedSpans.length = 0;
   vi.restoreAllMocks();
   await Promise.all(tempDirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })));
@@ -441,5 +449,55 @@ describe('output ratings', () => {
     // Replacing vote with 'up' removes it from ?rating=down
     await recordRating(project, { output: { kind: 'node', id: 'node_idea_01', traceId: downTrace }, value: 'up' });
     expect(await listTraces(root, { rating: 'down' })).toEqual([]);
+  });
+
+  it('dataset sync is independent of score delivery: score mirror fails, dataset item still sent', async () => {
+    const { root, project } = await makeProject();
+    const traceId = await emitProjectTrace(project.id, root, 'skill.skill-idea-sharpen', 'node_idea_01');
+    stampTrace(project.nodes.node_idea_01, traceId, { action: 'skill.skill-idea-sharpen' });
+    const env = { LANGFUSE_HOST: 'http://langfuse.test:3300', LANGFUSE_PUBLIC_KEY: 'pk_test', LANGFUSE_SECRET_KEY: 'sk_test' } as NodeJS.ProcessEnv;
+    const datasetBodies: any[] = [];
+    configureEvalSync({
+      env,
+      retryDelaysMs: [0, 0],
+      fetchFn: (async (url: string | URL | Request, init?: RequestInit) => {
+        if (String(url).endsWith('/api/public/dataset-items')) datasetBodies.push(JSON.parse(String(init?.body)));
+        return new Response('{}', { status: 200 });
+      }) as typeof fetch,
+    });
+    const scoreFail = vi.fn(async () => new Response('down', { status: 500 })) as unknown as typeof fetch;
+    const res = await recordRating(
+      project,
+      { output: { kind: 'node', id: 'node_idea_01', traceId }, value: 'down' },
+      { env, fetchFn: scoreFail, retryDelaysMs: [0] },
+    );
+    expect(await res.mirrorPromise).toBe('failed');
+    expect(await res.datasetSyncPromise).toBe('sent');
+    expect(datasetBodies).toEqual([expect.objectContaining({ status: 'ACTIVE', sourceTraceId: traceId })]);
+  });
+
+  it('rapid down → up → down ends with an ACTIVE dataset item', async () => {
+    const { root, project } = await makeProject();
+    const traceId = await emitProjectTrace(project.id, root, 'skill.skill-idea-sharpen', 'node_idea_01');
+    stampTrace(project.nodes.node_idea_01, traceId, { action: 'skill.skill-idea-sharpen' });
+    const env = { LANGFUSE_HOST: 'http://langfuse.test:3300', LANGFUSE_PUBLIC_KEY: 'pk_test', LANGFUSE_SECRET_KEY: 'sk_test' } as NodeJS.ProcessEnv;
+    const statuses: string[] = [];
+    configureEvalSync({
+      env,
+      retryDelaysMs: [0, 0],
+      fetchFn: (async (url: string | URL | Request, init?: RequestInit) => {
+        if (String(url).endsWith('/api/public/dataset-items')) statuses.push(JSON.parse(String(init?.body)).status);
+        return new Response('{}', { status: 200 });
+      }) as typeof fetch,
+    });
+    const output = { kind: 'node' as const, id: 'node_idea_01', traceId };
+    await recordRating(project, { output, value: 'down' });
+    await recordRating(project, { output, value: 'up' });
+    await recordRating(project, { output, value: 'down' });
+    await flushEvalSync();
+    expect(statuses.at(-1)).toBe('ACTIVE');
+    const log = JSON.parse(await fs.readFile(evalSyncFile(root), 'utf8'));
+    const entry = Object.values(log)[0] as Record<string, any>;
+    expect(entry[evalItemId('studio-needs-work', project.id, output)]).toMatchObject({ desired: 'ACTIVE', pending: false });
   });
 });

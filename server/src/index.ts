@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
-import { initTracing } from './observability/otel.js';
+import { initTracing, langfuseTarget } from './observability/otel.js';
+import { reconcilePending, stopEvalSyncTimer } from './observability/evalDataset.js';
 import { registerTracing } from './observability/fastifyTracing.js';
 import { loggerOptions } from './observability/logger.js';
 import { ATTR, bindProject, cancelledError, currentTraceId, recordError, recordEvent, recordInput, recordPrompt, setAttrs, withSpan } from './observability/trace.js';
@@ -406,7 +407,7 @@ const generationCache = new GenerationCache(
 const languageEngine = z.enum(['antigravity-cli', 'codex-cli', 'claude-cli', 'ollama']);
 const draftScope = z.string().uuid().optional();
 
-server.addHook('onClose', async () => { shutdownManagedComfy(); shutdownMotionRuntime();shutdownTimelineRuntime(); await tracing.flush().catch(() => undefined); });
+server.addHook('onClose', async () => { shutdownManagedComfy(); shutdownMotionRuntime();shutdownTimelineRuntime(); stopEvalSyncTimer(); await tracing.flush().catch(() => undefined); });
 
 server.get('/api/ai/providers/comfyui/runtime', async () => ({ success: true, ...await managedComfyStatus() }));
 server.post('/api/ai/providers/comfyui/runtime', async (req, reply) => {
@@ -3198,6 +3199,8 @@ if (!process.env.VERCEL) {
   try {
     await server.listen({ port: PORT, host: HOST });
     void ProjectRegistry.listRecentProjects().then(entries => { for (const entry of entries) schedulePruneProjectCaches(entry.path); }).catch(err => server.log.warn({ err }, 'Startup cache pruning skipped'));
+    // "Needs work" → Langfuse eval dataset: reconcile ratings left unsynced by a crash or outage (non-blocking; retry timer is unref'd).
+    if (langfuseTarget()) void ProjectRegistry.listRecentProjects().then(entries => reconcilePending({ projects: entries.map(entry => ({ projectRoot: entry.path, projectId: entry.id })) })).catch(err => server.log.warn({ err }, 'Eval dataset startup sweep skipped'));
     server.log.info({ traces: tracing.remote ?? 'local only' }, `[Shotgraph Backend] Running on http://${HOST}:${PORT}`);
     void monitoringServices.autostart().then(({ started, skipped, unknown }) => {
       if (started.length) server.log.info({ started }, 'Starting monitoring services (STUDIO_MONITORING_AUTOSTART)');

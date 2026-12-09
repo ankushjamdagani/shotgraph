@@ -169,6 +169,17 @@ When a runner or provider reports token counts, spans record standard OTel GenAI
 
 If a provider or CLI does not report usage, those attributes are omitted (no trace-wide totals are aggregated). Cost calculation in Langfuse depends on Langfuse having matching model price definitions for the reported `gen_ai.request.model` values.
 
+### Eval dataset ("Needs work")
+
+Every output rated **Needs work** (`down`) becomes an item in the Langfuse dataset `studio-needs-work` (override with `STUDIO_LANGFUSE_EVAL_DATASET`), linked to the trace that generated it and, when one generation span can be identified, to that observation. Flipping the vote to `up` archives the item; a later `down` re-activates it. The dataset is created on first use. Nothing is sent unless the Langfuse keys are set (and `STUDIO_TRACE_REMOTE` is not `off`).
+
+- **One item per output.** The item id is a SHA-256 of dataset name, project id and output `(kind, id)`, so re-rating updates the same item. A `down` on a newer generation of the same output replaces the item's producer trace.
+- **What is sent (allowlist only).** `input`: `prompt` and `negativePrompt` (llm and image spans) or `voiceText` and `voiceDirection` (voice spans), only when the trace has exactly one non-failed `llm`/`image`/`voice` span and the value is inline (spilled `{ $blob }` values are never read for export). `metadata`: project id, output kind and id, provider, model, the rating note, `ratedAt`, and `observedOutput` (the span's inline output, cut to 2,000 characters). Reference images and `expectedOutput` are never sent. Every free-text field passes through `sanitizeOutbound`: secrets are redacted, local paths (the project root, your home folder, `/Users`, `/home`, `/private`, `/tmp`, `/var`, Windows drive paths) become `[PATH]`, and with `STUDIO_TRACE_PAYLOADS=hashes` each value is sent as a `sha256:` hash.
+- **Archiving** sends only `{ id, datasetName, status: 'ARCHIVED', sourceTraceId }`, with the producer recorded when the item was activated, so the item keeps its input and metadata and never picks up the trace of the `up` vote.
+- **Only project traces.** The trace must be in the project's own `.studio/runs`, read through canonical containment with a 32 MB cap. A missing, symlinked or out-of-tree trace file means no item is created (`skipped`). Archiving needs no trace.
+- **Crash- and outage-safe.** Before each send, the intent (`desired`, `pending: true`, `ratingAt`, producer) is written atomically to `<project>/.studio/runs/eval-sync.json`, namespaced by `host|publicKey|dataset`; a success sets `pending: false, everSent: true`. 5xx, 429 and 409 are retried twice (50 ms, 150 ms); other failures leave the intent pending. At startup, and then on a timer (1 min, 5 min, then every 15 min while anything is pending), the server reconciles every pending intent and every output whose latest rating is newer than its intent. An `up` with no earlier `down` synced to the current target sends nothing. Changing host, key or dataset starts a fresh namespace and leaves the old one untouched.
+- Dataset sync runs on its own per-output queue, independent of score mirroring: a failed score never blocks the dataset item, and the reverse holds too. Each attempt records a `rating.dataset_sync` event with its outcome (`sent`, `skipped`, `failed`, `noop`) on the active span, if one is still open when the sync settles.
+
 ## Client errors (GlitchTip)
 
 Browser errors and failed API calls can be sent to a self-hosted [GlitchTip](https://glitchtip.com/) instance running on your own machine (`http://localhost:3400`). Client monitoring is **off by default** until `VITE_GLITCHTIP_DSN` is set.
@@ -253,6 +264,7 @@ Nothing starts by itself. To bring stacks up with the server, set `STUDIO_MONITO
 - Votes are tied to a specific output identity `{ kind: 'node' | 'frame' | 'take' | 'voiceTake' | 'soundTake', id, traceId }` rather than just a trace id, and appear next to trace links in the node HUD footer, `Generations` popover, storyboard frame corner, Shot take row, and Voice line take rows.
 - `POST /api/projects/:id/ratings` validates that the output belongs to the project and appends the vote (`up` / `down` + optional `"What was wrong?"` note) to `<project>/.studio/runs/ratings.jsonl` (latest vote per `(kind, id)` replaces earlier votes).
 - Ratings are mirrored asynchronously per output to Langfuse `/api/public/scores` using a stable `{ id, name, timestamp }` when the producer trace exists in `<project>/.studio/runs` (traces from `~/.studio/runs` or unverified ids stay local and log `rating.mirror_skipped`). In `STUDIO_TRACE_PAYLOADS=hashes` mode, both the Langfuse score comment and the span `studio.payload.rating.note` attribute are hashed.
+- `down` votes also become Langfuse eval-dataset items; see [Eval dataset](#eval-dataset-needs-work).
 - Filter down-voted runs with `GET /api/projects/:id/traces?rating=down`.
 
 ### Generations list (`Generations (n)`)

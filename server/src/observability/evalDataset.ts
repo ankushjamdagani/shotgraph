@@ -1,0 +1,457 @@
+import { createHash } from 'node:crypto';
+import * as fs from 'node:fs/promises';
+import * as path from 'node:path';
+import { isBlobRef, runsRoot, type StoredSpan } from './localSink.js';
+import { log } from './logger.js';
+import { langfuseTarget } from './otel.js';
+import { LANGFUSE_RETRY_DELAYS_MS, outputRatingKey, readRatings, type RatedOutput, type RatingRecord } from './ratings.js';
+import { redactText, sanitizeOutbound, scrubPaths } from './redact.js';
+import { ATTR, recordEvent } from './trace.js';
+import { findTraceFile, readTraceSpans } from './traceStore.js';
+import { atomicWrite, serialized } from '../services/fileSafety.js';
+
+/**
+ * "Needs work" ratings → Langfuse eval dataset items (see docs/observability.md, "Eval dataset").
+ *
+ * Each output's latest persisted rating is reconciled against one dataset item with a stable id, through a
+ * target-scoped intent log (`<project>/.studio/runs/eval-sync.json`) written before every send. A pending intent
+ * survives crashes and outages and is retried by `reconcilePending()` (at startup and on a backoff timer).
+ * Runs on its own per-output chain, independent of score mirroring.
+ */
+
+export const DEFAULT_EVAL_DATASET = 'studio-needs-work';
+const OBSERVED_OUTPUT_MAX_CHARS = 2000;
+const DEFAULT_SWEEP_BACKOFF_MS = [60_000, 5 * 60_000, 15 * 60_000];
+const PRODUCER_KINDS = new Set(['llm', 'image', 'voice']);
+
+export type EvalItemStatus = 'ACTIVE' | 'ARCHIVED';
+export type EvalSyncOutcome = 'sent' | 'skipped' | 'failed' | 'noop';
+type OutputRef = Pick<RatedOutput, 'kind' | 'id'>;
+
+export interface EvalItemPayload {
+  id: string;
+  datasetName: string;
+  status: EvalItemStatus;
+  sourceTraceId: string;
+  sourceObservationId?: string;
+  input?: { prompt?: string; negativePrompt?: string; voiceText?: string; voiceDirection?: string };
+  metadata: {
+    projectId: string;
+    outputKind: RatedOutput['kind'];
+    outputId: string;
+    provider?: string;
+    model?: string;
+    note?: string;
+    ratedAt: string;
+    observedOutput?: string;
+  };
+}
+
+export interface EvalIntent {
+  desired: EvalItemStatus;
+  pending: boolean;
+  everSent: boolean;
+  /** `at` of the rating record this intent reconciles. */
+  ratingAt: string;
+  producer?: { sourceTraceId: string; sourceObservationId?: string };
+  updatedAt: string;
+}
+type IntentLog = Record<string, Record<string, EvalIntent>>;
+
+export interface EvalSyncOptions {
+  env?: NodeJS.ProcessEnv;
+  fetchFn?: typeof fetch;
+  retryDelaysMs?: number[];
+}
+export interface EvalSyncConfig extends EvalSyncOptions {
+  /** Retry sweep delays while any intent is pending; the last value repeats. */
+  sweepBackoffMs?: number[];
+}
+export interface EvalProjectRef {
+  projectRoot: string;
+  projectId: string;
+}
+
+// ---------------------------------------------------------------- module state (reset by resetEvalSyncState)
+let config: EvalSyncConfig = {};
+const trackedProjects = new Map<string, string>(); // projectRoot → projectId
+const chains = new Map<string, Promise<unknown>>();
+const ensuredDatasets = new Set<string>();
+let sweepTimer: NodeJS.Timeout | undefined;
+let sweepAttempt = 0;
+let sweepRunning: Promise<void> | undefined;
+
+/** Set process-wide defaults (env, fetch, delays) used by rating-triggered syncs and the retry sweep. */
+export function configureEvalSync(next: EvalSyncConfig) {
+  config = { ...next };
+}
+
+function resolved(options: EvalSyncOptions = {}) {
+  const env = options.env ?? config.env ?? process.env;
+  return {
+    env,
+    fetchFn: options.fetchFn ?? config.fetchFn ?? fetch,
+    retryDelaysMs: options.retryDelaysMs ?? config.retryDelaysMs ?? LANGFUSE_RETRY_DELAYS_MS,
+  };
+}
+
+// ---------------------------------------------------------------- identity
+export function evalTargetKey(target: { host: string; publicKey: string }, datasetName: string): string {
+  return `${target.host}|${target.publicKey}|${datasetName}`;
+}
+
+/** Stable per-output item id. Langfuse item ids are unique per project across datasets, so the dataset is part of it. */
+export function evalItemId(datasetName: string, projectId: string, output: OutputRef): string {
+  return createHash('sha256').update(`eval-item\0${datasetName}\0${projectId}\0${output.kind}\0${output.id}`).digest('hex');
+}
+
+export function evalSyncFile(projectRoot: string): string {
+  return path.join(runsRoot(projectRoot), 'eval-sync.json');
+}
+
+function targetOf(env: NodeJS.ProcessEnv) {
+  const lf = langfuseTarget(env);
+  if (!lf) return undefined;
+  const datasetName = env.STUDIO_LANGFUSE_EVAL_DATASET?.trim() || DEFAULT_EVAL_DATASET;
+  return { ...lf, datasetName, key: evalTargetKey({ host: lf.host, publicKey: env.LANGFUSE_PUBLIC_KEY! }, datasetName) };
+}
+
+// ---------------------------------------------------------------- intent log
+async function readIntentLog(projectRoot: string): Promise<IntentLog> {
+  const raw = await fs.readFile(evalSyncFile(projectRoot), 'utf8').catch((err: any) => {
+    if (err?.code === 'ENOENT') return '';
+    throw err;
+  });
+  if (!raw.trim()) return {};
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch (err) {
+    log.warn({ err, file: evalSyncFile(projectRoot) }, 'eval-sync.json is unreadable; treating it as empty');
+    return {};
+  }
+}
+
+/** Read-modify-write one intent atomically (temp file + rename) under the per-file lock. */
+async function writeIntent(projectRoot: string, targetKey: string, itemId: string, update: (prev: EvalIntent | undefined) => EvalIntent) {
+  const file = evalSyncFile(projectRoot);
+  await serialized(file, async () => {
+    const current = await readIntentLog(projectRoot);
+    const namespace = current[targetKey] ?? {};
+    namespace[itemId] = update(namespace[itemId]);
+    current[targetKey] = namespace;
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await atomicWrite(file, JSON.stringify(current, null, 2));
+  });
+}
+
+// ---------------------------------------------------------------- payload
+/** The one generation span an item is built from: exactly one llm/image/voice span that did not fail. */
+export function producerSpan(spans: StoredSpan[]): StoredSpan | undefined {
+  const ok = spans.filter(span => PRODUCER_KINDS.has(String(span.attributes[ATTR.kind] ?? span.kind)) && span.status !== 'error');
+  return ok.length === 1 ? ok[0] : undefined;
+}
+
+function inlineString(value: unknown): string | undefined {
+  return typeof value === 'string' && value.length > 0 ? value : undefined;
+}
+
+function inlineOutput(value: unknown): string | undefined {
+  if (value === undefined || value === null || isBlobRef(value)) return undefined;
+  if (typeof value === 'string') return value || undefined;
+  if (typeof value === 'object' && '$blob' in (value as object)) return undefined; // malformed blob refs are never read
+  try { return JSON.stringify(value); } catch { return undefined; }
+}
+
+function identifier(value: unknown, projectRoot: string): string | undefined {
+  const text = inlineString(value);
+  return text ? scrubPaths(redactText(text), projectRoot) : undefined;
+}
+
+export function buildEvalItem(args: {
+  datasetName: string;
+  projectId: string;
+  projectRoot: string;
+  record: RatingRecord;
+  span?: StoredSpan;
+  status: EvalItemStatus;
+  env?: NodeJS.ProcessEnv;
+}): EvalItemPayload {
+  const { datasetName, projectId, projectRoot, record, span, status } = args;
+  const env = args.env ?? process.env;
+  const clean = (value: unknown, maxChars?: number) => {
+    const text = typeof value === 'string' ? value : undefined;
+    return text ? sanitizeOutbound(text, projectRoot, { env, maxChars }) : undefined;
+  };
+  const input: NonNullable<EvalItemPayload['input']> = {};
+  if (span) {
+    const kind = String(span.attributes[ATTR.kind] ?? span.kind);
+    const attrs = span.attributes;
+    const set = (key: keyof typeof input, value: unknown) => {
+      const text = clean(inlineString(value));
+      if (text) input[key] = text;
+    };
+    if (kind === 'llm' || kind === 'image') {
+      set('prompt', attrs[ATTR.prompt]);
+      set('negativePrompt', attrs[ATTR.negativePrompt]);
+    }
+    if (kind === 'voice') {
+      set('voiceText', attrs[ATTR.voiceText]);
+      set('voiceDirection', attrs[ATTR.voiceDirection]);
+    }
+  }
+  const provider = span ? identifier(span.attributes[ATTR.provider], projectRoot) : undefined;
+  const model = span ? identifier(span.attributes[ATTR.model], projectRoot) : undefined;
+  const note = clean(record.note);
+  const observedOutput = span ? clean(inlineOutput(span.attributes[ATTR.output]), OBSERVED_OUTPUT_MAX_CHARS) : undefined;
+  return {
+    id: evalItemId(datasetName, projectId, record.output),
+    datasetName,
+    status,
+    sourceTraceId: record.output.traceId,
+    ...(span ? { sourceObservationId: span.spanId } : {}),
+    ...(Object.keys(input).length ? { input } : {}),
+    metadata: {
+      projectId,
+      outputKind: record.output.kind,
+      outputId: record.output.id,
+      ...(provider ? { provider } : {}),
+      ...(model ? { model } : {}),
+      ...(note ? { note } : {}),
+      ratedAt: record.at,
+      ...(observedOutput ? { observedOutput } : {}),
+    },
+  };
+}
+
+// ---------------------------------------------------------------- HTTP
+type Target = NonNullable<ReturnType<typeof targetOf>>;
+
+/** One request with bounded retries on 5xx/429/409 and network errors. Never throws. */
+async function request(target: Target, method: 'GET' | 'POST', urlPath: string, body: unknown, opts: ReturnType<typeof resolved>): Promise<number | undefined> {
+  const delays = opts.retryDelaysMs;
+  let status: number | undefined;
+  for (let attempt = 0; attempt <= delays.length; attempt += 1) {
+    try {
+      const response = await opts.fetchFn(`${target.host}${urlPath}`, {
+        method,
+        headers: { 'Content-Type': 'application/json', Authorization: target.authorization },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        signal: AbortSignal.timeout(4000),
+      });
+      status = response.status;
+      await response.body?.cancel().catch(() => undefined);
+      if (response.ok) return status;
+      if (status < 500 && status !== 429 && status !== 409) return status;
+    } catch {
+      status = undefined;
+    }
+    if (attempt < delays.length) await new Promise(resolve => setTimeout(resolve, delays[attempt]));
+  }
+  return status;
+}
+
+const ok = (status: number | undefined) => status !== undefined && status >= 200 && status < 300;
+
+async function ensureDataset(target: Target, opts: ReturnType<typeof resolved>): Promise<boolean> {
+  if (ensuredDatasets.has(target.key)) return true;
+  const got = await request(target, 'GET', `/api/public/v2/datasets/${encodeURIComponent(target.datasetName)}`, undefined, opts);
+  if (got === 404) {
+    if (!ok(await request(target, 'POST', '/api/public/v2/datasets', { name: target.datasetName }, opts))) return false;
+  } else if (!ok(got)) {
+    return false;
+  }
+  ensuredDatasets.add(target.key);
+  return true;
+}
+
+async function sendItem(target: Target, payload: unknown, opts: ReturnType<typeof resolved>): Promise<boolean> {
+  if (!await ensureDataset(target, opts)) return false;
+  return ok(await request(target, 'POST', '/api/public/dataset-items', payload, opts));
+}
+
+// ---------------------------------------------------------------- reconcile
+async function producerFor(projectRoot: string, traceId: string): Promise<{ readable: boolean; span?: StoredSpan }> {
+  // Project-scoped lookup only, read through canonical containment with the trace size cap.
+  const file = await findTraceFile(projectRoot, traceId, { includeShared: false }).catch(() => undefined);
+  if (!file) return { readable: false };
+  const runs = path.resolve(runsRoot(projectRoot));
+  const spans = await readTraceSpans(runs, path.relative(runs, path.resolve(file)), { projectRoot });
+  if (!spans.length) return { readable: false };
+  return { readable: true, span: producerSpan(spans) };
+}
+
+async function reconcileNow(projectRoot: string, projectId: string, output: OutputRef, options: EvalSyncOptions): Promise<EvalSyncOutcome> {
+  const opts = resolved(options);
+  const target = targetOf(opts.env);
+  if (!target) return 'skipped';
+  trackedProjects.set(projectRoot, projectId);
+  const record = (await readRatings(projectRoot))[outputRatingKey(output)];
+  if (!record) return 'noop';
+  const itemId = evalItemId(target.datasetName, projectId, output);
+  const intent = (await readIntentLog(projectRoot))[target.key]?.[itemId];
+  const now = () => new Date().toISOString();
+
+  if (record.value === 'down') {
+    if (intent && intent.desired === 'ACTIVE' && !intent.pending && intent.ratingAt === record.at) return 'noop';
+    const producer = await producerFor(projectRoot, record.output.traceId);
+    if (!producer.readable) return 'skipped';
+    const payload = buildEvalItem({ datasetName: target.datasetName, projectId, projectRoot, record, span: producer.span, status: 'ACTIVE', env: opts.env });
+    await writeIntent(projectRoot, target.key, itemId, prev => ({
+      desired: 'ACTIVE',
+      pending: true,
+      everSent: prev?.everSent ?? false,
+      ratingAt: record.at,
+      producer: { sourceTraceId: payload.sourceTraceId, ...(payload.sourceObservationId ? { sourceObservationId: payload.sourceObservationId } : {}) },
+      updatedAt: now(),
+    }));
+    if (!await sendItem(target, payload, opts)) return 'failed';
+    await writeIntent(projectRoot, target.key, itemId, prev => ({ ...prev!, pending: false, everSent: true, updatedAt: now() }));
+    return 'sent';
+  }
+
+  // `up`: archive only an item that was (or may have been, via a lost ack) created for this target.
+  // `producer` is written only by ACTIVE intents (sent or pending), so it marks "an item may exist".
+  if (!intent?.producer) return 'noop';
+  if (intent.desired === 'ARCHIVED' && !intent.pending) {
+    if (intent.ratingAt !== record.at) await writeIntent(projectRoot, target.key, itemId, prev => ({ ...prev!, ratingAt: record.at, updatedAt: now() }));
+    return 'noop';
+  }
+  const producerRef = intent.producer;
+  await writeIntent(projectRoot, target.key, itemId, prev => ({
+    desired: 'ARCHIVED',
+    pending: true,
+    everSent: prev?.everSent ?? false,
+    ratingAt: record.at,
+    producer: producerRef,
+    updatedAt: now(),
+  }));
+  // Never rebuilt from the `up` vote's trace: archiving must not replace the producer of the archived item.
+  const payload = { id: itemId, datasetName: target.datasetName, status: 'ARCHIVED' as const, sourceTraceId: producerRef.sourceTraceId };
+  if (!await sendItem(target, payload, opts)) return 'failed';
+  await writeIntent(projectRoot, target.key, itemId, prev => ({ ...prev!, pending: false, everSent: true, updatedAt: now() }));
+  return 'sent';
+}
+
+/**
+ * Reconcile one output's Langfuse dataset item with its latest persisted rating. Serialized per output.
+ * Never throws: bookkeeping failures resolve to 'failed' and leave the intent pending for the sweep.
+ */
+export function reconcileEvalItem(rawProjectRoot: string, projectId: string, output: OutputRef, options: EvalSyncOptions = {}): Promise<EvalSyncOutcome> {
+  // One spelling per project so rating-triggered syncs and the sweep share a chain.
+  const projectRoot = path.resolve(rawProjectRoot);
+  const key = `${projectRoot}\0${projectId}\0${outputRatingKey(output)}`;
+  const prev = chains.get(key) ?? Promise.resolve();
+  const next = prev
+    .catch(() => undefined)
+    .then(() => reconcileNow(projectRoot, projectId, output, options))
+    .catch((err): EvalSyncOutcome => {
+      log.warn({ err, outputKind: output.kind, outputId: output.id }, 'Eval dataset sync failed');
+      return 'failed';
+    })
+    .then(outcome => {
+      recordEvent('rating.dataset_sync', { outcome, outputKind: output.kind, outputId: output.id });
+      if (outcome === 'failed') scheduleSweep();
+      return outcome;
+    });
+  const tail = next.finally(() => {
+    if (chains.get(key) === tail) chains.delete(key);
+  });
+  chains.set(key, tail);
+  return tail;
+}
+
+/** Outputs whose latest rating is not yet reconciled for the current target, plus every pending intent. */
+async function staleOutputs(projectRoot: string, projectId: string, target: Target): Promise<OutputRef[]> {
+  const ratings = await readRatings(projectRoot).catch(() => ({} as Record<string, RatingRecord>));
+  const namespace = (await readIntentLog(projectRoot).catch(() => ({} as IntentLog)))[target.key] ?? {};
+  const stale: OutputRef[] = [];
+  for (const record of Object.values(ratings)) {
+    const intent = namespace[evalItemId(target.datasetName, projectId, record.output)];
+    const needs = intent ? intent.pending || intent.ratingAt !== record.at : record.value === 'down';
+    if (needs) stale.push({ kind: record.output.kind, id: record.output.id });
+  }
+  return stale;
+}
+
+async function anyPending(target: Target): Promise<boolean> {
+  for (const [projectRoot] of trackedProjects) {
+    const namespace = (await readIntentLog(projectRoot).catch(() => ({} as IntentLog)))[target.key] ?? {};
+    if (Object.values(namespace).some(intent => intent.pending)) return true;
+  }
+  return false;
+}
+
+/**
+ * Retry sweep: for every tracked project (plus `options.projects`), reconcile each output whose latest rating is
+ * newer than its intent (or has no intent while `down`) and every pending intent. Then keeps a backoff timer
+ * (1 → 5 → 15 min) running while any intent is pending. Never throws.
+ */
+export async function reconcilePending(options: EvalSyncOptions & { projects?: EvalProjectRef[] } = {}): Promise<void> {
+  for (const project of options.projects ?? []) trackedProjects.set(path.resolve(project.projectRoot), project.projectId);
+  await runSweep(options, false);
+}
+
+function runSweep(options: EvalSyncOptions, fromTimer: boolean): Promise<void> {
+  const run: Promise<void> = (async () => {
+    const opts = resolved(options);
+    const target = targetOf(opts.env);
+    if (!target) return;
+    for (const [projectRoot, projectId] of [...trackedProjects]) {
+      try {
+        const stale = await staleOutputs(projectRoot, projectId, target);
+        await Promise.all(stale.map(output => reconcileEvalItem(projectRoot, projectId, output, options)));
+      } catch (err) {
+        log.warn({ err, projectRoot }, 'Eval dataset sweep skipped a project');
+      }
+    }
+    if (await anyPending(target)) {
+      // Replace any timer the failures above armed: a timer-driven sweep that still fails backs off further.
+      if (sweepTimer) clearTimeout(sweepTimer);
+      sweepTimer = undefined;
+      if (fromTimer) sweepAttempt += 1;
+      scheduleSweep();
+    } else {
+      stopEvalSyncTimer();
+    }
+  })()
+    .catch(err => { log.warn({ err }, 'Eval dataset sweep failed'); })
+    .finally(() => { if (sweepRunning === run) sweepRunning = undefined; });
+  sweepRunning = run;
+  return run;
+}
+
+function scheduleSweep() {
+  if (sweepTimer) return;
+  const backoff = config.sweepBackoffMs?.length ? config.sweepBackoffMs : DEFAULT_SWEEP_BACKOFF_MS;
+  const delay = backoff[Math.min(sweepAttempt, backoff.length - 1)]!;
+  sweepTimer = setTimeout(() => {
+    sweepTimer = undefined;
+    void runSweep({}, true);
+  }, delay);
+  sweepTimer.unref();
+}
+
+/** Stop the retry timer (tests, shutdown). */
+export function stopEvalSyncTimer() {
+  if (sweepTimer) clearTimeout(sweepTimer);
+  sweepTimer = undefined;
+  sweepAttempt = 0;
+}
+
+/** Wait for queued dataset syncs and a running sweep to settle (tests). */
+export async function flushEvalSync(): Promise<void> {
+  while (chains.size > 0 || sweepRunning) {
+    await Promise.allSettled([...chains.values(), ...(sweepRunning ? [sweepRunning] : [])]);
+  }
+}
+
+/** Forget all in-memory state, as after a process restart (tests). The intent log on disk is kept. */
+export function resetEvalSyncState() {
+  stopEvalSyncTimer();
+  config = {};
+  trackedProjects.clear();
+  chains.clear();
+  ensuredDatasets.clear();
+  sweepRunning = undefined;
+}
