@@ -190,16 +190,16 @@ Browser errors and failed API calls can be sent to a self-hosted [GlitchTip](htt
 
 ### Source maps
 
-Production builds emit hidden source maps (`build.sourcemap = 'hidden'`). To upload source maps to GlitchTip during a client build and delete the `.map` files afterward, set all four environment variables:
+Production builds emit hidden source maps (`build.sourcemap = 'hidden'`). When all four settings below are present, `npm --workspace=client run build` uploads them to GlitchTip under the release (git short sha) and deletes the `.map` files from `dist`. Put them in `client/.env.local` (git-ignored) or the shell. Vite only exposes `VITE_*` variables to the bundle, so the token never ships.
 
 ```bash
-GLITCHTIP_AUTH_TOKEN=...
+GLITCHTIP_AUTH_TOKEN=...            # GlitchTip → Profile → Auth Tokens; scopes project:releases, project:read, org:read
 GLITCHTIP_URL=http://localhost:3400
-GLITCHTIP_ORG=...
-GLITCHTIP_PROJECT=...
+GLITCHTIP_ORG=<organisation slug>
+GLITCHTIP_PROJECT=<project slug>
 ```
 
-> Note: GlitchTip documents sourcemap storage, but `@sentry/vite-plugin` upload compatibility against self-hosted GlitchTip should be verified manually (use `sentry-cli sourcemaps upload` as a fallback if needed).
+Verified against self-hosted GlitchTip 6 with `@sentry/vite-plugin` 11: errors from the production build show original file, function, line and source context (e.g. `src/services/api.ts:115 send`). Events from `npm run dev` need no upload: the dev server serves unminified modules.
 
 ## Ratings, Generations list, and Debug bundles
 

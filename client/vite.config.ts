@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { sentryVitePlugin } from '@sentry/vite-plugin';
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 
 function resolveStudioRelease(): string {
@@ -12,30 +12,33 @@ function resolveStudioRelease(): string {
 }
 
 const studioRelease = resolveStudioRelease();
-const glitchtipAuthToken = process.env.GLITCHTIP_AUTH_TOKEN?.trim();
-const glitchtipUrl = process.env.GLITCHTIP_URL?.trim();
-const glitchtipOrg = process.env.GLITCHTIP_ORG?.trim();
-const glitchtipProject = process.env.GLITCHTIP_PROJECT?.trim();
 
-const plugins = [
-  react(),
-  ...(glitchtipAuthToken && glitchtipUrl && glitchtipOrg && glitchtipProject
-    ? [
-        sentryVitePlugin({
-          url: glitchtipUrl,
-          authToken: glitchtipAuthToken,
-          org: glitchtipOrg,
-          project: glitchtipProject,
-          release: { name: studioRelease },
-          sourcemaps: { delete: true },
-          telemetry: false,
-        }),
-      ]
-    : []),
-];
+/**
+ * Source map upload runs only on `vite build` when all GLITCHTIP_* settings are present. They are read from
+ * the shell or from client/.env.local; Vite exposes only VITE_* variables to the bundle, so the token stays out.
+ */
+function glitchtipPlugin(mode: string) {
+  const env = loadEnv(mode, process.cwd(), 'GLITCHTIP_');
+  const authToken = env.GLITCHTIP_AUTH_TOKEN?.trim();
+  const url = env.GLITCHTIP_URL?.trim();
+  const org = env.GLITCHTIP_ORG?.trim();
+  const project = env.GLITCHTIP_PROJECT?.trim();
+  if (!authToken || !url || !org || !project) return [];
+  return [
+    sentryVitePlugin({
+      url,
+      authToken,
+      org,
+      project,
+      release: { name: studioRelease },
+      sourcemaps: { delete: true },
+      telemetry: false,
+    }),
+  ];
+}
 
-export default defineConfig({
-  plugins,
+export default defineConfig(({ command, mode }) => ({
+  plugins: [react(), ...(command === 'build' ? glitchtipPlugin(mode) : [])],
   define: {
     __STUDIO_RELEASE__: JSON.stringify(studioRelease),
   },
@@ -63,4 +66,4 @@ export default defineConfig({
       },
     },
   },
-});
+}));

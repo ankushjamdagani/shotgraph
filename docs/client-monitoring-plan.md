@@ -1,4 +1,4 @@
-> Status: implemented
+> Status: implemented and verified against local GlitchTip (2026-12-09).
 
 # Client monitoring with self-hosted GlitchTip
 
