@@ -5,6 +5,7 @@ import { homedir } from 'node:os';
 import { hrTimeToMilliseconds } from '@opentelemetry/core';
 import type { ReadableSpan, SpanExporter } from '@opentelemetry/sdk-trace';
 import { ATTR } from './trace.js';
+import { appendUsage, usageRowFromSpan } from './usageLedger.js';
 
 /** One finished span as stored in `<project>/.studio/runs/<date>/<traceId>.jsonl`. */
 export interface StoredSpan {
@@ -130,6 +131,10 @@ export class LocalTraceExporter implements SpanExporter {
       const stored = await toStoredSpan(span, dir);
       await fs.mkdir(path.dirname(file), { recursive: true });
       await fs.appendFile(file, JSON.stringify(stored) + '\n');
+      if (projectRoot) {
+        const usage = usageRowFromSpan(span);
+        if (usage) await appendUsage(projectRoot, usage); // never throws; best-effort, no retry
+      }
     });
     this.writeChains.set(file, next);
     next.finally(() => { if (this.writeChains.get(file) === next) this.writeChains.delete(file); }).catch(() => undefined);
