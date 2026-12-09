@@ -1,6 +1,6 @@
 # Shotgraph
 
-A local node-graph studio for developing briefs, branching production ideas, importing takes, reviewing an active cut, and preparing a DaVinci handoff.
+A local-first node-graph studio for AI-assisted video: sharpen an idea into a story and script, branch scenes, storyboard and rehearse them in Three.js previs, generate or import takes, assemble a cut, and hand it off to DaVinci Resolve or Blender.
 
 ## Run locally
 
@@ -13,11 +13,15 @@ npm run dev
 
 Open [the studio](http://127.0.0.1:3000). FFmpeg and FFprobe must be on PATH for media import, voice normalization, and export preflight. Finder Trash currently requires macOS. Failed Trash operations preserve files.
 
-Create a project from the brief, optionally use guided story generation, and add the first scene in the studio. Import video into the active take, or select a take node and import a replacement. The source is retained in `raw_footage`; processed copies live in `assets`. Speech generation uses dedicated Voice controllers (`gen.voice`) and immutable Voice takes (`source.voice`) powered by Google Gemini Speech (configure `GEMINI_API_KEY` on the server; see [the voice generation guide](docs/voice-generation.md)). The timeline plays attached video and dialogue. Mobile provides a review layout; graph editing is intended for desktop.
+Create a project from the brief with the guided flow (Brief → Sharpen → Idea → Mood → Story → Look → Review) or start blank. In the studio, Idea → Story → Script → Scene builds the creative chain. A Scene can add a Storyboard, Voice and Sound; a Storyboard feeds a Previs, and the Previs's approved rehearsal is the input a Shot needs. A Shot holds generated or imported video takes and Motion Takes. Import video into a take, or select a take node and import a replacement. The source is retained in `raw_footage`; processed copies live in `assets`.
 
-The language engines are Antigravity (`agy` on PATH, override with `AGY_BIN_PATH`), Claude (`claude` on PATH), and local Ollama. Install/authenticate the engine you select. Unavailable engines and malformed responses produce errors; the app does not substitute generated-looking sample output. You can create a blank project without a language model.
+Speech generation uses dedicated Voice controllers (`gen.voice`) and immutable Voice takes (`source.voice`). Providers are Google Gemini Speech (`GEMINI_API_KEY`), ElevenLabs (`ELEVENLABS_API_KEY`) and local Kokoro; see [the voice generation guide](docs/voice-generation.md). The timeline plays attached video and dialogue. Narrow screens show a cut review layout; graph editing is intended for desktop.
 
-Export requires real footage for each scene. It produces FCPXML, a primary-video EDL, copied media, a manifest, and a style guide in a unique directory under `exports`. SRT is included only when transcript text is present. Keep the timeline beside its media folders. In DaVinci Resolve, import the timeline and, if clips appear offline, import the bundled audio and video files directly into the same Media Pool. The local Resolve 21 test linked the clips after direct media import. Blender execution still needs manual verification.
+The language engines are Antigravity (`agy` on PATH, override with `AGY_BIN_PATH`), Codex (`codex` on PATH), Claude (`claude` on PATH), and local Ollama. Choose defaults per output (Text, Image, Video) in **AI Providers**. Install/authenticate the engine you select. Unavailable engines and malformed responses produce errors; the app does not substitute generated-looking sample output. You can create a blank project without a language model.
+
+Export requires real footage for each shot on the Video timeline, or a baked composited master. It produces `timeline.fcpxml` (FCPXML v1.10), a primary-video `timeline.edl`, `timeline.json`, copied media, `manifest.json`, `STYLE_GUIDE.md` and `IMPORT.txt` in a unique directory under `exports`. `subtitles.srt` is included only when transcript text is present. Keep the timeline beside its media folders. In DaVinci Resolve, import the timeline and, if clips appear offline, import the bundled audio and video files directly into the same Media Pool. The local Resolve 21 test linked the clips after direct media import. The Blender export writes a `scene_assembly.py` bundle to run from the terminal or Blender's Text Editor; Blender execution still needs manual verification.
+
+Every generation is recorded in a per-project ledger. The Generations gallery lists outputs with ratings and provenance, any output can be exported as a redacted debug bundle, and node HUDs link to its trace. Traces are stored locally and exported to self-hosted Langfuse when configured; client errors go to self-hosted GlitchTip. The status bar shows project size and a System status chip. See [observability](docs/observability.md).
 
 ## Validation
 
@@ -49,7 +53,7 @@ npm run storybook          # http://127.0.0.1:6006
 npm run build-storybook    # static catalogue in client/storybook-static
 ```
 
-Storybook includes a theme toolbar, component states, accessibility checks and interaction examples. Projects is the first migrated screen; other screens move onto the system as they are reviewed.
+Storybook includes a theme toolbar, component states, accessibility checks and interaction examples. Projects and New Project are the reviewed baseline; other screens move onto the system as they are reviewed.
 
 ### Local generation
 
