@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import { log } from '../observability/logger.js';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
@@ -33,6 +34,39 @@ export function containedPath(root: string, relative: string) {
         throw Object.assign(new Error('Path must stay inside the project'), { statusCode: 403 });
     }
     return full;
+}
+/** True when `child` is `parent` or lies below it. Both must already be canonical. */
+export function isInside(parent: string, child: string) {
+    const rel = path.relative(parent, child);
+    return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
+}
+/**
+ * Read a file whose name came from data. The root, the target's directory and the target are all resolved
+ * through symlinks and must stay inside the canonical root; the opened handle must be a regular file within
+ * `maxBytes`. Returns undefined (never throws) for anything missing, escaping, oversized or not a file.
+ */
+export async function readContainedFile(root: string, relPath: string, opts: { maxBytes: number }): Promise<string | undefined> {
+    let handle: Awaited<ReturnType<typeof fs.open>> | undefined;
+    try {
+        const canonicalRoot = await fs.realpath(root);
+        const target = path.resolve(canonicalRoot, relPath);
+        if (!isInside(canonicalRoot, target) || target === canonicalRoot) return undefined;
+        const canonicalDir = await fs.realpath(path.dirname(target));
+        if (!isInside(canonicalRoot, canonicalDir)) return undefined;
+        const canonicalTarget = await fs.realpath(target);
+        if (!isInside(canonicalRoot, canonicalTarget) || path.dirname(canonicalTarget) !== canonicalDir) return undefined;
+        handle = await fs.open(canonicalTarget, 'r');
+        const stat = await handle.stat();
+        if (!stat.isFile() || stat.size > opts.maxBytes) return undefined;
+        return await handle.readFile('utf8');
+    }
+    catch (error) {
+        log.debug({ err: error, relPath }, 'readContainedFile: not readable');
+        return undefined;
+    }
+    finally {
+        await handle?.close().catch(() => { });
+    }
 }
 /**
  * Move several files to the system Trash in one Finder call (one call per file costs seconds each).

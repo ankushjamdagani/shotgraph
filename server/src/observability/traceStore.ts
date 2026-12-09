@@ -3,6 +3,7 @@ import * as path from 'node:path';
 import { isBlobRef, isTraceId, runsRoot, type StoredSpan } from './localSink.js';
 import { readRatings, type RatingValue } from './ratings.js';
 import { ATTR } from './trace.js';
+import { isInside, readContainedFile } from '../services/fileSafety.js';
 import { effectiveDirectionTrace, resolveHierarchyChain } from '../domain/direction.js';
 import type { FilmProject, VersionNode } from '../services/projectService.js';
 
@@ -58,17 +59,68 @@ export async function findTraceFile(
 
 export async function readSpans(file: string): Promise<StoredSpan[]> {
   const text = await fs.readFile(file, 'utf8');
+  return parseSpans(text);
+}
+
+function parseSpans(text: string): StoredSpan[] {
   return text.split('\n').filter(Boolean).flatMap(line => {
     try { return [JSON.parse(line) as StoredSpan]; } catch { return []; }
   });
 }
 
-/** Replace `{ $blob }` references with their content (spilled because they were over 32KB). */
-export async function inlineBlobs(spans: StoredSpan[], file: string): Promise<StoredSpan[]> {
-  const blobDir = path.join(path.dirname(path.dirname(file)), 'blobs');
+export const MAX_BLOB_BYTES = 8 * 1024 * 1024;
+export const MAX_TRACE_BYTES = 32 * 1024 * 1024;
+
+/**
+ * A runs root is trusted only when it is not a symlink escape: for a project it must resolve inside the
+ * project's canonical root. Returns false when it cannot be verified.
+ */
+async function runsRootTrusted(runs: string, projectRoot: string | undefined): Promise<boolean> {
+  if (!projectRoot) return true;
+  try {
+    return isInside(await fs.realpath(projectRoot), await fs.realpath(runs));
+  } catch { return false; }
+}
+
+/**
+ * Spans of one trace file given relative to the trusted runs root, read through canonical containment.
+ * A trace file that is symlinked outside the root, oversized or missing yields no spans.
+ */
+export async function readTraceSpans(
+  runs: string,
+  traceFileRel: string,
+  options: { maxBytes?: number; projectRoot?: string } = {},
+): Promise<StoredSpan[]> {
+  if (!await runsRootTrusted(runs, options.projectRoot)) return [];
+  const text = await readContainedFile(runs, traceFileRel, { maxBytes: options.maxBytes ?? MAX_TRACE_BYTES });
+  return text === undefined ? [] : parseSpans(text);
+}
+
+/** Which trusted runs root a trace file found by `findTraceFile` lives under. */
+function runsRootOfFile(projectRoot: string | undefined, file: string) {
+  if (projectRoot) {
+    const own = path.resolve(runsRoot(projectRoot));
+    if (isInside(own, path.resolve(file))) return { runs: own, projectRoot };
+  }
+  return { runs: path.resolve(runsRoot(undefined)), projectRoot: undefined };
+}
+
+/** `readTraceSpans` for a file located by `findTraceFile(projectRoot, ...)`. */
+export async function readFoundTraceSpans(projectRoot: string | undefined, file: string): Promise<StoredSpan[]> {
+  const { runs, projectRoot: root } = runsRootOfFile(projectRoot, file);
+  return readTraceSpans(runs, path.relative(runs, path.resolve(file)), { projectRoot: root });
+}
+
+/**
+ * Replace `{ $blob }` references with their content (spilled because they were over 32KB). `runs` is the
+ * trusted runs root from the caller (never derived from the trace file); `projectRoot` is given for
+ * project traces so a `.studio/runs` symlinked outside the project is refused.
+ */
+export async function inlineBlobs(spans: StoredSpan[], runs: string, projectRoot?: string): Promise<StoredSpan[]> {
+  const trusted = await runsRootTrusted(runs, projectRoot);
   const load = async (value: unknown) => {
-    if (!isBlobRef(value)) return value;
-    const text = await fs.readFile(path.join(blobDir, `${value.$blob}.txt`), 'utf8').catch(() => undefined);
+    if (!isBlobRef(value) || !trusted) return value;
+    const text = await readContainedFile(runs, path.join('blobs', `${value.$blob}.txt`), { maxBytes: MAX_BLOB_BYTES });
     if (text === undefined) return value;
     try { return JSON.parse(text); } catch { return text; }
   };
@@ -123,8 +175,10 @@ export async function loadTrace(
 ) {
   const file = await findTraceFile(projectRoot, traceId, options);
   if (!file) return undefined;
-  const spans = await inlineBlobs(await readSpans(file), file);
-  return { summary: summarize(spans, file)!, tree: buildTree(spans) };
+  const { runs, projectRoot: root } = runsRootOfFile(projectRoot, file);
+  const spans = await inlineBlobs(await readFoundTraceSpans(projectRoot, file), runs, root);
+  const summary = summarize(spans, file);
+  return summary ? { summary, tree: buildTree(spans) } : undefined;
 }
 
 export async function listTraces(projectRoot: string, filter: { nodeId?: string; panelId?: string; limit?: number; status?: 'error'; includeCancelled?: boolean; rating?: RatingValue } = {}): Promise<TraceSummary[]> {
@@ -195,7 +249,7 @@ export async function lineage(
   const summaryOf = async (traceId?: string) => {
     if (!traceId) return undefined;
     const file = await findTraceFile(project.projectRoot, traceId, options);
-    return file ? summarize(await readSpans(file), file) : undefined;
+    return file ? summarize(await readFoundTraceSpans(project.projectRoot, file), file) : undefined;
   };
   const chain = resolveHierarchyChain(project, target).reverse();
   const steps: LineageStep[] = [];

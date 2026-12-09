@@ -198,4 +198,30 @@ describe('buildDebugBundle', () => {
     expect(byteLimited.bundle.missing).toHaveLength(3);
     expect(byteLimited.bundle.missing.every((m) => m.reason === 'limit')).toBe(true);
   });
+
+  it('omits a trace file symlinked outside the project runs root and blobs outside it', async () => {
+    const { root, project } = await makeProject('Symlink Test');
+    let tid = '';
+    await context.with(withScope({ projectId: project.id, projectRoot: root, action: 'skill.skill-idea-sharpen' }), () =>
+      withSpan('run', 'request', { [ATTR.nodeId]: 'node_idea_01' }, (s) => {
+        tid = s.spanContext().traceId;
+        recordInput({ pitch: 'LOCAL_TRACE_PAYLOAD' }, s);
+      }),
+    );
+    await tracing.flush();
+    stampTrace(project.nodes.node_idea_01, tid, { action: 'skill.skill-idea-sharpen' });
+
+    const runs = path.join(root, '.studio', 'runs');
+    const [day] = (await fs.readdir(runs)).filter((name) => /^\d{4}-/.test(name));
+    const traceFile = path.join(runs, day!, `${tid}.jsonl`);
+    const outside = await fs.mkdtemp(path.join(os.tmpdir(), 'bundle-outside-'));
+    tempDirs.push(outside);
+    await fs.rename(traceFile, path.join(outside, 'moved.jsonl'));
+    await fs.symlink(path.join(outside, 'moved.jsonl'), traceFile);
+
+    const { bundle } = await buildDebugBundle(project, 'node:node_idea_01');
+    expect(bundle.traces[tid]).toBeUndefined();
+    expect(bundle.missing).toContainEqual({ traceId: tid, reason: 'missing' });
+    expect(JSON.stringify(bundle)).not.toContain('LOCAL_TRACE_PAYLOAD');
+  });
 });

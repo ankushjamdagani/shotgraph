@@ -5,6 +5,7 @@ import { ExportResultCode, millisToHrTime } from '@opentelemetry/core';
 import { resourceFromAttributes, type Resource } from '@opentelemetry/resources';
 import type { ReadableSpan, SpanExporter } from '@opentelemetry/sdk-trace';
 import type { StoredSpan } from './localSink.js';
+import { isInside } from '../services/fileSafety.js';
 import { inlineBlobs, readSpans } from './traceStore.js';
 
 /**
@@ -168,7 +169,9 @@ export async function replayTraces(options: ReplayOptions): Promise<ReplayResult
     if (!wanted && options.since && Date.parse(start) < options.since.getTime()) continue;
     if (!wanted && options.until && Date.parse(start) >= options.until.getTime()) continue;
     seen.add(traceId);
-    const spans = (await inlineBlobs(stored, file)).map(span => storedToReadable(span, resource));
+    const runs = options.roots.map(root => path.resolve(root)).find(root => isInside(root, path.resolve(file)))
+    if (!runs) continue;
+    const spans = (await inlineBlobs(stored, runs)).map(span => storedToReadable(span, resource));
     try {
       if (!options.dryRun) for (const batch of batches(spans)) await send(options.exporter, batch);
       result.traces += 1;

@@ -30,8 +30,10 @@ export function runsRoot(projectRoot: string | undefined) {
   return projectRoot ? path.join(projectRoot, RUNS_DIR) : process.env.STUDIO_GLOBAL_RUNS_DIR || path.join(process.env.STUDIO_HOME || path.join(homedir(), '.studio'), 'runs');
 }
 
+const BLOB_SHA = /^[0-9a-f]{64}$/;
+
 export function isBlobRef(value: unknown): value is { $blob: string; bytes: number } {
-  return !!value && typeof value === 'object' && typeof (value as any).$blob === 'string';
+  return !!value && typeof value === 'object' && typeof (value as any).$blob === 'string' && BLOB_SHA.test((value as any).$blob);
 }
 
 const TRACE_ID = /^[0-9a-f]{32}$/;
