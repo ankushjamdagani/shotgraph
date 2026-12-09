@@ -296,7 +296,10 @@ export function captureApiFailure(error: unknown, context: ApiFailureContext): v
       scope.setTag('studio.trace_id', traceId);
       scope.setContext('studio', {
         traceId,
-        traceUrl: traceHref(traceId, context.projectId),
+        // Absolute: the link is opened from GlitchTip, not from the studio origin.
+        traceUrl: typeof window === 'undefined'
+          ? traceHref(traceId, context.projectId)
+          : new URL(traceHref(traceId, context.projectId), window.location.origin).href,
       });
     }
     Sentry.captureException(error instanceof Error ? error : new Error(String(error)));

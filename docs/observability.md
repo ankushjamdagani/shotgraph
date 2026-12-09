@@ -184,7 +184,7 @@ Browser errors and failed API calls can be sent to a self-hosted [GlitchTip](htt
 
 ### Trace link to Langfuse and retention
 
-- API failure events attach `studio.trace_id` (from `ApiError.traceId`) and `contexts.studio.traceUrl` (`/api/traces/<traceId>/open`), which redirects to the matching trace in Langfuse (when configured) or opens the local trace JSON.
+- API failure events attach `studio.trace_id` (from `ApiError.traceId`) and `contexts.studio.traceUrl` (absolute `<studio origin>/api/traces/<traceId>/open`), which redirects to the matching trace in Langfuse (when configured) or opens the local trace JSON.
 - Other events without an explicit `studio.trace_id` (such as render crashes) attach `studio.last_trace_id` from the most recent `x-trace-id` header (`lastTraceId()`) as a fallback hint instead of `studio.trace_id`, since the last API call may be unrelated to the crash.
 - GlitchTip retention defaults to **180 days** (`GLITCHTIP_RETENTION_DAYS=180` in `docker/glitchtip/.env.example`), matching `STUDIO_TRACE_RETENTION_DAYS`.
 
