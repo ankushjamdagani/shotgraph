@@ -10,8 +10,12 @@ test('moves save status into a thin footer and exposes an updating durable histo
   await expect(footer.getByRole('status').filter({ hasText: 'All changes saved' })).toBeVisible();
   await expect(footer.getByLabel('Project path', { exact: true })).toHaveText(project.projectRoot);
   await expect(footer.getByText('Local project', { exact: true })).toHaveCount(0);
-  await expect(footer.getByRole('status', { name: 'Connection status' })).toHaveText('Connected');
-  await expect(footer.getByTestId('connection-dot')).toHaveCSS('background-color', 'rgb(34, 160, 107)');
+  const systemStatus = footer.getByRole('button', { name: /^System status\./ });
+  await expect(systemStatus).toHaveText('Connected');
+  await expect(systemStatus).toHaveAttribute('aria-label', /Studio service: Connected/);
+  await systemStatus.click();
+  await expect(page.getByRole('dialog', { name: 'System status' }).getByTestId('connection-dot')).toHaveCSS('background-color', 'rgb(34, 160, 107)');
+  await page.keyboard.press('Escape');
   expect((await footer.boundingBox())!.height).toBeLessThanOrEqual(26);
   await header.getByRole('button', { name: project.name, exact: true }).click();
   const menu = page.getByTestId('project-title-menu');

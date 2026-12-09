@@ -1,24 +1,23 @@
-import { Popover } from 'radix-ui';
 import type { ReactNode } from 'react';
 import { AlertCircle, Check, History, Loader2 } from 'lucide-react';
 import { Button } from './button';
+import { Popover, PopoverContent, PopoverTrigger } from './popover';
 import type { ProjectSaveSnapshot } from '../../services/projectSaveState';
 
 const labels = {
   saved: 'All changes saved', saving: 'Saving…', dirty: 'Unsaved changes',
   invalid: 'Needs attention', error: 'Couldn’t save', conflict: 'Project changed elsewhere',
 } as const;
-export function ProjectSaveControls({ state, projectRoot, connection = 'Connected', historyOpen = false, onHistoryChange, historyContent, storageControl, monitoringControl, onReviewLatest, onRetry }: {
+export function ProjectSaveControls({ state, projectRoot, historyOpen = false, onHistoryChange, historyContent, storageControl, statusControl, onReviewLatest, onRetry }: {
   state: ProjectSaveSnapshot;
   projectRoot: string;
-  connection?: string;
   historyOpen?: boolean;
   onHistoryChange(open: boolean): void;
   historyContent?: ReactNode;
   /** Project size chip (see `ProjectSizeChip`). */
   storageControl?: ReactNode;
-  /** Langfuse / GlitchTip chips (see `MonitoringChips`). */
-  monitoringControl?: ReactNode;
+  /** Studio connection + monitoring chip (see `SystemStatusChip`). */
+  statusControl?: ReactNode;
   onReviewLatest(): void;
   onRetry(): void;
 }) {
@@ -35,23 +34,16 @@ export function ProjectSaveControls({ state, projectRoot, connection = 'Connecte
     </div>
     <span aria-label="Project path" className="min-w-0 flex-1 truncate" title={projectRoot}>{projectRoot}</span>
     <div className="flex h-full shrink-0 items-center gap-3">
-      {monitoringControl}
       {storageControl}
-      <span aria-label="Connection status" role="status" className="flex items-center gap-1.5" title={connection === 'Connected' ? 'Connected to the local studio service' : 'Connection to the local studio service: ' + connection}>
-        <span aria-hidden="true" data-testid="connection-dot" className={`size-1.5 shrink-0 rounded-full ${connection === 'Connected' ? 'bg-[var(--connection-online)]' : connection === 'Offline' ? 'bg-danger-solid' : 'bg-[var(--connection-pending)]'}`} />
-        {connection === 'Reconnecting' ? 'Reconnecting…' : connection}
-      </span>
-      <Popover.Root open={historyOpen} onOpenChange={onHistoryChange}>
-        <Popover.Trigger asChild>
+      {statusControl}
+      <Popover open={historyOpen} onOpenChange={onHistoryChange}>
+        <PopoverTrigger asChild>
           <Button size="sm" variant="quiet" className="h-full rounded-none px-1 text-xs"><History aria-hidden="true" />History</Button>
-        </Popover.Trigger>
-        <Popover.Portal>
-          <Popover.Content data-preserve-canvas-draft side="top" align="end" sideOffset={8} collisionPadding={12} aria-label="Project history"
-            className="z-50 w-96 max-w-[calc(100vw-24px)] overflow-hidden rounded-lg bg-surface text-text-primary shadow-dialog outline-none data-[state=open]:animate-enter motion-reduce:animate-none">
-            {historyContent ?? <p className="p-4 text-sm text-text-muted">No saved history yet.</p>}
-          </Popover.Content>
-        </Popover.Portal>
-      </Popover.Root>
+        </PopoverTrigger>
+        <PopoverContent data-preserve-canvas-draft aria-label="Project history" className="w-96 overflow-hidden">
+          {historyContent ?? <p className="p-4 text-sm text-text-muted">No saved history yet.</p>}
+        </PopoverContent>
+      </Popover>
     </div>
   </footer>;
 }

@@ -12,3 +12,4 @@ export * from './collection';
 export * from './inline-rename';
 export { cn } from './cn';
 export * from './switch';
+export * from './popover';

@@ -3,6 +3,8 @@ import {
   DEFAULT_GALLERY_FILTERS,
   filterGenerations,
   formatBytes,
+  formatShare,
+  storageSegments,
   groupGenerations,
   partitionForDelete,
   previewKind,
@@ -74,5 +76,32 @@ describe('generations gallery model', () => {
     expect(previewKind({ kind: 'export', path: 'a.mov' })).toBe('video');
     expect(previewKind({ kind: 'voiceTake', path: 'a.wav', mime: 'audio/wav' })).toBe('audio');
     expect(previewKind({ kind: 'motionSource', path: 'compositions/motion/x', mime: 'inode/directory' })).toBe('folder');
+  });
+});
+
+describe('storage breakdown', () => {
+  const storage = {
+    total: 1000, imported: 300, caches: 0, traces: 4, history: 96, other: 0, computedAt: '2026-12-09T10:00:00Z',
+    generated: { total: 600, byKind: { frame: 100, shotVideo: 500, export: 0 } },
+  };
+
+  it('keeps a fixed order, drops empty categories and computes shares', () => {
+    const segments = storageSegments(storage);
+    expect(segments.map(segment => segment.id)).toEqual(['generated', 'imported', 'traces', 'history']);
+    expect(segments[0].share).toBeCloseTo(0.6);
+  });
+
+  it('lists generation kinds largest first without empty kinds', () => {
+    expect(storageSegments(storage)[0].kinds?.map(kind => kind.kind)).toEqual(['shotVideo', 'frame']);
+  });
+
+  it('has no segments for an empty project', () => {
+    expect(storageSegments({ ...storage, total: 0, imported: 0, traces: 0, history: 0, generated: { total: 0, byKind: {} } })).toEqual([]);
+  });
+
+  it('never rounds a present category down to nothing', () => {
+    expect(formatShare(0.004)).toBe('<1%');
+    expect(formatShare(0.6)).toBe('60%');
+    expect(formatShare(0)).toBe('0%');
   });
 });

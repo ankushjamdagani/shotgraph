@@ -200,3 +200,40 @@ export function onProjectFilesChanged(projectId: string, listener: () => void) {
   window.addEventListener(FILES_EVENT, handler);
   return () => window.removeEventListener(FILES_EVENT, handler);
 }
+
+export interface StorageSegment {
+  id: 'generated' | 'imported' | 'caches' | 'traces' | 'history' | 'other';
+  label: string;
+  /** Short qualifier shown after the label. */
+  detail?: string;
+  bytes: number;
+  /** Share of the project total, 0–1. */
+  share: number;
+  /** Generation kinds, largest first. Only on the generated segment. */
+  kinds?: Array<{ kind: GenerationKind; label: string; bytes: number }>;
+}
+
+/** Non-empty storage categories in a fixed order, so the bar and legend keep their places as sizes change. */
+export function storageSegments(storage: ProjectStorage): StorageSegment[] {
+  const share = (bytes: number) => storage.total > 0 ? bytes / storage.total : 0;
+  const kinds = (Object.entries(storage.generated.byKind) as Array<[GenerationKind, number | undefined]>)
+    .filter(([, bytes]) => (bytes ?? 0) > 0)
+    .map(([kind, bytes]) => ({ kind, label: GENERATION_KIND_LABELS[kind] ?? kind, bytes: bytes ?? 0 }))
+    .sort((a, b) => b.bytes - a.bytes);
+  const segments: StorageSegment[] = [
+    { id: 'generated', label: 'Generations', bytes: storage.generated.total, share: 0, kinds },
+    { id: 'imported', label: 'Imported media', bytes: storage.imported, share: 0 },
+    { id: 'caches', label: 'Caches', detail: 'auto-pruned', bytes: storage.caches, share: 0 },
+    { id: 'traces', label: 'Traces', bytes: storage.traces, share: 0 },
+    { id: 'history', label: 'Project history', bytes: storage.history, share: 0 },
+    { id: 'other', label: 'Other', bytes: storage.other, share: 0 },
+  ];
+  return segments.filter(segment => segment.bytes > 0).map(segment => ({ ...segment, share: share(segment.bytes) }));
+}
+
+/** Whole percent, with "<1%" so a small but present category never reads as nothing. */
+export function formatShare(share: number): string {
+  if (share <= 0) return '0%';
+  if (share < 0.01) return '<1%';
+  return `${Math.round(share * 100)}%`;
+}

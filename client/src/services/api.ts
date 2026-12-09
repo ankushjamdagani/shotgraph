@@ -7,6 +7,8 @@ export function rememberProjectRevision(project: { id: string; revision?: number
     revisions.set(project.id, Math.max(projectRevision(project.id), project.revision ?? 0));
 }
 let tokenPromise: Promise<string> | null = null;
+/** Drop the cached token after the server rejects it (it mints a new one on every restart). */
+export function forgetSessionToken() { tokenPromise = null; }
 export function sessionToken(): Promise<string> {
     return tokenPromise ||= fetch('/api/session').then(async (response) => {
         if (!response.ok) throw new Error('Studio service is unavailable');

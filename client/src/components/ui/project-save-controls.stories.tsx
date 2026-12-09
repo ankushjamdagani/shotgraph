@@ -2,9 +2,27 @@ import { useState } from 'react';
 import { ProjectHistoryList } from '../project/ProjectHistoryPanel';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { ProjectSaveControls } from './project-save-controls';
+import { SystemStatusView } from '../observability/SystemStatusChip';
+import { ProjectSizeView } from '../generations/ProjectSizeChip';
+import type { ProjectStorage } from '../../services/generations';
+import type { MonitoringService } from '../../services/monitoringServices';
+import type { BackendStatus } from '../../services/systemStatus';
+
+const langfuse: MonitoringService = { id: 'langfuse', label: 'Langfuse', dashboardUrl: 'http://localhost:3300', health: 'up', wired: true, control: { available: true } };
+const glitchtip: MonitoringService = { id: 'glitchtip', label: 'GlitchTip', dashboardUrl: 'http://localhost:3400', health: 'down', control: { available: true } };
+const status = (backend: BackendStatus, services: MonitoringService[] = [langfuse, glitchtip], defaultOpen = false) =>
+  <SystemStatusView backend={backend} services={services} defaultOpen={defaultOpen} wired={service => Boolean(service.wired)}
+    onRetryBackend={() => {}} onServiceChange={() => {}} onRefresh={async () => {}} />;
+const lastConnectedAt = '2026-11-22T10:00:00Z';
+const storage: ProjectStorage = {
+  total: 1_853_000_000, imported: 412_000_000, caches: 236_000_000, traces: 18_400_000, history: 6_100_000, other: 2_300_000, computedAt: '2026-11-22T09:58:00Z',
+  generated: { total: 1_178_200_000, byKind: { shotVideo: 902_000_000, motionRender: 141_000_000, frame: 96_500_000, voiceTake: 38_700_000 } },
+};
+const size = (value?: ProjectStorage, defaultOpen = false) =>
+  <ProjectSizeView storage={value} defaultOpen={defaultOpen} onOpenGallery={() => {}} now={Date.parse('2026-11-22T10:00:00Z')} />;
 const meta = {
   title: 'Project/Status bar', component: ProjectSaveControls,
-  args: { projectRoot: '/Projects/Short film', onRetry: () => {}, onHistoryChange: () => {}, onReviewLatest: () => {} },
+  args: { projectRoot: '/Projects/Short film', statusControl: status({ state: 'connected', attempt: 0 }), storageControl: size(storage), onRetry: () => {}, onHistoryChange: () => {}, onReviewLatest: () => {} },
   render: function StatusBar(args) {
     const [open, setOpen] = useState(args.historyOpen ?? false);
     return <ProjectSaveControls {...args} historyOpen={open} onHistoryChange={setOpen}
@@ -23,7 +41,13 @@ export const Invalid: Story = { args: { state: { status: 'invalid', pending: 0, 
 export const Failed: Story = { args: { state: { status: 'error', pending: 0, dirty: 1, error: 'The project folder is unavailable. Reconnect the drive and save again.' } } };
 export const Conflict: Story = { args: { state: { status: 'conflict', pending: 0, dirty: 1, error: 'Another editor saved changes.' } } };
 
-export const Reconnecting: Story = { args: { ...Saved.args, connection: 'Reconnecting' } };
-export const Offline: Story = { args: { ...Saved.args, connection: 'Offline' } };
+export const StatusOpen: Story = { args: { ...Saved.args, statusControl: status({ state: 'connected', attempt: 0 }, undefined, true) } };
+export const MonitoringDown: Story = { args: { ...Saved.args, statusControl: status({ state: 'connected', attempt: 0 }, [{ ...langfuse, health: 'down' }, glitchtip], true) } };
+export const Reconnecting: Story = { args: { ...Saved.args, statusControl: status({ state: 'reconnecting', attempt: 3, lastConnectedAt }, undefined, true) } };
+export const SyncFailed: Story = { args: { ...Saved.args, statusControl: status({ state: 'sync-failed', attempt: 0, lastConnectedAt }, undefined, true) } };
+export const Offline: Story = { args: { ...Saved.args, statusControl: status({ state: 'offline', attempt: 2, lastConnectedAt }) } };
 
+export const SizeOpen: Story = { args: { ...Saved.args, storageControl: size(storage, true) } };
+export const SizeMeasuring: Story = { args: { ...Saved.args, storageControl: size(undefined, true) } };
+export const SizeEmpty: Story = { args: { ...Saved.args, storageControl: size({ ...storage, total: 0, imported: 0, caches: 0, traces: 0, history: 0, other: 0, generated: { total: 0, byKind: {} } }, true) } };
 export const HistoryOpen: Story = { args: { ...Saved.args, historyOpen: true } };

@@ -6,7 +6,8 @@ import { ProjectHistoryPanel } from './components/project/ProjectHistoryPanel';
 import { SaveProjectAsDialog } from './components/project/SaveProjectAsDialog';
 import { ProjectSaveControls } from './components/ui/project-save-controls';
 import { ProjectSizeChip } from './components/generations/ProjectSizeChip';
-import { MonitoringChips } from './components/observability/MonitoringChips';
+import { SystemStatusChip } from './components/observability/SystemStatusChip';
+import type { BackendStatus } from './services/systemStatus';
 import { notifyProjectFilesChanged, onOpenGenerationsGallery } from './services/generations';
 import { ProjectEditingContext, useProjectSaveState } from './services/projectEditing';
 import { projectSaveState } from './services/projectSaveState';
@@ -17,7 +18,7 @@ import { AIProvidersDialog } from './components/settings/AIProvidersDialog';
 import { useDialog } from './components/common/useDialog';
 import { ProjectReview } from './components/project/ProjectReview';
 import { toast } from './services/toastService';
-import { apiFetch, sessionToken, projectRevision, rememberProjectRevision } from './services/api';
+import { apiFetch, forgetSessionToken, sessionToken, projectRevision, rememberProjectRevision } from './services/api';
 import { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import { FilmProject, AgentPresence, WorkspaceFocusMode } from './types.js';
 import {
@@ -124,7 +125,8 @@ function App() {
   const [isLoadingProject, setIsLoadingProject] = useState<boolean>(false);
   const loadSequence = useRef(0);
   const [canvasHistoryHost, setCanvasHistoryHost] = useState<HTMLDivElement | null>(null);
-  const [connection, setConnection] = useState('Connecting');
+  const [backend, setBackend] = useState<BackendStatus>({ state: 'connecting', attempt: 0 });
+  const retryBackend = useRef<() => void>(() => {});
   const [safeAreas, setSafeAreas] = useState(false);
   const [agents, setAgents] = useState<AgentPresence[]>([]);
   const [timelineRequest, setTimelineRequest] = useState<TimelineRequest>();
@@ -338,16 +340,27 @@ function App() {
     let ws: WebSocket | undefined;
     let timer: ReturnType<typeof setTimeout>;
     let attempts = 0;
+    let opening = false; // fetching a token or waiting for the socket to open; a manual retry must not start a second socket
+    const update = (next: Partial<BackendStatus>) => setBackend(previous => ({ ...previous, ...next }));
+    // The socket only carries changes; after (re)connecting, load the project so changes missed while away are picked up.
+    const sync = async () => {
+      try {
+        const res = await apiFetch(`/api/projects/${project.id}`); const fresh = await res.json();
+        if (disposed) return;
+        if (!historyTransition.current && fresh.id) setProject(previous => previous?.id === fresh.id && (previous?.revision ?? 0) <= (fresh.revision ?? 0) ? fresh : previous);
+        if (ws?.readyState === WebSocket.OPEN) update({ state: 'connected' });
+      } catch { if (!disposed && ws?.readyState === WebSocket.OPEN) update({ state: 'sync-failed' }); }
+    };
     const connect = async () => {
-      setConnection(previous => previous === 'Reconnecting' ? previous : 'Connecting');
+      update(attempts === 0 ? { state: 'connecting' } : { state: 'reconnecting', attempt: attempts });
+      opening = true;
       try {
         const token = await sessionToken();
         if (disposed) return;
         ws = new WebSocket(`${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}/ws/ag-ui?projectId=${encodeURIComponent(project.id)}&token=${encodeURIComponent(token)}`);
-        ws.onopen = async () => {
-          attempts = 0; setConnection('Connected');
-          try {const res = await apiFetch(`/api/projects/${project.id}`); const fresh = await res.json();
-          if (!disposed && !historyTransition.current && fresh.id) setProject(previous => previous?.id === fresh.id && (previous?.revision ?? 0) <= (fresh.revision ?? 0) ? fresh : previous);}catch{if(!disposed)setConnection('Offline');}
+        ws.onopen = () => {
+          opening = false; attempts = 0; update({ state: 'connected', attempt: 0, lastConnectedAt: new Date().toISOString() });
+          void sync();
         };
         ws.onmessage = (event) => {
           if (disposed) return;
@@ -360,12 +373,26 @@ function App() {
             setProject(prev => prev?.id === msg.data.id && (prev?.revision ?? 0) <= (msg.data.revision ?? 0) ? msg.data : prev);
           }
         };
-        ws.onclose = () => { if (!disposed) { setConnection('Reconnecting');setAgents([]);timer=setTimeout(connect,Math.min(15000,1000*2**attempts++)); } };
+        ws.onclose = (event) => {
+          if (disposed) return;
+          if (event.code === 1008) forgetSessionToken(); // stale token after a server restart
+          opening = false; ws = undefined; attempts++; setAgents([]);
+          update({ state: 'reconnecting', attempt: attempts });
+          timer = setTimeout(connect, Math.min(15000, 1000 * 2 ** (attempts - 1)));
+        };
         ws.onerror = () => ws?.close();
-      } catch { if (!disposed) {setConnection('Offline');timer=setTimeout(connect,3000);} }
+      } catch { opening = false; if (!disposed) { attempts++; update({ state: 'offline', attempt: attempts }); timer = setTimeout(connect, 3000); } }
     };
+    retryBackend.current = () => {
+      if (disposed) return;
+      if (ws?.readyState === WebSocket.OPEN) { void sync(); return; }
+      if (opening) return;
+      clearTimeout(timer);
+      void connect();
+    };
+    setBackend({ state: 'connecting', attempt: 0 });
     connect();
-    return () => { disposed=true;clearTimeout(timer);ws?.close(); };
+    return () => { disposed=true;clearTimeout(timer);ws?.close();retryBackend.current = () => {}; };
   }, [project?.id]);
 
   useEffect(() => {
@@ -709,8 +736,8 @@ function App() {
 
       </main>
       </div>
-      <ProjectSaveControls state={saveState} projectRoot={project.projectRoot} connection={connection}
-        storageControl={<ProjectSizeChip projectId={project.id} />} monitoringControl={<MonitoringChips />}
+      <ProjectSaveControls state={saveState} projectRoot={project.projectRoot}
+        storageControl={<ProjectSizeChip projectId={project.id} />} statusControl={<SystemStatusChip backend={backend} onRetryBackend={() => retryBackend.current()} />}
         historyOpen={historyOpen} onHistoryChange={open => { if (!historyBusy) setHistoryOpen(open); }}
         historyContent={<ProjectHistoryPanel key={project.id} projectId={project.id} revision={project.revision ?? 0} busy={historyBusy} onClose={() => { if (!historyBusy) setHistoryOpen(false); }}
           onRestore={id => applyHistory(id, 'restore')} onCopy={id => applyHistory(id, 'copy')} />}
