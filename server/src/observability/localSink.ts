@@ -55,8 +55,8 @@ export class LocalTraceExporter implements SpanExporter {
   private readonly retentionDays: number;
 
   constructor(options: { retentionDays?: number } = {}) {
-    const days = options.retentionDays ?? Number(process.env.STUDIO_TRACE_RETENTION_DAYS || 30);
-    this.retentionDays = Number.isFinite(days) && days > 0 ? days : 30;
+    const days = options.retentionDays ?? Number(process.env.STUDIO_TRACE_RETENTION_DAYS || 180);
+    this.retentionDays = Number.isFinite(days) && days > 0 ? days : 180;
   }
 
   export(spans: ReadableSpan[], resultCallback: (result: { code: number; error?: Error }) => void): void {

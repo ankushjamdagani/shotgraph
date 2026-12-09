@@ -71,7 +71,7 @@ The HUDs usually run a skill with `autoAttach: false` and return a `draftId` (th
 - `<project>/.studio/runs/<YYYY-MM-DD>/<traceId>.jsonl`: one JSON line per finished span (git-ignored with `.studio/`).
 - `<project>/.studio/runs/blobs/<sha256>.txt`: values over 32 KB (long prompts, motion source), referenced as `{ "$blob": "<sha>" }`.
 - `~/.studio/runs/`: traces with no project (draft-time mood, idea and story suggestions).
-- Retention: dated folders older than `STUDIO_TRACE_RETENTION_DAYS` (default 30) are deleted on first write after startup.
+- Retention: dated folders older than `STUDIO_TRACE_RETENTION_DAYS` (default 180, about 6 months) are deleted on first write after startup.
 
 Secrets are scrubbed before anything is written: secret-named keys (`…token`, `…api_key`, `authorization`, `cookie`…), values of secret-named environment variables, and common key formats.
 
@@ -176,7 +176,7 @@ If a provider or CLI does not report usage, those attributes are omitted (no tra
 | Variable | Default | Effect |
 |---|---|---|
 | `STUDIO_TRACE_LOCAL` | on | `off` stops writing `.studio/runs` |
-| `STUDIO_TRACE_RETENTION_DAYS` | 30 | days of local traces to keep |
+| `STUDIO_TRACE_RETENTION_DAYS` | 180 | days of local traces to keep |
 | `STUDIO_TRACE_REMOTE` | on when configured | `off` disables OTLP export |
 | `STUDIO_TRACE_PAYLOADS` | `full` | `hashes` replaces prompt/input/output bodies in the remote export |
 | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_HOST` | unset, unset, `http://localhost:3300` | export to Langfuse |
