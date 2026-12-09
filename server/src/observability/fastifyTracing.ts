@@ -1,6 +1,7 @@
 import { context, propagation, ROOT_CONTEXT, SpanKind, SpanStatusCode, trace, type Span } from '@opentelemetry/api';
 import { W3CTraceContextPropagator } from '@opentelemetry/core';
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { redact, redactText } from './redact.js';
 import { ATTR, bindProject, currentScope, recordError, setAttrs, tracer, withScope, type TraceScope } from './trace.js';
 
 declare module 'fastify' {
@@ -22,6 +23,157 @@ const headerGetter = {
 export interface FastifyTracingOptions {
   /** Resolve a project id to its folder, so spans can be written beside the project. */
   resolveProjectRoot: (projectId: string) => Promise<string | undefined>;
+  /** Capture JSON/text HTTP request and response bodies on request spans. Defaults to `STUDIO_TRACE_HTTP_BODIES === '1'`. */
+  captureHttpBodies?: boolean;
+  /** Maximum bytes per captured HTTP body. Defaults to `STUDIO_TRACE_HTTP_BODY_MAX_BYTES` or 256 KB. */
+  maxHttpBodyBytes?: number;
+}
+
+const DEFAULT_MAX_HTTP_BODY_BYTES = 256 * 1024;
+
+function parseMaxHttpBodyBytes(raw: string | undefined): number {
+  if (!raw) return DEFAULT_MAX_HTTP_BODY_BYTES;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : DEFAULT_MAX_HTTP_BODY_BYTES;
+}
+
+function headerValue(raw: unknown): string | undefined {
+  if (typeof raw === 'string') return raw;
+  if (typeof raw === 'number') return String(raw);
+  if (Array.isArray(raw) && raw.length > 0) return String(raw[0]);
+  return undefined;
+}
+
+function normalizeMime(contentType: unknown): string {
+  const raw = headerValue(contentType);
+  return raw ? raw.split(';', 1)[0]!.trim().toLowerCase() : '';
+}
+
+function isJsonMime(mime: string): boolean {
+  return mime === 'application/json' || mime.endsWith('+json');
+}
+
+function isTextMime(mime: string): boolean {
+  return mime.startsWith('text/') && mime !== 'text/event-stream';
+}
+
+function truncateBody(text: string, maxBytes: number): string {
+  const totalBytes = Buffer.byteLength(text, 'utf8');
+  if (totalBytes <= maxBytes) return text;
+  const sliced = Buffer.from(text, 'utf8').subarray(0, maxBytes).toString('utf8').replace(/\uFFFD+$/, '');
+  return `${sliced}…[truncated, ${totalBytes} bytes total]`;
+}
+
+function formatSkipped(type: string, bytes?: number): string {
+  return bytes !== undefined ? `${type}, ${bytes} bytes` : type;
+}
+
+function parseNumericHeader(raw: unknown): number | undefined {
+  const value = headerValue(raw);
+  return value !== undefined && /^\d+$/.test(value) ? Number(value) : undefined;
+}
+
+function recordRequestBody(req: FastifyRequest, maxBytes: number) {
+  const span = req.studioSpan;
+  if (!span) return;
+  const mime = normalizeMime(req.headers['content-type']);
+  const contentLength = parseNumericHeader(req.headers['content-length']);
+
+  if (req.body === undefined) {
+    if (mime && !isJsonMime(mime) && !isTextMime(mime) && (mime.startsWith('multipart/') || (contentLength !== undefined && contentLength > 0))) {
+      span.setAttribute(ATTR.httpRequestBodySkipped, `${mime}, ${contentLength ?? 0} bytes`);
+    }
+    return;
+  }
+
+  if (isJsonMime(mime) || (!mime && typeof req.body === 'object' && req.body !== null && !Buffer.isBuffer(req.body))) {
+    const serialized = JSON.stringify(redact(req.body)) ?? 'null';
+    span.setAttribute(ATTR.httpRequestBody, truncateBody(serialized, maxBytes));
+    return;
+  }
+
+  if (isTextMime(mime) || (!mime && typeof req.body === 'string')) {
+    const rawText = Buffer.isBuffer(req.body)
+      ? req.body.toString('utf8')
+      : typeof req.body === 'string'
+        ? req.body
+        : JSON.stringify(req.body) ?? '';
+    span.setAttribute(ATTR.httpRequestBody, truncateBody(redactText(rawText), maxBytes));
+    return;
+  }
+
+  const bytes = Buffer.isBuffer(req.body)
+    ? req.body.length
+    : typeof req.body === 'string'
+      ? Buffer.byteLength(req.body, 'utf8')
+      : contentLength ?? Buffer.byteLength(JSON.stringify(req.body) ?? '', 'utf8');
+  span.setAttribute(ATTR.httpRequestBodySkipped, `${mime || 'application/octet-stream'}, ${bytes} bytes`);
+}
+
+function recordResponseBody(span: Span, reply: FastifyReply, payload: unknown, maxBytes: number) {
+  const mime = normalizeMime(reply.getHeader('content-type') ?? reply.raw.getHeader('content-type'));
+  const contentLength = parseNumericHeader(reply.getHeader('content-length') ?? reply.raw.getHeader('content-length'));
+
+  if (payload === undefined || payload === null) {
+    if (mime === 'text/event-stream') {
+      span.setAttribute(ATTR.httpResponseBodySkipped, formatSkipped(mime, contentLength));
+    }
+    return;
+  }
+
+  const isStream = typeof payload === 'object' && !Buffer.isBuffer(payload) && (
+    typeof (payload as { pipe?: unknown }).pipe === 'function'
+    || typeof (payload as { getReader?: unknown }).getReader === 'function'
+  );
+  if (isStream) {
+    span.setAttribute(ATTR.httpResponseBodySkipped, formatSkipped(mime || 'stream', contentLength));
+    return;
+  }
+
+  if (mime === 'text/event-stream') {
+    const size = typeof payload === 'string'
+      ? Buffer.byteLength(payload, 'utf8')
+      : Buffer.isBuffer(payload)
+        ? payload.length
+        : contentLength;
+    span.setAttribute(ATTR.httpResponseBodySkipped, formatSkipped(mime, size));
+    return;
+  }
+
+  if (typeof payload === 'string' || Buffer.isBuffer(payload)) {
+    const byteLength = Buffer.isBuffer(payload) ? payload.length : Buffer.byteLength(payload, 'utf8');
+    if (isJsonMime(mime)) {
+      const rawText = Buffer.isBuffer(payload) ? payload.toString('utf8') : payload;
+      let redactedText: string;
+      try {
+        redactedText = JSON.stringify(redact(JSON.parse(rawText))) ?? 'null';
+      } catch {
+        redactedText = redactText(rawText);
+      }
+      span.setAttribute(ATTR.httpResponseBody, truncateBody(redactedText, maxBytes));
+    } else if (isTextMime(mime)) {
+      const rawText = Buffer.isBuffer(payload) ? payload.toString('utf8') : payload;
+      span.setAttribute(ATTR.httpResponseBody, truncateBody(redactText(rawText), maxBytes));
+    } else {
+      span.setAttribute(ATTR.httpResponseBodySkipped, formatSkipped(mime || 'binary', byteLength));
+    }
+    return;
+  }
+
+  span.setAttribute(ATTR.httpResponseBodySkipped, formatSkipped(mime || typeof payload, contentLength));
+}
+
+function recordHijackedResponseSkipped(span: Span, reply: FastifyReply) {
+  const rawHeader = (reply.raw as { _header?: string })._header;
+  const headerCt = reply.getHeader('content-type')
+    ?? reply.raw.getHeader('content-type')
+    ?? (typeof rawHeader === 'string' ? rawHeader.match(/^content-type:\s*([^\r\n]+)/im)?.[1] : undefined);
+  const mime = normalizeMime(headerCt);
+  const headerCl = reply.getHeader('content-length')
+    ?? reply.raw.getHeader('content-length')
+    ?? (typeof rawHeader === 'string' ? rawHeader.match(/^content-length:\s*(\d+)/im)?.[1] : undefined);
+  const contentLength = parseNumericHeader(headerCl);
+  span.setAttribute(ATTR.httpResponseBodySkipped, formatSkipped(mime || 'hijacked', contentLength));
 }
 
 /**
@@ -43,6 +195,19 @@ export function routeAction(req: Pick<FastifyRequest, 'method' | 'headers'> & { 
 
 /** Root `request` span per traced HTTP call. Must be registered before auth hooks so rejected calls are traced too. */
 export function registerTracing(server: FastifyInstance, options: FastifyTracingOptions) {
+  const captureHttpBodies = options.captureHttpBodies ?? process.env.STUDIO_TRACE_HTTP_BODIES === '1';
+  const maxBodyBytes = options.maxHttpBodyBytes ?? parseMaxHttpBodyBytes(process.env.STUDIO_TRACE_HTTP_BODY_MAX_BYTES);
+  const responseRecorded = captureHttpBodies ? new WeakSet<FastifyRequest>() : undefined;
+
+  const finish = (req: FastifyRequest, statusCode: number, elapsedMs?: number, reply?: FastifyReply) => {
+    const span = req.studioSpan;
+    if (!span || finished.has(span)) return;
+    if (responseRecorded && !responseRecorded.has(req) && reply && (reply.sent || reply.raw.headersSent)) {
+      recordHijackedResponseSkipped(span, reply);
+    }
+    finishRequestSpan(req, statusCode, elapsedMs);
+  };
+
   server.addHook('onRequest', async req => {
     if (!shouldTrace(req)) return;
     const params = (req.params ?? {}) as Record<string, string | undefined>;
@@ -69,24 +234,38 @@ export function registerTracing(server: FastifyInstance, options: FastifyTracing
     req.studioSpan = span;
     reply.header('x-trace-id', span.spanContext().traceId);
     // Hijacked replies (SSE streams) skip onResponse; close the span when the socket finishes instead.
-    reply.raw.once('close', () => finishRequestSpan(req, reply.raw.statusCode));
+    reply.raw.once('close', () => finish(req, reply.raw.statusCode, undefined, reply));
     context.with(trace.setSpan(withScope(scope, parent), span), done);
   });
 
   // Routes that carry the project id in the body (create, export) bind it once the body is parsed.
   server.addHook('preHandler', async req => {
-    if (!req.studioSpan || currentScope()?.projectRoot) return;
-    const projectId = (req.body as Record<string, unknown> | undefined)?.projectId;
-    if (typeof projectId !== 'string') return;
-    bindProject(projectId, await options.resolveProjectRoot(projectId).catch(() => undefined));
+    if (!req.studioSpan) return;
+    if (!currentScope()?.projectRoot) {
+      const projectId = (req.body as Record<string, unknown> | undefined)?.projectId;
+      if (typeof projectId === 'string') {
+        bindProject(projectId, await options.resolveProjectRoot(projectId).catch(() => undefined));
+      }
+    }
+    if (captureHttpBodies) recordRequestBody(req, maxBodyBytes);
   });
+
+  if (captureHttpBodies) {
+    server.addHook('onSend', async (req, reply, payload) => {
+      if (req.studioSpan) {
+        responseRecorded!.add(req);
+        recordResponseBody(req.studioSpan, reply, payload, maxBodyBytes);
+      }
+      return payload;
+    });
+  }
 
   server.addHook('onError', async (req, _reply, error) => {
     if (req.studioSpan) recordError(error, req.studioSpan);
   });
 
   server.addHook('onResponse', async (req, reply) => {
-    finishRequestSpan(req, reply.statusCode, reply.elapsedTime);
+    finish(req, reply.statusCode, reply.elapsedTime, reply);
   });
 }
 

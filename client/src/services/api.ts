@@ -1,6 +1,6 @@
 import { toast } from './toastService';
 import { projectSaveState } from './projectSaveState';
-import { captureApiFailure } from '../monitoring';
+import { captureApiFailure, isFullPayloadsEnabled } from '../monitoring';
 const revisions = new Map<string, number>();
 export function projectRevision(projectId: string) { return revisions.get(projectId) ?? 0; }
 export function rememberProjectRevision(project: { id: string; revision?: number }) {
@@ -85,6 +85,7 @@ export async function apiFetch(input: string, init: ApiRequestInit = {}): Promis
     const send = async () => {
         let sentRevision: string | null = null;
         let sentBody = requestInit.body;
+        let responseData: unknown;
         try {
             if (state?.getSnapshot().status === 'conflict') throw new ApiError('Project changed elsewhere. Review the latest project before saving.', 409);
             const headers = new Headers(init.headers);
@@ -106,8 +107,14 @@ export async function apiFetch(input: string, init: ApiRequestInit = {}): Promis
                 response = await fetch(url, { ...requestInit, body: requestBody, headers });
                 if (response.status === 401) tokenPromise = null;
             }
-            const data = response.headers.get('content-type')?.includes('application/json')
+            const contentType = response.headers.get('content-type') ?? '';
+            const data = contentType.includes('application/json')
                 ? await response.clone().json().catch(() => null) : null;
+            responseData = data !== null
+                ? data
+                : (!response.ok && isFullPayloadsEnabled() && contentType.toLowerCase().startsWith('text/'))
+                    ? await response.clone().text().catch(() => undefined)
+                    : undefined;
             const traceId = responseTraceId(response, data);
             if (traceId) lastTrace = traceId;
             if (!response.ok || data?.success === false) {
@@ -125,7 +132,14 @@ export async function apiFetch(input: string, init: ApiRequestInit = {}): Promis
             return response;
         } catch (error) {
             if (error && typeof error === 'object') capturedByApiFetch.add(error);
-            captureApiFailure(error, { url, method, action: actionName, projectId });
+            captureApiFailure(error, {
+                url,
+                method,
+                action: actionName,
+                projectId,
+                requestBody: typeof sentBody === 'string' ? sentBody : undefined,
+                responseBody: responseData,
+            });
             const message = error instanceof Error ? error.message : 'Changes could not be saved';
             if (state) {
                 const retry = (method === 'PATCH' || /^\/api\/projects\/[^/]+\/save$/.test(url)) && sentRevision !== null && !(error instanceof ApiError && error.status === 409)
@@ -161,6 +175,8 @@ export async function postSse<T = any>(
         onChunk?: (text: string) => void;
     } = {},
 ): Promise<T> {
+    const requestBody = JSON.stringify(body);
+    let sseErrorPayload: unknown;
     try {
         const response = await apiFetch(url, {
             errorToast: false,
@@ -170,7 +186,7 @@ export async function postSse<T = any>(
                 'Content-Type': 'application/json',
                 Accept: 'text/event-stream',
             },
-            body: JSON.stringify(body),
+            body: requestBody,
         });
 
         const contentType = response.headers.get('content-type') || '';
@@ -198,6 +214,7 @@ export async function postSse<T = any>(
             else if (eventName === 'error') {
                 const traceId = parsed?.diagnostics?.traceId ?? responseTraceId(response);
                 if (traceId) lastTrace = traceId;
+                sseErrorPayload = parsed;
                 throw new ApiError(parsed?.error || 'Request failed.', 502, parsed?.diagnostics, traceId, true);
             }
             else if (eventName === 'done') donePayload = parsed as T;
@@ -221,6 +238,8 @@ export async function postSse<T = any>(
                 method: 'POST',
                 action: defaultAction(url, body),
                 projectId: projectIdFromRequest(url, body),
+                requestBody,
+                responseBody: sseErrorPayload,
             });
         }
         throw error;

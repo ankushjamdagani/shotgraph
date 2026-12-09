@@ -249,6 +249,8 @@ describe('client monitoring', () => {
           tracePropagationTargets: [],
         }),
       );
+      expect(sentryMocks.init.mock.calls[0]?.[0]?.normalizeDepth).toBeUndefined();
+      expect(sentryMocks.init.mock.calls[0]?.[0]?.normalizeMaxBreadth).toBeUndefined();
 
       const processor = sentryMocks.getEventProcessor();
       expect(processor).toBeTypeOf('function');
@@ -482,6 +484,237 @@ describe('client monitoring', () => {
       expect(sentryMocks.captureException).toHaveBeenCalledTimes(1);
       expect(sentryMocks.tags['http.method']).toBe('POST');
       expect(sentryMocks.tags['studio.action']).toBe('skill.skill-idea-sharpen');
+    });
+  });
+
+  describe('VITE_GLITCHTIP_FULL_PAYLOADS=true', () => {
+    it('skips truncation and keeps breadcrumb bodies/arguments/queries while masking secret keys and stripping cookies/headers', async () => {
+      const { scrubBreadcrumb, scrubEvent, setFullPayloadsForTest } = await import('./monitoring');
+      setFullPayloadsForTest(true);
+
+      const longText = 'prompt detail '.repeat(30);
+      const consoleCrumb = {
+        category: 'console',
+        message: longText,
+        data: { arguments: [{ apiKey: 'sk-secret-123', prompt: longText }], logger: 'console' },
+        arguments: [{ token: 'tok-abc', note: longText }],
+      } as Breadcrumb & { arguments?: unknown };
+
+      const scrubbedConsole = scrubBreadcrumb(consoleCrumb) as Breadcrumb & { arguments?: unknown };
+      expect(scrubbedConsole.message).toBe(longText);
+      expect(scrubbedConsole.data).toEqual({
+        arguments: [{ apiKey: '[REDACTED]', prompt: longText }],
+        logger: 'console',
+      });
+      expect(scrubbedConsole.arguments).toEqual([{ token: '[REDACTED]', note: longText }]);
+
+      const fetchCrumb: Breadcrumb = {
+        category: 'fetch',
+        data: {
+          method: 'POST',
+          url: 'http://localhost:3000/api/projects/p1/nodes?foo=bar#frag',
+          'url.query': '?foo=bar',
+          'url.fragment': '#frag',
+          cookies: { session: 'abc' },
+          headers: { 'x-studio-token': 'tok-123' },
+          body: JSON.stringify({ apiKey: 'sk-secret', prompt: longText }),
+          responseBody: { sessionToken: 'tok-999', styleTokens: { color: '#fff' }, output: longText },
+        },
+      };
+
+      const scrubbedFetch = scrubBreadcrumb(fetchCrumb);
+      expect(scrubbedFetch?.data).toEqual({
+        method: 'POST',
+        url: 'http://localhost:3000/api/projects/p1/nodes?foo=bar#frag',
+        'url.query': '?foo=bar',
+        'url.fragment': '#frag',
+        body: JSON.stringify({ apiKey: '[REDACTED]', prompt: longText }),
+        responseBody: { sessionToken: '[REDACTED]', styleTokens: { color: '#fff' }, output: longText },
+      });
+
+      const event: ErrorEvent = {
+        type: undefined,
+        message: longText,
+        request: {
+          url: 'http://localhost:3000/api/skills/execute?projectId=p1&mode=full#sec',
+          method: 'POST',
+          data: JSON.stringify({ password: 'pw', prompt: longText }),
+          cookies: { session: 'cookie-val' },
+          headers: { authorization: 'Bearer 123', 'x-studio-token': 'tok' },
+          query_string: 'projectId=p1&mode=full',
+        },
+        extra: {
+          promptText: longText,
+          nested: { private_key: 'priv-123', maxTokens: 500 },
+        },
+        contexts: {
+          studio: {
+            traceId: 'a'.repeat(32),
+            note: longText,
+            secret: 'hidden',
+          },
+        },
+        exception: {
+          values: [{ type: 'Error', value: longText }],
+        },
+        breadcrumbs: [consoleCrumb],
+      };
+
+      const scrubbedEvent = scrubEvent(event);
+      expect(scrubbedEvent?.message).toBe(longText);
+      expect(scrubbedEvent?.exception?.values?.[0].value).toBe(longText);
+      expect(scrubbedEvent?.request).toEqual({
+        url: 'http://localhost:3000/api/skills/execute?projectId=p1&mode=full#sec',
+        method: 'POST',
+        data: JSON.stringify({ password: '[REDACTED]', prompt: longText }),
+        query_string: 'projectId=p1&mode=full',
+      });
+      expect(scrubbedEvent?.extra).toEqual({
+        promptText: longText,
+        nested: { private_key: '[REDACTED]', maxTokens: 500 },
+      });
+      expect(scrubbedEvent?.contexts).toEqual({
+        studio: {
+          traceId: 'a'.repeat(32),
+          note: longText,
+          secret: '[REDACTED]',
+        },
+      });
+      expect((scrubbedEvent?.breadcrumbs?.[0] as Breadcrumb & { arguments?: unknown })?.arguments).toEqual([
+        { token: '[REDACTED]', note: longText },
+      ]);
+    });
+
+    it('attaches masked request/response bodies to contexts.http_body on 500 and SSE failures, capping bodies over 256 KB', async () => {
+      vi.stubEnv('VITE_GLITCHTIP_DSN', 'http://key@127.0.0.1:3400/1');
+      const traceId = '11223344556677889900aabbccddeeff';
+      let mode: '500-json' | '500-large' | 'sse-error' = '500-json';
+      const hugeText = 'A'.repeat(300 * 1024);
+
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (url: string) => {
+          if (url === '/api/session') {
+            return new Response(JSON.stringify({ token: 'tok' }), {
+              status: 200,
+              headers: { 'content-type': 'application/json' },
+            });
+          }
+          if (mode === '500-json') {
+            return new Response(
+              JSON.stringify({
+                error: 'Boom',
+                apiKey: 'sk-resp',
+                traceId,
+                diagnostics: { level2: { level3: { level4: { level5: 'deep-response-detail' } } } },
+              }),
+              {
+                status: 500,
+                headers: { 'content-type': 'application/json', 'x-trace-id': traceId },
+              },
+            );
+          }
+          if (mode === '500-large') {
+            return new Response(hugeText, {
+              status: 500,
+              headers: { 'content-type': 'text/plain', 'x-trace-id': traceId },
+            });
+          }
+          const sseBody = new ReadableStream({
+            start(controller) {
+              controller.enqueue(
+                new TextEncoder().encode(
+                  `event: error\ndata: ${JSON.stringify({ error: 'SSE boom', secret: 'sse-secret', diagnostics: { traceId } })}\n\n`,
+                ),
+              );
+              controller.close();
+            },
+          });
+          return new Response(sseBody, {
+            status: 200,
+            headers: { 'content-type': 'text/event-stream', 'x-trace-id': traceId },
+          });
+        }),
+      );
+
+      const { initMonitoring } = await import('./monitoring');
+      const { apiFetch, postSse } = await import('./services/api');
+      initMonitoring({ fullPayloads: true });
+
+      expect(sentryMocks.init).toHaveBeenCalledWith(
+        expect.objectContaining({
+          normalizeDepth: 12,
+          normalizeMaxBreadth: 2000,
+          dataCollection: expect.objectContaining({
+            userInfo: false,
+            cookies: false,
+            httpHeaders: false,
+            urlQueryParams: true,
+          }),
+        }),
+      );
+
+      mode = '500-json';
+      const nestedReqPayload = {
+        apiKey: 'sk-req',
+        projectIntent: { level2: { level3: { level4: { level5: 'deep-request-detail', token: 'nested-tok' } } } },
+      };
+      await expect(
+        apiFetch('/api/projects/p1/nodes', {
+          method: 'POST',
+          body: JSON.stringify(nestedReqPayload),
+          errorToast: false,
+        }),
+      ).rejects.toMatchObject({ status: 500 });
+
+      const httpBody500 = sentryMocks.contexts.http_body as { request: string; response: string };
+      expect(typeof httpBody500.request).toBe('string');
+      expect(typeof httpBody500.response).toBe('string');
+      expect(httpBody500.request).toBe(
+        JSON.stringify(
+          {
+            apiKey: '[REDACTED]',
+            projectIntent: { level2: { level3: { level4: { level5: 'deep-request-detail', token: '[REDACTED]' } } } },
+          },
+          null,
+          2,
+        ),
+      );
+      expect(httpBody500.response).toBe(
+        JSON.stringify(
+          {
+            error: 'Boom',
+            apiKey: '[REDACTED]',
+            traceId,
+            diagnostics: { level2: { level3: { level4: { level5: 'deep-response-detail' } } } },
+          },
+          null,
+          2,
+        ),
+      );
+
+      mode = '500-large';
+      await expect(
+        apiFetch('/api/projects/p1/nodes', {
+          method: 'POST',
+          body: hugeText,
+          errorToast: false,
+        }),
+      ).rejects.toMatchObject({ status: 500 });
+
+      const largeBodies = sentryMocks.contexts.http_body as { request: string; response: string };
+      expect(largeBodies.request).toContain(`…[truncated, ${300 * 1024} bytes total]`);
+      expect(largeBodies.response).toContain(`…[truncated, ${300 * 1024} bytes total]`);
+
+      mode = 'sse-error';
+      await expect(
+        postSse('/api/skills/execute', { skillId: 'skill-idea-sharpen', projectId: 'p1', token: 'req-tok' }),
+      ).rejects.toMatchObject({ status: 502 });
+
+      expect(sentryMocks.contexts.http_body).toEqual({
+        request: JSON.stringify({ skillId: 'skill-idea-sharpen', projectId: 'p1', token: '[REDACTED]' }, null, 2),
+        response: JSON.stringify({ error: 'SSE boom', secret: '[REDACTED]', diagnostics: { traceId } }, null, 2),
+      });
     });
   });
 });

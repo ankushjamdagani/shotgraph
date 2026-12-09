@@ -4,7 +4,18 @@ import { lastTraceId } from './services/api';
 import { currentProjectId, traceHref } from './utils/traceHref';
 
 const MAX_STRING_LENGTH = 200;
+const MAX_HTTP_BODY_BYTES = 256 * 1024;
 const PROXY_RESTART_STATUSES = new Set([502, 503, 504]);
+// Mirrors server/src/observability/redact.ts SECRET_KEY so secret-named keys are always masked.
+const SECRET_KEY = /(token|secret|password|passwd|api[-_]?key|authorization|cookie|credentials?|private[-_]?key)$/i;
+const STRIP_BREADCRUMB_DATA_KEYS = new Set([
+  'cookies',
+  'headers',
+  'requestHeaders',
+  'responseHeaders',
+  'request_headers',
+  'response_headers',
+]);
 const BODY_KEYS = new Set([
   'body',
   'data',
@@ -21,6 +32,11 @@ const BODY_KEYS = new Set([
 ]);
 
 let monitoringInitialized = false;
+let fullPayloadsEnabled = false;
+
+export interface InitMonitoringOptions {
+  fullPayloads?: boolean;
+}
 
 export interface ApiFailureContext {
   url: string;
@@ -28,6 +44,26 @@ export interface ApiFailureContext {
   action?: string;
   projectId?: string;
   status?: number;
+  requestBody?: unknown;
+  responseBody?: unknown;
+}
+
+export function isFullPayloadsEnabled(): boolean {
+  return fullPayloadsEnabled;
+}
+
+export function setFullPayloadsForTest(enabled: boolean): void {
+  fullPayloadsEnabled = enabled;
+}
+
+const utf8Encoder = new TextEncoder();
+const utf8Decoder = new TextDecoder();
+
+function truncateBodyBytes(text: string, maxBytes = MAX_HTTP_BODY_BYTES): string {
+  const encoded = utf8Encoder.encode(text);
+  if (encoded.byteLength <= maxBytes) return text;
+  const sliced = utf8Decoder.decode(encoded.subarray(0, maxBytes)).replace(/\uFFFD+$/, '');
+  return `${sliced}…[truncated, ${encoded.byteLength} bytes total]`;
 }
 
 function truncateString(value: string): string {
@@ -54,6 +90,58 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   if (!value || typeof value !== 'object') return false;
   const proto = Object.getPrototypeOf(value);
   return proto === Object.prototype || proto === null;
+}
+
+/** Recursively masks values of secret-named keys to `'[REDACTED]'`. Safe on cycles. */
+export function redactSecrets<T>(value: T, seen = new WeakSet<object>()): T {
+  if (!value || typeof value !== 'object') return value;
+  if (seen.has(value as object)) return '[Circular]' as T;
+  seen.add(value as object);
+  if (Array.isArray(value)) {
+    return value.map((item) => redactSecrets(item, seen)) as T;
+  }
+  if (!isPlainObject(value)) return value;
+
+  const out: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    out[key] = SECRET_KEY.test(key) && entry != null ? '[REDACTED]' : redactSecrets(entry, seen);
+  }
+  return out as T;
+}
+
+function redactJsonStringIfPossible(text: string): string {
+  const trimmed = text.trimStart();
+  if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) return text;
+  try {
+    return JSON.stringify(redactSecrets(JSON.parse(text)));
+  } catch {
+    return text;
+  }
+}
+
+function normalizeHttpBody(raw: unknown, maxBytes = MAX_HTTP_BODY_BYTES): string | undefined {
+  if (raw === undefined) return undefined;
+  let value = raw;
+  if (typeof value === 'string') {
+    const trimmed = value.trimStart();
+    if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+      try {
+        value = JSON.parse(value);
+      } catch {
+        // Keep non-JSON bodies as plain text.
+      }
+    }
+  }
+  const masked = redactSecrets(value);
+  if (typeof masked === 'string') {
+    return truncateBodyBytes(masked, maxBytes);
+  }
+  try {
+    const serialized = JSON.stringify(masked, null, 2);
+    return serialized === undefined ? undefined : truncateBodyBytes(serialized, maxBytes);
+  } catch {
+    return truncateBodyBytes(String(masked), maxBytes);
+  }
 }
 
 function truncateStringsDeep(
@@ -93,14 +181,22 @@ function scrubStudioContext(studio: Record<string, unknown>, seen: WeakSet<objec
 
 /**
  * Scrubs breadcrumbs before they are stored or sent:
- * - console: drops data/arguments and truncates message to 200 chars
- * - fetch/xhr: drops request/response bodies and strips URL query/fragment
- * - all breadcrumbs: strips query/fragment from URL fields and truncates data strings to 200 chars
+ * - Default (flag off): console drops data/arguments & truncates to 200 chars; fetch/xhr drops bodies & query/fragment.
+ * - Full payloads (flag on): skips truncation and keeps bodies, console arguments, and query strings; strips cookies/headers and masks secret keys.
  */
 export function scrubBreadcrumb(crumb: Breadcrumb, _hint?: BreadcrumbHint): Breadcrumb | null {
   const next: Breadcrumb & { arguments?: unknown } = { ...crumb };
 
   if (next.category === 'console') {
+    if (fullPayloadsEnabled) {
+      if (next.data !== undefined) {
+        next.data = redactSecrets(next.data);
+      }
+      if (next.arguments !== undefined) {
+        next.arguments = redactSecrets(next.arguments);
+      }
+      return next;
+    }
     delete next.data;
     delete next.arguments;
     if (typeof next.message === 'string') {
@@ -110,6 +206,17 @@ export function scrubBreadcrumb(crumb: Breadcrumb, _hint?: BreadcrumbHint): Brea
   }
 
   if (next.data && isPlainObject(next.data)) {
+    if (fullPayloadsEnabled) {
+      const cleaned: Record<string, unknown> = {};
+      for (const [key, value] of Object.entries(next.data)) {
+        if (STRIP_BREADCRUMB_DATA_KEYS.has(key)) continue;
+        cleaned[key] = BODY_KEYS.has(key) && typeof value === 'string'
+          ? redactJsonStringIfPossible(value)
+          : value;
+      }
+      next.data = redactSecrets(cleaned);
+      return next;
+    }
     const cleaned: Record<string, unknown> = {};
     const isHttpCrumb = next.category === 'fetch' || next.category === 'xhr';
     for (const [key, value] of Object.entries(next.data)) {
@@ -129,18 +236,17 @@ export function scrubBreadcrumb(crumb: Breadcrumb, _hint?: BreadcrumbHint): Brea
 
 /**
  * Scrubs outgoing error events:
- * - removes request bodies, cookies, headers, query_string, and strips request.url query/fragment
- * - truncates strings in extra and contexts (except studio context ids) to 200 chars recursively
- * - scrubs attached breadcrumbs
+ * - Default (flag off): removes request bodies, cookies, headers, query_string; truncates strings to 200 chars.
+ * - Full payloads (flag on): keeps bodies, query strings, and full strings; still removes cookies/headers and masks secret keys.
  */
 export function scrubEvent(event: ErrorEvent, _hint?: EventHint): ErrorEvent | null {
   const next: ErrorEvent = { ...event };
 
-  if (typeof next.message === 'string') {
+  if (!fullPayloadsEnabled && typeof next.message === 'string') {
     next.message = truncateString(next.message);
   }
 
-  if (next.exception?.values) {
+  if (!fullPayloadsEnabled && next.exception?.values) {
     next.exception = {
       ...next.exception,
       values: next.exception.values.map((entry) =>
@@ -153,32 +259,47 @@ export function scrubEvent(event: ErrorEvent, _hint?: EventHint): ErrorEvent | n
 
   if (next.request) {
     const req = { ...next.request };
-    delete req.data;
     delete req.cookies;
     delete req.headers;
-    delete req.query_string;
     delete req.env;
-    if (typeof req.url === 'string') {
-      req.url = stripUrlQueryAndFragment(req.url);
+    if (fullPayloadsEnabled) {
+      if (typeof req.data === 'string') {
+        req.data = redactJsonStringIfPossible(req.data);
+      } else if (req.data && typeof req.data === 'object') {
+        req.data = redactSecrets(req.data);
+      }
+      if (req.query_string && typeof req.query_string === 'object') {
+        req.query_string = redactSecrets(req.query_string);
+      }
+    } else {
+      delete req.data;
+      delete req.query_string;
+      if (typeof req.url === 'string') {
+        req.url = stripUrlQueryAndFragment(req.url);
+      }
     }
     next.request = req;
   }
 
   if (next.extra && isPlainObject(next.extra)) {
-    next.extra = truncateStringsDeep(next.extra) as ErrorEvent['extra'];
+    next.extra = (fullPayloadsEnabled ? redactSecrets(next.extra) : truncateStringsDeep(next.extra)) as ErrorEvent['extra'];
   }
 
   if (next.contexts && isPlainObject(next.contexts)) {
-    const seen = new WeakSet<object>();
-    const scrubbedContexts: Record<string, unknown> = {};
-    for (const [ctxName, ctxValue] of Object.entries(next.contexts)) {
-      if (ctxName === 'studio' && isPlainObject(ctxValue)) {
-        scrubbedContexts[ctxName] = scrubStudioContext(ctxValue, seen);
-      } else {
-        scrubbedContexts[ctxName] = truncateStringsDeep(ctxValue, seen);
+    if (fullPayloadsEnabled) {
+      next.contexts = redactSecrets(next.contexts) as ErrorEvent['contexts'];
+    } else {
+      const seen = new WeakSet<object>();
+      const scrubbedContexts: Record<string, unknown> = {};
+      for (const [ctxName, ctxValue] of Object.entries(next.contexts)) {
+        if (ctxName === 'studio' && isPlainObject(ctxValue)) {
+          scrubbedContexts[ctxName] = scrubStudioContext(ctxValue, seen);
+        } else {
+          scrubbedContexts[ctxName] = truncateStringsDeep(ctxValue, seen);
+        }
       }
+      next.contexts = scrubbedContexts as ErrorEvent['contexts'];
     }
-    next.contexts = scrubbedContexts as ErrorEvent['contexts'];
   }
 
   if (Array.isArray(next.breadcrumbs)) {
@@ -230,24 +351,26 @@ export function shouldCaptureApiFailure(error: unknown): boolean {
 }
 
 /** Initializes Sentry/GlitchTip monitoring when VITE_GLITCHTIP_DSN is configured. */
-export function initMonitoring(): void {
+export function initMonitoring(options: InitMonitoringOptions = {}): void {
   const dsn = import.meta.env.VITE_GLITCHTIP_DSN?.trim();
   if (!dsn) return;
 
+  fullPayloadsEnabled = options.fullPayloads ?? import.meta.env.VITE_GLITCHTIP_FULL_PAYLOADS === 'true';
   const release = typeof __STUDIO_RELEASE__ !== 'undefined' ? __STUDIO_RELEASE__ : 'dev';
 
   Sentry.init({
     dsn,
     release,
     environment: import.meta.env.MODE,
-    // Sentry v11 replaced sendDefaultPii with dataCollection; disable all PII/body/header/query collection.
+    // Sentry v11 replaced sendDefaultPii with dataCollection; cookies/headers/userInfo stay off even in full-payload mode.
     dataCollection: {
       userInfo: false,
       cookies: false,
       httpHeaders: false,
-      httpBodies: [],
-      urlQueryParams: false,
+      httpBodies: fullPayloadsEnabled ? ['incomingRequest', 'outgoingRequest', 'incomingResponse', 'outgoingResponse'] : [],
+      urlQueryParams: fullPayloadsEnabled,
     },
+    ...(fullPayloadsEnabled ? { normalizeDepth: 12, normalizeMaxBreadth: 2000 } : {}),
     tracesSampleRate: 0,
     tracePropagationTargets: [],
     beforeSend: scrubEvent,
@@ -301,6 +424,16 @@ export function captureApiFailure(error: unknown, context: ApiFailureContext): v
           ? traceHref(traceId, context.projectId)
           : new URL(traceHref(traceId, context.projectId), window.location.origin).href,
       });
+    }
+    if (fullPayloadsEnabled) {
+      const request = normalizeHttpBody(context.requestBody);
+      const response = normalizeHttpBody(context.responseBody);
+      if (request !== undefined || response !== undefined) {
+        scope.setContext('http_body', {
+          ...(request !== undefined ? { request } : {}),
+          ...(response !== undefined ? { response } : {}),
+        });
+      }
     }
     Sentry.captureException(error instanceof Error ? error : new Error(String(error)));
   });

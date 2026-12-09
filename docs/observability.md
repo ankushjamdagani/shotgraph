@@ -75,6 +75,16 @@ The HUDs usually run a skill with `autoAttach: false` and return a `draftId` (th
 
 Secrets are scrubbed before anything is written: secret-named keys (`…token`, `…api_key`, `authorization`, `cookie`…), values of secret-named environment variables, and common key formats.
 
+### Full HTTP bodies (opt-in)
+
+By default, `request` spans record only route metadata (`http.request.method`, `http.route`, `http.response.status_code`) — HTTP request and response bodies are not captured. Set `STUDIO_TRACE_HTTP_BODIES=1` to record full HTTP bodies on traced requests (`shouldTrace`):
+
+- **What is recorded:** JSON and text (`text/*`, excluding `text/event-stream`) request bodies are recorded on `studio.payload.http.request_body` (in `preHandler`), and string/Buffer JSON or text response bodies are recorded on `studio.payload.http.response_body` (in `onSend`).
+- **What is skipped:** Multipart uploads, binary/media payloads, Node/Web streams, SSE (`text/event-stream`), and hijacked replies are skipped and instead record `studio.http.request_body_skipped` / `studio.http.response_body_skipped` with the content-type and byte size (when known).
+- **Size cap and blobs:** Each body is capped at 256 KB by default (override with `STUDIO_TRACE_HTTP_BODY_MAX_BYTES`); larger bodies are cut and suffixed with `…[truncated, <N> bytes total]`. The local sink still spills values over 32 KB to `.studio/runs/blobs/`.
+- **Secrets and `hashes` mode:** Parsed JSON bodies pass through `redact()` before stringifying and text bodies pass through `redactText()`, so secret-named keys and known secret patterns remain masked. Because both attributes use the `studio.payload.*` prefix, `STUDIO_TRACE_PAYLOADS=hashes` exports their SHA-256 hashes (not the bodies) in remote OTLP exports and debug bundles.
+- **Trace size warning:** Enabling `STUDIO_TRACE_HTTP_BODIES=1` significantly grows `.studio/runs/` (especially saves returning full project JSON); keep it for local debugging and leave it unset in normal use.
+
 ## Reading traces
 
 Every traced response carries an `x-trace-id` header. Failures also return `traceId` in the body and `diagnostics.traceId`; the **Failure details** panel shows it with a copy button.
@@ -182,6 +192,13 @@ Browser errors and failed API calls can be sent to a self-hosted [GlitchTip](htt
   - Console breadcrumb `data` / arguments (they can contain prompt text); console breadcrumb messages, `event.message`, exception values (`event.exception.values[].value`), and all strings in `event.extra`, `event.contexts` (except `studio` context IDs), and breadcrumb `data` are truncated to 200 characters.
   - Session replay (`replayIntegration` is not enabled) and browser performance/trace propagation headers (`tracesSampleRate: 0`, `tracePropagationTargets: []`, so polling `GET` requests never trigger server traces).
 
+### Full payloads (`VITE_GLITCHTIP_FULL_PAYLOADS=true`)
+
+For local debugging against a GlitchTip instance running on this machine, set `VITE_GLITCHTIP_FULL_PAYLOADS=true` in `client/.env.local`. When enabled:
+- `scrubEvent` and `scrubBreadcrumb` skip the 200-character truncation and keep fetch/XHR breadcrumb bodies, console breadcrumb `data`/`arguments`, and URL query strings (`event.request.query_string`, `event.request.url`, breadcrumb `url`/`url.query`).
+- `captureApiFailure` attaches `contexts.http_body = { request, response }` from `apiFetch` and `postSse` failures; bodies are stored as pretty-printed JSON strings (or plain text for non-JSON), each capped at 256 KB with `…[truncated, <N> bytes total]` (and Sentry `normalizeDepth: 12` / `normalizeMaxBreadth: 2000` preserve nested breadcrumb/extra structure).
+- **Still always removed:** cookies, HTTP headers (`x-studio-token`, `authorization`, etc.), and values of secret-named keys (`*token`, `*secret`, `*password`, `*api_key`, `*authorization`, `*cookie`, `*credential*`, `*private_key`), which are recursively masked to `[REDACTED]`. Only enable this flag against a local GlitchTip instance, never a shared/remote error tracker.
+
 ### Trace link to Langfuse and retention
 
 - API failure events attach `studio.trace_id` (from `ApiError.traceId`) and `contexts.studio.traceUrl` (absolute `<studio origin>/api/traces/<traceId>/open`), which redirects to the matching trace in Langfuse (when configured) or opens the local trace JSON.
@@ -235,6 +252,8 @@ Verified against self-hosted GlitchTip 6 with `@sentry/vite-plugin` 11: errors f
 | `STUDIO_TRACE_RETENTION_DAYS` | 180 | days of local traces to keep |
 | `STUDIO_TRACE_REMOTE` | on when configured | `off` disables OTLP export |
 | `STUDIO_TRACE_PAYLOADS` | `full` | `hashes` replaces prompt/input/output bodies in the remote export |
+| `STUDIO_TRACE_HTTP_BODIES` | unset (off) | `1` captures JSON/text HTTP request and response bodies on `request` spans |
+| `STUDIO_TRACE_HTTP_BODY_MAX_BYTES` | `262144` (256 KB) | per-body byte cap when `STUDIO_TRACE_HTTP_BODIES=1` |
 | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_HOST` | unset, unset, `http://localhost:3300` | export to Langfuse |
 | `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS` | unset | export to another OTLP collector |
 | `STUDIO_LOG_LEVEL` | `info` (`silent` in tests) | server log level |
