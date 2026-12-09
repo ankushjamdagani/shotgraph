@@ -67,25 +67,37 @@ export function describeUsage(usage: ProjectUsage): UsageView {
   if (!usage.localTracing) {
     return { collecting: false, message: "Usage isn't collected while local tracing is off", estimate: '', tokens: '', calls: '' };
   }
-  let estimate = 'unknown';
+  let estimate: string;
   if (usage.estimateUsd !== null) {
     const gaps: string[] = [];
     if (usage.unpriced.noPrice > 0) gaps.push(`${plural(usage.unpriced.noPrice, 'call')} without a price`);
     if (usage.unpriced.missingUsage > 0) gaps.push(`${usage.unpriced.missingUsage} without usage`);
     estimate = gaps.length ? `${formatUsd(usage.estimateUsd)} (partial — ${gaps.join(', ')})` : formatUsd(usage.estimateUsd);
+  } else {
+    // Unknown is never $0.00: say whether anything could have been priced at all.
+    estimate = usage.unpriced.noPrice + usage.unpriced.missingUsage > 0 ? 'unknown — no priced calls' : 'nothing to price';
   }
-  const part = (value: number | null) => value === null ? 'unknown' : formatTokens(value);
+  const coverage = (reported: number) => `${reported} of ${usage.calls} calls`;
+  const direction = (value: number | null, reported: number, label: string) =>
+    value === null || reported === 0 ? `unknown ${label}` : `${formatTokens(value)} ${label}`;
+  const partial = (value: number | null, reported: number) => value !== null && reported > 0 && reported < usage.calls;
+  const inPartial = partial(usage.inputTokens, usage.inputReportedCalls);
+  const outPartial = partial(usage.outputTokens, usage.outputReportedCalls);
+  const shared = inPartial && outPartial && usage.inputReportedCalls === usage.outputReportedCalls;
+  const inText = `${direction(usage.inputTokens, usage.inputReportedCalls, 'in')}${inPartial && !shared ? ` (${coverage(usage.inputReportedCalls)})` : ''}`;
+  const outText = `${direction(usage.outputTokens, usage.outputReportedCalls, 'out')}${outPartial && !shared ? ` (${coverage(usage.outputReportedCalls)})` : ''}`;
   const tokens = usage.inputTokens === null && usage.outputTokens === null
-    ? 'unknown' : `${part(usage.inputTokens)} in · ${part(usage.outputTokens)} out`;
+    ? 'unknown' : `${inText} · ${outText}${shared ? ` (${coverage(usage.inputReportedCalls)})` : ''}`;
   const sub = usage.subscription;
-  const subTokens = sub.inputTokens === null && sub.outputTokens === null ? null : (sub.inputTokens ?? 0) + (sub.outputTokens ?? 0);
+  const subTokenText = sub.inputTokens === null && sub.outputTokens === null ? undefined
+    : `${formatTokens((sub.inputTokens ?? 0) + (sub.outputTokens ?? 0))}${sub.inputTokens === null || sub.outputTokens === null ? '+' : ''} tokens`;
   return {
     collecting: true,
     estimate,
     tokens,
     calls: plural(usage.calls, 'call'),
     subscription: sub.calls > 0
-      ? `${plural(sub.calls, 'subscription call')} · ${subTokens === null ? 'tokens unknown' : `${formatTokens(subTokens)} tokens`} · not priced`
+      ? [plural(sub.calls, 'subscription call'), subTokenText, 'not priced'].filter(Boolean).join(' · ')
       : undefined,
     local: usage.localCalls > 0 ? `${plural(usage.localCalls, 'local call')} · ${formatDuration(usage.localDurationMs)}` : undefined,
     since: usage.since ? `Counted since ${new Date(usage.since).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}` : undefined,
@@ -101,8 +113,17 @@ export function createUsageLoader(
   onState: (state: UsageState) => void,
 ) {
   let sequence = 0;
+  let current: string | undefined;
   return {
+    /** Forget the previous project's data as soon as the project changes, open or not. */
+    setProject(projectId: string): void {
+      if (projectId === current) return;
+      current = projectId;
+      sequence += 1;
+      onState({ status: 'loading' });
+    },
     load(projectId: string): void {
+      current = projectId;
       const mine = ++sequence;
       onState({ status: 'loading' });
       fetchUsage(projectId).then(

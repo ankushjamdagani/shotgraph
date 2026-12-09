@@ -17,8 +17,8 @@ describe('describeUsage', () => {
     expect(describeUsage(base).estimate).toBe('$1.23');
   });
   it('never renders unknown as $0.00', () => {
-    const view = describeUsage({ ...base, estimateUsd: null, pricedCalls: 0, inputTokens: null, outputTokens: null });
-    expect(view.estimate).toBe('unknown');
+    const view = describeUsage({ ...base, estimateUsd: null, pricedCalls: 0, unpriced: { noPrice: 10, missingUsage: 0 }, inputTokens: null, outputTokens: null });
+    expect(view.estimate).toBe('unknown — no priced calls');
     expect(view.tokens).toBe('unknown');
     expect(JSON.stringify(view)).not.toContain('$0.00');
   });
@@ -35,6 +35,24 @@ describe('describeUsage', () => {
   it('shows local runtime only when there are local calls', () => {
     expect(describeUsage(base).local).toBeUndefined();
     expect(describeUsage({ ...base, localCalls: 3, localDurationMs: 125_000 }).local).toBe('3 local calls · 2m 5s');
+  });
+  it('qualifies token totals when only some calls reported a direction', () => {
+    const view = describeUsage({ ...base, calls: 6, inputReportedCalls: 6, outputTokens: 131_000, outputReportedCalls: 4, inputTokens: 1_400_000 });
+    expect(view.tokens).toBe('1.4M in · 131K out (4 of 6 calls)');
+    expect(describeUsage({ ...base, calls: 6, inputReportedCalls: 4, outputReportedCalls: 4 }).tokens).toBe('1M in · 200K out (4 of 6 calls)');
+  });
+  it('shows unknown for a direction with zero coverage', () => {
+    expect(describeUsage({ ...base, outputTokens: null, outputReportedCalls: 0 }).tokens).toBe('1M in · unknown out');
+  });
+  it('says why the estimate is unknown', () => {
+    const none = { ...base, estimateUsd: null, pricedCalls: 0 };
+    expect(describeUsage({ ...none, unpriced: { noPrice: 3, missingUsage: 0 } }).estimate).toBe('unknown — no priced calls');
+    expect(describeUsage({ ...none, subscription: { calls: 10, inputTokens: 1, outputTokens: 1 } }).estimate).toBe('nothing to price');
+  });
+  it('marks subscription tokens with a plus when one direction is missing, and omits them when both are', () => {
+    const sub = (inputTokens: number | null, outputTokens: number | null) => describeUsage({ ...base, subscription: { calls: 2, inputTokens, outputTokens } }).subscription;
+    expect(sub(1_000_000, null)).toBe('2 subscription calls · 1M+ tokens · not priced');
+    expect(sub(null, null)).toBe('2 subscription calls · not priced');
   });
   it('formats compact tokens', () => {
     expect([950, 1200, 12_400, 1_200_000, 3_000_000_000].map(formatTokens)).toEqual(['950', '1.2K', '12K', '1.2M', '3B']);
@@ -77,6 +95,29 @@ describe('createUsageLoader', () => {
     expect(states.every(s => s.status === 'loading')).toBe(true);
     loader.cancel();
     second.resolve(base);
+    await flush();
+    expect(states.every(s => s.status === 'loading')).toBe(true);
+  });
+  it('clears the previous project data on a project switch even with nothing loading', async () => {
+    const states: UsageState[] = [];
+    const loader = createUsageLoader(() => Promise.resolve(base), s => states.push(s));
+    loader.setProject('a');
+    loader.load('a');
+    await flush();
+    expect(states.at(-1)?.status).toBe('ready');
+    loader.setProject('b');
+    expect(states.at(-1)).toEqual({ status: 'loading' });
+    const count = states.length;
+    loader.setProject('b');
+    expect(states).toHaveLength(count);
+  });
+  it('drops an in-flight response for the previous project after a switch', async () => {
+    const d = deferred<ProjectUsage>();
+    const states: UsageState[] = [];
+    const loader = createUsageLoader(() => d.promise, s => states.push(s));
+    loader.load('a');
+    loader.setProject('b');
+    d.resolve(base);
     await flush();
     expect(states.every(s => s.status === 'loading')).toBe(true);
   });

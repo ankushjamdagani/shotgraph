@@ -49,9 +49,9 @@ export function ProjectSizeChip({ projectId }: { projectId: string }) {
   }, [projectId, refresh]);
 
   // Usage is only fetched while the popover is open, and again if the project changes under it.
+  useEffect(() => { usageLoader.setProject(projectId); }, [projectId, usageLoader]);
   useEffect(() => {
     if (!open) { usageLoader.cancel(); return; }
-    setUsage({ status: 'loading' });
     usageLoader.load(projectId);
     return () => usageLoader.cancel();
   }, [open, projectId, usageLoader]);
@@ -157,7 +157,7 @@ function UsageSection({ usage }: { usage?: UsageState }) {
         : usage.usage.calls === 0 ? <p className="mt-1.5 text-text-muted">No model calls recorded yet.</p>
         : <>
           <dl className="mt-1.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
-            <dt className="text-text-muted">Estimated spend</dt><dd className="text-right tabular-nums">{view.estimate}</dd>
+            <dt className="text-text-muted">Spend (estimate)</dt><dd className="text-right tabular-nums">{view.estimate}</dd>
             <dt className="text-text-muted">Calls</dt><dd className="text-right tabular-nums">{view.calls}</dd>
             <dt className="text-text-muted">Tokens</dt><dd className="text-right tabular-nums">{view.tokens}</dd>
             {view.local && <><dt className="text-text-muted">Local</dt><dd className="text-right tabular-nums">{view.local}</dd></>}
