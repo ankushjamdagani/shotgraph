@@ -6,7 +6,7 @@ import { resourceFromAttributes, type Resource } from '@opentelemetry/resources'
 import type { ReadableSpan, SpanExporter } from '@opentelemetry/sdk-trace';
 import type { StoredSpan } from './localSink.js';
 import { isInside } from '../services/fileSafety.js';
-import { inlineBlobs, readSpans } from './traceStore.js';
+import { MAX_TRACE_BYTES, inlineBlobs, readTraceSpans } from './traceStore.js';
 
 /**
  * Re-sends traces from the local store (`.studio/runs`) to the remote OTLP target, for spans recorded while
@@ -163,15 +163,18 @@ export async function replayTraces(options: ReplayOptions): Promise<ReplayResult
     const traceId = path.basename(file, '.jsonl');
     if (wanted && !wanted.has(traceId)) continue;
     if (seen.has(traceId)) continue; // a trace that crossed midnight is stored under its first day only, but be safe
-    const stored = await readSpans(file);
+    const runs = options.roots.map(root => path.resolve(root)).find(root => isInside(root, path.resolve(file)));
+    if (!runs) continue;
+    // Roots are `<project>/.studio/runs` folders (plus the global one). For a project root, also require that
+    // the runs dir does not resolve outside its project; the global root has no project to check against.
+    const projectRoot = runs.endsWith(path.join('.studio', 'runs')) ? path.dirname(path.dirname(runs)) : undefined;
+    const stored = await readTraceSpans(runs, path.relative(runs, path.resolve(file)), { maxBytes: MAX_TRACE_BYTES, ...(projectRoot ? { projectRoot } : {}) });
     if (!stored.length) continue;
     const start = stored.reduce((min, span) => (span.start < min ? span.start : min), stored[0].start);
     if (!wanted && options.since && Date.parse(start) < options.since.getTime()) continue;
     if (!wanted && options.until && Date.parse(start) >= options.until.getTime()) continue;
     seen.add(traceId);
-    const runs = options.roots.map(root => path.resolve(root)).find(root => isInside(root, path.resolve(file)))
-    if (!runs) continue;
-    const spans = (await inlineBlobs(stored, runs)).map(span => storedToReadable(span, resource));
+    const spans = (await inlineBlobs(stored, runs, projectRoot ? { projectRoot } : { trustedRoot: true })).map(span => storedToReadable(span, resource));
     try {
       if (!options.dryRun) for (const batch of batches(spans)) await send(options.exporter, batch);
       result.traces += 1;

@@ -122,6 +122,22 @@ describe('trace replay', () => {
     expect(result.failedTraces[0].error).toBe('ECONNREFUSED');
   });
 
+  it('skips a trace file symlinked outside the runs root', async () => {
+    await record(tracer => { tracer.startSpan('one').end(); });
+    const outside = await fs.mkdtemp(path.join(os.tmpdir(), 'replay-outside-'));
+    try {
+      const [file] = await traceFiles([runs]);
+      await fs.rename(file!, path.join(outside, 'moved.jsonl'));
+      await fs.symlink(path.join(outside, 'moved.jsonl'), file!);
+      const { exporter, sent } = collector();
+      const result = await replayTraces({ roots: [runs], exporter });
+      expect(result).toEqual({ traces: 0, spans: 0, failedTraces: [] });
+      expect(sent).toEqual([]);
+    } finally {
+      await fs.rm(outside, { recursive: true, force: true });
+    }
+  });
+
   it('splits a large trace into several requests', async () => {
     await record(tracer => {
       const root = tracer.startSpan('root');

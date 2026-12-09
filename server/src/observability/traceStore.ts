@@ -111,13 +111,16 @@ export async function readFoundTraceSpans(projectRoot: string | undefined, file:
   return readTraceSpans(runs, path.relative(runs, path.resolve(file)), { projectRoot: root });
 }
 
+/** Forces the caller to decide: a project whose runs dir must stay inside it, or a root with no project to check against (global store). */
+export type BlobTrust = { projectRoot: string } | { trustedRoot: true };
+
 /**
  * Replace `{ $blob }` references with their content (spilled because they were over 32KB). `runs` is the
  * trusted runs root from the caller (never derived from the trace file); `projectRoot` is given for
  * project traces so a `.studio/runs` symlinked outside the project is refused.
  */
-export async function inlineBlobs(spans: StoredSpan[], runs: string, projectRoot?: string): Promise<StoredSpan[]> {
-  const trusted = await runsRootTrusted(runs, projectRoot);
+export async function inlineBlobs(spans: StoredSpan[], runs: string, trust: BlobTrust): Promise<StoredSpan[]> {
+  const trusted = await runsRootTrusted(runs, 'projectRoot' in trust ? trust.projectRoot : undefined);
   const load = async (value: unknown) => {
     if (!isBlobRef(value) || !trusted) return value;
     const text = await readContainedFile(runs, path.join('blobs', `${value.$blob}.txt`), { maxBytes: MAX_BLOB_BYTES });
@@ -176,7 +179,7 @@ export async function loadTrace(
   const file = await findTraceFile(projectRoot, traceId, options);
   if (!file) return undefined;
   const { runs, projectRoot: root } = runsRootOfFile(projectRoot, file);
-  const spans = await inlineBlobs(await readFoundTraceSpans(projectRoot, file), runs, root);
+  const spans = await inlineBlobs(await readTraceSpans(runs, path.relative(runs, path.resolve(file)), { projectRoot: root }), runs, root ? { projectRoot: root } : { trustedRoot: true });
   const summary = summarize(spans, file);
   return summary ? { summary, tree: buildTree(spans) } : undefined;
 }

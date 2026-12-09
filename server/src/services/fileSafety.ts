@@ -1,9 +1,10 @@
 import fs from 'node:fs/promises';
-import { log } from '../observability/logger.js';
+import { constants as fsConstants } from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { log } from '../observability/logger.js';
 const pending = new Map<string, Promise<unknown>>();
 export async function serialized<T>(key: string, action: () => Promise<T>): Promise<T> {
     const previous = pending.get(key) || Promise.resolve();
@@ -44,6 +45,11 @@ export function isInside(parent: string, child: string) {
  * Read a file whose name came from data. The root, the target's directory and the target are all resolved
  * through symlinks and must stay inside the canonical root; the opened handle must be a regular file within
  * `maxBytes`. Returns undefined (never throws) for anything missing, escaping, oversized or not a file.
+ *
+ * The resolved file must sit directly in the target's canonical directory: a file symlink inside the root that
+ * points into a different directory (even one also inside the root) is rejected on purpose, so a data-named
+ * path can never be redirected to another part of the tree.
+ * The open is O_NONBLOCK | O_NOFOLLOW so a FIFO cannot hang a thread and a swap after realpath cannot be followed.
  */
 export async function readContainedFile(root: string, relPath: string, opts: { maxBytes: number }): Promise<string | undefined> {
     let handle: Awaited<ReturnType<typeof fs.open>> | undefined;
@@ -55,10 +61,21 @@ export async function readContainedFile(root: string, relPath: string, opts: { m
         if (!isInside(canonicalRoot, canonicalDir)) return undefined;
         const canonicalTarget = await fs.realpath(target);
         if (!isInside(canonicalRoot, canonicalTarget) || path.dirname(canonicalTarget) !== canonicalDir) return undefined;
-        handle = await fs.open(canonicalTarget, 'r');
+        handle = await fs.open(canonicalTarget, fsConstants.O_RDONLY | fsConstants.O_NONBLOCK | fsConstants.O_NOFOLLOW);
         const stat = await handle.stat();
         if (!stat.isFile() || stat.size > opts.maxBytes) return undefined;
-        return await handle.readFile('utf8');
+        // Read at most maxBytes + 1: a file that grew after fstat is refused rather than read whole.
+        const chunks: Buffer[] = [];
+        let total = 0;
+        while (total <= opts.maxBytes) {
+            const chunk = Buffer.alloc(Math.min(1024 * 1024, opts.maxBytes + 1 - total));
+            const { bytesRead } = await handle.read(chunk, 0, chunk.length, null);
+            if (!bytesRead) break;
+            chunks.push(chunk.subarray(0, bytesRead));
+            total += bytesRead;
+        }
+        if (total > opts.maxBytes) return undefined;
+        return Buffer.concat(chunks).toString('utf8');
     }
     catch (error) {
         log.debug({ err: error, relPath }, 'readContainedFile: not readable');

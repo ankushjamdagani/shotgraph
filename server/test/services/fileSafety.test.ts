@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -50,5 +51,26 @@ describe('readContainedFile', () => {
     await fs.writeFile(path.join(root, 'real.txt'), 'ok');
     await fs.symlink(path.join(root, 'real.txt'), path.join(root, 'alias.txt'));
     expect(await readContainedFile(root, 'alias.txt', { maxBytes: 100 })).toBe('ok');
+  });
+
+  it('rejects an in-root file symlink that points into a different directory', async () => {
+    const root = await tmp();
+    await fs.mkdir(path.join(root, 'a'));
+    await fs.mkdir(path.join(root, 'b'));
+    await fs.writeFile(path.join(root, 'b', 'f.txt'), 'in b');
+    await fs.symlink(path.join(root, 'b', 'f.txt'), path.join(root, 'a', 'f.txt'));
+    expect(await readContainedFile(root, 'a/f.txt', { maxBytes: 100 })).toBeUndefined();
+  });
+
+  it.skipIf(process.platform === 'win32')('returns undefined for a FIFO without hanging', async () => {
+    const root = await tmp();
+    execFileSync('mkfifo', [path.join(root, 'pipe.txt')]);
+    expect(await readContainedFile(root, 'pipe.txt', { maxBytes: 100 })).toBeUndefined();
+  });
+
+  it('reads a file exactly at the cap', async () => {
+    const root = await tmp();
+    await fs.writeFile(path.join(root, 'edge.txt'), 'x'.repeat(10));
+    expect(await readContainedFile(root, 'edge.txt', { maxBytes: 10 })).toBe('x'.repeat(10));
   });
 });

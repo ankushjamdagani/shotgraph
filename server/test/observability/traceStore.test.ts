@@ -41,12 +41,12 @@ describe('inlineBlobs', () => {
     const project = await tmp();
     const runs = runsRoot(project);
     const id = await putBlob(runs, JSON.stringify({ hello: 'project' }));
-    const out = await inlineBlobs([span({ $blob: id, bytes: 1 })], runs, project);
+    const out = await inlineBlobs([span({ $blob: id, bytes: 1 })], runs, { projectRoot: project });
     expect(out[0]!.attributes['studio.input']).toEqual({ hello: 'project' });
 
     const global = await tmp('global-runs-');
     const gid = await putBlob(global, 'plain global text');
-    const gout = await inlineBlobs([span(undefined, { $blob: gid, bytes: 1 })], global);
+    const gout = await inlineBlobs([span(undefined, { $blob: gid, bytes: 1 })], global, { trustedRoot: true });
     expect(gout[0]!.events[0]!.attributes.payload).toBe('plain global text');
   });
 
@@ -56,7 +56,7 @@ describe('inlineBlobs', () => {
     const runs = runsRoot(project);
     await fs.mkdir(path.join(runs, 'blobs'), { recursive: true });
     const ref = { $blob: '../../project.json', bytes: 1 };
-    const out = await inlineBlobs([span(ref)], runs, project);
+    const out = await inlineBlobs([span(ref)], runs, { projectRoot: project });
     expect(out[0]!.attributes['studio.input']).toEqual(ref);
   });
 
@@ -69,7 +69,7 @@ describe('inlineBlobs', () => {
     await fs.writeFile(path.join(outside, 'x.txt'), 'stolen');
     await fs.symlink(path.join(outside, 'x.txt'), path.join(runs, 'blobs', `${id}.txt`));
     const ref = { $blob: id, bytes: 6 };
-    expect((await inlineBlobs([span(ref)], runs, project))[0]!.attributes['studio.input']).toEqual(ref);
+    expect((await inlineBlobs([span(ref)], runs, { projectRoot: project }))[0]!.attributes['studio.input']).toEqual(ref);
   });
 
   it('does not read through a blobs/ directory symlinked outside', async () => {
@@ -81,7 +81,7 @@ describe('inlineBlobs', () => {
     await fs.mkdir(runs, { recursive: true });
     await fs.symlink(path.join(outside, 'blobs'), path.join(runs, 'blobs'));
     const ref = { $blob: id, bytes: 6 };
-    expect((await inlineBlobs([span(ref)], runs, project))[0]!.attributes['studio.input']).toEqual(ref);
+    expect((await inlineBlobs([span(ref)], runs, { projectRoot: project }))[0]!.attributes['studio.input']).toEqual(ref);
   });
 
   it('does not read when the project .studio/runs is symlinked outside the project', async () => {
@@ -91,7 +91,7 @@ describe('inlineBlobs', () => {
     await fs.mkdir(path.join(project, '.studio'), { recursive: true });
     await fs.symlink(outside, runsRoot(project));
     const ref = { $blob: id, bytes: 6 };
-    expect((await inlineBlobs([span(ref)], runsRoot(project), project))[0]!.attributes['studio.input']).toEqual(ref);
+    expect((await inlineBlobs([span(ref)], runsRoot(project), { projectRoot: project }))[0]!.attributes['studio.input']).toEqual(ref);
   });
 
   it('does not read a blob over 8 MB', async () => {
@@ -99,7 +99,7 @@ describe('inlineBlobs', () => {
     const runs = runsRoot(project);
     const id = await putBlob(runs, 'x'.repeat(MAX_BLOB_BYTES + 1));
     const ref = { $blob: id, bytes: MAX_BLOB_BYTES + 1 };
-    expect((await inlineBlobs([span(ref)], runs, project))[0]!.attributes['studio.input']).toEqual(ref);
+    expect((await inlineBlobs([span(ref)], runs, { projectRoot: project }))[0]!.attributes['studio.input']).toEqual(ref);
   });
 });
 
