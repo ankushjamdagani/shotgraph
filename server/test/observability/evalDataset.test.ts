@@ -490,4 +490,89 @@ describe('eval dataset sync', () => {
     }
     void root;
   });
+
+  it('does not send a metadata-only ACTIVE for a new generation over an item built from another one', async () => {
+    const lf = fakeLangfuse();
+    configureEvalSync({ env: ENV, fetchFn: lf.fetchFn, retryDelaysMs: [0, 0] });
+    const { root, project } = await setup();
+    // Generation B's trace is readable but has no producer span.
+    await writeTrace(root, [span(TRACE_B, '1000000000000009', 'request', {}, 'unset')]);
+    stampTrace(project.nodes.node_idea_01, TRACE_B, { action: 'skill.frame' });
+    await rate(project, TRACE_A, 'down');
+    const res = await rate(project, TRACE_B, 'down');
+    expect(await res.datasetSyncPromise).toBe('skipped');
+    expect(lf.items()).toHaveLength(1);
+    expect(lf.items()[0]!.body).toMatchObject({ sourceTraceId: TRACE_A, sourceObservationId: '2000000000000002', input: { prompt: 'A rainy street at night' } });
+    const id = evalItemId(DEFAULT_EVAL_DATASET, project.id, NODE);
+    expect((await readLog(root))[targetKey()][id]).toMatchObject({ producer: { sourceTraceId: TRACE_A } });
+
+    // With a producer span on B, the item moves to B with B's input and observation.
+    await writeTrace(root, imageTrace(TRACE_B, { [ATTR.prompt]: 'Generation B prompt' }));
+    await rate(project, TRACE_B, 'down');
+    expect(lf.items().at(-1)!.body).toMatchObject({ sourceTraceId: TRACE_B, sourceObservationId: '2000000000000002', input: { prompt: 'Generation B prompt' } });
+  });
+
+  it('moves a corrupt intent log aside instead of overwriting it', async () => {
+    const lf = fakeLangfuse();
+    configureEvalSync({ env: ENV, fetchFn: lf.fetchFn, retryDelaysMs: [0, 0] });
+    const { root, project } = await setup();
+    await fs.mkdir(runsRoot(root), { recursive: true });
+    await fs.writeFile(evalSyncFile(root), '{"half": ');
+    const res = await rate(project, TRACE_A, 'down');
+    expect(await res.datasetSyncPromise).toBe('sent');
+    const names = await fs.readdir(runsRoot(root));
+    const aside = names.filter((n) => n.startsWith('eval-sync.json.corrupt-'));
+    expect(aside).toHaveLength(1);
+    expect(await fs.readFile(path.join(runsRoot(root), aside[0]!), 'utf8')).toBe('{"half": ');
+    expect((await readLog(root))[targetKey()][evalItemId(DEFAULT_EVAL_DATASET, project.id, NODE)]).toMatchObject({ desired: 'ACTIVE', pending: false });
+  });
+
+  it('drops malformed intent entries and keeps valid ones', async () => {
+    const lf = fakeLangfuse();
+    configureEvalSync({ env: ENV, fetchFn: lf.fetchFn, retryDelaysMs: [0, 0] });
+    const { root, project } = await setup();
+    const id = evalItemId(DEFAULT_EVAL_DATASET, project.id, NODE);
+    const sibling = { desired: 'ACTIVE', pending: false, everSent: true, ratingAt: '2026-12-01T00:00:00.000Z', producer: { sourceTraceId: TRACE_B }, updatedAt: '2026-12-01T00:00:00.000Z' };
+    await fs.mkdir(runsRoot(root), { recursive: true });
+    await fs.writeFile(evalSyncFile(root), JSON.stringify({
+      [targetKey()]: {
+        [id]: { desired: 'ACTIVE', pending: true, everSent: true, ratingAt: 'x', producer: { sourceTraceId: 42 }, updatedAt: 'x' },
+        sibling,
+      },
+    }));
+    // The malformed entry is ignored, so `up` has no prior intent: nothing to archive.
+    const res = await rate(project, TRACE_A, 'up');
+    expect(await res.datasetSyncPromise).toBe('noop');
+    expect(lf.requests).toHaveLength(0);
+    await rate(project, TRACE_A, 'down');
+    const log = await readLog(root);
+    expect(log[targetKey()].sibling).toEqual(sibling);
+    expect(log[targetKey()][id]).toMatchObject({ desired: 'ACTIVE', pending: false, producer: { sourceTraceId: TRACE_A } });
+  });
+
+  it('re-checks and recreates the dataset after an item POST returns 404', async () => {
+    let datasetExists = true;
+    let itemStatuses = [404];
+    const lf = fakeLangfuse((req) => {
+      if (req.method === 'GET') return datasetExists ? 200 : 404;
+      if (req.url.endsWith('/api/public/v2/datasets')) { datasetExists = true; return 200; }
+      return itemStatuses.shift() ?? 200;
+    });
+    configureEvalSync({ env: ENV, fetchFn: lf.fetchFn, retryDelaysMs: [0, 0], sweepBackoffMs: [60_000] });
+    const { project } = await setup();
+    const first = await rate(project, TRACE_A, 'down');
+    expect(await first.datasetSyncPromise).toBe('failed');
+    datasetExists = false; // deleted in Langfuse
+    const second = await rate(project, TRACE_A, 'down', 'retry');
+    expect(await second.datasetSyncPromise).toBe('sent');
+    const summary = lf.requests.map((r) => `${r.method} ${r.url.replace(HOST, '')}`);
+    expect(summary).toEqual([
+      'GET /api/public/v2/datasets/studio-needs-work',
+      'POST /api/public/dataset-items',
+      'GET /api/public/v2/datasets/studio-needs-work',
+      'POST /api/public/v2/datasets',
+      'POST /api/public/dataset-items',
+    ]);
+    void itemStatuses;
+  });
 });

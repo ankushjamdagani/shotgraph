@@ -56,9 +56,18 @@ const WINDOWS_PATH = new RegExp(String.raw`(?<![A-Za-z0-9])[A-Za-z]:[\\/]` + PAT
 
 /**
  * Replace local filesystem paths with `[PATH]`: the project root and the home dir (each with the rest of the
- * path that follows), absolute POSIX paths under /Users, /home, /private, /tmp or /var, and Windows drive paths.
+ * path that follows), absolute POSIX paths under /Users, /home, /private, /tmp or /var, Windows drive paths,
+ * and `file://` URLs pointing at any of those.
  */
+const FILE_URL = new RegExp(String.raw`\bfile://(?:localhost)?(/` + PATH_TAIL + ')', 'gi');
+
 export function scrubPaths(text: string, projectRoot?: string): string {
+  // `file://` URLs first: the scheme's slashes would otherwise hide the path from the lookbehind below.
+  const withoutFileUrls = text.replace(FILE_URL, (match, urlPath: string) => (scrubBarePaths(urlPath, projectRoot) === urlPath ? match : '[PATH]'));
+  return scrubBarePaths(withoutFileUrls, projectRoot);
+}
+
+function scrubBarePaths(text: string, projectRoot?: string): string {
   let out = text;
   const roots = [projectRoot, homedir()]
     .filter((root): root is string => typeof root === 'string' && root.replace(/[\\/]+$/, '').length > 1)

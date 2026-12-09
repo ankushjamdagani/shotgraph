@@ -10,12 +10,17 @@ describe('scrubPaths', () => {
     expect(scrubPaths('a /Users/x/project/frame.png b')).toBe('a [PATH] b');
     expect(scrubPaths('/home/bob/f /private/var/t /tmp/z /var/folders/q')).toBe('[PATH] [PATH] [PATH] [PATH]');
     expect(scrubPaths('win C:\\Users\\bob\\file.png and d:/data/x')).toBe('win [PATH] and [PATH]');
+    expect(scrubPaths('img file:///Users/x/a.png and file:///tmp/b.png')).toBe('img [PATH] and [PATH]');
+    expect(scrubPaths('FILE://localhost/home/bob/c.txt')).toBe('[PATH]');
+    expect(scrubPaths('file:///work/proj/d.png', '/work/proj')).toBe('[PATH]');
+    expect(scrubPaths('file:///C:/Users/bob/e.png')).toBe('[PATH]');
   });
 
   it('leaves URLs, relative paths and other absolute paths alone', () => {
     expect(scrubPaths('http://localhost:3300/tmp/x and https://h.test/Users/y')).toBe('http://localhost:3300/tmp/x and https://h.test/Users/y');
     expect(scrubPaths('assets/frame.png and /api/public/scores and 16:9')).toBe('assets/frame.png and /api/public/scores and 16:9');
     expect(scrubPaths('/Usersx/not-a-home')).toBe('/Usersx/not-a-home');
+    expect(scrubPaths('file:///etc/hosts')).toBe('file:///etc/hosts');
   });
 });
 

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
+import { z } from 'zod';
 import { isBlobRef, runsRoot, type StoredSpan } from './localSink.js';
 import { log } from './logger.js';
 import { langfuseTarget } from './otel.js';
@@ -117,26 +118,69 @@ function targetOf(env: NodeJS.ProcessEnv) {
 }
 
 // ---------------------------------------------------------------- intent log
-async function readIntentLog(projectRoot: string): Promise<IntentLog> {
-  const raw = await fs.readFile(evalSyncFile(projectRoot), 'utf8').catch((err: any) => {
+const intentSchema = z.object({
+  desired: z.enum(['ACTIVE', 'ARCHIVED']),
+  pending: z.boolean(),
+  everSent: z.boolean(),
+  ratingAt: z.string().min(1),
+  producer: z.object({ sourceTraceId: z.string().regex(/^[0-9a-f]{32}$/), sourceObservationId: z.string().min(1).optional() }).strict().optional(),
+  updatedAt: z.string(),
+}).strict();
+
+/** Keep only well-formed `target → item → intent` entries; anything else is dropped with a warning. */
+function validIntents(parsed: unknown, file: string): IntentLog {
+  const out: IntentLog = {};
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    log.warn({ file }, 'eval-sync.json is not an object; ignoring its contents');
+    return out;
+  }
+  let dropped = 0;
+  for (const [targetKey, namespace] of Object.entries(parsed as Record<string, unknown>)) {
+    if (!namespace || typeof namespace !== 'object' || Array.isArray(namespace)) { dropped += 1; continue; }
+    const kept: Record<string, EvalIntent> = {};
+    for (const [itemId, entry] of Object.entries(namespace as Record<string, unknown>)) {
+      const result = intentSchema.safeParse(entry);
+      if (result.success) kept[itemId] = result.data;
+      else dropped += 1;
+    }
+    out[targetKey] = kept;
+  }
+  if (dropped) log.warn({ file, dropped }, 'Dropped invalid eval-sync.json entries');
+  return out;
+}
+
+/**
+ * Read the intent log. Unparseable JSON reads as empty; with `quarantine` (only under the write lock) the
+ * corrupt file is first renamed to `eval-sync.json.corrupt-<timestamp>` so the next write cannot destroy it.
+ */
+async function readIntentLog(projectRoot: string, options: { quarantine?: boolean } = {}): Promise<IntentLog> {
+  const file = evalSyncFile(projectRoot);
+  const raw = await fs.readFile(file, 'utf8').catch((err: any) => {
     if (err?.code === 'ENOENT') return '';
     throw err;
   });
   if (!raw.trim()) return {};
+  let parsed: unknown;
   try {
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+    parsed = JSON.parse(raw);
   } catch (err) {
-    log.warn({ err, file: evalSyncFile(projectRoot) }, 'eval-sync.json is unreadable; treating it as empty');
+    if (options.quarantine) {
+      const aside = `${file}.corrupt-${new Date().toISOString().replace(/[:.]/g, '-')}`;
+      await fs.rename(file, aside);
+      log.warn({ err, file, movedTo: aside }, 'eval-sync.json was unreadable; moved it aside and started a new log');
+    } else {
+      log.warn({ err, file }, 'eval-sync.json is unreadable; treating it as empty');
+    }
     return {};
   }
+  return validIntents(parsed, file);
 }
 
 /** Read-modify-write one intent atomically (temp file + rename) under the per-file lock. */
 async function writeIntent(projectRoot: string, targetKey: string, itemId: string, update: (prev: EvalIntent | undefined) => EvalIntent) {
   const file = evalSyncFile(projectRoot);
   await serialized(file, async () => {
-    const current = await readIntentLog(projectRoot);
+    const current = await readIntentLog(projectRoot, { quarantine: true });
     const namespace = current[targetKey] ?? {};
     namespace[itemId] = update(namespace[itemId]);
     current[targetKey] = namespace;
@@ -267,7 +311,10 @@ async function ensureDataset(target: Target, opts: ReturnType<typeof resolved>):
 
 async function sendItem(target: Target, payload: unknown, opts: ReturnType<typeof resolved>): Promise<boolean> {
   if (!await ensureDataset(target, opts)) return false;
-  return ok(await request(target, 'POST', '/api/public/dataset-items', payload, opts));
+  const status = await request(target, 'POST', '/api/public/dataset-items', payload, opts);
+  // The dataset may have been deleted since it was cached: re-check (and recreate) it on the next attempt.
+  if (status === 404) ensuredDatasets.delete(target.key);
+  return ok(status);
 }
 
 // ---------------------------------------------------------------- reconcile
@@ -296,6 +343,12 @@ async function reconcileNow(projectRoot: string, projectId: string, output: Outp
     if (intent && intent.desired === 'ACTIVE' && !intent.pending && intent.ratingAt === record.at) return 'noop';
     const producer = await producerFor(projectRoot, record.output.traceId);
     if (!producer.readable) return 'skipped';
+    // Langfuse's upsert keeps omitted fields and ignores explicit nulls (verified on 4.86.0), so a metadata-only
+    // ACTIVE for a new trace would leave the old generation's input and observation on the item. Skip it.
+    if (!producer.span && intent?.producer && intent.producer.sourceTraceId !== record.output.traceId) {
+      log.info({ outputKind: output.kind, outputId: output.id, traceId: record.output.traceId, itemTraceId: intent.producer.sourceTraceId }, 'Eval dataset sync skipped: no producer span for a new generation');
+      return 'skipped';
+    }
     const payload = buildEvalItem({ datasetName: target.datasetName, projectId, projectRoot, record, span: producer.span, status: 'ACTIVE', env: opts.env });
     await writeIntent(projectRoot, target.key, itemId, prev => ({
       desired: 'ACTIVE',
