@@ -52,7 +52,7 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
         deliveryProfile: base?.deliveryProfile ?? 'h264_review',
         colorSpace: base?.colorSpace ?? 'rec709',
     }));
-    const [epoch, setEpoch] = useState(0), [editing, setEditing] = useState(false), [busy, setBusy] = useState(false), [preview, setPreview] = useState(initialStatus?.previewUrl), [job, setJob] = useState<MotionJob | undefined>(initialStatus?.job);
+    const [epoch, setEpoch] = useState(0), [editing, setEditing] = useState(false), [busy, setBusy] = useState(false), [preview, setPreview] = useState(initialStatus?.previewUrl), [mediaKey, setMediaKey] = useState<string>(), [job, setJob] = useState<MotionJob | undefined>(initialStatus?.job);
     const [picker, setPicker] = useState<'audio' | 'overlay'>(), [settingsOpen, setSettingsOpen] = useState(false), [variantOpen, setVariantOpen] = useState(false), [variantTitle, setVariantTitle] = useState('');
     const [readyPreview, setReadyPreview] = useState<string>();
     const latest = useRef(project);
@@ -138,6 +138,15 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
     }>(route + '/status'); setJob((current) => value.job ?? current); setPreview((current) => value.previewUrl ?? current); return value; };
     useEffect(() => { if (!node || initialStatus)
         return; void load().catch(e => toast.error(e.message)); }, [route]);
+    // The media key changes with the server's session, so fetch it again for every prepared preview.
+    useEffect(() => {
+        if (!preview) return;
+        let current = true;
+        void apiJson<{ key: string }>(`/api/projects/${encodeURIComponent(project.id)}/media-key`, { errorToast: false })
+            .then(({ key }) => { if (current) setMediaKey(key); })
+            .catch(() => undefined);
+        return () => { current = false; };
+    }, [project.id, preview]);
     useEffect(() => { if (job?.status !== 'running' || initialStatus)
         return; const timer = setInterval(() => { void load().then(async (result) => { if (result.job?.status === 'complete' && result.job.action === 'render') {
         const fresh = await apiJson<FilmProject>(`/api/projects/${project.id}`);
@@ -309,7 +318,7 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
         sequence: live.sequence.map((clip) => ({ ...clip, volume: 0 })),
         layers: live.layers.map((layer) => ({ ...layer, volume: 0 })),
     };
-    return <TimelinePreviewSurface url={preview} document={live} time={time} playing={playing} onPause={pause} onReadyChange={ready => setReadyPreview(ready ? preview : undefined)} sources={[...(adapter.kind === 'video' ? previewVideoSources(project, assembly, window.location.origin) : []), ...assembly.items.filter(i => i.kind === 'text').map(i => ({ id: i.nodeId ?? i.id, kind: 'text' as const, text: i.text, font: i.font, size: i.size, color: i.color, align: i.align }))]} safeAreas={screening.guides}/>; }} toolbar={<>
+    return <TimelinePreviewSurface url={preview} document={live} time={time} playing={playing} onPause={pause} onReadyChange={ready => setReadyPreview(ready ? preview : undefined)} sources={[...(adapter.kind === 'video' ? (mediaKey ? previewVideoSources(project, assembly, window.location.origin, mediaKey) : []) : []), ...assembly.items.filter(i => i.kind === 'text').map(i => ({ id: i.nodeId ?? i.id, kind: 'text' as const, text: i.text, font: i.font, size: i.size, color: i.color, align: i.align }))]} safeAreas={screening.guides}/>; }} toolbar={<>
         {adapter.kind === 'motion' && <><strong className="text-sm">{adapter.label}</strong>{node && <Select value={node.id} onValueChange={id => void flush().then(saved => { if (saved) onSelectNode(id); })}>
             <SelectTrigger aria-label={`Active ${adapter.label}`} className="h-8 w-44"><SelectValue /></SelectTrigger>
             <SelectContent>{roots.map(id => <SelectItem key={id} value={id}>{project.nodes[id].title}</SelectItem>)}</SelectContent>

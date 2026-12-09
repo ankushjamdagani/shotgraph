@@ -7,7 +7,10 @@ export function rememberProjectRevision(project: { id: string; revision?: number
     revisions.set(project.id, Math.max(projectRevision(project.id), project.revision ?? 0));
 }
 let tokenPromise: Promise<string> | null = null;
-/** Drop the cached token after the server rejects it (it mints a new one on every restart). */
+/**
+ * Drop the cached token after the server rejects it (it mints a new one on every restart).
+ * Fetching `/api/session` also sets the HttpOnly session cookie that media tags (`<img>`, `<video>`) load with.
+ */
 export function forgetSessionToken() { tokenPromise = null; }
 export function sessionToken(): Promise<string> {
     return tokenPromise ||= fetch('/api/session').then(async (response) => {
@@ -93,7 +96,7 @@ export async function apiFetch(input: string, init: ApiRequestInit = {}): Promis
         try {
             if (state?.getSnapshot().status === 'conflict') throw new ApiError('Project changed elsewhere. Review the latest project before saving.', 409);
             const headers = new Headers(init.headers);
-            if (mutation) headers.set('x-studio-token', await sessionToken());
+            headers.set('x-studio-token', await sessionToken());
             if (actionName && /^[\w.:-]{1,80}$/.test(actionName)) headers.set('x-studio-action', actionName);
             const revision = projectId ? revisions.get(projectId) : undefined;
             if (mutation && revision !== undefined && !RATINGS_ROUTE_RE.test(url) && !/\/timelines\/[^/]+\/prepare$/.test(url) && !headers.has('x-project-revision')) headers.set('x-project-revision', String(revision));
@@ -103,7 +106,7 @@ export async function apiFetch(input: string, init: ApiRequestInit = {}): Promis
                 ? JSON.stringify({ ...body, revision }) : requestInit.body;
             sentBody = requestBody;
             let response = await fetch(url, { ...requestInit, body: requestBody, headers });
-            if (response.status === 401 && mutation) {
+            if (response.status === 401) {
                 // The server mints a new token on every restart. The token check runs before any handler,
                 // so a rejected request had no effect and can be replayed once with a fresh token.
                 tokenPromise = null;

@@ -40,7 +40,15 @@ Server tests use disposable registries. Browser tests start separate servers on 
 
 ## Local API
 
-The frontend proxies `/api` and `/ws` to the backend. Mutations require the per-server `x-studio-token` returned by `/api/session`; browser callers must also use an allowed origin. `STUDIO_ORIGINS` is a comma-separated allowlist. The defaults permit the local development app on port 3000 and the backend on 3030. `PORT`, `STUDIO_CLIENT_PORT`, `STUDIO_API_URL`, and `STUDIO_HOME` configure local instances.
+The frontend proxies `/api` and `/ws` to the backend. `PORT`, `STUDIO_CLIENT_PORT`, `STUDIO_API_URL`, and `STUDIO_HOME` configure local instances.
+
+Access is limited to this machine by default:
+
+- The backend binds to `127.0.0.1` and answers only loopback clients whose `Host` header names a loopback host (`localhost`, `127.0.0.1`, `[::1]`). The Host check keeps DNS-rebinding pages out.
+- Every route except `/api/session` and `/api/health` needs the per-server session token, which changes on every restart. `/api/session` returns it and sets an HttpOnly `SameSite=Strict` cookie (`studio_session_<port>`). Reads accept the `x-studio-token` header or that cookie, so `<img>`, `<video>` and `<audio>` tags load project media. Writes accept only the header. The WebSocket gateway takes the token as a query parameter. The timeline preview runs in a sandboxed iframe that carries no cookie, so its media URLs carry a read-only per-project key (`GET /api/projects/:id/media-key`) that works only on that project's media routes.
+- Browser callers must use an allowed origin. `STUDIO_ORIGINS` is a comma-separated list of exact origins; the defaults permit the development app on port 3000 and the backend on 3030.
+
+To reach the studio from other machines, opt in with `HOST=0.0.0.0` (or a specific interface address). This turns off the loopback and Host checks, and any machine that can reach that address can open a session and read or change your projects, including prompts and traces. Use it only on a network you trust. A Vercel deployment (`VERCEL` set) runs in this remote mode.
 
 Project reads never create projects. Explicit creation refuses an existing project folder. Saves retain `.studio/project.json.bak`, use atomic replacement, and reject stale revisions. Automatic edits and explicit saves also record project snapshots in `.studio/history`; open the History popover from the footer to browse saved states. Save as in the project dropdown copies the project and managed media to a new folder. Click a history entry to move the saved project to that point; newer entries stay selectable, and the Current marker survives reloads. Each move saves current edits first and retains later history. Active generation must finish before moving between saved states. The row menu can also open a state as an independent project. Snapshots contain project state rather than media copies, so keep normal backups of the project and source media.
 
