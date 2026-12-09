@@ -33,6 +33,7 @@
     "build-storybook": "npm --workspace=client run build-storybook",
     "test:client": "vitest run --config client/vitest.config.ts",
     "trace": "tsx scripts/trace.ts",
+    "trace:replay": "tsx --env-file-if-exists=server/.env scripts/replay-traces.ts",
     "lint": "eslint client/src server/src server/test scripts e2e",
     "analyze:unused": "knip --no-exit-code"
   },

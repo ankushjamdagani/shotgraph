@@ -38,6 +38,8 @@ import { recordGenerationSafely } from './services/generationLedger.js';
 import { schedulePruneProjectCaches } from './services/cachePruning.js';
 import { invalidateProjectStorage } from './services/projectStorage.js';
 import { registerGenerationRoutes } from './routes/generationRoutes.js';
+import { registerMonitoringRoutes } from './routes/monitoringRoutes.js';
+import { createMonitoringServices } from './observability/monitoringServices.js';
 import { validateGeneratedMotion, currentMotionJob, motionPreviewUrl, cancelMotionJob, startMotionJob, prepareMotion, renderMotion, shutdownMotionRuntime } from './services/motionRuntime.js';
 import { resolveShotPrevisSeed } from './services/motionPrevisSeed.js';
 import { buildMotionGenerationPrompt } from './skills/motion/threejsKnowledge.js';
@@ -3125,6 +3127,9 @@ const voiceService = new VoiceGenerationService(createRuntimeVoiceRegistry());
 registerVoiceRoutes(server, { voiceService, resolveProjectRoot });
 registerSoundRoutes(server, { resolveProjectRoot });
 registerGenerationRoutes(server, { resolveProjectRoot });
+// Flush queued spans before Langfuse stops so they are not dropped.
+const monitoringServices = createMonitoringServices({ beforeStop: async id => { if (id === 'langfuse') await tracing.flush(); } });
+registerMonitoringRoutes(server, monitoringServices);
 
 const imageRegistry = createRuntimeImageRegistry();
 registerAssetRoutes(server, { imageRegistry, voiceService, resolveProjectRoot });
@@ -3194,6 +3199,11 @@ if (!process.env.VERCEL) {
     await server.listen({ port: PORT, host: HOST });
     void ProjectRegistry.listRecentProjects().then(entries => { for (const entry of entries) schedulePruneProjectCaches(entry.path); }).catch(err => server.log.warn({ err }, 'Startup cache pruning skipped'));
     server.log.info({ traces: tracing.remote ?? 'local only' }, `[Shotgraph Backend] Running on http://${HOST}:${PORT}`);
+    void monitoringServices.autostart().then(({ started, skipped, unknown }) => {
+      if (started.length) server.log.info({ started }, 'Starting monitoring services (STUDIO_MONITORING_AUTOSTART)');
+      for (const { id, reason } of skipped) server.log.warn({ service: id, reason }, 'Monitoring autostart skipped');
+      if (unknown.length) server.log.warn({ unknown }, 'Unknown names in STUDIO_MONITORING_AUTOSTART (use langfuse, glitchtip or all)');
+    }).catch(err => server.log.warn({ err }, 'Monitoring autostart failed'));
   } catch (err) {
     server.log.fatal({ err }, '[Shotgraph Backend] Start failure');
     process.exit(1);

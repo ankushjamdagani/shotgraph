@@ -6,6 +6,8 @@ import { currentProjectId, traceHref } from './utils/traceHref';
 const MAX_STRING_LENGTH = 200;
 const MAX_HTTP_BODY_BYTES = 256 * 1024;
 const PROXY_RESTART_STATUSES = new Set([502, 503, 504]);
+/** Envelopes kept in IndexedDB while GlitchTip is unreachable; the oldest are dropped past this. */
+const OFFLINE_QUEUE_SIZE = 100;
 // Mirrors server/src/observability/redact.ts SECRET_KEY so secret-named keys are always masked.
 const SECRET_KEY = /(token|secret|password|passwd|api[-_]?key|authorization|cookie|credentials?|private[-_]?key)$/i;
 const STRIP_BREADCRUMB_DATA_KEYS = new Set([
@@ -373,6 +375,11 @@ export function initMonitoring(options: InitMonitoringOptions = {}): void {
     ...(fullPayloadsEnabled ? { normalizeDepth: 12, normalizeMaxBreadth: 2000 } : {}),
     tracesSampleRate: 0,
     tracePropagationTargets: [],
+    // Events that fail to send (GlitchTip down) wait in IndexedDB and are retried, then resent on the next load.
+    // Events are scrubbed by beforeSend before they reach the transport, so only scrubbed events are stored.
+    transport: (transportOptions) => Sentry.makeBrowserOfflineTransport(Sentry.makeFetchTransport)({
+      ...transportOptions, flushAtStartup: true, maxQueueSize: OFFLINE_QUEUE_SIZE,
+    }),
     beforeSend: scrubEvent,
     beforeBreadcrumb: scrubBreadcrumb,
   });

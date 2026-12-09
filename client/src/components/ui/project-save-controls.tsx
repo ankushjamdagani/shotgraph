@@ -8,7 +8,7 @@ const labels = {
   saved: 'All changes saved', saving: 'Saving…', dirty: 'Unsaved changes',
   invalid: 'Needs attention', error: 'Couldn’t save', conflict: 'Project changed elsewhere',
 } as const;
-export function ProjectSaveControls({ state, projectRoot, connection = 'Connected', historyOpen = false, onHistoryChange, historyContent, storageControl, onReviewLatest, onRetry }: {
+export function ProjectSaveControls({ state, projectRoot, connection = 'Connected', historyOpen = false, onHistoryChange, historyContent, storageControl, monitoringControl, onReviewLatest, onRetry }: {
   state: ProjectSaveSnapshot;
   projectRoot: string;
   connection?: string;
@@ -17,6 +17,8 @@ export function ProjectSaveControls({ state, projectRoot, connection = 'Connecte
   historyContent?: ReactNode;
   /** Project size chip (see `ProjectSizeChip`). */
   storageControl?: ReactNode;
+  /** Langfuse / GlitchTip chips (see `MonitoringChips`). */
+  monitoringControl?: ReactNode;
   onReviewLatest(): void;
   onRetry(): void;
 }) {
@@ -33,6 +35,7 @@ export function ProjectSaveControls({ state, projectRoot, connection = 'Connecte
     </div>
     <span aria-label="Project path" className="min-w-0 flex-1 truncate" title={projectRoot}>{projectRoot}</span>
     <div className="flex h-full shrink-0 items-center gap-3">
+      {monitoringControl}
       {storageControl}
       <span aria-label="Connection status" role="status" className="flex items-center gap-1.5" title={connection === 'Connected' ? 'Connected to the local studio service' : 'Connection to the local studio service: ' + connection}>
         <span aria-hidden="true" data-testid="connection-dot" className={`size-1.5 shrink-0 rounded-full ${connection === 'Connected' ? 'bg-[var(--connection-online)]' : connection === 'Offline' ? 'bg-danger-solid' : 'bg-[var(--connection-pending)]'}`} />

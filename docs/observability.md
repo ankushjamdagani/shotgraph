@@ -147,6 +147,20 @@ Any other OTLP backend works with `OTEL_EXPORTER_OTLP_ENDPOINT` (and `OTEL_EXPOR
 
 Prompts contain your story. The default target is a Langfuse on your own machine. Pointing `LANGFUSE_HOST` at Langfuse Cloud sends prompts there; set `STUDIO_TRACE_PAYLOADS=hashes` to export only hashes of prompts and payloads (both span attributes and span events, covering any `studio.payload.*` or registered payload attribute; local traces stay complete).
 
+### Replaying local traces to Langfuse
+
+Spans recorded while Langfuse was down, or before its keys were set, exist only in the local store. Send them with:
+
+```bash
+npm run trace:replay                                  # last 24h: every recent project + ~/.studio/runs
+npm run trace:replay -- --since 7d                    # also 90m, 2026-12-01, or an ISO time; --until works the same way
+npm run trace:replay -- --project <id|path>           # one project (repeatable); --no-global skips ~/.studio/runs
+npm run trace:replay -- --trace <traceId>             # specific traces (repeatable), ignoring the time window
+npm run trace:replay -- --dry-run                     # list what would be sent
+```
+
+It reads the keys from `server/.env`, uses the same Langfuse mapping and `STUDIO_TRACE_PAYLOADS` setting as live export, and puts spilled blobs back inline. Spans keep their trace and span ids, so re-sending traces Langfuse already has does not duplicate them. Replaying a whole window is safe. A trace that fails to send is listed with a ready-made `--trace` command for a retry, and the command exits with code 1.
+
 ### Token usage and cost
 
 When a runner or provider reports token counts, spans record standard OTel GenAI attributes `gen_ai.usage.input_tokens` and `gen_ai.usage.output_tokens` alongside the resolved `gen_ai.request.model`:
@@ -218,6 +232,21 @@ GLITCHTIP_PROJECT=<project slug>
 
 Verified against self-hosted GlitchTip 6 with `@sentry/vite-plugin` 11: errors from the production build show original file, function, line and source context (e.g. `src/services/api.ts:115 send`). Events from `npm run dev` need no upload: the dev server serves unminified modules.
 
+## Status bar: Langfuse and GlitchTip
+
+The status bar shows a dot for each monitoring stack, refreshed every 15 seconds (every 2 seconds while one is starting or stopping):
+
+- green: running; amber: starting or stopping; red: down while the app sends to it (data piles up locally until it is back); grey: down and nothing is sent to it.
+- Click a dot to open its dashboard, or to **Start** / **Stop** its `docker/<service>` compose project (`docker compose up -d` / `stop`; containers and data are kept). Stop asks first, and for Langfuse flushes queued spans before stopping.
+- Start and Stop only work on a local dev server, for a service on `localhost`, once `docker/<service>/.env` exists, and only for requests from this machine. The popover says which condition is missing.
+
+While a service is down:
+
+- **Langfuse**: server spans still go to the local store; Langfuse only gets them once you replay them (see [Replaying local traces to Langfuse](#replaying-local-traces-to-langfuse)).
+- **GlitchTip**: client errors that fail to send are kept in the browser (IndexedDB, up to 100 envelopes, oldest dropped first). They are retried while the tab is open, and sent again on the next page load. Only events that `beforeSend` has already scrubbed are stored.
+
+Nothing starts by itself. To bring stacks up with the server, set `STUDIO_MONITORING_AUTOSTART=langfuse`, `glitchtip`, or `all` in `server/.env`. Autostart skips a service that is already up, or that the status bar could not start.
+
 ## Ratings, Generations list, and Debug bundles
 
 ### Output ratings
@@ -256,6 +285,8 @@ Verified against self-hosted GlitchTip 6 with `@sentry/vite-plugin` 11: errors f
 | `STUDIO_TRACE_HTTP_BODY_MAX_BYTES` | `262144` (256 KB) | per-body byte cap when `STUDIO_TRACE_HTTP_BODIES=1` |
 | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_HOST` | unset, unset, `http://localhost:3300` | export to Langfuse |
 | `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS` | unset | export to another OTLP collector |
+| `STUDIO_MONITORING_AUTOSTART` | unset (off) | `langfuse`, `glitchtip` or `all`: start those docker stacks when the server starts |
+| `GLITCHTIP_URL` | `http://localhost:3400` | GlitchTip address for the status bar dot |
 | `STUDIO_LOG_LEVEL` | `info` (`silent` in tests) | server log level |
 
 ## Adding tracing to new code

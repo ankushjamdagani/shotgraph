@@ -6,6 +6,7 @@ import { ProjectHistoryPanel } from './components/project/ProjectHistoryPanel';
 import { SaveProjectAsDialog } from './components/project/SaveProjectAsDialog';
 import { ProjectSaveControls } from './components/ui/project-save-controls';
 import { ProjectSizeChip } from './components/generations/ProjectSizeChip';
+import { MonitoringChips } from './components/observability/MonitoringChips';
 import { notifyProjectFilesChanged, onOpenGenerationsGallery } from './services/generations';
 import { ProjectEditingContext, useProjectSaveState } from './services/projectEditing';
 import { projectSaveState } from './services/projectSaveState';
@@ -709,7 +710,7 @@ function App() {
       </main>
       </div>
       <ProjectSaveControls state={saveState} projectRoot={project.projectRoot} connection={connection}
-        storageControl={<ProjectSizeChip projectId={project.id} />}
+        storageControl={<ProjectSizeChip projectId={project.id} />} monitoringControl={<MonitoringChips />}
         historyOpen={historyOpen} onHistoryChange={open => { if (!historyBusy) setHistoryOpen(open); }}
         historyContent={<ProjectHistoryPanel key={project.id} projectId={project.id} revision={project.revision ?? 0} busy={historyBusy} onClose={() => { if (!historyBusy) setHistoryOpen(false); }}
           onRestore={id => applyHistory(id, 'restore')} onCopy={id => applyHistory(id, 'copy')} />}

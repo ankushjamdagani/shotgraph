@@ -14,6 +14,9 @@ const sentryMocks = vi.hoisted(() => {
   };
   let eventProcessor: ((event: ErrorEvent) => ErrorEvent | null) | undefined;
   const init = vi.fn();
+  const makeFetchTransport = vi.fn();
+  const offlineTransport = vi.fn();
+  const makeBrowserOfflineTransport = vi.fn(() => offlineTransport);
   const captureException = vi.fn();
   const addEventProcessor = vi.fn((fn: (event: ErrorEvent) => ErrorEvent | null) => {
     eventProcessor = fn;
@@ -31,11 +34,16 @@ const sentryMocks = vi.hoisted(() => {
       scope.setTag.mockClear();
       scope.setContext.mockClear();
       init.mockClear();
+      makeBrowserOfflineTransport.mockClear();
+      offlineTransport.mockClear();
       captureException.mockClear();
       addEventProcessor.mockClear();
       withScope.mockClear();
     },
     init,
+    makeFetchTransport,
+    offlineTransport,
+    makeBrowserOfflineTransport,
     captureException,
     addEventProcessor,
     withScope,
@@ -43,6 +51,8 @@ const sentryMocks = vi.hoisted(() => {
 });
 
 vi.mock('@sentry/react', () => ({
+  makeFetchTransport: sentryMocks.makeFetchTransport,
+  makeBrowserOfflineTransport: sentryMocks.makeBrowserOfflineTransport,
   init: sentryMocks.init,
   captureException: sentryMocks.captureException,
   addEventProcessor: sentryMocks.addEventProcessor,
@@ -250,6 +260,10 @@ describe('client monitoring', () => {
         }),
       );
       expect(sentryMocks.init.mock.calls[0]?.[0]?.normalizeDepth).toBeUndefined();
+      // Failed sends are queued in IndexedDB and resent, so events survive GlitchTip being down.
+      sentryMocks.init.mock.calls[0]?.[0]?.transport({ url: 'http://127.0.0.1:3400/api/1/envelope/' });
+      expect(sentryMocks.makeBrowserOfflineTransport).toHaveBeenCalledWith(sentryMocks.makeFetchTransport);
+      expect(sentryMocks.offlineTransport).toHaveBeenCalledWith({ url: 'http://127.0.0.1:3400/api/1/envelope/', flushAtStartup: true, maxQueueSize: 100 });
       expect(sentryMocks.init.mock.calls[0]?.[0]?.normalizeMaxBreadth).toBeUndefined();
 
       const processor = sentryMocks.getEventProcessor();
