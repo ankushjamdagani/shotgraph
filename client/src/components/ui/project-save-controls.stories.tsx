@@ -5,6 +5,7 @@ import { ProjectSaveControls } from './project-save-controls';
 import { SystemStatusView } from '../observability/SystemStatusChip';
 import { ProjectSizeView } from '../generations/ProjectSizeChip';
 import type { ProjectStorage } from '../../services/generations';
+import type { ProjectUsage, UsageState } from '../../services/usage';
 import type { MonitoringService } from '../../services/monitoringServices';
 import type { BackendStatus } from '../../services/systemStatus';
 
@@ -18,8 +19,14 @@ const storage: ProjectStorage = {
   total: 1_853_000_000, imported: 412_000_000, caches: 236_000_000, traces: 18_400_000, history: 6_100_000, other: 2_300_000, computedAt: '2026-11-22T09:58:00Z',
   generated: { total: 1_178_200_000, byKind: { shotVideo: 902_000_000, motionRender: 141_000_000, frame: 96_500_000, voiceTake: 38_700_000 } },
 };
-const size = (value?: ProjectStorage, defaultOpen = false) =>
-  <ProjectSizeView storage={value} defaultOpen={defaultOpen} onOpenGallery={() => {}} now={Date.parse('2026-11-22T10:00:00Z')} />;
+const usage: ProjectUsage = {
+  since: '2026-11-02T10:00:00Z', localTracing: true, calls: 412, inputTokens: 8_400_000, inputReportedCalls: 412, outputTokens: 1_250_000, outputReportedCalls: 412,
+  estimateUsd: 12.47, pricedCalls: 292, unpriced: { noPrice: 0, missingUsage: 0 },
+  subscription: { calls: 120, inputTokens: 1_000_000, outputTokens: 200_000 }, localCalls: 18, localDurationMs: 340_000,
+};
+const ready = (value: ProjectUsage): UsageState => ({ status: 'ready', usage: value });
+const size = (value?: ProjectStorage, defaultOpen = false, usageState: UsageState = ready(usage), storageFailed = false) =>
+  <ProjectSizeView storage={value} storageFailed={storageFailed} usage={usageState} defaultOpen={defaultOpen} onOpenGallery={() => {}} now={Date.parse('2026-11-22T10:00:00Z')} />;
 const meta = {
   title: 'Project/Status bar', component: ProjectSaveControls,
   args: { projectRoot: '/Projects/Short film', statusControl: status({ state: 'connected', attempt: 0 }), storageControl: size(storage), onRetry: () => {}, onHistoryChange: () => {}, onReviewLatest: () => {} },
@@ -51,3 +58,9 @@ export const SizeOpen: Story = { args: { ...Saved.args, storageControl: size(sto
 export const SizeMeasuring: Story = { args: { ...Saved.args, storageControl: size(undefined, true) } };
 export const SizeEmpty: Story = { args: { ...Saved.args, storageControl: size({ ...storage, total: 0, imported: 0, caches: 0, traces: 0, history: 0, other: 0, generated: { total: 0, byKind: {} } }, true) } };
 export const HistoryOpen: Story = { args: { ...Saved.args, historyOpen: true } };
+export const SizeUsagePartial: Story = { args: { ...Saved.args, storageControl: size(storage, true, ready({ ...usage, unpriced: { noPrice: 4, missingUsage: 1 } })) } };
+export const SizeUsageUnknown: Story = { args: { ...Saved.args, storageControl: size(storage, true, ready({ ...usage, estimateUsd: null, pricedCalls: 0, inputTokens: null, outputTokens: null, subscription: { calls: 0, inputTokens: null, outputTokens: null } })) } };
+export const SizeUsageOff: Story = { args: { ...Saved.args, storageControl: size(storage, true, ready({ ...usage, localTracing: false })) } };
+export const SizeUsageLoading: Story = { args: { ...Saved.args, storageControl: size(storage, true, { status: 'loading' }) } };
+export const SizeUsageFailed: Story = { args: { ...Saved.args, storageControl: size(storage, true, { status: 'error' }) } };
+export const SizeMeasureFailed: Story = { args: { ...Saved.args, storageControl: size(undefined, true, ready(usage), true) } };

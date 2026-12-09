@@ -289,6 +289,19 @@ Nothing starts by itself. To bring stacks up with the server, set `STUDIO_MONITO
 | `GLITCHTIP_URL` | `http://localhost:3400` | GlitchTip address for the status bar dot |
 | `STUDIO_LOG_LEVEL` | `info` (`silent` in tests) | server log level |
 
+## Usage and spend
+
+The project size popover (status bar, bottom right) ends with a **Model usage** summary: estimated spend, calls, tokens, local runtime and a "Counted since" date. It reads `GET /api/projects/:id/usage`, which aggregates `<project>/.studio/usage.jsonl`.
+
+- **Best-effort accounting.** The local trace sink appends one row per finished model span after the run. A row that cannot be written is logged and skipped; it never fails a generation.
+- **What counts as a call.** One observed model invocation (`llm`, `image` or `voice` span). Cache hits and in-flight reuse make no model call and are not counted.
+- **Counted since.** The timestamp of the oldest row. Work done before collection started, or while `STUDIO_TRACE_LOCAL=off`, is not included.
+- **Prices apply at read time.** Spend is computed from the price table in `server/src/observability/pricing.ts` (an exact allowlist of models with published per-token rates) every time the summary is read, so editing the table reprices all history.
+- **Unknown is not zero.** A call without a price or without reported token usage is left out of the estimate and the popover marks it "partial" with the number of calls missing each. When nothing could be priced the estimate reads "unknown", never `$0.00`.
+- **Subscription CLIs are not priced.** `codex-cli`, `claude-cli` and `antigravity-cli` calls are shown as "N subscription calls · tokens · not priced". They are included in the call and token totals but not in spend. Local engines (for example Ollama, ComfyUI) show call count and runtime.
+- **Global draft-time calls are not attributed.** Calls made outside a project (for example drafting before a project is open) have no project to write to and appear in no project's totals.
+- **Disabling.** `STUDIO_TRACE_LOCAL=off` stops collection; the popover then says usage isn't collected while local tracing is off.
+
 ## Adding tracing to new code
 
 - New LLM or image work goes through `runModelJson` or a registered image provider: it is traced automatically.

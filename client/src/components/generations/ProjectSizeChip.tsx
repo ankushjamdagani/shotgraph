@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { HardDrive, Images } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
@@ -13,24 +13,32 @@ import {
   type ProjectStorage,
   type StorageSegment,
 } from '../../services/generations';
+import { createUsageLoader, describeUsage, type ProjectUsage, type UsageState } from '../../services/usage';
 
 const REFRESH_DEBOUNCE_MS = 1000;
 
 /** Status-bar project size with a breakdown popover and a way into the generations gallery. */
 export function ProjectSizeChip({ projectId }: { projectId: string }) {
   const [storage, setStorage] = useState<ProjectStorage>();
+  const [storageFailed, setStorageFailed] = useState(false);
+  const [usage, setUsage] = useState<UsageState>({ status: 'loading' });
   const [open, setOpen] = useState(false);
   const request = useRef(0);
+  const usageLoader = useMemo(
+    () => createUsageLoader(id => apiJson<{ usage: ProjectUsage }>(`/api/projects/${id}/usage`, { errorToast: false }).then(data => data.usage), setUsage),
+    [],
+  );
 
   const refresh = useCallback(() => {
     const sequence = ++request.current;
     void apiJson<{ storage: ProjectStorage }>(`/api/projects/${projectId}/storage`, { errorToast: false })
-      .then((data) => { if (sequence === request.current) setStorage(data.storage); })
-      .catch(() => { /* Size is informational; keep the last value. */ });
+      .then((data) => { if (sequence === request.current) { setStorage(data.storage); setStorageFailed(false); } })
+      .catch(() => { if (sequence === request.current) setStorageFailed(true); });
   }, [projectId]);
 
   useEffect(() => {
     setStorage(undefined);
+    setStorageFailed(false);
     refresh();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const unsubscribe = onProjectFilesChanged(projectId, () => {
@@ -40,16 +48,28 @@ export function ProjectSizeChip({ projectId }: { projectId: string }) {
     return () => { clearTimeout(timer); unsubscribe(); };
   }, [projectId, refresh]);
 
-  return <ProjectSizeView storage={storage} open={open} onOpenChange={next => { setOpen(next); if (next) refresh(); }}
+  // Usage is only fetched while the popover is open, and again if the project changes under it.
+  useEffect(() => {
+    if (!open) { usageLoader.cancel(); return; }
+    setUsage({ status: 'loading' });
+    usageLoader.load(projectId);
+    return () => usageLoader.cancel();
+  }, [open, projectId, usageLoader]);
+
+  return <ProjectSizeView storage={storage} storageFailed={storageFailed} usage={usage} open={open} onOpenChange={next => { setOpen(next); if (next) refresh(); }}
     onOpenGallery={() => { setOpen(false); openGenerationsGallery(); }} />;
 }
 
 /** Neutral ramp: each category steps down in weight, so the bar reads without adding colour to the status bar. */
 const RAMP: Record<StorageSegment['id'], number> = { generated: 1, imported: 0.7, caches: 0.52, traces: 0.4, history: 0.3, other: 0.22 };
 
-export function ProjectSizeView({ storage, open, defaultOpen, onOpenChange, onOpenGallery, now }: {
+export function ProjectSizeView({ storage, storageFailed, usage, open, defaultOpen, onOpenChange, onOpenGallery, now }: {
   /** Undefined while measuring. */
   storage?: ProjectStorage;
+  /** The size could not be measured. Usage below is independent of this. */
+  storageFailed?: boolean;
+  /** Observed model usage; loads independently of storage. */
+  usage?: UsageState;
   open?: boolean;
   defaultOpen?: boolean;
   onOpenChange?(open: boolean): void;
@@ -72,7 +92,9 @@ export function ProjectSizeView({ storage, open, defaultOpen, onOpenChange, onOp
         </header>
 
         <div className="px-3 pb-3 pt-2.5">
-          {!storage ? <>
+          {!storage && storageFailed ? (
+            <p role="status" className="text-text-muted">Couldn't measure project size.</p>
+          ) : !storage ? <>
             <div aria-hidden="true" className="h-1.5 animate-pulse rounded-full bg-card motion-reduce:animate-none" />
             <p role="status" className="mt-2.5 text-text-muted">Measuring project…</p>
           </> : segments.length === 0 ? <>
@@ -109,6 +131,8 @@ export function ProjectSizeView({ storage, open, defaultOpen, onOpenChange, onOp
           </>}
         </div>
 
+        <UsageSection usage={usage} />
+
         <footer className="flex items-center justify-between gap-3 border-t border-subtle px-3 py-2">
           <span className="truncate text-text-muted">
             {storage && <>Measured <time dateTime={storage.computedAt} title={new Date(storage.computedAt).toLocaleString()}>{formatHistoryTime(storage.computedAt, now).toLowerCase()}</time></>}
@@ -119,5 +143,28 @@ export function ProjectSizeView({ storage, open, defaultOpen, onOpenChange, onOp
         </footer>
       </PopoverContent>
     </Popover>
+  );
+}
+
+function UsageSection({ usage }: { usage?: UsageState }) {
+  const view = usage?.status === 'ready' ? describeUsage(usage.usage) : undefined;
+  return (
+    <section aria-label="Model usage" className="border-t border-subtle px-3 py-2.5">
+      <h3 className="text-text-muted">Model usage</h3>
+      {!usage || usage.status === 'loading' ? <p role="status" className="mt-1.5 text-text-muted">Loading usage…</p>
+        : usage.status === 'error' ? <p role="status" className="mt-1.5 text-text-muted">Couldn't load usage.</p>
+        : !view?.collecting ? <p className="mt-1.5 text-text-muted">{view?.message}</p>
+        : usage.usage.calls === 0 ? <p className="mt-1.5 text-text-muted">No model calls recorded yet.</p>
+        : <>
+          <dl className="mt-1.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
+            <dt className="text-text-muted">Estimated spend</dt><dd className="text-right tabular-nums">{view.estimate}</dd>
+            <dt className="text-text-muted">Calls</dt><dd className="text-right tabular-nums">{view.calls}</dd>
+            <dt className="text-text-muted">Tokens</dt><dd className="text-right tabular-nums">{view.tokens}</dd>
+            {view.local && <><dt className="text-text-muted">Local</dt><dd className="text-right tabular-nums">{view.local}</dd></>}
+          </dl>
+          {view.subscription && <p className="mt-1.5 tabular-nums text-text-muted">{view.subscription}</p>}
+          {view.since && <p className="mt-1.5 text-text-muted">{view.since}</p>}
+        </>}
+    </section>
   );
 }
