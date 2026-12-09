@@ -5,6 +5,7 @@ import { Button, IconButton } from './button';
 import { cn } from './cn';
 import { formatHistoryTime } from '../project/historyTime';
 import { apiJson } from '../../services/api';
+import { traceHref } from '../../utils/traceHref';
 import {
   mergeGenerationRows,
   outputRatingKey,
@@ -46,10 +47,7 @@ export function TraceIdLine({ traceId, projectId }: { traceId: string; projectId
   </p>;
 }
 
-/** Opens the trace in Langfuse when configured, else the local trace JSON (the open project's runs, then draft runs). */
-export function traceHref(traceId: string, projectId = new URLSearchParams(window.location.search).get('projectId') ?? undefined) {
-  return `/api/traces/${traceId}/open${projectId ? `?projectId=${encodeURIComponent(projectId)}` : ''}`;
-}
+export { traceHref };
 
 export function TraceLink({ traceId, projectId, label = 'Open trace' }: { traceId: unknown; projectId?: string; label?: string }) {
   if (typeof traceId !== 'string' || !TRACE_ID_RE.test(traceId)) return null;

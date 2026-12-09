@@ -1,0 +1,47 @@
+# Self-hosted GlitchTip for Shotgraph client error monitoring.
+# Based on the official GlitchTip sample compose (glitchtip.com/assets/compose.sample.yml),
+# binding only to 127.0.0.1:3400 and using POSTGRES_PASSWORD from .env.
+#
+#   cp docker/glitchtip/.env.example docker/glitchtip/.env
+#   # Edit SECRET_KEY (e.g. openssl rand -hex 32) and POSTGRES_PASSWORD
+#   docker compose -f docker/glitchtip/docker-compose.yml up -d
+#   open http://localhost:3400
+#
+# See docs/observability.md for wiring the studio client to it.
+
+x-depends_on: &default-depends_on
+  - postgres
+  - valkey
+
+services:
+  postgres:
+    image: postgres:18
+    # GlitchTip's partitioned tables need more locks than Postgres allows by
+    # default. https://glitchtip.com/documentation/install#postgresql-tuning
+    command: -c max_locks_per_transaction=512
+    env_file:
+      - .env
+    restart: unless-stopped
+    volumes:
+      - pg-data:/var/lib/postgresql
+
+  valkey:
+    image: valkey/valkey:9
+    restart: unless-stopped
+
+  web:
+    image: glitchtip/glitchtip:6
+    depends_on: *default-depends_on
+    ports:
+      - "127.0.0.1:3400:8000"
+    env_file:
+      - .env
+    environment:
+      SERVER_ROLE: all_in_one
+    restart: unless-stopped
+    volumes:
+      - uploads:/code/uploads
+
+volumes:
+  pg-data:
+  uploads:

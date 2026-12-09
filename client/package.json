@@ -12,6 +12,7 @@
     "build-storybook": "storybook build --disable-telemetry"
   },
   "dependencies": {
+    "@sentry/react": "^11.24.0",
     "@xyflow/react": "^12.4.4",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
@@ -27,6 +28,7 @@
     "three": "^0.187.0"
   },
   "devDependencies": {
+    "@sentry/vite-plugin": "^11.24.0",
     "@storybook/addon-a11y": "^10.6.7",
     "@storybook/addon-docs": "^10.6.7",
     "@storybook/react-vite": "^10.6.7",

@@ -37,7 +37,11 @@ export default defineConfig({
     },
     {
       command: 'npm --workspace=client run dev',
-      env: { STUDIO_CLIENT_PORT:'3100', STUDIO_API_URL:'http://127.0.0.1:3131' },
+      env: {
+        STUDIO_CLIENT_PORT: '3100',
+        STUDIO_API_URL: 'http://127.0.0.1:3131',
+        VITE_GLITCHTIP_DSN: 'http://e2ekey@127.0.0.1:3197/1',
+      },
       url: 'http://127.0.0.1:3100',
       reuseExistingServer: process.env.STUDIO_E2E_REUSE === '1',
       timeout: 15000,

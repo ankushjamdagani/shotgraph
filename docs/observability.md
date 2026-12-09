@@ -145,6 +145,62 @@ When a runner or provider reports token counts, spans record standard OTel GenAI
 
 If a provider or CLI does not report usage, those attributes are omitted (no trace-wide totals are aggregated). Cost calculation in Langfuse depends on Langfuse having matching model price definitions for the reported `gen_ai.request.model` values.
 
+## Client errors (GlitchTip)
+
+Browser errors and failed API calls can be sent to a self-hosted [GlitchTip](https://glitchtip.com/) instance running on your own machine (`http://localhost:3400`). Client monitoring is **off by default** until `VITE_GLITCHTIP_DSN` is set.
+
+### Setup
+
+1. Configure and start GlitchTip (`docker/glitchtip` binds only to `127.0.0.1:3400`; `docker/glitchtip/.env.example` sets `GLITCHTIP_ENABLE_LOGS=False` and `GLITCHTIP_ENABLE_UPTIME=False` to disable unused features and reduce RAM usage):
+
+   ```bash
+   cp docker/glitchtip/.env.example docker/glitchtip/.env
+   # Replace SECRET_KEY (e.g. openssl rand -hex 32) and POSTGRES_PASSWORD
+   docker compose -f docker/glitchtip/docker-compose.yml up -d
+   ```
+
+2. Open `http://localhost:3400`, register your account, and create an organization and project. Once your account exists, set `ENABLE_USER_REGISTRATION=false` in `docker/glitchtip/.env` and restart the container (`docker compose -f docker/glitchtip/docker-compose.yml up -d`).
+
+3. Copy the project DSN into `client/.env.local` (see `client/.env.example`):
+
+   ```bash
+   VITE_GLITCHTIP_DSN=http://<key>@localhost:3400/<project-id>
+   ```
+
+4. Restart the client dev server (`npm run dev:client`).
+
+### What is captured and what is never captured
+
+- **Captured:**
+  - React render crashes caught by `StudioErrorBoundary` (including the React `componentStack`).
+  - Uncaught browser errors and unhandled promise rejections.
+  - API network failures (when `fetch` throws) and server HTTP 5xx / SSE `event: error` failures, tagged with `studio.trace_id`, `studio.action`, `studio.project_id` (when available), `http.method`, `url` path, and `status`.
+  - Release SHA (`__STUDIO_RELEASE__`) and environment (`import.meta.env.MODE`).
+- **Never captured:**
+  - `4xx` responses (including `409` save conflicts), aborted requests (`AbortError`), and `502`/`503`/`504` responses without a JSON body (Vite dev proxy responses while the server restarts).
+  - Request/response bodies, cookies, headers, and URL query strings or fragments (`event.request.*`, breadcrumb `data.url`, fetch/XHR breadcrumb bodies).
+  - Console breadcrumb `data` / arguments (they can contain prompt text); console breadcrumb messages, `event.message`, exception values (`event.exception.values[].value`), and all strings in `event.extra`, `event.contexts` (except `studio` context IDs), and breadcrumb `data` are truncated to 200 characters.
+  - Session replay (`replayIntegration` is not enabled) and browser performance/trace propagation headers (`tracesSampleRate: 0`, `tracePropagationTargets: []`, so polling `GET` requests never trigger server traces).
+
+### Trace link to Langfuse and retention
+
+- API failure events attach `studio.trace_id` (from `ApiError.traceId`) and `contexts.studio.traceUrl` (`/api/traces/<traceId>/open`), which redirects to the matching trace in Langfuse (when configured) or opens the local trace JSON.
+- Other events without an explicit `studio.trace_id` (such as render crashes) attach `studio.last_trace_id` from the most recent `x-trace-id` header (`lastTraceId()`) as a fallback hint instead of `studio.trace_id`, since the last API call may be unrelated to the crash.
+- GlitchTip retention defaults to **180 days** (`GLITCHTIP_RETENTION_DAYS=180` in `docker/glitchtip/.env.example`), matching `STUDIO_TRACE_RETENTION_DAYS`.
+
+### Source maps
+
+Production builds emit hidden source maps (`build.sourcemap = 'hidden'`). To upload source maps to GlitchTip during a client build and delete the `.map` files afterward, set all four environment variables:
+
+```bash
+GLITCHTIP_AUTH_TOKEN=...
+GLITCHTIP_URL=http://localhost:3400
+GLITCHTIP_ORG=...
+GLITCHTIP_PROJECT=...
+```
+
+> Note: GlitchTip documents sourcemap storage, but `@sentry/vite-plugin` upload compatibility against self-hosted GlitchTip should be verified manually (use `sentry-cli sourcemaps upload` as a fallback if needed).
+
 ## Ratings, Generations list, and Debug bundles
 
 ### Output ratings

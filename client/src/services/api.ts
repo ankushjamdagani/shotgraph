@@ -1,5 +1,6 @@
 import { toast } from './toastService';
 import { projectSaveState } from './projectSaveState';
+import { captureApiFailure } from '../monitoring';
 const revisions = new Map<string, number>();
 export function projectRevision(projectId: string) { return revisions.get(projectId) ?? 0; }
 export function rememberProjectRevision(project: { id: string; revision?: number }) {
@@ -15,7 +16,13 @@ export function sessionToken(): Promise<string> {
 /** `action` names the UI action (e.g. `storyboard.plan`) in the server trace; it defaults from the route. */
 export type ApiRequestInit = RequestInit & { errorToast?: boolean; action?: string };
 export class ApiError extends Error {
-    constructor(message: string, readonly status: number, readonly diagnostics?: unknown, readonly traceId?: string) { super(message); }
+    constructor(
+        message: string,
+        readonly status: number,
+        readonly diagnostics?: unknown,
+        readonly traceId?: string,
+        readonly hasJsonBody = false,
+    ) { super(message); }
 }
 
 /** Trace id of a response: server header first, then the body. Open it under `<project>/.studio/runs` or Langfuse. */
@@ -27,10 +34,20 @@ export function responseTraceId(response: Response | undefined, data?: any): str
 let lastTrace: string | undefined;
 /** Most recent trace id the server returned; handy for bug reports. */
 export function lastTraceId() { return lastTrace; }
+const capturedByApiFetch = new WeakSet<object>();
 
 function defaultAction(url: string, body: any): string | undefined {
     if (url === '/api/skills/execute' && typeof body?.skillId === 'string') return `skill.${body.skillId}`;
     return undefined;
+}
+
+function projectIdFromRequest(url: string, body: unknown): string | undefined {
+    const projectSegment = url.match(/^\/api\/projects\/([^/?]+)/)?.[1];
+    if (projectSegment && !['create', 'open', 'pick-directory', 'default-location'].includes(projectSegment)) {
+        return projectSegment;
+    }
+    const bodyProjectId = body && typeof body === 'object' ? (body as { projectId?: unknown }).projectId : undefined;
+    return typeof bodyProjectId === 'string' && bodyProjectId ? bodyProjectId : undefined;
 }
 
 const RATINGS_ROUTE_RE = /^\/api\/projects\/[^/]+\/ratings(?:\/|$|\?)/;
@@ -56,13 +73,12 @@ export async function apiFetch(input: string, init: ApiRequestInit = {}): Promis
     const url = input;
     const method = (init.method ?? 'GET').toUpperCase();
     const mutation = !['GET', 'HEAD'].includes(method);
-    const projectSegment = url.match(/^\/api\/projects\/([^/?]+)/)?.[1];
-    let projectId = projectSegment && !['create', 'open', 'pick-directory', 'default-location'].includes(projectSegment)
-        ? projectSegment : undefined;
     let body: any;
     if (typeof init.body === 'string') {
-        try { body = JSON.parse(init.body); projectId ||= body.projectId; } catch { /* Non-JSON bodies are unchanged. */ }
+        try { body = JSON.parse(init.body); } catch { /* Non-JSON bodies are unchanged. */ }
     }
+    const projectId = projectIdFromRequest(url, body);
+    const actionName = action ?? defaultAction(url, body);
     const tracked = Boolean(projectId && isAuthoringWrite(url, method));
     const state = tracked ? projectSaveState(projectId!) : undefined;
     const enqueuedRevision = projectId ? revisions.get(projectId) : undefined;
@@ -73,7 +89,6 @@ export async function apiFetch(input: string, init: ApiRequestInit = {}): Promis
             if (state?.getSnapshot().status === 'conflict') throw new ApiError('Project changed elsewhere. Review the latest project before saving.', 409);
             const headers = new Headers(init.headers);
             if (mutation) headers.set('x-studio-token', await sessionToken());
-            const actionName = action ?? defaultAction(url, body);
             if (actionName && /^[\w.:-]{1,80}$/.test(actionName)) headers.set('x-studio-action', actionName);
             const revision = projectId ? revisions.get(projectId) : undefined;
             if (mutation && revision !== undefined && !RATINGS_ROUTE_RE.test(url) && !/\/timelines\/[^/]+\/prepare$/.test(url) && !headers.has('x-project-revision')) headers.set('x-project-revision', String(revision));
@@ -97,7 +112,7 @@ export async function apiFetch(input: string, init: ApiRequestInit = {}): Promis
             if (traceId) lastTrace = traceId;
             if (!response.ok || data?.success === false) {
                 const message = data?.error || `Request failed (${response.status})`;
-                throw new ApiError(message, response.status, data?.diagnostics, traceId);
+                throw new ApiError(message, response.status, data?.diagnostics, traceId, data !== null);
             }
             const project = data?.project || (data?.id && data?.nodes ? data : null);
             if (project) {
@@ -109,6 +124,8 @@ export async function apiFetch(input: string, init: ApiRequestInit = {}): Promis
             }
             return response;
         } catch (error) {
+            if (error && typeof error === 'object') capturedByApiFetch.add(error);
+            captureApiFailure(error, { url, method, action: actionName, projectId });
             const message = error instanceof Error ? error.message : 'Changes could not be saved';
             if (state) {
                 const retry = (method === 'PATCH' || /^\/api\/projects\/[^/]+\/save$/.test(url)) && sentRevision !== null && !(error instanceof ApiError && error.status === 409)
@@ -144,52 +161,68 @@ export async function postSse<T = any>(
         onChunk?: (text: string) => void;
     } = {},
 ): Promise<T> {
-    const response = await apiFetch(url, {
-        errorToast: false,
-        method: 'POST',
-        signal: options.signal,
-        headers: {
-            'Content-Type': 'application/json',
-            Accept: 'text/event-stream',
-        },
-        body: JSON.stringify(body),
-    });
+    try {
+        const response = await apiFetch(url, {
+            errorToast: false,
+            method: 'POST',
+            signal: options.signal,
+            headers: {
+                'Content-Type': 'application/json',
+                Accept: 'text/event-stream',
+            },
+            body: JSON.stringify(body),
+        });
 
-    const contentType = response.headers.get('content-type') || '';
-    if (!contentType.includes('text/event-stream') || !response.body) {
-        return response.json();
-    }
-
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = '';
-    let donePayload: T | undefined;
-
-    const handleFrame = (rawFrame: string) => {
-        if (!rawFrame.trim()) return;
-        let eventName = 'message';
-        const dataLines: string[] = [];
-        for (const line of rawFrame.split(/\r?\n/)) {
-            if (line.startsWith('event:')) eventName = line.slice(6).trim();
-            else if (line.startsWith('data:')) dataLines.push(line.slice(5).trimStart());
+        const contentType = response.headers.get('content-type') || '';
+        if (!contentType.includes('text/event-stream') || !response.body) {
+            return await response.json();
         }
-        if (!dataLines.length) return;
-        const parsed = JSON.parse(dataLines.join('\n'));
-        if (eventName === 'status') options.onStatus?.(parsed);
-        else if (eventName === 'chunk' && typeof parsed?.text === 'string') options.onChunk?.(parsed.text);
-        else if (eventName === 'error') throw new ApiError(parsed?.error || 'Request failed.', 502, parsed?.diagnostics, parsed?.diagnostics?.traceId ?? responseTraceId(response));
-        else if (eventName === 'done') donePayload = parsed as T;
-    };
 
-    while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const parts = buffer.split(/\r?\n\r?\n/);
-        buffer = parts.pop() ?? '';
-        for (const part of parts) handleFrame(part);
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        let donePayload: T | undefined;
+
+        const handleFrame = (rawFrame: string) => {
+            if (!rawFrame.trim()) return;
+            let eventName = 'message';
+            const dataLines: string[] = [];
+            for (const line of rawFrame.split(/\r?\n/)) {
+                if (line.startsWith('event:')) eventName = line.slice(6).trim();
+                else if (line.startsWith('data:')) dataLines.push(line.slice(5).trimStart());
+            }
+            if (!dataLines.length) return;
+            const parsed = JSON.parse(dataLines.join('\n'));
+            if (eventName === 'status') options.onStatus?.(parsed);
+            else if (eventName === 'chunk' && typeof parsed?.text === 'string') options.onChunk?.(parsed.text);
+            else if (eventName === 'error') {
+                const traceId = parsed?.diagnostics?.traceId ?? responseTraceId(response);
+                if (traceId) lastTrace = traceId;
+                throw new ApiError(parsed?.error || 'Request failed.', 502, parsed?.diagnostics, traceId, true);
+            }
+            else if (eventName === 'done') donePayload = parsed as T;
+        };
+
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const parts = buffer.split(/\r?\n\r?\n/);
+            buffer = parts.pop() ?? '';
+            for (const part of parts) handleFrame(part);
+        }
+        if (buffer.trim()) handleFrame(buffer);
+        if (donePayload === undefined) throw new Error('Stream ended before a final response arrived.');
+        return donePayload;
+    } catch (error) {
+        if (!(error && typeof error === 'object' && capturedByApiFetch.has(error))) {
+            captureApiFailure(error, {
+                url,
+                method: 'POST',
+                action: defaultAction(url, body),
+                projectId: projectIdFromRequest(url, body),
+            });
+        }
+        throw error;
     }
-    if (buffer.trim()) handleFrame(buffer);
-    if (donePayload === undefined) throw new Error('Stream ended before a final response arrived.');
-    return donePayload;
 }
