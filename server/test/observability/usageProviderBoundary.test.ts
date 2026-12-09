@@ -74,7 +74,7 @@ describe('usage rows at the provider boundary', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     const rows = await readUsage(root);
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ kind: 'image', inputTokens: 50, outputTokens: 2580 });
+    expect(rows[0]).toMatchObject({ kind: 'image', provider: 'gemini', model: 'gemini-2.5-flash-image', inputTokens: 50, outputTokens: 2580 });
   });
 
   it('records one voice row for a fresh generation, none for a cache hit', async () => {
@@ -132,5 +132,19 @@ describe('usage rows at the provider boundary', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ kind: 'llm', provider: 'ollama', inputTokens: 3 });
     expect('outputTokens' in rows[0]).toBe(false);
+  });
+
+  it('writes no row for a global llm span without a project root', async () => {
+    const root = await tmpRoot('usage-global-');
+    await withSpan('request', 'request', {}, () =>
+      withSpan('llm.call', 'llm', { [ATTR.provider]: 'ollama', [ATTR.model]: 'qwen3:4b', [ATTR.inputTokens]: 9 }, () => undefined));
+    await withSpan('request', 'request', { [ATTR.projectRoot]: root }, () =>
+      withSpan('llm.call', 'llm', { [ATTR.provider]: 'ollama', [ATTR.model]: 'qwen3:4b', [ATTR.inputTokens]: 4 }, () => undefined));
+    await tracing.flush();
+
+    const rows = await readUsage(root);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ inputTokens: 4 });
+    await expect(fs.access(path.join(process.cwd(), '.studio', 'usage.jsonl'))).rejects.toThrow();
   });
 });

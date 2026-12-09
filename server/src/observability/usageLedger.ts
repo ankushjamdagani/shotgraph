@@ -1,9 +1,11 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
+import { SpanStatusCode } from '@opentelemetry/api';
 import { hrTimeToMilliseconds } from '@opentelemetry/core';
 import type { ReadableSpan } from '@opentelemetry/sdk-trace';
 import { serialized } from '../services/fileSafety.js';
 import { log } from './logger.js';
+import { priceFor } from './pricing.js';
 import { ATTR } from './trace.js';
 
 /**
@@ -32,6 +34,7 @@ export function usageFile(projectRoot: string): string {
 }
 
 const str = (value: unknown) => (typeof value === 'string' && value ? value : undefined);
+const STATUSES = new Set<string>(['unset', 'ok', 'error']);
 const num = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : undefined);
 
 export function usageRowFromSpan(span: ReadableSpan): UsageRow | undefined {
@@ -52,7 +55,7 @@ export function usageRowFromSpan(span: ReadableSpan): UsageRow | undefined {
     ...(inputTokens !== undefined ? { inputTokens } : {}),
     ...(outputTokens !== undefined ? { outputTokens } : {}),
     durationMs: Math.round(hrTimeToMilliseconds(span.duration) * 10) / 10,
-    status: span.status.code === 2 ? 'error' : span.status.code === 1 ? 'ok' : 'unset',
+    status: span.status.code === SpanStatusCode.ERROR ? 'error' : span.status.code === SpanStatusCode.OK ? 'ok' : 'unset',
     ...(nodeId ? { nodeId } : {}),
     at: new Date(hrTimeToMilliseconds(span.endTime)).toISOString(),
   };
@@ -104,10 +107,76 @@ export async function readUsage(projectRoot: string): Promise<UsageRow[]> {
     try { parsed = JSON.parse(line); } catch { continue; }
     const r = parsed as Partial<UsageRow> | null;
     if (!r || typeof r !== 'object' || typeof r.traceId !== 'string' || typeof r.spanId !== 'string' || !USAGE_KINDS.has(r.kind as string)) continue;
+    if (typeof r.durationMs !== 'number' || !Number.isFinite(r.durationMs) || typeof r.at !== 'string' || !STATUSES.has(r.status as string)) continue;
+    if (r.inputTokens !== undefined && num(r.inputTokens) === undefined) continue;
+    if (r.outputTokens !== undefined && num(r.outputTokens) === undefined) continue;
     const key = `${r.traceId}:${r.spanId}`;
     if (seen.has(key)) continue;
     seen.add(key);
     rows.push(r as UsageRow);
   }
   return rows;
+}
+
+export interface UsageSummary {
+  since: string | null;
+  localTracing: boolean;
+  /** Every observed call, whatever its billing. Token totals below also cover every row. */
+  calls: number;
+  inputTokens: number | null;
+  inputReportedCalls: number;
+  outputTokens: number | null;
+  outputReportedCalls: number;
+  /** Null when nothing was priced. A partial estimate iff `unpriced.noPrice` or `unpriced.missingUsage` > 0. */
+  estimateUsd: number | null;
+  pricedCalls: number;
+  unpriced: { noPrice: number; missingUsage: number };
+  /** Subset of the above billed through a subscription login. */
+  subscription: { calls: number; inputTokens: number | null; outputTokens: number | null };
+  localCalls: number;
+  localDurationMs: number;
+}
+
+/** Aggregates rows. Unknown tokens or prices stay unknown: they are counted, never treated as zero. */
+export function summarizeUsage(rows: UsageRow[], options: { localTracing: boolean }): UsageSummary {
+  let since: string | null = null;
+  let input = 0, inputCalls = 0, output = 0, outputCalls = 0;
+  let estimate = 0, priced = 0, noPrice = 0, missingUsage = 0;
+  let subCalls = 0, subIn = 0, subInCalls = 0, subOut = 0, subOutCalls = 0;
+  let localCalls = 0, localDurationMs = 0;
+  for (const row of rows) {
+    if (since === null || Date.parse(row.at) < Date.parse(since) || Number.isNaN(Date.parse(since))) since = row.at;
+    if (row.inputTokens !== undefined) { input += row.inputTokens; inputCalls += 1; }
+    if (row.outputTokens !== undefined) { output += row.outputTokens; outputCalls += 1; }
+    const price = priceFor(row.kind, row.provider, row.model);
+    if (!price) { noPrice += 1; continue; }
+    if (price.billing === 'subscription') {
+      subCalls += 1;
+      if (row.inputTokens !== undefined) { subIn += row.inputTokens; subInCalls += 1; }
+      if (row.outputTokens !== undefined) { subOut += row.outputTokens; subOutCalls += 1; }
+    } else if (price.billing === 'local') {
+      localCalls += 1;
+      localDurationMs += row.durationMs;
+    } else if (row.inputTokens === undefined || row.outputTokens === undefined) {
+      missingUsage += 1;
+    } else {
+      estimate += (row.inputTokens * price.inputPerMTokUsd + row.outputTokens * price.outputPerMTokUsd) / 1_000_000;
+      priced += 1;
+    }
+  }
+  return {
+    since,
+    localTracing: options.localTracing,
+    calls: rows.length,
+    inputTokens: inputCalls ? input : null,
+    inputReportedCalls: inputCalls,
+    outputTokens: outputCalls ? output : null,
+    outputReportedCalls: outputCalls,
+    estimateUsd: priced ? estimate : null,
+    pricedCalls: priced,
+    unpriced: { noPrice, missingUsage },
+    subscription: { calls: subCalls, inputTokens: subInCalls ? subIn : null, outputTokens: subOutCalls ? subOut : null },
+    localCalls,
+    localDurationMs,
+  };
 }

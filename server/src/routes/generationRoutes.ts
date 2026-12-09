@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { deleteGenerations, listGenerations, useGeneration } from '../services/generationGallery.js';
+import { readUsage, summarizeUsage } from '../observability/usageLedger.js';
 import { getProjectStorage } from '../services/projectStorage.js';
 import type { FilmProject } from '../services/projectService.js';
 
@@ -15,6 +16,14 @@ export function registerGenerationRoutes(server: FastifyInstance, deps: Generati
     const { project, projectRoot } = await deps.resolveProjectRoot(id);
     if (!project) return reply.code(404).send({ success: false, error: 'Project not found' });
     return { success: true, storage: await getProjectStorage(projectRoot) };
+  });
+
+  server.get('/api/projects/:id/usage', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const { project, projectRoot } = await deps.resolveProjectRoot(id);
+    if (!project) return reply.code(404).send({ success: false, error: 'Project not found' });
+    const usage = summarizeUsage(await readUsage(projectRoot), { localTracing: process.env.STUDIO_TRACE_LOCAL !== 'off' });
+    return { success: true, usage };
   });
 
   server.get('/api/projects/:id/generations', async (req, reply) => {

@@ -1,11 +1,12 @@
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SpanStatusCode } from '@opentelemetry/api';
 import type { ReadableSpan } from '@opentelemetry/sdk-trace';
-import { appendUsage, readUsage, usageFile, usageRowFromSpan, type UsageRow } from '../../src/observability/usageLedger.js';
+import { appendUsage, readUsage, summarizeUsage, usageFile, usageRowFromSpan, type UsageRow } from '../../src/observability/usageLedger.js';
 import { ATTR } from '../../src/observability/trace.js';
+import { log } from '../../src/observability/logger.js';
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -93,14 +94,26 @@ describe('usage ledger file', () => {
 
   it('logs and does not throw when the append fails', async () => {
     const root = await tmp();
-    await fs.mkdir(path.join(root, '.studio'));
-    await fs.chmod(path.join(root, '.studio'), 0o500);
+    // A directory in place of the file fails the append regardless of user privileges.
+    await fs.mkdir(usageFile(root), { recursive: true });
+    const warn = vi.spyOn(log, 'warn').mockImplementation(() => undefined);
     try {
       await expect(appendUsage(root, row('s1'))).resolves.toBeUndefined();
+      expect(warn).toHaveBeenCalled();
     } finally {
-      await fs.chmod(path.join(root, '.studio'), 0o700);
+      warn.mockRestore();
     }
-    expect(await readUsage(root)).toEqual([]);
+  });
+
+  it('skips rows whose field types are wrong', async () => {
+    const root = await tmp();
+    await appendUsage(root, row('good', { inputTokens: 3 }));
+    const bad = [
+      { ...row('b1'), durationMs: 'x' }, { ...row('b2'), durationMs: null }, { ...row('b3'), at: 5 },
+      { ...row('b4'), status: 'weird' }, { ...row('b5'), inputTokens: '7' }, { ...row('b6'), outputTokens: null },
+    ];
+    await fs.appendFile(usageFile(root), bad.map(r => JSON.stringify(r)).join('\n') + '\n');
+    expect((await readUsage(root)).map(r => r.spanId)).toEqual(['good']);
   });
 
   it('writes whole lines for concurrent appends', async () => {
@@ -111,5 +124,91 @@ describe('usage ledger file', () => {
     expect(lines).toHaveLength(50);
     for (const line of lines) expect(() => JSON.parse(line)).not.toThrow();
     expect(await readUsage(root)).toHaveLength(50);
+  });
+});
+
+describe('summarizeUsage', () => {
+  const r = (spanId: string, extra: Partial<UsageRow>) => row(spanId, extra);
+  const proTts = { kind: 'voice' as const, provider: 'gemini', model: 'gemini-2.5-pro-preview-tts' };
+
+  it('is all nulls and zeros when empty', () => {
+    expect(summarizeUsage([], { localTracing: true })).toEqual({
+      since: null, localTracing: true, calls: 0,
+      inputTokens: null, inputReportedCalls: 0, outputTokens: null, outputReportedCalls: 0,
+      estimateUsd: null, pricedCalls: 0, unpriced: { noPrice: 0, missingUsage: 0 },
+      subscription: { calls: 0, inputTokens: null, outputTokens: null },
+      localCalls: 0, localDurationMs: 0,
+    });
+  });
+
+  it('passes localTracing false through', () => {
+    expect(summarizeUsage([], { localTracing: false }).localTracing).toBe(false);
+  });
+
+  it('prices a token-billed row and reports since as the earliest row', () => {
+    const s = summarizeUsage([
+      r('a', { ...proTts, inputTokens: 1_000_000, outputTokens: 500_000, at: '2026-02-01T00:00:00.000Z' }),
+      r('b', { ...proTts, inputTokens: 0, outputTokens: 0, at: '2026-01-05T00:00:00.000Z' }),
+    ], { localTracing: true });
+    expect(s.since).toBe('2026-01-05T00:00:00.000Z');
+    expect(s.estimateUsd).toBeCloseTo(11, 10);
+    expect(s.pricedCalls).toBe(2);
+    expect(s.unpriced).toEqual({ noPrice: 0, missingUsage: 0 });
+    expect(s.inputTokens).toBe(1_000_000);
+    expect(s.inputReportedCalls).toBe(2);
+  });
+
+  it('counts an unlisted model of a priced provider as noPrice and keeps estimate null', () => {
+    const s = summarizeUsage([r('a', { kind: 'voice', provider: 'gemini', model: 'other', inputTokens: 5, outputTokens: 5 })], { localTracing: true });
+    expect(s.unpriced).toEqual({ noPrice: 1, missingUsage: 0 });
+    expect(s.estimateUsd).toBeNull();
+    expect(s.pricedCalls).toBe(0);
+    expect(s.inputTokens).toBe(5);
+  });
+
+  it('counts a priced row missing either direction as missingUsage, never as zero', () => {
+    const s = summarizeUsage([
+      r('a', { ...proTts, inputTokens: 1_000_000 }),
+      r('b', { ...proTts, outputTokens: 1_000_000 }),
+      r('c', { ...proTts }),
+      r('d', { ...proTts, inputTokens: 1_000_000, outputTokens: 0 }),
+    ], { localTracing: true });
+    expect(s.unpriced).toEqual({ noPrice: 0, missingUsage: 3 });
+    expect(s.pricedCalls).toBe(1);
+    expect(s.estimateUsd).toBeCloseTo(1, 10);
+    expect(s.inputReportedCalls).toBe(2);
+    expect(s.outputReportedCalls).toBe(2);
+  });
+
+  it('summarizes subscription-only usage without unpriced calls', () => {
+    const s = summarizeUsage([
+      r('a', { provider: 'codex-cli', inputTokens: 10, outputTokens: 2 }),
+      r('b', { provider: 'claude-cli', inputTokens: 5 }),
+      r('c', { kind: 'image', provider: 'chatgpt' }),
+    ], { localTracing: true });
+    expect(s.subscription).toEqual({ calls: 3, inputTokens: 15, outputTokens: 2 });
+    expect(s.unpriced).toEqual({ noPrice: 0, missingUsage: 0 });
+    expect(s.estimateUsd).toBeNull();
+    expect(s.calls).toBe(3);
+  });
+
+  it('gives null subscription token sums when none reported', () => {
+    const s = summarizeUsage([r('a', { provider: 'codex-cli' })], { localTracing: true });
+    expect(s.subscription).toEqual({ calls: 1, inputTokens: null, outputTokens: null });
+  });
+
+  it('sums local calls and duration, never unpriced', () => {
+    const s = summarizeUsage([
+      r('a', { provider: 'ollama', durationMs: 100.5 }),
+      r('b', { kind: 'image', provider: 'comfyui', durationMs: 50 }),
+    ], { localTracing: true });
+    expect(s.localCalls).toBe(2);
+    expect(s.localDurationMs).toBeCloseTo(150.5, 10);
+    expect(s.estimateUsd).toBeNull();
+    expect(s.unpriced).toEqual({ noPrice: 0, missingUsage: 0 });
+  });
+
+  it('counts rows without a provider as noPrice', () => {
+    expect(summarizeUsage([r('a', {})], { localTracing: true }).unpriced).toEqual({ noPrice: 1, missingUsage: 0 });
   });
 });
