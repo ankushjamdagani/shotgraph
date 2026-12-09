@@ -41,6 +41,8 @@ export default defineConfig({
         STUDIO_CLIENT_PORT: '3100',
         STUDIO_API_URL: 'http://127.0.0.1:3131',
         VITE_GLITCHTIP_DSN: 'http://e2ekey@127.0.0.1:3197/1',
+        // Override client/.env.local so e2e asserts the default (bodies off).
+        VITE_GLITCHTIP_FULL_PAYLOADS: 'false',
       },
       url: 'http://127.0.0.1:3100',
       reuseExistingServer: process.env.STUDIO_E2E_REUSE === '1',
