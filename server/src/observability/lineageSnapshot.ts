@@ -5,7 +5,7 @@ import { z } from 'zod';
 import type { effectiveDirectionTrace } from '../domain/direction.js';
 import { LINEAGE_DIGEST, lineageRefSchema, type LineageRef } from '../domain/lineageRef.js';
 import { storyboardPanelSchema } from '../domain/storyboard.js';
-import { atomicWrite, isInside, readContainedFile } from '../services/fileSafety.js';
+import { atomicWrite, isInside, readContainedFile, serialized } from '../services/fileSafety.js';
 import type { FilmProject, VersionNode } from '../services/projectService.js';
 import { log } from './logger.js';
 import { ATTR, setAttrs } from './trace.js';
@@ -21,7 +21,15 @@ export { LINEAGE_DIGEST, lineageRefSchema, type LineageRef };
  */
 
 export const MAX_SNAPSHOT_BYTES = 1024 * 1024;
-const LINEAGE_DIR = path.join('.studio', 'lineage');
+export const LINEAGE_DIR = path.join('.studio', 'lineage');
+
+/**
+ * Serializes snapshot saves with snapshot garbage collection (`pruneLineageSnapshots`), so a save that reuses an
+ * existing file (and refreshes its mtime) can never interleave with the decision to delete it.
+ */
+export function withLineageStoreLock<T>(projectRoot: string, action: () => Promise<T>): Promise<T> {
+  return serialized(`lineage-store:${path.resolve(projectRoot)}`, action);
+}
 
 /** Panel inputs: the panel minus its identity, outputs (frame, takes, last error) and links to other nodes. */
 export const panelInputsSchema = storyboardPanelSchema.omit({
@@ -151,7 +159,8 @@ export function buildLineageSnapshot(project: FilmProject, nodeId: string, panel
 
 /**
  * Store a snapshot as canonical JSON named by its sha256, and return the digest. An existing file is kept (same
- * name means same content); otherwise the file is written atomically. Refuses a snapshot over `MAX_SNAPSHOT_BYTES` and a lineage dir that
+ * name means same content) and its mtime refreshed, so garbage collection's grace period covers the new reference;
+ * otherwise the file is written atomically. Refuses a snapshot over `MAX_SNAPSHOT_BYTES` and a lineage dir that
  * resolves outside the project.
  */
 export async function saveLineageSnapshot(projectRoot: string, snapshot: LineageSnapshot): Promise<string> {
@@ -166,8 +175,16 @@ export async function saveLineageSnapshot(projectRoot: string, snapshot: Lineage
     throw new Error('Lineage snapshot directory resolves outside the project');
   }
   const file = path.join(dir, `${digest}.json`);
-  if (await fs.lstat(file).then(() => true, () => false)) return digest;
-  await atomicWrite(file, content);
+  await withLineageStoreLock(projectRoot, async () => {
+    const existing = await fs.lstat(file).catch(() => undefined);
+    if (existing?.isFile()) {
+      const now = new Date();
+      await fs.utimes(file, now, now);
+      return;
+    }
+    if (existing) return;
+    await atomicWrite(file, content);
+  });
   return digest;
 }
 

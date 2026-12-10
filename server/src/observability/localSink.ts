@@ -4,6 +4,7 @@ import * as path from 'node:path';
 import { homedir } from 'node:os';
 import { hrTimeToMilliseconds } from '@opentelemetry/core';
 import type { ReadableSpan, SpanExporter } from '@opentelemetry/sdk-trace';
+import { DEFAULT_TRACE_RETENTION_DAYS, traceRetentionDays } from './retention.js';
 import { ATTR } from './trace.js';
 import { appendUsage, usageRowFromSpan } from './usageLedger.js';
 
@@ -58,8 +59,8 @@ export class LocalTraceExporter implements SpanExporter {
   private readonly retentionDays: number;
 
   constructor(options: { retentionDays?: number } = {}) {
-    const days = options.retentionDays ?? Number(process.env.STUDIO_TRACE_RETENTION_DAYS || 180);
-    this.retentionDays = Number.isFinite(days) && days > 0 ? days : 180;
+    const days = options.retentionDays ?? traceRetentionDays();
+    this.retentionDays = Number.isFinite(days) && days > 0 ? days : DEFAULT_TRACE_RETENTION_DAYS;
   }
 
   export(spans: ReadableSpan[], resultCallback: (result: { code: number; error?: Error }) => void): void {

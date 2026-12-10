@@ -76,7 +76,7 @@ describe('usage ledger file', () => {
     await fs.appendFile(usageFile(root), 'not json\n{"half":\n');
     await appendUsage(root, row('s2'));
     const rows = await readUsage(root);
-    expect(rows.map(r => r.spanId)).toEqual(['s1', 's2']);
+    expect(rows.map(r => (r as UsageRow).spanId)).toEqual(['s1', 's2']);
   });
 
   it('returns [] when the file is missing', async () => {
@@ -89,7 +89,7 @@ describe('usage ledger file', () => {
     await fs.appendFile(usageFile(root), '{"traceId":"broken"');
     await appendUsage(root, row('s2'));
     const rows = await readUsage(root);
-    expect(rows.map(r => r.spanId)).toEqual(['s1', 's2']);
+    expect(rows.map(r => (r as UsageRow).spanId)).toEqual(['s1', 's2']);
   });
 
   it('logs and does not throw when the append fails', async () => {
@@ -117,7 +117,7 @@ describe('usage ledger file', () => {
     await appendUsage(root, row('bad', { at: 'not-a-date' }));
     await appendUsage(root, row('ok2', { at: '2026-02-01T00:00:00.000Z' }));
     const rows = await readUsage(root);
-    expect(rows.map(r => r.spanId)).toEqual(['ok1', 'ok2']);
+    expect(rows.map(r => (r as UsageRow).spanId)).toEqual(['ok1', 'ok2']);
     expect(summarizeUsage(rows, { localTracing: true }).since).toBe('2026-02-01T00:00:00.000Z');
   });
 
@@ -129,7 +129,7 @@ describe('usage ledger file', () => {
       { ...row('b4'), status: 'weird' }, { ...row('b5'), inputTokens: '7' }, { ...row('b6'), outputTokens: null },
     ];
     await fs.appendFile(usageFile(root), bad.map(r => JSON.stringify(r)).join('\n') + '\n');
-    expect((await readUsage(root)).map(r => r.spanId)).toEqual(['good']);
+    expect((await readUsage(root)).map(r => (r as UsageRow).spanId)).toEqual(['good']);
   });
 
   it('writes whole lines for concurrent appends', async () => {

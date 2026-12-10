@@ -73,6 +73,11 @@ The HUDs usually run a skill with `autoAttach: false` and return a `draftId` (th
 - `~/.studio/runs/`: traces with no project (draft-time mood, idea and story suggestions).
 - `<project>/.studio/lineage/<sha256>.json` (content-addressed graph-context snapshots that storyboard frames and skill/previs drafts point to via `lineage: { snapshot, capturedAt }`) and `<project>/.studio/runs/draft-lineage.jsonl` (append-only `draftId` → lineage ref map, read by saves that apply drafts). A cached draft result reused by another request copies the producer's ref only when it was produced for the same node; reused for a different node, it records no lineage.
 - Retention: dated folders older than `STUDIO_TRACE_RETENTION_DAYS` (default 180, about 6 months) are deleted on first write after startup.
+- Ledger and snapshot retention (`server/src/observability/storeMaintenance.ts`), run for recent projects at startup and then daily:
+  - `usage.jsonl`: rows older than the trace retention are folded into rollup lines, one per kind, provider, model and which token counts were reported, holding call count, token sums, runtime and the oldest and newest row time. Prices are linear in tokens, so the summary, its "Counted since" date and read-time repricing are unchanged.
+  - `draft-lineage.jsonl`: rewritten with only the latest entry per draft, dropping entries captured before the trace retention.
+  - `.studio/lineage/`: a snapshot is deleted when nothing references it (the project file, any saved history version under `.studio/history/`, or the draft map) and it is older than 24 hours. Saving a snapshot that already exists refreshes its age, and the delete runs under the same lock as saves. If any of those files cannot be read, nothing is deleted.
+  - Rewrites are atomic and happen under the append lock; ledgers are streamed, so a file of any size can be compacted. Failures are logged and never affect a generation.
 
 Secrets are scrubbed before anything is written: secret-named keys (`…token`, `…api_key`, `authorization`, `cookie`…), values of secret-named environment variables, and common key formats.
 

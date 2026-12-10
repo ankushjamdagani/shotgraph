@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import { constants as fsConstants } from 'node:fs';
+import { createInterface } from 'node:readline';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
@@ -54,6 +55,29 @@ export async function appendJsonLine(file: string, value: unknown): Promise<void
         const prefix = (await endsWithNewline(file)) ? '' : '\n';
         await fs.appendFile(file, `${prefix}${JSON.stringify(value)}\n`);
     });
+}
+/**
+ * Stream the non-blank lines of a fixed-name, app-owned file to `onLine`, so a large file is never held whole.
+ * False when the file is missing; throws when it is not a regular file (a symlink included) or cannot be read.
+ * Only for files whose name the app chose (`usage.jsonl`, `draft-lineage.jsonl`); data-named files go through
+ * `readContainedFile`.
+ */
+export async function forEachOwnFileLine(file: string, onLine: (line: string) => void): Promise<boolean> {
+    const stat = await fs.lstat(file).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT') return undefined;
+        throw error;
+    });
+    if (!stat) return false;
+    if (!stat.isFile()) throw Object.assign(new Error(`${file} is not a regular file`), { code: 'ENOTFILE' });
+    const handle = await fs.open(file, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
+    try {
+        const reader = createInterface({ input: handle.createReadStream({ encoding: 'utf8', autoClose: false }), crlfDelay: Infinity });
+        for await (const line of reader) if (line.trim()) onLine(line);
+    }
+    finally {
+        await handle.close().catch(() => { });
+    }
+    return true;
 }
 export function containedPath(root: string, relative: string) {
     const full = path.resolve(root, relative);

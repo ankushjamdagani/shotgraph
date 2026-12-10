@@ -1,17 +1,20 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { z } from 'zod';
-import { appendJsonLine, readContainedFile } from '../services/fileSafety.js';
+import { appendJsonLine, atomicWrite, forEachOwnFileLine, readContainedFile, serialized } from '../services/fileSafety.js';
 import type { GenerationCache } from '../services/generationCache.js';
 import type { FilmProject } from '../services/projectService.js';
 import { captureLineageSafely, lineageRefSchema, readLineageSnapshot, type LineageRef } from './lineageSnapshot.js';
 import { log } from './logger.js';
+import { traceRetentionDays } from './retention.js';
 import { ATTR, currentTraceId, setAttrs } from './trace.js';
 
 /**
  * Durable map from a draft (the trace id a generation route returned as `draftId`) to the lineage ref captured
  * when it ran: `<project>/.studio/runs/draft-lineage.jsonl`, append-only, last entry per trace wins. Saves read it
- * instead of the trace file, which the local sink flushes in batches. Every function here warns instead of throwing.
+ * instead of the trace file, which the local sink flushes in batches. Every function here warns instead of throwing,
+ * except `compactDraftLineage`, which keeps the map bounded: latest entry per trace, none older than the trace
+ * retention.
  */
 
 const DRAFT_TRACE_ID = /^[0-9a-f]{32}$/;
@@ -22,7 +25,57 @@ export const MAX_DRAFT_LINEAGE_BYTES = 64 * 1024 * 1024;
 const draftLineageEntrySchema = z.object({ traceId: z.string().regex(DRAFT_TRACE_ID), lineage: lineageRefSchema }).strict();
 
 export function draftLineageFile(projectRoot: string): string {
-  return path.join(projectRoot, DRAFT_LINEAGE_REL);
+  // Resolved so appends and compaction share one lock key however the root is spelled.
+  return path.join(path.resolve(projectRoot), DRAFT_LINEAGE_REL);
+}
+
+/**
+ * Rewrite the map with only the latest valid entry per trace, dropping entries captured before the trace retention
+ * (their traces, and so their drafts, are gone). Atomic, under the append lock; the file is streamed, so a map past
+ * the read cap is compacted too. Leaves the file untouched when nothing would change. Throws on I/O failure.
+ */
+export async function compactDraftLineage(
+  projectRoot: string,
+  options: { now?: number; retentionDays?: number } = {},
+): Promise<{ kept: number; dropped: number }> {
+  const file = draftLineageFile(projectRoot);
+  const cutoff = (options.now ?? Date.now()) - (options.retentionDays ?? traceRetentionDays()) * 86_400_000;
+  return serialized(file, async () => {
+    const latest = new Map<string, z.infer<typeof draftLineageEntrySchema>>();
+    let lines = 0;
+    await forEachOwnFileLine(file, (line) => {
+      lines += 1;
+      let value: unknown;
+      try { value = JSON.parse(line); } catch { return; }
+      const entry = draftLineageEntrySchema.safeParse(value);
+      if (!entry.success) return;
+      latest.delete(entry.data.traceId); // re-insert so the map keeps append order of the latest entries
+      latest.set(entry.data.traceId, entry.data);
+    });
+    const kept = [...latest.values()].filter(entry => Date.parse(entry.lineage.capturedAt) >= cutoff);
+    const dropped = lines - kept.length;
+    if (!dropped) return { kept: kept.length, dropped };
+    await atomicWrite(file, kept.map(entry => JSON.stringify(entry)).join('\n') + (kept.length ? '\n' : ''));
+    log.info({ file, kept: kept.length, dropped }, 'draft lineage: map compacted');
+    return { kept: kept.length, dropped };
+  });
+}
+
+/** Snapshot digests the draft map points to (every valid entry). Undefined when the map cannot be read. */
+export async function draftLineageSnapshots(projectRoot: string): Promise<Set<string> | undefined> {
+  const out = new Set<string>();
+  try {
+    await forEachOwnFileLine(draftLineageFile(projectRoot), (line) => {
+      let value: unknown;
+      try { value = JSON.parse(line); } catch { return; }
+      const entry = draftLineageEntrySchema.safeParse(value);
+      if (entry.success) out.add(entry.data.lineage.snapshot);
+    });
+    return out;
+  } catch (error) {
+    log.warn({ err: error, file: draftLineageFile(projectRoot) }, 'draft lineage: map not readable');
+    return undefined;
+  }
 }
 
 export async function recordDraftLineage(projectRoot: string, traceId: string, ref: LineageRef): Promise<void> {
