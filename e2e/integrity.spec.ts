@@ -94,6 +94,14 @@ test('real media import, frame-aligned export, and portable bundle', async ({ pa
 test('session and origin guards reject unauthorized mutations',async({playwright,request,project})=>{
  const unauthenticated=await playwright.request.newContext({baseURL:'http://127.0.0.1:3100'});
  expect((await unauthenticated.patch(`/api/projects/${project.id}`,{data:{name:'Unauthorized'}})).status()).toBe(401);
+ // Reads need the session too: no Origin header, no token, no cookie.
+ await fs.mkdir(path.join(project.projectRoot,'references'),{recursive:true});await fs.writeFile(path.join(project.projectRoot,'references','access.txt'),'media');
+ for(const url of [`/api/projects/${project.id}`,`/api/projects/${project.id}/traces`,`/api/projects/${project.id}/debug-bundle`,`/api/projects/${project.id}/media/references/access.txt`])
+  expect((await unauthenticated.get(url)).status(),url).toBe(401);
+ // Opening the session sets the HttpOnly cookie that media tags load with; it authorizes reads but never writes.
+ expect((await unauthenticated.get('/api/session')).ok()).toBeTruthy();
+ expect((await unauthenticated.get(`/api/projects/${project.id}/media/references/access.txt`)).status()).toBe(200);
+ expect((await unauthenticated.patch(`/api/projects/${project.id}`,{data:{name:'Unauthorized'}})).status()).toBe(401);
  expect((await request.patch(`/api/projects/${project.id}`,{headers:{Origin:'https://untrusted.example'},data:{name:'Unauthorized'}})).status()).toBe(403);
  await unauthenticated.dispose();
  const style=await request.post(`/api/projects/${project.id}/style/resolve`,{data:{basePresetId:'editorial_grain',styleOverrides:{palette:{accent:'#a84422'}},additionalConstraints:['No flicker']}});expect(style.ok()).toBeTruthy();

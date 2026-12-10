@@ -29,7 +29,7 @@ Four mechanisms together, which neighbouring AI video tools do not truthfully sh
 
 ## Operating Context
 
-- **Runtime:** a local client on port 3000 and a Fastify server on port 3030. FFmpeg/FFprobe must be on PATH, and Finder Trash requires macOS. Mutations require the per-server `x-studio-token`.
+- **Runtime:** a local client on port 3000 and a Fastify server on port 3030. FFmpeg/FFprobe must be on PATH, and Finder Trash requires macOS. The server binds to `127.0.0.1` (opt in to other machines with `HOST=0.0.0.0`), and every route except the session bootstrap needs the per-server session token.
 - **Entry:** Projects hub (search, sort, grid/list, rename, copy, remove/Trash) → **New Project** wizard or a blank project → studio canvas.
 - **Wizard steps:** Brief → Sharpen (quick questions on conflict, stakes, ending) → Idea (logline, conflict, dramatic question) → Mood → Story (choose one direction or write your own) → Look → Review. The draft and route are resumable.
 - **Studio:**

@@ -285,6 +285,8 @@ Nothing starts by itself. To bring stacks up with the server, set `STUDIO_MONITO
 4. **Surface weak runs across the project**: Filter downvoted generations via `GET /api/projects/:id/traces?rating=down`.
 5. **Hand off from another machine**: When traces live on someone else's machine, click **Export debug bundle** (or call `GET /api/projects/:id/debug-bundle?output=take:<takeId>`) and inspect the returned `lineage`, `traces`, `ratings`, and `missing` manifest locally.
 
+These API routes, like the rest of the studio API, need the session token (the `x-studio-token` header from `GET /api/session`) and answer only clients on the same machine. The server binds to `127.0.0.1`; `HOST=0.0.0.0` opts in to access from other machines, which can then read prompts, traces and debug bundles. See [Local API](../README.md#local-api).
+
 ## Settings
 
 | Variable | Default | Effect |
@@ -300,6 +302,7 @@ Nothing starts by itself. To bring stacks up with the server, set `STUDIO_MONITO
 | `STUDIO_MONITORING_AUTOSTART` | unset (off) | `langfuse`, `glitchtip` or `all`: start those docker stacks when the server starts |
 | `GLITCHTIP_URL` | `http://localhost:3400` | GlitchTip address for the status bar dot |
 | `STUDIO_LOG_LEVEL` | `info` (`silent` in tests) | server log level |
+| `HOST` | `127.0.0.1` | address the server binds; a non-loopback value such as `0.0.0.0` lets other machines open the studio and read traces |
 
 ## Usage and spend
 

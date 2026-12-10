@@ -114,9 +114,10 @@ import { resolveScriptSpokenDialogue } from './domain/voice.js';
 import { BlenderBridge } from './bridges/blenderBridge.js';
 import { AgentManager } from './swarm/agentManager.js';
 import { AGUIServerMessage, AGUIClientMessageSchema } from './protocol/aguiEvents.js';
+import { DEFAULT_HOST, registerStudioAccess, remoteAccessEnabled, sessionCookieName } from './security/studioAccess.js';
 
 const PORT = Number(process.env.PORT || 3030);
-const HOST = process.env.HOST || '0.0.0.0';
+const HOST = process.env.HOST || DEFAULT_HOST;
 const DEFAULT_WORKSPACE_ROOT = process.cwd();
 
 // Initialize all atomic skills & central project registry
@@ -144,21 +145,14 @@ if (process.env.VERCEL_PROJECT_PRODUCTION_URL) {
   allowedOrigins.add(`https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`);
 }
 
+// Exact origins only: a wildcard such as any *.vercel.app page would let other sites read the session token.
 function isOriginAllowed(origin?: string): boolean {
-  if (!origin) return true;
-  if (allowedOrigins.has(origin)) return true;
-  if (origin.endsWith('.vercel.app')) return true;
-  return false;
+  return !origin || allowedOrigins.has(origin);
 }
 
 await server.register(cors, { origin: (origin, callback) => callback(null, isOriginAllowed(origin)), exposedHeaders: ['x-trace-id'] });
-server.addHook('onRequest', async (req, reply) => {
-  const origin = req.headers.origin;
-  if (origin && !isOriginAllowed(origin)) return reply.code(403).send({ success: false, error: 'Origin is not allowed' });
-  if (['POST', 'PATCH', 'PUT', 'DELETE'].includes(req.method) && req.headers['x-studio-token'] !== sessionToken) {
-    return reply.code(401).send({ success: false, error: 'Studio session expired. Reload and try again.' });
-  }
-});
+const remoteAccess = remoteAccessEnabled(process.env);
+registerStudioAccess(server, { token: sessionToken, cookieName: sessionCookieName(PORT), remoteAccess, isOriginAllowed });
 server.addHook('preHandler', async (req, reply) => {
  const expected=req.headers['x-project-revision'];
  if(expected===undefined || !['POST','PATCH','DELETE','PUT'].includes(req.method))return;
@@ -172,10 +166,6 @@ server.addHook('preHandler', async (req, reply) => {
  const entry=await ProjectRegistry.getProjectEntry(id);if(!entry)return;
  const project=await ProjectService.loadProject(entry.path);
  if(Number(expected)!==(project.revision||0))return reply.code(409).send({success:false,error:'Project changed in another session. Reload before trying again.'});
-});
-server.get('/api/session', async (_req, reply) => {
-  reply.header('Cache-Control', 'no-store');
-  return { token: sessionToken };
 });
 server.setErrorHandler((error: any, request, reply) => {
   const status = error instanceof z.ZodError ? 400 : error.statusCode || 500;
@@ -292,7 +282,6 @@ server.get('/api/health', async () => {
   return {
     status: 'ok',
     version: '0.2.0',
-    workspace: DEFAULT_WORKSPACE_ROOT,
     skillsCount: SkillRegistry.list().length,
   };
 });
@@ -3202,6 +3191,7 @@ if (!process.env.VERCEL) {
     // "Needs work" → Langfuse eval dataset: reconcile ratings left unsynced by a crash or outage (non-blocking; retry timer is unref'd).
     if (langfuseTarget()) void ProjectRegistry.listRecentProjects().then(entries => reconcilePending({ projects: entries.map(entry => ({ projectRoot: entry.path, projectId: entry.id })) })).catch(err => server.log.warn({ err }, 'Eval dataset startup sweep skipped'));
     server.log.info({ traces: tracing.remote ?? 'local only' }, `[Shotgraph Backend] Running on http://${HOST}:${PORT}`);
+    if (remoteAccess) server.log.warn({ host: HOST }, 'Remote access is on: any machine that can reach this address can open the studio session and read or change projects. Unset HOST to serve this machine only.');
     void monitoringServices.autostart().then(({ started, skipped, unknown }) => {
       if (started.length) server.log.info({ started }, 'Starting monitoring services (STUDIO_MONITORING_AUTOSTART)');
       for (const { id, reason } of skipped) server.log.warn({ service: id, reason }, 'Monitoring autostart skipped');

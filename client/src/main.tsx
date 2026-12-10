@@ -2,15 +2,19 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { initMonitoring } from './monitoring';
 import App from './App.js';
+import { sessionToken } from './services/api';
 import { Toaster } from './components/ui/toaster';
 import { TooltipProvider } from './components/ui';
 import './index.css';
 
 initMonitoring();
 
-ReactDOM.createRoot(document.getElementById('root')!).render(
+const render = () => ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <TooltipProvider delayDuration={400}><App /></TooltipProvider>
     <Toaster />
   </React.StrictMode>
 );
+// Open the session before the first render: it sets the cookie that media tags need. A server that is down
+// still gets the app (it shows the connection state and retries).
+void sessionToken().catch(() => undefined).finally(render);

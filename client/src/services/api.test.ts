@@ -3,6 +3,20 @@ vi.mock('./toastService', () => ({ toast: { error: vi.fn() } }));
 afterEach(() => { vi.unstubAllGlobals(); vi.resetModules(); });
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 describe('project mutation transport', () => {
+  it('sends the session token on reads and replays a read once after a restart rejects the old token', async () => {
+    let session = 0;
+    const seen: (string | null)[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/session') return json({ token: `token-${++session}` });
+      const token = new Headers(init?.headers).get('x-studio-token');
+      seen.push(token);
+      return token === 'token-2' ? json({ id: 'read-test', nodes: {}, revision: 1 }) : json({ error: 'Studio session expired' }, 401);
+    }));
+    const { apiFetch } = await import('./api');
+    const response = await apiFetch('/api/projects/read-test');
+    expect(response.ok).toBe(true);
+    expect(seen).toEqual(['token-1', 'token-2']);
+  });
   it('allows a new project to recover from a destination conflict without clearing saved projects', async () => {
     let requests = 0;
     vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {

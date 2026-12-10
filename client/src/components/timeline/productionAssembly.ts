@@ -13,19 +13,24 @@ export interface AssemblyDocument {
 }
 export const emptyAssembly: AssemblyDocument = { shots: [], items: [], lanes: [], laneNames: {}, laneKinds: {}, laneVolumes: {}, muted: [] };
 export const mediaUrl = (projectId: string, file: string) => `/api/projects/${encodeURIComponent(projectId)}/media/${file.split('/').map(encodeURIComponent).join('/')}`;
-/** Live additions can play before the next prepared source catalog arrives. */
-export function previewVideoSources(project: FilmProject, view: AssemblyDocument, origin: string): TimelineSource[] {
+/**
+ * Live additions can play before the next prepared source catalog arrives.
+ * The preview runs in a sandboxed iframe on its own port, which carries no session cookie, so each URL
+ * carries the project's read-only media key (`GET /api/projects/:id/media-key`).
+ */
+export function previewVideoSources(project: FilmProject, view: AssemblyDocument, origin: string, mediaKey: string): TimelineSource[] {
+    const keyed = (file: string) => { const url = new URL(mediaUrl(project.id, file), origin); url.searchParams.set('key', mediaKey); return url.href; };
     const audio = [...new Set(view.items.filter((item) => item.kind === 'audio').map((item) => item.nodeId))].flatMap((id): TimelineSource[] => {
         const source = id && project.nodes[id];
         if (!source || !source.artifacts.audioUrl) return [];
-        return [{ id: source.id, kind: 'audio', url: new URL(mediaUrl(project.id, source.artifacts.audioUrl), origin).href }];
+        return [{ id: source.id, kind: 'audio', url: keyed(source.artifacts.audioUrl) }];
     });
     const picture = [...new Set(view.shots.flatMap(shot => shot.takeId ? [shot.takeId] : []))].flatMap((id): TimelineSource[] => {
         const node = project.nodes[id], file = node?.artifacts.mediaUrl;
         if (!file) return node?.filmTimelineSource
             ? [{ id, kind: 'pending', text: `${node.title} · Picture missing` }]
             : [];
-        return [{ id, kind: node.artifacts.metadata?.image ? 'image' : 'video', url: new URL(mediaUrl(project.id, file), origin).href,
+        return [{ id, kind: node.artifacts.metadata?.image ? 'image' : 'video', url: keyed(file),
             width: node.artifacts.metadata?.video?.width, height: node.artifacts.metadata?.video?.height }];
     });
     return [...picture, ...audio];
