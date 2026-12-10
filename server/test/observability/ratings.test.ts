@@ -7,6 +7,7 @@ import type { ReadableSpan } from '@opentelemetry/sdk-trace';
 import { initTracing } from '../../src/observability/otel.js';
 import { applyNodeSaveAttribution, resolveAppliedDraftEntries, stampTrace } from '../../src/observability/lineage.js';
 import { toRemoteAttributes } from '../../src/observability/remoteExporter.js';
+import { sanitizeOutbound } from '../../src/observability/redact.js';
 import {
   flushRatingMirrors,
   langfuseScoreId,
@@ -336,6 +337,24 @@ describe('output ratings', () => {
     });
     expect(snapshot.ratings['node:node_idea_01'].note).toBeUndefined();
     expect(snapshot.version).toBeGreaterThanOrEqual(6);
+  });
+
+  it('scrubs local paths from the score comment exactly as the dataset note does', async () => {
+    const { root, project } = await makeProject();
+    const traceId = await emitProjectTrace(project.id, root, 'skill.skill-idea-sharpen', 'node_idea_01');
+    stampTrace(project.nodes.node_idea_01, traceId, { action: 'skill.skill-idea-sharpen' });
+    const bodies: any[] = [];
+    const fetchFn = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body ?? '{}')));
+      return new Response('{}', { status: 200 });
+    }) as unknown as typeof fetch;
+    const env = { LANGFUSE_HOST: 'http://langfuse.test:3300', LANGFUSE_PUBLIC_KEY: 'pk_test', LANGFUSE_SECRET_KEY: 'sk_test' } as NodeJS.ProcessEnv;
+    const note = `Wrong ref ${path.join(root, 'assets', 'a.png')} and /Users/someone/refs/b.png`;
+    const res = await recordRating(project, { output: { kind: 'node', id: 'node_idea_01', traceId }, value: 'down', note }, { env, fetchFn, retryDelaysMs: [1] });
+    expect(await res.mirrorPromise).toBe('sent');
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0].comment).toBe('Wrong ref [PATH] and [PATH]');
+    expect(bodies[0].comment).toBe(sanitizeOutbound(note, root, { env }));
   });
 
   it('queues Langfuse mirrors per output off the HTTP path, retries 500s, and hashes notes in hashes mode', async () => {

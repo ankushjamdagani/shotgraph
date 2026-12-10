@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { runsRoot } from './localSink.js';
 import { reconcileEvalItem, type EvalSyncOutcome } from './evalDataset.js';
 import { langfuseTarget } from './otel.js';
-import { redactText } from './redact.js';
+import { sanitizeOutbound } from './redact.js';
 import { ATTR, recordEvent, setAttrs } from './trace.js';
 import { findTraceFile } from './traceStore.js';
 import type { LineageRef } from '../domain/lineageRef.js';
@@ -56,10 +56,6 @@ export function outputRatingKey(output: Pick<RatedOutput, 'kind' | 'id'>): strin
 
 export function ratingsFile(projectRoot: string): string {
   return path.join(runsRoot(projectRoot), 'ratings.jsonl');
-}
-
-function hashSha256(text: string): string {
-  return 'sha256:' + createHash('sha256').update(text).digest('hex');
 }
 
 function notFoundError(message: string) {
@@ -277,6 +273,34 @@ export async function readRatings(projectRoot: string): Promise<Record<string, R
   return (await readRatingsSnapshot(projectRoot)).ratings;
 }
 
+/**
+ * The latest `value` rating of one output on one generation (`traceId`), from the full rating history rather than
+ * the latest vote per output. Used to rebuild an eval item from the rating that produced it.
+ */
+export async function latestRatingForTrace(
+  projectRoot: string,
+  output: Pick<RatedOutput, 'kind' | 'id'>,
+  traceId: string,
+  value: RatingValue,
+): Promise<RatingRecord | undefined> {
+  const raw = await fs.readFile(ratingsFile(projectRoot), 'utf8').catch((err: any) => {
+    if (err?.code === 'ENOENT') return '';
+    throw err;
+  });
+  const key = outputRatingKey(output);
+  let found: RatingRecord | undefined;
+  for (const line of raw.split('\n')) {
+    if (!line.trim()) continue;
+    let json: unknown;
+    try { json = JSON.parse(line); } catch { continue; }
+    const parsed = ratingRecordSchema.safeParse(json);
+    if (!parsed.success) continue;
+    const record = parsed.data;
+    if (outputRatingKey(record.output) === key && record.output.traceId === traceId && record.value === value) found = record;
+  }
+  return found;
+}
+
 export interface MirrorRatingOptions {
   env?: NodeJS.ProcessEnv;
   fetchFn?: typeof fetch;
@@ -298,6 +322,7 @@ export const LANGFUSE_RETRY_DELAYS_MS: readonly number[] = [50, 150];
  * semantics and explicit `comment: ''` when clearing a prior note. Never throws.
  */
 export async function mirrorRatingToLangfuse(
+  projectRoot: string,
   projectId: string,
   record: RatingRecord,
   options: MirrorRatingOptions = {},
@@ -307,9 +332,8 @@ export async function mirrorRatingToLangfuse(
   if (!target) return 'skipped';
   const fetchFn = options.fetchFn ?? fetch;
   const delays = options.retryDelaysMs ?? LANGFUSE_RETRY_DELAYS_MS;
-  const hashesMode = env.STUDIO_TRACE_PAYLOADS === 'hashes';
-  const redactedNote = record.note ? redactText(record.note) : undefined;
-  const comment = redactedNote ? (hashesMode ? hashSha256(redactedNote) : redactedNote) : '';
+  // Same gate and mode as the eval dataset note: redact, scrub local paths, hash in hashes mode.
+  const comment = record.note ? sanitizeOutbound(record.note, projectRoot, { env }) : '';
   const payload = {
     id: langfuseScoreId(projectId, record.output),
     traceId: record.output.traceId,
@@ -373,7 +397,7 @@ function enqueueMirror(
         });
         return 'skipped';
       }
-      return mirrorRatingToLangfuse(projectId, record, { ...options, scoreTimestamp });
+      return mirrorRatingToLangfuse(projectRoot, projectId, record, { ...options, scoreTimestamp });
     })
     .catch((): MirrorOutcome => 'failed');
   const tail = next.finally(() => {

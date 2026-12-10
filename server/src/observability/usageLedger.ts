@@ -10,7 +10,8 @@ import { ATTR } from './trace.js';
 
 /**
  * Raw record of observed model invocations, one JSON line per `llm`/`image`/`voice` span, in
- * `<project>/.studio/usage.jsonl`. Best-effort: appends never throw. Dedup happens on read.
+ * `<project>/.studio/usage.jsonl`. Best-effort: appends never throw. Reads throw on file-level failures other than a missing file;
+ * malformed lines are skipped. Dedup happens on read.
  */
 export interface UsageRow {
   traceId: string;
@@ -76,8 +77,9 @@ export async function readUsage(projectRoot: string): Promise<UsageRow[]> {
   try {
     raw = await fs.readFile(file, 'utf8');
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') log.warn({ err: error, file }, 'usage ledger read failed');
-    return [];
+    // Missing means nothing recorded yet. Any other failure is unknown, which must not read as empty.
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw error;
   }
   const seen = new Set<string>();
   const rows: UsageRow[] = [];

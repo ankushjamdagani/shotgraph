@@ -5,11 +5,13 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { context } from '@opentelemetry/api';
 import {
   DEBUG_BUNDLE_NOTE,
+  LINEAGE_KEEP_KEYS,
   buildDebugBundle,
   type DebugBundle,
 } from '../../src/observability/debugBundle.js';
 import { buildLineageSnapshot, saveLineageSnapshot, type LineageRef } from '../../src/observability/lineageSnapshot.js';
 import { stampTrace } from '../../src/observability/lineage.js';
+import { nodeDirectionSchema } from '../../src/domain/direction.js';
 import { initTracing } from '../../src/observability/otel.js';
 import { recordRating } from '../../src/observability/ratings.js';
 import { ATTR, recordEvent, recordInput, recordOutput, recordPrompt, withScope, withSpan } from '../../src/observability/trace.js';
@@ -233,6 +235,12 @@ describe('buildDebugBundle', () => {
     expect(JSON.stringify(bundle)).not.toContain('LOCAL_TRACE_PAYLOAD');
   });
 
+  it('never keeps a direction field by name: LINEAGE_KEEP_KEYS matches keys at any depth', () => {
+    const directionKeys = Object.keys(nodeDirectionSchema.shape);
+    expect(directionKeys.length).toBeGreaterThan(0);
+    expect(directionKeys.filter((key) => LINEAGE_KEEP_KEYS.has(key))).toEqual([]);
+  });
+
   describe('lineage at generation', () => {
     async function capture(project: FilmProject, nodeId: string, panelId?: string): Promise<LineageRef> {
       const snapshot = await saveLineageSnapshot(project.projectRoot, buildLineageSnapshot(project, nodeId, panelId)!);
@@ -291,6 +299,15 @@ describe('buildDebugBundle', () => {
       expect(String(lookNow.value)).toMatch(SHA);
       expect(hashed.lineage!.steps.find((step) => step.panel)!.panel!.prompt).toMatch(SHA);
       expect(hashed.lineage!.steps.map((step) => step.nodeId)).toEqual(bundle.lineage!.steps.map((step) => step.nodeId));
+      // Node titles are hashed; a trace summary's file path is kept as structure but scrubbed to [PATH].
+      const titled = bundle.lineage!.steps.filter((step) => step.title);
+      expect(titled.length).toBeGreaterThan(0);
+      for (const step of hashed.lineage!.steps.filter((s) => s.title)) expect(step.title).toMatch(SHA);
+      const lineageJson = JSON.stringify(hashed.lineage);
+      expect(lineageJson).not.toContain(titled[0]!.title!);
+      const frameTrace = hashed.lineage!.steps.find((step) => step.panel)!.panel!.frameTrace!;
+      expect(frameTrace.file).toBe('[PATH]');
+      expect(lineageJson).not.toContain(project.projectRoot);
     });
 
     it('omits a valid snapshot that does not fit the remaining budget with over_budget', async () => {

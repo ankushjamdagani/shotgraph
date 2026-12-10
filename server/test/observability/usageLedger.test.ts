@@ -105,16 +105,10 @@ describe('usage ledger file', () => {
     }
   });
 
-  it('returns [] and warns when the ledger is unreadable', async () => {
+  it('throws when the ledger exists but cannot be read, so unknown is never shown as empty', async () => {
     const root = await tmp();
     await fs.mkdir(usageFile(root), { recursive: true });
-    const warn = vi.spyOn(log, 'warn').mockImplementation(() => undefined);
-    try {
-      expect(await readUsage(root)).toEqual([]);
-      expect(warn).toHaveBeenCalled();
-    } finally {
-      warn.mockRestore();
-    }
+    await expect(readUsage(root)).rejects.toMatchObject({ code: 'EISDIR' });
   });
 
   it('skips rows with an unparseable timestamp so since stays valid', async () => {

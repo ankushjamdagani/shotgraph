@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { z } from 'zod';
+import type { effectiveDirectionTrace } from '../domain/direction.js';
 import { LINEAGE_DIGEST, lineageRefSchema, type LineageRef } from '../domain/lineageRef.js';
 import { storyboardPanelSchema } from '../domain/storyboard.js';
 import { atomicWrite, isInside, readContainedFile } from '../services/fileSafety.js';
@@ -54,6 +55,19 @@ const directionTraceSchema = z.object({
   }).strict()),
   chain: z.array(z.string()),
 }).strict();
+
+// Compile-time tie: `directionTraceSchema` is strict, so a field added to `effectiveDirectionTrace`'s output
+// (at any level) must be added here too, or every capture would fail to parse. `npm run check` fails until it is.
+type AssertTrue<T extends true> = T;
+type SameKeys<A, B> = [Exclude<keyof A, keyof B>, Exclude<keyof B, keyof A>] extends [never, never] ? true : false;
+type SourceTrace = ReturnType<typeof effectiveDirectionTrace>;
+type SchemaTrace = z.infer<typeof directionTraceSchema>;
+export type DirectionTraceSchemaInSync = [
+  AssertTrue<SourceTrace extends SchemaTrace ? true : false>,
+  AssertTrue<SameKeys<SourceTrace, SchemaTrace>>,
+  AssertTrue<SameKeys<SourceTrace['fields'][number], SchemaTrace['fields'][number]>>,
+  AssertTrue<SameKeys<SourceTrace['fields'][number]['overridden'][number], SchemaTrace['fields'][number]['overridden'][number]>>,
+];
 
 export const lineageSnapshotSchema = z.object({
   version: z.literal(1),
@@ -137,11 +151,14 @@ export function buildLineageSnapshot(project: FilmProject, nodeId: string, panel
 
 /**
  * Store a snapshot as canonical JSON named by its sha256, and return the digest. An existing file is kept (same
- * name means same content); otherwise the file is written atomically. Refuses a lineage dir that resolves outside
- * the project.
+ * name means same content); otherwise the file is written atomically. Refuses a snapshot over `MAX_SNAPSHOT_BYTES` and a lineage dir that
+ * resolves outside the project.
  */
 export async function saveLineageSnapshot(projectRoot: string, snapshot: LineageSnapshot): Promise<string> {
   const content = canonicalJson(lineageSnapshotSchema.parse(snapshot));
+  // The reader refuses anything larger, so such a file would only ever read back as unreadable.
+  const bytes = Buffer.byteLength(content, 'utf8');
+  if (bytes > MAX_SNAPSHOT_BYTES) throw new Error(`Lineage snapshot too large (${bytes} bytes, max ${MAX_SNAPSHOT_BYTES})`);
   const digest = digestOf(content);
   const dir = path.join(projectRoot, LINEAGE_DIR);
   await fs.mkdir(dir, { recursive: true });

@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { isBlobRef, runsRoot, type StoredSpan } from './localSink.js';
 import { log } from './logger.js';
 import { langfuseTarget } from './otel.js';
-import { LANGFUSE_RETRY_DELAYS_MS, outputRatingKey, readRatings, type RatedOutput, type RatingRecord } from './ratings.js';
+import { LANGFUSE_RETRY_DELAYS_MS, latestRatingForTrace, outputRatingKey, readRatings, type RatedOutput, type RatingRecord } from './ratings.js';
 import { redactText, sanitizeOutbound, scrubPaths } from './redact.js';
 import { ATTR, recordEvent } from './trace.js';
 import { findTraceFile, readTraceSpans } from './traceStore.js';
@@ -328,6 +328,50 @@ async function producerFor(projectRoot: string, traceId: string): Promise<{ read
   return { readable: true, span: producerSpan(spans) };
 }
 
+/**
+ * The current `down` rating cannot move the item (see the skip in `reconcileNow`). Finish the stored intent's own
+ * pending send, if any, so it is not left pending forever, then record the current rating as handled so the output
+ * stops being re-reconciled on every sweep.
+ */
+async function settleSkipped(
+  projectRoot: string,
+  projectId: string,
+  output: OutputRef,
+  target: Target,
+  opts: ReturnType<typeof resolved>,
+  itemId: string,
+  intent: EvalIntent,
+  producerRef: NonNullable<EvalIntent['producer']>,
+  record: RatingRecord,
+): Promise<EvalSyncOutcome> {
+  const now = () => new Date().toISOString();
+  let settled: Partial<EvalIntent> = {};
+  // 'skipped' describes the current rating; a failed retry of the stored send reports 'failed' so the sweep re-arms.
+  let outcome: EvalSyncOutcome = 'skipped';
+  if (intent.pending) {
+    let payload: unknown;
+    if (intent.desired === 'ARCHIVED') {
+      payload = { id: itemId, datasetName: target.datasetName, status: 'ARCHIVED' as const, sourceTraceId: producerRef.sourceTraceId };
+    } else {
+      // Rebuilt exactly as an ACTIVE send for the stored producer would be: its trace and the rating made on it.
+      const producer = await producerFor(projectRoot, producerRef.sourceTraceId);
+      const original = producer.readable ? await latestRatingForTrace(projectRoot, output, producerRef.sourceTraceId, 'down') : undefined;
+      if (!producer.readable || !original) {
+        log.warn({ outputKind: output.kind, outputId: output.id, itemTraceId: producerRef.sourceTraceId, reason: producer.readable ? 'rating not found' : 'trace unreadable' }, 'Eval dataset sync gave up a pending ACTIVE item');
+        settled = { pending: false };
+      } else {
+        payload = buildEvalItem({ datasetName: target.datasetName, projectId, projectRoot, record: original, span: producer.span, status: 'ACTIVE', env: opts.env });
+      }
+    }
+    if (payload) {
+      if (await sendItem(target, payload, opts)) settled = { pending: false, everSent: true };
+      else outcome = 'failed';
+    }
+  }
+  await writeIntent(projectRoot, target.key, itemId, prev => ({ ...prev!, ...settled, ratingAt: record.at, updatedAt: now() }));
+  return outcome;
+}
+
 async function reconcileNow(projectRoot: string, projectId: string, output: OutputRef, options: EvalSyncOptions): Promise<EvalSyncOutcome> {
   const opts = resolved(options);
   const target = targetOf(opts.env);
@@ -349,7 +393,7 @@ async function reconcileNow(projectRoot: string, projectId: string, output: Outp
     // would mix the new trace with the old generation's input and observation. Skip it.
     if (intent?.producer && intent.producer.sourceTraceId !== payload.sourceTraceId && !payload.input) {
       log.info({ outputKind: output.kind, outputId: output.id, traceId: payload.sourceTraceId, itemTraceId: intent.producer.sourceTraceId }, 'Eval dataset sync skipped: new generation has no inline input');
-      return 'skipped';
+      return settleSkipped(projectRoot, projectId, output, target, opts, itemId, intent, intent.producer, record);
     }
     await writeIntent(projectRoot, target.key, itemId, prev => ({
       desired: 'ACTIVE',

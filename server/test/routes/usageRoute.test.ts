@@ -47,11 +47,12 @@ describe('GET /api/projects/:id/usage', () => {
     expect(body.usage).toMatchObject({ calls: 1, localCalls: 1, localDurationMs: 40, inputTokens: 3, localTracing: false, since: '2026-01-01T00:00:00.000Z' });
   });
 
-  it('returns 200 with empty totals when the ledger is unreadable', async () => {
+  it('fails with a 500 JSON error when the ledger is unreadable', async () => {
     const { server, root } = await app(true);
     await fs.mkdir(path.join(root, '.studio', 'usage.jsonl'), { recursive: true });
     const res = await server.inject({ method: 'GET', url: '/api/projects/p1/usage' });
-    expect(res.statusCode).toBe(200);
-    expect(res.json().usage).toMatchObject({ since: null, calls: 0, estimateUsd: null });
+    expect(res.statusCode).toBe(500);
+    expect(res.headers['content-type']).toMatch(/application\/json/);
+    expect(res.json()).not.toHaveProperty('usage');
   });
 });

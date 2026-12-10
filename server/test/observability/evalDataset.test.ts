@@ -589,4 +589,97 @@ describe('eval dataset sync', () => {
     expect(lf.items()[0]!.body).toMatchObject({ sourceTraceId: TRACE_A, input: { prompt: 'A rainy street at night' } });
     expect((await readLog(root))[targetKey()][evalItemId(DEFAULT_EVAL_DATASET, project.id, NODE)]).toMatchObject({ producer: { sourceTraceId: TRACE_A } });
   });
+  describe('a skipped new generation settles an older pending intent', () => {
+    const A_AT = '2026-12-09T10:00:00.000Z';
+    const UP_AT = '2026-12-09T10:02:00.000Z';
+    const B_AT = '2026-12-09T10:05:00.000Z';
+
+    /** Generation B: a readable trace with no producer span, so a `down` on it has no inline input. */
+    async function stampNoInputB(root: string, project: FilmProject) {
+      await writeTrace(root, [span(TRACE_B, '1000000000000009', 'request', {}, 'unset')]);
+      stampTrace(project.nodes.node_idea_01, TRACE_B, { action: 'skill.frame' });
+    }
+
+    it('retries the pending ACTIVE for A from its own trace and rating, then the timer stops', async () => {
+      let healthy = false;
+      const lf = fakeLangfuse(() => (healthy ? 200 : 503));
+      configureEvalSync({ env: ENV, fetchFn: lf.fetchFn, retryDelaysMs: [0, 0], sweepBackoffMs: [40, 40] });
+      const { root, project } = await setup();
+      const id = evalItemId(DEFAULT_EVAL_DATASET, project.id, NODE);
+      expect(await (await rate(project, TRACE_A, 'down', 'Too dark', A_AT)).datasetSyncPromise).toBe('failed');
+      await stampNoInputB(root, project);
+      expect(await (await rate(project, TRACE_B, 'down', 'B note', B_AT)).datasetSyncPromise).toBe('failed');
+      expect((await readLog(root))[targetKey()][id]).toMatchObject({ desired: 'ACTIVE', pending: true, ratingAt: B_AT, producer: { sourceTraceId: TRACE_A } });
+
+      healthy = true;
+      await waitFor(() => lf.items().some((r) => r.body.status === 'ACTIVE' && lf.requests.at(-1) === r));
+      await flushEvalSync();
+      const sent = lf.items().at(-1)!.body;
+      expect(sent).toMatchObject({ status: 'ACTIVE', sourceTraceId: TRACE_A, sourceObservationId: '2000000000000002', input: { prompt: 'A rainy street at night' }, metadata: { note: 'Too dark', ratedAt: A_AT } });
+      expect((await readLog(root))[targetKey()][id]).toMatchObject({ desired: 'ACTIVE', pending: false, everSent: true, ratingAt: B_AT, producer: { sourceTraceId: TRACE_A } });
+
+      // Nothing pending and the B rating is handled: the timer stops, and a restart sweep sends nothing.
+      const count = lf.requests.length;
+      await new Promise((r) => setTimeout(r, 150));
+      expect(lf.requests.length).toBe(count);
+      resetEvalSyncState();
+      const lf2 = fakeLangfuse();
+      configureEvalSync({ env: ENV, fetchFn: lf2.fetchFn, retryDelaysMs: [0, 0] });
+      await reconcilePending({ projects: [{ projectRoot: root, projectId: project.id }] });
+      await flushEvalSync();
+      expect(lf2.requests).toHaveLength(0);
+    });
+
+    it('retries a pending ARCHIVED with the status-only body for the stored producer', async () => {
+      let healthy = true;
+      const lf = fakeLangfuse(() => (healthy ? 200 : 503));
+      configureEvalSync({ env: ENV, fetchFn: lf.fetchFn, retryDelaysMs: [0, 0], sweepBackoffMs: [60_000] });
+      const { root, project } = await setup();
+      const id = evalItemId(DEFAULT_EVAL_DATASET, project.id, NODE);
+      await rate(project, TRACE_A, 'down', undefined, A_AT);
+      healthy = false;
+      expect(await (await rate(project, TRACE_A, 'up', undefined, UP_AT)).datasetSyncPromise).toBe('failed');
+      healthy = true;
+      await stampNoInputB(root, project);
+      expect(await (await rate(project, TRACE_B, 'down', undefined, B_AT)).datasetSyncPromise).toBe('skipped');
+      expect(lf.items().at(-1)!.body).toEqual({ id, datasetName: 'studio-needs-work', status: 'ARCHIVED', sourceTraceId: TRACE_A });
+      expect((await readLog(root))[targetKey()][id]).toMatchObject({ desired: 'ARCHIVED', pending: false, everSent: true, ratingAt: B_AT, producer: { sourceTraceId: TRACE_A } });
+    });
+
+    it('gives up a pending ACTIVE whose trace is unreadable, keeping everSent', async () => {
+      const lf = fakeLangfuse((req) => (req.url.endsWith('/dataset-items') ? 503 : 200));
+      configureEvalSync({ env: ENV, fetchFn: lf.fetchFn, retryDelaysMs: [0, 0], sweepBackoffMs: [60_000] });
+      const { root, project } = await setup();
+      const id = evalItemId(DEFAULT_EVAL_DATASET, project.id, NODE);
+      await rate(project, TRACE_A, 'down', undefined, A_AT);
+      await fs.rm(path.join(runsRoot(root), DAY, `${TRACE_A}.jsonl`));
+      await stampNoInputB(root, project);
+      const sentBefore = lf.items().length;
+      expect(await (await rate(project, TRACE_B, 'down', undefined, B_AT)).datasetSyncPromise).toBe('skipped');
+      expect(lf.items()).toHaveLength(sentBefore);
+      expect((await readLog(root))[targetKey()][id]).toMatchObject({ desired: 'ACTIVE', pending: false, everSent: false, ratingAt: B_AT, producer: { sourceTraceId: TRACE_A } });
+
+      resetEvalSyncState();
+      const lf2 = fakeLangfuse();
+      configureEvalSync({ env: ENV, fetchFn: lf2.fetchFn, retryDelaysMs: [0, 0] });
+      await reconcilePending({ projects: [{ projectRoot: root, projectId: project.id }] });
+      await flushEvalSync();
+      expect(lf2.requests).toHaveLength(0);
+    });
+
+    it('records the rating as handled when the stored intent is settled', async () => {
+      const lf = fakeLangfuse();
+      configureEvalSync({ env: ENV, fetchFn: lf.fetchFn, retryDelaysMs: [0, 0] });
+      const { root, project } = await setup();
+      await rate(project, TRACE_A, 'down', undefined, A_AT);
+      await stampNoInputB(root, project);
+      await rate(project, TRACE_B, 'down', undefined, B_AT);
+      const id = evalItemId(DEFAULT_EVAL_DATASET, project.id, NODE);
+      expect((await readLog(root))[targetKey()][id]).toMatchObject({ desired: 'ACTIVE', pending: false, everSent: true, ratingAt: B_AT });
+      const count = lf.requests.length;
+      await reconcilePending({ projects: [{ projectRoot: root, projectId: project.id }] });
+      await flushEvalSync();
+      expect(lf.requests.length).toBe(count);
+    });
+  });
 });

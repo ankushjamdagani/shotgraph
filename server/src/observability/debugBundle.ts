@@ -76,8 +76,11 @@ function collectNodeTraceIds(
   }
 }
 
-/** Structural keys whose string values (and arrays of strings) are ids, enums, sources or metadata: kept in hashes mode. */
-const LINEAGE_KEEP_KEYS = new Set([
+/**
+ * Structural keys whose string values (and arrays of strings) are ids, enums, sources or metadata: kept in hashes
+ * mode. Matched by key name at any depth, so no direction field name may appear here (guarded by a test).
+ */
+export const LINEAGE_KEEP_KEYS: ReadonlySet<string> = new Set([
   // ids and references
   'nodeId', 'panelId', 'targetNodeId', 'id', 'frameId', 'traceId', 'frameTraceId', 'lastTraceId', 'forNodeId', 'chain',
   'nodeIds', 'panelIds', 'snapshot', 'capturedAt', 'referenceAssetId', 'referenceVariantId', 'subjectAssetIds',
@@ -238,6 +241,8 @@ export async function buildDebugBundle(
   } else {
     bundleBase.missing.push({ kind: 'lineageAtGeneration', reason: atGeneration.atGenerationMissing });
   }
+  // Invariant guard, unreachable today: every addition above is admitted only if the bundle still fits. Kept so a
+  // future change that skips that check fails with a 413 instead of returning an oversized bundle.
   if (Buffer.byteLength(JSON.stringify(bundleBase), 'utf8') > maxBytes) throw bundleTooLarge(maxBytes);
 
   const safeTarget = `${kind}-${id}`.replace(/[^A-Za-z0-9._-]+/g, '_');

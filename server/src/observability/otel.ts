@@ -59,12 +59,12 @@ export interface TracingHandle {
   flush: () => Promise<void>;
 }
 
-/** Install the global tracer provider. Idempotent. Call before any route registers. */
 /** Single source of truth for whether the local trace sink (and so the usage ledger) is on. */
 export function isLocalTracingEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   return env.STUDIO_TRACE_LOCAL !== 'off';
 }
 
+/** Install the global tracer provider. Idempotent. Call before any route registers. */
 export function initTracing(options: { extraExporters?: SpanExporter[]; env?: NodeJS.ProcessEnv } = {}): TracingHandle {
   const env = options.env ?? process.env;
   if (!provider) {

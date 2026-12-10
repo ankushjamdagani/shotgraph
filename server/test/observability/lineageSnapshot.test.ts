@@ -6,7 +6,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { FilmProject } from '../../src/services/projectService.js';
 import {
   LINEAGE_DIGEST,
+  MAX_SNAPSHOT_BYTES,
   buildLineageSnapshot,
+  captureLineageSafely,
   canonicalJson,
   lineageRefSchema,
   readLineageSnapshot,
@@ -149,6 +151,15 @@ describe('save / read', () => {
     const b = await saveLineageSnapshot(root, structuredClone(snapshot));
     expect(a).toBe(b);
     expect(await fs.readdir(lineageDir(root))).toEqual([`${a}.json`]);
+  });
+
+  it('refuses to save a snapshot over MAX_SNAPSHOT_BYTES, so it never becomes an unreadable ref', async () => {
+    const root = await tmp();
+    const project = makeProject(root);
+    project.nodes.scene_1!.prompt = 'x'.repeat(MAX_SNAPSHOT_BYTES);
+    await expect(saveLineageSnapshot(root, buildLineageSnapshot(project, 'sb_1', 'p1')!)).rejects.toThrow(/too large/);
+    expect(await fs.readdir(lineageDir(root)).catch(() => [])).toEqual([]);
+    expect(await captureLineageSafely(root, project, 'sb_1', 'p1')).toBeUndefined();
   });
 
   it('returns undefined for an invalid digest', async () => {
