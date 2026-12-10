@@ -168,6 +168,34 @@ describe('buildDebugBundle', () => {
     }
   });
 
+  it('scrubs absolute paths from traces in hashes mode: summary file, project root attribute, error text', async () => {
+    const { root, project } = await makeProject('Path Scrub');
+    let traceId = '';
+    await context.with(withScope({ projectId: project.id, projectRoot: root, action: 'skill.skill-idea-sharpen' }), () =>
+      withSpan('request idea', 'request', { [ATTR.nodeId]: 'node_idea_01', 'studio.output.file': path.join(root, 'assets', 'out.png') }, (s) => {
+        traceId = s.spanContext().traceId;
+        throw new Error(`could not read ${path.join(root, 'secret.txt')}`);
+      }).catch(() => undefined),
+    );
+    await tracing.flush();
+    stampTrace(project.nodes.node_idea_01, traceId, { action: 'skill.skill-idea-sharpen' });
+
+    const { bundle: full } = await buildDebugBundle(project, 'node:node_idea_01', { env: {} });
+    expect(full.traces[traceId].summary.file).toContain(root);
+    expect(full.traces[traceId].tree[0].attributes[ATTR.projectRoot]).toBe(root);
+
+    const { bundle: hashed } = await buildDebugBundle(project, 'node:node_idea_01', { env: { STUDIO_TRACE_PAYLOADS: 'hashes' } as NodeJS.ProcessEnv });
+    const trace = hashed.traces[traceId];
+    expect(trace.summary.file).toBe('[PATH]');
+    expect(trace.tree[0].attributes[ATTR.projectRoot]).toBe('[PATH]');
+    expect(trace.tree[0].attributes['studio.output.file']).toBe('[PATH]');
+    expect(trace.summary.errors.length).toBeGreaterThan(0);
+    for (const error of trace.summary.errors) expect(error.message).toMatch(SHA);
+    const json = JSON.stringify(hashed.traces);
+    expect(json).not.toContain(root);
+    expect(json).not.toContain(os.homedir());
+  });
+
   it('rejects cross-project or unknown outputs and invalid output formats', async () => {
     const { project: projA } = await makeProject('Proj A');
     const { project: projB } = await makeProject('Proj B');

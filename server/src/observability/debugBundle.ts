@@ -124,6 +124,20 @@ export function sanitizeLineageForExport<T>(value: T, mode: PayloadMode, project
   return redact(walk(value, undefined)) as T;
 }
 
+/**
+ * Hashes mode is for sharing a bundle off the machine: every remaining string in a trace (span attributes such as
+ * `studio.project.root`, output paths, the summary's `file`) goes through `scrubPaths`. Payload attributes are
+ * already hashed by `sanitizeStoredSpanTree`, so this only touches values left in the clear.
+ */
+function scrubPathsDeep<T>(value: T, projectRoot: string): T {
+  if (typeof value === 'string') return scrubPaths(value, projectRoot) as T;
+  if (Array.isArray(value)) return value.map((item) => scrubPathsDeep(item, projectRoot)) as T;
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, scrubPathsDeep(child, projectRoot)])) as T;
+  }
+  return value;
+}
+
 const LINEAGE_MISSING_REASONS: LineageAtGenerationMissingReason[] = ['over_budget', 'not_recorded', 'unreadable'];
 const entryBytes = (entry: DebugBundleMissingEntry) => Buffer.byteLength(JSON.stringify(entry) + ',', 'utf8');
 
@@ -217,10 +231,17 @@ export async function buildDebugBundle(
       bundleBase.missing.push({ traceId, reason: 'missing' });
       continue;
     }
-    const sanitizedTrace = redact({
-      ...loaded,
-      tree: sanitizeStoredSpanTree(loaded.tree, mode),
-    });
+    const tree = sanitizeStoredSpanTree(loaded.tree, mode);
+    const sanitizedTrace = redact(mode === 'hashes'
+      ? {
+        summary: scrubPathsDeep({
+          ...loaded.summary,
+          // Error messages are free text, like the lineage summaries' errors: hashed, not shown.
+          errors: loaded.summary.errors.map((error) => (error.message ? { ...error, message: hashPayloadValue(redactText(error.message)) } : error)),
+        }, project.projectRoot),
+        tree: scrubPathsDeep(tree, project.projectRoot),
+      }
+      : { ...loaded, tree });
     const bytes = Buffer.byteLength(JSON.stringify(traceId) + ':' + JSON.stringify(sanitizedTrace) + ',', 'utf8');
     if (baseBytes + manifestReserve + traceBytes + bytes > maxBytes) {
       bundleBase.missing.push({ traceId, reason: 'limit' });
