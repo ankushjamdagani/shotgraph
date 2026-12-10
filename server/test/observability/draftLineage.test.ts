@@ -187,19 +187,25 @@ describe.each([
       return generateDraftWithLineage(cache, { scope: project.id, task, inputs: ['shared'], projectRoot: root, project, nodeId, generate: async () => { await gate; return 'v'; } });
     });
     await new Promise((resolve) => setTimeout(resolve, 5));
+    // Both waiters join while the producer's generate() is blocked on the gate.
     let atResume: LineageRef | undefined;
-    const waiter = inTrace(root, project, task, async (traceId) => {
+    const rawWaiter = inTrace(root, project, task, async () => {
       const raw = await cache.run(project.id, task, ['shared'], async () => 'unexpected');
       atResume = await draftLineageFor(root, raw.producerTraceId!);
-      const result = await generateDraftWithLineage(cache, { scope: project.id, task, inputs: ['shared'], projectRoot: root, project, nodeId, generate: async () => 'unexpected' });
-      return { traceId, raw, result };
+      return raw;
     });
+    const waiter = inTrace(root, project, task, async (traceId) => ({
+      traceId,
+      result: await generateDraftWithLineage(cache, { scope: project.id, task, inputs: ['shared'], projectRoot: root, project, nodeId, generate: async () => 'unexpected' }),
+    }));
     release();
     const produced = await producer;
+    const raw = await rawWaiter;
     const waited = await waiter;
-    expect(waited.raw.shared).toBe(true);
-    expect(waited.raw.producerTraceId).toBe(producerTrace);
+    expect(raw).toMatchObject({ shared: true, producerTraceId: producerTrace });
     expect(atResume).toEqual(produced.lineage);
+    expect(waited.result.shared).toBe(true);
+    expect(waited.result.lineage).toEqual(produced.lineage);
     expect(await draftLineageFor(root, waited.traceId)).toEqual(produced.lineage);
   });
 
@@ -214,6 +220,49 @@ describe.each([
     expect(hit.result.cached).toBe(true);
     expect(hit.result.lineage).toBeUndefined();
     expect(await draftLineageFor(root, hit.traceId)).toBeUndefined();
+  });
+});
+
+describe('cached results reused for a different node record no lineage', () => {
+  // `skill-v1` keys leave out the target node, so one result can serve two nodes.
+  const run = (cache: GenerationCache, root: string, project: FilmProject, nodeId: string, generate: () => Promise<string>) =>
+    inTrace(root, project, 'skill', async (traceId) => ({
+      traceId,
+      result: await generateDraftWithLineage(cache, { scope: project.id, task: 'skill-v1', inputs: ['same input'], projectRoot: root, project, nodeId, generate }),
+    }));
+
+  it('node B hitting node A\'s disk entry gets no ref', async () => {
+    const { root, project, cache } = await makeProject();
+    const a = await run(cache, root, project, 'node_story_01', async () => 'v');
+    expect(a.result.lineage).toBeDefined();
+    const b = await run(new GenerationCache(path.join(root, '.studio', 'cache')), root, project, 'node_idea_01', async () => 'unexpected');
+    expect(b.result.cached).toBe(true);
+    expect(b.result.lineage).toBeUndefined();
+    expect(await draftLineageFor(root, b.traceId)).toBeUndefined();
+  });
+
+  it('node B waiting on node A\'s in-flight job gets no ref', async () => {
+    const { root, project, cache } = await makeProject();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const a = run(cache, root, project, 'node_story_01', async () => { await gate; return 'v'; });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const b = run(cache, root, project, 'node_idea_01', async () => 'unexpected');
+    release();
+    expect((await a).result.lineage).toBeDefined();
+    const waited = await b;
+    expect(waited.result.shared).toBe(true);
+    expect(waited.result.lineage).toBeUndefined();
+    expect(await draftLineageFor(root, waited.traceId)).toBeUndefined();
+  });
+
+  it('an unreadable producer snapshot gives no ref', async () => {
+    const { root, project, cache } = await makeProject();
+    const a = await run(cache, root, project, 'node_story_01', async () => 'v');
+    await fs.rm(path.join(root, '.studio', 'lineage', `${a.result.lineage!.snapshot}.json`));
+    const b = await run(new GenerationCache(path.join(root, '.studio', 'cache')), root, project, 'node_story_01', async () => 'unexpected');
+    expect(b.result.cached).toBe(true);
+    expect(b.result.lineage).toBeUndefined();
   });
 });
 

@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { appendJsonLine, readContainedFile } from '../services/fileSafety.js';
 import type { GenerationCache } from '../services/generationCache.js';
 import type { FilmProject } from '../services/projectService.js';
-import { captureLineageSafely, lineageRefSchema, type LineageRef } from './lineageSnapshot.js';
+import { captureLineageSafely, lineageRefSchema, readLineageSnapshot, type LineageRef } from './lineageSnapshot.js';
 import { log } from './logger.js';
 import { ATTR, currentTraceId, setAttrs } from './trace.js';
 
@@ -50,6 +50,8 @@ export async function draftLineagesFor(projectRoot: string, traceIds: string[]):
   if (!wanted.size) return found;
   const file = draftLineageFile(projectRoot);
   try {
+    // readContainedFile returns undefined both for a missing file and for a refused one (escaping, not a file, too
+    // large). Check for absence first so only a refusal warns.
     const exists = await fs.lstat(file).then(() => true, (error: NodeJS.ErrnoException) => {
       if (error.code === 'ENOENT') return false;
       throw error;
@@ -75,15 +77,29 @@ export async function draftLineagesFor(projectRoot: string, traceIds: string[]):
 }
 
 /**
- * The ref for the current trace after a cached generation: when another trace produced the value (disk hit or
- * shared in-flight job), copy the producer's ref under the current trace; if the producer has none, record nothing.
+ * The ref for the current trace when another trace produced the value (disk hit or shared in-flight job): copy the
+ * producer's ref under the current trace, but only when the producer's snapshot is for the same target node. The
+ * `skill-v1` cache key leaves out the target, so a result made for node A can be reused for node B; B then gets no
+ * ref (A's context is not B's). An unreadable producer snapshot also records nothing: the target cannot be proven.
  */
-export async function adoptDraftLineage(projectRoot: string, producerTraceId: string | undefined): Promise<LineageRef | undefined> {
+export async function adoptDraftLineage(
+  projectRoot: string,
+  producerTraceId: string | undefined,
+  nodeId: string | undefined,
+): Promise<LineageRef | undefined> {
   const current = currentTraceId();
-  if (!current) return undefined;
-  if (!producerTraceId || producerTraceId === current) return draftLineageFor(projectRoot, current);
+  if (!current || !producerTraceId || producerTraceId === current) return undefined;
   const ref = await draftLineageFor(projectRoot, producerTraceId);
   if (!ref) return undefined;
+  const snapshot = await readLineageSnapshot(projectRoot, ref.snapshot);
+  if (!snapshot) {
+    log.info({ producerTraceId, snapshot: ref.snapshot }, 'draft lineage: producer snapshot unreadable; no lineage recorded for the reused result');
+    return undefined;
+  }
+  if (snapshot.targetNodeId !== nodeId) {
+    log.info({ producerTraceId, producerNodeId: snapshot.targetNodeId, nodeId }, 'draft lineage: cached result was produced for a different node; no lineage recorded');
+    return undefined;
+  }
   await recordDraftLineage(projectRoot, current, ref);
   setAttrs({ [ATTR.lineageSnapshot]: ref.snapshot });
   return ref;
@@ -92,8 +108,8 @@ export async function adoptDraftLineage(projectRoot: string, producerTraceId: st
 /**
  * Run a draft generation through the generation cache and record the graph context it ran against. The producer
  * captures from `project` and `nodeId` inside its `generate()` callback and maps it to its trace before the value
- * is returned or written to the cache, so a waiter or disk reader always finds the mapping. Then the current trace
- * gets its ref (own, or copied from the producer).
+ * is returned or written to the cache, so a waiter or disk reader always finds the mapping. A reused result (disk
+ * hit or shared job) gets the producer's ref only when it was produced for the same node (`adoptDraftLineage`).
  */
 export async function generateDraftWithLineage<T>(
   cache: GenerationCache,
@@ -108,15 +124,21 @@ export async function generateDraftWithLineage<T>(
   },
 ): Promise<{ value: T; cached: boolean; shared: boolean; lineage?: LineageRef }> {
   const { projectRoot, project, nodeId } = options;
+  let own: LineageRef | undefined;
+  let produced = false;
   const result = await cache.run(options.scope, options.task, options.inputs, async () => {
     const value = await options.generate();
+    produced = true;
     const traceId = currentTraceId();
     if (nodeId && traceId) {
       const ref = await captureLineageSafely(projectRoot, project, nodeId);
-      if (ref) await recordDraftLineage(projectRoot, traceId, ref);
+      if (ref) {
+        await recordDraftLineage(projectRoot, traceId, ref);
+        own = ref;
+      }
     }
     return value;
   });
-  const lineage = await adoptDraftLineage(projectRoot, result.producerTraceId);
+  const lineage = produced ? own : await adoptDraftLineage(projectRoot, result.producerTraceId, nodeId);
   return { value: result.value, cached: result.cached, shared: result.shared, ...(lineage ? { lineage } : {}) };
 }
