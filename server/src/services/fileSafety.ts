@@ -57,6 +57,41 @@ export async function appendJsonLine(file: string, value: unknown): Promise<void
     });
 }
 /**
+ * Read a fixed-name, app-owned file whole, refusing one over `maxBytes`. Undefined when the file is missing; throws
+ * an `EFBIG` error when it is too large (an unknown size must not read as empty) and on any other I/O failure.
+ */
+export async function readOwnFile(file: string, maxBytes: number): Promise<string | undefined> {
+    let handle: Awaited<ReturnType<typeof fs.open>>;
+    try {
+        handle = await fs.open(file, 'r');
+    }
+    catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+        throw error;
+    }
+    try {
+        const tooLarge = () => Object.assign(new Error(`${path.basename(file)} is larger than ${maxBytes} bytes`), { code: 'EFBIG' });
+        const stat = await handle.stat();
+        if (!stat.isFile()) throw Object.assign(new Error(`${path.basename(file)} is not a regular file`), { code: stat.isDirectory() ? 'EISDIR' : 'ENOTFILE' });
+        if (stat.size > maxBytes) throw tooLarge();
+        const chunks: Buffer[] = [];
+        let total = 0;
+        // Read at most maxBytes + 1: a file that grew after fstat is refused rather than read whole.
+        while (total <= maxBytes) {
+            const chunk = Buffer.alloc(Math.min(1024 * 1024, maxBytes + 1 - total));
+            const { bytesRead } = await handle.read(chunk, 0, chunk.length, null);
+            if (!bytesRead) break;
+            chunks.push(chunk.subarray(0, bytesRead));
+            total += bytesRead;
+        }
+        if (total > maxBytes) throw tooLarge();
+        return Buffer.concat(chunks).toString('utf8');
+    }
+    finally {
+        await handle.close().catch(() => { });
+    }
+}
+/**
  * Stream the non-blank lines of a fixed-name, app-owned file to `onLine`, so a large file is never held whole.
  * False when the file is missing; throws when it is not a regular file (a symlink included) or cannot be read.
  * Only for files whose name the app chose (`usage.jsonl`, `draft-lineage.jsonl`); data-named files go through

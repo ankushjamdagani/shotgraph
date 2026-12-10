@@ -3,7 +3,7 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { readContainedFile } from '../../src/services/fileSafety.js';
+import { readContainedFile, readOwnFile } from '../../src/services/fileSafety.js';
 
 const dirs: string[] = [];
 async function tmp(prefix = 'fs-safety-') {
@@ -72,5 +72,22 @@ describe('readContainedFile', () => {
     const root = await tmp();
     await fs.writeFile(path.join(root, 'edge.txt'), 'x'.repeat(10));
     expect(await readContainedFile(root, 'edge.txt', { maxBytes: 10 })).toBe('x'.repeat(10));
+  });
+});
+
+describe('readOwnFile', () => {
+  it('reads a file within the cap, is undefined when missing, and refuses one over the cap with EFBIG', async () => {
+    const root = await tmp();
+    const file = path.join(root, 'ledger.jsonl');
+    expect(await readOwnFile(file, 10)).toBeUndefined();
+    await fs.writeFile(file, '0123456789');
+    expect(await readOwnFile(file, 10)).toBe('0123456789');
+    await fs.appendFile(file, 'x');
+    await expect(readOwnFile(file, 10)).rejects.toMatchObject({ code: 'EFBIG' });
+  });
+
+  it('throws on a directory instead of reading it as empty', async () => {
+    const root = await tmp();
+    await expect(readOwnFile(root, 10)).rejects.toMatchObject({ code: 'EISDIR' });
   });
 });

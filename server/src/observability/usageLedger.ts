@@ -1,9 +1,8 @@
-import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { SpanStatusCode } from '@opentelemetry/api';
 import { hrTimeToMilliseconds } from '@opentelemetry/core';
 import type { ReadableSpan } from '@opentelemetry/sdk-trace';
-import { appendJsonLine, atomicWrite, forEachOwnFileLine, serialized } from '../services/fileSafety.js';
+import { appendJsonLine, atomicWrite, forEachOwnFileLine, readOwnFile, serialized } from '../services/fileSafety.js';
 import { traceRetentionDays } from './retention.js';
 import { log } from './logger.js';
 import { priceFor } from './pricing.js';
@@ -118,16 +117,13 @@ function parseUsageLine(line: string): UsageEntry | undefined {
 const isRollup = (entry: UsageEntry): entry is UsageRollup => 'rollup' in entry && entry.rollup === true;
 const rowKey = (row: UsageRow) => `${row.traceId}:${row.spanId}`;
 
+/** `compactUsage` keeps the file to the retention window plus a few rollups, far below this. */
+export const MAX_USAGE_BYTES = 64 * 1024 * 1024;
+
 export async function readUsage(projectRoot: string): Promise<UsageEntry[]> {
-  const file = usageFile(projectRoot);
-  let raw: string;
-  try {
-    raw = await fs.readFile(file, 'utf8');
-  } catch (error) {
-    // Missing means nothing recorded yet. Any other failure is unknown, which must not read as empty.
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
-    throw error;
-  }
+  // Missing means nothing recorded yet. Any other failure (too large included) is unknown, which must not read as empty.
+  const raw = await readOwnFile(usageFile(projectRoot), MAX_USAGE_BYTES);
+  if (raw === undefined) return [];
   const seen = new Set<string>();
   const entries: UsageEntry[] = [];
   for (const line of raw.split('\n')) {

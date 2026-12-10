@@ -14,6 +14,7 @@ import {
   evalSyncFile,
   evalTargetKey,
   flushEvalSync,
+  MAX_INTENT_LOG_BYTES,
   producerSpan,
   reconcileEvalItem,
   reconcilePending,
@@ -524,6 +525,21 @@ describe('eval dataset sync', () => {
     const aside = names.filter((n) => n.startsWith('eval-sync.json.corrupt-'));
     expect(aside).toHaveLength(1);
     expect(await fs.readFile(path.join(runsRoot(root), aside[0]!), 'utf8')).toBe('{"half": ');
+    expect((await readLog(root))[targetKey()][evalItemId(DEFAULT_EVAL_DATASET, project.id, NODE)]).toMatchObject({ desired: 'ACTIVE', pending: false });
+  });
+
+  it('moves an intent log over the size cap aside without reading it whole', async () => {
+    const lf = fakeLangfuse();
+    configureEvalSync({ env: ENV, fetchFn: lf.fetchFn, retryDelaysMs: [0, 0] });
+    const { root, project } = await setup();
+    await fs.mkdir(runsRoot(root), { recursive: true });
+    await fs.writeFile(evalSyncFile(root), '');
+    await fs.truncate(evalSyncFile(root), MAX_INTENT_LOG_BYTES + 1); // sparse: refused from its size alone
+    const res = await rate(project, TRACE_A, 'down');
+    expect(await res.datasetSyncPromise).toBe('sent');
+    const aside = (await fs.readdir(runsRoot(root))).filter((n) => n.startsWith('eval-sync.json.corrupt-'));
+    expect(aside).toHaveLength(1);
+    expect((await fs.stat(path.join(runsRoot(root), aside[0]!))).size).toBe(MAX_INTENT_LOG_BYTES + 1);
     expect((await readLog(root))[targetKey()][evalItemId(DEFAULT_EVAL_DATASET, project.id, NODE)]).toMatchObject({ desired: 'ACTIVE', pending: false });
   });
 

@@ -78,6 +78,7 @@ The HUDs usually run a skill with `autoAttach: false` and return a `draftId` (th
   - `draft-lineage.jsonl`: rewritten with only the latest entry per draft, dropping entries captured before the trace retention.
   - `.studio/lineage/`: a snapshot is deleted when nothing references it (the project file, any saved history version under `.studio/history/`, or the draft map) and it is older than 24 hours. Saving a snapshot that already exists refreshes its age, and the delete runs under the same lock as saves. If any of those files cannot be read, nothing is deleted.
   - Rewrites are atomic and happen under the append lock; ledgers are streamed, so a file of any size can be compacted. Failures are logged and never affect a generation.
+- Size caps on whole-file reads: `usage.jsonl` 64 MB and `ratings.jsonl` 64 MB fail the read (the usage summary and ratings API return an error rather than an empty result); `eval-sync.json` over 16 MB is treated like a corrupt log (moved aside on the next write, intents re-derived from ratings by the sweep).
 
 Secrets are scrubbed before anything is written: secret-named keys (`…token`, `…api_key`, `authorization`, `cookie`…), values of secret-named environment variables, and common key formats.
 

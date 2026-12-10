@@ -9,7 +9,7 @@ import { LANGFUSE_RETRY_DELAYS_MS, latestRatingForTrace, outputRatingKey, readRa
 import { redactText, sanitizeOutbound, scrubPaths } from './redact.js';
 import { ATTR, recordEvent } from './trace.js';
 import { findTraceFile, readTraceSpans } from './traceStore.js';
-import { atomicWrite, serialized } from '../services/fileSafety.js';
+import { atomicWrite, readOwnFile, serialized } from '../services/fileSafety.js';
 
 /**
  * "Needs work" ratings → Langfuse eval dataset items (see docs/observability.md, "Eval dataset").
@@ -149,21 +149,23 @@ function validIntents(parsed: unknown, file: string): IntentLog {
   return out;
 }
 
+/** One small entry per rated output per target: tens of thousands of outputs fit. */
+export const MAX_INTENT_LOG_BYTES = 16 * 1024 * 1024;
+
 /**
- * Read the intent log. Unparseable JSON reads as empty; with `quarantine` (only under the write lock) the
- * corrupt file is first renamed to `eval-sync.json.corrupt-<timestamp>` so the next write cannot destroy it.
+ * Read the intent log. Unparseable JSON, or a file over `MAX_INTENT_LOG_BYTES`, reads as empty; with `quarantine`
+ * (only under the write lock) the file is first renamed to `eval-sync.json.corrupt-<timestamp>` so the next write
+ * cannot destroy it. The sweep then re-derives intents from the ratings.
  */
 async function readIntentLog(projectRoot: string, options: { quarantine?: boolean } = {}): Promise<IntentLog> {
   const file = evalSyncFile(projectRoot);
-  const raw = await fs.readFile(file, 'utf8').catch((err: any) => {
-    if (err?.code === 'ENOENT') return '';
-    throw err;
-  });
-  if (!raw.trim()) return {};
   let parsed: unknown;
   try {
+    const raw = await readOwnFile(file, MAX_INTENT_LOG_BYTES);
+    if (raw === undefined || !raw.trim()) return {};
     parsed = JSON.parse(raw);
   } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code !== 'EFBIG' && !(err instanceof SyntaxError)) throw err;
     if (options.quarantine) {
       const aside = `${file}.corrupt-${new Date().toISOString().replace(/[:.]/g, '-')}`;
       await fs.rename(file, aside);

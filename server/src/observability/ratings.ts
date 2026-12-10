@@ -9,6 +9,7 @@ import { sanitizeOutbound } from './redact.js';
 import { ATTR, recordEvent, setAttrs } from './trace.js';
 import { findTraceFile } from './traceStore.js';
 import type { LineageRef } from '../domain/lineageRef.js';
+import { readOwnFile } from '../services/fileSafety.js';
 import type { FilmProject } from '../services/projectService.js';
 
 /**
@@ -57,6 +58,10 @@ export function outputRatingKey(output: Pick<RatedOutput, 'kind' | 'id'>): strin
 export function ratingsFile(projectRoot: string): string {
   return path.join(runsRoot(projectRoot), 'ratings.jsonl');
 }
+
+/** About 200k votes. A larger log fails reads (and new votes) with `EFBIG` instead of being read whole. */
+export const MAX_RATINGS_BYTES = 64 * 1024 * 1024;
+const readRatingsRaw = async (file: string) => (await readOwnFile(file, MAX_RATINGS_BYTES)) ?? '';
 
 function notFoundError(message: string) {
   return Object.assign(new Error(message), { statusCode: 404 });
@@ -258,10 +263,7 @@ export async function readRatingsSnapshot(projectRoot: string): Promise<{
   version: number;
 }> {
   const file = ratingsFile(projectRoot);
-  const raw = await fs.readFile(file, 'utf8').catch((err: any) => {
-    if (err?.code === 'ENOENT') return '';
-    throw err;
-  });
+  const raw = await readRatingsRaw(file);
   const parsed = parseRatingLines(raw);
   const trackedVersion = versionByFile.get(file) ?? parsed.count;
   versionByFile.set(file, Math.max(trackedVersion, parsed.count));
@@ -283,10 +285,7 @@ export async function latestRatingForTrace(
   traceId: string,
   value: RatingValue,
 ): Promise<RatingRecord | undefined> {
-  const raw = await fs.readFile(ratingsFile(projectRoot), 'utf8').catch((err: any) => {
-    if (err?.code === 'ENOENT') return '';
-    throw err;
-  });
+  const raw = await readRatingsRaw(ratingsFile(projectRoot));
   const key = outputRatingKey(output);
   let found: RatingRecord | undefined;
   for (const line of raw.split('\n')) {
@@ -443,10 +442,7 @@ export async function recordRating(
   const key = outputRatingKey(record.output);
   const { scoreTimestamp, version } = await enqueueWrite(file, async () => {
     await fs.mkdir(path.dirname(file), { recursive: true });
-    const existingRaw = await fs.readFile(file, 'utf8').catch((err: any) => {
-      if (err?.code === 'ENOENT') return '';
-      throw err;
-    });
+    const existingRaw = await readRatingsRaw(file);
     const parsedExisting = parseRatingLines(existingRaw);
     const stableTimestamp = parsedExisting.firstTimestampByKey[key] ?? record.at;
     await fs.appendFile(file, JSON.stringify(record) + '\n', 'utf8');
