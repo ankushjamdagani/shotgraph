@@ -6,12 +6,14 @@ import { context } from '@opentelemetry/api';
 import {
   DEBUG_BUNDLE_NOTE,
   buildDebugBundle,
+  type DebugBundle,
 } from '../../src/observability/debugBundle.js';
+import { buildLineageSnapshot, saveLineageSnapshot, type LineageRef } from '../../src/observability/lineageSnapshot.js';
 import { stampTrace } from '../../src/observability/lineage.js';
 import { initTracing } from '../../src/observability/otel.js';
 import { recordRating } from '../../src/observability/ratings.js';
 import { ATTR, recordEvent, recordInput, recordOutput, recordPrompt, withScope, withSpan } from '../../src/observability/trace.js';
-import { ProjectService } from '../../src/services/projectService.js';
+import { ProjectService, type FilmProject } from '../../src/services/projectService.js';
 
 let tracing: ReturnType<typeof initTracing>;
 const tempDirs: string[] = [];
@@ -27,6 +29,10 @@ afterEach(async () => {
 afterAll(async () => {
   await tracing.shutdown();
 });
+
+const traceMissing = (bundle: DebugBundle) => bundle.missing.filter((entry) => 'traceId' in entry);
+const bytesOf = (bundle: DebugBundle) => Buffer.byteLength(JSON.stringify(bundle), 'utf8');
+const SHA = /^sha256:[0-9a-f]{64}$/;
 
 async function makeProject(name = 'Bundle Test') {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'debug-bundle-'));
@@ -117,11 +123,13 @@ describe('buildDebugBundle', () => {
       expect(bundle.project).toEqual({ id: project.id, name: 'Noir Short' });
       expect(bundle.output).toEqual({ kind: 'frame', id: 'frame_1', traceId: frameTrace });
       expect(Object.keys(bundle.traces).sort()).toEqual([frameTrace, ideaTrace, sbTrace, storyOldTrace, storyTrace].sort());
-      expect(bundle.missing).toHaveLength(2);
+      expect(bundle.missing).toHaveLength(3);
       expect(bundle.missing).toEqual(expect.arrayContaining([
         { traceId: sharedTrace, reason: 'missing' },
         { traceId: expiredTrace, reason: 'missing' },
+        { kind: 'lineageAtGeneration', reason: 'not_recorded' },
       ]));
+      expect(bundle.lineageAtGeneration).toBeNull();
       // Blob inlined and secrets scrubbed
       const frameSpan = bundle.traces[frameTrace].tree[0];
       expect(String(frameSpan.attributes[ATTR.prompt])).toHaveLength(largePrompt.length - 'sk-secret-value-1234567890abcd'.length + '[REDACTED]'.length);
@@ -187,16 +195,16 @@ describe('buildDebugBundle', () => {
 
     const countLimited = await buildDebugBundle(project, 'node:node_idea_01', { maxTraces: 2 });
     expect(Object.keys(countLimited.bundle.traces)).toHaveLength(2);
-    expect(countLimited.bundle.missing).toHaveLength(2);
-    expect(countLimited.bundle.missing.every((m) => m.reason === 'limit')).toBe(true);
+    expect(traceMissing(countLimited.bundle)).toHaveLength(2);
+    expect(traceMissing(countLimited.bundle).every((m) => m.reason === 'limit')).toBe(true);
 
     // Byte limit sized to fit 1 full trace but reject subsequent traces
     const oneTrace = await buildDebugBundle(project, 'node:node_idea_01', { maxTraces: 1 });
     const exactOneTraceBytes = Buffer.byteLength(JSON.stringify(oneTrace.bundle), 'utf8');
     const byteLimited = await buildDebugBundle(project, 'node:node_idea_01', { maxBytes: exactOneTraceBytes + 200 });
     expect(Object.keys(byteLimited.bundle.traces)).toHaveLength(1);
-    expect(byteLimited.bundle.missing).toHaveLength(3);
-    expect(byteLimited.bundle.missing.every((m) => m.reason === 'limit')).toBe(true);
+    expect(traceMissing(byteLimited.bundle)).toHaveLength(3);
+    expect(traceMissing(byteLimited.bundle).every((m) => m.reason === 'limit')).toBe(true);
   });
 
   it('omits a trace file symlinked outside the project runs root and blobs outside it', async () => {
@@ -223,5 +231,128 @@ describe('buildDebugBundle', () => {
     expect(bundle.traces[tid]).toBeUndefined();
     expect(bundle.missing).toContainEqual({ traceId: tid, reason: 'missing' });
     expect(JSON.stringify(bundle)).not.toContain('LOCAL_TRACE_PAYLOAD');
+  });
+
+  describe('lineage at generation', () => {
+    async function capture(project: FilmProject, nodeId: string, panelId?: string): Promise<LineageRef> {
+      const snapshot = await saveLineageSnapshot(project.projectRoot, buildLineageSnapshot(project, nodeId, panelId)!);
+      return { snapshot, capturedAt: '2026-12-02T00:00:00.000Z' };
+    }
+
+    async function frameProject(filler = 0) {
+      const { root, project } = await makeProject('Context Test');
+      const sb = Object.values(project.nodes).find((n) => n.stage === 'storyboard')!;
+      project.nodes.node_story_01.artifacts.textContent = 'STORY_CREATIVE_TEXT ' + 'y'.repeat(filler);
+      project.nodes.node_story_01.direction = { look: 'LOOK_CREATIVE_TEXT' };
+      sb.storyboardPanels = [{ id: 'panel_1', beat: 'PANEL_BEAT_TEXT', notes: 'PANEL_NOTES_TEXT', shotSize: 'MCU' }] as any;
+      const ref = await capture(project, sb.id, 'panel_1');
+      let frameTrace = '';
+      await context.with(withScope({ projectId: project.id, projectRoot: root, action: 'storyboard.frame.generate' }), () =>
+        withSpan('request frame', 'request', { [ATTR.nodeId]: sb.id, [ATTR.panelId]: 'panel_1' }, (s) => {
+          frameTrace = s.spanContext().traceId;
+          recordInput({ filler: 'z'.repeat(3000) }, s);
+        }),
+      );
+      await tracing.flush();
+      sb.storyboardPanels![0]!.frame = { id: 'frame_1', mediaUrl: 'assets/f1.png', source: 'generated', traceId: frameTrace, prompt: 'FRAME_PROMPT_PAYLOAD', createdAt: new Date().toISOString(), lineage: ref };
+      return { root, project, sb, ref, frameTrace };
+    }
+
+    it('includes the snapshot and hashes creative text in both lineage fields in hashes mode', async () => {
+      const { project, sb, ref } = await frameProject();
+      const { bundle } = await buildDebugBundle(project, 'frame:frame_1', { env: {} });
+      expect(bundle.lineageAtGeneration?.ref).toEqual(ref);
+      expect(bundle.lineageAtGeneration?.snapshot.panel).toMatchObject({ beat: 'PANEL_BEAT_TEXT', shotSize: 'MCU' });
+      expect(bundle.missing.some((entry) => 'kind' in entry)).toBe(false);
+      expect(JSON.stringify(bundle.lineageAtGeneration)).toContain('STORY_CREATIVE_TEXT');
+
+      const { bundle: hashed } = await buildDebugBundle(project, 'frame:frame_1', { env: { STUDIO_TRACE_PAYLOADS: 'hashes' } as NodeJS.ProcessEnv });
+      const json = JSON.stringify(hashed);
+      for (const text of ['STORY_CREATIVE_TEXT', 'LOOK_CREATIVE_TEXT', 'PANEL_BEAT_TEXT', 'PANEL_NOTES_TEXT', 'FRAME_PROMPT_PAYLOAD']) expect(json).not.toContain(text);
+      const atGen = hashed.lineageAtGeneration!;
+      // Structure, node ids, field names and sources are kept.
+      expect(atGen.ref).toEqual(ref);
+      expect(atGen.snapshot.targetNodeId).toBe(sb.id);
+      expect(atGen.snapshot.panelId).toBe('panel_1');
+      expect(atGen.snapshot.panel?.shotSize).toBe('MCU');
+      expect(atGen.snapshot.panel?.beat).toMatch(SHA);
+      const story = atGen.snapshot.chain.find((node) => node.nodeId === 'node_story_01')!;
+      expect(story.stage).toBe('story');
+      expect(story.inputs.textContent).toMatch(SHA);
+      expect((story.inputs.direction as any).look).toMatch(SHA);
+      const look = atGen.snapshot.direction.fields.find((field) => field.field === 'look')!;
+      expect(look).toMatchObject({ field: 'look', nodeId: 'node_story_01' });
+      expect(look.via).toBe(bundle.lineageAtGeneration!.snapshot.direction.fields.find((field) => field.field === 'look')!.via);
+      expect(String(look.value)).toMatch(SHA);
+      expect(String(atGen.snapshot.direction.direction.look)).toMatch(SHA);
+      // The current-graph lineage uses the same projection.
+      const lookNow = hashed.lineage!.direction.fields.find((field) => field.field === 'look')!;
+      expect(lookNow).toMatchObject({ field: 'look', nodeId: 'node_story_01' });
+      expect(String(lookNow.value)).toMatch(SHA);
+      expect(hashed.lineage!.steps.find((step) => step.panel)!.panel!.prompt).toMatch(SHA);
+      expect(hashed.lineage!.steps.map((step) => step.nodeId)).toEqual(bundle.lineage!.steps.map((step) => step.nodeId));
+    });
+
+    it('omits a valid snapshot that does not fit the remaining budget with over_budget', async () => {
+      const { project, frameTrace } = await frameProject(60_000);
+      const { bundle: full } = await buildDebugBundle(project, 'frame:frame_1', { env: {} });
+      expect(full.lineageAtGeneration).not.toBeNull();
+      expect(full.traces[frameTrace]).toBeDefined();
+      const limit = bytesOf(full) - 1;
+      const { bundle } = await buildDebugBundle(project, 'frame:frame_1', { env: {}, maxBytes: limit });
+      expect(bundle.lineageAtGeneration).toBeNull();
+      expect(bundle.missing).toContainEqual({ kind: 'lineageAtGeneration', reason: 'over_budget' });
+      expect(Object.keys(bundle.traces)).toEqual(Object.keys(full.traces));
+      expect(bytesOf(bundle)).toBeLessThanOrEqual(limit);
+      // Exactly at the full size it is admitted.
+      const { bundle: exact } = await buildDebugBundle(project, 'frame:frame_1', { env: {}, maxBytes: bytesOf(full) });
+      expect(exact.lineageAtGeneration).not.toBeNull();
+    });
+
+    it('stays within the byte limit with a snapshot and several missing traces at every limit', async () => {
+      const { project, sb } = await frameProject(4_000);
+      for (const fake of ['1', '2', '3', '4', '5']) stampTrace(sb, fake.repeat(32), { action: 'skill.skill-storyboard-planner' });
+      const { bundle: full } = await buildDebugBundle(project, 'frame:frame_1', { env: {} });
+      expect(full.lineageAtGeneration).not.toBeNull();
+      expect(traceMissing(full).length).toBeGreaterThanOrEqual(5);
+      const fullBytes = bytesOf(full);
+      let admittedWithMissing = false;
+      for (let limit = fullBytes + 64; limit > fullBytes - 12_000; limit -= 97) {
+        try {
+          const { bundle } = await buildDebugBundle(project, 'frame:frame_1', { env: {}, maxBytes: limit });
+          expect(bytesOf(bundle)).toBeLessThanOrEqual(limit);
+          if (bundle.lineageAtGeneration && traceMissing(bundle).length >= 5) admittedWithMissing = true;
+        } catch (error) {
+          // Only when even the base payload and manifest cannot fit.
+          expect(error).toMatchObject({ statusCode: 413 });
+        }
+      }
+      expect(admittedWithMissing).toBe(true);
+    });
+
+    it('selects a node generation by traceId and records not_recorded or unreadable', async () => {
+      const { project } = await makeProject('Node Select');
+      const story = project.nodes.node_story_01;
+      const oldRef = await capture(project, 'node_story_01');
+      story.artifacts.textContent = 'NEWER TEXT';
+      stampTrace(story, 'b'.repeat(32), { action: 'skill.skill-story-arc', lineage: oldRef });
+      stampTrace(story, 'a'.repeat(32), { action: 'skill.skill-story-arc' });
+
+      const newest = await buildDebugBundle(project, 'node:node_story_01', { env: {} });
+      expect(newest.bundle.output.traceId).toBe('a'.repeat(32));
+      expect(newest.bundle.lineageAtGeneration).toBeNull();
+      expect(newest.bundle.missing).toContainEqual({ kind: 'lineageAtGeneration', reason: 'not_recorded' });
+
+      const older = await buildDebugBundle(project, 'node:node_story_01', { env: {}, traceId: 'b'.repeat(32) });
+      expect(older.bundle.output.traceId).toBe('b'.repeat(32));
+      expect(older.bundle.lineageAtGeneration?.ref).toEqual(oldRef);
+
+      await expect(buildDebugBundle(project, 'node:node_story_01', { traceId: 'c'.repeat(32) })).rejects.toMatchObject({ statusCode: 422 });
+
+      await fs.rm(path.join(project.projectRoot, '.studio', 'lineage', `${oldRef.snapshot}.json`));
+      const unreadable = await buildDebugBundle(project, 'node:node_story_01', { env: {}, traceId: 'b'.repeat(32) });
+      expect(unreadable.bundle.lineageAtGeneration).toBeNull();
+      expect(unreadable.bundle.missing).toContainEqual({ kind: 'lineageAtGeneration', reason: 'unreadable' });
+    });
   });
 });

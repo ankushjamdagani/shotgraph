@@ -110,9 +110,9 @@ Add `--json` for machine-readable output. The same data is served at:
 
 - `GET /api/projects/:id/traces?nodeId=&panelId=&status=error&includeCancelled=&rating=&limit=`
 - `GET /api/projects/:id/traces/:traceId` (span tree, blobs inlined)
-- `GET /api/projects/:id/lineage/:nodeId?panelId=` (chain to the idea, each node's last trace, direction winners)
+- `GET /api/projects/:id/lineage/:nodeId?panelId=` (chain to the idea, each node's last trace, direction winners). Add `&output=frame:<id>` or `&output=node:<id>[&traceId=<t>]` to also get the [lineage at generation](#lineage-at-generation)
 - `GET /api/projects/:id/ratings` and `POST /api/projects/:id/ratings` (output-scoped thumbs votes stored in `.studio/runs/ratings.jsonl` and mirrored to Langfuse)
-- `GET /api/projects/:id/debug-bundle?output=<kind:id>` (self-contained redacted JSON bundle for remote debugging)
+- `GET /api/projects/:id/debug-bundle?output=<kind:id>[&traceId=<t>]` (self-contained redacted JSON bundle for remote debugging)
 
 Server logs are JSON (pino) and every line inside a request carries `traceId` and `spanId`. Set `STUDIO_LOG_LEVEL=debug` for more.
 
@@ -268,14 +268,23 @@ Nothing starts by itself. To bring stacks up with the server, set `STUDIO_MONITO
 - `down` votes also become Langfuse eval-dataset items; see [Eval dataset](#eval-dataset-needs-work).
 - Filter down-voted runs with `GET /api/projects/:id/traces?rating=down`.
 
+### Lineage at generation
+The current-graph `lineage` shows the graph as it is now. Generations also record the graph context they ran against: upstream chain node inputs (prompt, text, direction), the effective direction with its field sources, and for frames the panel's authoring fields, stored as a snapshot under `<project>/.studio/lineage/`. Request-specific inputs stay in the trace.
+
+- Scope: storyboard frames (`frame.lineage`) and skill-generated node text (`lineage` on `generated` entries of `traceHistory`: registry skills, cached results, auto-attach and previs drafts). Takes, voice and sound takes and other output kinds do not record it yet.
+- A cached result reused for a different node records no lineage (it was produced against another node's context), so that generation shows `not_recorded`.
+- `GET /api/projects/:id/lineage/:nodeId?output=frame:<id>` or `?output=node:<id>[&traceId=<t>]` adds `atGeneration: { ref, snapshot } | null` and, when null, `atGenerationMissing: 'not_recorded' | 'unreadable'`. Without `output` the response is unchanged. The output must belong to `nodeId` (and to `panelId` when given), and `traceId` to the node's generated history, else `422`. `traceId` without `output` is a `400`. Unknown is never shown as a value: an output without a ref, or a kind that does not record one, is `not_recorded`; a missing, corrupt or mismatched snapshot is `unreadable`.
+- Like `/lineage`, `/traces` and the project itself, this API response is not redacted. The [debug bundle](#debug-bundle) applies the export projection.
+
 ### Generations list (`Generations (n)`)
 - Every node HUD footer displays a `Generations (n)` popover combining `artifacts.metadata.traceHistory` (`Generated`, `Edited by hand`) with failed or cancelled runs from `GET /api/projects/:id/traces?nodeId=...&status=error&includeCancelled=true` (`Failed`, `Cancelled`).
 - Each row shows the action, relative timestamp, kind badge, `Open trace` link, and thumbs rating controls on `Generated` rows.
 
 ### Debug bundle
-- `GET /api/projects/:id/debug-bundle?output=<kind:id>` exports a self-contained `debug-bundle-<output>.json` attachment containing `{ generatedAt, project, output, note, lineage, traces, ratings, missing }`.
-- `note` reminds readers that **lineage reflects the current graph, not the graph at the time the output was made**.
-- `traces` inlines referenced blobs from `<project>/.studio/runs` only (never `~/.studio/runs`), scrubs secrets via `redact.ts`, and replaces payload attributes with hashes when `STUDIO_TRACE_PAYLOADS=hashes`. The bundle is capped at 200 traces and ~20 MB; unfound traces appear under `missing` as `reason: 'missing'` and overflow as `reason: 'limit'`.
+- `GET /api/projects/:id/debug-bundle?output=<kind:id>[&traceId=<t>]` exports a self-contained `debug-bundle-<output>.json` attachment containing `{ generatedAt, project, output, note, lineage, lineageAtGeneration, traces, ratings, missing }`. For `node` outputs `traceId` picks one generation from the node's generated history (default: the newest); a trace not stamped on the output is a `422`.
+- `lineage` is the current graph; `lineageAtGeneration` is `{ ref, snapshot }` recorded when the output was made (see [Lineage at generation](#lineage-at-generation)), or `null` with a `missing` entry `{ kind: 'lineageAtGeneration', reason: 'not_recorded' | 'unreadable' | 'over_budget' }`. `note` says the same.
+- Both lineage fields go through one export projection (`sanitizeLineageForExport` in `debugBundle.ts`): every string is redacted and path-scrubbed; with `STUDIO_TRACE_PAYLOADS=hashes`, node ids, stages, field names, direction sources (`via`), trace ids and panel enums (`shotSize`, `lens`, `transition`, `aspectRatio`) are kept and all other text (prompts, node text, direction values, panel beats and notes, titles, error messages) becomes a `sha256:` hash.
+- `traces` inlines referenced blobs from `<project>/.studio/runs` only (never `~/.studio/runs`), scrubs secrets via `redact.ts`, and replaces payload attributes with hashes when `STUDIO_TRACE_PAYLOADS=hashes`. The bundle is capped at 200 traces and 20 MB; unfound traces appear under `missing` as `reason: 'missing'` and overflow as `reason: 'limit'`. Bytes for every possible `missing` entry are reserved before traces are admitted, and the snapshot is admitted last, only if the final serialized bundle still fits (else `over_budget`), so the bundle never exceeds the limit. If even the base payload and manifest cannot fit, the request fails with `413`.
 - Click **Export debug bundle** inside the `Generations` popover (node), storyboard frame corner (`frame`), or Shot take row (`take`).
 
 ## Debugging a weak shot

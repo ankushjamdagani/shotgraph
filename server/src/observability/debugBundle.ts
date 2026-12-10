@@ -1,27 +1,30 @@
-import { z } from 'zod';
 import { TRACE_ID_PATTERN } from './lineage.js';
+import { readOutputLineage, type AtGeneration } from './lineageAtGeneration.js';
 import { hashPayloadValue, sanitizeStoredSpanTree, type PayloadMode } from './remoteExporter.js';
 import {
-  RATING_OUTPUT_KINDS,
   outputRatingKey,
+  parseOutputSelector,
   readRatings,
   resolveProjectOutput,
   type RatingOutputKind,
   type RatingRecord,
 } from './ratings.js';
-import { redact } from './redact.js';
+import { redact, redactText, scrubPaths } from './redact.js';
 import { lineage, loadTrace } from './traceStore.js';
 import type { FilmProject } from '../services/projectService.js';
 
 export const MAX_BUNDLE_TRACES = 200;
 export const MAX_BUNDLE_BYTES = 20 * 1024 * 1024;
 export const DEBUG_BUNDLE_NOTE =
-  'Lineage reflects the current graph, not the graph at the time the output was made.';
+  '`lineage` reflects the current graph. `lineageAtGeneration` is the graph context recorded when the output was made '
+  + '(storyboard frames and skill-generated node text only); null with a `missing` entry when it was not recorded, '
+  + 'is unreadable, or did not fit.';
 
-export interface DebugBundleMissingEntry {
-  traceId: string;
-  reason: 'missing' | 'limit';
-}
+export type LineageAtGenerationMissingReason = 'over_budget' | 'not_recorded' | 'unreadable';
+
+export type DebugBundleMissingEntry =
+  | { traceId: string; reason: 'missing' | 'limit' }
+  | { kind: 'lineageAtGeneration'; reason: LineageAtGenerationMissingReason };
 
 export interface DebugBundle {
   generatedAt: string;
@@ -29,6 +32,7 @@ export interface DebugBundle {
   output: { kind: RatingOutputKind; id: string; traceId?: string };
   note: string;
   lineage: Awaited<ReturnType<typeof lineage>>;
+  lineageAtGeneration: AtGeneration | null;
   traces: Record<string, NonNullable<Awaited<ReturnType<typeof loadTrace>>>>;
   ratings: Record<string, RatingRecord>;
   missing: DebugBundleMissingEntry[];
@@ -39,22 +43,8 @@ export interface BuildDebugBundleOptions {
   maxTraces?: number;
   maxBytes?: number;
   now?: string;
-}
-
-const outputKindSchema = z.enum(RATING_OUTPUT_KINDS);
-
-export function parseBundleOutput(rawOutput: string): { kind: RatingOutputKind; id: string } {
-  const sep = rawOutput.indexOf(':');
-  if (sep <= 0) {
-    throw Object.assign(new Error('Expected output in <kind:id> format.'), { statusCode: 400 });
-  }
-  const kindRaw = rawOutput.slice(0, sep);
-  const id = rawOutput.slice(sep + 1).trim();
-  const parsedKind = outputKindSchema.safeParse(kindRaw);
-  if (!parsedKind.success || !id) {
-    throw Object.assign(new Error('Invalid debug bundle output identifier.'), { statusCode: 400 });
-  }
-  return { kind: parsedKind.data, id };
+  /** Selects one generation of the output (its generated history for `node`); must be stamped on it, else 422. */
+  traceId?: string;
 }
 
 function collectNodeTraceIds(
@@ -86,42 +76,56 @@ function collectNodeTraceIds(
   }
 }
 
-type Lineage = Awaited<ReturnType<typeof lineage>>;
-type Summary = NonNullable<NonNullable<Lineage>['steps'][number]['trace']>;
+/** Structural keys whose string values (and arrays of strings) are ids, enums, sources or metadata: kept in hashes mode. */
+const LINEAGE_KEEP_KEYS = new Set([
+  // ids and references
+  'nodeId', 'panelId', 'targetNodeId', 'id', 'frameId', 'traceId', 'frameTraceId', 'lastTraceId', 'forNodeId', 'chain',
+  'nodeIds', 'panelIds', 'snapshot', 'capturedAt', 'referenceAssetId', 'referenceVariantId', 'subjectAssetIds',
+  // graph structure, direction sources and trace summary metadata
+  'stage', 'field', 'via', 'skillId', 'action', 'traceAt', 'name', 'span', 'code', 'status', 'start', 'file',
+  // panel enums
+  'aspectRatio', 'shotSize', 'lens', 'transition',
+]);
+/** Keys whose object or array values are lineage structure: walked, so their own keys decide what is kept. */
+const LINEAGE_CONTAINER_KEYS = new Set([
+  'steps', 'chain', 'trace', 'frameTrace', 'errors', 'panel', 'direction', 'fields', 'overridden', 'directionNodes', 'inputs',
+  'ref', 'snapshot',
+]);
 
-/** Lineage summaries carry the frame prompt and error status messages: payload, hashed like span trees. */
-function hashSummary(summary: Summary | undefined): Summary | undefined {
-  if (!summary) return summary;
-  return { ...summary, errors: summary.errors.map(error => (error.message ? { ...error, message: hashPayloadValue(error.message) } : error)) };
+/**
+ * The one export projection for lineage data in the debug bundle: the current-graph `lineage` and
+ * `lineageAtGeneration` both go through it. Every string is redacted (`redactText`) and path-scrubbed
+ * (`scrubPaths`) and secret-named keys are masked. In hashes mode, field names, node ids, sources and other
+ * structural values (`LINEAGE_KEEP_KEYS`) are kept; every other string (prompts, node text, direction values,
+ * panel authoring text, titles, error messages) becomes a `sha256:` hash, and an object or array under a
+ * non-structural key is hashed whole. Numbers, booleans and null are kept.
+ */
+export function sanitizeLineageForExport<T>(value: T, mode: PayloadMode, projectRoot?: string): T {
+  const clean = (text: string) => scrubPaths(redactText(text), projectRoot);
+  const hashed = (text: string) => (mode === 'hashes' ? hashPayloadValue(text) : text);
+  const deepClean = (item: unknown): unknown => {
+    if (typeof item === 'string') return clean(item);
+    if (Array.isArray(item)) return item.map(deepClean);
+    if (item && typeof item === 'object') return Object.fromEntries(Object.entries(item).map(([key, child]) => [key, deepClean(child)]));
+    return item;
+  };
+  const walk = (item: unknown, key: string | undefined): unknown => {
+    if (item === null || item === undefined || typeof item === 'number' || typeof item === 'boolean') return item;
+    if (typeof item === 'string') return key !== undefined && LINEAGE_KEEP_KEYS.has(key) ? clean(item) : hashed(clean(item));
+    if (typeof item !== 'object') return undefined;
+    const structural = key === undefined || LINEAGE_CONTAINER_KEYS.has(key) || (Array.isArray(item) && LINEAGE_KEEP_KEYS.has(key));
+    if (!structural) return mode === 'hashes' ? hashPayloadValue(JSON.stringify(deepClean(item))) : deepClean(item);
+    if (Array.isArray(item)) return item.map((child) => walk(child, key));
+    return Object.fromEntries(Object.entries(item).map(([childKey, child]) => [childKey, walk(child, childKey)]));
+  };
+  return redact(walk(value, undefined)) as T;
 }
 
-const hashValue = (value: unknown) => (value === undefined || value === null ? value : hashPayloadValue(JSON.stringify(value)));
+const LINEAGE_MISSING_REASONS: LineageAtGenerationMissingReason[] = ['over_budget', 'not_recorded', 'unreadable'];
+const entryBytes = (entry: DebugBundleMissingEntry) => Buffer.byteLength(JSON.stringify(entry) + ',', 'utf8');
 
-function hashLineagePayloads(chain: Lineage): Lineage {
-  if (!chain) return chain;
-  const { direction } = chain;
-  return {
-    ...chain,
-    // Effective look/mood/notes text is creative content, like prompt sections; keep only field names and sources.
-    direction: {
-      ...direction,
-      direction: Object.fromEntries(Object.entries(direction.direction).map(([key, value]) => [key, hashValue(value)])) as typeof direction.direction,
-      fields: direction.fields.map(field => ({
-        ...field,
-        value: hashValue(field.value),
-        overridden: field.overridden.map(item => ({ ...item, value: hashValue(item.value) })),
-      })),
-    },
-    steps: chain.steps.map(step => ({
-      ...step,
-      trace: hashSummary(step.trace),
-      ...(step.panel ? { panel: {
-        ...step.panel,
-        ...(step.panel.prompt ? { prompt: hashPayloadValue(step.panel.prompt) } : {}),
-        frameTrace: hashSummary(step.panel.frameTrace),
-      } } : {}),
-    })),
-  };
+function bundleTooLarge(maxBytes: number) {
+  return Object.assign(new Error(`The debug bundle would exceed ${maxBytes} bytes even without traces.`), { statusCode: 413 });
 }
 
 export async function buildDebugBundle(
@@ -129,11 +133,12 @@ export async function buildDebugBundle(
   rawOutput: string,
   options: BuildDebugBundleOptions = {},
 ): Promise<{ bundle: DebugBundle; filename: string }> {
-  const { kind, id } = parseBundleOutput(rawOutput);
-  const resolved = resolveProjectOutput(project, kind, id);
+  const { kind, id } = parseOutputSelector(rawOutput);
+  const resolved = resolveProjectOutput(project, kind, id, options.traceId);
 
   // Project-scoped only (`includeShared: false`): never pull from `~/.studio/runs`.
   const chain = await lineage(project, resolved.nodeId, resolved.panelId, { includeShared: false });
+  const atGeneration = await readOutputLineage(project, resolved);
 
   const candidateTraceIds = new Set<string>();
   for (const tid of resolved.validTraceIds) {
@@ -177,56 +182,63 @@ export async function buildDebugBundle(
         : redactedEntry;
   }
 
-  const redactedLineage = redact(mode === 'hashes' ? hashLineagePayloads(chain) : chain);
   const bundleBase: DebugBundle = {
     generatedAt: options.now ?? new Date().toISOString(),
     project: redact({ id: project.id, name: project.name }),
     output: redact({ kind, id, ...(resolved.traceId ? { traceId: resolved.traceId } : {}) }),
     note: DEBUG_BUNDLE_NOTE,
-    lineage: redactedLineage,
+    lineage: sanitizeLineageForExport(chain, mode, project.projectRoot),
+    lineageAtGeneration: null,
     traces: {},
     ratings,
     missing: [],
   };
 
-  let runningBytes = Buffer.byteLength(JSON.stringify(bundleBase), 'utf8');
-  let includedCount = 0;
+  // Reserve up front the bytes of every manifest entry the bundle could end up with: one per candidate trace
+  // (the longer `missing` reason) and one for `lineageAtGeneration` (its longest reason). Entries that are not
+  // used leave slack, so the final bundle never exceeds `maxBytes`.
+  let manifestReserve = Math.max(...LINEAGE_MISSING_REASONS.map(reason => entryBytes({ kind: 'lineageAtGeneration', reason })));
+  for (const traceId of candidateTraceIds) manifestReserve += entryBytes({ traceId, reason: 'missing' });
+  const baseBytes = Buffer.byteLength(JSON.stringify(bundleBase), 'utf8');
+  if (baseBytes + manifestReserve > maxBytes) throw bundleTooLarge(maxBytes);
 
+  let traceBytes = 0;
+  let includedCount = 0;
   for (const traceId of candidateTraceIds) {
-    const missingReserve = Buffer.byteLength(JSON.stringify({ traceId, reason: 'limit' }) + ',', 'utf8');
     if (includedCount >= maxTraces) {
       bundleBase.missing.push({ traceId, reason: 'limit' });
-      runningBytes += missingReserve;
       continue;
     }
-
     const loaded = await loadTrace(project.projectRoot, traceId, { includeShared: false });
     if (!loaded) {
-      const missEntry: DebugBundleMissingEntry = { traceId, reason: 'missing' };
-      bundleBase.missing.push(missEntry);
-      runningBytes += Buffer.byteLength(JSON.stringify(missEntry) + ',', 'utf8');
+      bundleBase.missing.push({ traceId, reason: 'missing' });
       continue;
     }
-
     const sanitizedTrace = redact({
       ...loaded,
       tree: sanitizeStoredSpanTree(loaded.tree, mode),
     });
-    const entryBytes = Buffer.byteLength(
-      JSON.stringify(traceId) + ':' + JSON.stringify(sanitizedTrace) + ',',
-      'utf8',
-    );
-
-    if (runningBytes + entryBytes > maxBytes) {
+    const bytes = Buffer.byteLength(JSON.stringify(traceId) + ':' + JSON.stringify(sanitizedTrace) + ',', 'utf8');
+    if (baseBytes + manifestReserve + traceBytes + bytes > maxBytes) {
       bundleBase.missing.push({ traceId, reason: 'limit' });
-      runningBytes += missingReserve;
       continue;
     }
-
     bundleBase.traces[traceId] = sanitizedTrace;
-    runningBytes += entryBytes;
+    traceBytes += bytes;
     includedCount += 1;
   }
+
+  // Admit the snapshot last, only if the final serialized bundle (without its manifest entry) still fits.
+  if (atGeneration.atGeneration) {
+    bundleBase.lineageAtGeneration = sanitizeLineageForExport(atGeneration.atGeneration, mode, project.projectRoot);
+    if (Buffer.byteLength(JSON.stringify(bundleBase), 'utf8') > maxBytes) {
+      bundleBase.lineageAtGeneration = null;
+      bundleBase.missing.push({ kind: 'lineageAtGeneration', reason: 'over_budget' });
+    }
+  } else {
+    bundleBase.missing.push({ kind: 'lineageAtGeneration', reason: atGeneration.atGenerationMissing });
+  }
+  if (Buffer.byteLength(JSON.stringify(bundleBase), 'utf8') > maxBytes) throw bundleTooLarge(maxBytes);
 
   const safeTarget = `${kind}-${id}`.replace(/[^A-Za-z0-9._-]+/g, '_');
   return {

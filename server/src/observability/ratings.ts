@@ -8,6 +8,7 @@ import { langfuseTarget } from './otel.js';
 import { redactText } from './redact.js';
 import { ATTR, recordEvent, setAttrs } from './trace.js';
 import { findTraceFile } from './traceStore.js';
+import type { LineageRef } from '../domain/lineageRef.js';
 import type { FilmProject } from '../services/projectService.js';
 
 /**
@@ -73,42 +74,86 @@ export interface ResolvedProjectOutput {
   nodeId: string;
   panelId?: string;
   traceId?: string;
+  /**
+   * Graph context the selected generation ran against, when one was recorded. Set only for `node` (the selected
+   * `generated` history entry) and `frame` outputs; other kinds do not capture lineage yet.
+   */
+  lineage?: LineageRef;
   validTraceIds: string[];
   hasTrace: (traceId: string) => boolean;
 }
 
-/** Look up an output strictly within `project` so callers (ratings & debug-bundle) share ownership validation. */
+/** Parse a `<kind>:<id>` output selector (debug bundle and lineage queries). Throws a 400 error on bad input. */
+export function parseOutputSelector(rawOutput: string): { kind: RatingOutputKind; id: string } {
+  const sep = rawOutput.indexOf(':');
+  if (sep <= 0) {
+    throw Object.assign(new Error('Expected output in <kind:id> format.'), { statusCode: 400 });
+  }
+  const kindRaw = rawOutput.slice(0, sep);
+  const id = rawOutput.slice(sep + 1).trim();
+  const parsedKind = z.enum(RATING_OUTPUT_KINDS).safeParse(kindRaw);
+  if (!parsedKind.success || !id) {
+    throw Object.assign(new Error('Invalid output identifier.'), { statusCode: 400 });
+  }
+  return { kind: parsedKind.data, id };
+}
+
+type HistoryEntry = { traceId: string; lineage?: LineageRef };
+
+/** `generated` history entries of a node, newest first. */
+function generatedEntries(node: FilmProject['nodes'][string]): HistoryEntry[] {
+  const history: any[] = Array.isArray(node.artifacts?.metadata?.traceHistory) ? node.artifacts.metadata.traceHistory : [];
+  return history.filter((entry) => entry?.kind === 'generated' && typeof entry.traceId === 'string');
+}
+
+/**
+ * Look up an output strictly within `project` so callers (ratings, debug bundle, lineage) share ownership
+ * validation. `traceId` selects one generation: it must be a trace stamped on the output (else a 422 error); for
+ * `node` and `take` it picks that entry of the generated history instead of the newest one.
+ */
 export function resolveProjectOutput(
   project: FilmProject,
   kind: RatingOutputKind,
   id: string,
+  traceId?: string,
+): ResolvedProjectOutput {
+  const resolved = resolveOutputRecord(project, kind, id, traceId);
+  if (traceId !== undefined && !resolved.hasTrace(traceId)) {
+    throw mismatchError(`Trace ${traceId} is not a generation of ${kind} "${id}".`);
+  }
+  return resolved;
+}
+
+function fromHistory(nodeId: string, entries: HistoryEntry[], traceId: string | undefined, withLineage: boolean): ResolvedProjectOutput {
+  const ids = entries.map((entry) => entry.traceId);
+  const selected = traceId === undefined ? entries[0] : entries.find((entry) => entry.traceId === traceId);
+  return {
+    nodeId,
+    traceId: selected?.traceId,
+    ...(withLineage && selected?.lineage ? { lineage: selected.lineage } : {}),
+    validTraceIds: ids,
+    hasTrace: (candidate) => ids.includes(candidate),
+  };
+}
+
+function resolveOutputRecord(
+  project: FilmProject,
+  kind: RatingOutputKind,
+  id: string,
+  traceId: string | undefined,
 ): ResolvedProjectOutput {
   const nodes = Object.values(project.nodes);
   if (kind === 'node') {
     const node = project.nodes[id];
     if (!node) throw notFoundError(`Output node "${id}" was not found in this project.`);
-    const history: any[] = Array.isArray(node.artifacts?.metadata?.traceHistory) ? node.artifacts.metadata.traceHistory : [];
-    const generated = history.filter((entry) => entry?.kind === 'generated' && typeof entry.traceId === 'string').map((e) => e.traceId as string);
-    return {
-      nodeId: node.id,
-      traceId: generated[0],
-      validTraceIds: generated,
-      hasTrace: (traceId) => generated.includes(traceId),
-    };
+    return fromHistory(node.id, generatedEntries(node), traceId, true);
   }
   if (kind === 'take') {
     const take = project.nodes[id];
     if (!take || take.stage !== 'footage') {
       throw notFoundError(`Shot take "${id}" was not found in this project.`);
     }
-    const history: any[] = Array.isArray(take.artifacts?.metadata?.traceHistory) ? take.artifacts.metadata.traceHistory : [];
-    const generated = history.filter((entry) => entry?.kind === 'generated' && typeof entry.traceId === 'string').map((e) => e.traceId as string);
-    return {
-      nodeId: take.id,
-      traceId: generated[0],
-      validTraceIds: generated,
-      hasTrace: (traceId) => generated.includes(traceId),
-    };
+    return fromHistory(take.id, generatedEntries(take), traceId, false);
   }
   if (kind === 'frame') {
     for (const node of nodes) {
@@ -121,8 +166,9 @@ export function resolveProjectOutput(
           nodeId: node.id,
           panelId: panel.id,
           traceId: match.traceId,
+          ...(match.lineage ? { lineage: match.lineage } : {}),
           validTraceIds: match.traceId ? [match.traceId] : [],
-          hasTrace: (traceId) => match.traceId === traceId,
+          hasTrace: (candidate) => match.traceId === candidate,
         };
       }
     }
@@ -137,7 +183,7 @@ export function resolveProjectOutput(
         nodeId: node.id,
         traceId: match.traceId,
         validTraceIds: match.traceId ? [match.traceId] : [],
-        hasTrace: (traceId) => match.traceId === traceId,
+        hasTrace: (candidate) => match.traceId === candidate,
       };
     }
     throw notFoundError(`Voice take "${id}" was not found in this project.`);
@@ -153,7 +199,7 @@ export function resolveProjectOutput(
       nodeId: node.id,
       traceId: match.traceId,
       validTraceIds: match.traceId ? [match.traceId] : [],
-      hasTrace: (traceId) => match.traceId === traceId,
+      hasTrace: (candidate) => match.traceId === candidate,
     };
   }
   throw notFoundError(`Sound take "${id}" was not found in this project.`);
