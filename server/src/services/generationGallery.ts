@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import { stampTrace } from '../observability/lineage.js';
-import { readRatingsSnapshot, resolveProjectOutput, outputRatingKey, type RatedOutput, type RatingValue } from '../observability/ratings.js';
+import { readRatingsSnapshot, outputRatingKey, type RatedOutput, type RatingValue } from '../observability/ratingLog.js';
+import { resolveProjectOutput } from '../observability/ratings.js';
 import { currentTraceId } from '../observability/trace.js';
 import { storyboardFrameSchema } from '../domain/storyboard.js';
 import { containedPath, moveFilesToTrash } from './fileSafety.js';

@@ -6,7 +6,8 @@ import { registerTracing } from './observability/fastifyTracing.js';
 import { loggerOptions } from './observability/logger.js';
 import { ATTR, bindProject, cancelledError, currentTraceId, recordError, recordEvent, recordInput, recordPrompt, setAttrs, withSpan } from './observability/trace.js';
 import { locateSections, type PromptSource } from './domain/promptProvenance.js';
-import { TRACE_ID_PATTERN, appliedDraftsSchema, applyNodeSaveAttribution, resolveAppliedDraftEntries, stampTrace } from './observability/lineage.js';
+import { TRACE_ID_PATTERN } from './domain/traceId.js';
+import { appliedDraftsSchema, applyNodeSaveAttribution, resolveAppliedDraftEntries, stampTrace } from './observability/lineage.js';
 import { generateDraftWithLineage } from './observability/draftLineage.js';
 import { listTraces, loadTrace } from './observability/traceStore.js';
 import { storyboardPanelForPrevis } from './domain/variantFamilies.js';
@@ -78,7 +79,8 @@ import { defaultLanguageEngine, runModelJson } from './runners/modelRunner.js';
 import { listOllamaModels, resolveOllamaModel } from './runners/ollamaRunner.js';
 import { buildDebugBundle } from './observability/debugBundle.js';
 import { lineageQuerySchema, lineageWithGeneration } from './observability/lineageAtGeneration.js';
-import { readRatingsSnapshot, ratingInputSchema, ratingValueSchema, recordRating } from './observability/ratings.js';
+import { readRatingsSnapshot, ratingInputSchema, ratingValueSchema } from './observability/ratingLog.js';
+import { recordRating } from './observability/ratings.js';
 import { langfuseTraceUrlTemplate } from './observability/traceLinks.js';
 import { testModelConnection } from './services/modelConnection.js';
 import { importMedia, probeMedia } from './services/mediaService.js';
@@ -801,7 +803,7 @@ server.get('/api/projects/:id/traces/:traceId', async (req, reply) => {
 });
 // "Open trace" links: Langfuse when configured and reachable, else the local trace JSON (project runs, then draft runs).
 server.get('/api/traces/:traceId/open', async (req, reply) => {
-  const { traceId } = z.object({ traceId: z.string().regex(/^[0-9a-f]{32}$/) }).parse(req.params);
+  const { traceId } = z.object({ traceId: z.string().regex(TRACE_ID_PATTERN) }).parse(req.params);
   const { projectId } = z.object({ projectId: z.string().optional() }).parse(req.query);
   const template = await langfuseTraceUrlTemplate();
   if (template) return reply.redirect(template.replace('{traceId}', traceId));

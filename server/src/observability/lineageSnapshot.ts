@@ -160,7 +160,7 @@ export function buildLineageSnapshot(project: FilmProject, nodeId: string, panel
 /**
  * Store a snapshot as canonical JSON named by its sha256, and return the digest. An existing file is kept (same
  * name means same content) and its mtime refreshed, so garbage collection's grace period covers the new reference;
- * otherwise the file is written atomically. Refuses a snapshot over `MAX_SNAPSHOT_BYTES` and a lineage dir that
+ * otherwise (nothing there, or something that is not a regular file) the file is written atomically. Refuses a snapshot over `MAX_SNAPSHOT_BYTES` and a lineage dir that
  * resolves outside the project.
  */
 export async function saveLineageSnapshot(projectRoot: string, snapshot: LineageSnapshot): Promise<string> {
@@ -182,7 +182,8 @@ export async function saveLineageSnapshot(projectRoot: string, snapshot: Lineage
       await fs.utimes(file, now, now);
       return;
     }
-    if (existing) return;
+    // Anything else at the path (a dangling or redirecting symlink) is not a saved snapshot: the reader would refuse
+    // it. The atomic rename replaces the entry itself, never a symlink's target.
     await atomicWrite(file, content);
   });
   return digest;

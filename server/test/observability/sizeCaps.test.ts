@@ -3,7 +3,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { flushEvalSync, resetEvalSyncState } from '../../src/observability/evalDataset.js';
-import { MAX_RATINGS_BYTES, ratingsFile, readRatings, readRatingsSnapshot } from '../../src/observability/ratings.js';
+import { MAX_RATINGS_BYTES, ratingsFile, readRatings, readRatingsSnapshot } from '../../src/observability/ratingLog.js';
 import { MAX_USAGE_BYTES, readUsage, usageFile } from '../../src/observability/usageLedger.js';
 import { ProjectService } from '../../src/services/projectService.js';
 

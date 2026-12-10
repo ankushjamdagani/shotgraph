@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { TRACE_ID_PATTERN } from './lineage.js';
+import { TRACE_ID_PATTERN } from '../domain/traceId.js';
 import { lineageRefSchema, readLineageSnapshot, type LineageRef, type LineageSnapshot } from './lineageSnapshot.js';
 import { log } from './logger.js';
 import { parseOutputSelector, resolveProjectOutput, type ResolvedProjectOutput } from './ratings.js';

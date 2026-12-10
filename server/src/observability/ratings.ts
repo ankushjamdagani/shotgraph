@@ -2,66 +2,31 @@ import { createHash } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { z } from 'zod';
-import { runsRoot } from './localSink.js';
 import { reconcileEvalItem, type EvalSyncOutcome } from './evalDataset.js';
-import { langfuseTarget } from './otel.js';
+import { LANGFUSE_RETRY_DELAYS_MS, langfuseTarget } from './otel.js';
+import {
+  RATING_OUTPUT_KINDS,
+  outputRatingKey,
+  parseRatingLines,
+  ratingInputSchema,
+  ratingsFile,
+  ratingsVersion,
+  readRatingsRaw,
+  type RatedOutput,
+  type RatingInput,
+  type RatingOutputKind,
+  type RatingRecord,
+} from './ratingLog.js';
 import { sanitizeOutbound } from './redact.js';
 import { ATTR, recordEvent, setAttrs } from './trace.js';
 import { findTraceFile } from './traceStore.js';
 import type { LineageRef } from '../domain/lineageRef.js';
-import { readOwnFile } from '../services/fileSafety.js';
 import type { FilmProject } from '../services/projectService.js';
 
 /**
  * Output-scoped quality ratings (`<project>/.studio/runs/ratings.jsonl`) with queued Langfuse score mirroring.
  * Ratings are keyed by `(kind, id)` so the latest vote per output replaces earlier ones even across trace retries.
  */
-
-export const RATING_OUTPUT_KINDS = ['node', 'frame', 'take', 'voiceTake', 'soundTake'] as const;
-export type RatingOutputKind = typeof RATING_OUTPUT_KINDS[number];
-
-export const ratedOutputSchema = z
-  .object({
-    kind: z.enum(RATING_OUTPUT_KINDS),
-    id: z.string().trim().min(1).max(200),
-    traceId: z.string().regex(/^[0-9a-f]{32}$/),
-  })
-  .strict();
-export type RatedOutput = z.infer<typeof ratedOutputSchema>;
-
-export const ratingValueSchema = z.enum(['up', 'down']);
-export type RatingValue = z.infer<typeof ratingValueSchema>;
-
-export const ratingInputSchema = z
-  .object({
-    output: ratedOutputSchema,
-    value: ratingValueSchema,
-    note: z.string().trim().max(1000).optional(),
-  })
-  .strict();
-export type RatingInput = z.infer<typeof ratingInputSchema>;
-
-export const ratingRecordSchema = z
-  .object({
-    output: ratedOutputSchema,
-    value: ratingValueSchema,
-    note: z.string().trim().max(1000).optional(),
-    at: z.string().min(1),
-  })
-  .strict();
-export type RatingRecord = z.infer<typeof ratingRecordSchema>;
-
-export function outputRatingKey(output: Pick<RatedOutput, 'kind' | 'id'>): string {
-  return `${output.kind}:${output.id}`;
-}
-
-export function ratingsFile(projectRoot: string): string {
-  return path.join(runsRoot(projectRoot), 'ratings.jsonl');
-}
-
-/** About 200k votes. A larger log fails reads (and new votes) with `EFBIG` instead of being read whole. */
-export const MAX_RATINGS_BYTES = 64 * 1024 * 1024;
-const readRatingsRaw = async (file: string) => (await readOwnFile(file, MAX_RATINGS_BYTES)) ?? '';
 
 function notFoundError(message: string) {
   return Object.assign(new Error(message), { statusCode: 404 });
@@ -217,7 +182,6 @@ export function validateOutputInProject(project: FilmProject, output: RatedOutpu
 
 const writeChains = new Map<string, Promise<void>>();
 const mirrorChains = new Map<string, Promise<unknown>>();
-const versionByFile = new Map<string, number>();
 
 function enqueueWrite<T>(file: string, fn: () => Promise<T>): Promise<T> {
   const prev = writeChains.get(file) ?? Promise.resolve();
@@ -233,73 +197,6 @@ function enqueueWrite<T>(file: string, fn: () => Promise<T>): Promise<T> {
   return next;
 }
 
-function parseRatingLines(raw: string): {
-  latest: Record<string, RatingRecord>;
-  firstTimestampByKey: Record<string, string>;
-  count: number;
-} {
-  const latest: Record<string, RatingRecord> = {};
-  const firstTimestampByKey: Record<string, string> = {};
-  let count = 0;
-  for (const line of raw.split('\n')) {
-    if (!line.trim()) continue;
-    try {
-      const parsed = ratingRecordSchema.safeParse(JSON.parse(line));
-      if (!parsed.success) continue;
-      const key = outputRatingKey(parsed.data.output);
-      if (!firstTimestampByKey[key]) firstTimestampByKey[key] = parsed.data.at;
-      latest[key] = parsed.data;
-      count += 1;
-    } catch {
-      // Ignore partial/malformed trailing lines.
-    }
-  }
-  return { latest, firstTimestampByKey, count };
-}
-
-/** Read current deduplicated ratings (latest vote per `kind:id`) and current monotonic version. */
-export async function readRatingsSnapshot(projectRoot: string): Promise<{
-  ratings: Record<string, RatingRecord>;
-  version: number;
-}> {
-  const file = ratingsFile(projectRoot);
-  const raw = await readRatingsRaw(file);
-  const parsed = parseRatingLines(raw);
-  const trackedVersion = versionByFile.get(file) ?? parsed.count;
-  versionByFile.set(file, Math.max(trackedVersion, parsed.count));
-  return { ratings: parsed.latest, version: versionByFile.get(file)! };
-}
-
-/** Read current deduplicated ratings (latest vote per `kind:id`) from `<project>/.studio/runs/ratings.jsonl`. */
-export async function readRatings(projectRoot: string): Promise<Record<string, RatingRecord>> {
-  return (await readRatingsSnapshot(projectRoot)).ratings;
-}
-
-/**
- * The latest `value` rating of one output on one generation (`traceId`), from the full rating history rather than
- * the latest vote per output. Used to rebuild an eval item from the rating that produced it.
- */
-export async function latestRatingForTrace(
-  projectRoot: string,
-  output: Pick<RatedOutput, 'kind' | 'id'>,
-  traceId: string,
-  value: RatingValue,
-): Promise<RatingRecord | undefined> {
-  const raw = await readRatingsRaw(ratingsFile(projectRoot));
-  const key = outputRatingKey(output);
-  let found: RatingRecord | undefined;
-  for (const line of raw.split('\n')) {
-    if (!line.trim()) continue;
-    let json: unknown;
-    try { json = JSON.parse(line); } catch { continue; }
-    const parsed = ratingRecordSchema.safeParse(json);
-    if (!parsed.success) continue;
-    const record = parsed.data;
-    if (outputRatingKey(record.output) === key && record.output.traceId === traceId && record.value === value) found = record;
-  }
-  return found;
-}
-
 export interface MirrorRatingOptions {
   env?: NodeJS.ProcessEnv;
   fetchFn?: typeof fetch;
@@ -313,8 +210,6 @@ export function langfuseScoreId(projectId: string, output: Pick<RatedOutput, 'ki
 
 export type MirrorOutcome = 'sent' | 'skipped' | 'failed';
 
-/** Bounded retry delays for Langfuse writes (score mirror and eval dataset sync). */
-export const LANGFUSE_RETRY_DELAYS_MS: readonly number[] = [50, 150];
 
 /**
  * Mirror a rating to Langfuse `/api/public/scores` using stable `{ id, name, timestamp }` replacement
@@ -446,8 +341,7 @@ export async function recordRating(
     const parsedExisting = parseRatingLines(existingRaw);
     const stableTimestamp = parsedExisting.firstTimestampByKey[key] ?? record.at;
     await fs.appendFile(file, JSON.stringify(record) + '\n', 'utf8');
-    const nextVersion = Math.max(versionByFile.get(file) ?? 0, parsedExisting.count) + 1;
-    versionByFile.set(file, nextVersion);
+    const nextVersion = ratingsVersion(file, parsedExisting.count, { bump: true });
     return { scoreTimestamp: stableTimestamp, version: nextVersion };
   });
   const mirrorPromise = enqueueMirror(project.projectRoot, project.id, record, scoreTimestamp, options);

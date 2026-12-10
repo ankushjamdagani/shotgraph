@@ -38,7 +38,6 @@ export function isBlobRef(value: unknown): value is { $blob: string; bytes: numb
   return !!value && typeof value === 'object' && typeof (value as any).$blob === 'string' && BLOB_SHA.test((value as any).$blob);
 }
 
-const TRACE_ID = /^[0-9a-f]{32}$/;
 const ENC_ATTRS = new Set<string>([ATTR.input, ATTR.output, ATTR.promptSections, ATTR.references, ATTR.contextSources, ATTR.errorDetail]);
 
 function iso(time: [number, number]) {
@@ -205,6 +204,3 @@ export async function pruneRuns(dir: string, retentionDays: number) {
   }
 }
 
-export function isTraceId(value: string) {
-  return TRACE_ID.test(value);
-}

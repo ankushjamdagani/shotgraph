@@ -28,6 +28,9 @@ export interface RemoteTarget {
   label: string;
 }
 
+/** Bounded retry delays for Langfuse writes (score mirror and eval dataset sync). */
+export const LANGFUSE_RETRY_DELAYS_MS: readonly number[] = [50, 150];
+
 /** Langfuse host and basic-auth header when LANGFUSE_* keys are set and remote export is on. */
 export function langfuseTarget(env: NodeJS.ProcessEnv = process.env): { host: string; authorization: string } | undefined {
   if (env.STUDIO_TRACE_REMOTE === 'off' || !env.LANGFUSE_PUBLIC_KEY || !env.LANGFUSE_SECRET_KEY) return undefined;

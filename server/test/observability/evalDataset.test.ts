@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { StoredSpan } from '../../src/observability/localSink.js';
 import { runsRoot } from '../../src/observability/localSink.js';
 import { stampTrace } from '../../src/observability/lineage.js';
-import { ratingsFile, recordRating, type RatedOutput } from '../../src/observability/ratings.js';
+import { ratingsFile, type RatedOutput } from '../../src/observability/ratingLog.js';
+import { recordRating } from '../../src/observability/ratings.js';
 import { ATTR } from '../../src/observability/trace.js';
 import {
   DEFAULT_EVAL_DATASET,

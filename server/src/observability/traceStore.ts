@@ -1,7 +1,8 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import { isBlobRef, isTraceId, runsRoot, type StoredSpan } from './localSink.js';
-import { readRatings, type RatingValue } from './ratings.js';
+import { isTraceId } from '../domain/traceId.js';
+import { isBlobRef, runsRoot, type StoredSpan } from './localSink.js';
+import { readRatings, type RatingValue } from './ratingLog.js';
 import { ATTR } from './trace.js';
 import { isInside, readContainedFile } from '../services/fileSafety.js';
 import { effectiveDirectionTrace, resolveHierarchyChain } from '../domain/direction.js';

@@ -4,11 +4,12 @@ import * as path from 'node:path';
 import { z } from 'zod';
 import { isBlobRef, runsRoot, type StoredSpan } from './localSink.js';
 import { log } from './logger.js';
-import { langfuseTarget } from './otel.js';
-import { LANGFUSE_RETRY_DELAYS_MS, latestRatingForTrace, outputRatingKey, readRatings, type RatedOutput, type RatingRecord } from './ratings.js';
+import { LANGFUSE_RETRY_DELAYS_MS, langfuseTarget } from './otel.js';
+import { latestRatingForTrace, outputRatingKey, readRatings, type RatedOutput, type RatingRecord } from './ratingLog.js';
 import { redactText, sanitizeOutbound, scrubPaths } from './redact.js';
 import { ATTR, recordEvent } from './trace.js';
 import { findTraceFile, readTraceSpans } from './traceStore.js';
+import { TRACE_ID_PATTERN } from '../domain/traceId.js';
 import { atomicWrite, readOwnFile, serialized } from '../services/fileSafety.js';
 
 /**
@@ -123,7 +124,7 @@ const intentSchema = z.object({
   pending: z.boolean(),
   everSent: z.boolean(),
   ratingAt: z.string().min(1),
-  producer: z.object({ sourceTraceId: z.string().regex(/^[0-9a-f]{32}$/), sourceObservationId: z.string().min(1).optional() }).strict().optional(),
+  producer: z.object({ sourceTraceId: z.string().regex(TRACE_ID_PATTERN), sourceObservationId: z.string().min(1).optional() }).strict().optional(),
   updatedAt: z.string(),
 }).strict();
 

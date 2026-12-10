@@ -2,6 +2,7 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { z } from 'zod';
 import { appendJsonLine, atomicWrite, forEachOwnFileLine, readContainedFile, serialized } from '../services/fileSafety.js';
+import { TRACE_ID_PATTERN } from '../domain/traceId.js';
 import type { GenerationCache } from '../services/generationCache.js';
 import type { FilmProject } from '../services/projectService.js';
 import { captureLineageSafely, lineageRefSchema, readLineageSnapshot, type LineageRef } from './lineageSnapshot.js';
@@ -17,12 +18,11 @@ import { ATTR, currentTraceId, setAttrs } from './trace.js';
  * retention.
  */
 
-const DRAFT_TRACE_ID = /^[0-9a-f]{32}$/;
 const DRAFT_LINEAGE_REL = path.join('.studio', 'runs', 'draft-lineage.jsonl');
 /** Lines are ~150 bytes, so this holds hundreds of thousands of drafts. */
 export const MAX_DRAFT_LINEAGE_BYTES = 64 * 1024 * 1024;
 
-const draftLineageEntrySchema = z.object({ traceId: z.string().regex(DRAFT_TRACE_ID), lineage: lineageRefSchema }).strict();
+const draftLineageEntrySchema = z.object({ traceId: z.string().regex(TRACE_ID_PATTERN), lineage: lineageRefSchema }).strict();
 
 export function draftLineageFile(projectRoot: string): string {
   // Resolved so appends and compaction share one lock key however the root is spelled.
@@ -99,7 +99,7 @@ export async function draftLineageFor(projectRoot: string, traceId: string): Pro
 /** Refs for several drafts with one read of the map. Drafts without a valid entry are absent from the result. */
 export async function draftLineagesFor(projectRoot: string, traceIds: string[]): Promise<Map<string, LineageRef>> {
   const found = new Map<string, LineageRef>();
-  const wanted = new Set(traceIds.filter(id => typeof id === 'string' && DRAFT_TRACE_ID.test(id)));
+  const wanted = new Set(traceIds.filter(id => typeof id === 'string' && TRACE_ID_PATTERN.test(id)));
   if (!wanted.size) return found;
   const file = draftLineageFile(projectRoot);
   try {

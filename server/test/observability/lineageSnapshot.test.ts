@@ -153,6 +153,21 @@ describe('save / read', () => {
     expect(await fs.readdir(lineageDir(root))).toEqual([`${a}.json`]);
   });
 
+  it('replaces a dangling symlink at the snapshot path instead of treating it as saved', async () => {
+    const root = await tmp();
+    const outside = await tmp('outside-');
+    const snapshot = buildLineageSnapshot(makeProject(root), 'sb_1', 'p1')!;
+    const digest = sha(canonicalJson(snapshot));
+    const file = path.join(lineageDir(root), `${digest}.json`);
+    const target = path.join(outside, 'gone.json');
+    await fs.mkdir(lineageDir(root), { recursive: true });
+    await fs.symlink(target, file);
+    expect(await saveLineageSnapshot(root, snapshot)).toBe(digest);
+    expect((await fs.lstat(file)).isFile()).toBe(true);
+    await expect(fs.access(target)).rejects.toMatchObject({ code: 'ENOENT' }); // the link's target was not created
+    expect(await readLineageSnapshot(root, digest)).toEqual(snapshot);
+  });
+
   it('refuses to save a snapshot over MAX_SNAPSHOT_BYTES, so it never becomes an unreadable ref', async () => {
     const root = await tmp();
     const project = makeProject(root);

@@ -1,14 +1,8 @@
-import { TRACE_ID_PATTERN } from './lineage.js';
+import { TRACE_ID_PATTERN } from '../domain/traceId.js';
 import { readOutputLineage, type AtGeneration } from './lineageAtGeneration.js';
 import { hashPayloadValue, sanitizeStoredSpanTree, type PayloadMode } from './remoteExporter.js';
-import {
-  outputRatingKey,
-  parseOutputSelector,
-  readRatings,
-  resolveProjectOutput,
-  type RatingOutputKind,
-  type RatingRecord,
-} from './ratings.js';
+import { outputRatingKey, readRatings, type RatingOutputKind, type RatingRecord } from './ratingLog.js';
+import { parseOutputSelector, resolveProjectOutput } from './ratings.js';
 import { redact, redactText, scrubPaths } from './redact.js';
 import { lineage, loadTrace } from './traceStore.js';
 import type { FilmProject } from '../services/projectService.js';

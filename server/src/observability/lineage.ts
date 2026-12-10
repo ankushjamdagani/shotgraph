@@ -3,6 +3,7 @@ import { ATTR, currentScope, currentTraceId } from './trace.js';
 import { findTraceFile, readSpans } from './traceStore.js';
 import { draftLineagesFor } from './draftLineage.js';
 import type { LineageRef } from './lineageSnapshot.js';
+import { TRACE_ID_PATTERN } from '../domain/traceId.js';
 
 /**
  * Lineage stamps and per-node generation history (`artifacts.metadata.traceHistory`, newest first, cap 20).
@@ -10,7 +11,6 @@ import type { LineageRef } from './lineageSnapshot.js';
  */
 
 export const TRACE_HISTORY_LIMIT = 20;
-export const TRACE_ID_PATTERN = /^[0-9a-f]{32}$/;
 export const appliedDraftsSchema = z.array(z.string().regex(TRACE_ID_PATTERN)).max(50);
 
 export interface TraceHistoryEntry {
