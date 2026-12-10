@@ -1,0 +1,182 @@
+import { createHash } from 'node:crypto';
+import * as fs from 'node:fs/promises';
+import * as path from 'node:path';
+import { z } from 'zod';
+import { storyboardPanelSchema } from '../domain/storyboard.js';
+import { atomicWrite, isInside, readContainedFile } from '../services/fileSafety.js';
+import type { FilmProject, VersionNode } from '../services/projectService.js';
+import { log } from './logger.js';
+import { lineageChain } from './traceStore.js';
+
+/**
+ * The graph context a generation ran against: upstream chain node inputs, the effective direction, and for frames
+ * the panel's authoring fields, as they were in the project object at generation time. Stored content-addressed
+ * under `<project>/.studio/lineage/<sha256>.json`; the capture time lives on the `LineageRef`, not in the file,
+ * so identical context at the same revision always maps to one file.
+ */
+
+export const LINEAGE_DIGEST = /^[0-9a-f]{64}$/;
+export const MAX_SNAPSHOT_BYTES = 1024 * 1024;
+const LINEAGE_DIR = path.join('.studio', 'lineage');
+
+/** Panel inputs: the panel minus its identity, outputs (frame, takes, last error) and links to other nodes. */
+export const panelInputsSchema = storyboardPanelSchema.omit({
+  id: true, frame: true, frameTakes: true, frameError: true, linkedPrevisId: true, linkedShotId: true,
+});
+export type PanelInputs = z.infer<typeof panelInputsSchema>;
+
+export const snapshotNodeSchema = z.object({
+  nodeId: z.string(),
+  stage: z.string(),
+  title: z.string().optional(),
+  lastTraceId: z.string().optional(),
+  inputs: z.object({
+    prompt: z.string().optional(),
+    textContent: z.string().optional(),
+    direction: z.unknown().optional(),
+  }).strict(),
+}).strict();
+export type SnapshotNode = z.infer<typeof snapshotNodeSchema>;
+
+/** `effectiveDirectionTrace` output: the effective direction and which layer supplied each field. */
+const directionLayerSchema = { via: z.string(), nodeId: z.string().optional() };
+const directionTraceSchema = z.object({
+  direction: z.record(z.unknown()),
+  fields: z.array(z.object({
+    ...directionLayerSchema,
+    field: z.string(),
+    value: z.unknown(),
+    forNodeId: z.string().optional(),
+    overridden: z.array(z.object({ ...directionLayerSchema, value: z.unknown() }).strict()),
+  }).strict()),
+  chain: z.array(z.string()),
+}).strict();
+
+export const lineageSnapshotSchema = z.object({
+  version: z.literal(1),
+  projectRevision: z.number().nullable(),
+  targetNodeId: z.string(),
+  panelId: z.string().optional(),
+  panel: panelInputsSchema.optional(),
+  chain: z.array(snapshotNodeSchema),
+  direction: directionTraceSchema,
+  directionNodes: z.array(snapshotNodeSchema),
+}).strict();
+export type LineageSnapshot = z.infer<typeof lineageSnapshotSchema>;
+
+export const lineageRefSchema = z.object({ snapshot: z.string().regex(LINEAGE_DIGEST), capturedAt: z.string() }).strict();
+export type LineageRef = z.infer<typeof lineageRefSchema>;
+
+function canonicalize(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(item => (item === undefined ? null : canonicalize(item)));
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const key of Object.keys(value).sort()) {
+      const item = (value as Record<string, unknown>)[key];
+      if (item !== undefined) out[key] = canonicalize(item);
+    }
+    return out;
+  }
+  return value;
+}
+
+/** JSON with object keys sorted recursively, `undefined` keys dropped, array order kept, no whitespace. */
+export function canonicalJson(value: unknown): string {
+  return JSON.stringify(canonicalize(value));
+}
+
+const digestOf = (text: string) => createHash('sha256').update(text).digest('hex');
+
+function snapshotNode(node: VersionNode): SnapshotNode {
+  const lastTraceId = node.artifacts?.metadata?.lastTraceId;
+  const textContent = node.artifacts?.textContent;
+  return {
+    nodeId: node.id,
+    stage: node.stage,
+    ...(node.title ? { title: node.title } : {}),
+    ...(typeof lastTraceId === 'string' ? { lastTraceId } : {}),
+    inputs: {
+      ...(typeof node.prompt === 'string' ? { prompt: node.prompt } : {}),
+      ...(typeof textContent === 'string' ? { textContent } : {}),
+      ...(node.direction !== undefined ? { direction: node.direction } : {}),
+    },
+  };
+}
+
+/**
+ * Snapshot of the graph context for `nodeId` (and one storyboard panel when given). Undefined when the node or
+ * the panel is not in the project, or the panel does not parse as panel inputs.
+ */
+export function buildLineageSnapshot(project: FilmProject, nodeId: string, panelId?: string): LineageSnapshot | undefined {
+  const resolved = lineageChain(project, nodeId);
+  if (!resolved) return undefined;
+  let panel: PanelInputs | undefined;
+  if (panelId) {
+    const source = resolved.target.storyboardPanels?.find(entry => entry.id === panelId);
+    if (!source) return undefined;
+    const fields = Object.fromEntries(panelInputsSchema.keyof().options.flatMap(key => (key in source ? [[key, source[key]]] : [])));
+    const parsed = panelInputsSchema.safeParse(fields);
+    if (!parsed.success) {
+      log.warn({ nodeId, panelId, issues: parsed.error.issues }, 'lineage snapshot: panel inputs did not parse');
+      return undefined;
+    }
+    panel = parsed.data;
+  }
+  return {
+    version: 1,
+    projectRevision: typeof project.revision === 'number' ? project.revision : null,
+    targetNodeId: nodeId,
+    ...(panelId ? { panelId } : {}),
+    ...(panel ? { panel } : {}),
+    chain: resolved.chain.map(snapshotNode),
+    direction: { ...resolved.direction, direction: { ...resolved.direction.direction } },
+    directionNodes: resolved.directionNodes.map(snapshotNode),
+  };
+}
+
+/**
+ * Store a snapshot as canonical JSON named by its sha256, and return the digest. An existing file is kept (same
+ * name means same content); otherwise the file is written atomically. Refuses a lineage dir that resolves outside
+ * the project.
+ */
+export async function saveLineageSnapshot(projectRoot: string, snapshot: LineageSnapshot): Promise<string> {
+  const content = canonicalJson(lineageSnapshotSchema.parse(snapshot));
+  const digest = digestOf(content);
+  const dir = path.join(projectRoot, LINEAGE_DIR);
+  await fs.mkdir(dir, { recursive: true });
+  if (!isInside(await fs.realpath(projectRoot), await fs.realpath(dir))) {
+    throw new Error('Lineage snapshot directory resolves outside the project');
+  }
+  const file = path.join(dir, `${digest}.json`);
+  if (await fs.lstat(file).then(() => true, () => false)) return digest;
+  await atomicWrite(file, content);
+  return digest;
+}
+
+/** Read a stored snapshot. Undefined (with a warning) for a bad digest, unsafe or missing file, bad content, or a digest mismatch. */
+export async function readLineageSnapshot(projectRoot: string, sha: string): Promise<LineageSnapshot | undefined> {
+  if (typeof sha !== 'string' || !LINEAGE_DIGEST.test(sha)) {
+    log.warn({ sha: String(sha).slice(0, 80) }, 'lineage snapshot: invalid digest');
+    return undefined;
+  }
+  try {
+    const text = await readContainedFile(projectRoot, path.join(LINEAGE_DIR, `${sha}.json`), { maxBytes: MAX_SNAPSHOT_BYTES });
+    if (text === undefined) {
+      log.warn({ sha }, 'lineage snapshot: not readable');
+      return undefined;
+    }
+    const parsed = lineageSnapshotSchema.safeParse(JSON.parse(text));
+    if (!parsed.success) {
+      log.warn({ sha, issues: parsed.error.issues }, 'lineage snapshot: content does not match the schema');
+      return undefined;
+    }
+    if (text !== canonicalJson(parsed.data) || digestOf(text) !== sha) {
+      log.warn({ sha }, 'lineage snapshot: content does not match its digest');
+      return undefined;
+    }
+    return parsed.data;
+  } catch (error) {
+    log.warn({ err: error, sha }, 'lineage snapshot: could not be read');
+    return undefined;
+  }
+}

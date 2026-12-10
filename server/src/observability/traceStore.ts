@@ -238,6 +238,20 @@ function stepFor(node: VersionNode): LineageStep {
 }
 
 /**
+ * Pure part of `lineage`: the target-first chain back to the idea, the effective direction with its field
+ * sources, and the direction nodes outside the chain that supplied fields. Undefined for an unknown node.
+ */
+export function lineageChain(project: FilmProject, nodeId: string) {
+  const target = project.nodes[nodeId];
+  if (!target) return undefined;
+  const chain = resolveHierarchyChain(project, target).reverse();
+  const direction = effectiveDirectionTrace(project, target);
+  const directionNodes = [...new Set(direction.fields.map(field => field.nodeId).filter((id): id is string => Boolean(id) && !chain.some(node => node.id === id)))]
+    .map(id => project.nodes[id]).filter((node): node is VersionNode => Boolean(node));
+  return { target, chain, direction, directionNodes };
+}
+
+/**
  * From a node (and optionally one storyboard panel) back to the idea: every upstream node with the trace that
  * last generated it, plus the direction nodes that supplied the effective look/mood/notes.
  */
@@ -247,14 +261,14 @@ export async function lineage(
   panelId?: string,
   options: { includeShared?: boolean } = {},
 ) {
-  const target = project.nodes[nodeId];
-  if (!target) return undefined;
+  const resolved = lineageChain(project, nodeId);
+  if (!resolved) return undefined;
+  const { target, chain, direction } = resolved;
   const summaryOf = async (traceId?: string) => {
     if (!traceId) return undefined;
     const file = await findTraceFile(project.projectRoot, traceId, options);
     return file ? summarize(await readFoundTraceSpans(project.projectRoot, file), file) : undefined;
   };
-  const chain = resolveHierarchyChain(project, target).reverse();
   const steps: LineageStep[] = [];
   for (const node of chain) {
     const step = stepFor(node);
@@ -265,8 +279,6 @@ export async function lineage(
     }
     steps.push(step);
   }
-  const direction = effectiveDirectionTrace(project, target);
-  const directionNodes = [...new Set(direction.fields.map(field => field.nodeId).filter((id): id is string => Boolean(id) && !chain.some(node => node.id === id)))]
-    .map(id => project.nodes[id]).filter((node): node is VersionNode => Boolean(node)).map(stepFor);
+  const directionNodes = resolved.directionNodes.map(stepFor);
   return { nodeId, panelId, steps, direction, directionNodes };
 }
