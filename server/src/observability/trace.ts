@@ -46,6 +46,8 @@ export const ATTR = {
   outputTokens: 'gen_ai.usage.output_tokens',
   errorCode: 'studio.error.code',
   errorDetail: 'studio.error.detail',
+  /** Digest of the lineage snapshot (graph context) the generation ran against: `.studio/lineage/<sha>.json`. */
+  lineageSnapshot: 'studio.lineage.snapshot',
 } as const;
 
 export const PAYLOAD_ATTRS = new Set<string>([

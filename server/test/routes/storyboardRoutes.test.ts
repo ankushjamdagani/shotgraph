@@ -10,6 +10,7 @@ import {
   type ImageProvider,
 } from '../../src/services/imageProviders.js';
 import type { FilmProject } from '../../src/services/projectService.js';
+import { readLineageSnapshot } from '../../src/observability/lineageSnapshot.js';
 
 const PNG_1X1 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
@@ -298,6 +299,44 @@ describe('storyboard frame routes', () => {
     expect(refreshed.id).not.toBe(original.id);
     expect(refreshed.mediaUrl).toBe(original.mediaUrl);
     expect(await status()).toEqual({});
+  });
+
+  it('records the graph context on each generated frame, distinct even when two frames share one media file', async () => {
+    const generate = async () => {
+      const start = await app.inject({
+        method: 'POST',
+        url: '/api/projects/project_1/nodes/sb_1/storyboard-panels/p1/frames',
+        payload: { providerId: 'fake', style: 'storyboard_sketch' },
+      });
+      expect((await waitForJob(start.json().job.id)).job.status).toBe('complete');
+      return project.nodes.sb_1!.storyboardPanels![0]!.frame!;
+    };
+    const first = await generate();
+    expect(first.lineage?.snapshot).toMatch(/^[0-9a-f]{64}$/);
+    const snapshot = await readLineageSnapshot(tempRoot, first.lineage!.snapshot);
+    expect(snapshot).toMatchObject({ targetNodeId: 'sb_1', panelId: 'p1', panel: { beat: 'Mara enters.', lens: '50mm' } });
+    expect(snapshot?.chain.map((node) => node.nodeId)).toEqual(['sb_1', 'scene_1']);
+
+    // An upstream edit that does not change the frame prompt: same bytes and media file, a new context.
+    project.nodes.scene_1!.prompt = 'Upstream note added after the first frame';
+    const second = await generate();
+    expect(second.mediaUrl).toBe(first.mediaUrl);
+    expect(second.id).not.toBe(first.id);
+    expect(second.lineage?.snapshot).not.toBe(first.lineage?.snapshot);
+    const takes = project.nodes.sb_1!.storyboardPanels![0]!.frameTakes!;
+    expect(takes.map((take) => take.lineage)).toEqual([first.lineage, second.lineage]);
+  });
+
+  it('records the panel the job rendered when the request carries a panel snapshot', async () => {
+    const start = await app.inject({
+      method: 'POST',
+      url: '/api/projects/project_1/nodes/sb_1/storyboard-panels/p1/frames',
+      payload: { providerId: 'fake', panelSnapshot: { beat: 'Unsaved beat from the editor' } },
+    });
+    expect(start.statusCode, start.body).toBe(202);
+    expect((await waitForJob(start.json().job.id)).job.status).toBe('complete');
+    const frame = project.nodes.sb_1!.storyboardPanels![0]!.frame!;
+    expect((await readLineageSnapshot(tempRoot, frame.lineage!.snapshot))?.panel?.beat).toBe('Unsaved beat from the editor');
   });
 
   it('requires an explicit ComfyUI workflow before queuing generation', async () => {

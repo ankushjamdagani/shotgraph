@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { ATTR, currentTraceId, recordEvent, recordInput, recordPrompt, setAttrs, withSpan } from '../observability/trace.js';
+import { captureLineageSafely } from '../observability/lineageSnapshot.js';
 import { nanoid } from 'nanoid';
 import { z } from 'zod';
 import {
@@ -244,6 +245,9 @@ async function generateFrameForPanelTraced(projectRoot: string, project: FilmPro
     throw new ImagePipelineError('EMPTY_OUTPUT', 'Provider returned no image.', 502);
   }
 
+  // Graph context from the project object this render used, with the panel as rendered (request snapshot applied).
+  const lineage = await captureLineageSafely(projectRoot, withRenderedPanel(project, node, panel), node.id, panel.id);
+
   return withSpan('persist storyboard-frame', 'persist', {}, () => persistStoryboardFrame({
     projectRoot,
     nodeId: node.id,
@@ -262,7 +266,13 @@ async function generateFrameForPanelTraced(projectRoot: string, project: FilmPro
     ...(typeof image.seed === 'number' ? { seed: image.seed } : {}),
     existingFrames: panel.frameTakes,
     traceId: currentTraceId(),
+    ...(lineage ? { lineage } : {}),
   }));
+}
+
+function withRenderedPanel(project: FilmProject, node: VersionNode, panel: StoryboardPanel): FilmProject {
+  const panels = (node.storyboardPanels ?? []).map(item => (item.id === panel.id ? panel : item));
+  return { ...project, nodes: { ...project.nodes, [node.id]: { ...node, storyboardPanels: panels } } };
 }
 
 // Order to fall back through when an image provider is out of quota. ChatGPT (via Codex) first: it has its own

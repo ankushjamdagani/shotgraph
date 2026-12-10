@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { nanoid } from 'nanoid';
+import type { LineageRef } from '../domain/lineageRef.js';
 import type { StoryboardFrame } from '../domain/storyboard.js';
 import { containedPath } from './fileSafety.js';
 import { recordGenerationSafely } from './generationLedger.js';
@@ -30,6 +31,8 @@ export interface PersistStoryboardFrameOptions {
   panelSignature?: string;
   seed?: number;
   traceId?: string;
+  /** Graph context captured for this generation; a different context makes a new frame even for identical bytes. */
+  lineage?: LineageRef;
   /** Existing takes, used to dedupe identical bytes and avoid orphaning files. */
   existingFrames?: StoryboardFrame[];
 }
@@ -56,7 +59,8 @@ export async function persistStoryboardFrame(
     frame.promptHash === options.promptHash &&
     frame.panelSignature === options.panelSignature &&
     frame.aspectRatio === options.aspectRatio &&
-    frame.seed === options.seed
+    frame.seed === options.seed &&
+    frame.lineage?.snapshot === options.lineage?.snapshot
   );
   if (duplicate) return duplicate;
 
@@ -101,6 +105,7 @@ export async function persistStoryboardFrame(
     ...(width ? { width } : {}),
     ...(height ? { height } : {}),
     createdAt: new Date().toISOString(),
+    ...(options.lineage ? { lineage: options.lineage } : {}),
   };
   await recordGenerationSafely(options.projectRoot, {
     path: relPath,

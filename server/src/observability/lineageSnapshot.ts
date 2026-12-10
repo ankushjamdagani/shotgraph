@@ -2,11 +2,15 @@ import { createHash } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { z } from 'zod';
+import { LINEAGE_DIGEST, lineageRefSchema, type LineageRef } from '../domain/lineageRef.js';
 import { storyboardPanelSchema } from '../domain/storyboard.js';
 import { atomicWrite, isInside, readContainedFile } from '../services/fileSafety.js';
 import type { FilmProject, VersionNode } from '../services/projectService.js';
 import { log } from './logger.js';
+import { ATTR, setAttrs } from './trace.js';
 import { lineageChain } from './traceStore.js';
+
+export { LINEAGE_DIGEST, lineageRefSchema, type LineageRef };
 
 /**
  * The graph context a generation ran against: upstream chain node inputs, the effective direction, and for frames
@@ -15,7 +19,6 @@ import { lineageChain } from './traceStore.js';
  * so identical context at the same revision always maps to one file.
  */
 
-export const LINEAGE_DIGEST = /^[0-9a-f]{64}$/;
 export const MAX_SNAPSHOT_BYTES = 1024 * 1024;
 const LINEAGE_DIR = path.join('.studio', 'lineage');
 
@@ -64,8 +67,6 @@ export const lineageSnapshotSchema = z.object({
 }).strict();
 export type LineageSnapshot = z.infer<typeof lineageSnapshotSchema>;
 
-export const lineageRefSchema = z.object({ snapshot: z.string().regex(LINEAGE_DIGEST), capturedAt: z.string() }).strict();
-export type LineageRef = z.infer<typeof lineageRefSchema>;
 
 function canonicalize(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(item => (item === undefined ? null : canonicalize(item)));
@@ -177,6 +178,32 @@ export async function readLineageSnapshot(projectRoot: string, sha: string): Pro
     return parsed.data;
   } catch (error) {
     log.warn({ err: error, sha }, 'lineage snapshot: could not be read');
+    return undefined;
+  }
+}
+
+/**
+ * Build and store the snapshot for `nodeId` (and `panelId`) from the project object the generation uses, and record
+ * its digest on the active span. Never throws: any failure is a warning and undefined, so bookkeeping cannot fail
+ * a generation.
+ */
+export async function captureLineageSafely(
+  projectRoot: string,
+  project: FilmProject,
+  nodeId: string,
+  panelId?: string,
+): Promise<LineageRef | undefined> {
+  try {
+    const snapshot = buildLineageSnapshot(project, nodeId, panelId);
+    if (!snapshot) {
+      log.warn({ nodeId, panelId }, 'lineage snapshot: target not found in the project; nothing captured');
+      return undefined;
+    }
+    const sha = await saveLineageSnapshot(projectRoot, snapshot);
+    setAttrs({ [ATTR.lineageSnapshot]: sha });
+    return { snapshot: sha, capturedAt: new Date().toISOString() };
+  } catch (error) {
+    log.warn({ err: error, nodeId, panelId }, 'lineage snapshot: capture failed');
     return undefined;
   }
 }

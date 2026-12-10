@@ -71,6 +71,7 @@ The HUDs usually run a skill with `autoAttach: false` and return a `draftId` (th
 - `<project>/.studio/runs/<YYYY-MM-DD>/<traceId>.jsonl`: one JSON line per finished span (git-ignored with `.studio/`).
 - `<project>/.studio/runs/blobs/<sha256>.txt`: values over 32 KB (long prompts, motion source), referenced as `{ "$blob": "<sha>" }`.
 - `~/.studio/runs/`: traces with no project (draft-time mood, idea and story suggestions).
+- `<project>/.studio/lineage/<sha256>.json` (content-addressed graph-context snapshots that storyboard frames and skill/previs drafts point to via `lineage: { snapshot, capturedAt }`) and `<project>/.studio/runs/draft-lineage.jsonl` (append-only `draftId` → lineage ref map, read by saves that apply drafts).
 - Retention: dated folders older than `STUDIO_TRACE_RETENTION_DAYS` (default 180, about 6 months) are deleted on first write after startup.
 
 Secrets are scrubbed before anything is written: secret-named keys (`…token`, `…api_key`, `authorization`, `cookie`…), values of secret-named environment variables, and common key formats.

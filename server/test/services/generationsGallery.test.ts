@@ -117,6 +117,41 @@ describe('generations gallery', () => {
     expect((await list()).some(row => row.id === newest.id)).toBe(false);
   });
 
+  it('keeps each frame lineage ref through "Use this", including restore from the ledger and frames sharing one file', async () => {
+    const { server, root, base, list, revision } = await createApp();
+    const lineage = (n: number) => ({ snapshot: n.toString(16).padStart(64, '0'), capturedAt: `2026-12-0${n}T00:00:00.000Z` });
+    const persist = async (promptHash: string, ref: ReturnType<typeof lineage>) => {
+      const project = await ProjectService.loadProject(root, { trackOpened: false });
+      const frame = await persistStoryboardFrame({
+        projectRoot: root, nodeId: 'sb_1', panelId: 'p1', source: 'generated', providerId: 'test-images', bytes: PNG_1X1,
+        promptHash, traceId: TRACE(1), lineage: ref, existingFrames: project.nodes.sb_1!.storyboardPanels![0]!.frameTakes,
+      });
+      await updateStoryboardPanelFrame(root, 'sb_1', 'p1', { frame });
+      return frame;
+    };
+    const first = await persist('hash-a', lineage(1));
+    const second = await persist('hash-b', lineage(2));
+    expect(second.mediaUrl).toBe(first.mediaUrl);
+    expect([first.lineage, second.lineage]).toEqual([lineage(1), lineage(2)]);
+    const panel = async () => (await ProjectService.loadProject(root, { trackOpened: false })).nodes.sb_1!.storyboardPanels![0]!;
+    const row = (await list()).find(item => item.kind === 'frame')!;
+
+    // The ledger row points at the first frame: "Use this" picks that frame, not another take sharing its file.
+    const used = await server.inject({ method: 'POST', url: `${base}/generations/use`, payload: { id: row.id, revision: await revision() } });
+    expect(used.statusCode, used.body).toBe(200);
+    expect((await panel()).frame).toMatchObject({ id: first.id, lineage: lineage(1) });
+
+    // With the takes gone, the frame is restored from the ledger and keeps its ref (strict schema accepts it).
+    const project = await ProjectService.loadProject(root, { trackOpened: false });
+    const target = project.nodes.sb_1!.storyboardPanels![0]!;
+    target.frameTakes = [];
+    delete target.frame;
+    await ProjectService.saveProject(project);
+    const restored = await server.inject({ method: 'POST', url: `${base}/generations/use`, payload: { id: row.id, revision: await revision() } });
+    expect(restored.statusCode, restored.body).toBe(200);
+    expect((await panel()).frame).toMatchObject({ id: first.id, lineage: lineage(1) });
+  });
+
   it('lists voice takes under the scene, repoints the selected take and only deletes takes nothing references', async () => {
     const { server, root, base, scene, list, revision } = await createApp();
     const opened = await server.inject({ method: 'POST', url: `${base}/voice-nodes/scene`, payload: { sceneNodeId: scene.id } });

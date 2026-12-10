@@ -6,6 +6,7 @@ import { loggerOptions } from './observability/logger.js';
 import { ATTR, bindProject, cancelledError, currentTraceId, recordError, recordEvent, recordInput, recordPrompt, setAttrs, withSpan } from './observability/trace.js';
 import { locateSections, type PromptSource } from './domain/promptProvenance.js';
 import { appliedDraftsSchema, applyNodeSaveAttribution, resolveAppliedDraftEntries, stampTrace } from './observability/lineage.js';
+import { generateDraftWithLineage } from './observability/draftLineage.js';
 import { lineage, listTraces, loadTrace } from './observability/traceStore.js';
 import { storyboardPanelForPrevis } from './domain/variantFamilies.js';
 import { shotVideoProvider } from './services/shotVideoProviders.js';
@@ -1678,7 +1679,7 @@ server.post('/api/projects/:id/nodes/:nodeId/previs-layout', async (req, reply) 
     const model = engine.data === 'ollama' ? await resolveOllamaModel(node.modelName) : node.modelName;
     const parse = (raw: unknown) => completePrevisCamera(normalizeGeneratedPrevis(raw, continuity), [panel.notes, panel.movement, panel.shotSize?.toUpperCase() === 'POV' && 'POV'].filter(Boolean).join('. '), move, panel.beat);
     // Cache the model's raw layout, not the parsed one, so normalization and camera fixes apply to cached answers.
-    const result = await generationCache.run(project.id, 'previs-layout-raw-v1', [nodeId, engine.data, model, prompt], async () => {
+    const result = await generateDraftWithLineage(generationCache, { scope: project.id, task: 'previs-layout-raw-v1', inputs: [nodeId, engine.data, model, prompt], projectRoot, project, nodeId, generate: async () => {
       const options = { cwd: projectRoot, model: model || undefined, timeoutMs: generationBudget('previs', engine.data) };
       const generated = await runModelJson(prompt, engine.data, options);
       try {
@@ -1692,7 +1693,7 @@ server.post('/api/projects/:id/nodes/:nodeId/previs-layout', async (req, reply) 
         parse(corrected);
         return corrected;
       }
-    });
+    } });
     const traceId = currentTraceId();
     return { layout: parse(result.value), ...(traceId ? { traceId, draftId: traceId } : {}) };
   } catch (error) {
@@ -2296,11 +2297,14 @@ server.post('/api/skills/execute', async (req, reply) => {
       },
     });
 
-    const generated = cacheable
-      ? await generationCache.run(request.fresh ? undefined : project.id, 'skill-v1', [
-          skillId, SkillRegistry.get(skillId)?.version, input, modelEngine, modelName, project.styleMarkdown, project.styleTokens,
-        ], execution)
-      : { value: await execution(), cached: false };
+    // Uncached skills run directly (no scope). Either way the generation records the graph context it ran against
+    // under this trace before the draftId is returned.
+    const generated = await generateDraftWithLineage(generationCache, {
+      scope: cacheable && !request.fresh ? project.id : undefined,
+      task: 'skill-v1',
+      inputs: [skillId, SkillRegistry.get(skillId)?.version, input, modelEngine, modelName, project.styleMarkdown, project.styleTokens],
+      projectRoot, project, nodeId: targetNodeId, generate: execution,
+    });
     const result = generated.value;
 
     if(controller.signal.aborted) throw cancelledError();
@@ -2308,7 +2312,7 @@ server.post('/api/skills/execute', async (req, reply) => {
     if (generated.cached) recordEvent('skill.cached_result', { skillId });
     const draftId = currentTraceId();
     const attachment = targetNodeId && request.autoAttach !== false
-      ? await attachSkillResult(project, targetNodeId, result, { skillId })
+      ? await attachSkillResult(project, targetNodeId, result, { skillId, lineage: generated.lineage })
       : undefined;
 
     AgentManager.updatePresence(agentId, {

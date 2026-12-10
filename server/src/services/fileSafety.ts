@@ -28,6 +28,33 @@ export async function atomicWrite(file: string, content: string) {
         await fs.rm(temporary, { force: true }).catch(() => { });
     }
 }
+async function endsWithNewline(file: string): Promise<boolean> {
+    let handle: Awaited<ReturnType<typeof fs.open>> | undefined;
+    try {
+        handle = await fs.open(file, 'r');
+        const { size } = await handle.stat();
+        if (size === 0) return true;
+        const buffer = Buffer.alloc(1);
+        await handle.read(buffer, 0, 1, size - 1);
+        return buffer[0] === 0x0a;
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return true;
+        throw error;
+    } finally {
+        await handle?.close();
+    }
+}
+/**
+ * Append one JSON line to `file`, serialized per file. A torn last line (no trailing newline) is closed first so
+ * the new record starts on its own line. Throws on I/O failure; callers decide whether that is fatal.
+ */
+export async function appendJsonLine(file: string, value: unknown): Promise<void> {
+    await serialized(file, async () => {
+        await fs.mkdir(path.dirname(file), { recursive: true });
+        const prefix = (await endsWithNewline(file)) ? '' : '\n';
+        await fs.appendFile(file, `${prefix}${JSON.stringify(value)}\n`);
+    });
+}
 export function containedPath(root: string, relative: string) {
     const full = path.resolve(root, relative);
     const rel = path.relative(path.resolve(root), full);

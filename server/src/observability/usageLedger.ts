@@ -3,7 +3,7 @@ import * as path from 'node:path';
 import { SpanStatusCode } from '@opentelemetry/api';
 import { hrTimeToMilliseconds } from '@opentelemetry/core';
 import type { ReadableSpan } from '@opentelemetry/sdk-trace';
-import { serialized } from '../services/fileSafety.js';
+import { appendJsonLine } from '../services/fileSafety.js';
 import { log } from './logger.js';
 import { priceFor } from './pricing.js';
 import { ATTR } from './trace.js';
@@ -61,31 +61,10 @@ export function usageRowFromSpan(span: ReadableSpan): UsageRow | undefined {
   };
 }
 
-async function endsWithNewline(file: string): Promise<boolean> {
-  let handle: fs.FileHandle | undefined;
-  try {
-    handle = await fs.open(file, 'r');
-    const { size } = await handle.stat();
-    if (size === 0) return true;
-    const buffer = Buffer.alloc(1);
-    await handle.read(buffer, 0, 1, size - 1);
-    return buffer[0] === 0x0a;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return true;
-    throw error;
-  } finally {
-    await handle?.close();
-  }
-}
-
 export async function appendUsage(projectRoot: string, row: UsageRow): Promise<void> {
   const file = usageFile(projectRoot);
   try {
-    await serialized(file, async () => {
-      await fs.mkdir(path.dirname(file), { recursive: true });
-      const prefix = (await endsWithNewline(file)) ? '' : '\n';
-      await fs.appendFile(file, `${prefix}${JSON.stringify(row)}\n`);
-    });
+    await appendJsonLine(file, row);
   } catch (error) {
     log.warn({ err: error, file }, 'usage ledger append failed');
   }

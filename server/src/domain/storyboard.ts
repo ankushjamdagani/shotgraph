@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { lineageRefSchema } from './lineageRef.js';
 
 export const SHOT_SIZES = ['EWS', 'WS', 'MS', 'MCU', 'CU', 'ECU', 'OTS', 'POV', 'Insert'] as const;
 export type StoryboardShotSize = typeof SHOT_SIZES[number];
@@ -41,6 +42,8 @@ export const storyboardFrameSchema = z
     width: z.number().int().positive().optional(),
     height: z.number().int().positive().optional(),
     createdAt: z.string().min(1),
+    /** Graph context this frame was generated from: `<project>/.studio/lineage/<snapshot>.json`. */
+    lineage: lineageRefSchema.optional(),
   })
   .strict();
 

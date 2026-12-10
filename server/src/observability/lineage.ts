@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { ATTR, currentScope, currentTraceId } from './trace.js';
 import { findTraceFile, readSpans } from './traceStore.js';
+import { draftLineagesFor } from './draftLineage.js';
+import type { LineageRef } from './lineageSnapshot.js';
 
 /**
  * Lineage stamps and per-node generation history (`artifacts.metadata.traceHistory`, newest first, cap 20).
@@ -17,6 +19,8 @@ export interface TraceHistoryEntry {
   skillId?: string;
   at: string;
   kind: 'generated' | 'manual-edit';
+  /** Graph context the generation ran against (`generated` entries only, when it was captured). */
+  lineage?: LineageRef;
 }
 
 type MetadataCarrier = { artifacts: { metadata?: Record<string, any> } };
@@ -26,6 +30,7 @@ export interface StampTraceOptions {
   skillId?: string;
   kind?: 'generated' | 'manual-edit';
   at?: string;
+  lineage?: LineageRef;
 }
 
 export function stampTrace(
@@ -49,6 +54,7 @@ export function stampTrace(
     ...(opts.skillId ? { skillId: opts.skillId } : {}),
     at,
     kind,
+    ...(opts.lineage && kind === 'generated' ? { lineage: opts.lineage } : {}),
   };
   const nextHistory = prior.some((item) => item?.traceId === traceId && item?.kind === kind)
     ? prior
@@ -74,24 +80,30 @@ export interface ResolvedDraftAttribution {
   traceId: string;
   action: string;
   skillId?: string;
+  /** From the durable draft map (`draftLineageFor`), not the trace file, so it is there before the trace flushes. */
+  lineage?: LineageRef;
 }
 
 /**
  * Look up each applied draft trace's action and skillId within the project trace store (`includeShared: false`
  * ignores traces from the shared store with no projectRoot). Does not reject if a trace file is not on disk yet
- * (the local sink flushes in batches); keeps `fallbackAction` for those.
+ * (the local sink flushes in batches); keeps `fallbackAction` for those. Adds each draft's lineage ref from the
+ * durable draft map.
  */
 export async function resolveAppliedDraftEntries(
   projectRoot: string | undefined,
   draftIds: string[],
   fallbackAction = 'draft.apply',
 ): Promise<ResolvedDraftAttribution[]> {
+  const lineages = projectRoot ? await draftLineagesFor(projectRoot, draftIds) : new Map();
   return Promise.all(
     draftIds.map(async (traceId) => {
+      const lineage = lineages.get(traceId);
+      const withLineage = lineage ? { lineage } : {};
       const file = projectRoot
         ? await findTraceFile(projectRoot, traceId, { includeShared: false }).catch(() => undefined)
         : undefined;
-      if (!file) return { traceId, action: fallbackAction };
+      if (!file) return { traceId, action: fallbackAction, ...withLineage };
       const spans = await readSpans(file).catch(() => []);
       const root = spans.find((span) => !span.parentSpanId) ?? spans[0];
       const skillSpan = spans.find((span) => typeof span.attributes['studio.skill.id'] === 'string');
@@ -104,7 +116,7 @@ export async function resolveAppliedDraftEntries(
         typeof skillSpan?.attributes['studio.skill.id'] === 'string'
           ? (skillSpan.attributes['studio.skill.id'] as string)
           : undefined;
-      return { traceId, action, ...(skillId ? { skillId } : {}) };
+      return { traceId, action, ...(skillId ? { skillId } : {}), ...withLineage };
     }),
   );
 }
@@ -126,6 +138,7 @@ export function applyNodeSaveAttribution(
         action: draft.action,
         skillId: draft.skillId,
         kind: 'generated',
+        lineage: draft.lineage,
       });
     }
     return;

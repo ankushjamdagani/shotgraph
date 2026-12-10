@@ -177,7 +177,9 @@ function applyUse(project: FilmProject, entry: GenerationEntry): VersionNode {
     case 'frame': {
       const panel = node.storyboardPanels?.find(item => item.id === entry.ref?.panelId);
       if (!panel) throw httpError(404, 'The storyboard panel for this frame no longer exists.');
-      let frame = panel.frameTakes?.find(item => item.mediaUrl === entry.path);
+      // Several takes can share one file (same bytes, different context): prefer the take this entry recorded.
+      let frame = panel.frameTakes?.find(item => item.id === entry.ref?.frameId && item.mediaUrl === entry.path)
+        ?? panel.frameTakes?.find(item => item.mediaUrl === entry.path);
       if (!frame) {
         const parsed = storyboardFrameSchema.safeParse(entry.restore?.frame);
         if (!parsed.success) throw httpError(422, 'This frame cannot be restored to the panel.');
