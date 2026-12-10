@@ -667,6 +667,30 @@ describe('eval dataset sync', () => {
       expect(lf2.requests).toHaveLength(0);
     });
 
+    it('settles a pending ACTIVE for A when the newest down points at a deleted trace, then the timer stops', async () => {
+      let healthy = false;
+      const lf = fakeLangfuse(() => (healthy ? 200 : 503));
+      configureEvalSync({ env: ENV, fetchFn: lf.fetchFn, retryDelaysMs: [0, 0], sweepBackoffMs: [40, 40] });
+      const { root, project } = await setup();
+      const id = evalItemId(DEFAULT_EVAL_DATASET, project.id, NODE);
+      expect(await (await rate(project, TRACE_A, 'down', 'Too dark', A_AT)).datasetSyncPromise).toBe('failed');
+      // Generation B's trace was written, then deleted (retention) before its rating reconciled.
+      const fileB = await writeTrace(root, imageTrace(TRACE_B));
+      stampTrace(project.nodes.node_idea_01, TRACE_B, { action: 'skill.frame' });
+      await fs.rm(fileB);
+      expect(await (await rate(project, TRACE_B, 'down', 'B note', B_AT)).datasetSyncPromise).toBe('failed');
+
+      healthy = true;
+      await waitFor(() => lf.items().some((r) => r.body.status === 'ACTIVE' && lf.requests.at(-1) === r));
+      await flushEvalSync();
+      expect(lf.items().at(-1)!.body).toMatchObject({ status: 'ACTIVE', sourceTraceId: TRACE_A, metadata: { note: 'Too dark', ratedAt: A_AT } });
+      // A settled; B's rating is not marked handled (nothing was sent for it), but nothing is pending.
+      expect((await readLog(root))[targetKey()][id]).toMatchObject({ desired: 'ACTIVE', pending: false, everSent: true, ratingAt: A_AT, producer: { sourceTraceId: TRACE_A } });
+      const count = lf.requests.length;
+      await new Promise((r) => setTimeout(r, 150));
+      expect(lf.requests.length).toBe(count);
+    });
+
     it('records the rating as handled when the stored intent is settled', async () => {
       const lf = fakeLangfuse();
       configureEvalSync({ env: ENV, fetchFn: lf.fetchFn, retryDelaysMs: [0, 0] });
