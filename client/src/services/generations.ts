@@ -6,7 +6,7 @@ export type GenerationKind =
   | 'soundTake' | 'foley' | 'overlay' | 'image';
 
 export const GENERATION_KIND_LABELS: Record<GenerationKind, string> = {
-  frame: 'Storyboard frames',
+  frame: 'Keyframes',
   shotVideo: 'Shot videos',
   motionRender: 'Motion renders',
   motionSource: 'Motion sources',

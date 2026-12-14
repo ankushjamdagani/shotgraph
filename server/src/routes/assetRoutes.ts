@@ -3,21 +3,8 @@ import { isDeepStrictEqual } from 'node:util';
 import type { FastifyInstance } from 'fastify';
 import { nanoid } from 'nanoid';
 import { z } from 'zod';
-import {
-  ASSET_BINDABLE_STAGES,
-  assetAngleSchema,
-  assetBindingSchema,
-  assetCategorySchema,
-  assetVariantGenerationSchema,
-  assetVoiceProfileSchema,
-  assetVoiceVariantSchema,
-  defaultAssetFraming,
-  projectAssetSchema,
-  setAssetDefaultVariant,
-  syncDownstreamAssetStaleness,
-  type AssetVariant,
-  type ProjectAsset,
-} from '../domain/assets.js';
+import { ASSET_BINDABLE_STAGES, assetAngleSchema, assetBindingSchema, assetCategorySchema, assetVariantGenerationSchema, assetVoiceProfileSchema, assetVoiceVariantSchema, defaultAssetFraming, projectAssetSchema, setAssetDefaultVariant, type AssetVariant, type ProjectAsset } from '../domain/assets.js';
+import { syncDownstreamAssetStaleness } from '../services/assetStaleness.js';
 import { runModelJson } from '../runners/modelRunner.js';
 import { containedPath, moveToTrash } from '../services/fileSafety.js';
 import { isMediaLedgerEntry, normalizeProjectPath, readLedger, recordFailedAttemptSafely, recordGenerationSafely } from '../services/generationLedger.js';

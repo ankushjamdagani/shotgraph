@@ -167,7 +167,8 @@ export function TimelinePreviewSurface({
             ref={iframe}
             title="Timeline composition preview"
             src={url}
-            sandbox="allow-scripts"
+            // Local runtime pages load their own assets from 127.0.0.1; an opaque (sandboxed, no same-origin) frame is refused every loopback subresource by Chromium's local-network-access rules. allow-same-origin gives the frame its runtime's own origin (127.0.0.1:<port>), never the app's; the session cookie is HttpOnly and writes need the header.
+            sandbox="allow-scripts allow-same-origin"
             allow="autoplay"
             className="absolute inset-0 size-full border-0"
           />

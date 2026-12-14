@@ -1,11 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import {
-  computeAssetSnapshots,
-  detectAssetStaleness,
-  resolveNodeAssets,
-  syncDownstreamAssetStaleness,
-  type AssetProjectLike,
-} from '../../src/domain/assets.js';
+import { resolveNodeAssets, type AssetProjectLike } from '../../src/domain/assets.js';
+import { computeAssetSnapshots, detectAssetStaleness, syncDownstreamAssetStaleness } from '../../src/services/assetStaleness.js';
 
 function createBaseProject(): AssetProjectLike {
   return {

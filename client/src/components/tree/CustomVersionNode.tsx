@@ -502,7 +502,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
               preload="metadata" muted playsInline controls aria-label={preview?.title || "Video take"} />
           ) : reference && (
             <figure className="overflow-hidden rounded-md border border-white/10 bg-black">
-              <img src={reference} alt="Approved storyboard frame" className="aspect-video w-full object-contain" />
+              <img src={reference} alt="Approved keyframe" className="aspect-video w-full object-contain" />
               <figcaption className="px-2 py-1 text-xs text-zinc-300">Storyboard reference</figcaption>
             </figure>
           )}
@@ -551,7 +551,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
           /> : reference ? (
             <img src={reference} alt="Storyboard reference" className="aspect-video w-full rounded-md border border-subtle bg-black object-contain" />
           ) : (
-            <p className="rounded-md border border-dashed border-subtle px-3 py-4 text-xs text-text-muted">No storyboard frame</p>
+            <p className="rounded-md border border-dashed border-subtle px-3 py-4 text-xs text-text-muted">No keyframe</p>
           )}
           <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs text-text-secondary">
             <span>{lens} · {moveType.replaceAll("_", " ")} · {duration.toFixed(1)}s</span>

@@ -69,6 +69,33 @@ describe('buildShotBundle', () => {
     expect(bundle!.controls).toMatchObject({ seed: 5, variations: 2 });
   });
 
+  it('keeps environment assets out of the subject and joins sentences cleanly', () => {
+    const project = shotProject();
+    const shot = project.nodes.shot_1 as unknown as { sourceRehearsal: { context: { assets: unknown[]; scene: { environment: Record<string, string> } } } };
+    shot.sourceRehearsal.context.assets.push({ id: 'asset_alley', name: 'Alley', coreDescription: 'Wet cobbles and neon', variantId: 'v1', variantLabel: 'Default' });
+    shot.sourceRehearsal.context.scene.environment.locationLook = 'Rain-soaked alley.';
+    (project.assets as Record<string, unknown>).asset_alley = { ...(project.assets as Record<string, Record<string, unknown>>).asset_mara, id: 'asset_alley', name: 'Alley', category: 'environment' };
+    const { sections } = buildShotBundle(project, 'shot_1').bundle!.text;
+    expect(sections.subject).toContain('Mara');
+    expect(sections.subject).not.toContain('Alley');
+    expect(sections.environment).toBe('Rain-soaked alley. Night. Sodium practicals');
+  });
+
+  it('never promises shallow depth of field on an ultra-wide lens', () => {
+    const project = shotProject();
+    const board = project.nodes.board_1 as unknown as { artifacts: { storyboardPanels?: Array<{ lens?: string; shotSize?: string }> }; storyboardPanels?: Array<{ lens?: string; shotSize?: string }> };
+    const panel = (board.storyboardPanels ?? board.artifacts.storyboardPanels)![0];
+    panel.lens = '10mm';
+    panel.shotSize = 'EWS';
+    const shot = project.nodes.shot_1 as unknown as { sourceRehearsal: { camera: { aperture: string; lensFocalLength: string } } };
+    shot.sourceRehearsal.camera.aperture = 'f/1.8';
+    shot.sourceRehearsal.camera.lensFocalLength = '10mm';
+    const { camera } = buildShotBundle(project, 'shot_1').bundle!.text.sections;
+    expect(camera).toContain('10mm');
+    expect(camera).toContain('deep focus');
+    expect(camera).not.toContain('shallow');
+  });
+
   it('is blocked without an approved keyframe, and says why', () => {
     const build = buildShotBundle(shotProject({ approvedKeyframe: false }), 'shot_1');
     expect(build.bundle).toBeUndefined();

@@ -3,12 +3,8 @@ import {
   VOICE_CONTROLLER_NODE_TYPE,
   VOICE_TAKE_NODE_TYPE,
 } from '../domain/voice.js';
-import {
-  syncDownstreamAssetStaleness,
-  type AssetBinding,
-  type InputAssetSnapshot,
-  type ProjectAsset,
-} from '../domain/assets.js';
+import { type AssetBinding, type InputAssetSnapshot, type ProjectAsset } from '../domain/assets.js';
+import { syncDownstreamAssetStaleness } from './assetStaleness.js';
 import { syncMotionUsage } from './motionAssembly.js';
 import { syncAssemblyUsage } from './assembly.js';
 import { importMotionSource, motionRoot } from './motionSources.js';

@@ -198,7 +198,7 @@ export function ComfyGenerationPanel({ node, project, onUpdateProject, expanded,
       {kind === 'image' && <Textarea aria-label="Generation prompt" value={prompt} disabled={busy} onChange={event => setPromptOverride(event.target.value)} />}
       {workflow.reference && <Select value={reference} disabled={busy} onValueChange={setReference}>
         <SelectTrigger aria-label="Reference image" className="w-full"><SelectValue placeholder="Choose a project image" /></SelectTrigger>
-        <SelectContent>{storyboardReference && <SelectItem value={storyboardReference}>Storyboard frame</SelectItem>}{references.filter((item) => item.url !== storyboardReference).map((item) => <SelectItem key={item.id} value={item.url}>{item.label}</SelectItem>)}</SelectContent>
+        <SelectContent>{storyboardReference && <SelectItem value={storyboardReference}>Keyframe</SelectItem>}{references.filter((item) => item.url !== storyboardReference).map((item) => <SelectItem key={item.id} value={item.url}>{item.label}</SelectItem>)}</SelectContent>
       </Select>}
       {workflow.seed && <label className="block text-xs">Seed<Input type="number" min="0" step="1" value={seed} disabled={busy} onChange={(event) => setSeed(Number(event.target.value))} /></label>}
       <div className="flex flex-wrap gap-2">

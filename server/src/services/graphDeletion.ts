@@ -2,7 +2,7 @@ import { storyboardPanelForPrevis } from '../domain/variantFamilies.js';
 import { posix } from 'node:path';
 import { realpath } from 'node:fs/promises';
 import { VOICE_CONTROLLER_NODE_TYPE, VOICE_TAKE_NODE_TYPE } from '../domain/voice.js';
-import { syncDownstreamAssetStaleness } from '../domain/assets.js';
+import { syncDownstreamAssetStaleness } from './assetStaleness.js';
 import type { FilmProject, VersionNode } from './projectService.js';
 import { containedPath, moveToTrash } from './fileSafety.js';
 import { syncVoiceControllerStaleness } from './voiceRelationships.js';

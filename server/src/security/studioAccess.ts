@@ -14,8 +14,9 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
  * `x-studio-token` header or from the HttpOnly session cookie, so `<img>`/`<video>`/`<audio>` tags can load
  * media. Writes accept only the header, so a cookie a browser attaches on its own never authorizes a change.
  *
- * Pages that cannot carry the cookie (the timeline preview runs in a sandboxed iframe on its own port, so its
- * requests come from an opaque origin) load media with a per-project media key in the `key` query parameter.
+ * Pages that cannot carry the cookie (the timeline preview runs in a sandboxed iframe served by its own runtime
+ * on another loopback port, so the app's cookie is not sent) load media with a per-project media key in the
+ * `key` query parameter.
  * The key is derived from the session token, reads only that project's media, and dies with the server.
  */
 

@@ -34,6 +34,7 @@ import {
 } from '../../ui/dropdown-menu';
 import { Button } from '../../ui/button';
 import { StoryboardFieldMenu, StoryboardGenerationSettings, StoryboardMenu, StoryboardMenuContent, StoryboardMenuContext, StoryboardTextSettings } from './StoryboardGenerationSettings';
+import { schematicUrl } from '../../../utils/shotBundleView';
 import { useStoryboardFrameModels, useStoryboardTextModels } from './useStoryboardModels';
 import { NodeAssetsTab } from '../../assets/NodeAssetsTab';
 import { resolveClientNodeAssets } from '../../../utils/resolveClientAssets';
@@ -551,11 +552,11 @@ export function StoryboardFloatingHud({
     return 'failed';
   };
 
-  const handleGenerateFrame = async (panel: StoryboardPanel): Promise<'complete' | 'failed' | undefined> => {
+  const handleGenerateFrame = async (panel: StoryboardPanel, which: 'start' | 'end' = 'start'): Promise<'complete' | 'failed' | undefined> => {
     const { option, style } = frameModels(panel);
     if (!option || option.disabled) return;
     if (isDirectionDirty) {
-      showPanelIssue(panel.id, 'Apply Direction changes before generating a frame.');
+      showPanelIssue(panel.id, 'Apply Direction changes before generating a keyframe.');
       return;
     }
     const existingJob = panelJobs[panel.id];
@@ -565,7 +566,7 @@ export function StoryboardFloatingHud({
       return;
     }
     if (!(node.storyboardPanels ?? []).some((saved) => saved.id === panel.id)) {
-      showPanelIssue(panel.id, 'Apply this panel before generating a frame.');
+      showPanelIssue(panel.id, 'Apply this panel before generating a keyframe.');
       return;
     }
     const savedInput = normalizePanelPayload(panel);
@@ -596,6 +597,7 @@ export function StoryboardFloatingHud({
             modelId: option.modelId,
             workflowId: option.workflowId,
             requestId: crypto.randomUUID(),
+            ...(which === 'end' ? { which } : {}),
             style,
             aspectRatio: panel.aspectRatio ?? aspectRatio,
             panelSnapshot,
@@ -604,7 +606,7 @@ export function StoryboardFloatingHud({
       );
       const data: any = await response.json().catch(() => ({}));
       if (!response.ok || !data.job) {
-        showPanelIssue(panel.id, data.error || 'Could not start frame generation.');
+        showPanelIssue(panel.id, data.error || 'Could not start keyframe generation.');
         return;
       }
       setPanelJobs((previous) => ({
@@ -613,8 +615,8 @@ export function StoryboardFloatingHud({
       }));
       return pollPanelFrameJob(panel.id, data.job.id);
     } catch (error) {
-      console.error('Failed to start storyboard frame generation:', error);
-      showPanelIssue(panel.id, error instanceof Error ? error.message : 'Could not start frame generation.');
+      console.error('Failed to start keyframe generation:', error);
+      showPanelIssue(panel.id, error instanceof Error ? error.message : 'Could not start keyframe generation.');
     }
   };
 
@@ -1009,15 +1011,43 @@ export function StoryboardFloatingHud({
     }
   };
 
+  const [approvingKeyframe, setApprovingKeyframe] = useState<string>();
+  const toggleKeyframeApproval = async (panel: StoryboardPanel, approved: boolean) => {
+    setApprovingKeyframe(panel.id);
+    try {
+      const response = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}/storyboard-panels/${panel.id}/keyframe-approval`, {
+        method: 'POST', errorToast: false, headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(approved
+          ? { approved: true, startFrameId: panel.frame?.id, endFrameId: panel.endFrame?.id ?? null }
+          : { approved: false }),
+      });
+      const data: any = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Could not update the keyframe approval.');
+      onUpdateProject(data.project);
+    } catch (error) {
+      showPanelIssue(panel.id, error instanceof Error ? error.message : 'Could not update the keyframe approval.');
+    } finally {
+      setApprovingKeyframe(undefined);
+    }
+  };
+
   const panelView = (panel: StoryboardPanel) => {
     const frameSrc = resolveMediaPreviewSrc(project.id, panel.frame?.mediaUrl);
     const referenceSrc = resolveMediaPreviewSrc(project.id, panel.reference);
     const panelJob = panelJobs[panel.id];
+    const saved = (node.storyboardPanels ?? []).some((entry) => entry.id === panel.id);
+    const schematicSrc = saved
+      ? schematicUrl(project.id, node.id, panel.id, panel.aspectRatio ?? aspectRatio,
+        [panel.shotSize, panel.lens, panel.movement, panel.eyeline, panel.aspectRatio].join('|'))
+      : undefined;
+    const endFrameSrc = resolveMediaPreviewSrc(project.id, panel.endFrame?.mediaUrl);
     return {
       linkedPrevis: panelPrevis(panel),
       frameSrc,
       referenceSrc,
-      shownFrame: [frameSrc, referenceSrc].find((src) => src && !failedFrameUrls.has(src)),
+      schematicSrc,
+      endFrameSrc,
+      shownFrame: [frameSrc, referenceSrc, schematicSrc].find((src) => src && !failedFrameUrls.has(src)),
       panelJob,
       panelGenerating: panelJob?.status === 'queued' || panelJob?.status === 'running',
       frameIsStale: frameIsOutdated(panel),
@@ -1070,7 +1100,9 @@ export function StoryboardFloatingHud({
   const selectedPrevis = selectedPanel && panelPrevis(selectedPanel);
 
   const renderPanelEditorBody = (panel: StoryboardPanel, idx: number) => {
-    const { frameSrc, referenceSrc, shownFrame, panelJob, panelGenerating, frameIsStale } = panelView(panel);
+    const { frameSrc, referenceSrc, schematicSrc, endFrameSrc, linkedPrevis, shownFrame, panelJob, panelGenerating, frameIsStale } = panelView(panel);
+    const previsFrames = linkedPrevis?.approvedRehearsal?.frames;
+    const keyframeApproved = Boolean(panel.keyframeApproval && panel.keyframeApproval.startFrameId === panel.frame?.id);
     const frameModel = frameModels(panel);
     return (
       <>
@@ -1087,7 +1119,7 @@ export function StoryboardFloatingHud({
             ) : (
               <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 text-text-muted">
                 <ImageIcon className="size-5" />
-                <span className="text-[10px] font-mono">{frameSrc || referenceSrc ? 'Image could not be loaded' : 'No frame yet'}</span>
+                <span className="text-[10px] font-mono">{frameSrc || referenceSrc ? 'Image could not be loaded' : 'No keyframe yet'}</span>
               </div>
             )}
 
@@ -1101,11 +1133,15 @@ export function StoryboardFloatingHud({
                       : 'bg-emerald-400 text-black',
                   )}
                 >
-                  {frameIsStale ? 'STALE' : 'FRAME'}
+                  {frameIsStale ? 'STALE' : panel.frame?.kind === 'keyframe' ? 'KEYFRAME' : 'FRAME'}
                 </span>
               ) : shownFrame && shownFrame === referenceSrc ? (
                 <span className="rounded bg-blue-500/90 px-1.5 py-0.5 text-[9px] font-mono font-semibold text-white">
                   REFERENCE
+                </span>
+              ) : shownFrame && shownFrame === schematicSrc ? (
+                <span className="rounded bg-zinc-600/90 px-1.5 py-0.5 text-[9px] font-mono font-semibold text-white">
+                  SCHEMATIC
                 </span>
               ) : null}
             </div>
@@ -1159,7 +1195,7 @@ export function StoryboardFloatingHud({
               />
               <span>s</span>
             </label>
-              <StoryboardGenerationSettings action="frame generation" actionButton={<button
+              <StoryboardGenerationSettings action="keyframe generation" actionButton={<button
                 type="button"
                 onClick={() => void handleGenerateFrame(panel)}
                 disabled={!frameModel.option || frameModel.option.disabled || panelGenerating}
@@ -1177,7 +1213,7 @@ export function StoryboardFloatingHud({
                     ? 'Generating…'
                     : panel.frame
                       ? 'Regenerate'
-                      : 'Generate Frame'}
+                      : 'Generate keyframe'}
                 </span>
               </button>}
                 selected={frameModel.option?.label ?? 'No model selected'}
@@ -1188,21 +1224,48 @@ export function StoryboardFloatingHud({
                   </DropdownMenuItem>
                 )}
                 <DropdownMenuSeparator />
-                <DropdownMenuRadioGroup aria-label="Frame style" value={frameModel.style}
+                <DropdownMenuRadioGroup aria-label="Keyframe style" value={frameModel.style}
                   onValueChange={(style) => frameModel.onStyleChange(style as StoryboardFrameStyle)}>
-                  <div className="px-3 py-1 text-xs font-medium text-text-muted">Frame style</div>
+                  <div className="px-3 py-1 text-xs font-medium text-text-muted">Keyframe style</div>
                   {FRAME_STYLE_OPTIONS.map(({ id, label }) => (
                     <DropdownMenuRadioItem key={id} value={id}>{label}</DropdownMenuRadioItem>
                   ))}
                 </DropdownMenuRadioGroup>
               </StoryboardGenerationSettings>
 
+            <button type="button" disabled={!previsFrames || panelGenerating || !frameModel.option || frameModel.option.disabled}
+              title={previsFrames ? 'Draw the end keyframe over the previs end frame' : 'Approve the previs rehearsal first; its end frame guides this keyframe'}
+              onClick={() => void handleGenerateFrame(panel, 'end')}
+              className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-subtle px-2 text-xs text-text-secondary hover:bg-canvas disabled:opacity-40">
+              <Sparkles aria-hidden="true" className="size-3" />
+              <span>{panel.endFrame ? 'Regenerate end keyframe' : 'Generate end keyframe'}</span>
+            </button>
+            <div className="flex items-center gap-2">
+              {schematicSrc && !failedFrameUrls.has(schematicSrc) && (
+                <img src={schematicSrc} alt={`Schematic of panel ${idx + 1} drawn from its shot spec`} loading="lazy"
+                  onError={() => setFailedFrameUrls((previous) => new Set(previous).add(schematicSrc))}
+                  className="aspect-video w-16 rounded border border-subtle bg-canvas object-contain" />
+              )}
+              {endFrameSrc && !failedFrameUrls.has(endFrameSrc) && (
+                <img src={endFrameSrc} alt={`End keyframe of panel ${idx + 1}`} loading="lazy"
+                  onError={() => setFailedFrameUrls((previous) => new Set(previous).add(endFrameSrc))}
+                  className="aspect-video w-16 rounded border border-subtle bg-black object-contain" />
+              )}
+            </div>
+            <button type="button" disabled={!panel.frame || panelGenerating || approvingKeyframe === panel.id}
+              aria-pressed={keyframeApproved}
+              title="Approving the keyframe is the gate before any video is generated"
+              onClick={() => void toggleKeyframeApproval(panel, !keyframeApproved)}
+              className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-subtle px-2 text-xs text-text-secondary hover:bg-canvas disabled:opacity-40">
+              <Check aria-hidden="true" className="size-3" />
+              <span>{keyframeApproved ? 'Keyframe approved' : 'Approve keyframe'}</span>
+            </button>
             <label className="inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-md border border-subtle px-2 text-xs text-text-secondary hover:bg-canvas focus-within:ring-1 focus-within:ring-focus">
               <Upload aria-hidden="true" className="size-3" />
               <span>Upload</span>
               <input
                 type="file"
-                aria-label={`Upload frame for panel ${idx + 1}`}
+                aria-label={`Upload keyframe for panel ${idx + 1}`}
                 accept="image/png,image/jpeg,image/webp"
                 className="sr-only"
                 onChange={(event) => handleFrameFile(panel, event)}
@@ -1481,12 +1544,12 @@ export function StoryboardFloatingHud({
               type="button"
               disabled={startingFrames || isDirty || panelsNeedingFrames.length === 0}
               onClick={() => void handleGenerateAllFrames()}
-              title="Generate a storyboard frame for every panel that has none or an outdated one"
+              title="Generate a keyframe for every panel that has none or an outdated one"
               className="ml-auto inline-flex h-7 items-center gap-1 rounded-lg border border-subtle bg-surface px-2.5 text-xs text-text-primary transition hover:bg-canvas disabled:opacity-50"
             >
               {startingFrames || framesRunning ? <Loader2 className="size-3 animate-spin" /> : <ImageIcon className="size-3" />}
               <span role="status">
-                {framesRunning ? `Frames ${framesRunning} rendering…` : panelsNeedingFrames.length ? `Frames for ${panelsNeedingFrames.length}` : 'Frames ready'}
+                {framesRunning ? `Keyframes ${framesRunning} rendering…` : panelsNeedingFrames.length ? `Keyframes for ${panelsNeedingFrames.length}` : 'Keyframes ready'}
               </span>
             </button>
           )}

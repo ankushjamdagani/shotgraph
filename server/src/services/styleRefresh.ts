@@ -1,4 +1,4 @@
-import { syncDownstreamAssetStaleness } from '../domain/assets.js';
+import { syncDownstreamAssetStaleness } from './assetStaleness.js';
 import { deriveTreatment, treatmentText } from '../domain/styleTreatment.js';
 import { ProjectRegistry } from './projectRegistry.js';
 import type { FilmProject, GenesisProjectConfig } from './projectService.js';

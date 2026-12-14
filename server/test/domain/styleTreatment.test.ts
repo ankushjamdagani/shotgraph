@@ -10,7 +10,8 @@ import {
 } from '../../src/domain/styleTreatment.js';
 import { resolveCreativePlan } from '../../src/domain/creativePlan.js';
 import { isStoryboardFrameStale, storyboardPanelSignature } from '../../src/domain/storyboard.js';
-import { syncDownstreamAssetStaleness, type AssetProjectLike } from '../../src/domain/assets.js';
+import { type AssetProjectLike } from '../../src/domain/assets.js';
+import { syncDownstreamAssetStaleness } from '../../src/services/assetStaleness.js';
 import { ProjectRegistry } from '../../src/services/projectRegistry.js';
 import { ProjectService } from '../../src/services/projectService.js';
 import { attachSkillResult } from '../../src/services/skillAttachment.js';

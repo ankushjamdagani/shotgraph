@@ -10,6 +10,7 @@ import { DebugBundleLink, OutputRating, TraceLink } from '../../ui/generation-fe
 import { Input } from '../../ui/input';
 import { ComfyGenerationPanel } from './ComfyGenerationPanel';
 import { ShotGenerationReview } from './ShotGenerationReview';
+import { ShotBundlePanel } from './ShotBundlePanel';
 
 export interface ShotFloatingHudProps {
   node: VersionNode;
@@ -21,6 +22,8 @@ export interface ShotFloatingHudProps {
   onMediaDrop?: (nodeId: string, file: File) => void;
   onOpenAsset?: (assetId: string) => void;
   onOpenPrevis?: (id: string) => void;
+  /** Jump to the node a bundle field came from. */
+  onFocusNode?: (id: string) => void;
 }
 
 export function ShotFloatingHud({
@@ -32,8 +35,9 @@ export function ShotFloatingHud({
   focusTakeId,
   onMediaDrop,
   onOpenPrevis,
+  onFocusNode,
 }: ShotFloatingHudProps) {
-  const [tab, setTab] = useState<'generate' | 'takes'>(focusTakeId ? 'takes' : 'generate');
+  const [tab, setTab] = useState<'generate' | 'bundle' | 'takes'>(focusTakeId ? 'takes' : 'generate');
   const [showControls, setShowControls] = useState(false);
   const [editingBrief, setEditingBrief] = useState(false);
   const [takeId, setTakeId] = useState<string | undefined>(focusTakeId);
@@ -117,10 +121,11 @@ export function ShotFloatingHud({
         </div>
         <IconButton size="icon-sm" label="Close HUD" onClick={onClose}><X /></IconButton>
       </header>
-      <Tabs.Root value={tab} onValueChange={value => setTab(value === 'takes' ? 'takes' : 'generate')}
+      <Tabs.Root value={tab} onValueChange={value => setTab(value === 'takes' || value === 'bundle' ? value : 'generate')}
         className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <Tabs.List aria-label="Shot workspace" className="flex shrink-0 gap-2 border-b border-subtle px-4">
           <Tabs.Trigger value="generate" className="border-b-2 border-transparent px-1 py-2 text-xs text-text-muted data-[state=active]:border-focus data-[state=active]:text-text-primary">Generate</Tabs.Trigger>
+          <Tabs.Trigger value="bundle" className="border-b-2 border-transparent px-1 py-2 text-xs text-text-muted data-[state=active]:border-focus data-[state=active]:text-text-primary">Bundle</Tabs.Trigger>
           <Tabs.Trigger value="takes" className="border-b-2 border-transparent px-1 py-2 text-xs text-text-muted data-[state=active]:border-focus data-[state=active]:text-text-primary">Takes ({takes.filter(take => !take.videoTakeArchived).length})</Tabs.Trigger>
         </Tabs.List>
         <Tabs.Content value="generate" forceMount className="min-h-0 space-y-3 overflow-y-auto p-4 data-[state=inactive]:hidden">
@@ -134,6 +139,9 @@ export function ShotFloatingHud({
           {!showControls && <Button size="sm" disabled={needsRehearsal || editingBrief} onClick={() => setShowControls(true)}>Generate Shot</Button>}
           <ComfyGenerationPanel node={node} project={project} onUpdateProject={onUpdateProject}
             embedded expanded={showControls} blocked={needsRehearsal || editingBrief} />
+        </Tabs.Content>
+        <Tabs.Content value="bundle" className="min-h-0 overflow-y-auto p-4">
+          {tab === 'bundle' && <ShotBundlePanel project={project} node={node} onFocusNode={onFocusNode} />}
         </Tabs.Content>
         <Tabs.Content value="takes" className="min-h-0 space-y-3 overflow-y-auto p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -156,6 +164,7 @@ export function ShotFloatingHud({
             <video key={currentTake.id} controls playsInline preload="metadata" className="aspect-video w-full rounded-md bg-black"
               aria-label={currentTake.title} src={`/api/projects/${project.id}/media/${currentTake.artifacts.mediaUrl}`} />
           )}
+          {currentTake && <TakeChecks metadata={currentTake.artifacts.metadata} />}
           {currentTake && !currentTake.artifacts.mediaUrl && onMediaDrop && (
             <label className="block text-xs font-medium">
               Video file for {currentTake.title}
@@ -201,5 +210,21 @@ export function ShotFloatingHud({
         </Tabs.Content>
       </Tabs.Root>
     </section>
+  );
+}
+
+function TakeChecks({ metadata }: { metadata?: Record<string, unknown> }) {
+  const check = metadata?.firstFrameCheck as { similarity?: number; matches?: boolean } | undefined;
+  const hash = typeof metadata?.bundleHash === 'string' ? metadata.bundleHash : undefined;
+  if (!check && !hash) return null;
+  return (
+    <p className="flex flex-wrap items-center gap-2 text-xs text-text-muted">
+      {hash && <span>Bundle <code className="font-mono">{hash.slice(0, 12)}</code></span>}
+      {check && typeof check.similarity === 'number' && (
+        <span role="status" className={check.matches === false ? 'text-danger' : undefined}>
+          First frame {check.matches === false ? 'differs from' : 'matches'} the keyframe ({Math.round(check.similarity * 100)}%)
+        </span>
+      )}
+    </p>
   );
 }

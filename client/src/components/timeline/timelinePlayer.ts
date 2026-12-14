@@ -37,6 +37,12 @@ type Resource = {
 const resources = new Map<string, Resource>();
 let serial = 0;
 const timeout = <T>(promise: Promise<T>, message: string) => new Promise<T>((resolve, reject) => { const timer = setTimeout(() => reject(new Error(message)), 30000); promise.then(v => { clearTimeout(timer); resolve(v); }, e => { clearTimeout(timer); reject(e); }); });
+const imageLoaded = (img: HTMLImageElement) => img.complete && img.naturalWidth > 0
+    ? Promise.resolve()
+    : new Promise<void>((resolve, reject) => {
+        img.addEventListener('load', () => resolve(), { once: true });
+        img.addEventListener('error', () => reject(new Error('Image could not be decoded.')), { once: true });
+    }).then(() => { void img.decode().catch(() => { }); });
 const loaded = (media: HTMLMediaElement) => media.readyState >= 2 ? Promise.resolve() : timeout(new Promise<void>((resolve, reject) => { media.addEventListener('loadeddata', () => resolve(), { once: true }); media.addEventListener('error', () => reject(new Error('Media could not be decoded.')), { once: true }); }), 'Media did not become ready.');
 function resource(key: string, sourceId: string) {
     const source = sources.get(sourceId);
@@ -56,7 +62,8 @@ function resource(key: string, sourceId: string) {
     if (source.kind === 'motion') {
         const iframe = document.createElement('iframe');
         iframe.title = source.id;
-        iframe.setAttribute('sandbox', 'allow-scripts');
+        // Local runtime pages load their own assets from 127.0.0.1; an opaque (sandboxed, no same-origin) frame is refused every loopback subresource by Chromium's local-network-access rules. allow-same-origin gives the frame its runtime's own origin (127.0.0.1:<port>), never the app's; the session cookie is HttpOnly and writes need the header.
+        iframe.setAttribute('sandbox', 'allow-scripts allow-same-origin');
         iframe.allow = 'autoplay';
         iframe.style.cssText = 'position:absolute;border:0;transform-origin:top left';
         iframe.width = String(source.width);
@@ -81,7 +88,9 @@ function resource(key: string, sourceId: string) {
         img.style.cssText = 'width:100%;height:100%;object-fit:contain';
         img.src = source.url!;
         wrapper.appendChild(img);
-        result.ready = timeout(img.decode(), 'Image did not become ready.');
+        // Readiness is the load event, not img.decode(): decode() can stay pending while the page is
+        // not producing frames (hidden or background tab), which stalled the first frame for 30s.
+        result.ready = timeout(imageLoaded(img), 'Image did not become ready.');
     }
     if (source.audioUrl) {
         const audio = document.createElement('audio');

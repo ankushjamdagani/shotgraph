@@ -6,6 +6,10 @@ import { Tabs } from 'radix-ui';
 import { DEFAULT_PREVIS_DETAIL, PREVIS_DETAIL_LEVELS, type PrevisDetailLevel } from '../../../../../server/src/domain/previsDetail';
 import { REHEARSAL_MOVES, rehearsalPanelAspectRatio, rehearsalPanelIntent, storyboardRehearsalCamera } from '../../../../../server/src/domain/rehearsalIntent';
 import { formatStoryboardCamera } from '../../../../../server/src/domain/storyboard';
+import { eyelineMeaning, shotSpecFromPanel, specAperture } from '../../../../../server/src/domain/shotSpec';
+import type { PrevisSpecIssue } from '../../../../../server/src/services/previsLayout';
+import { approveRehearsalWithFrames, SpecMismatchError } from '../../../services/rehearsalApproval';
+import { renderRehearsalStills } from '../../../utils/three/previsFrames.js';
 import { PerspectiveCamera, Scene } from 'three';
 import { renderPrevisAnimaticToMP4 } from '../../../utils/three/webCodecsExporter';
 import type { PrevisLayout } from '../../../../../server/src/services/previsLayout';
@@ -191,17 +195,31 @@ export function PrevisFloatingHud({
   });
 
   const [approving, setApproving] = useState(false);
+  const [specFailure, setSpecFailure] = useState<{ reasons: string[]; issues: PrevisSpecIssue[]; signature: string }>();
+  const approvalSignature = JSON.stringify({ detailLevel, plannedDuration, moveType, lens, aperture, cameraOffset, targetOffset, shotType, blocking: effectiveBlocking });
+  // Approval stays blocked until the previs changes: the same inputs would be refused for the same reasons.
+  const specBlocked = Boolean(specFailure && specFailure.signature === approvalSignature);
   const approve = async () => {
     setApproving(true);
     try {
       if (dirty && !await savePlan()) throw new Error('Could not save rehearsal changes.');
-      const response = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}/approve-rehearsal`, { method: 'POST' });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || 'Could not approve the rehearsal.');
-      onUpdateProject(result.project);
+      const updated = await approveRehearsalWithFrames({
+        apiFetch, projectId: project.id, previsId: node.id,
+        // The start (t = 0) and end (t = duration) frames come from the same pure render path as the viewport.
+        capture: fresh => {
+          const approved = fresh.nodes[node.id]?.approvedRehearsal;
+          if (!approved) throw new Error('The approved rehearsal is missing.');
+          return Promise.resolve(renderRehearsalStills(approved));
+        },
+      });
+      setSpecFailure(undefined);
+      onUpdateProject(updated);
       toast.success('Rehearsal approved');
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not approve the rehearsal.');
+      if (error instanceof SpecMismatchError) {
+        setSpecFailure({ reasons: error.reasons, issues: error.issues, signature: approvalSignature });
+        setTab('board');
+      } else toast.error(error instanceof Error ? error.message : 'Could not approve the rehearsal.');
     } finally {
       setApproving(false);
     }
@@ -384,6 +402,13 @@ export function PrevisFloatingHud({
     setBlockingRevision(project.revision ?? 0);
     setBlockingBase((scope === 'shot' ? node.previsBlocking : scene?.previsBlocking) ?? null);
   };
+  const panelSpec = panel ? shotSpecFromPanel(panel, { lens: initialOverrides.lensFocalLength, aperture: initialOverrides.aperture }) : undefined;
+  const specRows: [string, string][] = panelSpec ? [
+    ['Shot size', panelSpec.shotSize ?? 'Not set'],
+    ['Lens', panelSpec.lensMm ? `${panelSpec.lensMm}mm · ${specAperture(panelSpec)}` : 'Not set'],
+    ['Move', panelSpec.movement.replaceAll('_', ' ')],
+    ['Eyeline', panelSpec.eyeline ? `${panelSpec.eyeline} (${eyelineMeaning(panelSpec.eyeline)})` : 'Not set'],
+  ] : [];
   const lenses = ['18mm', '24mm', '35mm Prime', '50mm', '85mm', '135mm'];
   const panelFields = [
     ['Action', intent?.beat], ['Composition', intent?.composition], ['Eyeline', intent?.eyeline],
@@ -432,6 +457,21 @@ export function PrevisFloatingHud({
                   cameraOffset={cameraOffset} targetOffset={targetOffset} aspectRatio={aspectRatio} showOverlay={false} />
               </figure>
             </div>
+            {panelSpec && (
+              <section aria-label="Panel spec" className="space-y-1 rounded-lg border border-subtle p-2.5">
+                <h4 className="font-medium">Panel spec the previs must satisfy</h4>
+                <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+                  {specRows.map(([label, value]) => <div key={label} className="contents"><dt className="text-text-muted">{label}</dt><dd>{value}</dd></div>)}
+                </dl>
+                {panelSpec.unparsed.length > 0 && <p className="text-text-secondary">Could not read: {panelSpec.unparsed.join(', ')}. Fix these on the storyboard panel.</p>}
+              </section>
+            )}
+            {specFailure && (
+              <div role="alert" className="space-y-1 rounded-lg border border-danger p-2.5 text-danger">
+                <p className="font-medium">Spec cannot be satisfied. Change the camera or blocking, or edit the panel.</p>
+                <ul className="list-disc space-y-0.5 pl-4">{specFailure.reasons.map(reason => <li key={reason}>{reason}</li>)}</ul>
+              </div>
+            )}
             {intent?.staleFrame && <p className="text-text-secondary">The generated board frame is out of date. Refresh it in Storyboard to use it for this rehearsal.</p>}
             {boardChanged && <p className="text-text-secondary">The storyboard changed after approval. Review the panel and approve a new revision.</p>}
             <div className="flex flex-wrap items-center justify-between gap-2 border-y border-subtle py-2">
@@ -728,10 +768,12 @@ export function PrevisFloatingHud({
         </div>
 
         <div className="flex items-center gap-2">
-          <button type="button" onClick={() => void approve()} disabled={approving || savingPlan || Boolean(blocking)}
+          <button type="button" onClick={() => void approve()} disabled={approving || savingPlan || Boolean(blocking) || specBlocked}
+            aria-describedby={specBlocked ? `${detailFieldId}-spec-blocked` : undefined}
             className="rounded-lg border border-subtle px-2.5 py-1.5 text-xs disabled:opacity-50">
-            {approving ? 'Approving…' : node.approvedRehearsal ? 'Approve new revision' : 'Approve rehearsal'}
+            {approving ? 'Approving and capturing frames…' : node.approvedRehearsal ? 'Approve new revision' : 'Approve rehearsal'}
           </button>
+          {specBlocked && <span id={`${detailFieldId}-spec-blocked`} className="text-danger">Blocked by the panel spec</span>}
           {shot && !isShotSource && (
             <button type="button" disabled={applying || !isCurrent || dirty || Boolean(blocking)}
               onClick={() => void applyToShot()} className="rounded-lg border border-subtle px-2.5 py-1.5 text-xs disabled:opacity-50">
