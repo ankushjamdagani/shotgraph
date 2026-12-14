@@ -16,7 +16,7 @@ import { ProjectTitleField } from '../ui/project-title-field';
 import { SetupActions, type SetupActionsVariant } from '../ui/setup-actions';
 import { StepIndicator, type StepIndicatorVariant } from '../ui/step-indicator';
 import { Dialog as Primitive } from 'radix-ui';
-import { Button, Label } from '../ui';
+import { Button, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui';
 import { ProjectSettingsFields } from '../ui/project-settings-fields';
 import { AsciiArt } from '../ui/ascii-art';
 import { getDefaultStartAppearance } from '../ui/page-background';
@@ -39,7 +39,7 @@ import {
   TONE_SUGGESTIONS,
 } from '../canvas/hud/directionSuggestions';
 import { cn } from '../ui/cn';
-import { AspectRatio, FilmProject, ModelEngine } from '../../types';
+import { AspectRatio, FilmProject, ModelEngine, RenderStyle } from '../../types';
 import { inferAspectRatio } from '../../utils/inferAspectRatio';
 import type { ProjectMode } from '../../../../server/src/domain/screenplay';
 
@@ -48,6 +48,41 @@ const VisualListTools = import.meta.env.DEV
   : null;
 
 const DRAFT_STORAGE_KEY = 'shotgraph_create_project_draft_v1';
+
+interface StylePresetSummary {
+  id: string;
+  name: string;
+  description: string;
+  archetype: string;
+}
+
+const LOOK_PRESET_MAP: Record<string, string> = {
+  'Naturalistic Daylight': 'naturalist_doc',
+  'Warm 35mm Film': 'editorial_grain',
+  'Gritty 16mm': 'analog_16mm',
+  'Moody Chiaroscuro': 'cinema_noir',
+  'Atmospheric Neon & Haze': 'cinema_noir',
+  'Crisp Studio Digital': 'hyper_clean',
+  'Graphic / Illustrated': 'kinetic_type',
+  'Monochrome Silver': 'cinema_noir',
+  'Stylised 3D Animation': 'hyper_clean',
+  '2D Illustrated': 'pop_bold',
+  'Stop-Motion': 'analog_16mm',
+};
+
+const LOOK_RENDER_STYLE_MAP: Record<string, RenderStyle> = {
+  'Naturalistic Daylight': 'photographic',
+  'Warm 35mm Film': 'photographic',
+  'Gritty 16mm': 'photographic',
+  'Moody Chiaroscuro': 'photographic',
+  'Atmospheric Neon & Haze': 'photographic',
+  'Crisp Studio Digital': 'photographic',
+  'Graphic / Illustrated': '2d_illustrated',
+  'Monochrome Silver': 'photographic',
+  'Stylised 3D Animation': 'stylized_3d',
+  '2D Illustrated': '2d_illustrated',
+  'Stop-Motion': 'stop_motion',
+};
 
 export type WizardWidth = 'compact' | 'balanced' | 'wide' | 'full';
 
@@ -364,6 +399,92 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
   const allVariations = [...initialVariations, ...customVariations];
   const chosenStory = allVariations.find(item => selectedCards.has(item.id));
   const chosenStoryIds = chosenStory ? [chosenStory.id] : [];
+  const primaryAesthetic =
+    emptySetupFrom === undefined
+      ? branchAesthetics[chosenStory?.id ?? 0] || 'Warm 35mm Film'
+      : 'Warm 35mm Film';
+  const customLookText =
+    emptySetupFrom === undefined ? customAesthetics[chosenStory?.id ?? 0] || '' : '';
+  const moodText = selectedMood === 'Custom prompt' ? customMood : selectedMood;
+  const deriveInputText = [customLookText, moodText].filter(Boolean).join(' ').trim();
+
+  const [stylePresets, setStylePresets] = useState<StylePresetSummary[]>([]);
+  const [derivedStyle, setDerivedStyle] = useState<{ presetId: string; renderStyle: RenderStyle } | null>(null);
+  const [isResolvingStyle, setIsResolvingStyle] = useState(false);
+  const [deriveError, setDeriveError] = useState('');
+  const [presetOverrideId, setPresetOverrideId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    apiFetch('/api/style-presets', { signal: controller.signal, errorToast: false })
+      .then(async (res) => {
+        if (!res.ok) throw new Error('Failed to load style presets');
+        return res.json() as Promise<StylePresetSummary[]>;
+      })
+      .then((presets) => {
+        if (!controller.signal.aborted && Array.isArray(presets)) {
+          setStylePresets(presets);
+        }
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    setPresetOverrideId(null);
+  }, [primaryAesthetic, deriveInputText, selectedMode]);
+
+  useEffect(() => {
+    if (primaryAesthetic !== 'Custom look') {
+      setDerivedStyle(null);
+      setIsResolvingStyle(false);
+      setDeriveError('');
+      return;
+    }
+    const controller = new AbortController();
+    setIsResolvingStyle(true);
+    setDeriveError('');
+    setDerivedStyle(null);
+    apiFetch('/api/style/derive', {
+      signal: controller.signal,
+      errorToast: false,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: deriveInputText, mode: selectedMode }),
+    })
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.presetId || !data.renderStyle) {
+          throw new Error(data.error || 'Could not derive style preset.');
+        }
+        if (!controller.signal.aborted) {
+          setDerivedStyle({ presetId: data.presetId, renderStyle: data.renderStyle });
+        }
+      })
+      .catch((err: any) => {
+        if (!controller.signal.aborted) {
+          setDeriveError(err?.message || 'Could not derive style preset.');
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setIsResolvingStyle(false);
+        }
+      });
+    return () => controller.abort();
+  }, [primaryAesthetic, deriveInputText, selectedMode]);
+
+  const resolvedPresetId =
+    presetOverrideId ||
+    (primaryAesthetic === 'Custom look'
+      ? derivedStyle?.presetId ?? null
+      : LOOK_PRESET_MAP[primaryAesthetic] ?? null);
+  const resolvedRenderStyle: RenderStyle | null =
+    primaryAesthetic === 'Custom look'
+      ? derivedStyle?.renderStyle ?? null
+      : LOOK_RENDER_STYLE_MAP[primaryAesthetic] ?? 'photographic';
+  const resolvedPreset = stylePresets.find((preset) => preset.id === resolvedPresetId);
+
   const projectTitle = titleEdited ? title : chosenStory?.title || '';
   const defaultFolderName = (projectTitle.trim() || 'Untitled Video Project').toLowerCase().replace(/[^a-z0-9_-]/g, '_') || 'untitled_project';
   const displayedLocation = folderPath.trim() || (defaultLocation
@@ -884,24 +1005,16 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
       setErrorMsg('Choose one story direction before creating your project.');
       return;
     }
+    if (!resolvedPresetId) {
+      toast.error('Resolve or choose a style preset before creating your project.');
+      return;
+    }
     ++navigationRun.current;
     setWaitingForEngine(false);
     generation.current?.abort();
     setIsSubmitting(true);
     setErrorMsg('');
     const projectName = projectTitle.trim() || chosenStory?.title || 'Untitled Video Project';
-    const primaryAesthetic =
-      branchAesthetics[chosenStory?.id ?? 0] || 'Warm 35mm Film';
-    const presetMap: Record<string, string> = {
-      'Naturalistic Daylight': 'naturalist_doc',
-      'Warm 35mm Film': 'editorial_grain',
-      'Gritty 16mm': 'analog_16mm',
-      'Moody Chiaroscuro': 'cinema_noir',
-      'Atmospheric Neon & Haze': 'cinema_noir',
-      'Crisp Studio Digital': 'hyper_clean',
-      'Graphic / Illustrated': 'kinetic_type',
-      'Monochrome Silver': 'cinema_noir',
-    };
 
     const branchOrder = [...chosenStoryIds, ...allVariations.map(item => item.id).filter(id => !chosenStoryIds.includes(id))];
     const branchesData = branchOrder.map((cardId) => {
@@ -937,7 +1050,7 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
             ...(selectedGenre.trim() ? { genre: selectedGenre.trim() } : {}),
             language: 'en',
           },
-          basePresetId: presetMap[primaryAesthetic] || 'liquid_glass',
+          basePresetId: resolvedPresetId,
           ideaPrompt: emptyDAG ? undefined : prompt.trim() || projectName,
           ideaArtifacts:
             emptyDAG || (!ideaFields.logLine && !ideaFields.dramaticQuestion && !ideaFields.protagonist.nameOrRole)
@@ -1044,7 +1157,8 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
     !waitingForEngine &&
     !isSharpening &&
     !isSynthesizingIdea &&
-    (currentStep !== 5 || Boolean(chosenStory));
+    (currentStep !== 5 || Boolean(chosenStory)) &&
+    (currentStep !== 7 || (Boolean(resolvedPresetId) && !isResolvingStyle));
 
   const next = () => {
     if (!canContinue) return;
@@ -1734,6 +1848,47 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
                           onNotesChange={value => handleTextChangeWithUrlExtraction(2, value, setCustomSpecs)}
                           references={<ReferenceLinks urls={stepUrls[2] || []} onRemove={url => removeUrl(2, url)} />}
                         />
+                        <div className="mt-6 rounded-lg border border-subtle bg-card/60 p-4 space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <div className="text-xs font-medium text-text-muted">Resolved Style</div>
+                              <div className="text-sm font-semibold text-text-primary">
+                                {isResolvingStyle
+                                  ? 'Resolving style preset…'
+                                  : resolvedPreset?.name || resolvedPresetId || 'Unresolved'}
+                              </div>
+                            </div>
+                            <span className="rounded-full border border-subtle bg-surface px-2.5 py-0.5 text-xs font-mono text-text-muted">
+                              {resolvedRenderStyle ? resolvedRenderStyle.replace(/_/g, ' ') : '—'}
+                            </span>
+                          </div>
+                          {deriveError && !presetOverrideId && (
+                            <p role="alert" className="text-xs text-red-400">
+                              {deriveError} Choose a preset below to continue.
+                            </p>
+                          )}
+                          <div className="space-y-1.5">
+                            <Label htmlFor="wizard-style-preset" className="text-xs text-text-muted">
+                              Style preset
+                            </Label>
+                            <Select
+                              value={resolvedPresetId ?? ''}
+                              onValueChange={(value) => setPresetOverrideId(value)}
+                              disabled={stylePresets.length === 0}
+                            >
+                              <SelectTrigger id="wizard-style-preset" aria-label="Style preset">
+                                <SelectValue placeholder={isResolvingStyle ? 'Resolving preset…' : 'Select a style preset'} />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {stylePresets.map((preset) => (
+                                  <SelectItem key={preset.id} value={preset.id}>
+                                    {preset.name}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </div>
+                        </div>
                         {emptySetupFrom === undefined && <SetupReview
                           name={projectTitle.trim() || chosenStory?.title || 'Untitled Video Project'}
                           showProjectDetails={false}

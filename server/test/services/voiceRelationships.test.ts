@@ -29,7 +29,7 @@ afterEach(async () => {
 async function makeTempProject() {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'voice-rel-'));
   tempDirs.push(root);
-  const project = await ProjectService.initProject(root, 'Voice Graph Test', { initGit: false });
+  const project = await ProjectService.initProject(root, 'Voice Graph Test', { initGit: false, basePresetId: 'naturalist_doc' });
   return { root, project };
 }
 

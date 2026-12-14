@@ -2,6 +2,7 @@ import { test, expect } from './fixtures';
 
 test('clicking and dragging the + creates children without warnings, including multiple child types', async ({ page, request, scratch }) => {
   const created = await request.post('/api/projects/create', { data: {
+    basePresetId: 'naturalist_doc',
     path: scratch, name: 'Connector growth', emptyDAG: false,
     genesisConfig: { branches: [{ id: 1, title: 'A letter', story: 'A letter arrives.', aesthetic: 'Daylight' }] },
   } });

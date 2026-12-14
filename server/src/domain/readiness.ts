@@ -1,5 +1,9 @@
 import type { FilmProject } from '../services/projectService.js';
 import { timelineIssues, timelineFrames, framesToSeconds } from './timeline.js';
+import { evaluateVideoDelivery } from './timelineSummary.js';
+import { classifyTimelineSource } from './videoSources.js';
+import { storyboardPanelForPrevis, variantRoot } from './variantFamilies.js';
+import { rehearsalPanelAspectRatio, rehearsalPanelIntent } from './rehearsalIntent.js';
 import { validateScreenplayTiming } from './screenplay.js';
 
 export interface ReadinessItem {
@@ -13,6 +17,7 @@ export interface ReadinessItem {
     | 'continuity'
     | 'audio'
     | 'timeline'
+    | 'duration'
     | 'scale';
   message: string;
   nodeId?: string;
@@ -48,9 +53,9 @@ export function evaluateProjectReadiness(project: FilmProject): ProjectReadiness
       const scenes = script.artifacts?.scenes;
       if (Array.isArray(scenes) && scenes.length > 0) {
         const report = validateScreenplayTiming(scenes);
-        for (const issue of report.issues) {
+        for (const [index, issue] of report.issues.entries()) {
           items.push({
-            id: `screenplay-timing:${script.id}:${issue.slice(0, 24)}`,
+            id: `screenplay-timing:${script.id}:${index}`,
             severity: 'warning',
             category: 'screenplay',
             nodeId: script.id,
@@ -70,6 +75,8 @@ export function evaluateProjectReadiness(project: FilmProject): ProjectReadiness
   }
 
   // Coverage & shots
+  const takesByShot = new Set(nodes.flatMap(node =>
+    classifyTimelineSource(node) === 'real_take' ? [node.parentId, node.shotId] : []));
   const shots = nodes.filter((n) => n.stage === 'shot');
   const activeCut = project.activeWorkingCutId ? project.timelines?.[project.activeWorkingCutId] : undefined;
   const placedShotIds = new Set((activeCut?.sequence ?? []).map((c) => c.shotId).filter(Boolean));
@@ -86,6 +93,19 @@ export function evaluateProjectReadiness(project: FilmProject): ProjectReadiness
     }
   }
   for (const shot of shots) {
+    const root = variantRoot(project.nodes, shot.id);
+    const selected = project.variantChoices?.[project.activeWorkingCutId ?? '']?.[root] ??
+      project.variantChoices?.[shot.parentId ?? '']?.[root];
+    if (placedShotIds.has(shot.id) && (selected ? selected === shot.id : !shot.versionOfId) && !takesByShot.has(shot.id)) {
+      items.push({
+        id: `no-real-take:${shot.id}`,
+        severity: 'warning',
+        category: 'coverage',
+        nodeId: shot.id,
+        sceneId: shot.sceneId,
+        message: `${shot.title} has no real video Take.`,
+      });
+    }
     if (activeCut && !placedShotIds.has(shot.id)) {
       items.push({
         id: `unplaced-shot:${shot.id}`,
@@ -110,6 +130,56 @@ export function evaluateProjectReadiness(project: FilmProject): ProjectReadiness
         });
       }
     }
+  }
+
+  const durationsByPrevis = new Map<string, { label: string; duration: number | undefined }[]>();
+  for (const previs of nodes.filter(node => node.stage === 'previs')) {
+    const panel = storyboardPanelForPrevis(project.nodes, previs);
+    if (!panel) continue;
+    const board = project.nodes[previs.parentId ?? ''];
+    const ratio = rehearsalPanelAspectRatio(panel, previs.shotContextOverrides?.aspectRatio ?? board?.artifacts.metadata?.aspectRatio, project.aspectRatio);
+    const intent = rehearsalPanelIntent(panel, ratio);
+    const approvedIntent = previs.approvedRehearsal?.context?.panel;
+    durationsByPrevis.set(previs.id, [
+      { label: 'Storyboard panel', duration: intent.durationSec },
+      ...(approvedIntent && approvedIntent.signature !== intent.signature &&
+        approvedIntent.durationSec !== previs.approvedRehearsal?.durationSec
+        ? [{ label: 'Storyboard panel at approval', duration: approvedIntent.durationSec }]
+        : []),
+      { label: 'Previs draft', duration: previs.plannedDurationSec },
+      { label: 'Approved rehearsal', duration: previs.approvedRehearsal?.durationSec },
+    ]);
+  }
+
+  const frameDuration = framesToSeconds(1, project.fps);
+  function reportDurationDrift(nodeId: string, values: { label: string; duration: number | undefined }[]) {
+    const known = values.filter((value): value is { label: string; duration: number } => value.duration !== undefined);
+    const durations = known.map(value => value.duration);
+    if (Math.max(...durations) - Math.min(...durations) <= frameDuration + 1e-9) return;
+    items.push({
+      id: `duration-drift:${nodeId}`,
+      severity: 'warning',
+      category: 'duration',
+      nodeId,
+      sceneId: project.nodes[nodeId]?.sceneId,
+      message: `Duration drift: ${known.map(({ label, duration }) => `${label} ${Number(duration.toFixed(3))}s`).join(', ')}.`,
+    });
+  }
+
+  const linkedPrevis = new Set<string>();
+  for (const shot of shots) {
+    const previsId = shot.parentId ?? '';
+    const durations = durationsByPrevis.get(previsId);
+    if (!durations) continue;
+    linkedPrevis.add(previsId);
+    reportDurationDrift(shot.id, [
+      ...durations,
+      { label: 'Shot plan', duration: shot.plannedDurationSec },
+      { label: 'Shot rehearsal snapshot', duration: shot.sourceRehearsal?.durationSec },
+    ]);
+  }
+  for (const [previsId, durations] of durationsByPrevis) {
+    if (!linkedPrevis.has(previsId)) reportDurationDrift(previsId, durations);
   }
 
   // Stale takes
@@ -149,36 +219,22 @@ export function evaluateProjectReadiness(project: FilmProject): ProjectReadiness
     });
   } else {
     const docIssues = timelineIssues(activeCut);
-    for (const msg of docIssues) {
+    for (const [index, msg] of docIssues.entries()) {
       items.push({
-        id: `timeline-issue:${msg.slice(0, 24)}`,
+        id: `timeline-issue:${index}`,
         severity: 'blocker',
         category: 'timeline',
         message: msg,
       });
     }
-    for (const clip of activeCut.sequence) {
-      if (!clip.sourceId) {
-        items.push({
-          id: `missing-source:${clip.id}`,
-          severity: 'blocker',
-          category: 'sources',
-          nodeId: clip.shotId,
-          sceneId: clip.sceneId,
-          message: `Timeline placement "${project.nodes[clip.shotId ?? '']?.title ?? clip.id}" has no selected Video or Motion Take.`,
-        });
-      } else {
-        const src = project.nodes[clip.sourceId];
-        if (!src || (!src.artifacts?.mediaUrl && src.type !== 'source.motion')) {
-          items.push({
-            id: `missing-media:${clip.sourceId}`,
-            severity: 'blocker',
-            category: 'sources',
-            nodeId: clip.sourceId,
-            message: `${src?.title ?? clip.sourceId} has no rendered or imported media file.`,
-          });
-        }
-      }
+    const delivery = evaluateVideoDelivery(project, activeCut, 'offline_edit');
+    if (delivery.blocker) {
+      items.push({
+        id: delivery.blocker.code,
+        severity: 'blocker',
+        category: 'sources',
+        message: delivery.blocker.message,
+      });
     }
     const totalSec = framesToSeconds(timelineFrames(activeCut), activeCut.fps);
     if (activeCut.sequence.length > 800) {

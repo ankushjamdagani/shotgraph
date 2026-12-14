@@ -168,16 +168,27 @@ export async function runCodexImage(prompt: string, options: ModelPromptOptions 
   args.push('--', prompt);
   const result = await executeProcess('codex', args, { ...options, onStdoutChunk: undefined, timeoutMs: options.timeoutMs ?? 240000 });
   const messages: string[] = [];
+  const errors: string[] = [];
+  let turnFailed = false;
   for (const line of result.stdout.split('\n').filter(Boolean)) {
     try {
       const event = JSON.parse(line);
       if (event.type === 'item.completed' && typeof event.item?.text === 'string') messages.push(event.item.text);
-      if (event.type === 'error' && typeof event.message === 'string') messages.push(event.message);
+      if (event.type === 'turn.failed') turnFailed = true;
+      const error = event.type === 'turn.failed' ? event.error?.message : event.type === 'error' ? event.message : undefined;
+      if (typeof error === 'string') errors.push(error);
     } catch {
       // Process warnings can appear alongside JSON events.
     }
   }
-  const text = [...messages, result.stderr].join('\n').trim();
-  if (result.exitCode !== 0 && !messages.length) throw withProcessOutput(new Error(`Codex CLI failed. ${text.slice(-240)}`), result);
-  return { text };
+  if (result.exitCode !== 0 || turnFailed) {
+    const processLines = `${result.stderr}\n${result.stdout}`.split(/\r?\n/).map(line => line.trim())
+      .filter(line => line && !line.startsWith('{') && !/\b(?:warn(?:ing)?|approval)\b/i.test(line));
+    const detail = errors.at(-1)?.trim().split(/\r?\n/, 1)[0]
+      || processLines.filter(line => /\b(?:error|failed|fatal)\b/i.test(line)).at(-1)
+      || processLines.at(-1)
+      || 'Check its installation and authentication.';
+    throw withProcessOutput(new Error(`Codex CLI failed. ${detail}`), result);
+  }
+  return { text: messages.join('\n').trim() };
 }

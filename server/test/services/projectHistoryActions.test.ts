@@ -11,7 +11,7 @@ afterEach(async () => { await Promise.all(roots.splice(0).map(root => fs.rm(root
 async function fixture() {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'shotgraph-history-'));
   roots.push(root);
-  const project = await ProjectService.initProject(root, 'Original film', { initGit: false });
+  const project = await ProjectService.initProject(root, 'Original film', { initGit: false, basePresetId: 'naturalist_doc' });
   const saved = await saveProjectPoint(root, project.revision ?? 0);
   return { root, project, id: saved.savePoint.id };
 }

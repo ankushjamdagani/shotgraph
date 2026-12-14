@@ -56,6 +56,7 @@ export function rehearsalPanelIntent(panel: StoryboardPanel, aspectRatio: string
   const staleFrame = isStoryboardFrameStale(panel, { aspectRatio: panel.frame?.aspectRatio ?? aspectRatio });
   return {
     id: panel.id,
+    durationSec: panel.duration,
     signature: JSON.stringify([storyboardPanelSignature(panel, { aspectRatio }), panel.duration, panel.transition]),
     beat: panel.beat,
     composition: panel.notes,

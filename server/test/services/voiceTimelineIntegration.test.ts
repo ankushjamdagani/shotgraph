@@ -43,7 +43,7 @@ describe('Immutable voice take placement, replacement, duplication, and portable
   it('resolves gen.voice to immutable take, preserves placed take when selection changes, validates replacement length, and copies takes in duplicate/export', async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'voice-t09-'));
     tempDirs.push(root);
-    const project = await ProjectService.initProject(root, 'Timeline Voice Test', { initGit: false });
+    const project = await ProjectService.initProject(root, 'Timeline Voice Test', { initGit: false, basePresetId: 'naturalist_doc' });
 
     const cutId = 'cut_1';
     project.nodes[cutId] = {

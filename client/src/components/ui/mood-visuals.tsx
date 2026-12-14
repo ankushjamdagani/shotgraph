@@ -12,10 +12,13 @@ export const LOOK_SLUGS: Record<string, string> = {
   'Atmospheric Neon & Haze': 'atmospheric-neon-haze',
   'Crisp Studio Digital': 'crisp-studio-digital',
   'Graphic / Illustrated': 'graphic-illustrated',
+  'Stylised 3D Animation': 'stylised-3d-animation',
+  '2D Illustrated': '2d-illustrated',
+  'Stop-Motion': 'stop-motion',
   'Monochrome Silver': 'monochrome-silver',
 };
 
-// Each mood borrows the look still that reads closest to it, so the eight mood cards show eight different images.
+// The first eight entries match the mood presets in order.
 export const moodVisuals = [
   { look: 'warm-35mm-film', pace: 'Intimate', light: 'Soft daylight' },
   { look: 'naturalistic-daylight', pace: 'Earned', light: 'Golden warmth' },
@@ -25,6 +28,9 @@ export const moodVisuals = [
   { look: 'atmospheric-neon-haze', pace: 'Electric', light: 'Bold energy' },
   { look: 'crisp-studio-digital', pace: 'Sharp', light: 'Crisp irony' },
   { look: 'graphic-illustrated', pace: 'Light', light: 'Bright open' },
+  { look: 'stylised-3d-animation', pace: 'Lively', light: 'Soft sculpted light' },
+  { look: '2d-illustrated', pace: 'Expressive', light: 'Painted light' },
+  { look: 'stop-motion', pace: 'Deliberate', light: 'Miniature practicals' },
 ];
 
 const GENRES: Array<[RegExp, string]> = [
@@ -39,6 +45,7 @@ const GENRES: Array<[RegExp, string]> = [
 
 /** The reference set for a genre (or idea text); first match wins. */
 export function genreKey(text?: string): string {
+  if (text?.trim().toLowerCase() === 'cyber-noir') return 'cyber-noir';
   for (const [pattern, key] of GENRES) {
     if (text && pattern.test(text)) return key;
   }

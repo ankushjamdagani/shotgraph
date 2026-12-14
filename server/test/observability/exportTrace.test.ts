@@ -86,7 +86,7 @@ const byName = (spans: ReadableSpan[], name: string) => spans.find(s => s.name =
 async function setupExportProject() {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'export-trace-'));
   tempDirs.push(root);
-  const project = await ProjectService.initProject(root, 'Export Trace', { initGit: false });
+  const project = await ProjectService.initProject(root, 'Export Trace', { initGit: false, basePresetId: 'naturalist_doc' });
   const shot = Object.values(project.nodes).find(n => n.stage === 'shot')!;
   const mediaRel = 'assets/renders/shot_1.mp4';
   await fs.mkdir(path.join(root, 'assets/renders'), { recursive: true });

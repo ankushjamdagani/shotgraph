@@ -36,7 +36,7 @@ afterEach(async () => { await Promise.all(roots.splice(0).map(root => fs.rm(root
 async function createApp() {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'gallery-'));
   roots.push(root);
-  const project = await ProjectService.initProject(root, 'Gallery', { initGit: false });
+  const project = await ProjectService.initProject(root, 'Gallery', { initGit: false, basePresetId: 'naturalist_doc' });
   const scene = Object.values(project.nodes).find(node => node.stage === 'scene')!;
   const script = Object.values(project.nodes).find(node => node.stage === 'script')!;
   scene.artifacts.scriptSceneId = 'room';

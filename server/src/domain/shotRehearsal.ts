@@ -1,6 +1,7 @@
 import { DEFAULT_PREVIS_DETAIL } from './previsDetail.js';
 import { storyboardPanelForPrevis } from './variantFamilies.js';
 import { rehearsalPanelAspectRatio, rehearsalPanelIntent } from './rehearsalIntent.js';
+import type { StoryboardPanel } from './storyboard.js';
 import type { FilmProject, VersionNode } from '../services/projectService.js';
 
 function cameraPlan(camera: VersionNode['shotContextOverrides']) {
@@ -19,6 +20,10 @@ function cameraPlan(camera: VersionNode['shotContextOverrides']) {
   };
 }
 
+export function rehearsalDuration(panel: StoryboardPanel | undefined, previs: VersionNode) {
+  return panel?.duration ?? previs.plannedDurationSec;
+}
+
 export function currentApprovedRehearsal(project: FilmProject, previs: VersionNode | undefined) {
   if (previs?.stage !== 'previs' || !previs.approvedRehearsal) return undefined;
   const approved = previs.approvedRehearsal;
@@ -26,7 +31,7 @@ export function currentApprovedRehearsal(project: FilmProject, previs: VersionNo
   const board = project.nodes[previs.parentId ?? ''];
   const panel = storyboardPanelForPrevis(project.nodes, previs);
   const scene = project.nodes[board?.parentId ?? ''];
-  if (!board || !panel || previs.plannedDurationSec !== approved.durationSec) return undefined;
+  if (!board || !panel || previs.plannedDurationSec !== approved.durationSec || rehearsalDuration(panel, previs) !== approved.durationSec) return undefined;
   if (approved.context) {
     if (project.fps !== approved.fps) return undefined;
     const ratio = rehearsalPanelAspectRatio(panel, previs.shotContextOverrides?.aspectRatio ?? board.artifacts.metadata?.aspectRatio, project.aspectRatio);

@@ -33,6 +33,18 @@ export const visualLooks = [
     description: 'Painterly, comic halftone or stylized animation look.',
   },
   {
+    value: 'Stylised 3D Animation',
+    description: 'Clean CG animated proportions, stylized materials and sculpted studio light.',
+  },
+  {
+    value: '2D Illustrated',
+    description: 'Hand-drawn cel shading, expressive linework and bold graphic color.',
+  },
+  {
+    value: 'Stop-Motion',
+    description: 'Tactile miniature craft, claymation texture and handmade frame-by-frame charm.',
+  },
+  {
     value: 'Monochrome Silver',
     description: 'Classic high-contrast black and white silver halide.',
   },
@@ -104,7 +116,7 @@ export function LookPicker({
 
   const handleCustomTextChange = (text: string) => {
     onCustomLookChange?.(text);
-    onChange(text.trim() ? 'Custom look' : 'Liquid Glass');
+    onChange(text.trim() ? 'Custom look' : 'Warm 35mm Film');
   };
 
   return (

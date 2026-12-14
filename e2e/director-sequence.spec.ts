@@ -6,6 +6,7 @@ import { test, expect, createShotFromPanel } from './fixtures';
 
 test('a scene owns its shots and Script variants preserve the independent Video', async ({ request, scratch, page }) => {
   const created = await request.post('/api/projects/create', { data: {
+    basePresetId: 'naturalist_doc',
     name: 'Crossing',
     path: scratch,
     emptyDAG: false,

@@ -33,7 +33,7 @@ afterAll(async () => {
 async function makeProject() {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'draft-attr-'));
   tempDirs.push(root);
-  const project = await ProjectService.initProject(root, 'Draft Attribution', { initGit: false });
+  const project = await ProjectService.initProject(root, 'Draft Attribution', { initGit: false, basePresetId: 'naturalist_doc' });
   return { root, project };
 }
 

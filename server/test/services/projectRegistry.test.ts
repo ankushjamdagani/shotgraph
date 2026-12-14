@@ -69,10 +69,12 @@ describe('ProjectRegistry & Cascading Style System', () => {
 
     await ProjectService.initProject(testProjDir1, 'Project Alpha', {
       preset: 'reel_9_16',
+      basePresetId: 'naturalist_doc',
       initGit: false,
     });
     await ProjectService.initProject(testProjDir2, 'Project Beta', {
       preset: 'youtube_16_9',
+      basePresetId: 'naturalist_doc',
       initGit: false,
     });
 
@@ -86,7 +88,7 @@ describe('ProjectRegistry & Cascading Style System', () => {
 
   it('removes project from recent index without deleting files by default', async () => {
     const testProjDir = path.join(testStudioHome, 'proj_gamma');
-    const proj = await ProjectService.initProject(testProjDir, 'Project Gamma', { initGit: false });
+    const proj = await ProjectService.initProject(testProjDir, 'Project Gamma', { initGit: false, basePresetId: 'naturalist_doc' });
 
     let recents = await ProjectRegistry.listRecentProjects();
     expect(recents.some((p) => p.id === proj.id)).toBe(true);

@@ -35,3 +35,13 @@ export const sceneStagingSchema = z
   })
   .strict();
 export type SceneStaging = z.infer<typeof sceneStagingSchema>;
+
+export function boundSceneTitle(title: string | undefined, slugline?: string, titleSource?: 'user' | 'script') {
+  if (titleSource === 'user' && title?.trim()) return { title, titleSource };
+  return { title: slugline || title || 'New Scene', titleSource: slugline ? 'script' as const : titleSource };
+}
+
+export function newSceneTitle(title: string | undefined, slugline?: string) {
+  const explicit = typeof title === 'string' && title.trim() && title.trim() !== 'New Scene';
+  return boundSceneTitle(title, slugline, explicit ? 'user' : undefined);
+}

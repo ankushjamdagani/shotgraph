@@ -3,13 +3,14 @@ import { useHudDraft } from '../canvas/graph/HudDraftContext';
 import { AIProvidersPanel } from '../settings/AIProvidersDialog';
 import { useDialog } from '../common/useDialog';
 import { buildProjectIntent } from './projectIntentForm';
+import { ProjectStyleEditor } from './ProjectStyleEditor';
 import { apiFetch } from '../../services/api';
 import React, { useState } from 'react';
 import { FilmProject } from '../../types.js';
 import { StudioTheme } from '../ui-ux/ThemeCustomizer.js';
 import { SUPPORTED_PROJECT_FPS } from '../../../../server/src/domain/timebase';
 import { PROJECT_MODES, type ProjectMode } from '../../../../server/src/domain/screenplay';
-import { X, Sliders, Cpu, Type } from 'lucide-react';
+import { X, Sliders, Cpu, Type, Palette } from 'lucide-react';
 
 interface ProjectSettingsModalProps {
   isOpen: boolean;
@@ -21,7 +22,7 @@ interface ProjectSettingsModalProps {
   onThemeChange?: (theme: StudioTheme) => void;
 }
 
-type SettingsTab = 'general' | 'typography' | 'providers';
+type SettingsTab = 'general' | 'style' | 'typography' | 'providers';
 
 export const ProjectSettingsModal: React.FC<ProjectSettingsModalProps> = ({
   isOpen,
@@ -130,6 +131,19 @@ export const ProjectSettingsModal: React.FC<ProjectSettingsModalProps> = ({
           </button>
 
           <button
+            type="button"
+            onClick={() => setActiveTab('style')}
+            className={`flex items-center gap-2 px-4 py-2 border-b-2 font-bold text-xs font-mono transition ${
+              activeTab === 'style'
+                ? 'border-accent-primary text-text-primary'
+                : 'border-transparent text-text-muted hover:text-text-primary'
+            }`}
+          >
+            <Palette className="w-3.5 h-3.5" />
+            <span>Style</span>
+          </button>
+
+          <button
             onClick={() => setActiveTab('typography')}
             className={`flex items-center gap-2 px-4 py-2 border-b-2 font-bold text-xs font-mono transition ${
               activeTab === 'typography'
@@ -151,6 +165,9 @@ export const ProjectSettingsModal: React.FC<ProjectSettingsModalProps> = ({
         {/* Body Content */}
         <div className="flex-1 p-6 overflow-y-auto space-y-6">
           {activeTab === 'providers' && <AIProvidersPanel projectId={project.id} />}
+          {activeTab === 'style' && (
+            <ProjectStyleEditor project={project} onUpdateProject={onUpdateProject} />
+          )}
           {activeTab === 'general' && (
             <div className="space-y-4">
               {/* Project Name */}
@@ -320,7 +337,7 @@ export const ProjectSettingsModal: React.FC<ProjectSettingsModalProps> = ({
         </div>
 
         {/* Footer */}
-        {activeTab !== 'providers' && <div className="flex items-center justify-between gap-4 border-t border-subtle bg-card/60 px-6 py-4">
+        {activeTab !== 'providers' && activeTab !== 'style' && <div className="flex items-center justify-between gap-4 border-t border-subtle bg-card/60 px-6 py-4">
           <p className="text-xs text-text-muted">{isSaving ? 'Saving…' : 'Project changes save automatically. Invalid fields stay open for correction.'}</p>
           <Button variant="secondary" borderTone="subtle" onClick={onClose}>Close</Button>
         </div>}

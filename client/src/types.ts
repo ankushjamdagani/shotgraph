@@ -29,12 +29,14 @@ import type { ProjectIntent } from '../../server/src/domain/screenplay';
 import type { ContinuityLedger, ShotContinuitySnapshot } from '../../server/src/domain/continuity';
 import type { NodeDirection } from '../../server/src/domain/direction';
 import type { StoryCharacter, StoryPacing, StoryStructure } from '../../server/src/domain/story';
+import type { RenderStyle } from '../../server/src/domain/styleTreatment';
 export type {
   AspectRatio,
   ProjectIntent,
   ContinuityLedger,
   ShotContinuitySnapshot,
   NodeDirection,
+  RenderStyle,
   StoryCharacter,
   StoryPacing,
   StoryStructure,
@@ -236,6 +238,7 @@ export interface VersionNode extends UniversalGraphNode {
   parentId: string | null;
   stage: ProductionStage;
   title: string;
+  titleSource?: 'user' | 'script';
   versionLabel: string;
   prompt: string;
   modelEngine: ModelEngine;
@@ -312,6 +315,31 @@ export interface ProductionScene {
 
 export type WorkingCut = TimelineDocument;
 
+export interface ProjectStyleOverrides {
+  source?: 'wizard' | 'user' | string;
+  palette?: {
+    background?: string;
+    card?: string;
+    accent?: string;
+    text?: string;
+  };
+  imageTreatment?: {
+    renderStyle?: RenderStyle;
+    grainIntensity?: number;
+    halation?: number;
+    monochrome?: boolean;
+    contrast?: 'low' | 'balanced' | 'high';
+    saturation?: 'muted' | 'natural' | 'vibrant' | 'monochrome';
+    exposureIntent?: string;
+  };
+  cinematography?: {
+    lightingMood?: string;
+    colorHandling?: string;
+  };
+  negativeConstraints?: string[];
+  [key: string]: any;
+}
+
 export interface FilmProject {
   revision?: number;
   id: string;
@@ -333,7 +361,7 @@ export interface FilmProject {
   assets?: Record<string, ProjectAsset>;
   nodes: Record<string, VersionNode>;
   basePresetId?: string;
-  styleOverrides?: Record<string, any>;
+  styleOverrides?: ProjectStyleOverrides;
   additionalConstraints?: string[];
   styleMarkdown: string;
   styleTokens: Record<string, any>;
@@ -371,7 +399,7 @@ export interface ProjectRegistryEntry {
     parentId: string | null;
   }>;
   basePresetId?: string;
-  styleOverrides?: Record<string, any>;
+  styleOverrides?: ProjectStyleOverrides;
   additionalConstraints?: string[];
 }
 

@@ -171,7 +171,7 @@ describe('payload policy (hashes mode)', () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sb-fallback-policy-'));
     const app = Fastify();
     try {
-      const project = await ProjectService.initProject(root, 'Fallback Policy', { initGit: false });
+      const project = await ProjectService.initProject(root, 'Fallback Policy', { initGit: false, basePresetId: 'naturalist_doc' });
       const sb = Object.values(project.nodes).find(n => n.stage === 'storyboard')!;
       sb.storyboardPanels = [{ id: 'p1', beat: 'Rain falls.', shotSize: 'MCU', lens: '50mm', movement: 'Static', notes: '', duration: 3 }];
       await ProjectService.saveProject(project);

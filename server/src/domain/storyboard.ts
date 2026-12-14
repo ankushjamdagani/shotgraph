@@ -84,6 +84,7 @@ export type StoryboardPanel = z.infer<typeof storyboardPanelSchema>;
 export interface StoryboardPanelSignatureOptions {
   aspectRatio?: string;
   style?: string;
+  styleHash?: string;
 }
 
 function fnv1a(input: string): string {
@@ -131,6 +132,7 @@ export function storyboardPanelSignature(
     subjectAssetIds: [...(panel.subjectAssetIds ?? [])].sort(),
     aspectRatio: options.aspectRatio ?? '',
     style: options.style ?? '',
+    styleHash: options.styleHash ?? '',
   });
   return `sbf_${fnv1a(payload)}`;
 }
@@ -151,6 +153,7 @@ export function isStoryboardFrameStale(
     storyboardPanelSignature(panel, {
       aspectRatio: options.aspectRatio,
       style: options.style ?? frame.style,
+      styleHash: options.styleHash,
     })
   );
 }
@@ -160,4 +163,33 @@ export function formatStoryboardCamera(panel: Pick<StoryboardPanel, 'shotSize' |
     .map((part) => part?.trim())
     .filter(Boolean);
   return parts.length > 0 ? parts.join(' · ') : 'WS · 24mm · Static';
+}
+
+/** Apply panel edits while keeping the saved frames and production links authoritative. */
+export function mergeStoryboardPanels(
+  existingPanels: StoryboardPanel[],
+  incomingPanels: StoryboardPanel[],
+  frameSelections?: Record<string, string>,
+): StoryboardPanel[] {
+  const savedPanels = new Map(existingPanels.map(panel => [panel.id, panel]));
+  const retained = new Set(incomingPanels.map(panel => panel.id));
+  if (existingPanels.some(panel => panel.linkedPrevisId && !retained.has(panel.id))) {
+    throw Object.assign(new Error('Remove the linked Previs before deleting its panel.'), { statusCode: 409 });
+  }
+  return incomingPanels.map(panel => {
+    const saved = savedPanels.get(panel.id);
+    const selectedId = frameSelections?.[panel.id];
+    const selected = saved?.frameTakes?.find(take => take.id === selectedId);
+    if (selectedId && !selected && saved?.frame?.id !== selectedId) {
+      throw Object.assign(new Error('The selected storyboard take is no longer available.'), { statusCode: 409 });
+    }
+    return {
+      ...panel,
+      frame: selected ?? saved?.frame,
+      frameTakes: saved?.frameTakes,
+      frameError: saved?.frameError,
+      linkedPrevisId: saved?.linkedPrevisId,
+      linkedShotId: saved?.linkedShotId,
+    };
+  });
 }

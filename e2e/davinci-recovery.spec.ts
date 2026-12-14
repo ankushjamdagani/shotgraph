@@ -10,7 +10,7 @@ async function hud(page: any, id: string, title: string) {
 }
 
 test('DaVinci export without a Video names the problem, and opening the project creates the Timeline without duplicating Scenes', async ({ page, request, scratch }) => {
-  const response = await request.post('/api/projects/create', { data: { name: 'Delivery recovery', path: path.join(scratch, 'delivery'), emptyDAG: false } });
+  const response = await request.post('/api/projects/create', { data: { basePresetId: 'naturalist_doc', name: 'Delivery recovery', path: path.join(scratch, 'delivery'), emptyDAG: false } });
   const { project } = await response.json();
   try {
     const result = await request.post('/api/export/davinci', { data: { projectId: project.id } });

@@ -9,7 +9,7 @@ afterEach(async () => { await Promise.all(roots.splice(0).map(root => fs.rm(root
 async function fixture() {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'shotgraph-save-'));
   roots.push(root);
-  const project = await ProjectService.initProject(root, 'Save fixture', { initGit: false });
+  const project = await ProjectService.initProject(root, 'Save fixture', { initGit: false, basePresetId: 'naturalist_doc' });
   return { root, project };
 }
 describe('explicit project save points', () => {

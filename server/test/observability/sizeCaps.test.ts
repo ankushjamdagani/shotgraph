@@ -18,7 +18,7 @@ afterEach(async () => {
 async function makeProject() {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'size-caps-'));
   dirs.push(root);
-  return { root, project: await ProjectService.initProject(root, 'Caps', { initGit: false }) };
+  return { root, project: await ProjectService.initProject(root, 'Caps', { initGit: false, basePresetId: 'naturalist_doc' }) };
 }
 
 /** A sparse file one byte over `bytes`: costs no disk, and the cap refuses it from its size alone. */

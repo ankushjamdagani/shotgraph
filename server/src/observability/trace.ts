@@ -182,6 +182,7 @@ export interface ErrorDetail {
   stderr?: string;
   cause?: ErrorDetail;
   issues?: unknown;
+  details?: unknown;
 }
 
 /** Full error with cause chain, so the real reason survives even when users see a friendly message. */
@@ -197,6 +198,7 @@ export function errorDetail(error: unknown, depth = 0): ErrorDetail {
     ...(error.stack ? { stack: redactText(error.stack) } : {}),
     ...(tail(anyError.stdout) ? { stdout: tail(anyError.stdout) } : {}),
     ...(tail(anyError.stderr) ? { stderr: tail(anyError.stderr) } : {}),
+    ...(anyError.details && typeof anyError.details === 'object' ? { details: redact(anyError.details) } : {}),
     ...(Array.isArray(anyError.issues) ? { issues: redact(anyError.issues) } : {}),
     ...(error.cause !== undefined && depth < 5 ? { cause: errorDetail(error.cause, depth + 1) } : {}),
   };

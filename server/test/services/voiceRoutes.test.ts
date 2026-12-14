@@ -25,7 +25,7 @@ afterEach(async () => {
 async function createTestApp() {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'voice-routes-'));
   tempDirs.push(root);
-  const project = await ProjectService.initProject(root, 'API Integration Test', { initGit: false });
+  const project = await ProjectService.initProject(root, 'API Integration Test', { initGit: false, basePresetId: 'naturalist_doc' });
   const scriptId = Object.values(project.nodes).find((n) => n.stage === 'script')!.id;
   project.nodes[scriptId].prompt = 'Welcome to the future. Keep watching.';
   await ProjectService.saveProject(project);

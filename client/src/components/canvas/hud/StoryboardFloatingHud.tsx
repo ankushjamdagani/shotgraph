@@ -497,9 +497,10 @@ export function StoryboardFloatingHud({
       try {
         const response = await apiFetch(
           `/api/projects/${project.id}/nodes/${node.id}/storyboard-jobs/${jobId}`,
-          { errorToast: false },
+          { errorToast: false, signal: AbortSignal.timeout(15_000) },
         );
         data = await response.json();
+        if (!data.job?.status) throw new Error('Could not check frame generation.');
       } catch (error) {
         if (!aliveRef.current) return;
         const message = error instanceof Error ? error.message : 'Could not check frame generation.';

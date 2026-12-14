@@ -14,7 +14,7 @@ const roots: string[] = [];
 afterEach(async () => { await Promise.all(roots.splice(0).map(root => fs.rm(root,{recursive:true,force:true}))); });
 async function setup() {
   const root = await fs.mkdtemp(path.join(os.tmpdir(),'motion-assembly-')); roots.push(root);
-  const project = await ProjectService.initProject(root,'Composition',{initGit:false});
+  const project = await ProjectService.initProject(root,'Composition',{ initGit: false, basePresetId: 'naturalist_doc' });
   for (const [id,shotId] of [['takeA','node_shot_01'],['takeB','node_shot_2']]) {
     const shot = project.nodes[shotId];
     project.nodes[id] = {id,type:'source.motion',stage:'motion_take',parentId:shot.id,shotId:shot.id,sceneId:shot.sceneId,title:id,prompt:'',versionLabel:'Variant A',modelEngine:'external', ...getDefaultPortsForType('source.motion'),artifacts:{metadata:{motion:defaultMotionComposition(3)}},metadata:{createdAt:'',status:'ready'}};

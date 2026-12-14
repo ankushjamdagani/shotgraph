@@ -20,6 +20,7 @@ describe('ProjectService DAG and Folder Management', () => {
     const concept = 'A traveler reconnects with their hometown through an unexpected encounter.';
     const project = await ProjectService.initProject(tempDir, 'Story concept', {
       initGit: false,
+      basePresetId: 'editorial_grain',
       genesisConfig: { pacing: 'Unhurried & contemplative', customSpecs: 'Keep all dialogue in French.', branches: [{ id: 1, title: 'Home again', aesthetic: 'Editorial 35mm', summary: 'An unexpected reunion.', story: concept }] },
     });
     expect(project.scenes).toEqual([]);
@@ -35,7 +36,7 @@ describe('ProjectService DAG and Folder Management', () => {
   });
 
   it('rejects unsupported project formats without converting or rewriting them', async () => {
-    const project = await ProjectService.initProject(tempDir, 'Current format', { initGit: false, emptyDAG: true });
+    const project = await ProjectService.initProject(tempDir, 'Current format', { initGit: false, emptyDAG: true, basePresetId: 'naturalist_doc' });
     const file = path.join(tempDir, '.studio', 'project.json');
     for (const unsupported of [ { ...project, schemaVersion: 2 }, { ...project, timelines: undefined } ]) {
       const contents = JSON.stringify(unsupported);
@@ -47,7 +48,7 @@ describe('ProjectService DAG and Folder Management', () => {
 
   it('duplicates project state and media independently without copying repository content', async () => {
     const sourceRoot = path.join(tempDir, 'source');
-    const source = await ProjectService.initProject(sourceRoot, 'Original', { initGit: false });
+    const source = await ProjectService.initProject(sourceRoot, 'Original', { initGit: false, basePresetId: 'naturalist_doc' });
     await fs.writeFile(path.join(sourceRoot, 'assets', 'clip.mp4'), 'original footage');
     await fs.writeFile(path.join(sourceRoot, 'unrelated.txt'), 'not project content');
     const before = (await ProjectRegistry.listRecentProjects()).find(p => p.id === source.id)!;
@@ -67,7 +68,7 @@ describe('ProjectService DAG and Folder Management', () => {
 
   it('rejects linked content and cleans up an incomplete copy', async () => {
     const sourceRoot = path.join(tempDir, 'source');
-    await ProjectService.initProject(sourceRoot, 'Original', { initGit: false });
+    await ProjectService.initProject(sourceRoot, 'Original', { initGit: false, basePresetId: 'naturalist_doc' });
     await fs.writeFile(path.join(tempDir, 'outside.txt'), 'private');
     await fs.symlink(path.join(tempDir, 'outside.txt'), path.join(sourceRoot, 'assets', 'linked.txt'));
     await expect(ProjectService.duplicateProject(sourceRoot)).rejects.toThrow('symbolic link');
@@ -76,7 +77,7 @@ describe('ProjectService DAG and Folder Management', () => {
   });
 
   it('initializes a self-contained Git-native project folder structure', async () => {
-    const project = await ProjectService.initProject(tempDir, 'Test Video Project');
+    const project = await ProjectService.initProject(tempDir, 'Test Video Project', { basePresetId: 'naturalist_doc' });
 
     expect(project.name).toBe('Test Video Project');
     expect(project.scenes.length).toBe(4);
@@ -99,7 +100,7 @@ describe('ProjectService DAG and Folder Management', () => {
   });
 
   it('branches an existing version node into a new parallel DAG node', async () => {
-    const project = await ProjectService.initProject(tempDir, 'Branch Test');
+    const project = await ProjectService.initProject(tempDir, 'Branch Test', { basePresetId: 'naturalist_doc' });
     const parentNodeId = 'node_scene_01_v1';
     await expect(ProjectService.branchVersionNode(project, 'node_idea_01', 'B', 'Alternative')).rejects.toThrow('one Idea');
 
@@ -123,13 +124,13 @@ describe('ProjectService DAG and Folder Management', () => {
   });
 
   it('protects a script owning scenes without creating a Video', async () => {
-    const project = await ProjectService.initProject(tempDir, 'Protected branch');
+    const project = await ProjectService.initProject(tempDir, 'Protected branch', { basePresetId: 'naturalist_doc' });
     await expect(ProjectService.deleteVersionNode(project, 'node_scene_01_v1')).rejects.toThrow('Remove the scenes');
     expect(project.activeWorkingCutId).toBeUndefined();
   });
 
   it('retains rendered Shot takes and their files when hard deletion is requested', async () => {
-    const project = await ProjectService.initProject(tempDir, 'Protected video take');
+    const project = await ProjectService.initProject(tempDir, 'Protected video take', { basePresetId: 'naturalist_doc' });
     const take = project.nodes.node_footage_01;
     const relative = path.join('assets', 'video_clips', 'take.mp4');
     const absolute = path.join(tempDir, relative);
@@ -146,6 +147,7 @@ describe('ProjectService DAG and Folder Management', () => {
   it('auto-arranges initial node positions on project creation without overlaps', async () => {
     const project = await ProjectService.initProject(tempDir, 'Auto arranged', {
       initGit: false,
+      basePresetId: 'editorial_grain',
       genesisConfig: {
         mood: 'Warm & intimate',
         branches: [{ id: 1, title: 'Opening', aesthetic: 'Editorial 35mm', story: 'A quiet arrival.' }],

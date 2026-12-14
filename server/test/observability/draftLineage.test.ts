@@ -45,7 +45,7 @@ async function tmp(prefix: string) {
 
 async function makeProject() {
   const root = await tmp('draft-lineage-');
-  const project = await ProjectService.initProject(root, 'Draft Lineage', { initGit: false });
+  const project = await ProjectService.initProject(root, 'Draft Lineage', { initGit: false, basePresetId: 'naturalist_doc' });
   return { root, project, cache: new GenerationCache(path.join(root, '.studio', 'cache')) };
 }
 

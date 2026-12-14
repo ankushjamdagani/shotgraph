@@ -120,7 +120,7 @@ describe('previs seeding for motion', () => {
   test('returns undefined when shot has no previs blocking, keeping 2D planning untouched', async () => {
     const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'motion-previs-seed-empty-')));
     try {
-      const project = await ProjectService.initProject(root, 'Seed Empty', { initGit: false });
+      const project = await ProjectService.initProject(root, 'Seed Empty', { initGit: false, basePresetId: 'naturalist_doc' });
       const shot = project.nodes.node_shot_01;
       expect(resolveShotPrevisSeed(project, shot, 4)).toBeUndefined();
     } finally {
@@ -131,7 +131,7 @@ describe('previs seeding for motion', () => {
   test('includes approved previs objects, motion marks, camera plan, and keyframes when present', async () => {
     const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'motion-previs-seed-')));
     try {
-      const project = await ProjectService.initProject(root, 'Seed Present', { initGit: false });
+      const project = await ProjectService.initProject(root, 'Seed Present', { initGit: false, basePresetId: 'naturalist_doc' });
       const previs = project.nodes.node_previs_1;
       const shot = project.nodes.node_shot_01;
       previs.approvedRehearsal = {

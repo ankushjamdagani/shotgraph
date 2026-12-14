@@ -1,0 +1,147 @@
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import type { InjectOptions } from 'fastify';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { evaluateProjectReadiness } from '../../src/domain/readiness.js';
+import { emptyTimeline } from '../../src/domain/timeline.js';
+import { currentGenerationRehearsal } from '../../src/services/rehearsalContext.js';
+import { ProjectService, type FilmProject } from '../../src/services/projectService.js';
+
+let app: typeof import('../../src/index.js').default;
+let root: string;
+let headers: Record<string, string>;
+
+beforeAll(async () => {
+  root = await fs.mkdtemp(path.join(os.tmpdir(), 'phase5-readiness-'));
+  vi.stubEnv('VERCEL', '1');
+  app = (await import('../../src/index.js')).default;
+  const host = { host: 'localhost:3030' };
+  const session = await app.inject({ url: '/api/session', headers: host });
+  expect(session.statusCode, session.body).toBe(200);
+  headers = { ...host, 'x-studio-token': session.json().token };
+}, 30_000);
+
+afterAll(async () => {
+  await app?.close();
+  if (root) await fs.rm(root, { recursive: true, force: true });
+  vi.unstubAllEnvs();
+});
+
+async function setup(name: string) {
+  const project = await ProjectService.initProject(path.join(root, name), name, {
+    initGit: false, basePresetId: 'naturalist_doc',
+  });
+  const request = async (method: InjectOptions['method'], route: string, payload?: Record<string, unknown>) => {
+    const response = await app.inject({ method, url: `/api/projects/${project.id}${route}`, headers, payload });
+    expect(response.statusCode, response.body).toBe(200);
+    return response.json();
+  };
+  const script = Object.values(project.nodes).find(node => node.stage === 'script')!;
+  script.artifacts.scenes = [
+    { id: 'hall', slugline: 'INT. HALL - DAY', objective: '', elements: [] },
+    { id: 'roof', slugline: 'EXT. ROOF - NIGHT', objective: '', elements: [] },
+  ];
+  await ProjectService.saveProject(project);
+  const made = await request('POST', '/nodes', { stage: 'scene', parentId: script.id, title: 'New Scene' });
+  return { request, project: made.project as FilmProject, sceneId: made.node.id as string };
+}
+
+describe('Phase 5 entry points', () => {
+  it('uses screenplay sluglines for generic Scene titles and retains explicit renames on rebinding', async () => {
+    const { request, project, sceneId } = await setup('scene-titles');
+    const productionId = project.nodes[sceneId].sceneId;
+    expect(project.nodes[sceneId]).toMatchObject({ title: 'INT. HALL - DAY', titleSource: 'script' });
+    expect(project.scenes.find(scene => scene.id === productionId)?.name).toBe('INT. HALL - DAY');
+
+    const rebound = await request('PATCH', `/nodes/${sceneId}`, { artifacts: { scriptSceneId: 'roof' } });
+    expect(rebound.node.title).toBe('EXT. ROOF - NIGHT');
+    await request('PATCH', `/nodes/${sceneId}`, { title: 'The lookout' });
+    const renamed = await request('PATCH', `/nodes/${sceneId}`, { artifacts: { scriptSceneId: 'hall' } });
+    expect(renamed.node).toMatchObject({ title: 'The lookout', titleSource: 'user' });
+    expect(renamed.project.scenes.find((scene: { id: string }) => scene.id === productionId)?.name).toBe('The lookout');
+  });
+
+  it('reports panel-to-rehearsal and Shot drift and reapproves with the current panel duration', async () => {
+    const { request, sceneId } = await setup('duration');
+    const panel = { id: 'panel', beat: 'Enter.', notes: '', duration: 2 };
+    const board = await request('POST', '/nodes', { stage: 'storyboard', parentId: sceneId, storyboardPanels: [panel] });
+    // Panel editing goes through the same PATCH handler used by the storyboard card.
+    await request('PATCH', `/nodes/${board.node.id}`, { storyboardPanels: [panel] });
+    const previs = await request('POST', '/nodes', { stage: 'previs', parentId: board.node.id, storyboardPanelId: panel.id });
+    const approvalRoute = `/nodes/${previs.node.id}/approve-rehearsal`;
+    await request('POST', approvalRoute);
+    const shot = await request('POST', '/nodes', { stage: 'shot', parentId: previs.node.id });
+    const current = shot.project as FilmProject;
+    const doc = emptyTimeline('video', current.fps, 320, 240);
+    doc.sequence.push({ id: 'trimmed', shotId: shot.node.id, frames: 8, sourceStartSec: 0.5, volume: 1 });
+    current.activeWorkingCutId = 'trim-test';
+    current.timelines['trim-test'] = doc;
+    expect(evaluateProjectReadiness(current).items.some(item => item.category === 'duration')).toBe(false);
+
+    const almost = await request('PATCH', `/nodes/${board.node.id}`, {
+      storyboardPanels: [{ ...panel, duration: panel.duration + 1 / current.fps }],
+    });
+    expect(evaluateProjectReadiness(almost.project).items.some(item => item.category === 'duration')).toBe(false);
+
+    const { project: edited } = await request('PATCH', `/nodes/${board.node.id}`, { storyboardPanels: [{ ...panel, duration: 3 }] });
+    expect(evaluateProjectReadiness(edited).items.find(item => item.category === 'duration')).toMatchObject({
+      severity: 'warning', nodeId: shot.node.id,
+      message: expect.stringContaining('Storyboard panel 3s, Previs draft 2s, Approved rehearsal 2s'),
+    });
+    expect(currentGenerationRehearsal(edited, edited.nodes[previs.node.id])).toBeUndefined();
+    const { project: reapproved } = await request('POST', approvalRoute);
+    expect(reapproved.nodes[previs.node.id].plannedDurationSec).toBe(3);
+    expect(currentGenerationRehearsal(reapproved, reapproved.nodes[previs.node.id])?.durationSec).toBe(3);
+    expect(evaluateProjectReadiness(reapproved).items.find(item => item.category === 'duration')?.message)
+      .toContain('Shot rehearsal snapshot 2s');
+  });
+
+  it('exports a still-only DaVinci bundle offline and refuses master conform', async () => {
+    const { project } = await setup('offline');
+    const doc = project.timelines[project.activeWorkingCutId!] ?? emptyTimeline('video', project.fps, 320, 240);
+    const cutId = project.activeWorkingCutId ?? 'editor';
+    project.nodes[cutId] ??= {
+      id: cutId, type: 'editor.video', stage: 'assembly', parentId: null, title: 'Video',
+      versionLabel: 'v1', modelEngine: 'external', prompt: '', artifacts: {},
+      metadata: { status: 'ready', createdAt: '2026-01-01T00:00:00Z' },
+    };
+    project.timelines[cutId] = doc;
+    project.activeWorkingCutId = cutId;
+    const mediaUrl = 'storyboard.png';
+    await fs.writeFile(path.join(project.projectRoot, mediaUrl), Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLttAAAAABJRU5ErkJggg==', 'base64',
+    ));
+    project.nodes.picture = {
+      id: 'picture', stage: 'footage', type: 'source.film-picture', parentId: null, title: 'Opening storyboard',
+      versionLabel: 'v1', modelEngine: 'external', prompt: '', artifacts: { mediaUrl, metadata: { image: true } },
+      filmTimelineSource: { kind: 'panel', ownerId: 'board', itemId: 'panel', placeholder: false },
+      metadata: { status: 'ready', createdAt: '2026-01-01T00:00:00Z' },
+    };
+    doc.sequence = [{ id: 'opening', sourceId: 'picture', frames: 48, sourceStartSec: 0, volume: 1 }];
+    await ProjectService.saveProject(project);
+    const exportBundle = (bundleIntent: string) => app.inject({
+      method: 'POST', url: '/api/export/davinci', headers, payload: { projectId: project.id, bundleIntent },
+    });
+    const offline = await exportBundle('offline_edit');
+    expect(offline.statusCode, offline.body).toBe(200);
+    expect(offline.json().warnings).toEqual(['Offline export uses still images for Opening storyboard.']);
+    await expect(fs.readFile(path.join(offline.json().bundlePath, 'V1_footage', '1_storyboard.png'))).resolves.toBeInstanceOf(Buffer);
+    const master = await exportBundle('master_conform');
+    expect(master.statusCode, master.body).toBe(422);
+    expect(master.json()).toMatchObject({ code: 'REAL_TAKE_REQUIRED', error: expect.stringContaining('Opening storyboard') });
+
+    doc.deliveryProfile = 'prores_422_hq';
+    await ProjectService.saveProject(project);
+    const route = `/api/projects/${project.id}/timelines/${cutId}`;
+    const render = await app.inject({
+      method: 'POST', url: `${route}/export`, headers, payload: { revision: project.revision },
+    });
+    expect(render.statusCode, render.body).toBe(200);
+    await expect.poll(async () => {
+      const status = await app.inject({ url: `${route}/status`, headers });
+      return status.json().job;
+    }).toMatchObject({ status: 'failed', error: expect.stringContaining('Master export requires a real video Take') });
+
+  });
+});

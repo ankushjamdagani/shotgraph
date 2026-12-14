@@ -39,7 +39,7 @@ const SHA = /^sha256:[0-9a-f]{64}$/;
 async function makeProject(name = 'Bundle Test') {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'debug-bundle-'));
   tempDirs.push(root);
-  const project = await ProjectService.initProject(root, name, { initGit: false });
+  const project = await ProjectService.initProject(root, name, { initGit: false, basePresetId: 'naturalist_doc' });
   return { root, project };
 }
 

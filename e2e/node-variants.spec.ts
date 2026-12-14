@@ -8,6 +8,7 @@ test('node families retain independent branches and show only the selected upstr
 }, info) => {
   const created = await request.post('/api/projects/create', {
     data: {
+      basePresetId: 'naturalist_doc',
       name: 'Variant families',
       path: scratch,
       emptyDAG: false,

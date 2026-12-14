@@ -24,7 +24,7 @@ afterEach(async () => {
 async function setupProject() {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'voice-gen-'));
   tempDirs.push(root);
-  const project = await ProjectService.initProject(root, 'Voice Gen Test', { initGit: false });
+  const project = await ProjectService.initProject(root, 'Voice Gen Test', { initGit: false, basePresetId: 'naturalist_doc' });
   const scriptId = Object.values(project.nodes).find((n) => n.stage === 'script')!.id;
   project.nodes[scriptId].prompt = 'First complete sentence. Second sentence follows.';
   const { node: voiceNode } = createOrOpenVoiceController(project, {

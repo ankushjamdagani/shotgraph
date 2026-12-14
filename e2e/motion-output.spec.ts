@@ -72,7 +72,7 @@ test('Remotion composition source previews and renders without creating a Take',
 });
 
 test('project creation and Script variants do not create or own Videos', async ({ request, scratch }) => {
-  const response = await request.post('/api/projects/create', { data: { name: 'No automatic Video', path: path.join(scratch, 'independent'), emptyDAG: false } }); const { project } = await response.json();
+  const response = await request.post('/api/projects/create', { data: { basePresetId: 'naturalist_doc', name: 'No automatic Video', path: path.join(scratch, 'independent'), emptyDAG: false } }); const { project } = await response.json();
   expect(project.timelines).toEqual({}); expect(project.activeWorkingCutId).toBeUndefined();
   const created = await request.post(`/api/projects/${project.id}/nodes`, { data: { stage: 'assembly', parentId: project.activeScriptId, title: 'Independent Video' } }); const current = (await created.json()).project;
   expect(current.nodes[current.activeWorkingCutId].parentId).toBeNull();

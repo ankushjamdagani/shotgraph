@@ -1,5 +1,6 @@
+import { z } from 'zod';
 import { createLocalImageProviders } from './localImageProviders.js';
-import { ATTR, recordOutput, recordPrompt, recordUsage, setAttrs, withSpan } from '../observability/trace.js';
+import { ATTR, recordEvent, recordOutput, recordPrompt, recordUsage, setAttrs, withSpan } from '../observability/trace.js';
 import { getProviderPreferences } from './providerPreferences.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -69,6 +70,27 @@ export interface ImageProvider {
   generate(request: ImageGenerationRequest, abortSignal: AbortSignal): Promise<ImageGenerationResult>;
 }
 
+export function resolveModelForProvider(
+  provider: ImageProvider,
+  requested: string | null | undefined,
+  source: 'explicit' | 'inherited',
+  inheritedProviderId = provider.id,
+): string {
+  if (!requested) return provider.defaultModelId;
+  // Empty catalogs and the default sentinel leave validation to the backend (CLI models
+  // are selected by the CLI, while ComfyUI validates its separate workflow id).
+  const openCatalog = !provider.models.length || provider.models.some(model => model.id === 'default');
+  if (inheritedProviderId === provider.id &&
+      (requested === provider.defaultModelId || openCatalog || provider.models.some(model => model.id === requested))) {
+    return requested;
+  }
+  if (source === 'explicit') {
+    throw new ImagePipelineError('INVALID_INPUT', `Model "${requested}" is not supported by image provider "${provider.id}".`);
+  }
+  recordEvent('model.resolve', { providerId: provider.id, requested, inheritedProviderId, modelId: provider.defaultModelId });
+  return provider.defaultModelId;
+}
+
 export interface ImageProviderDescriptor {
   id: string;
   label: string;
@@ -132,14 +154,60 @@ export class ImageProviderRegistry {
   }
 }
 
+async function geminiResponseError(response: Response): Promise<ImagePipelineError> {
+  const text = await response.text().catch(() => '');
+  const payload = z.object({
+    error: z.object({
+      status: z.string().optional(),
+      message: z.string().optional(),
+      details: z.array(z.unknown()).optional(),
+    }),
+  }).safeParse(parseJson(text));
+  const error = payload.success ? payload.data.error : undefined;
+  const message = error?.message || text || response.statusText;
+  const retryDelay = error?.details?.flatMap(detail => {
+    if (!detail || typeof detail !== 'object' || !('retryDelay' in detail)) return [];
+    return typeof detail.retryDelay === 'string' && /^\d+(?:\.\d+)?s$/.test(detail.retryDelay) ? [detail.retryDelay] : [];
+  })[0];
+  const retryAfter = response.headers.get('retry-after');
+  const retryDelaySec = retryDelay ? parseFloat(retryDelay)
+    : retryAfter && /^\d+$/.test(retryAfter) ? Number(retryAfter) : undefined;
+  const quota = response.status === 429;
+  const summary = quota
+    ? `Gemini image quota exceeded${retryDelaySec === undefined ? '' : `, retry in ${Math.ceil(retryDelaySec)}s`}. Choose another image provider to continue.`
+    : `Gemini image request failed (${response.status})${message ? `: ${message.trim().split(/\r?\n/, 1)[0]}` : '.'}`;
+  return new ImagePipelineError(quota ? 'QUOTA_EXHAUSTED' : 'PROVIDER_ERROR', summary,
+    quota ? 429 : 502, quota || response.status >= 500,
+    { status: error?.status ?? response.status, message, retryDelaySec });
+}
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
 export class GeminiImageProvider implements ImageProvider {
   readonly id = 'gemini';
-  readonly label = 'Google Gemini / Imagen';
-  readonly defaultModelId = 'imagen-3.0-generate-002';
-  readonly models: ReadonlyArray<ImageProviderModel> = [
-    { id: 'imagen-3.0-generate-002', label: 'Imagen 3', note: 'High-fidelity reference sheets' },
-    { id: 'gemini-2.5-flash-image', label: 'Gemini 2.5 Flash Image', note: 'Supports text + image-to-image editing' },
-  ];
+  readonly label = 'Google Gemini';
+  readonly models: ReadonlyArray<ImageProviderModel>;
+  readonly defaultModelId: string;
+
+  constructor() {
+    const builtInModels = [
+      { id: 'gemini-2.5-flash-image', label: 'Gemini 2.5 Flash Image' },
+      { id: 'gemini-3-pro-image-preview', label: 'Gemini 3 Pro Image Preview' },
+    ];
+    const configuredIds = [...new Set((process.env.GEMINI_IMAGE_MODELS ?? '').split(',')
+      .map(id => id.trim()).filter(id => id && !id.startsWith('imagen-')))];
+    this.models = configuredIds.length
+      ? configuredIds.map(id => builtInModels.find(model => model.id === id) ?? { id, label: id })
+      : builtInModels;
+    this.defaultModelId = this.models[0].id;
+  }
+
   readonly capabilities: ImageProviderCapabilities = {
     textToImage: true,
     imageToImage: true,
@@ -164,99 +232,58 @@ export class GeminiImageProvider implements ImageProvider {
     const modelId = request.modelId || this.defaultModelId;
     const images: GeneratedImagePayload[] = [];
 
-    if (modelId.startsWith('imagen-')) {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:predict`;
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-        signal: abortSignal,
-        body: JSON.stringify({
-          instances: [{ prompt: request.negativePrompt ? `${request.prompt}\nAvoid: ${request.negativePrompt}` : request.prompt }],
-          parameters: {
-            sampleCount: count,
-            ...(request.aspectRatio ? { aspectRatio: request.aspectRatio } : {}),
-          },
-        }),
-      });
-      if (!response.ok) {
-        const text = await response.text().catch(() => '');
-        throw new ImagePipelineError('PROVIDER_ERROR', `Gemini Imagen request failed (${response.status}): ${text.slice(0, 200)}`, 502, response.status >= 500 || response.status === 429);
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent`;
+    const refParts: Array<{ inlineData: { mimeType: string; data: string } }> = [];
+    for (const relPath of request.referenceImagePaths ?? []) {
+      const abs = containedPath(request.projectRoot, relPath);
+      const raw = await fs.readFile(abs).catch(() => null);
+      if (!raw) continue;
+      const fmt = detectImageFormat(raw);
+      if (fmt) refParts.push({ inlineData: { mimeType: fmt.mimeType, data: raw.toString('base64') } });
+    }
+    let inputTokens = 0;
+    let outputTokens = 0;
+    let hasInputTokens = false;
+    let hasOutputTokens = false;
+    try {
+      for (let i = 0; i < count; i += 1) {
+        const response = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+          signal: abortSignal,
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts: [...refParts, { text: request.prompt }] }],
+            generationConfig: { responseModalities: ['IMAGE', 'TEXT'] },
+          }),
+        });
+        if (!response.ok) throw await geminiResponseError(response);
+        const payload = (await response.json()) as {
+          candidates?: Array<{ content?: { parts?: Array<{ inlineData?: { data: string; mimeType?: string } }> } }>;
+          usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
+        };
+        if (typeof payload.usageMetadata?.promptTokenCount === 'number') {
+          inputTokens += payload.usageMetadata.promptTokenCount;
+          hasInputTokens = true;
+        }
+        if (typeof payload.usageMetadata?.candidatesTokenCount === 'number') {
+          outputTokens += payload.usageMetadata.candidatesTokenCount;
+          hasOutputTokens = true;
+        }
+        const part = payload.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data);
+        if (part?.inlineData?.data) {
+          images.push({
+            bytes: Buffer.from(part.inlineData.data, 'base64'),
+            mimeType: part.inlineData.mimeType || 'image/png',
+            seed: typeof request.seed === 'number' ? request.seed + i : undefined,
+          });
+        }
       }
-      const payload = (await response.json()) as {
-        predictions?: Array<{ bytesBase64Encoded?: string; mimeType?: string }>;
-        usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
-      };
-      if (payload.usageMetadata) {
+    } finally {
+      if (hasInputTokens || hasOutputTokens) {
         recordUsage({
-          ...(typeof payload.usageMetadata.promptTokenCount === 'number' ? { input: payload.usageMetadata.promptTokenCount } : {}),
-          ...(typeof payload.usageMetadata.candidatesTokenCount === 'number' ? { output: payload.usageMetadata.candidatesTokenCount } : {}),
+          ...(hasInputTokens ? { input: inputTokens } : {}),
+          ...(hasOutputTokens ? { output: outputTokens } : {}),
         });
-      }
-      for (const pred of payload.predictions ?? []) {
-        if (!pred.bytesBase64Encoded) continue;
-        images.push({
-          bytes: Buffer.from(pred.bytesBase64Encoded, 'base64'),
-          mimeType: pred.mimeType || 'image/png',
-          seed: request.seed,
-        });
-      }
-    } else {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent`;
-      const refParts: Array<{ inlineData: { mimeType: string; data: string } }> = [];
-      for (const relPath of request.referenceImagePaths ?? []) {
-        const abs = containedPath(request.projectRoot, relPath);
-        const raw = await fs.readFile(abs).catch(() => null);
-        if (!raw) continue;
-        const fmt = detectImageFormat(raw);
-        if (fmt) refParts.push({ inlineData: { mimeType: fmt.mimeType, data: raw.toString('base64') } });
-      }
-      let inputTokens = 0;
-      let outputTokens = 0;
-      let hasInputTokens = false;
-      let hasOutputTokens = false;
-      try {
-        for (let i = 0; i < count; i += 1) {
-          const response = await fetch(url, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-            signal: abortSignal,
-            body: JSON.stringify({
-              contents: [{ role: 'user', parts: [...refParts, { text: request.prompt }] }],
-              generationConfig: { responseModalities: ['IMAGE', 'TEXT'] },
-            }),
-          });
-          if (!response.ok) {
-            const text = await response.text().catch(() => '');
-            throw new ImagePipelineError('PROVIDER_ERROR', `Gemini image request failed (${response.status}): ${text.slice(0, 200)}`, 502, response.status >= 500 || response.status === 429);
-          }
-          const payload = (await response.json()) as {
-            candidates?: Array<{ content?: { parts?: Array<{ inlineData?: { data: string; mimeType?: string } }> } }>;
-            usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
-          };
-          if (typeof payload.usageMetadata?.promptTokenCount === 'number') {
-            inputTokens += payload.usageMetadata.promptTokenCount;
-            hasInputTokens = true;
-          }
-          if (typeof payload.usageMetadata?.candidatesTokenCount === 'number') {
-            outputTokens += payload.usageMetadata.candidatesTokenCount;
-            hasOutputTokens = true;
-          }
-          const part = payload.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data);
-          if (part?.inlineData?.data) {
-            images.push({
-              bytes: Buffer.from(part.inlineData.data, 'base64'),
-              mimeType: part.inlineData.mimeType || 'image/png',
-              seed: typeof request.seed === 'number' ? request.seed + i : undefined,
-            });
-          }
-        }
-      } finally {
-        if (hasInputTokens || hasOutputTokens) {
-          recordUsage({
-            ...(hasInputTokens ? { input: inputTokens } : {}),
-            ...(hasOutputTokens ? { output: outputTokens } : {}),
-          });
-        }
       }
     }
 

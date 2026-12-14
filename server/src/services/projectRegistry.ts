@@ -9,6 +9,7 @@ import { promisify } from 'node:util';
 const execAsync = promisify(exec);
 
 import type { AspectRatio } from '../domain/aspectRatio.js';
+import type { RenderStyle } from '../domain/styleTreatment.js';
 
 export interface ProjectRegistryInput {
   id: string;
@@ -83,6 +84,7 @@ export interface GlobalStylePreset {
       sfxSignature: string[];
     };
     imageTreatment?: {
+      renderStyle?: RenderStyle;
       grainIntensity: number;
       halation?: number;
       monochrome?: boolean;
@@ -100,7 +102,7 @@ export interface GlobalStylePreset {
   updatedAt: number;
 }
 
-const DEFAULT_STYLE_PRESETS: GlobalStylePreset[] = [
+export const DEFAULT_STYLE_PRESETS: GlobalStylePreset[] = [
   {
     id: 'liquid_glass',
     name: 'Liquid Glass (Default Studio)',
@@ -590,6 +592,10 @@ export class ProjectRegistry {
       (p) => p.id === project.id || path.resolve(p.path) === resolvedPath
     );
 
+    const basePresetId = overrides?.basePresetId ?? (existingIdx >= 0 ? list[existingIdx].basePresetId : undefined);
+    if (!basePresetId) {
+      throw new Error(`Project "${project.id}" is missing basePresetId.`);
+    }
     const now = Date.now();
     const entry: ProjectRegistryEntry = {
       id: project.id,
@@ -600,7 +606,7 @@ export class ProjectRegistry {
       targetDurationSec: project.targetDurationSec || 30,
       lastOpenedAt: now,
       createdAt: existingIdx >= 0 ? list[existingIdx].createdAt : now,
-      basePresetId: overrides?.basePresetId ?? (existingIdx >= 0 ? list[existingIdx].basePresetId : 'liquid_glass'),
+      basePresetId,
       styleOverrides: overrides?.styleOverrides ?? (existingIdx >= 0 ? list[existingIdx].styleOverrides : {}),
       additionalConstraints: overrides?.additionalConstraints ?? (existingIdx >= 0 ? list[existingIdx].additionalConstraints : []),
     };
@@ -735,7 +741,10 @@ export class ProjectRegistry {
     tokens: Record<string, any>;
     markdown: string;
   } {
-    const base = basePreset || DEFAULT_STYLE_PRESETS[0];
+    if (!basePreset) {
+      throw new Error('Base style preset is required to resolve composite style.');
+    }
+    const base = basePreset;
     const baseTypography = base.tokens.typography ?? {
       displayFont: 'Inter-700',
       bodyFont: 'Inter-400',
@@ -822,6 +831,7 @@ export class ProjectRegistry {
       ),
     };
 
+    const renderStyle: RenderStyle = imageTreatment.renderStyle ?? 'photographic';
     const markdown = `# PROJECT STYLE GUIDE (Cascading Resolved)
 
 **Base Style Preset**: ${base.name} (${base.archetype})  
@@ -834,6 +844,7 @@ export class ProjectRegistry {
 - Text: \`${mergedTokens.palette.text}\`
 
 ### 2. Photographed Image & Lighting
+- Render style: ${renderStyle}
 - Lighting Mood: \`${lightingMood}\`
 - Film Grain Intensity: ${grainIntensity}%${grainIntensity === 0 ? ' (clean / grain-free)' : ''}
 - Monochrome: ${imageTreatment.monochrome ? 'Yes' : 'No'}

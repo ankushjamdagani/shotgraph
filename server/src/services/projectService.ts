@@ -1,3 +1,4 @@
+import { boundSceneTitle } from '../domain/scene.js';
 import {
   VOICE_CONTROLLER_NODE_TYPE,
   VOICE_TAKE_NODE_TYPE,
@@ -37,6 +38,8 @@ import type { ContinuityLedger, ShotContinuitySnapshot } from '../domain/continu
 import type { ProjectIntent } from '../domain/screenplay.js';
 import { populateFilmTimeline, type FilmTimelineSource } from './filmTimeline.js';
 import type { NodeDirection } from '../domain/direction.js';
+import { deriveTreatment } from '../domain/styleTreatment.js';
+import { ATTR, recordInput, recordOutput, withSpan } from '../observability/trace.js';
 
 const execAsync = promisify(exec);
 
@@ -99,6 +102,7 @@ export interface VersionNode {
   stage: ProductionStage;
   stageOrder?: number; // 1 to 8 for horizontal layout
   title: string;
+  titleSource?: 'user' | 'script';
   modelEngine: 'antigravity-cli' | 'codex-cli' | 'claude-cli' | 'ollama' | 'hyperframes' | 'external' | 'chatgpt';
   modelName?: string;
   comfyWorkflowId?: string;
@@ -106,6 +110,7 @@ export interface VersionNode {
   assetBindings?: AssetBinding[];
   excludedAssetIds?: string[];
   inputAssetSnapshots?: InputAssetSnapshot[];
+  inputStyleHash?: string;
   position?: { x: number; y: number }; // 2D freeform spatial coordinates
   width?: number; // Custom resized width in px (default 320)
   colorTag?: 'default' | 'white' | 'blue' | 'purple' | 'emerald' | 'amber';
@@ -536,11 +541,64 @@ export class ProjectService {
       add('node_vfx_01', 'vfx', null, 'Effect', { position: { x: 2520, y: 450 } });
     }
 
-    const basePresetId = options?.basePresetId || 'liquid_glass';
-    const basePreset = options?.basePresetId
-      ? await ProjectRegistry.requireStylePreset(options.basePresetId)
-      : await ProjectRegistry.getStylePreset(basePresetId);
-    const resolvedStyle = ProjectRegistry.resolveCompositeStyle(basePreset, {}, []);
+    if (!options?.basePresetId) {
+      throw Object.assign(new Error('basePresetId is required to initialize a project.'), { statusCode: 400 });
+    }
+    const basePresetId = options.basePresetId;
+    const basePreset = await ProjectRegistry.requireStylePreset(basePresetId);
+
+    const primaryBranch = options?.genesisConfig?.branches?.[0];
+    const lookText = primaryBranch?.customLook || primaryBranch?.aesthetic || options?.genesisConfig?.look || '';
+    const moodText = [options?.genesisConfig?.mood, options?.genesisConfig?.customMood]
+      .filter((s): s is string => typeof s === 'string' && Boolean(s.trim()))
+      .join('\n');
+    const derivationText = [lookText, moodText].filter((s) => typeof s === 'string' && Boolean(s.trim())).join('\n');
+
+    const derivedTreatment = await withSpan(
+      'style.derive',
+      'context',
+      { [ATTR.projectRoot]: projectRoot },
+      (span) => {
+        recordInput(
+          {
+            text: derivationText,
+            mode: options?.projectIntent?.mode,
+            basePresetId,
+          },
+          span,
+        );
+        const output = deriveTreatment(derivationText, options?.projectIntent);
+        recordOutput(output, span);
+        return output;
+      },
+    );
+
+    const styleOverrides: Record<string, any> = {
+      source: 'wizard',
+      imageTreatment: {
+        renderStyle: derivedTreatment.renderStyle,
+        ...(typeof options?.genesisConfig?.grainIntensity === 'number'
+          ? { grainIntensity: options.genesisConfig.grainIntensity }
+          : {}),
+        ...(typeof options?.genesisConfig?.monochrome === 'boolean'
+          ? { monochrome: options.genesisConfig.monochrome }
+          : {}),
+      },
+      ...(options?.genesisConfig?.lighting || derivedTreatment.lightingMood
+        ? {
+            cinematography: {
+              lightingMood: options?.genesisConfig?.lighting || derivedTreatment.lightingMood,
+            },
+          }
+        : {}),
+      ...(options?.genesisConfig?.paletteAccent
+        ? { palette: { accent: options.genesisConfig.paletteAccent } }
+        : {}),
+      ...(options?.genesisConfig?.negativeGuards?.length
+        ? { negativeConstraints: options.genesisConfig.negativeGuards }
+        : {}),
+    };
+    const resolvedStyle = ProjectRegistry.resolveCompositeStyle(basePreset, styleOverrides, []);
 
     const initialProject: FilmProject = {
       id: nanoid(8),
@@ -555,7 +613,7 @@ export class ProjectService {
       schemaVersion: 5, edges: {}, timelines: {},
       nodes: initialNodes,
       basePresetId,
-      styleOverrides: {},
+      styleOverrides,
       additionalConstraints: [],
       styleMarkdown: resolvedStyle.markdown,
       styleTokens: resolvedStyle.tokens,
@@ -618,7 +676,7 @@ export class ProjectService {
     // Register in central recent list
     await ProjectRegistry.registerProject(projectRoot, project, {
       basePresetId,
-      styleOverrides: {},
+      styleOverrides,
       additionalConstraints: [],
     });
 
@@ -1054,9 +1112,19 @@ export class ProjectService {
       }
     }
 
-    if (current.stage === 'scene' && patch.plannedDurationSec !== undefined) {
+    if (current.stage === 'scene') {
+      const updated = project.nodes[nodeId];
       const scene = project.scenes.find(item => item.id === current.sceneId);
-      if (scene) scene.targetDurationSec = patch.plannedDurationSec;
+      if (patch.title !== undefined && patch.title !== current.title) updated.titleSource = 'user';
+      if (patch.artifacts?.scriptSceneId !== undefined) {
+        const script = project.nodes[updated.parentId ?? ''];
+        const binding = script?.artifacts.scenes?.find(item => item.id === updated.artifacts.scriptSceneId);
+        if (binding) Object.assign(updated, boundSceneTitle(updated.title, binding.slugline, updated.titleSource));
+      }
+      if (scene) {
+        scene.name = updated.title;
+        if (patch.plannedDurationSec !== undefined) scene.targetDurationSec = patch.plannedDurationSec;
+      }
     }
 
     await this.saveProject(project);

@@ -5,6 +5,7 @@ import { updateWorkingCut } from './components/canvas/workingCuts';
 import { ProjectHistoryPanel } from './components/project/ProjectHistoryPanel';
 import { SaveProjectAsDialog } from './components/project/SaveProjectAsDialog';
 import { ProjectSaveControls } from './components/ui/project-save-controls';
+import { ReadinessReport } from './components/project/ReadinessReport';
 import { ProjectSizeChip } from './components/generations/ProjectSizeChip';
 import { SystemStatusChip } from './components/observability/SystemStatusChip';
 import type { BackendStatus } from './services/systemStatus';
@@ -840,38 +841,7 @@ function App() {
           <DialogDescription>
             Deterministic checks across format, timing, footage/voice assets, stale renders, and workflow bindings.
           </DialogDescription>
-          {(() => {
-            const report = evaluateProjectReadiness(project as any);
-            return (
-              <div className="space-y-3 text-xs">
-                <div className="flex items-center justify-between rounded border border-subtle bg-card px-3 py-2">
-                  <span className="font-medium text-text-primary">
-                    {report.readyForExport ? 'Ready for timeline/bundle export' : `${report.blockerCount} export blocker(s)`}
-                  </span>
-                  <span className="font-mono text-text-muted">
-                    {project.aspectRatio} · {project.fps} fps
-                  </span>
-                </div>
-                <div className="max-h-60 space-y-1.5 overflow-y-auto">
-                  {report.items.map((item, idx) => (
-                    <div key={idx} className="rounded border border-subtle bg-surface px-3 py-2">
-                      <div className="flex items-center justify-between font-medium">
-                        <span className="text-text-primary">{item.category} · {item.id}</span>
-                        <span className={item.severity === 'blocker' ? 'text-danger' : 'text-text-muted'}>
-                          {item.severity}
-                        </span>
-                      </div>
-                      <p className="mt-0.5 text-text-muted">{item.message}</p>
-                    </div>
-                  ))}
-                  {report.items.length === 0 && (
-                    <p className="text-text-muted">No missing takes, stale nodes, or timing blockers found.</p>
-                  )}
-                </div>
-                <p className="text-[11px] text-text-muted">{report.limits.scope}</p>
-              </div>
-            );
-          })()}
+          <ReadinessReport project={project} />
         </DialogContent>
       </Dialog>
 

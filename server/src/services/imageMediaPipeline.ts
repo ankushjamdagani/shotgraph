@@ -6,12 +6,19 @@ import type { AssetMediaRecord } from '../domain/assets.js';
 import { containedPath } from './fileSafety.js';
 import { recordGenerationSafely } from './generationLedger.js';
 
+export interface ImagePipelineErrorDetails {
+  status: string | number;
+  message: string;
+  retryDelaySec?: number;
+}
+
 export class ImagePipelineError extends Error {
   constructor(
     readonly code: string,
     message: string,
     readonly statusCode = 400,
     readonly retryable = false,
+    readonly details?: ImagePipelineErrorDetails,
   ) {
     super(message);
     this.name = 'ImagePipelineError';

@@ -10,7 +10,7 @@ describe('generation result attachment', () => {
   let original: FilmProject;
   beforeEach(async () => {
     root = await fs.mkdtemp(path.join(os.tmpdir(), 'skill-attachment-'));
-    original = await ProjectService.initProject(root, 'Birthday', { initGit: false });
+    original = await ProjectService.initProject(root, 'Birthday', { initGit: false, basePresetId: 'naturalist_doc' });
   });
   afterEach(async () => { vi.restoreAllMocks(); await fs.rm(root, { recursive: true, force: true }); });
   const output = { fullSpokenScript: 'Happy birthday.', beats: [] };

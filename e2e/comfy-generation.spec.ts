@@ -73,7 +73,7 @@ test('creates an image, reuses it for a video take, and recovers a queued job', 
     await expect(providers.getByRole('list', { name: 'ComfyUI setup progress' }).locator('[aria-current=step]')).toContainText('Workflows');
     await providers.getByRole('button', { name: 'Close dialog' }).click();
 
-    const created = await request.post('/api/projects/create', { data: { name: 'Comfy generation QA', path: scratch, emptyDAG: true } });
+    const created = await request.post('/api/projects/create', { data: { basePresetId: 'naturalist_doc', name: 'Comfy generation QA', path: scratch, emptyDAG: true } });
     expect(created.ok(), await created.text()).toBeTruthy();
     projectId = (await created.json()).project.id;
     const api = `/api/projects/${projectId}`;

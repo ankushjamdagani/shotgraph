@@ -5,6 +5,13 @@ import { apiFetch } from '../../services/api';
 import React, { useState } from 'react';
 import { X, Film, CheckCircle2, FolderCheck, Loader2 } from 'lucide-react';
 
+interface DaVinciExportResult {
+  bundlePath: string;
+  instructions: string;
+  warnings?: string[];
+  deliveryIntent?: { colorIntent: string; relinkSummary?: { note?: string } };
+}
+
 interface DaVinciExportModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -30,7 +37,7 @@ export const DaVinciExportModal: React.FC<DaVinciExportModalProps> = ({
   const [allowStale, setAllowStale] = useState(false);
   const [error, setError] = useState('');
   const [isExporting, setIsExporting] = useState(false);
-  const [exportResult, setExportResult] = useState<any | null>(null);
+  const [exportResult, setExportResult] = useState<DaVinciExportResult | null>(null);
 
   React.useEffect(() => {
     if (!isOpen) return;
@@ -148,9 +155,17 @@ export const DaVinciExportModal: React.FC<DaVinciExportModalProps> = ({
 
           <div className="p-3 rounded bg-card text-sm text-text-muted">
             Creates FCPXML and EDL timelines. Exports the active video takes, attached overlays and dialogue into a portable media bundle.
-            Missing footage blocks export. Subtitles are included only when transcript text is available.
+            {bundleIntent === 'master_conform'
+              ? ' Master Conform requires a real video Take selected for every placed Shot.'
+              : ' Offline Edit can include storyboard stills and reports where they are used.'}
+            {' Subtitles are included only when transcript text is available.'}
           </div>
           {error && <div className="space-y-2"><p role="alert" className="text-sm text-red-500">{error}</p>{onOpenVideo && <button onClick={onOpenVideo} className="text-sm underline">Create or open Video editor</button>}</div>}
+          {!!exportResult?.warnings?.length && (
+            <ul role="status" className="space-y-1 rounded border border-subtle bg-card p-3 text-sm text-text-primary">
+              {exportResult.warnings.map(warning => <li key={warning}>{warning}</li>)}
+            </ul>
+          )}
           {exportResult && (
             <div className="p-3 rounded bg-emerald-950/40 border border-emerald-600/50 text-xs text-emerald-300 space-y-1">
               <div className="flex items-center gap-1.5 font-bold">

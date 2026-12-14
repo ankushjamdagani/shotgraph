@@ -1,0 +1,392 @@
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import Fastify from 'fastify';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { registerAssetRoutes } from '../../src/routes/assetRoutes.js';
+import * as fileSafety from '../../src/services/fileSafety.js';
+import {
+  ImageProviderRegistry,
+  type ImageGenerationRequest,
+  type ImageGenerationResult,
+  type ImageProvider,
+} from '../../src/services/imageProviders.js';
+import { ProjectService, type FilmProject } from '../../src/services/projectService.js';
+import { SkillRegistry } from '../../src/skills/index.js';
+
+function fakePngBytes(tag = 1): Buffer {
+  // 24-byte PNG header + IHDR-like bytes so detectImageFormat & readImageDimensions succeed
+  return Buffer.from([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+    0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00, tag,
+  ]);
+}
+
+function createProject(projectRoot: string): FilmProject {
+  const now = '2026-01-01T00:00:00.000Z';
+  return {
+    id: 'proj_1',
+    revision: 0,
+    name: 'Test Project',
+    projectRoot,
+    targetDurationSec: 30,
+    aspectRatio: '16:9',
+    fps: 24,
+    scenes: [],
+    timelines: {},
+    assets: {
+      asset_1: {
+        id: 'asset_1',
+        schemaVersion: 1,
+        name: 'Hero',
+        category: 'character',
+        coreDescription: 'Red jacket',
+        modelEngine: 'antigravity-cli',
+        defaultVariantId: 'var_1',
+        variants: [
+          {
+            id: 'var_1',
+            label: 'Default',
+            angle: 'portrait',
+            generation: { providerId: 'mock', aspectRatio: '3:4' },
+            media: {
+              mediaUrl: 'assets/asset_1/old_var_1.png',
+              source: 'generated',
+              providerId: 'mock',
+              contentHash: 'oldhash1',
+              createdAt: now,
+            },
+            createdAt: now,
+          },
+          {
+            id: 'var_2',
+            label: 'Raincoat',
+            angle: 'full_body',
+            generation: { providerId: 'mock', aspectRatio: '3:4' },
+            media: {
+              mediaUrl: 'assets/asset_1/old_var_2.png',
+              source: 'generated',
+              providerId: 'mock',
+              contentHash: 'oldhash2',
+              createdAt: now,
+            },
+            createdAt: now,
+          },
+        ],
+        createdAt: now,
+        updatedAt: now,
+      },
+    },
+    nodes: {
+      scene_implicit_id: {
+        id: 'scene_implicit_id',
+        stage: 'scene',
+        title: 'Scene Implicit (stored default)',
+        versionLabel: 'v1',
+        parentId: null,
+        modelEngine: 'antigravity-cli',
+        prompt: '',
+        assetBindings: [{ assetId: 'asset_1', variantId: 'var_1' }],
+        artifacts: {},
+        metadata: { createdAt: now, status: 'idle' },
+      },
+      scene_implicit_omit: {
+        id: 'scene_implicit_omit',
+        stage: 'scene',
+        title: 'Scene Implicit (omitted variantId)',
+        versionLabel: 'v1',
+        parentId: null,
+        modelEngine: 'antigravity-cli',
+        prompt: '',
+        assetBindings: [{ assetId: 'asset_1' }],
+        artifacts: {},
+        metadata: { createdAt: now, status: 'idle' },
+      },
+      scene_pinned: {
+        id: 'scene_pinned',
+        stage: 'scene',
+        title: 'Scene Pinned (explicit var_2)',
+        versionLabel: 'v1',
+        parentId: null,
+        modelEngine: 'antigravity-cli',
+        prompt: '',
+        assetBindings: [{ assetId: 'asset_1', variantId: 'var_2' }],
+        artifacts: {},
+        metadata: { createdAt: now, status: 'idle' },
+      },
+    },
+    edges: {},
+  } as unknown as FilmProject;
+}
+
+async function pollJobUntilSettled(
+  server: ReturnType<typeof Fastify>,
+  jobId: string,
+): Promise<{ status: string; error?: string; updatedVariantId?: string; createdVariantIds: string[] }> {
+  const deadline = Date.now() + 10_000;
+  while (Date.now() < deadline) {
+    const res = await server.inject({
+      method: 'GET',
+      url: `/api/projects/proj_1/assets/asset_1/generations/${jobId}`,
+    });
+    const body = res.json();
+    if (body.job.status === 'complete' || body.job.status === 'failed') {
+      return body.job;
+    }
+    await new Promise((r) => setTimeout(r, 15));
+  }
+  throw new Error('Timed out waiting for asset generation job');
+}
+
+describe('assetRoutes Phase 4', () => {
+  let tmpDir: string;
+  let project: FilmProject;
+  let generateImpl: (req: ImageGenerationRequest) => Promise<ImageGenerationResult>;
+
+  beforeEach(async () => {
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'asset-routes-test-'));
+    await fs.mkdir(path.join(tmpDir, 'assets', 'asset_1'), { recursive: true });
+    await fs.writeFile(path.join(tmpDir, 'assets', 'asset_1', 'old_var_1.png'), fakePngBytes(1));
+    await fs.writeFile(path.join(tmpDir, 'assets', 'asset_1', 'old_var_2.png'), fakePngBytes(2));
+
+    project = createProject(tmpDir);
+
+    generateImpl = async (req) => ({
+      images: Array.from({ length: req.count ?? 1 }, (_, i) => ({
+        bytes: fakePngBytes(10 + i),
+        mimeType: 'image/png',
+        seed: 100 + i,
+      })),
+      providerId: 'mock',
+      modelId: req.modelId || 'mock-v1',
+    });
+
+    vi.spyOn(SkillRegistry, 'execute').mockResolvedValue({
+      synthesizedPrompt: 'synthesized prompt',
+      negativeGuards: '',
+    });
+    vi.spyOn(ProjectService, 'saveProject').mockResolvedValue(undefined as never);
+  });
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  });
+
+  function buildServer() {
+    const mockProvider: ImageProvider = {
+      id: 'mock',
+      label: 'Mock Provider',
+      defaultModelId: 'mock-v1',
+      models: [{ id: 'mock-v1', label: 'Mock v1' }],
+      capabilities: {
+        textToImage: true,
+        imageToImage: true,
+        multiReference: false,
+        maxVariations: 4,
+        aspectRatios: ['1:1', '3:4', '16:9'],
+      },
+      availability: async () => ({ status: 'ready' }),
+      generate: async (req) => generateImpl(req),
+    };
+
+    const server = Fastify();
+    registerAssetRoutes(server, {
+      imageRegistry: new ImageProviderRegistry([mockProvider]),
+      resolveProjectRoot: async () => ({ projectRoot: tmpDir, project }),
+    });
+    return server;
+  }
+
+  it('replaces target variant media for image 1 and creates new variants for images 2..n in generate mode', async () => {
+    const server = buildServer();
+    const res = await server.inject({
+      method: 'POST',
+      url: '/api/projects/proj_1/assets/asset_1/generations',
+      payload: {
+        revision: 0,
+        requestId: 'req_replace_gen',
+        variantId: 'var_1',
+        providerId: 'mock',
+        mode: 'generate',
+        outputTarget: 'replace',
+        count: 2,
+      },
+    });
+    expect(res.statusCode).toBe(200);
+    const job = await pollJobUntilSettled(server, res.json().job.id);
+
+    expect(job.status).toBe('complete');
+    expect(job.updatedVariantId).toBe('var_1');
+    expect(job.createdVariantIds).toHaveLength(1);
+
+    const asset = project.assets!.asset_1;
+    expect(asset.variants).toHaveLength(3);
+    expect(asset.variants[0].media?.mediaUrl).not.toBe('assets/asset_1/old_var_1.png');
+    expect(asset.variants[2].id).toBe(job.createdVariantIds[0]);
+    expect(asset.variants[2].media?.mediaUrl).toBeTruthy();
+  });
+
+  it('fails the job when the target variant was deleted during generation instead of falling back to variants[0]', async () => {
+    const server = buildServer();
+    generateImpl = async (req) => {
+      // Simulate target variant deletion mid-flight
+      project.assets!.asset_1.variants = project.assets!.asset_1.variants.filter(
+        (v) => v.id !== 'var_2',
+      );
+      return {
+        images: [{ bytes: fakePngBytes(20), mimeType: 'image/png' }],
+        providerId: 'mock',
+        modelId: req.modelId || 'mock-v1',
+      };
+    };
+
+    const res = await server.inject({
+      method: 'POST',
+      url: '/api/projects/proj_1/assets/asset_1/generations',
+      payload: {
+        revision: 0,
+        requestId: 'req_deleted_target',
+        variantId: 'var_2',
+        providerId: 'mock',
+        mode: 'generate',
+        outputTarget: 'replace',
+      },
+    });
+    expect(res.statusCode).toBe(200);
+    const job = await pollJobUntilSettled(server, res.json().job.id);
+
+    expect(job.status).toBe('failed');
+    expect(job.error).toBe('The variant was deleted during generation');
+    // var_1 must remain untouched
+    expect(project.assets!.asset_1.variants[0].media?.mediaUrl).toBe('assets/asset_1/old_var_1.png');
+  });
+
+  it('saves the project before trashing old media', async () => {
+    const events: string[] = [];
+    vi.spyOn(ProjectService, 'saveProject').mockImplementation(async () => {
+      events.push('saveProject');
+    });
+    vi.spyOn(fileSafety, 'moveToTrash').mockImplementation(async () => {
+      events.push('moveToTrash');
+    });
+
+    const server = buildServer();
+    const res = await server.inject({
+      method: 'POST',
+      url: '/api/projects/proj_1/assets/asset_1/generations',
+      payload: {
+        revision: 0,
+        requestId: 'req_save_before_trash',
+        variantId: 'var_1',
+        providerId: 'mock',
+        mode: 'generate',
+        outputTarget: 'replace',
+      },
+    });
+    expect(res.statusCode).toBe(200);
+    const job = await pollJobUntilSettled(server, res.json().job.id);
+
+    expect(job.status).toBe('complete');
+    expect(events).toEqual(['saveProject', 'moveToTrash']);
+  });
+
+  it('moves only bindings that follow the default when makeDefault is true in generation or via PATCH defaultVariantId', async () => {
+    const server = buildServer();
+
+    // 1. Generation with outputTarget: 'variant' + makeDefault: true creates var_new and makes it default
+    const genRes = await server.inject({
+      method: 'POST',
+      url: '/api/projects/proj_1/assets/asset_1/generations',
+      payload: {
+        revision: 0,
+        requestId: 'req_make_default',
+        variantId: 'var_1',
+        providerId: 'mock',
+        mode: 'generate',
+        outputTarget: 'variant',
+        makeDefault: true,
+      },
+    });
+    const job = await pollJobUntilSettled(server, genRes.json().job.id);
+    expect(job.status).toBe('complete');
+    const createdId = job.createdVariantIds[0];
+
+    expect(project.assets!.asset_1.defaultVariantId).toBe(createdId);
+    // A binding that names var_1 is an explicit pin, even though var_1 was the default
+    expect(project.nodes.scene_implicit_id.assetBindings).toEqual([
+      { assetId: 'asset_1', variantId: 'var_1' },
+    ]);
+    // Implicit binding with omitted variantId stays omitted (follows default)
+    expect(project.nodes.scene_implicit_omit.assetBindings).toEqual([{ assetId: 'asset_1' }]);
+    // Explicit pin to var_2 stays pinned to var_2
+    expect(project.nodes.scene_pinned.assetBindings).toEqual([
+      { assetId: 'asset_1', variantId: 'var_2' },
+    ]);
+
+    // 2. PATCH defaultVariantId back to var_1 never rewrites pinned bindings
+    const patchRes = await server.inject({
+      method: 'PATCH',
+      url: '/api/projects/proj_1/assets/asset_1',
+      payload: {
+        revision: 0,
+        defaultVariantId: 'var_1',
+      },
+    });
+    expect(patchRes.statusCode).toBe(200);
+    expect(project.assets!.asset_1.defaultVariantId).toBe('var_1');
+    expect(project.nodes.scene_implicit_id.assetBindings).toEqual([
+      { assetId: 'asset_1', variantId: 'var_1' },
+    ]);
+    expect(project.nodes.scene_implicit_omit.assetBindings).toEqual([{ assetId: 'asset_1' }]);
+    expect(project.nodes.scene_pinned.assetBindings).toEqual([
+      { assetId: 'asset_1', variantId: 'var_2' },
+    ]);
+  });
+
+  it('applies category framing defaults on create and preserves explicit overrides', async () => {
+    const server = buildServer();
+
+    const envRes = await server.inject({
+      method: 'POST',
+      url: '/api/projects/proj_1/assets',
+      payload: {
+        name: 'Neon Alley',
+        category: 'environment',
+      },
+    });
+    expect(envRes.statusCode).toBe(200);
+    const envAsset = envRes.json().asset;
+    expect(envAsset.variants[0].angle).toBe('wide_plate');
+    expect(envAsset.variants[0].generation.aspectRatio).toBe('16:9');
+
+    const propRes = await server.inject({
+      method: 'POST',
+      url: '/api/projects/proj_1/assets',
+      payload: {
+        name: 'Brass Key',
+        category: 'prop',
+      },
+    });
+    expect(propRes.statusCode).toBe(200);
+    const propAsset = propRes.json().asset;
+    expect(propAsset.variants[0].angle).toBe('portrait');
+    expect(propAsset.variants[0].generation.aspectRatio).toBe('1:1');
+
+    const explicitRes = await server.inject({
+      method: 'POST',
+      url: '/api/projects/proj_1/assets',
+      payload: {
+        name: 'Custom Set',
+        category: 'environment',
+        angle: 'elevation',
+        generation: { aspectRatio: '4:3' },
+      },
+    });
+    expect(explicitRes.statusCode).toBe(200);
+    const explicitAsset = explicitRes.json().asset;
+    expect(explicitAsset.variants[0].angle).toBe('elevation');
+    expect(explicitAsset.variants[0].generation.aspectRatio).toBe('4:3');
+  });
+});

@@ -5,6 +5,8 @@ import { summarizeContinuityForPrompt, type ShotContinuitySnapshot } from './con
 import type { ProjectIntent } from './screenplay.js';
 import type { PromptSection, PromptSource } from './promptProvenance.js';
 import { asksFor, mentionInProse } from './proseIntent.js';
+import { styleAllows } from './styleTreatment.js';
+import { DEFAULT_STYLE_PRESETS } from '../services/projectRegistry.js';
 
 export const SHOT_TYPES = [
   'extreme_close_up',
@@ -384,7 +386,10 @@ export function resolveCreativePlan(input: CreativePlanInput): ResolvedCreativeP
       : typeof tokens.lightingMood === 'string'
       ? tokens.lightingMood
       : undefined;
-  const archetype = String(direction.basePresetId || tokens.archetype || 'liquid_glass');
+  const directionArchetype = direction.basePresetId
+    ? DEFAULT_STYLE_PRESETS.find((p) => p.id === direction.basePresetId)?.archetype
+    : undefined;
+  const archetype = String(directionArchetype || tokens.archetype || '');
   const lightingValue =
     input.lightingStyle?.trim() ||
     direction.lighting?.trim() ||
@@ -422,23 +427,15 @@ export function resolveCreativePlan(input: CreativePlanInput): ResolvedCreativeP
 
   const disabled = new Set((input.guardOverrides?.disabledExclusions ?? []).map((s) => s.toLowerCase()));
   const mode = input.projectIntent?.mode ?? 'narrative_film';
-  const allowAnimation =
-    input.guardOverrides?.allowStylizedAnimation ||
-    mode === 'animation' ||
-    asksFor(styleText, /\b(?:anime|animated|animation|cartoon|cel[-\s]?shaded|illustrated|2d|3d\s+animated)\b/i);
-  const allowText =
-    input.guardOverrides?.allowTextOverlays ||
-    mode === 'motion_graphics' ||
-    mode === 'commercial' ||
-    asksFor(styleText, /\b(?:title\s+card|subtitle|caption|kinetic\s+text|on[-\s]?screen\s+text|text\s+overlay)\b/i);
-  const allowSurreal =
-    input.guardOverrides?.allowSurrealFloating ||
-    mode === 'experimental' ||
-    asksFor(styleText, /\b(?:floating|levitat\w*|zero[-\s]?gravity|surreal|dream)\b/i);
-  const allowNonStandardAnatomy =
-    input.guardOverrides?.allowNonStandardAnatomy ||
-    mode === 'animation' ||
-    asksFor(styleText, /\b(?:prosthetic|amputee|missing\s+limb|nonhuman|alien|creature|robot)\b/i);
+  const allowed = styleAllows(tokens, {
+    mode,
+    styleText,
+    guardOverrides: input.guardOverrides,
+  });
+  const allowAnimation = allowed.stylizedAnimation;
+  const allowText = allowed.textOverlays;
+  const allowSurreal = allowed.surrealFloating;
+  const allowNonStandardAnatomy = allowed.nonStandardAnatomy;
 
   const projectNegativeConstraints: string[] = Array.isArray(tokens.negativeConstraints)
     ? tokens.negativeConstraints.filter((item: unknown): item is string => typeof item === 'string' && Boolean(item.trim()))

@@ -1,3 +1,9 @@
+import { assetGenerationSelection } from './assetGenerationSelection';
+import {
+  buildAssetStudioBaseline,
+  isAssetStudioFormDirty,
+  type AssetStudioFormState,
+} from './assetStudioForm';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
@@ -108,11 +114,6 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
     'category' | 'angle' | 'ratio' | 'provider' | 'count' | null
   >(null);
 
-  const [name, setName] = useState(asset.name);
-  const [category, setCategory] = useState<AssetCategory>(asset.category);
-  const [coreDescription, setCoreDescription] = useState(asset.coreDescription);
-  const [negativeGuards, setNegativeGuards] = useState(asset.negativeGuards || '');
-
   const [selectedVariantId, setSelectedVariantId] = useState(
     asset.defaultVariantId || asset.variants[0]?.id,
   );
@@ -120,23 +121,28 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
     () => asset.variants.find((v) => v.id === selectedVariantId) ?? asset.variants[0],
     [asset.variants, selectedVariantId],
   );
+  const baseline = useMemo(
+    () => buildAssetStudioBaseline(asset, selectedVariant),
+    [asset, selectedVariant],
+  );
 
-  const [varLabel, setVarLabel] = useState(selectedVariant?.label ?? 'Default');
-  const [varAngle, setVarAngle] = useState<AssetAngle>(selectedVariant?.angle ?? 'portrait');
-  const [varDelta, setVarDelta] = useState(selectedVariant?.promptDelta ?? '');
-  const [additionalPrompt, setAdditionalPrompt] = useState(
-    selectedVariant?.generation.additionalPrompt ?? '',
-  );
-  const [providerId, setProviderId] = useState(selectedVariant?.generation.providerId ?? 'gemini');
-  const [modelId, setModelId] = useState(selectedVariant?.generation.modelId ?? '');
+  const [name, setName] = useState(baseline.name);
+  const [category, setCategory] = useState<AssetCategory>(baseline.category);
+  const [coreDescription, setCoreDescription] = useState(baseline.coreDescription);
+  const [negativeGuards, setNegativeGuards] = useState(baseline.negativeGuards);
+
+  const [varLabel, setVarLabel] = useState(baseline.varLabel);
+  const [varAngle, setVarAngle] = useState<AssetAngle>(baseline.varAngle);
+  const [varDelta, setVarDelta] = useState(baseline.varDelta);
+  const [additionalPrompt, setAdditionalPrompt] = useState(baseline.additionalPrompt);
+  const [providerId, setProviderId] = useState(baseline.providerId);
+  const [modelId, setModelId] = useState(baseline.modelId);
   const [comfyWorkflows, setComfyWorkflows] = useState<ComfyWorkflowOption[]>([]);
-  const [comfyWorkflowId, setComfyWorkflowId] = useState(
-    selectedVariant?.generation.comfyWorkflowId ?? '',
-  );
+  const [comfyWorkflowId, setComfyWorkflowId] = useState(baseline.comfyWorkflowId);
   const [comfyReferenceVariantId, setComfyReferenceVariantId] = useState(
-    selectedVariant?.generation.referenceVariantId ?? '',
+    baseline.comfyReferenceVariantId,
   );
-  const [aspectRatio, setAspectRatio] = useState(selectedVariant?.generation.aspectRatio ?? '3:4');
+  const [aspectRatio, setAspectRatio] = useState(baseline.aspectRatio);
   const [variantCount, setVariantCount] = useState(1);
   const [refineText, setRefineText] = useState('');
   const [copiedPrompt, setCopiedPrompt] = useState(false);
@@ -148,17 +154,34 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
   const [jobStatus, setJobStatus] = useState<string>('');
   const [jobError, setJobError] = useState<string | null>(null);
 
+  const applyFormState = (next: AssetStudioFormState) => {
+    setName(next.name);
+    setCategory(next.category);
+    setCoreDescription(next.coreDescription);
+    setNegativeGuards(next.negativeGuards);
+    setVarLabel(next.varLabel);
+    setVarAngle(next.varAngle);
+    setVarDelta(next.varDelta);
+    setAdditionalPrompt(next.additionalPrompt);
+    setProviderId(next.providerId);
+    setModelId(next.modelId);
+    setComfyWorkflowId(next.comfyWorkflowId);
+    setComfyReferenceVariantId(next.comfyReferenceVariantId);
+    setAspectRatio(next.aspectRatio);
+  };
+
   useEffect(() => {
     if (!selectedVariant) return;
-    setVarLabel(selectedVariant.label);
-    setVarAngle(selectedVariant.angle);
-    setVarDelta(selectedVariant.promptDelta ?? '');
-    setAdditionalPrompt(selectedVariant.generation.additionalPrompt ?? '');
-    setProviderId(selectedVariant.generation.providerId ?? 'gemini');
-    setModelId(selectedVariant.generation.modelId ?? '');
-    setComfyWorkflowId(selectedVariant.generation.comfyWorkflowId ?? '');
-    setComfyReferenceVariantId(selectedVariant.generation.referenceVariantId ?? '');
-    setAspectRatio(selectedVariant.generation.aspectRatio ?? '3:4');
+    const next = buildAssetStudioBaseline(asset, selectedVariant);
+    setVarLabel(next.varLabel);
+    setVarAngle(next.varAngle);
+    setVarDelta(next.varDelta);
+    setAdditionalPrompt(next.additionalPrompt);
+    setProviderId(next.providerId);
+    setModelId(next.modelId);
+    setComfyWorkflowId(next.comfyWorkflowId);
+    setComfyReferenceVariantId(next.comfyReferenceVariantId);
+    setAspectRatio(next.aspectRatio);
     setPreviewZoom(1);
     setPreviewPan({ x: 0, y: 0 });
   }, [selectedVariant?.id]);
@@ -197,29 +220,47 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
 
   useEffect(() => {
     if (!jobId) return;
-    const timer = setInterval(async () => {
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = async () => {
       try {
-        const res = await apiFetch(`/api/projects/${project.id}/assets/${asset.id}/generations/${jobId}`);
+        const res = await apiFetch(`/api/projects/${project.id}/assets/${asset.id}/generations/${jobId}`, {
+          errorToast: false,
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]),
+        });
         const data = await res.json();
-        if (data?.job?.status) setJobStatus(data.job.status);
-        if (data?.job?.status === 'complete') {
+        if (controller.signal.aborted) return;
+        if (!data.job?.status) throw new Error('Could not check generation status.');
+        setJobStatus(data.job.status);
+        if (data.job.status === 'complete') {
           setJobId(null);
           if (data.project) onUpdateProject(data.project);
-        } else if (data?.job?.status === 'failed') {
-          setJobId(null);
-          setJobError(data.job.error || 'Generation failed');
+        } else if (data.job.status === 'failed') {
+          throw new Error(data.job.error || 'Generation failed');
+        } else {
+          timer = setTimeout(poll, 1500);
         }
-      } catch {
-        // retry next tick
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        const message = error instanceof Error ? error.message : 'Could not check generation status.';
+        setJobId(null);
+        setJobError(message);
+        toast.error(message);
       }
-    }, 1500);
-    return () => clearInterval(timer);
+    };
+    void poll();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
   }, [jobId, project.id, asset.id, onUpdateProject]);
 
   const activeProvider = useMemo(
     () => providers.find((p) => p.id === providerId),
     [providers, providerId],
   );
+
+  const providerUnavailable = activeProvider?.availability?.status !== 'ready';
 
   const selectedComfyWorkflow = useMemo(
     () => comfyWorkflows.find((workflow) => workflow.id === comfyWorkflowId),
@@ -286,57 +327,46 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
     return usageGroups.find((g) => g.id === selectedUsageGroupId)?.items ?? usedInNodes;
   }, [selectedUsageGroupId, selectedVariantId, usageGroups, usedInNodes]);
 
-  const isDirty = useMemo(() => {
-    if (name !== asset.name) return true;
-    if (category !== asset.category) return true;
-    if (coreDescription !== asset.coreDescription) return true;
-    if (negativeGuards !== (asset.negativeGuards || '')) return true;
-    if (selectedVariant) {
-      if (varLabel !== selectedVariant.label) return true;
-      if (varAngle !== selectedVariant.angle) return true;
-      if (varDelta !== (selectedVariant.promptDelta ?? '')) return true;
-      if (additionalPrompt !== (selectedVariant.generation.additionalPrompt ?? '')) return true;
-      if (providerId !== (selectedVariant.generation.providerId ?? 'gemini')) return true;
-      if (modelId !== (selectedVariant.generation.modelId ?? '')) return true;
-      if (comfyWorkflowId !== (selectedVariant.generation.comfyWorkflowId ?? '')) return true;
-      if (comfyReferenceVariantId !== (selectedVariant.generation.referenceVariantId ?? '')) return true;
-      if (aspectRatio !== (selectedVariant.generation.aspectRatio ?? '3:4')) return true;
-    }
-    return false;
-  }, [
-    name,
-    category,
-    coreDescription,
-    negativeGuards,
-    varLabel,
-    varAngle,
-    varDelta,
-    additionalPrompt,
-    providerId,
-    modelId,
-    comfyWorkflowId,
-    comfyReferenceVariantId,
-    aspectRatio,
-    asset,
-    selectedVariant,
-  ]);
+  const isDirty = useMemo(
+    () =>
+      isAssetStudioFormDirty(
+        {
+          name,
+          category,
+          coreDescription,
+          negativeGuards,
+          varLabel,
+          varAngle,
+          varDelta,
+          additionalPrompt,
+          providerId,
+          modelId,
+          comfyWorkflowId,
+          comfyReferenceVariantId,
+          aspectRatio,
+        },
+        baseline,
+      ),
+    [
+      name,
+      category,
+      coreDescription,
+      negativeGuards,
+      varLabel,
+      varAngle,
+      varDelta,
+      additionalPrompt,
+      providerId,
+      modelId,
+      comfyWorkflowId,
+      comfyReferenceVariantId,
+      aspectRatio,
+      baseline,
+    ],
+  );
 
   const handleReset = () => {
-    setName(asset.name);
-    setCategory(asset.category);
-    setCoreDescription(asset.coreDescription);
-    setNegativeGuards(asset.negativeGuards || '');
-    if (selectedVariant) {
-      setVarLabel(selectedVariant.label);
-      setVarAngle(selectedVariant.angle);
-      setVarDelta(selectedVariant.promptDelta ?? '');
-      setAdditionalPrompt(selectedVariant.generation.additionalPrompt ?? '');
-      setProviderId(selectedVariant.generation.providerId ?? 'gemini');
-      setModelId(selectedVariant.generation.modelId ?? '');
-      setComfyWorkflowId(selectedVariant.generation.comfyWorkflowId ?? '');
-      setComfyReferenceVariantId(selectedVariant.generation.referenceVariantId ?? '');
-      setAspectRatio(selectedVariant.generation.aspectRatio ?? '3:4');
-    }
+    applyFormState(baseline);
   };
 
   const saveAll = async (): Promise<FilmProject | undefined> => {
@@ -347,7 +377,7 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           revision: project.revision ?? 0,
-          name: name.trim() || asset.name,
+          name: name.trim() || baseline.name,
           category,
           coreDescription,
           negativeGuards,
@@ -355,16 +385,13 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
             ? {
                 variantPatch: {
                   id: selectedVariant.id,
-                  label: varLabel.trim() || selectedVariant.label,
+                  label: varLabel.trim() || baseline.varLabel,
                   angle: varAngle,
                   promptDelta: varDelta,
                   generation: {
-                    providerId,
-                    ...(modelId ? { modelId } : {}),
-                    ...(providerId === 'comfyui' && comfyWorkflowId ? { comfyWorkflowId } : {}),
-                    ...(providerId === 'comfyui' && comfyReferenceVariantId
-                      ? { referenceVariantId: comfyReferenceVariantId }
-                      : {}),
+                    ...assetGenerationSelection(providerId, modelId, comfyWorkflowId),
+                    referenceVariantId:
+                      providerId === 'comfyui' ? comfyReferenceVariantId || null : null,
                     aspectRatio,
                     additionalPrompt,
                   },
@@ -375,9 +402,16 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data?.error || 'Failed to save asset');
-      if (data.project) onUpdateProject(data.project);
+      const savedProject = data.project as FilmProject | undefined;
+      const savedAsset = (data.asset as ProjectAsset | undefined) ?? savedProject?.assets?.[asset.id];
+      const savedVariant =
+        savedAsset?.variants.find((v) => v.id === selectedVariant?.id) ?? savedAsset?.variants[0];
+      if (savedAsset) {
+        applyFormState(buildAssetStudioBaseline(savedAsset, savedVariant));
+      }
+      if (savedProject) onUpdateProject(savedProject);
       toast.success('Saved asset');
-      return data.project as FilmProject;
+      return savedProject;
     } catch (err: any) {
       toast.error(err?.message ?? 'Failed to save asset');
       return undefined;
@@ -441,7 +475,9 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
         }),
       });
       const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || 'Failed to set default');
       if (data.project) onUpdateProject(data.project);
+      toast.success('Updated default variant');
     } catch (err: any) {
       toast.error(err?.message ?? 'Failed to set default');
     }
@@ -464,12 +500,37 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
     }
   };
 
+  const generateBlockedReason = useMemo(() => {
+    if (!selectedVariant) return 'Select a variant to generate.';
+    if (providerUnavailable) {
+      return activeProvider?.availability?.reason ?? 'Selected image provider is unavailable.';
+    }
+    if (providerId === 'comfyui') {
+      if (!comfyWorkflowId) return 'Choose a ComfyUI image workflow first.';
+      if (selectedComfyWorkflow?.reference && !comfyReferenceVariantId) {
+        return 'Choose a reference image for this workflow.';
+      }
+    }
+    if (isDirty) return 'Save changes before generating.';
+    return null;
+  }, [
+    selectedVariant,
+    providerUnavailable,
+    activeProvider,
+    providerId,
+    comfyWorkflowId,
+    selectedComfyWorkflow,
+    comfyReferenceVariantId,
+    isDirty,
+  ]);
+
   const handleGenerate = async (mode: 'generate' | 'refine') => {
-    if (!selectedVariant) return;
-    if (isDirty) {
-      toast.warning('Save changes before generating');
+    if (generateBlockedReason) {
+      setJobError(generateBlockedReason);
+      toast.warning(generateBlockedReason);
       return;
     }
+    if (!selectedVariant) return;
     setJobError(null);
     const rev = project.revision ?? 0;
     try {
@@ -480,9 +541,7 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
           revision: rev,
           requestId: `req_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
           variantId: selectedVariant.id,
-          providerId,
-          ...(modelId ? { modelId } : {}),
-          ...(providerId === 'comfyui' && comfyWorkflowId ? { comfyWorkflowId } : {}),
+          ...assetGenerationSelection(providerId, modelId, comfyWorkflowId),
           ...(providerId === 'comfyui' && comfyReferenceVariantId
             ? { referenceVariantId: comfyReferenceVariantId }
             : {}),
@@ -849,7 +908,20 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
                   />
                   <button
                     type="button"
-                    disabled={Boolean(jobId) || !refineText.trim() || activeProvider?.capabilities.imageToImage === false}
+                    disabled={
+                      Boolean(jobId) ||
+                      Boolean(generateBlockedReason) ||
+                      !refineText.trim() ||
+                      activeProvider?.capabilities.imageToImage === false
+                    }
+                    title={
+                      generateBlockedReason ??
+                      (activeProvider?.capabilities.imageToImage === false
+                        ? 'Selected provider does not support image-to-image refine.'
+                        : !refineText.trim()
+                          ? 'Enter a refinement instruction.'
+                          : 'Refine look')
+                    }
                     onClick={() => void handleGenerate('refine')}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-subtle bg-card hover:border-text-primary px-3 py-1.5 text-xs font-medium disabled:opacity-40"
                   >
@@ -860,10 +932,20 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
               )}
 
               <div className="space-y-1.5 shrink-0">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] font-medium text-text-muted">
                     Variants & Looks
                   </span>
+                  {selectedVariant && selectedVariant.id !== asset.defaultVariantId && (
+                    <button
+                      type="button"
+                      onClick={() => void handleSetDefaultVariant(selectedVariant.id)}
+                      className="inline-flex items-center gap-1 rounded-md border border-subtle bg-card px-2 py-0.5 text-[11px] font-medium text-amber-300 hover:border-amber-300/60 transition"
+                    >
+                      <Star className="w-3 h-3" />
+                      Use as default
+                    </button>
+                  )}
                 </div>
 
                 <div className="flex gap-2 overflow-x-auto pb-1">
@@ -917,7 +999,7 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
                                   e.stopPropagation();
                                   void handleSetDefaultVariant(v.id);
                                 }}
-                                title="Mark Default"
+                                title="Use as default"
                                 className="p-0.5 rounded bg-zinc-950/85 border border-white/25 text-amber-300 hover:bg-zinc-900 shadow-sm"
                               >
                                 <Star className="w-2.5 h-2.5" />
@@ -987,8 +1069,11 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
               </div>
 
               <div>
-                <label className="block text-[10px] text-text-muted mb-1">Variant Name</label>
+                <label htmlFor="asset-variant-name" className="block text-[10px] text-text-muted mb-1">
+                  Variant Name
+                </label>
                 <input
+                  id="asset-variant-name"
                   type="text"
                   value={varLabel}
                   onChange={(e) => setVarLabel(e.target.value)}
@@ -1075,17 +1160,6 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
                   onChange={(e) => setVarDelta(e.target.value)}
                   placeholder="e.g. wet olive trench coat, neon rim light..."
                   className="block w-full resize-none rounded-lg border border-subtle bg-card px-2.5 py-1.5 text-xs text-text-primary focus:outline-none focus:border-text-primary"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[10px] text-text-muted mb-1">Variant Name</label>
-                <input
-                  type="text"
-                  value={varLabel}
-                  onChange={(e) => setVarLabel(e.target.value)}
-                  placeholder="e.g. Default, Raincoat, Night…"
-                  className="block w-full rounded-lg border border-subtle bg-card px-2.5 py-1.5 text-xs text-text-primary focus:outline-none focus:border-text-primary"
                 />
               </div>
 
@@ -1230,34 +1304,37 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="start" className="z-[120] min-w-[200px] max-h-64 overflow-y-auto">
                     <DropdownMenuRadioGroup
-                      value={`${providerId}::${modelId || activeProvider?.defaultModelId || 'default'}`}
+                      value={`${providerId}::${modelId}`}
                       onValueChange={(val) => {
                         const [nextProv, nextMod] = val.split('::');
                         setProviderId(nextProv);
-                        setModelId(nextMod === 'default' ? '' : nextMod);
+                        setModelId(nextMod);
+                        if (nextProv !== providerId) setComfyWorkflowId('');
                         setOpenMenu(null);
                       }}
                     >
                       {providers.flatMap((p) => {
-                        const mods =
-                          p.models.length > 0
-                            ? p.models
-                            : [{ id: p.defaultModelId || 'default', label: p.label }];
+                        const unavailable = p.availability?.status !== 'ready';
+                        const mods = [
+                          { id: '', label: p.models.find((model) => model.id === p.defaultModelId)?.label ?? p.label },
+                          ...p.models.filter((model) => model.id !== 'default' && (p.id !== 'external' || model.id !== p.defaultModelId)),
+                        ];
                         return mods.map((m) => (
                           <DropdownMenuRadioItem
                             key={`${p.id}::${m.id}`}
                             value={`${p.id}::${m.id}`}
-                            disabled={p.availability?.status === 'unavailable' && (p.id === 'bonsai' || p.id === 'klein')}
+                            disabled={unavailable}
                             className="text-xs py-1.5"
                           >
                             <div className="flex items-center justify-between gap-2 w-full">
                               <span className="truncate">
-                                {p.id === 'external' ? 'Copy Prompt (External)' : m.label}
+                                {p.id === 'external' ? 'Copy Prompt (External)' : m.id ? m.label : `Default · ${m.label}`}
                               </span>
                               <span className="text-[10px] text-text-muted shrink-0">
                                 {p.label}
                               </span>
                             </div>
+                            {unavailable && <span className="text-[10px] text-text-muted">{p.availability?.reason || 'Unavailable'}</span>}
                           </DropdownMenuRadioItem>
                         ));
                       })}
@@ -1320,11 +1397,10 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
                   <button
                     type="button"
                     onClick={() => void handleGenerate('generate')}
-                    disabled={
-                      Boolean(jobId) ||
-                      (providerId === 'comfyui' &&
-                        (!comfyWorkflowId ||
-                          Boolean(selectedComfyWorkflow?.reference && !comfyReferenceVariantId)))
+                    disabled={Boolean(jobId) || Boolean(generateBlockedReason)}
+                    title={
+                      generateBlockedReason ??
+                      (jobId ? `Generating (${jobStatus})...` : 'Generate image')
                     }
                     className="shrink-0 inline-flex items-center justify-center gap-1.5 rounded-lg bg-text-primary text-surface px-4 py-1.5 text-xs font-semibold hover:opacity-90 disabled:opacity-50 transition"
                   >
@@ -1334,10 +1410,12 @@ export const AssetStudioModal: React.FC<AssetStudioModalProps> = ({
                 )}
               </div>
 
-              {(providerId === 'bonsai' || providerId === 'klein') && <p className="text-xs text-text-muted">
-                {activeProvider?.availability?.reason ?? 'Local text-to-image preview. Generate from a prompt or choose a reference-capable provider to refine.'}
-              </p>}
-              {jobError && <p className="text-xs text-destructive">{jobError}</p>}
+              {providerId !== 'external' && generateBlockedReason && !jobId && (
+                <p role="status" className="text-xs text-amber-400">
+                  {generateBlockedReason}
+                </p>
+              )}
+              {jobError && <p role="alert" className="text-xs text-destructive">{jobError}</p>}
 
               <label className="flex items-center justify-center gap-2 rounded-lg border border-dashed border-subtle bg-card/50 hover:border-text-muted hover:bg-card py-1.5 text-xs text-text-muted hover:text-text-primary cursor-pointer transition">
                 <Upload className="w-3.5 h-3.5" /> Import image for this look

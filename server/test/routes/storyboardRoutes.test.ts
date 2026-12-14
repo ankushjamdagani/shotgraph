@@ -3,6 +3,9 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { registerAssetRoutes } from '../../src/routes/assetRoutes.js';
+import { ImagePipelineError } from '../../src/services/imageMediaPipeline.js';
+import { SkillRegistry } from '../../src/skills/index.js';
 import { registerStoryboardRoutes } from '../../src/routes/storyboardRoutes.js';
 import {
   ImageProviderRegistry,
@@ -133,13 +136,19 @@ function makeProject(): FilmProject {
         category: 'character',
         coreDescription: 'Detective',
         defaultVariantId: 'v1',
+        createdAt: '2026-11-29T00:00:00.000Z',
         variants: [
           {
             id: 'v1',
             label: 'Default',
             promptDelta: '',
             angle: 'portrait',
-            media: { mediaUrl: 'assets/library/asset_hero/ref.png' },
+            generation: { providerId: 'gemini', modelId: 'gemini-old' },
+            createdAt: '2026-11-29T00:00:00.000Z',
+            media: {
+              mediaUrl: 'assets/library/asset_hero/ref.png', source: 'generated',
+              providerId: 'gemini', modelId: 'gemini-old', contentHash: 'ref-hash', createdAt: '2026-11-29T00:00:00.000Z',
+            },
           },
         ],
       },
@@ -178,6 +187,10 @@ describe('storyboard frame routes', () => {
         .send({ success: false, error: error.message });
     });
     registerStoryboardRoutes(app, {
+      imageRegistry: new ImageProviderRegistry([provider]),
+      resolveProjectRoot: async () => ({ projectRoot: tempRoot, project: structuredClone(project) }),
+    });
+    registerAssetRoutes(app, {
       imageRegistry: new ImageProviderRegistry([provider]),
       resolveProjectRoot: async () => ({ projectRoot: tempRoot, project: structuredClone(project) }),
     });
@@ -337,6 +350,125 @@ describe('storyboard frame routes', () => {
     expect((await waitForJob(start.json().job.id)).job.status).toBe('complete');
     const frame = project.nodes.sb_1!.storyboardPanels![0]!.frame!;
     expect((await readLineageSnapshot(tempRoot, frame.lineage!.snapshot))?.panel?.beat).toBe('Unsaved beat from the editor');
+  });
+
+  it.each(['storyboard-panels/p1/frames', 'storyboard-frames/batch'])(
+    'rejects a model from the previous provider before queuing %s',
+    async (route) => {
+      const response = await app.inject({
+        method: 'POST',
+        url: `/api/projects/project_1/nodes/sb_1/${route}`,
+        payload: { providerId: 'fake', modelId: 'gemini-old' },
+      });
+      expect(response.statusCode).toBe(400);
+      expect(response.json().error).toContain('Model "gemini-old" is not supported by image provider "fake"');
+      expect(provider.calls).toEqual([]);
+    },
+  );
+
+  it.each(['storyboard-panels/p1/frames', 'storyboard-frames/batch'])(
+    'drops the previous model and workflow on quota fallback for %s',
+    async (route) => {
+      const previous = {
+        ...makeProvider(),
+        id: `previous-${route}`,
+        generate: async () => { throw new ImagePipelineError('QUOTA_EXHAUSTED', 'Quota exceeded.', 429); },
+      };
+      const next = { ...makeProvider(), id: 'gemini', defaultModelId: 'gemini-default' };
+      const fallbackApp = Fastify();
+      registerStoryboardRoutes(fallbackApp, {
+        imageRegistry: new ImageProviderRegistry([previous, next]),
+        resolveProjectRoot: async () => ({ projectRoot: tempRoot, project: structuredClone(project) }),
+      });
+      try {
+        const start = await fallbackApp.inject({
+          method: 'POST',
+          url: `/api/projects/project_1/nodes/sb_1/${route}`,
+          payload: { providerId: previous.id, modelId: previous.defaultModelId, workflowId: 'old-workflow' },
+        });
+        expect(start.statusCode, start.body).toBe(202);
+        expect((await waitForJob(start.json().job.id, fallbackApp)).job.status).toBe('complete');
+        expect(next.calls.length).toBeGreaterThan(0);
+        for (const call of next.calls) {
+          expect(call.modelId).toBe('gemini-default');
+          expect(call.workflowId).toBeUndefined();
+        }
+      } finally {
+        await fallbackApp.close();
+      }
+    },
+  );
+
+  it('clears a saved model and workflow when switching providers or choosing Default', async () => {
+    const asset = project.assets!.asset_hero!;
+    asset.variants[0]!.generation = { providerId: 'comfyui', modelId: 'old-model', comfyWorkflowId: 'old-workflow' };
+    const url = '/api/projects/project_1/assets/asset_hero';
+    for (const generation of [{ providerId: 'fake' }, { modelId: 'fake-1' }, { modelId: null }]) {
+      const result = await app.inject({
+        method: 'PATCH', url,
+        payload: { revision: project.revision, variantPatch: { id: 'v1', generation } },
+      });
+      expect(result.statusCode, result.body).toBe(200);
+      const saved = result.json().project.assets.asset_hero.variants[0];
+      expect(saved.generation).toMatchObject({
+        providerId: 'fake', modelId: 'modelId' in generation ? generation.modelId : null, comfyWorkflowId: null,
+      });
+      expect(saved.media).toMatchObject({ providerId: 'gemini', modelId: 'gemini-old' });
+    }
+  });
+
+  it('rejects an explicit stale asset model and drops an inherited one when switching providers', async () => {
+    const variant = project.assets!.asset_hero!.variants[0]!;
+    delete variant.media;
+    const compile = vi.spyOn(SkillRegistry, 'execute').mockResolvedValue({ synthesizedPrompt: 'Detective' });
+    const url = '/api/projects/project_1/assets/asset_hero/generations';
+    try {
+      const start = (requestId: string, modelId?: string) => app.inject({
+        method: 'POST', url,
+        payload: { revision: project.revision, requestId, variantId: 'v1', providerId: 'fake', modelId },
+      });
+      const rejected = await start('invalid-model', 'gemini-old');
+      expect(rejected.statusCode, rejected.body).toBe(400);
+      expect(compile).not.toHaveBeenCalled();
+      const accepted = await start('provider-switch');
+      expect(accepted.statusCode, accepted.body).toBe(200);
+      await vi.waitFor(async () => {
+        const poll = await app.inject(`${url}/${accepted.json().job.id}`);
+        expect(poll.json().job.status).toBe('complete');
+      });
+      expect(provider.calls.map(call => call.modelId)).toEqual(['fake-1']);
+      const saved = project.assets!.asset_hero!.variants[0]!;
+      expect(saved.media).toMatchObject({ providerId: 'fake', modelId: 'fake-1' });
+      expect(saved.generation).toMatchObject({ providerId: 'fake', modelId: null, comfyWorkflowId: null });
+    } finally {
+      compile.mockRestore();
+    }
+  });
+
+  it('returns a terminal asset job with its provider error summary', async () => {
+    const summary = 'Gemini image quota exceeded, retry in 10s. Choose another image provider to continue.';
+    const generate = vi.spyOn(provider, 'generate').mockRejectedValue(
+      new ImagePipelineError('QUOTA_EXHAUSTED', summary, 429, true, {
+        status: 'RESOURCE_EXHAUSTED', message: 'Full provider diagnostic', retryDelaySec: 10,
+      }),
+    );
+    const compile = vi.spyOn(SkillRegistry, 'execute').mockResolvedValue({ synthesizedPrompt: 'Detective' });
+    const url = '/api/projects/project_1/assets/asset_hero/generations';
+    try {
+      const start = await app.inject({
+        method: 'POST', url,
+        payload: { revision: project.revision, requestId: 'asset-quota', providerId: 'fake' },
+      });
+      expect(start.statusCode, start.body).toBe(200);
+      await vi.waitFor(async () => {
+        const response = await app.inject(`${url}/${start.json().job.id}`);
+        expect(response.json().job).toMatchObject({ status: 'failed', error: summary });
+        expect(response.body).not.toContain('Full provider diagnostic');
+      });
+    } finally {
+      compile.mockRestore();
+      generate.mockRestore();
+    }
   });
 
   it('requires an explicit ComfyUI workflow before queuing generation', async () => {

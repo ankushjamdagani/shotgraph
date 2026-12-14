@@ -2593,27 +2593,27 @@ function SpatialDirectorCanvasInner({
             }}
           />
         </div>
-
-        {(assetDrawerOpen || Boolean(activeAssetId && project.assets?.[activeAssetId])) && (
-          <div className="pointer-events-auto absolute top-11 left-11 z-40">
-            <AssetPanel
-              project={project}
-              activeAssetId={activeAssetId}
-              selectedNodeId={selectedNodeId}
-              onUpdateProject={onUpdateProject}
-              onSelectAsset={(assetId) => {
-                setActiveAssetId(assetId);
-                if (assetId === null) setAssetDrawerOpen(true);
-              }}
-              onHoverAsset={setHoveredAssetId}
-              onClose={() => {
-                setActiveAssetId(null);
-                setAssetDrawerOpen(false);
-              }}
-            />
-          </div>
-        )}
       </div>
+
+      {(assetDrawerOpen || Boolean(activeAssetId && project.assets?.[activeAssetId])) && (
+        <div className="pointer-events-auto absolute top-14 left-[60px] z-50">
+          <AssetPanel
+            project={project}
+            activeAssetId={activeAssetId}
+            selectedNodeId={selectedNodeId}
+            onUpdateProject={onUpdateProject}
+            onSelectAsset={(assetId) => {
+              setActiveAssetId(assetId);
+              if (assetId === null) setAssetDrawerOpen(true);
+            }}
+            onHoverAsset={setHoveredAssetId}
+            onClose={() => {
+              setActiveAssetId(null);
+              setAssetDrawerOpen(false);
+            }}
+          />
+        </div>
+      )}
 
       {/* Canvas Area */}
       <Dialog

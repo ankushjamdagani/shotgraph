@@ -36,7 +36,7 @@ ${scriptBody}
 test('checks later generated frames without attaching invalid source or changing existing output', async () => {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'generated-motion-validation-')));
   try {
-    const project = await ProjectService.initProject(root, 'Validation', { initGit: false });
+    const project = await ProjectService.initProject(root, 'Validation', { initGit: false, basePresetId: 'naturalist_doc' });
     project.nodes.motion = { id: 'motion', type: 'source.motion', stage: 'motion_take', parentId: 'node_shot_01', shotId: 'node_shot_01', sceneId: project.nodes.node_shot_01.sceneId, title: 'Motion', prompt: '', versionLabel: 'Variant A', modelEngine: 'external', ...getDefaultPortsForType('motion_take'), artifacts: { mediaUrl: 'assets/previous.mp4' }, metadata: { createdAt: '', status: 'ready' } };
     const before = structuredClone(project.nodes.motion), composition = { ...defaultMotionComposition(2, 4), width: 160, height: 90 };
     const job = { id: 'test', nodeId: 'motion', action: 'generate', status: 'running', progress: 0, message: '' } as const;
@@ -52,7 +52,7 @@ test('checks later generated frames without attaching invalid source or changing
 test('validates vendored three.js compositions for non-blank frames and deterministic pixel hashes', async () => {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'generated-threejs-validation-')));
   try {
-    const project = await ProjectService.initProject(root, 'ThreeValidation', { initGit: false });
+    const project = await ProjectService.initProject(root, 'ThreeValidation', { initGit: false, basePresetId: 'naturalist_doc' });
     project.nodes.motion = { id: 'motion', type: 'source.motion', stage: 'motion_take', parentId: 'node_shot_01', shotId: 'node_shot_01', sceneId: project.nodes.node_shot_01.sceneId, title: 'Motion 3D', prompt: '', versionLabel: 'Variant A', modelEngine: 'external', ...getDefaultPortsForType('motion_take'), artifacts: {}, metadata: { createdAt: '', status: 'ready' } };
     const composition = { ...defaultMotionComposition(2, 4), width: 160, height: 90 };
     const job = { id: 'test-3d', nodeId: 'motion', action: 'generate', status: 'running', progress: 0, message: '' } as const;

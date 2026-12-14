@@ -7,6 +7,7 @@ import { createShotFromPanel, expect, test } from './fixtures';
 test('keeps one film timeline across playback and reload', async ({ request, page, scratch }, info) => {
   page.setDefaultTimeout(9000);
   const created = await request.post('/api/projects/create', { data: {
+    basePresetId: 'naturalist_doc',
     name: 'Cut variant QA', path: scratch, emptyDAG: false, ideaPrompt: 'A courier waits on an empty platform.',
     genesisConfig: { branches: [
       { id: 1, title: 'Night Courier', story: 'A courier waits.', aesthetic: 'Editorial 35mm' },

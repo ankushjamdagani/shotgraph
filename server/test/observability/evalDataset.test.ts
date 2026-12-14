@@ -58,7 +58,7 @@ afterEach(async () => {
 async function makeProject(): Promise<{ root: string; project: FilmProject }> {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'eval-dataset-'));
   tempDirs.push(root);
-  const project = await ProjectService.initProject(root, 'Eval Test', { initGit: false });
+  const project = await ProjectService.initProject(root, 'Eval Test', { initGit: false, basePresetId: 'naturalist_doc' });
   return { root, project };
 }
 

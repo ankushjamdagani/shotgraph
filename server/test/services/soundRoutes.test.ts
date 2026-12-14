@@ -29,7 +29,7 @@ it('creates and reopens one Sound node connected to the exact Scene', async () =
   const root = await mkdtemp(join(tmpdir(), 'scene-sound-'));
   const server = Fastify();
   try {
-    const project = await ProjectService.initProject(root, 'Scene Sound', { initGit: false });
+    const project = await ProjectService.initProject(root, 'Scene Sound', { initGit: false, basePresetId: 'naturalist_doc' });
     const scene = Object.values(project.nodes).find((node) => node.stage === 'scene')!;
     const script = Object.values(project.nodes).find((node) => node.stage === 'script')!;
     scene.artifacts.scriptSceneId = 'room';

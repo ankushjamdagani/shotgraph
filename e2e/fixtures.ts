@@ -17,7 +17,7 @@ export const test = base.extend<{
     },
     scratch: async ({}, use) => { const root = path.join(process.cwd(), '.tmp-e2e', 'projects', randomUUID()); await fs.mkdir(root, { recursive: true }); await use(root); await fs.rm(root, { recursive: true, force: true }); },
     project: async ({ request, scratch }, use) => {
-        const response = await request.post('/api/projects/create', { data: { name: 'Regression film', path: scratch, emptyDAG: false } });
+        const response = await request.post('/api/projects/create', { data: { basePresetId: 'naturalist_doc', name: 'Regression film', path: scratch, emptyDAG: false } });
         expect(response.ok(), await response.text()).toBeTruthy();
         let { project } = await response.json();
         // Tests explicitly create a Video; production project creation does not.

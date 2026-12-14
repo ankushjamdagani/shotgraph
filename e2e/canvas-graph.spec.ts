@@ -87,6 +87,7 @@ test.describe('Spatial Director Canvas & Composable DAG', () => {
 test('creates a Script from the Story edge and drags the card body', async ({ page, request, scratch }, info) => {
   page.setDefaultTimeout(9000);
   const response = await request.post('/api/projects/create', { data: {
+    basePresetId: 'naturalist_doc',
     name: 'Canvas controls review', path: scratch, emptyDAG: false, ideaPrompt: 'An archivist crosses a dark station.',
     genesisConfig: { branches: [{ id: 1, title: 'The Annex', story: 'An archivist crosses a dark station.', aesthetic: 'Editorial 35mm' }] },
   } });
@@ -249,6 +250,7 @@ test('HUD stays open on outside click with sticky header, and Idea/Story bodies 
   const longText = Array.from({ length: 10 }, (_, i) => `Line ${i + 1}: An archivist follows a faint signal across the flooded terminal.`).join('\n');
   const created = await request.post('/api/projects/create', {
     data: {
+      basePresetId: 'naturalist_doc',
       name: 'HUD & Scroll Review',
       path: scratch,
       emptyDAG: false,

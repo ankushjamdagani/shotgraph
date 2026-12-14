@@ -85,7 +85,18 @@ export async function attachSkillResult(original: FilmProject, targetId: string,
     }
     if (result.styleMarkdown) {
       latest.styleMarkdown = result.styleMarkdown;
-      if (result.palette) latest.styleTokens = result;
+      if (result.palette) {
+        const existingTokens = latest.styleTokens || {};
+        latest.styleTokens = {
+          ...existingTokens,
+          ...result,
+          palette: { ...(existingTokens.palette || {}), ...(result.palette || {}) },
+          imageTreatment: {
+            ...(result.imageTreatment || {}),
+            ...(existingTokens.imageTreatment || {}),
+          },
+        };
+      }
     }
     node.metadata.status = 'ready';
     stampTrace(node, undefined, { skillId: options.skillId, action: options.skillId ? `skill.${options.skillId}` : 'skill.attach', lineage: options.lineage });

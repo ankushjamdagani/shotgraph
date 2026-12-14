@@ -9,7 +9,9 @@ import {
   assetVariantGenerationSchema,
   assetVoiceProfileSchema,
   assetVoiceVariantSchema,
+  defaultAssetFraming,
   projectAssetSchema,
+  setAssetDefaultVariant,
   syncDownstreamAssetStaleness,
   type AssetVariant,
   type ProjectAsset,
@@ -19,7 +21,7 @@ import { containedPath, moveToTrash } from '../services/fileSafety.js';
 import { normalizeProjectPath, readLedger, recordGenerationSafely } from '../services/generationLedger.js';
 import { collectMediaReferences, hardReferences } from '../services/mediaReferences.js';
 import { ImagePipelineError, persistAssetImage } from '../services/imageMediaPipeline.js';
-import type { ImageProviderRegistry } from '../services/imageProviders.js';
+import { resolveModelForProvider, type ImageProviderRegistry } from '../services/imageProviders.js';
 import { ProjectService, type FilmProject } from '../services/projectService.js';
 import type { VoiceGenerationService } from '../services/voiceGenerationService.js';
 import { SkillRegistry } from '../skills/index.js';
@@ -53,7 +55,7 @@ const createAssetBodySchema = z
     name: z.string().trim().min(1).max(200).default('New Asset'),
     category: assetCategorySchema.default('character'),
     folder: z.string().trim().max(120).optional(),
-    angle: assetAngleSchema.default('portrait'),
+    angle: assetAngleSchema.optional(),
     coreDescription: z.string().max(4000).default(''),
     negativeGuards: z.string().max(2000).optional(),
     tags: z.array(z.string().max(60)).optional(),
@@ -91,7 +93,9 @@ const patchAssetBodySchema = z
         label: z.string().trim().min(1).max(200).optional(),
         angle: assetAngleSchema.optional(),
         promptDelta: z.string().max(2000).optional(),
-        generation: assetVariantGenerationSchema.partial().optional(),
+        generation: assetVariantGenerationSchema.partial().extend({
+          providerId: z.string().min(1).nullable().optional(),
+        }).optional(),
       })
       .optional(),
   })
@@ -114,12 +118,13 @@ const startGenerationBodySchema = z
     revision: z.number().int().nonnegative(),
     requestId: z.string().trim().min(1).max(200),
     variantId: z.string().min(1).optional(),
-    providerId: z.string().min(1).default('gemini'),
-    modelId: z.string().min(1).optional(),
-    comfyWorkflowId: z.string().trim().min(1).max(200).optional(),
+    providerId: z.string().min(1).optional(),
+    modelId: z.string().min(1).nullable().optional(),
+    comfyWorkflowId: z.string().trim().min(1).max(200).nullable().optional(),
     aspectRatio: z.string().min(1).optional(),
     mode: z.enum(['generate', 'refine']).default('generate'),
     outputTarget: z.enum(['variant', 'replace']).default('variant'),
+    makeDefault: z.boolean().optional(),
     count: z.number().int().min(1).max(4).default(1),
     seed: z.number().int().optional(),
     additionalPrompt: z.string().max(2000).optional(),
@@ -157,7 +162,8 @@ async function trashIfUnshared(project: FilmProject, projectRoot: string, relPat
 export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDeps): void {
   server.get('/api/assets/providers', async () => {
     const providers = await deps.imageRegistry.listDescriptors();
-    return { success: true, providers };
+    const preferred = providers.find(provider => provider.id === 'gemini') ?? providers[0];
+    return { success: true, providers, defaultProviderId: preferred?.id, defaultModelId: preferred?.defaultModelId };
   });
 
   server.post('/api/projects/:id/assets', async (req, reply) => {
@@ -172,6 +178,7 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
     const assetId = `asset_${nanoid(6)}`;
     const defaultVarId = `var_${nanoid(6)}`;
     const now = new Date().toISOString();
+    const framing = defaultAssetFraming(body.category);
 
     const asset: ProjectAsset = projectAssetSchema.parse({
       id: assetId,
@@ -190,8 +197,12 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
         {
           id: defaultVarId,
           label: 'Default',
-          angle: body.angle,
-          generation: { providerId: 'gemini', ...body.generation },
+          angle: body.angle ?? framing.angle,
+          generation: {
+            providerId: 'gemini',
+            aspectRatio: framing.aspectRatio,
+            ...body.generation,
+          },
           createdAt: now,
         },
       ],
@@ -209,7 +220,7 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
       }
       const existing = target.assetBindings ?? [];
       if (!existing.some((b) => b.assetId === assetId)) {
-        target.assetBindings = [...existing, { assetId, variantId: defaultVarId }];
+        target.assetBindings = [...existing, { assetId }];
       }
       syncDownstreamAssetStaleness(project);
     }
@@ -233,14 +244,26 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
       const idx = nextVariants.findIndex((v) => v.id === body.variantPatch!.id);
       if (idx < 0) return reply.code(404).send({ success: false, error: 'Variant not found' });
       const prev = nextVariants[idx];
+      const patch = body.variantPatch.generation;
+      const nextProviderId = patch?.providerId === null
+        ? 'gemini'
+        : patch?.providerId ?? prev.generation.providerId;
+      const providerChanged = patch?.providerId === null || nextProviderId !== prev.generation.providerId;
       nextVariants[idx] = {
         ...prev,
         ...(body.variantPatch.label !== undefined ? { label: body.variantPatch.label } : {}),
         ...(body.variantPatch.angle !== undefined ? { angle: body.variantPatch.angle } : {}),
         ...(body.variantPatch.promptDelta !== undefined ? { promptDelta: body.variantPatch.promptDelta } : {}),
-        ...(body.variantPatch.generation
-          ? { generation: { ...prev.generation, ...body.variantPatch.generation } }
-          : {}),
+        ...(patch ? {
+          generation: {
+            ...prev.generation,
+            ...(providerChanged ? { modelId: null, comfyWorkflowId: null } : {}),
+            ...patch,
+            providerId: nextProviderId,
+            ...(nextProviderId !== 'comfyui' && (providerChanged || patch.comfyWorkflowId !== undefined)
+              ? { comfyWorkflowId: null } : {}),
+          },
+        } : {}),
       };
     }
 
@@ -290,10 +313,13 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
       ...(body.storyId !== undefined ? { storyId: body.storyId } : {}),
       ...(body.modelEngine !== undefined ? { modelEngine: body.modelEngine } : {}),
       ...(body.modelName !== undefined ? { modelName: body.modelName } : {}),
-      ...(body.defaultVariantId !== undefined ? { defaultVariantId: body.defaultVariantId } : {}),
       variants: nextVariants,
       updatedAt: new Date().toISOString(),
     });
+
+    if (body.defaultVariantId !== undefined) {
+      setAssetDefaultVariant(project, assetId, body.defaultVariantId);
+    }
 
     syncDownstreamAssetStaleness(project);
     for (const node of Object.values(project.nodes)) {
@@ -507,14 +533,16 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
       : '';
 
     const variantId = `var_${nanoid(6)}`;
+    const framing = defaultAssetFraming(asset.category);
     const newVariant: AssetVariant = {
       id: variantId,
       label: body.label || (sceneNode ? `${sceneNode.title} Look` : `Variant ${asset.variants.length + 1}`),
-      angle: body.angle ?? baseVariant.angle,
-      promptDelta: body.promptDelta ?? (sceneDelta || baseVariant.promptDelta),
+      angle: body.angle ?? baseVariant?.angle ?? framing.angle,
+      promptDelta: body.promptDelta ?? (sceneDelta || baseVariant?.promptDelta),
       generation: {
-        ...baseVariant.generation,
-        referenceVariantId: baseVariant.media ? baseVariant.id : baseVariant.generation.referenceVariantId ?? null,
+        ...baseVariant?.generation,
+        aspectRatio: baseVariant?.generation?.aspectRatio ?? framing.aspectRatio,
+        referenceVariantId: baseVariant?.media ? baseVariant.id : baseVariant?.generation?.referenceVariantId ?? null,
       },
       createdAt: new Date().toISOString(),
     };
@@ -672,7 +700,14 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
 
     const targetVariant =
       asset.variants.find((v) => v.id === (body.variantId || asset.defaultVariantId)) ?? asset.variants[0];
-    const provider = deps.imageRegistry.get(body.providerId);
+    const provider = deps.imageRegistry.get(body.providerId ?? targetVariant.generation.providerId);
+    const effectiveModelId = body.modelId !== undefined
+      ? resolveModelForProvider(provider, body.modelId, 'explicit')
+      : resolveModelForProvider(provider, targetVariant.generation.modelId, 'inherited', targetVariant.generation.providerId);
+    const sameProvider = provider.id === targetVariant.generation.providerId;
+    const workflowId = provider.id !== 'comfyui' ? undefined : body.comfyWorkflowId !== undefined
+      ? body.comfyWorkflowId ?? undefined
+      : sameProvider ? targetVariant.generation.comfyWorkflowId ?? undefined : undefined;
     if (body.mode === 'refine' && !provider.capabilities.imageToImage) {
       return reply.code(422).send({ success: false, error: 'Choose an image provider that supports reference images to refine this asset.' });
     }
@@ -731,10 +766,11 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
           },
         );
 
-        let effectiveModelId = body.modelId || targetVariant.generation.modelId || provider.defaultModelId;
-        if (provider.id === 'gemini' && refPaths.length > 0 && effectiveModelId.startsWith('imagen-')) {
-          effectiveModelId = 'gemini-2.5-flash-image';
-        }
+        const generationSelection = {
+          providerId: provider.id,
+          modelId: effectiveModelId === provider.defaultModelId && !body.modelId ? null : effectiveModelId,
+          comfyWorkflowId: workflowId ?? null,
+        };
 
         const result = await provider.generate(
           {
@@ -743,10 +779,10 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
             prompt: compiled.synthesizedPrompt || asset.coreDescription,
             negativePrompt: [asset.negativeGuards, compiled.negativeGuards].filter(Boolean).join(', '),
             modelId: effectiveModelId,
-            aspectRatio: body.aspectRatio || targetVariant.generation.aspectRatio,
+            aspectRatio: body.aspectRatio || targetVariant.generation.aspectRatio || defaultAssetFraming(asset.category).aspectRatio,
             seed: body.seed,
             count: body.count,
-            workflowId: body.comfyWorkflowId ?? targetVariant.generation.comfyWorkflowId,
+            workflowId,
             referenceImagePaths: refPaths,
             referenceStrength: targetVariant.generation.referenceStrength,
           },
@@ -756,11 +792,16 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
         const latest = (await deps.resolveProjectRoot(id)).project ?? project;
         const latestAsset = latest.assets?.[assetId];
         if (!latestAsset) throw new Error('Asset disappeared during generation.');
-        const latestVar = latestAsset.variants.find((v) => v.id === targetVariant.id) ?? latestAsset.variants[0];
+        const latestVar = latestAsset.variants.find((v) => v.id === targetVariant.id);
+        if (!latestVar) {
+          throw new Error('The variant was deleted during generation');
+        }
 
         const replaceTarget =
-          (body.mode === 'refine' && body.outputTarget === 'replace') ||
+          body.outputTarget === 'replace' ||
           (body.mode === 'generate' && !latestVar.media?.mediaUrl);
+        const framing = defaultAssetFraming(latestAsset.category);
+        let oldUrlToTrash: string | undefined;
 
         for (let idx = 0; idx < result.images.length; idx += 1) {
           const img = result.images[idx];
@@ -778,8 +819,11 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
               seed: img.seed,
             });
             latestVar.media = media;
+            latestVar.generation = { ...latestVar.generation, ...generationSelection };
             job.updatedVariantId = latestVar.id;
-            await trashIfUnshared(latest, projectRoot, oldUrl !== media.mediaUrl ? oldUrl : undefined);
+            if (oldUrl && oldUrl !== media.mediaUrl) {
+              oldUrlToTrash = oldUrl;
+            }
           } else {
             const newVarId = `var_${nanoid(6)}`;
             const delta = body.variantDeltas?.[idx];
@@ -797,12 +841,12 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
             latestAsset.variants.push({
               id: newVarId,
               label: delta?.label || `Variant ${latestAsset.variants.length + 1}`,
-              angle: delta?.angle ?? latestVar.angle,
+              angle: delta?.angle ?? latestVar.angle ?? framing.angle,
               promptDelta: delta?.promptDelta ?? latestVar.promptDelta,
               generation: {
                 ...latestVar.generation,
-                providerId: result.providerId,
-                modelId: result.modelId,
+                aspectRatio: body.aspectRatio || latestVar.generation.aspectRatio || framing.aspectRatio,
+                ...generationSelection,
                 ...(body.refinementInstruction ? { refinementInstruction: body.refinementInstruction } : {}),
                 referenceVariantId: latestVar.media ? latestVar.id : latestVar.generation.referenceVariantId ?? null,
               },
@@ -813,9 +857,21 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
           }
         }
 
+        const primaryResultVariantId = job.updatedVariantId ?? job.createdVariantIds[0];
+        const hasValidDefault = Boolean(
+          latestAsset.defaultVariantId &&
+            latestAsset.variants.some((v) => v.id === latestAsset.defaultVariantId),
+        );
+        if (primaryResultVariantId && (body.makeDefault || !hasValidDefault)) {
+          setAssetDefaultVariant(latest, assetId, primaryResultVariantId);
+        }
+
         latestAsset.updatedAt = new Date().toISOString();
         syncDownstreamAssetStaleness(latest);
         await ProjectService.saveProject(latest);
+        if (oldUrlToTrash) {
+          await trashIfUnshared(latest, projectRoot, oldUrlToTrash);
+        }
         job.status = 'complete';
       } catch (err) {
         job.status = 'failed';
@@ -832,6 +888,7 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
     if (!job || job.projectId !== id || job.assetId !== assetId) {
       return reply.code(404).send({ success: false, error: 'Asset generation job not found' });
     }
+    if (job.status !== 'complete') return { success: true, job };
     const { project } = await deps.resolveProjectRoot(id);
     return { success: true, job, ...(job.status === 'complete' && project ? { project } : {}) };
   });

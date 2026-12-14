@@ -8,6 +8,7 @@ import { test, expect, createShotFromPanel } from './fixtures';
 async function setupAssembly(request: APIRequestContext, scratch: string) {
   const created = await request.post('/api/projects/create', {
     data: {
+      basePresetId: 'naturalist_doc',
       name: 'Assembly QA',
       path: scratch,
       emptyDAG: false,

@@ -53,7 +53,7 @@ afterAll(async () => {
 async function makeProject(name = 'Ratings Test') {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ratings-test-'));
   tempDirs.push(root);
-  const project = await ProjectService.initProject(root, name, { initGit: false });
+  const project = await ProjectService.initProject(root, name, { initGit: false, basePresetId: 'naturalist_doc' });
   return { root, project };
 }
 
@@ -143,16 +143,15 @@ describe('output ratings', () => {
     const onUnhandled = (reason: unknown) => unhandled.push(reason);
     process.on('unhandledRejection', onUnhandled);
     try {
-      // Force mkdir/appendFile failure by placing a regular file where `.studio/runs` must be created.
-      const runsPath = path.join(root, '.studio', 'runs');
-      await fs.mkdir(path.dirname(runsPath), { recursive: true });
-      await fs.writeFile(runsPath, 'blocker', 'utf8');
+      // Block the ratings log without interfering with traces written during project creation.
+      const logPath = ratingsFile(root);
+      await fs.mkdir(logPath, { recursive: true });
 
       await expect(
         recordRating(project, { output: { kind: 'node', id: 'node_idea_01', traceId }, value: 'down', note: 'Fail' }),
-      ).rejects.toThrow();
+      ).rejects.toMatchObject({ code: 'EISDIR' });
 
-      await fs.rm(runsPath, { force: true });
+      await fs.rmdir(logPath);
       const { rating, mirrorPromise } = await recordRating(project, {
         output: { kind: 'node', id: 'node_idea_01', traceId },
         value: 'up',

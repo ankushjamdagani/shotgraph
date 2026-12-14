@@ -153,8 +153,10 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
         latest.current = fresh;
         onUpdateProject(fresh);
     } }).catch(e => toast.error(e.message)); }, 700); return () => clearInterval(timer); }, [job?.status, route]);
-    useEffect(() => { if (job?.status === 'failed' && job.error)
-        toast.error(job.error); }, [job?.id, job?.status]);
+    useEffect(() => {
+        if (job?.status === 'failed' && job.error) toast.error(job.error);
+        if (job?.status === 'complete' && job.action === 'render' && job.message) toast.info(job.message);
+    }, [job?.id, job?.status]);
     const run = async (action: 'prepare' | 'export' | 'source-export') => { if (!node)
         return; setBusy(true); try {
         if (!await flush())

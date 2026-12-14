@@ -1,3 +1,4 @@
+import { evaluateVideoDelivery } from '../domain/timelineSummary.js';
 import { timelineContentIdentity as contentIdentity, timelineSourceContentIdentity } from './timelineContentIdentity.js';
 import { validateRenderedVideoSource } from './renderedVideoSource.js';
 import { assemblyWarnings } from './workingCutSequence.js';
@@ -270,13 +271,15 @@ export async function renderTimeline(project: FilmProject, nodeId: string, job: 
         throw new Error(issues[0]);
     if (!timelineFrames(doc))
         throw new Error('Add content before exporting.');
-    if (doc.sequence.some(c => !c.sourceId))
+    const deliveryProfile = doc.deliveryProfile ?? 'h264_review';
+    const delivery = doc.kind === 'video' && doc.sequence.length > 0
+        ? evaluateVideoDelivery(project, doc, deliveryProfile === 'prores_422_hq' ? 'master_conform' : 'offline_edit')
+        : undefined;
+    if (delivery?.blocker) throw new Error(delivery.blocker.message);
+    if (doc.kind === 'motion' && doc.sequence.some(clip => !clip.sourceId))
         throw new Error('Choose a Take for every planned placement before exporting.');
-    const pending=doc.sequence.find(c=>c.sourceId&&project.nodes[c.sourceId]?.stage==='footage'&&!project.nodes[c.sourceId].artifacts.mediaUrl);
-    if(pending)throw new Error(project.nodes[pending.sourceId!].title+': generate or import video before exporting.');
     const signature = await contentIdentity(project, nodeId), ready = await prepareTimeline(project, nodeId, job, signal), folder = containedPath(project.projectRoot, 'assets/exports');
     await fs.mkdir(folder, { recursive: true });
-    const deliveryProfile = doc.deliveryProfile ?? 'h264_review';
     const colorSpace = doc.colorSpace ?? 'rec709';
     const isProResMaster = deliveryProfile === 'prores_422_hq';
     const container: 'mp4' | 'mov' = isProResMaster ? 'mov' : 'mp4';
@@ -353,7 +356,7 @@ export async function renderTimeline(project: FilmProject, nodeId: string, job: 
         await ProjectService.saveProject(fresh, undefined, { historyLabel: `Exported ${doc.kind === 'motion' ? 'Motion' : 'Video'} ${isProResMaster ? 'ProRes MOV' : 'MP4'}` });
         const { video, durationSec, renderContentIdentity, renderInputIdentity, output: outputSettings, audioMastering } = node.artifacts.metadata!;
         await recordGenerationSafely(fresh.projectRoot, { path: mediaUrl, kind: 'export', nodeId, provider: deliveryProfile, restore: { video, durationSec, renderContentIdentity, renderInputIdentity, output: outputSettings, audioMastering } });
-        job.message = `${isProResMaster ? 'ProRes 422 HQ MOV' : 'MP4'} export ready.`;
+        job.message = [`${isProResMaster ? 'ProRes 422 HQ MOV' : 'MP4'} export ready.`, ...(delivery?.warnings ?? [])].join(' ');
     }
     catch (e) {
         await fs.rm(output, { force: true });

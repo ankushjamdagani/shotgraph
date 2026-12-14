@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 import { nanoid } from 'nanoid';
 import { z } from 'zod';
 import { voiceSettingsSchema } from './voiceContracts.js';
+import { computeStyleHash } from './styleTreatment.js';
+import { isStoryboardFrameStale, type StoryboardPanel } from './storyboard.js';
 
 export const ASSET_BINDABLE_STAGES = new Set([
   'story',
@@ -45,8 +47,8 @@ export type AssetMediaRecord = z.infer<typeof assetMediaRecordSchema>;
 
 export const assetVariantGenerationSchema = z.object({
   providerId: z.string().min(1).default('comfyui'),
-  modelId: z.string().min(1).optional(),
-  comfyWorkflowId: z.string().trim().min(1).max(200).optional(),
+  modelId: z.string().min(1).nullable().optional(),
+  comfyWorkflowId: z.string().trim().min(1).max(200).nullable().optional(),
   aspectRatio: z.string().min(1).optional(),
   additionalPrompt: z.string().optional(),
   refinementInstruction: z.string().optional(),
@@ -124,6 +126,7 @@ export const inputAssetSnapshotSchema = z.object({
   variantId: z.string().min(1),
   mediaContentHash: z.string().min(1).optional(),
   descriptionHash: z.string().min(1),
+  styleHash: z.string().min(1).optional(),
 });
 export type InputAssetSnapshot = z.infer<typeof inputAssetSnapshotSchema>;
 
@@ -138,6 +141,8 @@ export interface AssetNodeLike {
   assetBindings?: AssetBinding[];
   excludedAssetIds?: string[];
   inputAssetSnapshots?: InputAssetSnapshot[];
+  inputStyleHash?: string;
+  storyboardPanels?: StoryboardPanel[];
   isStale?: boolean;
   staleReason?: string;
 }
@@ -145,6 +150,8 @@ export interface AssetNodeLike {
 export interface AssetProjectLike {
   assets?: Record<string, ProjectAsset>;
   nodes: Record<string, AssetNodeLike>;
+  styleTokens?: Record<string, any>;
+  aspectRatio?: string;
 }
 
 export interface ResolvedAssetEntry {
@@ -160,6 +167,42 @@ export function resolveAssetVariant(asset: ProjectAsset, variantId?: string): As
     if (found) return found;
   }
   return asset.variants.find((v) => v.id === asset.defaultVariantId) ?? asset.variants[0];
+}
+
+export function defaultAssetFraming(category: AssetCategory): {
+  angle: AssetAngle;
+  aspectRatio: string;
+} {
+  if (category === 'environment') {
+    return { angle: 'wide_plate', aspectRatio: '16:9' };
+  }
+  if (category === 'product' || category === 'prop') {
+    return { angle: 'portrait', aspectRatio: '1:1' };
+  }
+  return { angle: 'portrait', aspectRatio: '3:4' };
+}
+
+/**
+ * Updates `asset.defaultVariantId` to `nextDefaultVariantId` and repoints only
+ * implicit node bindings for that asset.
+ *
+ * Implicit vs explicit binding rule: a binding with no `variantId` follows
+ * `asset.defaultVariantId` (via `resolveAssetVariant`), so changing the default
+ * moves it. Server-created bindings never pin a variant. A binding with a
+ * `variantId` is an explicit pin chosen by the user and is never rewritten.
+ */
+export function setAssetDefaultVariant(
+  project: AssetProjectLike,
+  assetId: string,
+  nextDefaultVariantId: string,
+): boolean {
+  const asset = project.assets?.[assetId];
+  if (!asset) return false;
+  if (!asset.variants.some((v) => v.id === nextDefaultVariantId)) return false;
+
+  asset.defaultVariantId = nextDefaultVariantId;
+
+  return true;
 }
 
 function directBindingsForNode(project: AssetProjectLike, node: AssetNodeLike): AssetBinding[] {
@@ -311,13 +354,14 @@ export function computeAssetDescriptionHash(asset: ProjectAsset, variant: AssetV
   return createHash('sha256').update(payload).digest('hex').slice(0, 16);
 }
 
-export function computeAssetSnapshots(entries: ResolvedAssetEntry[]): InputAssetSnapshot[] {
+export function computeAssetSnapshots(entries: ResolvedAssetEntry[], styleHash?: string): InputAssetSnapshot[] {
   return entries
     .map(({ asset, variant }) => ({
       assetId: asset.id,
       variantId: variant.id,
       ...(variant.media?.contentHash ? { mediaContentHash: variant.media.contentHash } : {}),
       descriptionHash: computeAssetDescriptionHash(asset, variant),
+      ...(styleHash ? { styleHash } : {}),
     }))
     .sort((a, b) => a.assetId.localeCompare(b.assetId));
 }
@@ -325,9 +369,13 @@ export function computeAssetSnapshots(entries: ResolvedAssetEntry[]): InputAsset
 export function detectAssetStaleness(
   node: AssetNodeLike,
   resolvedEntries: ResolvedAssetEntry[],
+  currentStyleHash?: string,
 ): { stale: boolean; reason?: string } {
+  if (currentStyleHash && node.inputStyleHash && node.inputStyleHash !== currentStyleHash) {
+    return { stale: true, reason: 'Project style changed since this render was generated.' };
+  }
   if (!node.inputAssetSnapshots) return { stale: false };
-  const expected = computeAssetSnapshots(resolvedEntries);
+  const expected = computeAssetSnapshots(resolvedEntries, currentStyleHash);
   const recorded = [...node.inputAssetSnapshots].sort((a, b) => a.assetId.localeCompare(b.assetId));
   if (expected.length !== recorded.length) {
     return { stale: true, reason: 'Bound assets changed since this render was generated.' };
@@ -347,19 +395,38 @@ export function detectAssetStaleness(
       const name = resolvedEntries.find((e) => e.asset.id === exp.assetId)?.asset.name || exp.assetId;
       return { stale: true, reason: `Description for "${name}" changed.` };
     }
+    if (currentStyleHash && rec.styleHash && rec.styleHash !== currentStyleHash) {
+      return { stale: true, reason: 'Project style changed since this render was generated.' };
+    }
   }
   return { stale: false };
 }
 
 export function syncDownstreamAssetStaleness(project: AssetProjectLike): void {
   const renderStages = new Set(['footage', 'motion_take', 'previs', 'storyboard', 'vfx']);
+  const currentStyleHash = computeStyleHash(project.styleTokens);
   for (const node of Object.values(project.nodes)) {
-    if (!renderStages.has(node.stage) || !node.inputAssetSnapshots) continue;
-    const resolved = resolveNodeAssets(project, node.id);
-    const check = detectAssetStaleness(node, resolved);
-    if (check.stale) {
-      node.isStale = true;
-      node.staleReason = check.reason;
+    if (!renderStages.has(node.stage)) continue;
+    if (node.inputAssetSnapshots || node.inputStyleHash) {
+      const resolved = resolveNodeAssets(project, node.id);
+      const check = detectAssetStaleness(node, resolved, currentStyleHash || undefined);
+      if (check.stale) {
+        node.isStale = true;
+        node.staleReason = check.reason;
+        continue;
+      }
+    }
+    if (node.stage === 'storyboard' && currentStyleHash && Array.isArray(node.storyboardPanels)) {
+      const hasStaleFrame = node.storyboardPanels.some((panel) =>
+        isStoryboardFrameStale(panel, {
+          aspectRatio: panel.aspectRatio || project.aspectRatio,
+          styleHash: currentStyleHash,
+        }),
+      );
+      if (hasStaleFrame) {
+        node.isStale = true;
+        node.staleReason = 'Project style changed since this storyboard was generated.';
+      }
     }
   }
 }
@@ -422,7 +489,7 @@ export function syncStoryCharacterAssets<
 
     storyNode.assetBindings = storyNode.assetBindings ?? [];
     if (!storyNode.assetBindings.some((b) => b.assetId === asset!.id)) {
-      storyNode.assetBindings.push({ assetId: asset.id, variantId: asset.defaultVariantId });
+      storyNode.assetBindings.push({ assetId: asset.id });
     }
     boundIds.add(asset.id);
 

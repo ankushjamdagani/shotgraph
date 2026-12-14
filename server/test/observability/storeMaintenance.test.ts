@@ -27,7 +27,7 @@ async function tmp() {
 
 async function makeProject() {
   const root = await tmp();
-  const project = await ProjectService.initProject(root, 'Maintenance', { initGit: false });
+  const project = await ProjectService.initProject(root, 'Maintenance', { initGit: false, basePresetId: 'naturalist_doc' });
   return { root, project };
 }
 

@@ -1,5 +1,6 @@
+import { classifyTimelineSource, hasVideoMedia, isRealTakeForShot } from './videoSources.js';
 import { timelineFrames, framesToSeconds, type TimelineDocument } from './timeline.js';
-interface SummaryNode { id: string; title: string; stage: string; type?: string; parentId: string | null; isStale?: boolean; artifacts: { mediaUrl?: string; metadata?: Record<string, any> } }
+interface SummaryNode { id: string; title: string; stage: string; type?: string; parentId: string | null; isStale?: boolean; shotId?: string; videoTakeArchived?: boolean; filmTimelineSource?: { placeholder: boolean }; artifacts: { mediaUrl?: string; metadata?: Record<string, any> } }
 interface SummaryProject { nodes: Record<string, SummaryNode>; timelines: Record<string, TimelineDocument>; activeWorkingCutId?: string }
 export function timelineSummary(project: SummaryProject, id: string) {
   const doc = project.timelines[id];
@@ -14,12 +15,40 @@ export function timelineSummary(project: SummaryProject, id: string) {
     rows, layerCount: doc.layers.length, missingCount: rows.filter(row => !row.attached).length, staleCount: rows.filter(row => row.stale).length };
 }
 export type TimelineSummary = NonNullable<ReturnType<typeof timelineSummary>>;
-export function videoDeliveryIssue(project: SummaryProject) {
-  const doc = project.timelines[project.activeWorkingCutId ?? ''];
-  if (!doc || doc.kind !== 'video') return { code: 'NO_VIDEO', message: 'Create a Video editor and add your Shots or rendered media before exporting.' };
-  if (!doc.sequence.length) return { code: 'NO_PLACEMENTS', message: 'Add Shots or rendered media to the Video timeline before exporting.' };
+export type VideoDeliveryIntent = 'offline_edit' | 'master_conform';
+
+export function evaluateVideoDelivery(project: SummaryProject, doc: TimelineDocument | undefined, intent: VideoDeliveryIntent) {
+  const warnings: string[] = [];
+  const blocked = (code: string, message: string) => ({ blocker: { code, message }, warnings });
+  if (!doc || doc.kind !== 'video') return blocked('NO_VIDEO', 'Create a Video editor and add your Shots or rendered media before exporting.');
+  if (!doc.sequence.length) return blocked('NO_PLACEMENTS', 'Add Shots or rendered media to the Video timeline before exporting.');
+
   const unassigned = doc.sequence.filter(clip => !clip.sourceId);
-  if (unassigned.length) return { code: 'NO_SELECTED_TAKE', message: `Choose a Take for ${unassigned.map(clip => project.nodes[clip.shotId ?? '']?.title ?? 'an unassigned placement').join(', ')} in the Video timeline before exporting.` };
-  const missingMedia = doc.sequence.filter(clip => !project.nodes[clip.sourceId!]?.artifacts.mediaUrl);
-  if (missingMedia.length) return { code: 'NO_MEDIA', message: `Generate, render, or import video for ${missingMedia.map(clip => project.nodes[clip.sourceId!]?.title ?? project.nodes[clip.shotId ?? '']?.title ?? 'the missing source').join(', ')} before exporting.` };
+  if (unassigned.length) return blocked('NO_SELECTED_TAKE', `Choose a Take for ${unassigned.map(clip => project.nodes[clip.shotId ?? '']?.title ?? 'an unassigned placement').join(', ')} in the Video timeline before exporting.`);
+
+  const missing: string[] = [];
+  const stills: string[] = [];
+  const needsTake: string[] = [];
+  for (const clip of doc.sequence) {
+    const source = project.nodes[clip.sourceId ?? ''];
+    const kind = classifyTimelineSource(source);
+    const title = project.nodes[clip.shotId ?? '']?.title ?? source?.title ?? 'an unassigned placement';
+    const still = kind === 'still';
+    const playable = source && !source.videoTakeArchived && (still || hasVideoMedia(source));
+    if (!playable) missing.push(title);
+    else if (still) stills.push(title);
+    if (still || (clip.shotId && !isRealTakeForShot(source, clip.shotId))) needsTake.push(title);
+  }
+  if (intent === 'master_conform' && needsTake.length) {
+    return blocked('REAL_TAKE_REQUIRED', `Master export requires a real video Take for ${[...new Set(needsTake)].join(', ')}. Replace the selected sources in the Video timeline.`);
+  }
+  if (missing.length) {
+    return blocked('NO_MEDIA', `Choose a Take or add playable media for ${[...new Set(missing)].join(', ')} before exporting.`);
+  }
+  if (stills.length) warnings.push(`Offline export uses still images for ${[...new Set(stills)].join(', ')}.`);
+  return { blocker: undefined, warnings };
+}
+
+export function videoDeliveryIssue(project: SummaryProject) {
+  return evaluateVideoDelivery(project, project.timelines[project.activeWorkingCutId ?? ''], 'offline_edit').blocker;
 }

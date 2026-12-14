@@ -34,7 +34,7 @@ afterAll(async () => {
 async function createApp(opts: { failVoice?: boolean } = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'vs-trace-'));
   tempDirs.push(root);
-  const project = await ProjectService.initProject(root, 'Voice & Sound Trace', { initGit: false });
+  const project = await ProjectService.initProject(root, 'Voice & Sound Trace', { initGit: false, basePresetId: 'naturalist_doc' });
   const script = Object.values(project.nodes).find(n => n.stage === 'script')!;
   const scene = Object.values(project.nodes).find(n => n.stage === 'scene')!;
   script.prompt = 'Spoken narration line.';
@@ -224,7 +224,7 @@ describe('voice and sound coverage and output stamps', () => {
   it('keeps concurrent fresh voice jobs on immutable cache paths so bytes, hash, and trace match', async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'vs-overlap-'));
     tempDirs.push(root);
-    const project = await ProjectService.initProject(root, 'Voice Overlap', { initGit: false });
+    const project = await ProjectService.initProject(root, 'Voice Overlap', { initGit: false, basePresetId: 'naturalist_doc' });
     const script = Object.values(project.nodes).find(n => n.stage === 'script')!;
     script.prompt = 'Overlap dialogue line.';
     const { node: voiceCtrl } = createOrOpenVoiceController(project, {

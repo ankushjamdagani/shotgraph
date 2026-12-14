@@ -279,7 +279,8 @@ describe('Atomic Skill Swarm Suite', () => {
         projectRoot: '/tmp',
         styleTokensJson: {
           palette: { background: '#0F172A', accent: '#38BDF8' },
-          archetype: 'liquid_glass',
+          archetype: 'naturalist_doc',
+          imageTreatment: { renderStyle: 'photographic', grainIntensity: 0 },
           negativeConstraints: ['no plastic skin', 'no oversaturated glow'],
         },
       }
@@ -308,7 +309,8 @@ describe('Atomic Skill Swarm Suite', () => {
         projectRoot: '/tmp',
         styleTokensJson: {
           palette: { background: '#0F172A', accent: '#38BDF8' },
-          archetype: 'liquid_glass',
+          archetype: 'naturalist_doc',
+          imageTreatment: { renderStyle: 'photographic', grainIntensity: 0 },
           negativeConstraints: ['no plastic skin', 'no oversaturated glow'],
         },
       }
@@ -322,5 +324,35 @@ describe('Atomic Skill Swarm Suite', () => {
     expect(boyAsset.instructions).toContain(anyaAnchorUrl);
     // Pillar 3: Identical negative guards
     expect(boyAsset.negativeGuards).toEqual(girlAsset.negativeGuards);
+  });
+
+  it('skillAssetGenerator omits photographic skin and lens jargon for stylized_3d projects', async () => {
+    const stylizedAsset: any = await SkillRegistry.execute(
+      'skill-asset-generator',
+      {
+        assetName: 'Milo - Courier',
+        category: 'character',
+        coreDescription: 'Small round-faced courier with oversized goggles',
+        variantLabel: 'Default',
+        turnaroundAngle: 'portrait',
+        targetPlatform: 'flux',
+      },
+      {
+        projectRoot: '/tmp',
+        styleTokensJson: {
+          palette: { background: '#09090B', accent: '#FAFAFA' },
+          archetype: 'hyper_clean',
+          imageTreatment: { renderStyle: 'stylized_3d', grainIntensity: 0 },
+          negativeConstraints: [],
+        },
+      },
+    );
+
+    expect(stylizedAsset.synthesizedPrompt).not.toMatch(/realistic skin/i);
+    expect(stylizedAsset.synthesizedPrompt).not.toMatch(/prime portrait lens/i);
+    expect(stylizedAsset.synthesizedPrompt).not.toMatch(/f\/\d/i);
+    expect(stylizedAsset.synthesizedPrompt).toContain('front reference view');
+    expect(stylizedAsset.synthesizedPrompt).toContain('stylised 3D animated character');
+    expect(stylizedAsset.negativeGuards).not.toContain('cartoonish 3D render look');
   });
 });

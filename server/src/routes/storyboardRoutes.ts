@@ -11,9 +11,10 @@ import {
   type StoryboardPanel,
 } from '../domain/storyboard.js';
 import { ImagePipelineError } from '../services/imageMediaPipeline.js';
-import type {
-  ImageProvider,
-  ImageProviderRegistry,
+import {
+  resolveModelForProvider,
+  type ImageProvider,
+  type ImageProviderRegistry,
 } from '../services/imageProviders.js';
 import type { FilmProject, VersionNode } from '../services/projectService.js';
 import {
@@ -217,13 +218,7 @@ async function generateFrameForPanelTraced(projectRoot: string, project: FilmPro
     recordEvent('references.capped', { kept: referenceImagePaths, dropped: prompt.referenceImagePaths.filter(path => !referenceImagePaths.includes(path)), reason: `${provider.id} accepts ${referenceImagePaths.length}` });
   }
 
-  let modelId = frameOptions.modelId || provider.defaultModelId;
-  if (provider.id === 'gemini' && referenceImagePaths.length > 0 && modelId.startsWith('imagen-')) {
-    if (frameOptions.modelId) {
-      throw new ImagePipelineError('INVALID_INPUT', 'Imagen cannot use the image references for this panel. Choose Gemini Flash Image or another model that accepts references.');
-    }
-    modelId = 'gemini-2.5-flash-image';
-  }
+  const modelId = resolveModelForProvider(provider, frameOptions.modelId, 'explicit');
 
   const result = await provider.generate(
     {
@@ -290,6 +285,9 @@ const quotaCooldown = new Map<string, number>();
 
 /** Parses "resets in 4h19m5s" style hints; defaults to 15 minutes. */
 export function quotaCooldownMs(error: unknown) {
+  if (error instanceof ImagePipelineError && error.details?.retryDelaySec !== undefined) {
+    return error.details.retryDelaySec * 1000;
+  }
   const message = error instanceof Error ? error.message : '';
   const reset = /reset(?:s)?\s+(?:in|after)\s+((?:\d+h)?(?:\d+m)?(?:\d+s)?)/i.exec(message)?.[1];
   if (!reset) return 15 * 60_000;
@@ -503,6 +501,7 @@ export function registerStoryboardRoutes(server: FastifyInstance, deps: Storyboa
       const existingJob = findStoryboardJob(dedupKey);
       if (existingJob) return { success: true, job: existingJob };
 
+      resolveModelForProvider(deps.imageRegistry.get(body.providerId), body.modelId, 'explicit');
       await resolveProvider(deps, body.providerId);
       const concurrentJob = findStoryboardJob(dedupKey);
       if (concurrentJob) return { success: true, job: concurrentJob };
@@ -566,6 +565,7 @@ export function registerStoryboardRoutes(server: FastifyInstance, deps: Storyboa
         });
       }
 
+      resolveModelForProvider(deps.imageRegistry.get(body.providerId), body.modelId, 'explicit');
       await resolveProvider(deps, body.providerId);
       const concurrentJob = findStoryboardJob(dedupKey);
       if (concurrentJob) return { success: true, job: concurrentJob };
@@ -627,7 +627,7 @@ export function registerStoryboardRoutes(server: FastifyInstance, deps: Storyboa
       if (!job || job.projectId !== id || job.nodeId !== nodeId) {
         return reply.code(404).send({ success: false, error: 'Storyboard job not found' });
       }
-      if (job.status === 'complete' || job.status === 'failed') {
+      if (job.status === 'complete') {
         const { project } = await deps.resolveProjectRoot(id);
         return { success: true, job, ...(project ? { project } : {}) };
       }

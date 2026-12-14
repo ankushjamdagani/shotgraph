@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { initTracing } from '../../src/observability/otel.js';
 import { ATTR, withSpan } from '../../src/observability/trace.js';
 import { readUsage } from '../../src/observability/usageLedger.js';
-import { GeminiImageProvider, ImageProviderRegistry } from '../../src/services/imageProviders.js';
+import { GeminiImageProvider, HeadlessCliImageProvider, ImageProviderRegistry, resolveModelForProvider } from '../../src/services/imageProviders.js';
 import { ProjectService } from '../../src/services/projectService.js';
 import { VoiceGenerationService } from '../../src/services/voiceGenerationService.js';
 import { VoiceProviderRegistry, createDeterministicTestVoiceProvider } from '../../src/services/voiceProviders.js';
@@ -35,7 +35,7 @@ async function tmpRoot(prefix: string) {
 
 async function voiceSetup() {
   const root = await tmpRoot('usage-voice-');
-  const project = await ProjectService.initProject(root, 'Usage Voice', { initGit: false });
+  const project = await ProjectService.initProject(root, 'Usage Voice', { initGit: false, basePresetId: 'naturalist_doc' });
   const scriptId = Object.values(project.nodes).find(n => n.stage === 'script')!.id;
   project.nodes[scriptId].prompt = 'First complete sentence. Second sentence follows.';
   const { node } = createOrOpenVoiceController(project, {
@@ -58,6 +58,7 @@ describe('usage rows at the provider boundary', () => {
   it('records one image row for a Gemini Flash Image invocation that makes two HTTP requests', async () => {
     const root = await tmpRoot('usage-image-');
     vi.stubEnv('GEMINI_API_KEY', 'test-gemini-key');
+    vi.stubEnv('GEMINI_IMAGE_MODELS', '');
     const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).toString('base64');
     const body = {
       candidates: [{ content: { parts: [{ inlineData: { data: png, mimeType: 'image/png' } }] } }],
@@ -75,6 +76,40 @@ describe('usage rows at the provider boundary', () => {
     const rows = await readUsage(root);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ kind: 'image', provider: 'gemini', model: 'gemini-2.5-flash-image', inputTokens: 50, outputTokens: 2580 });
+  });
+
+  it('uses the configured Gemini catalog and keeps dynamic CLI models working', () => {
+    vi.stubEnv('GEMINI_IMAGE_MODELS', ' custom-image , gemini-3-pro-image-preview ');
+    const registry = new ImageProviderRegistry([new GeminiImageProvider(), new HeadlessCliImageProvider()]);
+    const gemini = registry.get('gemini');
+    const cli = registry.get('antigravity-cli');
+    expect(gemini.models.map(model => model.id)).toEqual(['custom-image', 'gemini-3-pro-image-preview']);
+    expect(resolveModelForProvider(gemini, null, 'explicit')).toBe('custom-image');
+    expect(resolveModelForProvider(gemini, 'unknown', 'inherited')).toBe('custom-image');
+    expect(() => resolveModelForProvider(gemini, 'unknown', 'explicit')).toThrow('not supported');
+    expect(resolveModelForProvider(cli, 'custom-cli-model', 'explicit')).toBe('custom-cli-model');
+    expect(resolveModelForProvider(cli, 'custom-image', 'inherited', 'gemini')).toBe('default');
+  });
+
+  it('preserves full Gemini quota details through the traced registry wrapper', async () => {
+    vi.stubEnv('GEMINI_API_KEY', 'test-gemini-key');
+    vi.stubEnv('GEMINI_IMAGE_MODELS', '');
+    const message = `Limit reached.\n${'Provider diagnostic. '.repeat(40)}`;
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({
+      error: {
+        status: 'RESOURCE_EXHAUSTED', message,
+        details: [{ '@type': 'type.googleapis.com/google.rpc.RetryInfo', retryDelay: '12.5s' }],
+      },
+    }, { status: 429 })));
+    const provider = new ImageProviderRegistry([new GeminiImageProvider()]).get('gemini');
+    expect(provider.models.map(model => model.id)).toEqual(['gemini-2.5-flash-image', 'gemini-3-pro-image-preview']);
+    await expect(provider.generate({
+      projectRoot: '/tmp', assetId: 'a1', prompt: 'Neon alley', modelId: provider.defaultModelId,
+    }, new AbortController().signal)).rejects.toMatchObject({
+      code: 'QUOTA_EXHAUSTED', statusCode: 429, retryable: true,
+      message: 'Gemini image quota exceeded, retry in 13s. Choose another image provider to continue.',
+      details: { status: 'RESOURCE_EXHAUSTED', message, retryDelaySec: 12.5 },
+    });
   });
 
   it('records one voice row for a fresh generation, none for a cache hit', async () => {

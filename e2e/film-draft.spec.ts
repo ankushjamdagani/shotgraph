@@ -2,7 +2,7 @@ import { test as baseTest, expect } from './fixtures';
 
 const test = baseTest.extend({
   project: async ({ request, scratch }, use) => {
-    const created = await request.post('/api/projects/create', { data: { name: 'One film timeline', path: scratch, emptyDAG: false } });
+    const created = await request.post('/api/projects/create', { data: { basePresetId: 'naturalist_doc', name: 'One film timeline', path: scratch, emptyDAG: false } });
     expect(created.ok(), await created.text()).toBeTruthy();
     const { project } = await created.json();
     await use(project);

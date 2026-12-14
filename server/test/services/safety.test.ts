@@ -24,7 +24,7 @@ describe('Project integrity', () => {
     it('rejects stale saves, retains a backup, and prevents accidental reinitialization', async () => {
         const root = await fs.mkdtemp(path.join(os.tmpdir(), 'studio-save-'));
         try {
-            const first = await ProjectService.initProject(root, 'Original', { initGit: false });
+            const first = await ProjectService.initProject(root, 'Original', { initGit: false, basePresetId: 'naturalist_doc' });
             const stale = await ProjectService.loadProject(root);
             first.name = 'Saved';
             await ProjectService.saveProject(first);
@@ -32,7 +32,7 @@ describe('Project integrity', () => {
             await expect(ProjectService.saveProject(stale)).rejects.toThrow('another session');
             expect((await ProjectService.loadProject(root)).name).toBe('Saved');
             expect(JSON.parse(await fs.readFile(path.join(root, '.studio/project.json.bak'), 'utf8')).name).toBe('Original');
-            await expect(ProjectService.initProject(root, 'Overwrite', { initGit: false })).rejects.toThrow('already exists');
+            await expect(ProjectService.initProject(root, 'Overwrite', { initGit: false, basePresetId: 'naturalist_doc' })).rejects.toThrow('already exists');
         }
         finally {
             await fs.rm(root, { recursive: true, force: true });
@@ -41,7 +41,7 @@ describe('Project integrity', () => {
     it('retains project and node files when Trash fails', async () => {
         const root = await fs.mkdtemp(path.join(os.tmpdir(), 'studio-trash-'));
         try {
-            const project = await ProjectService.initProject(root, 'Keep me', { initGit: false });
+            const project = await ProjectService.initProject(root, 'Keep me', { initGit: false, basePresetId: 'naturalist_doc' });
             await expect(ProjectRegistry.removeProject(project.id, true)).rejects.toThrow('Trash unavailable');
             expect(await ProjectRegistry.getProjectEntry(project.id)).not.toBeNull();
             const node = Object.values(project.nodes)[0];

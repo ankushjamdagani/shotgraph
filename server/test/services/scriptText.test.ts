@@ -13,7 +13,7 @@ it('refuses projects saved with an older schema instead of migrating them', asyn
   const { ProjectService } = await import('../../src/services/projectService.js');
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'schema-refuse-'));
   try {
-    const project = await ProjectService.initProject(root, 'Birthday', { initGit: false });
+    const project = await ProjectService.initProject(root, 'Birthday', { initGit: false, basePresetId: 'naturalist_doc' });
     const file = path.join(root, '.studio', 'project.json');
     const raw = JSON.stringify({ ...project, schemaVersion: 4 });
     await fs.writeFile(file, raw);

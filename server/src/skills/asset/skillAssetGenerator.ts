@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { SkillDefinition, SkillExecutionContext } from '../core/types.js';
+import { styleAllows, type RenderStyle } from '../../domain/styleTreatment.js';
 
 export const AssetGeneratorInputSchema = z.object({
   assetName: z.string(),
@@ -47,7 +48,16 @@ export const skillAssetGenerator: SkillDefinition<AssetGeneratorInput, AssetGene
   async execute(input: AssetGeneratorInput, context: SkillExecutionContext): Promise<AssetGeneratorOutput> {
     const tokens: Record<string, any> = context.styleTokensJson || {};
     const palette = tokens.palette || { background: '#0F172A', accent: '#38BDF8', text: '#F8FAFC' };
-    const archetype = tokens.archetype || 'liquid_glass';
+    const archetype = typeof tokens.archetype === 'string' ? tokens.archetype : '';
+    const allowed = styleAllows(tokens, {
+      guardOverrides: {
+        allowStylizedAnimation: input.allowStylizedAnimation,
+        allowTextOverlays: input.allowTextOverlays,
+        allowNonStandardAnatomy: input.allowNonStandardAnatomy,
+      },
+    });
+    const renderStyle: RenderStyle =
+      tokens.imageTreatment?.renderStyle ?? (allowed.stylizedAnimation ? 'stylized_3d' : 'photographic');
     const negativeConstraints: string[] = Array.isArray(tokens.negativeConstraints) ? tokens.negativeConstraints : [];
     const grainIntensity = Math.max(
       0,
@@ -165,42 +175,89 @@ export const skillAssetGenerator: SkillDefinition<AssetGeneratorInput, AssetGene
         : input.category === 'product' || input.category === 'prop'
         ? objectAngles
         : characterAngles;
-    const angleDetails = angleTable[input.turnaroundAngle || 'portrait'] || angleTable.portrait;
+    const angleKey = input.turnaroundAngle || 'portrait';
+    const angleDetails = angleTable[angleKey] || angleTable.portrait;
+    const neutralFramingMap: Record<string, string> = {
+      portrait:
+        input.category === 'environment'
+          ? 'wide establishing view'
+          : input.category === 'product' || input.category === 'prop'
+          ? 'clean hero reference view'
+          : 'front reference view',
+      three_quarter: 'three-quarter turnaround view',
+      full_body: 'full-length turnaround view',
+      macro_detail: 'close-up material detail view',
+      wide_plate: 'wide environmental scale view',
+      elevation: 'orthographic elevation view',
+    };
+    const neutralFraming = neutralFramingMap[angleKey] || 'front reference view';
+    const isPhotographic = renderStyle === 'photographic';
 
-    // 2. Archetype & resolved treatment DNA
+    // 2. Render style, archetype & resolved treatment DNA
     let lighting = lightingMood || 'soft diffused directional key light, balanced fill';
-    let textureStyle =
-      input.category === 'character'
-        ? 'naturalistic detail, realistic skin and fabric texture, balanced color grade'
-        : 'naturalistic surface fidelity, authentic material response, balanced color grade';
-    let layer1Negatives = [
-      ...(!input.allowStylizedAnimation ? ['cartoonish 3D render look', 'plastic airbrushed surfaces'] : []),
-      ...negativeConstraints,
-    ];
+    let textureStyle: string;
+    let layer1Negatives: string[];
 
-    if (archetype === 'editorial_grain' || archetype === 'analog_16mm') {
-      lighting = lightingMood || 'motivated natural window light, organic soft shadows';
+    if (!isPhotographic) {
+      if (renderStyle === 'stylized_3d') {
+        textureStyle =
+          input.category === 'character'
+            ? 'stylised 3D animated character, clean sculpted forms, appealing shapes, consistent soft PBR shading'
+            : input.category === 'environment'
+            ? 'stylised 3D animated environment, clean sculpted geometry, cohesive soft PBR shading'
+            : 'stylised 3D animated object, clean sculpted forms, consistent soft PBR shading';
+      } else if (renderStyle === '2d_illustrated') {
+        textureStyle =
+          input.category === 'character'
+            ? '2D illustrated character design, expressive clean linework, cohesive cel-shaded color palette'
+            : input.category === 'environment'
+            ? '2D illustrated background art, expressive linework, cohesive painterly color washes'
+            : '2D illustrated prop design, clean linework, cohesive cel-shaded color fills';
+      } else if (renderStyle === 'stop_motion') {
+        textureStyle =
+          input.category === 'character'
+            ? 'tactile stop-motion miniature character, handcrafted clay and fabric textures, miniature practical lighting'
+            : input.category === 'environment'
+            ? 'tactile stop-motion miniature set, handcrafted physical materials, miniature practical lighting'
+            : 'tactile stop-motion miniature prop, handcrafted physical surface detail, miniature practical lighting';
+      } else {
+        textureStyle = 'mixed-media stylised design, cohesive layered textures and deliberate graphic contrast';
+      }
+      layer1Negatives = [...negativeConstraints];
+    } else {
       textureStyle =
-        grainIntensity === 0
-          ? 'editorial photography, muted organic contrast, clean grain-free rendering'
-          : `editorial photography, ${grainIntensity}% organic film grain texture, muted natural contrast`;
+        input.category === 'character'
+          ? 'naturalistic detail, realistic skin and fabric texture, balanced color grade'
+          : 'naturalistic surface fidelity, authentic material response, balanced color grade';
       layer1Negatives = [
-        'glossy modern 3d',
-        'harsh digital neon',
+        ...(!allowed.stylizedAnimation ? ['cartoonish 3D render look', 'plastic airbrushed surfaces'] : []),
         ...negativeConstraints,
       ];
-    } else if (archetype === 'kinetic_type' || archetype === 'cinema_noir') {
-      lighting = lightingMood || 'high-contrast directional key lighting, deep crisp shadows';
-      textureStyle = 'stark graphic silhouette, razor-sharp edge contrast';
-      layer1Negatives = ['muddy gradients', 'soft unfocused edges', ...negativeConstraints];
-    } else if (archetype === 'pop_bold') {
-      lighting = lightingMood || 'vibrant studio key lighting, crisp cast shadows';
-      textureStyle = 'bold graphic styling, clean color separation';
-      layer1Negatives = ['dull muddy tones', ...negativeConstraints];
-    } else if (grainIntensity > 0) {
-      textureStyle += `, ${grainIntensity}% subtle film grain`;
-    } else {
-      textureStyle += ', clean grain-free image';
+
+      if (archetype === 'editorial_grain' || archetype === 'analog_16mm') {
+        lighting = lightingMood || 'motivated natural window light, organic soft shadows';
+        textureStyle =
+          grainIntensity === 0
+            ? 'editorial photography, muted organic contrast, clean grain-free rendering'
+            : `editorial photography, ${grainIntensity}% organic film grain texture, muted natural contrast`;
+        layer1Negatives = [
+          'glossy modern 3d',
+          'harsh digital neon',
+          ...negativeConstraints,
+        ];
+      } else if (archetype === 'kinetic_type' || archetype === 'cinema_noir') {
+        lighting = lightingMood || 'high-contrast directional key lighting, deep crisp shadows';
+        textureStyle = 'stark graphic silhouette, razor-sharp edge contrast';
+        layer1Negatives = ['muddy gradients', 'soft unfocused edges', ...negativeConstraints];
+      } else if (archetype === 'pop_bold') {
+        lighting = lightingMood || 'vibrant studio key lighting, crisp cast shadows';
+        textureStyle = 'bold graphic styling, clean color separation';
+        layer1Negatives = ['dull muddy tones', ...negativeConstraints];
+      } else if (grainIntensity > 0) {
+        textureStyle += `, ${grainIntensity}% subtle film grain`;
+      } else {
+        textureStyle += ', clean grain-free image';
+      }
     }
 
     // 3. Category-aware Technical vs Creative Negative Guards (F13, F18)
@@ -208,14 +265,14 @@ export const skillAssetGenerator: SkillDefinition<AssetGeneratorInput, AssetGene
     const categoryArtifactGuards =
       input.category === 'character'
         ? [
-            ...(!input.allowNonStandardAnatomy
+            ...(!allowed.nonStandardAnatomy
               ? ['distorted hands', 'unintended extra fingers', 'warped eyes', 'deformed anatomy']
               : []),
-            ...(!input.allowTextOverlays ? ['text overlay'] : []),
+            ...(!allowed.textOverlays ? ['text overlay'] : []),
           ]
         : [
             'warped perspective',
-            ...(!input.allowTextOverlays ? ['text overlay'] : []),
+            ...(!allowed.textOverlays ? ['text overlay'] : []),
           ];
     const negativeGuards = Array.from(
       new Set([...layer1Negatives, ...categoryArtifactGuards, ...technicalGuards]),
@@ -237,7 +294,10 @@ export const skillAssetGenerator: SkillDefinition<AssetGeneratorInput, AssetGene
       ? 'monochrome black-and-white tonal palette'
       : `color tones guided by ${palette.background} and ${palette.accent}`;
 
-    const synthesizedPrompt = `${coreIdentity}${variantSpec}, ${angleDetails.desc}, ${angleDetails.lens} at ${angleDetails.aperture}, ${lighting}, ${colorClause}, ${textureStyle}`;
+    const opticsOrFramingClause = isPhotographic
+      ? `${angleDetails.lens} at ${angleDetails.aperture}`
+      : neutralFraming;
+    const synthesizedPrompt = `${coreIdentity}${variantSpec}, ${angleDetails.desc}, ${opticsOrFramingClause}, ${lighting}, ${colorClause}, ${textureStyle}`;
 
     // 5. Platform-specific output formatting (F13: no Midjourney flags on Flux / ComfyUI / Generic)
     const referenceSupplied = Boolean(input.masterStyleAnchorAssetUrl);
@@ -282,9 +342,12 @@ export const skillAssetGenerator: SkillDefinition<AssetGeneratorInput, AssetGene
       styleTokensInjected: [
         `Platform: ${input.targetPlatform}`,
         `Category: ${input.category}`,
-        `Archetype: ${archetype}`,
+        ...(archetype ? [`Archetype: ${archetype}`] : []),
+        `Render style: ${renderStyle}`,
         `Framing: ${angleDetails.desc}`,
-        `Optics: ${angleDetails.lens} at ${angleDetails.aperture}`,
+        isPhotographic
+          ? `Optics: ${angleDetails.lens} at ${angleDetails.aperture}`
+          : `View: ${neutralFraming}`,
         `Grain: ${grainIntensity}%`,
         ...(referenceSupplied ? [`Reference Supplied: ${input.masterStyleAnchorAssetUrl}`] : []),
       ],

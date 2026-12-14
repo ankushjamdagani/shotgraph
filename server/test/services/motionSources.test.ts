@@ -25,7 +25,7 @@ test('imports a complete source snapshot without dependencies, secrets or symlin
   expect(motionCompositionSchema.safeParse({ ...config, entry: '../outside' }).success).toBe(false);
 });
 test('Motion ownership and Variants retain planning, isolate source and preserve rendered output', async () => {
-  const root = await temporary(), project = await ProjectService.initProject(root, 'Motion', { initGit: false });
+  const root = await temporary(), project = await ProjectService.initProject(root, 'Motion', { initGit: false, basePresetId: 'naturalist_doc' });
   const composition = defaultMotionComposition(3, 30), relative = await writeMotionSource(project, { 'index.html': '<html><script>window.render=t=>{}</script></html>' }, composition);
   project.nodes.motion = { id: 'motion', type: 'source.motion', stage: 'motion_take', parentId: 'node_shot_01', shotId: 'node_shot_01', sceneId: project.nodes.node_shot_01.sceneId, title: 'Composition', prompt: 'Reveal', versionLabel: 'Variant A', modelEngine: 'external', ...getDefaultPortsForType('motion_take'), artifacts: { mediaUrl: 'assets/render.mp4', metadata: { motion: composition, motionSourceRoot: relative } }, metadata: { createdAt: '', status: 'ready' } };
   await ProjectService.saveProject(project);
