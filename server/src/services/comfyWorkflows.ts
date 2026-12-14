@@ -14,6 +14,8 @@ import { rationalFrameRate } from '../domain/timebase.js';
 import { selectedShotPerformance, shotGenerationBrief, type ShotGenerationBrief } from './shotGenerationBrief.js';
 import { currentGenerationRehearsal, resolveGenerationAssets } from './rehearsalContext.js';
 import { effectiveDirection } from './directorSequence.js';
+import { describeStandInMotion } from '../domain/previs/motionWords.js';
+import { approvedKeyframes, panelForShot } from '../domain/shotBundleReadiness.js';
 import { ComfyClient } from './comfyClient.js';
 import { atomicWrite, containedPath } from './fileSafety.js';
 import { emitJobChange } from './jobEvents.js';
@@ -148,8 +150,8 @@ export function resolveNodeCreativePlan(project: FilmProject, nodeId: string, pr
   const aspectRatio = effectiveShotAspectRatio(rehearsal?.aspectRatio ?? overrides.aspectRatio, project.aspectRatio);
   const brief = shotGenerationBrief(project, nodeId);
   const performance = selectedShotPerformance(brief);
-  const movingStandIns = rehearsal?.blocking?.objects.flatMap(({ name, position, endPosition }) =>
-    endPosition ? [`${name} moves from (${position.join(', ')}) to (${endPosition.join(', ')})`] : []) ?? [];
+  // Motion in words (screen direction, toward/away from camera): video models cannot use coordinates or metres.
+  const movingStandIns = describeStandInMotion(rehearsal?.blocking).map(({ name, words }) => `${name} moves ${words}`);
   const directionText = performance.map(beat => `${beat.kind}: ${beat.text}${beat.detail ? ` (${beat.detail})` : ''}`);
   const shotConcept = [
     promptOverride?.trim() || target.prompt || target.title,
@@ -159,7 +161,7 @@ export function resolveNodeCreativePlan(project: FilmProject, nodeId: string, pr
     sceneContext?.environment?.lightingSetup && `Scene light: ${sceneContext.environment.lightingSetup}`,
     sceneContext?.blocking?.spatialLayout && `Spatial layout: ${sceneContext.blocking.spatialLayout}`,
     sceneContext?.blocking?.cameraAxisNote && `Screen direction: ${sceneContext.blocking.cameraAxisNote}`,
-    movingStandIns.length ? `Blocking across the shot (metres, Y is up): ${movingStandIns.join('; ')}.` : '',
+    movingStandIns.length ? `Movement across the shot: ${movingStandIns.join('; ')}.` : '',
     brief?.storyboard?.dialogueCue && `Storyboard cue: ${brief.storyboard.dialogueCue}`,
     directionText.length ? `Performance, in order: ${directionText.join(' / ')}` : '',
   ].filter(Boolean).join('\n');
@@ -297,7 +299,9 @@ async function prepareMediaJob(project: FilmProject, input: MediaJobInput) {
     }
   }
   await requireProviderAccess('workflow:' + workflow.id, workflow.kind === 'image' ? 'Image' : 'Video');
-  const panelReference = target.stage === 'shot' ? target.sourceRehearsal?.referenceUrl : undefined;
+  // The approved keyframe is the start frame; the rehearsal's panel reference is only the fallback for shots without one.
+  const keyframe = target.stage === 'shot' ? (() => { const found = panelForShot(project, target); return found && approvedKeyframes(found.panel)?.start.mediaUrl; })() : undefined;
+  const panelReference = target.stage === 'shot' ? keyframe || target.sourceRehearsal?.referenceUrl : undefined;
   const inheritedReference = typeof panelReference === 'string' && panelReference.startsWith('assets/') ? panelReference : undefined;
   const reference = workflow.reference ? input.reference || inheritedReference : undefined;
   if (workflow.reference && !reference) throw new Error('Select a project reference image.');

@@ -224,7 +224,7 @@ test('an approved rehearsal supplies the shot format, continuity, cast and movin
             },
             assets: [{ id: 'mara', name: 'Mara', coreDescription: 'Blue jacket' }],
           },
-          blocking: { objects: [{ name: 'Mara', position: [0, 1, 0], endPosition: [1.5, 1, 0] }] },
+          blocking: { camera: { subjects: ['Mara'], angle: 'eye', side: 'left' }, objects: [{ name: 'Mara', kind: 'actor', shape: 'cylinder', color: '#aabbcc', size: [0.5, 1.7, 0.5], position: [0, 1, 0], endPosition: [1.5, 1, 0] }] },
         },
       },
     },
@@ -233,7 +233,8 @@ test('an approved rehearsal supplies the shot format, continuity, cast and movin
   const plan = JSON.parse(mediaGenerationPlan(project, 'shot')!);
   expect(plan).toMatchObject({ aspectRatio: '4:3', duration: 3, rehearsalId: 'approved' });
   expect(plan.brief).toContain('Sodium practicals');
-  expect(plan.brief).toContain('Mara moves from (0, 1, 0) to (1.5, 1, 0)');
+  expect(plan.brief).toContain('Mara moves screen-right');
+  expect(plan.brief).not.toMatch(/metres|\(\d/);
   expect(plan.brief).not.toContain('Match Cut');
   expect(plan.continuity).toContain('Camera left');
   expect(plan.continuity).toContain('Mara carries the brass key');

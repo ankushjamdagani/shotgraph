@@ -6,6 +6,7 @@ import { storyboardPanelForPrevis } from './variantFamilies.js';
 import { rehearsalPanelAspectRatio, rehearsalPanelIntent } from './rehearsalIntent.js';
 import { sameRehearsalDuration } from './shotRehearsal.js';
 import { validateScreenplayTiming } from './screenplay.js';
+import { shotBundleGaps } from './shotBundleReadiness.js';
 
 export interface ReadinessItem {
   id: string;
@@ -19,6 +20,7 @@ export interface ReadinessItem {
     | 'audio'
     | 'timeline'
     | 'duration'
+    | 'bundle'
     | 'scale';
   message: string;
   nodeId?: string;
@@ -103,6 +105,19 @@ export function evaluateProjectReadiness(project: FilmProject): ProjectReadiness
         sceneId: shot.sceneId,
         message: `${shot.title} has no real video Take.`,
       });
+    }
+    // A placed shot that still needs a take must be able to produce a complete video bundle.
+    if (placedShotIds.has(shot.id) && !takesByShot.has(shot.id)) {
+      for (const gap of shotBundleGaps(project, shot)) {
+        items.push({
+          id: `bundle:${gap.code}:${shot.id}`,
+          severity: 'warning',
+          category: 'bundle',
+          nodeId: shot.id,
+          sceneId: shot.sceneId,
+          message: gap.message,
+        });
+      }
     }
     if (activeCut && !placedShotIds.has(shot.id)) {
       items.push({

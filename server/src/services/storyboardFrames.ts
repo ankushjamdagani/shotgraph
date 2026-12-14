@@ -35,6 +35,9 @@ export interface PersistStoryboardFrameOptions {
   traceId?: string;
   /** Graph context captured for this generation; a different context makes a new frame even for identical bytes. */
   lineage?: LineageRef;
+  kind?: StoryboardFrame['kind'];
+  which?: StoryboardFrame['which'];
+  compositionSource?: StoryboardFrame['compositionSource'];
   /** Existing takes, used to dedupe identical bytes and avoid orphaning files. */
   existingFrames?: StoryboardFrame[];
 }
@@ -63,7 +66,10 @@ export async function persistStoryboardFrame(
     frame.styleHash === options.styleHash &&
     frame.aspectRatio === options.aspectRatio &&
     frame.seed === options.seed &&
-    frame.lineage?.snapshot === options.lineage?.snapshot
+    frame.lineage?.snapshot === options.lineage?.snapshot &&
+    frame.kind === options.kind &&
+    frame.which === options.which &&
+    frame.compositionSource?.frameUrl === options.compositionSource?.frameUrl
   );
   if (duplicate) return duplicate;
 
@@ -110,6 +116,9 @@ export async function persistStoryboardFrame(
     ...(height ? { height } : {}),
     createdAt: new Date().toISOString(),
     ...(options.lineage ? { lineage: options.lineage } : {}),
+    ...(options.kind ? { kind: options.kind } : {}),
+    ...(options.which ? { which: options.which } : {}),
+    ...(options.compositionSource ? { compositionSource: options.compositionSource } : {}),
   };
   await recordGenerationSafely(options.projectRoot, {
     path: relPath,
@@ -125,6 +134,8 @@ export async function persistStoryboardFrame(
 
 export interface UpdateStoryboardPanelOptions {
   frame?: StoryboardFrame;
+  /** 'end' stores the frame as the panel's end keyframe and leaves the start `frame` untouched. */
+  which?: 'start' | 'end';
   error?: string;
 }
 
@@ -152,7 +163,8 @@ export async function updateStoryboardPanelFrame(
     }
     const panel = panels[index]!;
     if (options.frame) {
-      panel.frame = options.frame;
+      if (options.which === 'end') panel.endFrame = options.frame;
+      else panel.frame = options.frame;
       const takes = panel.frameTakes ?? [];
       panel.frameTakes = takes.some((take) => take.id === options.frame!.id)
         ? takes

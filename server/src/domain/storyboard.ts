@@ -10,6 +10,10 @@ export type StoryboardTransition = typeof PANEL_TRANSITIONS[number];
 export const STORYBOARD_FRAME_SOURCES = ['generated', 'imported'] as const;
 export type StoryboardFrameSource = typeof STORYBOARD_FRAME_SOURCES[number];
 
+export const FRAME_KINDS = ['storyboard', 'keyframe'] as const;
+export const KEYFRAME_ENDS = ['start', 'end'] as const;
+export type KeyframeEnd = typeof KEYFRAME_ENDS[number];
+
 export const STORYBOARD_FRAME_STYLES = ['storyboard_sketch', 'cinematic_frame'] as const;
 export type StoryboardFrameStyle = typeof STORYBOARD_FRAME_STYLES[number];
 
@@ -45,6 +49,21 @@ export const storyboardFrameSchema = z
     createdAt: z.string().min(1),
     /** Graph context this frame was generated from: `<project>/.studio/lineage/<snapshot>.json`. */
     lineage: lineageRefSchema.optional(),
+    /** 'keyframe' when drawn over an approved rehearsal's previs frame; absent for plain storyboard frames. */
+    kind: z.enum(FRAME_KINDS).optional(),
+    /** Which end of the shot a keyframe pictures. */
+    which: z.enum(KEYFRAME_ENDS).optional(),
+    /** What fixed the composition of a keyframe. */
+    compositionSource: z
+      .object({
+        kind: z.literal('previs'),
+        rehearsalId: z.string().min(1),
+        previsNodeId: z.string().min(1),
+        frameUrl: z.string().min(1),
+        which: z.enum(KEYFRAME_ENDS),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 
@@ -72,8 +91,19 @@ export const storyboardPanelSchema = z
     subjectAssetIds: z.array(z.string().min(1)).max(50).optional(),
     /** Current output frame. */
     frame: storyboardFrameSchema.optional(),
-    /** Every output kept for this panel, newest last. */
+    /** Optional end keyframe (from the previs end pose), for reveals and pose arcs. `frame` is the start. */
+    endFrame: storyboardFrameSchema.optional(),
+    /** Every output kept for this panel, newest last (start and end keyframes both). */
     frameTakes: z.array(storyboardFrameSchema).optional(),
+    /** The approved keyframe(s): the gate before any video spend. Ids point into `frameTakes`. */
+    keyframeApproval: z
+      .object({
+        startFrameId: z.string().min(1),
+        endFrameId: z.string().min(1).optional(),
+        approvedAt: z.string().min(1),
+      })
+      .strict()
+      .optional(),
     frameError: z.string().max(2000).optional(),
     linkedPrevisId: z.string().trim().min(1).optional(),
     linkedShotId: z.string().trim().min(1).optional(),
@@ -188,6 +218,8 @@ export function mergeStoryboardPanels(
       ...panel,
       frame: selected ?? saved?.frame,
       frameTakes: saved?.frameTakes,
+      endFrame: saved?.endFrame,
+      keyframeApproval: saved?.keyframeApproval,
       frameError: saved?.frameError,
       linkedPrevisId: saved?.linkedPrevisId,
       linkedShotId: saved?.linkedShotId,

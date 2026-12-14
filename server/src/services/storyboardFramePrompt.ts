@@ -14,6 +14,8 @@ import {
 import type { FilmProject, VersionNode } from './projectService.js';
 import { effectiveDirectionTrace, type DirectionFieldSource } from '../domain/direction.js';
 import { nonEmptySections, placeSections, type PromptSection, type PromptSource, type ReferenceImageTrace } from '../domain/promptProvenance.js';
+import { currentApprovedRehearsal } from '../domain/shotRehearsal.js';
+import type { KeyframeEnd } from '../domain/storyboard.js';
 
 export interface StoryboardFramePromptInput {
   project: FilmProject;
@@ -23,6 +25,38 @@ export interface StoryboardFramePromptInput {
   supportedAspectRatios: string[];
   /** Override from the request (unsaved HUD state); defaults to the node/project ratio. */
   aspectRatio?: string;
+  /** Previs render the image must be drawn over: makes this a keyframe prompt. See `resolveKeyframeComposition`. */
+  composition?: KeyframeComposition;
+}
+
+export interface KeyframeComposition {
+  /** Project-relative path of the previs frame. */
+  path: string;
+  rehearsalId: string;
+  previsNodeId: string;
+  which: KeyframeEnd;
+}
+
+/** Words that tell the image model to treat reference image 1 as the composition and the rest as identity. */
+export const COMPOSITION_INSTRUCTION =
+  'Reference image 1 is the composition guide, a rough previs render of this exact shot: match this composition, camera position and subject placement exactly; render in the project style. Do not copy its grey proxy shapes, flat shading or placeholder faces; replace them with the real subjects, materials and light.';
+
+/**
+ * The previs frame a keyframe is drawn over: the start (or end) frame captured when the panel's rehearsal was
+ * approved. Undefined when the panel has no current approved rehearsal with captured frames.
+ */
+export function resolveKeyframeComposition(
+  project: FilmProject,
+  node: VersionNode,
+  panel: StoryboardPanel,
+  which: KeyframeEnd = 'start',
+): KeyframeComposition | undefined {
+  const previs = project.nodes[panel.linkedPrevisId ?? ''];
+  if (!previs || previs.stage !== 'previs' || previs.parentId !== node.id) return undefined;
+  const rehearsal = currentApprovedRehearsal(project, previs);
+  const url = which === 'end' ? rehearsal?.frames?.endUrl : rehearsal?.frames?.startUrl;
+  if (!rehearsal || !url || !isLocalProjectPath(url)) return undefined;
+  return { path: url.replace(/^\.\//, '').replace(/^\/+/, ''), rehearsalId: rehearsal.id, previsNodeId: previs.id, which };
 }
 
 export interface StoryboardFramePrompt {
@@ -44,6 +78,8 @@ export interface StoryboardFramePrompt {
   sections: PromptSection[];
   /** Every reference image considered, whether it was used, and why not. */
   referenceTrace: ReferenceImageTrace[];
+  /** Set for keyframes: the previs frame that fixes the composition (always `referenceImagePaths[0]`). */
+  composition?: KeyframeComposition;
 }
 
 const DEFAULT_RATIO = '16:9';
@@ -218,18 +254,26 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
   // anchor them. Cast and explicit references come first, since they are what the director chose, but one slot is
   // kept for the nearest earlier frame: cast sheets cannot show the story's state (who holds the engine, what is
   // strapped to which hood), and a fully cast panel otherwise loses it.
-  const candidateFrames = continuityReferenceFrames(project, node, panel, style)
+  // A keyframe spends its first slot on the previs composition and none on continuity frames: earlier drawings
+  // would pull the composition away from the rehearsal.
+  const composition = input.composition;
+  const candidateFrames = composition ? [] : continuityReferenceFrames(project, node, panel, style)
     .map((url) => url.replace(/^\.\//, '').replace(/^\/+/, ''));
-  const castReferences = orderReferenceImages(panel.reference, subjectAssets, referencePool);
+  const castReferences = orderReferenceImages(panel.reference, subjectAssets, referencePool)
+    .filter((path) => path !== composition?.path);
   const assetReferences = castReferences.slice(
     0,
-    candidateFrames.length > 0 ? MAX_REFERENCE_IMAGES - 1 : MAX_REFERENCE_IMAGES,
+    composition ? MAX_REFERENCE_IMAGES - 1
+      : candidateFrames.length > 0 ? MAX_REFERENCE_IMAGES - 1 : MAX_REFERENCE_IMAGES,
   );
   const continuityFrames = candidateFrames
     .filter((url) => !assetReferences.includes(url))
     .slice(0, Math.max(0, MAX_REFERENCE_IMAGES - assetReferences.length));
-  const referenceImagePaths = [...assetReferences, ...continuityFrames];
-  const referenceTrace = traceReferences(panel.reference, subjectAssets, referencePool, castReferences, assetReferences, candidateFrames, continuityFrames);
+  const referenceImagePaths = [...(composition ? [composition.path] : []), ...assetReferences, ...continuityFrames];
+  const referenceTrace = [
+    ...(composition ? [{ path: composition.path, kind: 'composition' as const, used: true }] : []),
+    ...traceReferences(panel.reference, subjectAssets, referencePool, castReferences, assetReferences, candidateFrames, continuityFrames),
+  ];
 
   const environment = context.environment;
   const blocking = context.blocking;
@@ -272,6 +316,11 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
 
   const specSections = nonEmptySections([
     { key: 'style_lead', text: STYLE_LEADS[style], source: { stage: 'system', path: `STYLE_LEADS.${style}` } },
+    {
+      key: 'composition_reference',
+      text: composition ? COMPOSITION_INSTRUCTION : '',
+      source: { stage: 'previs', nodeId: composition?.previsNodeId, path: `approvedRehearsal.frames.${composition?.which ?? 'start'}Url`, note: `rehearsal ${composition?.rehearsalId ?? ''}` },
+    },
     { key: 'aspect_ratio', text: `Frame aspect ratio: ${requestedRatio}.`, source: ratioSource },
     { key: 'framing', text: `Framing: ${formatStoryboardCamera(panel)}${panel.eyeline ? ` (Eyeline ${panel.eyeline})` : ''}.`, source: fromPanel('shotSize,lens,movement,eyeline') },
     { key: 'label', text: panel.label ? `Panel: ${panel.label}.` : '', source: fromPanel('label') },
@@ -306,7 +355,7 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
     },
     {
       key: 'reference_note',
-      text: assetReferences.length > 0 ? `Use the supplied reference images to keep subjects, wardrobe, and environment consistent.` : '',
+      text: assetReferences.length > 0 ? (composition ? `Reference images 2 to ${assetReferences.length + 1} show the real subjects, wardrobe and environment: keep them consistent.` : `Use the supplied reference images to keep subjects, wardrobe, and environment consistent.`) : '',
       source: { stage: 'system', path: 'reference_note', note: `${assetReferences.length} asset reference(s)` },
     },
   ]);
@@ -345,7 +394,7 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
         negativePrompt,
         // Continuity frames are context, not this panel's spec: redrawing a neighbour must not mark this frame stale.
         // The uncapped cast, so whether earlier frames exist (and take a slot) does not change it either.
-        referenceImagePaths: castReferences.slice(0, MAX_REFERENCE_IMAGES),
+        referenceImagePaths: [...(composition ? [composition.path] : []), ...castReferences.slice(0, MAX_REFERENCE_IMAGES)],
         aspectRatio: requestedRatio,
         renderAspectRatio,
         style,
@@ -367,6 +416,7 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
     promptHash,
     sections,
     referenceTrace,
+    ...(composition ? { composition } : {}),
   };
 }
 

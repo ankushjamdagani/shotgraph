@@ -1,0 +1,394 @@
+// Panel spec: the typed, normalised form of a storyboard panel's camera intent, plus the pure schematic drawn from it.
+// Pure and dependency-free (the client imports this file): no node APIs, no AI.
+import { z } from 'zod';
+import { SHOT_SIZES, type StoryboardShotSize, type StoryboardPanel } from './storyboard.js';
+import { parseRehearsalMove } from './rehearsalIntent.js';
+
+export const SPEC_SHOT_SIZES = SHOT_SIZES;
+export type SpecShotSize = StoryboardShotSize;
+
+export const SPEC_MOVES = [
+  'static', 'push_in', 'pull_out', 'pan', 'tilt', 'tracking', 'crane', 'handheld', 'whip_pan', 'crash_zoom',
+  'chase', 'orbit', 'dolly_zoom',
+] as const;
+export type SpecMove = (typeof SPEC_MOVES)[number];
+
+/**
+ * Eyeline in screen terms. "L->R" is a gaze travelling from screen-left to screen-right: the subject looks toward
+ * screen-right. "R->L": the subject looks toward screen-left.
+ */
+export const SPEC_EYELINES = ['L->R', 'R->L', 'to_camera', 'up', 'down'] as const;
+export type SpecEyeline = (typeof SPEC_EYELINES)[number];
+
+export const SPEC_TRANSITIONS = ['cut', 'match_cut', 'j_cut', 'l_cut', 'dissolve', 'whip_pan'] as const;
+export type SpecTransition = (typeof SPEC_TRANSITIONS)[number];
+
+export const shotSpecSchema = z.object({
+  shotSize: z.enum(SPEC_SHOT_SIZES).optional(),
+  lensMm: z.number().positive().optional(),
+  /** Explicit f-stop from the panel, e.g. "f/2.8". Absent when the panel does not name one. */
+  aperture: z.string().optional(),
+  movement: z.enum(SPEC_MOVES),
+  eyeline: z.enum(SPEC_EYELINES).optional(),
+  durationSec: z.number().positive().optional(),
+  transition: z.enum(SPEC_TRANSITIONS).optional(),
+  beat: z.string(),
+  notes: z.string(),
+  /** Panel fields that were present but could not be understood. */
+  unparsed: z.array(z.string()),
+}).strict();
+export type ShotSpec = z.infer<typeof shotSpecSchema>;
+
+const sizePatterns: [RegExp, SpecShotSize][] = [
+  [/^(ews|extreme[ _-]?wide|extreme[ _-]?long|establishing|ls ?x)/, 'EWS'],
+  [/^(ecu|xcu|extreme[ _-]?close|big[ _-]?close)/, 'ECU'],
+  [/^(mcu|medium[ _-]?close)/, 'MCU'],
+  [/^(ots|over[ _-]?the[ _-]?shoulder)/, 'OTS'],
+  [/^(pov|point[ _-]?of[ _-]?view)/, 'POV'],
+  [/^(insert|detail|macro|cutaway)/, 'Insert'],
+  [/^(ws|wide|long|full)/, 'WS'],
+  [/^(cu|close)/, 'CU'],
+  [/^(ms|medium|mid)/, 'MS'],
+];
+
+export function parseShotSize(value: string | undefined | null): SpecShotSize | undefined {
+  const key = value?.trim().toLowerCase();
+  if (!key) return undefined;
+  return sizePatterns.find(([pattern]) => pattern.test(key))?.[1];
+}
+
+export function parseLensMm(value: string | undefined | null): number | undefined {
+  const mm = Number(value?.match(/(\d+(?:\.\d+)?)\s*mm/i)?.[1]);
+  return Number.isFinite(mm) && mm > 0 ? mm : undefined;
+}
+
+export function parseAperture(...texts: (string | undefined | null)[]): string | undefined {
+  for (const text of texts) {
+    const stop = text?.match(/\bf\s*\/?\s*(\d+(?:\.\d+)?)\b/i)?.[1];
+    if (stop && Number(stop) > 0) return `f/${Number(stop)}`;
+  }
+  return undefined;
+}
+
+/** Lens-appropriate aperture when the spec does not name one: wide (<=24mm) f/5.6, normal f/2.8, tele (>=85mm) f/2. */
+export function defaultApertureForLens(lensMm: number | undefined): string {
+  if (lensMm !== undefined && lensMm <= 24) return 'f/5.6';
+  if (lensMm !== undefined && lensMm >= 85) return 'f/2';
+  return 'f/2.8';
+}
+
+export function parseEyeline(value: string | undefined | null): SpecEyeline | undefined {
+  const text = value?.trim().toLowerCase().replace(/[→➔➜⟶]/g, '->').replace(/\s+/g, ' ');
+  if (!text) return undefined;
+  if (/\b(l|left)\s*(->|-|to)\s*(r|right)\b/.test(text)) return 'L->R';
+  if (/\b(r|right)\s*(->|-|to)\s*(l|left)\b/.test(text)) return 'R->L';
+  if (/\b(to|at|into|toward|towards)\s+(the\s+)?(camera|lens)\b|\bdirect\b|\bfourth wall\b|\bcamera\b/.test(text)) return 'to_camera';
+  if (/\b(screen|frame|looks?|looking|gazes?|glances?)\s+(to the |toward |towards )?right\b/.test(text)) return 'L->R';
+  if (/\b(screen|frame|looks?|looking|gazes?|glances?)\s+(to the |toward |towards )?left\b/.test(text)) return 'R->L';
+  if (/\b(up|upward|upwards|skyward|above)\b/.test(text)) return 'up';
+  if (/\b(down|downward|downwards|below)\b/.test(text)) return 'down';
+  return undefined;
+}
+
+const transitionPatterns: [RegExp, SpecTransition][] = [
+  [/match/, 'match_cut'],
+  [/\bj[- ]?cut\b/, 'j_cut'],
+  [/\bl[- ]?cut\b/, 'l_cut'],
+  [/dissolve|cross[- ]?fade/, 'dissolve'],
+  [/whip/, 'whip_pan'],
+  [/^cut$|hard cut/, 'cut'],
+];
+
+export function parseTransition(value: string | undefined | null): SpecTransition | undefined {
+  const text = value?.trim().toLowerCase();
+  if (!text) return undefined;
+  return transitionPatterns.find(([pattern]) => pattern.test(text))?.[1];
+}
+
+function specMove(movement: string | undefined | null): SpecMove {
+  const move = parseRehearsalMove(movement ?? undefined);
+  return move === 'drone_dive' ? 'crane' : move;
+}
+
+type PanelSpecInput = Pick<StoryboardPanel, 'beat' | 'notes' | 'shotSize' | 'lens' | 'movement' | 'eyeline' | 'duration' | 'transition'>;
+
+/**
+ * Normalises a panel into a ShotSpec. `fallback` fills fields the panel leaves empty (a Previs card's own lens or
+ * aperture); a panel value always wins.
+ */
+export function shotSpecFromPanel(
+  panel: Partial<PanelSpecInput>,
+  fallback: { lens?: string; aperture?: string } = {},
+): ShotSpec {
+  const unparsed: string[] = [];
+  const shotSize = parseShotSize(panel.shotSize);
+  if (panel.shotSize?.trim() && !shotSize) unparsed.push('shotSize');
+  const lensText = panel.lens?.trim() || fallback.lens;
+  const lensMm = parseLensMm(lensText);
+  if (panel.lens?.trim() && lensMm === undefined) unparsed.push('lens');
+  const eyeline = parseEyeline(panel.eyeline);
+  if (panel.eyeline?.trim() && !eyeline) unparsed.push('eyeline');
+  const transition = parseTransition(panel.transition);
+  if (panel.transition?.trim() && !transition) unparsed.push('transition');
+  const aperture = parseAperture(panel.lens, panel.notes) ?? parseAperture(fallback.aperture, fallback.lens);
+  return {
+    ...(shotSize ? { shotSize } : {}),
+    ...(lensMm !== undefined ? { lensMm } : {}),
+    ...(aperture ? { aperture } : {}),
+    movement: specMove(panel.movement),
+    ...(eyeline ? { eyeline } : {}),
+    ...(panel.duration ? { durationSec: panel.duration } : {}),
+    ...(transition ? { transition } : {}),
+    beat: panel.beat ?? '',
+    notes: panel.notes ?? '',
+    unparsed,
+  };
+}
+
+/** The aperture a camera should use: the spec's own, else the lens-appropriate default. */
+export function specAperture(spec: Pick<ShotSpec, 'aperture' | 'lensMm'>): string {
+  return spec.aperture ?? defaultApertureForLens(spec.lensMm);
+}
+
+/** Insert and ECU frame one thing; a static one has no need of a rehearsal (keyframe can come from spec + assets). */
+export function singleSubjectSize(size: SpecShotSize | undefined): boolean {
+  return size === 'Insert' || size === 'ECU';
+}
+export function canSkipPrevis(spec: Pick<ShotSpec, 'shotSize' | 'movement'>): boolean {
+  return singleSubjectSize(spec.shotSize) && spec.movement === 'static';
+}
+
+// ---- Camera side / eyeline convention --------------------------------------------------------------------------
+//
+// The previs camera orbits its first subject at `side`, measured from the subject's own facing (facingDeg 0 faces +Z,
+// 90 faces +X; see PREVIS_SIDE_ANGLES). Working the camera basis through (camera at yaw θ from the subject, camera
+// right vector (cosθ, 0, -sinθ)) gives, for a subject looking along its own facing:
+//   side 'left'                                   -> the subject looks toward SCREEN-RIGHT
+//   side 'right' | 'front_three_quarter' | 'rear_three_quarter' -> the subject looks toward SCREEN-LEFT
+//   side 'front'                                  -> the subject looks into the lens
+//   side 'rear'                                   -> the subject looks away from the lens
+// Eyeline therefore maps: L->R => 'left'; R->L => 'right' (or a three-quarter on that same side); to_camera => 'front'.
+// up/down constrain the camera angle, not the side.
+
+export type PrevisSideName = 'front' | 'rear' | 'left' | 'right' | 'front_three_quarter' | 'rear_three_quarter';
+
+export const EYELINE_SIDES: Record<'L->R' | 'R->L' | 'to_camera', readonly PrevisSideName[]> = {
+  'L->R': ['left'],
+  'R->L': ['right', 'front_three_quarter', 'rear_three_quarter'],
+  to_camera: ['front', 'front_three_quarter'],
+};
+
+/** Keeps `current` when it already satisfies the eyeline; otherwise the nearest side that does. */
+export function sideForEyeline(eyeline: SpecEyeline | undefined, current: PrevisSideName): PrevisSideName {
+  if (!eyeline || eyeline === 'up' || eyeline === 'down') return current;
+  const allowed = EYELINE_SIDES[eyeline];
+  if (allowed.includes(current)) return current;
+  if (eyeline === 'L->R') return 'left';
+  if (eyeline === 'to_camera') return 'front';
+  return current === 'front' ? 'front_three_quarter' : current === 'rear' ? 'rear_three_quarter' : 'right';
+}
+
+export function eyelineMeaning(eyeline: SpecEyeline): string {
+  switch (eyeline) {
+    case 'L->R': return 'the subject looks toward screen-right';
+    case 'R->L': return 'the subject looks toward screen-left';
+    case 'to_camera': return 'the subject looks into the lens';
+    case 'up': return 'the subject looks up';
+    case 'down': return 'the subject looks down';
+  }
+}
+
+// ---- Framing by shot size --------------------------------------------------------------------------------------
+
+/**
+ * Fraction of the frame height the framed subject's full height spans (above 1 means cropped). People and animals
+ * are framed by body part, so close sizes crop them hard; other subjects (props, vehicles, buildings) stay whole
+ * until the very tight sizes.
+ */
+const PERSON_FILL: Partial<Record<SpecShotSize, number>> = {
+  EWS: 0.1, WS: 0.4, MS: 1.8, MCU: 2.6, CU: 4.2, ECU: 9, Insert: 0.8, OTS: 1.8,
+};
+const OBJECT_FILL: Partial<Record<SpecShotSize, number>> = {
+  EWS: 0.1, WS: 0.35, MS: 0.8, MCU: 1.2, CU: 1.8, ECU: 3.5, Insert: 0.8, OTS: 0.8,
+};
+
+export function expectedFill(size: SpecShotSize | undefined, kind: string | undefined): number | undefined {
+  if (!size) return undefined;
+  const person = kind === 'actor' || kind === 'bird';
+  return (person ? PERSON_FILL : OBJECT_FILL)[size];
+}
+
+// ---- Schematic -------------------------------------------------------------------------------------------------
+
+export interface SchematicSubject {
+  name: string;
+  kind?: string;
+}
+
+const INK = '#e8e8ea';
+const FIGURE = '#9097a3';
+const FRAME_FILL = '#1c1d22';
+const ACCENT = '#ffb020';
+const BACKDROP = '#0e0f12';
+
+function escapeXml(value: string): string {
+  return value.replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[character]!);
+}
+
+export function schematicRatio(aspectRatio: string | undefined): number {
+  const match = aspectRatio?.trim().match(/^(\d+(?:\.\d+)?)\s*:\s*(\d+(?:\.\d+)?)/);
+  const ratio = match ? Number(match[1]) / Number(match[2]) : 16 / 9;
+  return Number.isFinite(ratio) && ratio > 0.2 && ratio < 6 ? ratio : 16 / 9;
+}
+
+/** Full-height figure as a multiple of frame height, per shot size (people framing). */
+const FIGURE_HEIGHT: Record<SpecShotSize, number> = {
+  EWS: 0.1, WS: 0.4, MS: 1.8, MCU: 2.6, CU: 4.2, ECU: 9, Insert: 0.5, OTS: 0.9, POV: 0.55,
+};
+/** Head-centre height as a fraction of frame height, for sizes that crop the body. */
+const HEAD_LINE: Partial<Record<SpecShotSize, number>> = { MS: 0.28, MCU: 0.3, CU: 0.4, ECU: 0.5 };
+
+const n = (value: number) => String(Math.round(value * 100) / 100);
+
+function figure(index: number, cx: number, height: number, frameTop: number, frameHeight: number, size: SpecShotSize | undefined) {
+  // Proportions: head radius 7% of figure height, shoulders 28% wide, body down to the feet.
+  const headR = height * 0.07;
+  const feetY = frameTop + frameHeight * 0.9;
+  const headY = size && HEAD_LINE[size] !== undefined
+    ? frameTop + frameHeight * HEAD_LINE[size]!
+    : feetY - height * 0.93;
+  const shoulderY = headY + headR * 1.6;
+  const half = height * 0.14;
+  const bodyBottom = feetY;
+  const body = `M ${n(cx - half)} ${n(shoulderY + half * 0.4)} Q ${n(cx - half)} ${n(shoulderY)} ${n(cx - half * 0.5)} ${n(shoulderY)} L ${n(cx + half * 0.5)} ${n(shoulderY)} Q ${n(cx + half)} ${n(shoulderY)} ${n(cx + half)} ${n(shoulderY + half * 0.4)} L ${n(cx + half * 0.7)} ${n(bodyBottom)} L ${n(cx - half * 0.7)} ${n(bodyBottom)} Z`;
+  return `<g data-role="subject" data-index="${index}" data-fig-height="${n(height / frameHeight)}" data-head-radius="${n(headR)}" fill="${FIGURE}">`
+    + `<circle cx="${n(cx)}" cy="${n(headY)}" r="${n(headR)}"/><path d="${body}"/></g>`;
+}
+
+function insertObject(index: number, cx: number, frameTop: number, frameHeight: number) {
+  const side = frameHeight * 0.5;
+  return `<g data-role="subject" data-index="${index}" data-kind="insert" data-fig-height="0.5" fill="${FIGURE}">`
+    + `<rect x="${n(cx - side / 2)}" y="${n(frameTop + frameHeight * 0.25)}" width="${n(side)}" height="${n(side)}" rx="${n(side * 0.12)}"/></g>`;
+}
+
+const arrow = (x1: number, y1: number, x2: number, y2: number, extra = '') =>
+  `<line x1="${n(x1)}" y1="${n(y1)}" x2="${n(x2)}" y2="${n(y2)}" marker-end="url(#arrowhead)" ${extra}/>`;
+
+function cameraGlyph(move: SpecMove, x: number, y: number, w: number, h: number) {
+  const cx = x + w / 2;
+  const cy = y + h / 2;
+  const stroke = `stroke="${ACCENT}" stroke-width="${n(Math.max(2, h * 0.012))}" fill="none"`;
+  const body = (() => {
+    switch (move) {
+      case 'static':
+        return `<rect x="${n(cx - w * 0.03)}" y="${n(cy - w * 0.03)}" width="${n(w * 0.06)}" height="${n(w * 0.06)}" ${stroke}/>`;
+      case 'push_in':
+      case 'crash_zoom':
+        return [[x, y], [x + w, y], [x, y + h], [x + w, y + h]].map(([px, py]) =>
+          arrow(px! + (cx - px!) * 0.1, py! + (cy - py!) * 0.1, px! + (cx - px!) * (move === 'crash_zoom' ? 0.6 : 0.45), py! + (cy - py!) * (move === 'crash_zoom' ? 0.6 : 0.45))).join('');
+      case 'pull_out':
+        return [[x, y], [x + w, y], [x, y + h], [x + w, y + h]].map(([px, py]) =>
+          arrow(px! + (cx - px!) * 0.45, py! + (cy - py!) * 0.45, px! + (cx - px!) * 0.1, py! + (cy - py!) * 0.1)).join('');
+      case 'dolly_zoom':
+        return [[x, y], [x + w, y], [x, y + h], [x + w, y + h]].map(([px, py]) =>
+          arrow(px! + (cx - px!) * 0.1, py! + (cy - py!) * 0.1, px! + (cx - px!) * 0.4, py! + (cy - py!) * 0.4)).join('')
+          + arrow(cx - w * 0.05, cy, cx - w * 0.12, cy) + arrow(cx + w * 0.05, cy, cx + w * 0.12, cy);
+      case 'pan':
+        return arrow(cx - w * 0.2, y + h * 0.9, cx + w * 0.2, y + h * 0.9);
+      case 'whip_pan':
+        return arrow(cx - w * 0.3, y + h * 0.9, cx + w * 0.3, y + h * 0.9)
+          + [0.84, 0.9, 0.96].map(f => `<line x1="${n(cx - w * 0.36)}" y1="${n(y + h * f)}" x2="${n(cx - w * 0.2)}" y2="${n(y + h * f)}"/>`).join('');
+      case 'tilt':
+        return arrow(x + w * 0.94, cy + h * 0.2, x + w * 0.94, cy - h * 0.2);
+      case 'tracking':
+      case 'chase':
+        return arrow(cx - w * 0.25, y + h * 0.9, cx + w * 0.25, y + h * 0.9)
+          + `<circle cx="${n(cx - w * 0.28)}" cy="${n(y + h * 0.9)}" r="${n(h * 0.02)}" fill="${ACCENT}"/>`
+          + (move === 'chase' ? [0.84, 0.96].map(f => `<line x1="${n(cx - w * 0.4)}" y1="${n(y + h * f)}" x2="${n(cx - w * 0.3)}" y2="${n(y + h * f)}"/>`).join('') : '');
+      case 'crane':
+        return `<path d="M ${n(x + w * 0.9)} ${n(y + h * 0.85)} Q ${n(x + w * 0.96)} ${n(y + h * 0.6)} ${n(x + w * 0.9)} ${n(y + h * 0.3)}" marker-end="url(#arrowhead)" ${stroke}/>`;
+      case 'handheld':
+        return `<path d="M ${n(cx - w * 0.15)} ${n(y + h * 0.9)} l ${n(w * 0.03)} ${n(-h * 0.04)} l ${n(w * 0.03)} ${n(h * 0.08)} l ${n(w * 0.03)} ${n(-h * 0.08)} l ${n(w * 0.03)} ${n(h * 0.08)} l ${n(w * 0.03)} ${n(-h * 0.04)}" ${stroke}/>`;
+      case 'orbit':
+        return `<path d="M ${n(cx - w * 0.2)} ${n(y + h * 0.88)} A ${n(w * 0.2)} ${n(h * 0.08)} 0 0 0 ${n(cx + w * 0.2)} ${n(y + h * 0.88)}" marker-end="url(#arrowhead)" ${stroke}/>`;
+    }
+  })();
+  return `<g data-role="camera-move" data-move="${move}" stroke="${ACCENT}" fill="none" stroke-width="${n(Math.max(2, h * 0.012))}">${body}</g>`;
+}
+
+/**
+ * Deterministic schematic of a panel spec: the frame at its aspect ratio, silhouettes scaled to the shot size, an
+ * arrow glyph for the camera move, an eyeline arrow and the duration. Same inputs, same bytes. No AI.
+ */
+export function renderSchematicSvg(spec: ShotSpec, aspectRatio: string | undefined, subjects: SchematicSubject[] = []): string {
+  const ratio = schematicRatio(aspectRatio);
+  const margin = 24;
+  const frameH = 360;
+  const frameW = Math.round(frameH * ratio);
+  const width = frameW + margin * 2;
+  const height = frameH + margin * 2 + 34;
+  const fx = margin;
+  const fy = margin;
+  const size = spec.shotSize;
+  const figureHeightFraction = size ? FIGURE_HEIGHT[size] : 0.4;
+  const single = singleSubjectSize(size) || size === 'POV';
+  const count = size === 'Insert' || size === 'ECU' ? 1 : Math.max(1, Math.min(subjects.length || 1, figureHeightFraction > 2 ? 2 : 4));
+  const names = subjects.slice(0, count).map(subject => subject.name);
+
+  const parts: string[] = [];
+  parts.push(`<defs><marker id="arrowhead" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M 0 0 L 8 4 L 0 8 z" fill="${ACCENT}"/></marker>`
+    + `<clipPath id="frame-clip"><rect x="${fx}" y="${fy}" width="${frameW}" height="${frameH}"/></clipPath></defs>`);
+  parts.push(`<rect data-role="backdrop" x="0" y="0" width="${width}" height="${height}" fill="${BACKDROP}"/>`);
+  parts.push(`<rect data-role="frame" data-aspect="${n(ratio)}" x="${fx}" y="${fy}" width="${frameW}" height="${frameH}" fill="${FRAME_FILL}" stroke="${INK}" stroke-width="2"/>`);
+  // Rule-of-thirds guides.
+  parts.push(`<g stroke="${INK}" stroke-opacity="0.15" stroke-width="1">`
+    + [1, 2].map(i => `<line x1="${n(fx + (frameW * i) / 3)}" y1="${fy}" x2="${n(fx + (frameW * i) / 3)}" y2="${fy + frameH}"/><line x1="${fx}" y1="${n(fy + (frameH * i) / 3)}" x2="${fx + frameW}" y2="${n(fy + (frameH * i) / 3)}"/>`).join('')
+    + '</g>');
+
+  const subjectXs = Array.from({ length: count }, (_, index) => fx + (frameW * (index + 1)) / (count + 1));
+  const shapes: string[] = [];
+  if (size === 'Insert') shapes.push(insertObject(0, subjectXs[0]!, fy, frameH));
+  else if (size === 'OTS') {
+    // Foreground shoulder, background subject.
+    shapes.push(`<g data-role="subject" data-index="0" data-kind="foreground-shoulder" data-fig-height="1.3" fill="#3a3d45"><ellipse cx="${n(fx + frameW * 0.18)}" cy="${n(fy + frameH * 0.95)}" rx="${n(frameW * 0.2)}" ry="${n(frameH * 0.5)}"/><circle cx="${n(fx + frameW * 0.1)}" cy="${n(fy + frameH * 0.38)}" r="${n(frameH * 0.12)}"/></g>`);
+    shapes.push(figure(1, fx + frameW * 0.68, frameH * figureHeightFraction, fy, frameH, 'WS'));
+  } else if (size === 'POV') {
+    shapes.push(figure(0, subjectXs[0]!, frameH * figureHeightFraction, fy, frameH, 'WS'));
+    shapes.push(`<g data-role="pov-marker" stroke="${INK}" stroke-opacity="0.5" fill="none"><circle cx="${n(fx + frameW / 2)}" cy="${n(fy + frameH / 2)}" r="${n(frameH * 0.06)}"/><line x1="${n(fx + frameW / 2 - frameH * 0.1)}" y1="${n(fy + frameH / 2)}" x2="${n(fx + frameW / 2 + frameH * 0.1)}" y2="${n(fy + frameH / 2)}"/></g>`);
+  } else {
+    subjectXs.forEach((x, index) => shapes.push(figure(index, x, frameH * figureHeightFraction, fy, frameH, size)));
+  }
+  parts.push(`<g data-role="subjects" clip-path="url(#frame-clip)">${shapes.join('')}</g>`);
+
+  // Eyeline: from the first head, in the direction the subject looks.
+  if (spec.eyeline && !(single && size === 'Insert')) {
+    const headX = subjectXs[0]!;
+    const headY = size && HEAD_LINE[size] !== undefined ? fy + frameH * HEAD_LINE[size]! : fy + frameH * 0.9 - frameH * figureHeightFraction * 0.93;
+    const y = Math.min(fy + frameH * 0.85, Math.max(fy + frameH * 0.1, headY));
+    const reach = frameW * 0.16;
+    const eyeline = (() => {
+      switch (spec.eyeline) {
+        case 'L->R': return arrow(headX + 12, y, headX + 12 + reach, y);
+        case 'R->L': return arrow(headX - 12, y, headX - 12 - reach, y);
+        case 'up': return arrow(headX, y - 12, headX, y - 12 - reach * 0.7);
+        case 'down': return arrow(headX, y + 12, headX, y + 12 + reach * 0.7);
+        case 'to_camera': return `<circle cx="${n(headX)}" cy="${n(y)}" r="14" fill="none"/><circle cx="${n(headX)}" cy="${n(y)}" r="5" fill="${ACCENT}"/>`;
+        default: return '';
+      }
+    })();
+    parts.push(`<g data-role="eyeline" data-direction="${spec.eyeline}" stroke="${ACCENT}" stroke-dasharray="6 4" stroke-width="2.5">${eyeline}</g>`);
+  }
+
+  parts.push(cameraGlyph(spec.movement, fx, fy, frameW, frameH));
+
+  const label = [size ?? 'Shot size not set', spec.lensMm ? `${spec.lensMm}mm` : undefined, spec.aperture].filter(Boolean).join(' · ');
+  const textStyle = `font-family="ui-monospace, Menlo, monospace" font-size="13" fill="${INK}"`;
+  const baseline = fy + frameH + 22;
+  parts.push(`<text data-role="shot-size" x="${fx}" y="${baseline}" ${textStyle}>${escapeXml(label)}</text>`);
+  parts.push(`<text data-role="move-label" x="${n(fx + frameW / 2)}" y="${baseline}" text-anchor="middle" ${textStyle}>${escapeXml(spec.movement.replace(/_/g, ' '))}${spec.transition ? ` → ${escapeXml(spec.transition.replace(/_/g, ' '))}` : ''}</text>`);
+  parts.push(`<text data-role="duration" x="${fx + frameW}" y="${baseline}" text-anchor="end" ${textStyle}>${spec.durationSec ? `${n(spec.durationSec)}s` : '—'}</text>`);
+  if (names.length) {
+    parts.push(`<text data-role="subject-names" x="${fx + 8}" y="${fy + 20}" ${textStyle} fill-opacity="0.8">${escapeXml(names.join(' · '))}</text>`);
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" data-shot-size="${size ?? ''}" data-subject-count="${count}">${parts.join('')}</svg>`;
+}

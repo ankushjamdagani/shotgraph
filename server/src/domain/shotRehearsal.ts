@@ -2,13 +2,25 @@ import { DEFAULT_PREVIS_DETAIL } from './previsDetail.js';
 import { storyboardPanelForPrevis } from './variantFamilies.js';
 import { rehearsalPanelAspectRatio, rehearsalPanelIntent } from './rehearsalIntent.js';
 import type { StoryboardPanel } from './storyboard.js';
+import { defaultApertureForLens, parseLensMm, shotSpecFromPanel, specAperture } from './shotSpec.js';
 import type { FilmProject, VersionNode } from '../services/projectService.js';
 
-function cameraPlan(camera: VersionNode['shotContextOverrides']) {
+/** Panel-spec defaults for camera fields the Previs card leaves empty. */
+export interface RehearsalCameraDefaults { lens?: string; aperture?: string }
+
+export function rehearsalCameraDefaults(panel: StoryboardPanel | undefined, overrides: VersionNode['shotContextOverrides']): RehearsalCameraDefaults {
+  if (!panel) return {};
+  const spec = shotSpecFromPanel(panel, { lens: overrides?.lensFocalLength, aperture: overrides?.aperture });
+  return { ...(panel.lens?.trim() ? { lens: panel.lens.trim() } : {}), aperture: specAperture(spec) };
+}
+
+function cameraPlan(camera: VersionNode['shotContextOverrides'], defaults: RehearsalCameraDefaults = {}) {
+  const lens = camera?.lensFocalLength ?? defaults.lens ?? '35mm Prime';
   return {
     movement: camera?.cameraMovement ?? 'static',
-    lens: camera?.lensFocalLength ?? '35mm Prime',
-    aperture: camera?.aperture ?? 'f/1.8',
+    lens,
+    // No hardcoded f-stop: the card's own, else the panel spec's, else what suits the lens.
+    aperture: camera?.aperture ?? defaults.aperture ?? defaultApertureForLens(parseLensMm(lens)),
     position: camera?.cameraOffset ?? [0, 0, 0],
     target: camera?.targetOffset ?? [0, 0, 0],
     shotType: camera?.shotType ?? 'medium_shot',
@@ -46,7 +58,7 @@ export function currentApprovedRehearsal(project: FilmProject, previs: VersionNo
     });
     if (JSON.stringify(current) !== JSON.stringify(approved.context.panel)) return undefined;
   } else if (panel.frame?.mediaUrl !== approved.referenceUrl) return undefined;
-  if (JSON.stringify(cameraPlan(previs.shotContextOverrides)) !== JSON.stringify(cameraPlan(approved.camera))) return undefined;
+  if (JSON.stringify(cameraPlan(previs.shotContextOverrides, rehearsalCameraDefaults(panel, previs.shotContextOverrides))) !== JSON.stringify(cameraPlan(approved.camera))) return undefined;
   const blocking = previs.previsBlocking ?? scene?.previsBlocking;
   if (JSON.stringify(blocking?.objects ?? []) !== JSON.stringify(approved.blocking?.objects ?? [])) return undefined;
   if (JSON.stringify(blocking?.camera) !== JSON.stringify(approved.blocking?.camera)) return undefined;

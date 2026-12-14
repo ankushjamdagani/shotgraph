@@ -152,10 +152,11 @@ function mountedCamera(subjects: PrevisObject[], mount: CameraMount, plan: Camer
 }
 
 const up = new Vector3(0, 1, 0);
-const sides = {
+export const PREVIS_SIDE_ANGLES = {
   front: 0, front_three_quarter: Math.PI / 4, right: Math.PI / 2,
   rear_three_quarter: Math.PI * 0.75, rear: Math.PI, left: -Math.PI / 2,
 };
+const sides = PREVIS_SIDE_ANGLES;
 const key = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
 export function resolvePrevisCameraSubjects(layout: PrevisLayout | undefined) {
@@ -291,10 +292,13 @@ function chooseVisibleCamera(
   poses: (time: number, turn: number, scale: number, lift: number, share: number) => CameraKeyframe,
   aspect: number,
   extras: PrevisObject[] = [],
+  anchor?: CameraPlan['anchor'],
 ) {
   const sampleTimes = [0, 0.22, 0.5, 0.78, 1];
   const stages = sampleTimes.map(t => ({
-    targets: subjects.map(object => samplePrevisObject(object, t).position),
+    // A framed head (or front, or rear) is what must stay in view, not the body centre a close crop leaves below the frame.
+    targets: subjects.map((object, index) => index === 0 && anchor && anchor !== 'center'
+      ? subjectAnchor(object, t, anchor) : samplePrevisObject(object, t).position),
     // Other named subjects (the hawk pulling away behind the sparrow) are worth keeping in frame, below the lead.
     extras: extras.map(object => samplePrevisObject(object, t).position),
     blockers: objects.filter(object => !subjects.includes(object) && !extras.includes(object)).map(object => subjectBounds([object], t)),
@@ -434,13 +438,15 @@ export function planPrevisCamera(
   const center = framing.getCenter(new Vector3());
   if (landing) center.lerp(opening.getCenter(new Vector3()), 0.25);
   const [width, height, length] = subject.size;
-  const focal = Number(lensLabel?.match(/(\d+(?:\.\d+)?)\s*mm/i)?.[1]) || 35;
+  // The panel spec's lens (plan.lensMm) outranks the free-text label.
+  const focal = plan.lensMm ?? (Number(lensLabel?.match(/(\d+(?:\.\d+)?)\s*mm/i)?.[1]) || 35);
   const vfov = 2 * Math.atan(12 / focal);
   const fov = MathUtils.radToDeg(vfov);
   const crop = anchored && (shotType === 'macro_detail' || shotType === 'extreme_close_up');
-  const nearSubject = crop ? Math.max(0.18, width * 0.23) : anchored && shotType === 'close_up' ? height * 0.56 : 0;
+  // A spec-derived fill (plan.fill) replaces the close-shot heuristics.
+  const nearSubject = plan.fill !== undefined ? 0 : crop ? Math.max(0.18, width * 0.23) : anchored && shotType === 'close_up' ? height * 0.56 : 0;
   const subjectSpan = overhead ? Math.max(span.z, span.x / aspect) : Math.max(span.y, Math.hypot(span.x, span.z) / aspect);
-  const fill = wide ? 0.64 : 0.82;
+  const fill = plan.fill ?? (wide ? 0.64 : 0.82);
   const faceDistance = nearSubject ? nearSubject / (2 * Math.tan(vfov / 2) * fill)
     : subjectSpan / (2 * Math.tan(vfov / 2) * fill);
   const approach = landing ? Math.min(swept.getSize(new Vector3()).length() * 0.26, 6) : 0;
@@ -565,6 +571,6 @@ export function planPrevisCamera(
   if (mounted || reveal || overhead || plan.anchor === 'tail_light') return keyTimes.map(t => finish(pose(t), t));
   const visible = chooseVisibleCamera(layout.objects, framedSubjects, pose, aspect,
     // A whip pan's second subject is where it starts looking, handled by whip() itself.
-    move === 'whip_pan' ? [] : subjects.filter(object => !framedSubjects.includes(object)));
+    move === 'whip_pan' ? [] : subjects.filter(object => !framedSubjects.includes(object)), plan.anchor);
   return keyTimes.map(t => finish(pose(t, visible.turn, visible.scale, visible.lift, visible.share), t));
 }

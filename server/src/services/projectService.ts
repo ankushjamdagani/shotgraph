@@ -73,6 +73,15 @@ export interface RehearsalSnapshot {
   fps: number;
   blocking?: import('./previsLayout.js').PrevisLayout;
   detailLevel?: import('../domain/previsDetail.js').PrevisDetailLevel;
+  /** PNG frames the client captured from the previs at approval; the composition guide for keyframes. */
+  frames?: RehearsalFrames;
+}
+
+export interface RehearsalFrames {
+  startUrl: string;
+  /** Equal to `startUrl` when the client sent no separate end frame. */
+  endUrl: string;
+  capturedAt: string;
 }
 
 export interface VersionNode {

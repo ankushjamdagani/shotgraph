@@ -1,0 +1,315 @@
+// Builds the provider-neutral ShotBundle for a Shot node from the project graph, and stores it by content hash.
+import { createHash } from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { canonicalAspectRatio } from '../domain/aspectRatio.js';
+import { effectiveDirection } from '../domain/direction.js';
+import { describeStandInMotion } from '../domain/previs/motionWords.js';
+import {
+  SHOT_BUNDLE_VERSION, shotBundleSchema, stableStringify, stripCoordinates,
+  type BundleCameraDirection, type BundleIntensity, type BundleReference, type BundleReferenceRole,
+  type BundleSource, type ShotBundle,
+} from '../domain/shotBundle.js';
+import { approvedKeyframes, panelForShot, shotBundleGaps, shotCutDurationSec } from '../domain/shotBundleReadiness.js';
+import { defaultApertureForLens, eyelineMeaning, shotSpecFromPanel, specAperture, type ShotSpec, type SpecMove, type SpecShotSize } from '../domain/shotSpec.js';
+import { atomicWrite, containedPath } from './fileSafety.js';
+import { withSpan, recordInput, recordOutput, ATTR } from '../observability/trace.js';
+import type { FilmProject } from './projectService.js';
+import { resolveGenerationAssets } from './rehearsalContext.js';
+import { selectedShotPerformance, shotGenerationBrief } from './shotGenerationBrief.js';
+
+/** Video models have a floor on clip length (about 3 to 5 s); a bundle asks for at least this much. */
+export const MIN_GENERATE_SEC = 3;
+
+export interface BuildShotBundleOptions {
+  seed?: number;
+  variations?: number;
+  /** Cut window within the generated clip; defaults to the whole planned duration from 0. */
+  trim?: { inSec: number; outSec: number };
+}
+
+export interface ShotBundleBuild {
+  /** Absent while a blocker stands in the way (no approved keyframe above all). */
+  bundle?: ShotBundle;
+  blockers: string[];
+  warnings: string[];
+}
+
+const SIZE_WORDS: Record<SpecShotSize, string> = {
+  EWS: 'extreme wide shot', WS: 'wide shot', MS: 'medium shot', MCU: 'medium close-up', CU: 'close-up',
+  ECU: 'extreme close-up', Insert: 'insert shot of a detail', OTS: 'over-the-shoulder shot', POV: 'point-of-view shot',
+};
+
+const DEFAULT_INTENSITY: Record<SpecMove, BundleIntensity | undefined> = {
+  static: undefined, push_in: 'subtle', pull_out: 'subtle', pan: 'moderate', tilt: 'moderate', tracking: 'moderate',
+  crane: 'moderate', handheld: 'moderate', whip_pan: 'strong', crash_zoom: 'strong', chase: 'strong', orbit: 'moderate', dolly_zoom: 'moderate',
+};
+const SPEED_INTENSITY = { slow_cinematic: 'subtle', normal: 'moderate', high_energy: 'strong', time_lapse: 'strong' } as const;
+const STRENGTH: Record<BundleIntensity, number> = { subtle: 0.3, moderate: 0.5, strong: 0.75 };
+
+const MOVE_WORDS: Record<SpecMove, string> = {
+  static: 'locked-off, static camera', push_in: 'push in', pull_out: 'pull out', pan: 'pan', tilt: 'tilt', tracking: 'tracking shot',
+  crane: 'crane move', handheld: 'handheld camera', whip_pan: 'whip pan', crash_zoom: 'crash zoom', chase: 'chase camera',
+  orbit: 'orbit around the subject', dolly_zoom: 'dolly zoom',
+};
+const INTENSITY_WORDS: Record<BundleIntensity, string> = { subtle: 'slow', moderate: '', strong: 'fast' };
+const DIRECTION_WORDS: Record<BundleCameraDirection, string> = {
+  left: 'to the left', right: 'to the right', up: 'upward', down: 'downward', in: 'toward the subject', out: 'away from the subject',
+  clockwise: 'clockwise', counterclockwise: 'counterclockwise',
+};
+
+const categoryRole = (category: string | undefined): BundleReferenceRole =>
+  category === 'character' ? 'character' : category === 'environment' ? 'environment' : 'object';
+const ROLE_ORDER: Record<BundleReferenceRole, number> = { character: 0, object: 1, environment: 2, style: 3 };
+
+function sentences(text: string): string[] {
+  return text.replace(/\bComposition:.*$/gim, '').split(/(?<=[.!?])\s+|\n+/).map(part => part.trim()).filter(Boolean);
+}
+
+function cameraDirection(spec: ShotSpec, screenWords: string | undefined): BundleCameraDirection | undefined {
+  switch (spec.movement) {
+    case 'push_in': case 'crash_zoom': return 'in';
+    case 'pull_out': return 'out';
+    case 'crane': return 'up';
+    case 'orbit': return 'clockwise';
+    case 'tilt': return spec.eyeline === 'down' ? 'down' : 'up';
+    case 'pan': case 'tracking': case 'chase': case 'whip_pan':
+      return screenWords?.includes('screen-left') ? 'left' : screenWords?.includes('screen-right') ? 'right' : undefined;
+    default: return undefined;
+  }
+}
+
+function cameraSentence(spec: ShotSpec, move: ShotBundle['motion']['camera'], aperture: string): string {
+  const stop = Number(aperture.replace('f/', ''));
+  const depth = stop <= 2.8 ? 'shallow depth of field' : stop >= 5.6 ? 'deep focus' : undefined;
+  const moveText = move.locked
+    ? MOVE_WORDS.static
+    : [INTENSITY_WORDS[move.intensity ?? 'moderate'], MOVE_WORDS[move.move], move.direction ? DIRECTION_WORDS[move.direction] : '']
+      .filter(Boolean).join(' ');
+  return [
+    spec.shotSize ? SIZE_WORDS[spec.shotSize] : undefined,
+    spec.lensMm ? `${spec.lensMm}mm lens` : undefined,
+    depth,
+    moveText,
+    spec.eyeline ? `eyeline: ${eyelineMeaning(spec.eyeline)}` : undefined,
+  ].filter(Boolean).join(', ') + '.';
+}
+
+export function buildShotBundle(project: FilmProject, shotId: string, options: BuildShotBundleOptions = {}): ShotBundleBuild {
+  const shot = project.nodes[shotId];
+  if (shot?.stage !== 'shot') return { blockers: ['Shot not found.'], warnings: [] };
+  const blockers: string[] = [];
+  const warnings: string[] = [];
+
+  const found = panelForShot(project, shot);
+  for (const gap of shotBundleGaps(project, shot)) {
+    if (gap.code === 'no_panel' || gap.code === 'no_keyframe' || gap.code === 'keyframe_missing_image') blockers.push(gap.message);
+    else warnings.push(gap.message);
+  }
+  if (!found) return { blockers, warnings };
+  const { board, panel } = found;
+  const keyframes = approvedKeyframes(panel);
+  if (!keyframes?.start.mediaUrl || blockers.length) return { blockers, warnings };
+
+  const rehearsal = shot.sourceRehearsal;
+  const previs = project.nodes[shot.parentId ?? ''];
+  const spec = shotSpecFromPanel(panel, { lens: rehearsal?.camera.lensFocalLength, aperture: rehearsal?.camera.aperture });
+  const aperture = rehearsal?.camera.aperture ?? specAperture(spec) ?? defaultApertureForLens(spec.lensMm);
+  const scene = project.nodes[board.parentId ?? ''];
+  const sceneId = shot.sceneId ?? scene?.sceneId;
+  const brief = shotGenerationBrief(project, shotId);
+  const performance = selectedShotPerformance(brief);
+  const direction = effectiveDirection(project, shot);
+  const panelSource = (field: string): BundleSource => ({ nodeId: board.id, stage: 'storyboard', path: `storyboardPanels[${panel.id}].${field}` });
+
+  // Keyframe images.
+  const frameImage = (frame: NonNullable<typeof keyframes>['start']) => ({ url: frame.mediaUrl, frameId: frame.id, panelId: panel.id, nodeId: board.id });
+  const provenance: ShotBundle['provenance'] = {
+    'images.startFrame': panelSource(`frameTakes[${keyframes.start.id}]`),
+  };
+  if (keyframes.end) provenance['images.endFrame'] = panelSource(`frameTakes[${keyframes.end.id}]`);
+  const composition = keyframes.start.compositionSource;
+  const currentRehearsalId = previs?.approvedRehearsal?.id;
+  if (!composition) warnings.push('The approved keyframe was not drawn over a previs render, so its composition is not tied to the rehearsal.');
+  else if (currentRehearsalId && composition.rehearsalId !== currentRehearsalId) warnings.push('The approved keyframe was drawn over an older rehearsal than the one now approved.');
+
+  // References: every asset variant in the shot that has an image, characters first.
+  const references: BundleReference[] = resolveGenerationAssets(project, shot)
+    .flatMap(asset => asset.mediaUrl ? [{
+      assetId: asset.id, variantId: asset.variantId, name: asset.name, url: asset.mediaUrl,
+      role: categoryRole(project.assets?.[asset.id]?.category),
+      via: asset.viaNodeId,
+    }] : [])
+    .sort((a, b) => ROLE_ORDER[a.role] - ROLE_ORDER[b.role])
+    .map(({ via, ...reference }, index) => {
+      provenance[`images.references[${index}]`] = { nodeId: via, stage: 'asset', path: `assets[${reference.assetId}].variants[${reference.variantId}]` };
+      return reference;
+    });
+
+  // Motion.
+  const duration = shotCutDurationSec(project, shot, panel) ?? 4;
+  const trim = options.trim ?? { inSec: 0, outSec: duration };
+  const cut = trim.outSec - trim.inSec;
+  if (!(cut > 0)) blockers.push('The trim window has no length.');
+  const lead = describeStandInMotion(rehearsal?.blocking);
+  const leadWords = lead[0]?.words;
+  const speed = shot.shotContextOverrides?.motionSpeed;
+  const intensity: BundleIntensity | undefined = spec.movement === 'static' ? undefined
+    : speed && speed !== 'normal' ? SPEED_INTENSITY[speed] : DEFAULT_INTENSITY[spec.movement];
+  const camera: ShotBundle['motion']['camera'] = {
+    move: spec.movement,
+    ...(cameraDirection(spec, leadWords) ? { direction: cameraDirection(spec, leadWords) } : {}),
+    ...(intensity ? { intensity } : {}),
+    locked: spec.movement === 'static',
+  };
+  provenance['motion.camera'] = panelSource('movement,eyeline');
+  const approvedBeat = rehearsal?.context?.panel.beat ?? panel.beat;
+  const beatSentences = sentences(approvedBeat || shot.prompt || '');
+  const performedActions = performance.filter(beat => beat.kind === 'action').map(beat => beat.text);
+  const motionWords = lead.map(({ name, words }) => `${name} moves ${words}`);
+  const [main = shot.title, ...rest] = beatSentences.length ? beatSentences : performedActions;
+  const then = [...new Set([...rest, ...(beatSentences.length ? performedActions : []).filter(text => !beatSentences.includes(text)), ...motionWords])]
+    .map(stripCoordinates).filter(Boolean);
+  provenance['motion.action'] = rehearsal?.context ? panelSource('beat') : { nodeId: shot.id, stage: 'shot', path: 'prompt' };
+  provenance['motion.cutDurationSec'] = { nodeId: shot.id, stage: 'shot', path: rehearsal ? 'sourceRehearsal.durationSec' : 'plannedDurationSec' };
+  provenance['motion.trim'] = { nodeId: shot.id, stage: 'shot', path: options.trim ? 'request.trim' : 'sourceRehearsal.durationSec' };
+  const aspectRatio = canonicalAspectRatio(rehearsal?.aspectRatio) ?? canonicalAspectRatio(panel.aspectRatio)
+    ?? canonicalAspectRatio(project.aspectRatio) ?? '16:9';
+  provenance['motion.aspectRatio'] = { nodeId: shot.id, stage: 'shot', path: 'sourceRehearsal.aspectRatio' };
+
+  // Text.
+  const assets = resolveGenerationAssets(project, shot).slice(0, 6);
+  const characters = assets.filter(asset => project.assets?.[asset.id]?.category === 'character');
+  const subjectAssets = [...characters, ...assets.filter(asset => !characters.includes(asset))];
+  const environment = rehearsal?.context?.scene.environment;
+  const treatment = (project.styleTokens?.imageTreatment as { renderStyle?: string } | undefined)?.renderStyle;
+  const sections: ShotBundle['text']['sections'] = {
+    subject: stripCoordinates(subjectAssets.map(asset => [asset.name, [asset.coreDescription, asset.variantDescription].filter(Boolean).join(', ')].filter(Boolean).join(': ')).join('; ')),
+    action: stripCoordinates([main, ...then.map(text => `then ${text.replace(/\.$/, '')}`)].join(', ').replace(/\.,/g, ',').replace(/\s+/g, ' ')),
+    camera: cameraSentence(spec, camera, aperture),
+    environment: stripCoordinates([environment?.locationLook, environment?.timeAndWeather, environment?.lightingSetup].filter(Boolean).join('. ')),
+    style: stripCoordinates([direction.look, direction.mood && `mood: ${direction.mood}`, direction.tone && `tone: ${direction.tone}`, treatment && `${treatment.replace(/_/g, ' ')} rendering`].filter(Boolean).join('; ')),
+  };
+  provenance['text.sections.subject'] = { stage: 'asset', path: 'resolveGenerationAssets(shot)', note: assets.map(asset => asset.id).join(',') };
+  provenance['text.sections.action'] = provenance['motion.action']!;
+  provenance['text.sections.camera'] = panelSource('shotSize,lens,movement,eyeline');
+  provenance['text.sections.environment'] = { nodeId: scene?.id, stage: 'scene', path: 'artifacts.environment' };
+  provenance['text.sections.style'] = { stage: 'direction', path: 'effectiveDirection(shot)' };
+  const negative = [...new Set(['text, watermark, subtitles, logo', ...(direction.negativeGuards ?? []),
+    ...assets.map(asset => project.assets?.[asset.id]?.negativeGuards ?? '')].filter(Boolean))].join(', ');
+  provenance['text.negative'] = { stage: 'direction', path: 'effectiveDirection(shot).negativeGuards + asset.negativeGuards' };
+
+  // Audio: the first selected dialogue line, with the speaker's voice sample when the asset has one.
+  const dialogue = performance.find(beat => beat.kind === 'dialogue');
+  let audio: ShotBundle['audio'];
+  if (dialogue) {
+    const [speaker, ...line] = dialogue.text.split(' · ');
+    const speakerAsset = Object.values(project.assets ?? {}).find(asset => asset.name.toLowerCase() === speaker?.trim().toLowerCase());
+    audio = {
+      dialogue: line.join(' · ').trim(), ...(speaker?.trim() ? { speaker: speaker.trim() } : {}),
+      ...(speakerAsset ? { voiceRef: { assetId: speakerAsset.id, ...(speakerAsset.voiceProfile?.sampleAudioUrl ? { sampleAudioUrl: speakerAsset.voiceProfile.sampleAudioUrl } : {}) } } : {}),
+    };
+    provenance.audio = { nodeId: shot.id, stage: 'shot', path: `shotPerformanceBeatIds[${dialogue.id}]` };
+  }
+
+  if (blockers.length) return { blockers, warnings };
+  const body: Omit<ShotBundle, 'hash'> = {
+    version: SHOT_BUNDLE_VERSION,
+    shotId,
+    ...(sceneId ? { sceneId } : {}),
+    images: {
+      startFrame: frameImage(keyframes.start),
+      ...(keyframes.end?.mediaUrl ? { endFrame: frameImage(keyframes.end) } : {}),
+      references,
+    },
+    motion: {
+      action: { main: stripCoordinates(main), then },
+      camera,
+      cutDurationSec: Number(cut.toFixed(3)),
+      generateDurationSec: Number(Math.max(cut, MIN_GENERATE_SEC).toFixed(3)),
+      trim: { inSec: Number(trim.inSec.toFixed(3)), outSec: Number(trim.outSec.toFixed(3)) },
+      fps: rehearsal?.fps ?? project.fps,
+      aspectRatio,
+    },
+    text: { sections, negative },
+    controls: {
+      ...(options.seed !== undefined ? { seed: options.seed } : {}),
+      ...(intensity && !camera.locked ? { motionStrength: STRENGTH[intensity] } : {}),
+      variations: options.variations ?? 1,
+    },
+    ...(audio ? { audio } : {}),
+    provenance,
+  };
+  const hash = createHash('sha256').update(stableStringify(body)).digest('hex').slice(0, 16);
+  const bundle = shotBundleSchema.parse({ ...body, hash });
+  return { bundle, blockers, warnings };
+}
+
+// ---- Storage ---------------------------------------------------------------------------------------------------
+
+const segment = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '_');
+export const bundleRelativePath = (shotId: string, hash: string) => path.posix.join('.studio', 'bundles', segment(shotId), `${segment(hash)}.json`);
+
+/** Writes the bundle once, by hash: the same content is the same file. Returns the project-relative path. */
+export async function storeShotBundle(project: Pick<FilmProject, 'projectRoot'>, bundle: ShotBundle): Promise<string> {
+  const relative = bundleRelativePath(bundle.shotId, bundle.hash);
+  const absolute = containedPath(project.projectRoot, relative);
+  await fs.mkdir(path.dirname(absolute), { recursive: true });
+  const exists = await fs.access(absolute).then(() => true, () => false);
+  if (!exists) await atomicWrite(absolute, JSON.stringify(bundle, null, 2));
+  return relative;
+}
+
+export async function loadShotBundle(project: Pick<FilmProject, 'projectRoot'>, shotId: string, hash: string): Promise<ShotBundle | undefined> {
+  try {
+    const raw = await fs.readFile(containedPath(project.projectRoot, bundleRelativePath(shotId, hash)), 'utf8');
+    const parsed = shotBundleSchema.safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The most recent earlier bundle recorded on one of the shot's Takes, for the "what changed" diff. */
+export async function previousTakeBundle(project: FilmProject, shotId: string, exceptHash: string) {
+  const takes = Object.values(project.nodes)
+    .filter(node => node.stage === 'footage' && (node.shotId === shotId || node.parentId === shotId) && typeof node.artifacts.metadata?.bundleHash === 'string'
+      && node.artifacts.metadata.bundleHash !== exceptHash)
+    .sort((a, b) => (b.metadata.createdAt ?? '').localeCompare(a.metadata.createdAt ?? ''));
+  for (const take of takes) {
+    const bundle = await loadShotBundle(project, shotId, take.artifacts.metadata!.bundleHash as string);
+    if (bundle) return { takeId: take.id, bundle };
+  }
+  return undefined;
+}
+
+/**
+ * Builds, stores and traces a bundle. The `video.bundle` span carries the bundle with its images as content-hashed
+ * path references (never inline pixels), so Langfuse and the local trace show exactly what would be sent.
+ */
+export async function buildAndStoreShotBundle(project: FilmProject, shotId: string, options: BuildShotBundleOptions = {}) {
+  return withSpan('video.bundle', 'stage', { [ATTR.nodeId]: shotId }, async span => {
+    const build = buildShotBundle(project, shotId, options);
+    if (!build.bundle) {
+      recordOutput({ blockers: build.blockers, warnings: build.warnings }, span);
+      return { ...build, path: undefined as string | undefined };
+    }
+    const images = [
+      { role: 'startFrame', path: build.bundle.images.startFrame.url },
+      ...(build.bundle.images.endFrame ? [{ role: 'endFrame', path: build.bundle.images.endFrame.url }] : []),
+      ...build.bundle.images.references.map(reference => ({ role: `reference:${reference.role}`, path: reference.url })),
+    ];
+    const blobRefs = await Promise.all(images.map(async image => {
+      try {
+        const bytes = await fs.readFile(containedPath(project.projectRoot, image.path));
+        return { ...image, sha256: createHash('sha256').update(bytes).digest('hex'), bytes: bytes.length };
+      } catch {
+        return { ...image, missing: true };
+      }
+    }));
+    recordInput({ shotId, options }, span);
+    recordOutput({ bundle: build.bundle, images: blobRefs, warnings: build.warnings }, span);
+    const stored = await storeShotBundle(project, build.bundle);
+    return { ...build, path: stored as string | undefined };
+  });
+}

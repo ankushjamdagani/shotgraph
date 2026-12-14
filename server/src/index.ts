@@ -59,7 +59,11 @@ import { saveProjectPoint } from './services/projectSavePoints.js';
 import { REHEARSAL_MOVES, rehearsalPanelAspectRatio, rehearsalPanelIntent, storyboardRehearsalCamera } from './domain/rehearsalIntent.js';
 import { currentGenerationRehearsal, rehearsalAction, resolveRehearsalContext } from './services/rehearsalContext.js';
 import { DEFAULT_PREVIS_DETAIL, PREVIS_DETAIL_LEVELS } from './domain/previsDetail.js';
-import { previsLayoutSchema } from './services/previsLayout.js';
+import { previsLayoutSchema, validatePrevisAgainstSpec } from './services/previsLayout.js';
+import { shotSpecFromPanel } from './domain/shotSpec.js';
+import { registerShotRoutes } from './routes/shotRoutes.js';
+import { recordTakeFirstFrameCheck } from './services/firstFrameCheck.js';
+import { buildAndStoreShotBundle } from './services/shotBundleBuilder.js';
 import {
   applyPrevisBlocking,
   generatePrevisLayout,
@@ -79,7 +83,7 @@ import { onJobChange } from './services/jobEvents.js';
 import { cancelProjectJob, listProjectJobs } from './services/projectJobs.js';
 import { nodeDirectionSchema } from './domain/direction.js';
 import { newSceneTitle } from './domain/scene.js';
-import { rehearsalDuration } from './domain/shotRehearsal.js';
+import { rehearsalCameraDefaults, rehearsalDuration } from './domain/shotRehearsal.js';
 import { mergeStoryboardPanels, storyboardPanelSchema } from './domain/storyboard.js';
 import { activeCutLayers, captureShotDirection, markDirectionChanges, effectiveDirection, placeDirectorChild, placeDirectorNode, resolveVideoSequence, sceneShotSchema } from './services/directorSequence.js';
 import { applyNodePositions, nodePositionsBodySchema, projectPatchBodySchema } from './services/projectPatch.js';
@@ -1623,13 +1627,22 @@ server.post('/api/projects/:id/nodes/:nodeId/approve-rehearsal', async (req, rep
     return reply.code(422).send({ error: 'A saved panel and positive rehearsal duration are required.' });
   }
   const offset = z.tuple([z.number().finite().min(-10).max(10), z.number().finite().min(-10).max(10), z.number().finite().min(-10).max(10)]);
+  // The panel spec is the source of truth: a previs that cannot honour it is not approved, and the reasons go back.
+  const spec = shotSpecFromPanel(panel, { lens: node.shotContextOverrides?.lensFocalLength, aperture: node.shotContextOverrides?.aperture });
+  const cameraDefaults = rehearsalCameraDefaults(panel, node.shotContextOverrides);
+  const specIssues = validatePrevisAgainstSpec(node.previsBlocking ?? project.nodes[board.parentId ?? '']?.previsBlocking, spec, {
+    lensFocalLength: node.shotContextOverrides?.lensFocalLength, aperture: node.shotContextOverrides?.aperture,
+  });
+  if (specIssues.length) {
+    return reply.code(422).send({ error: 'The previs does not match the panel spec.', reasons: specIssues.map(issue => issue.message), issues: specIssues });
+  }
   const camera = z.object({
     cameraMovement: z.enum(REHEARSAL_MOVES),
     cameraOffset: offset.optional(),
     targetOffset: offset.optional(),
     lensFocalLength: z.string().optional(),
     aperture: z.string().optional(),
-  }).passthrough().safeParse({ cameraMovement: 'static', lensFocalLength: '35mm Prime', aperture: 'f/1.8', ...node.shotContextOverrides });
+  }).passthrough().safeParse({ cameraMovement: 'static', lensFocalLength: cameraDefaults.lens ?? '35mm Prime', aperture: cameraDefaults.aperture, ...node.shotContextOverrides });
   if (!camera.success) return reply.code(422).send({ error: 'Choose a supported camera move and valid framing offsets.' });
   const aspectRatio = rehearsalPanelAspectRatio(panel, camera.data.aspectRatio ?? board.artifacts.metadata?.aspectRatio, project.aspectRatio);
   const context = resolveRehearsalContext(project, board, panel, aspectRatio, node);
@@ -2178,6 +2191,12 @@ async function attachGeneratedMedia(req: FastifyRequest, reply: FastifyReply) {
       metadata: { createdAt: new Date().toISOString(), status: 'ready' },
     };
     stampTrace(fresh.nodes[nodeId], job.traceId, { action: 'shot.generate' });
+    if (isVideo) {
+      // Post-checks and provenance; best effort, never blocks attaching the Take.
+      await recordTakeFirstFrameCheck(fresh, fresh.nodes[nodeId], source.id, job.media);
+      const built = await buildAndStoreShotBundle(fresh, source.id).catch(() => undefined);
+      if (built?.bundle) fresh.nodes[nodeId].artifacts.metadata = { ...fresh.nodes[nodeId].artifacts.metadata, bundleHash: built.bundle.hash };
+    }
     initializeVariantIdentity(fresh.nodes, nodeId);
     if ((job.shotPlan && job.shotPlan !== mediaGenerationPlan(fresh, job.nodeId)) ||
         (job.styleHash && job.styleHash !== computeStyleHash(fresh.styleTokens))) {
@@ -2844,6 +2863,7 @@ server.post('/api/projects/:id/nodes/:nodeId/media', { bodyLimit: 512 * 1024 * 1
   }
   node.artifacts = {...node.artifacts, [media.hasVideo || media.image ? 'mediaUrl':'audioUrl']:media.relative, metadata:{...node.artifacts.metadata,...(media.hasVideo || media.image ? { video: media.video } : {}),sourceFile:media.source,durationSec:media.duration,waveform:media.waveform}};
   node.metadata.status = 'ready';
+  if (node.stage === 'footage' && node.shotId && media.hasVideo) await recordTakeFirstFrameCheck(fresh, node, node.shotId, media.relative);
   await ProjectService.saveProject(fresh);
   return {success:true,project:fresh,node};
 });
@@ -3235,6 +3255,7 @@ registerMonitoringRoutes(server, monitoringServices);
 const imageRegistry = createRuntimeImageRegistry();
 registerAssetRoutes(server, { imageRegistry, voiceService, resolveProjectRoot });
 registerStoryboardRoutes(server, { imageRegistry, resolveProjectRoot });
+registerShotRoutes(server, { resolveProjectRoot });
 
 // ==========================================
 // 8. Multi-Tab Scoped WebSocket AG-UI Gateway

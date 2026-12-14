@@ -28,7 +28,7 @@ export interface PromptSection {
 
 export interface ReferenceImageTrace {
   path: string;
-  kind: 'explicit' | 'cast' | 'pool' | 'continuity';
+  kind: 'explicit' | 'cast' | 'pool' | 'continuity' | 'composition';
   assetId?: string;
   used: boolean;
   reason?: string;

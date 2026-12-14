@@ -10,6 +10,7 @@ import {
   storyboardRehearsalCamera,
 } from '../domain/rehearsalIntent.js';
 import type { StoryboardPanel } from '../domain/storyboard.js';
+import { canSkipPrevis, eyelineMeaning, shotSpecFromPanel, specAperture } from '../domain/shotSpec.js';
 import { initializeVariantIdentity, storyboardPanelForPrevis } from '../domain/variantFamilies.js';
 import { generateDraftWithLineage } from '../observability/draftLineage.js';
 import {
@@ -35,6 +36,7 @@ import { getDefaultPortsForType } from './graphEngine.js';
 import { emitJobChange } from './jobEvents.js';
 import {
   completePrevisCamera,
+  constrainPrevisToSpec,
   normalizeGeneratedPrevis,
   previsContinuityObjects,
   type PrevisLayout,
@@ -239,7 +241,22 @@ export async function generatePrevisLayout(options: {
     coreDescription,
     variantDescription,
   }));
+  const spec = shotSpecFromPanel(panel, {
+    lens: node.shotContextOverrides?.lensFocalLength,
+    aperture: node.shotContextOverrides?.aperture,
+  });
   const directionInput = {
+    // Binding: the camera is post-processed onto these and approval is blocked when the layout disagrees.
+    panelSpec: {
+      shotSize: spec.shotSize,
+      lensMm: spec.lensMm,
+      aperture: specAperture(spec),
+      movement: spec.movement,
+      eyeline: spec.eyeline,
+      eyelineMeaning: spec.eyeline ? eyelineMeaning(spec.eyeline) : undefined,
+      durationSec: spec.durationSec,
+      transition: spec.transition,
+    },
     action: intent.beat,
     composition: intent.composition,
     eyeline: intent.eyeline,
@@ -315,6 +332,7 @@ export async function generatePrevisLayout(options: {
     detailLevel === 'blocking'
       ? 'Keep the set sparse. Prioritize recognizable silhouettes and the objects actors interact with.'
       : 'Add meaningful set geometry for the composition and action, especially occluders and spatial landmarks.',
+    'The panelSpec in the input is binding, not a suggestion. shotSize sets how much of the frame the subject fills (an Insert or ECU frames exactly one subject, the single object or body part the beat is about; do not list several). lensMm sets the field of view. eyeline is in screen terms: R->L means the subject looks toward screen-left, L->R toward screen-right, to_camera into the lens; stage the subject facing so the camera can honour it. Do not choose a camera that contradicts the panelSpec; the camera is corrected to it afterwards.',
     'The following is creative input for the layout:',
     direction,
   ].join('\n');
@@ -325,6 +343,7 @@ export async function generatePrevisLayout(options: {
     path: `storyboardPanels[${panel.id}].${field}`,
   });
   const memberSources: Record<keyof typeof directionInput, PromptSource> = {
+    panelSpec: panelPath('shotSize,lens,movement,eyeline,duration,transition'),
     action: panelPath('beat'),
     composition: panelPath('notes'),
     eyeline: panelPath('eyeline'),
@@ -392,13 +411,16 @@ export async function generatePrevisLayout(options: {
     const model =
       engine.data === 'ollama' ? await resolveOllamaModel(node.modelName) : node.modelName;
     const parse = (raw: unknown) =>
-      completePrevisCamera(
-        normalizeGeneratedPrevis(raw, continuity),
-        [panel.notes, panel.movement, panel.shotSize?.toUpperCase() === 'POV' && 'POV']
-          .filter(Boolean)
-          .join('. '),
-        move,
-        panel.beat,
+      constrainPrevisToSpec(
+        completePrevisCamera(
+          normalizeGeneratedPrevis(raw, continuity),
+          [panel.notes, panel.movement, panel.shotSize?.toUpperCase() === 'POV' && 'POV']
+            .filter(Boolean)
+            .join('. '),
+          move,
+          panel.beat,
+        ),
+        spec,
       );
     const result = await generateDraftWithLineage(generationCache, {
       scope: project.id,
@@ -560,6 +582,11 @@ async function runPrevisBatchJob(
                     if (existing.previsBlocking && !options.overwrite) {
                       skipReason = 'already.has_blocking';
                     }
+                    return false;
+                  }
+                  // A static Insert or ECU needs no rehearsal: its keyframe comes straight from the spec and assets.
+                  if (canSkipPrevis(shotSpecFromPanel(freshPanel))) {
+                    skipReason = 'spec.skips_previs';
                     return false;
                   }
                   const created = createOrReusePanelPrevis(fresh, freshBoard, freshPanel, {

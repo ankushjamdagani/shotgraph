@@ -285,4 +285,30 @@ describe('previsBatch', () => {
       previsId: pnl2PrevisId,
     });
   });
+  it('skips a static Insert or ECU panel (its keyframe needs no rehearsal) and constrains the others to their spec', async () => {
+    const project = await createStoryboardProject(3);
+    const panels = project.nodes.node_board!.storyboardPanels!;
+    panels[0]!.shotSize = 'Insert';
+    panels[0]!.movement = 'Static';
+    panels[1]!.shotSize = 'Insert';
+    panels[1]!.movement = 'Push-In';
+    panels[2]!.shotSize = 'ECU';
+    panels[2]!.movement = 'Static';
+    panels[2]!.beat = 'Hero_pnl-3 blinks';
+    await ProjectService.saveProject(project);
+    const generateLayout = vi.fn(async ({ project: proj, nodeId }) => {
+      const panelId = proj.nodes[nodeId].artifacts.metadata?.storyboardPanelId;
+      return { layout: sampleLayout(`Hero_${panelId}`) };
+    });
+    const job = startPrevisBatchJob({
+      project: await ProjectService.loadProject(project.projectRoot, { trackOpened: false }),
+      projectRoot: project.projectRoot,
+      nodeId: 'node_board',
+      generateLayout,
+    });
+    const finalJob = await waitForPrevisBatchJob(job.id);
+    expect(finalJob?.panels.map(panel => panel.status)).toEqual(['skipped', 'done', 'skipped']);
+    expect(finalJob?.panels[0]?.reason).toBe('spec.skips_previs');
+    expect(generateLayout).toHaveBeenCalledTimes(1);
+  });
 });

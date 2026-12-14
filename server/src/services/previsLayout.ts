@@ -1,4 +1,8 @@
 import { z } from 'zod';
+import {
+  EYELINE_SIDES, eyelineMeaning, expectedFill, parseLensMm, sideForEyeline, singleSubjectSize, specAperture,
+  type PrevisSideName, type ShotSpec,
+} from '../domain/shotSpec.js';
 
 const coordinate = z.number().finite().min(-600).max(600);
 const vector = z.tuple([coordinate, coordinate, coordinate]);
@@ -27,6 +31,12 @@ const cameraSchema = z.object({
   mount: z.enum(PREVIS_CAMERA_MOUNTS).optional(),
   roll: z.number().finite().min(-60).max(60).optional(),
   shake: z.number().finite().min(0).max(1).optional(),
+  /** Fraction of the frame height the framed subject spans (above 1 crops it). Set from the panel's shot size. */
+  fill: z.number().finite().min(0.02).max(20).optional(),
+  /** Focal length from the panel spec; drives the field of view. */
+  lensMm: z.number().finite().min(8).max(600).optional(),
+  /** f-stop from the panel spec or the lens-appropriate default, e.g. "f/2.8". */
+  aperture: z.string().regex(/^f\/\d+(\.\d+)?$/).optional(),
 }).strict();
 
 export const previsLayoutSchema = z.object({
@@ -315,6 +325,147 @@ export function completePrevisCamera(layout: PrevisLayout, notes: string, move: 
       ...(mount && !overhead && !tailVehicle ? { mount } : {}),
       ...(roll ? { roll } : {}),
       ...(shake !== undefined ? { shake } : {}),
+      ...(layout.camera?.fill !== undefined ? { fill: layout.camera.fill } : {}),
+      ...(layout.camera?.lensMm !== undefined ? { lensMm: layout.camera.lensMm } : {}),
+      ...(layout.camera?.aperture !== undefined ? { aperture: layout.camera.aperture } : {}),
     },
   };
 }
+
+// ---- Panel spec constraints -----------------------------------------------------------------------------------
+//
+// The panel spec is the source of truth for shot size, lens, aperture and eyeline. After the LLM proposes a layout,
+// `constrainPrevisToSpec` deterministically pulls the camera onto the spec, and `validatePrevisAgainstSpec` reports
+// every place a layout (possibly hand-edited since) still disagrees, so approval can be blocked with reasons
+// instead of the previs silently overriding the spec.
+
+export interface PrevisSpecIssue {
+  code: 'subject_count' | 'eyeline_side' | 'lens' | 'aperture' | 'fill' | 'camera_missing' | 'subject_missing';
+  field: 'shotSize' | 'eyeline' | 'lens' | 'aperture';
+  message: string;
+}
+
+const SIDE_NAMES = ['front', 'rear', 'left', 'right', 'front_three_quarter', 'rear_three_quarter'] as const;
+
+/**
+ * The key subject of an Insert or ECU: the first layout object the panel text names (earliest mention wins). An Insert
+ * is about a detail, so props outrank the people holding them ("Mara slides the brass key" inserts on the key);
+ * an ECU takes whichever named object comes first. Falls back to the camera's own first subject, then the first object.
+ */
+export function pickKeySubject(layout: PrevisLayout, text: string, size?: ShotSpec['shotSize']): PrevisObject | undefined {
+  const haystack = ` ${previsSubjectKey(text)} `;
+  const mentions = layout.objects.flatMap(object => {
+    const keys = [object.name, object.subjectId].filter((value): value is string => Boolean(value)).map(previsSubjectKey);
+    const hits = keys.flatMap(key => {
+      const full = haystack.indexOf(` ${key} `);
+      if (full >= 0) return [full];
+      // "the brass key" for an object named "Brass key": fall back to its last significant word.
+      const last = key.split(' ').filter(word => word.length >= 3).at(-1);
+      const partial = last ? haystack.indexOf(` ${last} `) : -1;
+      return partial >= 0 ? [partial + 100_000] : [];
+    });
+    return hits.length ? [{ object, index: Math.min(...hits) }] : [];
+  });
+  const people = (object: PrevisObject) => object.kind === 'actor' || object.kind === 'bird';
+  const props = size === 'Insert' ? mentions.filter(mention => !people(mention.object)) : [];
+  const ranked = (props.length ? props : mentions).sort((a, b) => a.index - b.index);
+  if (ranked.length) return ranked[0]!.object;
+  const named = layout.camera?.subjects.map(name => layout.objects.find(object =>
+    previsSubjectKey(object.name) === previsSubjectKey(name) || (object.subjectId && previsSubjectKey(object.subjectId) === previsSubjectKey(name)))).find(Boolean);
+  return named ?? layout.objects[0];
+}
+
+function cameraSubjectObjects(layout: PrevisLayout) {
+  return (layout.camera?.subjects ?? []).flatMap(name => {
+    const object = layout.objects.find(candidate => previsSubjectKey(candidate.name) === previsSubjectKey(name)
+      || (candidate.subjectId && previsSubjectKey(candidate.subjectId) === previsSubjectKey(name)));
+    return object ? [object] : [];
+  });
+}
+
+export function constrainPrevisToSpec(layout: PrevisLayout, spec: ShotSpec): PrevisLayout {
+  const camera = layout.camera;
+  if (!camera || !layout.objects.length) return layout;
+  const next = { ...camera };
+  const rigged = Boolean(camera.mount) || camera.angle === 'overhead';
+
+  if (singleSubjectSize(spec.shotSize)) {
+    const key = pickKeySubject(layout, `${spec.beat} ${spec.notes}`, spec.shotSize);
+    if (key) {
+      next.subjects = [key.name];
+      // A reveal of some other object cannot coexist with a one-subject frame.
+      if (next.reveal && previsSubjectKey(next.reveal.subject) !== previsSubjectKey(key.name)) delete next.reveal;
+    }
+  }
+
+  const framed = cameraSubjectObjects({ ...layout, camera: next })[0];
+  if (spec.shotSize && spec.shotSize !== 'POV' && !camera.mount) {
+    const fill = expectedFill(spec.shotSize, framed?.kind);
+    if (fill !== undefined) next.fill = fill;
+    if (framed && (framed.kind === 'actor' || framed.kind === 'bird') && (spec.shotSize === 'MCU' || spec.shotSize === 'CU' || spec.shotSize === 'ECU')
+      && (!next.anchor || next.anchor === 'center')) next.anchor = 'head';
+  }
+  if (spec.lensMm !== undefined) next.lensMm = spec.lensMm;
+  next.aperture = specAperture(spec);
+  if (!rigged && spec.eyeline) next.side = sideForEyeline(spec.eyeline, next.side);
+  return { ...layout, camera: next };
+}
+
+const parseStop = (aperture: string | undefined) => Number(aperture?.match(/^f\/(\d+(?:\.\d+)?)$/)?.[1]);
+
+/**
+ * Reasons a layout (and the Previs card's camera) cannot honour the spec. `camera` carries the card's own lens and
+ * aperture overrides, which are checked against the spec as well.
+ */
+export function validatePrevisAgainstSpec(
+  layout: PrevisLayout | undefined,
+  spec: ShotSpec,
+  camera: { lensFocalLength?: string; aperture?: string } = {},
+): PrevisSpecIssue[] {
+  const issues: PrevisSpecIssue[] = [];
+  const fail = (code: PrevisSpecIssue['code'], field: PrevisSpecIssue['field'], message: string) =>
+    issues.push({ code, field, message: `spec cannot be satisfied: ${message}` });
+
+  const cardLens = parseLensMm(camera.lensFocalLength);
+  if (spec.lensMm !== undefined) {
+    if (cardLens !== undefined && Math.abs(cardLens - spec.lensMm) > 0.5) {
+      fail('lens', 'lens', `the panel asks for a ${spec.lensMm}mm lens but the Previs camera is set to ${cardLens}mm.`);
+    }
+    const layoutLens = layout?.camera?.lensMm;
+    if (layoutLens !== undefined && Math.abs(layoutLens - spec.lensMm) > 0.5) {
+      fail('lens', 'lens', `the panel asks for a ${spec.lensMm}mm lens but the layout camera uses ${layoutLens}mm.`);
+    }
+  }
+  const wantedStop = specAperture(spec);
+  for (const stop of [camera.aperture, layout?.camera?.aperture]) {
+    if (!stop || !spec.aperture) continue;
+    if (Math.abs(parseStop(stop.replace(/^f\s*\/?/i, 'f/')) - parseStop(wantedStop)) > 0.05) {
+      fail('aperture', 'aperture', `the panel asks for ${wantedStop} but the camera is set to ${stop}.`);
+    }
+  }
+
+  const plan = layout?.camera;
+  if (!layout || !plan) return issues;
+  const subjects = cameraSubjectObjects(layout);
+  if (plan.subjects.length && subjects.length < plan.subjects.length) {
+    fail('subject_missing', 'shotSize', `the camera frames ${plan.subjects.filter(name => !subjects.some(object => object.name === name)).join(', ')}, which is not in the layout.`);
+  }
+  if (singleSubjectSize(spec.shotSize) && plan.subjects.length !== 1) {
+    fail('subject_count', 'shotSize', `a ${spec.shotSize} frames exactly one subject but the camera frames ${plan.subjects.length}.`);
+  }
+  const rigged = Boolean(plan.mount) || plan.angle === 'overhead';
+  if (spec.eyeline && (spec.eyeline === 'L->R' || spec.eyeline === 'R->L' || spec.eyeline === 'to_camera') && !rigged
+    && !EYELINE_SIDES[spec.eyeline].includes(plan.side)) {
+    fail('eyeline_side', 'eyeline', `eyeline ${spec.eyeline} (${eyelineMeaning(spec.eyeline)}) needs the camera on ${EYELINE_SIDES[spec.eyeline].join(' or ')}, not ${plan.side}.`);
+  }
+  if (plan.fill !== undefined && spec.shotSize && spec.shotSize !== 'POV' && !plan.mount) {
+    const expected = expectedFill(spec.shotSize, subjects[0]?.kind);
+    if (expected !== undefined && (plan.fill < expected * 0.6 || plan.fill > expected * 1.6)) {
+      fail('fill', 'shotSize', `a ${spec.shotSize} fills about ${expected} of the frame height but the camera framing fills ${plan.fill}.`);
+    }
+  }
+  return issues;
+}
+
+/** Test-visible list so callers can iterate sides without re-declaring them. */
+export const PREVIS_SIDES: readonly PrevisSideName[] = SIDE_NAMES;

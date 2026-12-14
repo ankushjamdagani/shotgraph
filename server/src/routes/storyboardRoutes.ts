@@ -5,6 +5,7 @@ import { captureLineageSafely } from '../observability/lineageSnapshot.js';
 import { nanoid } from 'nanoid';
 import { z } from 'zod';
 import {
+  KEYFRAME_ENDS,
   STORYBOARD_FRAME_STYLES,
   isStoryboardFrameStale,
   type StoryboardFrame,
@@ -22,10 +23,14 @@ import {
 import type { FilmProject, VersionNode } from '../services/projectService.js';
 import {
   resolveStoryboardContext,
+  resolveStoryboardSubjectAssets,
 } from '../services/storyboardContext.js';
+import { renderSchematicSvg, shotSpecFromPanel } from '../domain/shotSpec.js';
+import { ProjectService } from '../services/projectService.js';
 import {
   buildStoryboardFramePrompt,
   capReferenceImages,
+  resolveKeyframeComposition,
 } from '../services/storyboardFramePrompt.js';
 import {
   persistStoryboardFrame,
@@ -67,6 +72,8 @@ const frameOptionsSchema = z
 
 const generateFrameBodySchema = frameOptionsSchema
   .extend({
+    /** Which keyframe to draw from the approved rehearsal's frames. Defaults to the start. */
+    which: z.enum(KEYFRAME_ENDS).optional(),
     panelSnapshot: panelSnapshotSchema.optional(),
     requestId: z.string().trim().min(1).max(120).optional(),
   })
@@ -93,6 +100,7 @@ interface StoryboardFrameOptions {
   workflowId?: string;
   style: StoryboardFrameStyle;
   aspectRatio?: string;
+  which?: z.infer<typeof generateFrameBodySchema>['which'];
   panelSnapshot?: z.infer<typeof panelSnapshotSchema>;
 }
 
@@ -219,6 +227,15 @@ async function generateFrameForPanel(options: {
 }
 
 async function generateFrameForPanelTraced(projectRoot: string, project: FilmProject, node: VersionNode, panel: StoryboardPanel, frameOptions: StoryboardFrameOptions, provider: ImageProvider): Promise<StoryboardFrame> {
+  // With an approved rehearsal that has frames, this is keyframe generation: the previs frame is the composition.
+  const which = frameOptions.which ?? 'start';
+  const composition = resolveKeyframeComposition(project, node, panel, which);
+  if (which === 'end' && !composition) {
+    throw Object.assign(new Error('The end keyframe is drawn from the approved rehearsal\'s end frame. Approve the rehearsal and capture its frames first.'), { statusCode: 422 });
+  }
+  if (composition && !provider.capabilities.imageToImage) {
+    throw Object.assign(new Error(`${provider.label} cannot take a composition image. Choose an image provider that accepts a reference image (Gemini, ChatGPT or a ComfyUI workflow with depth control).`), { statusCode: 422 });
+  }
   const prompt = await withSpan('prompt.assemble storyboard-frame', 'prompt', {}, async span => {
     const built = buildStoryboardFramePrompt({
       project,
@@ -227,8 +244,9 @@ async function generateFrameForPanelTraced(projectRoot: string, project: FilmPro
       style: frameOptions.style,
       supportedAspectRatios: provider.capabilities.aspectRatios,
       aspectRatio: panel.aspectRatio ?? frameOptions.aspectRatio,
+      ...(composition ? { composition } : {}),
     });
-    recordInput({ panel, frameOptions }, span);
+    recordInput({ panel, frameOptions, composition }, span);
     recordPrompt({ prompt: built.prompt, negative: built.negativePrompt, sections: built.sections, references: built.referenceTrace }, span);
     setAttrs({ 'studio.prompt.hash': built.promptHash, 'studio.panel.signature': built.panelSignature, 'studio.image.aspect_ratio': built.renderAspectRatio }, span);
     return built;
@@ -287,6 +305,11 @@ async function generateFrameForPanelTraced(projectRoot: string, project: FilmPro
     existingFrames: panel.frameTakes,
     traceId: currentTraceId(),
     ...(lineage ? { lineage } : {}),
+    ...(composition ? {
+      kind: 'keyframe' as const,
+      which,
+      compositionSource: { kind: 'previs' as const, rehearsalId: composition.rehearsalId, previsNodeId: composition.previsNodeId, frameUrl: composition.path, which },
+    } : {}),
   }));
 }
 
@@ -419,7 +442,7 @@ async function runPanelJob(
       job.status = 'cancelled';
       return;
     }
-    await updateStoryboardPanelFrame(projectRoot, node.id, panel.id, { frame });
+    await updateStoryboardPanelFrame(projectRoot, node.id, panel.id, { frame, which: frame.which });
     job.frameId = frame.id;
     job.status = 'complete';
   } catch (error) {
@@ -563,6 +586,7 @@ function frameNeedsGeneration(
     style,
     aspectRatio,
     supportedAspectRatios: frame.renderAspectRatio ? [frame.renderAspectRatio] : [],
+    composition: resolveKeyframeComposition(project, node, panel, 'start'),
   });
   return current.promptHash !== frame.promptHash;
 }
@@ -612,6 +636,7 @@ export function registerStoryboardRoutes(server: FastifyInstance, deps: Storyboa
           ...(body.modelId ? { modelId: body.modelId } : {}),
           ...(body.workflowId ? { workflowId: body.workflowId } : {}),
           ...(body.aspectRatio ? { aspectRatio: body.aspectRatio } : {}),
+          ...(body.which ? { which: body.which } : {}),
           ...(body.panelSnapshot ? { panelSnapshot: body.panelSnapshot } : {}),
         },
       };
@@ -766,4 +791,63 @@ export function registerStoryboardRoutes(server: FastifyInstance, deps: Storyboa
       return { success: true, frame, mediaUrl: frame.mediaUrl, project: updated };
     },
   );
+  // The schematic drawn by code from the panel spec: no AI, same spec and ratio give the same SVG.
+  server.get(
+    '/api/projects/:id/nodes/:nodeId/storyboard-panels/:panelId/schematic.svg',
+    async (req, reply) => {
+      const { id, nodeId, panelId } = req.params as { id: string; nodeId: string; panelId: string };
+      const query = z.object({ aspectRatio: z.string().trim().min(1).max(40).optional() }).parse(req.query ?? {});
+      const { project } = await deps.resolveProjectRoot(id);
+      if (!project) return reply.code(404).send({ success: false, error: 'Project not found' });
+      const node = requireNode(project, nodeId);
+      const panel = requirePanel(node, panelId);
+      const context = resolveStoryboardContext(project, node);
+      const subjects = resolveStoryboardSubjectAssets(context.assets, panel.subjectAssetIds)
+        .slice(0, 4)
+        .map(entry => ({ name: entry.asset.name, kind: entry.asset.category === 'character' ? 'actor' : 'prop' }));
+      const svg = renderSchematicSvg(shotSpecFromPanel(panel), panel.aspectRatio ?? query.aspectRatio ?? context.aspectRatio, subjects);
+      return reply.type('image/svg+xml; charset=utf-8').header('cache-control', 'no-cache').send(svg);
+    },
+  );
+
+  // Approving the keyframe is the gate before any video spend. `approved: false` withdraws it.
+  server.post(
+    '/api/projects/:id/nodes/:nodeId/storyboard-panels/:panelId/keyframe-approval',
+    async (req, reply) => {
+      const { id, nodeId, panelId } = req.params as { id: string; nodeId: string; panelId: string };
+      const body = z.object({
+        approved: z.boolean().default(true),
+        /** Defaults to the panel's current frame. */
+        startFrameId: z.string().min(1).optional(),
+        /** Omit or null for a single-keyframe shot. */
+        endFrameId: z.string().min(1).nullable().optional(),
+      }).strict().parse(req.body ?? {});
+      const { project, projectRoot } = await deps.resolveProjectRoot(id);
+      if (!project) return reply.code(404).send({ success: false, error: 'Project not found' });
+      const node = requireNode(project, nodeId);
+      const panel = requirePanel(node, panelId);
+      const known = (frameId: string) => [panel.frame, panel.endFrame, ...(panel.frameTakes ?? [])].some(frame => frame?.id === frameId);
+      const startFrameId = body.startFrameId ?? panel.frame?.id;
+      if (body.approved) {
+        if (!startFrameId || !known(startFrameId)) {
+          return reply.code(422).send({ success: false, error: 'Choose a generated or imported frame to approve as the keyframe.' });
+        }
+        if (body.endFrameId && !known(body.endFrameId)) {
+          return reply.code(422).send({ success: false, error: 'The end keyframe is no longer available.' });
+        }
+      }
+      const updated = await ProjectService.mutateProject(projectRoot, fresh => {
+        const target = fresh.nodes[nodeId]?.storyboardPanels?.find(item => item.id === panelId);
+        if (!target) return false;
+        if (!body.approved) delete target.keyframeApproval;
+        else target.keyframeApproval = {
+          startFrameId: startFrameId!,
+          ...(body.endFrameId ? { endFrameId: body.endFrameId } : {}),
+          approvedAt: new Date().toISOString(),
+        };
+      }, { historyLabel: body.approved ? 'Approved keyframe' : 'Withdrew keyframe approval' });
+      return { success: true, project: updated, keyframeApproval: updated.nodes[nodeId]?.storyboardPanels?.find(item => item.id === panelId)?.keyframeApproval ?? null };
+    },
+  );
+
 }

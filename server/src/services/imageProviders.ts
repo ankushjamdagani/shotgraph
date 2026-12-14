@@ -49,6 +49,19 @@ export interface ImageGenerationRequest {
   workflowId?: string;
 }
 
+/**
+ * generationConfig for Gemini generateContent image models. Aspect ratio is sent as
+ * `generationConfig.imageConfig.aspectRatio` (Gemini API image generation docs); only `gemini-*image*` models take
+ * it, so it stays behind this capability check. Without it the model picks its own ratio (usually 1:1).
+ */
+export function geminiGenerationConfig(modelId: string, aspectRatio?: string) {
+  const imageModel = /^gemini-.*image/i.test(modelId);
+  return {
+    responseModalities: ['IMAGE', 'TEXT'],
+    ...(imageModel && aspectRatio ? { imageConfig: { aspectRatio } } : {}),
+  };
+}
+
 export interface GeneratedImagePayload {
   bytes: Buffer;
   mimeType: string;
@@ -258,7 +271,7 @@ export class GeminiImageProvider implements ImageProvider {
           signal: abortSignal,
           body: JSON.stringify({
             contents: [{ role: 'user', parts: [...refParts, { text: request.prompt }] }],
-            generationConfig: { responseModalities: ['IMAGE', 'TEXT'] },
+            generationConfig: geminiGenerationConfig(modelId, request.aspectRatio),
           }),
         });
         if (!response.ok) throw await geminiResponseError(response);
