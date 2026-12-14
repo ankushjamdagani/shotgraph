@@ -41,12 +41,12 @@ const meta = {
 } satisfies Meta<typeof ProjectSaveControls>;
 export default meta;
 type Story = StoryObj<typeof meta>;
-export const Saved: Story = { args: { state: { status: 'saved', pending: 0, dirty: 0, lastSavedAt: '2026-11-22T10:00:00Z' } } };
-export const Saving: Story = { args: { state: { status: 'saving', pending: 2, dirty: 0 } } };
-export const Unsaved: Story = { args: { state: { status: 'dirty', pending: 0, dirty: 1 } } };
-export const Invalid: Story = { args: { state: { status: 'invalid', pending: 0, dirty: 1 } } };
-export const Failed: Story = { args: { state: { status: 'error', pending: 0, dirty: 1, error: 'The project folder is unavailable. Reconnect the drive and save again.' } } };
-export const Conflict: Story = { args: { state: { status: 'conflict', pending: 0, dirty: 1, error: 'Another editor saved changes.' } } };
+export const Saved: Story = { args: { state: { status: 'saved', pending: 0, dirty: 0, retryable: false, lastSavedAt: '2026-11-22T10:00:00Z' } } };
+export const Saving: Story = { args: { state: { status: 'saving', pending: 2, dirty: 0, retryable: false } } };
+export const Unsaved: Story = { args: { state: { status: 'dirty', pending: 0, dirty: 1, retryable: false } } };
+export const Invalid: Story = { args: { state: { status: 'invalid', pending: 0, dirty: 1, retryable: false } } };
+export const Failed: Story = { args: { state: { status: 'error', pending: 0, dirty: 1, retryable: true, error: 'The project folder is unavailable. Reconnect the drive and save again.' } } };
+export const Conflict: Story = { args: { state: { status: 'conflict', pending: 0, dirty: 1, retryable: false, error: 'Another editor saved changes.' } } };
 
 export const StatusOpen: Story = { args: { ...Saved.args, statusControl: status({ state: 'connected', attempt: 0 }, undefined, true) } };
 export const MonitoringDown: Story = { args: { ...Saved.args, statusControl: status({ state: 'connected', attempt: 0 }, [{ ...langfuse, health: 'down' }, glitchtip], true) } };

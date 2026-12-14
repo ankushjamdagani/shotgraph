@@ -149,7 +149,8 @@ export async function apiFetch(input: string, init: ApiRequestInit = {}): Promis
             });
             const message = error instanceof Error ? error.message : 'Changes could not be saved';
             if (state) {
-                const retry = (method === 'PATCH' || /^\/api\/projects\/[^/]+\/save$/.test(url)) && sentRevision !== null && !(error instanceof ApiError && error.status === 409)
+                const retryable = !(error instanceof ApiError) || error.status >= 500;
+                const retry = retryable && (method === 'PATCH' || /^\/api\/projects\/[^/]+\/save$/.test(url)) && sentRevision !== null
                     ? async () => {
                         const headers = new Headers(init.headers);
                         headers.set('x-project-revision', sentRevision!);

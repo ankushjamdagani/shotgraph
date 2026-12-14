@@ -30,7 +30,9 @@ export function ProjectSaveControls({ state, projectRoot, historyOpen = false, o
         <span className="hidden sm:inline">{labels[state.status]}</span><span className="sr-only sm:hidden">{labels[state.status]}</span>
       </span>
       {state.status === 'conflict' && <button type="button" onClick={onReviewLatest} className="shrink-0 underline underline-offset-2 focus-visible:outline focus-visible:outline-1">Review latest</button>}
-      {state.status === 'error' && <button type="button" onClick={onRetry} className="shrink-0 underline underline-offset-2 focus-visible:outline focus-visible:outline-1">Retry</button>}
+      {state.status === 'error' && (state.retryable
+        ? <button type="button" onClick={onRetry} className="shrink-0 underline underline-offset-2 focus-visible:outline focus-visible:outline-1">Retry</button>
+        : <button type="button" onClick={onReviewLatest} className="shrink-0 underline underline-offset-2 focus-visible:outline focus-visible:outline-1">Review latest</button>)}
     </div>
     <span aria-label="Project path" className="min-w-0 flex-1 truncate" title={projectRoot}>{projectRoot}</span>
     <div className="flex h-full shrink-0 items-center gap-3">

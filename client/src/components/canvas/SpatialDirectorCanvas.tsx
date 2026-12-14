@@ -1046,17 +1046,14 @@ function SpatialDirectorCanvasInner({
 
   const [layoutBusy, setLayoutBusy] = useState(false);
   const saveLayout = async (positions: Record<string, GraphPosition>) => {
-    const updated = Object.fromEntries(
-      Object.entries(project.nodes).map(([id, item]) => [
-        id,
-        positions[id] ? { ...item, position: positions[id] } : item,
-      ]),
+    const response = await apiFetch(
+      `/api/projects/${project.id}/node-positions`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ positions, revision: project.revision ?? 0 }),
+      },
     );
-    const response = await apiFetch(`/api/projects/${project.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ nodes: updated, revision: project.revision ?? 0 }),
-    });
     const result = await response.json();
     if (!response.ok || !result.project) return false;
     onUpdateProject(result.project);

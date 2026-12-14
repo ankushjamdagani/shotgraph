@@ -16,7 +16,7 @@ import { shotGenerationBrief } from './services/shotGenerationBrief.js';
 import { SUPPORTED_PROJECT_FPS, rationalFrameRate } from './domain/timebase.js';
 import { compileScriptAction, compileScriptDialogue, projectIntentSchema } from './domain/screenplay.js';
 import { ideaFieldsSchema } from './domain/idea.js';
-import { continuityLedgerSchema, shotContinuitySnapshotSchema } from './domain/continuity.js';
+import { shotContinuitySnapshotSchema } from './domain/continuity.js';
 import { evaluateProjectReadiness } from './domain/readiness.js';
 import { SHOT_TYPES, HAZE_LEVELS } from './domain/creativePlan.js';
 import { videoDeliveryIssue } from './domain/timelineSummary.js';
@@ -70,7 +70,8 @@ import { MediaRunner } from './runners/mediaRunner.js';
 import { getMediaJob, mediaGenerationPlan, resolveNodeCreativePlan, inspectMediaJob, listMediaJobs, requestJobCancellation, latestMediaJob, listWorkflows, saveWorkflow, startMediaJob, workflowSchema } from './services/comfyWorkflows.js';
 import { effectiveDirectionTrace, filmCameraApproach, nodeDirectionSchema } from './domain/direction.js';
 import { storyboardPanelSchema } from './domain/storyboard.js';
-import { activeCutLayers, captureShotDirection, markDirectionChanges, effectiveDirection, placeDirectorChild, placeDirectorNode, productionSceneSchema, resolveVideoSequence, sceneShotSchema } from './services/directorSequence.js';
+import { activeCutLayers, captureShotDirection, markDirectionChanges, effectiveDirection, placeDirectorChild, placeDirectorNode, resolveVideoSequence, sceneShotSchema } from './services/directorSequence.js';
+import { applyNodePositions, nodePositionsBodySchema, projectPatchBodySchema } from './services/projectPatch.js';
 import { getDefaultPortsForType } from './services/graphEngine.js';
 import { ComfyClient } from './services/comfyClient.js';
 import { homedir } from 'node:os';
@@ -896,24 +897,7 @@ server.get('/api/projects/:id/media/*', async (req, reply) => {
 // Update project settings, scenes, sticky notes, or metadata
 server.patch('/api/projects/:id', async (req, reply) => {
   const { id } = req.params as { id: string };
-  const updates = z.object({
-    revision: z.number().int().nonnegative().optional(),
-    name: z.string().trim().min(1).max(200).optional(),
-    aspectRatio: z.enum(['9:16', '16:9', '1:1', '2.39:1', '4:3']).optional(),
-    targetDurationSec: z.number().positive().max(86400).optional(),
-    fps: z.number().refine((v) => (SUPPORTED_PROJECT_FPS as readonly number[]).includes(v), { message: `FPS must be one of ${SUPPORTED_PROJECT_FPS.join(', ')}` }).optional(),
-    projectIntent: projectIntentSchema.optional(),
-    continuityLedger: continuityLedgerSchema.optional(),
-    scenes: z.array(productionSceneSchema).optional(),
-    activeScriptId: z.string().optional(),
-    activeStoryId: z.string().optional(),
-    edges: z.record(z.any()).optional(),
-    nodes: z.record(z.object({ id: z.string(), parentId: z.string().nullable(), sceneId: z.string().nullable().optional(), artifacts: z.record(z.any()), metadata: z.record(z.any()) }).passthrough()).optional(),
-    stickyNotes: z.array(z.object({ id: z.string(), text: z.string(), color: z.enum(['yellow','cyan','rose','emerald']), position: z.object({x:z.number(), y:z.number()}), isPinned:z.boolean().optional() })).optional(),
-    activeSinkNodeId: z.string().nullable().optional(),
-    styleMarkdown: z.string().optional(), basePresetId: z.string().optional(),
-    styleOverrides: z.record(z.any()).optional(), additionalConstraints: z.array(z.string()).optional(),
-  }).strict().parse(req.body);
+  const updates = projectPatchBodySchema.parse(req.body);
   const { project } = await resolveProjectRoot(id);
   if (!project) return reply.code(404).send({ success: false, error: 'Project not found' });
   if (updates.revision !== undefined && updates.revision !== (project.revision || 0)) return reply.code(409).send({success:false,error:'Project changed. Reload before saving.'});
@@ -987,6 +971,18 @@ server.patch('/api/projects/:id', async (req, reply) => {
     project.styleMarkdown = updates.styleMarkdown || resolved.markdown;
   }
 
+  await ProjectService.saveProject(project);
+  return { success: true, project };
+});
+
+// Merge moved node positions without replacing the project nodes map
+server.patch('/api/projects/:id/node-positions', async (req, reply) => {
+  const { id } = req.params as { id: string };
+  const { positions, revision } = nodePositionsBodySchema.parse(req.body);
+  const { project } = await resolveProjectRoot(id);
+  if (!project) return reply.code(404).send({ success: false, error: 'Project not found' });
+  if (revision !== (project.revision || 0)) return reply.code(409).send({ success: false, error: 'Project changed. Reload before saving.' });
+  applyNodePositions(project, positions);
   await ProjectService.saveProject(project);
   return { success: true, project };
 });

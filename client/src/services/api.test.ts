@@ -135,5 +135,37 @@ describe('project mutation transport', () => {
       { url: '/api/projects/rate-test/nodes/ratings', hasRevision: true },
     ]);
   });
+  it('marks a 422 failure as non-retryable error state', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/session') return json({ token: 'test-token' });
+      if (!init?.method) return json({ id: 'err-422', nodes: {}, revision: 1 });
+      return json({ error: 'Invalid timeline cut' }, 422);
+    }));
+    const { apiFetch } = await import('./api');
+    const { projectSaveState } = await import('./projectSaveState');
+    await apiFetch('/api/projects/err-422');
+    await expect(apiFetch('/api/projects/err-422/node-positions', { method: 'PATCH', body: JSON.stringify({ positions: {}, revision: 1 }), errorToast: false })).rejects.toMatchObject({ status: 422 });
+    expect(projectSaveState('err-422').getSnapshot()).toMatchObject({
+      status: 'error',
+      retryable: false,
+      error: 'Invalid timeline cut',
+    });
+  });
+  it('marks a 500 failure as retryable error state', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/session') return json({ token: 'test-token' });
+      if (!init?.method) return json({ id: 'err-500', nodes: {}, revision: 1 });
+      return json({ error: 'Disk full' }, 500);
+    }));
+    const { apiFetch } = await import('./api');
+    const { projectSaveState } = await import('./projectSaveState');
+    await apiFetch('/api/projects/err-500');
+    await expect(apiFetch('/api/projects/err-500/node-positions', { method: 'PATCH', body: JSON.stringify({ positions: {}, revision: 1 }), errorToast: false })).rejects.toMatchObject({ status: 500 });
+    expect(projectSaveState('err-500').getSnapshot()).toMatchObject({
+      status: 'error',
+      retryable: true,
+      error: 'Disk full',
+    });
+  });
 
 });

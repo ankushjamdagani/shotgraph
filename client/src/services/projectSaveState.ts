@@ -9,6 +9,7 @@ export interface ProjectSaveSnapshot {
   status: ProjectSaveStatus;
   pending: number;
   dirty: number;
+  retryable: boolean;
   error?: string;
   lastSavedAt?: string;
 }
@@ -22,7 +23,7 @@ export class ProjectSaveState {
   private saving = false;
   private activeSave?: Promise<boolean>;
   private tail: Promise<unknown> = Promise.resolve();
-  private snapshot: ProjectSaveSnapshot = { status: 'saved', pending: 0, dirty: 0 };
+  private snapshot: ProjectSaveSnapshot = { status: 'saved', pending: 0, dirty: 0, retryable: false };
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
   getSnapshot = () => this.snapshot;
 
@@ -32,7 +33,7 @@ export class ProjectSaveState {
       : this.failure ? 'error'
       : dirty.some(draft => !draft.valid()) ? 'invalid'
       : this.saving || this.writes.size ? 'saving' : dirty.length ? 'dirty' : 'saved';
-    this.snapshot = { ...this.snapshot, status, pending: this.writes.size, dirty: dirty.length, error: this.failure?.message };
+    this.snapshot = { ...this.snapshot, status, pending: this.writes.size, dirty: dirty.length, retryable: Boolean(this.failure?.retry), error: this.failure?.message };
     this.listeners.forEach(listener => listener());
   };
   register(key: string, draft?: ProjectDraft) {
