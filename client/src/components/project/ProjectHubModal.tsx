@@ -113,6 +113,20 @@ const STAGE_COLUMN_INDEX: Record<string, number> = {
 };
 
 // Miniature DAG Preview component representing the workflow graph
+function ProjectPreviewMedia({ project }: { project: ProjectRegistryEntry }) {
+  const [videoFailed, setVideoFailed] = useState(false);
+  const [thumbnailFailed, setThumbnailFailed] = useState(false);
+  if (project.previewVideoUrl && !videoFailed) {
+    return <video src={project.previewVideoUrl} muted loop autoPlay playsInline
+      className="size-full object-cover" onError={() => setVideoFailed(true)} />;
+  }
+  if (project.previewThumbnailUrl && !thumbnailFailed) {
+    return <img src={project.previewThumbnailUrl} alt={project.name}
+      className="size-full object-cover" onError={() => setThumbnailFailed(true)} />;
+  }
+  return <MiniDagPreview nodes={project.dagNodes} />;
+}
+
 const MiniDagPreview: React.FC<{
   nodes?: ProjectRegistryEntry['dagNodes'];
 }> = ({ nodes }) => {
@@ -714,31 +728,13 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
     setRenameError('');
   };
   const actionsDisabled = !!busyAction || isDeleting;
-  const thumb = (p: ProjectRegistryEntry, compact = false) => {
-    const url = p.previewVideoUrl || p.previewThumbnailUrl;
-    const video = !!url && /\.(mp4|webm|mov)(\?|$)/i.test(url);
-    return (
+  const thumb = (p: ProjectRegistryEntry, compact = false) => (
       <Thumbnail
         compact={compact}
         data-list-thumb={compact || undefined}
         className={compact ? look.compact : look.thumbnail}
       >
-        {url ? (
-          video ? (
-            <video
-              src={url}
-              muted
-              loop
-              autoPlay
-              playsInline
-              className="size-full object-cover"
-            />
-          ) : (
-            <img src={url} alt={p.name} className="size-full object-cover" />
-          )
-        ) : (
-          <MiniDagPreview nodes={p.dagNodes} />
-        )}
+        <ProjectPreviewMedia key={JSON.stringify([p.id, p.previewVideoUrl, p.previewThumbnailUrl])} project={p} />
         {p.id === copiedProjectId && (
           <NewItemIndicator side={compact ? 'left' : 'right'} small={compact} />
         )}
@@ -749,8 +745,7 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
           </Badge>
         )}
       </Thumbnail>
-    );
-  };
+  );
   const name = (p: ProjectRegistryEntry) => (
     <div className="relative flex h-6 min-w-0 items-center">
       {projectToRename?.id === p.id ? (

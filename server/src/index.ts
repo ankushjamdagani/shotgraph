@@ -8,7 +8,8 @@ import { ATTR, bindProject, cancelledError, currentTraceId, recordError, recordE
 import { TRACE_ID_PATTERN } from './domain/traceId.js';
 import { appliedDraftsSchema, applyNodeSaveAttribution, resolveAppliedDraftEntries, stampTrace } from './observability/lineage.js';
 import { generateDraftWithLineage } from './observability/draftLineage.js';
-import { listTraces, loadTrace } from './observability/traceStore.js';
+import { listTraces, loadTrace, readTraceBlob } from './observability/traceStore.js';
+import { renderTraceViewerHtml } from './observability/traceViewerHtml.js';
 import { storyboardPanelForPrevis } from './domain/variantFamilies.js';
 import { shotVideoProvider } from './services/shotVideoProviders.js';
 import { shotGenerationBrief } from './services/shotGenerationBrief.js';
@@ -74,6 +75,8 @@ import { getProviderPreferences, patchProviderPreferences, providerPreferencePat
 import { HyperFramesRunner } from './runners/hyperframesRunner.js';
 import { MediaRunner } from './runners/mediaRunner.js';
 import { getMediaJob, mediaGenerationPlan, resolveNodeCreativePlan, inspectMediaJob, listMediaJobs, requestJobCancellation, latestMediaJob, listWorkflows, saveWorkflow, startMediaJob, workflowSchema } from './services/comfyWorkflows.js';
+import { onJobChange } from './services/jobEvents.js';
+import { cancelProjectJob, listProjectJobs } from './services/projectJobs.js';
 import { nodeDirectionSchema } from './domain/direction.js';
 import { newSceneTitle } from './domain/scene.js';
 import { rehearsalDuration } from './domain/shotRehearsal.js';
@@ -96,6 +99,8 @@ import { importMedia, probeMedia } from './services/mediaService.js';
 import { z } from 'zod';
 import { randomBytes } from 'node:crypto';
 import { containedPath } from './services/fileSafety.js';
+import { resolveProjectMedia } from './services/mediaServe.js';
+import { acquireServerLock } from './services/serverLock.js';
 import Fastify, { LogController, type FastifyReply, type FastifyRequest } from 'fastify';
 import cors from '@fastify/cors';
 import websocket from '@fastify/websocket';
@@ -814,6 +819,37 @@ server.get('/api/projects/:id/traces/:traceId', async (req, reply) => {
   if (!trace) return reply.code(404).send({ success: false, error: 'Trace not found. It may be older than the retention window.' });
   return { success: true, ...trace };
 });
+server.get('/api/traces/:traceId/view', async (req, reply) => {
+  const { traceId } = z.object({ traceId: z.string().regex(TRACE_ID_PATTERN) }).parse(req.params);
+  const { projectId } = z.object({ projectId: z.string().optional() }).parse(req.query);
+  const projectRoot = projectId ? (await resolveProjectRoot(projectId)).project?.projectRoot : undefined;
+  const trace = (projectRoot && await loadTrace(projectRoot, traceId, { inlineBlobs: false }))
+    || await loadTrace(undefined, traceId, { inlineBlobs: false });
+  if (!trace) {
+    return reply.code(404).type('text/html; charset=utf-8').send(
+      '<!doctype html><html><body><h1>Trace not found</h1><p>It may be older than the retention window.</p></body></html>',
+    );
+  }
+  const template = await langfuseTraceUrlTemplate();
+  const langfuseUrl = template ? template.replace('{traceId}', traceId) : null;
+  return reply.type('text/html; charset=utf-8').send(
+    renderTraceViewerHtml({ traceId, projectId, summary: trace.summary, tree: trace.tree, langfuseUrl }),
+  );
+});
+
+server.get('/api/traces/:traceId/blobs/:blobId', async (req, reply) => {
+  const { traceId, blobId } = z.object({
+    traceId: z.string().regex(TRACE_ID_PATTERN),
+    blobId: z.string().regex(/^[0-9a-f]{64}$/),
+  }).parse(req.params);
+  const { projectId } = z.object({ projectId: z.string().optional() }).parse(req.query);
+  const projectRoot = projectId ? (await resolveProjectRoot(projectId)).project?.projectRoot : undefined;
+  const blob = (projectRoot && await readTraceBlob(projectRoot, traceId, blobId))
+    || await readTraceBlob(undefined, traceId, blobId);
+  if (blob === undefined) return reply.code(404).send({ success: false, error: 'Trace blob not found.' });
+  return reply.type('text/plain; charset=utf-8').send(blob);
+});
+
 // "Open trace" links: Langfuse when configured and reachable, else the local trace JSON (project runs, then draft runs).
 server.get('/api/traces/:traceId/open', async (req, reply) => {
   const { traceId } = z.object({ traceId: z.string().regex(TRACE_ID_PATTERN) }).parse(req.params);
@@ -900,9 +936,7 @@ server.get('/api/projects/:id/media/*', async (req, reply) => {
     return { error: 'Project not found' };
   }
   const relPath = (req.params as any)['*'];
-  const fullPath = containedPath(entry.path, relPath);
-  const realRoot = await fs.realpath(entry.path);
-  containedPath(realRoot, await fs.realpath(fullPath));
+  const fullPath = await resolveProjectMedia(entry.path, relPath);
   return reply.sendFile(path.basename(fullPath), path.dirname(fullPath));
 });
 
@@ -2009,6 +2043,49 @@ server.post('/api/projects/:id/comfy/jobs/review', async (req, reply) => {
   const { project } = await resolveProjectRoot(id);
   if (!project) return reply.code(404).send({ success: false, error: 'Project not found.' });
   return { success: true, review: await inspectMediaJob(project, comfyJobInput.parse(req.body)) };
+});
+
+server.get('/api/projects/:id/jobs', async (req, reply) => {
+  const { id } = req.params as { id: string };
+  const { project } = await resolveProjectRoot(id);
+  if (!project) return reply.code(404).send({ success: false, error: 'Project not found.' });
+  return { success: true, jobs: await listProjectJobs(project) };
+});
+
+server.post('/api/projects/:id/jobs/:jobId/cancel', async (req, reply) => {
+  const { id, jobId } = req.params as { id: string; jobId: string };
+  const { project } = await resolveProjectRoot(id);
+  if (!project) return reply.code(404).send({ success: false, error: 'Project not found.' });
+  const job = await cancelProjectJob(project, jobId);
+  if (!job) return reply.code(404).send({ success: false, error: 'Job not found.' });
+  return { success: true, job };
+});
+
+server.get('/api/projects/:id/jobs/events', async (req, reply) => {
+  const { id } = req.params as { id: string };
+  const { project } = await resolveProjectRoot(id);
+  if (!project) return reply.code(404).send({ success: false, error: 'Project not found.' });
+  reply.hijack();
+  reply.raw.writeHead(200, {
+    'Content-Type': 'text/event-stream',
+    'Cache-Control': 'no-cache, no-transform',
+    Connection: 'keep-alive',
+    'X-Accel-Buffering': 'no',
+  });
+  reply.raw.write(`event: studio:jobs\ndata: ${JSON.stringify({ projectId: id, timestamp: Date.now() })}\n\n`);
+  const unsubscribe = onJobChange(id, (payload) => {
+    if (!reply.raw.writableEnded) {
+      reply.raw.write(`event: studio:jobs\ndata: ${JSON.stringify(payload)}\n\n`);
+    }
+  });
+  const keepAlive = setInterval(() => {
+    if (!reply.raw.writableEnded) reply.raw.write(': keepalive\n\n');
+  }, 25_000);
+  keepAlive.unref?.();
+  req.raw.on('close', () => {
+    clearInterval(keepAlive);
+    unsubscribe();
+  });
 });
 
 server.get('/api/projects/:id/comfy/jobs', async (req, reply) => {
@@ -3220,6 +3297,7 @@ server.get('/ws/ag-ui', { websocket: true }, (connection, req) => {
 // Start listening (local development and non-serverless runtime)
 if (!process.env.VERCEL) {
   try {
+    await acquireServerLock(PORT);
     await server.listen({ port: PORT, host: HOST });
     void ProjectRegistry.listRecentProjects().then(entries => { for (const entry of entries) schedulePruneProjectCaches(entry.path); }).catch(err => server.log.warn({ err }, 'Startup cache pruning skipped'));
     // Bound usage.jsonl, draft-lineage.jsonl and the lineage snapshot store: now, then daily (unref'd timer).

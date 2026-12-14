@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { log } from '../observability/logger.js';
 import { serialized } from './fileSafety.js';
-import { readLedger } from './generationLedger.js';
+import { isMediaLedgerEntry, readLedger } from './generationLedger.js';
 
 /**
  * Removes regenerable build output. Generations (ledger paths) are never touched.
@@ -41,7 +41,7 @@ export async function pruneProjectCaches(projectRoot: string, options: PruneOpti
   return serialized(`cache-prune:${path.resolve(projectRoot)}`, async () => {
     const now = options.now ?? Date.now();
     const live = options.liveRoots ? new Set([...options.liveRoots].map(root => path.resolve(root))) : liveBuildRoots();
-    const generated = (await readLedger(projectRoot)).map(entry => path.resolve(projectRoot, entry.path));
+    const generated = (await readLedger(projectRoot)).filter(isMediaLedgerEntry).map(entry => path.resolve(projectRoot, entry.path));
     const holdsGeneration = (target: string) => generated.some(file => file === target || file.startsWith(target + path.sep));
     const removed: string[] = [];
     const remove = async (target: string) => {

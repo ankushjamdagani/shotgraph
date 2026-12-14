@@ -76,11 +76,13 @@ describe('skillStoryboardPlanner', () => {
           transition: 'Match Cut',
           eyeline: 'L -> R',
           notes: 'Hold reflection in water',
-          duration: 3.55,
+          duration: 3.5,
         },
         {
+          id: 'pnl-2',
           beat: 'Drone spotlight sweeps across frame.',
           notes: 'High contrast silhouette',
+          duration: 4.5,
         },
       ],
     });
@@ -92,6 +94,7 @@ describe('skillStoryboardPlanner', () => {
           objective: 'Establish threat',
           targetDurationSec: 8,
         },
+        fps: 24 as const,
         aspectRatio: '2.39:1',
         targetPanels: 2,
         currentPanels: [
@@ -105,6 +108,7 @@ describe('skillStoryboardPlanner', () => {
             linkedPrevisId: 'previs_abc',
             aspectRatio: '4:3',
           },
+          { id: 'pnl-2', label: 'Panel 02', beat: 'Old second', notes: '' },
         ],
         instruction: 'Tighten opening to MCU',
       },
@@ -119,7 +123,7 @@ describe('skillStoryboardPlanner', () => {
       shotSize: 'MCU',
       lens: '50mm',
       movement: 'Push-In',
-      duration: 3.6,
+      duration: 3.5,
       reference: 'assets/ref-frame.png',
       linkedShotId: 'shot_abc',
       linkedPrevisId: 'previs_abc',
@@ -134,12 +138,13 @@ describe('skillStoryboardPlanner', () => {
       lens: '35mm',
       movement: 'Static',
       transition: 'Cut',
-      duration: 4,
+      duration: 4.5,
     });
   });
   it('requires one new panel for an insertion between two existing panels', async () => {
     const input = {
       targetPanels: 1,
+      fps: 24 as const,
       aspectRatio: '9:16',
       insertion: {
         previous: { id: 'before', beat: 'She reaches the door', notes: '' },
@@ -148,13 +153,69 @@ describe('skillStoryboardPlanner', () => {
       instruction: 'Hold on the handle',
     };
     const context = { projectRoot: '/tmp', modelEngine: 'antigravity-cli' } as const;
-    mockRunModelJson.mockResolvedValueOnce({ panels: [{ beat: 'Her hand turns the handle' }] });
+    mockRunModelJson.mockResolvedValueOnce({ panels: [{ beat: 'Her hand turns the handle', duration: 2 }] });
     const result = await skillStoryboardPlanner.execute(input, context);
     expect(result.panels).toHaveLength(1);
     expect(mockRunModelJson.mock.calls[0][0]).toContain('Draft exactly one new storyboard panel');
     expect(mockRunModelJson.mock.calls[0][0]).toContain('She steps outside');
-    mockRunModelJson.mockResolvedValueOnce({ panels: [{ beat: 'One' }, { beat: 'Two' }] });
+    mockRunModelJson.mockResolvedValueOnce({ panels: [{ beat: 'One', duration: 2 }, { beat: 'Two', duration: 2 }] });
     await expect(skillStoryboardPlanner.execute(input, context)).rejects.toThrow('exactly one panel');
   });
 
+  describe('pacing', () => {
+    const context = { projectRoot: '/tmp', modelEngine: 'antigravity-cli' } as const;
+    const scene = { slugline: 'INT. ROOM - DAY', objective: 'o', targetDurationSec: 6 };
+    const run = (panels: unknown, extra: Record<string, unknown> = {}) => {
+      mockRunModelJson.mockResolvedValueOnce({ panels });
+      return skillStoryboardPlanner.execute({ scene, fps: 24 as const, aspectRatio: '16:9', targetPanels: 2, ...extra }, context);
+    };
+
+    it('instructs beat-following cuts and the exact frame budget', async () => {
+      await run([{ beat: 'a', duration: 4 }, { beat: 'b', duration: 2 }]);
+      const prompt = mockRunModelJson.mock.calls[0][0] as string;
+      expect(prompt).toContain('Hold establishing shots and emotional beats');
+      expect(prompt).toContain('snap through action');
+      expect(prompt).toContain('sum to exactly 144 frames');
+      expect(prompt).not.toContain('roughly sum');
+    });
+
+    it('accepts uneven and even cuts that sum exactly (no variance rule)', async () => {
+      const uneven = await run([{ beat: 'a', duration: 5.5 }, { beat: 'b', duration: 0.5 }]);
+      expect(uneven.panels.map(p => p.duration)).toEqual([5.5, 0.5]);
+      const even = await run([{ beat: 'a', duration: 3 }, { beat: 'b', duration: 3 }]);
+      expect(even.panels.map(p => p.duration)).toEqual([3, 3]);
+      expect(mockRunModelJson).toHaveBeenCalledTimes(2);
+    });
+
+    it('rejects sub-frame durations without retrying', async () => {
+      await expect(run([{ beat: 'a', duration: 3.51 }, { beat: 'b', duration: 2.49 }])).rejects.toThrow('whole number of project frames');
+      expect(mockRunModelJson).toHaveBeenCalledTimes(1);
+    });
+
+    it('rejects totals that miss the target', async () => {
+      await expect(run([{ beat: 'a', duration: 3 }, { beat: 'b', duration: 2.5 }])).rejects.toThrow('Expected exactly 144 frames');
+      expect(mockRunModelJson).toHaveBeenCalledTimes(1);
+    });
+
+    it('quantizes to non-integer project rates', async () => {
+      const fps = 24000 / 1001;
+      const result = await skillStoryboardPlanner.execute({ scene: { slugline: 'X', objective: 'o', targetDurationSec: 2 }, fps: 23.976 as const, aspectRatio: '16:9' },
+        context).catch(() => undefined);
+      expect(result).toBeUndefined();
+      mockRunModelJson.mockResolvedValueOnce({ panels: [{ beat: 'a', duration: 24 / fps }, { beat: 'b', duration: 24 / fps }] });
+      const ok = await skillStoryboardPlanner.execute({ scene: { slugline: 'X', objective: 'o', targetDurationSec: 2 }, fps: 23.976 as const, aspectRatio: '16:9' }, context);
+      expect(ok.panels.reduce((n, p) => n + Math.round((p.duration ?? 0) * fps), 0)).toBe(48);
+    });
+
+    it('keeps panel ids and order on refinement and rejects changed ids', async () => {
+      const currentPanels = [
+        { id: 'p-a', label: 'A', beat: 'old a', notes: '' },
+        { id: 'p-b', label: 'B', beat: 'old b', notes: '' },
+      ];
+      const ok = await run([{ id: 'p-a', beat: 'new a', duration: 2 }, { id: 'p-b', beat: 'new b', duration: 4 }], { currentPanels, instruction: 'tighter' });
+      expect(ok.panels.map(p => p.id)).toEqual(['p-a', 'p-b']);
+      await expect(run([{ id: 'p-b', beat: 'x', duration: 2 }, { id: 'p-a', beat: 'y', duration: 4 }], { currentPanels, instruction: 'tighter' }))
+        .rejects.toThrow('same panel IDs');
+    });
+  });
 });

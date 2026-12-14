@@ -20,9 +20,11 @@ import {
 } from '../domain/assets.js';
 import { runModelJson } from '../runners/modelRunner.js';
 import { containedPath, moveToTrash } from '../services/fileSafety.js';
-import { normalizeProjectPath, readLedger, recordGenerationSafely } from '../services/generationLedger.js';
+import { isMediaLedgerEntry, normalizeProjectPath, readLedger, recordFailedAttemptSafely, recordGenerationSafely } from '../services/generationLedger.js';
 import { collectMediaReferences, hardReferences } from '../services/mediaReferences.js';
 import { ImagePipelineError, persistAssetImage } from '../services/imageMediaPipeline.js';
+import { emitJobChange } from '../services/jobEvents.js';
+import { currentTraceId } from '../observability/trace.js';
 import { resolveModelForProvider, type ImageProviderRegistry } from '../services/imageProviders.js';
 import { ProjectService, type FilmProject } from '../services/projectService.js';
 import type { VoiceGenerationService } from '../services/voiceGenerationService.js';
@@ -41,15 +43,38 @@ interface AssetJobRecord {
   projectId: string;
   assetId: string;
   requestId: string;
-  status: 'queued' | 'running' | 'complete' | 'failed';
+  status: 'queued' | 'running' | 'complete' | 'failed' | 'cancelled';
   error?: string;
   createdVariantIds: string[];
   updatedVariantId?: string;
   createdAt: string;
+  updatedAt?: string;
+  traceId?: string;
+  provider?: string;
 }
 
 const activeAssetJobs = new Map<string, AssetJobRecord>();
 const requestIdToJobId = new Map<string, string>();
+const jobControllers = new Map<string, AbortController>();
+
+export function listAssetJobs(projectId: string): AssetJobRecord[] {
+  const result: AssetJobRecord[] = [];
+  for (const job of activeAssetJobs.values()) {
+    if (job.projectId === projectId) result.push(job);
+  }
+  return result;
+}
+
+export function cancelAssetJob(projectId: string, jobId: string): AssetJobRecord | undefined {
+  const job = activeAssetJobs.get(jobId);
+  if (!job || job.projectId !== projectId) return undefined;
+  if (job.status !== 'queued' && job.status !== 'running') return job;
+  jobControllers.get(jobId)?.abort();
+  job.status = 'cancelled';
+  job.updatedAt = new Date().toISOString();
+  emitJobChange(projectId);
+  return job;
+}
 
 const createAssetBodySchema = z
   .object({
@@ -157,7 +182,7 @@ async function trashIfUnshared(project: FilmProject, projectRoot: string, relPat
   if (!relPath) return;
   const normalized = normalizeProjectPath(relPath);
   if (hardReferences(collectMediaReferences(project), normalized).length) return;
-  if ((await readLedger(projectRoot)).some((entry) => entry.path === normalized)) return;
+  if ((await readLedger(projectRoot)).some((entry) => isMediaLedgerEntry(entry) && entry.path === normalized)) return;
   await moveToTrash(containedPath(projectRoot, relPath)).catch(() => {});
 }
 
@@ -720,6 +745,7 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
     }
 
     const jobId = `ajob_${nanoid(8)}`;
+    const controller = new AbortController();
     const job: AssetJobRecord = {
       id: jobId,
       projectId: id,
@@ -728,9 +754,14 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
       status: 'running',
       createdVariantIds: [],
       createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      traceId: currentTraceId(),
+      provider: provider.id,
     };
     activeAssetJobs.set(jobId, job);
+    jobControllers.set(jobId, controller);
     requestIdToJobId.set(dedupKey, jobId);
+    emitJobChange(id);
 
     void (async () => {
       try {
@@ -790,7 +821,7 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
             referenceImagePaths: refPaths,
             referenceStrength: targetVariant.generation.referenceStrength,
           },
-          new AbortController().signal,
+          controller.signal,
         );
 
         let oldUrlToTrash: string | undefined;
@@ -885,10 +916,31 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
         job.updatedVariantId = updatedVariantId;
         job.createdVariantIds = createdVariantIds;
         await trashIfUnshared(latest, projectRoot, oldUrlToTrash);
-        job.status = 'complete';
+        if (controller.signal.aborted) {
+          job.status = 'cancelled';
+        } else {
+          job.status = 'complete';
+        }
       } catch (err) {
-        job.status = 'failed';
-        job.error = err instanceof ImagePipelineError ? err.message : (err as Error).message;
+        if (controller.signal.aborted) {
+          job.status = 'cancelled';
+        } else {
+          job.status = 'failed';
+          job.error = err instanceof ImagePipelineError ? err.message : (err as Error).message;
+          await recordFailedAttemptSafely(projectRoot, {
+            attemptId: jobId,
+            kind: 'image',
+            ref: { assetId, variantId: targetVariant.id },
+            traceId: job.traceId,
+            provider: provider.id,
+            error: job.error || 'Asset generation failed.',
+            target: asset.name,
+          });
+        }
+      } finally {
+        job.updatedAt = new Date().toISOString();
+        jobControllers.delete(jobId);
+        emitJobChange(id);
       }
     })();
 

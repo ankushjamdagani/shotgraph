@@ -6,6 +6,7 @@ import {
   formatShare,
   storageSegments,
   groupGenerations,
+  isMediaRow,
   partitionForDelete,
   previewKind,
   sortGenerations,
@@ -103,5 +104,45 @@ describe('storage breakdown', () => {
     expect(formatShare(0.004)).toBe('<1%');
     expect(formatShare(0.6)).toBe('60%');
     expect(formatShare(0)).toBe('0%');
+  });
+});
+
+describe('pathless failed attempts & asset owners', () => {
+  it('excludes pathless failed rows from media preview and bulk media selection, and groups asset owners', () => {
+    const failedAssetRow: GenerationRow = {
+      id: 'fail_1',
+      kind: 'image',
+      status: 'failed',
+      attemptId: 'att_1',
+      error: 'Quota exceeded',
+      target: 'Hero',
+      recorded: true,
+      exists: false,
+      bytes: 0,
+      createdAt: '2026-12-15T10:00:00.000Z',
+      owner: { assetId: 'asset_1', kind: 'asset', title: 'Hero', stage: 'asset:character' },
+      inUse: [],
+      current: false,
+      canUse: false,
+    };
+    const okAssetRow = row({
+      id: 'ok_asset',
+      kind: 'image',
+      path: 'assets/library/hero.png',
+      owner: { assetId: 'asset_1', kind: 'asset', title: 'Hero', stage: 'asset:character' },
+    });
+
+    expect(isMediaRow(failedAssetRow)).toBe(false);
+    expect(isMediaRow(okAssetRow)).toBe(true);
+    expect(previewKind(failedAssetRow)).toBe('none');
+
+    const del = partitionForDelete([failedAssetRow, okAssetRow]);
+    expect(del.deletable.map(r => r.id)).toEqual(['ok_asset']);
+    expect(del.skipped.map(r => r.id)).toEqual(['fail_1']);
+
+    const groups = groupGenerations([failedAssetRow, okAssetRow], 'scene');
+    expect(groups.map(g => g.key)).toEqual(['assets']);
+    expect(groups[0]?.sections[0]?.label).toBe('Hero');
+    expect(groups[0]?.sections[0]?.rows).toHaveLength(2);
   });
 });

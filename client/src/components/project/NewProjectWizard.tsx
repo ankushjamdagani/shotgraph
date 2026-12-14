@@ -17,7 +17,7 @@ import { ProjectTitleField } from '../ui/project-title-field';
 import { SetupActions, type SetupActionsVariant } from '../ui/setup-actions';
 import { StepIndicator, type StepIndicatorVariant } from '../ui/step-indicator';
 import { Dialog as Primitive } from 'radix-ui';
-import { Button, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui';
+import { Button, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Textarea } from '../ui';
 import { ProjectSettingsFields } from '../ui/project-settings-fields';
 import { AsciiArt } from '../ui/ascii-art';
 import { getDefaultStartAppearance } from '../ui/page-background';
@@ -1043,10 +1043,12 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
           },
           basePresetId: resolvedPresetId,
           ideaPrompt: emptyDAG ? undefined : prompt.trim() || projectName,
-          ideaArtifacts:
-            emptyDAG || (!ideaFields.logLine && !ideaFields.dramaticQuestion && !ideaFields.protagonist.nameOrRole)
-              ? undefined
-              : ideaFields,
+          ideaArtifacts: emptyDAG ? undefined : {
+            ...ideaFields,
+            logLine: ideaFields.logLine || prompt.trim() || projectName,
+            payoff: chosenStory?.payoff?.trim() ?? '',
+            formatNotes: customSpecs.trim(),
+          },
           emptyDAG,
           genesisConfig: {
             mood: selectedMood,
@@ -1833,6 +1835,26 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
                             <p id="project-folder-help" className="break-all text-xs text-text-muted">Save to: {displayedLocation}</p>
                           </div>
                         </div>
+                        {emptySetupFrom === undefined && chosenStory && (
+                          <div className="mb-6 space-y-1.5">
+                            <Label htmlFor="wizard-story-payoff" className="text-xs text-text-muted">Story payoff</Label>
+                            <Textarea
+                              id="wizard-story-payoff"
+                              rows={3}
+                              value={chosenStory.payoff ?? ''}
+                              onChange={event => {
+                                const payoff = event.target.value;
+                                const updatePayoff = (variations: StoryVariation[]) =>
+                                  variations.map(variation => variation.id === chosenStory.id ? { ...variation, payoff } : variation);
+                                if (initialVariations.some(variation => variation.id === chosenStory.id)) {
+                                  setInitialVariations(updatePayoff);
+                                } else {
+                                  setCustomVariations(updatePayoff);
+                                }
+                              }}
+                            />
+                          </div>
+                        )}
                         <ProjectSettingsFields
                           aspect={selectedAspect}
                           onAspectChange={(aspect) => {

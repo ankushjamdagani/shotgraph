@@ -893,6 +893,7 @@ export function StoryboardFloatingHud({
         },
         ...(dirSummary ? { direction: dirSummary } : {}),
         ...(boundAssetsSummary.length > 0 ? { assets: boundAssetsSummary } : {}),
+        fps: project.fps,
         aspectRatio: gap?.ratio ?? aspectRatio,
         ...(gap ? { insertion: {
           previous: gap.previous && normalizePanelPayload(gap.previous),
@@ -1919,6 +1920,7 @@ function storyboardPlannerContextSources(ids: {
   const scene = (path: string) => ({ stage: 'scene', nodeId: ids.sceneNodeId, path });
   const script = (path: string) => ({ stage: 'script', nodeId: ids.scriptNodeId, path: `artifacts.scenes[${ids.scriptSceneId ?? '?'}].${path}` });
   return {
+    fps: { stage: 'project', path: 'project.fps' },
     'scene.slugline': ids.scriptSceneId ? script('slugline') : scene('title'),
     'scene.objective': ids.scriptSceneId ? script('objective') : scene('prompt'),
     'scene.targetDurationSec': { stage: 'scene', path: `project.scenes[${ids.productionSceneId ?? '?'}].targetDurationSec` },

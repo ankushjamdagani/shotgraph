@@ -41,8 +41,8 @@ export function StoryDeck({ directions, selected, onToggle, presentation = 'Edit
           const transform = active ? 'none' : deck
             ? `translateX(${offset * 34}px) translateY(${Math.abs(offset) * 9}px) rotate(${offset * 5}deg) scale(${1 - Math.min(Math.abs(offset), 3) * .025})`
             : `translateX(calc(${offset} * (100% + ${strip ? 12 : 28}px))) scale(${focus ? .88 : .96})`;
-          return <RadioGroup.Item key={direction.id} value={String(direction.id)} aria-label={direction.title}
-            className={cn('group max-w-full shrink-0 text-left outline-none transition-[transform,opacity] duration-300 motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-app',
+          return <div key={direction.id}
+            className={cn('group max-w-full shrink-0 transition-[transform,opacity] duration-300 motion-reduce:transition-none',
               'w-[min(720px,calc(100vw-88px))]',
               active ? 'relative z-20' : 'absolute top-5 opacity-50 hover:opacity-80',
               strip && 'w-[min(840px,calc(100vw-88px))]',
@@ -50,36 +50,39 @@ export function StoryDeck({ directions, selected, onToggle, presentation = 'Edit
               focus && 'w-[min(680px,calc(100vw-88px))]',
               deck && 'w-[min(640px,calc(100vw-104px))]')}
             style={{ transform, zIndex: active ? 20 : Math.max(1, 10 - Math.abs(offset)), visibility: Math.abs(offset) > 2 ? 'hidden' : undefined }}>
-            <article aria-label={active ? 'Selected story' : undefined} className={cn('relative min-h-72 border border-subtle bg-card px-5 py-5 sm:px-7 sm:py-6',
-              deck ? 'rounded-sm shadow-md' : 'rounded-thumbnail',
-              spread && 'grid gap-6 sm:grid-cols-[.85fr_1.2fr] sm:gap-8',
-              focus && 'border-transparent bg-transparent text-center',
-              presentation === 'Editorial carousel' && 'sm:grid sm:grid-cols-[.8fr_1.2fr] sm:gap-8',
-              strip && 'border-y-4 border-control',
-              boards && 'bg-transparent')}>
-              <CopyCardButton
-                text={[
-                  direction.title,
-                  direction.summary,
-                  direction.story || direction.beats.map((beat) => beat.text).join(' '),
-                ].filter(Boolean).join('\n\n')}
-                label={`Copy story: ${direction.title}`}
-                className="absolute top-3 right-3 group-hover:opacity-100"
-              />
-              <header className={cn('space-y-3', spread && 'sm:flex sm:flex-col sm:justify-between sm:border-r sm:border-subtle sm:pr-8', focus && 'mx-auto max-w-lg', deck && 'border-b border-subtle pb-5')}>
-                <p className="text-xs text-text-muted">{String(index + 1).padStart(2, '0')} / {String(directions.length).padStart(2, '0')} <span className="mx-2">·</span>Story concept</p>
-                {active ? <h3 className={cn('break-words text-2xl font-semibold leading-tight tracking-tight', spread && 'sm:text-4xl', focus && 'sm:text-4xl', deck && 'text-center sm:text-3xl')}>{direction.title}</h3> : <p className="break-words text-2xl font-semibold leading-tight tracking-tight">{direction.title}</p>}
-                {contentVariant === 'Original paragraph' && direction.summary && direction.story && <p className="text-sm leading-relaxed text-text-muted">{direction.summary}</p>}
-              </header>
-              <div aria-hidden={!active || undefined} className={cn('mt-5 space-y-4 text-sm leading-relaxed',
-                (spread || presentation === 'Editorial carousel') && 'sm:mt-0',
-                (strip || boards) && 'sm:grid sm:grid-cols-3 sm:gap-5 sm:space-y-0',
-                deck && 'sm:px-6', focus && 'mx-auto max-w-prose text-left')}>
-                <div className={cn((strip || boards) && 'sm:col-span-3')}><StoryContent concept={{...direction, story: direction.story || direction.beats.map(beat => beat.text).join(' ')}} variant={contentVariant} expanded={expandedId === direction.id} image={images[direction.id]}/></div>
-              </div>
-              {active && <p className="mt-5 text-xs text-text-muted">Selected story</p>}
-            </article>
-          </RadioGroup.Item>;
+            <RadioGroup.Item value={String(direction.id)} aria-label={direction.title}
+              className="block w-full text-left outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-app">
+              <article aria-label={active ? 'Selected story' : undefined} className={cn('relative min-h-72 border border-subtle bg-card px-5 py-5 sm:px-7 sm:py-6',
+                deck ? 'rounded-sm shadow-md' : 'rounded-thumbnail',
+                spread && 'grid gap-6 sm:grid-cols-[.85fr_1.2fr] sm:gap-8',
+                focus && 'border-transparent bg-transparent text-center',
+                presentation === 'Editorial carousel' && 'sm:grid sm:grid-cols-[.8fr_1.2fr] sm:gap-8',
+                strip && 'border-y-4 border-control',
+                boards && 'bg-transparent')}>
+                <header className={cn('space-y-3', spread && 'sm:flex sm:flex-col sm:justify-between sm:border-r sm:border-subtle sm:pr-8', focus && 'mx-auto max-w-lg', deck && 'border-b border-subtle pb-5')}>
+                  <p className="text-xs text-text-muted">{String(index + 1).padStart(2, '0')} / {String(directions.length).padStart(2, '0')} <span className="mx-2">·</span>Story concept</p>
+                  {active ? <h3 className={cn('break-words text-2xl font-semibold leading-tight tracking-tight', spread && 'sm:text-4xl', focus && 'sm:text-4xl', deck && 'text-center sm:text-3xl')}>{direction.title}</h3> : <p className="break-words text-2xl font-semibold leading-tight tracking-tight">{direction.title}</p>}
+                  {contentVariant === 'Original paragraph' && direction.summary && direction.story && <p className="text-sm leading-relaxed text-text-muted">{direction.summary}</p>}
+                </header>
+                <div aria-hidden={!active || undefined} className={cn('mt-5 space-y-4 text-sm leading-relaxed',
+                  (spread || presentation === 'Editorial carousel') && 'sm:mt-0',
+                  (strip || boards) && 'sm:grid sm:grid-cols-3 sm:gap-5 sm:space-y-0',
+                  deck && 'sm:px-6', focus && 'mx-auto max-w-prose text-left')}>
+                  <div className={cn((strip || boards) && 'sm:col-span-3')}><StoryContent concept={{...direction, story: direction.story || direction.beats.map(beat => beat.text).join(' ')}} variant={contentVariant} expanded={expandedId === direction.id} image={images[direction.id]}/></div>
+                </div>
+                {active && <p className="mt-5 text-xs text-text-muted">Selected story</p>}
+              </article>
+            </RadioGroup.Item>
+            <CopyCardButton
+              text={[
+                direction.title,
+                direction.summary,
+                direction.story || direction.beats.map((beat) => beat.text).join(' '),
+              ].filter(Boolean).join('\n\n')}
+              label={`Copy story: ${direction.title}`}
+              className="absolute top-3 right-3 group-hover:opacity-100"
+            />
+          </div>;
         })}
       </RadioGroup.Root>
       {contentVariant === 'Progressive detail' && directions[activeIndex] && <div className="mx-auto max-w-[832px] px-5"><Button variant="quiet" aria-expanded={expandedId === directions[activeIndex].id} onClick={() => setExpandedId(expandedId === directions[activeIndex].id ? null : directions[activeIndex].id)}>{expandedId === directions[activeIndex].id ? 'Show less' : 'Read full concept'}</Button></div>}

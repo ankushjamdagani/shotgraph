@@ -335,7 +335,7 @@ describe('client monitoring', () => {
       expect(sentryMocks.contexts).toEqual({
         studio: {
           traceId,
-          traceUrl: `/api/traces/${traceId}/open?projectId=p1`,
+          traceUrl: `/api/traces/${traceId}/view?projectId=p1`,
         },
       });
 

@@ -158,7 +158,7 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
         if (job?.status === 'complete' && job.action === 'render' && job.message) toast.info(job.message);
     }, [job?.id, job?.status]);
     const run = async (action: 'prepare' | 'export' | 'source-export') => { if (!node)
-        return; setBusy(true); try {
+        return; setBusy(true); if (action === 'prepare') setPrepareError(undefined); try {
         if (!await flush())
             return;
         const result = await apiJson<{
@@ -169,7 +169,9 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
         if (result.folder)
             toast.success('Editable composition exported to ' + result.folder);
     }
-    catch { /* Transport reports errors. */ }
+    catch (err) {
+        if (action === 'prepare') setPrepareError(err instanceof Error ? err.message : 'Preview preparation failed.');
+    }
     finally {
         setBusy(false);
     } };
@@ -238,14 +240,18 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
     const sourceKey = JSON.stringify([...new Set([...view.shots.flatMap(s => s.takeId ? [s.takeId] : []), ...view.items.map(i => i.nodeId ?? i.id)])].sort().map(id => { const n = project.nodes[id]; return [id, n?.type, n?.artifacts.mediaUrl, n?.artifacts.audioUrl, n?.artifacts.alphaOverlayUrl, n?.artifacts.metadata?.motionSourceRoot, n?.artifacts.metadata?.motion]; }));
     // Before any shot has media (storyboard and previs work) there is nothing to render, so skip the preview job.
     const hasRenderableSource = (JSON.parse(sourceKey) as unknown[][]).some(entry => entry.slice(2).some(Boolean));
+    const [prepareError, setPrepareError] = useState<string>();
     const preparedKey = useRef('');
     useEffect(() => {
         if (!node || initialStatus || !hasRenderableSource || job?.status === 'running' || signature !== baseline.current || preparedKey.current === sourceKey)
             return;
         preparedKey.current = sourceKey;
+        setPrepareError(undefined);
         void apiJson<{
             job: MotionJob;
-        }>(route + '/prepare', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision: projectRevision(project.id) || latest.current.revision || 0 }) }).then(value => {setJob(value.job);if(value.job.previewUrl)setPreview(value.job.previewUrl);}).catch(() => { });
+        }>(route + '/prepare', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision: projectRevision(project.id) || latest.current.revision || 0 }) }).then(value => {setJob(value.job);if(value.job.previewUrl)setPreview(value.job.previewUrl);}).catch((err: unknown) => {
+            setPrepareError(err instanceof Error ? err.message : 'Preview preparation failed.');
+        });
     }, [sourceKey, project.revision, signature, job?.status, baselineVersion]);
     const running = busy || job?.status === 'running';
     const roots = Object.keys(project.timelines).filter(id => project.timelines[id].kind === adapter.kind);
@@ -320,7 +326,26 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
         sequence: live.sequence.map((clip) => ({ ...clip, volume: 0 })),
         layers: live.layers.map((layer) => ({ ...layer, volume: 0 })),
     };
-    return <TimelinePreviewSurface url={preview} document={live} time={time} playing={playing} onPause={pause} onReadyChange={ready => setReadyPreview(ready ? preview : undefined)} sources={[...(adapter.kind === 'video' ? (mediaKey ? previewVideoSources(project, assembly, window.location.origin, mediaKey) : []) : []), ...assembly.items.filter(i => i.kind === 'text').map(i => ({ id: i.nodeId ?? i.id, kind: 'text' as const, text: i.text, font: i.font, size: i.size, color: i.color, align: i.align }))]} safeAreas={screening.guides}/>; }} toolbar={<>
+    return <TimelinePreviewSurface
+      url={preview}
+      document={live}
+      time={time}
+      playing={playing}
+      onPause={pause}
+      onReadyChange={ready => {
+        setReadyPreview(ready ? preview : undefined);
+        if (ready) setPrepareError(undefined);
+      }}
+      preparing={job?.status === 'running' && job?.action === 'prepare'}
+      prepareError={prepareError ?? (job?.status === 'failed' && job?.action === 'prepare' ? job.error || 'Preview preparation failed.' : undefined)}
+      onRetryPrepare={() => {
+        setPrepareError(undefined);
+        preparedKey.current = '';
+        void run('prepare');
+      }}
+      sources={[...(adapter.kind === 'video' ? (mediaKey ? previewVideoSources(project, assembly, window.location.origin, mediaKey) : []) : []), ...assembly.items.filter(i => i.kind === 'text').map(i => ({ id: i.nodeId ?? i.id, kind: 'text' as const, text: i.text, font: i.font, size: i.size, color: i.color, align: i.align }))]}
+      safeAreas={screening.guides}
+    />; }} toolbar={<>
         {adapter.kind === 'motion' && <><strong className="text-sm">{adapter.label}</strong>{node && <Select value={node.id} onValueChange={id => void flush().then(saved => { if (saved) onSelectNode(id); })}>
             <SelectTrigger aria-label={`Active ${adapter.label}`} className="h-8 w-44"><SelectValue /></SelectTrigger>
             <SelectContent>{roots.map(id => <SelectItem key={id} value={id}>{project.nodes[id].title}</SelectItem>)}</SelectContent>

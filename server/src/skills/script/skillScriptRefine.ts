@@ -12,6 +12,7 @@ export const ScriptRefineInputSchema = z.object({
   scenes: z.array(z.any()).default([]),
   targetDurationSec: z.coerce.number().finite().positive().optional(),
   storyContext: z.string().optional(),
+  direction: z.string().trim().max(2000).optional(),
   language: z.string().trim().min(2).max(32).default('en'),
 });
 export type ScriptRefineInput = z.infer<typeof ScriptRefineInputSchema>;
@@ -44,7 +45,10 @@ export const skillScriptRefine: SkillDefinition<ScriptRefineInput, ScriptRefineO
 Write in language "${input.language}".
 ${input.targetDurationSec ? `TARGET TOTAL DURATION: ~${input.targetDurationSec} seconds` : ''}
 ${input.storyContext ? `STORY CONTEXT:\n${input.storyContext}\n` : ''}
-STYLE & DIRECTION CONTEXT:
+SCRIPT DIRECTION:
+${input.direction || 'No script direction provided.'}
+
+STYLE GUIDE:
 ${context.styleGuideMd || 'Preserve dramatic tone and subtext.'}
 
 CURRENT SCREENPLAY SCENES:

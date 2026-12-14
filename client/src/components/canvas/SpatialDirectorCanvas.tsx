@@ -1,3 +1,4 @@
+import { canvasFitMinZoom, defaultCanvasMinZoom } from "./graph/fitZoom";
 import { createPanelPrevis } from "../../services/createPanelPrevis";
 import { createAllScenes } from "../../services/createAllScenes";
 import { ScreenplayNavigationContext, type InspectorPosition, type ScreenplayTarget } from './hud/ScreenplayNavigation';
@@ -67,6 +68,9 @@ import {
   MarkerType,
   useReactFlow,
   useViewport,
+  useNodesInitialized,
+  useStore,
+  useStoreApi,
   ReactFlowProvider,
   useNodesState,
   useEdgesState,
@@ -234,10 +238,42 @@ function SpatialDirectorCanvasInner({
     getViewport,
     getNode,
     getNodes,
+    getNodesBounds,
+    viewportInitialized,
   } = useReactFlow();
 
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
+
+  const flowStore = useStoreApi();
+  const nodesInitialized = useNodesInitialized();
+  const viewportReady = useStore((state) => state.width > 0 && state.height > 0);
+  const fitGraph = (padding: number, maxZoom = 1.75, duration = 0) => {
+    const state = flowStore.getState();
+    const visible = getNodes().filter(node =>
+      !node.hidden && node.measured?.width && node.measured?.height,
+    );
+    if (!visible.length || !state.width || !state.height) return;
+    const minZoom = canvasFitMinZoom(getNodesBounds(visible), state.width, state.height, padding);
+    state.setMinZoom(minZoom);
+    void fitView({ padding, minZoom, maxZoom, duration });
+  };
+  const initiallyFitProject = useRef<string | undefined>(undefined);
+  const [arrangedPositions, setArrangedPositions] = useState<Record<string, GraphPosition>>();
+  useEffect(() => {
+    if (!viewportInitialized || !viewportReady || !nodesInitialized) return;
+    if (arrangedPositions && Object.entries(arrangedPositions).every(([id, position]) => {
+      const node = getNode(id);
+      return node?.position.x === position.x && node.position.y === position.y;
+    })) {
+      setArrangedPositions(undefined);
+      initiallyFitProject.current = project.id;
+      fitGraph(0.18, 0.85);
+    } else if (initiallyFitProject.current !== project.id) {
+      initiallyFitProject.current = project.id;
+      fitGraph(0.18, 0.85);
+    }
+  }, [arrangedPositions, nodes, nodesInitialized, project.id, viewportInitialized, viewportReady]);
 
   // Canvas tool mode (Select / Box select)
   const [toolMode, setToolMode] = useState<CanvasToolMode>("select");
@@ -1165,6 +1201,7 @@ function SpatialDirectorCanvasInner({
     setLayoutBusy(true);
     try {
       if (await saveLayout(moved)) {
+        setArrangedPositions(moved);
         if (!options?.silent) {
           const before = Object.fromEntries(
             moving
@@ -1198,9 +1235,6 @@ function SpatialDirectorCanvasInner({
     void handleBeautifyFlow({ silent: true, allNodes: true })
       .then(() => {
         onAutoArranged?.();
-        requestAnimationFrame(() => {
-          void fitView({ padding: 0.18, maxZoom: 0.85 });
-        });
       })
       .catch(() => {});
   }, [autoArrangeOnOpen, layoutBusy, nodes, project.nodes]);
@@ -2589,7 +2623,7 @@ function SpatialDirectorCanvasInner({
               void zoomTo(1, { duration: 180 });
             }}
             onFitView={() => {
-              void fitView({ duration: 600, padding: 0.16 });
+              fitGraph(0.16, 1.75, 600);
             }}
           />
         </div>
@@ -3504,10 +3538,8 @@ function SpatialDirectorCanvasInner({
               nodeId: node.id,
             });
           }}
-          fitView
-          fitViewOptions={{ padding: 0.18, maxZoom: 0.85 }}
           style={{ position: "absolute", inset: 0 }}
-          minZoom={0.35}
+          minZoom={defaultCanvasMinZoom}
           maxZoom={1.75}
           panOnDrag={toolMode === "select"}
           selectionOnDrag={toolMode === "marquee"}

@@ -12,6 +12,8 @@ import {
   type StoryboardPanel,
 } from '../domain/storyboard.js';
 import { ImagePipelineError } from '../services/imageMediaPipeline.js';
+import { recordFailedAttemptSafely } from '../services/generationLedger.js';
+import { emitJobChange } from '../services/jobEvents.js';
 import {
   resolveModelForProvider,
   type ImageProvider,
@@ -99,7 +101,8 @@ interface StoryboardJobBase {
   projectId: string;
   nodeId: string;
   requestId?: string;
-  status: 'queued' | 'running' | 'complete' | 'failed';
+  traceId?: string;
+  status: 'queued' | 'running' | 'complete' | 'failed' | 'cancelled';
   createdAt: string;
   updatedAt: string;
   error?: string;
@@ -123,6 +126,26 @@ type StoryboardJob = StoryboardPanelJob | StoryboardBatchJob;
 
 const activeStoryboardJobs = new Map<string, StoryboardJob>();
 const requestIdToJobId = new Map<string, string>();
+const jobControllers = new Map<string, AbortController>();
+
+export function listStoryboardJobs(projectId: string): StoryboardJob[] {
+  const result: StoryboardJob[] = [];
+  for (const job of activeStoryboardJobs.values()) {
+    if (job.projectId === projectId) result.push(job);
+  }
+  return result;
+}
+
+export function cancelStoryboardJob(projectId: string, jobId: string): StoryboardJob | undefined {
+  const job = activeStoryboardJobs.get(jobId);
+  if (!job || job.projectId !== projectId) return undefined;
+  if (job.status !== 'queued' && job.status !== 'running') return job;
+  jobControllers.get(jobId)?.abort();
+  job.status = 'cancelled';
+  job.updatedAt = nowIso();
+  emitJobChange(projectId);
+  return job;
+}
 
 function nowIso(): string {
   return new Date().toISOString();
@@ -365,8 +388,17 @@ async function runPanelJob(
   job: StoryboardPanelJob,
   deps: StoryboardRouteDeps,
 ): Promise<void> {
+  const signal = jobControllers.get(job.id)?.signal;
+  if (signal?.aborted) {
+    job.status = 'cancelled';
+    job.updatedAt = nowIso();
+    emitJobChange(job.projectId);
+    jobControllers.delete(job.id);
+    return;
+  }
   job.status = 'running';
   job.updatedAt = nowIso();
+  emitJobChange(job.projectId);
   try {
     const provider = await resolveProvider(deps, job.options.providerId);
     const { project, projectRoot } = await deps.resolveProjectRoot(job.projectId);
@@ -383,10 +415,18 @@ async function runPanelJob(
       frameOptions: job.options,
       provider,
     });
+    if (signal?.aborted) {
+      job.status = 'cancelled';
+      return;
+    }
     await updateStoryboardPanelFrame(projectRoot, node.id, panel.id, { frame });
     job.frameId = frame.id;
     job.status = 'complete';
   } catch (error) {
+    if (signal?.aborted) {
+      job.status = 'cancelled';
+      return;
+    }
     job.status = 'failed';
     job.error = (error as Error).message || 'Frame generation failed.';
     try {
@@ -394,11 +434,23 @@ async function runPanelJob(
       await updateStoryboardPanelFrame(projectRoot, job.nodeId, job.panelId, {
         error: job.error,
       });
+      await recordFailedAttemptSafely(projectRoot, {
+        attemptId: job.id,
+        kind: 'frame',
+        nodeId: job.nodeId,
+        ref: { panelId: job.panelId },
+        traceId: job.traceId,
+        provider: job.options.providerId,
+        error: job.error,
+        target: job.panelId,
+      });
     } catch {
       // The job error is already reported; a failed error annotation must not mask it.
     }
   } finally {
     job.updatedAt = nowIso();
+    jobControllers.delete(job.id);
+    emitJobChange(job.projectId);
   }
 }
 
@@ -406,14 +458,24 @@ async function runBatchJob(
   job: StoryboardBatchJob,
   deps: StoryboardRouteDeps,
 ): Promise<void> {
+  const signal = jobControllers.get(job.id)?.signal;
+  if (signal?.aborted) {
+    job.status = 'cancelled';
+    job.updatedAt = nowIso();
+    emitJobChange(job.projectId);
+    jobControllers.delete(job.id);
+    return;
+  }
   job.status = 'running';
   job.updatedAt = nowIso();
+  emitJobChange(job.projectId);
   try {
     const provider = await resolveProvider(deps, job.options.providerId);
     const queue = [...job.panelIds];
 
     const worker = async () => {
       for (;;) {
+        if (signal?.aborted) return;
         const panelId = queue.shift();
         if (!panelId) return;
         try {
@@ -429,13 +491,28 @@ async function runBatchJob(
             frameOptions: job.options,
             provider,
           });
+          if (signal?.aborted) return;
           await updateStoryboardPanelFrame(projectRoot, node.id, panel.id, { frame });
           job.completedPanelIds.push(panelId);
         } catch (error) {
+          if (signal?.aborted) return;
+          const message = (error as Error).message || 'Frame generation failed.';
           job.failed.push({
             panelId,
-            error: (error as Error).message || 'Frame generation failed.',
+            error: message,
           });
+          void deps.resolveProjectRoot(job.projectId).then(({ projectRoot }) =>
+            recordFailedAttemptSafely(projectRoot, {
+              attemptId: `${job.id}:${panelId}`,
+              kind: 'frame',
+              nodeId: job.nodeId,
+              ref: { panelId },
+              traceId: job.traceId,
+              provider: job.options.providerId,
+              error: message,
+              target: panelId,
+            }),
+          ).catch(() => {});
         } finally {
           job.updatedAt = nowIso();
         }
@@ -444,15 +521,25 @@ async function runBatchJob(
 
     // In panel order, one at a time: each frame uses the previous one as a continuity reference.
     await worker();
-    job.status = job.completedPanelIds.length === 0 && job.failed.length > 0 ? 'failed' : 'complete';
-    if (job.status === 'failed') {
-      job.error = job.failed[0]?.error ?? 'Frame generation failed.';
+    if (signal?.aborted) {
+      job.status = 'cancelled';
+    } else {
+      job.status = job.completedPanelIds.length === 0 && job.failed.length > 0 ? 'failed' : 'complete';
+      if (job.status === 'failed') {
+        job.error = job.failed[0]?.error ?? 'Frame generation failed.';
+      }
     }
   } catch (error) {
-    job.status = 'failed';
-    job.error = (error as Error).message || 'Frame generation failed.';
+    if (signal?.aborted) {
+      job.status = 'cancelled';
+    } else {
+      job.status = 'failed';
+      job.error = (error as Error).message || 'Frame generation failed.';
+    }
   } finally {
     job.updatedAt = nowIso();
+    jobControllers.delete(job.id);
+    emitJobChange(job.projectId);
   }
 }
 
@@ -515,6 +602,7 @@ export function registerStoryboardRoutes(server: FastifyInstance, deps: Storyboa
         nodeId,
         panelId,
         ...(body.requestId ? { requestId: body.requestId } : {}),
+        traceId: currentTraceId(),
         status: 'queued',
         createdAt: nowIso(),
         updatedAt: nowIso(),
@@ -528,7 +616,9 @@ export function registerStoryboardRoutes(server: FastifyInstance, deps: Storyboa
         },
       };
       activeStoryboardJobs.set(job.id, job);
+      jobControllers.set(job.id, new AbortController());
       if (body.requestId) requestIdToJobId.set(dedupKey, job.id);
+      emitJobChange(id);
 
       void runPanelJob(job, deps);
       return reply.code(202).send({ success: true, job });
@@ -578,6 +668,7 @@ export function registerStoryboardRoutes(server: FastifyInstance, deps: Storyboa
         projectId: id,
         nodeId,
         ...(body.requestId ? { requestId: body.requestId } : {}),
+        traceId: currentTraceId(),
         status: 'queued',
         createdAt: nowIso(),
         updatedAt: nowIso(),
@@ -593,7 +684,9 @@ export function registerStoryboardRoutes(server: FastifyInstance, deps: Storyboa
         },
       };
       activeStoryboardJobs.set(job.id, job);
+      jobControllers.set(job.id, new AbortController());
       if (body.requestId) requestIdToJobId.set(dedupKey, job.id);
+      emitJobChange(id);
 
       void runBatchJob(job, deps);
       return reply.code(202).send({ success: true, job });

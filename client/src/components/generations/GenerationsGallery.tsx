@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Check, FileQuestion, Folder, RefreshCw, Trash2, X } from 'lucide-react';
+import { Check, FileQuestion, Folder, RefreshCw, Trash2, TriangleAlert, X } from 'lucide-react';
 import { useDialog } from '../common/useDialog';
 import { Button, IconButton } from '../ui/button';
 import { cn } from '../ui/cn';
@@ -19,6 +19,7 @@ import {
   formatBytes,
   groupGenerations,
   isInUse,
+  isMediaRow,
   onProjectFilesChanged,
   partitionForDelete,
   previewKind,
@@ -35,8 +36,17 @@ import type { FilmProject } from '../../types';
 const AGE_OPTIONS = [0, 7, 30, 90];
 
 function Preview({ row, projectId }: { row: GenerationRow; projectId: string }) {
-  const src = resolveMediaPreviewSrc(projectId, row.path);
   const kind = previewKind(row);
+  if (kind === 'none' || !row.path) {
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-1 p-3 text-center text-danger">
+        <TriangleAlert className="size-4 shrink-0" aria-hidden="true" />
+        <span className="font-medium">Failed attempt</span>
+        {row.error && <span className="line-clamp-2 text-[11px] text-text-muted" title={row.error}>{row.error}</span>}
+      </div>
+    );
+  }
+  const src = resolveMediaPreviewSrc(projectId, row.path);
   if (!row.exists) return <div className="flex h-full items-center justify-center gap-1.5 text-text-muted"><FileQuestion className="size-4" />File missing</div>;
   if (kind === 'image') return <img src={src} alt="" loading="lazy" className="h-full w-full object-contain" />;
   if (kind === 'video') return <video src={src} preload="metadata" controls className="h-full w-full object-contain" />;
@@ -44,10 +54,11 @@ function Preview({ row, projectId }: { row: GenerationRow; projectId: string }) 
   return <div className="flex h-full items-center justify-center gap-1.5 text-text-muted"><Folder className="size-4" />{kind === 'folder' ? 'Source folder' : 'File'}</div>;
 }
 
-function GenerationCard({ row, projectId, selected, onToggle, onUse, onDelete, busy }: {
+function GenerationCard({ row, projectId, selected, onToggle, onUse, onDelete, onDismissFailed, busy }: {
   row: GenerationRow; projectId: string; selected: boolean; busy: boolean;
-  onToggle(): void; onUse(): void; onDelete(): void;
+  onToggle(): void; onUse(): void; onDelete(): void; onDismissFailed(): void;
 }) {
+  const mediaRow = isMediaRow(row);
   const inUse = isInUse(row);
   const usedBy = inUse ? `In use: ${row.inUse.map(ref => ref.field).slice(0, 3).join(', ')}${row.inUse.length > 3 ? '…' : ''}` : undefined;
   return (
@@ -55,9 +66,11 @@ function GenerationCard({ row, projectId, selected, onToggle, onUse, onDelete, b
       className={cn('flex flex-col overflow-hidden rounded-lg border bg-surface text-xs', selected ? 'border-focus' : 'border-subtle')}>
       <div className="relative aspect-video bg-canvas">
         <Preview row={row} projectId={projectId} />
-        <label className="absolute left-1.5 top-1.5 flex size-6 cursor-pointer items-center justify-center rounded bg-surface/90">
-          <input type="checkbox" checked={selected} onChange={onToggle} aria-label={`Select ${row.path}`} className="size-3.5" />
-        </label>
+        {mediaRow && (
+          <label className="absolute left-1.5 top-1.5 flex size-6 cursor-pointer items-center justify-center rounded bg-surface/90">
+            <input type="checkbox" checked={selected} onChange={onToggle} aria-label={`Select ${row.path}`} className="size-3.5" />
+          </label>
+        )}
         {(row.current || inUse) && (
           <span title={usedBy} className="absolute right-1.5 top-1.5 flex items-center gap-1 rounded bg-surface/90 px-1.5 py-0.5 text-[10px] font-medium">
             {row.current && <Check className="size-3" aria-hidden="true" />}{row.current ? 'Current' : 'In use'}
@@ -66,8 +79,8 @@ function GenerationCard({ row, projectId, selected, onToggle, onUse, onDelete, b
       </div>
       <div className="flex flex-1 flex-col gap-1 p-2">
         <div className="flex items-center justify-between gap-2">
-          <span className="truncate font-medium" title={row.owner?.title ?? row.path}>{row.owner?.title ?? GENERATION_KIND_LABELS[row.kind]}</span>
-          <span className="shrink-0 font-mono tabular-nums text-text-muted">{formatBytes(row.bytes)}</span>
+          <span className="truncate font-medium" title={row.owner?.title ?? row.target ?? row.path}>{row.owner?.title ?? row.target ?? GENERATION_KIND_LABELS[row.kind]}</span>
+          <span className="shrink-0 font-mono tabular-nums text-text-muted">{mediaRow ? formatBytes(row.bytes) : 'Failed'}</span>
         </div>
         <div className="flex items-center justify-between gap-2 text-text-muted">
           <span className="truncate">{GENERATION_KIND_LABELS[row.kind]}{row.provider ? ` · ${row.provider}` : ''}{row.recorded ? '' : ' · unrecorded'}</span>
@@ -79,9 +92,9 @@ function GenerationCard({ row, projectId, selected, onToggle, onUse, onDelete, b
             <TraceLink traceId={row.traceId} projectId={projectId} label="Trace" />
           </div>
           <div className="flex shrink-0 items-center gap-1">
-            {row.canUse && <Button size="sm" variant="secondary" disabled={busy} onClick={onUse}>Use this</Button>}
-            <IconButton label={inUse ? `${usedBy}. Switch away from it before deleting.` : 'Move to Trash'} size="icon-sm" variant="quiet"
-              disabled={inUse || busy} onClick={onDelete}><Trash2 /></IconButton>
+            {mediaRow && row.canUse && <Button size="sm" variant="secondary" disabled={busy} onClick={onUse}>Use this</Button>}
+            <IconButton label={mediaRow ? (inUse ? `${usedBy}. Switch away from it before deleting.` : 'Move to Trash') : 'Dismiss failed attempt'} size="icon-sm" variant="quiet"
+              disabled={(mediaRow && inUse) || busy} onClick={mediaRow ? onDelete : onDismissFailed}><Trash2 /></IconButton>
           </div>
         </div>
       </div>
@@ -117,7 +130,8 @@ export default function GenerationsGallery({ project, initialNodeId, onClose, on
   const visible = useMemo(() => rows ? sortGenerations(filterGenerations(rows, filters), sort) : [], [rows, filters, sort]);
   const groups = useMemo(() => groupGenerations(visible, grouping), [visible, grouping]);
   const kinds = useMemo(() => [...new Set((rows ?? []).map(row => row.kind))], [rows]);
-  const selectedRows = visible.filter(row => selected.has(row.id));
+  const selectableVisible = useMemo(() => visible.filter(isMediaRow), [visible]);
+  const selectedRows = selectableVisible.filter(row => selected.has(row.id));
   const filterNode = filters.nodeId ? project.nodes[filters.nodeId] : undefined;
   const totalBytes = visible.reduce((sum, row) => sum + row.bytes, 0);
 
@@ -137,6 +151,21 @@ export default function GenerationsGallery({ project, initialNodeId, onClose, on
       });
       onUpdateProject(result.project);
       toast.success(`Now using this ${GENERATION_KIND_LABELS[row.kind].toLowerCase().replace(/s$/, '')}.`);
+    } catch { /* apiJson already shows the error. */ } finally {
+      setBusy(false);
+      load();
+    }
+  };
+
+  const dismissFailed = async (row: GenerationRow) => {
+    setBusy(true);
+    try {
+      await apiJson(`/api/projects/${project.id}/generations`, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: [row.id] }),
+      });
+      toast.success('Dismissed failed attempt.');
     } catch { /* apiJson already shows the error. */ } finally {
       setBusy(false);
       load();
@@ -215,9 +244,9 @@ export default function GenerationsGallery({ project, initialNodeId, onClose, on
         <SegmentedControl label="Sort by" variant="inset" value={sort} onValueChange={value => setSort(value as GallerySort)}
           options={[{ value: 'date', label: 'Newest' }, { value: 'size', label: 'Largest' }]} />
         <div className="ml-auto flex items-center gap-2">
-          <Button size="sm" variant="quiet" disabled={!visible.length}
-            onClick={() => setSelected(selectedRows.length === visible.length ? new Set() : new Set(visible.map(row => row.id)))}>
-            {selectedRows.length === visible.length && visible.length ? 'Clear selection' : `Select ${visible.length} shown`}
+          <Button size="sm" variant="quiet" disabled={!selectableVisible.length}
+            onClick={() => setSelected(selectedRows.length === selectableVisible.length ? new Set() : new Set(selectableVisible.map(row => row.id)))}>
+            {selectedRows.length === selectableVisible.length && selectableVisible.length ? 'Clear selection' : `Select ${selectableVisible.length} shown`}
           </Button>
           <Button size="sm" variant="destructive" disabled={!selectedRows.length || busy} onClick={() => setPendingDelete(selectedRows)}>
             <Trash2 aria-hidden="true" />Move to Trash{selectedRows.length ? ` (${selectedRows.length})` : ''}
@@ -239,7 +268,7 @@ export default function GenerationsGallery({ project, initialNodeId, onClose, on
                 <ul className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-3">
                   {section.rows.map(row => (
                     <GenerationCard key={row.id} row={row} projectId={project.id} busy={busy} selected={selected.has(row.id)}
-                      onToggle={() => toggle(row.id)} onUse={() => void use(row)} onDelete={() => setPendingDelete([row])} />
+                      onToggle={() => toggle(row.id)} onUse={() => void use(row)} onDelete={() => setPendingDelete([row])} onDismissFailed={() => void dismissFailed(row)} />
                   ))}
                 </ul>
               </div>

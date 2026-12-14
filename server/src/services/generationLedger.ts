@@ -45,6 +45,34 @@ const generationEntrySchema = z.object({
 }).strict();
 export type GenerationEntry = z.infer<typeof generationEntrySchema>;
 
+const failedAttemptEntrySchema = z.object({
+  id: z.string().min(1),
+  attemptId: z.string().min(1),
+  status: z.literal('failed'),
+  kind: z.enum(GENERATION_KINDS),
+  nodeId: z.string().optional(),
+  ref: generationRefSchema.optional(),
+  traceId: z.string().optional(),
+  provider: z.string().optional(),
+  error: z.string(),
+  target: z.string().optional(),
+  createdAt: z.string().min(1),
+}).strict();
+export type FailedAttemptEntry = z.infer<typeof failedAttemptEntrySchema>;
+
+export type GenerationLedgerEntry = GenerationEntry | FailedAttemptEntry;
+
+export function isFailedAttemptEntry(entry: GenerationLedgerEntry): entry is FailedAttemptEntry {
+  return 'status' in entry && entry.status === 'failed';
+}
+
+export function isMediaLedgerEntry(entry: GenerationLedgerEntry): entry is GenerationEntry {
+  return !isFailedAttemptEntry(entry);
+}
+
+export const FAILURE_RETENTION_LIMIT = 100;
+export const FAILURE_RETENTION_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
 const tombstoneSchema = z.object({ id: z.string().min(1), deletedAt: z.string().min(1) }).strict();
 
 export interface RecordGenerationInput {
@@ -55,6 +83,18 @@ export interface RecordGenerationInput {
   traceId?: string;
   provider?: string;
   restore?: Record<string, unknown>;
+}
+
+export interface RecordFailedAttemptInput {
+  attemptId: string;
+  kind: GenerationKind;
+  nodeId?: string;
+  ref?: GenerationRef;
+  traceId?: string;
+  provider?: string;
+  error: string;
+  target?: string;
+  now?: number;
 }
 
 /** Emits `'changed'` with the project root after every ledger write (storage cache invalidation). */
@@ -89,8 +129,8 @@ export function normalizeProjectPath(relPath: string) {
   return path.posix.normalize(relPath.split(path.sep).join('/')).replace(/^\.\/+/, '').replace(/\/+$/, '');
 }
 
-function parseLedger(raw: string): GenerationEntry[] {
-  const entries = new Map<string, GenerationEntry>();
+function parseLedger(raw: string): GenerationLedgerEntry[] {
+  const entries = new Map<string, GenerationLedgerEntry>();
   for (const line of raw.split('\n')) {
     if (!line.trim()) continue;
     let value: unknown;
@@ -98,13 +138,15 @@ function parseLedger(raw: string): GenerationEntry[] {
     const tombstone = tombstoneSchema.safeParse(value);
     if (tombstone.success) { entries.delete(tombstone.data.id); continue; }
     const entry = generationEntrySchema.safeParse(value);
-    if (entry.success) entries.set(entry.data.id, entry.data);
+    if (entry.success) { entries.set(entry.data.id, entry.data); continue; }
+    const failed = failedAttemptEntrySchema.safeParse(value);
+    if (failed.success) entries.set(failed.data.id, failed.data);
   }
   return [...entries.values()];
 }
 
 /** Live ledger entries (tombstoned ids removed), oldest first. */
-export async function readLedger(projectRoot: string): Promise<GenerationEntry[]> {
+export async function readLedger(projectRoot: string): Promise<GenerationLedgerEntry[]> {
   const raw = await fs.readFile(ledgerFile(projectRoot), 'utf8').catch((error: NodeJS.ErrnoException) => {
     if (error.code === 'ENOENT') return '';
     throw error;
@@ -128,7 +170,9 @@ export async function recordGeneration(projectRoot: string, input: RecordGenerat
   const relPath = normalizeProjectPath(input.path);
   const absPath = containedPath(projectRoot, relPath);
   return serialized(lockKey(projectRoot), async () => {
-    const existing = (await readLedger(projectRoot)).find(entry => entry.path === relPath);
+    const existing = (await readLedger(projectRoot)).find(
+      (entry): entry is GenerationEntry => !isFailedAttemptEntry(entry) && entry.path === relPath,
+    );
     if (existing) return existing;
     const stat = await fs.stat(absPath);
     const traceId = input.traceId ?? currentTraceId();
@@ -160,6 +204,76 @@ export async function recordGenerationSafely(projectRoot: string, input: RecordG
     return await recordGeneration(projectRoot, input);
   } catch (error) {
     log.warn({ err: error, path: input.path, kind: input.kind }, 'Could not record generation in the ledger');
+    return undefined;
+  }
+}
+
+/**
+ * Record a failed generation attempt without a file path. Idempotent per `attemptId`.
+ * Applies failure-only retention (age + count) without touching media entries.
+ */
+export async function recordFailedAttempt(
+  projectRoot: string,
+  input: RecordFailedAttemptInput,
+): Promise<FailedAttemptEntry> {
+  return serialized(lockKey(projectRoot), async () => {
+    const ledger = await readLedger(projectRoot);
+    const existing = ledger.find(
+      (entry): entry is FailedAttemptEntry => isFailedAttemptEntry(entry) && entry.attemptId === input.attemptId,
+    );
+    if (existing) return existing;
+
+    const nowMs = input.now ?? Date.now();
+    const traceId = input.traceId ?? currentTraceId();
+    const entry = failedAttemptEntrySchema.parse({
+      id: `fail_${nanoid(10)}`,
+      attemptId: input.attemptId,
+      status: 'failed',
+      kind: input.kind,
+      ...(input.nodeId ? { nodeId: input.nodeId } : {}),
+      ...(input.ref && Object.keys(input.ref).length ? { ref: input.ref } : {}),
+      ...(traceId ? { traceId } : {}),
+      ...(input.provider ? { provider: input.provider } : {}),
+      error: input.error.slice(0, 500) || 'Generation failed.',
+      ...(input.target ? { target: input.target } : {}),
+      createdAt: new Date(nowMs).toISOString(),
+    });
+
+    const failedEntries = [...ledger.filter(isFailedAttemptEntry), entry];
+    const expiredIds = new Set<string>();
+    const kept: FailedAttemptEntry[] = [];
+    for (const item of failedEntries) {
+      const ts = Date.parse(item.createdAt);
+      if (Number.isFinite(ts) && nowMs - ts > FAILURE_RETENTION_WINDOW_MS) {
+        expiredIds.add(item.id);
+      } else {
+        kept.push(item);
+      }
+    }
+    if (kept.length > FAILURE_RETENTION_LIMIT) {
+      kept.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      for (const overflow of kept.slice(FAILURE_RETENTION_LIMIT)) {
+        expiredIds.add(overflow.id);
+      }
+    }
+    expiredIds.delete(entry.id);
+
+    const deletedAt = new Date(nowMs).toISOString();
+    const lines: unknown[] = [entry, ...[...expiredIds].map(id => ({ id, deletedAt }))];
+    await appendLines(projectRoot, lines);
+    ledgerEvents.emit('changed', projectRoot);
+    return entry;
+  });
+}
+
+export async function recordFailedAttemptSafely(
+  projectRoot: string,
+  input: RecordFailedAttemptInput,
+): Promise<FailedAttemptEntry | undefined> {
+  try {
+    return await recordFailedAttempt(projectRoot, input);
+  } catch (error) {
+    log.warn({ err: error, attemptId: input.attemptId, kind: input.kind }, 'Could not record failed attempt in the ledger');
     return undefined;
   }
 }

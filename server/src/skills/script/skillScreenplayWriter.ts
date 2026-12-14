@@ -14,6 +14,7 @@ export const ScreenplayWriterInputSchema = z.object({
   title: z.string().trim().min(1).default('Untitled Film'),
   mode: projectModeSchema.default('narrative_film'),
   genre: z.string().trim().optional(),
+  direction: z.string().trim().max(2000).optional(),
   language: z.string().trim().min(2).max(32).default('en'),
   targetDurationSec: z.coerce.number().finite().positive().default(60),
   characters: z
@@ -69,7 +70,10 @@ CAST:
 ${castBlock}
 ${input.callToAction ? `EXPLICIT CTA: ${input.callToAction}` : 'DO NOT add any creator hook, subscribe prompt, or promotional call to action.'}
 
-STYLE & DIRECTION CONTEXT:
+SCRIPT DIRECTION:
+${input.direction || 'No script direction provided.'}
+
+STYLE GUIDE:
 ${context.styleGuideMd || 'Respect dramatic tone and subtext.'}
 
 RULES:

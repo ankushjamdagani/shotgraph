@@ -16,7 +16,8 @@ import { currentGenerationRehearsal, resolveGenerationAssets } from './rehearsal
 import { effectiveDirection } from './directorSequence.js';
 import { ComfyClient } from './comfyClient.js';
 import { atomicWrite, containedPath } from './fileSafety.js';
-import { recordGenerationSafely } from './generationLedger.js';
+import { emitJobChange } from './jobEvents.js';
+import { recordFailedAttemptSafely, recordGenerationSafely } from './generationLedger.js';
 import type { FilmProject } from './projectService.js';
 
 const node = z.object({ class_type: z.string().min(1), inputs: z.record(z.unknown()) }).passthrough();
@@ -425,6 +426,7 @@ export async function startMediaJob(project: FilmProject, input: MediaJobInput) 
       unsupportedSettings: capabilities.unsupportedReasons,
     };
     await writeJson(path, job);
+    emitJobChange(project.id);
     const comfy = await client(job.endpoint);
     const graph = structuredClone(workflow.workflow);
     const set = (map: z.infer<typeof binding>, value: unknown) => { graph[map.nodeId].inputs[map.input] = value; };
@@ -462,6 +464,18 @@ export async function startMediaJob(project: FilmProject, input: MediaJobInput) 
         : error instanceof Error ? error.message : 'Could not prepare the request.';
     }
     await writeJson(path, job);
+    if (job.status === 'failed' && job.error) {
+      await recordFailedAttemptSafely(project.projectRoot, {
+        attemptId: job.id,
+        kind: workflow.kind === 'image' ? 'image' : 'shotVideo',
+        nodeId: job.nodeId,
+        traceId: job.traceId,
+        provider: 'comfyui',
+        error: job.error,
+        target: job.nodeId,
+      });
+    }
+    emitJobChange(project.id);
     return job;
   })();
   pending.set(path, run);
@@ -494,6 +508,7 @@ export async function requestJobCancellation(project: FilmProject, id: string, r
     if (!job || job.status !== 'waiting') return job;
     job.cancellationRequested = true;
     await writeJson(path, job);
+    emitJobChange(project.id);
     return job;
   })();
   pending.set(path, write);
@@ -691,6 +706,18 @@ export async function getMediaJob(project: FilmProject, id: string) {
       }
     }
     await writeJson(path, job);
+    if (job.status === 'failed' && job.error) {
+      await recordFailedAttemptSafely(project.projectRoot, {
+        attemptId: job.id,
+        kind: 'shotVideo',
+        nodeId: job.nodeId,
+        traceId: job.traceId,
+        provider: 'comfyui',
+        error: job.error,
+        target: job.nodeId,
+      });
+    }
+    emitJobChange(project.id);
     return job;
   })();
   const entry = poll.then((job) => {

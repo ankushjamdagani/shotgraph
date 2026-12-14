@@ -250,6 +250,7 @@ export interface VersionNode extends UniversalGraphNode {
     stakes?: string;
     dramaticQuestion?: string;
     endingFeel?: string;
+    formatNotes?: string;
     scale?: IdeaScale;
     payoff?: string;
     distinction?: string;

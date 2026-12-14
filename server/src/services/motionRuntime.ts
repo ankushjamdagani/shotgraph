@@ -19,7 +19,8 @@ import type { FilmProject } from './projectService.js';
 import { ProjectService } from './projectService.js';
 import { motionNode, motionRoot, sourceSignature } from './motionSources.js';
 import { containedPath } from './fileSafety.js';
-import { recordGenerationSafely } from './generationLedger.js';
+import { emitJobChange } from './jobEvents.js';
+import { recordFailedAttemptSafely, recordGenerationSafely } from './generationLedger.js';
 import { registerLiveBuildRoots, schedulePruneProjectCaches } from './cachePruning.js';
 import { syncAssemblyUsage } from './assembly.js';
 import { effectiveDirection } from './directorSequence.js';
@@ -151,22 +152,72 @@ export function motionPreviewUrl(project: FilmProject, nodeId: string) {
   if (!ready || !node) return;
   return ready.identity === motionIdentity(project, node) ? ready.url : undefined;
 }
-export function cancelMotionJob(projectId: string, nodeId: string) { const job = jobs.get(key(projectId, nodeId)); job?.controller.abort(); }
+export function cancelMotionJob(projectId: string, nodeId: string) {
+  const job = jobs.get(key(projectId, nodeId));
+  if (!job) return;
+  job.controller.abort();
+  emitJobChange(projectId);
+}
+export function cancelMotionJobById(projectId: string, jobId: string): MotionJob | undefined {
+  const prefix = `${projectId}:`;
+  for (const [k, job] of jobs.entries()) {
+    if (k.startsWith(prefix) && job.id === jobId) {
+      job.controller.abort();
+      emitJobChange(projectId);
+      const { controller, ...publicJob } = job;
+      return publicJob;
+    }
+  }
+  return undefined;
+}
+export async function listMotionJobs(projectId: string, projectRoot?: string): Promise<MotionJob[]> {
+  const byId = new Map<string, MotionJob>();
+  const prefix = `${projectId}:`;
+  for (const [k, job] of jobs.entries()) {
+    if (!k.startsWith(prefix)) continue;
+    const { controller, ...publicJob } = job;
+    byId.set(publicJob.id, publicJob);
+  }
+  if (projectRoot) {
+    try {
+      const dir = containedPath(projectRoot, '.studio/motion-runtime/jobs');
+      const files = await fs.readdir(dir).catch(() => [] as string[]);
+      for (const file of files) {
+        if (!file.endsWith('.json')) continue;
+        const raw = await fs.readFile(path.join(dir, file), 'utf8').catch(() => '');
+        if (!raw) continue;
+        try {
+          const parsed = JSON.parse(raw) as MotionJob;
+          if (parsed?.id && !byId.has(parsed.id)) byId.set(parsed.id, parsed);
+        } catch {
+          // Ignore malformed job record
+        }
+      }
+    } catch {
+      // Ignore missing directory
+    }
+  }
+  return [...byId.values()];
+}
 export function startMotionJob(project: FilmProject, nodeId: string, action: MotionJob['action'], operation: (job: MotionJob, signal: AbortSignal) => Promise<void>) {
   const id = key(project.id, nodeId), previous = jobs.get(id);
   if (previous?.status === 'running') throw Object.assign(new Error('A Motion operation is already running.'), { statusCode: 409 });
-  const job = { id: randomUUID(), nodeId, action, status: 'running' as const, progress: 0, message: 'Starting…', controller: new AbortController() } as MotionJob & { controller: AbortController };
-  jobs.set(id, job);
   const startedAt = Date.now();
+  const job = { id: randomUUID(), nodeId, action, status: 'running' as const, progress: 0, message: 'Starting…', startedAt, controller: new AbortController() } as MotionJob & { controller: AbortController };
+  jobs.set(id, job);
   job.traceId = currentTraceId();
+  emitJobChange(project.id);
   // The job outlives its HTTP request; its span stays in the request's trace so the take links back to it.
   void withSpan(`motion.job ${action}`, 'job', { [ATTR.nodeId]: nodeId, 'studio.job.id': job.id, 'studio.job.action': action }, () => operation(job, job.controller.signal)).then(() => {
-    job.status = 'complete'; job.progress = 1;
+    job.status = 'complete'; job.progress = 1; job.finishedAt = new Date().toISOString();
+    emitJobChange(project.id);
   }).catch(error => {
     job.elapsedMs = Date.now() - startedAt;
+    job.finishedAt = new Date().toISOString();
     if (job.controller.signal.aborted) {
       job.status = 'cancelled'; job.errorCode = 'CANCELLED';
       job.message = 'Cancelled. Existing source and output were preserved.';
+      emitJobChange(project.id);
       return;
     }
     job.status = 'failed';
@@ -175,6 +226,18 @@ export function startMotionJob(project: FilmProject, nodeId: string, action: Mot
     // A source-check failure names the concrete reason (page error, blank frame…); keep it visible.
     job.error = action === 'generate' && failure.code !== 'SOURCE_INVALID' ? failure.message : error instanceof Error ? error.message : 'Motion operation failed.';
     job.message = job.error;
+    if (project.projectRoot) {
+      void recordFailedAttemptSafely(project.projectRoot, {
+        attemptId: job.id,
+        kind: action === 'render' ? 'motionRender' : 'motionSource',
+        nodeId,
+        traceId: job.traceId,
+        provider: job.provider ?? 'Motion',
+        error: job.error,
+        target: nodeId,
+      });
+    }
+    emitJobChange(project.id);
   }).finally(() => persistMotionJob(project.projectRoot, job));
   return currentMotionJob(project.id, nodeId)!;
 }

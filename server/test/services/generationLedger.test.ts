@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { ledgerFile, readLedger, recordGeneration, tombstoneGenerations } from '../../src/services/generationLedger.js';
+import { isMediaLedgerEntry, ledgerFile, readLedger, recordGeneration, tombstoneGenerations } from '../../src/services/generationLedger.js';
 import { collectMediaReferences, hardReferences } from '../../src/services/mediaReferences.js';
 import { ASSEMBLY_CACHE_MAX_IDLE_MS, BUILD_ROOT_MAX_AGE_MS, pruneProjectCaches } from '../../src/services/cachePruning.js';
 import { computeProjectStorage, getProjectStorage, inferGeneration } from '../../src/services/projectStorage.js';
@@ -56,7 +56,7 @@ describe('generation ledger', () => {
       recordGeneration(root, { path: `assets/storyboard/n/p/${index}.png`, kind: 'frame' })));
     const ledger = await readLedger(root);
     expect(ledger).toHaveLength(21);
-    expect(new Set(ledger.map(entry => entry.path)).size).toBe(21);
+    expect(new Set(ledger.filter(isMediaLedgerEntry).map(entry => entry.path)).size).toBe(21);
   });
 
   it('refuses paths outside the project and missing files', async () => {

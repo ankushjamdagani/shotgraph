@@ -13,7 +13,7 @@ import { syncMotionUsage } from './motionAssembly.js';
 import { syncAssemblyUsage } from './assembly.js';
 import { importMotionSource, motionRoot } from './motionSources.js';
 import { collectMediaReferences, hardReferences } from './mediaReferences.js';
-import { normalizeProjectPath, readLedger, tombstoneGenerations } from './generationLedger.js';
+import { isMediaLedgerEntry, normalizeProjectPath, readLedger, tombstoneGenerations } from './generationLedger.js';
 import { storyboardPanelForPrevis, variantFamily, variantRoot, variantLabel } from '../domain/variantFamilies.js';
 import { recordProjectHistory, readProjectHistorySnapshot, describeProjectChange, describeProjectChangeDetail } from './projectHistory.js';
 import { removeDeletedCutReferences, type WorkingCut } from './workingCutSequence.js';
@@ -36,7 +36,7 @@ import { arrangeGraphNodes } from '../domain/arrangeGraphNodes.js';
 import type { AspectRatio } from '../domain/aspectRatio.js';
 import type { ContinuityLedger, ShotContinuitySnapshot } from '../domain/continuity.js';
 import type { ProjectIntent } from '../domain/screenplay.js';
-import { populateFilmTimeline, type FilmTimelineSource } from './filmTimeline.js';
+import { collectOrphanFilmPictures, populateFilmTimeline, type FilmTimelineSource } from './filmTimeline.js';
 import type { NodeDirection } from '../domain/direction.js';
 import { deriveTreatment, treatmentText } from '../domain/styleTreatment.js';
 import { ATTR, recordInput, recordOutput, withSpan } from '../observability/trace.js';
@@ -159,6 +159,7 @@ export interface VersionNode {
     stakes?: string;
     dramaticQuestion?: string;
     endingFeel?: string;
+    formatNotes?: string;
     scale?: import('../domain/idea.js').IdeaScale;
     payoff?: string;
     distinction?: string;
@@ -736,6 +737,7 @@ export class ProjectService {
     syncMotionUsage(project);
     refreshSceneVoiceLines(project);
     populateFilmTimeline(project);
+    collectOrphanFilmPictures(project);
     syncAssemblyUsage(project);
     const projectV3 = readProjectFormat(project);
 
@@ -1020,7 +1022,7 @@ export class ProjectService {
         trashed.add(normalizeProjectPath(relPath));
       }
       const ledger = await readLedger(root);
-      await tombstoneGenerations(root, ledger.filter((entry) => trashed.has(entry.path)).map((entry) => entry.id));
+      await tombstoneGenerations(root, ledger.filter((entry) => isMediaLedgerEntry(entry) && trashed.has(entry.path)).map((entry) => entry.id));
     }
 
     // Re-link children to parent

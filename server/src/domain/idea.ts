@@ -17,6 +17,8 @@ export const ideaFieldsSchema = z.object({
   stakes: z.string().optional(),
   dramaticQuestion: z.string().optional(),
   endingFeel: z.string().optional(),
+  payoff: z.string().optional(),
+  formatNotes: z.string().optional(),
   scale: ideaScaleSchema.optional(),
 });
 export type IdeaFields = z.infer<typeof ideaFieldsSchema>;

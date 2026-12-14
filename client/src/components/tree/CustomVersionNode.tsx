@@ -737,6 +737,12 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
               {dramaticQuestion}
             </p>
           )}
+          {node.artifacts?.payoff && (
+            <p className="text-[11px] leading-snug text-text-muted line-clamp-2">Story payoff: {node.artifacts.payoff}</p>
+          )}
+          {node.artifacts?.formatNotes && (
+            <p className="text-[11px] leading-snug text-text-muted line-clamp-2">Format notes: {node.artifacts.formatNotes}</p>
+          )}
           {(scaleLabel || endingFeel) && (
             <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
               {scaleLabel && (

@@ -1,0 +1,260 @@
+import { cancelAssetJob, listAssetJobs } from '../routes/assetRoutes.js';
+import { cancelStoryboardJob, listStoryboardJobs } from '../routes/storyboardRoutes.js';
+import { getMediaJob, listMediaJobs, requestJobCancellation, type MediaJob } from './comfyWorkflows.js';
+import { cancelMotionJobById, listMotionJobs } from './motionRuntime.js';
+import { cancelPrevisBatchJob, listPrevisBatchJobs } from './previsBatch.js';
+import type { FilmProject } from './projectService.js';
+
+export type JobRegistryKind = 'storyboard' | 'asset' | 'comfy' | 'motion' | 'previs-batch';
+
+export interface NormalizedProjectJob {
+  id: string;
+  jobId: string;
+  registry: JobRegistryKind;
+  nodeId: string;
+  assetId?: string;
+  panelId?: string;
+  status: 'preparing' | 'submitting' | 'waiting' | 'complete' | 'failed' | 'cancelled';
+  phase?: 'queued' | 'running' | 'unknown';
+  cancellationRequested?: boolean;
+  canCancel: boolean;
+  startedAt: number;
+  updatedAt?: number;
+  error?: string;
+  traceId?: string;
+  title?: string;
+}
+
+export const TERMINAL_JOB_LIMIT = 50;
+export const TERMINAL_JOB_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+export function isTerminalJobStatus(status: NormalizedProjectJob['status']): boolean {
+  return status === 'complete' || status === 'failed' || status === 'cancelled';
+}
+
+function parseTs(value: string | number | undefined, fallback: number): number {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string') {
+    const parsed = Date.parse(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return fallback;
+}
+
+function mapQueueStatus(status: 'queued' | 'running' | 'complete' | 'failed' | 'cancelled'): {
+  status: NormalizedProjectJob['status'];
+  phase?: NormalizedProjectJob['phase'];
+  canCancel: boolean;
+} {
+  if (status === 'queued') return { status: 'waiting', phase: 'queued', canCancel: true };
+  if (status === 'running') return { status: 'waiting', phase: 'running', canCancel: true };
+  return { status, canCancel: false };
+}
+
+function normalizeComfyJob(job: MediaJob): NormalizedProjectJob {
+  return {
+    id: job.id,
+    jobId: job.id,
+    registry: 'comfy',
+    nodeId: job.nodeId,
+    status: job.status,
+    ...(job.phase ? { phase: job.phase } : {}),
+    ...(job.cancellationRequested ? { cancellationRequested: true } : {}),
+    canCancel: job.status === 'waiting' && !job.cancellationRequested,
+    startedAt: job.startedAt,
+    ...(job.error ? { error: job.error } : {}),
+    ...(job.traceId ? { traceId: job.traceId } : {}),
+  };
+}
+
+export async function listProjectJobs(
+  project: FilmProject,
+  options: { now?: number; refreshComfy?: boolean } = {},
+): Promise<NormalizedProjectJob[]> {
+  const now = options.now ?? Date.now();
+  const normalized: NormalizedProjectJob[] = [];
+
+  for (const job of listStoryboardJobs(project.id)) {
+    const mapped = mapQueueStatus(job.status);
+    normalized.push({
+      id: job.id,
+      jobId: job.id,
+      registry: 'storyboard',
+      nodeId: job.nodeId,
+      ...(job.kind === 'panel' ? { panelId: job.panelId } : {}),
+      ...mapped,
+      startedAt: parseTs(job.createdAt, now),
+      updatedAt: parseTs(job.updatedAt, parseTs(job.createdAt, now)),
+      ...(job.error ? { error: job.error } : {}),
+      ...(job.traceId ? { traceId: job.traceId } : {}),
+      title: job.kind === 'panel' ? 'Storyboard frame' : `Storyboard batch (${job.panelIds.length})`,
+    });
+  }
+
+  for (const job of listAssetJobs(project.id)) {
+    const mapped = mapQueueStatus(job.status);
+    const assetName = project.assets?.[job.assetId]?.name;
+    normalized.push({
+      id: job.id,
+      jobId: job.id,
+      registry: 'asset',
+      nodeId: '',
+      assetId: job.assetId,
+      ...mapped,
+      startedAt: parseTs(job.createdAt, now),
+      updatedAt: parseTs(job.updatedAt, parseTs(job.createdAt, now)),
+      ...(job.error ? { error: job.error } : {}),
+      ...(job.traceId ? { traceId: job.traceId } : {}),
+      title: assetName ? `Asset: ${assetName}` : 'Asset generation',
+    });
+  }
+
+  for (const job of listPrevisBatchJobs(project.id)) {
+    const mapped = mapQueueStatus(job.status);
+    normalized.push({
+      id: job.id,
+      jobId: job.id,
+      registry: 'previs-batch',
+      nodeId: job.nodeId,
+      ...mapped,
+      startedAt: parseTs(job.createdAt, now),
+      updatedAt: parseTs(job.updatedAt, parseTs(job.createdAt, now)),
+      ...(job.error ? { error: job.error } : {}),
+      ...(job.traceId ? { traceId: job.traceId } : {}),
+      title: `Previs batch (${job.panels.length})`,
+    });
+  }
+
+  const motionJobs = await listMotionJobs(project.id, project.projectRoot);
+  for (const job of motionJobs) {
+    const mapped = mapQueueStatus(job.status);
+    const startedAt = parseTs(job.startedAt, parseTs(job.finishedAt, now));
+    const updatedAt = parseTs(job.finishedAt, startedAt);
+    normalized.push({
+      id: job.id,
+      jobId: job.id,
+      registry: 'motion',
+      nodeId: job.nodeId,
+      ...mapped,
+      startedAt,
+      updatedAt,
+      ...(job.error ? { error: job.error } : {}),
+      ...(job.traceId ? { traceId: job.traceId } : {}),
+      title: `Motion ${job.action}`,
+    });
+  }
+
+  const recordedComfy = await listMediaJobs(project);
+  const comfyJobs = options.refreshComfy === false
+    ? recordedComfy
+    : await Promise.all(
+        recordedComfy.slice(0, 50).map((job) =>
+          job.status === 'waiting' ? getMediaJob(project, job.id).catch(() => job) : job,
+        ),
+      );
+  for (const job of comfyJobs) {
+    if (job) normalized.push(normalizeComfyJob(job));
+  }
+
+  return applyJobRetention(normalized, now);
+}
+
+export function applyJobRetention(
+  jobs: NormalizedProjectJob[],
+  now = Date.now(),
+): NormalizedProjectJob[] {
+  const active: NormalizedProjectJob[] = [];
+  const terminal: NormalizedProjectJob[] = [];
+
+  for (const job of jobs) {
+    if (isTerminalJobStatus(job.status)) {
+      const finishedAt = job.updatedAt ?? job.startedAt;
+      if (now - finishedAt <= TERMINAL_JOB_WINDOW_MS) {
+        terminal.push(job);
+      }
+    } else {
+      active.push(job);
+    }
+  }
+
+  terminal.sort((a, b) => (b.updatedAt ?? b.startedAt) - (a.updatedAt ?? a.startedAt));
+  const retainedTerminal = terminal.slice(0, TERMINAL_JOB_LIMIT);
+
+  return [...active, ...retainedTerminal].sort((a, b) => b.startedAt - a.startedAt);
+}
+
+export async function cancelProjectJob(
+  project: FilmProject,
+  jobId: string,
+): Promise<NormalizedProjectJob | undefined> {
+  const sb = cancelStoryboardJob(project.id, jobId);
+  if (sb) {
+    const mapped = mapQueueStatus(sb.status);
+    return {
+      id: sb.id,
+      jobId: sb.id,
+      registry: 'storyboard',
+      nodeId: sb.nodeId,
+      ...mapped,
+      startedAt: parseTs(sb.createdAt, Date.now()),
+      updatedAt: parseTs(sb.updatedAt, Date.now()),
+      ...(sb.error ? { error: sb.error } : {}),
+      ...(sb.traceId ? { traceId: sb.traceId } : {}),
+    };
+  }
+
+  const asset = cancelAssetJob(project.id, jobId);
+  if (asset) {
+    const mapped = mapQueueStatus(asset.status);
+    return {
+      id: asset.id,
+      jobId: asset.id,
+      registry: 'asset',
+      nodeId: '',
+      assetId: asset.assetId,
+      ...mapped,
+      startedAt: parseTs(asset.createdAt, Date.now()),
+      updatedAt: parseTs(asset.updatedAt, Date.now()),
+      ...(asset.error ? { error: asset.error } : {}),
+      ...(asset.traceId ? { traceId: asset.traceId } : {}),
+    };
+  }
+
+  const previs = cancelPrevisBatchJob(project.id, jobId);
+  if (previs) {
+    const mapped = mapQueueStatus(previs.status);
+    return {
+      id: previs.id,
+      jobId: previs.id,
+      registry: 'previs-batch',
+      nodeId: previs.nodeId,
+      ...mapped,
+      startedAt: parseTs(previs.createdAt, Date.now()),
+      updatedAt: parseTs(previs.updatedAt, Date.now()),
+      ...(previs.error ? { error: previs.error } : {}),
+      ...(previs.traceId ? { traceId: previs.traceId } : {}),
+    };
+  }
+
+  const motion = cancelMotionJobById(project.id, jobId);
+  if (motion) {
+    const mapped = mapQueueStatus(motion.status);
+    return {
+      id: motion.id,
+      jobId: motion.id,
+      registry: 'motion',
+      nodeId: motion.nodeId,
+      ...mapped,
+      startedAt: parseTs(motion.startedAt, Date.now()),
+      ...(motion.error ? { error: motion.error } : {}),
+      ...(motion.traceId ? { traceId: motion.traceId } : {}),
+    };
+  }
+
+  if (/^[a-f0-9]{64}$/.test(jobId)) {
+    const comfy = await requestJobCancellation(project, jobId);
+    if (comfy) return normalizeComfyJob(comfy);
+  }
+
+  return undefined;
+}

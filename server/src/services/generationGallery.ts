@@ -5,7 +5,7 @@ import { resolveProjectOutput } from '../observability/ratings.js';
 import { currentTraceId } from '../observability/trace.js';
 import { storyboardFrameSchema } from '../domain/storyboard.js';
 import { containedPath, moveFilesToTrash } from './fileSafety.js';
-import { pathBytes, readLedger, tombstoneGenerations, type GenerationEntry, type GenerationKind, type GenerationRef } from './generationLedger.js';
+import { isFailedAttemptEntry, pathBytes, readLedger, tombstoneGenerations, type GenerationEntry, type GenerationKind, type GenerationRef } from './generationLedger.js';
 import { collectMediaReferences, hardReferences, type MediaRef } from './mediaReferences.js';
 import { ProjectService, type FilmProject, type VersionNode } from './projectService.js';
 import { invalidateProjectStorage, inferGeneration, walkProjectFiles } from './projectStorage.js';
@@ -15,10 +15,25 @@ import { selectVoiceTake } from './voiceRelationships.js';
 
 const UNRECORDED_PREFIX = 'unrecorded:';
 
+export interface GenerationOwner {
+  nodeId?: string;
+  assetId?: string;
+  kind?: 'node' | 'asset';
+  title: string;
+  stage: string;
+  sceneId?: string;
+  sceneName?: string;
+  sceneOrder?: number;
+}
+
 export interface GenerationRow {
   id: string;
-  path: string;
+  path?: string;
   kind: GenerationKind;
+  status?: 'complete' | 'failed';
+  attemptId?: string;
+  error?: string;
+  target?: string;
   recorded: boolean;
   exists: boolean;
   bytes: number;
@@ -27,7 +42,7 @@ export interface GenerationRow {
   traceId?: string;
   provider?: string;
   ref?: GenerationRef;
-  owner?: { nodeId: string; title: string; stage: string; sceneId?: string; sceneName?: string; sceneOrder?: number };
+  owner?: GenerationOwner;
   /** References that keep the file in use; deleting is refused while any exist. */
   inUse: MediaRef[];
   /** The node currently points at this generation. */
@@ -57,6 +72,7 @@ function lineTake(node: VersionNode | undefined, takeId?: string) {
 
 /** Whether `entry` is the node's current output, and whether it can become current. */
 function pointerState(project: FilmProject, entry: Pick<GenerationRow, 'kind' | 'path' | 'ref'> & { nodeId?: string; restore?: Record<string, unknown> }) {
+  if (!entry.path) return { current: false, canUse: false };
   const node = entry.nodeId ? project.nodes[entry.nodeId] : undefined;
   const takeId = entry.ref?.takeId;
   switch (entry.kind) {
@@ -108,24 +124,38 @@ function ratingOutput(project: FilmProject, entry: { kind: GenerationKind; nodeI
   }
 }
 
-function owner(project: FilmProject, nodeId: string | undefined, refs: MediaRef[]) {
+function owner(project: FilmProject, nodeId: string | undefined, refs: MediaRef[], genRef?: GenerationRef): GenerationOwner | undefined {
   const id = nodeId && project.nodes[nodeId] ? nodeId : refs.find(ref => ref.nodeId && project.nodes[ref.nodeId])?.nodeId;
   const node = id ? project.nodes[id] : undefined;
-  if (!node) return undefined;
-  const scene = project.scenes.find(item => item.id === node.sceneId);
-  return {
-    nodeId: node.id, title: node.title, stage: node.stage,
-    ...(node.sceneId ? { sceneId: node.sceneId } : {}),
-    ...(scene ? { sceneName: scene.name, sceneOrder: scene.order } : {}),
-  };
+  if (node) {
+    const scene = project.scenes.find(item => item.id === node.sceneId);
+    return {
+      nodeId: node.id, kind: 'node', title: node.title, stage: node.stage,
+      ...(node.sceneId ? { sceneId: node.sceneId } : {}),
+      ...(scene ? { sceneName: scene.name, sceneOrder: scene.order } : {}),
+    };
+  }
+  const assetId = (genRef?.assetId && project.assets?.[genRef.assetId] ? genRef.assetId : undefined)
+    ?? refs.find(ref => ref.assetId && project.assets?.[ref.assetId])?.assetId;
+  const asset = assetId ? project.assets?.[assetId] : undefined;
+  if (asset) {
+    return {
+      assetId: asset.id,
+      kind: 'asset',
+      title: asset.name,
+      stage: `asset:${asset.category}`,
+    };
+  }
+  return undefined;
 }
 
 export async function listGenerations(project: FilmProject): Promise<GenerationRow[]> {
   const root = project.projectRoot;
   const [ledger, files, ratings] = await Promise.all([readLedger(root), walkProjectFiles(root), readRatingsSnapshot(root)]);
   const refs = collectMediaReferences(project);
-  const recordedPaths = new Set(ledger.map(entry => entry.path));
-  const isRecorded = (relPath: string) => recordedPaths.has(relPath) || ledger.some(entry => relPath.startsWith(entry.path + '/'));
+  const mediaLedger = ledger.filter((entry): entry is GenerationEntry => !isFailedAttemptEntry(entry));
+  const recordedPaths = new Set(mediaLedger.map(entry => entry.path));
+  const isRecorded = (relPath: string) => recordedPaths.has(relPath) || mediaLedger.some(entry => relPath.startsWith(entry.path + '/'));
 
   const unrecorded = new Map<string, { kind: GenerationKind; bytes: number; mtimeMs: number }>();
   for (const file of files) {
@@ -135,10 +165,11 @@ export async function listGenerations(project: FilmProject): Promise<GenerationR
     unrecorded.set(inferred.path, { kind: inferred.kind, bytes: (current?.bytes ?? 0) + file.bytes, mtimeMs: Math.max(current?.mtimeMs ?? 0, file.mtimeMs) });
   }
 
-  const rowFor = (entry: { id: string; path: string; kind: GenerationKind; recorded: boolean; exists: boolean; bytes: number; mime?: string; createdAt: string; traceId?: string; provider?: string; nodeId?: string; ref?: GenerationRef; restore?: Record<string, unknown> }): GenerationRow => {
-    const inUse = hardReferences(refs, entry.path);
-    const state = entry.recorded ? pointerState(project, entry) : { current: false, canUse: false };
-    const target = entry.recorded ? ratingOutput(project, entry) : undefined;
+  const rowFor = (entry: { id: string; path?: string; kind: GenerationKind; status?: 'complete' | 'failed'; attemptId?: string; error?: string; target?: string; recorded: boolean; exists: boolean; bytes: number; mime?: string; createdAt: string; traceId?: string; provider?: string; nodeId?: string; ref?: GenerationRef; restore?: Record<string, unknown> }): GenerationRow => {
+    const isFailed = entry.status === 'failed' || !entry.path;
+    const inUse = !isFailed && entry.path ? hardReferences(refs, entry.path) : [];
+    const state = entry.recorded && !isFailed ? pointerState(project, entry) : { current: false, canUse: false };
+    const target = entry.recorded && !isFailed ? ratingOutput(project, entry) : undefined;
     let rating: GenerationRow['rating'];
     if (target) {
       try {
@@ -147,9 +178,16 @@ export async function listGenerations(project: FilmProject): Promise<GenerationR
         if (traceId) rating = { output: { ...target, traceId }, ...(ratings.ratings[outputRatingKey(target)] ? { value: ratings.ratings[outputRatingKey(target)]!.value } : {}) };
       } catch { /* The output record was removed; the file is shown without a rating. */ }
     }
-    const ownerInfo = owner(project, entry.nodeId, inUse);
+    const ownerInfo = owner(project, entry.nodeId, inUse, entry.ref);
     return {
-      id: entry.id, path: entry.path, kind: entry.kind, recorded: entry.recorded, exists: entry.exists, bytes: entry.bytes,
+      id: entry.id,
+      ...(entry.path ? { path: entry.path } : {}),
+      kind: entry.kind,
+      ...(entry.status ? { status: entry.status } : {}),
+      ...(entry.attemptId ? { attemptId: entry.attemptId } : {}),
+      ...(entry.error ? { error: entry.error } : {}),
+      ...(entry.target ? { target: entry.target } : {}),
+      recorded: entry.recorded, exists: entry.exists, bytes: entry.bytes,
       ...(entry.mime ? { mime: entry.mime } : {}), createdAt: entry.createdAt,
       ...(entry.traceId ? { traceId: entry.traceId } : {}), ...(entry.provider ? { provider: entry.provider } : {}),
       ...(entry.ref ? { ref: entry.ref } : {}), ...(ownerInfo ? { owner: ownerInfo } : {}),
@@ -160,9 +198,13 @@ export async function listGenerations(project: FilmProject): Promise<GenerationR
 
   const rows: GenerationRow[] = [];
   for (const entry of ledger) {
+    if (isFailedAttemptEntry(entry)) {
+      rows.push(rowFor({ ...entry, recorded: true, exists: false, bytes: 0 }));
+      continue;
+    }
     const absolute = containedPath(root, entry.path);
     const exists = await fs.access(absolute).then(() => true, () => false);
-    rows.push(rowFor({ ...entry, recorded: true, exists, bytes: exists ? await pathBytes(absolute) : 0 }));
+    rows.push(rowFor({ ...entry, status: 'complete', recorded: true, exists, bytes: exists ? await pathBytes(absolute) : 0 }));
   }
   for (const [relPath, file] of unrecorded) {
     rows.push(rowFor({ id: UNRECORDED_PREFIX + relPath, path: relPath, kind: file.kind, recorded: false, exists: true, bytes: file.bytes, createdAt: new Date(file.mtimeMs).toISOString() }));
@@ -237,6 +279,7 @@ function applyUse(project: FilmProject, entry: GenerationEntry): VersionNode {
 export async function useGeneration(projectRoot: string, id: string, revision: number): Promise<FilmProject> {
   const entry = (await readLedger(projectRoot)).find(item => item.id === id);
   if (!entry) throw httpError(404, 'Generation not found.');
+  if (isFailedAttemptEntry(entry)) throw httpError(422, 'Failed attempts cannot be used.');
   await fs.access(containedPath(projectRoot, entry.path)).catch(() => { throw httpError(410, 'The generated file is missing.'); });
   return ProjectService.mutateProject(projectRoot, (project) => {
     if ((project.revision ?? 0) !== revision) throw httpError(409, 'Project changed. Reload before using this generation.');
@@ -262,20 +305,28 @@ export async function deleteGenerations(projectRoot: string, ids: string[]): Pro
         const relPath = id.slice(UNRECORDED_PREFIX.length);
         const inferred = inferGeneration(relPath);
         if (!inferred || inferred.path !== relPath) throw httpError(400, `"${relPath}" is not a generated file.`);
-        return { id, path: relPath, ledgerId: undefined as string | undefined };
+        return { id, path: relPath as string | undefined, ledgerId: undefined as string | undefined };
       }
       const entry = ledger.find(item => item.id === id);
       if (!entry) throw httpError(404, `Generation "${id}" not found.`);
-      return { id, path: entry.path, ledgerId: entry.id };
+      return { id, path: isFailedAttemptEntry(entry) ? undefined : entry.path, ledgerId: entry.id };
     });
     const refs = collectMediaReferences(project);
-    const blocked = targets.map(target => ({ id: target.id, path: target.path, referrers: hardReferences(refs, target.path) })).filter(item => item.referrers.length);
+    const blocked = targets
+      .filter((target): target is { id: string; path: string; ledgerId: string | undefined } => Boolean(target.path))
+      .map(target => ({ id: target.id, path: target.path, referrers: hardReferences(refs, target.path) }))
+      .filter(item => item.referrers.length);
     if (blocked.length) throw httpError(409, `${blocked.length === 1 ? 'This generation is' : `${blocked.length} generations are`} still in use. Switch away from ${blocked.length === 1 ? 'it' : 'them'} first.`, { blocked });
 
     const trashedPaths = new Set<string>();
-    const present: typeof targets = [];
+    const present: Array<{ id: string; path: string; ledgerId: string | undefined }> = [];
     for (const target of targets) {
-      if (await fs.access(containedPath(projectRoot, target.path)).then(() => true, () => false)) present.push(target);
+      if (!target.path) {
+        result.deleted.push(target.id);
+        if (target.ledgerId) trashedLedgerIds.push(target.ledgerId);
+        continue;
+      }
+      if (await fs.access(containedPath(projectRoot, target.path)).then(() => true, () => false)) present.push({ ...target, path: target.path });
       else trashedPaths.add(target.path); // Already gone: only the ledger row remains to clear.
     }
     const outcomes = await moveFilesToTrash(present.map(target => containedPath(projectRoot, target.path)));
@@ -285,7 +336,7 @@ export async function deleteGenerations(projectRoot: string, ids: string[]): Pro
       else trashedPaths.add(target.path);
     });
     for (const target of targets) {
-      if (!trashedPaths.has(target.path)) continue;
+      if (!target.path || !trashedPaths.has(target.path)) continue;
       result.deleted.push(target.id);
       if (target.ledgerId) trashedLedgerIds.push(target.ledgerId); else unrecordedTrashed = true;
     }

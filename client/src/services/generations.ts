@@ -28,10 +28,25 @@ interface GenerationMediaRef {
   soft: boolean;
 }
 
+export interface GenerationOwner {
+  nodeId?: string;
+  assetId?: string;
+  kind?: 'node' | 'asset';
+  title: string;
+  stage: string;
+  sceneId?: string;
+  sceneName?: string;
+  sceneOrder?: number;
+}
+
 export interface GenerationRow {
   id: string;
-  path: string;
+  path?: string;
   kind: GenerationKind;
+  status?: 'complete' | 'failed';
+  attemptId?: string;
+  error?: string;
+  target?: string;
   recorded: boolean;
   exists: boolean;
   bytes: number;
@@ -40,12 +55,15 @@ export interface GenerationRow {
   traceId?: string;
   provider?: string;
   ref?: { panelId?: string; frameId?: string; takeId?: string; lineId?: string; assetId?: string; variantId?: string };
-  owner?: { nodeId: string; title: string; stage: string; sceneId?: string; sceneName?: string; sceneOrder?: number };
+  owner?: GenerationOwner;
   inUse: GenerationMediaRef[];
   current: boolean;
   canUse: boolean;
   rating?: { output: RatedOutput; value?: RatingValue };
 }
+
+export const isMediaRow = (row: Pick<GenerationRow, 'path' | 'status'>): row is Pick<GenerationRow, 'path' | 'status'> & { path: string } =>
+  Boolean(row.path) && row.status !== 'failed';
 
 export interface ProjectStorage {
   total: number;
@@ -66,8 +84,9 @@ export function formatBytes(bytes: number): string {
   return `${exponent === 0 ? value : value.toFixed(value >= 10 ? 0 : 1)} ${units[exponent]}`;
 }
 
-export type MediaPreviewKind = 'image' | 'video' | 'audio' | 'folder' | 'file';
-export function previewKind(row: Pick<GenerationRow, 'mime' | 'path' | 'kind'>): MediaPreviewKind {
+export type MediaPreviewKind = 'none' | 'image' | 'video' | 'audio' | 'folder' | 'file';
+export function previewKind(row: Pick<GenerationRow, 'mime' | 'path' | 'kind' | 'status'>): MediaPreviewKind {
+  if (!row.path || row.status === 'failed') return 'none';
   const mime = row.mime ?? '';
   if (mime === 'inode/directory' || row.kind === 'motionSource') return 'folder';
   if (mime.startsWith('image/') || /\.(png|jpe?g|webp|gif)$/i.test(row.path)) return 'image';
@@ -146,12 +165,29 @@ export function groupGenerations(rows: GenerationRow[], grouping: GalleryGroupin
       order = [-Date.parse(key)];
     } else {
       const sceneId = row.owner?.sceneId;
-      key = sceneId ? `scene:${sceneId}` : 'project';
-      label = sceneId ? row.owner?.sceneName ?? 'Scene' : 'Project-wide';
-      order = [sceneId ? 0 : 1, row.owner?.sceneOrder ?? Number.MAX_SAFE_INTEGER];
-      sectionKey = row.owner?.nodeId ?? (row.recorded ? 'unowned' : 'unrecorded');
-      sectionLabel = row.owner?.title ?? (row.recorded ? 'No owning node' : 'Unrecorded files');
-      sectionOrder = row.owner ? stageRank(row.owner.stage) : STAGE_ORDER.length + 1;
+      const assetId = row.owner?.assetId;
+      if (sceneId) {
+        key = `scene:${sceneId}`;
+        label = row.owner?.sceneName ?? 'Scene';
+        order = [0, row.owner?.sceneOrder ?? Number.MAX_SAFE_INTEGER];
+        sectionKey = row.owner?.nodeId ?? (row.recorded ? 'unowned' : 'unrecorded');
+        sectionLabel = row.owner?.title ?? (row.recorded ? 'No owning node' : 'Unrecorded files');
+        sectionOrder = row.owner ? stageRank(row.owner.stage) : STAGE_ORDER.length + 1;
+      } else if (assetId) {
+        key = 'assets';
+        label = 'Assets';
+        order = [1, 0];
+        sectionKey = `asset:${assetId}`;
+        sectionLabel = row.owner?.title ?? 'Asset';
+        sectionOrder = 0;
+      } else {
+        key = 'project';
+        label = 'Project-wide';
+        order = [2, Number.MAX_SAFE_INTEGER];
+        sectionKey = row.owner?.nodeId ?? (row.recorded ? 'unowned' : 'unrecorded');
+        sectionLabel = row.owner?.title ?? (row.recorded ? 'No owning node' : 'Unrecorded files');
+        sectionOrder = row.owner ? stageRank(row.owner.stage) : STAGE_ORDER.length + 1;
+      }
     }
     let group = groups.get(key);
     if (!group) {
@@ -172,10 +208,10 @@ export function groupGenerations(rows: GenerationRow[], grouping: GalleryGroupin
     }));
 }
 
-/** Split a bulk delete into deletable rows and in-use rows that are skipped. */
+/** Split a bulk delete into deletable media rows and rows that are skipped (in use or pathless). */
 export function partitionForDelete(rows: GenerationRow[]) {
-  const deletable = rows.filter((row) => !isInUse(row));
-  const skipped = rows.filter(isInUse);
+  const deletable = rows.filter((row) => isMediaRow(row) && !isInUse(row));
+  const skipped = rows.filter((row) => !isMediaRow(row) || isInUse(row));
   return { deletable, skipped, bytes: deletable.reduce((sum, row) => sum + row.bytes, 0) };
 }
 

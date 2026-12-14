@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { clipStarts, emptyTimeline, framesToSeconds, layerFrames, secondsToFrames, type TimelineClip } from '../domain/timeline.js';
 import { defaultMotionComposition } from '../domain/motionComposition.js';
 import { isCurrentLineTake, resolveLineVoiceSettings, selectedLineTake } from '../domain/voiceContracts.js';
+import { classifyTimelineSource } from '../domain/videoSources.js';
 import type { FilmProject, VersionNode } from './projectService.js';
 
 export interface FilmTimelineSource {
@@ -70,6 +71,24 @@ export function openFilmTimeline(project: FilmProject): boolean {
   }
   project.activeWorkingCutId = id;
   return true;
+}
+
+/** Collect after projecting the active cut, while the project save lock is held. */
+export function collectOrphanFilmPictures(project: FilmProject) {
+  const referenced = new Set<string>();
+  for (const timeline of Object.values(project.timelines)) {
+    for (const clip of timeline.sequence) {
+      if (clip.sourceId) referenced.add(clip.sourceId);
+    }
+    for (const layer of timeline.layers) referenced.add(layer.nodeId);
+    for (const alternative of Object.values(timeline.filmAlternatives ?? {})) referenced.add(alternative);
+  }
+  for (const [id, node] of Object.entries(project.nodes)) {
+    if (node.type === 'source.film-picture' && classifyTimelineSource(node) === 'placeholder' &&
+        !node.artifacts.mediaUrl && !node.artifacts.audioUrl && !referenced.has(id)) {
+      delete project.nodes[id];
+    }
+  }
 }
 
 /** Runs inside the project save lock, after screenplay dialogue has been refreshed. */

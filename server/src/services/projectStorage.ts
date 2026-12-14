@@ -85,7 +85,7 @@ const startsWithAny = (relPath: string, roots: string[]) => roots.some(root => r
 
 export async function computeProjectStorage(projectRoot: string): Promise<ProjectStorage> {
   const [files, ledger] = await Promise.all([walkProjectFiles(projectRoot), readLedger(projectRoot)]);
-  const ledgerKinds = new Map(ledger.map(entry => [entry.path, entry.kind]));
+  const ledgerKinds = new Map(ledger.flatMap(entry => ('path' in entry && entry.path ? [[entry.path, entry.kind] as const] : [])));
   const ledgerKindFor = (relPath: string) => {
     let current = relPath;
     while (current && current !== '.') {

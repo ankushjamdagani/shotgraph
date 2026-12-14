@@ -32,6 +32,8 @@ export interface IdeaStructuredFields {
   stakes: string;
   dramaticQuestion: string;
   endingFeel: string;
+  payoff?: string;
+  formatNotes?: string;
   scale: IdeaScale;
 }
 
@@ -913,6 +915,31 @@ export const IdeaFieldsEditor: React.FC<IdeaFieldsEditorProps> = ({
           </div>
         </div>
       </div>
+
+      {compact && (
+        <div className="grid gap-2.5">
+          <div>
+            <Label htmlFor="idea-payoff" className={compactLabelClass}>Story payoff</Label>
+            <textarea
+              id="idea-payoff"
+              rows={3}
+              value={value.payoff ?? ''}
+              onChange={event => update({ payoff: event.target.value })}
+              className={compactTextareaClass}
+            />
+          </div>
+          <div>
+            <Label htmlFor="idea-format-notes" className={compactLabelClass}>Format notes</Label>
+            <textarea
+              id="idea-format-notes"
+              rows={3}
+              value={value.formatNotes ?? ''}
+              onChange={event => update({ formatNotes: event.target.value })}
+              className={compactTextareaClass}
+            />
+          </div>
+        </div>
+      )}
 
       {/* Section 3: Ending & Scale */}
       <div className={cn('grid gap-5', compact ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2 border-t border-subtle pt-5')}>

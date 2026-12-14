@@ -1,3 +1,4 @@
+import { describeStagingDirection, effectiveDirection } from '../../../../../server/src/domain/direction';
 import { useScreenplayNavigation } from './ScreenplayNavigation';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -301,6 +302,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
       modelEngine: effectiveEngine,
       modelName: node.modelName?.trim() || undefined,
       input: {
+        direction: describeStagingDirection(effectiveDirection(project, node)),
         premise: (premise || context).slice(0, 4000),
         ...(fullSynopsis ? { synopsis: fullSynopsis.slice(0, 8000) } : {}),
         ...(storyCharacters.length ? { characters: storyCharacters } : {}),
@@ -312,6 +314,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
       },
       // Trace-only: which node/field each input came from.
       contextSources: {
+        direction: { stage: 'direction', nodeId: node.id, path: 'effectiveDirection(script)' },
         premise: premise ? { stage: 'story', nodeId: parentNode?.id, path: 'prompt' } : { stage: 'story', nodeId: parentNode?.id, path: 'artifacts.textContent' },
         synopsis: { stage: 'story', nodeId: parentNode?.id, path: 'artifacts.textContent + artifacts.payoff' },
         characters: { stage: 'mixed', path: 'idea.artifacts.protagonist + story.artifacts.characters + character assets', nodeId: ideaNode?.id, assetIds: storyCharacters.flatMap((c) => ('id' in c && c.id ? [c.id] : [])) },
@@ -350,6 +353,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
       modelEngine: effectiveEngine,
       modelName: node.modelName?.trim() || undefined,
       input: {
+        direction: describeStagingDirection(effectiveDirection(project, node)),
         instruction,
         scenes,
         ...(targetSec ? { targetDurationSec: targetSec } : {}),
@@ -357,6 +361,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
         language: project.projectIntent?.language || 'en',
       },
       contextSources: {
+        direction: { stage: 'direction', nodeId: node.id, path: 'effectiveDirection(script)' },
         instruction: { stage: 'user', path: 'refine instruction' },
         scenes: { stage: 'script', nodeId: node.id, path: 'draft.scenes' },
         targetDurationSec: { stage: 'project', path: 'project.targetDurationSec' },

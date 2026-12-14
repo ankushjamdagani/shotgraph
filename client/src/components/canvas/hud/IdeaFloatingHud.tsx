@@ -37,6 +37,8 @@ function readIdeaFields(node: VersionNode): IdeaStructuredFields {
     stakes: node.artifacts?.stakes || '',
     dramaticQuestion: node.artifacts?.dramaticQuestion || '',
     endingFeel: node.artifacts?.endingFeel || '',
+    payoff: node.artifacts?.payoff ?? '',
+    formatNotes: node.artifacts?.formatNotes ?? '',
     scale: node.artifacts?.scale || 'contained',
   };
 }
@@ -93,6 +95,8 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
             stakes: ideaFields.stakes,
             dramaticQuestion: ideaFields.dramaticQuestion,
             endingFeel: ideaFields.endingFeel,
+            payoff: ideaFields.payoff,
+            formatNotes: ideaFields.formatNotes,
             scale: ideaFields.scale,
           },
           ...(appliedDrafts.length ? { appliedDrafts } : {}),
@@ -254,11 +258,12 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
       const data = await res.json();
       if (epoch !== requestEpoch.current) return;
       if (res.ok && data.result?.idea) {
-        const nextFields: IdeaStructuredFields = {
+        setIdeaFields(current => ({
           ...EMPTY_IDEA_FIELDS,
           ...data.result.idea,
-        };
-        setIdeaFields(nextFields);
+          payoff: current.payoff,
+          formatNotes: current.formatNotes,
+        }));
         drafts.set(data.draftId);
         if (data.project) onUpdateProject(data.project);
         setQuestions([]);
@@ -312,11 +317,12 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
       const data = await res.json();
       if (epoch !== requestEpoch.current) return false;
       if (res.ok && data.result?.idea) {
-        const nextFields: IdeaStructuredFields = {
+        setIdeaFields(current => ({
           ...EMPTY_IDEA_FIELDS,
           ...data.result.idea,
-        };
-        setIdeaFields(nextFields);
+          payoff: current.payoff,
+          formatNotes: current.formatNotes,
+        }));
         if (targetField === 'all') drafts.set(data.draftId);
         else drafts.add(data.draftId);
         if (data.project) onUpdateProject(data.project);
@@ -344,6 +350,8 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
         `PROTAGONIST: ${ideaFields.protagonist.nameOrRole} (Want: ${ideaFields.protagonist.want} | Flaw: ${ideaFields.protagonist.flaw})`,
       ideaFields.opposition && `OPPOSITION: ${ideaFields.opposition}`,
       ideaFields.stakes && `STAKES: ${ideaFields.stakes}`,
+      ideaFields.payoff && `STORY PAYOFF: ${ideaFields.payoff}`,
+      ideaFields.formatNotes && `FORMAT NOTES: ${ideaFields.formatNotes}`,
       `SCALE: ${ideaFields.scale}${ideaFields.endingFeel ? ` · ENDING: ${ideaFields.endingFeel}` : ''}`,
     ].filter(Boolean);
     navigator.clipboard.writeText(lines.join('\n\n'));

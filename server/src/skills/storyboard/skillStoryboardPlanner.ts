@@ -6,6 +6,7 @@ import {
   sceneContinuitySchema,
   sceneEnvironmentSchema,
 } from '../../domain/scene.js';
+import { isSupportedProjectFps, rationalFrameRate } from '../../domain/timebase.js';
 import { storyboardPanelSchema, type StoryboardPanel } from '../../domain/storyboard.js';
 
 export const storyboardPlannerInput = z.object({
@@ -31,6 +32,7 @@ export const storyboardPlannerInput = z.object({
       }),
     )
     .optional(),
+  fps: z.number().refine(isSupportedProjectFps, 'Use a supported project frame rate.'),
   aspectRatio: z.string().trim().max(40).default('16:9'),
   targetPanels: z.number().int().min(1).max(16).optional(),
   currentPanels: z.array(storyboardPanelSchema).optional(),
@@ -46,18 +48,36 @@ export const storyboardPlannerOutput = z
 
 function normalizePanels(
   rawPanels: unknown,
+  exactFps: number,
+  targetFrames: number | undefined,
   existingPanels?: StoryboardPanel[],
 ): StoryboardPanel[] {
   if (!Array.isArray(rawPanels) || rawPanels.length === 0) {
     throw new Error('Storyboard planner did not return any panels.');
   }
-  const existingById = new Map((existingPanels ?? []).map((panel) => [panel.id, panel]));
+  if (existingPanels && rawPanels.length !== existingPanels.length) {
+    throw new Error('Storyboard refinement must keep the same panel IDs and order.');
+  }
+  let totalFrames = 0;
 
-  return rawPanels.map((item, idx) => {
+  const panels = rawPanels.map((item, idx) => {
     const raw = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
     const rawId = typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : `pnl-${idx + 1}`;
-    const existing = existingById.get(rawId);
-    const numDuration = Number(raw.duration);
+    const existing = existingPanels?.[idx];
+    if (existing && raw.id !== existing.id) {
+      throw new Error('Storyboard refinement must keep the same panel IDs and order.');
+    }
+    const duration = raw.duration;
+    if (typeof duration !== 'number' || !Number.isFinite(duration) || duration <= 0 || duration > 300) {
+      throw new Error(`Panel ${rawId} needs a positive duration in seconds, up to 300.`);
+    }
+    const framePosition = duration * exactFps;
+    const frames = Math.round(framePosition);
+    // Allow decimal serialization error while rejecting any subframe timing.
+    if (frames < 1 || Math.abs(framePosition - frames) > 0.000001) {
+      throw new Error(`Panel ${rawId} duration must be a whole number of project frames.`);
+    }
+    totalFrames += frames;
 
     return {
       id: rawId,
@@ -97,10 +117,7 @@ function normalizePanels(
         typeof raw.notes === 'string'
           ? raw.notes.trim().slice(0, 2000)
           : '',
-      duration:
-        Number.isFinite(numDuration) && numDuration > 0
-          ? Math.max(0.1, Math.min(300, Math.round(numDuration * 10) / 10))
-          : 4,
+      duration: frames / exactFps,
       aspectRatio: existing?.aspectRatio,
       reference: existing?.reference,
       referenceAssetId: existing?.referenceAssetId,
@@ -113,6 +130,10 @@ function normalizePanels(
       linkedShotId: existing?.linkedShotId,
     };
   });
+  if (targetFrames !== undefined && totalFrames !== targetFrames) {
+    throw new Error(`Storyboard durations total ${totalFrames} frames. Expected exactly ${targetFrames} frames.`);
+  }
+  return panels;
 }
 
 const actionPace = /\b(action|chase|pursuit|race|racing|kinetic|rapid|fast[- ]paced|high[- ]octane|fight|crash|stunt|explosion|heist|adrenaline)\b/i;
@@ -153,7 +174,13 @@ export const skillStoryboardPlanner: SkillDefinition<
   inputSchema: storyboardPlannerInput,
   outputSchema: storyboardPlannerOutput,
   async execute(input, context) {
-    const isRefining = !input.insertion && Boolean(input.currentPanels?.length && input.instruction);
+    const refiningPanels = !input.insertion && input.instruction ? input.currentPanels : undefined;
+    const exactFps = rationalFrameRate(input.fps).exactFps;
+    const targetSec = input.scene?.targetDurationSec;
+    // Scene budgets are in seconds. Round the budget once onto the project frame grid.
+    const targetFrames = !input.insertion && targetSec !== undefined
+      ? Math.max(1, Math.round(targetSec * exactFps))
+      : undefined;
     const planningInput = {
       ...input,
       currentPanels: input.currentPanels?.map(panelForPlanning),
@@ -166,14 +193,16 @@ export const skillStoryboardPlanner: SkillDefinition<
       `${
         input.insertion
           ? 'Draft exactly one new storyboard panel for the gap between insertion.previous and insertion.next. A missing neighbor marks the start or end of the sequence. Respect the optional instruction and continuity of the neighboring panels. Return only the new panel.'
-          : isRefining
+          : refiningPanels?.length
           ? 'Refine the existing Storyboard panels according to the director instruction. Keep the same panel IDs and order. Do not add or remove panels.'
           : `Break this Scene into ${plannedPanelCount(input)} sequential Storyboard panels for a ${input.aspectRatio} animatic.`
       }\n` +
         `Respect the Scene's spatialLayout, cameraAxisNote (180-degree line), lightingSetup, continuity, scriptDialogue/scriptAction, Direction, and bound Assets.\n` +
-        (input.insertion ? `Give the new panel its own plausible duration.\n` : `Make panel durations roughly sum toward scene.targetDurationSec when provided.\n`) +
+        `Let cut lengths follow the beats. Hold establishing shots and emotional beats long enough to read, and snap through action when the beat calls for it.\n` +
+        `Choose a positive whole frame count for each panel. Report duration in seconds as frames / ${exactFps}, with at least 9 decimal places for non-terminating values.\n` +
+        (targetFrames === undefined ? '' : `The panel frame counts must sum to exactly ${targetFrames} frames.\n`) +
         `Use concise film terminology: shotSize (EWS|WS|MS|MCU|CU|ECU|OTS|POV|Insert), lens (e.g. 24mm, 35mm, 50mm, 85mm), movement (Static|Push-In|Pull-Out|Pan|Tilt|Dolly|Tracking|Crane|Handheld|Orbit|Dolly Zoom|Whip Pan|Crash Zoom|Drone Dive|Chase), transition (Cut|Match Cut|J-Cut|L-Cut|Dissolve|Whip Pan|Smash Cut), eyeline (e.g. L -> R, R -> L, To Camera).\n` +
-        `For action and chase sequences, cut like an action director: vary shot size every panel, mix wide geography shots with bumper, hood, wheel, under-car, side-mount and interior car rigs, low angles, dutch angles, drone dives, whip pans and crash zooms. Keep panels short (0.8 to 3 s) and keep screen direction consistent for each vehicle. Name the camera rig or angle in notes (e.g. "front bumper cam aimed at the truck", "dutch 20 degrees", "under-car cam", "heavy shake on impact").\n` +
+        `For action and chase sequences, cut like an action director: vary shot size every panel, mix wide geography shots with bumper, hood, wheel, under-car, side-mount and interior car rigs, low angles, dutch angles, drone dives, whip pans and crash zooms. Keep screen direction consistent for each vehicle. Name the camera rig or angle in notes (e.g. "front bumper cam aimed at the truck", "dutch 20 degrees", "under-car cam", "heavy shake on impact").\n` +
         `When the Direction names a film camera approach (head-mounted or body POV cams, a creature's-eye view, bird's-eye or aerial coverage, a single rig), treat it as the film's signature coverage: build most panels around it, put the exact rig in notes (e.g. "head-mounted sparrow POV cam", "bird's-eye overhead looking straight down"), and use other angles only where geography or a reveal needs them.\n` +
         `For animals and other non-human subjects use their real scale and speed (a house sparrow is about 15 cm long and flies 8 to 12 m/s), and stage coverage at their eye level, on their back or head, or from above.\n` +
         `Give every panel one playable action with a visible start and end state. Name the primary subject, its position relative to a landmark, and the intended screen direction. Keep matching props and geography coherent across panels. Put only the line or cue that lands in this shot in dialogueCue.\n` +
@@ -187,7 +216,7 @@ export const skillStoryboardPlanner: SkillDefinition<
         `      "shotSize": "WS",\n` +
         `      "lens": "24mm",\n` +
         `      "movement": "Static",\n` +
-        `      "duration": 4.0,\n` +
+        `      "duration": ${Math.round(4 * exactFps) / exactFps},\n` +
         `      "beat": "Visual action and framing description",\n` +
         `      "dialogueCue": "Optional spoken line or SFX cue",\n` +
         `      "transition": "Cut",\n` +
@@ -204,7 +233,7 @@ export const skillStoryboardPlanner: SkillDefinition<
       throw new Error('The planner must return exactly one panel for an insertion. Try drafting the panel again.');
     }
     return {
-      panels: normalizePanels(raw.panels, input.currentPanels),
+      panels: normalizePanels(raw.panels, exactFps, targetFrames, refiningPanels?.length ? refiningPanels : undefined),
     };
   },
 };

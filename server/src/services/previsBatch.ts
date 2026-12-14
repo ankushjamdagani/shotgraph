@@ -32,6 +32,7 @@ import { effectiveDirection, placeDirectorChild } from './directorSequence.js';
 import type { GenerationCache } from './generationCache.js';
 import { generationBudget } from './generationPolicy.js';
 import { getDefaultPortsForType } from './graphEngine.js';
+import { emitJobChange } from './jobEvents.js';
 import {
   completePrevisCamera,
   normalizeGeneratedPrevis,
@@ -52,7 +53,7 @@ export interface PrevisBatchPanelState {
   previsId?: string;
 }
 
-export type PrevisBatchJobStatus = 'queued' | 'running' | 'complete' | 'failed';
+export type PrevisBatchJobStatus = 'queued' | 'running' | 'complete' | 'failed' | 'cancelled';
 
 export interface PrevisBatchJob {
   id: string;
@@ -75,6 +76,7 @@ export type PrevisLayoutGenerator = (options: {
 
 const activePrevisBatchJobs = new Map<string, PrevisBatchJob>();
 const jobPromises = new Map<string, Promise<void>>();
+const jobControllers = new Map<string, AbortController>();
 
 function nowIso(): string {
   return new Date().toISOString();
@@ -518,8 +520,15 @@ async function runPrevisBatchJob(
       job.traceId = job.traceId ?? currentTraceId();
       job.status = 'running';
       job.updatedAt = nowIso();
+      emitJobChange(job.projectId);
+      const signal = jobControllers.get(job.id)?.signal;
 
       for (const panelState of job.panels) {
+        if (signal?.aborted) {
+          panelState.status = 'skipped';
+          panelState.reason = 'cancelled';
+          continue;
+        }
         await withSpan(
           'previs.batch.panel',
           'stage',
@@ -662,6 +671,12 @@ async function runPrevisBatchJob(
         );
       }
 
+      if (signal?.aborted) {
+        job.status = 'cancelled';
+        job.updatedAt = nowIso();
+        emitJobChange(job.projectId);
+        return;
+      }
       const anyFailed = job.panels.some((p) => p.status === 'failed');
       const anyDone = job.panels.some((p) => p.status === 'done');
       job.status = anyFailed && !anyDone ? 'failed' : 'complete';
@@ -669,6 +684,7 @@ async function runPrevisBatchJob(
         job.error = job.panels.find((p) => p.status === 'failed')?.reason ?? 'Previs batch failed.';
       }
       job.updatedAt = nowIso();
+      emitJobChange(job.projectId);
     },
   );
 }
@@ -712,6 +728,8 @@ export function startPrevisBatchJob(options: {
   };
 
   activePrevisBatchJobs.set(job.id, job);
+  jobControllers.set(job.id, new AbortController());
+  emitJobChange(job.projectId);
   const runPromise = runPrevisBatchJob(job, {
     projectRoot: options.projectRoot,
     overwrite: Boolean(options.overwrite),
@@ -722,6 +740,7 @@ export function startPrevisBatchJob(options: {
   jobPromises.set(job.id, runPromise);
   void runPromise.finally(() => {
     jobPromises.delete(job.id);
+    jobControllers.delete(job.id);
   });
   return job;
 }
@@ -754,7 +773,33 @@ export async function waitForPrevisBatchJob(jobId: string): Promise<PrevisBatchJ
   return activePrevisBatchJobs.get(jobId);
 }
 
+export function listPrevisBatchJobs(projectId: string): PrevisBatchJob[] {
+  const result: PrevisBatchJob[] = [];
+  for (const job of activePrevisBatchJobs.values()) {
+    if (job.projectId === projectId) result.push(job);
+  }
+  return result;
+}
+
+export function cancelPrevisBatchJob(projectId: string, jobId: string): PrevisBatchJob | undefined {
+  const job = activePrevisBatchJobs.get(jobId);
+  if (!job || job.projectId !== projectId) return undefined;
+  if (job.status !== 'queued' && job.status !== 'running') return job;
+  jobControllers.get(jobId)?.abort();
+  job.status = 'cancelled';
+  job.updatedAt = nowIso();
+  for (const panel of job.panels) {
+    if (panel.status === 'queued') {
+      panel.status = 'skipped';
+      panel.reason = 'cancelled';
+    }
+  }
+  emitJobChange(projectId);
+  return job;
+}
+
 export function clearPrevisBatchJobs(): void {
   activePrevisBatchJobs.clear();
   jobPromises.clear();
+  jobControllers.clear();
 }

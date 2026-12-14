@@ -1,5 +1,5 @@
 import { renderAsciiPanelFrame } from './ascii-panel-frames';
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 export type AsciiStyle = CSSProperties & {
   '--welcome-ascii-kind'?: string;
   '--welcome-ascii-depth'?: number;
@@ -11,12 +11,9 @@ export type AsciiStyle = CSSProperties & {
 export function AsciiArt({ appearance, exclusionStyle = 'hard', className }: { appearance?: AsciiStyle; exclusionStyle?: 'hard' | 'soft'; className?: string }) {
   const style = appearance as AsciiStyle | undefined;
   const kind = style?.['--welcome-ascii-kind'];
-  const gradientId = useId();
   const softExclusions = exclusionStyle === 'soft';
-  const maskId = gradientId + '-mask';
-  const blurId = gradientId + '-blur';
   const animated = style?.['--welcome-motion'] === 'running';
-  const layer = useRef<SVGSVGElement>(null);
+  const layer = useRef<HTMLCanvasElement>(null);
   const [bounds, setBounds] = useState({ width: 400, height: 600, exclusions: [] as {x:number;y:number;width:number;height:number}[] });
   useLayoutEffect(() => {
     const panel = layer.current?.parentElement;
@@ -61,11 +58,10 @@ export function AsciiArt({ appearance, exclusionStyle = 'hard', className }: { a
     request = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(request);
   }, [kind, animated]);
-  if (!kind) return null;
   const columns = Math.max(30, Math.floor((bounds.width || 320) / 7));
   const rowCount = Math.max(4, Math.floor((bounds.height || 60) / 11));
   const cellWidth = bounds.width / columns, cellHeight = bounds.height / rowCount;
-  const source = renderAsciiPanelFrame(kind, time, columns, rowCount);
+  const source = kind ? renderAsciiPanelFrame(kind, time, columns, rowCount) : [];
   const rows = Array.from({length:rowCount}, (_, rowIndex) => Array.from({length:columns}, (_, col) => {
     const excluded = bounds.exclusions.some(box =>
       col * cellWidth + cellWidth > box.x && col * cellWidth < box.x + box.width &&
@@ -73,21 +69,46 @@ export function AsciiArt({ appearance, exclusionStyle = 'hard', className }: { a
     return excluded && !softExclusions ? ' ' : source[rowIndex]?.[col] ?? ' ';
   }).join(''));
   const phase = Math.sin(time * (style?.['--welcome-color-speed'] ?? 3) / 20) * 36;
-  const color = (offset:number) => 'hsl(calc(var(--collection-art-hue,215) + ' + (phase+offset).toFixed(2) + ') var(--collection-art-saturation,76%) var(--collection-art-lightness,46%))';
-  return <svg ref={layer} aria-hidden="true" data-ascii-layer data-placement="panel" data-frame={time.toFixed(2)} viewBox={`0 0 ${bounds.width} ${bounds.height}`} className={`pointer-events-none absolute inset-0 -z-10 size-full font-mono text-[7.5px] ${className ?? ''}`} style={{ opacity: style?.['--welcome-ascii-depth'] ?? .85, fontSize: cellWidth / .6 }}>
-    <defs>
-      {softExclusions && <>
-        <filter id={blurId} x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="28"/></filter>
-        <mask id={maskId} maskUnits="userSpaceOnUse" x="0" y="0" width={bounds.width} height={bounds.height}>
-          <rect width={bounds.width} height={bounds.height} fill="white"/>
-          {bounds.exclusions.map((box,index)=><rect key={index} x={box.x-12} y={box.y-12} width={box.width+24} height={box.height+24} rx="48" fill="black" filter={`url(#${blurId})`}/>)}
-        </mask>
-      </>}
-      <linearGradient id={gradientId} x1="0%" y1="100%" x2="100%" y2="0%">
-      <stop offset="0%" style={{stopColor:color(0)}}/>
-      <stop offset="50%" style={{stopColor:color(35)}}/>
-      <stop offset="100%" style={{stopColor:color(70)}}/>
-    </linearGradient></defs>
-    <text mask={softExclusions ? `url(#${maskId})` : undefined} fill={'url(#'+gradientId+')'} xmlSpace="preserve" className="whitespace-pre">{rows.map((row, index) => <tspan key={index} textLength={bounds.width} lengthAdjust="spacingAndGlyphs" x={0} y={(index + .8) * cellHeight}>{row}</tspan>)}</text>
-  </svg>;
+  const cellsKey = rows.join('\n');
+  // Glyphs are painted to the canvas, so no glyph text nodes exist in the DOM.
+  useLayoutEffect(() => {
+    const canvas = layer.current;
+    const context = canvas?.getContext('2d');
+    if (!kind || !canvas || !context || !(bounds.width > 0 && bounds.height > 0)) return;
+    const ratio = window.devicePixelRatio || 1;
+    canvas.width = Math.ceil(bounds.width * ratio);
+    canvas.height = Math.ceil(bounds.height * ratio);
+    context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    context.clearRect(0, 0, bounds.width, bounds.height);
+    const computed = getComputedStyle(canvas);
+    const hue = Number.parseFloat(computed.getPropertyValue('--collection-art-hue')) || 215;
+    const saturation = computed.getPropertyValue('--collection-art-saturation').trim() || '76%';
+    const lightness = computed.getPropertyValue('--collection-art-lightness').trim() || '46%';
+    const gradient = context.createLinearGradient(0, bounds.height, bounds.width, 0);
+    for (const [stop, offset] of [[0, 0], [.5, 35], [1, 70]] as const) {
+      gradient.addColorStop(stop, `hsl(${(hue + phase + offset).toFixed(2)} ${saturation} ${lightness})`);
+    }
+    context.fillStyle = gradient;
+    context.font = `${cellWidth / .6}px ${computed.fontFamily}`;
+    context.textAlign = 'center';
+    context.textBaseline = 'alphabetic';
+    rows.forEach((row, index) => {
+      for (let col = 0; col < row.length; col++) {
+        if (row[col] !== ' ') context.fillText(row[col], (col + .5) * cellWidth, (index + .8) * cellHeight);
+      }
+    });
+    if (softExclusions && bounds.exclusions.length) {
+      context.globalCompositeOperation = 'destination-out';
+      context.filter = 'blur(28px)';
+      context.fillStyle = '#000';
+      for (const box of bounds.exclusions) {
+        context.beginPath();
+        context.roundRect(box.x - 12, box.y - 12, box.width + 24, box.height + 24, 48);
+        context.fill();
+      }
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cellsKey, bounds, phase, softExclusions, cellWidth, cellHeight, kind]);
+  if (!kind) return null;
+  return <canvas ref={layer} aria-hidden="true" data-ascii-layer data-placement="panel" data-frame={time.toFixed(2)} className={`pointer-events-none absolute inset-0 -z-10 size-full font-mono ${className ?? ''}`} style={{ opacity: style?.['--welcome-ascii-depth'] ?? .85 }} />;
 }
