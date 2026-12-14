@@ -40,6 +40,16 @@ describe('styleTreatment & Phase 1 style fidelity', () => {
     });
   });
 
+  it.each(['live action', 'photoreal', 'photographic', 'documentary', '35mm film', '16mm film', 'naturalistic'])(
+    'honors an explicit %s Look in animation mode',
+    look => expect(deriveTreatment(look, { mode: 'animation' }).renderStyle).toBe('photographic'),
+  );
+
+  it('prioritizes an explicit Look over treatment words in the mood', () => {
+    expect(deriveTreatment('Warm 35mm Film\nWhimsical illustrated dream', { mode: 'animation' }).renderStyle).toBe('photographic');
+    expect(deriveTreatment('2D Illustrated\nNaturalistic lighting', { mode: 'animation' }).renderStyle).toBe('2d_illustrated');
+  });
+
   it('presetForTreatment maps render styles and look text to valid presets', () => {
     expect(presetForTreatment('stylized_3d', 'stylised 3D animated')).toBe('hyper_clean');
     expect(presetForTreatment('photographic', 'documentary observational')).toBe('naturalist_doc');
@@ -154,6 +164,7 @@ describe('styleTreatment & Phase 1 style fidelity', () => {
         mediaUrl: 'assets/images/f1.png',
         source: 'generated' as const,
         createdAt: '2026-12-15T00:00:00.000Z',
+        styleHash: hashA,
         panelSignature: storyboardPanelSignature(
           { beat: 'Hero enters', notes: '' },
           { aspectRatio: '16:9', styleHash: hashA },

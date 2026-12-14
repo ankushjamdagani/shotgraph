@@ -82,6 +82,7 @@ export function createLocalImageProviders(): ImageProvider[] {
 // Queue across both local image providers so their renders do not compete for shared memory.
 let localImageTail: Promise<unknown> = Promise.resolve();
 class LocalImageProvider implements ImageProvider {
+  readonly modelPolicy = 'catalog';
   readonly capabilities = capabilities;
   constructor(private readonly model: LocalImageModel) {}
   get id() { return this.model.id; }

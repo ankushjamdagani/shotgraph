@@ -1,3 +1,5 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -47,6 +49,18 @@ async function setup(name: string) {
   return { request, project: made.project as FilmProject, sceneId: made.node.id as string };
 }
 
+async function setupRehearsal(name: string) {
+  const { request, sceneId } = await setup(name);
+  const panel = { id: 'panel', beat: 'Enter.', notes: '', duration: 2 };
+  const board = await request('POST', '/nodes', { stage: 'storyboard', parentId: sceneId, storyboardPanels: [panel] });
+  await request('PATCH', `/nodes/${board.node.id}`, { storyboardPanels: [panel] });
+  const previs = await request('POST', '/nodes', { stage: 'previs', parentId: board.node.id, storyboardPanelId: panel.id });
+  const approvalRoute = `/nodes/${previs.node.id}/approve-rehearsal`;
+  await request('POST', approvalRoute);
+  const shot = await request('POST', '/nodes', { stage: 'shot', parentId: previs.node.id });
+  return { request, panel, board, previs, approvalRoute, shot };
+}
+
 describe('Phase 5 entry points', () => {
   it('uses screenplay sluglines for generic Scene titles and retains explicit renames on rebinding', async () => {
     const { request, project, sceneId } = await setup('scene-titles');
@@ -62,28 +76,58 @@ describe('Phase 5 entry points', () => {
     expect(renamed.project.scenes.find((scene: { id: string }) => scene.id === productionId)?.name).toBe('The lookout');
   });
 
-  it('reports panel-to-rehearsal and Shot drift and reapproves with the current panel duration', async () => {
-    const { request, sceneId } = await setup('duration');
-    const panel = { id: 'panel', beat: 'Enter.', notes: '', duration: 2 };
-    const board = await request('POST', '/nodes', { stage: 'storyboard', parentId: sceneId, storyboardPanels: [panel] });
-    // Panel editing goes through the same PATCH handler used by the storyboard card.
-    await request('PATCH', `/nodes/${board.node.id}`, { storyboardPanels: [panel] });
-    const previs = await request('POST', '/nodes', { stage: 'previs', parentId: board.node.id, storyboardPanelId: panel.id });
-    const approvalRoute = `/nodes/${previs.node.id}/approve-rehearsal`;
-    await request('POST', approvalRoute);
-    const shot = await request('POST', '/nodes', { stage: 'shot', parentId: previs.node.id });
-    const current = shot.project as FilmProject;
-    const doc = emptyTimeline('video', current.fps, 320, 240);
-    doc.sequence.push({ id: 'trimmed', shotId: shot.node.id, frames: 8, sourceStartSec: 0.5, volume: 1 });
-    current.activeWorkingCutId = 'trim-test';
-    current.timelines['trim-test'] = doc;
-    expect(evaluateProjectReadiness(current).items.some(item => item.category === 'duration')).toBe(false);
-
-    const almost = await request('PATCH', `/nodes/${board.node.id}`, {
-      storyboardPanels: [{ ...panel, duration: panel.duration + 1 / current.fps }],
+  it('refreshes persisted style on Story and Script activation and respects user overrides', async () => {
+    let project = await ProjectService.initProject(path.join(root, 'branch-style'), 'Branch style', {
+      initGit: false,
+      basePresetId: 'naturalist_doc',
+      genesisConfig: {
+        grainIntensity: 12,
+        branches: [
+          { id: 1, title: 'Clay', aesthetic: 'claymation at sunset' },
+          { id: 2, title: 'Location', aesthetic: 'live action in hard shadow' },
+        ],
+      },
     });
-    expect(evaluateProjectReadiness(almost.project).items.some(item => item.category === 'duration')).toBe(false);
+    const [clay, location] = Object.values(project.nodes).filter(node => node.stage === 'story');
+    const script = {
+      ...clay, id: 'clay-script', stage: 'script' as const, parentId: clay.id, title: 'Clay script', artifacts: {},
+    };
+    project.nodes[script.id] = script;
+    project.projectIntent = { mode: 'animation' } as FilmProject['projectIntent'];
+    await ProjectService.saveProject(project);
+    const activate = async (nodeId: string) => {
+      const response = await app.inject({
+        method: 'POST', url: `/api/projects/${project.id}/nodes/${nodeId}/activate-variant`,
+        headers, payload: { revision: project.revision },
+      });
+      expect(response.statusCode, response.body).toBe(200);
+      project = response.json().project;
+    };
+    await activate(location.id);
+    expect(project.styleTokens).toMatchObject({
+      imageTreatment: { renderStyle: 'photographic', grainIntensity: 12 },
+      cinematography: { lightingMood: 'High-Contrast Noir' },
+    });
+    await activate(script.id);
+    expect(project.activeStoryId).toBe(clay.id);
+    expect(project.styleTokens).toMatchObject({
+      imageTreatment: { renderStyle: 'stop_motion' },
+      cinematography: { lightingMood: 'Warm Morning Dawn' },
+    });
+    const markdown = await fs.readFile(path.join(project.projectRoot, 'STYLE.md'), 'utf8');
+    expect(markdown).toContain('Render style: stop_motion');
+    expect(markdown).toContain('Warm Morning Dawn');
 
+    project.styleOverrides!.source = 'user';
+    await ProjectService.saveProject(project);
+    const tokens = project.styleTokens;
+    await activate(location.id);
+    expect(project.styleTokens).toEqual(tokens);
+    expect(await fs.readFile(path.join(project.projectRoot, 'STYLE.md'), 'utf8')).toBe(markdown);
+  });
+
+  it('reports panel-to-rehearsal and Shot drift and reapproves with the current panel duration', async () => {
+    const { request, panel, board, previs, approvalRoute, shot } = await setupRehearsal('duration');
     const { project: edited } = await request('PATCH', `/nodes/${board.node.id}`, { storyboardPanels: [{ ...panel, duration: 3 }] });
     expect(evaluateProjectReadiness(edited).items.find(item => item.category === 'duration')).toMatchObject({
       severity: 'warning', nodeId: shot.node.id,
@@ -95,6 +139,60 @@ describe('Phase 5 entry points', () => {
     expect(currentGenerationRehearsal(reapproved, reapproved.nodes[previs.node.id])?.durationSec).toBe(3);
     expect(evaluateProjectReadiness(reapproved).items.find(item => item.category === 'duration')?.message)
       .toContain('Shot rehearsal snapshot 2s');
+  });
+
+  it('reports a one-frame Storyboard panel edit and invalidates rehearsal approval', async () => {
+    const { request, panel, board, previs, shot } = await setupRehearsal('one-frame-edit');
+    const { project } = await request('PATCH', `/nodes/${board.node.id}`, {
+      storyboardPanels: [{ ...panel, duration: panel.duration + 1 / shot.project.fps }],
+    });
+    expect(evaluateProjectReadiness(project).items.find(item => item.category === 'duration'))
+      .toMatchObject({ severity: 'warning', nodeId: shot.node.id });
+    expect(currentGenerationRehearsal(project, project.nodes[previs.node.id])).toBeUndefined();
+  });
+
+  it('keeps rehearsal approval and reports no duration drift when the timeline is trimmed', async () => {
+    const { previs, shot } = await setupRehearsal('timeline-trim');
+    const project = shot.project as FilmProject;
+    const doc = emptyTimeline('video', project.fps, 320, 240);
+    doc.sequence.push({ id: 'trimmed', shotId: shot.node.id, frames: 8, sourceStartSec: 0.5, volume: 1 });
+    project.activeWorkingCutId = 'trim-test';
+    project.timelines['trim-test'] = doc;
+    expect(evaluateProjectReadiness(project).items.filter(item => item.category === 'duration')).toEqual([]);
+    expect(currentGenerationRehearsal(project, project.nodes[previs.node.id])?.durationSec).toBe(2);
+  });
+
+  it('exports a master conform when every placed Shot has an imported video Take', async () => {
+    const { request, shot } = await setupRehearsal('master-conform');
+    await request('POST', '/nodes', { stage: 'assembly', title: 'Video' });
+    const take = await request('POST', '/nodes', { stage: 'footage', parentId: shot.node.id, title: 'Imported Take' });
+    const fixture = path.join(root, 'take.mp4');
+    await promisify(execFile)('ffmpeg', [
+      '-v', 'error', '-f', 'lavfi', '-i', 'color=c=black:s=32x32:r=24:d=1',
+      '-c:v', 'libx264', '-pix_fmt', 'yuv420p', fixture,
+    ]);
+    const imported = await app.inject({
+      method: 'POST',
+      url: `/api/projects/${shot.project.id}/nodes/${take.node.id}/media?filename=take.mp4&start=0&duration=1`,
+      headers: { ...headers, 'content-type': 'application/octet-stream' },
+      payload: await fs.readFile(fixture),
+    });
+    expect(imported.statusCode, imported.body).toBe(200);
+    const { project } = imported.json<{ project: FilmProject }>();
+    const cutId = project.activeWorkingCutId!;
+    const cut = project.timelines[cutId];
+    cut.sequence = [{
+      id: 'placed-shot', shotId: shot.node.id, sourceId: take.node.id,
+      sceneId: shot.node.sceneId, frames: 12, sourceStartSec: 0, volume: 1,
+    }];
+    await ProjectService.saveProject(project);
+    const exported = await app.inject({
+      method: 'POST', url: '/api/export/davinci', headers,
+      payload: { projectId: project.id, bundleIntent: 'master_conform' },
+    });
+    expect(exported.statusCode, exported.body).toBe(200);
+    expect(await fs.readdir(path.join(exported.json().bundlePath, 'V1_footage')))
+      .toEqual([expect.stringMatching(/\.mp4$/)]);
   });
 
   it('exports a still-only DaVinci bundle offline and refuses master conform', async () => {

@@ -1,6 +1,7 @@
+import { parseCliBanner } from './cliTelemetry.js';
 import { z } from 'zod';
 import { getProviderPreferences } from '../services/providerPreferences.js';
-import { executeProcess, ProcessTimeoutError, RunResult } from './base.js';
+import { executeProcess, ProcessTimeoutError, RunResult, withProcessOutput } from './base.js';
 import { ModelPromptOptions } from './antigravityRunner.js';
 import { cancelledError, type TokenUsage } from '../observability/trace.js';
 
@@ -47,7 +48,7 @@ export async function resolveOllamaModel(explicit?: string) {
 export async function runOllama(
   prompt: string,
   options: OllamaOptions = {}
-): Promise<{ text: string; runResult: RunResult; model?: string; usage?: TokenUsage }> {
+): Promise<{ text: string; runResult: RunResult; requestModel: string; model?: string; usage?: TokenUsage }> {
   const host = options.host ?? localOllama;
   const model = await resolveOllamaModel(options.model);
   const startTime = Date.now();
@@ -69,8 +70,12 @@ export async function runOllama(
     });
 
     if (!res.ok) {
-      const detail = await res.json().then((body: { error?: unknown }) => typeof body.error === 'string' ? body.error : '', () => '');
-      throw new Error(`Ollama returned HTTP ${res.status}${detail ? `: ${detail}` : ''} (model ${model}).`);
+      const raw = await res.text().catch(() => '');
+      let body: unknown = raw;
+      try { body = JSON.parse(raw); } catch { /* Retain plain text provider errors. */ }
+      const detail = (body as { error?: unknown } | null)?.error;
+      const summary = typeof detail === 'string' ? `: ${detail.slice(0, 240)}` : '';
+      throw Object.assign(new Error(`Ollama returned HTTP ${res.status}${summary} (model ${model}).`), { providerBody: body });
     }
     const data = (await res.json()) as {
       response?: string;
@@ -89,7 +94,8 @@ export async function runOllama(
     options.onStdoutChunk?.(text);
     return {
       text,
-      model: data.model || model,
+      requestModel: model,
+      model: data.model,
       ...(usage ? { usage } : {}),
       runResult: {
         exitCode: 0,
@@ -105,8 +111,7 @@ export async function runOllama(
     if (cause?.code !== 'ECONNREFUSED') throw error;
   }
 
-  // Fallback to CLI: ollama run <model> "<prompt>"
-  const runResult = await executeProcess('ollama', ['run', model, prompt], {
+  const runResult = await executeProcess('ollama', ['run', '--verbose', model, prompt], {
     signal: options.signal,
     cwd: options.cwd,
     timeoutMs: options.timeoutMs ?? 180000,
@@ -115,14 +120,20 @@ export async function runOllama(
   });
 
   if (runResult.exitCode !== 0) {
-    throw new Error(
-      `Ollama execution failed with exit code ${runResult.exitCode}: ${runResult.stderr || runResult.stdout}`
-    );
+    throw withProcessOutput(new Error(
+      `Ollama execution failed with exit code ${runResult.exitCode}: ${(runResult.stderr || runResult.stdout).slice(0, 240)}`
+    ), runResult);
   }
 
+  const { model: responseModel } = parseCliBanner(runResult.stderr);
+  const count = (match: RegExpExecArray | null) => match ? Number(match[1]) : undefined;
+  const input = count(/^\s*prompt eval count:\s*(\d+)[ \t]*$/im.exec(runResult.stderr));
+  const output = count(/^\s*eval count:\s*(\d+)[ \t]*$/im.exec(runResult.stderr));
   return {
     text: runResult.stdout,
-    model,
+    requestModel: model,
+    model: responseModel,
+    ...(input !== undefined || output !== undefined ? { usage: { input, output } } : {}),
     runResult,
   };
 }

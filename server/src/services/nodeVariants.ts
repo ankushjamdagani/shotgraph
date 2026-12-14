@@ -1,3 +1,4 @@
+import { refreshActiveStoryStyle } from './styleRefresh.js';
 import { syncAssemblyUsage } from './assembly.js';
 import { timelineScenes, replaceTimelineScenes, secondsToFrames, framesToSeconds } from '../domain/timeline.js';
 import type { FilmProject } from './projectService.js';
@@ -19,6 +20,7 @@ export function activateNodeVariant(project: FilmProject, nodeId: string, option
     if (!node || node.stage === 'ideation')
         fail('The project has one Idea; edit it instead of selecting a variant.');
     rememberVariantContext(project);
+    const previousStoryId = project.activeStoryId;
     const before = captureShotDirection(project), family = variantFamily(project.nodes, nodeId), ids = new Set(family.map(n => n.id));
     const timelineId = options.consumerId ?? project.activeWorkingCutId, doc = project.timelines[timelineId ?? ''], scope = timelineId ?? project.activeScriptId ?? 'project', root = variantRoot(project.nodes, nodeId);
     project.variantChoices ??= {};
@@ -27,6 +29,7 @@ export function activateNodeVariant(project: FilmProject, nodeId: string, option
         project.variantChoices[scope][root] = node.id;
         return;
     }
+    let switchedShotPlacement = false;
     if (node.stage === 'story') {
         project.activeStoryId = node.id;
         const scripts = Object.values(project.nodes).filter(n => n.stage === 'script' && n.parentId === node.id);
@@ -63,6 +66,7 @@ export function activateNodeVariant(project: FilmProject, nodeId: string, option
             fail('Choose a timeline placement to switch this Shot Variant.');
         const c = matches[0];
         if (c) {
+            switchedShotPlacement = true;
             project.variantShotStates ??= {};
             const states = project.variantShotStates[scope] ??= {};
             states[c.id + ':' + c.shotId] = { placementId: c.id, shotId: c.shotId!, videoTakeId: c.sourceId, durationSec: framesToSeconds(c.frames, doc.fps), trimStartSec: c.sourceStartSec };
@@ -111,7 +115,8 @@ export function activateNodeVariant(project: FilmProject, nodeId: string, option
                 }
         }
     }
-    project.variantChoices[scope][root] = node.id;
+    if (!switchedShotPlacement) project.variantChoices[scope][root] = node.id;
+    if (project.activeStoryId !== previousStoryId) refreshActiveStoryStyle(project);
     rememberVariantContext(project);
     syncAssemblyUsage(project);
     markDirectionChanges(project, before);

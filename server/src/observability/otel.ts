@@ -13,6 +13,7 @@ class ScopeAttributesProcessor implements SpanProcessor {
   onStart(span: Span, parentContext: Context) {
     const scope = scopeFrom(parentContext);
     if (!scope) return;
+    if (scope.draftId) span.setAttribute(ATTR.draftId, scope.draftId);
     if (scope.projectId) span.setAttribute(ATTR.projectId, scope.projectId);
     if (scope.projectRoot) span.setAttribute(ATTR.projectRoot, scope.projectRoot);
     if (scope.action) span.setAttribute(ATTR.action, scope.action);

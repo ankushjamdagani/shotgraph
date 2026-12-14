@@ -2,7 +2,8 @@ import { scriptVisualAction } from '../domain/scriptText.js';
 import { stampTrace } from '../observability/lineage.js';
 import type { LineageRef } from '../observability/lineageSnapshot.js';
 import { type ScreenplayScene } from '../domain/screenplay.js';
-import { syncStoryCharacterAssets } from '../domain/assets.js';
+import { linkMatchingSceneAssets, syncStoryCharacterAssets } from '../domain/assets.js';
+import { mergeStoryboardPanels, type StoryboardPanel } from '../domain/storyboard.js';
 import { isDeepStrictEqual } from 'node:util';
 import { ProjectService, type FilmProject } from './projectService.js';
 
@@ -36,7 +37,11 @@ export async function attachSkillResult(original: FilmProject, targetId: string,
       return { status: 'conflict' as const, message: 'Generation finished, but its inputs or destination changed. Your edits were preserved. Review the result and regenerate before applying it.' };
     }
     const node = latest.nodes[targetId];
-    if (result.idea && node.stage === 'ideation') {
+    if (!node) {
+      return { status: 'conflict' as const, message: 'Generation finished, but its inputs or destination changed. Your edits were preserved. Review the result and regenerate before applying it.' };
+    }
+    let attached = false;
+    if (result?.idea && node.stage === 'ideation') {
       node.artifacts.logLine = result.idea.logLine;
       node.artifacts.protagonist = result.idea.protagonist;
       node.artifacts.opposition = result.idea.opposition;
@@ -44,8 +49,9 @@ export async function attachSkillResult(original: FilmProject, targetId: string,
       node.artifacts.dramaticQuestion = result.idea.dramaticQuestion;
       node.artifacts.endingFeel = result.idea.endingFeel;
       node.artifacts.scale = result.idea.scale;
+      attached = true;
     }
-    if (node.stage === 'story' && (result.synopsis || result.premise || result.payoff || result.distinction || result.characters)) {
+    if (node.stage === 'story' && (result?.synopsis || result?.premise || result?.payoff || result?.distinction || result?.characters)) {
       if (typeof result.premise === 'string' && result.premise.trim()) node.prompt = result.premise.trim();
       if (typeof result.synopsis === 'string' && result.synopsis.trim()) node.artifacts.textContent = result.synopsis;
       if (typeof result.payoff === 'string' && result.payoff.trim()) node.artifacts.payoff = result.payoff.trim();
@@ -56,11 +62,27 @@ export async function attachSkillResult(original: FilmProject, targetId: string,
         );
         node.artifacts.characters = syncStoryCharacterAssets(latest, node, filteredChars);
       }
+      attached = true;
     }
-    if (Array.isArray(result.scenes) && node.stage === 'script') {
+    if (Array.isArray(result?.scenes) && node.stage === 'script') {
       node.artifacts.scenes = result.scenes as ScreenplayScene[];
+      attached = true;
     }
-    if (node.stage === 'scene' && (result.environment || result.blocking || result.continuity || result.plannedDurationSec)) {
+    if (node.stage === 'storyboard' && Array.isArray(result?.panels)) {
+      node.storyboardPanels = mergeStoryboardPanels(
+        node.storyboardPanels ?? [],
+        result.panels as StoryboardPanel[],
+      );
+      attached = true;
+    }
+    if (
+      node.stage === 'scene' &&
+      (result?.environment ||
+        result?.blocking ||
+        result?.continuity ||
+        result?.plannedDurationSec ||
+        Array.isArray(result?.suggestedAssets))
+    ) {
       if (result.environment) node.artifacts.environment = result.environment;
       if (result.blocking) node.artifacts.blocking = result.blocking;
       if (result.continuity) node.artifacts.continuity = result.continuity;
@@ -70,20 +92,36 @@ export async function attachSkillResult(original: FilmProject, targetId: string,
         const scene = latest.scenes.find(item => item.id === node.sceneId);
         if (scene) scene.targetDurationSec = result.plannedDurationSec;
       }
+      if (Array.isArray(result.suggestedAssets)) {
+        const existingNames = new Set(
+          Object.values(latest.assets ?? {}).map((a) => a.name.trim().toLowerCase()),
+        );
+        node.artifacts.suggestedAssets = result.suggestedAssets.filter(
+          (item: any) =>
+            item &&
+            typeof item.name === 'string' &&
+            item.name.trim() &&
+            !existingNames.has(item.name.trim().toLowerCase()),
+        );
+      }
+      linkMatchingSceneAssets(latest, node.id);
+      attached = true;
     }
-    if (result.fullSpokenScript) {
+    if (result?.fullSpokenScript) {
       if (node.stage === 'script') {
         node.prompt = result.fullSpokenScript;
         node.artifacts.textContent = scriptVisualAction(result.beats);
       } else node.artifacts.textContent = result.fullSpokenScript;
+      attached = true;
     }
-    if ((node.type === 'direction.mood' || node.type === 'direction.look') && result.direction) {
+    if ((node.type === 'direction.mood' || node.type === 'direction.look') && result?.direction) {
       if (typeof result.selected === 'string' && result.selected.trim()) {
         node.artifacts.metadata = { ...node.artifacts.metadata, selected: result.selected.trim() };
       }
       node.direction = { ...node.direction, ...result.direction };
+      attached = true;
     }
-    if (result.styleMarkdown) {
+    if (result?.styleMarkdown) {
       latest.styleMarkdown = result.styleMarkdown;
       if (result.palette) {
         const existingTokens = latest.styleTokens || {};
@@ -97,6 +135,13 @@ export async function attachSkillResult(original: FilmProject, targetId: string,
           },
         };
       }
+      attached = true;
+    }
+    if (!attached) {
+      return {
+        status: 'unsupported' as const,
+        message: `Skill output cannot be attached automatically to ${node.stage} node.`,
+      };
     }
     node.metadata.status = 'ready';
     stampTrace(node, undefined, { skillId: options.skillId, action: options.skillId ? `skill.${options.skillId}` : 'skill.attach', lineage: options.lineage });

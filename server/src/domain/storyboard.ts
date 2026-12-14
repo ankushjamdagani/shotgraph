@@ -35,6 +35,7 @@ export const storyboardFrameSchema = z
     promptHash: z.string().max(128).optional(),
     /** Signature of the panel inputs used for this frame; drives the stale badge. */
     panelSignature: z.string().max(160).optional(),
+    styleHash: z.string().min(1).optional(),
     seed: z.number().int().optional(),
     /** Trace that generated this frame: `<project>/.studio/runs/<date>/<traceId>.jsonl` (or Langfuse). */
     traceId: z.string().max(64).optional(),
@@ -130,7 +131,7 @@ export function storyboardPanelSignature(
     referenceAssetId: panel.referenceAssetId ?? '',
     referenceVariantId: panel.referenceVariantId ?? '',
     subjectAssetIds: [...(panel.subjectAssetIds ?? [])].sort(),
-    aspectRatio: options.aspectRatio ?? '',
+    aspectRatio: options.aspectRatio?.trim() ?? '',
     style: options.style ?? '',
     styleHash: options.styleHash ?? '',
   });

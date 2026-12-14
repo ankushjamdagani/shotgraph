@@ -1,7 +1,7 @@
 import type { FilmProject, VersionNode } from './projectService.js';
 import { effectiveDirection } from '../domain/direction.js';
 import { resolveNodeAssets, type ResolvedAssetEntry } from '../domain/assets.js';
-import { canonicalAspectRatio } from '../domain/aspectRatio.js';
+import { storyboardAspectRatio } from '../domain/aspectRatio.js';
 
 export interface StoryboardSceneEnvironment {
   locationLook?: string;
@@ -30,7 +30,6 @@ export interface StoryboardSceneContext {
   aspectRatio: string;
 }
 
-const DEFAULT_STORYBOARD_RATIO = '16:9';
 
 export function resolveStoryboardSceneNode(
   project: FilmProject,
@@ -56,10 +55,7 @@ export function resolveStoryboardContext(
   const blocking = artifacts.blocking as StoryboardSceneBlocking | undefined;
   const continuity = artifacts.continuity as StoryboardSceneContinuity | undefined;
 
-  const requestedRatio =
-    canonicalAspectRatio(node.artifacts?.metadata?.aspectRatio) ??
-    canonicalAspectRatio(project.aspectRatio) ??
-    DEFAULT_STORYBOARD_RATIO;
+  const requestedRatio = storyboardAspectRatio(node.artifacts?.metadata?.aspectRatio, project.aspectRatio);
 
   return {
     ...(sceneNode ? { sceneNode } : {}),

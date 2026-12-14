@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { detectImageFormat, persistAssetImage, readImageDimensions } from '../../src/services/imageMediaPipeline.js';
-import { createRuntimeImageRegistry } from '../../src/services/imageProviders.js';
+import { ComfyImageProvider, GeminiImageProvider, HeadlessCliImageProvider, createRuntimeImageRegistry, resolveModelForProvider } from '../../src/services/imageProviders.js';
 
 // Minimal valid 1x1 PNG header + IHDR
 function makeFakePng(width = 64, height = 96): Buffer {
@@ -53,6 +53,19 @@ describe('imageMediaPipeline & imageProviders', () => {
         source: 'imported',
       }),
     ).rejects.toThrow(/valid PNG, JPEG, or WebP/i);
+  });
+
+  it('validates catalog models, accepts open CLI models, and keeps workflow IDs separate', () => {
+    const comfy = new ComfyImageProvider();
+    const gemini = new GeminiImageProvider();
+    const cli = new HeadlessCliImageProvider();
+    expect(resolveModelForProvider(comfy, 'default', 'explicit')).toBe('default');
+    expect(() => resolveModelForProvider(comfy, gemini.defaultModelId, 'explicit')).toThrow(/not supported/);
+    expect(() => resolveModelForProvider(comfy, 'my-workflow-id', 'explicit')).toThrow(/not supported/);
+    expect(resolveModelForProvider(comfy, gemini.defaultModelId, 'inherited', gemini.id)).toBe('default');
+    expect(resolveModelForProvider(cli, 'new-cli-model', 'explicit')).toBe('new-cli-model');
+    expect(resolveModelForProvider(gemini, gemini.defaultModelId, 'explicit')).toBe(gemini.defaultModelId);
+    expect(() => resolveModelForProvider(gemini, 'new-cli-model', 'explicit')).toThrow(/not supported/);
   });
 
   it('lists runtime image providers with availability without throwing', async () => {

@@ -7,6 +7,10 @@ export function canonicalAspectRatio(value: unknown): AspectRatio | undefined {
   return match?.[1] as AspectRatio | undefined;
 }
 
+export function storyboardAspectRatio(boardRatio: unknown, projectRatio: unknown): AspectRatio {
+  return canonicalAspectRatio(boardRatio) ?? canonicalAspectRatio(projectRatio) ?? '16:9';
+}
+
 export function effectiveShotAspectRatio(override: unknown, projectRatio: unknown): AspectRatio {
   return canonicalAspectRatio(override) ?? canonicalAspectRatio(projectRatio) ?? '9:16';
 }

@@ -1,3 +1,4 @@
+import { evaluateProjectReadiness } from '../../src/domain/readiness.js';
 import {emptyTimeline,layerFrames} from '../../src/domain/timeline.js';
 import { test, expect } from 'vitest';
 import type {
@@ -213,4 +214,15 @@ test('planning can select a shot variant before it is placed in a cut', () => {
   activateNodeVariant(p, 'shotB');
   expect(p.variantChoices?.cut.shot).toBe('shotB');
   expect(p.timelines.cut.sequence).toEqual([]);
+});
+
+test('coverage reports each distinct placed Shot Variant regardless of the family choice', () => {
+  const p = fixture();
+  const [slot] = p.timelines.cut.sequence;
+  p.timelines.cut.sequence.push({ ...slot, id: 'slot2' }, { ...slot, id: 'slot3' });
+  p.variantChoices = { cut: { shot: 'shot' } };
+  activateNodeVariant(p, 'shotB', { placementId: 'slot2' });
+  expect(evaluateProjectReadiness(p).items
+    .filter(item => item.id.startsWith('no-real-take:')).map(item => item.nodeId)).toEqual(['shot', 'shotB']);
+  expect(p.variantChoices.cut.shot).toBe('shot');
 });

@@ -68,11 +68,10 @@ function parseClaudeStreamOutput(stdout: string): ClaudeResultEnvelope | undefin
     }
     if (!resultEvent) return undefined;
     const modelUsage = resultEvent.modelUsage as Record<string, unknown> | undefined;
-    const model = typeof resultEvent.model === 'string' && resultEvent.model
+    const usageModels = Object.keys(modelUsage ?? {});
+    const model = typeof resultEvent.model === 'string' && resultEvent.model !== 'default'
         ? resultEvent.model
-        : modelUsage && typeof modelUsage === 'object'
-            ? Object.keys(modelUsage)[0] || streamModel
-            : streamModel;
+        : usageModels.length === 1 ? usageModels[0] : streamModel;
     return {
         text: resultEvent.result as string,
         model,

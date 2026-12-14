@@ -1,3 +1,5 @@
+import { computeStyleHash } from '../domain/styleTreatment.js';
+import { isDeepStrictEqual } from 'node:util';
 import type { FastifyInstance } from 'fastify';
 import { nanoid } from 'nanoid';
 import { z } from 'zod';
@@ -685,21 +687,22 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
   server.post('/api/projects/:id/assets/:assetId/generations', async (req, reply) => {
     const { id, assetId } = req.params as { id: string; assetId: string };
     const body = startGenerationBodySchema.parse(req.body ?? {});
+    const { project, projectRoot } = await deps.resolveProjectRoot(id);
+    const asset = project?.assets?.[assetId];
+    if (!project || !asset) return reply.code(404).send({ success: false, error: 'Asset not found' });
+    const variant = asset.variants.find((v) => v.id === (body.variantId ?? asset.defaultVariantId));
+    if (!variant) return reply.code(404).send({ success: false, error: 'Asset variant not found' });
     const dedupKey = `${id}:${assetId}:${body.requestId}`;
     const existingJobId = requestIdToJobId.get(dedupKey);
     if (existingJobId && activeAssetJobs.has(existingJobId)) {
       return { success: true, job: activeAssetJobs.get(existingJobId) };
     }
 
-    const { project, projectRoot } = await deps.resolveProjectRoot(id);
-    const asset = project?.assets?.[assetId];
-    if (!project || !asset) return reply.code(404).send({ success: false, error: 'Asset not found' });
     if (body.revision !== (project.revision ?? 0)) {
       return reply.code(409).send({ success: false, error: 'Project revision conflict.' });
     }
 
-    const targetVariant =
-      asset.variants.find((v) => v.id === (body.variantId || asset.defaultVariantId)) ?? asset.variants[0];
+    const targetVariant = structuredClone(variant);
     const provider = deps.imageRegistry.get(body.providerId ?? targetVariant.generation.providerId);
     const effectiveModelId = body.modelId !== undefined
       ? resolveModelForProvider(provider, body.modelId, 'explicit')
@@ -742,6 +745,7 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
           if (refMedia) refPaths.push(refMedia);
         }
 
+        const styleHash = computeStyleHash(project.styleTokens);
         const compiled: any = await SkillRegistry.execute(
           'skill-asset-generator',
           {
@@ -789,89 +793,98 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
           new AbortController().signal,
         );
 
-        const latest = (await deps.resolveProjectRoot(id)).project ?? project;
-        const latestAsset = latest.assets?.[assetId];
-        if (!latestAsset) throw new Error('Asset disappeared during generation.');
-        const latestVar = latestAsset.variants.find((v) => v.id === targetVariant.id);
-        if (!latestVar) {
-          throw new Error('The variant was deleted during generation');
-        }
-
-        const replaceTarget =
-          body.outputTarget === 'replace' ||
-          (body.mode === 'generate' && !latestVar.media?.mediaUrl);
-        const framing = defaultAssetFraming(latestAsset.category);
         let oldUrlToTrash: string | undefined;
-
-        for (let idx = 0; idx < result.images.length; idx += 1) {
-          const img = result.images[idx];
-          if (idx === 0 && replaceTarget) {
-            const oldUrl = latestVar.media?.mediaUrl;
-            const media = await persistAssetImage({
-              projectRoot,
-              assetId,
-              variantId: latestVar.id,
-              bytes: img.bytes,
-              source: 'generated',
-              providerId: result.providerId,
-              modelId: result.modelId,
-              jobId,
-              seed: img.seed,
-            });
-            latestVar.media = media;
-            latestVar.generation = { ...latestVar.generation, ...generationSelection };
-            job.updatedVariantId = latestVar.id;
-            if (oldUrl && oldUrl !== media.mediaUrl) {
-              oldUrlToTrash = oldUrl;
-            }
-          } else {
-            const newVarId = `var_${nanoid(6)}`;
-            const delta = body.variantDeltas?.[idx];
-            const media = await persistAssetImage({
-              projectRoot,
-              assetId,
-              variantId: newVarId,
-              bytes: img.bytes,
-              source: 'generated',
-              providerId: result.providerId,
-              modelId: result.modelId,
-              jobId,
-              seed: img.seed,
-            });
-            latestAsset.variants.push({
-              id: newVarId,
-              label: delta?.label || `Variant ${latestAsset.variants.length + 1}`,
-              angle: delta?.angle ?? latestVar.angle ?? framing.angle,
-              promptDelta: delta?.promptDelta ?? latestVar.promptDelta,
-              generation: {
-                ...latestVar.generation,
-                aspectRatio: body.aspectRatio || latestVar.generation.aspectRatio || framing.aspectRatio,
-                ...generationSelection,
-                ...(body.refinementInstruction ? { refinementInstruction: body.refinementInstruction } : {}),
-                referenceVariantId: latestVar.media ? latestVar.id : latestVar.generation.referenceVariantId ?? null,
-              },
-              media,
-              createdAt: new Date().toISOString(),
-            });
-            job.createdVariantIds.push(newVarId);
+        let updatedVariantId: string | undefined;
+        const createdVariantIds: string[] = [];
+        const latest = await ProjectService.mutateProject(projectRoot, async (latest) => {
+          const latestAsset = latest.assets?.[assetId];
+          if (!latestAsset) throw new Error('Asset disappeared during generation.');
+          const latestVar = latestAsset.variants.find((v) => v.id === targetVariant.id);
+          if (!latestVar) {
+            throw new Error('The variant was deleted during generation');
           }
-        }
 
-        const primaryResultVariantId = job.updatedVariantId ?? job.createdVariantIds[0];
-        const hasValidDefault = Boolean(
-          latestAsset.defaultVariantId &&
-            latestAsset.variants.some((v) => v.id === latestAsset.defaultVariantId),
-        );
-        if (primaryResultVariantId && (body.makeDefault || !hasValidDefault)) {
-          setAssetDefaultVariant(latest, assetId, primaryResultVariantId);
-        }
+          const mediaUnchanged = isDeepStrictEqual(latestVar.media, targetVariant.media);
+          const settingsUnchanged = isDeepStrictEqual(latestVar.generation, targetVariant.generation);
+          const replaceTarget = mediaUnchanged && (
+            body.outputTarget === 'replace' ||
+            (body.mode === 'generate' && !targetVariant.media?.mediaUrl)
+          );
+          const framing = defaultAssetFraming(latestAsset.category);
 
-        latestAsset.updatedAt = new Date().toISOString();
-        syncDownstreamAssetStaleness(latest);
-        await ProjectService.saveProject(latest);
-        if (oldUrlToTrash) {
-          await trashIfUnshared(latest, projectRoot, oldUrlToTrash);
-        }
+          for (let idx = 0; idx < result.images.length; idx += 1) {
+            const img = result.images[idx];
+            if (idx === 0 && replaceTarget) {
+              const oldUrl = latestVar.media?.mediaUrl;
+              const media = await persistAssetImage({
+                projectRoot,
+                assetId,
+                variantId: latestVar.id,
+                bytes: img.bytes,
+                source: 'generated',
+                styleHash,
+                providerId: result.providerId,
+                modelId: result.modelId,
+                jobId,
+                seed: img.seed,
+              });
+              latestVar.media = media;
+              if (settingsUnchanged) {
+                latestVar.generation = { ...latestVar.generation, ...generationSelection };
+              }
+              updatedVariantId = latestVar.id;
+              if (oldUrl && oldUrl !== media.mediaUrl) {
+                oldUrlToTrash = oldUrl;
+              }
+            } else {
+              const newVarId = `var_${nanoid(6)}`;
+              const delta = body.variantDeltas?.[idx];
+              const media = await persistAssetImage({
+                projectRoot,
+                assetId,
+                variantId: newVarId,
+                bytes: img.bytes,
+                source: 'generated',
+                styleHash,
+                providerId: result.providerId,
+                modelId: result.modelId,
+                jobId,
+                seed: img.seed,
+              });
+              latestAsset.variants.push({
+                id: newVarId,
+                label: delta?.label || `Variant ${latestAsset.variants.length + 1}`,
+                angle: delta?.angle ?? targetVariant.angle ?? framing.angle,
+                promptDelta: delta?.promptDelta ?? targetVariant.promptDelta,
+                generation: {
+                  ...targetVariant.generation,
+                  aspectRatio: body.aspectRatio || targetVariant.generation.aspectRatio || framing.aspectRatio,
+                  ...generationSelection,
+                  ...(body.refinementInstruction ? { refinementInstruction: body.refinementInstruction } : {}),
+                  referenceVariantId: targetVariant.media ? targetVariant.id : targetVariant.generation.referenceVariantId ?? null,
+                },
+                media,
+                createdAt: new Date().toISOString(),
+              });
+              createdVariantIds.push(newVarId);
+            }
+          }
+
+          const primaryResultVariantId = updatedVariantId ?? createdVariantIds[0];
+          const hasValidDefault = Boolean(
+            latestAsset.defaultVariantId &&
+              latestAsset.variants.some((v) => v.id === latestAsset.defaultVariantId),
+          );
+          if (primaryResultVariantId && (body.makeDefault || !hasValidDefault)) {
+            setAssetDefaultVariant(latest, assetId, primaryResultVariantId);
+          }
+
+          latestAsset.updatedAt = new Date().toISOString();
+          syncDownstreamAssetStaleness(latest);
+        });
+        job.updatedVariantId = updatedVariantId;
+        job.createdVariantIds = createdVariantIds;
+        await trashIfUnshared(latest, projectRoot, oldUrlToTrash);
         job.status = 'complete';
       } catch (err) {
         job.status = 'failed';

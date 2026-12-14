@@ -19,7 +19,6 @@ const { initTracing } = await import('../../src/observability/otel.js');
 const { ATTR, withSpan } = await import('../../src/observability/trace.js');
 const { toRemoteAttributes } = await import('../../src/observability/remoteExporter.js');
 const { runModelJson } = await import('../../src/runners/modelRunner.js');
-const { runCodexJson } = await import('../../src/runners/codexRunner.js');
 const { runClaudeCLI, runClaudeCLIJson } = await import('../../src/runners/claudeRunner.js');
 const { GeminiImageProvider, ImageProviderRegistry } = await import('../../src/services/imageProviders.js');
 const { GeminiVoiceProvider } = await import('../../src/services/geminiVoiceProvider.js');
@@ -60,7 +59,7 @@ describe('token usage observability', () => {
     await runModelJson('Write title', 'ollama');
     await handle.flush();
     const withUsage = lastSpan('llm.call');
-    expect(withUsage.attributes[ATTR.model]).toBe('qwen3:4b');
+    expect(withUsage.attributes[ATTR.responseModel]).toBe('qwen3:4b');
     expect(withUsage.attributes[ATTR.inputTokens]).toBe(112);
     expect(withUsage.attributes[ATTR.outputTokens]).toBe(28);
 
@@ -68,53 +67,45 @@ describe('token usage observability', () => {
     await handle.flush();
     const noUsage = lastSpan('llm.call');
     expect(noUsage.attributes[ATTR.model]).toBe('custom:1');
+    expect(noUsage.attributes[ATTR.responseModel]).toBeUndefined();
     expect(noUsage.attributes[ATTR.inputTokens]).toBeUndefined();
     expect(noUsage.attributes[ATTR.outputTokens]).toBeUndefined();
   });
 
-  it('resolves Codex model from config.toml on default invocation, omits when unknown, and records JSONL usage', async () => {
-    const codexHome = await fs.mkdtemp(path.join(os.tmpdir(), 'codex-cfg-'));
-    try {
-      await fs.writeFile(path.join(codexHome, 'config.toml'), 'model = "gpt-5-codex"\n');
-      vi.stubEnv('CODEX_HOME', codexHome);
+  it('records the model and total from the Codex banner separately from the requested default', async () => {
+    executeMock.mockResolvedValueOnce({
+      exitCode: 0, stderr: 'model: gpt-5-runtime\ntokens used\n1,234', durationMs: 10, stdout: '{"ok":1}',
+    });
+    expect(await runModelJson('Test', 'codex-cli')).toEqual({ ok: 1 });
+    const reported = lastSpan('llm.call');
+    expect(reported.attributes[ATTR.model]).toBe('default');
+    expect(reported.attributes[ATTR.responseModel]).toBe('gpt-5-runtime');
+    expect(reported.attributes[ATTR.totalTokens]).toBe(1234);
+    expect(reported.attributes[ATTR.inputTokens]).toBeUndefined();
+    expect(reported.attributes[ATTR.outputTokens]).toBeUndefined();
+    const remote = toRemoteAttributes(reported, 'full');
+    expect(remote['gen_ai.response.model']).toBe('gpt-5-runtime');
+    expect(remote['gen_ai.request.model']).toBeUndefined();
+    expect(remote['langfuse.observation.usage_details']).toBe('{"total":1234}');
 
-      executeMock.mockResolvedValueOnce({
-        exitCode: 0, stderr: '', durationMs: 10,
-        stdout: [
-          JSON.stringify({ type: 'thread.started' }),
-          JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: '{"ok":1}' } }),
-          JSON.stringify({ type: 'turn.completed', usage: { input_tokens: 300, cached_input_tokens: 50, output_tokens: 45 } }),
-        ].join('\n'),
-      });
-      expect(await runModelJson('Test', 'codex-cli')).toEqual({ ok: 1 });
-      await handle.flush();
-      const configuredSpan = lastSpan('llm.call');
-      expect(configuredSpan.attributes[ATTR.model]).toBe('gpt-5-codex');
-      expect(toRemoteAttributes(configuredSpan, 'full')['gen_ai.request.model']).toBe('gpt-5-codex');
-      expect(configuredSpan.attributes[ATTR.inputTokens]).toBe(300);
-      expect(configuredSpan.attributes[ATTR.outputTokens]).toBe(45);
+    executeMock.mockResolvedValueOnce({ exitCode: 0, stderr: '', durationMs: 10, stdout: '{"ok":2}' });
+    expect(await runModelJson('Test', 'codex-cli', { model: 'requested-alias' })).toEqual({ ok: 2 });
+    const unreported = lastSpan('llm.call');
+    expect(unreported.attributes[ATTR.model]).toBe('requested-alias');
+    expect(unreported.attributes[ATTR.responseModel]).toBeUndefined();
+    expect(unreported.attributes[ATTR.totalTokens]).toBeUndefined();
+  });
 
-      // When config.toml has no model and JSONL events report no model, omit gen_ai.request.model rather than guessing
-      await fs.writeFile(path.join(codexHome, 'config.toml'), '# no model configured\n');
-      const noModelOut = {
-        exitCode: 0, stderr: '', durationMs: 10,
-        stdout: [
-          JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: '{"ok":2}' } }),
-          JSON.stringify({ type: 'turn.completed', usage: { input_tokens: 12, output_tokens: 4 } }),
-        ].join('\n'),
-      };
-      executeMock.mockResolvedValueOnce(noModelOut).mockResolvedValueOnce(noModelOut);
-      expect(await runCodexJson('Test', {})).toEqual({ ok: 2 });
-      expect(await runModelJson('Test', 'codex-cli')).toEqual({ ok: 2 });
-      await handle.flush();
-      const unconfiguredSpan = lastSpan('llm.call');
-      expect(unconfiguredSpan.attributes[ATTR.model]).toBeUndefined();
-      expect(toRemoteAttributes(unconfiguredSpan, 'full')['gen_ai.request.model']).toBeUndefined();
-      expect(unconfiguredSpan.attributes[ATTR.inputTokens]).toBe(12);
-      expect(unconfiguredSpan.attributes[ATTR.outputTokens]).toBe(4);
-    } finally {
-      await fs.rm(codexHome, { recursive: true, force: true });
-    }
+  it('reads Antigravity model and total when the CLI reports them', async () => {
+    executeMock.mockResolvedValueOnce({
+      exitCode: 0, stderr: 'tokens used: 120', durationMs: 1,
+      stdout: 'model: gemini-runtime\n{"ok":true}',
+    });
+    expect(await runModelJson('Test', 'antigravity-cli', { model: 'gemini-alias' })).toEqual({ ok: true });
+    const span = lastSpan('llm.call');
+    expect(span.attributes[ATTR.model]).toBe('gemini-alias');
+    expect(span.attributes[ATTR.responseModel]).toBe('gemini-runtime');
+    expect(toRemoteAttributes(span, 'full')['langfuse.observation.usage_details']).toBe('{"total":120}');
   });
 
   it('passes stream-json args to Claude CLI, decodes streamed text chunks, records usage, and rejects malformed envelopes', async () => {
@@ -138,13 +129,13 @@ describe('token usage observability', () => {
 
     const receivedChunks: string[] = [];
     expect(await runModelJson('Scene', 'claude-cli', {
-      model: 'claude-sonnet-4-5',
+      model: 'sonnet',
       onStdoutChunk: (chunk) => receivedChunks.push(chunk),
     })).toEqual({ scene: 'alley' });
 
     expect(executeMock).toHaveBeenCalledWith(
       'claude',
-      ['--model=claude-sonnet-4-5', '-p', 'Scene\nReturn only valid JSON.', '--output-format', 'stream-json', '--verbose'],
+      ['--model=sonnet', '-p', 'Scene\nReturn only valid JSON.', '--output-format', 'stream-json', '--verbose'],
       expect.anything(),
     );
     expect(receivedChunks).toEqual(['{"scene":', '"alley"}']);
@@ -153,7 +144,8 @@ describe('token usage observability', () => {
 
     await handle.flush();
     const span = lastSpan('llm.call');
-    expect(span.attributes[ATTR.model]).toBe('claude-sonnet-4-5');
+    expect(span.attributes[ATTR.model]).toBe('sonnet');
+    expect(span.attributes[ATTR.responseModel]).toBe('claude-sonnet-4-5');
     expect(span.attributes[ATTR.inputTokens]).toBe(100);
     expect(span.attributes[ATTR.outputTokens]).toBe(15);
 
@@ -199,10 +191,12 @@ describe('token usage observability', () => {
 
       vi.stubGlobal('fetch', vi.fn()
         .mockResolvedValueOnce(Response.json({
+          modelVersion: 'gemini-image-runtime',
           candidates: [{ content: { parts: [{ inlineData: { data: pngBase64, mimeType: 'image/png' } }] } }],
           usageMetadata: { promptTokenCount: 25, candidatesTokenCount: 1290 },
         }))
         .mockResolvedValueOnce(Response.json({
+          modelVersion: 'gemini-image-runtime',
           candidates: [{ content: { parts: [{ inlineData: { data: pngBase64, mimeType: 'image/png' } }] } }],
           usageMetadata: { promptTokenCount: 25, candidatesTokenCount: 1290 },
         }))
@@ -221,6 +215,8 @@ describe('token usage observability', () => {
       }, new AbortController().signal);
       await handle.flush();
       const imgWithUsage = lastSpan('image.call gemini');
+      expect(imgWithUsage.attributes[ATTR.model]).toBe('gemini-2.5-flash-image');
+      expect(imgWithUsage.attributes[ATTR.responseModel]).toBe('gemini-image-runtime');
       expect(imgWithUsage.attributes[ATTR.inputTokens]).toBe(50);
       expect(imgWithUsage.attributes[ATTR.outputTokens]).toBe(2580);
 

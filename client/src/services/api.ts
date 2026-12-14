@@ -1,3 +1,4 @@
+import { invalidatePreflight } from './preflightCache';
 import { toast } from './toastService';
 import { projectSaveState } from './projectSaveState';
 import { captureApiFailure, isFullPayloadsEnabled } from '../monitoring';
@@ -138,6 +139,9 @@ export async function apiFetch(input: string, init: ApiRequestInit = {}): Promis
             }
             return response;
         } catch (error) {
+            const provider = error instanceof ApiError ? (error.diagnostics as { provider?: unknown } | undefined)?.provider : undefined;
+            const engine = provider ?? body?.modelEngine;
+            if (typeof engine === 'string' && !init.signal?.aborted) invalidatePreflight(engine);
             if (error && typeof error === 'object') capturedByApiFetch.add(error);
             captureApiFailure(error, {
                 url,
@@ -179,6 +183,7 @@ export async function postSse<T = any>(
     body: unknown,
     options: {
         signal?: AbortSignal;
+        headers?: Record<string, string>;
         onStatus?: (status: SseStatusEvent) => void;
         onChunk?: (text: string) => void;
     } = {},
@@ -193,6 +198,7 @@ export async function postSse<T = any>(
             headers: {
                 'Content-Type': 'application/json',
                 Accept: 'text/event-stream',
+                ...options.headers,
             },
             body: requestBody,
         });
@@ -238,9 +244,16 @@ export async function postSse<T = any>(
         }
         if (buffer.trim()) handleFrame(buffer);
         if (donePayload === undefined) throw new Error('Stream ended before a final response arrived.');
+        if ((donePayload as { success?: boolean } | null)?.success === false) {
+            const engine = (body as { modelEngine?: string } | undefined)?.modelEngine;
+            if (typeof engine === 'string') invalidatePreflight(engine);
+        }
         return donePayload;
     } catch (error) {
         if (!(error && typeof error === 'object' && capturedByApiFetch.has(error))) {
+            const provider = (sseErrorPayload as { diagnostics?: { provider?: unknown } } | undefined)?.diagnostics?.provider;
+            const engine = provider ?? (body as { modelEngine?: string } | undefined)?.modelEngine;
+            if (typeof engine === 'string' && !options.signal?.aborted) invalidatePreflight(engine);
             captureApiFailure(error, {
                 url,
                 method: 'POST',

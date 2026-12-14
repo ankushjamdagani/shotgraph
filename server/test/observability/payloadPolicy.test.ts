@@ -177,7 +177,7 @@ describe('payload policy (hashes mode)', () => {
       await ProjectService.saveProject(project);
 
       const failingGemini = {
-        id: 'gemini', label: 'Gemini', defaultModelId: 'g-1', models: [{ id: 'g-1', label: 'G1' }],
+        id: 'gemini', modelPolicy: 'catalog', label: 'Gemini', defaultModelId: 'g-1', models: [{ id: 'g-1', label: 'G1' }],
         capabilities: { textToImage: true, imageToImage: true, multiReference: true, maxVariations: 1, aspectRatios: ['16:9'] },
         availability: async () => ({ status: 'ready' as const }),
         generate: async () => {
@@ -185,7 +185,7 @@ describe('payload policy (hashes mode)', () => {
         },
       };
       const workingChatGpt = {
-        id: 'chatgpt', label: 'ChatGPT', defaultModelId: 'c-1', models: [{ id: 'c-1', label: 'C1' }],
+        id: 'chatgpt', modelPolicy: 'catalog', label: 'ChatGPT', defaultModelId: 'c-1', models: [{ id: 'c-1', label: 'C1' }],
         capabilities: { textToImage: true, imageToImage: true, multiReference: true, maxVariations: 1, aspectRatios: ['16:9'] },
         availability: async () => ({ status: 'ready' as const }),
         generate: async () => ({ images: [{ bytes: Buffer.from(PNG_1X1, 'base64'), mimeType: 'image/png' }], providerId: 'chatgpt', modelId: 'c-1' }),

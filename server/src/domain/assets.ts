@@ -3,7 +3,7 @@ import { nanoid } from 'nanoid';
 import { z } from 'zod';
 import { voiceSettingsSchema } from './voiceContracts.js';
 import { computeStyleHash } from './styleTreatment.js';
-import { isStoryboardFrameStale, type StoryboardPanel } from './storyboard.js';
+import type { StoryboardPanel } from './storyboard.js';
 
 export const ASSET_BINDABLE_STAGES = new Set([
   'story',
@@ -37,6 +37,7 @@ export const assetMediaRecordSchema = z.object({
   providerId: z.string().min(1).optional(),
   modelId: z.string().min(1).optional(),
   contentHash: z.string().min(1),
+  styleHash: z.string().min(1).optional(),
   width: z.number().int().positive().optional(),
   height: z.number().int().positive().optional(),
   jobId: z.string().min(1).optional(),
@@ -130,6 +131,22 @@ export const inputAssetSnapshotSchema = z.object({
 });
 export type InputAssetSnapshot = z.infer<typeof inputAssetSnapshotSchema>;
 
+export interface AssetScriptElementLike {
+  kind?: string;
+  description?: string;
+  speaker?: string;
+  line?: string;
+  delivery?: string;
+  beatNote?: string;
+}
+
+export interface AssetScriptSceneLike {
+  id: string;
+  slugline?: string;
+  objective?: string;
+  elements?: AssetScriptElementLike[];
+}
+
 export interface AssetNodeLike {
   id: string;
   stage: string;
@@ -143,6 +160,13 @@ export interface AssetNodeLike {
   inputAssetSnapshots?: InputAssetSnapshot[];
   inputStyleHash?: string;
   storyboardPanels?: StoryboardPanel[];
+  artifacts?: {
+    scriptSceneId?: string;
+    scenes?: AssetScriptSceneLike[];
+    environment?: { locationLook?: string; timeAndWeather?: string; lightingSetup?: string };
+    blocking?: { spatialLayout?: string; cameraAxisNote?: string };
+    continuity?: { enteringState?: string; exitingState?: string };
+  };
   isStale?: boolean;
   staleReason?: string;
 }
@@ -405,6 +429,7 @@ export function detectAssetStaleness(
 export function syncDownstreamAssetStaleness(project: AssetProjectLike): void {
   const renderStages = new Set(['footage', 'motion_take', 'previs', 'storyboard', 'vfx']);
   const currentStyleHash = computeStyleHash(project.styleTokens);
+  const storyboardStyleReason = 'Project style changed since this storyboard was generated.';
   for (const node of Object.values(project.nodes)) {
     if (!renderStages.has(node.stage)) continue;
     if (node.inputAssetSnapshots || node.inputStyleHash) {
@@ -417,15 +442,15 @@ export function syncDownstreamAssetStaleness(project: AssetProjectLike): void {
       }
     }
     if (node.stage === 'storyboard' && currentStyleHash && Array.isArray(node.storyboardPanels)) {
-      const hasStaleFrame = node.storyboardPanels.some((panel) =>
-        isStoryboardFrameStale(panel, {
-          aspectRatio: panel.aspectRatio || project.aspectRatio,
-          styleHash: currentStyleHash,
-        }),
+      const hasStyleChange = node.storyboardPanels.some(panel =>
+        panel.frame?.source === 'generated' && panel.frame.styleHash !== currentStyleHash,
       );
-      if (hasStaleFrame) {
+      if (hasStyleChange) {
         node.isStale = true;
-        node.staleReason = 'Project style changed since this storyboard was generated.';
+        node.staleReason = storyboardStyleReason;
+      } else if (node.staleReason === storyboardStyleReason) {
+        delete node.isStale;
+        delete node.staleReason;
       }
     }
   }
@@ -495,4 +520,86 @@ export function syncStoryCharacterAssets<
 
     return { ...char, assetId: asset.id };
   });
+}
+
+function findScriptSceneForSceneNode(
+  project: AssetProjectLike,
+  sceneNode: AssetNodeLike,
+): AssetScriptSceneLike | undefined {
+  const scriptSceneId = sceneNode.artifacts?.scriptSceneId;
+  if (!scriptSceneId) return undefined;
+  const parent = sceneNode.parentId ? project.nodes[sceneNode.parentId] : undefined;
+  if (parent?.stage === 'script' && Array.isArray(parent.artifacts?.scenes)) {
+    const match = parent.artifacts.scenes.find((s) => s.id === scriptSceneId);
+    if (match) return match;
+  }
+  for (const candidate of Object.values(project.nodes)) {
+    if (candidate.stage === 'script' && Array.isArray(candidate.artifacts?.scenes)) {
+      const match = candidate.artifacts.scenes.find((s) => s.id === scriptSceneId);
+      if (match) return match;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Deterministically links existing, unbound library assets whose name appears
+ * (case-insensitive, word-boundary) in a scene's script text, characters, or location.
+ * Bindings are added without `variantId` so they follow the asset's default variant.
+ */
+export function linkMatchingSceneAssets(
+  project: AssetProjectLike,
+  sceneNodeId: string,
+  scriptSceneOverride?: AssetScriptSceneLike,
+): string[] {
+  const sceneNode = project.nodes[sceneNodeId];
+  if (!sceneNode || sceneNode.stage !== 'scene') return [];
+
+  const scriptScene = scriptSceneOverride ?? findScriptSceneForSceneNode(project, sceneNode);
+  const textParts: string[] = [];
+  const pushText = (value?: string) => {
+    if (typeof value === 'string' && value.trim()) textParts.push(value.trim());
+  };
+
+  pushText(scriptScene?.slugline);
+  pushText(scriptScene?.objective);
+  for (const el of scriptScene?.elements ?? []) {
+    pushText(el.speaker);
+    pushText(el.line);
+    pushText(el.description);
+    pushText(el.delivery);
+    pushText(el.beatNote);
+  }
+  pushText(sceneNode.title);
+  pushText(sceneNode.prompt);
+  pushText(sceneNode.artifacts?.environment?.locationLook);
+  pushText(sceneNode.artifacts?.blocking?.spatialLayout);
+  pushText(sceneNode.artifacts?.continuity?.enteringState);
+  pushText(sceneNode.artifacts?.continuity?.exitingState);
+
+  const haystack = textParts.join('\n');
+  if (!haystack) return [];
+
+  const resolvedIds = new Set(resolveNodeAssets(project, sceneNodeId).map((entry) => entry.asset.id));
+  const directIds = new Set((sceneNode.assetBindings ?? []).map((b) => b.assetId));
+  const excludedIds = new Set(sceneNode.excludedAssetIds ?? []);
+
+  const linkedIds: string[] = [];
+  for (const asset of Object.values(project.assets ?? {})) {
+    if (resolvedIds.has(asset.id) || directIds.has(asset.id) || excludedIds.has(asset.id)) {
+      continue;
+    }
+    const cleanName = asset.name.trim();
+    if (!cleanName) continue;
+    const escaped = cleanName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const pattern = new RegExp(`(?<![\\p{L}\\p{N}_])${escaped}(?![\\p{L}\\p{N}_])`, 'iu');
+    if (pattern.test(haystack)) {
+      sceneNode.assetBindings = sceneNode.assetBindings ?? [];
+      sceneNode.assetBindings.push({ assetId: asset.id });
+      directIds.add(asset.id);
+      linkedIds.push(asset.id);
+    }
+  }
+
+  return linkedIds;
 }

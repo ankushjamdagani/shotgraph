@@ -1,3 +1,4 @@
+import { computeStyleHash } from '../domain/styleTreatment.js';
 import type { FastifyInstance } from 'fastify';
 import { ATTR, currentTraceId, recordEvent, recordInput, recordPrompt, setAttrs, withSpan } from '../observability/trace.js';
 import { captureLineageSafely } from '../observability/lineageSnapshot.js';
@@ -202,7 +203,7 @@ async function generateFrameForPanelTraced(projectRoot: string, project: FilmPro
       panel,
       style: frameOptions.style,
       supportedAspectRatios: provider.capabilities.aspectRatios,
-      aspectRatio: frameOptions.aspectRatio ?? panel.aspectRatio,
+      aspectRatio: panel.aspectRatio ?? frameOptions.aspectRatio,
     });
     recordInput({ panel, frameOptions }, span);
     recordPrompt({ prompt: built.prompt, negative: built.negativePrompt, sections: built.sections, references: built.referenceTrace }, span);
@@ -258,6 +259,7 @@ async function generateFrameForPanelTraced(projectRoot: string, project: FilmPro
     prompt: prompt.prompt,
     promptHash: prompt.promptHash,
     panelSignature: prompt.panelSignature,
+    styleHash: prompt.styleHash,
     ...(typeof image.seed === 'number' ? { seed: image.seed } : {}),
     existingFrames: panel.frameTakes,
     traceId: currentTraceId(),
@@ -465,7 +467,7 @@ function frameNeedsGeneration(
   if (frame.source === 'imported') return false;
   const aspectRatio = panel.aspectRatio || options.aspectRatio || resolveStoryboardContext(project, node).aspectRatio;
   const style = options.style ?? frame.style ?? 'storyboard_sketch';
-  if (isStoryboardFrameStale(panel, { aspectRatio, style })) return true;
+  if (isStoryboardFrameStale(panel, { aspectRatio, style, styleHash: computeStyleHash(project.styleTokens) })) return true;
   if (!frame.promptHash) return true;
   const current = buildStoryboardFramePrompt({
     project,

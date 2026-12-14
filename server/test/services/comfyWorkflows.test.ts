@@ -3,13 +3,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import { getMediaJob, imageDimensionsForAspect, inspectMediaJob, mediaGenerationPlan, runComfyImageWorkflow, saveWorkflow, startMediaJob, workflowSchema } from '../../src/services/comfyWorkflows.js';
+import { computeStyleHash } from '../../src/domain/styleTreatment.js';
 import type { FilmProject } from '../../src/services/projectService.js';
 
 afterEach(() => vi.unstubAllGlobals());
 
 test('deduplicates submissions, recovers provider status and reuses the output', async () => {
   const projectRoot = await mkdtemp(join(tmpdir(), 'shotgraph-comfy-'));
-  const project = { projectRoot, scenes: [], nodes: { asset: { stage: 'assets' } } } as unknown as FilmProject;
+  const project = { projectRoot, scenes: [], styleTokens: { palette: { primary: 'red' } }, nodes: { asset: { stage: 'assets' } } } as unknown as FilmProject;
   const promptId = '10d88d0f-4a0e-493a-bce5-bf88673bcae5';
   const fetch = vi.fn(async (endpoint: string) => {
     const path = new URL(endpoint).pathname;
@@ -37,9 +38,14 @@ test('deduplicates submissions, recovers provider status and reuses the output',
     const [job, same] = await Promise.all([startMediaJob(project, request), startMediaJob(project, request)]);
     expect(job.id).toBe(same.id);
     expect(job.status).toBe('waiting');
+    expect(job.styleHash).toBe(computeStyleHash(project.styleTokens));
     expect((await getMediaJob(project, job.id)).status).toBe('complete');
     expect((await startMediaJob(project, request)).status).toBe('complete');
     expect(fetch.mock.calls.filter(([url]) => new URL(url).pathname === '/prompt')).toHaveLength(1);
+    const changed = { ...project, styleTokens: { palette: { primary: 'blue' } } };
+    const next = await inspectMediaJob(changed, request);
+    expect(next.reviewId).not.toBe(job.id);
+    expect(next.cachedJob).toBeUndefined();
   } finally {
     await rm(projectRoot, { force: true, recursive: true });
   }
@@ -134,7 +140,7 @@ test('generation identity follows bound asset library edits and variants', () =>
 
 test('runs a standalone image workflow with prompt, seed and aspect bindings', async () => {
   const projectRoot = await mkdtemp(join(tmpdir(), 'shotgraph-comfy-image-'));
-  const project = { projectRoot, scenes: [], nodes: { asset: { stage: 'assets' } } } as unknown as FilmProject;
+  const project = { projectRoot, scenes: [], styleTokens: { palette: { primary: 'red' } }, nodes: { asset: { stage: 'assets' } } } as unknown as FilmProject;
   const promptId = '5f0f06ec-8a1d-4e1e-9f36-2f4a14a5bc11';
   const submitted: any[] = [];
   const fetch = vi.fn(async (endpoint: string, init?: RequestInit) => {

@@ -4,6 +4,7 @@ import { homedir } from 'node:os';
 // Matches key names that *end* in a secret word: `x-studio-token`, `sessionToken`, `GEMINI_API_KEY`.
 // Plurals such as `styleTokens` / `maxTokens` are deliberately not matched.
 const SECRET_KEY = /(token|secret|password|passwd|api[-_]?key|authorization|cookie|credentials?|private[-_]?key)$/i;
+const JSON_STRING_FIELD = /("([\w.-]+)"\s*:\s*)"(?:\\.|[^"\\])*"/g;
 const SECRET_VALUE_PATTERNS: RegExp[] = [
   /\bsk-[A-Za-z0-9_-]{16,}/g, // OpenAI / Anthropic style keys
   /\bAIza[0-9A-Za-z_-]{20,}/g, // Google API keys
@@ -26,7 +27,8 @@ export function addKnownSecret(value: string | undefined) {
 }
 
 export function redactText(text: string): string {
-  let out = text;
+  let out = text.replace(JSON_STRING_FIELD, (field, prefix: string, key: string) =>
+    SECRET_KEY.test(key) ? prefix + '"[REDACTED]"' : field);
   for (const secret of knownSecrets) if (out.includes(secret)) out = out.split(secret).join('[REDACTED]');
   for (const pattern of SECRET_VALUE_PATTERNS) out = out.replace(pattern, '[REDACTED]');
   return out;

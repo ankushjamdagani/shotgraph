@@ -65,7 +65,7 @@ export function usageRowFromSpan(span: ReadableSpan): UsageRow | undefined {
   if (typeof kind !== 'string' || !USAGE_KINDS.has(kind)) return undefined;
   const { traceId, spanId } = span.spanContext();
   const provider = str(span.attributes[ATTR.provider]);
-  const model = str(span.attributes[ATTR.model]);
+  const model = str(span.attributes[ATTR.responseModel]) ?? str(span.attributes[ATTR.model]);
   const inputTokens = num(span.attributes[ATTR.inputTokens]);
   const outputTokens = num(span.attributes[ATTR.outputTokens]);
   const nodeId = str(span.attributes[ATTR.nodeId]);

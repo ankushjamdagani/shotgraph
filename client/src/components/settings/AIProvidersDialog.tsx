@@ -1,3 +1,4 @@
+import { invalidatePreflight } from '../../services/preflightCache';
 import { LocalMediaSettings } from './LocalMediaSettings';
 import { useEffect, useState } from 'react';
 import { Accordion } from 'radix-ui';
@@ -193,6 +194,7 @@ export function AIProvidersPanel({ projectId }: { projectId?: string }) {
       setPreferences(await apiJson<Preferences>('/api/ai/providers/preferences', {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch), errorToast: false,
       }));
+      invalidatePreflight();
     } catch (error) {
       setPreferenceError(error instanceof Error ? error.message : 'Could not save model settings.');
     } finally {

@@ -18,6 +18,7 @@ export const PAYLOAD_PREFIX = 'studio.payload.';
 
 export const ATTR = {
   kind: 'studio.kind',
+  draftId: 'studio.draft.id',
   projectId: 'studio.project.id',
   projectRoot: 'studio.project.root',
   nodeId: 'studio.node.id',
@@ -32,6 +33,9 @@ export const ATTR = {
   contextSources: 'studio.context.sources',
   provider: 'studio.provider',
   model: 'studio.model',
+  responseModel: 'gen_ai.response.model',
+  totalTokens: 'gen_ai.usage.total_tokens',
+  outputImageTokens: 'studio.usage.output_image_tokens',
   voiceId: 'studio.voice.id',
   voiceText: `${PAYLOAD_PREFIX}voice.text`,
   voiceDirection: `${PAYLOAD_PREFIX}voice.direction`,
@@ -69,6 +73,7 @@ export function isPayloadAttr(key: string): boolean {
 
 /** Mutable per-request scope shared by every span in one async chain. Lets late code bind the project. */
 export interface TraceScope {
+  draftId?: string;
   projectId?: string;
   projectRoot?: string;
   action?: string;
@@ -98,13 +103,15 @@ export function currentTraceId(): string | undefined {
 }
 
 /** Attach the project to the current request scope and active span (for routes where the project id is in the body). */
-export function bindProject(projectId: string | undefined, projectRoot: string | undefined) {
+export function bindProject(projectId: string | undefined, projectRoot: string | undefined, draftId?: string) {
   const scope = currentScope();
   if (scope) {
+    if (draftId) scope.draftId = draftId;
     if (projectId) scope.projectId = projectId;
     if (projectRoot) scope.projectRoot = projectRoot;
   }
   const span = activeSpan();
+  if (draftId) span?.setAttribute(ATTR.draftId, draftId);
   if (projectId) span?.setAttribute(ATTR.projectId, projectId);
   if (projectRoot) span?.setAttribute(ATTR.projectRoot, projectRoot);
 }
@@ -136,11 +143,13 @@ export function recordOutput(value: unknown, span?: Span) {
 export interface TokenUsage {
   input?: number;
   output?: number;
+  total?: number;
 }
 
 export function recordUsage(usage: TokenUsage | undefined, span?: Span) {
   if (!usage) return;
   setAttrs({
+    [ATTR.totalTokens]: usage.total,
     ...(typeof usage.input === 'number' ? { [ATTR.inputTokens]: usage.input } : {}),
     ...(typeof usage.output === 'number' ? { [ATTR.outputTokens]: usage.output } : {}),
   }, span);
@@ -183,25 +192,41 @@ export interface ErrorDetail {
   cause?: ErrorDetail;
   issues?: unknown;
   details?: unknown;
+  providerBody?: unknown;
 }
 
 /** Full error with cause chain, so the real reason survives even when users see a friendly message. */
 export function errorDetail(error: unknown, depth = 0): ErrorDetail {
   if (!(error instanceof Error)) return { name: 'NonError', message: redactText(String(error)) };
   const anyError = error as any;
-  const tail = (text: unknown) => (typeof text === 'string' && text ? redactText(text.slice(-8000)) : undefined);
+  const stdout = typeof anyError.stdout === 'string' ? redactText(anyError.stdout) : undefined;
+  const stderr = typeof anyError.stderr === 'string' ? redactText(anyError.stderr) : undefined;
   return {
     name: error.name,
     message: redactText(error.message),
     ...(typeof anyError.code === 'string' ? { code: anyError.code } : {}),
     ...(typeof anyError.statusCode === 'number' ? { statusCode: anyError.statusCode } : {}),
     ...(error.stack ? { stack: redactText(error.stack) } : {}),
-    ...(tail(anyError.stdout) ? { stdout: tail(anyError.stdout) } : {}),
-    ...(tail(anyError.stderr) ? { stderr: tail(anyError.stderr) } : {}),
+    ...(stdout ? { stdout } : {}),
+    ...(stderr ? { stderr } : {}),
     ...(anyError.details && typeof anyError.details === 'object' ? { details: redact(anyError.details) } : {}),
+    ...(anyError.providerBody !== undefined ? { providerBody: redact(anyError.providerBody) } : {}),
     ...(Array.isArray(anyError.issues) ? { issues: redact(anyError.issues) } : {}),
     ...(error.cause !== undefined && depth < 5 ? { cause: errorDetail(error.cause, depth + 1) } : {}),
   };
+}
+
+const errorSpans = new WeakSet<Span>();
+const cancelledSpans = new WeakSet<Span>();
+
+export function completeSpan(span: Span, statusCode?: number) {
+  const hasError = errorSpans.has(span) || (span as Span & { status?: { code: SpanStatusCode } }).status?.code === SpanStatusCode.ERROR;
+  if (!hasError && (statusCode !== undefined || !cancelledSpans.has(span))) {
+    span.setStatus(statusCode !== undefined && statusCode >= 500
+      ? { code: SpanStatusCode.ERROR, message: `HTTP ${statusCode}` }
+      : { code: SpanStatusCode.OK });
+  }
+  span.end();
 }
 
 const recordedErrors = new WeakSet<object>();
@@ -219,12 +244,14 @@ const isCancellation = (error: unknown) => error instanceof Error && error.name 
 export function recordError(error: unknown, span: Span | undefined = activeSpan(), code?: string) {
   if (!span) return;
   if (isCancellation(error)) {
+    cancelledSpans.add(span);
     span.setAttribute('studio.cancelled', true);
     span.addEvent('cancelled', { message: (error as Error).message });
     return;
   }
+  errorSpans.add(span);
   if (error && typeof error === 'object' && recordedErrors.has(error)) {
-    span.setStatus({ code: SpanStatusCode.ERROR, message: (error instanceof Error ? error.message : String(error)).slice(0, 500) });
+    span.setStatus({ code: SpanStatusCode.ERROR, message: redactText(error instanceof Error ? error.message : String(error)).slice(0, 500) });
     if (code) span.setAttribute(ATTR.errorCode, code);
     return;
   }
@@ -244,12 +271,13 @@ export async function withSpan<T>(name: string, kind: SpanKindName, attrs: Recor
   return tracer().startActiveSpan(name, async span => {
     setAttrs({ [ATTR.kind]: kind, ...attrs }, span);
     try {
-      return await fn(span);
+      const result = await fn(span);
+      completeSpan(span);
+      return result;
     } catch (error) {
       recordError(error, span);
-      throw error;
-    } finally {
       span.end();
+      throw error;
     }
   });
 }

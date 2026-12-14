@@ -52,7 +52,7 @@ describe('storyboard frame request trace (end to end through Fastify)', () => {
     tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'storyboard-trace-'));
     tracing = initTracing({ env: {} as NodeJS.ProcessEnv });
     const provider = {
-      id: 'fake', label: 'Fake', defaultModelId: 'fake-1', models: [{ id: 'fake-1', label: 'Fake 1' }],
+      id: 'fake', modelPolicy: 'catalog', label: 'Fake', defaultModelId: 'fake-1', models: [{ id: 'fake-1', label: 'Fake 1' }],
       capabilities: { textToImage: true, imageToImage: true, multiReference: true, maxVariations: 1, aspectRatios: ['16:9'] },
       availability: async () => ({ status: 'ready' as const }),
       generate: async (request: { modelId: string }) => {

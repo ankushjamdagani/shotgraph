@@ -1,15 +1,118 @@
 import type { StoryboardPanel } from '../../../server/src/domain/storyboard';
 import type { FilmProject, VersionNode } from '../types';
-import { apiFetch, apiJson, projectRevision } from './api';
-import { createPanelPrevis } from './createPanelPrevis';
+import { apiJson, projectRevision } from './api';
 
-export type PrevisBatchProgress = { panelId: string; status: 'creating' | 'blocking' | 'saving' | 'done' | 'failed'; error?: string };
+export type PrevisBatchProgress = {
+  panelId: string;
+  status: 'creating' | 'blocking' | 'saving' | 'done' | 'failed';
+  error?: string;
+};
+
+interface ServerPrevisBatchPanel {
+  panelId: string;
+  status: 'queued' | 'running' | 'done' | 'skipped' | 'failed';
+  reason?: string;
+  previsId?: string;
+}
+
+interface ServerPrevisBatchJob {
+  id: string;
+  projectId: string;
+  nodeId: string;
+  status: 'queued' | 'running' | 'complete' | 'failed';
+  panels: ServerPrevisBatchPanel[];
+  traceId?: string;
+  error?: string;
+}
+
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException('Aborted', 'AbortError'));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+function mapPanelProgress(panel: ServerPrevisBatchPanel): PrevisBatchProgress {
+  if (panel.status === 'queued') return { panelId: panel.panelId, status: 'creating' };
+  if (panel.status === 'running') return { panelId: panel.panelId, status: 'blocking' };
+  if (panel.status === 'failed') {
+    return {
+      panelId: panel.panelId,
+      status: 'failed',
+      error: panel.reason || 'Could not suggest blocking.',
+    };
+  }
+  return { panelId: panel.panelId, status: 'done' };
+}
+
+async function pollPrevisBatchJob(
+  projectId: string,
+  initialJob: ServerPrevisBatchJob,
+  options: {
+    signal?: AbortSignal;
+    onProject: (project: FilmProject) => void;
+    onProgress: (progress: PrevisBatchProgress) => void;
+  },
+  initialProject?: FilmProject,
+): Promise<FilmProject | undefined> {
+  let job = initialJob;
+  let latestProject = initialProject;
+  const lastSent = new Map<string, string>();
+  let lastDoneCount = 0;
+
+  const emit = (current: ServerPrevisBatchJob) => {
+    for (const panel of current.panels) {
+      const mapped = mapPanelProgress(panel);
+      const key = `${mapped.status}:${mapped.error ?? ''}`;
+      if (lastSent.get(panel.panelId) !== key) {
+        lastSent.set(panel.panelId, key);
+        options.onProgress(mapped);
+      }
+    }
+  };
+
+  const syncProjectIfNeeded = async (current: ServerPrevisBatchJob, force = false) => {
+    const doneCount = current.panels.filter((p) => p.status === 'done').length;
+    if (!force && doneCount <= lastDoneCount) return;
+    lastDoneCount = doneCount;
+    latestProject = await apiJson<FilmProject>(`/api/projects/${projectId}`, {
+      errorToast: false,
+      signal: options.signal,
+    });
+    options.onProject(latestProject);
+  };
+
+  emit(job);
+
+  while (job.status === 'queued' || job.status === 'running') {
+    await sleep(2000, options.signal);
+    const res = await apiJson<{ job: ServerPrevisBatchJob }>(
+      `/api/projects/${projectId}/previs-batch/${job.id}`,
+      { errorToast: false, signal: options.signal },
+    );
+    job = res.job;
+    emit(job);
+    const terminal = job.status === 'complete' || job.status === 'failed';
+    await syncProjectIfNeeded(job, terminal);
+  }
+
+  return latestProject;
+}
 
 /**
- * Creates a Previs for every saved storyboard panel and suggests its blocking.
- * Node creation and blocking saves write the project, so they run one at a time. Layout suggestions also default to
- * one at a time, in panel order: each suggestion reuses the blocking of earlier panels for continuity (who drives
- * which car, where things sit), so it has to see them saved first.
+ * Starts a server-side Previs batch job for the storyboard's panels and polls
+ * until completion, reporting per-panel progress via `onProgress`.
  */
 export async function previsAllPanels(
   initial: FilmProject,
@@ -17,72 +120,43 @@ export async function previsAllPanels(
   options: {
     aspectRatio?: string;
     concurrency?: number;
-    previsFor: (project: FilmProject, panel: StoryboardPanel) => VersionNode | undefined;
+    signal?: AbortSignal;
+    previsFor?: (project: FilmProject, panel: StoryboardPanel) => VersionNode | undefined;
     onProject: (project: FilmProject) => void;
     onProgress: (progress: PrevisBatchProgress) => void;
   },
 ) {
-  let project = initial;
-  const panels = board.storyboardPanels ?? [];
-  const targets: { panel: StoryboardPanel; previsId: string }[] = [];
-  for (const panel of panels) {
-    const existing = options.previsFor(project, panel);
-    if (existing) {
-      if (!existing.previsBlocking) targets.push({ panel, previsId: existing.id });
-      continue;
-    }
-    options.onProgress({ panelId: panel.id, status: 'creating' });
-    try {
-      const result = await createPanelPrevis(project, project.nodes[board.id] ?? board, panel, undefined, options.aspectRatio);
-      project = result.project;
-      options.onProject(project);
-      targets.push({ panel, previsId: result.node.id });
-    } catch (error) {
-      options.onProgress({ panelId: panel.id, status: 'failed', error: error instanceof Error ? error.message : 'Could not create Previs.' });
-    }
+  const { job } = await apiJson<{ job: ServerPrevisBatchJob }>(
+    `/api/projects/${initial.id}/nodes/${board.id}/previs-batch`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      errorToast: false,
+      signal: options.signal,
+      body: JSON.stringify({
+        revision: projectRevision(initial.id),
+        ...(options.aspectRatio ? { aspectRatio: options.aspectRatio } : {}),
+      }),
+    },
+  );
+  return (await pollPrevisBatchJob(initial.id, job, options, initial)) ?? initial;
+}
+
+/** Resumes polling if an active Previs batch job is already running for this storyboard. */
+export async function resumePrevisBatch(
+  projectId: string,
+  boardId: string,
+  options: {
+    signal?: AbortSignal;
+    onProject: (project: FilmProject) => void;
+    onProgress: (progress: PrevisBatchProgress) => void;
+  },
+): Promise<void> {
+  const { job } = await apiJson<{ job: ServerPrevisBatchJob | null }>(
+    `/api/projects/${projectId}/previs-batch?nodeId=${encodeURIComponent(boardId)}`,
+    { errorToast: false, signal: options.signal },
+  );
+  if (job && (job.status === 'queued' || job.status === 'running')) {
+    await pollPrevisBatchJob(projectId, job, options);
   }
-
-  let saves = Promise.resolve();
-  const save = (panelId: string, previsId: string, layout: unknown, draftId?: string) => {
-    saves = saves.then(async () => {
-      options.onProgress({ panelId, status: 'saving' });
-      try {
-        const response = await apiFetch(`/api/projects/${project.id}/nodes/${previsId}/previs-blocking`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          errorToast: false,
-          // base null: the batch only fills previs nodes that had no blocking, so unrelated writes never conflict.
-          body: JSON.stringify({ blocking: layout, revision: projectRevision(project.id), base: null, ...(draftId ? { appliedDrafts: [draftId] } : {}) }),
-        });
-        project = (await response.json()).project;
-        options.onProject(project);
-        options.onProgress({ panelId, status: 'done' });
-      } catch (error) {
-        options.onProgress({ panelId, status: 'failed', error: error instanceof Error ? error.message : 'Could not save blocking.' });
-      }
-    });
-    return saves;
-  };
-
-  const queue = [...targets];
-  const worker = async () => {
-    for (let next = queue.shift(); next; next = queue.shift()) {
-      const { panel, previsId } = next;
-      options.onProgress({ panelId: panel.id, status: 'blocking' });
-      try {
-        const { layout, draftId, traceId } = await apiJson<{ layout: unknown; draftId?: string; traceId?: string }>(`/api/projects/${project.id}/nodes/${previsId}/previs-layout`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          errorToast: false,
-          body: '{}',
-        });
-        await save(panel.id, previsId, layout, draftId ?? traceId);
-      } catch (error) {
-        options.onProgress({ panelId: panel.id, status: 'failed', error: error instanceof Error ? error.message : 'Could not suggest blocking.' });
-      }
-    }
-  };
-  await Promise.all(Array.from({ length: Math.max(1, options.concurrency ?? 1) }, worker));
-  await saves;
-  return project;
 }

@@ -1,8 +1,4 @@
-import { canonicalAspectRatio } from '../../../server/src/domain/aspectRatio';
-
-export function storyboardAspectRatio(nodeRatio: string | undefined, projectRatio: string | undefined) {
-  return canonicalAspectRatio(nodeRatio) ?? canonicalAspectRatio(projectRatio) ?? '16:9';
-}
+export { storyboardAspectRatio } from '../../../server/src/domain/aspectRatio';
 
 export function resolveMediaPreviewSrc(projectId: string, reference?: string) {
   const path = reference?.trim();

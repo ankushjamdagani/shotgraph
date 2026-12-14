@@ -1,3 +1,4 @@
+import type { CliTelemetry } from '../runners/cliTelemetry.js';
 import { z } from 'zod';
 import { createLocalImageProviders } from './localImageProviders.js';
 import { ATTR, recordEvent, recordOutput, recordPrompt, recordUsage, setAttrs, withSpan } from '../observability/trace.js';
@@ -58,12 +59,14 @@ export interface ImageGenerationResult {
   images: GeneratedImagePayload[];
   providerId: string;
   modelId: string;
+  responseModel?: string;
 }
 
 export interface ImageProvider {
   readonly id: string;
   readonly label: string;
   readonly defaultModelId: string;
+  readonly modelPolicy: 'catalog' | 'cli_open' | 'workflow';
   readonly models: ReadonlyArray<ImageProviderModel>;
   readonly capabilities: ImageProviderCapabilities;
   availability(): Promise<ImageProviderAvailability>;
@@ -77,11 +80,9 @@ export function resolveModelForProvider(
   inheritedProviderId = provider.id,
 ): string {
   if (!requested) return provider.defaultModelId;
-  // Empty catalogs and the default sentinel leave validation to the backend (CLI models
-  // are selected by the CLI, while ComfyUI validates its separate workflow id).
-  const openCatalog = !provider.models.length || provider.models.some(model => model.id === 'default');
-  if (inheritedProviderId === provider.id &&
-      (requested === provider.defaultModelId || openCatalog || provider.models.some(model => model.id === requested))) {
+  const supported = requested === provider.defaultModelId || provider.modelPolicy === 'cli_open' ||
+    (provider.modelPolicy === 'catalog' && provider.models.some(model => model.id === requested));
+  if (inheritedProviderId === provider.id && supported) {
     return requested;
   }
   if (source === 'explicit') {
@@ -111,7 +112,7 @@ export function tracedImageProvider(provider: ImageProvider): ImageProvider {
       withSpan(`image.call ${provider.id}`, 'image', { [ATTR.provider]: provider.id, [ATTR.model]: request.modelId, 'studio.asset.id': request.assetId, 'studio.image.aspect_ratio': request.aspectRatio, 'studio.image.seed': request.seed, 'studio.image.workflow_id': request.workflowId }, async span => {
         recordPrompt({ prompt: request.prompt, negative: request.negativePrompt, references: request.referenceImagePaths });
         const result = await provider.generate.call(provider, request, abortSignal);
-        if (result.modelId && result.modelId !== request.modelId) setAttrs({ [ATTR.model]: result.modelId }, span);
+        if (result.responseModel && result.responseModel !== 'default') setAttrs({ [ATTR.responseModel]: result.responseModel }, span);
         recordOutput({ providerId: result.providerId, modelId: result.modelId, images: result.images.map(image => ({ mimeType: image.mimeType, bytes: image.bytes.length, seed: image.seed })) }, span);
         return result;
       }),
@@ -176,9 +177,9 @@ async function geminiResponseError(response: Response): Promise<ImagePipelineErr
   const summary = quota
     ? `Gemini image quota exceeded${retryDelaySec === undefined ? '' : `, retry in ${Math.ceil(retryDelaySec)}s`}. Choose another image provider to continue.`
     : `Gemini image request failed (${response.status})${message ? `: ${message.trim().split(/\r?\n/, 1)[0]}` : '.'}`;
-  return new ImagePipelineError(quota ? 'QUOTA_EXHAUSTED' : 'PROVIDER_ERROR', summary,
+  return Object.assign(new ImagePipelineError(quota ? 'QUOTA_EXHAUSTED' : 'PROVIDER_ERROR', summary,
     quota ? 429 : 502, quota || response.status >= 500,
-    { status: error?.status ?? response.status, message, retryDelaySec });
+    { status: error?.status ?? response.status, message, retryDelaySec }), { providerBody: parseJson(text) ?? text });
 }
 
 function parseJson(text: string): unknown {
@@ -190,6 +191,7 @@ function parseJson(text: string): unknown {
 }
 
 export class GeminiImageProvider implements ImageProvider {
+  readonly modelPolicy = 'catalog';
   readonly id = 'gemini';
   readonly label = 'Google Gemini';
   readonly models: ReadonlyArray<ImageProviderModel>;
@@ -241,8 +243,11 @@ export class GeminiImageProvider implements ImageProvider {
       const fmt = detectImageFormat(raw);
       if (fmt) refParts.push({ inlineData: { mimeType: fmt.mimeType, data: raw.toString('base64') } });
     }
+    let responseModel: string | undefined;
     let inputTokens = 0;
     let outputTokens = 0;
+    let outputImageTokens = 0;
+    let hasCompleteOutputBreakdown = true;
     let hasInputTokens = false;
     let hasOutputTokens = false;
     try {
@@ -258,9 +263,15 @@ export class GeminiImageProvider implements ImageProvider {
         });
         if (!response.ok) throw await geminiResponseError(response);
         const payload = (await response.json()) as {
+          modelVersion?: string;
           candidates?: Array<{ content?: { parts?: Array<{ inlineData?: { data: string; mimeType?: string } }> } }>;
-          usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
+          usageMetadata?: {
+            promptTokenCount?: number;
+            candidatesTokenCount?: number;
+            candidatesTokensDetails?: Array<{ modality: string; tokenCount: number }>;
+          };
         };
+        responseModel = payload.modelVersion ?? responseModel;
         if (typeof payload.usageMetadata?.promptTokenCount === 'number') {
           inputTokens += payload.usageMetadata.promptTokenCount;
           hasInputTokens = true;
@@ -268,6 +279,15 @@ export class GeminiImageProvider implements ImageProvider {
         if (typeof payload.usageMetadata?.candidatesTokenCount === 'number') {
           outputTokens += payload.usageMetadata.candidatesTokenCount;
           hasOutputTokens = true;
+          const details = payload.usageMetadata.candidatesTokensDetails;
+          if (details && details.every(item => item.modality === 'IMAGE' || item.modality === 'TEXT')
+            && details.reduce((sum, item) => sum + item.tokenCount, 0) === payload.usageMetadata.candidatesTokenCount) {
+            outputImageTokens += details.filter(item => item.modality === 'IMAGE').reduce((sum, item) => sum + item.tokenCount, 0);
+          } else {
+            hasCompleteOutputBreakdown = false;
+          }
+        } else {
+          hasCompleteOutputBreakdown = false;
         }
         const part = payload.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data);
         if (part?.inlineData?.data) {
@@ -279,6 +299,10 @@ export class GeminiImageProvider implements ImageProvider {
         }
       }
     } finally {
+      setAttrs({
+        [ATTR.responseModel]: responseModel,
+        [ATTR.outputImageTokens]: hasCompleteOutputBreakdown && hasOutputTokens ? outputImageTokens : undefined,
+      });
       if (hasInputTokens || hasOutputTokens) {
         recordUsage({
           ...(hasInputTokens ? { input: inputTokens } : {}),
@@ -290,7 +314,7 @@ export class GeminiImageProvider implements ImageProvider {
     if (!images.length) {
       throw new ImagePipelineError('EMPTY_OUTPUT', 'Gemini did not return any image bytes.', 502, true);
     }
-    return { images, providerId: this.id, modelId };
+    return { images, providerId: this.id, modelId, responseModel };
   }
 }
 
@@ -305,9 +329,10 @@ function extractImagePathFromCliOutput(text: string, projectRoot: string): strin
   return null;
 }
 
-type CliImageRunner = (prompt: string, options: { cwd: string; signal: AbortSignal; timeoutMs: number; model?: string; referenceImages: string[] }) => Promise<{ text: string }>;
+type CliImageRunner = (prompt: string, options: { cwd: string; signal: AbortSignal; timeoutMs: number; model?: string; referenceImages: string[] }) => Promise<{ text: string } & CliTelemetry>;
 
 export class HeadlessCliImageProvider implements ImageProvider {
+  readonly modelPolicy = 'cli_open';
   readonly defaultModelId = 'default';
   readonly models: ReadonlyArray<ImageProviderModel>;
 
@@ -334,6 +359,8 @@ export class HeadlessCliImageProvider implements ImageProvider {
   async generate(request: ImageGenerationRequest, abortSignal: AbortSignal): Promise<ImageGenerationResult> {
     const count = Math.max(1, Math.min(4, request.count ?? 1));
     const images: GeneratedImagePayload[] = [];
+    let responseModel: string | undefined;
+    const usage: NonNullable<CliTelemetry['usage']> = {};
     const safeAssetId = request.assetId.replace(/[^a-zA-Z0-9_-]/g, '_');
 
     for (let i = 0; i < count; i += 1) {
@@ -353,13 +380,19 @@ export class HeadlessCliImageProvider implements ImageProvider {
         .join('\n');
 
       try {
-        const { text } = await this.run(cliPrompt, {
+        const { text, model, usage: reported } = await this.run(cliPrompt, {
           cwd: request.projectRoot,
           signal: abortSignal,
           timeoutMs: 240000,
           referenceImages: (request.referenceImagePaths ?? []).map((p) => containedPath(request.projectRoot, p)),
           ...(request.modelId && request.modelId !== 'default' ? { model: request.modelId } : {}),
         });
+        responseModel = model ?? responseModel;
+        for (const key of ['input', 'output', 'total'] as const) {
+          const count = reported?.[key];
+          if (count !== undefined) usage[key] = (usage[key] ?? 0) + count;
+        }
+        recordUsage(usage);
         let bytes = await fs.readFile(tmpAbs).catch(() => null);
         let format = bytes ? detectImageFormat(bytes) : null;
         if (!format) {
@@ -376,19 +409,19 @@ export class HeadlessCliImageProvider implements ImageProvider {
           const quota = /exhausted your capacity|quota will reset after ([\dhms]+)/i.exec(output);
           if (quota) {
             const reset = /reset after ([\dhms]+)/i.exec(output)?.[1];
-            throw new ImagePipelineError(
+            throw Object.assign(new ImagePipelineError(
               'QUOTA_EXHAUSTED',
               `This image model's quota is used up${reset ? ` (resets in ${reset})` : ''}. Choose another frame model and try again.`,
               429,
-            );
+            ), { providerBody: output });
           }
-          throw new ImagePipelineError(
+          throw Object.assign(new ImagePipelineError(
             'EMPTY_OUTPUT',
             detail
               ? `Headless CLI did not produce a valid image file (${detail}).`
               : 'Headless CLI did not produce a valid image file at the target path.',
             502,
-          );
+          ), { providerBody: output });
         }
         images.push({
           bytes,
@@ -400,11 +433,12 @@ export class HeadlessCliImageProvider implements ImageProvider {
       }
     }
 
-    return { images, providerId: this.id, modelId: request.modelId || this.defaultModelId };
+    return { images, providerId: this.id, modelId: request.modelId || this.defaultModelId, responseModel };
   }
 }
 
 export class ComfyImageProvider implements ImageProvider {
+  readonly modelPolicy = 'workflow';
   readonly id = 'comfyui';
   readonly label = 'ComfyUI (Local / Server)';
   readonly defaultModelId = 'default';
@@ -434,6 +468,7 @@ export class ComfyImageProvider implements ImageProvider {
     request: ImageGenerationRequest,
     abortSignal: AbortSignal,
   ): Promise<ImageGenerationResult> {
+    const modelId = resolveModelForProvider(this, request.modelId, 'explicit');
     const project = await ProjectService.loadProject(request.projectRoot);
     const preferences = await getProviderPreferences();
     const workflows = (await listWorkflows(project)).filter((workflow): workflow is Workflow => {
@@ -482,12 +517,14 @@ export class ComfyImageProvider implements ImageProvider {
     return {
       images,
       providerId: this.id,
-      modelId: request.modelId || this.defaultModelId,
+      modelId,
+      responseModel: modelId,
     };
   }
 }
 
 export class ExternalPromptImageProvider implements ImageProvider {
+  readonly modelPolicy = 'catalog';
   readonly id = 'external';
   readonly label = 'External Generator (Prompt Copy + Import)';
   readonly defaultModelId = 'midjourney';

@@ -3,6 +3,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { computeStyleHash } from '../../src/domain/styleTreatment.js';
 import { registerAssetRoutes } from '../../src/routes/assetRoutes.js';
 import { ImagePipelineError } from '../../src/services/imageMediaPipeline.js';
 import { SkillRegistry } from '../../src/skills/index.js';
@@ -26,6 +27,7 @@ vi.mock('../../src/services/projectService.js', async () => {
     ...actual,
     ProjectService: {
       loadProject: vi.fn(),
+      mutateProject: vi.fn(),
       saveProject: vi.fn(),
     },
   };
@@ -41,6 +43,7 @@ function makeProvider(overrides?: Partial<ImageProvider['capabilities']>): FakeP
   const calls: ImageGenerationRequest[] = [];
   const provider: FakeProvider = {
     id: 'fake',
+    modelPolicy: 'catalog',
     label: 'Fake provider',
     defaultModelId: 'fake-1',
     models: [{ id: 'fake-1', label: 'Fake 1' }],
@@ -180,6 +183,12 @@ describe('storyboard frame routes', () => {
       },
     );
 
+    vi.mocked(ProjectService.mutateProject).mockImplementation(async (_root, updater) => {
+      const fresh = structuredClone(project);
+      if (await updater(fresh) !== false) await ProjectService.saveProject(fresh);
+      return fresh;
+    });
+
     app = Fastify();
     app.setErrorHandler((error: any, _request, reply) => {
       reply
@@ -239,6 +248,40 @@ describe('storyboard frame routes', () => {
       'assets/library/hero.png',
       'assets/library/asset_hero/ref.png',
     ]);
+  });
+
+  it('keeps a saved frame current through unrelated asset edits and marks it stale after a style change', async () => {
+    project.styleTokens = { imageTreatment: { renderStyle: 'photographic' } };
+    project.assets!.asset_unrelated = {
+      ...structuredClone(project.assets!.asset_hero),
+      id: 'asset_unrelated',
+      name: 'Unbound prop',
+    };
+    const url = '/api/projects/project_1/nodes/sb_1';
+    const start = await app.inject({
+      method: 'POST',
+      url: url + '/storyboard-panels/p1/frames',
+      payload: { providerId: 'fake', style: 'cinematic_frame' },
+    });
+    expect(start.statusCode).toBe(202);
+    expect((await waitForJob(start.json().job.id)).job.status).toBe('complete');
+    const frame = project.nodes.sb_1.storyboardPanels![0].frame!;
+    expect(frame.styleHash).toBe(computeStyleHash(project.styleTokens));
+    const status = async () => (await app.inject({ url: url + '/storyboard-frame-status' })).json().staleFrames;
+    const editAsset = (coreDescription: string) => app.inject({
+      method: 'PATCH',
+      url: '/api/projects/project_1/assets/asset_unrelated',
+      payload: { revision: project.revision, coreDescription },
+    });
+
+    expect((await editAsset('Polished chrome')).statusCode).toBe(200);
+    expect(project.nodes.sb_1.isStale).toBeFalsy();
+    expect(await status()).toEqual({});
+
+    project.styleTokens = { imageTreatment: { renderStyle: 'stop_motion' } };
+    expect((await editAsset('Brushed chrome')).statusCode).toBe(200);
+    expect(project.nodes.sb_1.isStale).toBe(true);
+    expect(await status()).toEqual({ p1: frame.id });
   });
 
   it('deduplicates an in-flight request by requestId', async () => {

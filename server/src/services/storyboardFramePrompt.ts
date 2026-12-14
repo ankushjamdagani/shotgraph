@@ -1,3 +1,4 @@
+import { computeStyleHash } from '../domain/styleTreatment.js';
 import { createHash } from 'node:crypto';
 import type { ResolvedAssetEntry } from '../domain/assets.js';
 import type { StoryboardFrameStyle, StoryboardPanel } from '../domain/storyboard.js';
@@ -37,6 +38,7 @@ export interface StoryboardFramePrompt {
   renderAspectRatio: string;
   letterboxed: boolean;
   panelSignature: string;
+  styleHash: string;
   promptHash: string;
   /** Which node/field produced each piece of `prompt`, in order, with offsets into the final prompt. */
   sections: PromptSection[];
@@ -330,9 +332,11 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
     .filter(Boolean)
     .join(', ');
 
+  const styleHash = computeStyleHash(project.styleTokens);
   const panelSignature = storyboardPanelSignature(panel, {
     aspectRatio: requestedRatio,
     style,
+    styleHash,
   });
   const promptHash = createHash('sha256')
     .update(
@@ -359,6 +363,7 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
     renderAspectRatio,
     letterboxed,
     panelSignature,
+    styleHash,
     promptHash,
     sections,
     referenceTrace,

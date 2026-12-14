@@ -151,7 +151,7 @@ export class LocalTraceExporter implements SpanExporter {
 }
 
 async function spill(value: unknown, dir: string): Promise<unknown> {
-  if (typeof value !== 'string' || value.length <= BLOB_THRESHOLD) return value;
+  if (typeof value !== 'string' || Buffer.byteLength(value) <= BLOB_THRESHOLD) return value;
   const sha = createHash('sha256').update(value).digest('hex');
   const file = path.join(dir, 'blobs', `${sha}.txt`);
   await fs.mkdir(path.dirname(file), { recursive: true });

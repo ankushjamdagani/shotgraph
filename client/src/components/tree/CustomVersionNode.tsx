@@ -1,3 +1,4 @@
+import { computeStyleHash } from '../../../../server/src/domain/styleTreatment';
 import { DEFAULT_PREVIS_DETAIL } from '../../../../server/src/domain/previsDetail';
 import { storyboardPanelForPrevis } from '../../../../server/src/domain/variantFamilies';
 import { rehearsalPanelAspectRatio, rehearsalPanelIntent, type RehearsalMove } from '../../../../server/src/domain/rehearsalIntent';
@@ -417,7 +418,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
         );
       }
 
-      const ratio = storyboardAspectRatio(activePanel.aspectRatio ?? data.effectiveAspectRatio ?? node.artifacts.metadata?.aspectRatio, data.projectAspectRatio);
+      const ratio = activePanel.aspectRatio ?? storyboardAspectRatio(node.artifacts.metadata?.aspectRatio, data.projectAspectRatio);
       const frameSrc = resolveMediaPreviewSrc(data.projectId, activePanel.frame?.mediaUrl);
       const referenceSrc = resolveMediaPreviewSrc(data.projectId, activePanel.reference);
       const imageSrc = [frameSrc, referenceSrc].find((src) => src && !failedStoryboardImages.has(src));
@@ -425,7 +426,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
       const camera = [activePanel.shotSize, activePanel.lens, activePanel.movement].filter(Boolean).join(" · ");
       const imageStatus = imageSrc === referenceSrc && imageSrc !== frameSrc
         ? "Reference"
-        : isStoryboardFrameStale(activePanel, { aspectRatio: ratio }) ? "Outdated frame" : undefined;
+        : isStoryboardFrameStale(activePanel, { aspectRatio: ratio, styleHash: computeStyleHash(data.project?.styleTokens) }) ? "Outdated frame" : undefined;
 
       return (
         <div className="space-y-2.5">
@@ -522,7 +523,11 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
       const scene = data.project?.nodes[board?.parentId ?? ""];
       const panel = data.project && storyboardPanelForPrevis(data.project.nodes, node);
       const ratio = rehearsalPanelAspectRatio(panel, overrides.aspectRatio ?? board?.artifacts.metadata?.aspectRatio, data.projectAspectRatio);
-      const reference = resolveMediaPreviewSrc(data.projectId, panel && rehearsalPanelIntent(panel, ratio).referenceUrl);
+      const reference = resolveMediaPreviewSrc(data.projectId, panel && rehearsalPanelIntent(panel, ratio, {
+        boardRatio: board?.artifacts.metadata?.aspectRatio,
+        projectRatio: data.projectAspectRatio,
+        styleTokens: data.project?.styleTokens,
+      }).referenceUrl);
       const approved = data.project && currentApprovedRehearsal(data.project, node);
       const duration = node.plannedDurationSec || 3.5;
       const lens = overrides.lensFocalLength || "35mm Prime";
@@ -951,6 +956,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
     data.projectId,
     data.projectAspectRatio,
     data.project?.nodes,
+    data.project?.styleTokens,
     data.effectiveAspectRatio,
     data.timelineSummary,
     data.fps,
@@ -1593,6 +1599,7 @@ export const CustomVersionNode = React.memo(
         prev.data.onOpenVoice === next.data.onOpenVoice
       )) &&
       prev.data.node.metadata === next.data.node.metadata &&
+      prev.data.project?.styleTokens === next.data.project?.styleTokens &&
       prev.data.projectAspectRatio === next.data.projectAspectRatio &&
       prev.data.effectiveAspectRatio === next.data.effectiveAspectRatio &&
       prev.data.timelineSummary === next.data.timelineSummary &&

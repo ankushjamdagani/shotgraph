@@ -1,3 +1,4 @@
+import { computeStyleHash } from '../../src/domain/styleTreatment.js';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -166,7 +167,13 @@ describe('assetRoutes Phase 4', () => {
       synthesizedPrompt: 'synthesized prompt',
       negativeGuards: '',
     });
-    vi.spyOn(ProjectService, 'saveProject').mockResolvedValue(undefined as never);
+    vi.spyOn(ProjectService, 'saveProject').mockResolvedValue(undefined);
+    vi.spyOn(ProjectService, 'mutateProject').mockImplementation(async (_root, updater) => {
+      const fresh = structuredClone(project);
+      if (await updater(fresh) !== false) await ProjectService.saveProject(fresh);
+      project = fresh;
+      return project;
+    });
   });
 
   afterEach(async () => {
@@ -177,6 +184,7 @@ describe('assetRoutes Phase 4', () => {
   function buildServer() {
     const mockProvider: ImageProvider = {
       id: 'mock',
+      modelPolicy: 'catalog',
       label: 'Mock Provider',
       defaultModelId: 'mock-v1',
       models: [{ id: 'mock-v1', label: 'Mock v1' }],
@@ -200,6 +208,7 @@ describe('assetRoutes Phase 4', () => {
   }
 
   it('replaces target variant media for image 1 and creates new variants for images 2..n in generate mode', async () => {
+    project.styleTokens = { imageTreatment: { renderStyle: 'photographic' } };
     const server = buildServer();
     const res = await server.inject({
       method: 'POST',
@@ -226,6 +235,63 @@ describe('assetRoutes Phase 4', () => {
     expect(asset.variants[0].media?.mediaUrl).not.toBe('assets/asset_1/old_var_1.png');
     expect(asset.variants[2].id).toBe(job.createdVariantIds[0]);
     expect(asset.variants[2].media?.mediaUrl).toBeTruthy();
+    const styleHash = computeStyleHash(project.styleTokens);
+    expect(asset.variants[0].media?.styleHash).toBe(styleHash);
+    expect(asset.variants[2].media?.styleHash).toBe(styleHash);
+  });
+
+  it('rejects an unknown explicit variant before starting and uses the default when omitted', async () => {
+    const server = buildServer();
+    const generate = vi.fn(generateImpl);
+    generateImpl = generate;
+    project.assets!.asset_1.defaultVariantId = 'var_2';
+    const request = (payload: Record<string, unknown>) => server.inject({
+      method: 'POST',
+      url: '/api/projects/proj_1/assets/asset_1/generations',
+      payload: { revision: 0, requestId: 'req_default_target', outputTarget: 'replace', ...payload },
+    });
+    const missing = await request({ variantId: 'var_deleted' });
+    expect(missing.statusCode).toBe(404);
+    expect(generate).not.toHaveBeenCalled();
+
+    const accepted = await request({});
+    expect(accepted.statusCode).toBe(200);
+    expect(await pollJobUntilSettled(server, accepted.json().job.id))
+      .toMatchObject({ status: 'complete', updatedVariantId: 'var_2' });
+  });
+
+  it.each([false, true])('preserves newer settings and handles a media change (%s)', async (mediaChanged) => {
+    const server = buildServer();
+    const generate = generateImpl;
+    const generation = { providerId: 'comfyui', modelId: 'new-model', comfyWorkflowId: 'new-workflow' };
+    const original = project.assets!.asset_1.variants[0].media!;
+    const newerMedia = { ...original, mediaUrl: 'assets/asset_1/newer.png' };
+    generateImpl = async (req) => {
+      const variant = project.assets!.asset_1.variants[0];
+      variant.generation = generation;
+      if (mediaChanged) variant.media = newerMedia;
+      return generate(req);
+    };
+    const response = await server.inject({
+      method: 'POST',
+      url: '/api/projects/proj_1/assets/asset_1/generations',
+      payload: { revision: 0, requestId: `req_concurrent_edit_${mediaChanged}`, variantId: 'var_1', outputTarget: 'replace' },
+    });
+    expect(response.statusCode).toBe(200);
+    const job = await pollJobUntilSettled(server, response.json().job.id);
+    expect(job.status).toBe('complete');
+    const { variants } = project.assets!.asset_1;
+    expect(variants[0].generation).toEqual(generation);
+    if (mediaChanged) {
+      expect(variants[0].media).toEqual(newerMedia);
+      expect(job.updatedVariantId).toBeUndefined();
+      expect(job.createdVariantIds).toHaveLength(1);
+    } else {
+      expect(job.updatedVariantId).toBe('var_1');
+      expect(job.createdVariantIds).toEqual([]);
+    }
+    const output = variants.find(variant => variant.id === (job.updatedVariantId ?? job.createdVariantIds[0]));
+    expect(output?.media).toMatchObject({ providerId: 'mock', modelId: 'mock-v1' });
   });
 
   it('fails the job when the target variant was deleted during generation instead of falling back to variants[0]', async () => {

@@ -1,4 +1,5 @@
-import { canonicalAspectRatio } from './aspectRatio.js';
+import { computeStyleHash } from './styleTreatment.js';
+import { canonicalAspectRatio, storyboardAspectRatio } from './aspectRatio.js';
 import { isStoryboardFrameStale, storyboardPanelSignature, type StoryboardPanel } from './storyboard.js';
 
 export const REHEARSAL_MOVES = [
@@ -52,8 +53,15 @@ export function rehearsalPanelAspectRatio(panel: StoryboardPanel | undefined, bo
     canonicalAspectRatio(projectRatio) ?? '16:9';
 }
 
-export function rehearsalPanelIntent(panel: StoryboardPanel, aspectRatio: string) {
-  const staleFrame = isStoryboardFrameStale(panel, { aspectRatio: panel.frame?.aspectRatio ?? aspectRatio });
+export function rehearsalPanelIntent(
+  panel: StoryboardPanel,
+  aspectRatio: string,
+  frameContext?: { boardRatio?: unknown; projectRatio?: unknown; styleTokens?: Record<string, unknown> },
+) {
+  const staleFrame = isStoryboardFrameStale(panel, {
+    aspectRatio: panel.aspectRatio ?? storyboardAspectRatio(frameContext?.boardRatio, frameContext?.projectRatio),
+    styleHash: computeStyleHash(frameContext?.styleTokens),
+  });
   return {
     id: panel.id,
     durationSec: panel.duration,

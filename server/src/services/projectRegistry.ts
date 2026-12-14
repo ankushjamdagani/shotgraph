@@ -708,6 +708,24 @@ export class ProjectRegistry {
     return preset;
   }
 
+  /** Look up the preset during a synchronous project edit. */
+  static requireStylePresetSync(presetId: string): GlobalStylePreset {
+    if (/^[a-z0-9_-]+$/.test(presetId)) {
+      try {
+        const preset: GlobalStylePreset = JSON.parse(
+          fsSync.readFileSync(path.join(this.getPresetsDirPath(), `${presetId}.json`), 'utf8'),
+        );
+        if (preset.id === presetId) return preset;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+          const builtIn = DEFAULT_STYLE_PRESETS.find(preset => preset.id === presetId);
+          if (builtIn) return builtIn;
+        }
+      }
+    }
+    throw Object.assign(new Error(`Unknown or unavailable style preset "${presetId}".`), { statusCode: 400 });
+  }
+
   /**
    * Save or update a global style preset
    */

@@ -1,8 +1,8 @@
-import { context, propagation, ROOT_CONTEXT, SpanKind, SpanStatusCode, trace, type Span } from '@opentelemetry/api';
+import { context, propagation, ROOT_CONTEXT, SpanKind, trace, type Span } from '@opentelemetry/api';
 import { W3CTraceContextPropagator } from '@opentelemetry/core';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { redact, redactText } from './redact.js';
-import { ATTR, bindProject, currentScope, recordError, setAttrs, tracer, withScope, type TraceScope } from './trace.js';
+import { ATTR, bindProject, completeSpan, currentScope, recordError, setAttrs, tracer, withScope, type TraceScope } from './trace.js';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -23,6 +23,7 @@ const headerGetter = {
 export interface FastifyTracingOptions {
   /** Resolve a project id to its folder, so spans can be written beside the project. */
   resolveProjectRoot: (projectId: string) => Promise<string | undefined>;
+  resolveProjectDraft?: (projectRoot: string) => Promise<string | undefined>;
   /** Capture JSON/text HTTP request and response bodies on request spans. Defaults to `STUDIO_TRACE_HTTP_BODIES === '1'`. */
   captureHttpBodies?: boolean;
   /** Maximum bytes per captured HTTP body. Defaults to `STUDIO_TRACE_HTTP_BODY_MAX_BYTES` or 256 KB. */
@@ -184,7 +185,12 @@ export function shouldTrace(req: Pick<FastifyRequest, 'method' | 'url' | 'header
   if (!req.url.startsWith('/api/')) return false;
   if (req.url.startsWith('/api/session')) return false;
   if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS') return true;
-  return req.headers['x-studio-trace'] === '1' || typeof req.headers.traceparent === 'string';
+  return Boolean(wizardDraftId(req)) || req.headers['x-studio-trace'] === '1' || typeof req.headers.traceparent === 'string';
+}
+
+export function wizardDraftId(req: Pick<FastifyRequest, 'headers'>): string | undefined {
+  const value = req.headers['x-studio-draft'];
+  return typeof value === 'string' && /^[\w-]{1,128}$/.test(value) ? value : undefined;
 }
 
 export function routeAction(req: Pick<FastifyRequest, 'method' | 'headers'> & { routeOptions?: { url?: string } }) {
@@ -211,9 +217,13 @@ export function registerTracing(server: FastifyInstance, options: FastifyTracing
   server.addHook('onRequest', async req => {
     if (!shouldTrace(req)) return;
     const params = (req.params ?? {}) as Record<string, string | undefined>;
-    const projectId = params.id;
-    const projectRoot = projectId ? await options.resolveProjectRoot(projectId).catch(() => undefined) : undefined;
-    req.studioTraceScope = { projectId, projectRoot, action: routeAction(req) };
+    const id = params.id;
+    const projectRoot = id ? await options.resolveProjectRoot(id).catch(() => undefined) : undefined;
+    const projectId = projectRoot || req.routeOptions.url?.startsWith('/api/projects/:id') ? id : undefined;
+    const draftId = projectId
+      ? projectRoot && await options.resolveProjectDraft?.(projectRoot).catch(() => undefined)
+      : wizardDraftId(req);
+    req.studioTraceScope = { projectId, projectRoot, draftId, action: routeAction(req) };
   });
 
   server.addHook('onRequest', (req, reply, done) => {
@@ -224,6 +234,7 @@ export function registerTracing(server: FastifyInstance, options: FastifyTracing
     const span = tracer().startSpan(scope.action ?? req.routeOptions?.url ?? req.url, { kind: SpanKind.SERVER }, withScope(scope, parent));
     setAttrs({
       [ATTR.kind]: 'request',
+      [ATTR.draftId]: scope.draftId,
       'http.request.method': req.method,
       'http.route': req.routeOptions?.url,
       'url.path': req.url.split('?')[0],
@@ -244,7 +255,11 @@ export function registerTracing(server: FastifyInstance, options: FastifyTracing
     if (!currentScope()?.projectRoot) {
       const projectId = (req.body as Record<string, unknown> | undefined)?.projectId;
       if (typeof projectId === 'string') {
-        bindProject(projectId, await options.resolveProjectRoot(projectId).catch(() => undefined));
+        const projectRoot = await options.resolveProjectRoot(projectId).catch(() => undefined);
+        const draftId = projectRoot && await options.resolveProjectDraft?.(projectRoot).catch(() => undefined);
+        if (req.studioTraceScope) req.studioTraceScope.draftId = draftId;
+        if (!draftId) req.studioSpan.setAttribute(ATTR.draftId, '');
+        bindProject(projectId, projectRoot, draftId);
       }
     }
     if (captureHttpBodies) recordRequestBody(req, maxBodyBytes);
@@ -275,8 +290,7 @@ function finishRequestSpan(req: FastifyRequest, statusCode: number, elapsedMs?: 
   if (!span || finished.has(span)) return;
   finished.add(span);
   span.setAttribute('http.response.status_code', statusCode);
-  if (statusCode >= 500) span.setStatus({ code: SpanStatusCode.ERROR, message: `HTTP ${statusCode}` });
-  span.end();
+  completeSpan(span, statusCode);
   req.log.info({ traceId: span.spanContext().traceId, method: req.method, route: req.routeOptions?.url, status: statusCode, ms: elapsedMs === undefined ? undefined : Math.round(elapsedMs) }, 'request');
 }
 

@@ -39,7 +39,9 @@ export function resolveRehearsalContext(project: FilmProject, board: VersionNode
     if (entry.viaNodeId === previs?.id) subjects.set(entry.asset.id, entry);
   }
   return {
-    panel: rehearsalPanelIntent(panel, aspectRatio),
+    panel: rehearsalPanelIntent(panel, aspectRatio, {
+      boardRatio: board.artifacts.metadata?.aspectRatio, projectRatio: project.aspectRatio, styleTokens: project.styleTokens,
+    }),
     scene: {
       title: screenplay?.slugline ?? scene?.title,
       objective: screenplay?.objective,

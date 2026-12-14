@@ -52,14 +52,10 @@ describe('Codex CLI model routing', () => {
   it('dispatches the selected model in read-only mode and parses its final agent message', async () => {
     const run = vi.spyOn(base, 'executeProcess').mockResolvedValue({
       exitCode: 0, durationMs: 1, stderr: '',
-      stdout: [
-        '{"type":"thread.started"}',
-        JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: '{"title":"The Annex"}' } }),
-        '{"type":"turn.completed"}',
-      ].join('\n'),
+      stdout: '{"title":"The Annex"}',
     });
     await expect(runModelJson('Draft a story', 'codex-cli', { model: 'example-model' })).resolves.toEqual({ title: 'The Annex' });
-    expect(run).toHaveBeenCalledWith('codex', expect.arrayContaining(['--sandbox', 'read-only', '--model', 'example-model', '--json']), expect.anything());
+    expect(run).toHaveBeenCalledWith('codex', expect.arrayContaining(['--sandbox', 'read-only', '--model', 'example-model', '--color', 'never']), expect.anything());
   });
 });
 

@@ -1,3 +1,4 @@
+import { syncDownstreamAssetStaleness } from '../domain/assets.js';
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -29,6 +30,7 @@ export interface PersistStoryboardFrameOptions {
   prompt?: string;
   promptHash?: string;
   panelSignature?: string;
+  styleHash?: string;
   seed?: number;
   traceId?: string;
   /** Graph context captured for this generation; a different context makes a new frame even for identical bytes. */
@@ -58,6 +60,7 @@ export async function persistStoryboardFrame(
     frame.workflowId === options.workflowId &&
     frame.promptHash === options.promptHash &&
     frame.panelSignature === options.panelSignature &&
+    frame.styleHash === options.styleHash &&
     frame.aspectRatio === options.aspectRatio &&
     frame.seed === options.seed &&
     frame.lineage?.snapshot === options.lineage?.snapshot
@@ -98,6 +101,7 @@ export async function persistStoryboardFrame(
     ...(options.renderAspectRatio ? { renderAspectRatio: options.renderAspectRatio } : {}),
     ...(options.prompt ? { prompt: options.prompt } : {}),
     ...(options.promptHash ? { promptHash: options.promptHash } : {}),
+    ...(options.styleHash ? { styleHash: options.styleHash } : {}),
     ...(options.panelSignature ? { panelSignature: options.panelSignature } : {}),
     ...(typeof options.seed === 'number' ? { seed: options.seed } : {}),
     ...(options.traceId ? { traceId: options.traceId } : {}),
@@ -154,6 +158,7 @@ export async function updateStoryboardPanelFrame(
         ? takes
         : [...takes, options.frame];
       delete panel.frameError;
+      syncDownstreamAssetStaleness(project);
       stampTrace(node, options.frame.traceId, { action: 'storyboard.frame.generate' });
     } else if (options.error) {
       panel.frameError = options.error;

@@ -2,8 +2,9 @@ import type { FilmProject } from '../services/projectService.js';
 import { timelineIssues, timelineFrames, framesToSeconds } from './timeline.js';
 import { evaluateVideoDelivery } from './timelineSummary.js';
 import { classifyTimelineSource } from './videoSources.js';
-import { storyboardPanelForPrevis, variantRoot } from './variantFamilies.js';
+import { storyboardPanelForPrevis } from './variantFamilies.js';
 import { rehearsalPanelAspectRatio, rehearsalPanelIntent } from './rehearsalIntent.js';
+import { sameRehearsalDuration } from './shotRehearsal.js';
 import { validateScreenplayTiming } from './screenplay.js';
 
 export interface ReadinessItem {
@@ -93,10 +94,7 @@ export function evaluateProjectReadiness(project: FilmProject): ProjectReadiness
     }
   }
   for (const shot of shots) {
-    const root = variantRoot(project.nodes, shot.id);
-    const selected = project.variantChoices?.[project.activeWorkingCutId ?? '']?.[root] ??
-      project.variantChoices?.[shot.parentId ?? '']?.[root];
-    if (placedShotIds.has(shot.id) && (selected ? selected === shot.id : !shot.versionOfId) && !takesByShot.has(shot.id)) {
+    if (placedShotIds.has(shot.id) && !takesByShot.has(shot.id)) {
       items.push({
         id: `no-real-take:${shot.id}`,
         severity: 'warning',
@@ -138,12 +136,14 @@ export function evaluateProjectReadiness(project: FilmProject): ProjectReadiness
     if (!panel) continue;
     const board = project.nodes[previs.parentId ?? ''];
     const ratio = rehearsalPanelAspectRatio(panel, previs.shotContextOverrides?.aspectRatio ?? board?.artifacts.metadata?.aspectRatio, project.aspectRatio);
-    const intent = rehearsalPanelIntent(panel, ratio);
+    const intent = rehearsalPanelIntent(panel, ratio, {
+      boardRatio: board?.artifacts.metadata?.aspectRatio, projectRatio: project.aspectRatio, styleTokens: project.styleTokens,
+    });
     const approvedIntent = previs.approvedRehearsal?.context?.panel;
     durationsByPrevis.set(previs.id, [
       { label: 'Storyboard panel', duration: intent.durationSec },
       ...(approvedIntent && approvedIntent.signature !== intent.signature &&
-        approvedIntent.durationSec !== previs.approvedRehearsal?.durationSec
+        !sameRehearsalDuration(approvedIntent.durationSec, previs.approvedRehearsal?.durationSec)
         ? [{ label: 'Storyboard panel at approval', duration: approvedIntent.durationSec }]
         : []),
       { label: 'Previs draft', duration: previs.plannedDurationSec },
@@ -151,11 +151,9 @@ export function evaluateProjectReadiness(project: FilmProject): ProjectReadiness
     ]);
   }
 
-  const frameDuration = framesToSeconds(1, project.fps);
   function reportDurationDrift(nodeId: string, values: { label: string; duration: number | undefined }[]) {
     const known = values.filter((value): value is { label: string; duration: number } => value.duration !== undefined);
-    const durations = known.map(value => value.duration);
-    if (Math.max(...durations) - Math.min(...durations) <= frameDuration + 1e-9) return;
+    if (known.every(value => sameRehearsalDuration(value.duration, known[0]?.duration))) return;
     items.push({
       id: `duration-drift:${nodeId}`,
       severity: 'warning',

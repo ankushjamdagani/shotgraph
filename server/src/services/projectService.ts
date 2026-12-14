@@ -38,7 +38,7 @@ import type { ContinuityLedger, ShotContinuitySnapshot } from '../domain/continu
 import type { ProjectIntent } from '../domain/screenplay.js';
 import { populateFilmTimeline, type FilmTimelineSource } from './filmTimeline.js';
 import type { NodeDirection } from '../domain/direction.js';
-import { deriveTreatment } from '../domain/styleTreatment.js';
+import { deriveTreatment, treatmentText } from '../domain/styleTreatment.js';
 import { ATTR, recordInput, recordOutput, withSpan } from '../observability/trace.js';
 
 const execAsync = promisify(exec);
@@ -231,6 +231,7 @@ export interface ProductionScene {
 }
 
 export interface FilmProject {
+  draftId?: string;
   revision?: number;
   id: string;
   name: string;
@@ -305,6 +306,7 @@ export interface GenesisProjectConfig {
 }
 
 export interface ProjectInitOptions {
+  draftId?: string;
   aspectRatio?: AspectRatio;
   fps?: number;
   targetDurationSec?: number;
@@ -549,10 +551,7 @@ export class ProjectService {
 
     const primaryBranch = options?.genesisConfig?.branches?.[0];
     const lookText = primaryBranch?.customLook || primaryBranch?.aesthetic || options?.genesisConfig?.look || '';
-    const moodText = [options?.genesisConfig?.mood, options?.genesisConfig?.customMood]
-      .filter((s): s is string => typeof s === 'string' && Boolean(s.trim()))
-      .join('\n');
-    const derivationText = [lookText, moodText].filter((s) => typeof s === 'string' && Boolean(s.trim())).join('\n');
+    const derivationText = treatmentText(lookText, options?.genesisConfig?.mood, options?.genesisConfig?.customMood);
 
     const derivedTreatment = await withSpan(
       'style.derive',
@@ -602,6 +601,7 @@ export class ProjectService {
 
     const initialProject: FilmProject = {
       id: nanoid(8),
+      ...(options?.draftId ? { draftId: options.draftId } : {}),
       name,
       projectRoot,
       targetDurationSec,
@@ -684,9 +684,21 @@ export class ProjectService {
     });
   }
 
-  /**
-   * Loads project state from disk.
-   */
+  /** Read trace attribution without hydrating the project or updating recency. */
+  static async readProjectDraftId(projectRoot: string): Promise<string | undefined> {
+    const file = path.join(projectRoot, '.studio', 'project.json');
+    const stat = await fs.stat(file, { bigint: true });
+    const cached = this.draftIds.get(projectRoot);
+    if (cached?.mtime === stat.mtimeNs && cached.inode === stat.ino) return cached.draftId;
+    const { draftId } = JSON.parse(await fs.readFile(file, 'utf8'));
+    const value = typeof draftId === 'string' ? draftId : undefined;
+    this.draftIds.set(projectRoot, { mtime: stat.mtimeNs, inode: stat.ino, draftId: value });
+    return value;
+  }
+
+  private static readonly draftIds = new Map<string, { mtime: bigint; inode: bigint; draftId?: string }>();
+
+  /** Load project state from disk. */
   static async loadProject(projectRoot: string, options: { trackOpened?: boolean } = {}): Promise<FilmProject> {
     const projectJsonPath = path.join(projectRoot, '.studio', 'project.json');
     try {

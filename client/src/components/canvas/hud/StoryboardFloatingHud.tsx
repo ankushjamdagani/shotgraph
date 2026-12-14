@@ -1,3 +1,4 @@
+import { computeStyleHash } from '../../../../../server/src/domain/styleTreatment';
 import { selectedPanelPrevis } from '../../../../../server/src/domain/variantFamilies';
 import { describeStagingDirection, effectiveDirection, filmCameraApproach } from '../../../../../server/src/domain/direction';
 import { Popover, Tabs } from 'radix-ui';
@@ -22,7 +23,7 @@ import {
 import type { FilmProject, NodeDirection, VersionNode } from '../../../types';
 import { ApiError, apiFetch } from '../../../services/api';
 import { createPanelPrevis } from '../../../services/createPanelPrevis';
-import { previsAllPanels, type PrevisBatchProgress } from '../../../services/previsAllPanels';
+import { previsAllPanels, resumePrevisBatch, type PrevisBatchProgress } from '../../../services/previsAllPanels';
 import { useAppliedDrafts, useSkillGeneration } from '../../../services/useSkillGeneration';
 import { useHudDraft } from '../graph/HudDraftContext';
 import { DebugBundleLink, GenerationFeedback, OutputRating, TraceLink } from '../../ui/generation-feedback';
@@ -395,8 +396,7 @@ export function StoryboardFloatingHud({
 
   useEffect(() => {
     const controller = new AbortController();
-    const query = new URLSearchParams({ aspectRatio });
-    void apiFetch(`/api/projects/${project.id}/nodes/${node.id}/storyboard-frame-status?${query}`, {
+    void apiFetch(`/api/projects/${project.id}/nodes/${node.id}/storyboard-frame-status?${new URLSearchParams({ aspectRatio })}`, {
       signal: controller.signal, errorToast: false,
     }).then(async (response) => {
       if (!response.ok) return;
@@ -406,9 +406,23 @@ export function StoryboardFloatingHud({
     return () => controller.abort();
   }, [project.id, project.revision, node.id, aspectRatio]);
 
+  useEffect(() => {
+    const controller = new AbortController();
+    void resumePrevisBatch(project.id, node.id, {
+      signal: controller.signal,
+      onProject: onUpdateProject,
+      onProgress: (progress) => {
+        setPrevisBatch((previous) => ({ ...(previous ?? {}), [progress.panelId]: progress }));
+        if (progress.status === 'failed') showPanelIssue(progress.panelId, progress.error ?? 'Could not prepare Previs.');
+      },
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [project.id, node.id]);
+
+  const styleHash = useMemo(() => computeStyleHash(project.styleTokens), [project.styleTokens]);
   const frameIsOutdated = (panel: StoryboardPanel) =>
     Boolean(panel.frame && staleFrames[panel.id] === panel.frame.id) ||
-    isStoryboardFrameStale(panel, { aspectRatio: panel.aspectRatio ?? aspectRatio });
+    isStoryboardFrameStale(panel, { aspectRatio: panel.aspectRatio ?? aspectRatio, styleHash });
 
   const singleJobsRunning = Object.values(panelJobs).some(
     (job) => job.status === 'queued' || job.status === 'running',
@@ -767,7 +781,7 @@ export function StoryboardFloatingHud({
     // on the Scene, so every later storyboard and previs pass reuses it.
     let sceneArtifacts = parentSceneNode?.artifacts;
     if (action === 'breakdown' && parentSceneNode && linkedScriptScene && !sceneArtifacts?.environment && !sceneArtifacts?.blocking) {
-      const staged = await generation.run<{ result: { environment?: unknown; blocking?: unknown; continuity?: unknown }; draftId?: string }>({
+      const staged = await generation.run<{ result: { environment?: unknown; blocking?: unknown; continuity?: unknown; suggestedAssets?: unknown[] }; draftId?: string }>({
         skillId: 'skill-scene-staging',
         projectId: project.id,
         targetNodeId: parentSceneNode.id,
@@ -785,12 +799,13 @@ export function StoryboardFloatingHud({
           targetField: 'all',
         },
       });
-      if (staged?.result && (staged.result.environment || staged.result.blocking)) {
+      if (staged?.result && (staged.result.environment || staged.result.blocking || staged.result.suggestedAssets)) {
         sceneArtifacts = {
           ...parentSceneNode.artifacts,
           ...(staged.result.environment ? { environment: staged.result.environment } : {}),
           ...(staged.result.blocking ? { blocking: staged.result.blocking } : {}),
           ...(staged.result.continuity ? { continuity: staged.result.continuity } : {}),
+          ...(Array.isArray(staged.result.suggestedAssets) ? { suggestedAssets: staged.result.suggestedAssets } : {}),
         } as typeof sceneArtifacts;
         try {
           const response = await apiFetch(`/api/projects/${project.id}/nodes/${parentSceneNode.id}`, {

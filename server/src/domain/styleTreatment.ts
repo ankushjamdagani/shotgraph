@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { asksFor } from './proseIntent.js';
 
 export const RENDER_STYLES = [
@@ -37,6 +36,7 @@ export interface StylePermissions {
 const STOP_MOTION_RE = /\b(?:stop[-\s]?motion|claymation)\b/i;
 const STYLIZED_3D_RE = /\b(?:3d\s+animat\w*|pixar|stylised\s+3d|stylized\s+3d|cg\s+animated)\b/i;
 const ILLUSTRATED_2D_RE = /\b(?:anime|cel[-\s]?shad\w*|2d|illustrat\w*|hand[-\s]?drawn|cartoon)\b/i;
+const PHOTOGRAPHIC_RE = /\b(?:live[-\s]?action|photo[-\s]?real(?:istic|ism)?|photograph(?:ic|y)|documentary|(?:35|16)\s?mm|naturalistic|chiaroscuro|neon\s*&\s*haze|studio\s+digital|monochrome\s+silver)\b/i;
 const GENERIC_ANIMATION_RE = /\b(?:animated|animation)\b/i;
 const MIXED_MEDIA_RE = /\bmixed[-\s]?media\b/i;
 
@@ -67,12 +67,11 @@ function deriveLightingMood(text: string): string | undefined {
   return undefined;
 }
 
-/**
- * Deterministic classification of a Look / mood description into a renderStyle
- * and optional lightingMood.
- */
-export function deriveTreatment(text: string, intent?: { mode?: string }): DerivedTreatment {
-  const source = text || '';
+export function treatmentText(look?: string, mood?: string, customMood?: string): string {
+  return [look, mood, customMood].filter((text): text is string => Boolean(text?.trim())).join('\n');
+}
+
+function explicitRenderStyle(source: string): RenderStyle | undefined {
   const hasStopMotion = asksFor(source, STOP_MOTION_RE);
   const has3d = asksFor(source, STYLIZED_3D_RE);
   const has2d = asksFor(source, ILLUSTRATED_2D_RE);
@@ -80,18 +79,20 @@ export function deriveTreatment(text: string, intent?: { mode?: string }): Deriv
 
   const matchCount = [hasStopMotion, has3d, has2d].filter(Boolean).length;
 
-  let renderStyle: RenderStyle = 'photographic';
-  if (hasMixed || matchCount > 1) {
-    renderStyle = 'mixed';
-  } else if (hasStopMotion) {
-    renderStyle = 'stop_motion';
-  } else if (has3d) {
-    renderStyle = 'stylized_3d';
-  } else if (has2d) {
-    renderStyle = '2d_illustrated';
-  } else if (asksFor(source, GENERIC_ANIMATION_RE) || intent?.mode === 'animation') {
-    renderStyle = 'stylized_3d';
-  }
+  if (hasMixed || matchCount > 1) return 'mixed';
+  if (hasStopMotion) return 'stop_motion';
+  if (has3d) return 'stylized_3d';
+  if (has2d) return '2d_illustrated';
+  if (asksFor(source, PHOTOGRAPHIC_RE)) return 'photographic';
+  return undefined;
+}
+
+/** Classify Look and mood text, using the project mode when the text leaves the medium open. */
+export function deriveTreatment(text: string, intent?: { mode?: string }): DerivedTreatment {
+  const source = text?.trim() || '';
+  const look = source.split('\n', 1)[0];
+  const renderStyle = explicitRenderStyle(look) ?? explicitRenderStyle(source) ??
+    (asksFor(source, GENERIC_ANIMATION_RE) || intent?.mode === 'animation' ? 'stylized_3d' : 'photographic');
 
   const lightingMood = deriveLightingMood(source);
   return lightingMood ? { renderStyle, lightingMood } : { renderStyle };
@@ -215,5 +216,9 @@ export function computeStyleHash(tokens: Record<string, any> | undefined): strin
       ? [...tokens.negativeConstraints].sort()
       : [],
   });
-  return `st_${createHash('sha256').update(payload).digest('hex').slice(0, 16)}`;
+  let hash = 0xcbf29ce484222325n;
+  for (const byte of new TextEncoder().encode(payload)) {
+    hash = BigInt.asUintN(64, (hash ^ BigInt(byte)) * 0x100000001b3n);
+  }
+  return `st_${hash.toString(16).padStart(16, '0')}`;
 }

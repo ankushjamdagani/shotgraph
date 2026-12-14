@@ -1,3 +1,4 @@
+import { cachedPreflight, invalidatePreflight } from '../../services/preflightCache';
 import { ProjectIdeaInput, type ProjectIdeaInputVariant } from '../ui/project-idea-input';
 import { EmptyProjectAction } from '../ui/empty-project-action';
 import { setupDefaults } from '../ui/setup-defaults';
@@ -21,7 +22,7 @@ import { ProjectSettingsFields } from '../ui/project-settings-fields';
 import { AsciiArt } from '../ui/ascii-art';
 import { getDefaultStartAppearance } from '../ui/page-background';
 import { getPageBackground } from '../ui/page-background';
-import { apiFetch, apiJson, postSse, type SseStatusEvent } from '../../services/api';
+import { apiFetch, apiJson, postSse, type ApiRequestInit, type SseStatusEvent } from '../../services/api';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Check, FolderOpen, Loader2 } from 'lucide-react';
 import {
@@ -40,6 +41,7 @@ import {
 } from '../canvas/hud/directionSuggestions';
 import { cn } from '../ui/cn';
 import { AspectRatio, FilmProject, ModelEngine, RenderStyle } from '../../types';
+import { treatmentText } from '../../../../server/src/domain/styleTreatment';
 import { inferAspectRatio } from '../../utils/inferAspectRatio';
 import type { ProjectMode } from '../../../../server/src/domain/screenplay';
 
@@ -68,20 +70,6 @@ const LOOK_PRESET_MAP: Record<string, string> = {
   'Stylised 3D Animation': 'hyper_clean',
   '2D Illustrated': 'pop_bold',
   'Stop-Motion': 'analog_16mm',
-};
-
-const LOOK_RENDER_STYLE_MAP: Record<string, RenderStyle> = {
-  'Naturalistic Daylight': 'photographic',
-  'Warm 35mm Film': 'photographic',
-  'Gritty 16mm': 'photographic',
-  'Moody Chiaroscuro': 'photographic',
-  'Atmospheric Neon & Haze': 'photographic',
-  'Crisp Studio Digital': 'photographic',
-  'Graphic / Illustrated': '2d_illustrated',
-  'Monochrome Silver': 'photographic',
-  'Stylised 3D Animation': 'stylized_3d',
-  '2D Illustrated': '2d_illustrated',
-  'Stop-Motion': 'stop_motion',
 };
 
 export type WizardWidth = 'compact' | 'balanced' | 'wide' | 'full';
@@ -161,6 +149,15 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
   initialDraft,
 }) => {
   const [draftId] = useState(() => initialDraft?.draftId ?? crypto.randomUUID());
+  const wizardHeaders = useCallback((init?: ApiRequestInit) => {
+    const headers = new Headers(init?.headers);
+    headers.set('x-studio-draft', draftId);
+    return { ...init, headers };
+  }, [draftId]);
+  const wizardFetch = useCallback((url: string, init?: ApiRequestInit) => apiFetch(url, wizardHeaders(init)), [wizardHeaders]);
+  const wizardJson = useCallback(<T,>(url: string, init?: ApiRequestInit) => apiJson<T>(url, wizardHeaders(init)), [wizardHeaders]);
+  const wizardSse = useCallback(<T,>(url: string, body: unknown, options?: Parameters<typeof postSse<T>>[2]) =>
+    postSse<T>(url, body, { ...options, headers: { 'x-studio-draft': draftId } }), [draftId]);
   const draftActive = useRef(true);
 
   // Navigation & Variant
@@ -195,7 +192,7 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
 
   useEffect(() => {
     const controller = new AbortController();
-    apiFetch('/api/projects/default-location', { signal: controller.signal })
+    wizardFetch('/api/projects/default-location', { signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) throw new Error('Location unavailable');
         return response.json();
@@ -242,7 +239,7 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
   useEffect(() => {
     if (initialDraft?.selectedModel) return;
     const controller = new AbortController();
-    void apiJson<{ defaults: { Text?: string } }>('/api/ai/providers/preferences', { signal: controller.signal, errorToast: false })
+    void wizardJson<{ defaults: { Text?: string } }>('/api/ai/providers/preferences', { signal: controller.signal, errorToast: false })
       .then(preferences => {
         const engine = preferences.defaults.Text?.slice('engine:'.length);
         if (!controller.signal.aborted && (engine === 'ollama' || engine === 'claude-cli' || engine === 'antigravity-cli')) setSelectedModel(engine);
@@ -405,18 +402,21 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
       : 'Warm 35mm Film';
   const customLookText =
     emptySetupFrom === undefined ? customAesthetics[chosenStory?.id ?? 0] || '' : '';
-  const moodText = selectedMood === 'Custom prompt' ? customMood : selectedMood;
-  const deriveInputText = [customLookText, moodText].filter(Boolean).join(' ').trim();
+  const lookText = (primaryAesthetic === 'Custom look' && customLookText) || primaryAesthetic;
+  const customMoodText = selectedMood === 'Custom prompt' ? customMood : '';
+  const deriveInputText = treatmentText(lookText, selectedMood, customMoodText);
 
   const [stylePresets, setStylePresets] = useState<StylePresetSummary[]>([]);
-  const [derivedStyle, setDerivedStyle] = useState<{ presetId: string; renderStyle: RenderStyle } | null>(null);
+  const styleRequest = JSON.stringify({ text: deriveInputText, mode: selectedMode });
+  const [styleResult, setStyleResult] = useState<{ request: string; presetId: string; renderStyle: RenderStyle } | null>(null);
+  const derivedStyle = styleResult?.request === styleRequest ? styleResult : null;
   const [isResolvingStyle, setIsResolvingStyle] = useState(false);
   const [deriveError, setDeriveError] = useState('');
   const [presetOverrideId, setPresetOverrideId] = useState<string | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
-    apiFetch('/api/style-presets', { signal: controller.signal, errorToast: false })
+    wizardFetch('/api/style-presets', { signal: controller.signal, errorToast: false })
       .then(async (res) => {
         if (!res.ok) throw new Error('Failed to load style presets');
         return res.json() as Promise<StylePresetSummary[]>;
@@ -435,22 +435,16 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
   }, [primaryAesthetic, deriveInputText, selectedMode]);
 
   useEffect(() => {
-    if (primaryAesthetic !== 'Custom look') {
-      setDerivedStyle(null);
-      setIsResolvingStyle(false);
-      setDeriveError('');
-      return;
-    }
     const controller = new AbortController();
     setIsResolvingStyle(true);
     setDeriveError('');
-    setDerivedStyle(null);
-    apiFetch('/api/style/derive', {
+    setStyleResult(null);
+    wizardFetch('/api/style/derive', {
       signal: controller.signal,
       errorToast: false,
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text: deriveInputText, mode: selectedMode }),
+      body: styleRequest,
     })
       .then(async (res) => {
         const data = await res.json().catch(() => ({}));
@@ -458,7 +452,7 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
           throw new Error(data.error || 'Could not derive style preset.');
         }
         if (!controller.signal.aborted) {
-          setDerivedStyle({ presetId: data.presetId, renderStyle: data.renderStyle });
+          setStyleResult({ request: styleRequest, presetId: data.presetId, renderStyle: data.renderStyle });
         }
       })
       .catch((err: any) => {
@@ -472,17 +466,14 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
         }
       });
     return () => controller.abort();
-  }, [primaryAesthetic, deriveInputText, selectedMode]);
+  }, [styleRequest, wizardFetch]);
 
   const resolvedPresetId =
     presetOverrideId ||
     (primaryAesthetic === 'Custom look'
       ? derivedStyle?.presetId ?? null
       : LOOK_PRESET_MAP[primaryAesthetic] ?? null);
-  const resolvedRenderStyle: RenderStyle | null =
-    primaryAesthetic === 'Custom look'
-      ? derivedStyle?.renderStyle ?? null
-      : LOOK_RENDER_STYLE_MAP[primaryAesthetic] ?? 'photographic';
+  const resolvedRenderStyle = derivedStyle?.renderStyle ?? null;
   const resolvedPreset = stylePresets.find((preset) => preset.id === resolvedPresetId);
 
   const projectTitle = titleEdited ? title : chosenStory?.title || '';
@@ -623,7 +614,7 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
     setIsAiAnalyzingMood(true);
     setAiMoodError(null);
     try {
-      const res = await apiFetch('/api/ai/suggest-moods', {
+      const res = await wizardFetch('/api/ai/suggest-moods', {
         errorToast: false,
         signal: controller.signal,
         method: 'POST',
@@ -683,7 +674,7 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
         try {
           setSsePhase('starting');
           setSseStreamPreview('');
-          const data = await postSse<{ success?: boolean; directions?: any[]; error?: string }>(
+          const data = await wizardSse<{ success?: boolean; directions?: any[]; error?: string }>(
             '/api/ai/story-directions',
             {
               draftId,
@@ -755,7 +746,7 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
 
       return promise;
     },
-    [draftId, prompt, title, selectedDuration, selectedModel, customMood, selectedMood, selectedGenre, selectedTone, selectedPacing, customDirective, ideaFields],
+    [draftId, wizardSse, prompt, title, selectedDuration, selectedModel, customMood, selectedMood, selectedGenre, selectedTone, selectedPacing, customDirective, ideaFields],
   );
 
   // Ambient breathing generation
@@ -801,7 +792,7 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
     setIsPickingDir(true);
     setErrorMsg('');
     try {
-      const res = await apiFetch('/api/projects/pick-directory', {
+      const res = await wizardFetch('/api/projects/pick-directory', {
         errorToast: false,
         method: 'POST',
       });
@@ -855,7 +846,7 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
     setIsSharpening(true);
     advanceToStep(2);
     try {
-      const data = await postSse<{ success?: boolean; result?: { question?: IdeaQuestion; done?: boolean }; error?: string }>(
+      const data = await wizardSse<{ success?: boolean; result?: { question?: IdeaQuestion; done?: boolean }; error?: string }>(
         '/api/ai/sharpen-idea',
         {
           draftId,
@@ -906,7 +897,7 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
     setSharpenError('');
     setIsLoadingNextQuestion(true);
     try {
-      const data = await postSse<{ success?: boolean; result?: { question?: IdeaQuestion; done?: boolean }; error?: string }>(
+      const data = await wizardSse<{ success?: boolean; result?: { question?: IdeaQuestion; done?: boolean }; error?: string }>(
         '/api/ai/sharpen-idea',
         {
           draftId,
@@ -946,7 +937,7 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
     advanceToStep(3);
     try {
       const answers = explicitAnswers ?? collectIdeaAnswers(sharpenQuestions, sharpenSelected, sharpenCustom);
-      const data = await postSse<{ success?: boolean; result?: { idea?: IdeaStructuredFields }; error?: string }>(
+      const data = await wizardSse<{ success?: boolean; result?: { idea?: IdeaStructuredFields }; error?: string }>(
         '/api/ai/sharpen-idea',
         {
           draftId,
@@ -1005,7 +996,7 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
       setErrorMsg('Choose one story direction before creating your project.');
       return;
     }
-    if (!resolvedPresetId) {
+    if (!resolvedPresetId || !resolvedRenderStyle) {
       toast.error('Resolve or choose a style preset before creating your project.');
       return;
     }
@@ -1035,7 +1026,7 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
     const allUrls = Object.values(stepUrls).flat();
 
     try {
-      const res = await apiFetch('/api/projects/create', {
+      const res = await wizardFetch('/api/projects/create', {
         errorToast: false,
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1062,7 +1053,8 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
             moodOptions: [...presetMoods.map(option => ({ title: option.label, description: option.description })),
               ...aiMoods.map(option => ({ title: option.title, description: option.desc }))],
             lookOptions: visualLooks.map(option => ({ title: option.value, description: option.description })),
-            customMood: selectedMood === 'Custom prompt' ? customMood : '',
+            customMood: customMoodText,
+            ...(emptyDAG ? { look: lookText } : {}),
             ...(selectedTone.trim() ? { tone: selectedTone.trim() } : {}),
             ...(selectedPacing.trim() ? { pacing: selectedPacing.trim() } : {}),
             modelEngine: selectedModel,
@@ -1102,21 +1094,30 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
     setVerifiedModel(null);
     setEngineError('');
     try {
-      const response = await apiFetch('/api/ai/test-connection', {
-        errorToast: false,
-        method: 'POST',
-        signal: controller.signal,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ modelEngine: selectedModel }),
-      });
-      const data = await response.json();
+      const preferences = await wizardJson<{ ollamaModel?: string; models: Record<string, { enabled: boolean; allowed: string[] }> }>(
+        '/api/ai/providers/preferences', { signal: controller.signal, errorToast: false },
+      );
       if (controller.signal.aborted) return false;
-      if (!response.ok || !data.success || data.engine !== selectedModel)
-        throw new Error(data.error || 'Connection test failed.');
+      const model = selectedModel === 'ollama' ? preferences.ollamaModel ?? 'auto' : 'default';
+      const access = preferences.models?.['engine:' + selectedModel];
+      const config = JSON.stringify([access?.enabled ?? true, [...(access?.allowed ?? ['Text'])].sort()]);
+      await cachedPreflight(selectedModel, model, config, async () => {
+        const data = await wizardJson<{ success?: boolean; engine?: string; error?: string }>('/api/ai/test-connection', {
+          errorToast: false,
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ modelEngine: selectedModel }),
+        });
+        if (!data.success || data.engine !== selectedModel) throw new Error(data.error || 'Connection test failed.');
+      });
+      if (controller.signal.aborted) return false;
       setVerifiedModel(selectedModel);
       return true;
     } catch (error) {
-      if (!controller.signal.aborted) setEngineError((error as Error).message);
+      if (!controller.signal.aborted) {
+        invalidatePreflight(selectedModel);
+        setEngineError((error as Error).message);
+      }
       return false;
     }
   };
@@ -1158,7 +1159,7 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
     !isSharpening &&
     !isSynthesizingIdea &&
     (currentStep !== 5 || Boolean(chosenStory)) &&
-    (currentStep !== 7 || (Boolean(resolvedPresetId) && !isResolvingStyle));
+    (currentStep !== 7 || (Boolean(resolvedPresetId && resolvedRenderStyle) && !isResolvingStyle));
 
   const next = () => {
     if (!canContinue) return;
@@ -1862,9 +1863,9 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
                               {resolvedRenderStyle ? resolvedRenderStyle.replace(/_/g, ' ') : '—'}
                             </span>
                           </div>
-                          {deriveError && !presetOverrideId && (
+                          {deriveError && (
                             <p role="alert" className="text-xs text-red-400">
-                              {deriveError} Choose a preset below to continue.
+                              {deriveError}
                             </p>
                           )}
                           <div className="space-y-1.5">

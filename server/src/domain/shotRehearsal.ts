@@ -24,6 +24,10 @@ export function rehearsalDuration(panel: StoryboardPanel | undefined, previs: Ve
   return panel?.duration ?? previs.plannedDurationSec;
 }
 
+export function sameRehearsalDuration(left: number | undefined, right: number | undefined): boolean {
+  return left === right;
+}
+
 export function currentApprovedRehearsal(project: FilmProject, previs: VersionNode | undefined) {
   if (previs?.stage !== 'previs' || !previs.approvedRehearsal) return undefined;
   const approved = previs.approvedRehearsal;
@@ -31,12 +35,15 @@ export function currentApprovedRehearsal(project: FilmProject, previs: VersionNo
   const board = project.nodes[previs.parentId ?? ''];
   const panel = storyboardPanelForPrevis(project.nodes, previs);
   const scene = project.nodes[board?.parentId ?? ''];
-  if (!board || !panel || previs.plannedDurationSec !== approved.durationSec || rehearsalDuration(panel, previs) !== approved.durationSec) return undefined;
+  if (!board || !panel || !sameRehearsalDuration(previs.plannedDurationSec, approved.durationSec) ||
+      !sameRehearsalDuration(rehearsalDuration(panel, previs), approved.durationSec)) return undefined;
   if (approved.context) {
     if (project.fps !== approved.fps) return undefined;
     const ratio = rehearsalPanelAspectRatio(panel, previs.shotContextOverrides?.aspectRatio ?? board.artifacts.metadata?.aspectRatio, project.aspectRatio);
     if (ratio !== approved.aspectRatio) return undefined;
-    const current = rehearsalPanelIntent(panel, ratio);
+    const current = rehearsalPanelIntent(panel, ratio, {
+      boardRatio: board.artifacts.metadata?.aspectRatio, projectRatio: project.aspectRatio, styleTokens: project.styleTokens,
+    });
     if (JSON.stringify(current) !== JSON.stringify(approved.context.panel)) return undefined;
   } else if (panel.frame?.mediaUrl !== approved.referenceUrl) return undefined;
   if (JSON.stringify(cameraPlan(previs.shotContextOverrides)) !== JSON.stringify(cameraPlan(approved.camera))) return undefined;

@@ -35,6 +35,17 @@ describe('ProjectService DAG and Folder Management', () => {
     expect((await ProjectService.loadProject(tempDir)).nodes[story!.id].artifacts.textContent).toBe(concept);
   });
 
+  it('persists the wizard draft ID and refreshes cached trace attribution after a save', async () => {
+    const project = await ProjectService.initProject(tempDir, 'Draft project', {
+      initGit: false, emptyDAG: true, basePresetId: 'naturalist_doc', draftId: 'wizard_draft',
+    });
+    expect(await ProjectService.readProjectDraftId(tempDir)).toBe('wizard_draft');
+    expect(await ProjectService.readProjectDraftId(tempDir)).toBe('wizard_draft');
+    project.draftId = 'updated_draft';
+    await ProjectService.saveProject(project);
+    expect(await ProjectService.readProjectDraftId(tempDir)).toBe('updated_draft');
+  });
+
   it('rejects unsupported project formats without converting or rewriting them', async () => {
     const project = await ProjectService.initProject(tempDir, 'Current format', { initGit: false, emptyDAG: true, basePresetId: 'naturalist_doc' });
     const file = path.join(tempDir, '.studio', 'project.json');

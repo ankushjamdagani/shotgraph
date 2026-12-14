@@ -1,3 +1,4 @@
+import { computeStyleHash } from '../domain/styleTreatment.js';
 import { getAIProviders } from './aiProviders.js';
 import { ATTR, currentTraceId, recordInput, recordPrompt, setAttrs, withSpan } from '../observability/trace.js';
 import { requireProviderAccess } from './providerPreferences.js';
@@ -76,6 +77,7 @@ export type MediaJob = {
   cancellationRequested?: boolean;
   shotPlan?: string;
   assetSnapshots?: InputAssetSnapshot[];
+  styleHash?: string;
   brief?: ShotGenerationBrief;
   referenceHash?: string;
   rehearsal?: import('./projectService.js').RehearsalSnapshot;
@@ -198,6 +200,7 @@ export function mediaGenerationPlan(project: FilmProject, nodeId: string) {
   if (!plan) return undefined;
   return JSON.stringify({
     brief: plan.shotConcept,
+    styleHash: computeStyleHash(project.styleTokens),
     duration: plan.durationSec.value,
     fps: plan.fps.value,
     aspectRatio: plan.aspectRatio.value,
@@ -320,6 +323,7 @@ async function prepareMediaJob(project: FilmProject, input: MediaJobInput) {
   const newSeed = input.fresh && workflow.seed ? Math.floor(Math.random() * 2 ** 32) : seed;
   const { comfyEndpoint } = await getAIProviders();
   const shotPlan = mediaGenerationPlan(project, input.nodeId);
+  const styleHash = computeStyleHash(project.styleTokens);
   const intent = [
     input.nodeId,
     workflow.id,
@@ -329,6 +333,7 @@ async function prepareMediaJob(project: FilmProject, input: MediaJobInput) {
     capabilities.appliedParameters,
     referenceHash,
     shotPlan,
+    styleHash,
   ];
   const reviewId = hash([...intent, workflow.seed ? seed : undefined]);
   if (input.reviewId && reviewId !== input.reviewId) {
@@ -348,6 +353,7 @@ async function prepareMediaJob(project: FilmProject, input: MediaJobInput) {
     newSeed,
     comfyEndpoint,
     shotPlan,
+    styleHash,
     promptSections,
     planFieldSources,
   };
@@ -373,7 +379,7 @@ export async function inspectMediaJob(project: FilmProject, input: MediaJobInput
 }
 
 export async function startMediaJob(project: FilmProject, input: MediaJobInput) {
-  const { id, workflow, prompt, negativePrompt, capabilities, referenceBytes, referencePath, referenceHash, reference, newSeed, comfyEndpoint, shotPlan } =
+  const { id, workflow, prompt, negativePrompt, capabilities, referenceBytes, referencePath, referenceHash, reference, newSeed, comfyEndpoint, shotPlan, styleHash } =
     await withSpan('prompt.assemble media-job', 'prompt', { [ATTR.nodeId]: input.nodeId, 'studio.workflow.id': input.workflowId }, async span => {
       const prepared = await prepareMediaJob(project, input);
       recordInput({ input, shotPlan: prepared.shotPlan, workflowId: prepared.workflow.id }, span);
@@ -409,9 +415,10 @@ export async function startMediaJob(project: FilmProject, input: MediaJobInput) 
       traceId: currentTraceId(),
       endpoint: comfyEndpoint,
       shotPlan,
+      styleHash,
       referenceHash,
       assetSnapshots: computeAssetSnapshots(resolveNodeAssets(project, input.nodeId).filter(entry =>
-        assetIds.has(entry.asset.id))),
+        assetIds.has(entry.asset.id)), styleHash),
       brief: shotGenerationBrief(project, input.nodeId),
       rehearsal: structuredClone(project.nodes[input.nodeId]?.sourceRehearsal),
       appliedParameters: capabilities.appliedParameters,

@@ -101,6 +101,7 @@ export async function persistAssetImage(options: {
   source: 'generated' | 'imported';
   providerId?: string;
   modelId?: string;
+  styleHash?: string;
   jobId?: string;
   seed?: number;
 }): Promise<AssetMediaRecord> {
@@ -132,6 +133,7 @@ export async function persistAssetImage(options: {
     ...(options.providerId ? { providerId: options.providerId } : {}),
     ...(options.modelId ? { modelId: options.modelId } : {}),
     contentHash,
+    ...(options.styleHash ? { styleHash: options.styleHash } : {}),
     ...(width ? { width } : {}),
     ...(height ? { height } : {}),
     ...(options.jobId ? { jobId: options.jobId } : {}),

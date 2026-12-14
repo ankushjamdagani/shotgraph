@@ -1,6 +1,7 @@
 import { basename } from 'node:path';
 import { spawn, ChildProcess } from 'child_process';
-import { cancelledError, recordOutput, setAttrs, withSpan } from '../observability/trace.js';
+import { redactText } from '../observability/redact.js';
+import { cancelledError, recordError, recordOutput, setAttrs, withSpan } from '../observability/trace.js';
 
 export class ProcessTimeoutError extends Error {
   readonly code = 'PROCESS_TIMEOUT';
@@ -37,19 +38,23 @@ export async function executeProcess(
   args: string[],
   options: RunOptions = {}
 ): Promise<RunResult> {
-  // Long args are prompts; the parent llm/image span already holds them in full.
-  const shownArgs = args.map(arg => (arg.length > 240 ? `${arg.slice(0, 240)}… [${arg.length} chars]` : arg));
-  return withSpan('process.exec', 'process', { 'process.command': basename(command), 'process.command_args': shownArgs, 'process.cwd': options.cwd, 'studio.timeout_ms': options.timeoutMs ?? 180000 }, async span => {
+  return withSpan('process.exec', 'process', { 'process.command': basename(command), 'process.command_args': redactProcessArgs(args), 'process.cwd': options.cwd, 'studio.timeout_ms': options.timeoutMs ?? 180000 }, async span => {
     const result = await executeProcessUntraced(command, args, options);
     setAttrs({ 'process.exit_code': result.exitCode, 'studio.duration_ms': result.durationMs }, span);
-    recordOutput({ stdout: tail(result.stdout), stderr: tail(result.stderr) }, span);
+    recordOutput({ stdout: result.stdout, stderr: result.stderr }, span);
+    if (result.exitCode !== 0) recordError(new Error(`Process exited with code ${result.exitCode}`), span);
     return result;
   });
 }
 
-const TAIL_BYTES = 64 * 1024;
-function tail(text: string) {
-  return text.length > TAIL_BYTES ? `[…${text.length - TAIL_BYTES} chars dropped…]` + text.slice(-TAIL_BYTES) : text;
+function redactProcessArgs(args: string[]): string[] {
+  const secretFlag = /^--?[\w-]*(?:token|secret|password|passwd|api[-_]?key|authorization|cookie|credentials?|private[-_]?key)$/i;
+  return args.map((arg, index) => {
+    if (index > 0 && secretFlag.test(args[index - 1])) return '[REDACTED]';
+    const equals = arg.indexOf('=');
+    if (equals !== -1 && secretFlag.test(arg.slice(0, equals))) return arg.slice(0, equals + 1) + '[REDACTED]';
+    return redactText(arg);
+  });
 }
 
 /** Attach captured process output to an error, so the trace keeps the real reason behind a friendly message. */
@@ -102,17 +107,15 @@ async function executeProcessUntraced(
     timer = setTimeout(() => {
       stopped = true;
       terminate();
-      reject(new ProcessTimeoutError(basename(command), timeoutMs, Date.now() - startTime));
+      reject(withProcessOutput(new ProcessTimeoutError(basename(command), timeoutMs, Date.now() - startTime), { stdout, stderr }));
     }, timeoutMs);
 
-    proc.stdout?.on('data', (data: Buffer) => {
-      const text = data.toString('utf-8');
+    proc.stdout?.setEncoding('utf8').on('data', (text: string) => {
       stdout += text;
       options.onStdoutChunk?.(text);
     });
 
-    proc.stderr?.on('data', (data: Buffer) => {
-      const text = data.toString('utf-8');
+    proc.stderr?.setEncoding('utf8').on('data', (text: string) => {
       stderr += text;
       options.onStderrChunk?.(text);
     });

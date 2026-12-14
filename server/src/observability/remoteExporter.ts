@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Attributes } from '@opentelemetry/api';
 import type { ReadableSpan, SpanExporter } from '@opentelemetry/sdk-trace';
+import { responseModelCostUsd } from './pricing.js';
 import { ATTR, isPayloadAttr } from './trace.js';
 
 export type PayloadMode = 'full' | 'hashes';
@@ -32,9 +33,29 @@ export function toRemoteAttributes(span: ReadableSpan, mode: PayloadMode): Attri
   const input = generation ? (out[ATTR.prompt] ?? out[ATTR.voiceText] ?? out[ATTR.input]) : out[ATTR.input];
   if (input !== undefined) out['langfuse.observation.input'] = input;
   if (out[ATTR.output] !== undefined) out['langfuse.observation.output'] = out[ATTR.output];
-  if (a[ATTR.model] !== undefined) out['gen_ai.request.model'] = a[ATTR.model];
+  if (a[ATTR.model] !== undefined && a[ATTR.model] !== 'default') out['gen_ai.request.model'] = a[ATTR.model];
   if (a[ATTR.provider] !== undefined) out['gen_ai.system'] = a[ATTR.provider];
-  if (a[ATTR.projectId] !== undefined) out['langfuse.session.id'] = a[ATTR.projectId];
+  const sessionId = a[ATTR.draftId] || a[ATTR.projectId];
+  if (sessionId !== undefined) out['langfuse.session.id'] = sessionId;
+  if (generation) {
+    const model = a[ATTR.responseModel];
+    const input = a[ATTR.inputTokens];
+    const output = a[ATTR.outputTokens];
+    const total = a[ATTR.totalTokens];
+    const outputImage = a[ATTR.outputImageTokens];
+    const provider = a[ATTR.provider];
+    const cost = responseModelCostUsd(typeof model === 'string' ? model : undefined, {
+      input: typeof input === 'number' ? input : undefined,
+      output: typeof output === 'number' ? output : undefined,
+      outputImage: typeof outputImage === 'number' ? outputImage : undefined,
+    }, typeof provider === 'string' ? provider : undefined);
+    if (cost !== null) out['langfuse.observation.cost_details'] = JSON.stringify({ total: cost });
+    if (typeof total === 'number') {
+      out['langfuse.observation.usage_details'] = JSON.stringify({
+        input, output, total,
+      });
+    }
+  }
   if (!span.parentSpanContext) out['langfuse.trace.name'] = (a[ATTR.action] as string | undefined) ?? span.name;
   delete out[ATTR.projectRoot]; // local filesystem path: not useful remotely
   return out;
