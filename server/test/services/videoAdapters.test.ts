@@ -26,12 +26,12 @@ describe('duration', () => {
   it('asks for the allowed length and puts the cut window in trim', () => {
     const short = bundle(value => { value.motion.cutDurationSec = 0.5; value.motion.trim = { inSec: 0, outSec: 0.5 }; });
     const kling = klingAdapter.render(short);
-    expect(kling).toMatchObject({ generateDurationSec: 5, trim: { inSec: 0, outSec: 0.5 } });
+    expect(kling).toMatchObject({ generateDurationSec: 5, trim: { inSec: 0.5, outSec: 1 } });
     expect(kling.request.duration).toBe('5');
     expect(fields(kling.degraded)).toContain('motion.generateDurationSec');
     expect(veoAdapter.render(short)).toMatchObject({ generateDurationSec: 4 });
     expect(higgsfieldAdapter.render(short)).toMatchObject({ generateDurationSec: 3 });
-    expect(renderAllAdapters(short).comfyui).toMatchObject({ generateDurationSec: 1, trim: { inSec: 0, outSec: 0.5 } });
+    expect(renderAllAdapters(short).comfyui).toMatchObject({ generateDurationSec: 1, trim: { inSec: 0.25, outSec: 0.75 } });
   });
 
   it('shortens the cut, and says so, when the provider cannot reach it', () => {

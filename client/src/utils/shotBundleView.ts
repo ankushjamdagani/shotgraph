@@ -82,7 +82,7 @@ export function diffRows(changes: BundleDifference[]): DiffRow[] {
   }));
 }
 
-/** One line per dropped or degraded note, for the "As sent" view. */
+/** One line per dropped or degraded note, for the request preview. */
 export function noteLines(notes: AdapterNote[]): string[] {
   return notes.map(note => `${note.field}: ${note.reason}`);
 }

@@ -145,6 +145,12 @@ export function planDuration(capabilities: AdapterCapabilities, bundle: ShotBund
     trim = { inSec: Math.min(trim.inSec, Math.max(0, value - 0.04)), outSec: value };
     degraded.push({ field: 'motion.trim', reason: `${capabilities.label} generates at most ${value}s but the cut needs ${Number(cut.toFixed(3))}s; the cut is shortened to ${value}s` });
   } else if (value > cut + 1e-6) {
+    // Spare generated time becomes handles on both sides, not only a tail: editorial needs lead-in
+    // frames to cut on action. Head handle is half the slack, at most 0.5s; an explicit trim is kept.
+    if (trim.inSec === 0) {
+      const head = Math.min(0.5, (value - cut) / 2);
+      trim = { inSec: Number(head.toFixed(3)), outSec: Number((head + cut).toFixed(3)) };
+    }
     degraded.push({ field: 'motion.generateDurationSec', reason: `${capabilities.label} allows ${describeDurations(capabilities.durations)}; it generates ${value}s and the cut keeps ${Number(trim.inSec.toFixed(3))}s to ${Number(trim.outSec.toFixed(3))}s` });
   }
   return { generateDurationSec: value, trim, degraded };

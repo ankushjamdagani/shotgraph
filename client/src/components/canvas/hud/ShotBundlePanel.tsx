@@ -107,8 +107,9 @@ export function ShotBundlePanel({ project, node, onFocusNode }: {
         </dl>
       </section>
 
-      <section aria-label="As sent" className="space-y-2">
-        <h3 className="font-semibold">As sent</h3>
+      <section aria-label="Request preview" className="space-y-2">
+        <h3 className="font-semibold">Request preview</h3>
+        <p className="text-text-muted">What each provider would receive. Parameter names are not yet checked against live providers, and nothing is submitted from here.</p>
         <Tabs.Root value={provider} onValueChange={value => setProvider(value as AdapterId)}>
           <Tabs.List aria-label="Video provider" className="flex flex-wrap gap-3 border-b border-subtle">
             {PROVIDERS.map(id => <Tabs.Trigger key={id} value={id} className="border-b-2 border-transparent py-1 text-text-muted data-[state=active]:border-focus data-[state=active]:text-text-primary">
