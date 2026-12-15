@@ -26,6 +26,7 @@ import {
 } from '../../../../../server/src/domain/storyboard';
 import type { FilmProject, NodeDirection, VersionNode } from '../../../types';
 import { ApiError, apiFetch } from '../../../services/api';
+import { toast } from '../../../services/toastService';
 import { createPanelPrevis } from '../../../services/createPanelPrevis';
 import { previsAllPanels, resumePrevisBatch, type PrevisBatchProgress } from '../../../services/previsAllPanels';
 import { useAppliedDrafts, useSkillGeneration } from '../../../services/useSkillGeneration';
@@ -282,6 +283,7 @@ export function StoryboardFloatingHud({
   const [draftPrompt, setDraftPrompt] = useState('');
   const [justApplied, setJustApplied] = useState(false);
   const [spawningPanelId, setSpawningPanelId] = useState<string | null>(null);
+  const [spawningShotPanelId, setSpawningShotPanelId] = useState<string | null>(null);
   const [previsBatch, setPrevisBatch] = useState<Record<string, PrevisBatchProgress> | null>(null);
   const [startingFrames, setStartingFrames] = useState(false);
   const [staleFrames, setStaleFrames] = useState<Record<string, string>>({});
@@ -426,6 +428,7 @@ export function StoryboardFloatingHud({
         keyframeApproval: saved.keyframeApproval,
         frameError: saved.frameError,
         linkedPrevisId: saved.linkedPrevisId,
+        linkedShotId: saved.linkedShotId,
       };
     }));
   }, [savedPanelsKey]);
@@ -1014,6 +1017,49 @@ export function StoryboardFloatingHud({
       showPanelIssue(panel.id, err instanceof Error ? err.message : 'Could not create Previs for this panel.');
     } finally {
       setSpawningPanelId(null);
+    }
+  };
+
+  const handleOpenOrCreateShotFromPanel = async (panel: StoryboardPanel) => {
+    if (panel.linkedShotId) {
+      onFocusNode?.(panel.linkedShotId);
+      return;
+    }
+    if (isDirty || !node.storyboardPanels?.some((saved) => saved.id === panel.id)) {
+      showPanelIssue(panel.id, 'Apply storyboard changes before creating a Shot.');
+      return;
+    }
+    setSpawningShotPanelId(panel.id);
+    setPanelJobs((previous) => {
+      const next = { ...previous };
+      if (next[panel.id]?.status === 'failed') delete next[panel.id];
+      return next;
+    });
+    try {
+      const response = await apiFetch(`/api/projects/${project.id}/nodes`, {
+        method: 'POST',
+        errorToast: false,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          stage: 'shot',
+          parentId: node.id,
+          sceneId: node.sceneId ?? parentSceneNode?.sceneId,
+          storyboardPanelId: panel.id,
+        }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.node) {
+        throw new Error(result.error || 'Could not create Shot for this panel.');
+      }
+      if (result.project) onUpdateProject(result.project);
+      onFocusNode?.(result.node.id);
+    } catch (err) {
+      console.error('Failed to create Shot from panel:', err);
+      const message = err instanceof Error ? err.message : 'Could not create Shot for this panel.';
+      toast.error(message);
+      showPanelIssue(panel.id, message);
+    } finally {
+      setSpawningShotPanelId(null);
     }
   };
 
@@ -1854,6 +1900,33 @@ export function StoryboardFloatingHud({
                       )}
                       <span className="max-w-36 truncate">
                         {selectedPrevis ? `Open ${selectedPrevis.title}` : 'Create Previs'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={spawningShotPanelId === selectedPanel.id || (!selectedPanel.linkedShotId && isDirty)}
+                      onClick={() => void handleOpenOrCreateShotFromPanel(selectedPanel)}
+                      className={cn(
+                        'h-7 px-2.5 rounded-lg border text-xs inline-flex items-center gap-1 shrink-0 transition disabled:opacity-50',
+                        selectedPanel.linkedShotId
+                          ? 'border-subtle bg-canvas text-text-primary hover:bg-surface'
+                          : 'border-subtle bg-surface text-text-primary hover:bg-canvas',
+                      )}
+                      title={
+                        selectedPanel.linkedShotId
+                          ? 'Open Shot'
+                          : "For inserts, cutaways and locked compositions. Composition will be the model's guess until a rehearsal is adopted."
+                      }
+                    >
+                      {spawningShotPanelId === selectedPanel.id ? (
+                        <Loader2 className="size-3 animate-spin" />
+                      ) : selectedPanel.linkedShotId ? (
+                        <ExternalLink className="size-3" />
+                      ) : (
+                        <Camera className="size-3" />
+                      )}
+                      <span className="max-w-36 truncate">
+                        {selectedPanel.linkedShotId ? 'Open Shot' : 'Shot without previs'}
                       </span>
                     </button>
                     <StoryboardMenu id="add-angle">

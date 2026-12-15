@@ -128,7 +128,7 @@ export function buildShotBundle(project: FilmProject, shotId: string, options: B
   if (!keyframes?.start.mediaUrl || blockers.length) return { blockers, warnings };
 
   const rehearsal = shot.sourceRehearsal;
-  const previs = project.nodes[shot.parentId ?? ''];
+  const previs = found.previs;
   const spec = shotSpecFromPanel(panel, { lens: rehearsal?.camera.lensFocalLength, aperture: rehearsal?.camera.aperture });
   const aperture = rehearsal?.camera.aperture ?? specAperture(spec) ?? defaultApertureForLens(spec.lensMm);
   const scene = project.nodes[board.parentId ?? ''];

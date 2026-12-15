@@ -330,6 +330,9 @@ export function mergeAndNormalizePlans(
   }
   const savedPanels = new Map(existingPanels.map(panel => [panel.id, panel]));
   const retained = new Set(incomingPanels.map(panel => panel.id));
+  if (existingPanels.some(panel => panel.linkedShotId && !retained.has(panel.id))) {
+    throw Object.assign(new Error('Remove the linked Shot before deleting its panel.'), { statusCode: 409 });
+  }
   if (existingPanels.some(panel => panel.linkedPrevisId && !retained.has(panel.id))) {
     throw Object.assign(new Error('Remove the linked Previs before deleting its panel.'), { statusCode: 409 });
   }

@@ -94,6 +94,11 @@ async function createTempProject(mutate?: (project: FilmProject) => void): Promi
         artifacts: { scriptSceneId: 'sc_1' },
         metadata: { createdAt: now, status: 'idle' },
       },
+      node_previs_1: {
+        id: 'node_previs_1', stage: 'previs', parentId: 'node_board', sceneId: 'scene_prod_1',
+        title: 'Previs', modelEngine: 'external', versionLabel: 'v1', prompt: '',
+        artifacts: {}, metadata: { createdAt: now, status: 'idle' },
+      },
       node_board: {
         id: 'node_board',
         stage: 'storyboard',

@@ -261,7 +261,7 @@ export function PrevisFloatingHud({
   const panel = storyboardPanelForPrevis(project.nodes, node);
   const proposalBlocking = blocking && blockingScope === 'shot' ? blocking : effectiveBlocking;
   const shot = project.nodes[panel?.linkedShotId ?? ''];
-  const isShotSource = shot?.parentId === node.id && shot.sourceRehearsal?.id === node.approvedRehearsal?.id;
+  const isShotSource = Boolean(node.approvedRehearsal && shot?.sourceRehearsal?.id === node.approvedRehearsal.id);
   const [applying, setApplying] = useState(false);
   const applyToShot = async () => {
     if (!shot || !node.approvedRehearsal) return;

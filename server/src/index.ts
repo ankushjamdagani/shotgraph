@@ -1,3 +1,4 @@
+import { shotRehearsalCandidate } from './services/shotRehearsalState.js';
 import { planById, resolvePlan } from './domain/shotPlan.js';
 import { cameraBodySchema } from './domain/cameraPackage.js';
 import { isDeepStrictEqual } from 'node:util';
@@ -1048,6 +1049,16 @@ server.patch('/api/projects/:id/node-positions', async (req, reply) => {
   return { success: true, project };
 });
 
+function bindShotOwner(project: FilmProject, shotId: string, ownerId: string) {
+  project.edges ??= {};
+  const edge = Object.values(project.edges).find(item => item.targetNodeId === shotId && item.targetPortId === 'in_story');
+  const id = edge?.id ?? 'edge_' + nanoid(8);
+  project.edges[id] = {
+    ...edge, id, type: 'primary', sourceNodeId: ownerId, sourcePortId: 'out_story',
+    targetNodeId: shotId, targetPortId: 'in_story',
+  };
+}
+
 // Add a new node directly to project DAG
 server.post('/api/projects/:id/nodes', async (req, reply) => {
   const { id } = req.params as { id: string };
@@ -1114,34 +1125,36 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
         : scriptScenes.find((s) => !mappedScriptSceneIds.has(s.id)))
     : undefined;
   const scene = project.scenes.find((item) => item.id === sceneId);
-  if (project.nodes[nodeId]) return reply.code(409).send({ success: false, error: 'Node already exists.' });
   if ((stage === 'shot' || stage === 'storyboard') && !scene) {
     return reply.code(400).send({ success: false, error: 'Add a scene before planning a shot.' });
   }
   const expectedParents: Record<string, string[]> = {
-    story: ['ideation'], scene: ['script'], storyboard: ['scene'], previs: ['storyboard'], shot: ['previs'], footage: ['shot'], motion_take: ['shot'], script: ['story'], motion: ['motion_take'], assembly: ['footage', 'vfx'], export: ['assembly', 'motion'],
+    story: ['ideation'], scene: ['script'], storyboard: ['scene'], previs: ['storyboard'], shot: ['previs', 'storyboard'], footage: ['shot'], motion_take: ['shot'], script: ['story'], motion: ['motion_take'], assembly: ['footage', 'vfx'], export: ['assembly', 'motion'],
   };
   const validParents = expectedParents[stage];
   if (stage !== 'assembly' && validParents && (['motion', 'export'].includes(stage) ? owner && !validParents.includes(owner.stage) : (!owner || !validParents.includes(owner.stage)))) {
     return reply.code(400).send({ success: false, error: `Add a ${stage} from ${validParents.join(' or ')}.` });
   }
-  const resolved = stage === 'previs' && nodeData.storyboardPanelId
+  const directShot = stage === 'shot' && owner.stage === 'storyboard';
+  const resolved = (stage === 'previs' || directShot) && nodeData.storyboardPanelId
     ? planById(project.nodes, owner.id, nodeData.storyboardPanelId)
     : stage === 'shot' ? resolvePlan(project.nodes, owner.id) : undefined;
   const board = resolved?.planOwner;
   const sourcePanel = resolved?.plan;
-  const rehearsal = stage === 'shot' ? currentGenerationRehearsal(project, owner) : undefined;
+  const rehearsal = stage === 'shot' && !directShot ? currentGenerationRehearsal(project, owner) : undefined;
   if (stage === 'shot' || stage === 'previs') {
+    if (directShot && !sourcePanel) return reply.code(422).send({ error: 'Choose the storyboard panel this Shot realises.' });
     if (!sourcePanel) return reply.code(422).send({ error: 'Save the storyboard panel before creating its Previs.' });
     const existing = project.nodes[(stage === 'previs' ? sourcePanel.linkedPrevisId : sourcePanel.linkedShotId) ?? ''];
     if (existing?.stage === stage && (stage === 'shot' || existing.parentId === owner.id)) return { success: true, node: existing, project };
-    if (stage === 'shot' && !rehearsal) return reply.code(422).send({ error: 'Approve the rehearsal before creating a Shot.' });
+    if (stage === 'shot' && !directShot && !rehearsal) return reply.code(422).send({ error: 'Approve the rehearsal before creating a Shot.' });
   }
+  if (project.nodes[nodeId]) return reply.code(409).send({ success: false, error: 'Node already exists.' });
   const panelRatio = rehearsalPanelAspectRatio(sourcePanel, nodeData.shotContextOverrides?.aspectRatio ?? board?.artifacts.metadata?.aspectRatio, project.aspectRatio);
   const panelIntent = sourcePanel && rehearsalPanelIntent(sourcePanel, panelRatio, {
     boardRatio: board?.artifacts.metadata?.aspectRatio, projectRatio: project.aspectRatio, styleTokens: project.styleTokens,
   });
-  const panelCamera = stage === 'previs' && sourcePanel ? {
+  const panelCamera = (directShot || stage === 'previs') && sourcePanel ? {
     ...nodeData.shotContextOverrides,
     ...storyboardRehearsalCamera(sourcePanel),
     aspectRatio: panelRatio,
@@ -1153,7 +1166,7 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
     sceneId: directionType || ['ideation', 'story', 'assets', 'assembly', 'motion'].includes(stage) || (stage === 'script' && owner?.stage === 'story') ? undefined : sceneId || owner?.sceneId,
     shotId: ['assembly', 'motion'].includes(stage) ? undefined : owner?.stage === 'shot' ? owner.id : owner?.shotId,
     stage,
-    plannedDurationSec: rehearsal?.durationSec ?? (stage === 'previs' ? sourcePanel?.duration : undefined) ?? (typeof nodeData.plannedDurationSec === 'number' && nodeData.plannedDurationSec > 0
+    plannedDurationSec: directShot ? sourcePanel?.duration ?? scene?.targetDurationSec : rehearsal?.durationSec ?? (stage === 'previs' ? sourcePanel?.duration : undefined) ?? (typeof nodeData.plannedDurationSec === 'number' && nodeData.plannedDurationSec > 0
       ? nodeData.plannedDurationSec
       : stage === 'previs' ? 4 : stage === 'shot' ? scene?.targetDurationSec : stage === 'scene' ? project.targetDurationSec / Math.max(1, scriptScenes.length) : owner?.plannedDurationSec),
     ...(stage === 'footage' && owner ? { sourceRehearsal: structuredClone(owner.sourceRehearsal), shotContextOverrides: structuredClone(owner.shotContextOverrides) } : rehearsal ? { shotContextOverrides: structuredClone(rehearsal.camera), sourceRehearsal: structuredClone(rehearsal) } : panelCamera ? { shotContextOverrides: panelCamera } : nodeData.shotContextOverrides && typeof nodeData.shotContextOverrides === 'object' ? { shotContextOverrides: nodeData.shotContextOverrides } : {}),
@@ -1164,7 +1177,7 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
     ...(stage === 'scene' ? newSceneTitle(nodeData.title, autoScriptScene?.slugline) : {}),
     modelEngine: nodeData.modelEngine || 'antigravity-cli',
     modelName: typeof nodeData.modelName === 'string' ? nodeData.modelName : undefined,
-    prompt: (stage === 'shot' ? rehearsal?.action ?? owner.prompt : stage === 'footage' ? owner.prompt : stage === 'previs' && panelIntent ? rehearsalAction(panelIntent) : nodeData.prompt) || '',
+    prompt: (stage === 'shot' ? rehearsal?.action ?? (directShot ? sourcePanel?.beat : owner.prompt) : stage === 'footage' ? owner.prompt : stage === 'previs' && panelIntent ? rehearsalAction(panelIntent) : nodeData.prompt) || '',
     position: requestedPosition.data ?? placeDirectorChild(project, stage, owner),
     artifacts: directionType ? (() => {
       const options = Object.values(project.nodes).find(item => item.type === directionType)?.artifacts.metadata?.options ??
@@ -1187,6 +1200,7 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
   if (stage === 'previs' && sourcePanel) sourcePanel.linkedPrevisId = nodeId;
   if (stage === 'shot' && sourcePanel) {
     sourcePanel.linkedShotId = nodeId;
+    bindShotOwner(project, nodeId, owner.id);
     for (const timeline of Object.values(project.timelines).filter(doc => doc.kind === 'video')) {
       for (const clip of timeline.sequence) {
         const origin = project.nodes[clip.sourceId ?? '']?.filmTimelineSource;
@@ -1498,21 +1512,19 @@ server.post('/api/projects/:id/nodes/:nodeId/pull-rehearsal', async (req, reply)
   const { rehearsalId, previsId } = z.object({ rehearsalId: z.string(), previsId: z.string().optional() }).parse(req.body);
   const { project } = await resolveProjectRoot(id);
   const shot = project?.nodes[nodeId];
-  const previousPrevis = project?.nodes[shot?.parentId ?? ''];
-  const candidate = project?.nodes[previsId ?? previousPrevis?.id ?? ''];
-  const panel = project && candidate?.stage === 'previs' ? resolvePlan(project.nodes, candidate.id)?.plan : undefined;
+  const source = project && shot?.stage === 'shot' ? resolvePlan(project.nodes, shot.id) : undefined;
+  const candidate = project && shot && (previsId !== undefined ? project.nodes[previsId] : shotRehearsalCandidate(project, shot));
+  const target = project && candidate?.stage === 'previs' ? resolvePlan(project.nodes, candidate.id) : undefined;
   const approved = project && currentGenerationRehearsal(project, candidate);
-  if (!project || shot?.stage !== 'shot' || !candidate || !approved || approved.id !== rehearsalId ||
-    (previsId && (candidate.parentId !== previousPrevis?.parentId || panel?.linkedShotId !== shot.id))) {
+  if (!project || !shot || !source || !target || !candidate || !approved || approved.id !== rehearsalId ||
+    source.planOwner.id !== target.planOwner.id || source.plan.id !== target.plan.id) {
     return reply.code(409).send({ error: 'Choose an approved rehearsal from this Shot’s storyboard panel.' });
   }
   if (shot.parentId !== candidate.id) {
-    for (const edge of Object.values(project.edges ?? {})) {
-      if (edge.type === 'primary' && edge.sourceNodeId === shot.parentId && edge.targetNodeId === shot.id) edge.sourceNodeId = candidate.id;
-    }
+    bindShotOwner(project, shot.id, candidate.id);
     shot.parentId = candidate.id;
   }
-  const previousAction = shot.sourceRehearsal?.action ?? previousPrevis?.prompt;
+  const previousAction = shot.sourceRehearsal?.action ?? source.previs?.prompt ?? source.plan.beat;
   if (approved.action !== undefined && (!shot.prompt || shot.prompt === previousAction)) shot.prompt = approved.action;
   shot.sourceRehearsal = structuredClone(approved);
   shot.plannedDurationSec = approved.durationSec;

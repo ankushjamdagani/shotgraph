@@ -997,6 +997,10 @@ export class ProjectService {
   ): Promise<FilmProject> {
     const target = project.nodes[nodeId];
     if (!target) return project;
+    if (target.stage === 'scene' && Object.values(project.nodes).some(node =>
+      node.parentId === nodeId && node.stage === 'storyboard' && node.storyboardPanels?.some(panel => panel.linkedShotId || panel.linkedPrevisId))) {
+      throw Object.assign(new Error('Remove downstream Shots and Previs before deleting this node.'), { statusCode: 409 });
+    }
     if ((target.stage === 'previs' || target.stage === 'storyboard') &&
         Object.values(project.nodes).some(node => node.parentId === nodeId && (node.stage === 'previs' || node.stage === 'shot'))) {
       throw Object.assign(new Error('Remove downstream Shots and Previs before deleting this node.'), { statusCode: 409 });
@@ -1046,6 +1050,12 @@ export class ProjectService {
       }
       const ledger = await readLedger(root);
       await tombstoneGenerations(root, ledger.filter((entry) => isMediaLedgerEntry(entry) && trashed.has(entry.path)).map((entry) => entry.id));
+    }
+
+    const plan = resolvePlan(project.nodes, nodeId)?.plan;
+    if (plan?.linkedShotId === nodeId) delete plan.linkedShotId;
+    if (plan?.linkedPrevisId === nodeId) {
+      plan.linkedPrevisId = variantFamily(project.nodes, nodeId).find(node => node.id !== nodeId)?.id;
     }
 
     // Re-link children to parent

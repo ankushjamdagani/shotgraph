@@ -140,7 +140,7 @@ export function getDefaultPortsForType(nodeType: string): {
 
     case 'cinematography.shot':
     case 'shot':
-      inputPorts['in_story'] = makePort('in_story', 'Approved rehearsal', 'story', 'input', 'urn:vs:rehearsal:v1');
+      inputPorts['in_story'] = makePort('in_story', 'Approved rehearsal or panel', 'story', 'input', 'urn:vs:rehearsal:v1');
       outputPorts['out_shot'] = makePort('out_shot', 'Shot Framing', 'story', 'output', 'urn:vs:shot-spec:v1', true);
       outputPorts['out_spatial'] = makePort('out_spatial', 'Camera Rig', 'spatial_3d', 'output', 'urn:vs:camera-spline:v1', true);
       break;

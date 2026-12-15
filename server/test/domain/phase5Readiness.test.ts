@@ -95,7 +95,10 @@ describe('mergeAndNormalizePlans', () => {
   });
 
   it('refuses to remove a linked panel or select an unavailable frame, and permits deleting an unlinked panel', () => {
-    expect(() => mergeAndNormalizePlans([saved], [])).toThrow('Remove the linked Previs');
+    expect(() => mergeAndNormalizePlans([{ ...saved, linkedShotId: undefined }], [])).toThrow('Remove the linked Previs');
+    expect(() => mergeAndNormalizePlans([{ ...saved, linkedPrevisId: undefined }], [])).toThrow(
+      expect.objectContaining({ statusCode: 409, message: 'Remove the linked Shot before deleting its panel.' }),
+    );
     expect(() => mergeAndNormalizePlans([saved], [picked], { frameSelections: { panel: 'missing' } })).toThrow('selected storyboard take');
     expect(mergeAndNormalizePlans([picked], [])).toEqual([]);
   });

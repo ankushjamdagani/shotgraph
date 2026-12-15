@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Camera, Crosshair, X } from 'lucide-react';
 import { Tabs } from 'radix-ui';
 import { alignedSourceStart } from '../../../../../server/src/domain/generationTiming';
-import { currentApprovedRehearsal } from '../../../../../server/src/domain/shotRehearsal';
-import { currentGenerationRehearsal } from '../../../../../server/src/services/rehearsalContext';
+import { resolvePlan } from '../../../../../server/src/domain/shotPlan';
+import { shotRehearsalState } from '../../../../../server/src/services/shotRehearsalState';
 import type { FilmProject, VersionNode } from '../../../types';
 import { apiFetch } from '../../../services/api';
 import { toast } from '../../../services/toastService';
@@ -84,14 +84,12 @@ export function ShotFloatingHud({
   const effectiveSourceStartSec = alignmentResult?.aligned ? alignmentResult.sourceStartSec : (placement?.sourceStartSec ?? 0);
   const usableFrames = placement && cut && Number.isFinite(duration)
     ? Math.floor((duration - effectiveSourceStartSec) * cut.fps + 0.001) : placement?.frames ?? 0;
-  const previs = project.nodes[node.parentId ?? ''];
-  // The server takes only an approval whose panel, scene and assets still match (`currentGenerationRehearsal`); an
-  // approval the scene has moved past since (an asset bound, staging refined) must be approved again in the Previs.
-  const latestRehearsal = currentGenerationRehearsal(project, previs);
-  const outdatedRehearsal = !latestRehearsal && Boolean(currentApprovedRehearsal(project, previs));
-  const needsRehearsal = !latestRehearsal || latestRehearsal.id !== node.sourceRehearsal?.id;
+  const resolvedPlan = resolvePlan(project.nodes, node.id);
+  const previs = resolvedPlan?.previs ?? (resolvedPlan?.plan.linkedPrevisId ? project.nodes[resolvedPlan.plan.linkedPrevisId] : undefined);
+  const rehearsalState = shotRehearsalState(project, node);
+  const needsRehearsal = rehearsalState.kind !== 'adopted';
   const needsShortening = Boolean(placement && usableFrames < placement.frames);
-  const updateTakes = async (operation: 'add' | 'prefer' | 'archive' | 'pull', id?: string) => {
+  const updateTakes = async (operation: 'add' | 'prefer' | 'archive' | 'pull', id?: string, previsId?: string) => {
     setTakeBusy(true);
     try {
       const root = `/api/projects/${project.id}/nodes`;
@@ -99,7 +97,7 @@ export function ShotFloatingHud({
         : `${root}/${node.id}/${operation === 'pull' ? 'pull-rehearsal' : 'prefer-video-take'}`;
       const input = operation === 'add' ? { stage: 'footage', parentId: node.id, title: `Take ${takes.length + 1}` }
         : operation === 'archive' ? { archived: !currentTake?.videoTakeArchived }
-        : operation === 'pull' ? { rehearsalId: id } : { takeId: id };
+        : operation === 'pull' ? { rehearsalId: id, ...(previsId ? { previsId } : {}) } : { takeId: id };
       const response = await apiFetch(url, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(input),
@@ -187,12 +185,25 @@ export function ShotFloatingHud({
         </Tabs.List>
         <Tabs.Content value="generate" forceMount className="min-h-0 space-y-3 overflow-y-auto p-4 data-[state=inactive]:hidden">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span>{latestRehearsal && needsRehearsal ? 'New rehearsal approved'
-              : outdatedRehearsal ? 'The scene changed since the rehearsal was approved. Approve it again in the Previs.'
-                : needsRehearsal ? 'Rehearsal approval needed' : 'Approved rehearsal linked'}</span>
-            {latestRehearsal && needsRehearsal
-              ? <Button size="sm" variant="secondary" disabled={takeBusy} onClick={() => void updateTakes('pull', latestRehearsal.id)}>Use approved rehearsal</Button>
-              : previs && onOpenPrevis && <Button size="sm" variant="quiet" onClick={() => onOpenPrevis(previs.id)}>Open Previs</Button>}
+            <span>
+              {rehearsalState.kind === 'unrehearsed'
+                ? "Unrehearsed: composition is the model's guess."
+                : rehearsalState.kind === 'adopted'
+                  ? 'Approved rehearsal linked'
+                  : rehearsalState.kind === 'update_available'
+                    ? 'New rehearsal approved'
+                    : 'The scene changed since the rehearsal was approved. Approve it again in the Previs.'}
+            </span>
+            {rehearsalState.kind === 'update_available'
+              ? (
+                <Button size="sm" variant="secondary" disabled={takeBusy}
+                  onClick={() => void updateTakes('pull', rehearsalState.rehearsalId, rehearsalState.previsId)}>
+                  Update Shot from rehearsal
+                </Button>
+              )
+              : previs && onOpenPrevis && (
+                <Button size="sm" variant="quiet" onClick={() => onOpenPrevis(previs.id)}>Open Previs</Button>
+              )}
           </div>
           <ShotGenerationReview project={project} node={node} onUpdateProject={onUpdateProject} onEditing={setEditingBrief} />
           {!showControls && <Button size="sm" disabled={needsRehearsal || editingBrief} onClick={() => setShowControls(true)}>Generate Shot</Button>}

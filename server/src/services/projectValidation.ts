@@ -1,3 +1,4 @@
+import { resolvePlan } from '../domain/shotPlan.js';
 import { soundItemSchema } from '../domain/audio.js';
 import { SUPPORTED_PROJECT_FPS } from '../domain/timebase.js';
 import { continuityLedgerSchema, shotContinuitySnapshotSchema } from '../domain/continuity.js';
@@ -114,12 +115,37 @@ export function validateProject(project: FilmProject) {
             current = project.nodes[current.parentId];
         }
     }
+    const occupiedPlans = new Set<string>();
+    for (const node of Object.values(project.nodes)) {
+        if (node.stage === 'shot') {
+            const resolved = resolvePlan(project.nodes, node.id);
+            if (!resolved || node.parentId !== (resolved.previs ?? resolved.planOwner).id)
+                return error('Every Shot must belong to one storyboard panel.');
+            const key = JSON.stringify([resolved.planOwner.id, resolved.plan.id]);
+            if (occupiedPlans.has(key)) error('A storyboard panel can own only one Shot.');
+            occupiedPlans.add(key);
+        }
+        if (node.stage !== 'storyboard') continue;
+        const ids = new Set<string>();
+        for (const panel of node.storyboardPanels ?? []) {
+            if (ids.has(panel.id)) error('Storyboard panel IDs must be unique within a board.');
+            ids.add(panel.id);
+            for (const [stage, id] of [['shot', panel.linkedShotId], ['previs', panel.linkedPrevisId]] as const) {
+                if (id === undefined) continue;
+                const linked = project.nodes[id];
+                const resolved = resolvePlan(project.nodes, id);
+                if (linked?.stage !== stage || resolved?.planOwner !== node || resolved.plan !== panel ||
+                    (linked.artifacts.metadata?.storyboardPanelId !== undefined && linked.artifacts.metadata.storyboardPanelId !== panel.id))
+                    error(`The linked ${stage === 'shot' ? 'Shot' : 'Previs'} must belong to its storyboard panel.`);
+            }
+        }
+    }
     const directorStages: Record<string, string[]> = {
         story: ['ideation'],
         scene: ['script'],
         storyboard: ['scene'],
         previs: ['storyboard'],
-        shot: ['previs'],
+        shot: ['previs', 'storyboard'],
     };
     const accepted: NonNullable<FilmProject['edges']> = {};
     for (const [id, edge] of Object.entries(project.edges || {})) {

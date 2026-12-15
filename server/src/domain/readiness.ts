@@ -183,7 +183,15 @@ export function evaluateProjectReadiness(project: FilmProject): ProjectReadiness
 
   const linkedPrevis = new Set<string>();
   for (const shot of shots) {
-    const previsId = shot.parentId ?? '';
+    const resolved = resolvePlan(project.nodes, shot.id);
+    if (resolved && !resolved.previs && inCut(resolved.plan)) {
+      reportDurationDrift(shot.id, [
+        { label: 'Storyboard panel', duration: resolved.plan.duration },
+        { label: 'Shot plan', duration: shot.plannedDurationSec },
+      ]);
+      continue;
+    }
+    const previsId = resolved?.previs?.id ?? '';
     const durations = durationsByPrevis.get(previsId);
     if (!durations) continue;
     linkedPrevis.add(previsId);

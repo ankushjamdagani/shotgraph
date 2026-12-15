@@ -222,7 +222,7 @@ describe('explicit draft attribution & traceHistory', () => {
 
     // Storyboard frame persistence also records into storyboard node traceHistory
     const sb = Object.values(afterAttach.nodes).find((n) => n.stage === 'storyboard')!;
-    sb.storyboardPanels = [{ id: 'p1', beat: 'Rain', notes: '' }];
+    sb.storyboardPanels = [{ ...sb.storyboardPanels![0], id: 'p1', beat: 'Rain', notes: '' }];
     await ProjectService.saveProject(afterAttach);
     const frameTraceId = 'd'.repeat(32);
     await updateStoryboardPanelFrame(root, sb.id, 'p1', {
