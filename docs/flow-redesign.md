@@ -68,6 +68,7 @@ Removed: tone, lighting, color mode, negative guards, scene rhythm, director not
 - A character is an **Asset** (`category: character`). "Cast" is the character filter of Assets. There's no second store.
 - A character holds name, role, description, visual references and angles, and **voice** (provider, voice id, style).
 - Story cast, Script speakers and shot subjects reference it **by id**. Renaming it renames it everywhere. Script speaker gets autocomplete, and an unknown name prompts "Create character?"
+- Speakers and scene locations store asset ids; `speaker` and `slugline` are derived text refreshed on every save.
 - **Locations** are environment Assets that hold the set description and references, reused by every Scene set there.
 
 ### Script
@@ -190,7 +191,7 @@ Each phase ships on its own, leaves the app working, and removes what it replace
 |---|---|---|---|
 | **0** | **Cleanup** ✅ | Prototypes, Leva, agent presence, dead ports and unused port types, provider picker off cards. Node-type aliases are removed in the phase that deletes or reworks each node type, not here. | — |
 | **1** | **Shell** | Right side panel replaces floating HUDs (existing panels move in as they are). Slim header. Activity tray (replaces jobs modal + Generations gallery). Status model and one badge + next action per card. Shared AI split-button component and per-action model memory. | 0 |
-| **2** | **Assets as single entities** | Characters and Locations as Assets referenced by id. Voice on character. Speaker autocomplete. | 1 |
+| **2** | **Assets as single entities** ✅ | Characters and Locations as Assets referenced by id. Voice on character. Speaker autocomplete. | 1 |
 | **3** | **Treatment** | Merge Mood + Look into Treatment. Moodboard, style frames (lookdev), references wired into image/video generation. Scene look-shift delta. Remove Mood/Look nodes and every direction field from Story, Script and Scene. | 1, 2 |
 | **4** | **Idea, Story, Script** | Idea fields + Sharpen assist. Wizard creates nodes only. Story fields. Script = writing only. Per-line voice takes + Read. Auto 1:1 Script scene → Scene node. Remove Voice and Voice Take nodes. | 2, 3 |
 | **5** | **Scene + shot list** | Scene sections (Shots, Setting, Continuity, Sound, Direction). Shot list row fields and shot types. SFX cues with takes. Remove Sound node and Stage/Staging tabs. | 4 |

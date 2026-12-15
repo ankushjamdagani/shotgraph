@@ -1,8 +1,8 @@
 import { scriptVisualAction } from '../domain/scriptText.js';
 import { stampTrace } from '../observability/lineage.js';
 import type { LineageRef } from '../observability/lineageSnapshot.js';
-import { type ScreenplayScene } from '../domain/screenplay.js';
 import { linkMatchingSceneAssets, syncStoryCharacterAssets } from '../domain/assets.js';
+import { bindScreenplayAssets, formatAmbiguousAssetError } from '../domain/assetReferences.js';
 import { mergeAndNormalizePlans, type ShotPlan } from '../domain/storyboard.js';
 import { isDeepStrictEqual } from 'node:util';
 import { ProjectService, type FilmProject } from './projectService.js';
@@ -65,7 +65,11 @@ export async function attachSkillResult(original: FilmProject, targetId: string,
       attached = true;
     }
     if (Array.isArray(result?.scenes) && node.stage === 'script') {
-      node.artifacts.scenes = result.scenes as ScreenplayScene[];
+      const bound = bindScreenplayAssets(latest, node, result.scenes);
+      if (bound.ambiguous.length > 0) {
+        throw Object.assign(new Error(formatAmbiguousAssetError(bound.ambiguous)), { statusCode: 409 });
+      }
+      node.artifacts.scenes = bound.scenes;
       attached = true;
     }
     if (node.stage === 'scene' && Array.isArray(result?.panels)) {

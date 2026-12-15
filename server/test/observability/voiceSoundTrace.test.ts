@@ -11,6 +11,7 @@ import { ATTR } from '../../src/observability/trace.js';
 import { registerVoiceRoutes } from '../../src/routes/voiceRoutes.js';
 import { registerSoundRoutes } from '../../src/routes/soundRoutes.js';
 import * as mediaService from '../../src/services/mediaService.js';
+import { bindScreenplayAssets } from '../../src/domain/assetReferences.js';
 import { ProjectService } from '../../src/services/projectService.js';
 import { VoiceGenerationService } from '../../src/services/voiceGenerationService.js';
 import { VoiceProviderRegistry, createDeterministicTestVoiceProvider } from '../../src/services/voiceProviders.js';
@@ -39,14 +40,14 @@ async function createApp(opts: { failVoice?: boolean } = {}) {
   const scene = Object.values(project.nodes).find(n => n.stage === 'scene')!;
   script.prompt = 'Spoken narration line.';
   scene.artifacts.scriptSceneId = 'sc1';
-  script.artifacts.scenes = [{
+  script.artifacts.scenes = bindScreenplayAssets(project, script, [{
     id: 'sc1',
     slugline: 'INT. LAB - NIGHT',
     objective: '',
     elements: [
       { id: 'dlg1', kind: 'dialogue', speaker: 'Mara', line: 'Check the sensors.', delivery: 'Whispered', channel: 'on_screen' },
     ],
-  }];
+  }]).scenes;
   const { node: voiceCtrl } = createOrOpenVoiceController(project, {
     scriptNodeId: script.id,
     settings: {

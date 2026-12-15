@@ -1,8 +1,8 @@
 import { z } from 'zod';
 import {
-  screenplayScenesSchema,
+  llmScreenplayScenesSchema,
   validateScreenplayTiming,
-  type ScreenplayScene,
+  type LlmScreenplayScene,
 } from '../../domain/screenplay.js';
 import { SkillDefinition, SkillExecutionContext } from '../core/types.js';
 import { runModelJson } from '../../runners/modelRunner.js';
@@ -19,7 +19,7 @@ export type ScriptRefineInput = z.infer<typeof ScriptRefineInputSchema>;
 
 export const ScriptRefineOutputSchema = z
   .object({
-    scenes: screenplayScenesSchema,
+    scenes: llmScreenplayScenesSchema,
   })
   .strict()
   .superRefine((doc, ctx) => {
@@ -30,7 +30,36 @@ export const ScriptRefineOutputSchema = z
       }
     }
   });
-export type ScriptRefineOutput = { scenes: ScreenplayScene[] };
+export type ScriptRefineOutput = { scenes: LlmScreenplayScene[] };
+
+export function projectScenesForLlm(scenes: ReadonlyArray<Record<string, any>>) {
+  return scenes.map((scene) => ({
+    slugline: scene.slugline,
+    objective: scene.objective,
+    elements: (scene.elements ?? []).map((beat: Record<string, any>) => {
+      if (beat.kind === 'dialogue') {
+        return {
+          kind: 'dialogue',
+          speaker: beat.speaker,
+          line: beat.line,
+          ...(beat.delivery !== undefined ? { delivery: beat.delivery } : {}),
+          ...(beat.channel !== undefined ? { channel: beat.channel } : {}),
+        };
+      }
+      if (beat.kind === 'action') {
+        return { kind: 'action', description: beat.description };
+      }
+      if (beat.kind === 'silence') {
+        return { kind: 'silence', beatNote: beat.beatNote };
+      }
+      return {
+        kind: beat.kind,
+        ...(beat.cueType !== undefined ? { cueType: beat.cueType } : {}),
+        ...(beat.description !== undefined ? { description: beat.description } : {}),
+      };
+    }),
+  }));
+}
 
 export const skillScriptRefine: SkillDefinition<ScriptRefineInput, ScriptRefineOutput> = {
   id: 'skill-script-refine',
@@ -52,7 +81,7 @@ STYLE GUIDE:
 ${context.styleGuideMd || 'Preserve dramatic tone and subtext.'}
 
 CURRENT SCREENPLAY SCENES:
-${JSON.stringify(input.scenes, null, 2)}
+${JSON.stringify(projectScenesForLlm(input.scenes), null, 2)}
 
 REVISION INSTRUCTION:
 ${input.instruction}

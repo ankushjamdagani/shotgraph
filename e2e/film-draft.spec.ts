@@ -21,10 +21,13 @@ test('one film timeline grows from screenplay placeholders and shares the previe
     expect(response.ok(), await response.text()).toBeTruthy();
     return response.json();
   };
+  const maraId = (await (await request.post(`${base}/assets`, { data: { name: 'Mara', category: 'character' } })).json()).asset.id;
+  const previewRoomId = (await (await request.post(`${base}/assets`, { data: { name: 'PREVIEW ROOM', category: 'environment' } })).json()).asset.id;
+  const hallId = (await (await request.post(`${base}/assets`, { data: { name: 'HALL', category: 'environment' } })).json()).asset.id;
   await patchNode(script.id, { artifacts: { ...script.artifacts, scenes: [{
-    id: 'preview-room', slugline: 'INT. PREVIEW ROOM - DAY', objective: '',
-    elements: [{ id: 'line', kind: 'dialogue', speaker: 'Mara', line: 'Let us check the cut.', channel: 'on_screen' }],
-  }, { id: 'hall', slugline: 'INT. HALL - NIGHT', objective: '', elements: [] }] } });
+    id: 'preview-room', setting: 'INT', locationId: previewRoomId, timeOfDay: 'DAY', slugline: 'INT. PREVIEW ROOM - DAY', objective: '',
+    elements: [{ id: 'line', kind: 'dialogue', speakerId: maraId, speaker: 'Mara', line: 'Let us check the cut.', channel: 'on_screen' }],
+  }, { id: 'hall', setting: 'INT', locationId: hallId, timeOfDay: 'NIGHT', slugline: 'INT. HALL - NIGHT', objective: '', elements: [{ id: 'hall-action', kind: 'action', description: 'Hallway.' }] }] } });
 
   await page.goto(`/?projectId=${project.id}`);
   const preview = page.getByRole('region', { name: 'Assembly preview' });
@@ -74,11 +77,16 @@ test('screenplay revisions retire only untouched projections and preserve editor
     expect(response.ok(), await response.text()).toBeTruthy();
     return (await response.json()).project;
   };
+  const eliId = (await (await request.post(`${base}/assets`, { data: { name: 'Eli', category: 'character' } })).json()).asset.id;
+  const locIds: Record<string, string> = {};
+  for (const name of ['gate', 'street', 'porch']) {
+    locIds[name] = (await (await request.post(`${base}/assets`, { data: { name: name.toUpperCase(), category: 'environment' } })).json()).asset.id;
+  }
   const scene = (id: string, lines = 0) => ({
-    id, slugline: `EXT. ${id.toUpperCase()} - DAY`, objective: '',
+    id, setting: 'EXT', locationId: locIds[id], timeOfDay: 'DAY', slugline: `EXT. ${id.toUpperCase()} - DAY`, objective: '',
     elements: [
       { id: `${id}-action`, kind: 'action', description: 'Eli walks home.' },
-      ...Array.from({ length: lines }, (_, n) => ({ id: `${id}-line-${n}`, kind: 'dialogue', speaker: 'Eli', line: 'This is home.' })),
+      ...Array.from({ length: lines }, (_, n) => ({ id: `${id}-line-${n}`, kind: 'dialogue', speakerId: eliId, speaker: 'Eli', line: 'This is home.' })),
     ],
   });
   await send(`/nodes/${script.id}`, { artifacts: { scenes: [scene('gate', 3), scene('street'), scene('porch')] } });

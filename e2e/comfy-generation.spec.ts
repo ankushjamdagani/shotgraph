@@ -85,13 +85,15 @@ test('creates an image, reuses it for a video take, and recovers a queued job', 
     const idea = await add('ideation', 'A bridge crossing');
     const story = await add('story', 'The crossing', idea.id);
     const script = await add('script', 'Screenplay', story.id);
+    const eliId = (await (await request.post(`${api}/assets`, { data: { name: 'Eli', category: 'character' } })).json()).asset.id;
+    const bridgeId = (await (await request.post(`${api}/assets`, { data: { name: 'BRIDGE', category: 'environment' } })).json()).asset.id;
     const screenplay = await request.patch(`${api}/nodes/${script.id}`, { data: { artifacts: {
       ...script.artifacts,
       scenes: [{
-        id: 'bridge', slugline: 'EXT. BRIDGE - DAY', objective: 'Reach the far side.',
+        id: 'bridge', setting: 'EXT', locationId: bridgeId, timeOfDay: 'DAY', slugline: 'EXT. BRIDGE - DAY', objective: 'Reach the far side.',
         elements: [
           { id: 'wait', kind: 'silence', beatNote: 'Hold for a breath.' },
-          { id: 'line', kind: 'dialogue', speaker: 'Eli', line: 'We made it.' },
+          { id: 'line', kind: 'dialogue', speakerId: eliId, speaker: 'Eli', line: 'We made it.' },
         ],
       }],
     } } });

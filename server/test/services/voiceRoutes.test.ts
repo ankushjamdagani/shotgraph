@@ -9,6 +9,7 @@ import {
   VOICE_TAKE_NODE_TYPE,
 } from '../../src/domain/voice.js';
 import { registerVoiceRoutes } from '../../src/routes/voiceRoutes.js';
+import { bindScreenplayAssets } from '../../src/domain/assetReferences.js';
 import { ProjectService } from '../../src/services/projectService.js';
 import { VoiceGenerationService } from '../../src/services/voiceGenerationService.js';
 import {
@@ -54,7 +55,7 @@ describe('Canonical Voice API routes (T06)', () => {
       const project = await ProjectService.loadProject(root);
       const scene = Object.values(project.nodes).find((node) => node.stage === 'scene')!;
       scene.artifacts.scriptSceneId = 'second';
-      project.nodes[scriptId].artifacts.scenes = [
+      project.nodes[scriptId].artifacts.scenes = bindScreenplayAssets(project, project.nodes[scriptId], [
         {
           id: 'first', slugline: 'INT. HALL - DAY', objective: '',
           elements: [{ id: 'line', kind: 'dialogue', speaker: 'Wrong speaker', line: 'Wrong scene', channel: 'on_screen' }],
@@ -67,7 +68,7 @@ describe('Canonical Voice API routes (T06)', () => {
             { id: 'action', kind: 'action', description: 'Mara listens.' },
           ],
         },
-      ];
+      ]).scenes;
       await ProjectService.saveProject(project);
 
       const opened = await server.inject({

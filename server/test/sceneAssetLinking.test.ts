@@ -30,6 +30,65 @@ function makeAsset(id: string, name: string, category: ProjectAsset['category'] 
 }
 
 describe('linkMatchingSceneAssets', () => {
+  it('links the referenced speakers and location by id even when their names never appear', () => {
+    const project: AssetProjectLike = {
+      assets: {
+        a_ren: makeAsset('a_ren', 'Ren Okafor', 'character'),
+        a_dock: makeAsset('a_dock', 'Harbour Dock', 'environment'),
+      },
+      nodes: {
+        script_1: {
+          id: 'script_1', stage: 'script', title: 'Script',
+          artifacts: {
+            scenes: [{
+              id: 'sc_1', slugline: 'EXT. SOMEWHERE - DAY', locationId: 'a_dock', objective: '',
+              elements: [{ kind: 'dialogue', speaker: 'R', speakerId: 'a_ren', line: 'Go.' }],
+            }],
+          },
+        },
+        scene_1: { id: 'scene_1', stage: 'scene', parentId: 'script_1', title: 'Scene 1', artifacts: { scriptSceneId: 'sc_1' } },
+      },
+    };
+    expect(linkMatchingSceneAssets(project, 'scene_1')).toEqual(['a_dock', 'a_ren']);
+  });
+
+  it('links only the referenced Mara when two characters share the name and speakerId is set', () => {
+    const project: AssetProjectLike = {
+      assets: {
+        a_mara_1: makeAsset('a_mara_1', 'Mara', 'character'),
+        a_mara_2: makeAsset('a_mara_2', 'Mara', 'character'),
+        a_room: makeAsset('a_room', 'Room', 'environment'),
+      },
+      nodes: {
+        script_1: {
+          id: 'script_1',
+          stage: 'script',
+          title: 'Script',
+          artifacts: {
+            scenes: [
+              {
+                id: 'sc_1',
+                slugline: 'INT. ROOM - DAY',
+                locationId: 'a_room',
+                objective: '',
+                elements: [{ kind: 'dialogue', speaker: 'Mara', speakerId: 'a_mara_1', line: 'Ready.' }],
+              },
+            ],
+          },
+        },
+        scene_1: {
+          id: 'scene_1',
+          stage: 'scene',
+          parentId: 'script_1',
+          title: 'Scene 1',
+          artifacts: { scriptSceneId: 'sc_1' },
+        },
+      },
+    };
+    expect(linkMatchingSceneAssets(project, 'scene_1')).toEqual(['a_room', 'a_mara_1']);
+    expect(project.nodes.scene_1.assetBindings).toEqual([{ assetId: 'a_room' }, { assetId: 'a_mara_1' }]);
+  });
+
   it('links existing unbound assets matching script text, characters, or location without variantId', () => {
     const project: AssetProjectLike = {
       assets: {

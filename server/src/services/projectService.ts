@@ -7,6 +7,7 @@ import {
   VOICE_TAKE_NODE_TYPE,
 } from '../domain/voice.js';
 import { type AssetBinding, type InputAssetSnapshot, type ProjectAsset } from '../domain/assets.js';
+import { deriveAssetReferenceText } from '../domain/assetReferences.js';
 import { syncDownstreamAssetStaleness } from './assetStaleness.js';
 import { syncMotionUsage } from './motionAssembly.js';
 import { syncAssemblyUsage } from './assembly.js';
@@ -27,7 +28,7 @@ import { exec } from 'child_process';
 import { promisify } from 'util';
 import { nanoid } from 'nanoid';
 import { ProjectRegistry } from './projectRegistry.js';
-import { readProjectFormat } from './projectFormat.js';
+import { CURRENT_PROJECT_SCHEMA_VERSION, readProjectFormat } from './projectFormat.js';
 import { refreshSceneVoiceLines } from './sceneVoice.js';
 import { syncVoiceControllerStaleness } from './voiceRelationships.js';
 import { GraphEdge, TypedPortDefinition, getDefaultPortsForType, getActiveLineageNodeIds } from './graphEngine.js';
@@ -637,7 +638,7 @@ export class ProjectService {
       ...(options?.projectIntent ? { projectIntent: options.projectIntent } : {}),
       scenes: finalScenes,
       activeStoryId: initialNodes.node_story_01?.id,
-      schemaVersion: 5, edges: {}, timelines: {},
+      schemaVersion: CURRENT_PROJECT_SCHEMA_VERSION, edges: {}, timelines: {},
       nodes: initialNodes,
       basePresetId,
       styleOverrides,
@@ -761,6 +762,7 @@ export class ProjectService {
     options: { beforePersist?: (existing: FilmProject) => Promise<void>; historyLabel?: string; historyDetail?: string; restoredFromId?: string } = {},
   ): Promise<FilmProject> {
     const projectJsonPath = path.join(project.projectRoot, '.studio', 'project.json');
+    deriveAssetReferenceText(project);
     syncMotionUsage(project);
     refreshSceneVoiceLines(project);
     populateFilmTimeline(project);

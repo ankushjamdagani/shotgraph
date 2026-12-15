@@ -5,8 +5,8 @@ import { VoiceFloatingHud } from './VoiceFloatingHud';
 const script: VersionNode = {
   id: 'script', stage: 'script', title: 'Screenplay', parentId: null, versionLabel: 'v1',
   modelEngine: 'external', position: { x: 0, y: 0 }, prompt: '',
-  artifacts: { scenes: [{ id: 'room', slugline: 'INT. ROOM - DAY', objective: 'Keep Mara in the room.',
-    elements: [{ id: 'line', kind: 'dialogue', speaker: 'Mara', line: 'Wait here.', channel: 'on_screen' }] }] },
+  artifacts: { scenes: [{ id: 'room', setting: 'INT', locationId: 'loc_room', timeOfDay: 'DAY', slugline: 'INT. ROOM - DAY', objective: 'Keep Mara in the room.',
+    elements: [{ id: 'line', kind: 'dialogue', speakerId: 'char_mara', speaker: 'Mara', line: 'Wait here.', channel: 'on_screen' }] }] },
   metadata: { createdAt: '2026-11-25T00:00:00.000Z', status: 'ready' },
 };
 const scene: VersionNode = { ...script, id: 'scene', stage: 'scene', parentId: script.id, title: 'Room',

@@ -21,6 +21,7 @@ Target design: `docs/flow-redesign.md`. Build it phase by phase; commit when a p
 - Allow rules are command **prefixes** without wildcards: `command(grep)`, `command(sed -n)`. `command(grep *)` matches nothing.
 - Tell agy to run one simple command per call (no pipes, `&&` or `;`) and to prefer its file tools. Do `rm` of whole directories yourself before handing off; then tell agy which paths are already gone.
 - If agy needs a file's contents (defaults, constants), give them in the spec or delete the file only after agy runs. Otherwise it guesses.
+- The allow list also covers `npm --workspace=client run …`, `npm --workspace=server run …` and `npx vitest run …`; name these in specs so agy can run one workspace or one test file.
 - Never ask agy to run a command outside `scripts/agy-settings.json`; add a narrow prefix there first (e.g. `command(node client/scripts/check-contrast.mjs)`).
 - agy cannot `rm`. Tell it to list files to delete in its report instead (you delete them after). A denied command **ends its print turn** mid-task; resume the same conversation with `agy -c -p "<what was denied; continue>" ... --log-file <scratch>/agy.jsonl`.
 - agy exits 0 even when every tool call was denied. Check `git status` and the log for `auto-denied` before trusting its report.

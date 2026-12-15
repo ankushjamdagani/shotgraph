@@ -25,11 +25,13 @@ test('generations gallery: voice takes grouped under their scene, status-bar siz
     const script = Object.values(project.nodes).find((node: any) => node.stage === 'script') as any;
     const scene = Object.values(project.nodes).find((node: any) => node.stage === 'scene') as any;
     const sceneName = project.scenes.find((item: any) => item.id === scene.sceneId)?.name;
+    const maraId = (await (await request.post(`${base}/assets`, { data: { name: 'Mara', category: 'character' } })).json()).asset.id;
+    const roomRes = await (await request.post(`${base}/assets`, { data: { name: 'ROOM', category: 'environment' } })).json();
     const scriptPatch = await request.patch(`${base}/nodes/${script.id}`, {
-      headers: { 'x-project-revision': String(project.revision) },
+      headers: { 'x-project-revision': String(roomRes.project.revision) },
       data: { artifacts: { ...script.artifacts, scenes: [{
-        id: 'room', slugline: 'INT. ROOM - DAY', objective: '',
-        elements: [{ id: 'line', kind: 'dialogue', speaker: 'Mara', line: 'Keep every take.', channel: 'on_screen' }],
+        id: 'room', setting: 'INT', locationId: roomRes.asset.id, timeOfDay: 'DAY', slugline: 'INT. ROOM - DAY', objective: '',
+        elements: [{ id: 'line', kind: 'dialogue', speakerId: maraId, speaker: 'Mara', line: 'Keep every take.', channel: 'on_screen' }],
       }] } },
     });
     expect(scriptPatch.ok(), await scriptPatch.text()).toBeTruthy();

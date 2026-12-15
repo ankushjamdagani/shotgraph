@@ -9,6 +9,7 @@ import { evaluateProjectReadiness } from '../../src/domain/readiness.js';
 import { planPrevisCamera, plannedScreenTravel } from '../../src/domain/previs/camera.js';
 import { emptyTimeline } from '../../src/domain/timeline.js';
 import { currentGenerationRehearsal } from '../../src/services/rehearsalContext.js';
+import { bindScreenplayAssets } from '../../src/domain/assetReferences.js';
 import { ProjectService, type FilmProject } from '../../src/services/projectService.js';
 
 let app: typeof import('../../src/index.js').default;
@@ -41,10 +42,10 @@ async function setup(name: string) {
     return response.json();
   };
   const script = Object.values(project.nodes).find(node => node.stage === 'script')!;
-  script.artifacts.scenes = [
-    { id: 'hall', slugline: 'INT. HALL - DAY', objective: '', elements: [] },
-    { id: 'roof', slugline: 'EXT. ROOF - NIGHT', objective: '', elements: [] },
-  ];
+  script.artifacts.scenes = bindScreenplayAssets(project, script, [
+    { id: 'hall', slugline: 'INT. HALL - DAY', objective: '', elements: [{ id: 'a1', kind: 'action', description: 'Hall.' }] },
+    { id: 'roof', slugline: 'EXT. ROOF - NIGHT', objective: '', elements: [{ id: 'a2', kind: 'action', description: 'Roof.' }] },
+  ]).scenes;
   await ProjectService.saveProject(project);
   const made = await request('POST', '/nodes', { stage: 'scene', parentId: script.id, title: 'New Scene' });
   return { request, project: made.project as FilmProject, sceneId: made.node.id as string };

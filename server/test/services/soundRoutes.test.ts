@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { registerSoundRoutes } from '../../src/routes/soundRoutes.js';
+import { bindScreenplayAssets } from '../../src/domain/assetReferences.js';
 import { ProjectService } from '../../src/services/projectService.js';
 
 function stereoWav() {
@@ -33,13 +34,13 @@ it('creates and reopens one Sound node connected to the exact Scene', async () =
     const scene = Object.values(project.nodes).find((node) => node.stage === 'scene')!;
     const script = Object.values(project.nodes).find((node) => node.stage === 'script')!;
     scene.artifacts.scriptSceneId = 'room';
-    script.artifacts.scenes = [{
+    script.artifacts.scenes = bindScreenplayAssets(project, script, [{
       id: 'room', slugline: 'INT. ROOM - DAY', objective: '',
       elements: [
         { id: 'slam', kind: 'cue', cueType: 'sound', description: 'Door slam' },
         { id: 'title', kind: 'cue', cueType: 'title', description: 'Opening title' },
       ],
-    }];
+    }]).scenes;
     await ProjectService.saveProject(project);
     registerSoundRoutes(server, {
       resolveProjectRoot: async () => ({

@@ -92,7 +92,7 @@ export type AssetVoiceVariant = z.infer<typeof assetVoiceVariantSchema>;
 export const projectAssetSchema = z.object({
   id: z.string().min(1),
   schemaVersion: z.literal(1).default(1),
-  name: z.string().trim().min(1),
+  name: z.string().trim().min(1).max(80),
   category: assetCategorySchema.default('character'),
   folder: z.string().trim().max(120).optional(),
   coreDescription: z.string().default(''),
@@ -132,6 +132,7 @@ export interface AssetScriptElementLike {
   kind?: string;
   description?: string;
   speaker?: string;
+  speakerId?: string;
   line?: string;
   delivery?: string;
   beatNote?: string;
@@ -140,6 +141,7 @@ export interface AssetScriptElementLike {
 export interface AssetScriptSceneLike {
   id: string;
   slugline?: string;
+  locationId?: string;
   objective?: string;
   elements?: AssetScriptElementLike[];
 }
@@ -201,6 +203,60 @@ export function defaultAssetFraming(category: AssetCategory): {
     return { angle: 'portrait', aspectRatio: '1:1' };
   }
   return { angle: 'portrait', aspectRatio: '3:4' };
+}
+
+export interface BuildProjectAssetInput {
+  id?: string;
+  name: string;
+  category?: AssetCategory;
+  folder?: string;
+  coreDescription?: string;
+  negativeGuards?: string;
+  tags?: string[];
+  storyId?: string | null;
+  modelEngine?: ProjectAsset['modelEngine'];
+  modelName?: string;
+  angle?: AssetAngle;
+  generation?: Partial<AssetVariantGeneration>;
+  now?: string;
+}
+
+export function buildProjectAsset(input: BuildProjectAssetInput): ProjectAsset {
+  const category = input.category ?? 'character';
+  const framing = defaultAssetFraming(category);
+  const now = input.now ?? new Date().toISOString();
+  const assetId = input.id ?? `asset_${nanoid(6)}`;
+  const defaultVarId = `var_${nanoid(6)}`;
+
+  return projectAssetSchema.parse({
+    id: assetId,
+    schemaVersion: 1,
+    name: input.name,
+    category,
+    ...(input.folder ? { folder: input.folder } : {}),
+    coreDescription: input.coreDescription ?? '',
+    ...(input.negativeGuards ? { negativeGuards: input.negativeGuards } : {}),
+    ...(input.tags ? { tags: input.tags } : {}),
+    ...(input.storyId !== undefined ? { storyId: input.storyId } : {}),
+    modelEngine: input.modelEngine ?? 'antigravity-cli',
+    ...(input.modelName ? { modelName: input.modelName } : {}),
+    defaultVariantId: defaultVarId,
+    variants: [
+      {
+        id: defaultVarId,
+        label: 'Default',
+        angle: input.angle ?? framing.angle,
+        generation: {
+          providerId: 'gemini',
+          aspectRatio: framing.aspectRatio,
+          ...input.generation,
+        },
+        createdAt: now,
+      },
+    ],
+    createdAt: now,
+    updatedAt: now,
+  });
 }
 
 /**
@@ -444,10 +500,10 @@ export function linkMatchingSceneAssets(
     if (typeof value === 'string' && value.trim()) textParts.push(value.trim());
   };
 
-  pushText(scriptScene?.slugline);
+  if (!scriptScene?.locationId) pushText(scriptScene?.slugline);
   pushText(scriptScene?.objective);
   for (const el of scriptScene?.elements ?? []) {
-    pushText(el.speaker);
+    if (!el.speakerId) pushText(el.speaker);
     pushText(el.line);
     pushText(el.description);
     pushText(el.delivery);
@@ -461,26 +517,36 @@ export function linkMatchingSceneAssets(
   pushText(sceneNode.artifacts?.continuity?.exitingState);
 
   const haystack = textParts.join('\n');
-  if (!haystack) return [];
 
   const resolvedIds = new Set(resolveNodeAssets(project, sceneNodeId).map((entry) => entry.asset.id));
   const directIds = new Set((sceneNode.assetBindings ?? []).map((b) => b.assetId));
   const excludedIds = new Set(sceneNode.excludedAssetIds ?? []);
 
   const linkedIds: string[] = [];
-  for (const asset of Object.values(project.assets ?? {})) {
-    if (resolvedIds.has(asset.id) || directIds.has(asset.id) || excludedIds.has(asset.id)) {
-      continue;
-    }
-    const cleanName = asset.name.trim();
-    if (!cleanName) continue;
-    const escaped = cleanName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const pattern = new RegExp(`(?<![\\p{L}\\p{N}_])${escaped}(?![\\p{L}\\p{N}_])`, 'iu');
-    if (pattern.test(haystack)) {
-      sceneNode.assetBindings = sceneNode.assetBindings ?? [];
-      sceneNode.assetBindings.push({ assetId: asset.id });
-      directIds.add(asset.id);
-      linkedIds.push(asset.id);
+  const link = (assetId: string) => {
+    sceneNode.assetBindings = sceneNode.assetBindings ?? [];
+    sceneNode.assetBindings.push({ assetId });
+    directIds.add(assetId);
+    linkedIds.push(assetId);
+  };
+  // Speakers and the location are referenced by id: link them directly, never by name.
+  const referencedIds = [scriptScene?.locationId, ...(scriptScene?.elements ?? []).map((el) => el.speakerId)];
+  for (const assetId of referencedIds) {
+    if (!assetId || !project.assets?.[assetId]) continue;
+    if (resolvedIds.has(assetId) || directIds.has(assetId) || excludedIds.has(assetId)) continue;
+    link(assetId);
+  }
+
+  if (haystack) {
+    for (const asset of Object.values(project.assets ?? {})) {
+      if (resolvedIds.has(asset.id) || directIds.has(asset.id) || excludedIds.has(asset.id)) {
+        continue;
+      }
+      const cleanName = asset.name.trim();
+      if (!cleanName) continue;
+      const escaped = cleanName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const pattern = new RegExp(`(?<![\\p{L}\\p{N}_])${escaped}(?![\\p{L}\\p{N}_])`, 'iu');
+      if (pattern.test(haystack)) link(asset.id);
     }
   }
 

@@ -3,7 +3,7 @@ import { resolvePlan } from '../domain/shotPlan.js';
 import { soundItemSchema } from '../domain/audio.js';
 import { SUPPORTED_PROJECT_FPS } from '../domain/timebase.js';
 import { continuityLedgerSchema, shotContinuitySnapshotSchema } from '../domain/continuity.js';
-import { projectIntentSchema } from '../domain/screenplay.js';
+import { projectIntentSchema, screenplayScenesSchema } from '../domain/screenplay.js';
 import { motionNode } from './motionSources.js';
 import { motionCompositionSchema } from '../domain/motionComposition.js';
 import {
@@ -15,6 +15,7 @@ import {
 } from '../domain/voice.js';
 import { projectAssetSchema } from '../domain/assets.js';
 import { AI_ACTION_IDS, type AiActionId } from '../domain/aiActions.js';
+import { CURRENT_PROJECT_SCHEMA_VERSION } from './projectFormat.js';
 import { workingCutSequenceSchema, validateWorkingCutSequence } from './workingCutSequence.js';
 import { productionSceneSchema, validateDirectorSequence } from './directorSequence.js';
 import { z } from 'zod';
@@ -35,7 +36,7 @@ export const projectSchema = z.object({
     aiActionModels: aiActionModelsSchema.optional(),
     projectIntent: projectIntentSchema.optional(),
     continuityLedger: continuityLedgerSchema.optional(),
-    schemaVersion: z.literal(5), edges: record, timelines: workingCutSequenceSchema,
+    schemaVersion: z.literal(CURRENT_PROJECT_SCHEMA_VERSION), edges: record, timelines: workingCutSequenceSchema,
     assets: z.record(projectAssetSchema).optional(),
     nodes: z.record(z.object({ id: z.string(), title: z.string(), stage: z.enum(['ideation', 'taste', 'story', 'script', 'scene', 'shot', 'previs', 'motion', 'motion_take', 'footage', 'voice', 'voice_take', 'sound', 'vfx', 'assembly', 'export']), parentId: z.string().nullable().optional(), continuitySnapshot: shotContinuitySnapshotSchema.optional(), artifacts: record, metadata: z.object({ createdAt: z.string(), status: z.enum(['idle', 'generating', 'ready', 'error']) }).passthrough() }).passthrough()),
 }).passthrough();
@@ -61,6 +62,30 @@ export function validateProject(project: FilmProject) {
             }
             if (node.outputPorts?.out_audio) {
                 throw Object.assign(new Error('Script nodes cannot expose out_audio in canonical schema v5.'), { statusCode: 400 });
+            }
+            if (Array.isArray(node.artifacts?.scenes)) {
+                const parsedScenes = screenplayScenesSchema.parse(node.artifacts.scenes);
+                const assets = project.assets ?? {};
+                for (const scene of parsedScenes) {
+                    const sceneLabel = scene.slugline || scene.id;
+                    const locationAsset = assets[scene.locationId];
+                    if (!locationAsset || locationAsset.category !== 'environment') {
+                        throw Object.assign(
+                            new Error(`Scene "${sceneLabel}" references missing or non-environment location "${scene.locationId}".`),
+                            { statusCode: 400 },
+                        );
+                    }
+                    for (const beat of scene.elements) {
+                        if (beat.kind !== 'dialogue') continue;
+                        const speakerAsset = assets[beat.speakerId];
+                        if (!speakerAsset || speakerAsset.category !== 'character') {
+                            throw Object.assign(
+                                new Error(`Scene "${sceneLabel}" dialogue beat "${beat.id}" references missing or non-character speaker "${beat.speakerId}".`),
+                                { statusCode: 400 },
+                            );
+                        }
+                    }
+                }
             }
         }
         if (node.type === VOICE_CONTROLLER_NODE_TYPE) {

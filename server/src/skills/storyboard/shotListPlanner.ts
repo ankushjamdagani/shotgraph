@@ -239,6 +239,18 @@ export const shotListPlanner: SkillDefinition<
       : undefined;
     const planningInput = {
       ...input,
+      ...(input.scene?.elements
+        ? {
+            scene: {
+              ...input.scene,
+              elements: input.scene.elements.map((el) =>
+                el.kind === 'dialogue'
+                  ? { id: el.id, kind: el.kind, speaker: el.speaker, line: el.line, ...(el.delivery !== undefined ? { delivery: el.delivery } : {}), channel: el.channel }
+                  : el,
+              ),
+            },
+          }
+        : {}),
       currentPanels: input.currentPanels?.map(panelForPlanning),
       insertion: input.insertion && {
         previous: panelForPlanning(input.insertion.previous),

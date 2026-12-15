@@ -22,6 +22,7 @@ import { registerGenerationRoutes } from '../../src/routes/generationRoutes.js';
 import { registerSoundRoutes } from '../../src/routes/soundRoutes.js';
 import { registerVoiceRoutes } from '../../src/routes/voiceRoutes.js';
 import { readLedger, recordGeneration } from '../../src/services/generationLedger.js';
+import { bindScreenplayAssets } from '../../src/domain/assetReferences.js';
 import { ProjectService } from '../../src/services/projectService.js';
 import { persistStoryboardFrame, updateShotPlanFrame } from '../../src/services/storyboardFrames.js';
 import { VoiceGenerationService } from '../../src/services/voiceGenerationService.js';
@@ -41,10 +42,10 @@ async function createApp() {
   const scene = Object.values(project.nodes).find(node => node.stage === 'scene')!;
   const script = Object.values(project.nodes).find(node => node.stage === 'script')!;
   scene.artifacts.scriptSceneId = 'room';
-  script.artifacts.scenes = [{
+  script.artifacts.scenes = bindScreenplayAssets(project, script, [{
     id: 'room', slugline: 'INT. ROOM - DAY', objective: '',
     elements: [{ id: 'line', kind: 'dialogue', speaker: 'Mara', line: 'Wait here.', channel: 'on_screen' }],
-  }];
+  }]).scenes;
   scene.shotList!.unshift({ id: 'p1', action: 'Mara enters.', shotSize: 'MCU', lens: '50mm', movement: 'Static', notes: '' });
   await ProjectService.saveProject(project);
 

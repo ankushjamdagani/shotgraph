@@ -169,6 +169,24 @@ export const AssetLibraryDrawer: React.FC<AssetLibraryDrawerProps> = ({
     return counts;
   }, [project.nodes]);
 
+  const scriptUsageMap = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const node of Object.values(project.nodes)) {
+      if (node.stage !== 'script' || !Array.isArray(node.artifacts?.scenes)) continue;
+      for (const scene of node.artifacts.scenes) {
+        if (scene.locationId) {
+          counts.set(scene.locationId, (counts.get(scene.locationId) ?? 0) + 1);
+        }
+        for (const beat of scene.elements ?? []) {
+          if (beat.kind === 'dialogue' && beat.speakerId) {
+            counts.set(beat.speakerId, (counts.get(beat.speakerId) ?? 0) + 1);
+          }
+        }
+      }
+    }
+    return counts;
+  }, [project.nodes]);
+
   const usageCount = (assetId: string) => usageMap.get(assetId) ?? 0;
 
   const filteredByTab = useMemo(() => {
@@ -633,6 +651,7 @@ export const AssetLibraryDrawer: React.FC<AssetLibraryDrawerProps> = ({
     const defVar = resolveClientAssetVariant(asset);
     const Icon = CATEGORY_ICON[asset.category] ?? Sparkles;
     const count = usageCount(asset.id);
+    const scriptUseCount = scriptUsageMap.get(asset.id) ?? 0;
     const isChecked = selectedIds.has(asset.id);
     const folderLabel = normalizeFolderPath(asset.folder);
 
@@ -738,6 +757,8 @@ export const AssetLibraryDrawer: React.FC<AssetLibraryDrawerProps> = ({
             <span className="truncate">
               {asset.category}
               {asset.variants.length > 1 ? ` · ${asset.variants.length} looks` : ''}
+              {asset.category === 'character' && scriptUseCount > 0 ? ` · Used in ${scriptUseCount} ${scriptUseCount === 1 ? 'line' : 'lines'}` : ''}
+              {asset.category === 'environment' && scriptUseCount > 0 ? ` · Used in ${scriptUseCount} ${scriptUseCount === 1 ? 'scene' : 'scenes'}` : ''}
               {showFolderSubtitle && folderLabel ? ` in ${folderLabel}` : ''}
             </span>
             {asset.category === 'character' && asset.voiceProfile?.settings.voiceId && (

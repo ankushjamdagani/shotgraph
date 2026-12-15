@@ -4,6 +4,7 @@ import { cn } from './cn';
 
 export const Popover = Primitive.Root;
 export const PopoverTrigger = Primitive.Trigger;
+export const PopoverAnchor = Primitive.Anchor;
 
 /** Floating panel with the same surface as menus and tooltips: subtle border, dialog shadow, enter motion. */
 export function PopoverContent({

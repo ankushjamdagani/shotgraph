@@ -3,7 +3,8 @@ import { isDeepStrictEqual } from 'node:util';
 import type { FastifyInstance } from 'fastify';
 import { nanoid } from 'nanoid';
 import { z } from 'zod';
-import { ASSET_BINDABLE_STAGES, assetAngleSchema, assetBindingSchema, assetCategorySchema, assetVariantGenerationSchema, assetVoiceProfileSchema, assetVoiceVariantSchema, defaultAssetFraming, projectAssetSchema, setAssetDefaultVariant, type AssetVariant, type ProjectAsset } from '../domain/assets.js';
+import { ASSET_BINDABLE_STAGES, assetAngleSchema, assetBindingSchema, assetCategorySchema, assetVariantGenerationSchema, assetVoiceProfileSchema, assetVoiceVariantSchema, buildProjectAsset, defaultAssetFraming, projectAssetSchema, setAssetDefaultVariant, type AssetVariant } from '../domain/assets.js';
+import { assetReferenceUses } from '../domain/assetReferences.js';
 import { syncDownstreamAssetStaleness } from '../services/assetStaleness.js';
 import { runModelJson } from '../runners/modelRunner.js';
 import { containedPath, moveToTrash } from '../services/fileSafety.js';
@@ -66,7 +67,7 @@ export function cancelAssetJob(projectId: string, jobId: string): AssetJobRecord
 const createAssetBodySchema = z
   .object({
     revision: z.number().int().nonnegative().optional(),
-    name: z.string().trim().min(1).max(200).default('New Asset'),
+    name: z.string().trim().min(1).max(80).default('New Asset'),
     category: assetCategorySchema.default('character'),
     folder: z.string().trim().max(120).optional(),
     angle: assetAngleSchema.optional(),
@@ -86,7 +87,7 @@ const createAssetBodySchema = z
 const patchAssetBodySchema = z
   .object({
     revision: z.number().int().nonnegative(),
-    name: z.string().trim().min(1).max(200).optional(),
+    name: z.string().trim().min(1).max(80).optional(),
     category: assetCategorySchema.optional(),
     folder: z.string().trim().max(120).nullable().optional(),
     coreDescription: z.string().max(4000).optional(),
@@ -189,40 +190,20 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
       return reply.code(409).send({ success: false, error: 'Project revision conflict.' });
     }
 
-    const assetId = `asset_${nanoid(6)}`;
-    const defaultVarId = `var_${nanoid(6)}`;
-    const now = new Date().toISOString();
-    const framing = defaultAssetFraming(body.category);
-
-    const asset: ProjectAsset = projectAssetSchema.parse({
-      id: assetId,
-      schemaVersion: 1,
+    const asset = buildProjectAsset({
       name: body.name,
       category: body.category,
-      ...(body.folder ? { folder: body.folder } : {}),
+      folder: body.folder,
       coreDescription: body.coreDescription,
-      ...(body.negativeGuards ? { negativeGuards: body.negativeGuards } : {}),
-      ...(body.tags ? { tags: body.tags } : {}),
-      ...(body.storyId !== undefined ? { storyId: body.storyId } : {}),
+      negativeGuards: body.negativeGuards,
+      tags: body.tags,
+      storyId: body.storyId,
       modelEngine: body.modelEngine,
-      ...(body.modelName ? { modelName: body.modelName } : {}),
-      defaultVariantId: defaultVarId,
-      variants: [
-        {
-          id: defaultVarId,
-          label: 'Default',
-          angle: body.angle ?? framing.angle,
-          generation: {
-            providerId: 'gemini',
-            aspectRatio: framing.aspectRatio,
-            ...body.generation,
-          },
-          createdAt: now,
-        },
-      ],
-      createdAt: now,
-      updatedAt: now,
+      modelName: body.modelName,
+      angle: body.angle,
+      generation: body.generation,
     });
+    const assetId = asset.id;
 
     project.assets = project.assets ?? {};
     project.assets[assetId] = asset;
@@ -358,6 +339,15 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
     const asset = project?.assets?.[assetId];
     if (!project || !asset) return reply.code(404).send({ success: false, error: 'Asset not found' });
 
+    const uses = assetReferenceUses(project, assetId);
+    if (uses.length > 0) {
+      return reply.code(409).send({
+        success: false,
+        error: `Used by ${uses.length} script lines/scenes. Reassign them first.`,
+        uses,
+      });
+    }
+
     const mediaToCheck = asset.variants.map((v) => v.media?.mediaUrl).filter((u): u is string => Boolean(u));
     delete project.assets![assetId];
 
@@ -389,7 +379,7 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
     const body = z
       .object({
         revision: z.number().int().nonnegative().optional(),
-        name: z.string().trim().min(1).max(200).optional(),
+        name: z.string().trim().min(1).max(80).optional(),
         folder: z.string().trim().max(120).nullable().optional(),
       })
       .strict()

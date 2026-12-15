@@ -25,8 +25,8 @@ function fixture() {
     nodes[id] = { id, stage, parentId, title: id, prompt: '', sceneId: 'prod', artifacts: {},
       metadata: { createdAt: '2026-01-01', status: 'ready' }, ...getDefaultPortsForType(stage), ...props };
   }
-  add('script', 'script', null, { artifacts: { scenes: [{ id: 's', slugline: 'INT. HALL', elements: [
-    { kind: 'dialogue', id: 'line', speaker: 'Mara', line: 'Stay close to me.' },
+  add('script', 'script', null, { artifacts: { scenes: [{ id: 's', setting: 'INT', locationId: 'loc_hall', timeOfDay: '', slugline: 'INT. HALL', objective: '', elements: [
+    { kind: 'dialogue', id: 'line', speakerId: 'char_mara', speaker: 'Mara', line: 'Stay close to me.' },
   ] }] } });
   add('scene', 'scene', 'script', { artifacts: { scriptSceneId: 's', blocking: { cameraAxisNote: 'Hold' } },
     assetBindings: [{ assetId: 'actor', variantId: 'base' }], direction: { notes: 'base', tone: 'cool' } });
@@ -62,8 +62,23 @@ function fixture() {
     sourceStartSec: 0.2 + i, volume: 0.7, angle: 'alt', panelOrigin: { ownerId: 'b', itemId: 'alt' } }));
   doc.lanes.push({ id: 'music', name: 'Music', kind: 'sound', muted: false, volume: 1 });
   doc.layers.push({ id: 'bed', nodeId: 'audio', kind: 'sound', laneId: 'music', attachmentId: 'split', startFrame: 3, frames: 12 } as never);
-  return { schemaVersion: 5, id: 'film', projectRoot: '/tmp/fixture', name: 'Fixture', targetDurationSec: 10, fps: 24,
-    aspectRatio: '16:9', activeScriptId: 'script', activeWorkingCutId: 'cut', nodes,
+  const now = '2026-01-01T00:00:00.000Z';
+  const assets = {
+    char_mara: {
+      id: 'char_mara', schemaVersion: 1 as const, name: 'Mara', category: 'character' as const,
+      coreDescription: '', modelEngine: 'antigravity-cli' as const, defaultVariantId: 'v1',
+      variants: [{ id: 'v1', label: 'Default', angle: 'portrait' as const, generation: { providerId: 'gemini' }, createdAt: now }],
+      createdAt: now, updatedAt: now,
+    },
+    loc_hall: {
+      id: 'loc_hall', schemaVersion: 1 as const, name: 'HALL', category: 'environment' as const,
+      coreDescription: '', modelEngine: 'antigravity-cli' as const, defaultVariantId: 'v2',
+      variants: [{ id: 'v2', label: 'Default', angle: 'wide_plate' as const, generation: { providerId: 'gemini' }, createdAt: now }],
+      createdAt: now, updatedAt: now,
+    },
+  };
+  return { schemaVersion: 6, id: 'film', projectRoot: '/tmp/fixture', name: 'Fixture', targetDurationSec: 10, fps: 24,
+    aspectRatio: '16:9', activeScriptId: 'script', activeWorkingCutId: 'cut', nodes, assets,
     scenes: [{ id: 'prod', name: 'Hall', order: 1, targetDurationSec: 10, scriptId: 'script' }],
     timelines: { cut: doc }, variantChoices: { cut: { a: 'b' }, other: { a: 'a' } },
     edges: {

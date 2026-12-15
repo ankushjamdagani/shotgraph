@@ -1,9 +1,9 @@
 import { z } from 'zod';
 import {
+  llmScreenplayScenesSchema,
   projectModeSchema,
-  screenplayScenesSchema,
   validateScreenplayTiming,
-  type ScreenplayScene,
+  type LlmScreenplayScene,
 } from '../../domain/screenplay.js';
 import { SkillDefinition, SkillExecutionContext } from '../core/types.js';
 import { runModelJson } from '../../runners/modelRunner.js';
@@ -32,7 +32,7 @@ export type ScreenplayWriterInput = z.infer<typeof ScreenplayWriterInputSchema>;
 
 export const ScreenplayWriterOutputSchema = z
   .object({
-    scenes: screenplayScenesSchema,
+    scenes: llmScreenplayScenesSchema,
   })
   .strict()
   .superRefine((doc, ctx) => {
@@ -43,7 +43,7 @@ export const ScreenplayWriterOutputSchema = z
       }
     }
   });
-export type ScreenplayWriterOutput = { scenes: ScreenplayScene[] };
+export type ScreenplayWriterOutput = { scenes: LlmScreenplayScene[] };
 
 export const skillScreenplayWriter: SkillDefinition<ScreenplayWriterInput, ScreenplayWriterOutput> = {
   id: 'skill-screenplay-writer',

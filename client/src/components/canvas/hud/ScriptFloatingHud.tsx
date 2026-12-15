@@ -41,13 +41,23 @@ type ScriptTab = 'script' | 'assets' | 'direction';
 
 const makeId = (prefix: string) => `${prefix}_${Math.random().toString(36).slice(2, 8)}`;
 
-function createEmptyBeat(kind: ScriptBeat['kind']): ScriptBeat {
+function createEmptyBeat(
+  kind: ScriptBeat['kind'],
+  defaultSpeaker?: { id: string; name: string },
+): ScriptBeat {
   const id = makeId('b');
   switch (kind) {
     case 'action':
       return { id, kind: 'action', description: '' };
     case 'dialogue':
-      return { id, kind: 'dialogue', speaker: 'CHARACTER', line: '', channel: 'on_screen' };
+      return {
+        id,
+        kind: 'dialogue',
+        speakerId: defaultSpeaker?.id ?? '',
+        speaker: defaultSpeaker?.name ?? '',
+        line: '',
+        channel: 'on_screen',
+      };
     case 'silence':
       return { id, kind: 'silence', beatNote: '' };
     case 'cue':
@@ -55,10 +65,17 @@ function createEmptyBeat(kind: ScriptBeat['kind']): ScriptBeat {
   }
 }
 
-function createEmptyScene(index: number): ScreenplayScene {
+function createEmptyScene(
+  index: number,
+  defaultLocation?: { id: string; name: string },
+): ScreenplayScene {
+  const locName = defaultLocation?.name.trim() || `SCENE ${index + 1}`;
   return {
     id: makeId('sc'),
-    slugline: `INT. SCENE ${index + 1} - DAY`,
+    setting: 'INT',
+    locationId: defaultLocation?.id ?? '',
+    timeOfDay: 'DAY',
+    slugline: `INT. ${locName.toUpperCase()} - DAY`,
     objective: '',
     elements: [],
   };
@@ -68,6 +85,9 @@ function normalizeScenes(scenes: ScreenplayScene[]): ScreenplayScene[] {
   return scenes
     .map((scene) => ({
       id: scene.id || makeId('sc'),
+      setting: scene.setting ?? 'INT',
+      locationId: scene.locationId ?? '',
+      timeOfDay: (scene.timeOfDay ?? '').trim(),
       slugline: scene.slugline.trim(),
       objective: scene.objective.trim(),
       elements: (scene.elements ?? [])
@@ -81,6 +101,7 @@ function normalizeScenes(scenes: ScreenplayScene[]): ScreenplayScene[] {
             return {
               id: beat.id || makeId('b'),
               kind: 'dialogue',
+              speakerId: beat.speakerId,
               speaker: beat.speaker.trim() || 'SPEAKER',
               line: beat.line.trim(),
               ...(beat.delivery?.trim() ? { delivery: beat.delivery.trim() } : {}),
@@ -140,6 +161,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
   );
   const [copied, setCopied] = useState(false);
   const [justApplied, setJustApplied] = useState(false);
+  const [pendingAssetCreates, setPendingAssetCreates] = useState(0);
 
   const previousSource = useRef({ nodeId: node.id, scenes: JSON.stringify(initialScenes), direction: JSON.stringify(initialDirection) });
   useEffect(() => {
@@ -162,6 +184,35 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
       setDirection((draft) => JSON.stringify(draft) === previous.direction ? initialDirection : draft);
     }
   }, [node.id, initialScenes, initialDirection]);
+
+  useEffect(() => {
+    const assets = project.assets ?? {};
+    setScenes((draft) => {
+      let changed = false;
+      const next = draft.map((scene) => {
+        const locName = assets[scene.locationId]?.name?.trim();
+        const nextSlugline = locName
+          ? `${scene.setting ?? 'INT'}. ${locName.toUpperCase()}${scene.timeOfDay?.trim() ? ` - ${scene.timeOfDay.trim().toUpperCase()}` : ''}`
+          : scene.slugline;
+        let beatsChanged = false;
+        const nextElements = scene.elements.map((beat) => {
+          if (beat.kind !== 'dialogue') return beat;
+          const charName = assets[beat.speakerId]?.name;
+          if (!charName || charName === beat.speaker) return beat;
+          beatsChanged = true;
+          return { ...beat, speaker: charName };
+        });
+        if (nextSlugline === scene.slugline && !beatsChanged) return scene;
+        changed = true;
+        return {
+          ...scene,
+          slugline: nextSlugline,
+          ...(beatsChanged ? { elements: nextElements } : {}),
+        };
+      });
+      return changed ? next : draft;
+    });
+  }, [project.assets]);
 
   const safeSceneIdx = Math.min(sceneIdx, Math.max(0, scenes.length - 1));
 
@@ -191,11 +242,31 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
   }, [scenes, initialScenes, direction, initialDirection]);
 
   const handleSave = async (): Promise<boolean> => {
-    const cleanedScenes = normalizeScenes(scenes);
-    if (scenes.length > 0 && cleanedScenes.length === 0) {
-      toast.warning('Each scene needs a slugline and at least one non-empty beat.');
-      return false;
+    if (pendingAssetCreates > 0) return false;
+    for (let idx = 0; idx < scenes.length; idx += 1) {
+      const scene = scenes[idx];
+      const sceneLabel = `Scene ${idx + 1}`;
+      if (!scene.locationId) {
+        toast.warning(`Select or create a location for ${sceneLabel}.`);
+        return false;
+      }
+      const nonEmptyBeats = (scene.elements ?? []).filter((beat) => {
+        if (beat.kind === 'action') return Boolean(beat.description.trim());
+        if (beat.kind === 'dialogue') return Boolean(beat.line.trim());
+        if (beat.kind === 'silence') return Boolean(beat.beatNote.trim());
+        return Boolean(beat.description.trim());
+      });
+      if (nonEmptyBeats.length === 0) {
+        toast.warning(`${sceneLabel} has no lines yet. Add one or delete the scene.`);
+        return false;
+      }
+      const missingSpeaker = nonEmptyBeats.some((b) => b.kind === 'dialogue' && !b.speakerId);
+      if (missingSpeaker) {
+        toast.warning(`Select or create a character for every dialogue line in ${sceneLabel}.`);
+        return false;
+      }
     }
+    const cleanedScenes = normalizeScenes(scenes);
 
     try {
       const appliedDrafts = drafts.list();
@@ -215,7 +286,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
       if (data.success && data.node) {
         drafts.clear();
         onUpdateProject(data.project);
-        setScenes(cleanedScenes);
+        setScenes(data.node.artifacts?.scenes ?? cleanedScenes);
         setJustApplied(true);
         setTimeout(() => setJustApplied(false), 1800);
         return true;
@@ -386,6 +457,22 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
     setScenes((prev) => prev.map((s, idx) => (idx === sceneIdx ? { ...s, ...patch } : s)));
   };
 
+  const updateSceneById = (sceneId: string, updater: (scene: ScreenplayScene) => ScreenplayScene) => {
+    setScenes((prev) => prev.map((s) => (s.id === sceneId ? updater(s) : s)));
+  };
+
+  const updateBeatById = (sceneId: string, beatId: string, updater: (b: ScriptBeat) => ScriptBeat) => {
+    setScenes((prev) =>
+      prev.map((s) => {
+        if (s.id !== sceneId) return s;
+        return {
+          ...s,
+          elements: (s.elements ?? []).map((b) => (b.id === beatId ? updater(b) : b)),
+        };
+      }),
+    );
+  };
+
   const removeScene = (sceneIdx: number) => {
     setScenes((prev) => prev.filter((_, idx) => idx !== sceneIdx));
   };
@@ -401,7 +488,8 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
   };
 
   const addBeat = (sceneIdx: number, kind: ScriptBeat['kind']): string => {
-    const fresh = createEmptyBeat(kind);
+    const defaultSpeaker = Object.values(project.assets ?? {}).find((a) => a.category === 'character');
+    const fresh = createEmptyBeat(kind, defaultSpeaker);
     setScenes((prev) =>
       prev.map((s, sIdx) => (sIdx === sceneIdx ? { ...s, elements: [...(s.elements ?? []), fresh] } : s)),
     );
@@ -538,7 +626,8 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
                   type="button"
                   onClick={() => {
                     if (generating) generation.stop();
-                    setScenes([createEmptyScene(0)]);
+                    const defaultLocation = Object.values(project.assets ?? {}).find((a) => a.category === 'environment');
+                    setScenes([createEmptyScene(0, defaultLocation)]);
                     setSceneIdx(0);
                   }}
                   className="h-7 rounded-lg border border-subtle px-3 text-xs"
@@ -550,13 +639,25 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
               <ScriptPaperVariant
                 scenes={scenes}
                 sceneIdx={safeSceneIdx}
+                projectId={project.id}
+                assets={Object.values(project.assets ?? {})}
+                preferStoryId={resolveStoryParent()?.id}
+                storyFolder={resolveStoryParent()?.title}
+                onAssetCreated={(_asset, updatedProject) => {
+                  if (updatedProject) onUpdateProject(updatedProject);
+                }}
+                onAssetCreatePendingChange={(delta) =>
+                  setPendingAssetCreates((prev) => Math.max(0, prev + delta))
+                }
                 onSceneIdxChange={setSceneIdx}
                 editingBeatId={editingBeatId}
                 focusedBeatId={focusedBeatId}
                 onEditingBeatIdChange={setEditingBeatId}
                 onUpdateScene={updateScene}
+                onUpdateSceneById={updateSceneById}
                 onRemoveScene={removeScene}
                 onUpdateBeat={updateBeat}
+                onUpdateBeatById={updateBeatById}
                 onReorderBeat={reorderBeat}
                 onRemoveBeat={removeBeat}
                 onRefineInstruction={handleRefineScript}
@@ -680,7 +781,8 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
             type="button"
             onClick={() => {
               const nextIdx = scenes.length;
-              setScenes((prev) => [...prev, createEmptyScene(prev.length)]);
+              const defaultLocation = Object.values(project.assets ?? {}).find((a) => a.category === 'environment');
+              setScenes((prev) => [...prev, createEmptyScene(prev.length, defaultLocation)]);
               setEditingBeatId(null);
               setSceneIdx(nextIdx);
             }}
@@ -726,8 +828,9 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
               </button>
               <button
                 type="button"
+                disabled={pendingAssetCreates > 0}
                 onClick={() => void handleSave()}
-                className="h-7 px-2.5 rounded-lg bg-text-primary hover:opacity-90 text-surface text-[11px] font-mono font-medium inline-flex items-center gap-1 transition"
+                className="h-7 px-2.5 rounded-lg bg-text-primary hover:opacity-90 disabled:opacity-50 text-surface text-[11px] font-mono font-medium inline-flex items-center gap-1 transition"
               >
                 <Check className="size-3" />
                 <span>Apply</span>

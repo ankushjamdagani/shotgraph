@@ -1,23 +1,9 @@
 import { DIALOGUE_TRAILING_PAUSE_SEC, SILENCE_DEFAULT_SEC } from '../domain/beatTiming.js';
 import { nanoid } from 'nanoid';
-import { resolveNodeAssets } from '../domain/assets.js';
 import type { VoiceLineCue } from '../domain/voiceContracts.js';
 import type { ScreenplayScene } from '../domain/screenplay.js';
 import type { FilmProject, VersionNode } from './projectService.js';
 import { VoicePipelineError } from './voiceAudioPipeline.js';
-
-function matchCharacterAssetId(project: FilmProject, sceneNodeId: string, speaker: string): string | undefined {
-  const name = speaker.trim().toLowerCase();
-  if (!name) return undefined;
-  const characters = resolveNodeAssets(project, sceneNodeId)
-    .map(({ asset }) => asset)
-    .filter((asset) => asset.category === 'character');
-  const exact = characters.filter((asset) => asset.name.trim().toLowerCase() === name);
-  if (exact.length === 1) return exact[0].id;
-  if (exact.length > 1) return undefined;
-  const aliases = characters.filter((asset) => asset.tags?.some((tag) => tag.trim().toLowerCase() === name));
-  return aliases.length === 1 ? aliases[0].id : undefined;
-}
 
 export function findScriptSceneForNode(project: FilmProject, sceneNode: VersionNode): {
   scriptNode: VersionNode;
@@ -51,8 +37,10 @@ export function buildSceneVoiceLines(
     if (el.kind === 'dialogue') {
       const characterName = el.speaker;
       const prev = previous?.kind === 'dialogue' ? previous : undefined;
-      const castOverride = prev?.characterName === characterName ? prev?.castOverride : undefined;
-      const characterAssetId = castOverride ? prev?.characterAssetId : matchCharacterAssetId(project, sceneNode.id, characterName);
+      const prevScriptSpeakerId = prev?.scriptSpeakerId ?? (prev?.castOverride ? undefined : prev?.characterAssetId);
+      const sameScriptSpeaker = prevScriptSpeakerId === el.speakerId;
+      const castOverride = sameScriptSpeaker ? prev?.castOverride : undefined;
+      const characterAssetId = castOverride ? prev?.characterAssetId : el.speakerId;
       lines.push({
         id: prev?.id ?? `vl_${nanoid(8)}`,
         elementId: el.id,
@@ -60,12 +48,13 @@ export function buildSceneVoiceLines(
         kind: 'dialogue',
         characterName,
         characterAssetId,
+        scriptSpeakerId: el.speakerId,
         castOverride,
-        scratchVoiceId: prev?.characterName === characterName && prev.characterAssetId === characterAssetId ? prev.scratchVoiceId : undefined,
+        scratchVoiceId: sameScriptSpeaker && prev?.characterAssetId === characterAssetId ? prev?.scratchVoiceId : undefined,
         text: el.line,
         parenthetical: el.delivery,
         pauseSec: prev?.pauseSec ?? DIALOGUE_TRAILING_PAUSE_SEC,
-        settingsOverride: prev?.characterName === characterName ? prev?.settingsOverride : undefined,
+        settingsOverride: sameScriptSpeaker ? prev?.settingsOverride : undefined,
         takes: prev?.takes ?? [],
         selectedTakeId: prev?.selectedTakeId,
         latestJobId: prev?.latestJobId,

@@ -1,16 +1,19 @@
 import { test, expect } from './fixtures';
 
-const scenes = [{
-  id: 'scene-birthday', slugline: 'INT. KITCHEN - NIGHT', objective: 'Surprise her',
-  elements: [
-    { id: 'b1', kind: 'action', description: 'A candle glows beside a handwritten card.' },
-    { id: 'b2', kind: 'dialogue', speaker: 'ARJUN', line: 'Ten years as friends. Two years married. Happy birthday.', channel: 'on_screen' },
-  ],
-}];
-
 test('a drafted screenplay is reviewable, saves on Apply and survives reopening', async ({ page, request, project }) => {
   const script = project.nodes.node_scene_01_v1;
   const base = `/api/projects/${project.id}`;
+  const charRes = await request.post(`${base}/assets`, { data: { name: 'ARJUN', category: 'character' } });
+  const locRes = await request.post(`${base}/assets`, { data: { name: 'KITCHEN', category: 'environment' } });
+  const speakerId = (await charRes.json()).asset.id;
+  const locationId = (await locRes.json()).asset.id;
+  const scenes = [{
+    id: 'scene-birthday', setting: 'INT', locationId, timeOfDay: 'NIGHT', slugline: 'INT. KITCHEN - NIGHT', objective: 'Surprise her',
+    elements: [
+      { id: 'b1', kind: 'action', description: 'A candle glows beside a handwritten card.' },
+      { id: 'b2', kind: 'dialogue', speakerId, speaker: 'ARJUN', line: 'Ten years as friends. Two years married. Happy birthday.', channel: 'on_screen' },
+    ],
+  }];
   await request.patch(`${base}/nodes/node_story_01`, { data: { prompt: "Wife's birthday. Friends of ten years and wife of two years." } });
   let captured: any;
   // Model output is controlled; drafting, applying and reloading are real.

@@ -77,13 +77,16 @@ describe('Departmental Fixes & Integration Verification (F06, F08, F12–F26)', 
     const scenes = screenplayScenesSchema.parse([
       {
         id: 'sc_01',
+        setting: 'INT',
+        locationId: 'loc_kitchen',
+        timeOfDay: 'DAWN',
         slugline: 'INT. KITCHEN - DAWN',
         objective: 'Unspoken reconciliation',
         elements: [
           { id: 'el_1', kind: 'action', description: 'Steam rises from brass cups on a stone counter.' },
           { id: 'el_2', kind: 'silence', beatNote: 'Kettle settles' },
-          { id: 'el_3', kind: 'dialogue', speaker: 'MEERA', line: 'तुम इतनी जल्दी क्यों उठ गईं?', delivery: 'softly' },
-          { id: 'el_4', kind: 'dialogue', speaker: 'AUNT', line: 'नींद नहीं आई।' },
+          { id: 'el_3', kind: 'dialogue', speakerId: 'char_meera', speaker: 'MEERA', line: 'तुम इतनी जल्दी क्यों उठ गईं?', delivery: 'softly' },
+          { id: 'el_4', kind: 'dialogue', speakerId: 'char_aunt', speaker: 'AUNT', line: 'नींद नहीं आई।' },
         ],
       },
     ]);

@@ -27,16 +27,20 @@ test('Script has a Draft Read and scene audio opens separate Voice and Sound edi
   test.setTimeout(75000);
   const script = Object.values(project.nodes).find((node: any) => node.stage === 'script') as any;
   const scene = Object.values(project.nodes).find((node: any) => node.stage === 'scene') as any;
+  const maraId = (await (await request.post(`/api/projects/${project.id}/assets`, { data: { name: 'Mara', category: 'character' } })).json()).asset.id;
+  const hallId = (await (await request.post(`/api/projects/${project.id}/assets`, { data: { name: 'HALL', category: 'environment' } })).json()).asset.id;
+  const roomRes = await (await request.post(`/api/projects/${project.id}/assets`, { data: { name: 'ROOM', category: 'environment' } })).json();
+  const roomId = roomRes.asset.id;
   const scriptPatch = await request.patch(`/api/projects/${project.id}/nodes/${script.id}`, {
-    headers: { 'x-project-revision': String(project.revision) },
+    headers: { 'x-project-revision': String(roomRes.project.revision) },
     data: { artifacts: { ...script.artifacts, scenes: [{
-      id: 'hall', slugline: 'INT. HALL - NIGHT', objective: '',
-      elements: [{ id: 'hall-line', kind: 'dialogue', speaker: 'Mara', line: 'Who is there?', channel: 'on_screen' }],
+      id: 'hall', setting: 'INT', locationId: hallId, timeOfDay: 'NIGHT', slugline: 'INT. HALL - NIGHT', objective: '',
+      elements: [{ id: 'hall-line', kind: 'dialogue', speakerId: maraId, speaker: 'Mara', line: 'Who is there?', channel: 'on_screen' }],
     }, {
-      id: 'room', slugline: 'INT. ROOM - DAY', objective: 'Keep Mara in the room.',
+      id: 'room', setting: 'INT', locationId: roomId, timeOfDay: 'DAY', slugline: 'INT. ROOM - DAY', objective: 'Keep Mara in the room.',
       elements: [
         { id: 'action', kind: 'action', description: 'Mara pauses at the door.' },
-        { id: 'line', kind: 'dialogue', speaker: 'Mara', line: 'Wait here.', channel: 'on_screen' },
+        { id: 'line', kind: 'dialogue', speakerId: maraId, speaker: 'Mara', line: 'Wait here.', channel: 'on_screen' },
         { id: 'door', kind: 'cue', cueType: 'sound', description: 'Door slam' },
         { id: 'title', kind: 'cue', cueType: 'title', description: 'Opening title' },
       ],

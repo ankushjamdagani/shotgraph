@@ -79,7 +79,7 @@ export function TableReadControls({ project, scenes, castScenes = scenes, script
           } else if (element.kind === 'dialogue') {
             setStatus(`${scene.slugline} · ${element.speaker}`);
             if (next === 'draft') {
-              const key = element.speaker.trim().toLowerCase();
+              const key = element.speakerId;
               if (!assignments.has(key)) assignments.set(key, voices[assignments.size % voices.length]);
               await speak(element.line, assignments.get(key)!, run.signal);
             } else if (controller) {

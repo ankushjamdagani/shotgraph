@@ -25,7 +25,17 @@ import { SUPPORTED_PROJECT_FPS, rationalFrameRate } from './domain/timebase.js';
 import {
   actionAlignmentSchema, actionMarkSchema, alignedSourceStart, invalidActionMarks, resolveGeneratedActionMarks, sortActionMarks,
 } from './domain/generationTiming.js';
-import { compileScriptAction, compileScriptDialogue, projectIntentSchema } from './domain/screenplay.js';
+import {
+  compileScriptAction,
+  compileScriptDialogue,
+  DIALOGUE_CHANNELS,
+  projectIntentSchema,
+  sceneSettingSchema,
+  scriptActionBeatSchema,
+  scriptCueBeatSchema,
+  scriptSilenceBeatSchema,
+} from './domain/screenplay.js';
+import { bindScreenplayAssets, formatAmbiguousAssetError, formatSlugline } from './domain/assetReferences.js';
 import { ideaFieldsSchema } from './domain/idea.js';
 import { shotContinuitySnapshotSchema } from './domain/continuity.js';
 import { evaluateProjectReadiness } from './domain/readiness.js';
@@ -2440,6 +2450,23 @@ server.post('/api/skills/execute', async (req, reply) => {
     reply.raw.off('close',cancel);
     if (generated.cached) recordEvent('skill.cached_result', { skillId });
     const draftId = currentTraceId();
+    let unboundProject: FilmProject | undefined;
+    if (
+      target?.stage === 'script' &&
+      request.autoAttach === false &&
+      Array.isArray((result as any)?.scenes)
+    ) {
+      const beforeAssetCount = Object.keys(project.assets ?? {}).length;
+      const bound = bindScreenplayAssets(project, target, (result as any).scenes);
+      if (bound.ambiguous.length > 0) {
+        throw Object.assign(new Error(formatAmbiguousAssetError(bound.ambiguous)), { statusCode: 409 });
+      }
+      (result as any).scenes = bound.scenes;
+      if (Object.keys(project.assets ?? {}).length > beforeAssetCount) {
+        await ProjectService.saveProject(project);
+        unboundProject = project;
+      }
+    }
     const attachment = targetNodeId && request.autoAttach !== false
       ? await attachSkillResult(project, targetNodeId, result, { skillId, lineage: generated.lineage })
       : undefined;
@@ -2455,7 +2482,7 @@ server.post('/api/skills/execute', async (req, reply) => {
         status: attachment.status,
         message: attachment.status === 'conflict' || attachment.status === 'unsupported' ? attachment.message : undefined,
       },
-      project: attachment?.status === 'attached' ? attachment.project : undefined,
+      project: attachment?.status === 'attached' ? attachment.project : unboundProject,
     };
   } catch (err: any) {
     reply.raw.off('close',cancel);
@@ -2752,6 +2779,70 @@ server.patch('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
       },
     );
     nodePatch.artifacts = nextArtifacts;
+  }
+  if (existing?.stage === 'script' && nodePatch.artifacts?.scenes !== undefined) {
+    const clientDialogueBeatSchema = z.object({
+      id: z.string().min(1),
+      kind: z.literal('dialogue'),
+      speakerId: z.string().min(1),
+      speaker: z.string().optional(),
+      line: z.string().trim().min(1).max(4000),
+      delivery: z.string().trim().max(300).optional(),
+      channel: z.enum(DIALOGUE_CHANNELS).optional().default('on_screen'),
+    }).strict();
+    const clientSceneSchema = z.object({
+      id: z.string().min(1),
+      setting: sceneSettingSchema,
+      locationId: z.string().min(1),
+      timeOfDay: z.string().trim().max(40).default(''),
+      slugline: z.string().optional(),
+      objective: z.string().trim().max(1000).default(''),
+      elements: z.array(z.discriminatedUnion('kind', [
+        scriptActionBeatSchema,
+        clientDialogueBeatSchema,
+        scriptSilenceBeatSchema,
+        scriptCueBeatSchema,
+      ])).min(1),
+    }).strict();
+    const parsedClientScenes = z.array(clientSceneSchema).min(1).safeParse(nodePatch.artifacts.scenes);
+    if (!parsedClientScenes.success) {
+      return reply.code(400).send({
+        success: false,
+        error: parsedClientScenes.error.issues[0]?.message || 'Invalid screenplay scenes payload.',
+      });
+    }
+    const assets = project.assets ?? {};
+    const normalizedScenes = [];
+    for (const scene of parsedClientScenes.data) {
+      const locationAsset = assets[scene.locationId];
+      if (!locationAsset || locationAsset.category !== 'environment') {
+        return reply.code(400).send({
+          success: false,
+          error: `Unknown or invalid location asset "${scene.locationId}" in scene "${scene.id}".`,
+        });
+      }
+      const elements = [];
+      for (const beat of scene.elements) {
+        if (beat.kind !== 'dialogue') {
+          elements.push(beat);
+          continue;
+        }
+        const speakerAsset = assets[beat.speakerId];
+        if (!speakerAsset || speakerAsset.category !== 'character') {
+          return reply.code(400).send({
+            success: false,
+            error: `Unknown or invalid speaker asset "${beat.speakerId}" in scene "${scene.id}".`,
+          });
+        }
+        elements.push({ ...beat, speaker: speakerAsset.name });
+      }
+      normalizedScenes.push({
+        ...scene,
+        slugline: formatSlugline(scene, assets),
+        elements,
+      });
+    }
+    nodePatch.artifacts = { ...nodePatch.artifacts, scenes: normalizedScenes };
   }
   if (existing?.stage === 'scene' && nodePatch.assetBindings === undefined) {
     const nextArtifacts = nodePatch.artifacts ?? existing.artifacts;

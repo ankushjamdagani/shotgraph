@@ -48,7 +48,7 @@ async function createTempProject(mutate?: (project: FilmProject) => void): Promi
     targetDurationSec: 15,
     aspectRatio: '16:9',
     fps: 24,
-    schemaVersion: 5,
+    schemaVersion: 6,
     revision: 0,
     scenes: [{ id: 'scene_prod_1', name: 'Scene 1', order: 1, targetDurationSec: 15, scriptId: 'node_script' }],
     timelines: {},
@@ -56,7 +56,32 @@ async function createTempProject(mutate?: (project: FilmProject) => void): Promi
     styleMarkdown: '',
     styleTokens: {},
     basePresetId: 'naturalist_doc',
-    assets: {},
+    assets: {
+      asset_maya: {
+        id: 'asset_maya',
+        schemaVersion: 1,
+        name: 'MAYA',
+        category: 'character',
+        coreDescription: '',
+        modelEngine: 'antigravity-cli',
+        defaultVariantId: 'var_maya',
+        variants: [{ id: 'var_maya', label: 'Default', angle: 'portrait', generation: { providerId: 'gemini' }, createdAt: now }],
+        createdAt: now,
+        updatedAt: now,
+      },
+      asset_archive: {
+        id: 'asset_archive',
+        schemaVersion: 1,
+        name: 'ARCHIVE',
+        category: 'environment',
+        coreDescription: '',
+        modelEngine: 'antigravity-cli',
+        defaultVariantId: 'var_archive',
+        variants: [{ id: 'var_archive', label: 'Default', angle: 'wide_plate', generation: { providerId: 'gemini' }, createdAt: now }],
+        createdAt: now,
+        updatedAt: now,
+      },
+    },
     nodes: {
       node_script: {
         id: 'node_script',
@@ -72,9 +97,12 @@ async function createTempProject(mutate?: (project: FilmProject) => void): Promi
           scenes: [
             {
               id: 'sc_1',
+              setting: 'INT',
+              locationId: 'asset_archive',
+              timeOfDay: 'NIGHT',
               slugline: 'INT. ARCHIVE - NIGHT',
               objective: 'Maya opens the Vault.',
-              elements: [{ kind: 'dialogue', id: 'line_1', channel: 'on_screen', speaker: 'MAYA', line: 'Open the Vault.' }],
+              elements: [{ kind: 'dialogue', id: 'line_1', channel: 'on_screen', speakerId: 'asset_maya', speaker: 'MAYA', line: 'Open the Vault.' }],
             },
           ],
         },
@@ -188,6 +216,7 @@ describe('attachSkillResult', () => {
   it('persists staging suggestedAssets (filtering existing names) and links matching unbound library assets', async () => {
     const project = await createTempProject((draft) => {
       draft.assets = {
+        ...draft.assets,
         a_maya: makeAsset('a_maya', 'Maya', 'character'),
         a_vault: makeAsset('a_vault', 'Vault', 'environment'),
       };
@@ -216,7 +245,7 @@ describe('attachSkillResult', () => {
     expect(sceneNode.artifacts.suggestedAssets).toEqual([
       { name: 'Brass Key', category: 'prop', description: 'Ornate antique key' },
     ]);
-    expect(sceneNode.assetBindings).toEqual([{ assetId: 'a_maya' }, { assetId: 'a_vault' }]);
+    expect(sceneNode.assetBindings).toEqual(expect.arrayContaining([{ assetId: 'a_maya' }, { assetId: 'a_vault' }]));
     expect(sceneNode.metadata.status).toBe('ready');
   });
 });

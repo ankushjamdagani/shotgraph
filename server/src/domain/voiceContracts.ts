@@ -120,6 +120,7 @@ export const voiceLineCueSchema = z
     kind: z.enum(['dialogue', 'silence']),
     characterName: z.string().max(160).optional(),
     characterAssetId: z.string().min(1).optional(),
+    scriptSpeakerId: z.string().min(1).optional(),
     castOverride: z.boolean().optional(),
     scratchVoiceId: z.string().min(1).optional(),
     text: z.string().max(4000).optional(),
@@ -573,7 +574,11 @@ export function selectedLineTake(line: VoiceLineCue) {
 }
 
 export function isCurrentLineTake(line: VoiceLineCue, settings: VoiceSettings, take = selectedLineTake(line)) {
-  return !!take && take.transcriptSnapshot.trim() === line.text?.trim() &&
-    take.speakerSnapshot === line.characterName && take.characterAssetIdSnapshot === line.characterAssetId &&
+  if (!take || take.transcriptSnapshot.trim() !== line.text?.trim()) return false;
+  const speakerMatches =
+    take.characterAssetIdSnapshot && line.characterAssetId
+      ? take.characterAssetIdSnapshot === line.characterAssetId
+      : take.speakerSnapshot === line.characterName;
+  return speakerMatches &&
     (Object.keys(settings) as Array<keyof VoiceSettings>).every((key) => settings[key] === take.settingsSnapshot[key]);
 }

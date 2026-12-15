@@ -130,8 +130,18 @@ describe('generation result attachment', () => {
       },
     ];
     expect(await attachSkillResult(original, 'node_scene_01_v1', { scenes })).toMatchObject({ status: 'attached' });
-    const saved = (await ProjectService.loadProject(root)).nodes.node_scene_01_v1;
-    expect(saved.artifacts.scenes).toEqual(scenes);
+    const reloaded = await ProjectService.loadProject(root);
+    const savedScenes = reloaded.nodes.node_scene_01_v1.artifacts.scenes!;
+    expect(savedScenes).toHaveLength(1);
+    expect(savedScenes[0]).toMatchObject({
+      id: 'sc_1',
+      setting: 'INT',
+      timeOfDay: 'NIGHT',
+      slugline: 'INT. KITCHEN - NIGHT',
+      objective: 'Quiet birthday wish',
+    });
+    expect(reloaded.assets?.[savedScenes[0].locationId]?.name).toBe('KITCHEN');
+    expect(reloaded.assets?.[(savedScenes[0].elements[1] as any).speakerId]?.name).toBe('NARRATOR');
   });
 
 });

@@ -166,11 +166,13 @@ test('real mocked voice generation stamps producer trace, rates take in Voice HU
     const base = `/api/projects/${project.id}`;
     const script = Object.values(project.nodes as Record<string, any>).find(node => node.stage === 'script')!;
     const scene = Object.values(project.nodes as Record<string, any>).find(node => node.stage === 'scene')!;
+    const maraId = (await (await request.post(`${base}/assets`, { data: { name: 'Mara', category: 'character' } })).json()).asset.id;
+    const roomRes = await (await request.post(`${base}/assets`, { data: { name: 'ROOM', category: 'environment' } })).json();
     const scriptPatch = await request.patch(`${base}/nodes/${script.id}`, {
-      headers: { 'x-project-revision': String(project.revision) },
+      headers: { 'x-project-revision': String(roomRes.project.revision) },
       data: { artifacts: { ...script.artifacts, scenes: [{
-        id: 'room', slugline: 'INT. ROOM - DAY', objective: '',
-        elements: [{ id: 'line', kind: 'dialogue', speaker: 'Mara', line: 'Check the timing on this cue.', channel: 'on_screen' }],
+        id: 'room', setting: 'INT', locationId: roomRes.asset.id, timeOfDay: 'DAY', slugline: 'INT. ROOM - DAY', objective: '',
+        elements: [{ id: 'line', kind: 'dialogue', speakerId: maraId, speaker: 'Mara', line: 'Check the timing on this cue.', channel: 'on_screen' }],
       }] } },
     });
     expect(scriptPatch.ok(), await scriptPatch.text()).toBeTruthy();

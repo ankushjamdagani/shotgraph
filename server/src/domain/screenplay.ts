@@ -41,6 +41,10 @@ export const projectIntentSchema = z
   .strict();
 export type ProjectIntent = z.infer<typeof projectIntentSchema>;
 
+export const SCENE_SETTINGS = ['INT', 'EXT', 'INT/EXT'] as const;
+export const sceneSettingSchema = z.enum(SCENE_SETTINGS);
+export type SceneSetting = z.infer<typeof sceneSettingSchema>;
+
 export const DIALOGUE_CHANNELS = ['on_screen', 'off_screen', 'voice_over'] as const;
 export type DialogueChannel = (typeof DIALOGUE_CHANNELS)[number];
 
@@ -56,6 +60,8 @@ export const scriptDialogueBeatSchema = z
   .object({
     id: z.string().min(1),
     kind: z.literal('dialogue'),
+    speakerId: z.string().min(1),
+    /** Server-derived display name from the referenced character asset. */
     speaker: z.string().trim().min(1).max(120),
     line: z.string().trim().min(1).max(4000),
     delivery: z.string().trim().max(300).optional(),
@@ -91,6 +97,10 @@ export type ScriptBeat = z.infer<typeof scriptBeatSchema>;
 export const screenplaySceneSchema = z
   .object({
     id: z.string().min(1),
+    setting: sceneSettingSchema,
+    locationId: z.string().min(1),
+    timeOfDay: z.string().trim().max(40).default(''),
+    /** Server-derived slugline: `${setting}. ${LOCATION}${timeOfDay ? ' - ' + TIME : ''}`. */
     slugline: z.string().trim().min(1).max(240),
     objective: z.string().trim().max(1000).default(''),
     elements: z.array(scriptBeatSchema).min(1),
@@ -99,6 +109,41 @@ export const screenplaySceneSchema = z
 export type ScreenplayScene = z.infer<typeof screenplaySceneSchema>;
 
 export const screenplayScenesSchema = z.array(screenplaySceneSchema).min(1);
+
+/**
+ * LLM-facing schemas use free-text `speaker` and `slugline`; `bindScreenplayAssets`
+ * resolves or creates the referenced character/environment assets before saving.
+ */
+export const llmScriptDialogueBeatSchema = z
+  .object({
+    id: z.string().min(1),
+    kind: z.literal('dialogue'),
+    speaker: z.string().trim().min(1).max(120),
+    line: z.string().trim().min(1).max(4000),
+    delivery: z.string().trim().max(300).optional(),
+    channel: z.enum(DIALOGUE_CHANNELS).optional().default('on_screen'),
+  })
+  .strict();
+
+export const llmScriptBeatSchema = z.discriminatedUnion('kind', [
+  scriptActionBeatSchema,
+  llmScriptDialogueBeatSchema,
+  scriptSilenceBeatSchema,
+  scriptCueBeatSchema,
+]);
+export type LlmScriptBeat = z.infer<typeof llmScriptBeatSchema>;
+
+export const llmScreenplaySceneSchema = z
+  .object({
+    id: z.string().min(1),
+    slugline: z.string().trim().min(1).max(240),
+    objective: z.string().trim().max(1000).default(''),
+    elements: z.array(llmScriptBeatSchema).min(1),
+  })
+  .strict();
+export type LlmScreenplayScene = z.infer<typeof llmScreenplaySceneSchema>;
+
+export const llmScreenplayScenesSchema = z.array(llmScreenplaySceneSchema).min(1);
 
 export interface ScreenplayTimingReport {
   valid: boolean;
@@ -109,7 +154,7 @@ export interface ScreenplayTimingReport {
 }
 
 export function validateScreenplayTiming(
-  scenes: ScreenplayScene[],
+  scenes: ReadonlyArray<{ elements?: ReadonlyArray<{ kind: string; speaker?: string; line?: string }> }>,
   options: { targetDurationSec?: number; maxWordsPerSecond?: number } = {},
 ): ScreenplayTimingReport {
   const maxWps = options.maxWordsPerSecond ?? 4.2;
@@ -123,8 +168,8 @@ export function validateScreenplayTiming(
       if (beat.kind === 'silence') {
         silenceCount += 1;
       } else if (beat.kind === 'dialogue') {
-        speakers.add(beat.speaker);
-        dialogueWordCount += beat.line.trim().split(/\s+/).filter(Boolean).length;
+        if (beat.speaker) speakers.add(beat.speaker);
+        dialogueWordCount += (beat.line ?? '').trim().split(/\s+/).filter(Boolean).length;
       }
     }
   }

@@ -160,6 +160,10 @@ Variants share the existing wording and behavior: creation keeps selection, choo
 
 Selecting a node opens its properties in one docked panel on the right. It spans the full height below the header, beside the canvas, preview and timeline dock, and never floats over the graph. Width is resizable (340–720px, arrow keys step 24px) and remembered. The header holds a breadcrumb of ancestor kinds (Idea › Story › Script) followed by the node title, a Pin toggle and Close panel. Pinned keeps the current node while other nodes are selected; double-click a node to open it anyway. Clicking empty canvas keeps the panel open. Closing, switching or replacing the node always runs the unsaved-changes guard. Node editors fill the panel and carry no close buttons of their own; HUDs that scroll internally mark the container with `data-inspector-scroll`. Panel-level feedback (generations, close review) sits in the panel footer.
 
+## Asset pickers
+
+Speakers and locations are picked with `AssetCombobox` (combobox + listbox, `aria-activedescendant`), never typed as free text. Options are assets of one category, the current Story's first; a typed name with no exact match offers `Create character "<name>"` / `Create location "<name>"` as the last option. While a create is pending, Apply is disabled. Displayed names always come from the asset, so a rename shows everywhere.
+
 ## AI actions
 
 Every AI action is one split button (`AiActionButton` with `useAiAction`): the main part runs, the chevron opens the model menu. The menu groups Local and Hosted models, marks the Default, ticks the current choice and disables unavailable models with their reason. The choice is saved per project per action (`aiActionModels`). The main part names the model only when it differs from the default. No silent fallback: when the chosen model cannot run, the main part reads "<Action>: choose a model", opens the menu, and nothing is sent. Every other entry point to the same action (Enter in a refine bar, field-level refine) checks `ready` and shows the same reason. Generation-specific options (sketch style, frame style) go in the menu's `menuExtra` section, not beside the button.
