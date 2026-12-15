@@ -167,7 +167,7 @@ export const CREATIVE_SKILLS_CATALOG: Record<string, CreativeSkillMeta> = {
     keyDirectives: [
       'Tempo-aligned montage cuts when rhythmic cutting is requested',
       'Speed ramp transitions at intentional kinetic cuts',
-      'Visual continuity vectors: matching eyeline and screen direction across consecutive shots',
+      'Visual continuity vectors: matching look and screen direction across consecutive shots',
       'Explicitly separate rhythm montage recipes from unhurried dramatic pacing',
     ],
   },
@@ -499,7 +499,7 @@ export function generateCookMontageRecipe(
     shotIndex: number;
     durationSec: number;
     transitionType: 'hard_cut' | 'speed_ramp_in' | 'whip_pan' | 'fade_black';
-    eyelineVector: 'left_to_right' | 'center' | 'right_to_left';
+    lookVector: 'left_to_right' | 'center' | 'right_to_left';
     pacingRule: string;
   }>;
 } {
@@ -517,7 +517,7 @@ export function generateCookMontageRecipe(
       shotIndex: idx,
       durationSec: parseFloat(dur.toFixed(2)),
       transitionType: (idx === 1 ? 'hard_cut' : idx % 3 === 0 ? 'speed_ramp_in' : 'hard_cut') as 'hard_cut' | 'speed_ramp_in' | 'whip_pan' | 'fade_black',
-      eyelineVector: (idx % 2 === 0 ? 'left_to_right' : 'right_to_left') as 'left_to_right' | 'center' | 'right_to_left',
+      lookVector: (idx % 2 === 0 ? 'left_to_right' : 'right_to_left') as 'left_to_right' | 'center' | 'right_to_left',
       pacingRule: isPacedDown ? 'Hero beat pause (hold viewer attention)' : 'Rapid narrative acceleration',
     });
 

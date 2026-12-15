@@ -336,6 +336,7 @@ export interface ProjectStyleOverrides {
   cinematography?: {
     lightingMood?: string;
     colorHandling?: string;
+    showTransform?: import('../../server/src/domain/lightingRig').ShowTransform;
   };
   negativeConstraints?: string[];
   [key: string]: any;

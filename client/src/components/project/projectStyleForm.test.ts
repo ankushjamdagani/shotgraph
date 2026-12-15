@@ -40,6 +40,7 @@ describe('projectStyleForm', () => {
       basePresetId: 'editorial_grain',
       renderStyle: 'photographic',
       lightingMood: 'Warm Morning Dawn',
+      showTransform: 'aces_filmic',
       paletteAccent: '#C2412D',
       negativeConstraintsText: 'No neon',
     });
@@ -50,6 +51,7 @@ describe('projectStyleForm', () => {
       basePresetId: 'hyper_clean',
       renderStyle: 'stylized_3d',
       lightingMood: '  Bright Studio Key  ',
+      showTransform: 'agx',
       paletteAccent: '#38BDF8',
       negativeConstraintsText: 'No heavy grain\n\nNo handheld shake\n',
     });
@@ -66,6 +68,7 @@ describe('projectStyleForm', () => {
         cinematography: {
           lightingMood: 'Bright Studio Key',
           colorHandling: 'kodak',
+          showTransform: 'agx',
         },
         palette: {
           background: '#111111',
@@ -81,12 +84,14 @@ describe('projectStyleForm', () => {
       basePresetId: 'editorial_grain',
       renderStyle: 'stop_motion',
       lightingMood: '   ',
+      showTransform: 'neutral',
       paletteAccent: '#D97724',
       negativeConstraintsText: '',
     });
 
     expect(body.styleOverrides.cinematography).toEqual({
       colorHandling: 'kodak',
+      showTransform: 'neutral',
     });
     expect(body.styleOverrides.negativeConstraints).toEqual([]);
     expect(body.styleOverrides.source).toBe('user');

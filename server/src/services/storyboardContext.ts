@@ -7,6 +7,7 @@ export interface StoryboardSceneEnvironment {
   locationLook?: string;
   timeAndWeather?: string;
   lightingSetup?: string;
+  lightRig?: import('../domain/scene.js').LightRig;
 }
 
 export interface StoryboardSceneBlocking {

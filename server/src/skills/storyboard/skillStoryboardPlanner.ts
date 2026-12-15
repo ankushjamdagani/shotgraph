@@ -1,3 +1,4 @@
+import { scriptBeatSchema } from '../../domain/screenplay.js';
 import { z } from 'zod';
 import type { SkillDefinition } from '../core/types.js';
 import { runModelJson } from '../../runners/modelRunner.js';
@@ -18,6 +19,7 @@ export const storyboardPlannerInput = z.object({
       environment: sceneEnvironmentSchema.optional(),
       blocking: sceneBlockingSchema.optional(),
       continuity: sceneContinuitySchema.optional(),
+      elements: z.array(scriptBeatSchema).optional(),
       scriptDialogue: z.string().max(4000).optional(),
       scriptAction: z.string().max(4000).optional(),
     })
@@ -51,6 +53,7 @@ function normalizePanels(
   exactFps: number,
   targetFrames: number | undefined,
   existingPanels?: StoryboardPanel[],
+  elements?: { id: string }[],
 ): StoryboardPanel[] {
   if (!Array.isArray(rawPanels) || rawPanels.length === 0) {
     throw new Error('Storyboard planner did not return any panels.');
@@ -109,9 +112,14 @@ function normalizePanels(
         typeof raw.transition === 'string' && raw.transition.trim()
           ? raw.transition.trim().slice(0, 40)
           : 'Cut',
-      eyeline:
-        typeof raw.eyeline === 'string' && raw.eyeline.trim()
-          ? raw.eyeline.trim().slice(0, 80)
+      beatIds: existing ? existing.beatIds : elements?.map(beat => beat.id)
+        .filter(id => Array.isArray(raw.beatIds) && raw.beatIds.includes(id)),
+      continuityBreaks: existing?.continuityBreaks,
+      lookTarget: typeof raw.lookTarget === 'string' ? raw.lookTarget.trim().slice(0, 160) : undefined,
+      travel: typeof raw.travel === 'string' ? raw.travel.trim().slice(0, 80) : undefined,
+      look:
+        typeof raw.look === 'string' && raw.look.trim()
+          ? raw.look.trim().slice(0, 80)
           : undefined,
       notes:
         typeof raw.notes === 'string'
@@ -158,8 +166,8 @@ export function plannedPanelCount(input: Pick<z.infer<typeof storyboardPlannerIn
 
 function panelForPlanning(panel: StoryboardPanel | undefined) {
   if (!panel) return undefined;
-  const { id, label, aspectRatio, beat, shotSize, lens, movement, dialogueCue, transition, eyeline, notes, duration } = panel;
-  return { id, label, aspectRatio, beat, shotSize, lens, movement, dialogueCue, transition, eyeline, notes, duration };
+  const { id, label, aspectRatio, beat, shotSize, lens, movement, dialogueCue, transition, look, lookTarget, travel, beatIds, notes, duration } = panel;
+  return { id, label, aspectRatio, beat, shotSize, lens, movement, dialogueCue, transition, look, lookTarget, travel, beatIds, notes, duration };
 }
 
 export const skillStoryboardPlanner: SkillDefinition<
@@ -194,14 +202,14 @@ export const skillStoryboardPlanner: SkillDefinition<
         input.insertion
           ? 'Draft exactly one new storyboard panel for the gap between insertion.previous and insertion.next. A missing neighbor marks the start or end of the sequence. Respect the optional instruction and continuity of the neighboring panels. Return only the new panel.'
           : refiningPanels?.length
-          ? 'Refine the existing Storyboard panels according to the director instruction. Keep the same panel IDs and order. Do not add or remove panels.'
+          ? 'Refine the existing Storyboard panels according to the director instruction. Keep the same panel IDs, beatIds and order. Do not add or remove panels.'
           : `Break this Scene into ${plannedPanelCount(input)} sequential Storyboard panels for a ${input.aspectRatio} animatic.`
       }\n` +
         `Respect the Scene's spatialLayout, cameraAxisNote (180-degree line), lightingSetup, continuity, scriptDialogue/scriptAction, Direction, and bound Assets.\n` +
         `Let cut lengths follow the beats. Hold establishing shots and emotional beats long enough to read, and snap through action when the beat calls for it.\n` +
         `Choose a positive whole frame count for each panel. Report duration in seconds as frames / ${exactFps}, with at least 9 decimal places for non-terminating values.\n` +
         (targetFrames === undefined ? '' : `The panel frame counts must sum to exactly ${targetFrames} frames.\n`) +
-        `Use concise film terminology: shotSize (EWS|WS|MS|MCU|CU|ECU|OTS|POV|Insert), lens (e.g. 24mm, 35mm, 50mm, 85mm), movement (Static|Push-In|Pull-Out|Pan|Tilt|Dolly|Tracking|Crane|Handheld|Orbit|Dolly Zoom|Whip Pan|Crash Zoom|Drone Dive|Chase), transition (Cut|Match Cut|J-Cut|L-Cut|Dissolve|Whip Pan|Smash Cut), eyeline (e.g. L -> R, R -> L, To Camera).\n` +
+        `Use concise film terminology: shotSize (EWS|WS|MS|MCU|CU|ECU|OTS|POV|Insert), lens (e.g. 24mm, 35mm, 50mm, 85mm), movement (Static|Push-In|Pull-Out|Pan|Tilt|Dolly|Tracking|Crane|Handheld|Orbit|Dolly Zoom|Whip Pan|Crash Zoom|Drone Dive|Chase), transition (Cut|Match Cut|J-Cut|L-Cut|Dissolve|Whip Pan|Smash Cut), look (gaze), lookTarget (who or what), travel (motion, independent of gaze, e.g. running screen-right while looking back screen-left). Use "still" when the lead is stationary. Set beatIds to the scene.elements IDs covered by each panel in screenplay order. Never invent IDs.\n` +
         `For action and chase sequences, cut like an action director: vary shot size every panel, mix wide geography shots with bumper, hood, wheel, under-car, side-mount and interior car rigs, low angles, dutch angles, drone dives, whip pans and crash zooms. Keep screen direction consistent for each vehicle. Name the camera rig or angle in notes (e.g. "front bumper cam aimed at the truck", "dutch 20 degrees", "under-car cam", "heavy shake on impact").\n` +
         `When the Direction names a film camera approach (head-mounted or body POV cams, a creature's-eye view, bird's-eye or aerial coverage, a single rig), treat it as the film's signature coverage: build most panels around it, put the exact rig in notes (e.g. "head-mounted sparrow POV cam", "bird's-eye overhead looking straight down"), and use other angles only where geography or a reveal needs them.\n` +
         `For animals and other non-human subjects use their real scale and speed (a house sparrow is about 15 cm long and flies 8 to 12 m/s), and stage coverage at their eye level, on their back or head, or from above.\n` +
@@ -221,7 +229,8 @@ export const skillStoryboardPlanner: SkillDefinition<
         `      "beat": "Visual action and framing description",\n` +
         `      "dialogueCue": "Optional spoken line or SFX cue",\n` +
         `      "transition": "Cut",\n` +
-        `      "eyeline": "L -> R",\n` +
+        `      "beatIds": [], "lookTarget": "door", "travel": "R->L",\n` +
+        `      "look": "L -> R",\n` +
         `      "notes": "Lighting, composition, depth, and continuity notes"\n` +
         `    }\n` +
         `  ]\n` +
@@ -234,7 +243,7 @@ export const skillStoryboardPlanner: SkillDefinition<
       throw new Error('The planner must return exactly one panel for an insertion. Try drafting the panel again.');
     }
     return {
-      panels: normalizePanels(raw.panels, exactFps, targetFrames, refiningPanels?.length ? refiningPanels : undefined),
+      panels: normalizePanels(raw.panels, exactFps, targetFrames, refiningPanels?.length ? refiningPanels : undefined, input.scene?.elements),
     };
   },
 };

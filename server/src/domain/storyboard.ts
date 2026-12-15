@@ -80,7 +80,17 @@ export const storyboardPanelSchema = z
     movement: z.string().trim().max(80).optional(),
     dialogueCue: z.string().max(1000).optional(),
     transition: z.string().trim().max(40).optional(),
-    eyeline: z.string().trim().max(80).optional(),
+    beatIds: z.array(z.string().trim().min(1)).optional(),
+    continuityBreaks: z.array(z.object({
+      kind: z.enum(['look', 'travel', 'axis']),
+      fromPanelId: z.string().min(1),
+      factsFingerprint: z.string().min(1),
+      note: z.string().trim().min(1),
+      approvedAt: z.string().datetime(),
+    }).strict()).optional(),
+    lookTarget: z.string().trim().max(160).optional(),
+    travel: z.string().trim().max(80).optional(),
+    look: z.string().trim().max(80).optional(),
     notes: z.string().max(2000).default(''),
     duration: z.number().positive().max(300).optional(),
     /** Input image used to condition generation (asset frame, sketch, URL). Never the output. */
@@ -101,6 +111,8 @@ export const storyboardPanelSchema = z
         startFrameId: z.string().min(1),
         endFrameId: z.string().min(1).optional(),
         approvedAt: z.string().min(1),
+        /** Fingerprint of the style conflicts the user approved past, when there were any. */
+        styleConflictFingerprint: z.string().min(1).optional(),
       })
       .strict()
       .optional(),
@@ -139,7 +151,7 @@ export function storyboardPanelSignature(
     | 'shotSize'
     | 'lens'
     | 'movement'
-    | 'eyeline'
+    | 'look' | 'lookTarget' | 'travel'
     | 'notes'
     | 'dialogueCue'
     | 'reference'
@@ -154,7 +166,9 @@ export function storyboardPanelSignature(
     shotSize: panel.shotSize ?? '',
     lens: panel.lens ?? '',
     movement: panel.movement ?? '',
-    eyeline: panel.eyeline ?? '',
+    look: panel.look ?? '',
+    lookTarget: panel.lookTarget ?? '',
+    travel: panel.travel ?? '',
     notes: panel.notes ?? '',
     dialogueCue: panel.dialogueCue ?? '',
     reference: panel.reference ?? '',
@@ -173,7 +187,7 @@ export function storyboardPanelSignature(
  * are user assets and are never considered stale.
  */
 export function isStoryboardFrameStale(
-  panel: Pick<StoryboardPanel, 'frame' | 'beat' | 'shotSize' | 'lens' | 'movement' | 'eyeline' | 'notes' | 'dialogueCue' | 'reference' | 'referenceAssetId' | 'referenceVariantId' | 'subjectAssetIds'>,
+  panel: Pick<StoryboardPanel, 'frame' | 'beat' | 'shotSize' | 'lens' | 'movement' | 'look' | 'lookTarget' | 'travel' | 'notes' | 'dialogueCue' | 'reference' | 'referenceAssetId' | 'referenceVariantId' | 'subjectAssetIds'>,
   options: StoryboardPanelSignatureOptions = {},
 ): boolean {
   const frame = panel.frame;

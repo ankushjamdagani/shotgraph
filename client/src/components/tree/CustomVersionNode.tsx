@@ -1,4 +1,5 @@
 import { computeStyleHash } from '../../../../server/src/domain/styleTreatment';
+import { previsRenderConfigFor } from '../../utils/three/previsRenderConfigFor';
 import { DEFAULT_PREVIS_DETAIL } from '../../../../server/src/domain/previsDetail';
 import { storyboardPanelForPrevis } from '../../../../server/src/domain/variantFamilies';
 import { rehearsalPanelAspectRatio, rehearsalPanelIntent, type RehearsalMove } from '../../../../server/src/domain/rehearsalIntent';
@@ -538,6 +539,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
       return (
         <div className="space-y-2.5">
           {isPrevisPlaying || (isSelected && !isHudOpen) ? <PrevisViewport3D
+            renderConfig={previsRenderConfigFor(data.project, node)}
             blocking={node.previsBlocking ?? scene?.previsBlocking}
             detailLevel={node.previsDetailLevel}
             cameraOffset={overrides.cameraOffset}

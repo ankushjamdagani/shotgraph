@@ -1,4 +1,6 @@
 import { storyboardPanelForPrevis } from '../../../../../server/src/domain/variantFamilies';
+import { previsRenderConfig } from '../../../../../server/src/domain/lightingRig';
+import { previsRenderConfigFor, projectShowTransform } from '../../../utils/three/previsRenderConfigFor';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select';
 import { resolveMediaPreviewSrc } from '../../../utils/storyboardPreview';
 import { rehearsalCameraDefaults } from '../../../../../server/src/domain/shotRehearsal';
@@ -7,7 +9,7 @@ import { Tabs } from 'radix-ui';
 import { DEFAULT_PREVIS_DETAIL, PREVIS_DETAIL_LEVELS, type PrevisDetailLevel } from '../../../../../server/src/domain/previsDetail';
 import { REHEARSAL_MOVES, rehearsalPanelAspectRatio, rehearsalPanelIntent, storyboardRehearsalCamera } from '../../../../../server/src/domain/rehearsalIntent';
 import { formatStoryboardCamera } from '../../../../../server/src/domain/storyboard';
-import { eyelineMeaning, shotSpecFromPanel, specAperture } from '../../../../../server/src/domain/shotSpec';
+import { lookMeaning, travelMeaning, shotSpecFromPanel, specAperture } from '../../../../../server/src/domain/shotSpec';
 import type { PrevisSpecIssue } from '../../../../../server/src/services/previsLayout';
 import { approveRehearsalWithFrames, SpecMismatchError } from '../../../services/rehearsalApproval';
 import { renderRehearsalStills } from '../../../utils/three/previsFrames.js';
@@ -15,7 +17,7 @@ import { PerspectiveCamera, Scene } from 'three';
 import { renderPrevisAnimaticToMP4 } from '../../../utils/three/webCodecsExporter';
 import type { PrevisLayout } from '../../../../../server/src/services/previsLayout';
 import { PrevisViewport3D, type PrevisViewport3DProps } from '../graph/PrevisViewport3D';
-import { useId, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { useHudDraft } from '../graph/HudDraftContext';
 import { apiFetch } from '../../../services/api';
 import { useAppliedDrafts } from '../../../services/useSkillGeneration';
@@ -38,7 +40,7 @@ import { NodeAssetsTab } from '../../assets/NodeAssetsTab';
 
 const detailOptions = {
   blocking: { label: 'Blocking', description: 'Simple shapes for timing and camera movement.' },
-  staging: { label: 'Staging', description: 'Recognizable stand-ins and set pieces for scale and eyelines.' },
+  staging: { label: 'Staging', description: 'Recognizable stand-ins and set pieces for scale and gaze direction.' },
   look: { label: 'Look', description: 'Materials, lighting, and shadows for visual continuity.' },
 } satisfies Record<PrevisDetailLevel, { label: string; description: string }>;
 
@@ -95,6 +97,7 @@ export function PrevisFloatingHud({
     defaultAperture,
   );
   const board = project.nodes[node.parentId ?? ''];
+  const renderConfig = useMemo(() => previsRenderConfigFor(project, node), [project, node]);
   const scene = project.nodes[board?.parentId ?? ''];
   const [blocking, setBlocking] = useState<PrevisLayout>();
   const [blockingRevision, setBlockingRevision] = useState(0);
@@ -200,6 +203,7 @@ export function PrevisFloatingHud({
   });
 
   const [approving, setApproving] = useState(false);
+  const [warnings, setWarnings] = useState<PrevisSpecIssue[]>([]);
   const [specFailure, setSpecFailure] = useState<{ reasons: string[]; issues: PrevisSpecIssue[]; signature: string }>();
   const approvalSignature = JSON.stringify({ detailLevel, plannedDuration, moveType, lens, aperture, cameraOffset, targetOffset, shotType, blocking: effectiveBlocking });
   // Approval stays blocked until the previs changes: the same inputs would be refused for the same reasons.
@@ -209,12 +213,19 @@ export function PrevisFloatingHud({
     try {
       if (dirty && !await savePlan()) throw new Error('Could not save rehearsal changes.');
       const updated = await approveRehearsalWithFrames({
-        apiFetch, projectId: project.id, previsId: node.id,
+        projectId: project.id, previsId: node.id,
+        apiFetch: async (url, init) => {
+          const response = await apiFetch(url, init);
+          if (url.endsWith('/approve-rehearsal') && response.ok) {
+            setWarnings((await response.clone().json()).warnings ?? []);
+          }
+          return response;
+        },
         // The start (t = 0) and end (t = duration) frames come from the same pure render path as the viewport.
         capture: fresh => {
           const approved = fresh.nodes[node.id]?.approvedRehearsal;
           if (!approved) throw new Error('The approved rehearsal is missing.');
-          return Promise.resolve(renderRehearsalStills(approved));
+          return Promise.resolve(renderRehearsalStills(approved, projectShowTransform(fresh)));
         },
       });
       setSpecFailure(undefined);
@@ -286,7 +297,8 @@ export function PrevisFloatingHud({
     setRendering(true);
     const stage = new Scene();
     try {
-      setupPrevisScene(stage, approved.blocking, approved.detailLevel);
+      setupPrevisScene(stage, approved.blocking, approved.detailLevel,
+        previsRenderConfig(approved.context?.scene?.environment?.lightRig, projectShowTransform(project)));
       const [x, y] = approved.aspectRatio.split(':').map(Number);
       const ratio = Number.isFinite(x / y) && x / y > 0 ? x / y : cut.width / cut.height;
       const width = Math.max(2, 2 * Math.round(320 * Math.min(1, ratio)));
@@ -414,11 +426,13 @@ export function PrevisFloatingHud({
     ['Shot size', panelSpec.shotSize ?? 'Not set'],
     ['Lens', panelSpec.lensMm ? `${panelSpec.lensMm}mm · ${specAperture(panelSpec)}` : 'Not set'],
     ['Move', panelSpec.movement.replaceAll('_', ' ')],
-    ['Eyeline', panelSpec.eyeline ? `${panelSpec.eyeline} (${eyelineMeaning(panelSpec.eyeline)})` : 'Not set'],
+    ['Travel', panelSpec.travel ? travelMeaning(panelSpec.travel) : 'Not set'],
+    ['Look target', panelSpec.lookTarget ?? 'Not set'],
+    ['Look', panelSpec.look ? `${panelSpec.look} (${lookMeaning(panelSpec.look)})` : 'Not set'],
   ] : [];
   const lenses = ['18mm', '24mm', '35mm Prime', '50mm', '85mm', '135mm'];
   const panelFields = [
-    ['Action', intent?.beat], ['Composition', intent?.composition], ['Eyeline', intent?.eyeline],
+    ['Action', intent?.beat], ['Composition', intent?.composition], ['Look', intent?.look], ['Look target', intent?.lookTarget], ['Travel', intent?.travel],
     ['Dialogue cue', intent?.dialogueCue], ['Editorial transition', intent?.transition],
   ];
 
@@ -459,7 +473,7 @@ export function PrevisFloatingHud({
               </figure>
               <figure>
                 <figcaption className="mb-2 font-medium">Rehearsal camera</figcaption>
-                <PrevisViewport3D blocking={effectiveBlocking} detailLevel={detailLevel} moveType={moveType as PrevisViewport3DProps['moveType']}
+                <PrevisViewport3D renderConfig={renderConfig} blocking={effectiveBlocking} detailLevel={detailLevel} moveType={moveType as PrevisViewport3DProps['moveType']}
                   durationSec={Math.max(0.1, plannedDuration)} lensLabel={lens} shotType={shotType}
                   cameraOffset={cameraOffset} targetOffset={targetOffset} aspectRatio={aspectRatio} showOverlay={false} />
               </figure>
@@ -494,7 +508,7 @@ export function PrevisFloatingHud({
         )}
         {(tab === 'spline' || tab === 'stage') && (
           <div className="space-y-2">
-            <PrevisViewport3D blocking={blocking ?? effectiveBlocking} detailLevel={detailLevel}
+            <PrevisViewport3D renderConfig={renderConfig} blocking={blocking ?? effectiveBlocking} detailLevel={detailLevel}
               moveType={moveType as PrevisViewport3DProps['moveType']} durationSec={Math.max(0.1, plannedDuration || 0.1)}
               cameraOffset={cameraOffset} targetOffset={targetOffset}
               aspectRatio={aspectRatio} isPlaying={tab === 'spline' && playing} lensLabel={lens} apertureLabel={aperture} shotType={shotType}
@@ -767,6 +781,8 @@ export function PrevisFloatingHud({
         </div>
       )}
 
+      {isCurrent && !dirty && warnings.map(issue =>
+        <p role="status" key={issue.code} className="px-4 py-2 text-xs text-amber-500">{issue.message}</p>)}
       {/* Footer Downstream Pipeline Actions */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-subtle px-4 py-3">
         <div className="flex items-center gap-1.5 text-[10px] text-zinc-400 font-mono">

@@ -1,10 +1,38 @@
 import { z } from 'zod';
 
+export const lightSunSchema = z
+  .object({
+    azimuthDeg: z.number().min(-180).max(360),
+    elevationDeg: z.number().min(-10).max(90),
+  })
+  .strict();
+export type LightSun = z.infer<typeof lightSunSchema>;
+
+export const lightKeySchema = z
+  .object({
+    source: z.string().trim().min(1).max(120),
+    colorK: z.number().min(1500).max(12000).optional(),
+    hardness: z.enum(['hard', 'soft']),
+  })
+  .strict();
+export type LightKey = z.infer<typeof lightKeySchema>;
+
+export const lightRigSchema = z
+  .object({
+    sun: lightSunSchema.optional(),
+    key: lightKeySchema,
+    keyToFill: z.number().min(1).max(32),
+    practicals: z.array(z.string().trim().min(1).max(120)).max(20).optional(),
+  })
+  .strict();
+export type LightRig = z.infer<typeof lightRigSchema>;
+
 export const sceneEnvironmentSchema = z
   .object({
     locationLook: z.string().trim().max(2000).default(''),
     timeAndWeather: z.string().trim().max(500).default(''),
     lightingSetup: z.string().trim().max(1500).default(''),
+    lightRig: lightRigSchema.optional(),
   })
   .strict();
 export type SceneEnvironment = z.infer<typeof sceneEnvironmentSchema>;

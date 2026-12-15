@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { previsRenderConfig, type ShowTransform } from '../../../../server/src/domain/lightingRig';
 import type { RehearsalSnapshot } from '../../../../server/src/services/projectService';
 import { applyPrevisCutaways, applyRehearsalBlocking, configurePrevisRenderer, createRehearsalTrajectory, disposePrevisRenderer, disposePrevisScene, setupPrevisScene, updatePrevisSubjectMarkers } from './cameraSpline.js';
 import { createPrevisPost } from './previsPost.js';
@@ -23,13 +24,19 @@ export function stillSize(aspectRatio: string, longEdge = STILL_LONG_EDGE): { wi
  * Each frame is a pure function of its time: the same trajectory and blocking evaluation as the viewport and the
  * MP4 export. Returns PNG data URLs (end omitted when the shot is static, since both frames would be equal).
  */
-export function renderRehearsalStills(rehearsal: Pick<RehearsalSnapshot, 'blocking' | 'detailLevel' | 'aspectRatio' | 'camera' | 'durationSec'>): PrevisStills {
+export function renderRehearsalStills(
+  rehearsal: Pick<RehearsalSnapshot, 'blocking' | 'detailLevel' | 'aspectRatio' | 'camera' | 'durationSec'> & {
+    context?: RehearsalSnapshot['context'];
+  },
+  transform: ShowTransform = 'aces_filmic',
+): PrevisStills {
   const { width, height } = stillSize(rehearsal.aspectRatio);
   const scene = new THREE.Scene();
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
   let post: ReturnType<typeof createPrevisPost>;
   try {
-    setupPrevisScene(scene, rehearsal.blocking, rehearsal.detailLevel);
+    const renderConfig = previsRenderConfig(rehearsal.context?.scene?.environment?.lightRig, transform);
+    setupPrevisScene(scene, rehearsal.blocking, rehearsal.detailLevel, renderConfig);
     configurePrevisRenderer(renderer, scene);
     renderer.setPixelRatio(1);
     renderer.setSize(width, height, false);

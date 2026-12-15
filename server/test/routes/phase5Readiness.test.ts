@@ -247,7 +247,7 @@ describe('Phase 5 entry points', () => {
   it('refuses to approve a previs whose planned camera crosses the line the panel asks for', async () => {
     const { request, project } = await setup('screen-direction');
     const scene = Object.values(project.nodes).find(node => node.stage === 'scene')!;
-    const panel = { id: 'walk', beat: 'Mara walks across the hall.', notes: '', duration: 2, shotSize: 'MS', lens: '35mm', movement: 'Static', eyeline: 'L -> R' };
+    const panel = { id: 'walk', beat: 'Mara walks across the hall.', notes: '', duration: 2, shotSize: 'MS', lens: '35mm', movement: 'Static', travel: 'L -> R', look: 'R->L' };
     const board = await request('POST', '/nodes', { stage: 'storyboard', parentId: scene.id, storyboardPanels: [panel] });
     await request('PATCH', `/nodes/${board.node.id}`, { storyboardPanels: [panel] });
     const layout = {
@@ -259,7 +259,9 @@ describe('Phase 5 entry points', () => {
     withLayout.nodes[previs.node.id]!.previsBlocking = layout as never;
     await ProjectService.saveProject(withLayout);
     const route = `/api/projects/${project.id}/nodes/${previs.node.id}/approve-rehearsal`;
-    expect((await app.inject({ method: 'POST', url: route, headers })).statusCode).toBe(200);
+    const accepted = await app.inject({ method: 'POST', url: route, headers });
+    expect(accepted.statusCode).toBe(200);
+    expect(accepted.json().warnings).toMatchObject([{ severity: 'warn', code: 'look_direction' }]);
 
     // Swing the camera with a framing offset until the walk reads right-to-left, as a user dragging it round could.
     const parsed = (await import('../../src/services/previsLayout.js')).previsLayoutSchema.parse(layout);

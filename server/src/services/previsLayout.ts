@@ -1,6 +1,7 @@
+import { leadMoves } from '../domain/previs/camera.js';
 import { z } from 'zod';
 import {
-  EYELINE_SIDES, eyelineMeaning, expectedFill, parseLensMm, sideForEyeline, singleSubjectSize, specAperture,
+  SPEC_LOOKS, SPEC_TRAVELS, LOOK_SIDES, lookMeaning, expectedFill, parseLensMm, sideForLook, singleSubjectSize, specAperture,
   type PrevisSideName, type ShotSpec,
 } from '../domain/shotSpec.js';
 
@@ -22,6 +23,8 @@ export const PREVIS_CAMERA_MOUNTS = ['front_bumper', 'hood', 'roof', 'rear_bumpe
 export const PREVIS_OBJECT_KINDS = ['actor', 'vehicle', 'bird', 'building', 'table', 'chair', 'door', 'wall', 'road', 'bridge', 'barrier', 'prop'] as const;
 
 const cameraSchema = z.object({
+  look: z.enum(SPEC_LOOKS).optional(),
+  travel: z.enum(SPEC_TRAVELS).optional(),
   subjects: z.array(name).min(1).max(4),
   angle: z.enum(['overhead', 'high', 'eye', 'low']),
   side: z.enum(['front', 'rear', 'left', 'right', 'front_three_quarter', 'rear_three_quarter']),
@@ -341,14 +344,15 @@ export function completePrevisCamera(layout: PrevisLayout, notes: string, move: 
 
 // ---- Panel spec constraints -----------------------------------------------------------------------------------
 //
-// The panel spec is the source of truth for shot size, lens, aperture and eyeline. After the LLM proposes a layout,
+// The panel spec is the source of truth for shot size, lens, aperture and look. After the LLM proposes a layout,
 // `constrainPrevisToSpec` deterministically pulls the camera onto the spec, and `validatePrevisAgainstSpec` reports
 // every place a layout (possibly hand-edited since) still disagrees, so approval can be blocked with reasons
 // instead of the previs silently overriding the spec.
 
 export interface PrevisSpecIssue {
-  code: 'subject_count' | 'eyeline_side' | 'screen_direction' | 'lens' | 'aperture' | 'fill' | 'camera_missing' | 'subject_missing';
-  field: 'shotSize' | 'eyeline' | 'lens' | 'aperture';
+  severity: 'block' | 'warn';
+  code: 'look_direction' | 'subject_count' | 'look_side' | 'screen_direction' | 'lens' | 'aperture' | 'fill' | 'camera_missing' | 'subject_missing';
+  field: 'shotSize' | 'look' | 'travel' | 'lens' | 'aperture';
   message: string;
 }
 
@@ -426,9 +430,9 @@ export function constrainPrevisToSpec(layout: PrevisLayout, spec: ShotSpec): Pre
     }
   }
 
-  // The eyeline is a subject's gaze or travel, judged on the lead; a pedestal or a table has neither. Lead with the
+  // Gaze and travel are judged on the lead; a pedestal or a table has neither. Lead with the
   // first framed person, animal, bird or vehicle instead.
-  if (!rigged && spec.eyeline && (next.subjects?.length ?? 0) > 1) {
+  if (!rigged && (spec.look || spec.travel) && (next.subjects?.length ?? 0) > 1) {
     const framedObjects = cameraSubjectObjects({ ...layout, camera: next });
     const looks = (object: PrevisObject) => object.kind === 'actor' || object.kind === 'bird' || object.kind === 'vehicle';
     const looker = framedObjects.find(looks);
@@ -447,7 +451,12 @@ export function constrainPrevisToSpec(layout: PrevisLayout, spec: ShotSpec): Pre
   }
   if (spec.lensMm !== undefined) next.lensMm = spec.lensMm;
   next.aperture = specAperture(spec);
-  if (!rigged && spec.eyeline) next.side = sideForEyeline(spec.eyeline, next.side);
+  delete next.look;
+  delete next.travel;
+  const moving = framed && leadMoves(framed);
+  if (!rigged && moving && spec.travel) next.travel = spec.travel;
+  if (!rigged && !moving && spec.look) next.look = spec.look;
+  if (next.look) next.side = sideForLook(spec.look, next.side);
   return { ...layout, camera: next };
 }
 
@@ -465,11 +474,11 @@ export function validatePrevisAgainstSpec(
    * The planned camera, which `camera.side` alone does not pin down (wild-wall cutaways can move it). `screenTravel` is
    * `plannedScreenTravel`, how the lead's travel reads (above 0 left-to-right). Only judged where the planner holds direction.
    */
-  planned?: { screenTravel?: number; holdsDirection: boolean },
+  planned?: { moving?: boolean; screenTravel?: number; travelDepth?: number; screenLook?: number; lookDepth?: number; holdsDirection: boolean },
 ): PrevisSpecIssue[] {
   const issues: PrevisSpecIssue[] = [];
   const fail = (code: PrevisSpecIssue['code'], field: PrevisSpecIssue['field'], message: string) =>
-    issues.push({ code, field, message: `spec cannot be satisfied: ${message}` });
+    issues.push({ severity: 'block', code, field, message: `spec cannot be satisfied: ${message}` });
 
   const cardLens = parseLensMm(camera.lensFocalLength);
   if (spec.lensMm !== undefined) {
@@ -499,16 +508,23 @@ export function validatePrevisAgainstSpec(
     fail('subject_count', 'shotSize', `a ${spec.shotSize} frames exactly one subject but the camera frames ${plan.subjects.length}.`);
   }
   const rigged = Boolean(plan.mount) || plan.angle === 'overhead';
-  if (spec.eyeline && (spec.eyeline === 'L->R' || spec.eyeline === 'R->L' || spec.eyeline === 'to_camera') && !rigged
-    && !EYELINE_SIDES[spec.eyeline].includes(plan.side)) {
-    fail('eyeline_side', 'eyeline', `eyeline ${spec.eyeline} (${eyelineMeaning(spec.eyeline)}) needs the camera on ${EYELINE_SIDES[spec.eyeline].join(' or ')}, not ${plan.side}.`);
+  const moving = planned?.moving ?? (planned?.screenTravel !== undefined || Boolean(subjects[0] && leadMoves(subjects[0])));
+  if (!moving && spec.look && (spec.look === 'L->R' || spec.look === 'R->L' || spec.look === 'to_camera') && !rigged
+    && !LOOK_SIDES[spec.look].includes(plan.side)) {
+    fail('look_side', 'look', `look ${spec.look} (${lookMeaning(spec.look)}) needs the camera on ${LOOK_SIDES[spec.look].join(' or ')}, not ${plan.side}.`);
   }
-  if ((spec.eyeline === 'L->R' || spec.eyeline === 'R->L') && !rigged && planned?.holdsDirection && planned.screenTravel !== undefined) {
-    const wanted = spec.eyeline === 'L->R' ? 1 : -1;
-    if (planned.screenTravel * wanted <= 0.02) {
-      const reads = Math.abs(planned.screenTravel) <= 0.02 ? 'straight along the lens' : planned.screenTravel > 0 ? 'left to right' : 'right to left';
-      fail('screen_direction', 'eyeline', `eyeline ${spec.eyeline} (${eyelineMeaning(spec.eyeline)}) but through the planned camera the lead reads ${reads}: the camera has crossed the line.`);
-    }
+  if (spec.travel && !rigged && planned?.holdsDirection && planned.screenTravel !== undefined) {
+    const lateral = planned.screenTravel;
+    const wrong = spec.travel === 'L->R' ? lateral <= 0.02 : spec.travel === 'R->L' ? lateral >= -0.02
+      // Toward/away: within 60° of the lens axis; a diagonal approach still reads as coming at the camera.
+      : (planned.travelDepth ?? 0) * (spec.travel === 'toward_camera' ? 1 : -1) < 0.5;
+    if (wrong) fail('screen_direction', 'travel', `the lead's movement through the planned camera contradicts travel ${spec.travel}.`);
+  }
+  if (moving && spec.look && planned?.screenLook !== undefined) {
+    const wrong = spec.look === 'L->R' ? planned.screenLook <= 0.02 : spec.look === 'R->L' ? planned.screenLook >= -0.02
+      : spec.look === 'to_camera' && (planned.lookDepth ?? 0) < 0.5;
+    if (wrong) issues.push({ severity: 'warn', code: 'look_direction', field: 'look',
+      message: `At mid-shot the moving lead faces a different direction than requested (${lookMeaning(spec.look)}).` });
   }
   if (plan.fill !== undefined && spec.shotSize && spec.shotSize !== 'POV' && !plan.mount) {
     const expected = expectedFill(spec.shotSize, subjects[0]?.kind);

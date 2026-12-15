@@ -132,11 +132,11 @@ describe('previsBatch', () => {
     }
   });
 
-  it('skips a panel whose inputs changed mid-run with panel.changed', async () => {
+  it.each(['beat', 'look', 'lookTarget', 'travel'] as const)('skips a panel whose %s changed mid-run with panel.changed', async field => {
     const project = await createStoryboardProject(1);
     const generateLayout = vi.fn(async () => {
       await ProjectService.mutateProject(project.projectRoot, (fresh) => {
-        fresh.nodes.node_board.storyboardPanels![0].beat = 'Edited mid-run';
+        fresh.nodes.node_board.storyboardPanels![0][field] = 'Edited mid-run';
       });
       return { layout: sampleLayout('Actor') };
     });

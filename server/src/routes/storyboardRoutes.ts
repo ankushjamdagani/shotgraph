@@ -1,4 +1,5 @@
 import { computeStyleHash } from '../domain/styleTreatment.js';
+import { keyframeStyleGate } from '../services/styleConflictInputs.js';
 import type { FastifyInstance } from 'fastify';
 import { ATTR, currentTraceId, recordEvent, recordInput, recordPrompt, setAttrs, withSpan } from '../observability/trace.js';
 import { captureLineageSafely } from '../observability/lineageSnapshot.js';
@@ -50,7 +51,9 @@ const panelSnapshotSchema = z
     lens: z.string().trim().max(60).nullish(),
     movement: z.string().trim().max(80).nullish(),
     dialogueCue: z.string().max(1000).nullish(),
-    eyeline: z.string().trim().max(80).nullish(),
+    lookTarget: z.string().trim().max(160).nullish(),
+    travel: z.string().trim().max(80).nullish(),
+    look: z.string().trim().max(80).nullish(),
     notes: z.string().max(2000).optional(),
     duration: z.number().positive().max(300).optional(),
     reference: z.string().max(2000).nullish(),
@@ -821,6 +824,8 @@ export function registerStoryboardRoutes(server: FastifyInstance, deps: Storyboa
         startFrameId: z.string().min(1).optional(),
         /** Omit or null for a single-keyframe shot. */
         endFrameId: z.string().min(1).nullable().optional(),
+        /** Fingerprint of the style conflicts the user has seen and approves past (from the 409). */
+        acknowledgedConflicts: z.string().min(1).optional(),
       }).strict().parse(req.body ?? {});
       const { project, projectRoot } = await deps.resolveProjectRoot(id);
       if (!project) return reply.code(404).send({ success: false, error: 'Project not found' });
@@ -836,16 +841,33 @@ export function registerStoryboardRoutes(server: FastifyInstance, deps: Storyboa
           return reply.code(422).send({ success: false, error: 'The end keyframe is no longer available.' });
         }
       }
+      // The style gate runs on the fresh project, so a conflict introduced since the 409 is not approved unseen.
+      let styleConflict: ReturnType<typeof keyframeStyleGate> | undefined;
       const updated = await ProjectService.mutateProject(projectRoot, fresh => {
         const target = fresh.nodes[nodeId]?.storyboardPanels?.find(item => item.id === panelId);
         if (!target) return false;
-        if (!body.approved) delete target.keyframeApproval;
-        else target.keyframeApproval = {
+        if (!body.approved) {
+          delete target.keyframeApproval;
+          return;
+        }
+        const gate = keyframeStyleGate(fresh, nodeId, panelId);
+        if (gate.conflicts.length && body.acknowledgedConflicts !== gate.fingerprint) {
+          styleConflict = gate;
+          return false;
+        }
+        target.keyframeApproval = {
           startFrameId: startFrameId!,
           ...(body.endFrameId ? { endFrameId: body.endFrameId } : {}),
           approvedAt: new Date().toISOString(),
+          ...(gate.conflicts.length ? { styleConflictFingerprint: gate.fingerprint } : {}),
         };
       }, { historyLabel: body.approved ? 'Approved keyframe' : 'Withdrew keyframe approval' });
+      if (styleConflict) {
+        return reply.code(409).send({
+          success: false, code: 'style_conflict', error: 'The project style contradicts itself.',
+          conflicts: styleConflict.conflicts, fingerprint: styleConflict.fingerprint, source: styleConflict.source,
+        });
+      }
       return { success: true, project: updated, keyframeApproval: updated.nodes[nodeId]?.storyboardPanels?.find(item => item.id === panelId)?.keyframeApproval ?? null };
     },
   );

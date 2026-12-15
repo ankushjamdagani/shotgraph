@@ -10,7 +10,7 @@ import {
   storyboardRehearsalCamera,
 } from '../domain/rehearsalIntent.js';
 import type { StoryboardPanel } from '../domain/storyboard.js';
-import { canSkipPrevis, eyelineMeaning, shotSpecFromPanel, specAperture } from '../domain/shotSpec.js';
+import { canSkipPrevis, lookMeaning, travelMeaning, shotSpecFromPanel, specAperture } from '../domain/shotSpec.js';
 import { initializeVariantIdentity, storyboardPanelForPrevis } from '../domain/variantFamilies.js';
 import { generateDraftWithLineage } from '../observability/draftLineage.js';
 import {
@@ -260,14 +260,19 @@ export async function generatePrevisLayout(options: {
       lensMm: spec.lensMm,
       aperture: specAperture(spec),
       movement: spec.movement,
-      eyeline: spec.eyeline,
-      eyelineMeaning: spec.eyeline ? eyelineMeaning(spec.eyeline) : undefined,
+      look: spec.look,
+      lookTarget: spec.lookTarget,
+      travel: spec.travel,
+      travelMeaning: spec.travel ? travelMeaning(spec.travel) : undefined,
+      lookMeaning: spec.look ? lookMeaning(spec.look) : undefined,
       durationSec: spec.durationSec,
       transition: spec.transition,
     },
     action: intent.beat,
     composition: intent.composition,
-    eyeline: intent.eyeline,
+    look: intent.look,
+    lookTarget: intent.lookTarget,
+    travel: intent.travel,
     dialogueCue: intent.dialogueCue,
     camera: { ...node.shotContextOverrides, aspectRatio },
     durationSec: node.plannedDurationSec,
@@ -340,7 +345,7 @@ export async function generatePrevisLayout(options: {
     detailLevel === 'blocking'
       ? 'Keep the set sparse. Prioritize recognizable silhouettes and the objects actors interact with.'
       : 'Add meaningful set geometry for the composition and action, especially occluders and spatial landmarks.',
-    'The panelSpec in the input is binding, not a suggestion. shotSize sets how much of the frame the subject fills (an Insert or ECU frames exactly one subject, the single object or body part the beat is about; do not list several). lensMm sets the field of view. eyeline is in screen terms: R->L means the subject looks toward screen-left, L->R toward screen-right, to_camera into the lens; stage the subject facing so the camera can honour it. Do not choose a camera that contradicts the panelSpec; the camera is corrected to it afterwards.',
+    'The panelSpec in the input is binding, not a suggestion. shotSize sets how much of the frame the subject fills (an Insert or ECU frames exactly one subject, the single object or body part the beat is about; do not list several). lensMm sets the field of view. travel describes movement independently of look and lookTarget (while running screen-right she looks back screen-left). Use motion marks for travel and facingDeg for gaze toward lookTarget. look is in screen terms: R->L means the subject looks toward screen-left, L->R toward screen-right, to_camera into the lens; stage the subject facing so the camera can honour it. Do not choose a camera that contradicts the panelSpec; the camera is corrected to it afterwards.',
     'The following is creative input for the layout:',
     direction,
   ].join('\n');
@@ -351,10 +356,12 @@ export async function generatePrevisLayout(options: {
     path: `storyboardPanels[${panel.id}].${field}`,
   });
   const memberSources: Record<keyof typeof directionInput, PromptSource> = {
-    panelSpec: panelPath('shotSize,lens,movement,eyeline,duration,transition'),
+    panelSpec: panelPath('shotSize,lens,movement,look,lookTarget,travel,duration,transition'),
     action: panelPath('beat'),
     composition: panelPath('notes'),
-    eyeline: panelPath('eyeline'),
+    look: panelPath('look'),
+    lookTarget: panelPath('lookTarget'),
+    travel: panelPath('travel'),
     dialogueCue: panelPath('dialogueCue'),
     camera: {
       stage: 'previs',
@@ -498,7 +505,9 @@ function previsPanelBasis(
       lens: panel.lens,
       movement: panel.movement,
       dialogueCue: panel.dialogueCue,
-      eyeline: panel.eyeline,
+      look: panel.look,
+      lookTarget: panel.lookTarget,
+      travel: panel.travel,
       notes: panel.notes,
       duration: panel.duration,
       aspectRatio: panel.aspectRatio,

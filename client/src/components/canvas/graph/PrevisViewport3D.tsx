@@ -1,7 +1,8 @@
+import type { PrevisRenderConfig } from '../../../../../server/src/domain/lightingRig';
 import type { PrevisDetailLevel } from '../../../../../server/src/domain/previsDetail';
 import type { RehearsalMove } from '../../../../../server/src/domain/rehearsalIntent';
 import type { PrevisLayout } from '../../../../../server/src/services/previsLayout';
-import { useCallback, useRef, useEffect, useState } from 'react';
+import { useCallback, useMemo, useRef, useEffect, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
@@ -21,6 +22,7 @@ import {
 export interface PrevisViewport3DProps {
   blocking?: PrevisLayout;
   detailLevel?: PrevisDetailLevel;
+  renderConfig?: PrevisRenderConfig;
   moveType?: RehearsalMove;
   shotType?: string;
   durationSec?: number;
@@ -40,6 +42,7 @@ export interface PrevisViewport3DProps {
 export function PrevisViewport3D({
   blocking,
   detailLevel = 'blocking',
+  renderConfig: renderConfigProp,
   moveType = 'static',
   durationSec = 3.5,
   shotType,
@@ -55,6 +58,10 @@ export function PrevisViewport3D({
   onProgress,
   onBlockingChange,
 }: PrevisViewport3DProps) {
+  // Callers build the config per render; rebuild the stage only when its content changes.
+  const renderConfigKey = renderConfigProp ? JSON.stringify(renderConfigProp) : '';
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const renderConfig = useMemo(() => renderConfigProp, [renderConfigKey]);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const sceneRef = useRef<THREE.Scene | null>(null);
@@ -155,7 +162,7 @@ export function PrevisViewport3D({
   useEffect(() => {
     if (!rendererRef.current) return;
     const scene = new THREE.Scene();
-    setupPrevisScene(scene, blocking, detailLevel);
+    setupPrevisScene(scene, blocking, detailLevel, renderConfig);
     configurePrevisRenderer(rendererRef.current, scene);
     sceneRef.current = scene;
     return () => {
@@ -163,7 +170,7 @@ export function PrevisViewport3D({
       disposePrevisScene(scene);
       sceneRef.current = null;
     };
-  }, [blocking, detailLevel]);
+  }, [blocking, detailLevel, renderConfig]);
 
   useEffect(() => {
     trajectoryRef.current = createRehearsalTrajectory(moveType, durationSec, lensLabel, cameraOffset, targetOffset, shotType, blocking, viewAspect);
@@ -296,7 +303,7 @@ export function PrevisViewport3D({
   // Redraw the still frame whenever the scene, camera plan or view changes.
   useEffect(() => {
     renderFrame();
-  }, [renderFrame, viewMode, durationSec, moveType, lensLabel, cameraOffset, targetOffset, shotType, blocking, detailLevel, viewAspect, apertureLabel, isPlaying, canEditBlocking]);
+  }, [renderFrame, viewMode, durationSec, moveType, lensLabel, cameraOffset, targetOffset, shotType, blocking, detailLevel, renderConfig, viewAspect, apertureLabel, isPlaying, canEditBlocking]);
 
   // Playback: advance the ref-held playhead inside the renderer's loop and only
   // push the HUD clock to React when its displayed tenth changes.

@@ -108,7 +108,7 @@ function makePanel(overrides: Partial<StoryboardPanel> = {}): StoryboardPanel {
     shotSize: 'MCU',
     lens: '50mm',
     movement: 'Push-In',
-    eyeline: 'L -> R',
+    look: 'L -> R',
     notes: 'Neon rim light, deep focus',
     dialogueCue: '"You came."',
     duration: 4,
@@ -122,12 +122,13 @@ describe('buildStoryboardFramePrompt', () => {
     const result = buildStoryboardFramePrompt({
       project,
       node,
-      panel: makePanel(),
+      panel: makePanel({ travel: 'runs left', lookTarget: 'door' }),
       style: 'storyboard_sketch',
       supportedAspectRatios: ['16:9', '1:1'],
     });
 
     expect(result.prompt).toContain('Black-and-white cinematic storyboard drawing');
+    expect(result.prompt).toContain('(Travel runs left) (Look target door) (Look L -> R)');
     expect(result.prompt).toContain('Framing: MCU · 50mm · Push-In');
     expect(result.prompt).toContain('Action beat: Mara steps into the rain');
     expect(result.prompt).toContain('Dialogue/audio cue: "You came."');

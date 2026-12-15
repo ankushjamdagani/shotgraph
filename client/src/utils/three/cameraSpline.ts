@@ -1,3 +1,4 @@
+import { previsRenderConfig, type PrevisRenderConfig, type ShowTransform } from '../../../../server/src/domain/lightingRig';
 import type { PrevisDetailLevel } from '../../../../server/src/domain/previsDetail';
 import type { PrevisLayout } from '../../../../server/src/services/previsLayout';
 import * as THREE from 'three';
@@ -17,12 +18,15 @@ export function setupPrevisScene(
   scene: THREE.Scene,
   blocking?: PrevisLayout,
   detailLevel: PrevisDetailLevel = 'blocking',
+  renderConfig?: PrevisRenderConfig,
 ): void {
   disposePrevisScene(scene);
   const look = detailLevel === 'look';
+  const config = renderConfig ?? previsRenderConfig();
   scene.userData.previsDetailLevel = detailLevel;
   scene.userData.previsFocusSubject = resolvePrevisCameraSubjects(blocking)[0]?.name;
   scene.userData.previsLayout = blocking;
+  scene.userData.previsRenderConfig = config;
   // Outdoors the backdrop is sky: a dark studio void would swallow a hawk or a sparrow seen from below.
   const exterior = (blocking?.objects ?? []).some(object => object.kind === 'building' || object.kind === 'road' || object.kind === 'bridge');
   scene.background = new THREE.Color(exterior ? (look ? 0x8a9bb0 : 0x5b6b7e) : look ? 0x28313a : 0x0a0c10);
@@ -49,17 +53,33 @@ export function setupPrevisScene(
   // Look gets image-based lighting from configurePrevisRenderer, so it needs less flat ambient.
   scene.add(new THREE.AmbientLight(0xffffff, look ? 0.2 : 0.35));
 
-  const keyLight = new THREE.DirectionalLight(look ? 0xffe1b7 : 0xfff8ee, look ? 2.1 : 1.8);
-  keyLight.position.set(3, 4, 3);
+  const useConfig = look || Boolean(renderConfig);
+  const keyColor = useConfig
+    ? new THREE.Color(config.key.color[0], config.key.color[1], config.key.color[2])
+    : new THREE.Color(0xfff8ee);
+  const keyLight = new THREE.DirectionalLight(keyColor, useConfig ? config.key.intensity : 1.8);
+  keyLight.position.set(
+    config.key.direction[0] * 6,
+    config.key.direction[1] * 6,
+    config.key.direction[2] * 6,
+  );
   keyLight.castShadow = look;
   if (look) {
     keyLight.shadow.mapSize.set(1024, 1024);
     keyLight.shadow.normalBias = 0.025;
+    keyLight.shadow.radius = config.shadowRadius;
   }
   scene.add(keyLight);
 
-  const fillLight = new THREE.DirectionalLight(0x93c5fd, look ? 0.65 : 0.8);
-  fillLight.position.set(-3, 2, 2);
+  const fillColor = useConfig
+    ? new THREE.Color(config.fill.color[0], config.fill.color[1], config.fill.color[2])
+    : new THREE.Color(0x93c5fd);
+  const fillLight = new THREE.DirectionalLight(fillColor, useConfig ? config.fill.intensity : 0.8);
+  fillLight.position.set(
+    config.fill.direction[0] * 4,
+    config.fill.direction[1] * 4,
+    config.fill.direction[2] * 4,
+  );
   scene.add(fillLight);
 
   const rimLight = new THREE.DirectionalLight(look ? 0xcde0ff : 0x38bdf8, look ? 1.15 : 1.4);
@@ -177,11 +197,18 @@ function roomEnvironment(renderer: THREE.WebGLRenderer) {
   return texture;
 }
 
+function threeToneMapping(transform?: ShowTransform): THREE.ToneMapping {
+  if (transform === 'agx') return THREE.AgXToneMapping;
+  if (transform === 'neutral') return THREE.NeutralToneMapping;
+  return THREE.ACESFilmicToneMapping;
+}
+
 export function configurePrevisRenderer(renderer: THREE.WebGLRenderer, scene: THREE.Scene) {
   const look = scene.userData.previsDetailLevel === 'look';
+  const config = scene.userData.previsRenderConfig as PrevisRenderConfig | undefined;
   renderer.shadowMap.enabled = look;
   renderer.shadowMap.type = THREE.PCFShadowMap;
-  renderer.toneMapping = look ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
+  renderer.toneMapping = look ? threeToneMapping(config?.toneMapping) : THREE.NoToneMapping;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   scene.environment = look ? roomEnvironment(renderer) : null;
   scene.environmentIntensity = 0.45;

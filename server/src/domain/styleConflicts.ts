@@ -9,6 +9,35 @@ export interface StyleConflict {
   shared: string[];
 }
 
+export interface StyleConflictSource {
+  direction: 'shot' | 'board';
+  nodeId: string;
+}
+
+function fnv1a(input: string): string {
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < input.length; index += 1) {
+    hash ^= input.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(16).padStart(8, '0');
+}
+
+/**
+ * Browser-safe, order- and case-insensitive fingerprint of a conflict set.
+ * Used to verify that an approval acknowledgement still matches the current conflicts.
+ */
+export function conflictFingerprint(conflicts: readonly StyleConflict[]): string {
+  const entries = conflicts
+    .map((conflict) => {
+      const negative = conflict.negative.trim().toLowerCase().replace(/\s+/g, ' ');
+      const shared = [...new Set(conflict.shared.map((word) => word.trim().toLowerCase()).filter(Boolean))].sort();
+      return `${negative}|${shared.join(',')}`;
+    })
+    .sort();
+  return fnv1a(entries.join('\n'));
+}
+
 const NEGATED = /^\s*(?:no|not|never|avoid|don'?t|do not|without|zero|nothing|exclude|ban|anti)\b/i;
 // Words that say nothing about a specific look: sharing them is not a conflict.
 const GENERIC = new Set([

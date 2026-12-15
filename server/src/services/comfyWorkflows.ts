@@ -13,9 +13,8 @@ import { resolveCreativePlan, buildPlatformPromptsFromPlan, creativePlanFieldSou
 import { locateSections } from '../domain/promptProvenance.js';
 import { rationalFrameRate } from '../domain/timebase.js';
 import { selectedShotPerformance, shotGenerationBrief, type ShotGenerationBrief } from './shotGenerationBrief.js';
-import { currentGenerationRehearsal, resolveGenerationAssets } from './rehearsalContext.js';
+import { currentGenerationRehearsal, rehearsalMotion, resolveGenerationAssets } from './rehearsalContext.js';
 import { effectiveDirection } from './directorSequence.js';
-import { describeStandInMotion } from '../domain/previs/motionWords.js';
 import { approvedKeyframes, panelForShot } from '../domain/shotBundleReadiness.js';
 import { ComfyClient } from './comfyClient.js';
 import { atomicWrite, containedPath } from './fileSafety.js';
@@ -152,7 +151,7 @@ export function resolveNodeCreativePlan(project: FilmProject, nodeId: string, pr
   const brief = shotGenerationBrief(project, nodeId);
   const performance = selectedShotPerformance(brief);
   // Motion in words (screen direction, toward/away from camera): video models cannot use coordinates or metres.
-  const movingStandIns = describeStandInMotion(rehearsal?.blocking).map(({ name, words }) => `${name} moves ${words}`);
+  const movingStandIns = rehearsalMotion(rehearsal).map(({ name, words }) => `${name} moves ${words}`);
   const directionText = performance.map(beat => `${beat.kind}: ${beat.text}${beat.detail ? ` (${beat.detail})` : ''}`);
   const shotConcept = [
     promptOverride?.trim() || target.prompt || target.title,
@@ -184,7 +183,9 @@ export function resolveNodeCreativePlan(project: FilmProject, nodeId: string, pr
     hazeAtmosphere: overrides.hazeAtmosphere as HazeLevel | undefined,
     continuityContext: [
       overrides.continuityNotes,
-      rehearsal?.context?.panel.eyeline && overrides.continuityNotes !== `Eyeline: ${rehearsal.context.panel.eyeline}` && `Panel eyeline: ${rehearsal.context.panel.eyeline}`,
+      rehearsal?.context?.panel.travel && `Panel travel: ${rehearsal.context.panel.travel}`,
+      rehearsal?.context?.panel.lookTarget && `Look target: ${rehearsal.context.panel.lookTarget}`,
+      rehearsal?.context?.panel.look && `Panel look: ${rehearsal.context.panel.look}`,
       sceneContext?.continuity?.enteringState && `Entering: ${sceneContext.continuity.enteringState}`,
       sceneContext?.continuity?.exitingState && `Exiting: ${sceneContext.continuity.exitingState}`,
     ].filter(Boolean).join(' / ') || undefined,

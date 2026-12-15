@@ -61,7 +61,7 @@ import { REHEARSAL_MOVES, rehearsalPanelAspectRatio, rehearsalPanelIntent, story
 import { currentGenerationRehearsal, rehearsalAction, resolveRehearsalContext } from './services/rehearsalContext.js';
 import { DEFAULT_PREVIS_DETAIL, PREVIS_DETAIL_LEVELS } from './domain/previsDetail.js';
 import { previsLayoutSchema, validatePrevisAgainstSpec } from './services/previsLayout.js';
-import { planPrevisCamera, plannedScreenTravel, previsHoldsScreenDirection } from './domain/previs/camera.js';
+import { planPrevisCamera, plannedDirections, previsHoldsScreenDirection } from './domain/previs/camera.js';
 import { shotSpecFromPanel } from './domain/shotSpec.js';
 import { registerShotRoutes } from './routes/shotRoutes.js';
 import { recordTakeFirstFrameCheck } from './services/firstFrameCheck.js';
@@ -1651,10 +1651,12 @@ server.post('/api/projects/:id/nodes/:nodeId/approve-rehearsal', async (req, rep
     lensFocalLength: node.shotContextOverrides?.lensFocalLength, aperture: node.shotContextOverrides?.aperture,
   }, layout && {
     holdsDirection: previsHoldsScreenDirection(layout, camera.data.cameraMovement, node.shotContextOverrides?.shotType),
-    screenTravel: plannedScreenTravel(layout, plannedFrames),
+    ...plannedDirections(layout, plannedFrames),
   });
-  if (specIssues.length) {
-    return reply.code(422).send({ error: 'The previs does not match the panel spec.', reasons: specIssues.map(issue => issue.message), issues: specIssues });
+  const blockers = specIssues.filter(issue => issue.severity === 'block');
+  const warnings = specIssues.filter(issue => issue.severity === 'warn');
+  if (blockers.length) {
+    return reply.code(422).send({ error: 'The previs does not match the panel spec.', reasons: blockers.map(issue => issue.message), issues: blockers });
   }
   const context = resolveRehearsalContext(project, board, panel, aspectRatio, node);
   node.plannedDurationSec = durationSec;
@@ -1671,7 +1673,7 @@ server.post('/api/projects/:id/nodes/:nodeId/approve-rehearsal', async (req, rep
     blocking: structuredClone(node.previsBlocking ?? project.nodes[board.parentId ?? '']?.previsBlocking),
   };
   await ProjectService.saveProject(project, undefined, { historyLabel: 'Approved rehearsal' });
-  return { success: true, project };
+  return { success: true, project, warnings };
 });
 
 server.post('/api/projects/:id/nodes/:nodeId/previs-layout', async (req, reply) => {

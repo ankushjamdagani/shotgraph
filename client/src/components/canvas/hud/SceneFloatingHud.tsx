@@ -2,6 +2,7 @@ import { describeStagingDirection, effectiveDirection } from '../../../../../ser
 import { findSceneScript, useScreenplayNavigation } from './ScreenplayNavigation';
 import { useMemo, useRef, useState } from 'react';
 import type {
+  LightRig,
   SceneBlocking,
   SceneContinuity,
   SceneEnvironment,
@@ -94,9 +95,15 @@ function cleanDirection(direction: NodeDirection, guardsDraft: string): NodeDire
   return next;
 }
 
-function hasAnyText(obj: Record<string, string | undefined>): boolean {
+function hasAnyText(obj: Record<string, unknown>): boolean {
   return Object.values(obj).some((v) => typeof v === 'string' && v.trim().length > 0);
 }
+
+const DEFAULT_LIGHT_RIG: LightRig = {
+  sun: { azimuthDeg: 45, elevationDeg: 35 },
+  key: { source: 'window', colorK: 5600, hardness: 'soft' },
+  keyToFill: 4,
+};
 
 export function SceneFloatingHud({
   scene,
@@ -169,6 +176,9 @@ export function SceneFloatingHud({
   const [direction, setDirection] = useState<NodeDirection>(node?.direction ?? {});
   const [guardsDraft, setGuardsDraft] = useState(() =>
     (node?.direction?.negativeGuards ?? []).join(', '),
+  );
+  const [practicalsDraft, setPracticalsDraft] = useState(() =>
+    (node?.artifacts?.environment?.lightRig?.practicals ?? []).join(', '),
   );
 
   const [activeTab, setActiveTab] = useState<SceneTab>(() => {
@@ -303,12 +313,13 @@ export function SceneFloatingHud({
     setTargetDurationSec(node?.plannedDurationSec ?? scene?.targetDurationSec ?? 15);
     setDirection(node?.direction ?? {});
     setGuardsDraft((node?.direction?.negativeGuards ?? []).join(', '));
+    setPracticalsDraft((node?.artifacts?.environment?.lightRig?.practicals ?? []).join(', '));
   };
 
   useHudDraft(isDirty, save);
 
   const hasStaging =
-    hasAnyText(environment) || hasAnyText(blocking) || hasAnyText(continuity);
+    hasAnyText(environment) || Boolean(environment.lightRig) || hasAnyText(blocking) || hasAnyText(continuity);
 
   const runSceneStaging = async (targetField: SceneRefineField, instruction?: string) => {
     if (!node) return;
@@ -373,7 +384,10 @@ export function SceneFloatingHud({
       if (targetField === 'all') drafts.set(res.draftId);
       else drafts.add(res.draftId);
       if (res.project) onUpdateProject(res.project);
-      if (res.result.environment) setEnvironment(res.result.environment);
+      if (res.result.environment) {
+        setEnvironment(res.result.environment);
+        setPracticalsDraft((res.result.environment.lightRig?.practicals ?? []).join(', '));
+      }
       if (res.result.blocking) setBlocking(res.result.blocking);
       if (res.result.continuity) setContinuity(res.result.continuity);
       if (Array.isArray(res.result.suggestedAssets)) {
@@ -774,6 +788,278 @@ export function SceneFloatingHud({
                   placeholder="Key/fill motivation, practicals, contrast & color temp…"
                   className={cn(inputClass, 'resize-none leading-relaxed')}
                 />
+
+                {/* Structured Lighting Rig */}
+                <div className="mt-2 rounded-lg border border-subtle bg-canvas/50 p-2.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-mono uppercase tracking-wider text-text-muted">
+                      Light Rig
+                    </span>
+                    {environment.lightRig ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPracticalsDraft('');
+                          setEnvironment((prev) => {
+                            const { lightRig: _removed, ...rest } = prev;
+                            return rest;
+                          });
+                        }}
+                        className="text-[10px] font-mono text-text-muted hover:text-text-primary transition"
+                      >
+                        Clear
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEnvironment((prev) => ({
+                            ...prev,
+                            lightRig: { ...DEFAULT_LIGHT_RIG, key: { ...DEFAULT_LIGHT_RIG.key }, sun: { ...DEFAULT_LIGHT_RIG.sun! } },
+                          }))
+                        }
+                        className="text-[10px] font-mono text-text-muted hover:text-text-primary transition"
+                      >
+                        + Add rig
+                      </button>
+                    )}
+                  </div>
+
+                  {environment.lightRig && (
+                    <div className="space-y-2">
+                      <div className="grid grid-cols-3 gap-1.5">
+                        <div className="col-span-2">
+                          <label className="block text-[10px] font-mono text-text-muted mb-0.5">
+                            Key Source
+                          </label>
+                          <input
+                            type="text"
+                            aria-label="Key source"
+                            value={environment.lightRig.key.source}
+                            onChange={(e) =>
+                              setEnvironment((prev) =>
+                                prev.lightRig
+                                  ? {
+                                      ...prev,
+                                      lightRig: {
+                                        ...prev.lightRig,
+                                        key: { ...prev.lightRig.key, source: e.target.value },
+                                      },
+                                    }
+                                  : prev,
+                              )
+                            }
+                            placeholder="window, sun, oil lamp…"
+                            className={inputClass}
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-mono text-text-muted mb-0.5">
+                            Hardness
+                          </label>
+                          <select
+                            aria-label="Key hardness"
+                            value={environment.lightRig.key.hardness}
+                            onChange={(e) =>
+                              setEnvironment((prev) =>
+                                prev.lightRig
+                                  ? {
+                                      ...prev,
+                                      lightRig: {
+                                        ...prev.lightRig,
+                                        key: {
+                                          ...prev.lightRig.key,
+                                          hardness: e.target.value === 'hard' ? 'hard' : 'soft',
+                                        },
+                                      },
+                                    }
+                                  : prev,
+                              )
+                            }
+                            className="w-full h-[30px] rounded-lg bg-canvas border border-subtle px-2 text-xs text-text-primary focus:border-text-primary focus:outline-none"
+                          >
+                            <option value="soft">Soft</option>
+                            <option value="hard">Hard</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <div>
+                          <label className="block text-[10px] font-mono text-text-muted mb-0.5">
+                            Color (K)
+                          </label>
+                          <input
+                            type="number"
+                            aria-label="Key color temperature"
+                            min={1500}
+                            max={12000}
+                            step={100}
+                            value={environment.lightRig.key.colorK ?? ''}
+                            onChange={(e) => {
+                              const raw = e.target.value.trim();
+                              const parsed = raw === '' ? undefined : Math.min(12000, Math.max(1500, Number(raw) || 5600));
+                              setEnvironment((prev) => {
+                                if (!prev.lightRig) return prev;
+                                const { colorK: _old, ...restKey } = prev.lightRig.key;
+                                return {
+                                  ...prev,
+                                  lightRig: {
+                                    ...prev.lightRig,
+                                    key: parsed !== undefined ? { ...restKey, colorK: parsed } : restKey,
+                                  },
+                                };
+                              });
+                            }}
+                            placeholder="5600"
+                            className={inputClass}
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-mono text-text-muted mb-0.5">
+                            Key : Fill
+                          </label>
+                          <input
+                            type="number"
+                            aria-label="Key to fill ratio"
+                            min={1}
+                            max={32}
+                            step={0.5}
+                            value={environment.lightRig.keyToFill}
+                            onChange={(e) => {
+                              const val = Math.min(32, Math.max(1, Number(e.target.value) || 4));
+                              setEnvironment((prev) =>
+                                prev.lightRig
+                                  ? { ...prev, lightRig: { ...prev.lightRig, keyToFill: val } }
+                                  : prev,
+                              );
+                            }}
+                            className={inputClass}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="inline-flex items-center gap-1.5 text-[11px] text-text-muted cursor-pointer">
+                          <input
+                            type="checkbox"
+                            aria-label="No sun"
+                            checked={!environment.lightRig.sun}
+                            onChange={(e) => {
+                              const noSun = e.target.checked;
+                              setEnvironment((prev) => {
+                                if (!prev.lightRig) return prev;
+                                if (noSun) {
+                                  const { sun: _removed, ...restRig } = prev.lightRig;
+                                  return { ...prev, lightRig: restRig };
+                                }
+                                return {
+                                  ...prev,
+                                  lightRig: {
+                                    ...prev.lightRig,
+                                    sun: { azimuthDeg: 45, elevationDeg: 35 },
+                                  },
+                                };
+                              });
+                            }}
+                            className="rounded border-subtle bg-canvas"
+                          />
+                          <span>No sun</span>
+                        </label>
+
+                        {environment.lightRig.sun && (
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <div>
+                              <label className="block text-[10px] font-mono text-text-muted mb-0.5">
+                                Sun Azimuth (°)
+                              </label>
+                              <input
+                                type="number"
+                                aria-label="Sun azimuth degrees"
+                                min={-180}
+                                max={360}
+                                step={5}
+                                value={environment.lightRig.sun.azimuthDeg}
+                                onChange={(e) => {
+                                  const az = Math.min(360, Math.max(-180, Number(e.target.value) || 0));
+                                  setEnvironment((prev) =>
+                                    prev.lightRig?.sun
+                                      ? {
+                                          ...prev,
+                                          lightRig: {
+                                            ...prev.lightRig,
+                                            sun: { ...prev.lightRig.sun, azimuthDeg: az },
+                                          },
+                                        }
+                                      : prev,
+                                  );
+                                }}
+                                className={inputClass}
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[10px] font-mono text-text-muted mb-0.5">
+                                Sun Elevation (°)
+                              </label>
+                              <input
+                                type="number"
+                                aria-label="Sun elevation degrees"
+                                min={-10}
+                                max={90}
+                                step={5}
+                                value={environment.lightRig.sun.elevationDeg}
+                                onChange={(e) => {
+                                  const el = Math.min(90, Math.max(-10, Number(e.target.value) || 0));
+                                  setEnvironment((prev) =>
+                                    prev.lightRig?.sun
+                                      ? {
+                                          ...prev,
+                                          lightRig: {
+                                            ...prev.lightRig,
+                                            sun: { ...prev.lightRig.sun, elevationDeg: el },
+                                          },
+                                        }
+                                      : prev,
+                                  );
+                                }}
+                                className={inputClass}
+                              />
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
+                      <div>
+                        <label className="block text-[10px] font-mono text-text-muted mb-0.5">
+                          Practicals (comma-separated)
+                        </label>
+                        <input
+                          type="text"
+                          aria-label="Practical lights"
+                          value={practicalsDraft}
+                          onChange={(e) => {
+                            const raw = e.target.value;
+                            setPracticalsDraft(raw);
+                            const items = raw
+                              .split(',')
+                              .map((s) => s.trim())
+                              .filter(Boolean);
+                            setEnvironment((prev) => {
+                              if (!prev.lightRig) return prev;
+                              const { practicals: _old, ...restRig } = prev.lightRig;
+                              return {
+                                ...prev,
+                                lightRig: items.length > 0 ? { ...restRig, practicals: items } : restRig,
+                              };
+                            });
+                          }}
+                          placeholder="oil lamp, desk lamp…"
+                          className={inputClass}
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
 
@@ -800,7 +1086,7 @@ export function SceneFloatingHud({
                   onChange={(e) =>
                     setBlocking((prev) => ({ ...prev, cameraAxisNote: e.target.value }))
                   }
-                  placeholder="Screen-direction line & eyeline convention…"
+                  placeholder="Camera axis and screen-direction convention…"
                   className={inputClass}
                 />
               </div>

@@ -5,6 +5,7 @@ import {
   sceneBlockingSchema,
   sceneContinuitySchema,
   sceneEnvironmentSchema,
+  type LightRig,
 } from '../../domain/scene.js';
 
 export const sceneStagingTargetFieldSchema = z.enum([
@@ -98,6 +99,84 @@ const FIELD_GUIDANCE: Record<
   },
 };
 
+const clampNum = (val: number, min: number, max: number) => Math.min(max, Math.max(min, val));
+
+/**
+ * Normalizes and clamps model-generated `lightRig` output.
+ * Returns `undefined` when the model provides nothing usable (e.g. missing key source).
+ */
+export function normalizeLightRig(raw: unknown): LightRig | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const obj = raw as Record<string, unknown>;
+  const rawKey = obj.key;
+  if (!rawKey || typeof rawKey !== 'object') return undefined;
+  const keyObj = rawKey as Record<string, unknown>;
+
+  const source = typeof keyObj.source === 'string' ? keyObj.source.trim().slice(0, 120) : '';
+  if (!source) return undefined;
+
+  const hardness: 'hard' | 'soft' = keyObj.hardness === 'hard' ? 'hard' : 'soft';
+  const colorK =
+    typeof keyObj.colorK === 'number' && Number.isFinite(keyObj.colorK)
+      ? Math.round(clampNum(keyObj.colorK, 1500, 12000))
+      : undefined;
+
+  const keyToFill =
+    typeof obj.keyToFill === 'number' && Number.isFinite(obj.keyToFill)
+      ? Number(clampNum(obj.keyToFill, 1, 32).toFixed(2))
+      : 4;
+
+  let sun: LightRig['sun'];
+  if (obj.sun && typeof obj.sun === 'object') {
+    const sunObj = obj.sun as Record<string, unknown>;
+    if (
+      typeof sunObj.azimuthDeg === 'number' &&
+      Number.isFinite(sunObj.azimuthDeg) &&
+      typeof sunObj.elevationDeg === 'number' &&
+      Number.isFinite(sunObj.elevationDeg)
+    ) {
+      sun = {
+        azimuthDeg: Number(clampNum(sunObj.azimuthDeg, -180, 360).toFixed(1)),
+        elevationDeg: Number(clampNum(sunObj.elevationDeg, -10, 90).toFixed(1)),
+      };
+    }
+  }
+
+  const practicals = Array.isArray(obj.practicals)
+    ? obj.practicals
+        .filter((p): p is string => typeof p === 'string')
+        .map((p) => p.trim().slice(0, 120))
+        .filter(Boolean)
+        .slice(0, 20)
+    : undefined;
+
+  return {
+    ...(sun ? { sun } : {}),
+    key: {
+      source,
+      ...(colorK !== undefined ? { colorK } : {}),
+      hardness,
+    },
+    keyToFill,
+    ...(practicals && practicals.length > 0 ? { practicals } : {}),
+  };
+}
+
+function normalizeEnvironment(raw: unknown): z.infer<typeof sceneEnvironmentSchema> | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const obj = raw as Record<string, unknown>;
+  const locationLook = typeof obj.locationLook === 'string' ? obj.locationLook.trim().slice(0, 2000) : '';
+  const timeAndWeather = typeof obj.timeAndWeather === 'string' ? obj.timeAndWeather.trim().slice(0, 500) : '';
+  const lightingSetup = typeof obj.lightingSetup === 'string' ? obj.lightingSetup.trim().slice(0, 1500) : '';
+  const lightRig = normalizeLightRig(obj.lightRig);
+  return {
+    locationLook,
+    timeAndWeather,
+    lightingSetup,
+    ...(lightRig ? { lightRig } : {}),
+  };
+}
+
 export const skillSceneStaging: SkillDefinition<
   z.infer<typeof sceneStagingInput>,
   z.infer<typeof sceneStagingOutput>
@@ -130,6 +209,7 @@ export const skillSceneStaging: SkillDefinition<
             locationLook: input.environment?.locationLook ?? '',
             timeAndWeather: input.environment?.timeAndWeather ?? '',
             lightingSetup: input.environment?.lightingSetup ?? '',
+            ...(input.environment?.lightRig ? { lightRig: input.environment.lightRig } : {}),
             [target]: value,
           },
         };
@@ -169,8 +249,15 @@ export const skillSceneStaging: SkillDefinition<
         `  "environment": {\n` +
         `    "locationLook": "physical set details, surfaces, key props",\n` +
         `    "timeAndWeather": "time of day and atmospheric/weather conditions",\n` +
-        `    "lightingSetup": "motivated key/fill sources, practicals, contrast & color temp"\n` +
+        `    "lightingSetup": "motivated key/fill sources, practicals, contrast & color temp",\n` +
+        `    "lightRig": {\n` +
+        `      "sun": { "azimuthDeg": 45, "elevationDeg": 35 },\n` +
+        `      "key": { "source": "window", "colorK": 4800, "hardness": "soft" },\n` +
+        `      "keyToFill": 4,\n` +
+        `      "practicals": ["desk lamp"]\n` +
+        `    }\n` +
         `  },\n` +
+        `  (Omit lightRig.sun for interiors without direct sun or night scenes; azimuthDeg -180..360 where 0=+Z and 90=+X, elevationDeg -10..90, colorK 1500..12000, hardness "hard"|"soft", keyToFill 1..32.)\n` +
         `  "blocking": {\n` +
         `    "spatialLayout": "character positions and movement paths in the space",\n` +
         `    "cameraAxisNote": "180-degree line and screen-direction rule"\n` +
@@ -214,8 +301,10 @@ export const skillSceneStaging: SkillDefinition<
           }))
       : undefined;
 
+    const environment = normalizeEnvironment(raw.environment);
+
     return {
-      environment: raw.environment,
+      ...(environment ? { environment } : {}),
       blocking: raw.blocking,
       continuity: raw.continuity,
       ...(typeof raw.plannedDurationSec === 'number' && raw.plannedDurationSec > 0

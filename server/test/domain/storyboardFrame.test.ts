@@ -14,7 +14,7 @@ function panel(overrides: Partial<StoryboardPanel> = {}): StoryboardPanel {
     shotSize: 'CU',
     lens: '50mm',
     movement: 'Push-In',
-    eyeline: 'L -> R',
+    look: 'L -> R',
     notes: 'Neon rim light',
     duration: 4,
     ...overrides,

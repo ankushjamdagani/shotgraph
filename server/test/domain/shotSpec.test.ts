@@ -1,29 +1,29 @@
 import { describe, expect, it } from 'vitest';
 import {
-  canSkipPrevis, defaultApertureForLens, parseEyeline, parseLensMm, parseShotSize, renderSchematicSvg, shotSpecFromPanel,
-  sideForEyeline, specAperture, shotSpecSchema,
+  canSkipPrevis, defaultApertureForLens, parseLook, parseLensMm, parseShotSize, renderSchematicSvg, shotSpecFromPanel,
+  sideForLook, specAperture, shotSpecSchema,
 } from '../../src/domain/shotSpec.js';
 
-const panel = { beat: 'She turns.', notes: '', shotSize: 'Medium Close-Up', lens: '85mm f/1.4', movement: 'Slow push in', eyeline: 'R→L', duration: 2.5, transition: 'Match Cut' };
+const panel = { beat: 'She turns.', notes: '', shotSize: 'Medium Close-Up', lens: '85mm f/1.4', movement: 'Slow push in', look: 'R→L', duration: 2.5, transition: 'Match Cut' };
 
 describe('panel spec', () => {
   it('normalises free text into the typed spec', () => {
     const spec = shotSpecFromPanel(panel);
     expect(shotSpecSchema.parse(spec)).toEqual(spec);
-    expect(spec).toMatchObject({ shotSize: 'MCU', lensMm: 85, aperture: 'f/1.4', movement: 'push_in', eyeline: 'R->L', durationSec: 2.5, transition: 'match_cut', unparsed: [] });
+    expect(spec).toMatchObject({ shotSize: 'MCU', lensMm: 85, aperture: 'f/1.4', movement: 'push_in', look: 'R->L', durationSec: 2.5, transition: 'match_cut', unparsed: [] });
   });
 
-  it('understands the usual shot size, eyeline and lens spellings', () => {
+  it('understands the usual shot size, look and lens spellings', () => {
     expect(['extreme wide', 'wide', 'Medium', 'CU', 'extreme close-up', 'OTS', 'POV', 'Insert', 'macro detail'].map(parseShotSize))
       .toEqual(['EWS', 'WS', 'MS', 'CU', 'ECU', 'OTS', 'POV', 'Insert', 'Insert']);
-    expect(['L->R', 'left to right', 'looks screen right', 'R->L', 'looking left', 'to camera', 'up', 'down', 'sideways'].map(parseEyeline))
+    expect(['L->R', 'left to right', 'looks screen right', 'R->L', 'looking left', 'to camera', 'up', 'down', 'sideways'].map(parseLook))
       .toEqual(['L->R', 'L->R', 'L->R', 'R->L', 'R->L', 'to_camera', 'up', 'down', undefined]);
     expect(parseLensMm('35mm Prime')).toBe(35);
     expect(parseLensMm('Wide')).toBeUndefined();
   });
 
   it('reports fields it could not understand instead of guessing', () => {
-    expect(shotSpecFromPanel({ ...panel, shotSize: 'Fancy', eyeline: 'sideways', lens: 'wide' }).unparsed).toEqual(['shotSize', 'lens', 'eyeline']);
+    expect(shotSpecFromPanel({ ...panel, shotSize: 'Fancy', look: 'sideways', lens: 'wide' }).unparsed).toEqual(['shotSize', 'lens', 'look']);
   });
 
   it('picks a lens-appropriate aperture when the panel names none', () => {
@@ -44,15 +44,15 @@ describe('panel spec', () => {
     expect(canSkipPrevis(shotSpecFromPanel({ shotSize: 'MS', movement: 'static' }))).toBe(false);
   });
 
-  it('keeps a side that already satisfies the eyeline and corrects one that does not', () => {
-    expect(sideForEyeline('R->L', 'right')).toBe('right');
-    expect(sideForEyeline('R->L', 'front_three_quarter')).toBe('front_three_quarter');
-    expect(sideForEyeline('R->L', 'left')).toBe('right');
-    expect(sideForEyeline('R->L', 'front')).toBe('front_three_quarter');
-    expect(sideForEyeline('L->R', 'right')).toBe('left');
-    expect(sideForEyeline('to_camera', 'rear')).toBe('front');
-    expect(sideForEyeline('up', 'rear')).toBe('rear');
-    expect(sideForEyeline(undefined, 'left')).toBe('left');
+  it('keeps a side that already satisfies the look and corrects one that does not', () => {
+    expect(sideForLook('R->L', 'right')).toBe('right');
+    expect(sideForLook('R->L', 'front_three_quarter')).toBe('front_three_quarter');
+    expect(sideForLook('R->L', 'left')).toBe('right');
+    expect(sideForLook('R->L', 'front')).toBe('front_three_quarter');
+    expect(sideForLook('L->R', 'right')).toBe('left');
+    expect(sideForLook('to_camera', 'rear')).toBe('front');
+    expect(sideForLook('up', 'rear')).toBe('rear');
+    expect(sideForLook(undefined, 'left')).toBe('left');
   });
 });
 
@@ -102,13 +102,13 @@ describe('schematic', () => {
     expect(count(renderSchematicSvg(shotSpecFromPanel({ shotSize: 'WS' }), '16:9', subjects), 'subject')).toBe(3);
   });
 
-  it('shows the camera move, the eyeline and the duration', () => {
+  it('shows the camera move, the look and the duration', () => {
     const svg = renderSchematicSvg(shotSpecFromPanel(panel), '16:9', subjects);
     expect(svg).toContain('data-role="camera-move" data-move="push_in"');
-    expect(svg).toContain('data-role="eyeline" data-direction="R->L"');
+    expect(svg).toContain('data-role="look" data-direction="R->L"');
     expect(svg).toMatch(/data-role="duration"[^>]*>2\.5s</);
     expect(renderSchematicSvg(shotSpecFromPanel({ movement: 'whip pan' }), '16:9', subjects)).toContain('data-move="whip_pan"');
-    expect(renderSchematicSvg(shotSpecFromPanel({ shotSize: 'MS' }), '16:9', subjects)).not.toContain('data-role="eyeline"');
+    expect(renderSchematicSvg(shotSpecFromPanel({ shotSize: 'MS' }), '16:9', subjects)).not.toContain('data-role="look"');
   });
 
   it('escapes subject names', () => {

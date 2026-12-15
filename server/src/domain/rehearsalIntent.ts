@@ -44,7 +44,6 @@ export function storyboardRehearsalCamera(panel: StoryboardPanel) {
     shotType: shotTypes[panel.shotSize?.toUpperCase() ?? ''] ?? 'medium_shot',
     cameraMovement: parseRehearsalMove(panel.movement),
     ...(panel.lens ? { lensFocalLength: panel.lens } : {}),
-    ...(panel.eyeline ? { continuityNotes: `Eyeline: ${panel.eyeline}` } : {}),
   };
 }
 
@@ -72,7 +71,9 @@ export function rehearsalPanelIntent(
     beat: panel.beat,
     composition: panel.notes,
     dialogueCue: panel.dialogueCue,
-    eyeline: panel.eyeline,
+    look: panel.look,
+    lookTarget: panel.lookTarget,
+    travel: panel.travel,
     movement: panel.movement,
     transition: panel.transition,
     referenceUrl: (feedsPrevis && !staleFrame && panel.frame?.mediaUrl) || panel.reference || undefined,

@@ -217,7 +217,7 @@ test('an approved rehearsal supplies the shot format, continuity, cast and movin
           fps: 24,
           camera: { aspectRatio: '16:9', cameraMovement: 'tilt' },
           context: {
-            panel: { id: 'p1', eyeline: 'Camera left', transition: 'Match Cut' },
+            panel: { id: 'p1', look: 'Camera left', travel: 'runs right', lookTarget: 'door', transition: 'Match Cut' },
             scene: {
               environment: { lightingSetup: 'Sodium practicals' },
               continuity: { enteringState: 'Mara carries the brass key' },
@@ -237,6 +237,8 @@ test('an approved rehearsal supplies the shot format, continuity, cast and movin
   expect(plan.brief).not.toMatch(/metres|\(\d/);
   expect(plan.brief).not.toContain('Match Cut');
   expect(plan.continuity).toContain('Camera left');
+  expect(plan.continuity).toContain('Panel travel: runs right');
+  expect(plan.continuity).toContain('Look target: door');
   expect(plan.continuity).toContain('Mara carries the brass key');
   expect(plan.assets).toEqual([{ id: 'mara', description: 'Blue jacket' }]);
 });

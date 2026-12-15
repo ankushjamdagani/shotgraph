@@ -1,3 +1,6 @@
+import { rehearsalCameraFrames } from '../../../../../server/src/services/rehearsalContext';
+import { boardCuts } from '../../../../../server/src/domain/cutContinuity';
+import { CutChip } from './CutChip';
 import { computeStyleHash } from '../../../../../server/src/domain/styleTreatment';
 import { selectedPanelPrevis } from '../../../../../server/src/domain/variantFamilies';
 import { describeStagingDirection, effectiveDirection, filmCameraApproach } from '../../../../../server/src/domain/direction';
@@ -38,6 +41,8 @@ import { schematicUrl } from '../../../utils/shotBundleView';
 import { useStoryboardFrameModels, useStoryboardTextModels } from './useStoryboardModels';
 import { NodeAssetsTab } from '../../assets/NodeAssetsTab';
 import { resolveClientNodeAssets } from '../../../utils/resolveClientAssets';
+import { StyleConflictDialog } from './StyleConflictDialog';
+import type { StyleConflict, StyleConflictSource } from '../../../../../server/src/domain/styleConflicts';
 import {
   AlertCircle,
   AlertTriangle,
@@ -199,7 +204,11 @@ function normalizePanelPayload(panel: StoryboardPanel): StoryboardPanel {
   if (panel.movement?.trim()) next.movement = panel.movement.trim();
   if (panel.dialogueCue?.trim()) next.dialogueCue = panel.dialogueCue.trim();
   if (panel.transition?.trim()) next.transition = panel.transition.trim();
-  if (panel.eyeline?.trim()) next.eyeline = panel.eyeline.trim();
+  if (panel.beatIds) next.beatIds = panel.beatIds;
+  if (panel.continuityBreaks?.length) next.continuityBreaks = panel.continuityBreaks;
+  if (panel.lookTarget?.trim()) next.lookTarget = panel.lookTarget.trim();
+  if (panel.travel?.trim()) next.travel = panel.travel.trim();
+  if (panel.look?.trim()) next.look = panel.look.trim();
   if (typeof panel.duration === 'number' && panel.duration > 0) next.duration = panel.duration;
   if (panel.reference?.trim()) next.reference = panel.reference.trim();
   if (panel.referenceAssetId?.trim()) next.referenceAssetId = panel.referenceAssetId.trim();
@@ -339,6 +348,19 @@ export function StoryboardFloatingHud({
   const sceneBudgetSec =
     parentSceneNode?.plannedDurationSec ?? productionScene?.targetDurationSec ?? undefined;
 
+  // The approved snapshots are immutable. Reuse their plans while typing and reordering draft panels.
+  const cameraFrames = useMemo(() => {
+    const cache = new WeakMap<object, ReturnType<typeof rehearsalCameraFrames>>();
+    return (snapshot: Parameters<typeof rehearsalCameraFrames>[0]) => {
+      if (!cache.has(snapshot)) cache.set(snapshot, rehearsalCameraFrames(snapshot));
+      return cache.get(snapshot);
+    };
+  }, []);
+  const cuts = useMemo(() => {
+    const board = { ...node, storyboardPanels: panels };
+    return boardCuts({ ...project, nodes: { ...project.nodes, [node.id]: board } }, board, cameraFrames);
+  }, [project, node, panels, cameraFrames]);
+
   const isPanelsDirty = useMemo(() => {
     const normalizedCurrent = panels.map(normalizePanelPayload);
     const normalizedSaved = (node.storyboardPanels ?? []).map(normalizePanelPayload);
@@ -384,6 +406,8 @@ export function StoryboardFloatingHud({
         ...panel,
         frame: frameSelections[panel.id] ? panel.frame : saved.frame,
         frameTakes: saved.frameTakes,
+        endFrame: saved.endFrame,
+        keyframeApproval: saved.keyframeApproval,
         frameError: saved.frameError,
         linkedPrevisId: saved.linkedPrevisId,
       };
@@ -577,7 +601,9 @@ export function StoryboardFloatingHud({
       lens: savedInput.lens ?? null,
       movement: savedInput.movement ?? null,
       dialogueCue: savedInput.dialogueCue ?? null,
-      eyeline: savedInput.eyeline ?? null,
+      travel: savedInput.travel ?? null,
+      lookTarget: savedInput.lookTarget ?? null,
+      look: savedInput.look ?? null,
       notes: savedInput.notes,
       duration: savedInput.duration,
       reference: savedInput.reference ?? null,
@@ -743,7 +769,7 @@ export function StoryboardFloatingHud({
       movement: 'Push-In',
       dialogueCue: '',
       transition: 'Cut',
-      eyeline: '',
+      look: '',
       notes: '',
       duration: 3.5,
       reference: '',
@@ -759,7 +785,7 @@ export function StoryboardFloatingHud({
       '',
       ...panels.map(
         (p, i) =>
-          `[${i + 1}] ${p.label || `Panel ${i + 1}`} (${(p.duration ?? 4.0).toFixed(1)}s) · ${[p.shotSize, p.lens, p.movement].filter(Boolean).join(' · ')}${p.transition ? ` · ${p.transition}` : ''}\nBEAT: ${p.beat}${p.dialogueCue ? `\nAUDIO/CUE: ${p.dialogueCue}` : ''}${p.eyeline ? `\nEYELINE: ${p.eyeline}` : ''}${p.notes ? `\nNOTES: ${p.notes}` : ''}\n`,
+          `[${i + 1}] ${p.label || `Panel ${i + 1}`} (${(p.duration ?? 4.0).toFixed(1)}s) · ${[p.shotSize, p.lens, p.movement].filter(Boolean).join(' · ')}${p.transition ? ` · ${p.transition}` : ''}\nBEAT: ${p.beat}${p.dialogueCue ? `\nAUDIO/CUE: ${p.dialogueCue}` : ''}${p.look ? `\nLOOK: ${p.look}` : ''}${p.lookTarget ? `\nLOOK TARGET: ${p.lookTarget}` : ''}${p.travel ? `\nTRAVEL: ${p.travel}` : ''}${p.notes ? `\nNOTES: ${p.notes}` : ''}\n`,
       ),
     ];
     try {
@@ -888,6 +914,7 @@ export function StoryboardFloatingHud({
           ...(sceneContinuity ? { continuity: sceneContinuity } : {}),
           ...(linkedScriptScene
             ? {
+                elements: linkedScriptScene.elements,
                 scriptDialogue: compileScriptDialogue([linkedScriptScene]).slice(0, 4000),
                 scriptAction: compileScriptAction([linkedScriptScene]).slice(0, 4000),
               }
@@ -1012,16 +1039,31 @@ export function StoryboardFloatingHud({
   };
 
   const [approvingKeyframe, setApprovingKeyframe] = useState<string>();
-  const toggleKeyframeApproval = async (panel: StoryboardPanel, approved: boolean) => {
+  const [styleConflict, setStyleConflict] = useState<{
+    panel: StoryboardPanel; startFrameId?: string; endFrameId: string | null;
+    conflicts: StyleConflict[]; fingerprint: string; source: StyleConflictSource;
+  } | null>(null);
+
+  const toggleKeyframeApproval = async (
+    panel: StoryboardPanel, approved: boolean,
+    acknowledged?: { fingerprint: string; startFrameId?: string; endFrameId: string | null },
+  ) => {
     setApprovingKeyframe(panel.id);
+    // A re-send after the style warning approves the frames the user saw then, not whatever is selected now.
+    const startFrameId = acknowledged ? acknowledged.startFrameId : panel.frame?.id;
+    const endFrameId = acknowledged ? acknowledged.endFrameId : panel.endFrame?.id ?? null;
     try {
       const response = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}/storyboard-panels/${panel.id}/keyframe-approval`, {
         method: 'POST', errorToast: false, headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(approved
-          ? { approved: true, startFrameId: panel.frame?.id, endFrameId: panel.endFrame?.id ?? null }
+          ? { approved: true, startFrameId, endFrameId, ...(acknowledged ? { acknowledgedConflicts: acknowledged.fingerprint } : {}) }
           : { approved: false }),
       });
       const data: any = await response.json().catch(() => ({}));
+      if (response.status === 409 && data.code === 'style_conflict') {
+        setStyleConflict({ panel, startFrameId, endFrameId, conflicts: data.conflicts ?? [], fingerprint: data.fingerprint, source: data.source });
+        return;
+      }
       if (!response.ok) throw new Error(data.error || 'Could not update the keyframe approval.');
       onUpdateProject(data.project);
     } catch (error) {
@@ -1038,7 +1080,7 @@ export function StoryboardFloatingHud({
     const saved = (node.storyboardPanels ?? []).some((entry) => entry.id === panel.id);
     const schematicSrc = saved
       ? schematicUrl(project.id, node.id, panel.id, panel.aspectRatio ?? aspectRatio,
-        [panel.shotSize, panel.lens, panel.movement, panel.eyeline, panel.aspectRatio].join('|'))
+        [panel.shotSize, panel.lens, panel.movement, panel.look, panel.lookTarget, panel.travel, panel.aspectRatio].join('|'))
       : undefined;
     const endFrameSrc = resolveMediaPreviewSrc(project.id, panel.endFrame?.mediaUrl);
     return {
@@ -1370,12 +1412,19 @@ export function StoryboardFloatingHud({
             </section>
 
             <div className="space-y-3 border-t border-subtle pt-3">
-              <label className="block space-y-1 text-xs text-text-muted">
-                <span>Eyeline</span>
-                <input value={panel.eyeline ?? ''} onChange={(event) => patchPanel(panel.id, { eyeline: event.target.value })}
-                  className={inputClass} aria-describedby={`eyeline-help-${panel.id}`} placeholder="Looks screen-right toward the door" />
-              </label>
-              <p id={`eyeline-help-${panel.id}`} className="text-xs text-text-muted">Where the subject is looking in this shot.</p>
+              <p className="text-xs text-text-muted">covers: {panel.beatIds?.join(', ') || '—'}</p>
+              {([
+                ['look', 'Look', 'Looks screen-left'],
+                ['lookTarget', 'Look target', 'The door'],
+                ['travel', 'Travel', 'Runs screen-right, or still'],
+              ] as const).map(([field, label, placeholder]) => (
+                <label key={field} className="block space-y-1 text-xs text-text-muted">
+                  <span>{label}</span>
+                  <input value={panel[field] ?? ''} maxLength={field === 'lookTarget' ? 160 : 80}
+                    onChange={event => patchPanel(panel.id, { [field]: event.target.value })}
+                    className={inputClass} placeholder={placeholder} />
+                </label>
+              ))}
               <div className="grid grid-cols-[1.45fr_1fr] gap-2">
                 <label className="block min-w-0 space-y-1 text-xs text-text-muted">
                   <span>Dialogue / Audio Cue</span>
@@ -1485,6 +1534,23 @@ export function StoryboardFloatingHud({
 
   return (
     <StoryboardMenuContext.Provider value={{ active: activeMenu, setActive: setActiveMenu }}>
+    {styleConflict && (
+      <StyleConflictDialog
+        open
+        conflicts={styleConflict.conflicts}
+        source={styleConflict.source}
+        onCancel={() => setStyleConflict(null)}
+        onOpenStyle={() => {
+          setStyleConflict(null);
+          window.dispatchEvent(new CustomEvent('studio:open-settings'));
+        }}
+        onApproveAnyway={() => {
+          const pending = styleConflict;
+          setStyleConflict(null);
+          void toggleKeyframeApproval(pending.panel, true, pending);
+        }}
+      />
+    )}
     <div className="w-[460px] max-w-full flex-initial min-h-0 max-h-[82vh] flex flex-col overflow-hidden rounded-2xl bg-surface border border-subtle shadow-2xl text-text-primary select-none z-30 animate-in fade-in zoom-in-95 duration-150">
       {/* Sticky Header & Tabs */}
       <div className="shrink-0 bg-surface border-b border-subtle">
@@ -1605,6 +1671,8 @@ export function StoryboardFloatingHud({
                             : undefined;
                     return (
                       <Fragment key={panel.id}>
+                      {idx > 0 && <CutChip cut={cuts[idx - 1]} projectId={project.id} panels={[panels[idx - 1], panel]}
+                        onChange={continuityBreaks => patchPanel(panel.id, { continuityBreaks })} />}
                       {renderGap(idx)}
                       <Tabs.Trigger
                         value={panel.id}
@@ -1995,6 +2063,7 @@ function storyboardPlannerContextSources(ids: {
     'scene.environment': scene('artifacts.environment'),
     'scene.blocking': scene('artifacts.blocking'),
     'scene.continuity': scene('artifacts.continuity'),
+    'scene.elements': script('elements'),
     'scene.scriptDialogue': script('elements (dialogue)'),
     'scene.scriptAction': script('elements (action)'),
     direction: { stage: 'direction', nodeId: ids.storyboardId, path: 'effectiveDirection(storyboard) + filmCameraApproach(idea)' },

@@ -1,4 +1,6 @@
 import { computeStyleHash } from '../domain/styleTreatment.js';
+import { describeLightRig } from '../domain/lightingRig.js';
+import { rehearsalCameraYawDeg } from './rehearsalContext.js';
 import { createHash } from 'node:crypto';
 import type { ResolvedAssetEntry } from '../domain/assets.js';
 import type { StoryboardFrameStyle, StoryboardPanel } from '../domain/storyboard.js';
@@ -335,7 +337,7 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
       source: { stage: 'previs', nodeId: composition?.previsNodeId, path: `approvedRehearsal.frames.${composition?.which ?? 'start'}Url`, note: `rehearsal ${composition?.rehearsalId ?? ''}` },
     },
     { key: 'aspect_ratio', text: `Frame aspect ratio: ${requestedRatio}.`, source: ratioSource },
-    { key: 'framing', text: `Framing: ${formatStoryboardCamera(panel)}${panel.eyeline ? ` (Eyeline ${panel.eyeline})` : ''}.`, source: fromPanel('shotSize,lens,movement,eyeline') },
+    { key: 'framing', text: `Framing: ${formatStoryboardCamera(panel)}${panel.travel ? ` (Travel ${panel.travel})` : ''}${panel.lookTarget ? ` (Look target ${panel.lookTarget})` : ''}${panel.look ? ` (Look ${panel.look})` : ''}.`, source: fromPanel('shotSize,lens,movement,look,lookTarget,travel') },
     { key: 'label', text: panel.label ? `Panel: ${panel.label}.` : '', source: fromPanel('label') },
     { key: 'pov_rule', text: isPointOfViewPanel(panel) ? POV_RULE : '', source: { stage: 'system', path: 'POV_RULE', nodeId: node.id, note: 'triggered by POV in panel shotSize/movement/label' } },
     { key: 'beat', text: panel.beat ? `Action beat: ${panel.beat}.` : '', source: fromPanel('beat') },
@@ -344,6 +346,11 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
     { key: 'location', text: environment?.locationLook ? `Location: ${environment.locationLook}.` : '', source: fromScene('environment.locationLook') },
     { key: 'time_weather', text: environment?.timeAndWeather ? `Time & weather: ${environment.timeAndWeather}.` : '', source: fromScene('environment.timeAndWeather') },
     { key: 'lighting', text: environment?.lightingSetup ? `Lighting: ${environment.lightingSetup}.` : '', source: fromScene('environment.lightingSetup') },
+    {
+      key: 'light_rig',
+      text: environment?.lightRig ? `Light rig: ${describeLightRig(environment.lightRig, composition ? rehearsalCameraYawDeg(currentApprovedRehearsal(project, project.nodes[composition.previsNodeId])) : undefined)}.` : '',
+      source: { ...fromScene('environment.lightRig'), note: composition ? 'camera-relative to the approved rehearsal camera' : 'scene-relative' },
+    },
     {
       key: 'scene_geography',
       text: blocking?.spatialLayout

@@ -22,11 +22,18 @@ describe('buildShotBundle', () => {
       cutDurationSec: 2, generateDurationSec: 3, trim: { inSec: 0, outSec: 2 }, fps: 24, aspectRatio: '16:9',
     });
     expect(bundle!.motion.action.main).toBe('Mara crosses the doorway and stops at the brass key.');
-    expect(bundle!.text.sections.camera).toMatch(/close-up, 85mm lens, shallow depth of field, slow push in toward the subject, eyeline: the subject looks toward screen-left/);
+    expect(bundle!.text.sections.camera).toMatch(/close-up, 85mm lens, shallow depth of field, slow push in toward the subject, look: the subject looks toward screen-left/);
     expect(bundle!.text.sections.environment).toContain('Rain-soaked alley');
     expect(bundle!.text.sections.subject).toContain('Mara: Detective in a blue jacket');
     expect(bundle!.text.negative).toContain('watermark');
     expect(bundle!.controls).toMatchObject({ variations: 1, motionStrength: 0.3 });
+  });
+
+  it('keeps travel, target and gaze separate in camera text', () => {
+    const project = shotProject();
+    Object.assign(project.nodes.board_1.storyboardPanels![0], { travel: 'runs right', lookTarget: 'door' });
+    const { bundle } = buildShotBundle(project, 'shot_1');
+    expect(bundle!.text.sections.camera).toContain('travel: moves screen-right, look target: door, look: the subject looks toward screen-left');
   });
 
   it('puts motion in words and never coordinates or metres', () => {
@@ -41,7 +48,7 @@ describe('buildShotBundle', () => {
   it('names the source node and path for each field', () => {
     const { provenance } = buildShotBundle(shotProject(), 'shot_1').bundle!;
     expect(provenance['images.startFrame']).toMatchObject({ nodeId: 'board_1', path: 'storyboardPanels[panel_1].frameTakes[frame_start]' });
-    expect(provenance['motion.camera']).toMatchObject({ nodeId: 'board_1', path: 'storyboardPanels[panel_1].movement,eyeline' });
+    expect(provenance['motion.camera']).toMatchObject({ nodeId: 'board_1', path: 'storyboardPanels[panel_1].movement,look' });
     expect(provenance['images.references[0]']).toMatchObject({ stage: 'asset', path: 'assets[asset_mara].variants[v1]' });
     expect(provenance['text.sections.environment']).toMatchObject({ stage: 'scene' });
   });

@@ -27,7 +27,7 @@ export function shotProject(options: { approvedKeyframe?: boolean; withReference
     blocking: structuredClone(layout),
     frames: { startUrl: 'assets/rehearsal/previs_1/start.png', endUrl: 'assets/rehearsal/previs_1/end.png', capturedAt: '2026-01-01T00:00:00Z' },
     context: {
-      panel: { id: 'panel_1', beat: 'Mara crosses the doorway and stops at the brass key.', eyeline: 'R->L' },
+      panel: { id: 'panel_1', beat: 'Mara crosses the doorway and stops at the brass key.', look: 'R->L' },
       scene: { environment: { locationLook: 'Rain-soaked alley', timeAndWeather: 'Night', lightingSetup: 'Sodium practicals' } },
       assets: [{ id: 'asset_mara', name: 'Mara', coreDescription: 'Detective in a blue jacket', variantId: 'v1', variantLabel: 'Default', mediaUrl: withReference ? 'assets/library/mara.png' : undefined }],
     },
@@ -41,7 +41,7 @@ export function shotProject(options: { approvedKeyframe?: boolean; withReference
     parentId: 'scene_1', sceneId: 'scene_a',
     storyboardPanels: [{
       id: 'panel_1', beat: 'Mara crosses the doorway and stops at the brass key.', notes: '', shotSize: 'CU', lens: '85mm',
-      movement: 'Push-In', eyeline: 'R->L', duration: 2, linkedPrevisId: 'previs_1', linkedShotId: 'shot_1',
+      movement: 'Push-In', look: 'R->L', duration: 2, linkedPrevisId: 'previs_1', linkedShotId: 'shot_1',
       frame, frameTakes: [frame],
       ...(approvedKeyframe ? { keyframeApproval: { startFrameId: 'frame_start', approvedAt: '2026-01-01T00:00:00Z' } } : {}),
     }],

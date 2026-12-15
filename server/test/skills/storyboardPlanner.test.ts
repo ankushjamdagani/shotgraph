@@ -28,6 +28,16 @@ describe('skillStoryboardPlanner', () => {
     expect(SkillRegistry.get('skill-storyboard-planner')).toBeDefined();
   });
 
+  it('retains only covered screenplay IDs in order and separates gaze from travel', async () => {
+    mockRunModelJson.mockResolvedValueOnce({ panels: [{ duration: 2, beatIds: ['b', 'invented', 'a'],
+      travel: 'runs left', look: 'L->R', lookTarget: 'door' }] });
+    const result = await skillStoryboardPlanner.execute({
+      fps: 24, aspectRatio: '16:9', scene: { slugline: '', objective: '',
+        elements: ['a', 'b'].map(id => ({ id, kind: 'action' as const, description: id })) },
+    }, { projectRoot: '/tmp', modelEngine: 'antigravity-cli' });
+    expect(result.panels[0]).toMatchObject({ beatIds: ['a', 'b'], travel: 'runs left', look: 'L->R', lookTarget: 'door' });
+  });
+
   it('formats storyboard camera metadata cleanly', () => {
     expect(
       formatStoryboardCamera({ shotSize: 'CU', lens: '85mm', movement: 'Push-In' }),
@@ -45,7 +55,7 @@ describe('skillStoryboardPlanner', () => {
       movement: 'Crane',
       dialogueCue: 'KAEL: Too quiet.',
       transition: 'J-Cut',
-      eyeline: 'L -> R',
+      look: 'L -> R',
       notes: 'Sodium vapor rim light',
       duration: 4.5,
       reference: 'assets/station.png',
@@ -74,7 +84,7 @@ describe('skillStoryboardPlanner', () => {
           beat: 'Kael pauses at the flooded turnstile.',
           dialogueCue: 'SFX: Distant siren',
           transition: 'Match Cut',
-          eyeline: 'L -> R',
+          look: 'L -> R',
           notes: 'Hold reflection in water',
           duration: 3.5,
         },
@@ -102,6 +112,7 @@ describe('skillStoryboardPlanner', () => {
             id: 'pnl-1',
             label: 'Panel 01',
             beat: 'Old beat',
+            beatIds: ['b3'],
             notes: '',
             reference: 'assets/ref-frame.png',
             linkedShotId: 'shot_abc',
@@ -121,6 +132,7 @@ describe('skillStoryboardPlanner', () => {
     expect(result.panels[0]).toMatchObject({
       id: 'pnl-1',
       shotSize: 'MCU',
+      beatIds: ['b3'],
       lens: '50mm',
       movement: 'Push-In',
       duration: 3.5,
@@ -129,7 +141,7 @@ describe('skillStoryboardPlanner', () => {
       linkedPrevisId: 'previs_abc',
       aspectRatio: '4:3',
       transition: 'Match Cut',
-      eyeline: 'L -> R',
+      look: 'L -> R',
     });
     expect(result.panels[1]).toMatchObject({
       id: 'pnl-2',

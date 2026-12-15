@@ -6,7 +6,7 @@ import { shotSpecFromPanel } from '../../src/domain/shotSpec.js';
 import { samplePrevisObject } from '../../src/domain/previs/motion.js';
 import { previsLayoutSchema, validatePrevisAgainstSpec, type PrevisLayout, type PrevisObject } from '../../src/services/previsLayout.js';
 
-// "The Measured Ascent" panel 01 (WS, 24mm, static, eyeline L -> R): Arthur and Barnaby climb a spiral stair inside a
+// "The Measured Ascent" panel 01 (WS, 24mm, static, look L -> R): Arthur and Barnaby climb a spiral stair inside a
 // walled tower with a central column. The planner used to put the lens in front of the tower, where the column
 // hides the climbers mid-shot and a tread hides the cat at the end.
 const layout = previsLayoutSchema.parse(JSON.parse(readFileSync(new URL('../fixtures/lighthouseStairPrevis.json', import.meta.url), 'utf8')));
@@ -97,7 +97,7 @@ describe('previs camera for a stair inside a walled tower', () => {
   });
 
   it('the spec check judges the planned camera: it passes this plan and catches one that crossed the line', () => {
-    const spec = shotSpecFromPanel({ id: 'pnl-1', shotSize: 'WS', lens: '24mm', movement: 'Static', eyeline: 'L -> R' } as Parameters<typeof shotSpecFromPanel>[0]);
+    const spec = shotSpecFromPanel({ id: 'pnl-1', shotSize: 'WS', lens: '24mm', movement: 'Static', travel: 'L -> R' } as Parameters<typeof shotSpecFromPanel>[0]);
     expect(previsHoldsScreenDirection(layout, 'static', 'wide_establishing')).toBe(true);
     const check = (planned: CameraKeyframe[]) => validatePrevisAgainstSpec(layout, spec, {}, {
       holdsDirection: true, screenTravel: plannedScreenTravel(layout, planned),
@@ -108,7 +108,7 @@ describe('previs camera for a stair inside a walled tower', () => {
     const crossed = frames.map(frame => ({ ...frame, position: [2.21, 5.43, -10.07] as CameraKeyframe['position'], target: [-0.1, 2.13, -1.28] as CameraKeyframe['target'] }));
     expect(layout.camera?.side).toBe('left');
     expect(check(crossed)).toHaveLength(1);
-    expect(check(crossed)[0]!.message).toMatch(/right to left.*crossed the line/);
+    expect(check(crossed)[0]!.message).toMatch(/contradicts travel/);
   });
 });
 

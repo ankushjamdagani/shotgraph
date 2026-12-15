@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { negativeStyleConflicts } from '../../src/domain/styleConflicts.js';
+import { conflictFingerprint, negativeStyleConflicts } from '../../src/domain/styleConflicts.js';
 import { buildShotBundle } from '../../src/services/shotBundleBuilder.js';
 import { shotProject } from '../helpers/shotProject.js';
 
@@ -23,6 +23,30 @@ describe('negativeStyleConflicts', () => {
     expect(negativeStyleConflicts(['photorealistic render, digital painting'], ['Stop-Motion', 'stop motion'])).toEqual([]);
     expect(negativeStyleConflicts(['soft clean look with warm light'], ['soft clean look, warm lighting'])).toEqual([]);
     expect(negativeStyleConflicts(negatives, [undefined, ''])).toEqual([]);
+  });
+});
+
+describe('conflictFingerprint', () => {
+  it('returns a short 8-char hex FNV-1a hash that is stable over order, case, and whitespace', () => {
+    const a = [
+      { negative: 'Lisbon: azulejo blues, tram yellow', shared: ['azulejo', 'blues', 'tram', 'yellow'] },
+      { negative: 'Stylised 3D animated feature look', shared: ['stylised', 'animated'] },
+    ];
+    const b = [
+      { negative: '  STYLISED 3d   animated feature look ', shared: ['Animated', 'STYLISED'] },
+      { negative: 'lisbon: azulejo blues, tram yellow', shared: ['YELLOW', 'tram', 'Blues', 'azulejo'] },
+    ];
+
+    const fpA = conflictFingerprint(a);
+    const fpB = conflictFingerprint(b);
+    expect(fpA).toMatch(/^[0-9a-f]{8}$/);
+    expect(fpA).toBe(fpB);
+  });
+
+  it('changes when conflict content changes', () => {
+    const base = [{ negative: 'Lisbon: azulejo blues', shared: ['azulejo', 'blues'] }];
+    const changed = [{ negative: 'Lisbon: terracotta rooftops', shared: ['terracotta', 'rooftops'] }];
+    expect(conflictFingerprint(base)).not.toBe(conflictFingerprint(changed));
   });
 });
 

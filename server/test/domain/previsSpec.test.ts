@@ -85,7 +85,7 @@ describe('previs constrained by the panel spec', () => {
     expect(frame('CU', '85mm').fov).toBeCloseTo(2 * Math.atan(12 / 85) * 180 / Math.PI, 3);
   });
 
-  describe('eyeline and the camera side', () => {
+  describe('look and the camera side', () => {
     // Convention (documented in shotSpec.ts): R->L means the subject looks toward screen-left. Checked on the real camera.
     const screenDirection = (side: Side) => {
       const layout = previsLayoutSchema.parse({
@@ -108,10 +108,10 @@ describe('previs constrained by the panel spec', () => {
       expect(Math.abs(screenDirection('front'))).toBeLessThan(0.1);
     });
 
-    it('maps eyeline R->L and L->R to the camera side', () => {
+    it('maps look R->L and L->R to the camera side', () => {
       const layout = completePrevisCamera(insertLayout(), '', 'static', '');
-      const side = (eyeline: string, start: Side) =>
-        constrainPrevisToSpec({ ...layout, camera: { ...layout.camera!, side: start } }, spec({ shotSize: 'MS', eyeline })).camera!.side;
+      const side = (look: string, start: Side) =>
+        constrainPrevisToSpec({ ...layout, camera: { ...layout.camera!, side: start } }, spec({ shotSize: 'MS', look })).camera!.side;
       expect(side('R->L', 'left')).toBe('right');
       expect(side('R->L', 'front')).toBe('front_three_quarter');
       expect(side('R->L', 'rear_three_quarter')).toBe('rear_three_quarter');
@@ -121,12 +121,12 @@ describe('previs constrained by the panel spec', () => {
       expect(screenDirection(side('L->R', 'right'))).toBeGreaterThan(0);
     });
 
-    it('reports a side that contradicts the eyeline, and leaves rigged cameras alone', () => {
+    it('reports a side that contradicts the look, and leaves rigged cameras alone', () => {
       const layout = completePrevisCamera(insertLayout(), '', 'static', '');
-      const faceLeft = spec({ shotSize: 'MS', eyeline: 'R->L' });
+      const faceLeft = spec({ shotSize: 'MS', look: 'R->L' });
       const wrong = { ...layout, camera: { ...layout.camera!, subjects: ['Mara'], side: 'left' as const } };
       const [issue] = validatePrevisAgainstSpec(wrong, faceLeft);
-      expect(issue).toMatchObject({ code: 'eyeline_side', field: 'eyeline' });
+      expect(issue).toMatchObject({ code: 'look_side', field: 'look' });
       expect(issue!.message).toMatch(/^spec cannot be satisfied: /);
       expect(validatePrevisAgainstSpec({ ...wrong, camera: { ...wrong.camera, angle: 'overhead' } }, faceLeft)).toEqual([]);
     });
@@ -161,13 +161,13 @@ describe('previs constrained by the panel spec', () => {
         { name: 'CargoShipBow', kind: 'vehicle', shape: 'box', color: '#444444', position: [19.5, 2, -21], size: [8.5, 7, 22] },
       ],
     });
-    expect(constrainPrevisToSpec(lantern, spec({ shotSize: 'WS', lens: '24mm', eyeline: 'L -> R' })).camera?.subjects).toEqual(['Arthur', 'Barnaby', 'FresnelPedestal']);
-    expect(constrainPrevisToSpec(lantern, spec({ shotSize: 'EWS', lens: '24mm', eyeline: 'L -> R' })).camera?.subjects).toContain('CargoShipBow');
+    expect(constrainPrevisToSpec(lantern, spec({ shotSize: 'WS', lens: '24mm', look: 'L -> R' })).camera?.subjects).toEqual(['Arthur', 'Barnaby', 'FresnelPedestal']);
+    expect(constrainPrevisToSpec(lantern, spec({ shotSize: 'EWS', lens: '24mm', look: 'L -> R' })).camera?.subjects).toContain('CargoShipBow');
     const pedestalFirst = { ...lantern, camera: { ...lantern.camera!, subjects: ['FresnelPedestal', 'Arthur', 'Barnaby'] } };
-    expect(constrainPrevisToSpec(pedestalFirst, spec({ shotSize: 'WS', lens: '24mm', eyeline: 'L -> R' })).camera?.subjects).toEqual(['Arthur', 'FresnelPedestal', 'Barnaby']);
+    expect(constrainPrevisToSpec(pedestalFirst, spec({ shotSize: 'WS', lens: '24mm', look: 'L -> R' })).camera?.subjects).toEqual(['Arthur', 'FresnelPedestal', 'Barnaby']);
     expect(constrainPrevisToSpec(pedestalFirst, spec({ shotSize: 'WS', lens: '24mm' })).camera?.subjects?.[0]).toBe('FresnelPedestal');
     const sailing = { ...lantern, objects: lantern.objects.map(object => object.name === 'CargoShipBow' ? { ...object, endPosition: [12, 2, -10] as [number, number, number] } : object) };
-    expect(constrainPrevisToSpec(sailing, spec({ shotSize: 'WS', lens: '24mm', eyeline: 'L -> R' })).camera?.subjects).toContain('CargoShipBow');
+    expect(constrainPrevisToSpec(sailing, spec({ shotSize: 'WS', lens: '24mm', look: 'L -> R' })).camera?.subjects).toContain('CargoShipBow');
   });
 
   it('drops a car rig whose first subject is not a moving vehicle', () => {
@@ -185,7 +185,7 @@ describe('previs constrained by the panel spec', () => {
   describe('screen direction through the planned camera', () => {
     const layout = completePrevisCamera(insertLayout(), '', 'static', '');
     const mara = { ...layout, camera: { ...layout.camera!, subjects: ['Mara'], side: 'left' as const } };
-    const lToR = spec({ shotSize: 'MS', eyeline: 'L->R' });
+    const lToR = spec({ shotSize: 'MS', travel: 'L->R' });
     const codes = (target: PrevisLayout, screenTravel: number, holdsDirection = true) =>
       validatePrevisAgainstSpec(target, lToR, {}, { holdsDirection, screenTravel }).map(issue => issue.code);
 

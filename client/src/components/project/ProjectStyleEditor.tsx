@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { SHOW_TRANSFORMS, type ShowTransform } from '../../../../server/src/domain/lightingRig';
 import { RENDER_STYLES, type RenderStyle } from '../../../../server/src/domain/styleTreatment';
 import { negativeStyleConflicts } from '../../../../server/src/domain/styleConflicts';
 import { apiFetch } from '../../services/api';
@@ -29,6 +30,12 @@ const RENDER_STYLE_LABELS: Record<RenderStyle, string> = {
   '2d_illustrated': '2D Illustrated',
   stop_motion: 'Stop-Motion',
   mixed: 'Mixed Media',
+};
+
+const SHOW_TRANSFORM_LABELS: Record<ShowTransform, string> = {
+  aces_filmic: 'ACES Filmic',
+  agx: 'AgX',
+  neutral: 'Neutral',
 };
 
 interface ProjectStyleEditorProps {
@@ -175,6 +182,33 @@ export const ProjectStyleEditor: React.FC<ProjectStyleEditorProps> = ({
             placeholder="e.g. Warm Morning Dawn, High-Contrast Noir"
             className="text-xs"
           />
+        </div>
+
+        <div className="space-y-1.5">
+          <Label
+            htmlFor="project-style-show-transform"
+            className="text-xs font-bold text-text-muted uppercase font-mono"
+          >
+            Show Transform
+          </Label>
+          <Select
+            value={form.showTransform}
+            onValueChange={(value) => {
+              setSavedNotice(false);
+              setForm((prev) => ({ ...prev, showTransform: value as ShowTransform }));
+            }}
+          >
+            <SelectTrigger id="project-style-show-transform" className="w-full text-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {SHOW_TRANSFORMS.map((transform) => (
+                <SelectItem key={transform} value={transform}>
+                  {SHOW_TRANSFORM_LABELS[transform]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
 
         <div className="space-y-1.5">

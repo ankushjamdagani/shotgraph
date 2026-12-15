@@ -14,11 +14,13 @@ export const SPEC_MOVES = [
 export type SpecMove = (typeof SPEC_MOVES)[number];
 
 /**
- * Eyeline in screen terms. "L->R" is a gaze travelling from screen-left to screen-right: the subject looks toward
+ * Look in screen terms. "L->R" is a gaze travelling from screen-left to screen-right: the subject looks toward
  * screen-right. "R->L": the subject looks toward screen-left.
  */
-export const SPEC_EYELINES = ['L->R', 'R->L', 'to_camera', 'up', 'down'] as const;
-export type SpecEyeline = (typeof SPEC_EYELINES)[number];
+export const SPEC_TRAVELS = ['L->R', 'R->L', 'toward_camera', 'away_from_camera'] as const;
+export type SpecTravel = (typeof SPEC_TRAVELS)[number];
+export const SPEC_LOOKS = ['L->R', 'R->L', 'to_camera', 'up', 'down'] as const;
+export type SpecLook = (typeof SPEC_LOOKS)[number];
 
 export const SPEC_TRANSITIONS = ['cut', 'match_cut', 'j_cut', 'l_cut', 'dissolve', 'whip_pan'] as const;
 export type SpecTransition = (typeof SPEC_TRANSITIONS)[number];
@@ -29,7 +31,9 @@ export const shotSpecSchema = z.object({
   /** Explicit f-stop from the panel, e.g. "f/2.8". Absent when the panel does not name one. */
   aperture: z.string().optional(),
   movement: z.enum(SPEC_MOVES),
-  eyeline: z.enum(SPEC_EYELINES).optional(),
+  travel: z.enum(SPEC_TRAVELS).optional(),
+  lookTarget: z.string().trim().max(160).optional(),
+  look: z.enum(SPEC_LOOKS).optional(),
   durationSec: z.number().positive().optional(),
   transition: z.enum(SPEC_TRANSITIONS).optional(),
   beat: z.string(),
@@ -77,11 +81,34 @@ export function defaultApertureForLens(lensMm: number | undefined): string {
   return 'f/2.8';
 }
 
-export function parseEyeline(value: string | undefined | null): SpecEyeline | undefined {
-  const text = value?.trim().toLowerCase().replace(/[→➔➜⟶]/g, '->').replace(/\s+/g, ' ');
+export function isStillTravel(value?: string) {
+  return /^(still|stationary|static|none)$/i.test(value?.trim() ?? '');
+}
+
+export function parseTravel(value?: string | null): SpecTravel | undefined {
+  const text = value?.toLowerCase().replace(/_/g, ' ');
+  if (!text) return undefined;
+  if (/\baway\b/.test(text)) return 'away_from_camera';
+  if (/\b(towards?|to|at) (the )?(camera|lens)\b/.test(text)) return 'toward_camera';
+  const direction = parseLook(text);
+  if (direction === 'L->R' || direction === 'R->L') return direction;
+  if (/\bright\b/.test(text)) return 'L->R';
+  if (/\bleft\b/.test(text)) return 'R->L';
+  return undefined;
+}
+
+export function travelMeaning(travel: SpecTravel): string {
+  return { 'L->R': 'moves screen-right', 'R->L': 'moves screen-left',
+    toward_camera: 'moves toward the camera', away_from_camera: 'moves away from the camera' }[travel];
+}
+
+export function parseLook(value: string | undefined | null): SpecLook | undefined {
+  const text = value?.trim().toLowerCase().replace(/_/g, ' ').replace(/screen-/g, 'screen ').replace(/[→➔➜⟶]/g, '->').replace(/\s+/g, ' ');
   if (!text) return undefined;
   if (/\b(l|left)\s*(->|-|to)\s*(r|right)\b/.test(text)) return 'L->R';
   if (/\b(r|right)\s*(->|-|to)\s*(l|left)\b/.test(text)) return 'R->L';
+  if (text === 'right') return 'L->R';
+  if (text === 'left') return 'R->L';
   if (/\b(to|at|into|toward|towards)\s+(the\s+)?(camera|lens)\b|\bdirect\b|\bfourth wall\b|\bcamera\b/.test(text)) return 'to_camera';
   if (/\b(screen|frame|looks?|looking|gazes?|glances?)\s+(to the |toward |towards )?right\b/.test(text)) return 'L->R';
   if (/\b(screen|frame|looks?|looking|gazes?|glances?)\s+(to the |toward |towards )?left\b/.test(text)) return 'R->L';
@@ -110,7 +137,7 @@ function specMove(movement: string | undefined | null): SpecMove {
   return move === 'drone_dive' ? 'crane' : move;
 }
 
-type PanelSpecInput = Pick<StoryboardPanel, 'beat' | 'notes' | 'shotSize' | 'lens' | 'movement' | 'eyeline' | 'duration' | 'transition'>;
+type PanelSpecInput = Pick<StoryboardPanel, 'beat' | 'notes' | 'shotSize' | 'lens' | 'movement' | 'look' | 'lookTarget' | 'travel' | 'duration' | 'transition'>;
 
 /**
  * Normalises a panel into a ShotSpec. `fallback` fills fields the panel leaves empty (a Previs card's own lens or
@@ -126,8 +153,10 @@ export function shotSpecFromPanel(
   const lensText = panel.lens?.trim() || fallback.lens;
   const lensMm = parseLensMm(lensText);
   if (panel.lens?.trim() && lensMm === undefined) unparsed.push('lens');
-  const eyeline = parseEyeline(panel.eyeline);
-  if (panel.eyeline?.trim() && !eyeline) unparsed.push('eyeline');
+  const travel = parseTravel(panel.travel);
+  const look = parseLook(panel.look);
+  if (panel.look?.trim() && !look) unparsed.push('look');
+  if (panel.travel?.trim() && !isStillTravel(panel.travel) && !travel) unparsed.push('travel');
   const transition = parseTransition(panel.transition);
   if (panel.transition?.trim() && !transition) unparsed.push('transition');
   const aperture = parseAperture(panel.lens, panel.notes) ?? parseAperture(fallback.aperture, fallback.lens);
@@ -136,7 +165,9 @@ export function shotSpecFromPanel(
     ...(lensMm !== undefined ? { lensMm } : {}),
     ...(aperture ? { aperture } : {}),
     movement: specMove(panel.movement),
-    ...(eyeline ? { eyeline } : {}),
+    ...(travel ? { travel } : {}),
+    ...(panel.lookTarget?.trim() ? { lookTarget: panel.lookTarget.trim() } : {}),
+    ...(look ? { look } : {}),
     ...(panel.duration ? { durationSec: panel.duration } : {}),
     ...(transition ? { transition } : {}),
     beat: panel.beat ?? '',
@@ -158,7 +189,7 @@ export function canSkipPrevis(spec: Pick<ShotSpec, 'shotSize' | 'movement'>): bo
   return singleSubjectSize(spec.shotSize) && spec.movement === 'static';
 }
 
-// ---- Camera side / eyeline convention --------------------------------------------------------------------------
+// ---- Camera side / look convention --------------------------------------------------------------------------
 //
 // The previs camera orbits its first subject at `side`, measured from the subject's own facing (facingDeg 0 faces +Z,
 // 90 faces +X; see PREVIS_SIDE_ANGLES). Working the camera basis through (camera at yaw θ from the subject, camera
@@ -167,29 +198,29 @@ export function canSkipPrevis(spec: Pick<ShotSpec, 'shotSize' | 'movement'>): bo
 //   side 'right' | 'front_three_quarter' | 'rear_three_quarter' -> the subject looks toward SCREEN-LEFT
 //   side 'front'                                  -> the subject looks into the lens
 //   side 'rear'                                   -> the subject looks away from the lens
-// Eyeline therefore maps: L->R => 'left'; R->L => 'right' (or a three-quarter on that same side); to_camera => 'front'.
+// Look therefore maps: L->R => 'left'; R->L => 'right' (or a three-quarter on that same side); to_camera => 'front'.
 // up/down constrain the camera angle, not the side.
 
 export type PrevisSideName = 'front' | 'rear' | 'left' | 'right' | 'front_three_quarter' | 'rear_three_quarter';
 
-export const EYELINE_SIDES: Record<'L->R' | 'R->L' | 'to_camera', readonly PrevisSideName[]> = {
+export const LOOK_SIDES: Record<'L->R' | 'R->L' | 'to_camera', readonly PrevisSideName[]> = {
   'L->R': ['left'],
   'R->L': ['right', 'front_three_quarter', 'rear_three_quarter'],
   to_camera: ['front', 'front_three_quarter'],
 };
 
-/** Keeps `current` when it already satisfies the eyeline; otherwise the nearest side that does. */
-export function sideForEyeline(eyeline: SpecEyeline | undefined, current: PrevisSideName): PrevisSideName {
-  if (!eyeline || eyeline === 'up' || eyeline === 'down') return current;
-  const allowed = EYELINE_SIDES[eyeline];
+/** Keeps `current` when it already satisfies the look; otherwise the nearest side that does. */
+export function sideForLook(look: SpecLook | undefined, current: PrevisSideName): PrevisSideName {
+  if (!look || look === 'up' || look === 'down') return current;
+  const allowed = LOOK_SIDES[look];
   if (allowed.includes(current)) return current;
-  if (eyeline === 'L->R') return 'left';
-  if (eyeline === 'to_camera') return 'front';
+  if (look === 'L->R') return 'left';
+  if (look === 'to_camera') return 'front';
   return current === 'front' ? 'front_three_quarter' : current === 'rear' ? 'rear_three_quarter' : 'right';
 }
 
-export function eyelineMeaning(eyeline: SpecEyeline): string {
-  switch (eyeline) {
+export function lookMeaning(look: SpecLook): string {
+  switch (look) {
     case 'L->R': return 'the subject looks toward screen-right';
     case 'R->L': return 'the subject looks toward screen-left';
     case 'to_camera': return 'the subject looks into the lens';
@@ -318,7 +349,7 @@ function cameraGlyph(move: SpecMove, x: number, y: number, w: number, h: number)
 
 /**
  * Deterministic schematic of a panel spec: the frame at its aspect ratio, silhouettes scaled to the shot size, an
- * arrow glyph for the camera move, an eyeline arrow and the duration. Same inputs, same bytes. No AI.
+ * arrow glyph for the camera move, an look arrow and the duration. Same inputs, same bytes. No AI.
  */
 export function renderSchematicSvg(spec: ShotSpec, aspectRatio: string | undefined, subjects: SchematicSubject[] = []): string {
   const ratio = schematicRatio(aspectRatio);
@@ -360,14 +391,14 @@ export function renderSchematicSvg(spec: ShotSpec, aspectRatio: string | undefin
   }
   parts.push(`<g data-role="subjects" clip-path="url(#frame-clip)">${shapes.join('')}</g>`);
 
-  // Eyeline: from the first head, in the direction the subject looks.
-  if (spec.eyeline && !(single && size === 'Insert')) {
+  // Look: from the first head, in the direction the subject looks.
+  if (spec.look && !(single && size === 'Insert')) {
     const headX = subjectXs[0]!;
     const headY = size && HEAD_LINE[size] !== undefined ? fy + frameH * HEAD_LINE[size]! : fy + frameH * 0.9 - frameH * figureHeightFraction * 0.93;
     const y = Math.min(fy + frameH * 0.85, Math.max(fy + frameH * 0.1, headY));
     const reach = frameW * 0.16;
-    const eyeline = (() => {
-      switch (spec.eyeline) {
+    const look = (() => {
+      switch (spec.look) {
         case 'L->R': return arrow(headX + 12, y, headX + 12 + reach, y);
         case 'R->L': return arrow(headX - 12, y, headX - 12 - reach, y);
         case 'up': return arrow(headX, y - 12, headX, y - 12 - reach * 0.7);
@@ -376,7 +407,7 @@ export function renderSchematicSvg(spec: ShotSpec, aspectRatio: string | undefin
         default: return '';
       }
     })();
-    parts.push(`<g data-role="eyeline" data-direction="${spec.eyeline}" stroke="${ACCENT}" stroke-dasharray="6 4" stroke-width="2.5">${eyeline}</g>`);
+    parts.push(`<g data-role="look" data-direction="${spec.look}" stroke="${ACCENT}" stroke-dasharray="6 4" stroke-width="2.5">${look}</g>`);
   }
 
   parts.push(cameraGlyph(spec.movement, fx, fy, frameW, frameH));

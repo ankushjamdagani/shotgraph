@@ -9,6 +9,7 @@ import { promisify } from 'node:util';
 const execAsync = promisify(exec);
 
 import type { AspectRatio } from '../domain/aspectRatio.js';
+import type { ShowTransform } from '../domain/lightingRig.js';
 import type { RenderStyle } from '../domain/styleTreatment.js';
 
 export interface ProjectRegistryInput {
@@ -95,6 +96,7 @@ export interface GlobalStylePreset {
     cinematography?: {
       lightingMood: string;
       colorHandling?: string;
+      showTransform?: ShowTransform;
     };
     negativeConstraints: string[];
   };

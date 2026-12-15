@@ -362,6 +362,7 @@ function chooseVisibleCamera(
   aspect: number,
   extras: PrevisObject[] = [],
   anchor?: CameraPlan['anchor'],
+  plan?: CameraPlan,
 ) {
   const sampleTimes = [0, 0.22, 0.5, 0.78, 1];
   const stages = sampleTimes.map(t => ({
@@ -404,26 +405,34 @@ function chooseVisibleCamera(
   // Visibility swamps the mild preference for the requested side: a subject nobody can see is not framed. Scaled so
   // the total weight does not depend on how many times are sampled.
   const volumeWeight = 5 / volumeTimes.length;
-  // Screen direction is the spec's (the requested side was set from the eyeline): the lead's travel, or its facing
-  // when it stands still, must read the same way (left-to-right or back) as from the requested side. No amount of
-  // visibility buys a camera across the 180-degree line, so a flipped candidate ranks below every compliant one.
+  // Score movement in world space. A backwards runner's facing points against travel.
   const lead = subjects[0];
-  const travel = lead ? leadTravel(lead) : new Vector3();
+  const motion = leadTravel(lead);
+  const moving = leadMoves(lead);
+  const screenVector = moving ? motion.normalize() : leadFacing(lead, 0.5);
+  const request = moving ? plan?.travel : plan?.look;
+  const axial = request === 'toward_camera' || request === 'away_from_camera' || request === 'to_camera';
   const direction0 = (turn: number, scale: number, lift: number, share: number) => {
     const frame = poses(0.5, turn, scale, lift, share);
     camera.position.set(...frame.position);
     camera.lookAt(...frame.target);
     camera.updateMatrixWorld();
-    return travel.clone().normalize().dot(new Vector3().setFromMatrixColumn(camera.matrixWorld, 0));
+    return screenVector.dot(new Vector3().setFromMatrixColumn(camera.matrixWorld, axial ? 2 : 0));
   };
-  const wanted = lead && !extras.length ? Math.sign(direction0(0, 1, 0, 0)) : 0;
+  // A front/rear view can have a tiny floating-point lateral component (sin π).
+  const initial = direction0(0, 1, 0, 0);
+  const wanted = request === 'L->R' || request === 'toward_camera' || request === 'to_camera' ? 1
+    : request === 'R->L' || request === 'away_from_camera' ? -1
+      : !extras.length && Math.abs(initial) > 0.02 ? Math.sign(initial) : 0;
 
   const scoreRig = (turn: number, scale: number, lift: number, share: number) => {
     let score = -Math.abs(turn) * 0.8 - Math.abs(scale - 1) * 2 - lift * 1.2 - share;
     if (wanted) {
       // Lateral travel reads as screen direction; travel along the lens axis barely moves across the frame.
-      const lateral = direction0(turn, scale, lift, share) * wanted;
-      score += lateral > 0.02 ? 5 * Math.min(lateral, 1) : -10_000;
+      const alignment = direction0(turn, scale, lift, share) * wanted;
+      const across = screenVector.dot(new Vector3().setFromMatrixColumn(camera.matrixWorld, 0));
+      const matches = alignment > 0.02 && (!axial || Math.abs(across) <= 0.02);
+      score += matches ? 5 * alignment : -10_000;
     }
     for (const [index, stage] of stages.entries()) {
       const frame = poses(sampleTimes[index], turn, scale, lift, share);
@@ -504,6 +513,10 @@ export function planPrevisCamera(
   const subjects = resolvePrevisCameraSubjects(layout);
   if (!subjects.length) return;
   const subject = subjects[0];
+  const displacement = leadTravel(subject);
+  const worldYaw = plan.travel && displacement.lengthSq() ? Math.atan2(displacement.x, displacement.z)
+    + sides[plan.travel === 'L->R' ? 'left' : plan.travel === 'R->L' ? 'right'
+      : plan.travel === 'toward_camera' ? 'front' : 'rear'] : undefined;
   const marks = subjects.flatMap(object => object.motion?.map(mark => mark.at) ?? []);
   const samples = [...new Set([...marks, ...Array.from({ length: 25 }, (_, i) => i / 24)])].sort((a, b) => a - b);
   const follow = plan.follow ?? (move === 'tracking' || move === 'pan' || move === 'chase' || move === 'drone_dive');
@@ -619,7 +632,7 @@ export function planPrevisCamera(
       fov,
     };
     const trackPosition = follow && move !== 'pan' && !overhead;
-    const yaw = overhead ? (tiltedDive ? openingYaw + Math.PI : 0) : (trackPosition ? samplePrevisObject(subject, t).yaw : openingYaw) + sides[plan.side];
+    const yaw = overhead ? (tiltedDive ? openingYaw + Math.PI : 0) : worldYaw ?? (trackPosition ? samplePrevisObject(subject, t).yaw : openingYaw) + sides[plan.side];
     const subjectCenter = subjectBounds(framedSubjects, t).getCenter(new Vector3());
     // Overhead frames the top plane of the action: a sparrow diving off a ledge stays below the lens, never above it.
     const focus = overhead ? (trackOverhead
@@ -706,15 +719,25 @@ export function planPrevisCamera(
   if (mounted || reveal || overhead || plan.anchor === 'tail_light') return keyTimes.map(t => finish(pose(t), t));
   const visible = chooseVisibleCamera(layout.objects, framedSubjects, pose, aspect,
     // A whip pan's second subject is where it starts looking, handled by whip() itself.
-    move === 'whip_pan' ? [] : subjects.filter(object => !framedSubjects.includes(object)), plan.anchor);
+    move === 'whip_pan' ? [] : subjects.filter(object => !framedSubjects.includes(object)), plan.anchor, plan);
   return keyTimes.map(t => finish(pose(t, visible.turn, visible.scale, visible.lift, visible.share), t));
 }
 
-/** The lead's ground travel over the shot, or its facing when it barely moves: what screen direction is read from. */
-function leadTravel(lead: PrevisObject): Vector3 {
-  const travel = samplePrevisObject(lead, 1).position.sub(samplePrevisObject(lead, 0).position).setY(0);
-  if (travel.length() < 0.3) travel.set(Math.sin(samplePrevisObject(lead, 0).yaw), 0, Math.cos(samplePrevisObject(lead, 0).yaw));
-  return travel;
+/** A closed path or a vertical move has no net ground displacement but is not a still pose. */
+export function leadMoves(lead: PrevisObject, start = 0, end = 1) {
+  const origin = samplePrevisObject(lead, start).position;
+  const moved = (t: number) => samplePrevisObject(lead, t).position.distanceTo(origin) >= 0.001;
+  return moved(end) || Boolean(lead.motion?.some(mark => mark.at > start && mark.at < end && moved(mark.at)));
+}
+
+function leadTravel(lead: PrevisObject, start = 0, end = 1): Vector3 {
+  const travel = samplePrevisObject(lead, end).position.sub(samplePrevisObject(lead, start).position).setY(0);
+  return travel.length() < 0.001 ? travel.setScalar(0) : travel;
+}
+
+function leadFacing(lead: PrevisObject, t: number) {
+  const { yaw } = samplePrevisObject(lead, t);
+  return new Vector3(Math.sin(yaw), 0, Math.cos(yaw));
 }
 
 /**
@@ -730,19 +753,37 @@ export function previsHoldsScreenDirection(layout: PrevisLayout, move: Rehearsal
   return subjects.length === 1 || (wide && move !== 'pull_out') || move === 'whip_pan';
 }
 
-/**
- * How the lead's travel (or facing) reads through the planned camera at mid-shot: the cosine against the camera's
- * screen-right, so above 0 is left-to-right and below 0 right-to-left. Undefined without a lead or a plan.
- */
-export function plannedScreenTravel(layout: PrevisLayout, frames: CameraKeyframe[] | undefined): number | undefined {
-  const lead = resolvePrevisCameraSubjects(layout)[0];
+/** Project local displacement and facing onto camera right and toward the lens. */
+export function plannedDirections(
+  layout: PrevisLayout, frames: CameraKeyframe[] | undefined, start = 0, end = 1,
+  t = (start + end) / 2, lead = resolvePrevisCameraSubjects(layout)[0],
+) {
   if (!lead || !frames?.length) return undefined;
-  const middle = (frames[0]!.timeSec + frames[frames.length - 1]!.timeSec) / 2;
+  const time = MathUtils.lerp(frames[0].timeSec, frames[frames.length - 1].timeSec, t);
   const frame = frames.reduce((best, candidate) =>
-    Math.abs(candidate.timeSec - middle) < Math.abs(best.timeSec - middle) ? candidate : best);
+    Math.abs(candidate.timeSec - time) < Math.abs(best.timeSec - time) ? candidate : best);
   const camera = new PerspectiveCamera(frame.fov);
   camera.position.set(...frame.position);
   camera.lookAt(...frame.target);
+  camera.rotateZ(-MathUtils.degToRad(frame.roll ?? 0));
   camera.updateMatrixWorld();
-  return leadTravel(lead).normalize().dot(new Vector3().setFromMatrixColumn(camera.matrixWorld, 0));
+  const right = new Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
+  const toward = new Vector3().setFromMatrixColumn(camera.matrixWorld, 2);
+  const travel = leadTravel(lead, start, end).normalize();
+  const look = leadFacing(lead, t);
+  return {
+    moving: leadMoves(lead, start, end),
+    screenTravel: travel.lengthSq() ? travel.dot(right) : undefined,
+    travelDepth: travel.dot(toward),
+    screenLook: look.dot(right),
+    lookDepth: look.dot(toward),
+  };
+}
+
+export function plannedScreenTravel(layout: PrevisLayout, frames: CameraKeyframe[] | undefined) {
+  return plannedDirections(layout, frames)?.screenTravel;
+}
+
+export function plannedScreenLook(layout: PrevisLayout, frames: CameraKeyframe[] | undefined) {
+  return plannedDirections(layout, frames)?.screenLook;
 }

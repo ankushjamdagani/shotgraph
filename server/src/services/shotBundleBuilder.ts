@@ -1,21 +1,23 @@
 // Builds the provider-neutral ShotBundle for a Shot node from the project graph, and stores it by content hash.
 import { createHash } from 'node:crypto';
+import { styleConflictLookTexts } from './styleConflictInputs.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { canonicalAspectRatio } from '../domain/aspectRatio.js';
 import { effectiveDirection } from '../domain/direction.js';
-import { describeStandInMotion } from '../domain/previs/motionWords.js';
 import {
   SHOT_BUNDLE_VERSION, shotBundleSchema, stableStringify, stripCoordinates,
   type BundleCameraDirection, type BundleIntensity, type BundleReference, type BundleReferenceRole,
   type BundleSource, type ShotBundle,
 } from '../domain/shotBundle.js';
 import { approvedKeyframes, panelForShot, shotBundleGaps, shotCutDurationSec } from '../domain/shotBundleReadiness.js';
-import { defaultApertureForLens, eyelineMeaning, shotSpecFromPanel, specAperture, type ShotSpec, type SpecMove, type SpecShotSize } from '../domain/shotSpec.js';
+import { defaultApertureForLens, lookMeaning, travelMeaning, shotSpecFromPanel, specAperture, type ShotSpec, type SpecMove, type SpecShotSize } from '../domain/shotSpec.js';
 import { atomicWrite, containedPath } from './fileSafety.js';
 import { withSpan, recordInput, recordOutput, ATTR } from '../observability/trace.js';
 import type { FilmProject } from './projectService.js';
-import { resolveGenerationAssets } from './rehearsalContext.js';
+import { rehearsalCameraYawDeg, rehearsalMotion, resolveGenerationAssets } from './rehearsalContext.js';
+import { describeLightRig } from '../domain/lightingRig.js';
+import type { LightRig } from '../domain/scene.js';
 import { selectedShotPerformance, shotGenerationBrief } from './shotGenerationBrief.js';
 import { negativeStyleConflicts } from '../domain/styleConflicts.js';
 
@@ -73,7 +75,7 @@ function cameraDirection(spec: ShotSpec, screenWords: string | undefined): Bundl
     case 'pull_out': return 'out';
     case 'crane': return 'up';
     case 'orbit': return 'clockwise';
-    case 'tilt': return spec.eyeline === 'down' ? 'down' : 'up';
+    case 'tilt': return spec.look === 'down' ? 'down' : 'up';
     case 'pan': case 'tracking': case 'chase': case 'whip_pan':
       return screenWords?.includes('screen-left') ? 'left' : screenWords?.includes('screen-right') ? 'right' : undefined;
     default: return undefined;
@@ -94,7 +96,9 @@ function cameraSentence(spec: ShotSpec, move: ShotBundle['motion']['camera'], ap
     spec.lensMm ? `${spec.lensMm}mm lens` : undefined,
     depth,
     moveText,
-    spec.eyeline ? `eyeline: ${eyelineMeaning(spec.eyeline)}` : undefined,
+    spec.travel ? `travel: ${travelMeaning(spec.travel)}` : undefined,
+    spec.lookTarget ? `look target: ${spec.lookTarget}` : undefined,
+    spec.look ? `look: ${lookMeaning(spec.look)}` : undefined,
   ].filter(Boolean).join(', ') + '.';
 }
 
@@ -154,7 +158,7 @@ export function buildShotBundle(project: FilmProject, shotId: string, options: B
   const trim = options.trim ?? { inSec: 0, outSec: duration };
   const cut = trim.outSec - trim.inSec;
   if (!(cut > 0)) blockers.push('The trim window has no length.');
-  const lead = describeStandInMotion(rehearsal?.blocking);
+  const lead = rehearsalMotion(rehearsal);
   const leadWords = lead[0]?.words;
   const speed = shot.shotContextOverrides?.motionSpeed;
   const intensity: BundleIntensity | undefined = spec.movement === 'static' ? undefined
@@ -165,7 +169,7 @@ export function buildShotBundle(project: FilmProject, shotId: string, options: B
     ...(intensity ? { intensity } : {}),
     locked: spec.movement === 'static',
   };
-  provenance['motion.camera'] = panelSource('movement,eyeline');
+  provenance['motion.camera'] = panelSource('movement,look');
   const approvedBeat = rehearsal?.context?.panel.beat ?? panel.beat;
   const beatSentences = sentences(approvedBeat || shot.prompt || '');
   const performedActions = performance.filter(beat => beat.kind === 'action').map(beat => beat.text);
@@ -188,7 +192,7 @@ export function buildShotBundle(project: FilmProject, shotId: string, options: B
   const subjectAssets = [...characters, ...assets.filter(asset => !characters.includes(asset) && !isEnvironment(asset))];
   const environmentAssets = assets.filter(isEnvironment);
 const treatment = (project.styleTokens?.imageTreatment as { renderStyle?: string } | undefined)?.renderStyle;
-  for (const conflict of negativeStyleConflicts(project.styleTokens?.negativeConstraints as string[] | undefined, [direction.look, treatment])) {
+  for (const conflict of negativeStyleConflicts(project.styleTokens?.negativeConstraints as string[] | undefined, styleConflictLookTexts(project, board.id, panel.id).lookTexts)) {
     warnings.push(`The style's negative constraints include "${conflict.negative}", which describes the look this film asks for (${conflict.shared.join(', ')}). Every prompt tells the model to avoid it; move it out of the negatives in Project Style.`);
   }
   if (!subjectAssets.length) warnings.push('No character or object assets are linked to this shot, so the subject is described only by the keyframe and the beat. Faces and wardrobe may drift between shots.');
@@ -196,6 +200,8 @@ const treatment = (project.styleTokens?.imageTreatment as { renderStyle?: string
   const sentenceJoin = (parts: Array<string | undefined>) =>
     parts.map(part => part?.trim().replace(/[.;\s]+$/, '')).filter(Boolean).join('. ');
   const environment = rehearsal?.context?.scene.environment;
+  // A shot drawn straight from its keyframe has no rehearsal: describe the live scene's rig, scene-relative.
+  const lightRig = environment?.lightRig ?? (scene?.artifacts.environment as { lightRig?: LightRig } | undefined)?.lightRig;
     const sections: ShotBundle['text']['sections'] = {
     subject: stripCoordinates(subjectAssets.map(asset => [asset.name, [asset.coreDescription, asset.variantDescription].filter(Boolean).join(', ')].filter(Boolean).join(': ')).join('; ')),
     action: stripCoordinates(sentenceJoin([
@@ -208,12 +214,13 @@ const treatment = (project.styleTokens?.imageTreatment as { renderStyle?: string
     environment: stripCoordinates(sentenceJoin([
       ...(environment?.locationLook ? [] : environmentAssets.map(asset => [asset.name, asset.coreDescription].filter(Boolean).join(': '))),
       environment?.locationLook, environment?.timeAndWeather, environment?.lightingSetup,
+      lightRig && `Light rig: ${describeLightRig(lightRig, rehearsal ? rehearsalCameraYawDeg(rehearsal) : undefined)}`,
     ])),
     style: stripCoordinates([direction.look, direction.mood && `mood: ${direction.mood}`, direction.tone && `tone: ${direction.tone}`, treatment && !normalized(direction.look).includes(normalized(treatment)) && `${treatment.replace(/_/g, ' ')} rendering`].filter(Boolean).join('; ')),
   };
   provenance['text.sections.subject'] = { stage: 'asset', path: 'resolveGenerationAssets(shot)', note: assets.map(asset => asset.id).join(',') };
   provenance['text.sections.action'] = provenance['motion.action']!;
-  provenance['text.sections.camera'] = panelSource('shotSize,lens,movement,eyeline');
+  provenance['text.sections.camera'] = panelSource('shotSize,lens,movement,look,lookTarget,travel');
   provenance['text.sections.environment'] = { nodeId: scene?.id, stage: 'scene', path: 'artifacts.environment' };
   provenance['text.sections.style'] = { stage: 'direction', path: 'effectiveDirection(shot)' };
   const negative = [...new Set(['text, watermark, subtitles, logo', ...(direction.negativeGuards ?? []),

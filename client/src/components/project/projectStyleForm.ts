@@ -1,9 +1,11 @@
+import { SHOW_TRANSFORMS, type ShowTransform } from '../../../../server/src/domain/lightingRig';
 import type { FilmProject, ProjectStyleOverrides, RenderStyle } from '../../types';
 
 export interface ProjectStyleFormState {
   basePresetId: string;
   renderStyle: RenderStyle;
   lightingMood: string;
+  showTransform: ShowTransform;
   paletteAccent: string;
   negativeConstraintsText: string;
 }
@@ -21,6 +23,13 @@ export function initialProjectStyleForm(project: FilmProject): ProjectStyleFormS
     overrides?.negativeConstraints ??
     (Array.isArray(tokens?.negativeConstraints) ? tokens.negativeConstraints : []);
 
+  const rawShowTransform =
+    (overrides?.cinematography as { showTransform?: unknown } | undefined)?.showTransform ??
+    (tokens?.cinematography as { showTransform?: unknown } | undefined)?.showTransform;
+  const showTransform: ShowTransform = SHOW_TRANSFORMS.includes(rawShowTransform as ShowTransform)
+    ? (rawShowTransform as ShowTransform)
+    : 'aces_filmic';
+
   return {
     basePresetId: project.basePresetId ?? '',
     renderStyle: (overrides?.imageTreatment?.renderStyle ??
@@ -30,6 +39,7 @@ export function initialProjectStyleForm(project: FilmProject): ProjectStyleFormS
       overrides?.cinematography?.lightingMood ??
       tokens?.cinematography?.lightingMood ??
       '',
+    showTransform,
     paletteAccent:
       overrides?.palette?.accent ??
       tokens?.palette?.accent ??
@@ -45,7 +55,11 @@ export function buildProjectStylePatch(
   form: ProjectStyleFormState,
 ): ProjectStylePatchBody {
   const existing = project.styleOverrides ?? {};
-  const { lightingMood: _oldLightingMood, ...restCinematography } = existing.cinematography ?? {};
+  const {
+    lightingMood: _oldLightingMood,
+    showTransform: _oldShowTransform,
+    ...restCinematography
+  } = (existing.cinematography ?? {}) as Record<string, unknown>;
   const lightingMood = form.lightingMood.trim();
   const paletteAccent = form.paletteAccent.trim();
   const negativeConstraints = form.negativeConstraintsText
@@ -65,7 +79,8 @@ export function buildProjectStylePatch(
       cinematography: {
         ...restCinematography,
         ...(lightingMood ? { lightingMood } : {}),
-      },
+        showTransform: form.showTransform,
+      } as ProjectStyleOverrides['cinematography'],
       palette: {
         ...(existing.palette ?? {}),
         ...(paletteAccent ? { accent: paletteAccent } : {}),
