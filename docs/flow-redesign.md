@@ -190,7 +190,7 @@ Each phase ships on its own, leaves the app working, and removes what it replace
 | # | Phase | Scope | Depends on |
 |---|---|---|---|
 | **0** | **Cleanup** ✅ | Prototypes, Leva, agent presence, dead ports and unused port types, provider picker off cards. Node-type aliases are removed in the phase that deletes or reworks each node type, not here. | — |
-| **1** | **Shell** | Right side panel replaces floating HUDs (existing panels move in as they are). Slim header. Activity tray (replaces jobs modal + Generations gallery). Status model and one badge + next action per card. Shared AI split-button component and per-action model memory. | 0 |
+| **1** | **Shell** ✅ | Right side panel replaces floating HUDs (existing panels move in as they are). Slim header. Activity tray (replaces jobs modal + Generations gallery). Status model and one badge + next action per card. Shared AI split-button component and per-action model memory. | 0 |
 | **2** | **Assets as single entities** ✅ | Characters and Locations as Assets referenced by id. Voice on character. Speaker autocomplete. | 1 |
 | **3** | **Treatment** ✅ | Merge Mood + Look into Treatment. Moodboard, style frames (lookdev), references wired into image/video generation. Scene look-shift delta. Remove Mood/Look nodes and every direction field from Story, Script and Scene. | 1, 2 |
 | **4** | **Idea, Story, Script** | Idea fields + Sharpen assist. Wizard creates nodes only. Story fields. Script = writing only. Per-line voice takes + Read. Auto 1:1 Script scene → Scene node. Remove Voice and Voice Take nodes. | 2, 3 |
@@ -209,7 +209,6 @@ Known e2e failures that predate the redesign (they also fail at the commit befor
 | Test | Owner phase |
 |---|---|
 | `canvas-graph` › creates a Script from the Story edge and drags the card body | 4 |
-| `canvas-graph` › direction nodes show inline visual options | 3 (Mood/Look removed) |
 | `scene-audio` › Draft Read and separate Voice and Sound editors | 4–5 (Voice/Sound nodes removed) |
 | `working-cut-variants` › keeps one film timeline across playback and reload | 8 (Video node removed) |
 | `comfy-generation` › creates an image, reuses it for a video take, and recovers a queued job | 7 |
