@@ -1,4 +1,4 @@
-import { computeStyleHash } from '../domain/styleTreatment.js';
+import { frameFreshness } from '../services/frameFreshness.js';
 import { keyframeStyleGate } from '../services/styleConflictInputs.js';
 import type { FastifyInstance } from 'fastify';
 import { ATTR, currentTraceId, recordEvent, recordInput, recordPrompt, setAttrs, withSpan } from '../observability/trace.js';
@@ -9,7 +9,6 @@ import {
   inCut,
   KEYFRAME_ENDS,
   STORYBOARD_FRAME_STYLES,
-  isStoryboardFrameStale,
   type StoryboardFrame,
   type StoryboardFrameStyle,
   type StoryboardPanel,
@@ -31,6 +30,7 @@ import { renderSchematicSvg, shotSpecFromPanel } from '../domain/shotSpec.js';
 import { ProjectService } from '../services/projectService.js';
 import {
   buildStoryboardFramePrompt,
+  framePromptCut,
   capReferenceImages,
   resolveKeyframeComposition,
 } from '../services/storyboardFramePrompt.js';
@@ -230,19 +230,6 @@ async function generateFrameForPanel(options: {
   const { projectRoot, project, node, panel, frameOptions, provider } = options;
   return withSpan('storyboard.frame', 'stage', { [ATTR.nodeId]: node.id, [ATTR.panelId]: panel.id, [ATTR.provider]: provider.id, 'studio.frame.style': frameOptions.style }, () =>
     generateFrameForPanelTraced(projectRoot, project, node, panel, frameOptions, provider));
-}
-
-// The prompt uses opening/closing state and earlier frames across boards. For a
-// single alternate render, substitute it at its beat without adding another cut.
-function framePromptCut(project: FilmProject, node: VersionNode, panel: StoryboardPanel) {
-  const nodes = { ...project.nodes };
-  for (const board of Object.values(nodes)) {
-    if (board.stage !== 'storyboard' || !board.storyboardPanels?.some(entry => entry.coverageGroupId)) continue;
-    const storyboardPanels = board.storyboardPanels.filter(inCut).map(entry =>
-      board.id === node.id && panel.coverageGroupId && entry.coverageGroupId === panel.coverageGroupId ? panel : entry);
-    nodes[board.id] = { ...board, storyboardPanels };
-  }
-  return { project: { ...project, nodes }, node: nodes[node.id] };
 }
 
 async function generateFrameForPanelTraced(projectRoot: string, project: FilmProject, node: VersionNode, panel: StoryboardPanel, frameOptions: StoryboardFrameOptions, provider: ImageProvider): Promise<StoryboardFrame> {
@@ -584,30 +571,6 @@ async function runBatchJob(
   }
 }
 
-function frameNeedsGeneration(
-  project: FilmProject,
-  node: VersionNode,
-  panel: StoryboardPanel,
-  options: Partial<Pick<StoryboardFrameOptions, 'style' | 'aspectRatio'>>,
-): boolean {
-  const frame = panel.frame;
-  if (!frame) return true;
-  if (frame.source === 'imported') return false;
-  const aspectRatio = panel.aspectRatio || options.aspectRatio || resolveStoryboardContext(project, node).aspectRatio;
-  const style = options.style ?? frame.style ?? 'storyboard_sketch';
-  if (isStoryboardFrameStale(panel, { aspectRatio, style, styleHash: computeStyleHash(project.styleTokens) })) return true;
-  if (!frame.promptHash) return true;
-  const current = buildStoryboardFramePrompt({
-    ...framePromptCut(project, node, panel),
-    panel,
-    style,
-    aspectRatio,
-    supportedAspectRatios: frame.renderAspectRatio ? [frame.renderAspectRatio] : [],
-    composition: resolveKeyframeComposition(project, node, panel, 'start'),
-  });
-  return current.promptHash !== frame.promptHash;
-}
-
 export function registerStoryboardRoutes(server: FastifyInstance, deps: StoryboardRouteDeps): void {
   server.post(
     '/api/projects/:id/nodes/:nodeId/storyboard-panels/:panelId/frames',
@@ -687,7 +650,10 @@ export function registerStoryboardRoutes(server: FastifyInstance, deps: Storyboa
         ? (node.storyboardPanels ?? []).filter((panel) => body.panelIds!.includes(panel.id))
         : (node.storyboardPanels ?? [])).filter(inCut);
       const panels = body.onlyMissing
-        ? requested.filter((panel) => frameNeedsGeneration(project, node, panel, body))
+        ? requested.filter((panel) => {
+          const state = frameFreshness(project, node, panel, panel.frame, 'start', body);
+          return state !== 'fresh' && state !== 'imported';
+        })
         : requested;
 
       if (panels.length === 0) {
@@ -744,7 +710,7 @@ export function registerStoryboardRoutes(server: FastifyInstance, deps: Storyboa
     return {
       staleFrames: Object.fromEntries(
         (node.storyboardPanels ?? []).flatMap((panel) =>
-          panel.frame && frameNeedsGeneration(project, node, panel, options)
+          panel.frame && frameFreshness(project, node, panel, panel.frame, 'start', options) === 'stale'
             ? [[panel.id, panel.frame.id]]
             : [],
         ),

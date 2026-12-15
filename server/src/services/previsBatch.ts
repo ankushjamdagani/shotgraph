@@ -1,3 +1,4 @@
+import { resolvePlan } from '../domain/shotPlan.js';
 import { effectiveOptics } from '../domain/previs/camera.js';
 import { inCut } from '../domain/storyboard.js';
 import { isDeepStrictEqual } from 'node:util';
@@ -14,7 +15,7 @@ import {
 } from '../domain/rehearsalIntent.js';
 import type { StoryboardPanel } from '../domain/storyboard.js';
 import { canSkipPrevis, lookMeaning, travelMeaning, shotSpecFromPanel, specAperture } from '../domain/shotSpec.js';
-import { initializeVariantIdentity, selectedPanelPrevis, storyboardPanelForPrevis } from '../domain/variantFamilies.js';
+import { initializeVariantIdentity, selectedPanelPrevis } from '../domain/variantFamilies.js';
 import { generateDraftWithLineage } from '../observability/draftLineage.js';
 import {
   applyNodeSaveAttribution,
@@ -279,8 +280,7 @@ export async function generatePrevisLayout(options: {
   if (!engine.success) {
     throw Object.assign(new Error('Choose a model on the Previs card.'), { statusCode: 400 });
   }
-  const board = project.nodes[node.parentId ?? ''];
-  const panel = storyboardPanelForPrevis(project.nodes, node);
+  const { planOwner: board, plan: panel } = resolvePlan(project.nodes, node.id) ?? {};
   if (!board || !panel) {
     throw Object.assign(new Error('Link a storyboard panel before suggesting blocking.'), {
       statusCode: 422,

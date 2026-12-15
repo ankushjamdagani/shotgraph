@@ -15,7 +15,8 @@ export interface VariantNode {
   storyboardPanels?: StoryboardPanel[];
   artifacts?: { metadata?: { storyboardPanelId?: string; [key: string]: unknown }; [key: string]: unknown };
 }
-export function storyboardPanelForPrevis(nodes: Record<string, VariantNode>, previs: VariantNode | undefined) {
+export type PanelLinkNode = Pick<VariantNode, 'id' | 'stage' | 'parentId' | 'storyboardPanels' | 'artifacts'>;
+export function storyboardPanelForPrevis(nodes: Record<string, PanelLinkNode>, previs: PanelLinkNode | undefined) {
   if (previs?.stage !== 'previs' || !previs.parentId) return undefined;
   const panels = nodes[previs.parentId]?.storyboardPanels;
   return panels?.find(panel => panel.linkedPrevisId === previs.id) ??

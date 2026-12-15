@@ -1,3 +1,4 @@
+import { resolvePlan } from '../domain/shotPlan.js';
 import { computeStyleHash } from '../domain/styleTreatment.js';
 import { getAIProviders } from './aiProviders.js';
 import { ATTR, currentTraceId, recordInput, recordPrompt, setAttrs, withSpan } from '../observability/trace.js';
@@ -15,7 +16,7 @@ import { rationalFrameRate } from '../domain/timebase.js';
 import { selectedShotPerformance, shotGenerationBrief, type ShotGenerationBrief } from './shotGenerationBrief.js';
 import { currentGenerationRehearsal, rehearsalMotion, resolveGenerationAssets } from './rehearsalContext.js';
 import { effectiveDirection } from './directorSequence.js';
-import { approvedKeyframes, panelForShot } from '../domain/shotBundleReadiness.js';
+import { approvedKeyframes } from '../domain/shotBundleReadiness.js';
 import { formatActionMarkPromptLine, sortActionMarks } from '../domain/generationTiming.js';
 import { ComfyClient } from './comfyClient.js';
 import { atomicWrite, containedPath } from './fileSafety.js';
@@ -304,7 +305,7 @@ async function prepareMediaJob(project: FilmProject, input: MediaJobInput) {
   }
   await requireProviderAccess('workflow:' + workflow.id, workflow.kind === 'image' ? 'Image' : 'Video');
   // The approved keyframe is the start frame; the rehearsal's panel reference is only the fallback for shots without one.
-  const keyframe = target.stage === 'shot' ? (() => { const found = panelForShot(project, target); return found && approvedKeyframes(found.panel)?.start.mediaUrl; })() : undefined;
+  const keyframe = target.stage === 'shot' ? (() => { const found = resolvePlan(project.nodes, target.id); return found && approvedKeyframes(found.plan)?.start.mediaUrl; })() : undefined;
   const panelReference = target.stage === 'shot' ? keyframe || target.sourceRehearsal?.referenceUrl : undefined;
   const inheritedReference = typeof panelReference === 'string' && panelReference.startsWith('assets/') ? panelReference : undefined;
   const reference = workflow.reference ? input.reference || inheritedReference : undefined;

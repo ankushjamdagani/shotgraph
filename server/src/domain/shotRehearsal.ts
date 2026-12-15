@@ -1,7 +1,7 @@
+import { resolvePlan } from './shotPlan.js';
 import { effectiveOptics } from './previs/camera.js';
 import { DEFAULT_PREVIS_DETAIL } from './previsDetail.js';
 import { invalidActionMarks, sortActionMarks, type ActionMark } from './generationTiming.js';
-import { storyboardPanelForPrevis } from './variantFamilies.js';
 import { rehearsalPanelAspectRatio, rehearsalPanelIntent } from './rehearsalIntent.js';
 import type { StoryboardPanel } from './storyboard.js';
 import { defaultApertureForLens, parseLensMm, shotSpecFromPanel, specAperture } from './shotSpec.js';
@@ -61,9 +61,7 @@ export function currentApprovedRehearsal(project: FilmProject, previs: VersionNo
   if (previs?.stage !== 'previs' || !previs.approvedRehearsal) return undefined;
   const approved = previs.approvedRehearsal;
   if ((previs.previsDetailLevel ?? DEFAULT_PREVIS_DETAIL) !== (approved.detailLevel ?? DEFAULT_PREVIS_DETAIL)) return undefined;
-  const board = project.nodes[previs.parentId ?? ''];
-  const panel = storyboardPanelForPrevis(project.nodes, previs);
-  const scene = project.nodes[board?.parentId ?? ''];
+  const { planOwner: board, plan: panel, scene } = resolvePlan(project.nodes, previs.id) ?? {};
   if (!board || !panel || !sameRehearsalDuration(previs.plannedDurationSec, approved.durationSec) ||
       !sameRehearsalDuration(rehearsalDuration(panel, previs), approved.durationSec)) return undefined;
   if (approved.context) {

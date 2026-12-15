@@ -1,5 +1,5 @@
 import { framesToSeconds, type TimelineDocument, type TimelineClip } from './timeline.js';
-import { renderSchematicSvg, shotSpecFromPanel } from './shotSpec.js';
+import { planPreviewPicture } from './planPicture.js';
 import type { StoryboardPanel } from './storyboard.js';
 
 interface PanelProject {
@@ -18,10 +18,9 @@ export function panelPreview(project: PanelProject, sourceId: string) {
   const board = project.nodes[origin.ownerId];
   const panel = board?.storyboardPanels?.find(entry => entry.id === origin.itemId);
   if (!panel) return;
-  const frame = project.nodes[panel.linkedPrevisId ?? '']?.approvedRehearsal?.frames?.startUrl;
-  if (frame) return { file: frame };
-  const svg = renderSchematicSvg(shotSpecFromPanel(panel), board.artifacts.metadata?.aspectRatio ?? project.aspectRatio);
-  return { url: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg) };
+  const picture = planPreviewPicture(project.nodes, board, panel, project.aspectRatio);
+  if (picture.kind === 'previs') return { file: picture.file };
+  if (picture.kind === 'schematic') return { url: picture.url };
 }
 
 export function timingPlan(project: PanelProject, doc: TimelineDocument, placementIds?: string[]) {

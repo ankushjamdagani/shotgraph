@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import type { ResolvedAssetEntry } from '../domain/assets.js';
 import type { StoryboardFrameStyle, StoryboardPanel } from '../domain/storyboard.js';
 import {
+  inCut,
   formatStoryboardCamera,
   storyboardPanelSignature,
 } from '../domain/storyboard.js';
@@ -475,4 +476,17 @@ function traceReferences(
     traces.push({ path, kind: 'continuity', used: continuityFrames.includes(path), ...(continuityFrames.includes(path) ? {} : { reason: 'no slot left after cast references' }) });
   }
   return traces;
+}
+
+// The prompt uses opening/closing state and earlier frames across boards. For a
+// single alternate render, substitute it at its beat without adding another cut.
+export function framePromptCut(project: FilmProject, node: VersionNode, panel: StoryboardPanel) {
+  const nodes = { ...project.nodes };
+  for (const board of Object.values(nodes)) {
+    if (board.stage !== 'storyboard' || !board.storyboardPanels?.some(entry => entry.coverageGroupId)) continue;
+    const storyboardPanels = board.storyboardPanels.filter(inCut).map(entry =>
+      board.id === node.id && panel.coverageGroupId && entry.coverageGroupId === panel.coverageGroupId ? panel : entry);
+    nodes[board.id] = { ...board, storyboardPanels };
+  }
+  return { project: { ...project, nodes }, node: nodes[node.id] };
 }

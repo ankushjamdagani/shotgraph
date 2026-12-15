@@ -1,4 +1,4 @@
-import { storyboardPanelForPrevis } from '../domain/variantFamilies.js';
+import { resolvePlan } from '../domain/shotPlan.js';
 import { currentGenerationRehearsal, resolveGenerationAssets } from './rehearsalContext.js';
 import { effectiveDirection } from './directorSequence.js';
 import { resolveLineVoiceSettings } from '../domain/voiceContracts.js';
@@ -8,8 +8,9 @@ export function shotGenerationBrief(project: FilmProject, shotId: string) {
   const shot = project.nodes[shotId];
   if (shot?.stage !== 'shot') return undefined;
   const previs = project.nodes[shot.parentId ?? ''];
-  const board = project.nodes[previs?.parentId ?? ''];
-  const panel = storyboardPanelForPrevis(project.nodes, previs);
+  const resolved = previs?.stage === 'previs' ? resolvePlan(project.nodes, previs.id) : undefined;
+  const board = resolved?.planOwner ?? project.nodes[previs?.parentId ?? ''];
+  const panel = resolved?.plan;
   const scene = project.nodes[board?.parentId ?? ''];
   const script = project.nodes[scene?.parentId ?? ''];
   const story = project.nodes[script?.parentId ?? ''];

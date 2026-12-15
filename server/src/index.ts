@@ -1,3 +1,4 @@
+import { planById, resolvePlan } from './domain/shotPlan.js';
 import { cameraBodySchema } from './domain/cameraPackage.js';
 import { isDeepStrictEqual } from 'node:util';
 import { initTracing, langfuseTarget } from './observability/otel.js';
@@ -11,7 +12,6 @@ import { appliedDraftsSchema, applyNodeSaveAttribution, resolveAppliedDraftEntri
 import { generateDraftWithLineage } from './observability/draftLineage.js';
 import { listTraces, loadTrace, readTraceBlob } from './observability/traceStore.js';
 import { renderTraceViewerHtml } from './observability/traceViewerHtml.js';
-import { storyboardPanelForPrevis } from './domain/variantFamilies.js';
 import { shotVideoProvider } from './services/shotVideoProviders.js';
 import { shotGenerationBrief } from './services/shotGenerationBrief.js';
 import { SUPPORTED_PROJECT_FPS, rationalFrameRate } from './domain/timebase.js';
@@ -92,7 +92,7 @@ import { cancelProjectJob, listProjectJobs } from './services/projectJobs.js';
 import { nodeDirectionSchema } from './domain/direction.js';
 import { newSceneTitle } from './domain/scene.js';
 import { rehearsalCameraDefaults, rehearsalDuration } from './domain/shotRehearsal.js';
-import { mergeStoryboardPanels, storyboardPanelSchema } from './domain/storyboard.js';
+import { mergeAndNormalizePlans, storyboardPanelSchema } from './domain/storyboard.js';
 import { activeCutLayers, captureShotDirection, markDirectionChanges, effectiveDirection, placeDirectorChild, placeDirectorNode, resolveVideoSequence, sceneShotSchema } from './services/directorSequence.js';
 import { applyNodePositions, nodePositionsBodySchema, projectPatchBodySchema } from './services/projectPatch.js';
 import { getDefaultPortsForType } from './services/graphEngine.js';
@@ -1125,10 +1125,11 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
   if (stage !== 'assembly' && validParents && (['motion', 'export'].includes(stage) ? owner && !validParents.includes(owner.stage) : (!owner || !validParents.includes(owner.stage)))) {
     return reply.code(400).send({ success: false, error: `Add a ${stage} from ${validParents.join(' or ')}.` });
   }
-  const board = stage === 'previs' ? owner : stage === 'shot' ? project.nodes[owner.parentId ?? ''] : undefined;
-  const sourcePanel = stage === 'previs'
-    ? board?.storyboardPanels?.find(panel => panel.id === nodeData.storyboardPanelId)
-    : stage === 'shot' ? storyboardPanelForPrevis(project.nodes, owner) : undefined;
+  const resolved = stage === 'previs' && nodeData.storyboardPanelId
+    ? planById(project.nodes, owner.id, nodeData.storyboardPanelId)
+    : stage === 'shot' ? resolvePlan(project.nodes, owner.id) : undefined;
+  const board = resolved?.planOwner;
+  const sourcePanel = resolved?.plan;
   const rehearsal = stage === 'shot' ? currentGenerationRehearsal(project, owner) : undefined;
   if (stage === 'shot' || stage === 'previs') {
     if (!sourcePanel) return reply.code(422).send({ error: 'Save the storyboard panel before creating its Previs.' });
@@ -1499,7 +1500,7 @@ server.post('/api/projects/:id/nodes/:nodeId/pull-rehearsal', async (req, reply)
   const shot = project?.nodes[nodeId];
   const previousPrevis = project?.nodes[shot?.parentId ?? ''];
   const candidate = project?.nodes[previsId ?? previousPrevis?.id ?? ''];
-  const panel = project && storyboardPanelForPrevis(project.nodes, candidate);
+  const panel = project && candidate?.stage === 'previs' ? resolvePlan(project.nodes, candidate.id)?.plan : undefined;
   const approved = project && currentGenerationRehearsal(project, candidate);
   if (!project || shot?.stage !== 'shot' || !candidate || !approved || approved.id !== rehearsalId ||
     (previsId && (candidate.parentId !== previousPrevis?.parentId || panel?.linkedShotId !== shot.id))) {
@@ -1643,8 +1644,7 @@ server.post('/api/projects/:id/nodes/:nodeId/approve-rehearsal', async (req, rep
   const { project } = await resolveProjectRoot(id);
   const node = project?.nodes[nodeId];
   if (!project || node?.stage !== 'previs') return reply.code(404).send({ error: 'Previs not found.' });
-  const board = project.nodes[node.parentId ?? ''];
-  const panel = storyboardPanelForPrevis(project.nodes, node);
+  const { planOwner: board, plan: panel } = resolvePlan(project.nodes, node.id) ?? {};
   const durationSec = rehearsalDuration(panel, node);
   if (!board || !panel || !durationSec || durationSec <= 0 || durationSec > 300 || !Number.isFinite(durationSec)) {
     return reply.code(422).send({ error: 'A saved panel and positive rehearsal duration are required.' });
@@ -2785,7 +2785,7 @@ server.patch('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
   }
   if (nodePatch.storyboardPanels || storyboardFrameSelections) {
     const savedPanels = existing?.storyboardPanels ?? [];
-    nodePatch.storyboardPanels = mergeStoryboardPanels(savedPanels, nodePatch.storyboardPanels ?? savedPanels, storyboardFrameSelections);
+    nodePatch.storyboardPanels = mergeAndNormalizePlans(savedPanels, nodePatch.storyboardPanels ?? savedPanels, { frameSelections: storyboardFrameSelections });
   }
   const changesContent = nodePatch.prompt !== undefined || nodePatch.artifacts !== undefined || nodePatch.storyboardPanels !== undefined || nodePatch.direction !== undefined || nodePatch.plannedDurationSec !== undefined || nodePatch.previsDetailLevel !== undefined || nodePatch.actionMarks !== undefined || nodePatch.shotContextOverrides !== undefined;
   if (existing && (appliedDrafts?.length || changesContent)) {
@@ -2884,8 +2884,7 @@ server.post('/api/projects/:id/nodes/:nodeId/place-rehearsal', { bodyLimit: 64 *
   const rehearsal = node?.approvedRehearsal;
   const cut = project?.timelines[project.activeWorkingCutId ?? ''];
   const placement = cut?.sequence.find(clip => clip.id === input.placementId);
-  const board = project?.nodes[node?.parentId ?? ''];
-  const panel = project && storyboardPanelForPrevis(project.nodes, node);
+  const { planOwner: board, plan: panel } = (project && node?.stage === 'previs' && resolvePlan(project.nodes, node.id)) || {};
   const source = project?.nodes[placement?.sourceId ?? ''];
   if (!project || node?.stage !== 'previs' || !board || !panel || !cut || !placement) return reply.code(404).send({ error: 'Rehearsal placement not found.' });
   if (project.revision !== input.revision || rehearsal?.id !== input.rehearsalId) return reply.code(409).send({ error: 'The project or approved rehearsal changed. Review before retrying.' });

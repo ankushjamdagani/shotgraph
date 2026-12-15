@@ -1,4 +1,4 @@
-import { storyboardPanelForPrevis } from '../domain/variantFamilies.js';
+import { resolvePlan } from '../domain/shotPlan.js';
 import { posix } from 'node:path';
 import { realpath } from 'node:fs/promises';
 import { VOICE_CONTROLLER_NODE_TYPE, VOICE_TAKE_NODE_TYPE } from '../domain/voice.js';
@@ -96,8 +96,8 @@ export function applyGraphDeletion(project: FilmProject, impact: ReturnType<type
   project.scenes = project.scenes.filter(scene => !removedScenes.has(scene.id));
   const replacements = new Map<string, string>();
   for (const candidate of Object.values(project.nodes)) {
-    if (removed.has(candidate.id)) continue;
-    const panel = storyboardPanelForPrevis(project.nodes, candidate);
+    if (candidate.stage !== 'previs' || removed.has(candidate.id)) continue;
+    const panel = resolvePlan(project.nodes, candidate.id)?.plan;
     if (panel?.linkedPrevisId && removed.has(panel.linkedPrevisId) && !replacements.has(panel.linkedPrevisId)) {
       replacements.set(panel.linkedPrevisId, candidate.id);
     }

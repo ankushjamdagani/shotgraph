@@ -1,3 +1,4 @@
+import { resolvePlan } from './shotPlan.js';
 import { inCut } from './storyboard.js';
 import { dialogueFit, fitMessage } from './dialogueFit.js';
 import { boardCuts } from './cutContinuity.js';
@@ -5,7 +6,6 @@ import type { FilmProject } from '../services/projectService.js';
 import { timelineIssues, timelineFrames, framesToSeconds } from './timeline.js';
 import { evaluateVideoDelivery } from './timelineSummary.js';
 import { classifyTimelineSource } from './videoSources.js';
-import { storyboardPanelForPrevis } from './variantFamilies.js';
 import { rehearsalPanelAspectRatio, rehearsalPanelIntent } from './rehearsalIntent.js';
 import { sameRehearsalDuration } from './shotRehearsal.js';
 import { validateScreenplayTiming } from './screenplay.js';
@@ -150,9 +150,8 @@ export function evaluateProjectReadiness(project: FilmProject): ProjectReadiness
 
   const durationsByPrevis = new Map<string, { label: string; duration: number | undefined }[]>();
   for (const previs of nodes.filter(node => node.stage === 'previs')) {
-    const panel = storyboardPanelForPrevis(project.nodes, previs);
+    const { planOwner: board, plan: panel } = resolvePlan(project.nodes, previs.id) ?? {};
     if (!panel || !inCut(panel)) continue;
-    const board = project.nodes[previs.parentId ?? ''];
     const ratio = rehearsalPanelAspectRatio(panel, previs.shotContextOverrides?.aspectRatio ?? board?.artifacts.metadata?.aspectRatio, project.aspectRatio);
     const intent = rehearsalPanelIntent(panel, ratio, {
       boardRatio: board?.artifacts.metadata?.aspectRatio, projectRatio: project.aspectRatio, styleTokens: project.styleTokens,

@@ -1,3 +1,4 @@
+import { planPreviewPicture } from '../domain/planPicture.js';
 import { DIALOGUE_TRAILING_PAUSE_SEC, SILENCE_DEFAULT_SEC, lineLengthSec, panelForBeat } from '../domain/beatTiming.js';
 import { resolveActiveSoundTake } from '../domain/audio.js';
 import { createHash } from 'node:crypto';
@@ -51,9 +52,10 @@ function pinSource(project: FilmProject, candidate: Candidate) {
   return id;
 }
 
-function panelPicture(board: VersionNode, panel: StoryboardPanel, key: string, sceneTitle: string | undefined,
+function panelPicture(project: FilmProject, board: VersionNode, panel: StoryboardPanel, key: string, sceneTitle: string | undefined,
   index: number, duration: number): Candidate {
-  const file = panel.frame?.mediaUrl ?? localReference(panel.reference);
+  const picture = planPreviewPicture(project.nodes, board, panel, project.aspectRatio);
+  const file = picture.kind === 'frame' || picture.kind === 'reference' ? picture.file : undefined;
   return {
     key, origin: { ownerId: board.id, itemId: panel.id, kind: 'panel', sceneTitle,
       placeholder: !panel.frame?.mediaUrl, reference: !panel.frame?.mediaUrl && !!file },
@@ -87,7 +89,7 @@ export function switchAngle(project: FilmProject, timelineId: string, placementI
       }
     }
     const title = project.nodes[clip.sourceId ?? '']?.filmTimelineSource?.sceneTitle;
-    bindPicture(project, clip, panelPicture(board, panel, clip.id, title, panels.indexOf(panel),
+    bindPicture(project, clip, panelPicture(project, board, panel, clip.id, title, panels.indexOf(panel),
       framesToSeconds(clip.frames, doc.fps)), useTake ? take.id : undefined);
     if (doc.filmAlternatives) delete doc.filmAlternatives[clip.id];
   }
@@ -172,7 +174,7 @@ export function populateFilmTimeline(project: FilmProject) {
       return { key, panel: chosen || panel };
     });
     const pictures: Candidate[] = board ? selected.map(({ key, panel }, index) =>
-      panelPicture(board, panel, key, screenplay.slugline, index, duration / selected.length)) : shots.map((shot) => ({
+      panelPicture(project, board, panel, key, screenplay.slugline, index, duration / selected.length)) : shots.map((shot) => ({
       key: identity(...prefix, 'shot', shot.id),
       origin: { ownerId: shot.id, itemId: shot.id, kind: 'shot' as const, sceneTitle: screenplay.slugline, placeholder: true },
       title: shot.title, duration: shot.plannedDurationSec ?? duration / shots.length, shotId: shot.id,
@@ -270,7 +272,7 @@ export function populateFilmTimeline(project: FilmProject) {
     const panel = options.find(item => item.id === clip.angle) ?? options.find(inCut);
     if (!panel) continue;
     const source = project.nodes[clip.sourceId ?? ''];
-    const picture = panelPicture(board, panel, clip.id, source?.filmTimelineSource?.sceneTitle,
+    const picture = panelPicture(project, board, panel, clip.id, source?.filmTimelineSource?.sceneTitle,
       panels.indexOf(panel), framesToSeconds(clip.frames, doc.fps));
     if (panel.id !== clip.panelOrigin.itemId) bindPicture(project, clip, picture);
     else if (source?.filmTimelineSource && picture.file && picture.file !== source.artifacts.mediaUrl) {
@@ -356,8 +358,4 @@ export function populateFilmTimeline(project: FilmProject) {
   }
   doc.filmSources = [...seen];
   doc.filmAlternatives = alternatives;
-}
-
-function localReference(reference?: string) {
-  return reference?.startsWith('assets/') && !reference.split('/').includes('..') ? reference : undefined;
 }

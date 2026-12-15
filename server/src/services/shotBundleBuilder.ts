@@ -1,3 +1,4 @@
+import { resolvePlan } from '../domain/shotPlan.js';
 import { viewpointWords } from '../domain/storyboard.js';
 import { cameraReport, cameraReportText } from '../domain/cameraReport.js';
 // Builds the provider-neutral ShotBundle for a Shot node from the project graph, and stores it by content hash.
@@ -12,7 +13,7 @@ import {
   type BundleCameraDirection, type BundleIntensity, type BundleReference, type BundleReferenceRole,
   type BundleSource, type ShotBundle,
 } from '../domain/shotBundle.js';
-import { approvedKeyframes, panelForShot, shotBundleGaps, shotCutDurationSec } from '../domain/shotBundleReadiness.js';
+import { approvedKeyframes, shotBundleGaps, shotCutDurationSec } from '../domain/shotBundleReadiness.js';
 import { defaultApertureForLens, lookMeaning, travelMeaning, shotSpecFromPanel, specAperture, type ShotSpec, type SpecMove, type SpecShotSize } from '../domain/shotSpec.js';
 import { atomicWrite, containedPath } from './fileSafety.js';
 import { withSpan, recordInput, recordOutput, ATTR } from '../observability/trace.js';
@@ -116,13 +117,13 @@ export function buildShotBundle(project: FilmProject, shotId: string, options: B
   const blockers: string[] = [];
   const warnings: string[] = [];
 
-  const found = panelForShot(project, shot);
+  const found = resolvePlan(project.nodes, shot.id);
   for (const gap of shotBundleGaps(project, shot)) {
     if (gap.code === 'no_panel' || gap.code === 'no_keyframe' || gap.code === 'keyframe_missing_image') blockers.push(gap.message);
     else warnings.push(gap.message);
   }
   if (!found) return { blockers, warnings };
-  const { board, panel } = found;
+  const { planOwner: board, plan: panel } = found;
   const keyframes = approvedKeyframes(panel);
   if (!keyframes?.start.mediaUrl || blockers.length) return { blockers, warnings };
 

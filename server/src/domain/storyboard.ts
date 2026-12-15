@@ -279,7 +279,14 @@ export function isStoryboardFrameStale(
   panel: Pick<StoryboardPanel, 'frame' | 'coverage' | 'beat' | 'viewpoint' | 'viewpointSubject' | 'shotSize' | 'lens' | 'movement' | 'look' | 'lookTarget' | 'travel' | 'notes' | 'dialogueCue' | 'reference' | 'referenceAssetId' | 'referenceVariantId' | 'subjectAssetIds'>,
   options: StoryboardPanelSignatureOptions = {},
 ): boolean {
-  const frame = panel.frame;
+  return isFrameStale(panel, panel.frame, options);
+}
+
+export function isFrameStale(
+  panel: Parameters<typeof storyboardPanelSignature>[0],
+  frame: StoryboardFrame | undefined,
+  options: StoryboardPanelSignatureOptions = {},
+): boolean {
   if (!frame || frame.source !== 'generated') return false;
   if (!frame.panelSignature) return true;
   return (
@@ -311,11 +318,16 @@ export function formatStoryboardCamera(panel: Pick<StoryboardPanel, 'coverage' |
 }
 
 /** Apply panel edits while keeping the saved frames and production links authoritative. */
-export function mergeStoryboardPanels(
+export function mergeAndNormalizePlans(
   existingPanels: StoryboardPanel[],
   incomingPanels: StoryboardPanel[],
-  frameSelections?: Record<string, string>,
+  { frameSelections, branch }: { frameSelections?: Record<string, string>; branch?: boolean } = {},
 ): StoryboardPanel[] {
+  if (branch) {
+    return validateCoverage(structuredClone(incomingPanels)).map(panel => ({
+      ...panel, linkedPrevisId: undefined, linkedShotId: undefined,
+    }));
+  }
   const savedPanels = new Map(existingPanels.map(panel => [panel.id, panel]));
   const retained = new Set(incomingPanels.map(panel => panel.id));
   if (existingPanels.some(panel => panel.linkedPrevisId && !retained.has(panel.id))) {

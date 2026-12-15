@@ -1,3 +1,5 @@
+import { mergeAndNormalizePlans } from '../domain/storyboard.js';
+import { resolvePlan } from '../domain/shotPlan.js';
 import { CAMERA_PRESETS } from '../domain/cameraPackage.js';
 import { boundSceneTitle } from '../domain/scene.js';
 import {
@@ -11,7 +13,7 @@ import { syncAssemblyUsage } from './assembly.js';
 import { importMotionSource, motionRoot } from './motionSources.js';
 import { collectMediaReferences, hardReferences } from './mediaReferences.js';
 import { isMediaLedgerEntry, normalizeProjectPath, readLedger, tombstoneGenerations } from './generationLedger.js';
-import { storyboardPanelForPrevis, variantFamily, variantRoot, variantLabel } from '../domain/variantFamilies.js';
+import { variantFamily, variantRoot, variantLabel } from '../domain/variantFamilies.js';
 import { recordProjectHistory, readProjectHistorySnapshot, describeProjectChange, describeProjectChangeDetail } from './projectHistory.js';
 import { removeDeletedCutReferences, type WorkingCut } from './workingCutSequence.js';
 import { copyScriptScenes, placeDirectorChild } from './directorSequence.js';
@@ -904,7 +906,8 @@ export class ProjectService {
     if (parent.type === 'editor.video') throw Object.assign(new Error('This project has one film timeline.'), { statusCode: 400 });
     if (parent.type === VOICE_TAKE_NODE_TYPE) throw Object.assign(new Error('Voice takes are immutable. Generate another take from the Voice controller.'), { statusCode: 400 });
     if (parent.stage === 'shot') throw Object.assign(new Error('Edit the existing Previs or Shot for this panel.'), { statusCode: 409 });
-    const panel = parent.stage === 'previs' ? storyboardPanelForPrevis(project.nodes, parent) : undefined;
+    const resolved = parent.stage === 'previs' ? resolvePlan(project.nodes, parent.id) : undefined;
+    const panel = resolved?.plan;
     if (parent.stage === 'previs' && !panel) {
       throw Object.assign(new Error('Link the Previs to a storyboard panel before branching.'), { statusCode: 409 });
     }
@@ -946,13 +949,11 @@ export class ProjectService {
       newNode.prompt = parent.prompt;
       newNode.previsBlocking = structuredClone(parent.previsBlocking);
       newNode.artifacts.metadata = { ...newNode.artifacts.metadata, storyboardPanelId: panel.id };
-      newNode.position = placeDirectorChild(project, 'previs', project.nodes[parent.parentId!]);
+      newNode.position = placeDirectorChild(project, 'previs', resolved.planOwner);
     }
 
     if (parent.stage === 'storyboard') {
-      newNode.storyboardPanels = parent.storyboardPanels?.map(panel => ({
-        ...structuredClone(panel), linkedPrevisId: undefined, linkedShotId: undefined,
-      }));
+      newNode.storyboardPanels = parent.storyboardPanels && mergeAndNormalizePlans([], parent.storyboardPanels, { branch: true });
     }
     if (parent.type === 'source.motion' && parent.artifacts.metadata?.motionSourceRoot) {
       newNode.artifacts.metadata!.motionSourceRoot = await importMotionSource(project, motionRoot(project, parent), parent.artifacts.metadata!.motion);

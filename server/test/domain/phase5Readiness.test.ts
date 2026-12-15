@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { evaluateProjectReadiness } from '../../src/domain/readiness.js';
-import { mergeStoryboardPanels, type StoryboardPanel } from '../../src/domain/storyboard.js';
+import { mergeAndNormalizePlans, type StoryboardPanel } from '../../src/domain/storyboard.js';
 import { emptyTimeline } from '../../src/domain/timeline.js';
 import { evaluateVideoDelivery } from '../../src/domain/timelineSummary.js';
 import { classifyTimelineSource } from '../../src/domain/videoSources.js';
@@ -76,7 +76,7 @@ describe('timeline source truth', () => {
   });
 });
 
-describe('mergeStoryboardPanels', () => {
+describe('mergeAndNormalizePlans', () => {
   const first = { id: 'first', mediaUrl: 'first.png', source: 'imported' as const, createdAt: '2026-01-01T00:00:00Z' };
   const second = { ...first, id: 'second', mediaUrl: 'second.png' };
   const picked: StoryboardPanel = { id: 'panel', beat: '', notes: '', duration: 3 };
@@ -87,16 +87,16 @@ describe('mergeStoryboardPanels', () => {
 
   it('preserves saved frames, selection and links by panel ID while applying edits and ordering', () => {
     const added = { id: 'new', beat: '', notes: '' };
-    const result = mergeStoryboardPanels([saved], [added, { ...picked, frame: second, linkedShotId: 'untrusted' }]);
+    const result = mergeAndNormalizePlans([saved], [added, { ...picked, frame: second, linkedShotId: 'untrusted' }]);
     expect(result.map(panel => panel.id)).toEqual(['new', 'panel']);
     expect(result[1]).toEqual({ ...saved, duration: 3 });
-    expect(mergeStoryboardPanels([saved], [picked], { panel: 'second' })[0].frame).toEqual(second);
+    expect(mergeAndNormalizePlans([saved], [picked], { frameSelections: { panel: 'second' } })[0].frame).toEqual(second);
     expect(saved.frame).toEqual(first);
   });
 
   it('refuses to remove a linked panel or select an unavailable frame, and permits deleting an unlinked panel', () => {
-    expect(() => mergeStoryboardPanels([saved], [])).toThrow('Remove the linked Previs');
-    expect(() => mergeStoryboardPanels([saved], [picked], { panel: 'missing' })).toThrow('selected storyboard take');
-    expect(mergeStoryboardPanels([picked], [])).toEqual([]);
+    expect(() => mergeAndNormalizePlans([saved], [])).toThrow('Remove the linked Previs');
+    expect(() => mergeAndNormalizePlans([saved], [picked], { frameSelections: { panel: 'missing' } })).toThrow('selected storyboard take');
+    expect(mergeAndNormalizePlans([picked], [])).toEqual([]);
   });
 });
