@@ -17,6 +17,7 @@ import { withSpan, recordInput, recordOutput, ATTR } from '../observability/trac
 import type { FilmProject } from './projectService.js';
 import { resolveGenerationAssets } from './rehearsalContext.js';
 import { selectedShotPerformance, shotGenerationBrief } from './shotGenerationBrief.js';
+import { negativeStyleConflicts } from '../domain/styleConflicts.js';
 
 /** Video models have a floor on clip length (about 3 to 5 s); a bundle asks for at least this much. */
 export const MIN_GENERATE_SEC = 3;
@@ -186,13 +187,16 @@ export function buildShotBundle(project: FilmProject, shotId: string, options: B
   const isEnvironment = (asset: { id: string }) => project.assets?.[asset.id]?.category === 'environment';
   const subjectAssets = [...characters, ...assets.filter(asset => !characters.includes(asset) && !isEnvironment(asset))];
   const environmentAssets = assets.filter(isEnvironment);
+const treatment = (project.styleTokens?.imageTreatment as { renderStyle?: string } | undefined)?.renderStyle;
+  for (const conflict of negativeStyleConflicts(project.styleTokens?.negativeConstraints as string[] | undefined, [direction.look, treatment])) {
+    warnings.push(`The style's negative constraints include "${conflict.negative}", which describes the look this film asks for (${conflict.shared.join(', ')}). Every prompt tells the model to avoid it; move it out of the negatives in Project Style.`);
+  }
   if (!subjectAssets.length) warnings.push('No character or object assets are linked to this shot, so the subject is described only by the keyframe and the beat. Faces and wardrobe may drift between shots.');
   const normalized = (text: string | undefined) => (text ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
   const sentenceJoin = (parts: Array<string | undefined>) =>
     parts.map(part => part?.trim().replace(/[.;\s]+$/, '')).filter(Boolean).join('. ');
   const environment = rehearsal?.context?.scene.environment;
-  const treatment = (project.styleTokens?.imageTreatment as { renderStyle?: string } | undefined)?.renderStyle;
-  const sections: ShotBundle['text']['sections'] = {
+    const sections: ShotBundle['text']['sections'] = {
     subject: stripCoordinates(subjectAssets.map(asset => [asset.name, [asset.coreDescription, asset.variantDescription].filter(Boolean).join(', ')].filter(Boolean).join(': ')).join('; ')),
     action: stripCoordinates(sentenceJoin([
       main,

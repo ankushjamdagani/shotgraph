@@ -1,0 +1,38 @@
+import { describe, expect, it } from 'vitest';
+import { negativeStyleConflicts } from '../../src/domain/styleConflicts.js';
+import { buildShotBundle } from '../../src/services/shotBundleBuilder.js';
+import { shotProject } from '../helpers/shotProject.js';
+
+// The Critic's Stroke: the pre-fix wizard filed the look and palette under negative constraints.
+const look = 'Stylised 3D animated feature look (Pixar/Illumination-like): soft subsurface skin, chunky expressive characters with big eyes, warm golden-hour sun, saturated azulejo blues and tram yellows, clean cel-smooth surfaces, no film grain.';
+const negatives = [
+  'No heavy film grain or gate weave',
+  'No saturated neon clutter',
+  'Stylised 3D animated feature look (Pixar/Illumination-like): soft subsurface skin, chunky expressive characters with big eyes, cel-smooth surfaces',
+  'Never photoreal humans or realistic skin texture',
+  'Lisbon: azulejo blues, tram yellow, terracotta rooftops',
+];
+
+describe('negativeStyleConflicts', () => {
+  it('flags look lines filed as negatives and keeps real negations', () => {
+    expect(negativeStyleConflicts(negatives, [look]).map(conflict => conflict.negative)).toEqual([negatives[2], negatives[4]]);
+    expect(negativeStyleConflicts(negatives, [look])[1]!.shared).toEqual(['azulejo', 'blues', 'tram', 'yellow']);
+  });
+
+  it('needs two specific shared words, ignores generic ones, and is empty without a look', () => {
+    expect(negativeStyleConflicts(['photorealistic render, digital painting'], ['Stop-Motion', 'stop motion'])).toEqual([]);
+    expect(negativeStyleConflicts(['soft clean look with warm light'], ['soft clean look, warm lighting'])).toEqual([]);
+    expect(negativeStyleConflicts(negatives, [undefined, ''])).toEqual([]);
+  });
+});
+
+describe('shot bundle', () => {
+  it('warns when the style negatives describe the requested look', () => {
+    const project = shotProject();
+    (project.styleTokens as Record<string, unknown>).negativeConstraints = negatives;
+    (project.nodes.shot_1 as unknown as { direction: { look: string } }).direction = { look };
+    const warnings = buildShotBundle(project, 'shot_1').warnings.join('\n');
+    expect(warnings).toMatch(/negative constraints include "Lisbon: azulejo blues/);
+    expect(warnings).not.toMatch(/No heavy film grain/);
+  });
+});

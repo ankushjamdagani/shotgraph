@@ -85,6 +85,12 @@ RULES:
    - "cue": { kind: "cue", cueType ("sound" | "music" | "title" | "vfx"), description }
 3. Keep spoken dialogue natural and paced for the target runtime (~${input.targetDurationSec}s total).
 4. Preserve all factual names, relationships, and intended ending.
+5. Action lines describe only what happens and what is seen or heard in the story world. The look, render style,
+   medium and format in SCRIPT DIRECTION and STYLE GUIDE (e.g. "stop-motion", "16mm", "tactile", "anime", "vertical")
+   shape your choices but are never written into action, silence or cue text: write "Barnaby trots up the stairs",
+   not "In tactile stop-motion, Barnaby trots up the stairs".
+6. Each character is one person: never introduce a role description (e.g. "the keeper") as a separate character
+   from a named cast member it describes.
 
 Return valid JSON matching:
 {

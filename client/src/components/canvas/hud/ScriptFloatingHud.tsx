@@ -1,4 +1,5 @@
 import { describeStagingDirection, effectiveDirection } from '../../../../../server/src/domain/direction';
+import { scriptCharacters } from '../../../utils/scriptCharacters';
 import { useScreenplayNavigation } from './ScreenplayNavigation';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -257,30 +258,13 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
     const ideaNode =
       (parentNode?.parentId ? project.nodes[parentNode.parentId] : undefined) ??
       Object.values(project.nodes).find((n) => n.stage === 'ideation');
-    const storyCharacters = [
-      ...(ideaNode?.artifacts?.protagonist?.nameOrRole
-        ? [
-            {
-              name: ideaNode.artifacts.protagonist.nameOrRole,
-              description:
-                [
-                  ideaNode.artifacts.protagonist.want && `Want: ${ideaNode.artifacts.protagonist.want}`,
-                  ideaNode.artifacts.protagonist.flaw && `Flaw: ${ideaNode.artifacts.protagonist.flaw}`,
-                ]
-                  .filter(Boolean)
-                  .join(' · ') || 'Protagonist',
-            },
-          ]
-        : []),
-      ...(parentNode?.artifacts?.characters ?? []).map((c) => ({
-        name: c.name,
-        description: c.role || 'Supporting character',
-      })),
-      ...[...(parentNode?.assetBindings ?? []), ...(node.assetBindings ?? [])]
+    const storyCharacters = scriptCharacters(
+      ideaNode?.artifacts?.protagonist,
+      parentNode?.artifacts?.characters ?? [],
+      [...(parentNode?.assetBindings ?? []), ...(node.assetBindings ?? [])]
         .map((b) => project.assets?.[b.assetId])
-        .filter((a): a is NonNullable<typeof a> => Boolean(a && a.category === 'character'))
-        .map((a) => ({ id: a.id, name: a.name, description: a.coreDescription })),
-    ];
+        .filter((a): a is NonNullable<typeof a> => Boolean(a && a.category === 'character')),
+    );
     const fullSynopsis = [
       synopsis,
       parentNode?.artifacts?.payoff ? `Intended ending payoff: ${parentNode.artifacts.payoff}` : '',

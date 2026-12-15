@@ -60,6 +60,8 @@ ${input.instruction}
 RULES:
 1. Apply the revision instruction cleanly while preserving scene structure, names, and elements not asked to change.
 2. Keep every element typed as "action", "dialogue", "silence", or "cue".
+3. Action, silence and cue text describe only the story world. The look, render style, medium and format in SCRIPT
+   DIRECTION (e.g. "stop-motion", "16mm", "tactile") are never written into them.
 
 Return valid JSON matching:
 {

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { RENDER_STYLES, type RenderStyle } from '../../../../server/src/domain/styleTreatment';
+import { negativeStyleConflicts } from '../../../../server/src/domain/styleConflicts';
 import { apiFetch } from '../../services/api';
 import type { FilmProject } from '../../types';
 import {
@@ -92,6 +93,10 @@ export const ProjectStyleEditor: React.FC<ProjectStyleEditorProps> = ({
     }
   };
 
+  const negativeConflicts = negativeStyleConflicts(
+    form.negativeConstraintsText.split('\n').map((line) => line.trim()).filter(Boolean),
+    [...new Set(Object.values(project.nodes).map((node) => node.direction?.look))].concat(form.renderStyle.replace(/_/g, ' ')),
+  );
   return (
     <form onSubmit={handleSave} className="space-y-4">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -211,7 +216,18 @@ export const ProjectStyleEditor: React.FC<ProjectStyleEditorProps> = ({
           }}
           placeholder="No glossy 3D render surfaces&#10;No artificial digital neon"
           className="min-h-28 text-xs font-mono"
+          aria-describedby={negativeConflicts.length ? 'project-style-negative-conflicts' : undefined}
         />
+        {negativeConflicts.length > 0 && (
+          <div id="project-style-negative-conflicts" role="status" className="space-y-1 rounded border border-amber-500/40 bg-amber-950/20 px-3 py-2 text-xs text-amber-200">
+            <p>These lines describe the look this film asks for, so every prompt is told to avoid it. Move them out of the negatives:</p>
+            <ul className="list-disc pl-4">
+              {negativeConflicts.map((conflict) => (
+                <li key={conflict.negative}>{conflict.negative} <span className="text-text-muted">({conflict.shared.join(', ')})</span></li>
+              ))}
+            </ul>
+          </div>
+        )}
       </div>
 
       {saveError && (

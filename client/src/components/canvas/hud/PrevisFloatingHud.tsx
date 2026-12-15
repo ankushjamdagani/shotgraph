@@ -776,7 +776,7 @@ export function PrevisFloatingHud({
           <button type="button" onClick={() => void approve()} disabled={approving || savingPlan || Boolean(blocking) || specBlocked}
             aria-describedby={specBlocked ? `${detailFieldId}-spec-blocked` : undefined}
             className="rounded-lg border border-subtle px-2.5 py-1.5 text-xs disabled:opacity-50">
-            {approving ? 'Approving and capturing frames…' : node.approvedRehearsal ? 'Approve new revision' : 'Approve rehearsal'}
+            {approving ? 'Approving and capturing frames…' : isCurrent && !dirty ? 'Approved · recapture frames' : node.approvedRehearsal ? 'Approve new revision' : 'Approve rehearsal'}
           </button>
           {specBlocked && <span id={`${detailFieldId}-spec-blocked`} className="text-danger">Blocked by the panel spec</span>}
           {shot && !isShotSource && (
