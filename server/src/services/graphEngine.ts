@@ -95,7 +95,6 @@ export function getDefaultPortsForType(nodeType: string): {
       outputPorts.out_story = makePort('out_story', 'Story', 'story', 'output', 'urn:vs:story:v1', true);
       break;
     case 'scene':
-    case 'storyboard':
       inputPorts.in_story = makePort('in_story', 'Production context', 'story', 'input');
       inputPorts.in_mood = makePort('in_mood', 'Mood & Tone', 'style', 'input');
       inputPorts.in_look = makePort('in_look', 'Visual Look', 'style', 'input');
@@ -146,7 +145,7 @@ export function getDefaultPortsForType(nodeType: string): {
       break;
 
     case 'previs.threejs':
-      inputPorts['in_story'] = makePort('in_story', 'Storyboard panel', 'story', 'input', 'urn:vs:scene-spec:v1');
+      inputPorts['in_story'] = makePort('in_story', 'Shot plan', 'story', 'input', 'urn:vs:scene-spec:v1');
       outputPorts['out_story'] = makePort('out_story', 'Approved rehearsal', 'story', 'output', 'urn:vs:rehearsal:v1', true);
       inputPorts['in_audio'] = makePort('in_audio', 'Audio Sync', 'audio', 'input', 'urn:vs:audio-stem:v1');
       outputPorts['out_media'] = makePort('out_media', 'Animatic Video', 'media', 'output', 'urn:vs:video-stream:v1', true);

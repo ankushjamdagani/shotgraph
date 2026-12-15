@@ -22,8 +22,8 @@ import { registerGenerationRoutes } from '../../src/routes/generationRoutes.js';
 import { registerSoundRoutes } from '../../src/routes/soundRoutes.js';
 import { registerVoiceRoutes } from '../../src/routes/voiceRoutes.js';
 import { readLedger, recordGeneration } from '../../src/services/generationLedger.js';
-import { ProjectService, type FilmProject } from '../../src/services/projectService.js';
-import { persistStoryboardFrame, updateStoryboardPanelFrame } from '../../src/services/storyboardFrames.js';
+import { ProjectService } from '../../src/services/projectService.js';
+import { persistStoryboardFrame, updateShotPlanFrame } from '../../src/services/storyboardFrames.js';
 import { VoiceGenerationService } from '../../src/services/voiceGenerationService.js';
 import { VoiceProviderRegistry, createDeterministicTestVoiceProvider } from '../../src/services/voiceProviders.js';
 import { persistAssetImage } from '../../src/services/imageMediaPipeline.js';
@@ -45,11 +45,7 @@ async function createApp() {
     id: 'room', slugline: 'INT. ROOM - DAY', objective: '',
     elements: [{ id: 'line', kind: 'dialogue', speaker: 'Mara', line: 'Wait here.', channel: 'on_screen' }],
   }];
-  project.nodes.sb_1 = {
-    id: 'sb_1', stage: 'storyboard', parentId: scene.id, sceneId: scene.sceneId, title: 'Board', versionLabel: 'v1',
-    modelEngine: 'antigravity-cli', prompt: '', artifacts: {}, metadata: { createdAt: new Date().toISOString(), status: 'idle' },
-    storyboardPanels: [{ id: 'p1', beat: 'Mara enters.', shotSize: 'MCU', lens: '50mm', movement: 'Static', notes: '' }],
-  } as FilmProject['nodes'][string];
+  scene.shotList!.unshift({ id: 'p1', action: 'Mara enters.', shotSize: 'MCU', lens: '50mm', movement: 'Static', notes: '' });
   await ProjectService.saveProject(project);
 
   const server = Fastify();
@@ -71,11 +67,11 @@ async function createApp() {
 async function generateFrame(root: string, index: number) {
   const project = await ProjectService.loadProject(root, { trackOpened: false });
   const frame = await persistStoryboardFrame({
-    projectRoot: root, nodeId: 'sb_1', panelId: 'p1', source: 'generated', providerId: 'test-images',
+    projectRoot: root, nodeId: 'node_scene_1', planId: 'p1', source: 'generated', providerId: 'test-images',
     bytes: Buffer.concat([PNG_1X1, Buffer.from([index])]), traceId: TRACE(index + 1),
-    existingFrames: project.nodes.sb_1!.storyboardPanels![0]!.frameTakes,
+    existingFrames: project.nodes.node_scene_1!.shotList![0]!.frameTakes,
   });
-  await updateStoryboardPanelFrame(root, 'sb_1', 'p1', { frame });
+  await updateShotPlanFrame(root, 'node_scene_1', 'p1', { frame });
   return frame;
 }
 
@@ -84,7 +80,7 @@ describe('generations gallery', () => {
     const { server, root, base, list, revision } = await createApp();
     const frames: StoryboardFrame[] = [];
     for (let index = 0; index < 14; index += 1) frames.push(await generateFrame(root, index));
-    const panel = () => ProjectService.loadProject(root, { trackOpened: false }).then(project => project.nodes.sb_1!.storyboardPanels![0]!);
+    const panel = () => ProjectService.loadProject(root, { trackOpened: false }).then(project => project.nodes.node_scene_1!.shotList![0]!);
     expect((await panel()).frameTakes).toHaveLength(14);
     expect((await readLedger(root)).filter(entry => entry.kind === 'frame')).toHaveLength(14);
 
@@ -92,8 +88,8 @@ describe('generations gallery', () => {
     expect(rows).toHaveLength(14);
     const oldest = rows.find(row => row.path === frames[0]!.mediaUrl)!;
     const newest = rows.find(row => row.path === frames[13]!.mediaUrl)!;
-    expect(newest).toMatchObject({ current: true, canUse: false, owner: { nodeId: 'sb_1', stage: 'storyboard' }, traceId: TRACE(14) });
-    expect(newest.inUse).toEqual([expect.objectContaining({ nodeId: 'sb_1', soft: false })]);
+    expect(newest).toMatchObject({ current: true, canUse: false, owner: { nodeId: 'node_scene_1', stage: 'scene' }, traceId: TRACE(14) });
+    expect(newest.inUse).toEqual([expect.objectContaining({ nodeId: 'node_scene_1', soft: false })]);
     expect(oldest).toMatchObject({ current: false, canUse: true, inUse: [], rating: { output: { kind: 'frame', id: frames[0]!.id, traceId: TRACE(1) } } });
 
     await recordRating(await ProjectService.loadProject(root), { output: { kind: 'frame', id: frames[0]!.id, traceId: TRACE(1) }, value: 'up' });
@@ -124,17 +120,17 @@ describe('generations gallery', () => {
     const persist = async (promptHash: string, ref: ReturnType<typeof lineage>) => {
       const project = await ProjectService.loadProject(root, { trackOpened: false });
       const frame = await persistStoryboardFrame({
-        projectRoot: root, nodeId: 'sb_1', panelId: 'p1', source: 'generated', providerId: 'test-images', bytes: PNG_1X1,
-        promptHash, traceId: TRACE(1), lineage: ref, existingFrames: project.nodes.sb_1!.storyboardPanels![0]!.frameTakes,
+        projectRoot: root, nodeId: 'node_scene_1', planId: 'p1', source: 'generated', providerId: 'test-images', bytes: PNG_1X1,
+        promptHash, traceId: TRACE(1), lineage: ref, existingFrames: project.nodes.node_scene_1!.shotList![0]!.frameTakes,
       });
-      await updateStoryboardPanelFrame(root, 'sb_1', 'p1', { frame });
+      await updateShotPlanFrame(root, 'node_scene_1', 'p1', { frame });
       return frame;
     };
     const first = await persist('hash-a', lineage(1));
     const second = await persist('hash-b', lineage(2));
     expect(second.mediaUrl).toBe(first.mediaUrl);
     expect([first.lineage, second.lineage]).toEqual([lineage(1), lineage(2)]);
-    const panel = async () => (await ProjectService.loadProject(root, { trackOpened: false })).nodes.sb_1!.storyboardPanels![0]!;
+    const panel = async () => (await ProjectService.loadProject(root, { trackOpened: false })).nodes.node_scene_1!.shotList![0]!;
     const row = (await list()).find(item => item.kind === 'frame')!;
 
     // The ledger row points at the first frame: "Use this" picks that frame, not another take sharing its file.
@@ -144,7 +140,7 @@ describe('generations gallery', () => {
 
     // With the takes gone, the frame is restored from the ledger and keeps its ref (strict schema accepts it).
     const project = await ProjectService.loadProject(root, { trackOpened: false });
-    const target = project.nodes.sb_1!.storyboardPanels![0]!;
+    const target = project.nodes.node_scene_1!.shotList![0]!;
     target.frameTakes = [];
     delete target.frame;
     await ProjectService.saveProject(project);
@@ -207,7 +203,7 @@ describe('generations gallery', () => {
 
     // Two renders of one node: the ledger keeps the older one's signature so "Use this" restores it exactly.
     const project = await ProjectService.loadProject(root);
-    const node = project.nodes.sb_1!;
+    const node = project.nodes.node_scene_1!;
     await fs.mkdir(path.join(root, 'assets/motion'), { recursive: true });
     await fs.writeFile(path.join(root, 'assets/motion/old.mp4'), 'old');
     await fs.writeFile(path.join(root, 'assets/motion/new.mp4'), 'new');
@@ -217,7 +213,7 @@ describe('generations gallery', () => {
     await ProjectService.saveProject(project);
     const used = await server.inject({ method: 'POST', url: `${base}/generations/use`, payload: { id: older.id, revision: await revision() } });
     expect(used.statusCode, used.body).toBe(200);
-    expect(used.json().project.nodes.sb_1.artifacts).toMatchObject({
+    expect(used.json().project.nodes.node_scene_1.artifacts).toMatchObject({
       mediaUrl: 'assets/motion/old.mp4',
       metadata: { renderSourceSignature: 'sig-old', durationSec: 2, video: { width: 10, height: 10, mediaUrl: 'assets/motion/old.mp4' } },
     });
@@ -253,10 +249,10 @@ describe('generations gallery', () => {
 it('restores a Shot end take from the ledger as the working end only', async () => {
   const { server, root, base, list, revision } = await createApp();
   const project = await ProjectService.loadProject(root);
-  const board = project.nodes.sb_1;
-  const shot = createShot(project, board, board.storyboardPanels![0]);
+  const board = project.nodes.node_scene_1;
+  const shot = createShot(project, board, board.shotList![0]);
   await ProjectService.saveProject(project);
-  const frame = await persistStoryboardFrame({ projectRoot: root, nodeId: shot.id, panelId: 'p1',
+  const frame = await persistStoryboardFrame({ projectRoot: root, nodeId: shot.id, planId: 'p1',
     source: 'imported', kind: 'keyframe', which: 'end', bytes: PNG_1X1 });
   const row = (await list()).find(item => item.path === frame.mediaUrl)!;
   expect(row).toMatchObject({ current: false, canUse: true, owner: { nodeId: shot.id } });

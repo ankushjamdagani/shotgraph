@@ -132,15 +132,15 @@ export function buildShotBundle(project: FilmProject, shotId: string, options: B
   const previs = found.previs;
   const spec = shotSpecFromPanel(panel, { lens: rehearsal?.camera.lensFocalLength, aperture: rehearsal?.camera.aperture });
   const aperture = rehearsal?.camera.aperture ?? specAperture(spec) ?? defaultApertureForLens(spec.lensMm);
-  const scene = project.nodes[board.parentId ?? ''];
+  const scene = board;
   const sceneId = shot.sceneId ?? scene?.sceneId;
   const brief = shotGenerationBrief(project, shotId);
   const performance = selectedShotPerformance(brief);
   const direction = effectiveDirection(project, shot);
-  const panelSource = (field: string): BundleSource => ({ nodeId: board.id, stage: 'storyboard', path: `storyboardPanels[${panel.id}].${field}` });
+  const panelSource = (field: string): BundleSource => ({ nodeId: board.id, stage: 'scene', path: `shotList[${panel.id}].${field}` });
 
   const frameSource = (path: string): BundleSource => ({ nodeId: shot.id, stage: 'shot', path });
-  const frameImage = (frame: NonNullable<typeof keyframes>['start']) => ({ url: frame.mediaUrl, frameId: frame.id, panelId: panel.id, nodeId: shot.id });
+  const frameImage = (frame: NonNullable<typeof keyframes>['start']) => ({ url: frame.mediaUrl, frameId: frame.id, planId: panel.id, nodeId: shot.id });
   const provenance: ShotBundle['provenance'] = {
     'images.startFrame': frameSource(`keyframes.takes[${keyframes.start.id}]`),
   };
@@ -204,7 +204,7 @@ export function buildShotBundle(project: FilmProject, shotId: string, options: B
     locked: spec.movement === 'static',
   };
   provenance['motion.camera'] = panelSource('movement,look');
-  const approvedBeat = rehearsal?.context?.panel.beat ?? panel.beat;
+  const approvedBeat = rehearsal?.context?.panel.action ?? panel.action;
   const beatSentences = sentences(approvedBeat || shot.prompt || '');
   const performedActions = performance.filter(beat => beat.kind === 'action').map(beat => beat.text);
   const motionWords = lead.map(({ name, words }) => `${name} moves ${words}`);
@@ -212,7 +212,7 @@ export function buildShotBundle(project: FilmProject, shotId: string, options: B
   // The beat's own sentences can be simultaneous, so they stay prose; only actions beyond the beat are "then".
   const extraActions = (beatSentences.length ? performedActions : []).filter(text => !beatSentences.includes(text));
   const then = [...new Set([...rest, ...extraActions, ...motionWords])].map(stripCoordinates).filter(Boolean);
-  provenance['motion.action'] = rehearsal?.context ? panelSource('beat') : { nodeId: shot.id, stage: 'shot', path: 'prompt' };
+  provenance['motion.action'] = rehearsal?.context ? panelSource('action') : { nodeId: shot.id, stage: 'shot', path: 'prompt' };
   provenance['motion.cutDurationSec'] = { nodeId: shot.id, stage: 'shot', path: rehearsal ? 'sourceRehearsal.durationSec' : 'plannedDurationSec' };
   provenance['motion.trim'] = { nodeId: shot.id, stage: 'shot', path: options.trim ? 'request.trim' : 'handles + cutDurationSec' };
   provenance['motion.handles'] = { stage: 'project', path: 'handles' };

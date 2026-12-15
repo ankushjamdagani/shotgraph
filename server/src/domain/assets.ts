@@ -1,13 +1,12 @@
 import { nanoid } from 'nanoid';
 import { z } from 'zod';
 import { voiceSettingsSchema } from './voiceContracts.js';
-import type { StoryboardPanel } from './storyboard.js';
+import type { ShotPlan } from './storyboard.js';
 
 export const ASSET_BINDABLE_STAGES = new Set([
   'story',
   'script',
   'scene',
-  'storyboard',
   'shot',
   'previs',
   'vfx',
@@ -157,12 +156,12 @@ export interface AssetNodeLike {
   excludedAssetIds?: string[];
   inputAssetSnapshots?: InputAssetSnapshot[];
   inputStyleHash?: string;
-  storyboardPanels?: StoryboardPanel[];
+  shotList?: ShotPlan[];
   artifacts?: {
     scriptSceneId?: string;
     scenes?: AssetScriptSceneLike[];
     environment?: { locationLook?: string; timeAndWeather?: string; lightingSetup?: string };
-    blocking?: { spatialLayout?: string; cameraAxisNote?: string };
+    blocking?: { spatialLayout?: string; directionNote?: string };
     continuity?: { enteringState?: string; exitingState?: string };
   };
   isStale?: boolean;
@@ -263,9 +262,8 @@ function findOwnershipAncestor(
  * Resolves the effective assets and active variant for any production node:
  * - story: direct bindings on Story.
  * - script: parent Story bindings + Script direct bindings.
- * - scene: Story + Script + Scene direct bindings (cascades to Storyboard, Shot, Take, Motion Take, Previs).
- * - storyboard: resolved Scene (Story -> Script -> Scene) + Storyboard direct bindings, minus excludedAssetIds.
- * - previs: inherited Storyboard assets plus local bindings and exclusions.
+ * - scene: Story + Script + Scene direct bindings (cascades to Shot, Take, Motion Take, Previs).
+ * - previs: inherited scene assets plus local bindings and exclusions.
  * - shot: inherits the production chain through Previs, plus direct bindings and exclusions.
  * - footage / motion_take / vfx: inherits the source Shot plus direct bindings and exclusions.
  */
@@ -288,32 +286,9 @@ export function resolveNodeAssets(project: AssetProjectLike, nodeId: string): Re
     if (storyNode) layers.push({ node: storyNode, source: 'inherited' });
     if (scriptNode) layers.push({ node: scriptNode, source: 'inherited' });
     layers.push({ node, source: 'direct' });
-  } else if (node.stage === 'storyboard') {
-    const sceneNode = findOwnershipAncestor(project, node, 'scene');
-    const excluded = new Set(node.excludedAssetIds ?? []);
-    const resolved = new Map<string, ResolvedAssetEntry>();
-    if (sceneNode) {
-      for (const entry of resolveNodeAssets(project, sceneNode.id)) {
-        if (excluded.has(entry.asset.id)) continue;
-        resolved.set(entry.asset.id, { ...entry, source: 'inherited' });
-      }
-    }
-    for (const binding of directBindingsForNode(project, node)) {
-      if (excluded.has(binding.assetId)) continue;
-      const asset = assetsMap[binding.assetId];
-      if (!asset) continue;
-      resolved.set(asset.id, {
-        asset,
-        variant: resolveAssetVariant(asset, binding.variantId),
-        source: 'direct',
-        viaNodeId: node.id,
-      });
-    }
-    return Array.from(resolved.values());
   } else if (['shot', 'previs', 'footage', 'motion_take', 'vfx'].includes(node.stage)) {
-    const inheritedFrom = node.stage === 'previs' ? findOwnershipAncestor(project, node, 'storyboard')
+    const inheritedFrom = node.stage === 'previs' ? findOwnershipAncestor(project, node, 'scene')
       : node.stage === 'shot' ? findOwnershipAncestor(project, node, 'previs')
-        ?? findOwnershipAncestor(project, node, 'storyboard')
         ?? findOwnershipAncestor(project, node, 'scene')
         ?? Object.values(project.nodes).find(entry => entry.stage === 'scene' && !!node.sceneId && entry.sceneId === node.sceneId)
       : (node.shotId ? project.nodes[node.shotId] : undefined) ?? findOwnershipAncestor(project, node, 'shot');

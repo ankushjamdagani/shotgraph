@@ -3,7 +3,7 @@ import { effectiveOptics } from '../../../../../server/src/domain/previs/camera'
 import { cameraReport, cameraReportText } from '../../../../../server/src/domain/cameraReport';
 import { BoardProposal } from './BoardProposal';
 import { BlockingEditor, updateGaze } from './BlockingEditor';
-import { storyboardPanelForPrevis } from '../../../../../server/src/domain/variantFamilies';
+import { planForPrevis } from '../../../../../server/src/domain/variantFamilies';
 import { previsRenderConfig } from '../../../../../server/src/domain/lightingRig';
 import { previsRenderConfigFor, projectShowTransform } from '../../../utils/three/previsRenderConfigFor';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select';
@@ -57,7 +57,7 @@ export interface PrevisFloatingHudProps {
   onUpdateProject: (updated: FilmProject) => void;
   onClose: () => void;
   onCreateVariant?: () => void;
-  onAutoAddNextStage?: (nodeId: string, nextStage: string, panelId?: string, initialTab?: string) => void;
+  onAutoAddNextStage?: (nodeId: string, nextStage: string, planId?: string, initialTab?: string) => void;
   onFocusNode?: (nodeId: string, tab?: string) => void;
   onOpenAsset?: (assetId: string) => void;
 }
@@ -73,7 +73,7 @@ export function PrevisFloatingHud({
   onFocusNode,
 }: PrevisFloatingHudProps) {
   const detailFieldId = useId();
-  const [tab, setTab] = useState('board');
+  const [tab, setTab] = useState('plan');
   const [copiedBlender, setCopiedBlender] = useState(false);
   const [copiedDelta, setCopiedDelta] = useState(false);
   const [isGeneratingLayout, setIsGeneratingLayout] = useState(false);
@@ -92,7 +92,7 @@ export function PrevisFloatingHud({
   const [detailLevel, setDetailLevel] = useState<PrevisDetailLevel>(savedDetailLevel);
   const initialOverrides = node.shotContextOverrides ?? {};
   // Empty camera fields fall back to the panel spec (lens, then a lens-appropriate stop), as the server does.
-  const cameraDefaults = rehearsalCameraDefaults(storyboardPanelForPrevis(project.nodes, node), initialOverrides);
+  const cameraDefaults = rehearsalCameraDefaults(planForPrevis(project.nodes, node), initialOverrides);
   const defaultLens = initialOverrides.lensFocalLength || cameraDefaults.lens || '35mm Prime';
   const defaultAperture = initialOverrides.aperture || cameraDefaults.aperture || 'f/2.8';
   const [cameraBody, setCameraBody] = useState(initialOverrides.cameraBody);
@@ -108,9 +108,8 @@ export function PrevisFloatingHud({
   const [aperture, setAperture] = useState<string>(
     defaultAperture,
   );
-  const board = project.nodes[node.parentId ?? ''];
   const renderConfig = useMemo(() => previsRenderConfigFor(project, node), [project, node]);
-  const scene = project.nodes[board?.parentId ?? ''];
+  const scene = project.nodes[node.parentId ?? ''];
   const [blocking, setBlocking] = useState<PrevisLayout>();
   const [blockingRevision, setBlockingRevision] = useState(0);
   // The stored layout this edit started from. The server accepts the save if that layout is unchanged,
@@ -221,7 +220,7 @@ export function PrevisFloatingHud({
   const [approving, setApproving] = useState(false);
   const [warnings, setWarnings] = useState<PrevisSpecIssue[]>([]);
   const [specFailure, setSpecFailure] = useState<{ reasons: string[]; issues: PrevisSpecIssue[]; signature: string }>();
-  const approvalSignature = JSON.stringify({ panel: storyboardPanelForPrevis(project.nodes, node), detailLevel, plannedDuration, actionMarks, moveType, cameraBody, lens, aperture, cameraOffset, targetOffset, shotType, blocking: effectiveBlocking });
+  const approvalSignature = JSON.stringify({ panel: planForPrevis(project.nodes, node), detailLevel, plannedDuration, actionMarks, moveType, cameraBody, lens, aperture, cameraOffset, targetOffset, shotType, blocking: effectiveBlocking });
   // Approval stays blocked until the previs changes: the same inputs would be refused for the same reasons.
   const specBlocked = Boolean(specFailure && specFailure.signature === approvalSignature);
   const approve = async () => {
@@ -250,7 +249,7 @@ export function PrevisFloatingHud({
     } catch (error) {
       if (error instanceof SpecMismatchError) {
         setSpecFailure({ reasons: error.reasons, issues: error.issues, signature: approvalSignature });
-        setTab('board');
+        setTab('plan');
       } else toast.error(error instanceof Error ? error.message : 'Could not approve the rehearsal.');
     } finally {
       setApproving(false);
@@ -258,7 +257,7 @@ export function PrevisFloatingHud({
   };
 
   const cut = project.timelines?.[project.activeWorkingCutId ?? ''];
-  const panel = storyboardPanelForPrevis(project.nodes, node);
+  const panel = planForPrevis(project.nodes, node);
   const proposalBlocking = blocking && blockingScope === 'shot' ? blocking : effectiveBlocking;
   const shot = project.nodes[panel?.linkedShotId ?? ''];
   const isShotSource = Boolean(node.approvedRehearsal && shot?.sourceRehearsal?.id === node.approvedRehearsal.id);
@@ -281,7 +280,7 @@ export function PrevisFloatingHud({
       setApplying(false);
     }
   };
-  const aspectRatio = rehearsalPanelAspectRatio(panel, initialOverrides.aspectRatio ?? board?.artifacts.metadata?.aspectRatio, project.aspectRatio);
+  const aspectRatio = rehearsalPanelAspectRatio(panel, initialOverrides.aspectRatio ?? scene?.artifacts.metadata?.aspectRatio, project.aspectRatio);
   const [aspectWidth, aspectHeight] = aspectRatio.split(':').map(Number);
   const viewAspect = aspectWidth / aspectHeight || 16 / 9;
   const optics = useMemo(() => effectiveOptics(project.camera, cameraBody, viewAspect, lens),
@@ -291,7 +290,7 @@ export function PrevisFloatingHud({
   // Current means a Shot can use it: approved for this panel and still matching its scene and assets.
   const isCurrent = Boolean(currentGenerationRehearsal(project, node));
   const approvedIntent = node.approvedRehearsal?.context?.panel;
-  const boardChanged = Boolean(approvedIntent && (approvedIntent.signature !== intent?.signature || approvedIntent.referenceUrl !== intent?.referenceUrl));
+  const planChanged = Boolean(approvedIntent && (approvedIntent.signature !== intent?.signature || approvedIntent.referenceUrl !== intent?.referenceUrl));
   const referenceSrc = resolveMediaPreviewSrc(project.id, intent?.referenceUrl);
   const resetCameraFromPanel = () => {
     if (!panel) return;
@@ -306,7 +305,7 @@ export function PrevisFloatingHud({
   };
   const placements = cut?.sequence.filter(clip => {
     const origin = project.nodes[clip.sourceId ?? '']?.filmTimelineSource;
-    return (panel && origin?.ownerId === board.id && origin.itemId === panel.id) || (shot && clip.shotId === shot.id);
+    return (panel && origin?.ownerId === scene.id && origin.itemId === panel.id) || (shot && clip.shotId === shot.id);
   }) ?? [];
   const [placementId, setPlacementId] = useState('');
   const [rendering, setRendering] = useState(false);
@@ -452,8 +451,8 @@ export function PrevisFloatingHud({
   ] : [];
   const lenses = ['8mm fisheye', '18mm', '24mm', '35mm Prime', '50mm', '85mm', '135mm'];
   const panelFields = [
-    ['Action', intent?.beat], ['Composition', intent?.composition], ['Look', intent?.look], ['Look target', intent?.lookTarget], ['Travel', intent?.travel],
-    ['Dialogue cue', intent?.dialogueCue], ['Editorial transition', intent?.transition],
+    ['Action', intent?.action], ['Composition', intent?.composition], ['Look', intent?.look], ['Look target', intent?.lookTarget], ['Travel', intent?.travel],
+    ['Editorial transition', intent?.transition],
   ];
 
   return (
@@ -465,7 +464,7 @@ export function PrevisFloatingHud({
           <h3 className="truncate text-sm font-semibold">{node.title}</h3>
         </div>
         <span role="status" className="text-xs text-text-secondary">
-          {savingPlan ? 'Saving…' : dirty ? 'Unsaved changes' : boardChanged ? 'Panel changed' : isSaved ? 'Saved' : isCurrent ? 'Approved' : node.approvedRehearsal ? 'Review changes' : 'Draft'}
+          {savingPlan ? 'Saving…' : dirty ? 'Unsaved changes' : planChanged ? 'Panel changed' : isSaved ? 'Saved' : isCurrent ? 'Approved' : node.approvedRehearsal ? 'Review changes' : 'Draft'}
         </span>
         {panel && onCreateVariant && (
           <button type="button" disabled={Boolean(blocking) || approving || savingPlan} onClick={onCreateVariant}
@@ -476,19 +475,19 @@ export function PrevisFloatingHud({
         </button>
       </header>
       <Tabs.List aria-label="Previs workspace" className="flex shrink-0 flex-wrap border-b border-subtle px-3">
-        {([['board', 'Board'], ['spline', 'Camera'], ['stage', 'Blocking'], ['assets', 'Assets'], ['export', 'Export']] as const).map(([id, label]) => (
+        {([['plan', 'Plan'], ['spline', 'Camera'], ['stage', 'Blocking'], ['assets', 'Assets'], ['export', 'Export']] as const).map(([id, label]) => (
           <Tabs.Trigger key={id} value={id} className="border-b-2 border-transparent px-3 py-2 text-xs text-text-secondary hover:text-text-primary data-[state=active]:border-current data-[state=active]:font-semibold data-[state=active]:text-text-primary">
             {label}
           </Tabs.Trigger>
         ))}
       </Tabs.List>
       <Tabs.Content value={tab} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 text-xs">
-        {tab === 'board' && (
+        {tab === 'plan' && (
           <>
             <div className="grid gap-3 sm:grid-cols-2">
               <figure>
-                <figcaption className="mb-2 font-medium">Storyboard reference</figcaption>
-                {referenceSrc ? <img src={referenceSrc} alt="Storyboard reference for this shot" className="w-full rounded-lg border border-subtle bg-black object-contain" style={{ aspectRatio: aspectRatio.replace(':', '/') }} />
+                <figcaption className="mb-2 font-medium">Sketch reference</figcaption>
+                {referenceSrc ? <img src={referenceSrc} alt="Sketch reference for this shot" className="w-full rounded-lg border border-subtle bg-black object-contain" style={{ aspectRatio: aspectRatio.replace(':', '/') }} />
                   : <div className="grid min-h-24 place-items-center rounded-lg border border-dashed border-subtle text-text-muted">No current frame</div>}
               </figure>
               <figure>
@@ -498,7 +497,7 @@ export function PrevisFloatingHud({
                   cameraOffset={cameraOffset} targetOffset={targetOffset} aspectRatio={aspectRatio} showOverlay={false} />
               </figure>
             </div>
-            {panel && board && <BoardProposal key={panel.id} project={project} board={board} panel={panel} onUpdateProject={onUpdateProject}
+            {panel && scene && <BoardProposal key={panel.id} project={project} scene={scene} panel={panel} onUpdateProject={onUpdateProject}
               plan={{ id: node.id, durationSec: plannedDuration, fps: project.fps, aspectRatio, blocking: proposalBlocking,
                 camera: { cameraMovement: moveType, lensFocalLength: lens, cameraOffset, targetOffset, shotType } }} />}
             {panelSpec && (
@@ -507,7 +506,7 @@ export function PrevisFloatingHud({
                 <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
                   {specRows.map(([label, value]) => <div key={label} className="contents"><dt className="text-text-muted">{label}</dt><dd>{value}</dd></div>)}
                 </dl>
-                {panelSpec.unparsed.length > 0 && <p className="text-text-secondary">Could not read: {panelSpec.unparsed.join(', ')}. Fix these on the storyboard panel.</p>}
+                {panelSpec.unparsed.length > 0 && <p className="text-text-secondary">Could not read: {panelSpec.unparsed.join(', ')}. Fix these on the shot plan.</p>}
               </section>
             )}
             {specFailure && specBlocked && (
@@ -516,10 +515,10 @@ export function PrevisFloatingHud({
                 <ul className="list-disc space-y-0.5 pl-4">{specFailure.reasons.map(reason => <li key={reason}>{reason}</li>)}</ul>
               </div>
             )}
-            {intent?.staleFrame && <p className="text-text-secondary">The generated board frame is out of date. Refresh it in Storyboard to use it for this rehearsal.</p>}
-            {boardChanged && <p className="text-text-secondary">The storyboard changed after approval. Review the panel and approve a new revision.</p>}
+            {intent?.staleFrame && <p className="text-text-secondary">The generated scene frame is out of date. Refresh it in Shots to use it for this rehearsal.</p>}
+            {planChanged && <p className="text-text-secondary">The shot plan changed after approval. Review the panel and approve a new revision.</p>}
             <div className="flex flex-wrap items-center justify-between gap-2 border-y border-subtle py-2">
-              <span className="text-text-secondary">{panel ? formatStoryboardCamera(panel) : 'Storyboard panel unavailable'} · {aspectRatio} · {plannedDuration}s</span>
+              <span className="text-text-secondary">{panel ? formatStoryboardCamera(panel) : 'Shot plan unavailable'} · {aspectRatio} · {plannedDuration}s</span>
               <button type="button" disabled={!panel} onClick={resetCameraFromPanel} className="rounded border border-subtle px-2 py-1">Use panel camera and timing</button>
             </div>
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2">
@@ -660,7 +659,7 @@ export function PrevisFloatingHud({
               <>
                 <BlockingEditor blocking={blocking} blockingScope={blockingScope} plannedDuration={plannedDuration} onChange={setBlocking} />
                 <div className="flex flex-wrap gap-2 text-xs">
-                  <button type="button" onClick={() => void handleGenerate3DLayout()} disabled={isGeneratingLayout}>{isGeneratingLayout ? 'Suggesting…' : blockingScope === 'scene' ? 'Suggest stage' : 'Suggest from storyboard'}</button>
+                  <button type="button" onClick={() => void handleGenerate3DLayout()} disabled={isGeneratingLayout}>{isGeneratingLayout ? 'Suggesting…' : blockingScope === 'scene' ? 'Suggest stage' : 'Suggest from plan'}</button>
                   <button type="button" disabled={savingBlocking || isGeneratingLayout} onClick={() => { blockingDrafts.clear(); setBlocking(undefined); }}>Cancel</button>
                   <button type="button" disabled={savingBlocking || isGeneratingLayout} onClick={() => void saveBlocking()} className="rounded border border-subtle px-2 py-1">{blockingScope === 'shot' ? 'Save shot blocking' : 'Save stage'}</button>
                 </div>

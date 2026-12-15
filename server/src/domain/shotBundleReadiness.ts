@@ -3,12 +3,12 @@ import { resolvePlan } from './shotPlan.js';
 import { resolveGenerationAssets } from '../services/rehearsalContext.js';
 import { storyboardAspectRatio } from './aspectRatio.js';
 import { computeStyleHash } from './styleTreatment.js';
-import { isFrameStale, storyboardPanelSignature } from './storyboard.js';
+import { isFrameStale, shotPlanSignature } from './storyboard.js';
 
 import type { FilmProject, VersionNode } from '../services/projectService.js';
 import { ADAPTER_CAPABILITIES } from '../services/videoAdapters/capabilities.js';
 import { maxDuration } from '../services/videoAdapters/types.js';
-import type { StoryboardFrame, StoryboardPanel } from './storyboard.js';
+import type { StoryboardFrame, ShotPlan } from './storyboard.js';
 
 export type ApprovalStatus = 'none' | 'approved' | 'invalid' | 'incomplete' | 'stale' | 'reconfirm';
 
@@ -26,7 +26,7 @@ export function generatedAgainst(shot: VersionNode) {
   if (approval) return { startFrameId: approval.startFrameId, endFrameId: approval.endFrameId, rehearsalId: shot.sourceRehearsal?.id };
 }
 
-export function shotCutDurationSec(project: FilmProject, shot: VersionNode, panel?: StoryboardPanel): number | undefined {
+export function shotCutDurationSec(project: FilmProject, shot: VersionNode, panel?: ShotPlan): number | undefined {
   return shot.sourceRehearsal?.durationSec ?? shot.plannedDurationSec ?? panel?.duration
     ?? project.scenes.find(scene => scene.id === shot.sceneId)?.targetDurationSec;
 }
@@ -36,13 +36,13 @@ export interface ShotBundleGap {
   message: string;
 }
 
-export function planSignature(project: FilmProject, board: VersionNode, panel: StoryboardPanel) {
+export function planSignature(project: FilmProject, board: VersionNode, panel: ShotPlan) {
   const aspectRatio = panel.aspectRatio || storyboardAspectRatio(board.artifacts.metadata?.aspectRatio, project.aspectRatio);
-  return storyboardPanelSignature(panel, { aspectRatio });
+  return shotPlanSignature(panel, { aspectRatio });
 }
 
 // Pure callers can check stored visual inputs. Server callers supply the full evaluation including the prompt hash.
-function currentInputs(project: FilmProject, shot: VersionNode, board: VersionNode, panel: StoryboardPanel) {
+function currentInputs(project: FilmProject, shot: VersionNode, board: VersionNode, panel: ShotPlan) {
   const frames = approvedKeyframes(shot);
   const approval = shot.keyframes?.approval;
   if (!frames || !approval || (!frames.end && (shot.keyframes?.endFrame === 'wanted' || approval.endFrameId))) return false;
@@ -60,7 +60,7 @@ export function shotBundleGaps(project: FilmProject, shot: VersionNode, approval
   const gaps: ShotBundleGap[] = [];
   const found = resolvePlan(project.nodes, shot.id);
   if (!found) {
-    return [{ code: 'no_panel', message: `${shot.title} is not linked to a storyboard panel, so it has no keyframe.` }];
+    return [{ code: 'no_panel', message: `${shot.title} is not linked to a shot plan, so it has no keyframe.` }];
   }
   const keyframes = approvedKeyframes(shot);
   if (!keyframes) {

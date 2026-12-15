@@ -201,10 +201,10 @@ describe('output ratings', () => {
     const producer1 = await emitProjectTrace(project.id, root, 'skill.skill-idea-sharpen', 'node_idea_01');
     const producer2 = await emitProjectTrace(project.id, root, 'skill.skill-idea-sharpen', 'node_idea_01');
 
-    const sb = Object.values(project.nodes).find((n) => n.stage === 'storyboard')!;
-    sb.storyboardPanels = [{
+    const sb = Object.values(project.nodes).find((n) => n.stage === 'scene')!;
+    sb.shotList = [{
       id: 'panel_1',
-      beat: 'Rainy street',
+      action: 'Rainy street',
       notes: '',
       frame: { id: 'frame_1', mediaUrl: 'assets/f1.png', source: 'generated', traceId: frameTrace, createdAt: new Date().toISOString() },
     }];

@@ -9,7 +9,7 @@ import {
   styleAllows,
 } from '../../src/domain/styleTreatment.js';
 import { resolveCreativePlan } from '../../src/domain/creativePlan.js';
-import { isStoryboardFrameStale, storyboardPanelSignature } from '../../src/domain/storyboard.js';
+import { isStoryboardFrameStale, shotPlanSignature } from '../../src/domain/storyboard.js';
 import { type AssetProjectLike } from '../../src/domain/assets.js';
 import { syncDownstreamAssetStaleness } from '../../src/services/assetStaleness.js';
 import { ProjectRegistry } from '../../src/services/projectRegistry.js';
@@ -158,7 +158,7 @@ describe('styleTreatment & Phase 1 style fidelity', () => {
 
     const panel = {
       id: 'panel_1',
-      beat: 'Hero enters',
+      action: 'Hero enters',
       notes: '',
       frame: {
         id: 'frame_1',
@@ -166,8 +166,8 @@ describe('styleTreatment & Phase 1 style fidelity', () => {
         source: 'generated' as const,
         createdAt: '2026-12-15T00:00:00.000Z',
         styleHash: hashA,
-        panelSignature: storyboardPanelSignature(
-          { beat: 'Hero enters', notes: '' },
+        panelSignature: shotPlanSignature(
+          { action: 'Hero enters', notes: '' },
           { aspectRatio: '16:9', styleHash: hashA },
         ),
       },
@@ -182,9 +182,9 @@ describe('styleTreatment & Phase 1 style fidelity', () => {
       nodes: {
         sb_1: {
           id: 'sb_1',
-          stage: 'storyboard',
+          stage: 'scene',
           title: 'Storyboard 1',
-          storyboardPanels: [panel as any],
+          shotList: [panel as any],
         },
         take_1: {
           id: 'take_1',

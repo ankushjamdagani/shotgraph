@@ -176,23 +176,6 @@ export function SceneShotsPreview({
   );
 }
 
-export function StoryboardPanelPreview({
-  beat,
-  notes,
-}: {
-  beat?: string;
-  notes?: string;
-}) {
-  return (
-    <div className="space-y-1 text-[10px]">
-      <p className="font-medium text-text-primary">
-        {beat || "Untitled panel"}
-      </p>
-      {notes && <p className="text-text-muted">{notes}</p>}
-    </div>
-  );
-}
-
 export function VideoTakePreview({
   mediaUrl,
   durationSec,
@@ -523,7 +506,7 @@ export function SceneNodePreview({
       ) : (
         <div className="pt-1.5 border-t border-white/[0.06]">
           <p className="text-[10px] font-mono text-zinc-500">
-            No shots yet — add a Storyboard or Shot
+            No shots yet — add a plan in Shots
           </p>
         </div>
       )}

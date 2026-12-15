@@ -189,32 +189,20 @@ describe('shotBundleBuilder handles and action marks', () => {
       styleMarkdown: '',
       styleTokens: {},
       nodes: {
-        scene_node: {
-          id: 'scene_node',
-          parentId: null,
-          stage: 'scene',
-          sceneId: 'scene_1',
-          title: 'Scene 1',
-          versionLabel: 'v1',
-          modelEngine: 'external',
-          prompt: '',
-          artifacts: {},
-          metadata: { createdAt: '2026-01-01T00:00:00Z', status: 'ready' },
-        },
         board_1: {
           id: 'board_1',
-          parentId: 'scene_node',
-          stage: 'storyboard',
+          parentId: null,
+          stage: 'scene',
           sceneId: 'scene_1',
           title: 'Board',
           versionLabel: 'v1',
           modelEngine: 'external',
           prompt: '',
-          storyboardPanels: [
+          shotList: [
             {
               id: 'panel_1',
               label: 'Panel 1',
-              beat: 'The brush leaves her hand.',
+              action: 'The brush leaves her hand.',
               notes: '',
               duration: 2,
               linkedPrevisId: 'previs_1',
@@ -274,7 +262,7 @@ describe('shotBundleBuilder handles and action marks', () => {
     project.nodes.shot_1.keyframes = {
       takes: [{ id: 'ft_1', kind: 'keyframe', which: 'start', source: 'imported', mediaUrl: 'assets/kf.png', createdAt: 'today' }],
       selection: { startFrameId: 'ft_1' },
-      approval: { startFrameId: 'ft_1', approvedAt: 'today', rehearsalId: 'reh_1', planSignature: planSignature(project, board, board.storyboardPanels![0]) },
+      approval: { startFrameId: 'ft_1', approvedAt: 'today', rehearsalId: 'reh_1', planSignature: planSignature(project, board, board.shotList![0]) },
     };
     const built = buildShotBundle(project, 'shot_1');
     expect(built.blockers).toEqual([]);
@@ -325,13 +313,13 @@ describe('actionMarks freshness', () => {
         board: {
           id: 'board',
           parentId: null,
-          stage: 'storyboard',
+          stage: 'scene',
           title: 'B',
           versionLabel: 'v1',
           modelEngine: 'external',
           prompt: '',
-          storyboardPanels: [
-            { id: 'panel_1', label: 'P1', beat: 'Walk', notes: '', duration: 2, linkedPrevisId: 'previs' },
+          shotList: [
+            { id: 'panel_1', label: 'P1', action: 'Walk', notes: '', duration: 2, linkedPrevisId: 'previs' },
           ],
           artifacts: {},
           metadata: { createdAt: '', status: 'ready' },

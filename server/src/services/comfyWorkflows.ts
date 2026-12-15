@@ -163,9 +163,8 @@ export function resolveNodeCreativePlan(project: FilmProject, nodeId: string, pr
     sceneContext?.environment?.timeAndWeather && `Time and weather: ${sceneContext.environment.timeAndWeather}`,
     sceneContext?.environment?.lightingSetup && `Scene light: ${sceneContext.environment.lightingSetup}`,
     sceneContext?.blocking?.spatialLayout && `Spatial layout: ${sceneContext.blocking.spatialLayout}`,
-    sceneContext?.blocking?.cameraAxisNote && `Screen direction: ${sceneContext.blocking.cameraAxisNote}`,
+    sceneContext?.blocking?.directionNote && `Screen direction: ${sceneContext.blocking.directionNote}`,
     movingStandIns.length ? `Movement across the shot: ${movingStandIns.join('; ')}.` : '',
-    brief?.storyboard?.dialogueCue && `Storyboard cue: ${brief.storyboard.dialogueCue}`,
     directionText.length ? `Performance, in order: ${directionText.join(' / ')}` : '',
     ...sortActionMarks(rehearsal?.actionMarks ?? []).map(formatActionMarkPromptLine),
   ].filter(Boolean).join('\n');

@@ -21,7 +21,7 @@ import { stampTrace } from '../observability/lineage.js';
 export interface PersistStoryboardFrameOptions {
   projectRoot: string;
   nodeId: string;
-  panelId: string;
+  planId: string;
   bytes: Buffer;
   source: StoryboardFrame['source'];
   providerId?: string;
@@ -79,7 +79,7 @@ export async function persistStoryboardFrame(
 
   const frameId = `sbf_${nanoid(8)}`;
   const nodeSegment = safeSegment(options.nodeId);
-  const panelSegment = safeSegment(options.panelId);
+  const panelSegment = safeSegment(options.planId);
   const relPath = path.posix.join(
     'assets',
     'storyboard',
@@ -129,7 +129,7 @@ export async function persistStoryboardFrame(
     path: relPath,
     kind: 'frame',
     nodeId: options.nodeId,
-    ref: { panelId: options.panelId, frameId, which: options.which },
+    ref: { planId: options.planId, frameId, which: options.which },
     traceId: options.traceId,
     provider: options.providerId ?? options.source,
     restore: { frame },
@@ -137,7 +137,7 @@ export async function persistStoryboardFrame(
   return frame;
 }
 
-export interface UpdateStoryboardPanelOptions {
+export interface UpdateShotPlanOptions {
   frame?: StoryboardFrame;
   error?: string;
 }
@@ -146,27 +146,28 @@ export interface UpdateStoryboardPanelOptions {
  * Patch a single stored panel frame. Uses a fresh load + retry so concurrent panel
  * jobs (batch generation) don't clobber each other through stale revisions.
  */
-export async function updateStoryboardPanelFrame(
+export async function updateShotPlanFrame(
   projectRoot: string,
   nodeId: string,
-  panelId: string,
-  options: UpdateStoryboardPanelOptions,
+  planId: string,
+  options: UpdateShotPlanOptions,
 ): Promise<FilmProject> {
   let lastError: unknown;
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const project = await ProjectService.loadProject(projectRoot);
     const node = project.nodes[nodeId];
-    if (!node || node.stage !== 'storyboard') {
-      throw new ImagePipelineError('STORYBOARD_NOT_FOUND', 'Storyboard node not found.', 404);
+    if (!node || node.stage !== 'scene') {
+      throw new ImagePipelineError('STORYBOARD_NOT_FOUND', 'Scene not found.', 404);
     }
-    const panels = node.storyboardPanels;
-    const index = panels?.findIndex((panel) => panel.id === panelId) ?? -1;
+    const panels = node.shotList;
+    const index = panels?.findIndex((panel) => panel.id === planId) ?? -1;
     if (!panels || index < 0) {
-      throw new ImagePipelineError('PANEL_NOT_FOUND', 'Storyboard panel not found.', 404);
+      throw new ImagePipelineError('PANEL_NOT_FOUND', 'Shot plan not found.', 404);
     }
     const panel = panels[index]!;
     if (options.frame) {
       panel.frame = options.frame;
+      (node.sketchSelections ??= {})[planId] = options.frame.id;
       const takes = panel.frameTakes ?? [];
       panel.frameTakes = takes.some((take) => take.id === options.frame!.id)
         ? takes
@@ -188,7 +189,7 @@ export async function updateStoryboardPanelFrame(
   }
   throw lastError instanceof Error
     ? lastError
-    : new Error('Could not update the storyboard panel.');
+    : new Error('Could not update the shot plan.');
 }
 
 export function shotFingerprint(project: FilmProject, shotId: string) {

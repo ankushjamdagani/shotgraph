@@ -1,6 +1,6 @@
 import { approvedKeyframes } from './shotBundleReadiness.js';
 import { renderSchematicSvg, shotSpecFromPanel } from './shotSpec.js';
-import type { ShotKeyframes, StoryboardPanel } from './storyboard.js';
+import type { ShotKeyframes, ShotPlan } from './storyboard.js';
 
 export type PlanPicture =
   | { kind: 'frame'; file: string }
@@ -11,7 +11,7 @@ export type PlanPicture =
 export function planPreviewPicture(
   nodes: Record<string, { keyframes?: ShotKeyframes; approvedRehearsal?: { frames?: { startUrl?: string } } }>,
   owner: { artifacts: { metadata?: { aspectRatio?: string } } },
-  plan: StoryboardPanel,
+  plan: ShotPlan,
   projectAspectRatio?: string,
 ): PlanPicture {
   const approved = approvedKeyframes(nodes[plan.linkedShotId ?? ''])?.start.mediaUrl;

@@ -1,12 +1,12 @@
 import { framesToSeconds, type TimelineDocument, type TimelineClip } from './timeline.js';
 import { planPreviewPicture } from './planPicture.js';
-import type { StoryboardPanel } from './storyboard.js';
+import type { ShotPlan } from './storyboard.js';
 
 interface PanelProject {
   aspectRatio?: string;
   nodes: Record<string, {
     keyframes?: import('./storyboard.js').ShotKeyframes;
-    storyboardPanels?: StoryboardPanel[];
+    shotList?: ShotPlan[];
     approvedRehearsal?: { frames?: { startUrl?: string } };
     filmTimelineSource?: { kind: string; ownerId: string; itemId: string; placeholder: boolean };
     artifacts: { mediaUrl?: string; metadata?: { aspectRatio?: string } };
@@ -17,7 +17,7 @@ export function panelPreview(project: PanelProject, sourceId: string) {
   const source = project.nodes[sourceId], origin = source?.filmTimelineSource;
   if (source?.artifacts.mediaUrl || origin?.kind !== 'panel' || !origin.placeholder) return;
   const board = project.nodes[origin.ownerId];
-  const panel = board?.storyboardPanels?.find(entry => entry.id === origin.itemId);
+  const panel = board?.shotList?.find(entry => entry.id === origin.itemId);
   if (!panel) return;
   const picture = planPreviewPicture(project.nodes, board, panel, project.aspectRatio);
   if (picture.kind === 'previs') return { file: picture.file };
@@ -36,17 +36,17 @@ export function timingPlan(project: PanelProject, doc: TimelineDocument, placeme
   const changed = [], ambiguous = [];
   for (const clips of groups.values()) {
     if (placementIds && !clips.some(clip => placementIds.includes(clip.id))) continue;
-    const { ownerId, itemId: panelId } = clips[0].panelOrigin!;
-    const panel = project.nodes[ownerId]?.storyboardPanels?.find(entry => entry.id === panelId);
+    const { ownerId, itemId: planId } = clips[0].panelOrigin!;
+    const panel = project.nodes[ownerId]?.shotList?.find(entry => entry.id === planId);
     if (!panel) continue;
     if (clips.length > 1) {
-      ambiguous.push({ panelId, placementIds: clips.map(clip => clip.id) });
+      ambiguous.push({ planId, placementIds: clips.map(clip => clip.id) });
       continue;
     }
     const fromSec = panel.duration ?? 4, toSec = framesToSeconds(clips[0].frames, doc.fps);
     if (Math.abs(fromSec - toSec) < 1e-8) continue;
     const needsReapproval = !!(project.nodes[panel.linkedShotId ?? '']?.keyframes?.approval || project.nodes[panel.linkedPrevisId ?? '']?.approvedRehearsal);
-    changed.push({ ownerId, panelId, fromSec, toSec, needsReapproval });
+    changed.push({ ownerId, planId, fromSec, toSec, needsReapproval });
   }
   return { changed, ambiguous };
 }

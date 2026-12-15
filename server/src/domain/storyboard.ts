@@ -96,18 +96,17 @@ export type ShotKeyframes = Omit<z.infer<typeof shotKeyframesSchema>, 'takes'> &
 
 export type StoryboardFrame = z.infer<typeof storyboardFrameSchema>;
 
-export const storyboardPanelSchema = z
+export const shotPlanSchema = z
   .object({
     id: z.string().min(1),
     label: z.string().trim().max(160).optional(),
     aspectRatio: z.string().trim().min(1).max(40).optional(),
-    beat: z.string().max(2000).default(''),
+    action: z.string().max(2000).default(''),
     viewpoint: z.enum(['standard', 'pov', 'ots']).optional(),
     viewpointSubject: z.string().trim().max(160).optional(),
     shotSize: z.string().trim().max(40).optional(),
     lens: z.string().trim().max(60).optional(),
     movement: z.string().trim().max(80).optional(),
-    dialogueCue: z.string().max(1000).optional(),
     transition: z.string().trim().max(40).optional(),
     coverageGroupId: z.string().trim().min(1).optional(),
     coverage: z.enum(COVERAGE_ROLES).optional(),
@@ -115,7 +114,7 @@ export const storyboardPanelSchema = z
     beatIds: z.array(z.string().trim().min(1)).optional(),
     continuityBreaks: z.array(z.object({
       kind: z.enum(['look', 'travel', 'axis']),
-      fromPanelId: z.string().min(1),
+      fromPlanId: z.string().min(1),
       factsFingerprint: z.string().min(1),
       note: z.string().trim().min(1),
       approvedAt: z.string().datetime(),
@@ -123,7 +122,7 @@ export const storyboardPanelSchema = z
     lookTarget: z.string().trim().max(160).optional(),
     travel: z.string().trim().max(80).optional(),
     look: z.string().trim().max(80).optional(),
-    notes: z.string().max(2000).default(''),
+    notes: z.string().max(3100).default(''),
     duration: z.number().positive().max(300).optional(),
     /** Input image used to condition generation (asset frame, sketch, URL). Never the output. */
     reference: z.string().max(2000).optional(),
@@ -135,27 +134,28 @@ export const storyboardPanelSchema = z
     frame: sketchSchema.optional(),
     frameTakes: z.array(sketchSchema).optional(),
     frameError: z.string().max(2000).optional(),
+    endFrame: z.enum(['none', 'wanted']).optional(),
     linkedPrevisId: z.string().trim().min(1).optional(),
     linkedShotId: z.string().trim().min(1).optional(),
   })
   .strict();
 
-export type StoryboardPanel = z.infer<typeof storyboardPanelSchema>;
+export type ShotPlan = z.infer<typeof shotPlanSchema>;
 
-export function inCut(panel: StoryboardPanel) {
+export function inCut(panel: ShotPlan) {
   return !panel.coverageGroupId || !!panel.coverageDefault;
 }
 
-export function angleOptions(panels: readonly StoryboardPanel[], id: string) {
+export function angleOptions(panels: readonly ShotPlan[], id: string) {
   const group = panels.find(panel => panel.id === id)?.coverageGroupId;
   return group ? panels.filter(panel => panel.coverageGroupId === group) : [];
 }
 
-export function addAngle(panels: StoryboardPanel[], source: StoryboardPanel, coverage: CoverageRole, id: string) {
+export function addAngle(panels: ShotPlan[], source: ShotPlan, coverage: CoverageRole, id: string) {
   const coverageGroupId = source.coverageGroupId ?? source.id;
-  const alternate: StoryboardPanel = {
-    id, coverageGroupId, coverage, beat: source.beat, beatIds: source.beatIds,
-    duration: source.duration, aspectRatio: source.aspectRatio, dialogueCue: source.dialogueCue,
+  const alternate: ShotPlan = {
+    id, coverageGroupId, coverage, action: source.action, beatIds: source.beatIds,
+    duration: source.duration, aspectRatio: source.aspectRatio,
     ...(coverage === 'pov' || coverage === 'ots' ? { viewpoint: coverage } : {}),
     shotSize: coverage === 'pov' ? undefined : coverageSizes[coverage], notes: '', label: coverage.replace('_', ' '),
   };
@@ -165,13 +165,13 @@ export function addAngle(panels: StoryboardPanel[], source: StoryboardPanel, cov
 }
 
 // Keep a beat in its cut position when promoting an angle or moving its stack.
-export function coverageStacks(panels: StoryboardPanel[]) {
+export function coverageStacks(panels: ShotPlan[]) {
   return panels.filter(inCut).map(lead => [
     lead, ...angleOptions(panels, lead.id).filter(panel => !inCut(panel)),
   ]);
 }
 
-export function makeDefault(panels: StoryboardPanel[], id: string) {
+export function makeDefault(panels: ShotPlan[], id: string) {
   return coverageStacks(panels).flatMap(stack => {
     const next = stack.find(panel => panel.id === id);
     if (!next || inCut(next)) return stack;
@@ -180,12 +180,12 @@ export function makeDefault(panels: StoryboardPanel[], id: string) {
   });
 }
 
-export function validateCoverage(panels: StoryboardPanel[], previous: StoryboardPanel[] = []) {
+export function validateCoverage(panels: ShotPlan[], previous: ShotPlan[] = []) {
   const fail = (message: string): never => { throw Object.assign(new Error(message), { statusCode: 400 }); };
   const ids = new Set(panels.map(panel => panel.id));
-  if (ids.size !== panels.length) fail('Storyboard panel IDs must be unique.');
+  if (ids.size !== panels.length) fail('Shot plan IDs must be unique.');
   const savedGroups = new Map(previous.map(panel => [panel.id, panel.coverageGroupId]));
-  const groups = new Map<string, StoryboardPanel[]>();
+  const groups = new Map<string, ShotPlan[]>();
   for (const panel of panels) {
     const group = panel.coverageGroupId;
     if (savedGroups.get(panel.id) && savedGroups.get(panel.id) !== group) fail('A coverage group ID cannot change.');
@@ -216,7 +216,7 @@ export function validateCoverage(panels: StoryboardPanel[], previous: Storyboard
   });
 }
 
-export interface StoryboardPanelSignatureOptions {
+export interface ShotPlanSignatureOptions {
   aspectRatio?: string;
   style?: string;
   styleHash?: string;
@@ -236,27 +236,26 @@ function fnv1a(input: string): string {
  * Deliberately ignores timing/transition/label, which do not affect the picture.
  * Kept in the shared domain file so client and server compute the same value.
  */
-export function storyboardPanelSignature(
+export function shotPlanSignature(
   panel: Pick<
-    StoryboardPanel,
+    ShotPlan,
     | 'coverage'
-    | 'beat'
+    | 'action'
     | 'viewpoint' | 'viewpointSubject' | 'shotSize'
     | 'lens'
     | 'movement'
     | 'look' | 'lookTarget' | 'travel'
     | 'notes'
-    | 'dialogueCue'
     | 'reference'
     | 'referenceAssetId'
     | 'referenceVariantId'
     | 'subjectAssetIds'
   >,
-  options: StoryboardPanelSignatureOptions = {},
+  options: ShotPlanSignatureOptions = {},
 ): string {
   const payload = JSON.stringify({
     coverage: panel.coverage,
-    beat: panel.beat ?? '',
+    action: panel.action ?? '',
     viewpoint: panel.viewpoint, viewpointSubject: panel.viewpointSubject,
     shotSize: panel.shotSize ?? '',
     lens: panel.lens ?? '',
@@ -265,7 +264,6 @@ export function storyboardPanelSignature(
     lookTarget: panel.lookTarget ?? '',
     travel: panel.travel ?? '',
     notes: panel.notes ?? '',
-    dialogueCue: panel.dialogueCue ?? '',
     reference: panel.reference ?? '',
     referenceAssetId: panel.referenceAssetId ?? '',
     referenceVariantId: panel.referenceVariantId ?? '',
@@ -282,22 +280,22 @@ export function storyboardPanelSignature(
  * are user assets and are never considered stale.
  */
 export function isStoryboardFrameStale(
-  panel: Pick<StoryboardPanel, 'frame' | 'coverage' | 'beat' | 'viewpoint' | 'viewpointSubject' | 'shotSize' | 'lens' | 'movement' | 'look' | 'lookTarget' | 'travel' | 'notes' | 'dialogueCue' | 'reference' | 'referenceAssetId' | 'referenceVariantId' | 'subjectAssetIds'>,
-  options: StoryboardPanelSignatureOptions = {},
+  panel: Pick<ShotPlan, 'frame' | 'coverage' | 'action' | 'viewpoint' | 'viewpointSubject' | 'shotSize' | 'lens' | 'movement' | 'look' | 'lookTarget' | 'travel' | 'notes' | 'reference' | 'referenceAssetId' | 'referenceVariantId' | 'subjectAssetIds'>,
+  options: ShotPlanSignatureOptions = {},
 ): boolean {
   return isFrameStale(panel, panel.frame, options);
 }
 
 export function isFrameStale(
-  panel: Parameters<typeof storyboardPanelSignature>[0],
+  panel: Parameters<typeof shotPlanSignature>[0],
   frame: StoryboardFrame | undefined,
-  options: StoryboardPanelSignatureOptions = {},
+  options: ShotPlanSignatureOptions = {},
 ): boolean {
   if (!frame || frame.source !== 'generated') return false;
   if (!frame.panelSignature) return true;
   return (
     frame.panelSignature !==
-    storyboardPanelSignature(panel, {
+    shotPlanSignature(panel, {
       aspectRatio: options.aspectRatio,
       style: options.style ?? frame.style,
       styleHash: options.styleHash,
@@ -310,13 +308,13 @@ export function parseViewpoint(text?: string | null) {
   if (/\b(pov|point[ _-]?of[ _-]?view)\b/i.test(text ?? '')) return 'pov';
 }
 
-export function viewpointWords(panel: Pick<StoryboardPanel, 'viewpoint' | 'viewpointSubject' | 'shotSize'>) {
+export function viewpointWords(panel: Pick<ShotPlan, 'viewpoint' | 'viewpointSubject' | 'shotSize'>) {
   const view = panel.viewpoint ?? parseViewpoint(panel.shotSize);
   if (view === 'pov') return panel.viewpointSubject ? `point of view of ${panel.viewpointSubject}` : 'point-of-view shot';
   if (view === 'ots') return panel.viewpointSubject ? `over ${panel.viewpointSubject}’s shoulder` : 'over-the-shoulder shot';
 }
 
-export function formatStoryboardCamera(panel: Pick<StoryboardPanel, 'coverage' | 'viewpoint' | 'viewpointSubject' | 'shotSize' | 'lens' | 'movement'>): string {
+export function formatStoryboardCamera(panel: Pick<ShotPlan, 'coverage' | 'viewpoint' | 'viewpointSubject' | 'shotSize' | 'lens' | 'movement'>): string {
   const parts = [panel.coverage?.replace('_', ' '), viewpointWords(panel), panel.shotSize, panel.lens, lensProjection(panel.lens) === 'fisheye' ? 'fisheye lens, strong barrel distortion' : '', panel.movement]
     .map((part) => part?.trim())
     .filter(Boolean);
@@ -325,10 +323,10 @@ export function formatStoryboardCamera(panel: Pick<StoryboardPanel, 'coverage' |
 
 /** Apply panel edits while keeping the saved frames and production links authoritative. */
 export function mergeAndNormalizePlans(
-  existingPanels: StoryboardPanel[],
-  incomingPanels: StoryboardPanel[],
+  existingPanels: ShotPlan[],
+  incomingPanels: ShotPlan[],
   { frameSelections, branch }: { frameSelections?: Record<string, string>; branch?: boolean } = {},
-): StoryboardPanel[] {
+): ShotPlan[] {
   if (branch) {
     return validateCoverage(structuredClone(incomingPanels)).map(panel => ({
       ...panel, linkedPrevisId: undefined, linkedShotId: undefined,
@@ -336,6 +334,9 @@ export function mergeAndNormalizePlans(
   }
   const savedPanels = new Map(existingPanels.map(panel => [panel.id, panel]));
   const retained = new Set(incomingPanels.map(panel => panel.id));
+  if (Object.keys(frameSelections ?? {}).some(id => !retained.has(id))) {
+    throw Object.assign(new Error('Choose a sketch for a saved plan.'), { statusCode: 409 });
+  }
   if (existingPanels.some(panel => panel.linkedShotId && !retained.has(panel.id))) {
     throw Object.assign(new Error('Remove the linked Shot before deleting its panel.'), { statusCode: 409 });
   }

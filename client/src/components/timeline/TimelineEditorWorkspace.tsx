@@ -135,13 +135,13 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
     const changed = useCallback((next: AssemblyDocument) => setView(next), []);
     const flush = () => editor ? editor.save(async () => { }) : save();
     const timing = timingPlan(project, document);
-    const chooseAngle = async (placementId: string, panelId: string) => {
+    const chooseAngle = async (placementId: string, planId: string) => {
         if (!node || !await flush()) return;
         setBusy(true);
         try {
             const result = await apiJson<{ project: FilmProject }>(route + '/placements/' + encodeURIComponent(placementId) + '/angle', {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ panelId, baseRevision: projectRevision(project.id) || latest.current.revision || 0 }),
+                body: JSON.stringify({ planId, baseRevision: projectRevision(project.id) || latest.current.revision || 0 }),
             });
             onUpdateProject(result.project);
         } catch { /* Transport reports errors. */ }
@@ -156,8 +156,8 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
             if (!cut) return;
             const { changed, ambiguous } = timingPlan(fresh, cut);
             const list = [
-                ...changed.map(row => `${row.panelId} · ${row.fromSec.toFixed(2)} s → ${row.toSec.toFixed(2)} s${row.needsReapproval ? ' · needs re-approval' : ''}`),
-                ...ambiguous.map(row => `${row.panelId} · skipped (multiple placements)`),
+                ...changed.map(row => `${row.planId} · ${row.fromSec.toFixed(2)} s → ${row.toSec.toFixed(2)} s${row.needsReapproval ? ' · needs re-approval' : ''}`),
+                ...ambiguous.map(row => `${row.planId} · skipped (multiple placements)`),
             ];
             if (!changed.length || !window.confirm(['Write timing to board?', ...list].join('\n'))) return;
             const result = await apiJson<{ changed: unknown[] }>(route + '/timing-writeback', {
@@ -339,7 +339,7 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
     sourceUpdate={(placementId) => {
         const clip = base?.sequence.find(entry => entry.id === placementId);
         const origin = clip?.panelOrigin;
-        const options = origin ? angleOptions(project.nodes[origin.ownerId]?.storyboardPanels ?? [], origin.itemId) : [];
+        const options = origin ? angleOptions(project.nodes[origin.ownerId]?.shotList ?? [], origin.itemId) : [];
         return <>
           {options.length > 0 && <Select disabled={running} value={clip?.angle ?? ''} onValueChange={id => void chooseAngle(placementId, id)}>
             <SelectTrigger aria-label={`Angles (${options.length})`}>Angles ({options.length})</SelectTrigger>
@@ -406,7 +406,7 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
         {node && adapter.kind === 'video' && timing.changed.length > 0 &&
           <Button size="sm" disabled={busy || !valid} onClick={() => void writeTiming()}>Write timing to board ({timing.changed.length})</Button>}
         {node && adapter.kind === 'video' && timing.ambiguous.length > 0 &&
-          <span className="text-xs">Multiple placements skipped · {timing.ambiguous.map(row => row.panelId).join(', ')}</span>}
+          <span className="text-xs">Multiple placements skipped · {timing.ambiguous.map(row => row.planId).join(', ')}</span>}
         {node && configControls}
         {node?.artifacts.mediaUrl && <a download href={mediaUrl(project.id, node.artifacts.mediaUrl)} className="text-xs underline underline-offset-4">Download last export{node.isStale ? ' (out of date)' : ''}</a>}
         {node && adapter.canHandoff && onOpenDaVinciExport && <Button size="sm" variant="quiet" onClick={() => void flush().then(saved => { if (saved) onOpenDaVinciExport(); })}>DaVinci handoff</Button>}

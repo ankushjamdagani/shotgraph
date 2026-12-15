@@ -20,7 +20,7 @@ describe('createAllScenes', () => {
     apiJsonMock.mockReset();
   });
 
-  it('creates scenes and storyboards sequentially and stops on 400 all-scenes error', async () => {
+  it('creates scenes sequentially and stops on 400 all-scenes error', async () => {
     const scriptNode = { id: 'script_1', stage: 'script' } as any;
     const initialProject = { id: 'proj_1', revision: 1, nodes: { script_1: scriptNode } } as any;
     const onProject = vi.fn();
@@ -39,19 +39,13 @@ describe('createAllScenes', () => {
         const body = JSON.parse(String(init.body));
         callPayloads.push({ url, errorToast: init.errorToast, body });
 
-        if (body.stage === 'scene') {
-          if (sceneCount >= 2) {
-            throw new ApiError('All scenes from this Script already have active Scene nodes.', 400);
-          }
-          sceneCount += 1;
-          const node = { id: `scene_node_${sceneCount}`, stage: 'scene', sceneId: `scene_${sceneCount}` };
-          const project = { id: 'proj_1', revision: sceneCount * 2, nodes: { [node.id]: node } };
-          return { node, project };
+        if (sceneCount >= 2) {
+          throw new ApiError('All scenes from this Script already have active Scene nodes.', 400);
         }
-
-        const sbNode = { id: `sb_node_${sceneCount}`, stage: 'storyboard', sceneId: body.sceneId };
-        const project = { id: 'proj_1', revision: sceneCount * 2 + 1, nodes: { [sbNode.id]: sbNode } };
-        return { node: sbNode, project };
+        sceneCount += 1;
+        const node = { id: `scene_node_${sceneCount}`, stage: 'scene', sceneId: `scene_${sceneCount}` };
+        const project = { id: 'proj_1', revision: sceneCount + 1, nodes: { [node.id]: node } };
+        return { node, project };
       } finally {
         inFlight -= 1;
       }
@@ -70,17 +64,7 @@ describe('createAllScenes', () => {
       {
         url: '/api/projects/proj_1/nodes',
         errorToast: false,
-        body: { stage: 'storyboard', parentId: 'scene_node_1', sceneId: 'scene_1', projectId: 'proj_1' },
-      },
-      {
-        url: '/api/projects/proj_1/nodes',
-        errorToast: false,
         body: { stage: 'scene', parentId: 'script_1', projectId: 'proj_1' },
-      },
-      {
-        url: '/api/projects/proj_1/nodes',
-        errorToast: false,
-        body: { stage: 'storyboard', parentId: 'scene_node_2', sceneId: 'scene_2', projectId: 'proj_1' },
       },
       {
         url: '/api/projects/proj_1/nodes',
@@ -88,7 +72,7 @@ describe('createAllScenes', () => {
         body: { stage: 'scene', parentId: 'script_1', projectId: 'proj_1' },
       },
     ]);
-    expect(onProject).toHaveBeenCalledTimes(4);
+    expect(onProject).toHaveBeenCalledTimes(2);
   });
 
   it('rethrows unexpected errors', async () => {

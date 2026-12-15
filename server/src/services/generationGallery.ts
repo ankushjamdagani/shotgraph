@@ -82,7 +82,7 @@ function pointerState(project: FilmProject, entry: Pick<GenerationRow, 'kind' | 
         const take = keys?.takes.find(t => t.id === entry.ref?.frameId && t.which === entry.ref?.which && t.mediaUrl === entry.path);
         return { current: !!take && keys?.selection[`${entry.ref.which}FrameId`] === take.id, canUse: !!(take || entry.restore?.frame) };
       }
-      const panel = node?.storyboardPanels?.find(item => item.id === entry.ref?.panelId);
+      const panel = node?.shotList?.find(item => item.id === entry.ref?.planId);
       if (!panel) return { current: false, canUse: false };
       const inTakes = panel.frameTakes?.some(frame => frame.mediaUrl === entry.path);
       return { current: panel.frame?.mediaUrl === entry.path, canUse: Boolean(inTakes || entry.restore?.frame) };
@@ -234,8 +234,8 @@ function applyUse(project: FilmProject, entry: GenerationEntry): VersionNode {
         if (keys.errors) delete keys.errors[frame.which];
         return node;
       }
-      const panel = node.storyboardPanels?.find(item => item.id === entry.ref?.panelId);
-      if (!panel) throw httpError(404, 'The storyboard panel for this frame no longer exists.');
+      const panel = node.shotList?.find(item => item.id === entry.ref?.planId);
+      if (!panel) throw httpError(404, 'The shot plan for this frame no longer exists.');
       // Several takes can share one file (same bytes, different context): prefer the take this entry recorded.
       let frame = panel.frameTakes?.find(item => item.id === entry.ref?.frameId && item.mediaUrl === entry.path)
         ?? panel.frameTakes?.find(item => item.mediaUrl === entry.path);
@@ -246,6 +246,7 @@ function applyUse(project: FilmProject, entry: GenerationEntry): VersionNode {
         panel.frameTakes = [...(panel.frameTakes ?? []), frame];
       }
       panel.frame = frame;
+      (node.sketchSelections ??= {})[panel.id] = frame.id;
       delete panel.frameError;
       return node;
     }
@@ -362,7 +363,7 @@ export async function deleteGenerations(projectRoot: string, ids: string[]): Pro
         const kept = node.keyframes.takes.filter(frame => !trashedPaths.has(frame.mediaUrl));
         if (kept.length !== node.keyframes.takes.length) { node.keyframes.takes = kept; pruned = true; }
       }
-      for (const panel of node.storyboardPanels ?? []) {
+      for (const panel of node.shotList ?? []) {
         const kept = panel.frameTakes?.filter(frame => !trashedPaths.has(frame.mediaUrl));
         if (kept && kept.length !== panel.frameTakes!.length) { panel.frameTakes = kept; pruned = true; }
       }

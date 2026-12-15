@@ -158,10 +158,10 @@ export function evaluateProjectReadiness(project: FilmProject, approvalStatus?: 
     });
     const approvedIntent = previs.approvedRehearsal?.context?.panel;
     durationsByPrevis.set(previs.id, [
-      { label: 'Storyboard panel', duration: intent.durationSec },
+      { label: 'Shot plan', duration: intent.durationSec },
       ...(approvedIntent && approvedIntent.signature !== intent.signature &&
         !sameRehearsalDuration(approvedIntent.durationSec, previs.approvedRehearsal?.durationSec)
-        ? [{ label: 'Storyboard panel at approval', duration: approvedIntent.durationSec }]
+        ? [{ label: 'Shot plan at approval', duration: approvedIntent.durationSec }]
         : []),
       { label: 'Previs draft', duration: previs.plannedDurationSec },
       { label: 'Approved rehearsal', duration: previs.approvedRehearsal?.durationSec },
@@ -186,7 +186,7 @@ export function evaluateProjectReadiness(project: FilmProject, approvalStatus?: 
     const resolved = resolvePlan(project.nodes, shot.id);
     if (resolved && !resolved.previs && inCut(resolved.plan)) {
       reportDurationDrift(shot.id, [
-        { label: 'Storyboard panel', duration: resolved.plan.duration },
+        { label: 'Shot plan', duration: resolved.plan.duration },
         { label: 'Shot plan', duration: shot.plannedDurationSec },
       ]);
       continue;
@@ -271,17 +271,17 @@ export function evaluateProjectReadiness(project: FilmProject, approvalStatus?: 
   }
 
   const blockerCount = items.filter((i) => i.severity === 'blocker').length;
-  for (const board of nodes.filter(node => node.stage === 'storyboard')) {
+  for (const board of nodes.filter(node => node.stage === 'scene')) {
     for (const issue of dialogueFit(project, board.id)) items.push({
-      id: `dialogue-fit-${board.id}-${issue.panelId}`, category: 'audio', severity: 'warning', nodeId: board.id,
-      message: `${issue.panelId} · ${fitMessage(issue)} (${issue.source})`,
+      id: `dialogue-fit-${board.id}-${issue.planId}`, category: 'audio', severity: 'warning', nodeId: board.id,
+      message: `${issue.planId} · ${fitMessage(issue)} (${issue.source})`,
     });
     for (const cut of boardCuts(project, board)) {
       const pending = cut.issues.filter(issue => !issue.approved);
       if (pending.length) items.push({
-        id: `cut-${board.id}-${cut.fromPanelId}-${cut.toPanelId}`,
+        id: `cut-${board.id}-${cut.fromPlanId}-${cut.toPlanId}`,
         category: 'continuity', severity: 'warning', nodeId: board.id,
-        message: `${cut.fromPanelId} → ${cut.toPanelId}: ${pending.map(issue => issue.message).join(' ')}`,
+        message: `${cut.fromPlanId} → ${cut.toPlanId}: ${pending.map(issue => issue.message).join(' ')}`,
       });
     }
   }

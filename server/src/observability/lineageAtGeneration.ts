@@ -38,9 +38,9 @@ export async function readOutputLineage(project: FilmProject, resolved: Resolved
   }
   const snapshot = await readLineageSnapshot(project.projectRoot, ref.data.snapshot);
   if (!snapshot) return { atGeneration: null, atGenerationMissing: 'unreadable' };
-  if (snapshot.targetNodeId !== resolved.nodeId || snapshot.panelId !== resolved.panelId) {
+  if (snapshot.targetNodeId !== resolved.nodeId || snapshot.planId !== resolved.planId) {
     log.warn(
-      { sha: ref.data.snapshot, nodeId: resolved.nodeId, panelId: resolved.panelId, snapshotNodeId: snapshot.targetNodeId, snapshotPanelId: snapshot.panelId },
+      { sha: ref.data.snapshot, nodeId: resolved.nodeId, planId: resolved.planId, snapshotNodeId: snapshot.targetNodeId, snapshotPlanId: snapshot.planId },
       'lineage at generation: snapshot was captured for a different target',
     );
     return { atGeneration: null, atGenerationMissing: 'unreadable' };
@@ -50,7 +50,7 @@ export async function readOutputLineage(project: FilmProject, resolved: Resolved
 
 export const lineageQuerySchema = z
   .object({
-    panelId: z.string().optional(),
+    planId: z.string().optional(),
     output: z.string().min(3).max(240).optional(),
     traceId: z.string().regex(TRACE_ID_PATTERN).optional(),
   })
@@ -63,11 +63,11 @@ export type LineageQuery = z.infer<typeof lineageQuerySchema>;
 /**
  * Body of `GET /api/projects/:id/lineage/:nodeId`. Without `output` it is the current-graph lineage unchanged.
  * With `output=<kind:id>` (and `traceId` to pick one generation of a node) it adds `atGeneration` and, when that is
- * null, `atGenerationMissing`. The output must belong to `nodeId` (and `panelId` when given) and `traceId` to its
+ * null, `atGenerationMissing`. The output must belong to `nodeId` (and `planId` when given) and `traceId` to its
  * generated history, else a 422 error. Undefined when `nodeId` is not in the project.
  */
 export async function lineageWithGeneration(project: FilmProject, nodeId: string, query: LineageQuery) {
-  const current = await lineage(project, nodeId, query.panelId);
+  const current = await lineage(project, nodeId, query.planId);
   if (!current) return undefined;
   if (query.output === undefined) return current;
   const { kind, id } = parseOutputSelector(query.output);
@@ -79,8 +79,8 @@ export async function lineageWithGeneration(project: FilmProject, nodeId: string
     throw error;
   }
   if (resolved.nodeId !== nodeId) throw mismatchError(`Output ${kind}:${id} does not belong to node "${nodeId}".`);
-  if (query.panelId !== undefined && resolved.panelId !== query.panelId) {
-    throw mismatchError(`Output ${kind}:${id} does not belong to panel "${query.panelId}".`);
+  if (query.planId !== undefined && resolved.planId !== query.planId) {
+    throw mismatchError(`Output ${kind}:${id} does not belong to panel "${query.planId}".`);
   }
   return { ...current, ...(await readOutputLineage(project, resolved)) };
 }

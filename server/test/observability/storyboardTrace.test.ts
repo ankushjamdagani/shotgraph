@@ -27,13 +27,10 @@ function makeProject(projectRoot: string): FilmProject {
     id: 'project_1', name: 'Trace test', projectRoot, revision: 0, aspectRatio: '16:9', assets: {}, scenes: [], edges: {}, timelines: {},
     nodes: {
       idea: { ...base, id: 'idea', stage: 'ideation', parentId: null, title: 'Idea', artifacts: { metadata: { lastTraceId: 'f'.repeat(32), lastSkillId: 'skill-idea-sharpen' } } },
-      scene_1: {
-        ...base, id: 'scene_1', stage: 'scene', parentId: 'idea', sceneId: 'prod_1', title: 'Scene',
-        artifacts: { environment: { locationLook: 'Rain alley', timeAndWeather: 'Night', lightingSetup: 'Neon rim' } },
-      },
       sb_1: {
-        ...base, id: 'sb_1', stage: 'storyboard', parentId: 'scene_1', sceneId: 'prod_1', title: 'Board', artifacts: {},
-        storyboardPanels: [{ id: 'p1', beat: 'Mara enters.', shotSize: 'MCU', lens: '50mm', movement: 'Push-In', notes: '', duration: 4 }],
+        ...base, id: 'sb_1', stage: 'scene', parentId: 'idea', sceneId: 'prod_1', title: 'Scene',
+        artifacts: { environment: { locationLook: 'Rain alley', timeAndWeather: 'Night', lightingSetup: 'Neon rim' } },
+        shotList: [{ id: 'p1', action: 'Mara enters.', shotSize: 'MCU', lens: '50mm', movement: 'Push-In', notes: '', duration: 4 }],
       },
     },
   } as unknown as FilmProject;
@@ -88,7 +85,7 @@ describe('storyboard frame request trace (end to end through Fastify)', () => {
 
   async function generate() {
     const start = await app.inject({
-      method: 'POST', url: '/api/projects/project_1/nodes/sb_1/storyboard-panels/p1/frames',
+      method: 'POST', url: '/api/projects/project_1/nodes/sb_1/plans/p1/frames',
       headers: { 'x-studio-action': 'storyboard.frame.generate' },
       payload: { providerId: 'fake', style: 'storyboard_sketch' },
     });
@@ -96,7 +93,7 @@ describe('storyboard frame request trace (end to end through Fastify)', () => {
     const traceId = start.headers['x-trace-id'] as string;
     expect(traceId).toMatch(/^[0-9a-f]{32}$/);
     for (let attempt = 0; attempt < 200; attempt += 1) {
-      const job = (await app.inject({ method: 'GET', url: `/api/projects/project_1/nodes/sb_1/storyboard-jobs/${start.json().job.id}` })).json().job;
+      const job = (await app.inject({ method: 'GET', url: `/api/projects/project_1/nodes/sb_1/plan-jobs/${start.json().job.id}` })).json().job;
       if (job.status === 'complete' || job.status === 'failed') break;
       await new Promise(resolve => setTimeout(resolve, 10));
     }
@@ -113,23 +110,23 @@ describe('storyboard frame request trace (end to end through Fastify)', () => {
     expect(names).toEqual(expect.arrayContaining(['storyboard.frame.generate', 'storyboard.frame', 'prompt.assemble storyboard-frame', 'image.call fake', 'persist storyboard-frame']));
     const root = loaded!.tree[0]!;
     expect(root.attributes[ATTR.action]).toBe('storyboard.frame.generate');
-    expect(root.attributes[ATTR.panelId]).toBe('p1');
+    expect(root.attributes[ATTR.planId]).toBe('p1');
     const stage = spans.find(span => span.name === 'storyboard.frame')!;
     expect(stage.children.map(child => child.name)).toEqual(['prompt.assemble storyboard-frame', 'image.call fake', 'persist storyboard-frame']);
     const prompt = spans.find(span => span.name === 'prompt.assemble storyboard-frame')!;
     const sections = prompt.attributes[ATTR.promptSections] as any[];
-    expect(sections.find(section => section.key === 'lighting').source).toMatchObject({ stage: 'scene', nodeId: 'scene_1' });
+    expect(sections.find(section => section.key === 'lighting').source).toMatchObject({ stage: 'scene', nodeId: 'sb_1' });
     const image = spans.find(span => span.name === 'image.call fake')!;
     expect(image.attributes[ATTR.prompt]).toBe(prompt.attributes[ATTR.prompt]);
     expect(image.kind).toBe('image');
 
-    const frame = project.nodes.sb_1!.storyboardPanels![0]!.frame!;
+    const frame = project.nodes.sb_1!.shotList![0]!.frame!;
     expect(frame.traceId).toBe(traceId);
     const chain = await lineage(project, 'sb_1', 'p1');
-    expect(chain!.steps.map(step => step.nodeId)).toEqual(['sb_1', 'scene_1', 'idea']);
+    expect(chain!.steps.map(step => step.nodeId)).toEqual(['sb_1', 'idea']);
     expect(chain!.steps[0]!.panel).toMatchObject({ id: 'p1', frameTraceId: traceId });
     expect(chain!.steps[0]!.panel!.frameTrace?.imageCalls).toBe(1);
-    expect(chain!.steps[2]).toMatchObject({ traceId: 'f'.repeat(32), skillId: 'skill-idea-sharpen' });
+    expect(chain!.steps[1]).toMatchObject({ traceId: 'f'.repeat(32), skillId: 'skill-idea-sharpen' });
   });
 
   it('keeps the provider failure and its cause on the image span', async () => {

@@ -3,8 +3,8 @@ import type { BundleDifference, BundleSource, ShotBundle } from '../../../server
 import type { AdapterNote } from '../../../server/src/services/videoAdapters/types';
 
 /** The schematic drawn by code from the panel spec; `aspectRatio` only matters when the panel names none. */
-export function schematicUrl(projectId: string, storyboardId: string, panelId: string, aspectRatio?: string, cacheKey?: string): string {
-  const base = `/api/projects/${encodeURIComponent(projectId)}/nodes/${encodeURIComponent(storyboardId)}/storyboard-panels/${encodeURIComponent(panelId)}/schematic.svg`;
+export function schematicUrl(projectId: string, sceneNodeId: string, planId: string, aspectRatio?: string, cacheKey?: string): string {
+  const base = `/api/projects/${encodeURIComponent(projectId)}/nodes/${encodeURIComponent(sceneNodeId)}/plans/${encodeURIComponent(planId)}/schematic.svg`;
   const query = new URLSearchParams();
   if (aspectRatio) query.set('aspectRatio', aspectRatio);
   if (cacheKey) query.set('v', cacheKey);

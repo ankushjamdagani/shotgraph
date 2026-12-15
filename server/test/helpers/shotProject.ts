@@ -28,7 +28,7 @@ export function shotProject(options: { approvedKeyframe?: boolean; withReference
     blocking: structuredClone(layout),
     frames: { startUrl: 'assets/rehearsal/previs_1/start.png', endUrl: 'assets/rehearsal/previs_1/end.png', capturedAt: '2026-01-01T00:00:00Z' },
     context: {
-      panel: { id: 'panel_1', beat: 'Mara crosses the doorway and stops at the brass key.', look: 'R->L' },
+      panel: { id: 'panel_1', action: 'Mara crosses the doorway and stops at the brass key.', look: 'R->L' },
       scene: { environment: { locationLook: 'Rain-soaked alley', timeAndWeather: 'Night', lightingSetup: 'Sodium practicals' } },
       assets: [{ id: 'asset_mara', name: 'Mara', coreDescription: 'Detective in a blue jacket', variantId: 'v1', variantLabel: 'Default', mediaUrl: withReference ? 'assets/library/mara.png' : undefined }],
     },
@@ -38,10 +38,10 @@ export function shotProject(options: { approvedKeyframe?: boolean; withReference
     kind: 'keyframe' as const, which: 'start' as const,
     compositionSource: { kind: 'previs' as const, rehearsalId: 'rehearsal_1', previsNodeId: 'previs_1', frameUrl: 'assets/rehearsal/previs_1/start.png', which: 'start' as const },
   };
-  const board = node('board_1', 'storyboard', {
-    parentId: 'scene_1', sceneId: 'scene_a',
-    storyboardPanels: [{
-      id: 'panel_1', beat: 'Mara crosses the doorway and stops at the brass key.', notes: '', shotSize: 'CU', lens: '85mm',
+  const board = node('board_1', 'scene', {
+    parentId: null, sceneId: 'scene_a',
+    shotList: [{
+      id: 'panel_1', action: 'Mara crosses the doorway and stops at the brass key.', notes: '', shotSize: 'CU', lens: '85mm',
       movement: 'Push-In', look: 'R->L', duration: 2, linkedPrevisId: 'previs_1', linkedShotId: 'shot_1',
     }],
   });
@@ -79,7 +79,7 @@ export function shotProject(options: { approvedKeyframe?: boolean; withReference
 export function refreshFixtureFrames(project: FilmProject) {
   const shot = project.nodes.shot_1;
   const node = project.nodes.board_1;
-  const panel = node.storyboardPanels![0];
+  const panel = node.shotList![0];
   for (const frame of shot.keyframes!.takes) {
     const composition = resolveShotComposition(project, shot, frame.which!);
     const { panelSignature, promptHash, styleHash } = buildStoryboardFramePrompt({

@@ -3,14 +3,14 @@ import { effectiveOptics } from './previs/camera.js';
 import { DEFAULT_PREVIS_DETAIL } from './previsDetail.js';
 import { invalidActionMarks, sortActionMarks, type ActionMark } from './generationTiming.js';
 import { rehearsalPanelAspectRatio, rehearsalPanelIntent } from './rehearsalIntent.js';
-import type { StoryboardPanel } from './storyboard.js';
+import type { ShotPlan } from './storyboard.js';
 import { defaultApertureForLens, parseLensMm, shotSpecFromPanel, specAperture } from './shotSpec.js';
 import type { FilmProject, VersionNode } from '../services/projectService.js';
 
 /** Panel-spec defaults for camera fields the Previs card leaves empty. */
 export interface RehearsalCameraDefaults { lens?: string; aperture?: string }
 
-export function rehearsalCameraDefaults(panel: StoryboardPanel | undefined, overrides: VersionNode['shotContextOverrides']): RehearsalCameraDefaults {
+export function rehearsalCameraDefaults(panel: ShotPlan | undefined, overrides: VersionNode['shotContextOverrides']): RehearsalCameraDefaults {
   if (!panel) return {};
   const spec = shotSpecFromPanel(panel, { lens: overrides?.lensFocalLength, aperture: overrides?.aperture });
   return { ...(panel.lens?.trim() ? { lens: panel.lens.trim() } : {}), aperture: specAperture(spec) };
@@ -34,7 +34,7 @@ function cameraPlan(camera: VersionNode['shotContextOverrides'], defaults: Rehea
   };
 }
 
-export function rehearsalDuration(panel: StoryboardPanel | undefined, previs: VersionNode) {
+export function rehearsalDuration(panel: ShotPlan | undefined, previs: VersionNode) {
   return panel?.duration ?? previs.plannedDurationSec;
 }
 

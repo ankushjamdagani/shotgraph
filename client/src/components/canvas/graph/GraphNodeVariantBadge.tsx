@@ -170,8 +170,6 @@ function resolveBadgeColor(
       return "emerald";
     case "scene":
       return "purple";
-    case "storyboard":
-      return "blue";
     case "shot":
       return "indigo";
     case "previs":

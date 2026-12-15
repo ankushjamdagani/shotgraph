@@ -4,7 +4,7 @@ import { parseRehearsalMove, storyboardRehearsalCamera } from '../../src/domain/
 import { planPrevisCamera } from '../../src/domain/previs/camera.js';
 import { CameraSplineTrajectory, createRehearsalTrajectory } from '../../src/domain/previs/trajectory.js';
 import { completePrevisCamera, normalizeGeneratedPrevis, previsLayoutSchema, type PrevisLayout } from '../../src/services/previsLayout.js';
-import { plannedPanelCount } from '../../src/skills/storyboard/skillStoryboardPlanner.js';
+import { plannedPanelCount } from '../../src/skills/storyboard/shotListPlanner.js';
 import { samplePrevisObject } from '../../src/domain/previs/motion.js';
 
 const chase: PrevisLayout = {
@@ -32,7 +32,7 @@ describe('action camera vocabulary', () => {
     expect(parseRehearsalMove('Dolly Zoom')).toBe('dolly_zoom');
     expect(parseRehearsalMove('Push-In')).toBe('push_in');
     expect(parseRehearsalMove('something odd')).toBe('static');
-    expect(storyboardRehearsalCamera({ id: 'p', label: 'P', beat: '', notes: '', duration: 2, movement: 'Snap zoom' } as never).cameraMovement)
+    expect(storyboardRehearsalCamera({ id: 'p', label: 'P', action: '', notes: '', duration: 2, movement: 'Snap zoom' } as never).cameraMovement)
       .toBe('crash_zoom');
   });
 
@@ -129,7 +129,7 @@ describe('action camera vocabulary', () => {
     expect(mid.position[2]).toBeGreaterThan(face.z);
   });
 
-  test('storyboard panel count follows the director and the pace of the scene', () => {
+  test('shot plan count follows the director and the pace of the scene', () => {
     expect(plannedPanelCount({ instruction: 'crazy angles, 6-8 short panels' })).toBe(7);
     expect(plannedPanelCount({ instruction: 'give me 5 panels' })).toBe(5);
     expect(plannedPanelCount({ scene: { slugline: '', objective: 'High-speed chase on the highway', targetDurationSec: 10 } })).toBe(6);

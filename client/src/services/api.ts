@@ -69,7 +69,7 @@ function isAuthoringWrite(url: string, method: string) {
     if (/\/timelines\/[^/]+\/(prepare|export|source-export|job)(?:\/|$)/.test(url)) return false;
     if (/\/voice-nodes\/[^/]+\/(?:generations(?:\/|$)|lines\/[^/]+\/generate$)/.test(url)) return false;
     // Storyboard frame renders are jobs: they never write the project, so they must not wait on or block authoring saves.
-    if (/\/storyboard-panels\/[^/]+\/frames$/.test(url) || /\/storyboard-frames\/batch$/.test(url)) return false;
+    if (/\/plans\/[^/]+\/frames$/.test(url) || /\/plan-frames\/batch$/.test(url)) return false;
     if (/\/voice\/rehearsal$/.test(url) || /\/shot-video\/[^/]+\/(review|generate|jobs\/[^/]+\/cancel)$/.test(url)) return false;
     return !/\/(copy|restore|save-as|duplicate|remove|render-overlay|synthesize-[^/]+|previs-layout|previs-blocking|workflows)(?:\/|$)/.test(url)
         && (!/\/comfy\/jobs(?:\/|$)/.test(url) || /\/attach$/.test(url));

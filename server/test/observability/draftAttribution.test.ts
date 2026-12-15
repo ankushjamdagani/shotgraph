@@ -14,7 +14,7 @@ import {
 } from '../../src/observability/lineage.js';
 import { ProjectService } from '../../src/services/projectService.js';
 import { attachSkillResult } from '../../src/services/skillAttachment.js';
-import { updateStoryboardPanelFrame } from '../../src/services/storyboardFrames.js';
+import { updateShotPlanFrame } from '../../src/services/storyboardFrames.js';
 
 let tracing: ReturnType<typeof initTracing>;
 const tempDirs: string[] = [];
@@ -221,11 +221,11 @@ describe('explicit draft attribution & traceHistory', () => {
     });
 
     // Storyboard frame persistence also records into storyboard node traceHistory
-    const sb = Object.values(afterAttach.nodes).find((n) => n.stage === 'storyboard')!;
-    sb.storyboardPanels = [{ ...sb.storyboardPanels![0], id: 'p1', beat: 'Rain', notes: '' }];
+    const sb = Object.values(afterAttach.nodes).find((n) => n.stage === 'scene')!;
+    sb.shotList = [...sb.shotList!, { id: 'p1', action: 'Rain', notes: '' }];
     await ProjectService.saveProject(afterAttach);
     const frameTraceId = 'd'.repeat(32);
-    await updateStoryboardPanelFrame(root, sb.id, 'p1', {
+    await updateShotPlanFrame(root, sb.id, 'p1', {
       frame: {
         id: 'sbf_1',
         mediaUrl: 'assets/storyboard/p1.png',

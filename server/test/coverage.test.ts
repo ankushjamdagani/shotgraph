@@ -1,20 +1,20 @@
 import { expect, it } from 'vitest';
-import { addAngle, angleOptions, coverageStacks, inCut, makeDefault, mergeAndNormalizePlans, storyboardPanelSignature, storyboardPanelSchema } from '../src/domain/storyboard.js';
+import { addAngle, angleOptions, coverageStacks, inCut, makeDefault, mergeAndNormalizePlans, shotPlanSignature, shotPlanSchema } from '../src/domain/storyboard.js';
 
-const source = storyboardPanelSchema.parse({ id: 'a', beat: 'Turns', duration: 4, beatIds: ['turn'] });
+const source = shotPlanSchema.parse({ id: 'a', action: 'Turns', duration: 4, beatIds: ['turn'] });
 const [lead, alternate] = addAngle([source], source, 'pov', 'b');
 
 it('groups without invalidating the existing frame and signs the coverage role', () => {
-  expect(storyboardPanelSignature(lead)).toBe(storyboardPanelSignature(source));
-  expect(storyboardPanelSignature({ ...lead, coverage: 'master' })).not.toBe(storyboardPanelSignature(lead));
-  expect(alternate).toMatchObject({ viewpoint: 'pov', shotSize: undefined, beatIds: ['turn'], duration: 4, beat: 'Turns' });
+  expect(shotPlanSignature(lead)).toBe(shotPlanSignature(source));
+  expect(shotPlanSignature({ ...lead, coverage: 'master' })).not.toBe(shotPlanSignature(lead));
+  expect(alternate).toMatchObject({ viewpoint: 'pov', shotSize: undefined, beatIds: ['turn'], duration: 4, action: 'Turns' });
   expect(angleOptions([lead, alternate], 'b')).toEqual([lead, alternate]);
   expect([lead, alternate].filter(inCut)).toEqual([lead]);
 });
 
 it('rejects malformed groups and re-elects in board order only on removal', () => {
-  expect(storyboardPanelSchema.safeParse({ ...source, coverageGroupId: ' ' }).success).toBe(false);
-  expect(storyboardPanelSchema.safeParse({ ...source, coverageDefault: false }).success).toBe(false);
+  expect(shotPlanSchema.safeParse({ ...source, coverageGroupId: ' ' }).success).toBe(false);
+  expect(shotPlanSchema.safeParse({ ...source, coverageDefault: false }).success).toBe(false);
   expect(() => mergeAndNormalizePlans([], [alternate])).toThrow(/exactly one/);
   expect(() => mergeAndNormalizePlans([], [lead, { ...alternate, coverageDefault: true }])).toThrow(/exactly one/);
   expect(() => mergeAndNormalizePlans([], [{ ...source, coverageDefault: true }])).toThrow(/group/);

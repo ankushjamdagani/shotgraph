@@ -39,7 +39,7 @@ function mismatchError(message: string) {
 
 export interface ResolvedProjectOutput {
   nodeId: string;
-  panelId?: string;
+  planId?: string;
   traceId?: string;
   /**
    * Graph context the selected generation ran against, when one was recorded. Set only for `node` (the selected
@@ -126,17 +126,17 @@ function resolveOutputRecord(
     for (const node of nodes) {
       const take = node.keyframes?.takes.find(frame => frame.id === id);
       if (take) return {
-        nodeId: node.id, panelId: resolvePlan(project.nodes, node.id)?.plan.id, traceId: take.traceId, lineage: take.lineage,
+        nodeId: node.id, planId: resolvePlan(project.nodes, node.id)?.plan.id, traceId: take.traceId, lineage: take.lineage,
         validTraceIds: take.traceId ? [take.traceId] : [], hasTrace: candidate => take.traceId === candidate,
       };
-      if (node.stage !== 'storyboard') continue;
-      for (const panel of node.storyboardPanels ?? []) {
+      if (node.stage !== 'scene') continue;
+      for (const panel of node.shotList ?? []) {
         const frames = [panel.frame, ...(panel.frameTakes ?? [])].filter(Boolean);
         const match = frames.find((frame) => frame!.id === id);
         if (!match) continue;
         return {
           nodeId: node.id,
-          panelId: panel.id,
+          planId: panel.id,
           traceId: match.traceId,
           ...(match.lineage ? { lineage: match.lineage } : {}),
           validTraceIds: match.traceId ? [match.traceId] : [],

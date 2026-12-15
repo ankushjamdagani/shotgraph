@@ -1,28 +1,28 @@
 import { nanoid } from 'nanoid';
 import { selectedPanelPrevis, initializeVariantIdentity } from '../domain/variantFamilies.js';
 import { rehearsalPanelAspectRatio, rehearsalPanelIntent, storyboardRehearsalCamera } from '../domain/rehearsalIntent.js';
-import type { StoryboardPanel } from '../domain/storyboard.js';
+import type { ShotPlan } from '../domain/storyboard.js';
 import { currentGenerationRehearsal } from './rehearsalContext.js';
 import { placeDirectorChild } from './directorSequence.js';
 import { getDefaultPortsForType } from './graphEngine.js';
 import type { FilmProject, VersionNode } from './projectService.js';
 
-export function bindShotOwner(project: FilmProject, shotId: string, ownerId: string) {
+export function bindPlanChild(project: FilmProject, childId: string, ownerId: string) {
   const owner = project.nodes[ownerId];
   if (!owner.outputPorts?.out_story) {
-    const ports = getDefaultPortsForType(owner.stage === 'previs' ? 'previs.threejs' : 'storyboard');
+    const ports = getDefaultPortsForType(owner.stage === 'previs' ? 'previs.threejs' : 'scene');
     owner.outputPorts = { ...ports.outputPorts, ...owner.outputPorts };
   }
   project.edges ??= {};
-  const edge = Object.values(project.edges).find(item => item.targetNodeId === shotId && item.targetPortId === 'in_story');
+  const edge = Object.values(project.edges).find(item => item.targetNodeId === childId && item.targetPortId === 'in_story');
   const id = edge?.id ?? 'edge_' + nanoid(8);
   project.edges[id] = {
     ...edge, id, type: 'primary', sourceNodeId: ownerId, sourcePortId: 'out_story',
-    targetNodeId: shotId, targetPortId: 'in_story',
+    targetNodeId: childId, targetPortId: 'in_story',
   };
 }
 
-export function createShot(project: FilmProject, board: VersionNode, sourcePanel: StoryboardPanel,
+export function createShot(project: FilmProject, board: VersionNode, sourcePanel: ShotPlan,
   options: Partial<VersionNode> & { owner?: VersionNode } = {}): VersionNode {
   const existing = project.nodes[sourcePanel.linkedShotId ?? ''];
   if (existing?.stage === 'shot') return existing;
@@ -36,19 +36,20 @@ export function createShot(project: FilmProject, board: VersionNode, sourcePanel
   const shot: VersionNode = {
     id: nodeId, stage: 'shot', parentId: owner.id, sceneId: owner.sceneId,
     ...getDefaultPortsForType('shot'),
-    title: sourcePanel.label || owner.title, prompt: (rehearsal ? rehearsal.action ?? owner.prompt : sourcePanel.beat) || '',
+    title: sourcePanel.label || owner.title, prompt: (rehearsal ? rehearsal.action ?? owner.prompt : sourcePanel.action) || '',
     versionLabel: options.versionLabel || 'v1.0', modelEngine: options.modelEngine || 'antigravity-cli', modelName: options.modelName,
     plannedDurationSec: rehearsal?.durationSec ?? sourcePanel.duration ?? project.scenes.find(s => s.id === owner.sceneId)?.targetDurationSec,
     position: options.position ?? placeDirectorChild(project, 'shot', owner),
     shotContextOverrides: rehearsal ? structuredClone(rehearsal.camera) : { ...options.shotContextOverrides, ...storyboardRehearsalCamera(sourcePanel), aspectRatio },
+    ...(sourcePanel.endFrame ? { keyframes: { takes: [], selection: {}, endFrame: sourcePanel.endFrame } } : {}),
     sourceRehearsal: structuredClone(rehearsal),
-    artifacts: { metadata: { storyboardPanelId: sourcePanel.id, referenceUrl: rehearsal ? rehearsal.referenceUrl : intent.referenceUrl } },
+    artifacts: { metadata: { planId: sourcePanel.id, referenceUrl: rehearsal ? rehearsal.referenceUrl : intent.referenceUrl } },
     metadata: { status: 'idle', createdAt: new Date().toISOString(), ...options.metadata },
   };
   project.nodes[nodeId] = shot;
   initializeVariantIdentity(project.nodes, nodeId);
   sourcePanel.linkedShotId = nodeId;
-  bindShotOwner(project, nodeId, owner.id);
+  bindPlanChild(project, nodeId, owner.id);
   for (const timeline of Object.values(project.timelines ?? {}).filter(doc => doc.kind === 'video')) {
     for (const clip of timeline.sequence) {
       const origin = project.nodes[clip.sourceId ?? '']?.filmTimelineSource;

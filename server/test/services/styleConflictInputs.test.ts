@@ -20,7 +20,7 @@ describe('styleConflictLookTexts', () => {
   it('uses Shot direction without a reverse link', () => {
     const project = shotProject();
     project.nodes.shot_1.direction = { look: 'Board azulejo blue and tram yellow look' };
-    project.nodes.board_1.storyboardPanels![0]!.linkedShotId = undefined;
+    project.nodes.board_1.shotList![0]!.linkedShotId = undefined;
     (project.styleTokens as Record<string, unknown>).imageTreatment = { renderStyle: 'photographic' };
 
     const result = styleConflictLookTexts(project, 'shot_1');
@@ -33,7 +33,7 @@ describe('styleConflictLookTexts', () => {
   it('ignores a dangling reverse link', () => {
     const project = shotProject();
     project.nodes.shot_1.direction = { look: 'Board terracotta rooftops' };
-    project.nodes.board_1.storyboardPanels![0].linkedShotId = 'missing';
+    project.nodes.board_1.shotList![0].linkedShotId = 'missing';
 
     const result = styleConflictLookTexts(project, 'shot_1');
     expect(result).toEqual({

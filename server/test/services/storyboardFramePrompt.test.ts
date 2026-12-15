@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FilmProject, VersionNode } from '../../src/services/projectService.js';
-import type { StoryboardPanel } from '../../src/domain/storyboard.js';
+import type { ShotPlan } from '../../src/domain/storyboard.js';
 import {
   buildStoryboardFramePrompt,
   capReferenceImages,
@@ -61,7 +61,7 @@ function makeProject(): { project: FilmProject; node: VersionNode } {
       },
       blocking: {
         spatialLayout: 'Mara screen-left, exit sign deep frame',
-        cameraAxisNote: 'Stay camera-left of Mara',
+        directionNote: 'Stay camera-left of Mara',
       },
       continuity: {
         enteringState: 'Coat already soaked',
@@ -73,16 +73,8 @@ function makeProject(): { project: FilmProject; node: VersionNode } {
   };
 
   const node = {
-    id: 'sb_1',
-    stage: 'storyboard',
-    parentId: 'scene_1',
-    sceneId: 'prod_scene_1',
-    title: 'Alley board',
-    versionLabel: 'v1',
-    modelEngine: 'antigravity-cli',
-    prompt: '',
-    artifacts: { metadata: { aspectRatio: '2.39:1' } },
-    metadata: { createdAt: '2026-11-29T00:00:00.000Z', status: 'idle' },
+    ...scene, id: 'sb_1',
+    artifacts: { ...scene.artifacts, metadata: { aspectRatio: '2.39:1' } },
   };
 
   const project = {
@@ -95,22 +87,21 @@ function makeProject(): { project: FilmProject; node: VersionNode } {
     scenes: [],
     edges: {},
     timelines: {},
-    nodes: { scene_1: scene, sb_1: node },
+    nodes: { sb_1: node },
   } as unknown as FilmProject;
 
   return { project, node: node as unknown as VersionNode };
 }
 
-function makePanel(overrides: Partial<StoryboardPanel> = {}): StoryboardPanel {
+function makePanel(overrides: Partial<ShotPlan> = {}): ShotPlan {
   return {
     id: 'pnl-1',
-    beat: 'Mara steps into the rain and looks up.',
+    action: 'Mara steps into the rain and looks up.',
     shotSize: 'MCU',
     lens: '50mm',
     movement: 'Push-In',
     look: 'L -> R',
     notes: 'Neon rim light, deep focus',
-    dialogueCue: '"You came."',
     duration: 4,
     ...overrides,
   };
@@ -131,7 +122,6 @@ describe('buildStoryboardFramePrompt', () => {
     expect(result.prompt).toContain('(Travel runs left) (Look target door) (Look L -> R)');
     expect(result.prompt).toContain('Framing: MCU · 50mm · Push-In');
     expect(result.prompt).toContain('Action beat: Mara steps into the rain');
-    expect(result.prompt).toContain('Dialogue/audio cue: "You came."');
     expect(result.prompt).toContain('Location: Rain-soaked alley behind the precinct');
     expect(result.prompt).toContain('draw just this panel\'s action beat, not events from other moments of the scene): Mara screen-left');
     expect(result.prompt).toContain('Camera axis / 180-degree line: Stay camera-left of Mara');
@@ -147,7 +137,7 @@ describe('buildStoryboardFramePrompt', () => {
 
   it('ends sketch prompts with the greyscale rule, even when the spec is truncated, and not cinematic ones', () => {
     const { project, node } = makeProject();
-    const long = makePanel({ beat: 'Neon-green tuner under sodium-orange lamps. '.repeat(200) });
+    const long = makePanel({ action: 'Neon-green tuner under sodium-orange lamps. '.repeat(200) });
     const sketch = buildStoryboardFramePrompt({ project, node, panel: long, style: 'storyboard_sketch', supportedAspectRatios: ['16:9'] });
     expect(sketch.prompt).toMatch(/Rendering rule: draw this as a black-and-white pencil storyboard[^]*everything else stays grey\.$/);
     expect(sketch.negativePrompt).toContain('full-colour painting');
@@ -159,7 +149,7 @@ describe('buildStoryboardFramePrompt', () => {
 
   it('tells POV panels to draw through the character\'s eyes, and only POV panels', () => {
     const { project, node } = makeProject();
-    const build = (panel: StoryboardPanel) =>
+    const build = (panel: ShotPlan) =>
       buildStoryboardFramePrompt({ project, node, panel, style: 'storyboard_sketch', supportedAspectRatios: ['16:9'] }).prompt;
     expect(build(makePanel({ shotSize: 'POV', movement: 'Tilt' }))).toContain('Point-of-view shot: draw exactly what the character sees');
     expect(build(makePanel({ shotSize: 'MS', label: 'Panel 02: Talon Dodge POV' }))).toContain('Point-of-view shot');
@@ -169,7 +159,7 @@ describe('buildStoryboardFramePrompt', () => {
 
   it('gives the scene start state only to the opening panel and the end state only to the closing one', () => {
     const { project, node } = makeProject();
-    node.storyboardPanels = [makePanel({ id: 'pnl-1' }), makePanel({ id: 'pnl-2' }), makePanel({ id: 'pnl-3' })];
+    node.shotList = [makePanel({ id: 'pnl-1' }), makePanel({ id: 'pnl-2' }), makePanel({ id: 'pnl-3' })];
     const prompt = (id: string) =>
       buildStoryboardFramePrompt({ project, node, panel: makePanel({ id }), style: 'storyboard_sketch', supportedAspectRatios: ['16:9'] }).prompt;
 
@@ -205,7 +195,7 @@ describe('buildStoryboardFramePrompt', () => {
 
   it('keeps one reference slot for the previous frame when the cast fills them all, without changing the hash', () => {
     const { project, node } = makeProject();
-    const scene = project.nodes.scene_1 as VersionNode;
+    const scene = project.nodes.sb_1 as VersionNode;
     for (const id of ['asset_car', 'asset_truck']) {
       (project.assets as any)[id] = { ...assets.asset_hero, id, name: id, variants: [{ ...assets.asset_hero.variants[0], media: { mediaUrl: `assets/library/${id}/ref.png` } }] };
       scene.assetBindings = [...(scene.assetBindings ?? []), { assetId: id }] as VersionNode['assetBindings'];
@@ -213,7 +203,7 @@ describe('buildStoryboardFramePrompt', () => {
     const cast = makePanel({ id: 'pnl-2', reference: 'assets/storyboard/sketch.png', subjectAssetIds: ['asset_hero', 'asset_car', 'asset_truck'] });
     const build = () => buildStoryboardFramePrompt({ project, node, panel: cast, style: 'storyboard_sketch', supportedAspectRatios: ['16:9'] });
 
-    node.storyboardPanels = [makePanel({ id: 'pnl-1' }), cast];
+    node.shotList = [makePanel({ id: 'pnl-1' }), cast];
     const alone = build();
     expect(alone.referenceImagePaths).toEqual([
       'assets/storyboard/sketch.png',
@@ -222,7 +212,7 @@ describe('buildStoryboardFramePrompt', () => {
       'assets/library/asset_truck/ref.png',
     ]);
 
-    node.storyboardPanels = [makePanel({ id: 'pnl-1', frame: { id: 'f1', mediaUrl: 'assets/sb/prev.png', style: 'storyboard_sketch' } as StoryboardPanel['frame'] }), cast];
+    node.shotList = [makePanel({ id: 'pnl-1', frame: { id: 'f1', mediaUrl: 'assets/sb/prev.png', style: 'storyboard_sketch' } as ShotPlan['frame'] }), cast];
     const afterFrame = build();
     expect(afterFrame.referenceImagePaths).toEqual([
       'assets/storyboard/sketch.png',
@@ -280,9 +270,9 @@ describe('provider aspect and reference handling', () => {
 
 describe('continuity reference frames', () => {
   const panel = (id: string, frame?: string, style = 'storyboard_sketch') =>
-    ({ id, label: id, beat: '', notes: '', duration: 2, ...(frame ? { frame: { id: `f_${id}`, mediaUrl: frame, style } } : {}) }) as unknown as StoryboardPanel;
-  const board = (id: string, sceneId: string, panels: StoryboardPanel[]) =>
-    ({ id, stage: 'storyboard', sceneId, parentId: null, title: id, artifacts: {}, storyboardPanels: panels }) as unknown as VersionNode;
+    ({ id, label: id, action: '', notes: '', duration: 2, ...(frame ? { frame: { id: `f_${id}`, mediaUrl: frame, style } } : {}) }) as unknown as ShotPlan;
+  const board = (id: string, sceneId: string, panels: ShotPlan[]) =>
+    ({ id, stage: 'scene', sceneId, parentId: null, title: id, artifacts: {}, shotList: panels }) as unknown as VersionNode;
   const film = () => {
     const one = board('b1', 's1', [panel('a1', 'assets/sb/a1.png'), panel('a2', 'assets/sb/a2.png')]);
     const two = board('b2', 's2', [panel('c1'), panel('c2', 'assets/sb/c2.png'), panel('c3'), panel('c4', 'assets/sb/c4.png', 'cinematic_frame')]);
@@ -297,15 +287,15 @@ describe('continuity reference frames', () => {
     const { continuityReferenceFrames } = await import('../../src/services/storyboardFramePrompt.js');
     const { project, two } = film();
     // c1 opens scene 2: nearest earlier frame is the end of scene 1.
-    expect(continuityReferenceFrames(project, two, two.storyboardPanels![0], 'storyboard_sketch')).toEqual(['assets/sb/a2.png', 'assets/sb/a1.png']);
-    expect(continuityReferenceFrames(project, two, two.storyboardPanels![2], 'storyboard_sketch')).toEqual(['assets/sb/c2.png', 'assets/sb/a1.png']);
+    expect(continuityReferenceFrames(project, two, two.shotList![0], 'storyboard_sketch')).toEqual(['assets/sb/a2.png', 'assets/sb/a1.png']);
+    expect(continuityReferenceFrames(project, two, two.shotList![2], 'storyboard_sketch')).toEqual(['assets/sb/c2.png', 'assets/sb/a1.png']);
     // Regenerating c2 must not reference its own current frame.
-    expect(continuityReferenceFrames(project, two, two.storyboardPanels![1], 'storyboard_sketch')).toEqual(['assets/sb/a2.png', 'assets/sb/a1.png']);
+    expect(continuityReferenceFrames(project, two, two.shotList![1], 'storyboard_sketch')).toEqual(['assets/sb/a2.png', 'assets/sb/a1.png']);
     // Only earlier frames, so the film's first frame has none and later ones can't affect it.
     const { one } = film();
-    expect(continuityReferenceFrames(project, one, one.storyboardPanels![0], 'storyboard_sketch')).toEqual([]);
+    expect(continuityReferenceFrames(project, one, one.shotList![0], 'storyboard_sketch')).toEqual([]);
     // Other styles are ignored.
-    expect(continuityReferenceFrames(project, two, two.storyboardPanels![3], 'cinematic_frame')).toEqual([]);
+    expect(continuityReferenceFrames(project, two, two.shotList![3], 'cinematic_frame')).toEqual([]);
   });
 
   it('tells panels apart across storyboards that reuse panel ids', async () => {
@@ -313,12 +303,12 @@ describe('continuity reference frames', () => {
     const one = board('b1', 's1', [panel('pnl-1', 'assets/sb/one-1.png'), panel('pnl-2', 'assets/sb/one-2.png')]);
     const two = board('b2', 's2', [panel('pnl-1'), panel('pnl-2')]);
     const project = { id: 'p', nodes: { b1: one, b2: two }, scenes: [{ id: 's1', order: 1, scriptId: 'x' }, { id: 's2', order: 2, scriptId: 'x' }] } as unknown as FilmProject;
-    expect(continuityReferenceFrames(project, two, two.storyboardPanels![0], 'storyboard_sketch')).toEqual(['assets/sb/one-2.png', 'assets/sb/one-1.png']);
+    expect(continuityReferenceFrames(project, two, two.shotList![0], 'storyboard_sketch')).toEqual(['assets/sb/one-2.png', 'assets/sb/one-1.png']);
   });
 
   it('attaches them after cast references and tells the model what to take from them', () => {
     const { project, two } = film();
-    const prompt = buildStoryboardFramePrompt({ project, node: two, panel: two.storyboardPanels![2], style: 'storyboard_sketch', supportedAspectRatios: ['16:9'] });
+    const prompt = buildStoryboardFramePrompt({ project, node: two, panel: two.shotList![2], style: 'storyboard_sketch', supportedAspectRatios: ['16:9'] });
     expect(prompt.referenceImagePaths).toEqual(['assets/sb/c2.png', 'assets/sb/a1.png']);
     expect(prompt.prompt).toContain('continuity references');
     expect(prompt.prompt).toContain('composition, camera angle and action only from this prompt');
@@ -326,9 +316,9 @@ describe('continuity reference frames', () => {
 
   it('keeps continuity frames out of the staleness hash', () => {
     const { project, two } = film();
-    const build = () => buildStoryboardFramePrompt({ project, node: two, panel: two.storyboardPanels![2], style: 'storyboard_sketch', supportedAspectRatios: ['16:9'] });
+    const build = () => buildStoryboardFramePrompt({ project, node: two, panel: two.shotList![2], style: 'storyboard_sketch', supportedAspectRatios: ['16:9'] });
     const withFrames = build();
-    for (const panel of [...(project.nodes.b1.storyboardPanels ?? []), ...(two.storyboardPanels ?? [])]) delete (panel as { frame?: unknown }).frame;
+    for (const panel of [...(project.nodes.b1.shotList ?? []), ...(two.shotList ?? [])]) delete (panel as { frame?: unknown }).frame;
     const without = build();
     expect(without.referenceImagePaths).toEqual([]);
     expect(without.promptHash).toBe(withFrames.promptHash);

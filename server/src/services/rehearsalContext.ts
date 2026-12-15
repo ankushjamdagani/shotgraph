@@ -1,6 +1,6 @@
 import { currentApprovedRehearsal } from '../domain/shotRehearsal.js';
 import { resolveNodeAssets, type ResolvedAssetEntry } from '../domain/assets.js';
-import type { StoryboardPanel } from '../domain/storyboard.js';
+import type { ShotPlan } from '../domain/storyboard.js';
 import { describeStandInMotion } from '../domain/previs/motionWords.js';
 import { effectiveOptics, plannedDirections, planPrevisCamera } from '../domain/previs/camera.js';
 import { parseRehearsalMove, rehearsalPanelIntent } from '../domain/rehearsalIntent.js';
@@ -29,7 +29,7 @@ export function resolveGenerationAssets(project: FilmProject, node: VersionNode)
   return [...approvedAssets.filter(asset => !replaced.has(asset.id)), ...direct];
 }
 
-export function resolveRehearsalContext(project: FilmProject, board: VersionNode, panel: StoryboardPanel, aspectRatio: string, previs?: VersionNode) {
+export function resolveRehearsalContext(project: FilmProject, board: VersionNode, panel: ShotPlan, aspectRatio: string, previs?: VersionNode) {
   const sceneContext = resolveStoryboardContext(project, board);
   const scene = sceneContext.sceneNode;
   const script = project.nodes[scene?.parentId ?? ''];
@@ -60,14 +60,14 @@ export function resolveRehearsalContext(project: FilmProject, board: VersionNode
 }
 
 export function rehearsalAction(panel: ReturnType<typeof rehearsalPanelIntent>) {
-  return [panel.beat, panel.composition && `Composition: ${panel.composition}`].filter(Boolean).join('\n');
+  return [panel.action, panel.composition && `Composition: ${panel.composition}`].filter(Boolean).join('\n');
 }
 
 export function currentGenerationRehearsal(project: FilmProject, previs: VersionNode | undefined) {
   const approved = currentApprovedRehearsal(project, previs);
   if (!approved?.context) return approved;
   const board = project.nodes[previs?.parentId ?? ''];
-  const panel = board?.storyboardPanels?.find(item => item.id === approved.context?.panel.id);
+  const panel = board?.shotList?.find(item => item.id === approved.context?.panel.id);
   if (!board || !panel) return undefined;
   const current = resolveRehearsalContext(project, board, panel, approved.aspectRatio, previs);
   return JSON.stringify(current) === JSON.stringify(approved.context) ? approved : undefined;

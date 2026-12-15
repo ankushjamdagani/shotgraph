@@ -12,7 +12,7 @@ export interface StoryboardSceneEnvironment {
 
 export interface StoryboardSceneBlocking {
   spatialLayout?: string;
-  cameraAxisNote?: string;
+  directionNote?: string;
 }
 
 export interface StoryboardSceneContinuity {
@@ -26,7 +26,7 @@ export interface StoryboardSceneContext {
   blocking?: StoryboardSceneBlocking;
   continuity?: StoryboardSceneContinuity;
   direction: ReturnType<typeof effectiveDirection>;
-  /** Effective asset pool: scene ancestry (Story → Script → Scene) + storyboard bindings − exclusions. */
+  /** Effective asset pool: scene ancestry (Story → Script → Scene) − exclusions. */
   assets: ResolvedAssetEntry[];
   aspectRatio: string;
 }
@@ -37,7 +37,7 @@ export function resolveStoryboardSceneNode(
   node: VersionNode,
 ): VersionNode | undefined {
   const seen = new Set<string>();
-  let current: VersionNode | undefined = node.parentId ? project.nodes[node.parentId] : undefined;
+  let current: VersionNode | undefined = node;
   while (current && !seen.has(current.id)) {
     if (current.stage === 'scene') return current;
     seen.add(current.id);

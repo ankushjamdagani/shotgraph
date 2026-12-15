@@ -19,11 +19,11 @@ export function registerTimelineTimingRoutes(server: FastifyInstance,
     const { changed, ambiguous } = timingPlan(project, doc, input.data.placementIds);
     if (changed.some(change => change.toSec > 300)) return reply.code(422).send({ error: 'Panel duration exceeds 300 seconds.' });
     for (const change of changed) {
-      const panel = project.nodes[change.ownerId].storyboardPanels!.find(entry => entry.id === change.panelId)!;
+      const panel = project.nodes[change.ownerId].shotList!.find(entry => entry.id === change.planId)!;
       panel.duration = change.toSec;
     }
     if (changed.length) await ProjectService.saveProject(project, undefined, { historyLabel: 'Wrote timeline timing to board' });
-    return { changed: changed.map(({ panelId, fromSec, toSec, needsReapproval }) =>
-      ({ panelId, fromSec, toSec, needsReapproval })), ambiguous };
+    return { changed: changed.map(({ planId, fromSec, toSec, needsReapproval }) =>
+      ({ planId, fromSec, toSec, needsReapproval })), ambiguous };
   });
 }

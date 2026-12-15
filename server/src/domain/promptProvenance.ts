@@ -4,9 +4,9 @@
  */
 
 export interface PromptSource {
-  /** Pipeline stage that owns the value: storyboard, scene, direction, asset, request, system… */
+  /** Pipeline stage that owns the value: scene, direction, asset, request, system… */
   stage: string;
-  /** Field path inside that owner, e.g. `artifacts.environment.lightingSetup` or `storyboardPanels[pnl-2].beat`. */
+  /** Field path inside that owner, e.g. `artifacts.environment.lightingSetup` or `shotList[pnl-2].action`. */
   path: string;
   nodeId?: string;
   assetIds?: string[];

@@ -91,50 +91,36 @@ async function createTempProject(mutate?: (project: FilmProject) => void): Promi
         versionLabel: 'v1.0',
         prompt: '',
         position: { x: 300, y: 0 },
-        artifacts: { scriptSceneId: 'sc_1' },
-        metadata: { createdAt: now, status: 'idle' },
-      },
-      node_previs_1: {
-        id: 'node_previs_1', stage: 'previs', parentId: 'node_board', sceneId: 'scene_prod_1',
-        title: 'Previs', modelEngine: 'external', versionLabel: 'v1', prompt: '',
-        artifacts: {}, metadata: { createdAt: now, status: 'idle' },
-      },
-      node_board: {
-        id: 'node_board',
-        stage: 'storyboard',
-        type: 'storyboard',
-        parentId: 'node_scene',
-        sceneId: 'scene_prod_1',
-        title: 'Storyboard 1',
-        modelEngine: 'antigravity-cli',
-        versionLabel: 'v1.0',
-        prompt: '',
-        position: { x: 600, y: 0 },
-        storyboardPanels: [
+        shotList: [
           {
             id: 'pnl-1',
             label: 'Panel 01',
-            beat: 'Old beat',
+            action: 'Old beat',
             notes: '',
             linkedPrevisId: 'node_previs_1',
             frame: {
               id: 'sbf_1',
-              mediaUrl: 'assets/storyboard/node_board/pnl-1/abc.png',
+              mediaUrl: 'assets/storyboard/node_scene/pnl-1/abc.png',
               source: 'generated',
               createdAt: now,
             },
             frameTakes: [
               {
                 id: 'sbf_1',
-                mediaUrl: 'assets/storyboard/node_board/pnl-1/abc.png',
+                mediaUrl: 'assets/storyboard/node_scene/pnl-1/abc.png',
                 source: 'generated',
                 createdAt: now,
               },
             ],
           },
         ],
-        artifacts: {},
+        artifacts: { scriptSceneId: 'sc_1' },
         metadata: { createdAt: now, status: 'idle' },
+      },
+      node_previs_1: {
+        id: 'node_previs_1', stage: 'previs', parentId: 'node_scene', sceneId: 'scene_prod_1',
+        title: 'Previs', modelEngine: 'external', versionLabel: 'v1', prompt: '',
+        artifacts: {}, metadata: { createdAt: now, status: 'idle' },
       },
     },
   };
@@ -149,25 +135,25 @@ describe('attachSkillResult', () => {
 
     const outcome = await attachSkillResult(
       project,
-      'node_board',
+      'node_scene',
       {
         panels: [
-          { id: 'pnl-1', label: 'Panel 01: Refined', beat: 'Updated beat', notes: 'Low key lighting' },
-          { id: 'pnl-2', label: 'Panel 02', beat: 'Reverse shot', notes: '' },
+          { id: 'pnl-1', label: 'Panel 01: Refined', action: 'Updated beat', notes: 'Low key lighting' },
+          { id: 'pnl-2', label: 'Panel 02', action: 'Reverse shot', notes: '' },
         ],
       },
-      { skillId: 'skill-storyboard-planner' },
+      { skillId: 'shotListPlanner' },
     );
 
     expect(outcome.status).toBe('attached');
     if (outcome.status !== 'attached') return;
-    const panels = outcome.project.nodes.node_board.storyboardPanels ?? [];
+    const panels = outcome.project.nodes.node_scene.shotList ?? [];
     expect(panels).toHaveLength(2);
-    expect(panels[0].beat).toBe('Updated beat');
+    expect(panels[0].action).toBe('Updated beat');
     expect(panels[0].frame?.id).toBe('sbf_1');
     expect(panels[0].frameTakes).toHaveLength(1);
     expect(panels[0].linkedPrevisId).toBe('node_previs_1');
-    expect(outcome.project.nodes.node_board.metadata.status).toBe('ready');
+    expect(outcome.project.nodes.node_scene.metadata.status).toBe('ready');
   });
 
   it('refuses to remove a panel linked to Previs', async () => {
@@ -176,9 +162,9 @@ describe('attachSkillResult', () => {
     await expect(
       attachSkillResult(
         project,
-        'node_board',
-        { panels: [{ id: 'pnl-2', label: 'Panel 02', beat: 'Replacement', notes: '' }] },
-        { skillId: 'skill-storyboard-planner' },
+        'node_scene',
+        { panels: [{ id: 'pnl-2', label: 'Panel 02', action: 'Replacement', notes: '' }] },
+        { skillId: 'shotListPlanner' },
       ),
     ).rejects.toThrow('Remove the linked Previs before deleting its panel.');
   });
@@ -188,14 +174,14 @@ describe('attachSkillResult', () => {
 
     const outcome = await attachSkillResult(
       project,
-      'node_board',
+      'node_scene',
       { unexpected: 'payload' },
       { skillId: 'skill-unknown' },
     );
 
     expect(outcome.status).toBe('unsupported');
     const reloaded = await ProjectService.loadProject(project.projectRoot, { trackOpened: false });
-    expect(reloaded.nodes.node_board.metadata.status).toBe('idle');
+    expect(reloaded.nodes.node_scene.metadata.status).toBe('idle');
     expect(reloaded.revision).toBe(project.revision);
   });
 

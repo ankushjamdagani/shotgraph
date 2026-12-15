@@ -71,42 +71,12 @@ export function resolveClientNodeAssets(
         viaNodeId: node.id,
       });
     }
-  } else if (node.stage === 'storyboard') {
-    const scene =
-      findAncestor(project, node, 'scene') ??
-      (node.sceneId
-        ? Object.values(project.nodes).find(
-            (candidate) => candidate.stage === 'scene' && candidate.sceneId === node.sceneId,
-          )
-        : undefined);
-    if (scene) {
-      const sceneResolved = resolveClientNodeAssets(project, scene.id);
-      for (const entry of sceneResolved.active) {
-        all.set(entry.asset.id, { ...entry, source: 'inherited' });
-      }
-    }
-    for (const binding of directBindings(project, node)) {
-      const asset = assetsMap[binding.assetId];
-      if (!asset) continue;
-      all.set(asset.id, {
-        asset,
-        variant: resolveClientAssetVariant(asset, binding.variantId),
-        source: 'direct',
-        viaNodeId: node.id,
-      });
-    }
   } else if (node.stage === 'shot') {
     const scene =
       findAncestor(project, node, 'scene') ??
       (node.sceneId ? Object.values(project.nodes).find((n) => n.stage === 'scene' && n.sceneId === node.sceneId) : undefined);
-    const sb = findAncestor(project, node, 'storyboard');
     if (scene) {
       for (const entry of resolveClientNodeAssets(project, scene.id).active) {
-        all.set(entry.asset.id, { ...entry, source: 'inherited' });
-      }
-    }
-    if (sb) {
-      for (const entry of resolveClientNodeAssets(project, sb.id).active) {
         all.set(entry.asset.id, { ...entry, source: 'inherited' });
       }
     }

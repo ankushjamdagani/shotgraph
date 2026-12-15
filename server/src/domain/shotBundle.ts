@@ -29,7 +29,7 @@ const frameImageSchema = z.object({
   /** Project-relative media path. */
   url: z.string().min(1),
   frameId: z.string().optional(),
-  panelId: z.string().optional(),
+  planId: z.string().optional(),
   nodeId: z.string().optional(),
 }).strict();
 

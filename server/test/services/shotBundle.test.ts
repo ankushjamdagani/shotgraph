@@ -14,7 +14,7 @@ describe('buildShotBundle', () => {
     const { bundle, blockers } = buildShotBundle(shotProject(), 'shot_1');
     expect(blockers).toEqual([]);
     expect(shotBundleSchema.parse(bundle)).toEqual(bundle);
-    expect(bundle!.images.startFrame).toMatchObject({ url: 'assets/storyboard/board_1/panel_1/start.png', frameId: 'frame_start', panelId: 'panel_1' });
+    expect(bundle!.images.startFrame).toMatchObject({ url: 'assets/storyboard/board_1/panel_1/start.png', frameId: 'frame_start', planId: 'panel_1' });
     expect(bundle!.images.endFrame).toBeUndefined();
     expect(bundle!.images.references).toEqual([{ assetId: 'asset_mara', variantId: 'v1', name: 'Mara', url: 'assets/library/mara.png', role: 'character' }]);
     expect(bundle!.motion).toMatchObject({
@@ -31,7 +31,7 @@ describe('buildShotBundle', () => {
 
   it('keeps travel, target and gaze separate in camera text', () => {
     const project = shotProject();
-    Object.assign(project.nodes.board_1.storyboardPanels![0], { travel: 'runs right', lookTarget: 'door' });
+    Object.assign(project.nodes.board_1.shotList![0], { travel: 'runs right', lookTarget: 'door' });
     refreshFixtureFrames(project);
     const { bundle } = buildShotBundle(project, 'shot_1');
     expect(bundle!.text.sections.camera).toContain('travel: moves screen-right, look target: door, look: the subject looks toward screen-left');
@@ -51,7 +51,7 @@ describe('buildShotBundle', () => {
   it('names the source node and path for each field', () => {
     const { provenance } = buildShotBundle(shotProject(), 'shot_1').bundle!;
     expect(provenance['images.startFrame']).toMatchObject({ nodeId: 'shot_1', path: 'keyframes.takes[frame_start]' });
-    expect(provenance['motion.camera']).toMatchObject({ nodeId: 'board_1', path: 'storyboardPanels[panel_1].movement,look' });
+    expect(provenance['motion.camera']).toMatchObject({ nodeId: 'board_1', path: 'shotList[panel_1].movement,look' });
     expect(provenance['images.references[0]']).toMatchObject({ stage: 'asset', path: 'assets[asset_mara].variants[v1]' });
     expect(provenance['text.sections.environment']).toMatchObject({ stage: 'scene' });
   });
@@ -92,8 +92,8 @@ describe('buildShotBundle', () => {
 
   it('keeps simultaneous beat sentences as prose and states screen direction once, without carried props', () => {
     const project = shotProject();
-    const shot = project.nodes.shot_1 as unknown as { sourceRehearsal: { blocking: { objects: unknown[] }; context: { panel: { beat: string } } } };
-    shot.sourceRehearsal.context.panel.beat = 'Mara climbs the stair. A half-turn below, Theo follows her.';
+    const shot = project.nodes.shot_1 as unknown as { sourceRehearsal: { blocking: { objects: unknown[] }; context: { panel: { action: string } } } };
+    shot.sourceRehearsal.context.panel.action = 'Mara climbs the stair. A half-turn below, Theo follows her.';
     shot.sourceRehearsal.blocking.objects.push({ name: 'Key', kind: 'prop', shape: 'box', color: '#ccaa00', size: [0.1, 0.1, 0.1], position: [0.2, 1.2, 0], endPosition: [3.2, 1.2, 0] });
     const { action } = buildShotBundle(project, 'shot_1').bundle!.text.sections;
     expect(action).toMatch(/^Mara climbs the stair\. A half-turn below, Theo follows her\. Screen direction: Mara moves [a-z -]+\.$/);
@@ -114,8 +114,8 @@ describe('buildShotBundle', () => {
 
   it('never promises shallow depth of field on an ultra-wide lens', () => {
     const project = shotProject();
-    const board = project.nodes.board_1 as unknown as { artifacts: { storyboardPanels?: Array<{ lens?: string; shotSize?: string }> }; storyboardPanels?: Array<{ lens?: string; shotSize?: string }> };
-    const panel = (board.storyboardPanels ?? board.artifacts.storyboardPanels)![0];
+    const board = project.nodes.board_1 as unknown as { artifacts: { shotList?: Array<{ lens?: string; shotSize?: string }> }; shotList?: Array<{ lens?: string; shotSize?: string }> };
+    const panel = (board.shotList ?? board.artifacts.shotList)![0];
     panel.lens = '10mm';
     panel.shotSize = 'EWS';
     const shot = project.nodes.shot_1 as unknown as { sourceRehearsal: { camera: { aperture: string; lensFocalLength: string } } };
@@ -153,7 +153,7 @@ describe('bundle readiness', () => {
     expect(codes(long)).toEqual(['duration_out_of_range']);
     const orphan = shotProject();
     orphan.nodes.shot_1.parentId = null;
-    orphan.nodes.board_1.storyboardPanels![0]!.linkedShotId = undefined;
+    orphan.nodes.board_1.shotList![0]!.linkedShotId = undefined;
     expect(codes(orphan)).toEqual(['no_panel']);
   });
 
@@ -204,7 +204,7 @@ describe('bundle storage and diff', () => {
 
 it('blocks video when the approved start has become stale', () => {
   const project = shotProject();
-  project.nodes.board_1.storyboardPanels![0].beat += ' Changed';
+  project.nodes.board_1.shotList![0].action += ' Changed';
   expect(shotBundleGaps(project, project.nodes.shot_1).map(gap => gap.code)).toEqual(['keyframe_not_current']);
   expect(buildShotBundle(project, 'shot_1')).toMatchObject({ blockers: ['Doorway needs current keyframe approval.'] });
 });

@@ -2,6 +2,11 @@ import { SceneStage } from './BlockingEditor';
 import { describeStagingDirection, effectiveDirection } from '../../../../../server/src/domain/direction';
 import { findSceneScript, useScreenplayNavigation } from './ScreenplayNavigation';
 import { useMemo, useRef, useState } from 'react';
+import { StoryboardMenuContext, StoryboardTextSettings } from './StoryboardGenerationSettings';
+import { ShotListStrip } from './shotList/ShotListStrip';
+import { ShotPlanEditor } from './shotList/ShotPlanEditor';
+import { useShotListController } from './shotList/useShotListController';
+import { Button } from '../../ui/button';
 import type {
   LightRig,
   SceneBlocking,
@@ -25,6 +30,7 @@ import { cn } from '../../ui/cn';
 import { RefineBar } from './RefineBar';
 import { NodeAssetsTab } from '../../assets/NodeAssetsTab';
 import {
+  AlertCircle,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -36,7 +42,7 @@ import {
   X,
 } from 'lucide-react';
 
-type SceneTab = 'stage' | 'staging' | 'assets' | 'direction';
+type SceneTab = 'shots' | 'staging' | 'stage' | 'assets' | 'direction';
 
 type SceneRefineField =
   | 'all'
@@ -44,7 +50,7 @@ type SceneRefineField =
   | 'timeAndWeather'
   | 'lightingSetup'
   | 'spatialLayout'
-  | 'cameraAxisNote'
+  | 'directionNote'
   | 'enteringState'
   | 'exitingState';
 
@@ -65,7 +71,7 @@ const EMPTY_ENV: SceneEnvironment = {
 
 const EMPTY_BLOCKING: SceneBlocking = {
   spatialLayout: '',
-  cameraAxisNote: '',
+  directionNote: '',
 };
 
 const EMPTY_CONTINUITY: SceneContinuity = {
@@ -113,9 +119,11 @@ export function SceneFloatingHud({
   onUpdateProject,
   onClose,
   onOpenAsset,
+  onFocusNode,
+  focusPlanId,
 }: {
   scene?: ProductionScene;
-  node?: VersionNode;
+  node: VersionNode;
   pendingTake?: { shotId: string; takeId: string };
   project: FilmProject;
   onUpdateProject: (project: FilmProject) => void;
@@ -123,6 +131,8 @@ export function SceneFloatingHud({
   onAutoAddNextStage?: (nodeId: string, nextStage: string) => void;
   onTimelineRequest?: (req: TimelineRequest) => void;
   onOpenAsset?: (assetId: string) => void;
+  onFocusNode?: (nodeId: string, tab?: string) => void;
+  focusPlanId?: string;
 }) {
   const navigation = useScreenplayNavigation();
   const parentScript = findSceneScript(project, node);
@@ -184,8 +194,9 @@ export function SceneFloatingHud({
 
   const [activeTab, setActiveTab] = useState<SceneTab>(() => {
     const tab = navigation?.restore?.tab;
-    return tab === 'stage' || tab === 'assets' || tab === 'direction' ? tab : 'staging';
+    return tab === 'staging' || tab === 'stage' || tab === 'assets' || tab === 'direction' ? tab : 'shots';
   });
+  const [activeMenu, setActiveMenu] = useState<string | null>(null);
   const [refinePrompt, setRefinePrompt] = useState('');
   const [activeRefineField, setActiveRefineField] = useState<SingleSceneField | null>(null);
   const [fieldRefinePrompt, setFieldRefinePrompt] = useState('');
@@ -317,7 +328,41 @@ export function SceneFloatingHud({
     setPracticalsDraft((node?.artifacts?.environment?.lightRig?.practicals ?? []).join(', '));
   };
 
-  useHudDraft(isDirty, save);
+  const isDirectionDirty = useMemo(
+    () =>
+      JSON.stringify(cleanDirection(node?.direction ?? {}, (node?.direction?.negativeGuards ?? []).join(', '))) !==
+      JSON.stringify(cleanedDirection),
+    [node?.direction, cleanedDirection],
+  );
+
+  const shotList = useShotListController({
+    project,
+    scene: node,
+    parentScript,
+    linkedScriptScene,
+    productionSceneName: scene?.name,
+    targetDurationSec,
+    directionDraft: cleanedDirection,
+    isDirectionDirty,
+    focusPlanId,
+    onUpdateProject,
+    onFocusNode,
+    onOpenShotsTab: () => setActiveTab('shots'),
+  });
+
+  const isCombinedDirty = isDirty || shotList.draft.isDirty;
+  const saveAll = async () => {
+    if (shotList.draft.isDirty && !(await shotList.draft.saveShotList())) return false;
+    if (isDirty && !(await save())) return false;
+    return true;
+  };
+  const handleCancelAll = () => {
+    handleCancel();
+    shotList.draft.cancelShotList();
+    shotList.generation.stop();
+  };
+
+  useHudDraft(isCombinedDirty, saveAll, { reviewOnClose: true });
 
   const hasStaging =
     hasAnyText(environment) || Boolean(environment.lightRig) || hasAnyText(blocking) || hasAnyText(continuity);
@@ -451,7 +496,7 @@ export function SceneFloatingHud({
       environment.timeAndWeather && `TIME & WEATHER: ${environment.timeAndWeather}`,
       environment.lightingSetup && `LIGHTING: ${environment.lightingSetup}`,
       blocking.spatialLayout && `BLOCKING: ${blocking.spatialLayout}`,
-      blocking.cameraAxisNote && `CAMERA AXIS: ${blocking.cameraAxisNote}`,
+      blocking.directionNote && `DIRECTION NOTE: ${blocking.directionNote}`,
       continuity.enteringState && `ENTERING: ${continuity.enteringState}`,
       continuity.exitingState && `EXITING: ${continuity.exitingState}`,
     ].filter(Boolean);
@@ -523,8 +568,9 @@ export function SceneFloatingHud({
     linkedSceneIdx >= 0 ? `${linkedSceneIdx + 1}/${scriptScenes.length}` : undefined;
 
   return (
+    <StoryboardMenuContext.Provider value={{ active: activeMenu, setActive: setActiveMenu }}>
     <div className="w-[460px] max-w-full flex-initial min-h-0 max-h-[82vh] flex flex-col overflow-hidden rounded-2xl bg-surface border border-subtle shadow-2xl text-text-primary select-none z-30 animate-in fade-in zoom-in-95 duration-150">
-      {/* Sticky Header & Tabs */}
+      {/* Sticky Header, Strip & Tabs */}
       <div className="shrink-0 bg-surface border-b border-subtle">
         <div className="flex items-center justify-between px-4 pt-3.5 pb-2.5 border-b border-subtle">
           <div className="flex items-center gap-2 min-w-0">
@@ -556,8 +602,53 @@ export function SceneFloatingHud({
           </div>
         </div>
 
-        <div className="grid grid-cols-4">
+        {node && (
+          <ShotListStrip
+            project={project}
+            scene={node}
+            plans={shotList.draft.plans}
+            selectedPlanId={shotList.selectedPlan?.id}
+            expandedGroup={shotList.expandedGroup}
+            onSetExpandedGroup={shotList.setExpandedGroup}
+            onSelectPlan={shotList.selectPlan}
+            onPatchPlan={shotList.draft.patchPlan}
+            onMovePlan={shotList.draft.movePlan}
+            onAddPlan={shotList.draft.addPlan}
+            onDraftPlan={(gap, instruction) => void shotList.runPlanner('insert', instruction, gap)}
+            aspectRatio={shotList.draft.aspectRatio}
+            targetDurationSec={targetDurationSec}
+            isDirty={isCombinedDirty}
+            isSaving={isSaving || shotList.draft.isSaving}
+            plannerRunning={shotList.generation.running}
+            breakdownModel={shotList.breakdownModel}
+            panelJobs={shotList.panelJobs}
+            failedFrameUrls={shotList.failedFrameUrls}
+            onFrameError={shotList.onFrameError}
+            shotStatuses={shotList.shotStatuses}
+            onChipSpec={(plan) => {
+              setActiveTab('shots');
+              shotList.selectPlan(plan.id);
+            }}
+            onChipPrevis={(plan) => void shotList.handleCreatePrevis(plan)}
+            onChipFrames={(plan) => {
+              if (plan.linkedShotId) {
+                onFocusNode?.(plan.linkedShotId, 'frames');
+              } else {
+                setActiveTab('shots');
+                shotList.selectPlan(plan.id);
+              }
+            }}
+            onPrevisAll={() => void shotList.handlePrevisAll()}
+            onUpdateProject={onUpdateProject}
+            thumbnailStripRef={shotList.thumbnailStripRef}
+            previsFor={shotList.previsFor}
+            frameIsOutdated={shotList.frameIsOutdated}
+          />
+        )}
+
+        <div className="grid grid-cols-5">
           {([
+            { id: 'shots', label: 'Shots' },
             { id: 'staging', label: 'Staging' },
             { id: 'stage', label: 'Stage' },
             { id: 'assets', label: 'Assets' },
@@ -585,7 +676,53 @@ export function SceneFloatingHud({
           <GenerationFeedback {...generation} onStop={generation.stop} />
         )}
 
-        {activeTab === 'staging' ? (
+        {activeTab === 'shots' && node ? (
+          <ShotPlanEditor
+            project={project}
+            scene={node}
+            plans={shotList.draft.plans}
+            selectedPlan={shotList.selectedPlan}
+            selectedIndex={shotList.selectedIndex}
+            aspectRatio={shotList.draft.aspectRatio}
+            onAspectRatioChange={shotList.draft.setAspectRatio}
+            onSetPlans={shotList.draft.setPlans}
+            onPatchPlan={shotList.draft.patchPlan}
+            onMovePlan={shotList.draft.movePlan}
+            onDuplicatePlan={shotList.draft.duplicatePlan}
+            onRemovePlan={shotList.draft.removePlan}
+            onAddPlan={shotList.draft.addPlan}
+            onSelectPlan={shotList.selectPlan}
+            onSetExpandedGroup={shotList.setExpandedGroup}
+            onSelectSketchTake={shotList.draft.selectSketchTake}
+            onGenerateFrame={shotList.handleGenerateFrame}
+            onImportFrame={shotList.handleImportFrame}
+            onCreatePrevis={shotList.handleCreatePrevis}
+            onOpenOrCreateShot={shotList.handleOpenOrCreateShot}
+            previsFor={shotList.previsFor}
+            frameIsOutdated={shotList.frameIsOutdated}
+            frameModels={shotList.frameModels}
+            breakdownModel={shotList.breakdownModel}
+            refineModel={shotList.refineModel}
+            generation={shotList.generation}
+            plannerAction={shotList.plannerAction}
+            onRunPlanner={shotList.runPlanner}
+            draftPrompt={shotList.draftPrompt}
+            onDraftPromptChange={shotList.setDraftPrompt}
+            proposal={shotList.proposal}
+            onAcceptProposal={() => void shotList.acceptProposal()}
+            onDiscardProposal={shotList.discardProposal}
+            suggestion={shotList.suggestion}
+            onAcceptSuggestion={shotList.acceptSuggestion}
+            onDiscardSuggestion={shotList.discardSuggestion}
+            panelJobs={shotList.panelJobs}
+            failedFrameUrls={shotList.failedFrameUrls}
+            onFrameError={shotList.onFrameError}
+            spawningPlanId={shotList.spawningPlanId}
+            spawningShotPlanId={shotList.spawningShotPlanId}
+            isDirty={isCombinedDirty}
+            isSaving={isSaving || shotList.draft.isSaving}
+          />
+        ) : activeTab === 'staging' ? (
           <>
             {/* Linked Script Scene Card */}
             <div className="rounded-xl border border-subtle bg-card p-3 space-y-2">
@@ -1081,12 +1218,12 @@ export function SceneFloatingHud({
               </div>
 
               <div>
-                {renderFieldHeader('cameraAxisNote', '180° Camera Axis')}
+                {renderFieldHeader('directionNote', 'Direction note')}
                 <input
                   type="text"
-                  value={blocking.cameraAxisNote}
+                  value={blocking.directionNote}
                   onChange={(e) =>
-                    setBlocking((prev) => ({ ...prev, cameraAxisNote: e.target.value }))
+                    setBlocking((prev) => ({ ...prev, directionNote: e.target.value }))
                   }
                   placeholder="Camera axis and screen-direction convention…"
                   className={inputClass}
@@ -1239,6 +1376,113 @@ export function SceneFloatingHud({
 
       </div>
 
+      {/* Refine Bar (Shots tab when plans exist) */}
+      {node && activeTab === 'shots' && shotList.draft.plans.length > 0 && (
+        <div className="shrink-0 px-4 py-2 border-t border-subtle bg-surface">
+          <form
+            className="flex gap-2"
+            onSubmit={(event) => {
+              if (event.target !== event.currentTarget) return;
+              event.preventDefault();
+              if (!shotList.draft.isSaving && shotList.refinePrompt.trim() && !shotList.generation.running) {
+                void shotList.runPlanner('refine', shotList.refinePrompt.trim());
+              }
+            }}
+          >
+            <input
+              aria-label="Refine shot list"
+              value={shotList.refinePrompt}
+              onChange={(event) => shotList.setRefinePrompt(event.target.value)}
+              placeholder="Refine plans, framing, pacing, or cuts…"
+              className={cn(inputClass, 'min-w-0 flex-1')}
+            />
+            <StoryboardTextSettings
+              action="shot list refinement"
+              model={shotList.refineModel}
+              actionButton={
+                <Button
+                  type="submit"
+                  size="sm"
+                  variant="ghost"
+                  disabled={
+                    shotList.draft.isSaving ||
+                    shotList.generation.running ||
+                    !shotList.refinePrompt.trim() ||
+                    !shotList.refineModel.available
+                  }
+                >
+                  <Sparkles />
+                  Refine
+                </Button>
+              }
+            />
+          </form>
+        </div>
+      )}
+
+      {/* Shot List Planner Feedback & Save Errors */}
+      {node && (shotList.draft.saveIssue || (shotList.generation.error && !shotList.plannerIssueDismissed) || (shotList.generation.running && shotList.plannerAction !== 'breakdown')) && (
+        <div className="max-h-[24vh] shrink-0 space-y-2 overflow-y-auto border-t border-subtle bg-surface px-4 py-2">
+          {shotList.generation.error && !shotList.plannerIssueDismissed && (
+            <div className="rounded-lg border border-subtle bg-card px-3 py-2">
+              <div className="flex items-center gap-2 text-xs font-semibold">
+                <AlertCircle aria-hidden className="size-4 shrink-0 text-danger" />
+                {shotList.plannerAction === 'insert'
+                  ? 'Plan draft unavailable'
+                  : shotList.plannerAction === 'breakdown'
+                    ? 'Scene breakdown unavailable'
+                    : 'Shot list refinement unavailable'}
+                <button
+                  type="button"
+                  aria-label="Dismiss generation error"
+                  onClick={() => shotList.setPlannerIssueDismissed(true)}
+                  className="ml-auto grid size-7 place-items-center rounded-md text-text-muted hover:bg-canvas hover:text-text-primary focus-visible:outline focus-visible:outline-focus"
+                >
+                  <X aria-hidden className="size-3.5" />
+                </button>
+              </div>
+              <GenerationFeedback {...shotList.generation} onStop={shotList.generation.stop} />
+              <button
+                type="button"
+                disabled={
+                  shotList.draft.isSaving ||
+                  shotList.generation.running ||
+                  (shotList.plannerAction === 'breakdown' && shotList.draft.plans.length > 0)
+                }
+                onClick={() =>
+                  void shotList.runPlanner(
+                    shotList.plannerAction,
+                    shotList.plannerInstruction,
+                    shotList.plannerGap,
+                    shotList.coverageTarget,
+                  )
+                }
+                className="rounded px-2 py-1 text-xs font-medium underline underline-offset-2 hover:bg-canvas focus-visible:outline focus-visible:outline-focus"
+              >
+                Retry {shotList.plannerAction === 'insert' ? 'plan draft' : shotList.plannerAction === 'breakdown' ? 'breakdown' : 'refinement'}
+              </button>
+            </div>
+          )}
+          {shotList.generation.running && shotList.plannerAction !== 'breakdown' && (
+            <GenerationFeedback {...shotList.generation} onStop={shotList.generation.stop} />
+          )}
+          {shotList.draft.saveIssue && (
+            <div role="alert" className="flex gap-2 rounded-lg border border-subtle bg-card px-3 py-2 text-xs">
+              <AlertCircle aria-hidden className="mt-0.5 size-4 shrink-0 text-danger" />
+              <div className="min-w-0 space-y-1 break-words">
+                <p className="font-semibold">Shot list changes weren’t saved</p>
+                <p className="whitespace-pre-wrap text-text-muted">{shotList.draft.saveIssue.message}</p>
+                <p>
+                  {shotList.draft.saveIssue.conflict
+                    ? 'Your edits are still here. Use the project save controls to review the conflict.'
+                    : 'Your edits are still here. Use Apply to retry or Cancel to discard them.'}
+                </p>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Refine Bar (Staging tab when staging exists) */}
       {node && activeTab === 'staging' && hasStaging && (
         <div className="shrink-0 px-4 py-2 border-t border-subtle bg-surface">
@@ -1260,29 +1504,30 @@ export function SceneFloatingHud({
       {node && (
         <div className="shrink-0 flex items-center justify-between gap-2 bg-surface px-4 py-2.5 border-t border-subtle">
           <span className="text-[11px] font-mono text-text-muted">
-            {isDirty ? 'Unsaved changes' : justApplied ? '✓ Applied' : 'Up to date'}
+            {isCombinedDirty ? 'Unsaved changes' : justApplied || shotList.draft.justApplied ? '✓ Applied' : 'Up to date'}
           </span>
           <div className="flex items-center gap-1.5">
             <button
               type="button"
-              disabled={!isDirty || isSaving}
-              onClick={handleCancel}
+              disabled={!isCombinedDirty || isSaving || shotList.draft.isSaving}
+              onClick={handleCancelAll}
               className="h-7 px-2.5 rounded-lg bg-card hover:bg-surface border border-subtle text-[11px] font-mono text-text-muted hover:text-text-primary transition disabled:opacity-40 disabled:pointer-events-none"
             >
               Cancel
             </button>
             <button
               type="button"
-              disabled={!isDirty || !Number.isFinite(targetDurationSec) || targetDurationSec <= 0 || isSaving}
-              onClick={() => void save()}
+              disabled={!isCombinedDirty || !Number.isFinite(targetDurationSec) || targetDurationSec <= 0 || isSaving || shotList.draft.isSaving || shotList.singleJobsRunning}
+              onClick={() => void saveAll()}
               className="h-7 px-2.5 rounded-lg bg-text-primary hover:opacity-90 text-surface text-[11px] font-mono font-medium inline-flex items-center gap-1 transition disabled:opacity-40 disabled:pointer-events-none"
             >
-              {isSaving ? <Loader2 className="size-3 animate-spin" /> : <Check className="size-3" />}
-              <span>{isSaving ? 'Applying…' : 'Apply'}</span>
+              {isSaving || shotList.draft.isSaving ? <Loader2 className="size-3 animate-spin" /> : <Check className="size-3" />}
+              <span>{isSaving || shotList.draft.isSaving ? 'Applying…' : 'Apply'}</span>
             </button>
           </div>
         </div>
       )}
     </div>
+    </StoryboardMenuContext.Provider>
   );
 }

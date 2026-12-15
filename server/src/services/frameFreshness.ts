@@ -1,7 +1,7 @@
 import { planSignature, type ApprovalStatus } from '../domain/shotBundleReadiness.js';
 import { resolvePlan } from '../domain/shotPlan.js';
 import { keyframeStyleGate } from './styleConflictInputs.js';
-import { isFrameStale, STORYBOARD_FRAME_STYLES, type KeyframeEnd, type StoryboardFrame, type StoryboardPanel } from '../domain/storyboard.js';
+import { isFrameStale, STORYBOARD_FRAME_STYLES, type KeyframeEnd, type StoryboardFrame, type ShotPlan } from '../domain/storyboard.js';
 import { computeStyleHash } from '../domain/styleTreatment.js';
 import type { FilmProject, VersionNode } from './projectService.js';
 import { resolveStoryboardContext } from './storyboardContext.js';
@@ -10,7 +10,7 @@ import { buildStoryboardFramePrompt, framePromptCut, resolveShotComposition } fr
 export type FrameFreshness = 'fresh' | 'stale' | 'missing' | 'imported';
 
 export function frameFreshness(
-  project: FilmProject, board: VersionNode, panel: StoryboardPanel,
+  project: FilmProject, board: VersionNode, panel: ShotPlan,
   frame: StoryboardFrame | undefined, which: KeyframeEnd,
   options: { style?: string; aspectRatio?: string }, shot?: VersionNode,
 ): FrameFreshness {

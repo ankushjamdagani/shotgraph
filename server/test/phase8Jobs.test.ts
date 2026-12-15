@@ -28,13 +28,13 @@ function makeProject(projectRoot: string, id = 'proj_p8'): FilmProject {
     nodes: {
       sb1: {
         id: 'sb1',
-        stage: 'storyboard',
-        type: 'storyboard.grid',
+        stage: 'scene',
+        type: 'scene',
         title: 'Board 1',
         position: { x: 0, y: 0 },
         artifacts: {},
         metadata: { createdAt: new Date().toISOString(), status: 'idle' },
-        storyboardPanels: [{ id: 'p1', label: 'Panel 1', prompt: 'Wide shot' }],
+        shotList: [{ id: 'p1', label: 'Panel 1', action: 'Wide shot', notes: '' }],
       } as any,
       motion1: {
         id: 'motion1',
@@ -118,7 +118,7 @@ describe('Phase 8 unified jobs', () => {
       project,
       projectRoot: root,
       nodeId: 'sb1',
-      panelIds: ['p1'],
+      planIds: ['p1'],
       generateLayout: async () => new Promise(() => {}),
     });
 
@@ -146,7 +146,7 @@ describe('Phase 8 unified jobs', () => {
 
     const sbRes = await app.inject({
       method: 'POST',
-      url: `/api/projects/${project.id}/nodes/sb1/storyboard-panels/p1/frames`,
+      url: `/api/projects/${project.id}/nodes/sb1/plans/p1/frames`,
       payload: { providerId: 'gemini', style: 'storyboard_sketch', requestId: 'req-sb-1' },
     });
     expect(sbRes.statusCode).toBe(202);
@@ -162,7 +162,7 @@ describe('Phase 8 unified jobs', () => {
 
     const jobs = await listProjectJobs(project, { refreshComfy: false });
     const registries = new Set(jobs.map(j => j.registry));
-    expect(registries).toEqual(new Set(['storyboard', 'asset', 'comfy', 'motion', 'previs-batch']));
+    expect(registries).toEqual(new Set(['plan', 'asset', 'comfy', 'motion', 'previs-batch']));
     expect(jobs.every(j => typeof j.jobId === 'string' && typeof j.canCancel === 'boolean')).toBe(true);
 
     // Cancel routing per registry
@@ -194,7 +194,7 @@ describe('Phase 8 unified jobs', () => {
     const active: NormalizedProjectJob = {
       id: 'active_1',
       jobId: 'active_1',
-      registry: 'storyboard',
+      registry: 'plan',
       nodeId: 'n1',
       status: 'waiting',
       phase: 'running',

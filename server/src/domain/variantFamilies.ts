@@ -1,4 +1,4 @@
-import type { StoryboardPanel } from './storyboard.js';
+import type { ShotPlan } from './storyboard.js';
 
 /** Variant links are identity metadata, never production dependencies. */
 export interface VariantNode {
@@ -12,15 +12,15 @@ export interface VariantNode {
   versionOfId?: string;
   title: string;
   sceneId?: string;
-  storyboardPanels?: StoryboardPanel[];
-  artifacts?: { metadata?: { storyboardPanelId?: string; [key: string]: unknown }; [key: string]: unknown };
+  shotList?: ShotPlan[];
+  artifacts?: { metadata?: { planId?: string; [key: string]: unknown }; [key: string]: unknown };
 }
-export type PanelLinkNode = Pick<VariantNode, 'id' | 'stage' | 'parentId' | 'storyboardPanels' | 'artifacts'>;
-export function storyboardPanelForPrevis(nodes: Record<string, PanelLinkNode>, previs: PanelLinkNode | undefined) {
+export type PanelLinkNode = Pick<VariantNode, 'id' | 'stage' | 'parentId' | 'shotList' | 'artifacts'>;
+export function planForPrevis(nodes: Record<string, PanelLinkNode>, previs: PanelLinkNode | undefined) {
   if (previs?.stage !== 'previs' || !previs.parentId) return undefined;
-  const panels = nodes[previs.parentId]?.storyboardPanels;
+  const panels = nodes[previs.parentId]?.shotList;
   return panels?.find(panel => panel.linkedPrevisId === previs.id) ??
-    panels?.find(panel => panel.id === previs.artifacts?.metadata?.storyboardPanelId);
+    panels?.find(panel => panel.id === previs.artifacts?.metadata?.planId);
 }
 
 export function variantRoot(
@@ -28,7 +28,7 @@ export function variantRoot(
   id: string,
 ): string {
   let node = nodes[id];
-  if (node?.stage === 'previs') return storyboardPanelForPrevis(nodes, node)?.linkedPrevisId ?? id;
+  if (node?.stage === 'previs') return planForPrevis(nodes, node)?.linkedPrevisId ?? id;
   if (node?.variantFamilyId) return node.variantFamilyId;
   const seen = new Set<string>();
   while (node?.versionOfId && nodes[node.versionOfId] && !seen.has(node.id)) {
@@ -54,9 +54,6 @@ export function variantFamily<T extends VariantNode>(
         (['story', 'script'].includes(node.stage) &&
           other.parentId === node.parentId &&
           other.sceneId === node.sceneId) ||
-        (node.stage === 'storyboard' &&
-          !!node.parentId &&
-          other.parentId === node.parentId) ||
         (['footage'].includes(node.stage) &&
           !!node.shotId &&
           other.shotId === node.shotId &&
@@ -85,7 +82,7 @@ export function initializeVariantIdentity<T extends VariantNode>(nodes: Record<s
 }
 
 export function selectedPanelPrevis<T extends VariantNode>(
-  nodes: Record<string, T>, panel: StoryboardPanel, choices?: Record<string, string>,
+  nodes: Record<string, T>, panel: ShotPlan, choices?: Record<string, string>,
 ) {
   const root = panel.linkedPrevisId && nodes[panel.linkedPrevisId];
   if (!root) return undefined;

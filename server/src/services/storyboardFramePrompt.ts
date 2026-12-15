@@ -3,11 +3,11 @@ import { describeLightRig } from '../domain/lightingRig.js';
 import { rehearsalCameraYawDeg } from './rehearsalContext.js';
 import { createHash } from 'node:crypto';
 import type { ResolvedAssetEntry } from '../domain/assets.js';
-import type { StoryboardFrameStyle, StoryboardPanel } from '../domain/storyboard.js';
+import type { StoryboardFrameStyle, ShotPlan } from '../domain/storyboard.js';
 import {
   inCut,
   formatStoryboardCamera,
-  storyboardPanelSignature,
+  shotPlanSignature,
 } from '../domain/storyboard.js';
 import {
   resolveStoryboardContext,
@@ -23,7 +23,7 @@ import type { KeyframeEnd } from '../domain/storyboard.js';
 export interface StoryboardFramePromptInput {
   project: FilmProject;
   node: VersionNode;
-  panel: StoryboardPanel;
+  panel: ShotPlan;
   style: StoryboardFrameStyle;
   supportedAspectRatios: string[];
   /** Override from the request (unsaved HUD state); defaults to the node/project ratio. */
@@ -202,19 +202,19 @@ export function orderReferenceImages(
 export function continuityReferenceFrames(
   project: FilmProject,
   node: VersionNode,
-  panel: StoryboardPanel,
+  panel: ShotPlan,
   style: StoryboardFrameStyle,
   keyframe = false,
 ): string[] {
   const scene = project.scenes.find((candidate) => candidate.id === node.sceneId);
   const order = (board: VersionNode) => project.scenes.find((candidate) => candidate.id === board.sceneId)?.order ?? Infinity;
   const boards = Object.values(project.nodes)
-    .filter((board) => board.stage === 'storyboard' && board.id !== node.id && board.sceneId &&
+    .filter((board) => board.stage === 'scene' && board.id !== node.id && board.sceneId &&
       (!scene || project.scenes.find((candidate) => candidate.id === board.sceneId)?.scriptId === scene.scriptId))
     .concat(node)
     .sort((left, right) => order(left) - order(right));
   // Panel ids are only unique within a storyboard (every board has a pnl-1), so match on board and panel.
-  const film = boards.flatMap(board => (board.storyboardPanels ?? []).map(entry => {
+  const film = boards.flatMap(board => (board.shotList ?? []).map(entry => {
     const approved = approvedKeyframes(project.nodes[entry.linkedShotId ?? ''])?.start;
     const sketch = (entry.frame?.style ?? style) === style ? entry.frame : undefined;
     return { board: board.id, id: entry.id, frame: approved ?? (keyframe ? undefined : sketch) };
@@ -284,7 +284,7 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
   // Scene blocking and continuity describe the whole scene. Panels drawn with all of it pull later events (a rescue,
   // an extraction) into earlier frames, so the start state goes only to the opening panel, the end state only to the
   // closing one, and the layout is framed as orientation rather than content.
-  const scenePanels = node.storyboardPanels ?? [];
+  const scenePanels = node.shotList ?? [];
   const panelIndex = scenePanels.findIndex((entry) => entry.id === panel.id);
   const opensScene = panelIndex <= 0;
   const closesScene = panelIndex < 0 || panelIndex === scenePanels.length - 1;
@@ -296,8 +296,8 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
 
   // Each section names its owner so a trace can show which stage put which words into the prompt.
   const sceneId = context.sceneNode?.id;
-  const panelPath = (field: string) => `storyboardPanels[${panel.id}].${field}`;
-  const fromPanel = (field: string): PromptSource => ({ stage: 'storyboard', nodeId: node.id, path: panelPath(field) });
+  const panelPath = (field: string) => `shotList[${panel.id}].${field}`;
+  const fromPanel = (field: string): PromptSource => ({ stage: 'scene', nodeId: node.id, path: panelPath(field) });
   const fromScene = (field: string): PromptSource => ({ stage: 'scene', nodeId: sceneId, path: `artifacts.${field}` });
   const directionSources = new Map(directionTrace.fields.map((field) => [field.field, field]));
   const fromDirection = (...fields: DirectionFieldSource['field'][]): PromptSource => {
@@ -312,7 +312,7 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
   const ratioSource: PromptSource = input.aspectRatio?.trim()
     ? { stage: 'request', path: 'aspectRatio' }
     : node.artifacts?.metadata?.aspectRatio
-      ? { stage: 'storyboard', nodeId: node.id, path: 'artifacts.metadata.aspectRatio' }
+      ? { stage: 'scene', nodeId: node.id, path: 'artifacts.metadata.aspectRatio' }
       : { stage: 'project', path: project.aspectRatio ? 'aspectRatio' : 'default' };
 
   // A keyframe is the video's first frame, so it is drawn in the film's own look, never as a board sketch.
@@ -339,8 +339,7 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
     { key: 'framing', text: `Framing: ${formatStoryboardCamera(panel)}${panel.travel ? ` (Travel ${panel.travel})` : ''}${panel.lookTarget ? ` (Look target ${panel.lookTarget})` : ''}${panel.look ? ` (Look ${panel.look})` : ''}.`, source: fromPanel('shotSize,lens,movement,look,lookTarget,travel') },
     { key: 'label', text: !keyframe && panel.label ? `Panel: ${panel.label}.` : '', source: fromPanel('label') },
     { key: 'pov_rule', text: isPointOfViewPanel(keyframe ? { ...panel, label: undefined } : panel) ? POV_RULE : '', source: { stage: 'system', path: 'POV_RULE', nodeId: node.id, note: 'POV viewpoint' } },
-    { key: 'beat', text: panel.beat ? `Action beat: ${panel.beat}.` : '', source: fromPanel('beat') },
-    { key: 'dialogue_cue', text: panel.dialogueCue ? `Dialogue/audio cue: ${panel.dialogueCue}.` : '', source: fromPanel('dialogueCue') },
+    { key: 'action', text: panel.action ? `Action beat: ${panel.action}.` : '', source: fromPanel('action') },
     { key: 'notes', text: panel.notes ? `Composition & lighting notes: ${panel.notes}.` : '', source: fromPanel('notes') },
     { key: 'location', text: environment?.locationLook ? `Location: ${environment.locationLook}.` : '', source: fromScene('environment.locationLook') },
     { key: 'time_weather', text: environment?.timeAndWeather ? `Time & weather: ${environment.timeAndWeather}.` : '', source: fromScene('environment.timeAndWeather') },
@@ -357,7 +356,7 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
         : '',
       source: fromScene('blocking.spatialLayout'),
     },
-    { key: 'camera_axis', text: blocking?.cameraAxisNote ? `Camera axis / 180-degree line: ${blocking.cameraAxisNote}.` : '', source: fromScene('blocking.cameraAxisNote') },
+    { key: 'camera_axis', text: blocking?.directionNote ? `Camera axis / 180-degree line: ${blocking.directionNote}.` : '', source: fromScene('blocking.directionNote') },
     { key: 'entering_state', text: opensScene && continuity?.enteringState ? `Continuity entering state: ${continuity.enteringState}.` : '', source: { ...fromScene('continuity.enteringState'), note: 'opening panel only' } },
     { key: 'exiting_state', text: closesScene && continuity?.exitingState ? `Continuity exiting state: ${continuity.exitingState}.` : '', source: { ...fromScene('continuity.exitingState'), note: 'closing panel only' } },
     { key: 'look', text: direction.look ? `Visual look: ${direction.look}.` : '', source: fromDirection('look') },
@@ -401,7 +400,7 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
     .join(', ');
 
   const styleHash = computeStyleHash(project.styleTokens);
-  const panelSignature = storyboardPanelSignature(panel, {
+  const panelSignature = shotPlanSignature(panel, {
     aspectRatio: requestedRatio,
     style,
     styleHash,
@@ -478,13 +477,13 @@ function traceReferences(
 
 // The prompt uses opening/closing state and earlier frames across boards. For a
 // single alternate render, substitute it at its beat without adding another cut.
-export function framePromptCut(project: FilmProject, node: VersionNode, panel: StoryboardPanel) {
+export function framePromptCut(project: FilmProject, node: VersionNode, panel: ShotPlan) {
   const nodes = { ...project.nodes };
   for (const board of Object.values(nodes)) {
-    if (board.stage !== 'storyboard' || !board.storyboardPanels?.some(entry => entry.coverageGroupId)) continue;
-    const storyboardPanels = board.storyboardPanels.filter(inCut).map(entry =>
+    if (board.stage !== 'scene' || !board.shotList?.some(entry => entry.coverageGroupId)) continue;
+    const shotList = board.shotList.filter(inCut).map(entry =>
       board.id === node.id && panel.coverageGroupId && entry.coverageGroupId === panel.coverageGroupId ? panel : entry);
-    nodes[board.id] = { ...board, storyboardPanels };
+    nodes[board.id] = { ...board, shotList };
   }
   return { project: { ...project, nodes }, node: nodes[node.id] };
 }

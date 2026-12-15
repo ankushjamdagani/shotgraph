@@ -7,7 +7,7 @@ import { z } from 'zod';
 import {
   inCut,
   STORYBOARD_FRAME_STYLES,
-  type StoryboardPanel,
+  type ShotPlan,
 } from '../domain/storyboard.js';
 import { recordFailedAttemptSafely } from '../services/generationLedger.js';
 import { emitJobChange } from '../services/jobEvents.js';
@@ -23,7 +23,7 @@ import {
 import { renderSchematicSvg, shotSpecFromPanel } from '../domain/shotSpec.js';
 import {
   persistStoryboardFrame,
-  updateStoryboardPanelFrame,
+  updateShotPlanFrame,
 } from '../services/storyboardFrames.js';
 
 export interface StoryboardRouteDeps {
@@ -31,20 +31,19 @@ export interface StoryboardRouteDeps {
   resolveProjectRoot: (projectId?: string) => Promise<{ projectRoot: string; project?: FilmProject }>;
 }
 
-const panelSnapshotSchema = z
+const planSnapshotSchema = z
   .object({
     label: z.string().trim().max(160).nullish(),
-    beat: z.string().max(2000).optional(),
+    action: z.string().max(2000).optional(),
     viewpoint: z.enum(['standard', 'pov', 'ots']).nullish(),
     viewpointSubject: z.string().trim().max(160).nullish(),
     shotSize: z.string().trim().max(40).nullish(),
     lens: z.string().trim().max(60).nullish(),
     movement: z.string().trim().max(80).nullish(),
-    dialogueCue: z.string().max(1000).nullish(),
     lookTarget: z.string().trim().max(160).nullish(),
     travel: z.string().trim().max(80).nullish(),
     look: z.string().trim().max(80).nullish(),
-    notes: z.string().max(2000).optional(),
+    notes: z.string().max(3100).optional(),
     duration: z.number().positive().max(300).optional(),
     reference: z.string().max(2000).nullish(),
     referenceAssetId: z.string().trim().max(120).nullish(),
@@ -65,14 +64,14 @@ export const frameOptionsSchema = z
 
 const generateFrameBodySchema = frameOptionsSchema
   .extend({
-    panelSnapshot: panelSnapshotSchema.optional(),
+    planSnapshot: planSnapshotSchema.optional(),
     requestId: z.string().trim().min(1).max(120).optional(),
   })
   .strict();
 
 const batchBodySchema = frameOptionsSchema
   .extend({
-    panelIds: z.array(z.string().trim().min(1)).max(64).optional(),
+    planIds: z.array(z.string().trim().min(1)).max(64).optional(),
     onlyMissing: z.boolean().default(true),
     requestId: z.string().trim().min(1).max(120).optional(),
   })
@@ -86,7 +85,7 @@ const importFrameBodySchema = z
   .strict();
 
 interface StoryboardFrameOptions extends z.infer<typeof frameOptionsSchema> {
-  panelSnapshot?: z.infer<typeof panelSnapshotSchema>;
+  planSnapshot?: z.infer<typeof planSnapshotSchema>;
 }
 
 interface StoryboardJobBase {
@@ -102,17 +101,17 @@ interface StoryboardJobBase {
   options: StoryboardFrameOptions;
 }
 
-interface StoryboardPanelJob extends StoryboardJobBase {
+interface ShotPlanJob extends StoryboardJobBase {
   kind: 'panel';
-  panelId: string;
+  planId: string;
   frameId?: string;
 }
 
 interface StoryboardBatchJob extends StoryboardJobBase {
   kind: 'batch';
-  panelIds: string[];
-  completedPanelIds: string[];
-  failed: Array<{ panelId: string; error: string }>;
+  planIds: string[];
+  completedPlanIds: string[];
+  failed: Array<{ planId: string; error: string }>;
 }
 
 export interface KeyframeJob extends StoryboardJobBase {
@@ -122,7 +121,7 @@ export interface KeyframeJob extends StoryboardJobBase {
   stale?: boolean;
   which?: 'start' | 'end' | 'both';
 }
-type StoryboardJob = StoryboardPanelJob | StoryboardBatchJob | KeyframeJob;
+type StoryboardJob = ShotPlanJob | StoryboardBatchJob | KeyframeJob;
 
 export function registerKeyframeJob(job: KeyframeJob, key: string, run: (signal: AbortSignal) => Promise<void>) {
   const controller = new AbortController();
@@ -183,25 +182,25 @@ export function findStoryboardJob(key: string): StoryboardJob | undefined {
 function requireNode(project: FilmProject, nodeId: string): VersionNode {
   const node = project.nodes[nodeId];
   if (!node) {
-    throw Object.assign(new Error('Storyboard node not found'), { statusCode: 404 });
+    throw Object.assign(new Error('Scene not found'), { statusCode: 404 });
   }
-  if (node.stage !== 'storyboard') {
-    throw Object.assign(new Error('Node is not a Storyboard node'), { statusCode: 400 });
+  if (node.stage !== 'scene') {
+    throw Object.assign(new Error('Node is not a Scene'), { statusCode: 400 });
   }
   return node;
 }
 
-function requirePanel(node: VersionNode, panelId: string): StoryboardPanel {
-  const panel = (node.storyboardPanels ?? []).find((candidate) => candidate.id === panelId);
+function requirePanel(node: VersionNode, planId: string): ShotPlan {
+  const panel = (node.shotList ?? []).find((candidate) => candidate.id === planId);
   if (!panel) {
-    throw Object.assign(new Error('Storyboard panel not found'), { statusCode: 404 });
+    throw Object.assign(new Error('Shot plan not found'), { statusCode: 404 });
   }
   return panel;
 }
 
-function effectivePanel(panel: StoryboardPanel, snapshot?: StoryboardFrameOptions['panelSnapshot']): StoryboardPanel {
+function effectivePanel(panel: ShotPlan, snapshot?: StoryboardFrameOptions['planSnapshot']): ShotPlan {
   if (!snapshot) return panel;
-  const merged: StoryboardPanel = { ...panel };
+  const merged: ShotPlan = { ...panel };
   for (const [key, value] of Object.entries(snapshot)) {
     if (value !== undefined) {
       (merged as unknown as Record<string, unknown>)[key] = value ?? undefined;
@@ -211,7 +210,7 @@ function effectivePanel(panel: StoryboardPanel, snapshot?: StoryboardFrameOption
 }
 
 async function runPanelJob(
-  job: StoryboardPanelJob,
+  job: ShotPlanJob,
   deps: StoryboardRouteDeps,
 ): Promise<void> {
   const signal = jobControllers.get(job.id)?.signal;
@@ -230,8 +229,8 @@ async function runPanelJob(
     const { project, projectRoot } = await deps.resolveProjectRoot(job.projectId);
     if (!project) throw new Error('Project not found');
     const node = requireNode(project, job.nodeId);
-    const savedPanel = requirePanel(node, job.panelId);
-    const panel = effectivePanel(savedPanel, job.options.panelSnapshot);
+    const savedPanel = requirePanel(node, job.planId);
+    const panel = effectivePanel(savedPanel, job.options.planSnapshot);
 
     const frame = await generateFrameWithFallback(deps, {
       projectRoot,
@@ -245,7 +244,7 @@ async function runPanelJob(
       job.status = 'cancelled';
       return;
     }
-    await updateStoryboardPanelFrame(projectRoot, node.id, panel.id, { frame });
+    await updateShotPlanFrame(projectRoot, node.id, panel.id, { frame });
     job.frameId = frame.id;
     job.status = 'complete';
   } catch (error) {
@@ -257,18 +256,18 @@ async function runPanelJob(
     job.error = (error as Error).message || 'Frame generation failed.';
     try {
       const { projectRoot } = await deps.resolveProjectRoot(job.projectId);
-      await updateStoryboardPanelFrame(projectRoot, job.nodeId, job.panelId, {
+      await updateShotPlanFrame(projectRoot, job.nodeId, job.planId, {
         error: job.error,
       });
       await recordFailedAttemptSafely(projectRoot, {
         attemptId: job.id,
         kind: 'frame',
         nodeId: job.nodeId,
-        ref: { panelId: job.panelId },
+        ref: { planId: job.planId },
         traceId: job.traceId,
         provider: job.options.providerId,
         error: job.error,
-        target: job.panelId,
+        target: job.planId,
       });
     } catch {
       // The job error is already reported; a failed error annotation must not mask it.
@@ -297,18 +296,18 @@ async function runBatchJob(
   emitJobChange(job.projectId);
   try {
     const provider = await resolveProvider(deps, job.options.providerId);
-    const queue = [...job.panelIds];
+    const queue = [...job.planIds];
 
     const worker = async () => {
       for (;;) {
         if (signal?.aborted) return;
-        const panelId = queue.shift();
-        if (!panelId) return;
+        const planId = queue.shift();
+        if (!planId) return;
         try {
           const { project, projectRoot } = await deps.resolveProjectRoot(job.projectId);
           if (!project) throw new Error('Project not found');
           const node = requireNode(project, job.nodeId);
-          const panel = requirePanel(node, panelId);
+          const panel = requirePanel(node, planId);
           const frame = await generateFrameWithFallback(deps, {
             projectRoot,
             project,
@@ -318,25 +317,25 @@ async function runBatchJob(
             provider,
           });
           if (signal?.aborted) return;
-          await updateStoryboardPanelFrame(projectRoot, node.id, panel.id, { frame });
-          job.completedPanelIds.push(panelId);
+          await updateShotPlanFrame(projectRoot, node.id, panel.id, { frame });
+          job.completedPlanIds.push(planId);
         } catch (error) {
           if (signal?.aborted) return;
           const message = (error as Error).message || 'Frame generation failed.';
           job.failed.push({
-            panelId,
+            planId,
             error: message,
           });
           void deps.resolveProjectRoot(job.projectId).then(({ projectRoot }) =>
             recordFailedAttemptSafely(projectRoot, {
-              attemptId: `${job.id}:${panelId}`,
+              attemptId: `${job.id}:${planId}`,
               kind: 'frame',
               nodeId: job.nodeId,
-              ref: { panelId },
+              ref: { planId },
               traceId: job.traceId,
               provider: job.options.providerId,
               error: message,
-              target: panelId,
+              target: planId,
             }),
           ).catch(() => {});
         } finally {
@@ -350,7 +349,7 @@ async function runBatchJob(
     if (signal?.aborted) {
       job.status = 'cancelled';
     } else {
-      job.status = job.completedPanelIds.length === 0 && job.failed.length > 0 ? 'failed' : 'complete';
+      job.status = job.completedPlanIds.length === 0 && job.failed.length > 0 ? 'failed' : 'complete';
       if (job.status === 'failed') {
         job.error = job.failed[0]?.error ?? 'Frame generation failed.';
       }
@@ -371,12 +370,12 @@ async function runBatchJob(
 
 export function registerStoryboardRoutes(server: FastifyInstance, deps: StoryboardRouteDeps): void {
   server.post(
-    '/api/projects/:id/nodes/:nodeId/storyboard-panels/:panelId/frames',
+    '/api/projects/:id/nodes/:nodeId/plans/:planId/frames',
     async (req, reply) => {
-      const { id, nodeId, panelId } = req.params as {
+      const { id, nodeId, planId } = req.params as {
         id: string;
         nodeId: string;
-        panelId: string;
+        planId: string;
       };
       const body = generateFrameBodySchema.parse(req.body ?? {});
       if (body.providerId === 'comfyui' && !body.workflowId) {
@@ -386,9 +385,9 @@ export function registerStoryboardRoutes(server: FastifyInstance, deps: Storyboa
       const { project } = await deps.resolveProjectRoot(id);
       if (!project) return reply.code(404).send({ success: false, error: 'Project not found' });
       const node = requireNode(project, nodeId);
-      requirePanel(node, panelId);
+      requirePanel(node, planId);
 
-      const dedupKey = jobKey(id, nodeId, `panel:${panelId}`, body.requestId);
+      const dedupKey = jobKey(id, nodeId, `panel:${planId}`, body.requestId);
       const existingJob = findStoryboardJob(dedupKey);
       if (existingJob) return { success: true, job: existingJob };
 
@@ -397,12 +396,12 @@ export function registerStoryboardRoutes(server: FastifyInstance, deps: Storyboa
       const concurrentJob = findStoryboardJob(dedupKey);
       if (concurrentJob) return { success: true, job: concurrentJob };
 
-      const job: StoryboardPanelJob = {
+      const job: ShotPlanJob = {
         id: `sbj_${nanoid(8)}`,
         kind: 'panel',
         projectId: id,
         nodeId,
-        panelId,
+        planId,
         ...(body.requestId ? { requestId: body.requestId } : {}),
         traceId: currentTraceId(),
         status: 'queued',
@@ -414,7 +413,7 @@ export function registerStoryboardRoutes(server: FastifyInstance, deps: Storyboa
           ...(body.modelId ? { modelId: body.modelId } : {}),
           ...(body.workflowId ? { workflowId: body.workflowId } : {}),
           ...(body.aspectRatio ? { aspectRatio: body.aspectRatio } : {}),
-          ...(body.panelSnapshot ? { panelSnapshot: body.panelSnapshot } : {}),
+          ...(body.planSnapshot ? { planSnapshot: body.planSnapshot } : {}),
         },
       };
       activeStoryboardJobs.set(job.id, job);
@@ -428,7 +427,7 @@ export function registerStoryboardRoutes(server: FastifyInstance, deps: Storyboa
   );
 
   server.post(
-    '/api/projects/:id/nodes/:nodeId/storyboard-frames/batch',
+    '/api/projects/:id/nodes/:nodeId/plan-frames/batch',
     async (req, reply) => {
       const { id, nodeId } = req.params as { id: string; nodeId: string };
       const body = batchBodySchema.parse(req.body ?? {});
@@ -443,9 +442,9 @@ export function registerStoryboardRoutes(server: FastifyInstance, deps: Storyboa
       const existingJob = findStoryboardJob(dedupKey);
       if (existingJob) return { success: true, job: existingJob };
 
-      const requested = (body.panelIds?.length
-        ? (node.storyboardPanels ?? []).filter((panel) => body.panelIds!.includes(panel.id))
-        : (node.storyboardPanels ?? [])).filter(inCut);
+      const requested = (body.planIds?.length
+        ? (node.shotList ?? []).filter((panel) => body.planIds!.includes(panel.id))
+        : (node.shotList ?? [])).filter(inCut);
       const panels = body.onlyMissing
         ? requested.filter((panel) => {
           const state = frameFreshness(project, node, panel, panel.frame, 'start', body);
@@ -458,7 +457,7 @@ export function registerStoryboardRoutes(server: FastifyInstance, deps: Storyboa
           success: false,
           error: body.onlyMissing
             ? 'Every panel already has a current frame.'
-            : 'No storyboard panels to generate.',
+            : 'No shot plans to generate.',
         });
       }
 
@@ -477,8 +476,8 @@ export function registerStoryboardRoutes(server: FastifyInstance, deps: Storyboa
         status: 'queued',
         createdAt: nowIso(),
         updatedAt: nowIso(),
-        panelIds: panels.map((panel) => panel.id),
-        completedPanelIds: [],
+        planIds: panels.map((panel) => panel.id),
+        completedPlanIds: [],
         failed: [],
         options: {
           providerId: body.providerId,
@@ -498,7 +497,7 @@ export function registerStoryboardRoutes(server: FastifyInstance, deps: Storyboa
     },
   );
 
-  server.get('/api/projects/:id/nodes/:nodeId/storyboard-frame-status', async (req, reply) => {
+  server.get('/api/projects/:id/nodes/:nodeId/plan-frame-status', async (req, reply) => {
     const { id, nodeId } = req.params as { id: string; nodeId: string };
     const options = frameOptionsSchema.extend({ style: z.enum(STORYBOARD_FRAME_STYLES).optional() }).parse(req.query);
     const { project } = await deps.resolveProjectRoot(id);
@@ -506,7 +505,7 @@ export function registerStoryboardRoutes(server: FastifyInstance, deps: Storyboa
     const node = requireNode(project, nodeId);
     return {
       staleFrames: Object.fromEntries(
-        (node.storyboardPanels ?? []).flatMap((panel) =>
+        (node.shotList ?? []).flatMap((panel) =>
           panel.frame && frameFreshness(project, node, panel, panel.frame, 'start', options) === 'stale'
             ? [[panel.id, panel.frame.id]]
             : [],
@@ -516,7 +515,7 @@ export function registerStoryboardRoutes(server: FastifyInstance, deps: Storyboa
   });
 
   server.get(
-    '/api/projects/:id/nodes/:nodeId/storyboard-jobs/:jobId',
+    '/api/projects/:id/nodes/:nodeId/plan-jobs/:jobId',
     async (req, reply) => {
       const { id, nodeId, jobId } = req.params as {
         id: string;
@@ -525,7 +524,7 @@ export function registerStoryboardRoutes(server: FastifyInstance, deps: Storyboa
       };
       const job = activeStoryboardJobs.get(jobId);
       if (!job || job.projectId !== id || job.nodeId !== nodeId) {
-        return reply.code(404).send({ success: false, error: 'Storyboard job not found' });
+        return reply.code(404).send({ success: false, error: 'Plan job not found' });
       }
       if (job.status === 'complete') {
         const { project } = await deps.resolveProjectRoot(id);
@@ -536,19 +535,19 @@ export function registerStoryboardRoutes(server: FastifyInstance, deps: Storyboa
   );
 
   server.post(
-    '/api/projects/:id/nodes/:nodeId/storyboard-panels/:panelId/import',
+    '/api/projects/:id/nodes/:nodeId/plans/:planId/import',
     { bodyLimit: 17 * 1024 * 1024 },
     async (req, reply) => {
-      const { id, nodeId, panelId } = req.params as {
+      const { id, nodeId, planId } = req.params as {
         id: string;
         nodeId: string;
-        panelId: string;
+        planId: string;
       };
       const body = importFrameBodySchema.parse(req.body ?? {});
       const { project, projectRoot } = await deps.resolveProjectRoot(id);
       if (!project) return reply.code(404).send({ success: false, error: 'Project not found' });
       const node = requireNode(project, nodeId);
-      const panel = requirePanel(node, panelId);
+      const panel = requirePanel(node, planId);
 
       const bytes = Buffer.from(
         body.base64.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, ''),
@@ -561,26 +560,26 @@ export function registerStoryboardRoutes(server: FastifyInstance, deps: Storyboa
       const frame = await persistStoryboardFrame({
         projectRoot,
         nodeId: node.id,
-        panelId: panel.id,
+        planId: panel.id,
         bytes,
         source: 'imported',
         aspectRatio: panel.aspectRatio ?? context.aspectRatio,
         existingFrames: panel.frameTakes,
       });
-      const updated = await updateStoryboardPanelFrame(projectRoot, node.id, panel.id, { frame });
+      const updated = await updateShotPlanFrame(projectRoot, node.id, panel.id, { frame });
       return { success: true, frame, mediaUrl: frame.mediaUrl, project: updated };
     },
   );
   // The schematic drawn by code from the panel spec: no AI, same spec and ratio give the same SVG.
   server.get(
-    '/api/projects/:id/nodes/:nodeId/storyboard-panels/:panelId/schematic.svg',
+    '/api/projects/:id/nodes/:nodeId/plans/:planId/schematic.svg',
     async (req, reply) => {
-      const { id, nodeId, panelId } = req.params as { id: string; nodeId: string; panelId: string };
+      const { id, nodeId, planId } = req.params as { id: string; nodeId: string; planId: string };
       const query = z.object({ aspectRatio: z.string().trim().min(1).max(40).optional() }).parse(req.query ?? {});
       const { project } = await deps.resolveProjectRoot(id);
       if (!project) return reply.code(404).send({ success: false, error: 'Project not found' });
       const node = requireNode(project, nodeId);
-      const panel = requirePanel(node, panelId);
+      const panel = requirePanel(node, planId);
       const context = resolveStoryboardContext(project, node);
       const subjects = resolveStoryboardSubjectAssets(context.assets, panel.subjectAssetIds)
         .slice(0, 4)

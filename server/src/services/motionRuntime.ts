@@ -414,11 +414,10 @@ function planningSignature(project: FilmProject, nodeId: string) {
   const shot = project.nodes[node.shotId!], ancestors: unknown[] = [];
   let current = shot;
   while (current) {
-    ancestors.push({ id: current.id, prompt: current.prompt, text: current.artifacts.textContent, duration: current.plannedDurationSec, context: current.shotContextOverrides, panels: current.storyboardPanels, blocking: current.sourceRehearsal?.blocking ?? current.approvedRehearsal?.blocking ?? current.previsBlocking });
+    ancestors.push({ id: current.id, prompt: current.prompt, text: current.artifacts.textContent, duration: current.plannedDurationSec, context: current.shotContextOverrides, shotList: current.shotList, blocking: current.sourceRehearsal?.blocking ?? current.approvedRehearsal?.blocking ?? current.previsBlocking });
     current = project.nodes[current.parentId ?? ''];
   }
-  return JSON.stringify({ sceneId: shot.sceneId, prompt: node.prompt, ancestors, direction: effectiveDirection(project, shot),
-    boards: Object.values(project.nodes).filter(item => item.stage === 'storyboard' && item.sceneId === shot.sceneId).map(item => [item.prompt, item.storyboardPanels]) });
+  return JSON.stringify({ sceneId: shot.sceneId, prompt: node.prompt, ancestors, direction: effectiveDirection(project, shot) });
 }
 export async function renderMotion(project: FilmProject, nodeId: string, job: MotionJob, signal: AbortSignal, attach = true) {
   const plan = planningSignature(project, nodeId);

@@ -2,15 +2,15 @@ import { describe, expect, it } from 'vitest';
 import {
   isStoryboardFrameStale,
   storyboardFrameSchema,
-  storyboardPanelSchema,
-  storyboardPanelSignature,
-  type StoryboardPanel,
+  shotPlanSchema,
+  shotPlanSignature,
+  type ShotPlan,
 } from '../../src/domain/storyboard.js';
 
-function panel(overrides: Partial<StoryboardPanel> = {}): StoryboardPanel {
+function panel(overrides: Partial<ShotPlan> = {}): ShotPlan {
   return {
     id: 'pnl-1',
-    beat: 'Mara steps into the rain.',
+    action: 'Mara steps into the rain.',
     shotSize: 'CU',
     lens: '50mm',
     movement: 'Push-In',
@@ -25,7 +25,7 @@ const frame = {
   id: 'sbf_1',
   mediaUrl: 'assets/storyboard/node_1/pnl-1/abc.png',
   source: 'generated' as const,
-  panelSignature: storyboardPanelSignature(panel(), {
+  panelSignature: shotPlanSignature(panel(), {
     aspectRatio: '16:9',
     style: 'storyboard_sketch',
   }),
@@ -33,9 +33,9 @@ const frame = {
   createdAt: '2026-11-29T00:00:00.000Z',
 };
 
-describe('storyboard panel model', () => {
+describe('shot plan model', () => {
   it('keeps the reference input separate from the output frame', () => {
-    const parsed = storyboardPanelSchema.parse({
+    const parsed = shotPlanSchema.parse({
       ...panel(),
       reference: 'assets/library/char/ref.png',
       frame,
@@ -47,7 +47,7 @@ describe('storyboard panel model', () => {
   });
 
   it('rejects unknown panel fields instead of silently dropping them', () => {
-    expect(storyboardPanelSchema.safeParse({ ...panel(), frameUrl: 'x' }).success).toBe(false);
+    expect(shotPlanSchema.safeParse({ ...panel(), frameUrl: 'x' }).success).toBe(false);
   });
 
   it('accepts an imported frame without generation provenance', () => {
@@ -62,10 +62,10 @@ describe('storyboard panel model', () => {
   });
 });
 
-describe('storyboard panel signatures', () => {
+describe('shot plan signatures', () => {
   it('is stable and ignores non-visual edits like label and duration', () => {
-    const base = storyboardPanelSignature(panel(), { aspectRatio: '16:9', style: 'storyboard_sketch' });
-    const changed = storyboardPanelSignature(
+    const base = shotPlanSignature(panel(), { aspectRatio: '16:9', style: 'storyboard_sketch' });
+    const changed = shotPlanSignature(
       panel({ label: 'Renamed', duration: 9, transition: 'Dissolve' }),
       { aspectRatio: '16:9', style: 'storyboard_sketch' },
     );
@@ -73,21 +73,21 @@ describe('storyboard panel signatures', () => {
   });
 
   it('changes when the picture inputs change', () => {
-    const base = storyboardPanelSignature(panel(), { aspectRatio: '16:9', style: 'storyboard_sketch' });
+    const base = shotPlanSignature(panel(), { aspectRatio: '16:9', style: 'storyboard_sketch' });
     expect(
-      storyboardPanelSignature(panel({ beat: 'She turns away.' }), {
+      shotPlanSignature(panel({ action: 'She turns away.' }), {
         aspectRatio: '16:9',
         style: 'storyboard_sketch',
       }),
     ).not.toBe(base);
     expect(
-      storyboardPanelSignature(panel({ subjectAssetIds: ['asset_1'] }), {
+      shotPlanSignature(panel({ subjectAssetIds: ['asset_1'] }), {
         aspectRatio: '16:9',
         style: 'storyboard_sketch',
       }),
     ).not.toBe(base);
     expect(
-      storyboardPanelSignature(panel(), { aspectRatio: '2.39:1', style: 'storyboard_sketch' }),
+      shotPlanSignature(panel(), { aspectRatio: '2.39:1', style: 'storyboard_sketch' }),
     ).not.toBe(base);
   });
 
@@ -95,11 +95,11 @@ describe('storyboard panel signatures', () => {
     const current = panel({ frame });
     expect(isStoryboardFrameStale(current, { aspectRatio: '16:9' })).toBe(false);
     expect(
-      isStoryboardFrameStale(panel({ frame, beat: 'A different beat.' }), { aspectRatio: '16:9' }),
+      isStoryboardFrameStale(panel({ frame, action: 'A different beat.' }), { aspectRatio: '16:9' }),
     ).toBe(true);
     expect(
       isStoryboardFrameStale(
-        panel({ frame: { ...frame, source: 'imported' }, beat: 'A different beat.' }),
+        panel({ frame: { ...frame, source: 'imported' }, action: 'A different beat.' }),
         { aspectRatio: '16:9' },
       ),
     ).toBe(false);

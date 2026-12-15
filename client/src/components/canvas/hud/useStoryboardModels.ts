@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { ImageProviderDescriptor } from '../../../../../server/src/services/imageProviders';
-import type { StoryboardFrameStyle, StoryboardPanel } from '../../../../../server/src/domain/storyboard';
+import type { StoryboardFrameStyle, ShotPlan } from '../../../../../server/src/domain/storyboard';
 import type { ModelEngine } from '../../../types';
 import { apiJson } from '../../../services/api';
 import { nodeLanguageEngines } from '../graph/GraphNodeControls';
@@ -123,7 +123,7 @@ export function useStoryboardFrameModels(projectId: string) {
     ?? ready.find(({ providerId, modelId }) => modelId === providers.find(({ id }) => id === providerId)?.defaultModelId)
     ?? ready[0];
 
-  return (panel: Pick<StoryboardPanel, 'id' | 'frame'>) => {
+  return (panel: Pick<ShotPlan, 'id' | 'frame'>) => {
     const choice = choices[panel.id];
     const frame = panel.frame;
     const previousModel = frame?.source === 'generated' ? ready.find((option) =>

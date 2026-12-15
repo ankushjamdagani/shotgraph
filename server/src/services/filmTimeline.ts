@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { clipStarts, emptyTimeline, framesToSeconds, layerFrames, secondsToFrames, type TimelineClip } from '../domain/timeline.js';
 import { defaultMotionComposition } from '../domain/motionComposition.js';
 import { isCurrentLineTake, resolveLineVoiceSettings, selectedLineTake } from '../domain/voiceContracts.js';
-import { angleOptions, inCut, type StoryboardPanel } from '../domain/storyboard.js';
+import { angleOptions, inCut, type ShotPlan } from '../domain/storyboard.js';
 import { classifyTimelineSource, isRealTakeForShot, videoSourceDuration } from '../domain/videoSources.js';
 import type { FilmProject, VersionNode } from './projectService.js';
 
@@ -32,7 +32,9 @@ const identity = (...parts: string[]) => 'film_' + createHash('sha256').update(J
 function activeChildren(project: FilmProject, parentId: string, stage: VersionNode['stage']) {
   return Object.values(project.nodes).filter((node) => {
     if (node.stage !== stage || node.parentId !== parentId || node.filmTimelineSource) return false;
-    const selected = node.variantFamilyId && project.variantChoices?.[parentId]?.[node.variantFamilyId];
+    const scope = project.activeWorkingCutId ?? parentId;
+    const selected = node.variantFamilyId && (project.variantChoices?.[scope]?.[node.variantFamilyId]
+      ?? project.variantChoices?.[parentId]?.[node.variantFamilyId]);
     return selected ? selected === node.id : !node.versionOfId;
   });
 }
@@ -52,7 +54,7 @@ function pinSource(project: FilmProject, candidate: Candidate) {
   return id;
 }
 
-function panelPicture(project: FilmProject, board: VersionNode, panel: StoryboardPanel, key: string, sceneTitle: string | undefined,
+function panelPicture(project: FilmProject, board: VersionNode, panel: ShotPlan, key: string, sceneTitle: string | undefined,
   index: number, duration: number): Candidate {
   const picture = planPreviewPicture(project.nodes, board, panel, project.aspectRatio);
   const file = picture.kind === 'frame' || picture.kind === 'reference' ? picture.file : undefined;
@@ -70,15 +72,15 @@ function bindPicture(project: FilmProject, clip: TimelineClip, picture: Candidat
   clip.shotId = shot?.stage === 'shot' && shot.sceneId === clip.sceneId ? shot.id : undefined;
 }
 
-export function switchAngle(project: FilmProject, timelineId: string, placementId: string, panelId: string) {
+export function switchAngle(project: FilmProject, timelineId: string, placementId: string, planId: string) {
   const doc = project.timelines[timelineId];
   const clip = doc?.kind === 'video' && doc.sequence.find(item => item.id === placementId);
   if (!clip || !clip.panelOrigin) throw Object.assign(new Error('Storyboard placement not found.'), { statusCode: 404 });
   const board = project.nodes[clip.panelOrigin.ownerId];
-  const panels = board?.storyboardPanels ?? [];
-  const panel = angleOptions(panels, clip.panelOrigin.itemId).find(item => item.id === panelId);
+  const panels = board?.shotList ?? [];
+  const panel = angleOptions(panels, clip.panelOrigin.itemId).find(item => item.id === planId);
   if (!panel) throw Object.assign(new Error('Choose an angle from this coverage group.'), { statusCode: 422 });
-  if (clip.panelOrigin.itemId !== panelId) {
+  if (clip.panelOrigin.itemId !== planId) {
     const shot = project.nodes[panel.linkedShotId ?? ''];
     const take = project.nodes[shot?.preferredVideoTakeId ?? ''];
     const useTake = shot?.stage === 'shot' && shot.sceneId === clip.sceneId && isRealTakeForShot(take, shot.id);
@@ -161,11 +163,9 @@ export function populateFilmTimeline(project: FilmProject) {
     const sceneId = scene?.sceneId ?? screenplay.id;
     const production = project.scenes.find((entry) => entry.id === sceneId);
     const duration = scene?.plannedDurationSec ?? production?.targetDurationSec ?? defaultDuration;
-    const board = scene && activeChildren(project, scene.id, 'storyboard').find((node) => node.storyboardPanels?.length);
-    const shots = scene ? activeChildren(project, scene.id, 'shot') : [];
     const sceneKey = identity(script.id, screenplay.id, 'scene');
     const prefix = [script.id, screenplay.id];
-    const panels = board?.storyboardPanels ?? [];
+    const panels = scene?.shotList ?? [];
     const selected = panels.filter(inCut).map(panel => {
       const key = identity(...prefix, 'panel', panel.coverageGroupId ?? panel.id);
       const clip = doc.sequence.find(entry => entry.id === key);
@@ -173,17 +173,13 @@ export function populateFilmTimeline(project: FilmProject) {
       if (clip?.angle && !chosen) delete clip.angle;
       return { key, panel: chosen || panel };
     });
-    const pictures: Candidate[] = board ? selected.map(({ key, panel }, index) =>
-      panelPicture(project, board, panel, key, screenplay.slugline, index, duration / selected.length)) : shots.map((shot) => ({
-      key: identity(...prefix, 'shot', shot.id),
-      origin: { ownerId: shot.id, itemId: shot.id, kind: 'shot' as const, sceneTitle: screenplay.slugline, placeholder: true },
-      title: shot.title, duration: shot.plannedDurationSec ?? duration / shots.length, shotId: shot.id,
-    }));
+    const pictures: Candidate[] = scene ? selected.map(({ key, panel }, index) =>
+      panelPicture(project, scene, panel, key, screenplay.slugline, index, duration / selected.length)) : [];
     if (!pictures.length) pictures.push({
       key: sceneKey, origin: { ownerId: scene?.id ?? script.id, itemId: screenplay.id, kind: 'scene', sceneTitle: screenplay.slugline, placeholder: true },
       title: screenplay.slugline, duration,
     });
-    return { screenplay, scene, sceneId, sceneKey, prefix, pictures, board, selected };
+    return { screenplay, scene, sceneId, sceneKey, prefix, pictures, selected };
   });
   const live = new Set(projections.flatMap(({ pictures, screenplay, prefix }) => [
     ...pictures.map(candidate => candidate.key),
@@ -267,7 +263,7 @@ export function populateFilmTimeline(project: FilmProject) {
   for (const clip of doc.sequence) {
     if (!clip.panelOrigin || seen.has(clip.id)) continue;
     const board = project.nodes[clip.panelOrigin.ownerId];
-    const panels = board?.storyboardPanels ?? [];
+    const panels = board?.shotList ?? [];
     const options = angleOptions(panels, clip.panelOrigin.itemId);
     const panel = options.find(item => item.id === clip.angle) ?? options.find(inCut);
     if (!panel) continue;
@@ -282,7 +278,7 @@ export function populateFilmTimeline(project: FilmProject) {
 
   const starts = clipStarts(doc);
   const sounds = Object.values(project.nodes).flatMap(owner => (owner.soundItems ?? []).map(item => ({ owner, item })));
-  for (const { screenplay, scene, sceneId, prefix, board, selected } of projections) {
+  for (const { screenplay, scene, sceneId, prefix, selected } of projections) {
     const sceneIndex = doc.sequence.findIndex((clip) => clip.sceneId === sceneId);
     if (sceneIndex < 0) continue;
     let cursor = framesToSeconds(starts[sceneIndex], doc.fps);
@@ -297,7 +293,7 @@ export function populateFilmTimeline(project: FilmProject) {
       if (beat.kind === 'silence') cursor += line?.pauseSec ?? SILENCE_DEFAULT_SEC;
       if (beat.kind !== 'dialogue' && !(beat.kind === 'cue' && ['sound', 'music'].includes(beat.cueType))) continue;
       const panel = panelForBeat(beat, selected.map(entry => entry.panel));
-      const index = panel ? doc.sequence.findIndex(clip => clip.panelOrigin?.ownerId === board?.id &&
+      const index = panel ? doc.sequence.findIndex(clip => clip.panelOrigin?.ownerId === scene?.id &&
         clip.panelOrigin?.itemId === panel.id) : -1;
       const start = panel && index >= 0 ? framesToSeconds(starts[index], doc.fps) + (offsets.get(panel.id) ?? 0) : cursor;
       const kind = beat.kind === 'dialogue' ? 'dialogue' : 'sound';

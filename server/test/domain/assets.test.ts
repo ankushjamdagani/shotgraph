@@ -89,18 +89,11 @@ function createBaseProject(): AssetProjectLike {
         sceneId: 'sc_1',
         assetBindings: [{ assetId: 'asset_anya' }, { assetId: 'asset_marcus' }],
       },
-      sb_1: {
-        id: 'sb_1',
-        stage: 'storyboard',
-        title: 'Storyboard 1',
-        parentId: 'scene_1',
-        sceneId: 'sc_1',
-      },
       shot_1: {
         id: 'shot_1',
         stage: 'shot',
         title: 'Shot 1',
-        parentId: 'sb_1',
+        parentId: 'scene_1',
         sceneId: 'sc_1',
         assetBindings: [{ assetId: 'asset_anya', variantId: 'var_trench' }],
       },
@@ -142,7 +135,7 @@ describe('Project Asset Library resolver & staleness', () => {
 
   it('cascades Scene bindings to Storyboard/Shot/Take, and applies Shot variant override', () => {
     const project = createBaseProject();
-    const sbAssets = resolveNodeAssets(project, 'sb_1');
+    const sbAssets = resolveNodeAssets(project, 'scene_1');
     expect(sbAssets.map((e) => `${e.asset.id}:${e.variant.id}`)).toEqual([
       'asset_anya:var_blazer',
       'asset_marcus:var_default',

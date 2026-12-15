@@ -5,7 +5,7 @@ import * as path from 'node:path';
 import { z } from 'zod';
 import type { effectiveDirectionTrace } from '../domain/direction.js';
 import { LINEAGE_DIGEST, lineageRefSchema, type LineageRef } from '../domain/lineageRef.js';
-import { storyboardPanelSchema } from '../domain/storyboard.js';
+import { shotPlanSchema } from '../domain/storyboard.js';
 import { atomicWrite, isInside, readContainedFile, serialized } from '../services/fileSafety.js';
 import type { FilmProject, VersionNode } from '../services/projectService.js';
 import { log } from './logger.js';
@@ -33,7 +33,7 @@ export function withLineageStoreLock<T>(projectRoot: string, action: () => Promi
 }
 
 /** Panel inputs: the panel minus its identity, outputs (frame, takes, last error) and links to other nodes. */
-export const panelInputsSchema = storyboardPanelSchema.omit({
+export const panelInputsSchema = shotPlanSchema.omit({
   id: true, frame: true, frameTakes: true, frameError: true, linkedPrevisId: true, linkedShotId: true,
 });
 export type PanelInputs = z.infer<typeof panelInputsSchema>;
@@ -82,7 +82,7 @@ export const lineageSnapshotSchema = z.object({
   version: z.literal(1),
   projectRevision: z.number().nullable(),
   targetNodeId: z.string(),
-  panelId: z.string().optional(),
+  planId: z.string().optional(),
   panel: panelInputsSchema.optional(),
   chain: z.array(snapshotNodeSchema),
   direction: directionTraceSchema,
@@ -128,21 +128,21 @@ function snapshotNode(node: VersionNode): SnapshotNode {
 }
 
 /**
- * Snapshot of the graph context for `nodeId` (and one storyboard panel when given). Undefined when the node or
+ * Snapshot of the graph context for `nodeId` (and one shot plan when given). Undefined when the node or
  * the panel is not in the project, or the panel does not parse as panel inputs.
  */
-export function buildLineageSnapshot(project: FilmProject, nodeId: string, panelId?: string): LineageSnapshot | undefined {
+export function buildLineageSnapshot(project: FilmProject, nodeId: string, planId?: string): LineageSnapshot | undefined {
   const resolved = lineageChain(project, nodeId);
   if (!resolved) return undefined;
   let panel: PanelInputs | undefined;
-  if (panelId) {
+  if (planId) {
     const source = resolved.target.stage === 'shot' ? resolvePlan(project.nodes, nodeId)?.plan
-      : resolved.target.storyboardPanels?.find(entry => entry.id === panelId);
-    if (!source || source.id !== panelId) return;
+      : resolved.target.shotList?.find(entry => entry.id === planId);
+    if (!source || source.id !== planId) return;
     const fields = Object.fromEntries(panelInputsSchema.keyof().options.flatMap(key => (key in source ? [[key, source[key]]] : [])));
     const parsed = panelInputsSchema.safeParse(fields);
     if (!parsed.success) {
-      log.warn({ nodeId, panelId, issues: parsed.error.issues }, 'lineage snapshot: panel inputs did not parse');
+      log.warn({ nodeId, planId, issues: parsed.error.issues }, 'lineage snapshot: panel inputs did not parse');
       return undefined;
     }
     panel = parsed.data;
@@ -151,7 +151,7 @@ export function buildLineageSnapshot(project: FilmProject, nodeId: string, panel
     version: 1,
     projectRevision: typeof project.revision === 'number' ? project.revision : null,
     targetNodeId: nodeId,
-    ...(panelId ? { panelId } : {}),
+    ...(planId ? { planId } : {}),
     ...(panel ? { panel } : {}),
     chain: resolved.chain.map(snapshotNode),
     direction: { ...resolved.direction, direction: { ...resolved.direction.direction } },
@@ -220,7 +220,7 @@ export async function readLineageSnapshot(projectRoot: string, sha: string): Pro
 }
 
 /**
- * Build and store the snapshot for `nodeId` (and `panelId`) from the project object the generation uses, and record
+ * Build and store the snapshot for `nodeId` (and `planId`) from the project object the generation uses, and record
  * its digest on the active span. Never throws: any failure is a warning and undefined, so bookkeeping cannot fail
  * a generation.
  */
@@ -228,19 +228,19 @@ export async function captureLineageSafely(
   projectRoot: string,
   project: FilmProject,
   nodeId: string,
-  panelId?: string,
+  planId?: string,
 ): Promise<LineageRef | undefined> {
   try {
-    const snapshot = buildLineageSnapshot(project, nodeId, panelId);
+    const snapshot = buildLineageSnapshot(project, nodeId, planId);
     if (!snapshot) {
-      log.warn({ nodeId, panelId }, 'lineage snapshot: target not found in the project; nothing captured');
+      log.warn({ nodeId, planId }, 'lineage snapshot: target not found in the project; nothing captured');
       return undefined;
     }
     const sha = await saveLineageSnapshot(projectRoot, snapshot);
     setAttrs({ [ATTR.lineageSnapshot]: sha });
     return { snapshot: sha, capturedAt: new Date().toISOString() };
   } catch (error) {
-    log.warn({ err: error, nodeId, panelId }, 'lineage snapshot: capture failed');
+    log.warn({ err: error, nodeId, planId }, 'lineage snapshot: capture failed');
     return undefined;
   }
 }

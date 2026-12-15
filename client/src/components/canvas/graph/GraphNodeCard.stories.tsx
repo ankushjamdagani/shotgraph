@@ -14,7 +14,7 @@ import {
   SceneShotsPreview,
   ScriptBeatPreview,
   ShotOpticsPreview,
-  StoryboardPanelPreview,
+
   StoryCardPreview,
   VideoTakePreview,
 } from "./StagePreviews";
@@ -73,7 +73,6 @@ const sampleTitles: Record<GraphNodeKind, string> = {
   story: "Night Courier",
   script: "The Long Way",
   scene: "Station Arrival",
-  storyboard: "Arrival boards",
   shot: "Platform wide",
   motionTake: "Reveal source",
   motion: "Product reveal",
@@ -157,22 +156,6 @@ const samplePreviews: Record<
           },
         ]}
       />
-    ),
-    footer: (
-      <div className="text-[10px] font-mono text-text-muted">
-        Antigravity CLI · gemini-2.5
-      </div>
-    ),
-  },
-  storyboard: {
-    body: (
-      <div className="space-y-2">
-        <ShotOpticsPreview lens="35mm Prime" motion="Slow Push-In" />
-        <StoryboardPanelPreview
-          beat="Courier waits by the departure board"
-          notes="Heavy ambient fog and rain reflection"
-        />
-      </div>
     ),
     footer: (
       <div className="text-[10px] font-mono text-text-muted">
@@ -373,7 +356,7 @@ export const NodeTypes: Story = {
           title={sampleTitles[kind]}
           versionLabel="Variant A"
           sceneCode={
-            ["scene", "storyboard", "shot", "previs", "take"].includes(kind)
+            ["scene", "shot", "previs", "take"].includes(kind)
               ? "LW · 01"
               : undefined
           }

@@ -9,7 +9,7 @@ import { shotProject } from '../helpers/shotProject.js';
 function fixture() {
   const project = shotProject();
   const board = project.nodes.board_1;
-  const panel = board.storyboardPanels![0];
+  const panel = board.shotList![0];
   const previs = project.nodes.previs_1;
   const approved = previs.approvedRehearsal!;
   previs.shotContextOverrides = { ...approved.camera };
@@ -74,7 +74,7 @@ it('distinguishes incomplete, invalid, stale and reconfirmation of imported artw
   keys.approval!.planSignature = planSignature(project, board, panel);
   keys.approval!.rehearsalId = shot.sourceRehearsal!.id;
   expect(state().status).toBe('approved');
-  panel.beat += ' A change';
+  panel.action += ' A change';
   expect(state().status).toBe('reconfirm');
   keys.approval!.planSignature = planSignature(project, board, panel);
   shot.sourceRehearsal!.id = 'new';
@@ -87,8 +87,8 @@ it('distinguishes incomplete, invalid, stale and reconfirmation of imported artw
 it('uses approved neighbour pictures for continuity and only falls back to sketches for sketch requests', () => {
   const { project, board, panel } = fixture();
   panel.frame = { id: 'sketch', source: 'imported', createdAt: 'today', mediaUrl: 'assets/sketch.png' };
-  const next = { id: 'next', beat: 'Continue', notes: '' };
-  board.storyboardPanels!.push(next);
+  const next = { id: 'next', action: 'Continue', notes: '' };
+  board.shotList!.push(next);
   const refs = (keyframe: boolean) => continuityReferenceFrames(project, board, next, 'storyboard_sketch', keyframe);
   const keys = project.nodes.shot_1.keyframes!;
   expect(refs(true)).toEqual([keys.takes[0].mediaUrl]);

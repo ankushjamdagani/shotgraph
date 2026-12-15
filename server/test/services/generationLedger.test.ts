@@ -74,7 +74,7 @@ describe('collectMediaReferences', () => {
       nodes: {
         sb: {
           id: 'sb', artifacts: {},
-          storyboardPanels: [{ id: 'p1', frame: { mediaUrl: 'assets/storyboard/sb/p1/new.png' }, frameTakes: [
+          shotList: [{ id: 'p1', frame: { mediaUrl: 'assets/storyboard/sb/p1/new.png' }, frameTakes: [
             { mediaUrl: 'assets/storyboard/sb/p1/old.png' }, { mediaUrl: 'assets/storyboard/sb/p1/new.png' },
           ] }],
         },
@@ -88,7 +88,7 @@ describe('collectMediaReferences', () => {
     expect(hardReferences(refs, 'assets/storyboard/sb/p1/old.png')).toEqual([]);
     expect(refs.get('assets/storyboard/sb/p1/old.png')).toEqual([expect.objectContaining({ nodeId: 'sb', soft: true })]);
     expect(hardReferences(refs, 'assets/storyboard/sb/p1/new.png')).toEqual([
-      expect.objectContaining({ field: 'nodes.sb.storyboardPanels.0.frame.mediaUrl', nodeId: 'sb' }),
+      expect.objectContaining({ field: 'nodes.sb.shotList.0.frame.mediaUrl', nodeId: 'sb' }),
     ]);
     expect(hardReferences(refs, 'assets/voice/takes/vt_1.wav')).toHaveLength(1);
     expect(hardReferences(refs, 'assets/voice/takes/vt_1.wav', 'voice')).toEqual([]);

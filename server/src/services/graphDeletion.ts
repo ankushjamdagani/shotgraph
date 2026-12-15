@@ -108,7 +108,7 @@ export function applyGraphDeletion(project: FilmProject, impact: ReturnType<type
       continue;
     }
     node.versionOfId = clean(node.versionOfId);
-    for (const panel of node.storyboardPanels ?? []) {
+    for (const panel of node.shotList ?? []) {
       panel.linkedPrevisId = clean(panel.linkedPrevisId) ?? replacements.get(panel.linkedPrevisId ?? '');
       panel.linkedShotId = clean(panel.linkedShotId);
     }

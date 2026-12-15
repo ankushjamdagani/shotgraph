@@ -75,7 +75,7 @@ export function detectAssetStaleness(
 }
 
 export function syncDownstreamAssetStaleness(project: AssetProjectLike): void {
-  const renderStages = new Set(['footage', 'motion_take', 'previs', 'storyboard', 'shot', 'vfx']);
+  const renderStages = new Set(['footage', 'motion_take', 'previs', 'scene', 'shot', 'vfx']);
   const currentStyleHash = computeStyleHash(project.styleTokens);
   const storyboardStyleReason = 'Project style changed since this storyboard was generated.';
   for (const node of Object.values(project.nodes)) {
@@ -98,8 +98,8 @@ export function syncDownstreamAssetStaleness(project: AssetProjectLike): void {
       if (stale) { node.isStale = true; node.staleReason = reason; }
       else if (node.staleReason === reason) { delete node.isStale; delete node.staleReason; }
     }
-    if (node.stage === 'storyboard' && currentStyleHash && Array.isArray(node.storyboardPanels)) {
-      const hasStyleChange = node.storyboardPanels.some(panel =>
+    if (node.stage === 'scene' && currentStyleHash && Array.isArray(node.shotList)) {
+      const hasStyleChange = node.shotList.some(panel =>
         panel.frame?.source === 'generated' && panel.frame.styleHash !== currentStyleHash,
       );
       if (hasStyleChange) {

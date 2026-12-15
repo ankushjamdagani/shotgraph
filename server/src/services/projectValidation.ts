@@ -1,4 +1,4 @@
-import { shotKeyframesSchema } from '../domain/storyboard.js';
+import { shotPlanSchema, shotKeyframesSchema } from '../domain/storyboard.js';
 import { resolvePlan } from '../domain/shotPlan.js';
 import { soundItemSchema } from '../domain/audio.js';
 import { SUPPORTED_PROJECT_FPS } from '../domain/timebase.js';
@@ -34,7 +34,7 @@ export const projectSchema = z.object({
     continuityLedger: continuityLedgerSchema.optional(),
     schemaVersion: z.literal(5), edges: record, timelines: workingCutSequenceSchema,
     assets: z.record(projectAssetSchema).optional(),
-    nodes: z.record(z.object({ id: z.string(), title: z.string(), stage: z.enum(['ideation', 'taste', 'story', 'script', 'scene', 'storyboard', 'shot', 'previs', 'motion', 'motion_take', 'footage', 'voice', 'voice_take', 'sound', 'vfx', 'assembly', 'export']), parentId: z.string().nullable().optional(), continuitySnapshot: shotContinuitySnapshotSchema.optional(), artifacts: record, metadata: z.object({ createdAt: z.string(), status: z.enum(['idle', 'generating', 'ready', 'error']) }).passthrough() }).passthrough()),
+    nodes: z.record(z.object({ id: z.string(), title: z.string(), stage: z.enum(['ideation', 'taste', 'story', 'script', 'scene', 'shot', 'previs', 'motion', 'motion_take', 'footage', 'voice', 'voice_take', 'sound', 'vfx', 'assembly', 'export']), parentId: z.string().nullable().optional(), continuitySnapshot: shotContinuitySnapshotSchema.optional(), artifacts: record, metadata: z.object({ createdAt: z.string(), status: z.enum(['idle', 'generating', 'ready', 'error']) }).passthrough() }).passthrough()),
 }).passthrough();
 export function validateProject(project: FilmProject) {
     projectSchema.parse(project);
@@ -120,35 +120,47 @@ export function validateProject(project: FilmProject) {
     for (const node of Object.values(project.nodes)) {
         if (node.keyframes && (node.stage !== 'shot' || !shotKeyframesSchema.safeParse(node.keyframes).success))
             error('Keyframes must belong to a Shot and identify the end of each take.');
+        if (node.stage === 'scene' && node.parentId && project.nodes[node.parentId].stage !== 'script')
+            error('A scene belongs to a script.');
+        if (node.stage !== 'scene' && (node.shotList || node.sketchSelections)) error('Only scenes own plans.');
+        if (node.stage === 'previs') {
+            const resolved = resolvePlan(project.nodes, node.id);
+            if (!resolved?.plan.linkedPrevisId || resolved.planOwner.id !== node.parentId ||
+                (node.artifacts.metadata?.planId !== undefined && node.artifacts.metadata.planId !== resolved.plan.id) ||
+                (node.sceneId && node.sceneId !== resolved.planOwner.sceneId))
+                error('Previs must belong to a scene plan.');
+        }
         if (node.stage === 'shot') {
             const resolved = resolvePlan(project.nodes, node.id);
-            if (!resolved || node.parentId !== (resolved.previs ?? resolved.planOwner).id)
-                return error('Every Shot must belong to one storyboard panel.');
+            if (!resolved || (node.sceneId && node.sceneId !== resolved.planOwner.sceneId) || ![resolved.previs?.id, resolved.planOwner.id].includes(node.parentId ?? ''))
+                return error('Every Shot must belong to one shot plan.');
             const key = JSON.stringify([resolved.planOwner.id, resolved.plan.id]);
-            if (occupiedPlans.has(key)) error('A storyboard panel can own only one Shot.');
+            if (occupiedPlans.has(key)) error('A shot plan can own only one Shot.');
+            if (resolved.plan.linkedShotId !== node.id) error('A shot plan can own only one Shot.');
             occupiedPlans.add(key);
         }
-        if (node.stage !== 'storyboard') continue;
+        if (node.stage !== 'scene') continue;
+        z.array(shotPlanSchema).optional().parse(node.shotList);
+        z.record(z.string().min(1)).optional().parse(node.sketchSelections);
         const ids = new Set<string>();
-        for (const panel of node.storyboardPanels ?? []) {
-            if (ids.has(panel.id)) error('Storyboard panel IDs must be unique within a board.');
+        for (const panel of node.shotList ?? []) {
+            if (ids.has(panel.id)) error('Shot plan IDs must be unique within a scene.');
             ids.add(panel.id);
             for (const [stage, id] of [['shot', panel.linkedShotId], ['previs', panel.linkedPrevisId]] as const) {
                 if (id === undefined) continue;
                 const linked = project.nodes[id];
                 const resolved = resolvePlan(project.nodes, id);
                 if (linked?.stage !== stage || resolved?.planOwner !== node || resolved.plan !== panel ||
-                    (linked.artifacts.metadata?.storyboardPanelId !== undefined && linked.artifacts.metadata.storyboardPanelId !== panel.id))
-                    error(`The linked ${stage === 'shot' ? 'Shot' : 'Previs'} must belong to its storyboard panel.`);
+                    (linked.artifacts.metadata?.planId !== undefined && linked.artifacts.metadata.planId !== panel.id))
+                    error(`The linked ${stage === 'shot' ? 'Shot' : 'Previs'} must belong to its shot plan.`);
             }
         }
     }
     const directorStages: Record<string, string[]> = {
         story: ['ideation'],
         scene: ['script'],
-        storyboard: ['scene'],
-        previs: ['storyboard'],
-        shot: ['previs', 'storyboard'],
+        previs: ['scene'],
+        shot: ['previs', 'scene'],
     };
     const accepted: NonNullable<FilmProject['edges']> = {};
     for (const [id, edge] of Object.entries(project.edges || {})) {

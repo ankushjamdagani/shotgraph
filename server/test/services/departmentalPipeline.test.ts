@@ -225,7 +225,7 @@ describe('Departmental Fixes & Integration Verification (F06, F08, F12–F26)', 
         styleMarkdown: '',
         styleTokens: {},
         nodes: {
-          board: { id: 'board', stage: 'storyboard', artifacts: {}, storyboardPanels: [{ id: 'p', linkedShotId: 'shot_1', linkedPrevisId: 'previs' }] },
+          board: { id: 'board', stage: 'scene', artifacts: {}, shotList: [{ id: 'p', linkedShotId: 'shot_1', linkedPrevisId: 'previs' }] },
           previs: { id: 'previs', stage: 'previs', parentId: 'board', plannedDurationSec: 4,
             shotContextOverrides: rehearsal.camera, approvedRehearsal: rehearsal },
           shot_1: {
@@ -252,7 +252,7 @@ describe('Departmental Fixes & Integration Verification (F06, F08, F12–F26)', 
       project.nodes.shot_1.keyframes = {
         takes: [{ id: 'ref', kind: 'keyframe', which: 'start', source: 'imported', mediaUrl: 'assets/ref.png', createdAt: 'today' }],
         selection: { startFrameId: 'ref' },
-        approval: { startFrameId: 'ref', approvedAt: 'today', rehearsalId: rehearsal.id, planSignature: planSignature(project, board, board.storyboardPanels![0]) },
+        approval: { startFrameId: 'ref', approvedAt: 'today', rehearsalId: rehearsal.id, planSignature: planSignature(project, board, board.shotList![0]) },
       };
       const saved = await saveWorkflow(project, wf);
       const cap = describeWorkflowCapabilities(saved, project, 'shot_1');

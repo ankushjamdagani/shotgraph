@@ -65,7 +65,6 @@ const WORKSPACE_FOCUS_STAGES: Record<Exclude<WorkspaceFocusMode, 'all'>, Readonl
   story: new Set<ProductionStage>(['ideation', 'taste', 'story', 'script']),
   shots: new Set<ProductionStage>([
     'scene',
-    'storyboard',
     'shot',
     'previs',
     'footage',
@@ -94,7 +93,6 @@ export type ProductionStage =
   | 'taste'       // 2. STYLE.md, palette, lighting rules
   | 'script'      // 3. Master dialogue & scene breakdown
   | 'shot'        // 5. Storyboard framing, lens, camera motion & rich prompt
-  | 'storyboard'  // Storyboard panels
   | 'footage'     // 6. Concrete rendered MP4 video takes & audio stems
   | 'voice'       // Voice performance controller (gen.voice)
   | 'voice_take'  // Immutable generated speech take (source.voice)
@@ -161,7 +159,8 @@ export interface UniversalGraphNode<TData = any, TArtifacts = any> {
   shotPerformanceBeatIds?: string[];
   videoTakeArchived?: boolean;
   sourceRehearsal?: import('../../server/src/services/projectService').RehearsalSnapshot;
-  storyboardPanels?: import('../../server/src/domain/storyboard').StoryboardPanel[];
+  sketchSelections?: Record<string, string>;
+  shotList?: import('../../server/src/domain/storyboard').ShotPlan[];
   keyframes?: {
     takes: import('../../server/src/domain/storyboard').StoryboardFrame[];
     selection: { startFrameId?: string; endFrameId?: string };

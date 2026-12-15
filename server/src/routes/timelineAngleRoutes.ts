@@ -9,7 +9,7 @@ export function registerTimelineAngleRoutes(server: FastifyInstance,
   server.post('/api/projects/:id/timelines/:timelineId/placements/:placementId/angle', async (req, reply) => {
     const { id, timelineId, placementId } = req.params as { id: string; timelineId: string; placementId: string };
     const input = z.object({
-      panelId: z.string().min(1), baseRevision: z.number().int().nonnegative(),
+      planId: z.string().min(1), baseRevision: z.number().int().nonnegative(),
     }).strict().safeParse(req.body);
     if (!input.success) return reply.code(400).send({ error: 'Invalid angle request.' });
     const { project } = await resolveProjectRoot(id);
@@ -18,7 +18,7 @@ export function registerTimelineAngleRoutes(server: FastifyInstance,
       if ((fresh.revision ?? 0) !== input.data.baseRevision) {
         throw Object.assign(new Error('Project changed. Reload before switching angles.'), { statusCode: 409 });
       }
-      switchAngle(fresh, timelineId, placementId, input.data.panelId);
+      switchAngle(fresh, timelineId, placementId, input.data.planId);
       syncAssemblyUsage(fresh);
     }, { historyLabel: 'Switched placement angle' });
     return { project: updated };

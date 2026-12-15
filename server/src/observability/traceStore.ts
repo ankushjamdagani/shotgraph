@@ -29,7 +29,7 @@ export interface TraceSummary {
   llmCalls: number;
   imageCalls: number;
   nodeIds: string[];
-  panelIds: string[];
+  planIds: string[];
   file: string;
 }
 
@@ -168,7 +168,7 @@ export function summarize(spans: StoredSpan[], file: string): TraceSummary | und
     llmCalls: spans.filter(span => span.kind === 'llm').length,
     imageCalls: spans.filter(span => span.kind === 'image').length,
     nodeIds: ids(ATTR.nodeId),
-    panelIds: ids(ATTR.panelId),
+    planIds: ids(ATTR.planId),
     file,
   };
 }
@@ -203,7 +203,7 @@ export async function readTraceBlob(
   return readContainedFile(runs, path.join('blobs', `${blobId}.txt`), { maxBytes: MAX_BLOB_BYTES });
 }
 
-export async function listTraces(projectRoot: string, filter: { nodeId?: string; panelId?: string; limit?: number; status?: 'error'; includeCancelled?: boolean; rating?: RatingValue } = {}): Promise<TraceSummary[]> {
+export async function listTraces(projectRoot: string, filter: { nodeId?: string; planId?: string; limit?: number; status?: 'error'; includeCancelled?: boolean; rating?: RatingValue } = {}): Promise<TraceSummary[]> {
   const limit = Math.min(Math.max(filter.limit ?? 50, 1), 500);
   const ratedTraceIds = filter.rating
     ? new Set(Object.values(await readRatings(projectRoot)).filter(r => r.value === filter.rating).map(r => r.output.traceId))
@@ -221,7 +221,7 @@ export async function listTraces(projectRoot: string, filter: { nodeId?: string;
       const summary = summarize(await readSpans(full), full);
       if (!summary) continue;
       if (filter.nodeId && !summary.nodeIds.includes(filter.nodeId)) continue;
-      if (filter.panelId && !summary.panelIds.includes(filter.panelId)) continue;
+      if (filter.planId && !summary.planIds.includes(filter.planId)) continue;
       if (filter.status && summary.status !== filter.status && !(filter.includeCancelled && summary.cancelled)) continue;
       if (ratedTraceIds && !ratedTraceIds.has(summary.traceId)) continue;
       out.push(summary);
@@ -240,7 +240,7 @@ export interface LineageStep {
   traceAt?: string;
   skillId?: string;
   trace?: TraceSummary;
-  /** Present for the starting storyboard node when a panel was asked for. */
+  /** Present for the starting scene when a panel was asked for. */
   panel?: { id: string; frameTraceId?: string; frameTrace?: TraceSummary; prompt?: string; frameId?: string };
 }
 
@@ -271,13 +271,13 @@ export function lineageChain(project: FilmProject, nodeId: string) {
 }
 
 /**
- * From a node (and optionally one storyboard panel) back to the idea: every upstream node with the trace that
+ * From a node (and optionally one shot plan) back to the idea: every upstream node with the trace that
  * last generated it, plus the direction nodes that supplied the effective look/mood/notes.
  */
 export async function lineage(
   project: FilmProject,
   nodeId: string,
-  panelId?: string,
+  planId?: string,
   options: { includeShared?: boolean; frameId?: string } = {},
 ) {
   const resolved = lineageChain(project, nodeId);
@@ -296,13 +296,13 @@ export async function lineage(
       const keys = node.keyframes;
       const plan = resolvePlan(project.nodes, node.id)?.plan;
       const frame = keys.takes.find(t => t.id === options.frameId) ?? keys.takes.find(t => t.traceId && t.traceId === step.traceId) ?? keys.takes.find(t => t.id === keys.selection.startFrameId);
-      if (plan && (!panelId || panelId === plan.id)) step.panel = { id: plan.id, frameId: frame?.id, frameTraceId: frame?.traceId, frameTrace: await summaryOf(frame?.traceId), prompt: frame?.prompt };
-    } else if (node.id === target.id && panelId) {
-      const panel = node.storyboardPanels?.find(entry => entry.id === panelId);
+      if (plan && (!planId || planId === plan.id)) step.panel = { id: plan.id, frameId: frame?.id, frameTraceId: frame?.traceId, frameTrace: await summaryOf(frame?.traceId), prompt: frame?.prompt };
+    } else if (node.id === target.id && planId) {
+      const panel = node.shotList?.find(entry => entry.id === planId);
       if (panel) step.panel = { id: panel.id, frameId: panel.frame?.id, frameTraceId: panel.frame?.traceId, frameTrace: await summaryOf(panel.frame?.traceId), prompt: panel.frame?.prompt };
     }
     steps.push(step);
   }
   const directionNodes = resolved.directionNodes.map(stepFor);
-  return { nodeId, panelId, steps, direction, directionNodes };
+  return { nodeId, planId, steps, direction, directionNodes };
 }

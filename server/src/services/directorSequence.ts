@@ -87,28 +87,28 @@ export function activeCutLayers(project: FilmProject) {
 }
 
 const columns: Record<string, number> = {
-  ideation: 120, story: 520, script: 920, scene: 1320, storyboard: 1720,
-  previs: 2120, assets: 2120, shot: 2520, footage: 2920, motion_take: 2920, motion: 3320, voice: 1320, voice_take: 1720, sound: 2920,
+  ideation: 120, story: 520, script: 920, scene: 1320,
+  previs: 1720, assets: 1720, shot: 2120, footage: 2520, motion_take: 2520, motion: 2920, voice: 1320, voice_take: 1720, sound: 2920,
   vfx: 3320, assembly: 3720,
 };
 
-export function cardHeight(node: { stage: string; height?: number; storyboardPanels?: unknown[] }): number {
+export function cardHeight(node: { stage: string; height?: number; shotList?: unknown[] }): number {
   if (typeof node.height === 'number' && Number.isFinite(node.height) && node.height > 0) return node.height;
-  if (node.stage === 'storyboard') return (node.storyboardPanels?.length ?? 0) > 0 ? 440 : 300;
+  if (node.stage === 'scene') return (node.shotList?.length ?? 0) > 0 ? 440 : 300;
   if (node.stage === 'previs' || node.stage === 'shot') return 360;
   return 310;
 }
 
 export function placeDirectorNode(project: FilmProject, stage: string, preferred?: { x: number; y: number }) {
   const { x, y: start } = preferred ?? { x: columns[stage] ?? 120, y: 120 };
-  // A new storyboard grows once panels are drafted, so reserve its full height up front.
-  const newHeight = cardHeight({ stage, storyboardPanels: stage === 'storyboard' ? [{}] : undefined });
+  // A scene grows once plans are drafted, so reserve its full height up front.
+  const newHeight = cardHeight({ stage, shotList: stage === 'scene' ? [{}] : undefined });
   const occupied = Object.values(project.nodes).flatMap(node => node.position ? [{
     ...node.position, width: node.width ?? 320, height: cardHeight(node),
   }] : []);
   const blockers = occupied.filter(other => x < other.x + other.width + 42 && x + 362 > other.x);
   const candidates = [start, ...blockers.flatMap(other => [other.y + other.height + 32, other.y - newHeight - 32])]
-    // Prefer slots below the preferred one so scenes and their storyboards read top to bottom in script order.
+    // Prefer slots below the preferred one so scenes read top to bottom in script order.
     .sort((left, right) => (left < start ? 1e5 : 0) + Math.abs(left - start) - (right < start ? 1e5 : 0) - Math.abs(right - start));
   const y = candidates.find(candidate =>
     blockers.every(other => candidate >= other.y + other.height + 32 || candidate + newHeight + 32 <= other.y)
@@ -136,7 +136,7 @@ export async function copyScriptScenes(project: FilmProject, original: VersionNo
     copy.variantFamilyId = remap(node.variantFamilyId) ?? undefined;
     copy.shotId = remap(node.shotId) ?? undefined;
     copy.preferredVideoTakeId = remap(node.preferredVideoTakeId) ?? undefined;
-    for (const panel of copy.storyboardPanels ?? []) {
+    for (const panel of copy.shotList ?? []) {
       panel.linkedPrevisId = remap(panel.linkedPrevisId) ?? undefined;
       panel.linkedShotId = remap(panel.linkedShotId) ?? undefined;
     }

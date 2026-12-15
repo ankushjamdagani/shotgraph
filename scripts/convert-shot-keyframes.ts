@@ -3,19 +3,19 @@ import { constants } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import type { ShotKeyframes, StoryboardFrame, StoryboardPanel } from '../server/src/domain/storyboard.js';
-import { readLedger, isFailedAttemptEntry } from '../server/src/services/generationLedger.js';
+import type { ShotKeyframes, StoryboardFrame, ShotPlan } from '../server/src/domain/storyboard.js';
+import { parseLedger, isFailedAttemptEntry } from '../server/src/services/generationLedger.js';
 import { createShot } from '../server/src/services/shotCreation.js';
 import { planSignature } from '../server/src/domain/shotBundleReadiness.js';
 import type { FilmProject } from '../server/src/services/projectService.js';
 
-type OldPanel = StoryboardPanel & { endFrame?: StoryboardFrame; keyframeApproval?: ShotKeyframes['approval'] };
+type OldPanel = Omit<ShotPlan, 'endFrame' | 'action'> & { beat?: string } & { endFrame?: StoryboardFrame; keyframeApproval?: ShotKeyframes['approval'] };
 
 export function convertShotKeyframes(project: FilmProject) {
   const summary = { panels: 0, shotsCreated: 0, moved: 0, approvals: 0 };
   for (const board of Object.values(project.nodes)) {
-    if (board.stage !== 'storyboard') continue;
-    for (const panel of (board.storyboardPanels ?? []) as OldPanel[]) {
+    if (String(board.stage) !== 'storyboard') continue;
+    for (const panel of (board as { storyboardPanels?: OldPanel[] }).storyboardPanels ?? []) {
       const all = new Map<string, StoryboardFrame>();
       for (const frame of [...(panel.frameTakes ?? []), panel.frame, panel.endFrame]) if (frame) all.set(frame.id, frame);
       const approval = panel.keyframeApproval;
@@ -44,7 +44,10 @@ export function convertShotKeyframes(project: FilmProject) {
       panel.frame = sketches.at(-1);
       if (approval || takes.length) {
         const existed = project.nodes[panel.linkedShotId ?? '']?.stage === 'shot';
-        const shot = createShot(project, board, panel);
+        const { endFrame: _end, beat, ...rest } = panel;
+        const plan = { ...rest, action: beat ?? '' };
+        const shot = createShot(project, board, plan);
+        panel.linkedShotId = shot.id;
         if (!existed) summary.shotsCreated++;
         const keys: ShotKeyframes = shot.keyframes ??= { takes: [], selection: {} };
         for (const take of takes) {
@@ -52,7 +55,7 @@ export function convertShotKeyframes(project: FilmProject) {
         }
         if (approval) {
           summary.approvals++;
-          keys.approval = { ...approval, planSignature: planSignature(project, board, panel), rehearsalId: shot.sourceRehearsal?.id };
+          keys.approval = { ...approval, planSignature: planSignature(project, board, plan), rehearsalId: shot.sourceRehearsal?.id };
         }
         const latest = (which: 'start' | 'end') => keys.takes.filter(t => t.which === which).at(-1)?.id;
         keys.selection = { startFrameId: keys.approval?.startFrameId ?? latest('start'), endFrameId: keys.approval?.endFrameId ?? latest('end') };
@@ -78,9 +81,13 @@ export async function convertRoot(root: string, apply = false) {
       if (!apply || !summary.panels) continue;
       // Supersede moved rows by id in the append-only ledger. A copied sketch still belongs to the board.
       const projectRoot = join(root, dir.name);
-      const rows = (await readLedger(projectRoot)).flatMap(entry => {
+      const ledger = await readFile(join(projectRoot, '.studio/generations.jsonl'), 'utf8').catch(error => {
+        if (error.code !== 'ENOENT') throw error;
+        return '';
+      });
+      const rows = parseLedger(ledger.replace(/"panelId"\s*:/g, '"planId":')).flatMap(entry => {
         if (entry.kind !== 'frame' || isFailedAttemptEntry(entry) || !entry.nodeId || !entry.ref?.frameId) return [];
-        const panel = project.nodes[entry.nodeId]?.storyboardPanels?.find(p => p.id === entry.ref?.panelId);
+        const panel = (project.nodes[entry.nodeId] as { storyboardPanels?: OldPanel[] })?.storyboardPanels?.find(p => p.id === entry.ref?.planId);
         if (!panel?.linkedShotId || panel.frameTakes?.some(t => t.id === entry.ref?.frameId)) return [];
         const frame = project.nodes[panel.linkedShotId]?.keyframes?.takes.find(t => t.id === entry.ref?.frameId);
         if (!frame) return [];

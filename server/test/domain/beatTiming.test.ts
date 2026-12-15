@@ -3,7 +3,7 @@ import { beatsForPanel, panelForBeat, lineLengthSec, DIALOGUE_TRAILING_PAUSE_SEC
 
 it('resolves ordered beat identities, skips missing IDs and chooses the first covering panel', () => {
   const beats = ['a', 'b', 'c'].map(id => ({ kind: 'action' as const, id, description: id }));
-  const panel = { id: 'one', beat: '', notes: '', beatIds: ['b', 'gone', 'a'] };
+  const panel = { id: 'one', action: '', notes: '', beatIds: ['b', 'gone', 'a'] };
   expect(beatsForPanel(panel, beats)).toEqual([beats[1], beats[0]]);
   expect(beatsForPanel({}, beats)).toEqual([]);
   expect(panelForBeat(beats[0], [panel, { ...panel, id: 'two' }])).toBe(panel);

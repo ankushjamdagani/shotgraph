@@ -172,8 +172,8 @@ describe('payload policy (hashes mode)', () => {
     const app = Fastify();
     try {
       const project = await ProjectService.initProject(root, 'Fallback Policy', { initGit: false, basePresetId: 'naturalist_doc' });
-      const sb = Object.values(project.nodes).find(n => n.stage === 'storyboard')!;
-      sb.storyboardPanels = [{ ...sb.storyboardPanels![0], id: 'p1', beat: 'Rain falls.', shotSize: 'MCU', lens: '50mm', movement: 'Static', notes: '', duration: 3 }];
+      const sb = Object.values(project.nodes).find(n => n.stage === 'scene')!;
+      sb.shotList = [...sb.shotList!, { id: 'p1', action: 'Rain falls.', shotSize: 'MCU', lens: '50mm', movement: 'Static', notes: '', duration: 3 }];
       await ProjectService.saveProject(project);
 
       const failingGemini = {
@@ -200,12 +200,12 @@ describe('payload policy (hashes mode)', () => {
 
       const start = await app.inject({
         method: 'POST',
-        url: `/api/projects/${project.id}/nodes/${sb.id}/storyboard-panels/p1/frames`,
+        url: `/api/projects/${project.id}/nodes/${sb.id}/plans/p1/frames`,
         payload: { providerId: 'gemini', style: 'storyboard_sketch' },
       });
       expect(start.statusCode).toBe(202);
       for (let attempt = 0; attempt < 200; attempt += 1) {
-        const job = (await app.inject({ method: 'GET', url: `/api/projects/${project.id}/nodes/${sb.id}/storyboard-jobs/${start.json().job.id}` })).json().job;
+        const job = (await app.inject({ method: 'GET', url: `/api/projects/${project.id}/nodes/${sb.id}/plan-jobs/${start.json().job.id}` })).json().job;
         if (job.status === 'complete' || job.status === 'failed') {
           expect(job.status).toBe('complete');
           break;

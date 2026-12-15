@@ -50,7 +50,6 @@ import {
   type TimelineRequest,
 } from "./workingCuts";
 
-import { StoryboardFloatingHud } from "./hud/StoryboardFloatingHud";
 import { SceneFloatingHud } from "./hud/SceneFloatingHud";
 import { apiFetch, apiJson, projectRevision } from "../../services/api";
 import React, {
@@ -155,7 +154,6 @@ const STAGE_DEFAULT_X: Record<string, number> = {
   script: 420,
   assets: 780,
   shot: 1320,
-  storyboard: 1140,
   previs: 1140,
   footage: 1500,
   motion_take: 1500,
@@ -610,13 +608,13 @@ function SpatialDirectorCanvasInner({
     nodeId: string;
     shotId: string;
     changes: { field: string; previous?: unknown; current?: unknown }[];
-    /** Planning nodes (scene, storyboard, previs) have no generation plan to diff; the director confirms them. */
+    /** Planning nodes (scene, previs) have no generation plan to diff; the director confirms them. */
     manual?: boolean;
   }>();
   const handleResyncStale = useCallback(
     async (nodeId: string) => {
       const stage = project.nodes[nodeId]?.stage;
-      if (stage === 'scene' || stage === 'storyboard' || stage === 'previs') {
+      if (stage === 'scene' || stage === 'previs') {
         setUpstreamReview({ nodeId, shotId: nodeId, changes: [], manual: true });
         return;
       }
@@ -722,6 +720,7 @@ function SpatialDirectorCanvasInner({
         characters?: Array<{ name: string; role: string }>;
       },
       initialTab?: string,
+      planId?: string,
     ) => {
       const directionType =
         stage === "direction.mood" || stage === "direction.look"
@@ -844,7 +843,7 @@ function SpatialDirectorCanvasInner({
         const response = await apiFetch(`/api/projects/${project.id}/nodes`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(newNode),
+          body: JSON.stringify(stage === "shot" ? { stage, parentId, planId, position: center } : newNode),
         });
         const result = await response.json();
         if (response.ok && result.project) {
@@ -916,12 +915,12 @@ function SpatialDirectorCanvasInner({
     [project.id, onUpdateProject],
   );
 
-  const addPanelPrevis = useCallback(async (boardId: string, panelId: string, point?: { x: number; y: number }) => {
-    const board = projectRef.current.nodes[boardId];
-    const panel = board?.storyboardPanels?.find(({ id }) => id === panelId);
+  const addPanelPrevis = useCallback(async (sceneNodeId: string, planId: string, point?: { x: number; y: number }) => {
+    const scene = projectRef.current.nodes[sceneNodeId];
+    const panel = scene?.shotList?.find(({ id }) => id === planId);
     if (!panel) return;
     try {
-      const result = await createPanelPrevis(projectRef.current, board, panel, point);
+      const result = await createPanelPrevis(projectRef.current, scene, panel, point);
       onUpdateProject(result.project);
       openHud(result.node.id);
     } catch (error) {
@@ -947,7 +946,7 @@ function SpatialDirectorCanvasInner({
 
   // Handle auto-adding next stage node
   const handleAutoAddNextStage = useCallback(
-    async (sourceNodeId: string, nextStage: string, panelId?: string, initialTab?: string) => {
+    async (sourceNodeId: string, nextStage: string, planId?: string, initialTab?: string) => {
       for (const draft of hudDrafts.current.get(sourceNodeId)?.values() ?? []) {
         if (draft.dirty() && !await draft.save()) return;
       }
@@ -960,8 +959,12 @@ function SpatialDirectorCanvasInner({
         x: origin.x + (card?.measured?.width ?? sourceNode.width ?? 265) + 56,
         y: origin.y,
       });
-      if (nextStage === "previs" && panelId) {
-        await addPanelPrevis(sourceNodeId, panelId, point);
+      if (sourceNode.stage === "scene" && ["shot", "previs"].includes(nextStage) && !planId) {
+        openHud(sourceNodeId);
+        return;
+      }
+      if (nextStage === "previs" && planId) {
+        await addPanelPrevis(sourceNodeId, planId, point);
       } else if (nextStage === "story") {
         setStoryEngine(
           nodeLanguageEngines.find(
@@ -969,7 +972,7 @@ function SpatialDirectorCanvasInner({
           )?.[0] ?? "antigravity-cli",
         );
         setDevelopStory({ nodeId: sourceNodeId, point });
-      } else await handleAddNode(nextStage, point, sourceNodeId, undefined, initialTab);
+      } else await handleAddNode(nextStage, point, sourceNodeId, undefined, initialTab, planId);
     },
     [project.nodes, handleAddNode, getNode, availablePosition, addPanelPrevis],
   );
@@ -1162,7 +1165,6 @@ function SpatialDirectorCanvasInner({
       script: 2,
       scene: 3,
       assets: 3,
-      storyboard: 4,
       previs: 5,
       shot: 6,
       motion_take: 7,
@@ -2436,7 +2438,9 @@ function SpatialDirectorCanvasInner({
         };
         return (
           <SceneFloatingHud
-            key={scene.id}
+            key={node.id}
+            onFocusNode={(id: string, tab?: string) => openHud(id, undefined, () => onSelectNode(id), tab)}
+            focusPlanId={focusedVoiceBeat?.nodeId === node.id ? focusedVoiceBeat.beatId : undefined}
             {...commonProps}
             scene={scene}
             node={node}
@@ -2475,20 +2479,10 @@ function SpatialDirectorCanvasInner({
             onAutoAddNextStage={handleAutoAddNextStage}
           />
         );
-      case 'storyboard':
-        return (
-          <StoryboardFloatingHud
-            key={node.id}
-            {...commonProps}
-            onOpenAsset={(assetId) => setActiveAssetId(assetId)}
-            onFocusNode={(id, tab) => openHud(id, undefined, () => onSelectNode(id), tab)}
-            focusPanelId={focusedVoiceBeat?.nodeId === node.id ? focusedVoiceBeat.beatId : undefined}
-          />
-        );
       case 'shot':
         return <ShotFloatingHud key={node.id} {...commonProps} onApplyTake={applyTake} onOpenPrevis={id => openHud(id, undefined, () => onSelectNode(id))} onFocusNode={jumpToNode} initialTab={focusHudTab?.nodeId === node.id ? (focusHudTab.tab as ShotHudTab) : undefined} focusTakeId={focusedVoiceBeat?.nodeId === node.id ? focusedVoiceBeat.beatId : undefined} />;
       case 'previs':
-        return <PrevisFloatingHud key={node.id} {...commonProps} onCreateVariant={() => void startNodeVariant(node.id)} onFocusNode={(id, tab) => openHud(id, undefined, () => onSelectNode(id), tab)} onAutoAddNextStage={handleAutoAddNextStage} />;
+        return <PrevisFloatingHud key={node.id} {...commonProps} onCreateVariant={() => void startNodeVariant(node.id)} onFocusNode={(id: string, tab?: string) => openHud(id, undefined, () => onSelectNode(id), tab)} onAutoAddNextStage={handleAutoAddNextStage} />;
       case "vfx":
         return (
           <VfxFloatingHud
@@ -3840,24 +3834,29 @@ function SpatialDirectorCanvasInner({
             }}
             className="fixed z-50 w-44 space-y-1 rounded-md border border-subtle bg-surface p-1"
           >
-            {project.nodes[growthPicker.sourceNodeId]?.stage === "storyboard" ? (
+            {project.nodes[growthPicker.sourceNodeId]?.stage === "scene" && (
               <div className="max-h-56 overflow-auto">
-                <p className="px-2 py-1 text-xs text-text-muted">Choose a panel for Previs</p>
-                {project.nodes[growthPicker.sourceNodeId].storyboardPanels?.map((panel, index) => (
-                  <Button key={panel.id} variant="quiet" className="w-full justify-start" onClick={() => {
+                <p className="px-2 py-1 text-xs text-text-muted">Choose a shot plan</p>
+                {project.nodes[growthPicker.sourceNodeId].shotList?.map((panel, index) => (
+                  <div key={panel.id} className="flex"><Button variant="quiet" className="w-full justify-start" onClick={() => {
                     void addPanelPrevis(growthPicker.sourceNodeId, panel.id, { x: growthPicker.flowX, y: growthPicker.flowY });
                     setGrowthPicker(null);
                   }}>
-                    <span className="truncate">{panel.label || `Panel ${index + 1}`}</span>
+                    <span className="truncate">Previs · {panel.label || `Plan ${index + 1}`}</span>
                   </Button>
+                  <Button variant="quiet" onClick={() => {
+                    void handleAutoAddNextStage(growthPicker.sourceNodeId, "shot", panel.id, "frames");
+                    setGrowthPicker(null);
+                  }}>Shot</Button></div>
                 ))}
               </div>
-            ) : (
+            )}
+            {(
               <>
                 {(
                   graphChildren[project.nodes[growthPicker.sourceNodeId]?.stage] ??
                   []
-                ).map((option) => (
+                ).filter(option => project.nodes[growthPicker.sourceNodeId]?.stage !== "scene" || !["shot","previs"].includes(option.stage)).map((option) => (
                   <Button
                     key={option.stage}
                     variant="quiet"

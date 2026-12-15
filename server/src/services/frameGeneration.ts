@@ -1,6 +1,6 @@
 import { ATTR, currentTraceId, recordEvent, recordInput, recordPrompt, setAttrs, withSpan } from '../observability/trace.js';
 import { captureLineageSafely } from '../observability/lineageSnapshot.js';
-import type { StoryboardFrame, StoryboardFrameStyle, StoryboardPanel } from '../domain/storyboard.js';
+import type { StoryboardFrame, StoryboardFrameStyle, ShotPlan } from '../domain/storyboard.js';
 import { ImagePipelineError } from './imageMediaPipeline.js';
 import { resolveModelForProvider, type ImageProvider, type ImageProviderRegistry } from './imageProviders.js';
 import type { FilmProject, VersionNode } from './projectService.js';
@@ -40,16 +40,16 @@ async function generateFrameForPanel(options: {
   projectRoot: string;
   project: FilmProject;
   node: VersionNode;
-  panel: StoryboardPanel;
+  panel: ShotPlan;
   frameOptions: FrameGenerationOptions;
   provider: ImageProvider;
 }): Promise<StoryboardFrame> {
   const { projectRoot, project, node, panel, frameOptions, provider } = options;
-  return withSpan('storyboard.frame', 'stage', { [ATTR.nodeId]: frameOptions.keyframe?.shot.id ?? node.id, [ATTR.panelId]: panel.id, [ATTR.provider]: provider.id, 'studio.frame.style': frameOptions.style }, () =>
+  return withSpan('storyboard.frame', 'stage', { [ATTR.nodeId]: frameOptions.keyframe?.shot.id ?? node.id, [ATTR.planId]: panel.id, [ATTR.provider]: provider.id, 'studio.frame.style': frameOptions.style }, () =>
     generateFrameForPanelTraced(projectRoot, project, node, panel, frameOptions, provider));
 }
 
-async function generateFrameForPanelTraced(projectRoot: string, project: FilmProject, node: VersionNode, panel: StoryboardPanel, frameOptions: FrameGenerationOptions, provider: ImageProvider): Promise<StoryboardFrame> {
+async function generateFrameForPanelTraced(projectRoot: string, project: FilmProject, node: VersionNode, panel: ShotPlan, frameOptions: FrameGenerationOptions, provider: ImageProvider): Promise<StoryboardFrame> {
   frameOptions.signal?.throwIfAborted();
   const { shot, which } = frameOptions.keyframe ?? {};
   const composition = shot && which ? resolveShotComposition(project, shot, which) : undefined;
@@ -112,7 +112,7 @@ async function generateFrameForPanelTraced(projectRoot: string, project: FilmPro
   return withSpan('persist storyboard-frame', 'persist', {}, () => persistStoryboardFrame({
     projectRoot,
     nodeId: owner.id,
-    panelId: panel.id,
+    planId: panel.id,
     bytes: image.bytes,
     source: 'generated',
     providerId: provider.id,
@@ -136,9 +136,9 @@ async function generateFrameForPanelTraced(projectRoot: string, project: FilmPro
   }));
 }
 
-function withRenderedPanel(project: FilmProject, node: VersionNode, panel: StoryboardPanel): FilmProject {
-  const panels = (node.storyboardPanels ?? []).map(item => (item.id === panel.id ? panel : item));
-  return { ...project, nodes: { ...project.nodes, [node.id]: { ...node, storyboardPanels: panels } } };
+function withRenderedPanel(project: FilmProject, node: VersionNode, panel: ShotPlan): FilmProject {
+  const panels = (node.shotList ?? []).map(item => (item.id === panel.id ? panel : item));
+  return { ...project, nodes: { ...project.nodes, [node.id]: { ...node, shotList: panels } } };
 }
 
 // Order to fall back through when an image provider is out of quota. ChatGPT (via Codex) first: it has its own
@@ -205,7 +205,7 @@ export async function generateFrameWithFallback(
   deps: ProviderDeps,
   options: Omit<Parameters<typeof generateFrameForPanel>[0], 'provider'> & { provider: ImageProvider },
 ) {
-  return withSpan('storyboard.job', 'job', { [ATTR.nodeId]: options.frameOptions.keyframe?.shot.id ?? options.node.id, [ATTR.panelId]: options.panel.id }, async () => {
+  return withSpan('storyboard.job', 'job', { [ATTR.nodeId]: options.frameOptions.keyframe?.shot.id ?? options.node.id, [ATTR.planId]: options.panel.id }, async () => {
     const tried = new Set([options.provider.id]);
     let lastError: unknown;
     let first: ImageProvider | undefined = options.provider;

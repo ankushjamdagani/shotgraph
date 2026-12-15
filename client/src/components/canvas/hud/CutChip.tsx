@@ -3,7 +3,7 @@ import { Popover } from 'radix-ui';
 import type { boardCuts, CutIssue } from '../../../../../server/src/domain/cutContinuity';
 import { approvedKeyframes } from '../../../../../server/src/domain/shotBundleReadiness';
 import { renderSchematicSvg, shotSpecFromPanel } from '../../../../../server/src/domain/shotSpec';
-import type { StoryboardPanel } from '../../../../../server/src/domain/storyboard';
+import type { ShotPlan } from '../../../../../server/src/domain/storyboard';
 import type { VersionNode } from '../../../types';
 import { resolveMediaPreviewSrc } from '../../../utils/storyboardPreview';
 
@@ -21,26 +21,26 @@ export function cutFrame(shot: Pick<VersionNode, 'keyframes'> | undefined, outgo
   return approved?.start?.mediaUrl ?? previs;
 }
 
-export function editBreak(panel: StoryboardPanel, issue: CutIssue, note: string, approvedAt: string) {
+export function editBreak(panel: ShotPlan, issue: CutIssue, note: string, approvedAt: string) {
   const rest = (panel.continuityBreaks ?? []).filter(entry => entry.kind !== issue.kind);
   if (issue.approved) return rest;
   if (!note.trim()) return panel.continuityBreaks;
-  const { kind, fromPanelId, factsFingerprint } = issue;
-  return [...rest, { kind, fromPanelId, factsFingerprint, note: note.trim(), approvedAt }];
+  const { kind, fromPlanId, factsFingerprint } = issue;
+  return [...rest, { kind, fromPlanId, factsFingerprint, note: note.trim(), approvedAt }];
 }
 
 export function CutChip({ cut, panels, shots, projectId, onChange }: {
   cut: Cut;
-  panels: [StoryboardPanel, StoryboardPanel];
+  panels: [ShotPlan, ShotPlan];
   shots: [VersionNode | undefined, VersionNode | undefined];
   projectId: string;
-  onChange: (entries: StoryboardPanel['continuityBreaks']) => void;
+  onChange: (entries: ShotPlan['continuityBreaks']) => void;
 }) {
   const [note, setNote] = useState('');
   const count = cut.issues.filter(issue => !issue.approved).length;
   const label = count ? `⚠ ${count}` : cut.issues.length ? 'Approved break' : '✓';
   return <Popover.Root onOpenChange={() => setNote('')}>
-    <Popover.Trigger type="button" aria-label={`Cut ${cut.fromPanelId} to ${cut.toPanelId}: ${label}`}
+    <Popover.Trigger type="button" aria-label={`Cut ${cut.fromPlanId} to ${cut.toPlanId}: ${label}`}
       className={`shrink-0 self-center rounded border border-subtle px-1.5 py-1 text-xs ${count ? 'text-amber-500' : 'text-text-secondary'}`}>
       {label}
     </Popover.Trigger>

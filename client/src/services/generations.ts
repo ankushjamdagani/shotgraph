@@ -54,7 +54,7 @@ export interface GenerationRow {
   createdAt: string;
   traceId?: string;
   provider?: string;
-  ref?: { panelId?: string; frameId?: string; takeId?: string; lineId?: string; assetId?: string; variantId?: string };
+  ref?: { planId?: string; frameId?: string; takeId?: string; lineId?: string; assetId?: string; variantId?: string };
   owner?: GenerationOwner;
   inUse: GenerationMediaRef[];
   current: boolean;
@@ -143,7 +143,7 @@ export interface GenerationGroup {
   count: number;
 }
 
-const STAGE_ORDER = ['script', 'scene', 'storyboard', 'previs', 'shot', 'footage', 'motion_take', 'voice', 'voice_take', 'sound', 'vfx', 'assembly'];
+const STAGE_ORDER = ['script', 'scene', 'previs', 'shot', 'footage', 'motion_take', 'voice', 'voice_take', 'sound', 'vfx', 'assembly'];
 const stageRank = (stage?: string) => { const index = STAGE_ORDER.indexOf(stage ?? ''); return index < 0 ? STAGE_ORDER.length : index; };
 
 function dayLabel(iso: string) {

@@ -1,6 +1,6 @@
 import { computeStyleHash } from './styleTreatment.js';
 import { canonicalAspectRatio, storyboardAspectRatio } from './aspectRatio.js';
-import { isStoryboardFrameStale, storyboardPanelSignature, type StoryboardPanel } from './storyboard.js';
+import { isStoryboardFrameStale, shotPlanSignature, type ShotPlan } from './storyboard.js';
 
 export const REHEARSAL_MOVES = [
   'static', 'push_in', 'pull_out', 'pan', 'tilt', 'tracking', 'crane', 'handheld', 'orbit', 'dolly_zoom',
@@ -39,7 +39,7 @@ const shotTypes: Record<string, string> = {
   CU: 'close_up', ECU: 'extreme_close_up', INSERT: 'macro_detail',
 };
 
-export function storyboardRehearsalCamera(panel: StoryboardPanel) {
+export function storyboardRehearsalCamera(panel: ShotPlan) {
   return {
     shotType: shotTypes[panel.shotSize?.toUpperCase() ?? ''] ?? 'medium_shot',
     cameraMovement: parseRehearsalMove(panel.movement),
@@ -47,13 +47,13 @@ export function storyboardRehearsalCamera(panel: StoryboardPanel) {
   };
 }
 
-export function rehearsalPanelAspectRatio(panel: StoryboardPanel | undefined, boardRatio: unknown, projectRatio: unknown) {
+export function rehearsalPanelAspectRatio(panel: ShotPlan | undefined, boardRatio: unknown, projectRatio: unknown) {
   return canonicalAspectRatio(panel?.aspectRatio) ?? canonicalAspectRatio(boardRatio) ??
     canonicalAspectRatio(projectRatio) ?? '16:9';
 }
 
 export function rehearsalPanelIntent(
-  panel: StoryboardPanel,
+  panel: ShotPlan,
   aspectRatio: string,
   frameContext?: { boardRatio?: unknown; projectRatio?: unknown; styleTokens?: Record<string, unknown> },
 ) {
@@ -64,11 +64,10 @@ export function rehearsalPanelIntent(
   return {
     id: panel.id,
     durationSec: panel.duration,
-    signature: JSON.stringify([storyboardPanelSignature(panel, { aspectRatio }), panel.duration, panel.transition]),
+    signature: JSON.stringify([shotPlanSignature(panel, { aspectRatio }), panel.duration, panel.transition]),
     viewpoint: panel.viewpoint, viewpointSubject: panel.viewpointSubject,
-    beat: panel.beat,
+    action: panel.action,
     composition: panel.notes,
-    dialogueCue: panel.dialogueCue,
     look: panel.look,
     lookTarget: panel.lookTarget,
     travel: panel.travel,

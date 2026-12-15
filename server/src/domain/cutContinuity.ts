@@ -4,12 +4,12 @@ import { previsSubjectKey } from '../services/previsLayout.js';
 import { currentGenerationRehearsal, rehearsalCameraFrames } from '../services/rehearsalContext.js';
 import { plannedDirections, resolvePrevisCameraSubjects } from './previs/camera.js';
 import { isStillTravel, shotSpecFromPanel, type SpecLook, type SpecTravel } from './shotSpec.js';
-import type { StoryboardPanel } from './storyboard.js';
+import type { ShotPlan } from './storyboard.js';
 import { selectedPanelPrevis } from './variantFamilies.js';
 
-type Break = NonNullable<StoryboardPanel['continuityBreaks']>[number];
+type Break = NonNullable<ShotPlan['continuityBreaks']>[number];
 export interface ScreenFacts {
-  panelId: string;
+  planId: string;
   lead?: string;
   look: SpecLook | 'away' | 'unknown';
   lookTarget?: string;
@@ -21,8 +21,8 @@ export interface ScreenFacts {
 
 export interface CutIssue {
   kind: Break['kind'];
-  fromPanelId: string;
-  toPanelId: string;
+  fromPlanId: string;
+  toPlanId: string;
   factsFingerprint: string;
   message: string;
   approved?: Break;
@@ -47,14 +47,14 @@ export function measuredDirections(sample: NonNullable<ReturnType<typeof planned
 
 /** Plan once for both ends. Only pass generation-current snapshots. */
 export function screenFactsForPanel(
-  panel: StoryboardPanel, rehearsal?: RehearsalSnapshot, leadName?: string, plan = rehearsalCameraFrames, stage?: VersionNode['previsBlocking'],
+  panel: ShotPlan, rehearsal?: RehearsalSnapshot, leadName?: string, plan = rehearsalCameraFrames, stage?: VersionNode['previsBlocking'],
 ) {
   const spec = shotSpecFromPanel(panel);
   const layout = rehearsal?.blocking;
   const lead = resolvePrevisCameraSubjects(layout)[0];
   const frames = rehearsal && plan(rehearsal);
   const endpoint = (incoming: boolean): ScreenFacts => {
-    const base = { panelId: panel.id, lookTarget: spec.lookTarget };
+    const base = { planId: panel.id, lookTarget: spec.lookTarget };
     const sample = layout && (incoming ? plannedDirections(layout, frames, 0, 0.25, 0) : plannedDirections(layout, frames, 0.75, 1, 1));
     if (!sample || !lead) return {
       ...base, source: 'panel', lead: leadName ?? panel.subjectAssetIds?.[0],
@@ -82,7 +82,7 @@ export function screenFactsForPanel(
 const horizontal = (value?: string) => value === 'L->R' || value === 'R->L';
 const key = (value?: string) => previsSubjectKey(value ?? '').replace(/^the /, '');
 
-export function cutIssues(facts: ScreenFacts[], panels: StoryboardPanel[]): CutIssue[] {
+export function cutIssues(facts: ScreenFacts[], panels: ShotPlan[]): CutIssue[] {
   const issues: CutIssue[] = [];
   for (let i = 1; i < facts.length; i++) {
     const a = facts[i - 1], b = facts[i];
@@ -90,8 +90,8 @@ export function cutIssues(facts: ScreenFacts[], panels: StoryboardPanel[]): CutI
     const factsFingerprint = JSON.stringify([a, b]);
     const add = (kind: Break['kind'], message: string) => {
       const approved = panels[i]?.continuityBreaks?.find(entry => entry.kind === kind &&
-        entry.fromPanelId === a.panelId && entry.factsFingerprint === factsFingerprint);
-      issues.push({ kind, message, fromPanelId: a.panelId, toPanelId: b.panelId, factsFingerprint, approved });
+        entry.fromPlanId === a.planId && entry.factsFingerprint === factsFingerprint);
+      issues.push({ kind, message, fromPlanId: a.planId, toPlanId: b.planId, factsFingerprint, approved });
     };
     if (a.source === 'rehearsal' && b.source === 'rehearsal' && a.axis && b.axis &&
         a.axis.a === b.axis.a && a.axis.b === b.axis.b && a.axis.side !== b.axis.side) {
@@ -113,7 +113,7 @@ export function cutIssues(facts: ScreenFacts[], panels: StoryboardPanel[]): CutI
 }
 
 export function boardCuts(project: FilmProject, board: VersionNode, plan = rehearsalCameraFrames) {
-  const panels = (board.storyboardPanels ?? []).filter(inCut);
+  const panels = (board.shotList ?? []).filter(inCut);
   if (panels.length < 2) return [];
   const choices = project.variantChoices?.[project.activeWorkingCutId ?? project.activeScriptId ?? 'project'];
   const cast = Object.values(project.assets ?? {}).filter(asset => asset.category === 'character');
@@ -122,14 +122,14 @@ export function boardCuts(project: FilmProject, board: VersionNode, plan = rehea
     const rehearsal = currentGenerationRehearsal(project, previs);
     const selected = panel.subjectAssetIds?.[0];
     // Without explicit casting only infer a lead when the action names exactly one character.
-    const beat = ` ${previsSubjectKey(panel.beat)} `;
+    const beat = ` ${previsSubjectKey(panel.action)} `;
     const named = selected ? [] : cast.filter(asset => beat.includes(` ${previsSubjectKey(asset.name)} `));
     const name = selected ? project.assets?.[selected]?.name : named.length === 1 ? named[0].name : undefined;
-    return { ...screenFactsForPanel(panel, rehearsal, name, plan, project.nodes[board.parentId ?? '']?.previsBlocking), frames: rehearsal?.frames };
+    return { ...screenFactsForPanel(panel, rehearsal, name, plan, board?.previsBlocking), frames: rehearsal?.frames };
   });
   return panels.slice(1).map((panel, i) => {
     const facts = [endpoints[i].outgoing, endpoints[i + 1].incoming];
-    return { fromPanelId: panels[i].id, toPanelId: panel.id, facts,
+    return { fromPlanId: panels[i].id, toPlanId: panel.id, facts,
       frames: [endpoints[i].frames?.endUrl, endpoints[i + 1].frames?.startUrl],
       issues: cutIssues(facts, [panels[i], panel]) };
   });

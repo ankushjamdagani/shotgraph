@@ -26,13 +26,13 @@ describe('previsAllPanels', () => {
     const job = { id: 'batch', projectId: initial.id, nodeId: board.id };
     vi.mocked(apiJson)
       .mockResolvedValueOnce({ job: { ...job, status: 'queued', panels: [
-        { panelId: 'a', status: 'queued' }, { panelId: 'b', status: 'queued' },
+        { planId: 'a', status: 'queued' }, { planId: 'b', status: 'queued' },
       ] } })
       .mockResolvedValueOnce({ job: { ...job, status: 'running', panels: [
-        { panelId: 'a', status: 'running' }, { panelId: 'b', status: 'queued' },
+        { planId: 'a', status: 'running' }, { planId: 'b', status: 'queued' },
       ] } })
       .mockResolvedValueOnce({ job: { ...job, status: 'complete', panels: [
-        { panelId: 'a', status: 'done' }, { panelId: 'b', status: 'skipped', reason: 'already.has_blocking' },
+        { planId: 'a', status: 'done' }, { planId: 'b', status: 'skipped', reason: 'already.has_blocking' },
       ] } })
       .mockResolvedValueOnce(updated);
     const onProject = vi.fn();
@@ -50,8 +50,8 @@ describe('previsAllPanels', () => {
       '/api/projects/project',
     ]);
     expect(onProgress.mock.calls.flat()).toEqual([
-      { panelId: 'a', status: 'creating' }, { panelId: 'b', status: 'creating' },
-      { panelId: 'a', status: 'blocking' }, { panelId: 'a', status: 'done' }, { panelId: 'b', status: 'done' },
+      { planId: 'a', status: 'creating' }, { planId: 'b', status: 'creating' },
+      { planId: 'a', status: 'blocking' }, { planId: 'a', status: 'done' }, { planId: 'b', status: 'done' },
     ]);
     expect(onProject).toHaveBeenCalledExactlyOnceWith(updated);
   });

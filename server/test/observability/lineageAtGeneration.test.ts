@@ -27,20 +27,18 @@ function makeProject(projectRoot: string): FilmProject {
       idea: { ...base, id: 'idea', stage: 'ideation', parentId: null, title: 'Idea', prompt: 'A courier in the rain', artifacts: { textContent: 'Premise text' } },
       story: { ...base, id: 'story', stage: 'story', parentId: 'idea', title: 'Story', prompt: 'Tell it tight', artifacts: { textContent: 'Story text' } },
       script: { ...base, id: 'script', stage: 'script', parentId: 'story', title: 'Script', prompt: '', artifacts: { textContent: 'INT. ALLEY - NIGHT' } },
-      scene_1: { ...base, id: 'scene_1', stage: 'scene', parentId: 'script', sceneId: 'prod_1', title: 'Scene', prompt: 'Neon alley', direction: { look: 'noir' }, artifacts: {} },
-      sb_1: {
-        ...base, id: 'sb_1', stage: 'storyboard', parentId: 'scene_1', sceneId: 'prod_1', title: 'Board', prompt: '', artifacts: {},
-        storyboardPanels: [
-          { id: 'p1', beat: 'Mara enters.', notes: 'Hold on the door', frame: { id: 'fr_1', mediaUrl: '/f.png', source: 'generated', traceId: T_FRAME, createdAt: '2026-12-01T00:00:00.000Z' } },
-          { id: 'p2', beat: 'Door slams.', notes: '' },
+      scene_1: { ...base, id: 'scene_1', stage: 'scene', parentId: 'script', sceneId: 'prod_1', title: 'Scene', prompt: 'Neon alley', direction: { look: 'noir' }, artifacts: {},
+        shotList: [
+          { id: 'p1', action: 'Mara enters.', notes: 'Hold on the door', frame: { id: 'fr_1', mediaUrl: '/f.png', source: 'generated', traceId: T_FRAME, createdAt: '2026-12-01T00:00:00.000Z' } },
+          { id: 'p2', action: 'Door slams.', notes: '' },
         ],
       },
     },
   } as unknown as FilmProject;
 }
 
-async function capture(project: FilmProject, nodeId: string, panelId?: string): Promise<LineageRef> {
-  const snapshot = await saveLineageSnapshot(project.projectRoot, buildLineageSnapshot(project, nodeId, panelId)!);
+async function capture(project: FilmProject, nodeId: string, planId?: string): Promise<LineageRef> {
+  const snapshot = await saveLineageSnapshot(project.projectRoot, buildLineageSnapshot(project, nodeId, planId)!);
   return { snapshot, capturedAt: '2026-12-02T00:00:00.000Z' };
 }
 
@@ -57,8 +55,8 @@ async function setup() {
       { traceId: T_OLD, action: 'skill.skill-story-arc', at: '2026-12-01T00:00:00.000Z', kind: 'generated', lineage: oldRef },
     ],
   };
-  const frameRef = await capture(project, 'sb_1', 'p1');
-  project.nodes.sb_1.storyboardPanels![0]!.frame!.lineage = frameRef;
+  const frameRef = await capture(project, 'scene_1', 'p1');
+  project.nodes.scene_1.shotList![0]!.frame!.lineage = frameRef;
   return { project, oldRef, newRef, frameRef };
 }
 
@@ -68,15 +66,15 @@ describe('lineageWithGeneration (GET /api/projects/:id/lineage/:nodeId)', () => 
   it('returns the current lineage unchanged without output', async () => {
     const { project } = await setup();
     expect(await lineageWithGeneration(project, 'story', query({}))).toEqual(await lineage(project, 'story'));
-    expect(await lineageWithGeneration(project, 'sb_1', query({ panelId: 'p1' }))).toEqual(await lineage(project, 'sb_1', 'p1'));
+    expect(await lineageWithGeneration(project, 'scene_1', query({ planId: 'p1' }))).toEqual(await lineage(project, 'scene_1', 'p1'));
     expect(await lineageWithGeneration(project, 'missing', query({}))).toBeUndefined();
   });
 
   it('adds the frame snapshot for a frame output', async () => {
     const { project, frameRef } = await setup();
-    const result = await lineageWithGeneration(project, 'sb_1', query({ panelId: 'p1', output: 'frame:fr_1' }));
-    expect(result).toMatchObject(await lineage(project, 'sb_1', 'p1') as object);
-    expect(result).toMatchObject({ atGeneration: { ref: frameRef, snapshot: { targetNodeId: 'sb_1', panelId: 'p1', panel: { beat: 'Mara enters.' } } } });
+    const result = await lineageWithGeneration(project, 'scene_1', query({ planId: 'p1', output: 'frame:fr_1' }));
+    expect(result).toMatchObject(await lineage(project, 'scene_1', 'p1') as object);
+    expect(result).toMatchObject({ atGeneration: { ref: frameRef, snapshot: { targetNodeId: 'scene_1', planId: 'p1', panel: { action: 'Mara enters.' } } } });
     expect(result).not.toHaveProperty('atGenerationMissing');
   });
 
@@ -93,7 +91,7 @@ describe('lineageWithGeneration (GET /api/projects/:id/lineage/:nodeId)', () => 
   it('rejects an output that does not belong to the node or panel with 422', async () => {
     const { project } = await setup();
     await expect(lineageWithGeneration(project, 'story', query({ output: 'frame:fr_1' }))).rejects.toMatchObject({ statusCode: 422 });
-    await expect(lineageWithGeneration(project, 'sb_1', query({ panelId: 'p2', output: 'frame:fr_1' }))).rejects.toMatchObject({ statusCode: 422 });
+    await expect(lineageWithGeneration(project, 'scene_1', query({ planId: 'p2', output: 'frame:fr_1' }))).rejects.toMatchObject({ statusCode: 422 });
     await expect(lineageWithGeneration(project, 'story', query({ output: 'node:idea' }))).rejects.toMatchObject({ statusCode: 422 });
     await expect(lineageWithGeneration(project, 'story', query({ output: 'frame:nope' }))).rejects.toMatchObject({ statusCode: 422 });
     await expect(lineageWithGeneration(project, 'story', query({ output: 'bogus:story' }))).rejects.toMatchObject({ statusCode: 400 });
@@ -102,7 +100,7 @@ describe('lineageWithGeneration (GET /api/projects/:id/lineage/:nodeId)', () => 
   it('rejects a traceId outside the node generated history with 422', async () => {
     const { project } = await setup();
     await expect(lineageWithGeneration(project, 'story', query({ output: 'node:story', traceId: 'd'.repeat(32) }))).rejects.toMatchObject({ statusCode: 422 });
-    await expect(lineageWithGeneration(project, 'sb_1', query({ panelId: 'p1', output: 'frame:fr_1', traceId: T_NEW }))).rejects.toMatchObject({ statusCode: 422 });
+    await expect(lineageWithGeneration(project, 'scene_1', query({ planId: 'p1', output: 'frame:fr_1', traceId: T_NEW }))).rejects.toMatchObject({ statusCode: 422 });
     expect(() => query({ traceId: T_NEW })).toThrow();
     expect(() => query({ output: 'node:story', traceId: 'not-a-trace' })).toThrow();
   });

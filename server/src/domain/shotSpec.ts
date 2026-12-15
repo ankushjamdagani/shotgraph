@@ -1,9 +1,9 @@
 import { parseViewpoint } from './storyboard.js';
 import { lensProjection } from './cameraPackage.js';
-// Panel spec: the typed, normalised form of a storyboard panel's camera intent, plus the pure schematic drawn from it.
+// Panel spec: the typed, normalised form of a shot plan's camera intent, plus the pure schematic drawn from it.
 // Pure and dependency-free (the client imports this file): no node APIs, no AI.
 import { z } from 'zod';
-import { SHOT_SIZES, type StoryboardShotSize, type StoryboardPanel } from './storyboard.js';
+import { SHOT_SIZES, type StoryboardShotSize, type ShotPlan } from './storyboard.js';
 import { parseRehearsalMove } from './rehearsalIntent.js';
 
 export const SPEC_SHOT_SIZES = SHOT_SIZES;
@@ -41,7 +41,7 @@ export const shotSpecSchema = z.object({
   look: z.enum(SPEC_LOOKS).optional(),
   durationSec: z.number().positive().optional(),
   transition: z.enum(SPEC_TRANSITIONS).optional(),
-  beat: z.string(),
+  action: z.string(),
   notes: z.string(),
   /** Panel fields that were present but could not be understood. */
   unparsed: z.array(z.string()),
@@ -140,7 +140,7 @@ function specMove(movement: string | undefined | null): SpecMove {
   return move === 'drone_dive' ? 'crane' : move;
 }
 
-type PanelSpecInput = Pick<StoryboardPanel, 'beat' | 'notes' | 'viewpoint' | 'viewpointSubject' | 'shotSize' | 'lens' | 'movement' | 'look' | 'lookTarget' | 'travel' | 'duration' | 'transition'>;
+type PanelSpecInput = Pick<ShotPlan, 'action' | 'notes' | 'viewpoint' | 'viewpointSubject' | 'shotSize' | 'lens' | 'movement' | 'look' | 'lookTarget' | 'travel' | 'duration' | 'transition'>;
 
 /**
  * Normalises a panel into a ShotSpec. `fallback` fills fields the panel leaves empty (a Previs card's own lens or
@@ -176,7 +176,7 @@ export function shotSpecFromPanel(
     ...(look ? { look } : {}),
     ...(panel.duration ? { durationSec: panel.duration } : {}),
     ...(transition ? { transition } : {}),
-    beat: panel.beat ?? '',
+    action: panel.action ?? '',
     notes: panel.notes ?? '',
     unparsed,
   };

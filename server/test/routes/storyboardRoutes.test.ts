@@ -86,27 +86,19 @@ function makeProject(): FilmProject {
         timeAndWeather: 'Night',
         lightingSetup: 'Neon rim',
       },
-      blocking: { spatialLayout: 'Mara left', cameraAxisNote: 'Camera-left of Mara' },
+      blocking: { spatialLayout: 'Mara left', directionNote: 'Camera-left of Mara' },
       continuity: { enteringState: 'Soaked coat', exitingState: 'Torn sleeve' },
     },
     metadata: { createdAt: '2026-11-29T00:00:00.000Z', status: 'idle' },
   };
 
   const storyboard = {
-    id: 'sb_1',
-    stage: 'storyboard',
-    parentId: 'scene_1',
-    sceneId: 'prod_scene_1',
-    title: 'Board',
-    versionLabel: 'v1',
-    modelEngine: 'antigravity-cli',
-    prompt: '',
-    artifacts: { metadata: { aspectRatio: '2.39:1' } },
-    metadata: { createdAt: '2026-11-29T00:00:00.000Z', status: 'idle' },
-    storyboardPanels: [
+    ...scene, id: 'sb_1',
+    artifacts: { ...scene.artifacts, metadata: { aspectRatio: '2.39:1' } },
+    shotList: [
       {
         id: 'p1',
-        beat: 'Mara enters.',
+        action: 'Mara enters.',
         shotSize: 'MCU',
         lens: '50mm',
         movement: 'Push-In',
@@ -116,7 +108,7 @@ function makeProject(): FilmProject {
       },
       {
         id: 'p2',
-        beat: 'She looks up.',
+        action: 'She looks up.',
         shotSize: 'CU',
         lens: '85mm',
         movement: 'Static',
@@ -159,7 +151,7 @@ function makeProject(): FilmProject {
     scenes: [],
     edges: {},
     timelines: {},
-    nodes: { scene_1: scene, sb_1: storyboard },
+    nodes: { sb_1: storyboard },
   } as unknown as FilmProject;
 }
 
@@ -215,7 +207,7 @@ describe('storyboard frame routes', () => {
     for (let attempt = 0; attempt < 100; attempt += 1) {
       const response = await client.inject({
         method: 'GET',
-        url: `/api/projects/project_1/nodes/sb_1/storyboard-jobs/${jobId}`,
+        url: `/api/projects/project_1/nodes/sb_1/plan-jobs/${jobId}`,
       });
       const body = response.json();
       if (body.job?.status === 'complete' || body.job?.status === 'failed') return body;
@@ -227,7 +219,7 @@ describe('storyboard frame routes', () => {
   it('generates a frame asynchronously, writes the file, and leaves the reference input untouched', async () => {
     const start = await app.inject({
       method: 'POST',
-      url: '/api/projects/project_1/nodes/sb_1/storyboard-panels/p1/frames',
+      url: '/api/projects/project_1/nodes/sb_1/plans/p1/frames',
       payload: { providerId: 'fake', style: 'storyboard_sketch' },
     });
     expect(start.statusCode).toBe(202);
@@ -235,7 +227,7 @@ describe('storyboard frame routes', () => {
 
     const finished = await waitForJob(jobId);
     expect(finished.job.status).toBe('complete');
-    const panel = project.nodes.sb_1!.storyboardPanels![0]!;
+    const panel = project.nodes.sb_1!.shotList![0]!;
     expect(panel.reference).toBe('assets/library/hero.png');
     expect(panel.frame?.source).toBe('generated');
     expect(panel.frame?.mediaUrl).toMatch(/^assets\/storyboard\/sb_1\/p1\//);
@@ -260,14 +252,14 @@ describe('storyboard frame routes', () => {
     const url = '/api/projects/project_1/nodes/sb_1';
     const start = await app.inject({
       method: 'POST',
-      url: url + '/storyboard-panels/p1/frames',
+      url: url + '/plans/p1/frames',
       payload: { providerId: 'fake', style: 'cinematic_frame' },
     });
     expect(start.statusCode).toBe(202);
     expect((await waitForJob(start.json().job.id)).job.status).toBe('complete');
-    const frame = project.nodes.sb_1.storyboardPanels![0].frame!;
+    const frame = project.nodes.sb_1.shotList![0].frame!;
     expect(frame.styleHash).toBe(computeStyleHash(project.styleTokens));
-    const status = async () => (await app.inject({ url: url + '/storyboard-frame-status' })).json().staleFrames;
+    const status = async () => (await app.inject({ url: url + '/plan-frame-status' })).json().staleFrames;
     const editAsset = (coreDescription: string) => app.inject({
       method: 'PATCH',
       url: '/api/projects/project_1/assets/asset_unrelated',
@@ -288,7 +280,7 @@ describe('storyboard frame routes', () => {
     const payload = { providerId: 'fake', requestId: 'req-1' };
     const send = () => app.inject({
       method: 'POST',
-      url: '/api/projects/project_1/nodes/sb_1/storyboard-panels/p1/frames',
+      url: '/api/projects/project_1/nodes/sb_1/plans/p1/frames',
       payload,
     });
     const [first, second] = await Promise.all([send(), send()]);
@@ -298,26 +290,26 @@ describe('storyboard frame routes', () => {
   });
 
   it('skips non-default angles even when explicitly included in a frame batch', async () => {
-    const panels = project.nodes.sb_1.storyboardPanels!;
+    const panels = project.nodes.sb_1.shotList!;
     Object.assign(panels[0], { coverageGroupId: 'g', coverageDefault: true });
     panels[1].coverageGroupId = 'g';
     const start = await app.inject({
-      method: 'POST', url: '/api/projects/project_1/nodes/sb_1/storyboard-frames/batch',
-      payload: { providerId: 'fake', panelIds: ['p1', 'p2'] },
+      method: 'POST', url: '/api/projects/project_1/nodes/sb_1/plan-frames/batch',
+      payload: { providerId: 'fake', planIds: ['p1', 'p2'] },
     });
-    expect(start.json().job.panelIds).toEqual(['p1']);
+    expect(start.json().job.planIds).toEqual(['p1']);
     await waitForJob(start.json().job.id);
     expect(panels[1].frame).toBeUndefined();
   });
 
   it('keeps hidden alternates out of prompt continuity and includes the coverage role', async () => {
-    const panels = project.nodes.sb_1.storyboardPanels!;
+    const panels = project.nodes.sb_1.shotList!;
     Object.assign(panels[0], { coverageGroupId: 'g', coverageDefault: true });
-    panels.splice(1, 0, { id: 'alt', coverageGroupId: 'g', beat: '', notes: '',
+    panels.splice(1, 0, { id: 'alt', coverageGroupId: 'g', action: '', notes: '',
       frame: { id: 'f', mediaUrl: 'assets/alternate.png', createdAt: 'now', source: 'imported' } });
     panels[2].coverage = 'reaction';
     const start = await app.inject({
-      method: 'POST', url: '/api/projects/project_1/nodes/sb_1/storyboard-panels/p2/frames',
+      method: 'POST', url: '/api/projects/project_1/nodes/sb_1/plans/p2/frames',
       payload: { providerId: 'fake' },
     });
     await waitForJob(start.json().job.id);
@@ -328,32 +320,32 @@ describe('storyboard frame routes', () => {
   it('batch-generates only missing panels and completes both', async () => {
     const start = await app.inject({
       method: 'POST',
-      url: '/api/projects/project_1/nodes/sb_1/storyboard-frames/batch',
+      url: '/api/projects/project_1/nodes/sb_1/plan-frames/batch',
       payload: { providerId: 'fake', onlyMissing: true },
     });
     expect(start.statusCode).toBe(202);
     const finished = await waitForJob(start.json().job.id);
     expect(finished.job.status).toBe('complete');
-    expect(finished.job.completedPanelIds.sort()).toEqual(['p1', 'p2']);
-    expect(project.nodes.sb_1!.storyboardPanels!.every((panel) => panel.frame)).toBe(true);
+    expect(finished.job.completedPlanIds.sort()).toEqual(['p1', 'p2']);
+    expect(project.nodes.sb_1!.shotList!.every((panel) => panel.frame)).toBe(true);
   });
 
   it('regenerates only stale panels on a second batch', async () => {
     const first = await app.inject({
       method: 'POST',
-      url: '/api/projects/project_1/nodes/sb_1/storyboard-frames/batch',
+      url: '/api/projects/project_1/nodes/sb_1/plan-frames/batch',
       payload: { providerId: 'fake', onlyMissing: true },
     });
     await waitForJob(first.json().job.id);
 
-    project.nodes.sb_1!.storyboardPanels![0]!.beat = 'Mara turns back.';
+    project.nodes.sb_1!.shotList![0]!.action = 'Mara turns back.';
     const second = await app.inject({
       method: 'POST',
-      url: '/api/projects/project_1/nodes/sb_1/storyboard-frames/batch',
+      url: '/api/projects/project_1/nodes/sb_1/plan-frames/batch',
       payload: { providerId: 'fake', onlyMissing: true },
     });
     expect(second.statusCode).toBe(202);
-    expect(second.json().job.panelIds).toEqual(['p1']);
+    expect(second.json().job.planIds).toEqual(['p1']);
     await waitForJob(second.json().job.id);
   });
 
@@ -361,24 +353,24 @@ describe('storyboard frame routes', () => {
     const url = '/api/projects/project_1/nodes/sb_1';
     const generate = () => app.inject({
       method: 'POST',
-      url: url + '/storyboard-frames/batch',
+      url: url + '/plan-frames/batch',
       payload: { providerId: 'fake', style: 'cinematic_frame' },
     });
     const first = await generate();
     await waitForJob(first.json().job.id);
     const status = async () => (await app.inject({
       method: 'GET',
-      url: url + '/storyboard-frame-status?providerId=fake',
+      url: url + '/plan-frame-status?providerId=fake',
     })).json().staleFrames;
     expect(await status()).toEqual({});
-    const original = project.nodes.sb_1!.storyboardPanels![0]!.frame!;
+    const original = project.nodes.sb_1!.shotList![0]!.frame!;
     expect(original.style).toBe('cinematic_frame');
-    project.nodes.scene_1!.artifacts.environment!.lightingSetup = 'Soft daylight';
+    project.nodes.sb_1!.artifacts.environment!.lightingSetup = 'Soft daylight';
     expect(await status()).toMatchObject({ p1: original.id });
     const second = await generate();
     expect(second.statusCode).toBe(202);
     await waitForJob(second.json().job.id);
-    const refreshed = project.nodes.sb_1!.storyboardPanels![0]!.frame!;
+    const refreshed = project.nodes.sb_1!.shotList![0]!.frame!;
     expect(refreshed.prompt).toContain('Soft daylight');
     expect(refreshed.id).not.toBe(original.id);
     expect(refreshed.mediaUrl).toBe(original.mediaUrl);
@@ -389,41 +381,41 @@ describe('storyboard frame routes', () => {
     const generate = async () => {
       const start = await app.inject({
         method: 'POST',
-        url: '/api/projects/project_1/nodes/sb_1/storyboard-panels/p1/frames',
+        url: '/api/projects/project_1/nodes/sb_1/plans/p1/frames',
         payload: { providerId: 'fake', style: 'storyboard_sketch' },
       });
       expect((await waitForJob(start.json().job.id)).job.status).toBe('complete');
-      return project.nodes.sb_1!.storyboardPanels![0]!.frame!;
+      return project.nodes.sb_1!.shotList![0]!.frame!;
     };
     const first = await generate();
     expect(first.lineage?.snapshot).toMatch(/^[0-9a-f]{64}$/);
     const snapshot = await readLineageSnapshot(tempRoot, first.lineage!.snapshot);
-    expect(snapshot).toMatchObject({ targetNodeId: 'sb_1', panelId: 'p1', panel: { beat: 'Mara enters.', lens: '50mm' } });
-    expect(snapshot?.chain.map((node) => node.nodeId)).toEqual(['sb_1', 'scene_1']);
+    expect(snapshot).toMatchObject({ targetNodeId: 'sb_1', planId: 'p1', panel: { action: 'Mara enters.', lens: '50mm' } });
+    expect(snapshot?.chain.map((node) => node.nodeId)).toEqual(['sb_1']);
 
     // An upstream edit that does not change the frame prompt: same bytes and media file, a new context.
-    project.nodes.scene_1!.prompt = 'Upstream note added after the first frame';
+    project.nodes.sb_1!.prompt = 'Upstream note added after the first frame';
     const second = await generate();
     expect(second.mediaUrl).toBe(first.mediaUrl);
     expect(second.id).not.toBe(first.id);
     expect(second.lineage?.snapshot).not.toBe(first.lineage?.snapshot);
-    const takes = project.nodes.sb_1!.storyboardPanels![0]!.frameTakes!;
+    const takes = project.nodes.sb_1!.shotList![0]!.frameTakes!;
     expect(takes.map((take) => take.lineage)).toEqual([first.lineage, second.lineage]);
   });
 
   it('records the panel the job rendered when the request carries a panel snapshot', async () => {
     const start = await app.inject({
       method: 'POST',
-      url: '/api/projects/project_1/nodes/sb_1/storyboard-panels/p1/frames',
-      payload: { providerId: 'fake', panelSnapshot: { beat: 'Unsaved beat from the editor' } },
+      url: '/api/projects/project_1/nodes/sb_1/plans/p1/frames',
+      payload: { providerId: 'fake', planSnapshot: { action: 'Unsaved beat from the editor' } },
     });
     expect(start.statusCode, start.body).toBe(202);
     expect((await waitForJob(start.json().job.id)).job.status).toBe('complete');
-    const frame = project.nodes.sb_1!.storyboardPanels![0]!.frame!;
-    expect((await readLineageSnapshot(tempRoot, frame.lineage!.snapshot))?.panel?.beat).toBe('Unsaved beat from the editor');
+    const frame = project.nodes.sb_1!.shotList![0]!.frame!;
+    expect((await readLineageSnapshot(tempRoot, frame.lineage!.snapshot))?.panel?.action).toBe('Unsaved beat from the editor');
   });
 
-  it.each(['storyboard-panels/p1/frames', 'storyboard-frames/batch'])(
+  it.each(['plans/p1/frames', 'plan-frames/batch'])(
     'rejects a model from the previous provider before queuing %s',
     async (route) => {
       const response = await app.inject({
@@ -437,7 +429,7 @@ describe('storyboard frame routes', () => {
     },
   );
 
-  it.each(['storyboard-panels/p1/frames', 'storyboard-frames/batch'])(
+  it.each(['plans/p1/frames', 'plan-frames/batch'])(
     'drops the previous model and workflow on quota fallback for %s',
     async (route) => {
       const previous = {
@@ -545,7 +537,7 @@ describe('storyboard frame routes', () => {
   it('requires an explicit ComfyUI workflow before queuing generation', async () => {
     const response = await app.inject({
       method: 'POST',
-      url: '/api/projects/project_1/nodes/sb_1/storyboard-panels/p1/frames',
+      url: '/api/projects/project_1/nodes/sb_1/plans/p1/frames',
       payload: { providerId: 'comfyui' },
     });
     expect(response.statusCode).toBe(400);
@@ -556,11 +548,11 @@ describe('storyboard frame routes', () => {
     const image = Buffer.concat([Buffer.from(PNG_1X1, 'base64'), Buffer.alloc(800 * 1024)]);
     const response = await app.inject({
       method: 'POST',
-      url: '/api/projects/project_1/nodes/sb_1/storyboard-panels/p2/import',
+      url: '/api/projects/project_1/nodes/sb_1/plans/p2/import',
       payload: { base64: `data:image/png;base64,${image.toString('base64')}` },
     });
     expect(response.statusCode).toBe(200);
-    const panel = project.nodes.sb_1!.storyboardPanels![1]!;
+    const panel = project.nodes.sb_1!.shotList![1]!;
     expect(panel.frame?.source).toBe('imported');
     expect(panel.reference).toBeUndefined();
   });
@@ -576,7 +568,7 @@ describe('storyboard frame routes', () => {
 
     const start = await textOnlyApp.inject({
       method: 'POST',
-      url: '/api/projects/project_1/nodes/sb_1/storyboard-panels/p1/frames',
+      url: '/api/projects/project_1/nodes/sb_1/plans/p1/frames',
       payload: { providerId: 'fake' },
     });
     await waitForJob(start.json().job.id, textOnlyApp);

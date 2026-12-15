@@ -15,13 +15,13 @@ const bundle: ShotBundle = {
   },
   text: { sections: { subject: 'Mara', action: 'opens the door', camera: 'slow push in', environment: 'hallway', style: 'noir' }, negative: '' },
   controls: { variations: 1 },
-  provenance: { 'motion.camera': { nodeId: 'board', stage: 'storyboard', path: 'panels[0].movement' }, text: { nodeId: 'shot', path: 'prompt' } },
+  provenance: { 'motion.camera': { nodeId: 'board', stage: 'scene', path: 'panels[0].movement' }, text: { nodeId: 'shot', path: 'prompt' } },
 };
 
 describe('schematicUrl', () => {
   it('builds the route with optional ratio and cache key', () => {
-    expect(schematicUrl('p 1', 'n1', 'pn1')).toBe('/api/projects/p%201/nodes/n1/storyboard-panels/pn1/schematic.svg');
-    expect(schematicUrl('p', 'n', 'x', '9:16', 'k')).toBe('/api/projects/p/nodes/n/storyboard-panels/x/schematic.svg?aspectRatio=9%3A16&v=k');
+    expect(schematicUrl('p 1', 'n1', 'pn1')).toBe('/api/projects/p%201/nodes/n1/plans/pn1/schematic.svg');
+    expect(schematicUrl('p', 'n', 'x', '9:16', 'k')).toBe('/api/projects/p/nodes/n/plans/x/schematic.svg?aspectRatio=9%3A16&v=k');
   });
 });
 

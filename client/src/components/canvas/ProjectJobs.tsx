@@ -7,10 +7,10 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dia
 export interface ProjectJob {
   id: string;
   jobId?: string;
-  registry?: 'storyboard' | 'asset' | 'comfy' | 'motion' | 'previs-batch';
+  registry?: 'plan' | 'asset' | 'comfy' | 'motion' | 'previs-batch';
   nodeId: string;
   assetId?: string;
-  panelId?: string;
+  planId?: string;
   title?: string;
   status: 'preparing' | 'submitting' | 'waiting' | 'complete' | 'failed' | 'cancelled';
   phase?: 'queued' | 'running' | 'unknown';

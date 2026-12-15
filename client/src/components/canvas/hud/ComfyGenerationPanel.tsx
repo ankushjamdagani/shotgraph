@@ -35,9 +35,9 @@ export function ComfyGenerationPanel({ node, project, onUpdateProject, expanded,
   const [promptOverride, setPromptOverride] = useState<string>();
   const prompt = promptOverride ?? node.prompt;
   const storedFrame = node.artifacts.metadata?.referenceUrl;
-  const storyboardReference = typeof storedFrame === 'string' &&
+  const keyframeReference = typeof storedFrame === 'string' &&
     storedFrame.startsWith('assets/') && /\.(png|jpe?g|webp)$/i.test(storedFrame) ? storedFrame : '';
-  const [reference, setReference] = useState(storyboardReference);
+  const [reference, setReference] = useState(keyframeReference);
   const [seed, setSeed] = useState(0);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -198,7 +198,7 @@ export function ComfyGenerationPanel({ node, project, onUpdateProject, expanded,
       {kind === 'image' && <Textarea aria-label="Generation prompt" value={prompt} disabled={busy} onChange={event => setPromptOverride(event.target.value)} />}
       {workflow.reference && <Select value={reference} disabled={busy} onValueChange={setReference}>
         <SelectTrigger aria-label="Reference image" className="w-full"><SelectValue placeholder="Choose a project image" /></SelectTrigger>
-        <SelectContent>{storyboardReference && <SelectItem value={storyboardReference}>Keyframe</SelectItem>}{references.filter((item) => item.url !== storyboardReference).map((item) => <SelectItem key={item.id} value={item.url}>{item.label}</SelectItem>)}</SelectContent>
+        <SelectContent>{keyframeReference && <SelectItem value={keyframeReference}>Keyframe</SelectItem>}{references.filter((item) => item.url !== keyframeReference).map((item) => <SelectItem key={item.id} value={item.url}>{item.label}</SelectItem>)}</SelectContent>
       </Select>}
       {workflow.seed && <label className="block text-xs">Seed<Input type="number" min="0" step="1" value={seed} disabled={busy} onChange={(event) => setSeed(Number(event.target.value))} /></label>}
       <div className="flex flex-wrap gap-2">

@@ -459,7 +459,7 @@ export function constrainPrevisToSpec(layout: PrevisLayout, spec: ShotSpec): Pre
   const rigged = special || Boolean(camera.mount) || camera.angle === 'overhead';
 
   if (!special && singleSubjectSize(spec.shotSize)) {
-    const key = pickKeySubject(layout, `${spec.beat} ${spec.notes}`, spec.shotSize);
+    const key = pickKeySubject(layout, `${spec.action} ${spec.notes}`, spec.shotSize);
     if (key) {
       next.subjects = [key.name];
       // A reveal of some other object cannot coexist with a one-subject frame.

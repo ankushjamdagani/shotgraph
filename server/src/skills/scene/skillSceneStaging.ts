@@ -14,7 +14,7 @@ export const sceneStagingTargetFieldSchema = z.enum([
   'timeAndWeather',
   'lightingSetup',
   'spatialLayout',
-  'cameraAxisNote',
+  'directionNote',
   'enteringState',
   'exitingState',
 ]);
@@ -59,7 +59,7 @@ export const sceneStagingOutput = z
     timeAndWeather: z.string().trim().max(500).optional(),
     lightingSetup: z.string().trim().max(1500).optional(),
     spatialLayout: z.string().trim().max(2000).optional(),
-    cameraAxisNote: z.string().trim().max(1000).optional(),
+    directionNote: z.string().trim().max(1000).optional(),
     enteringState: z.string().trim().max(1500).optional(),
     exitingState: z.string().trim().max(1500).optional(),
   })
@@ -85,7 +85,7 @@ const FIELD_GUIDANCE: Record<
     group: 'blocking',
     desc: 'where characters and key props are positioned and how they move through the space',
   },
-  cameraAxisNote: {
+  directionNote: {
     group: 'blocking',
     desc: '180-degree line / screen-direction convention so cuts stay spatially coherent',
   },
@@ -218,7 +218,7 @@ export const skillSceneStaging: SkillDefinition<
         return {
           blocking: {
             spatialLayout: input.blocking?.spatialLayout ?? '',
-            cameraAxisNote: input.blocking?.cameraAxisNote ?? '',
+            directionNote: input.blocking?.directionNote ?? '',
             [target]: value,
           },
         };
@@ -240,7 +240,7 @@ export const skillSceneStaging: SkillDefinition<
       suggestedAssets?: Array<z.infer<typeof suggestedSceneAssetSchema>>;
     }>(
       `Develop or refine the directorial Scene Staging Breakdown from the linked Script scene and context.\n` +
-        `Define the physical space, lighting, spatial blocking/180-degree axis, and entering/exiting continuity so downstream Storyboard and Shot nodes share one coherent stage.\n` +
+        `Define the physical space, lighting, spatial blocking/180-degree axis, and entering/exiting continuity so downstream Previs and Shot nodes share one coherent stage.\n` +
         `Also suggest up to 5 concrete visual assets (characters, environments/locations, or key props) needed for this scene that are NOT already in existingAssetNames.\n` +
         `Do NOT write screenplay dialogue or per-shot camera/lens lists. If existing staging and an instruction are provided, apply the instruction cleanly while preserving untouched details.\n` +
         JSON.stringify(input) +
@@ -260,7 +260,7 @@ export const skillSceneStaging: SkillDefinition<
         `  (Omit lightRig.sun for interiors without direct sun or night scenes; azimuthDeg -180..360 where 0=+Z and 90=+X, elevationDeg -10..90, colorK 1500..12000, hardness "hard"|"soft", keyToFill 1..32.)\n` +
         `  "blocking": {\n` +
         `    "spatialLayout": "character positions and movement paths in the space",\n` +
-        `    "cameraAxisNote": "180-degree line and screen-direction rule"\n` +
+        `    "directionNote": "180-degree line and screen-direction rule"\n` +
         `  },\n` +
         `  "continuity": {\n` +
         `    "enteringState": "wardrobe, condition, and props entering the scene",\n` +

@@ -22,7 +22,7 @@ export const ATTR = {
   projectId: 'studio.project.id',
   projectRoot: 'studio.project.root',
   nodeId: 'studio.node.id',
-  panelId: 'studio.panel.id',
+  planId: 'studio.plan.id',
   action: 'studio.action',
   input: 'studio.input',
   output: 'studio.output',

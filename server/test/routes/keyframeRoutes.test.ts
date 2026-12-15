@@ -38,7 +38,7 @@ function makeProvider(imageToImage = true) {
 /** The previs snapshot the approve route would store for the fixture, so it counts as current. */
 function approveRehearsal(project: FilmProject) {
   const board = project.nodes.board_1!;
-  const panel = board.storyboardPanels![0]!;
+  const panel = board.shotList![0]!;
   const previs = project.nodes.previs_1!;
   const ratio = rehearsalPanelAspectRatio(panel, board.artifacts.metadata?.aspectRatio, project.aspectRatio);
   const defaults = rehearsalCameraDefaults(panel, previs.shotContextOverrides);
@@ -92,12 +92,12 @@ describe('keyframes', () => {
   });
 
   const shotUrl = '/api/projects/project_1/nodes/shot_1';
-  const base = '/api/projects/project_1/nodes/board_1/storyboard-panels/panel_1';
+  const base = '/api/projects/project_1/nodes/board_1/plans/panel_1';
   async function generate(payload: object, batch = false) {
     const start = await app.inject({ method: 'POST', url: batch ? '/api/projects/project_1/nodes/board_1/keyframes/batch' : `${shotUrl}/keyframes`, payload: { which: 'start', ...payload } });
     if (start.statusCode !== 202) return start;
     for (let attempt = 0; attempt < 200; attempt += 1) {
-      const body = (await app.inject({ url: `/api/projects/project_1/nodes/${batch ? 'board_1' : 'shot_1'}/storyboard-jobs/${start.json().job.id}` })).json();
+      const body = (await app.inject({ url: `/api/projects/project_1/nodes/${batch ? 'board_1' : 'shot_1'}/plan-jobs/${start.json().job.id}` })).json();
       if (body.job.status === 'complete' || body.job.status === 'failed') return { statusCode: 200, json: () => body } as any;
       await new Promise(resolve => setTimeout(resolve, 10));
     }
@@ -187,7 +187,7 @@ describe('keyframes', () => {
   it.each(['plan', 'rehearsal'])('retains a stale result when the %s changes in flight', async change => {
     const original = provider.generate;
     provider.generate = async (...args) => {
-      if (change === 'plan') project.nodes.board_1.storyboardPanels![0].beat += ' Changed';
+      if (change === 'plan') project.nodes.board_1.shotList![0].action += ' Changed';
       else project.nodes.shot_1.sourceRehearsal!.id = 'other';
       return original(...args);
     };
@@ -250,33 +250,33 @@ describe('keyframes', () => {
 
   it('creates a rehearsed Shot from the selected current Previs and composes both ends', async () => {
     delete project.nodes.shot_1;
-    delete project.nodes.board_1.storyboardPanels![0].linkedShotId;
+    delete project.nodes.board_1.shotList![0].linkedShotId;
     const result = await generate({ providerId: 'fake', scope: 'default', which: 'both' }, true);
     expect(result.json().job.counts).toEqual({ completed: 2, skipped: 0, stale: 0, failed: 0 });
-    const id = project.nodes.board_1.storyboardPanels![0].linkedShotId!;
+    const id = project.nodes.board_1.shotList![0].linkedShotId!;
     expect(project.nodes[id]).toMatchObject({ parentId: 'previs_1', sourceRehearsal: { id: 'rehearsal_1' } });
     expect(project.nodes[id].keyframes!.takes.map(t => t.compositionSource?.which)).toEqual(['start', 'end']);
   });
 
   it('previews, creates and reuses Shots in one batch, skipping fresh approvals and imports', async () => {
-    const panels = project.nodes.board_1.storyboardPanels!;
+    const panels = project.nodes.board_1.shotList!;
     await generate({ providerId: 'fake' });
     const startFrameId = project.nodes.shot_1.keyframes!.selection.startFrameId;
     await app.inject({ method: 'POST', url: shotUrl + '/keyframe-approval', payload: { approved: true, startFrameId } });
     await app.inject({ method: 'POST', url: shotUrl + '/keyframes/import', payload: { which: 'end', base64: PNG_1X1 } });
-    project.nodes.board_1.storyboardPanels!.push({ id: 'p2', beat: 'Turn', notes: '' });
+    project.nodes.board_1.shotList!.push({ id: 'p2', action: 'Turn', notes: '' });
     const preview = await app.inject({ url: '/api/projects/project_1/nodes/board_1/keyframes/batch-preview?scope=all&which=both' });
     expect(preview.json().panels).toEqual([
-      { panelId: panels[0].id, shotId: 'shot_1', willCreateShot: false, ends: [] },
-      { panelId: 'p2', willCreateShot: true, ends: ['start', 'end'] },
+      { planId: panels[0].id, shotId: 'shot_1', willCreateShot: false, ends: [] },
+      { planId: 'p2', willCreateShot: true, ends: ['start', 'end'] },
     ]);
     const result = await generate({ providerId: 'fake', scope: 'all', which: 'both', onlyMissing: false }, true);
     expect(result.json().job.counts).toEqual({ completed: 1, skipped: 2, failed: 1, stale: 0 });
-    const id = project.nodes.board_1.storyboardPanels![1].linkedShotId!;
+    const id = project.nodes.board_1.shotList![1].linkedShotId!;
     expect(project.nodes[id]).toMatchObject({ stage: 'shot', parentId: 'board_1', keyframes: { errors: { end: expect.stringMatching(/end keyframe/) } } });
     const again = await generate({ providerId: 'fake', scope: 'all' }, true);
     expect(again.json().job.counts).toEqual({ completed: 0, skipped: 2, failed: 0, stale: 0 });
-    expect(project.nodes.board_1.storyboardPanels![1].linkedShotId).toBe(id);
+    expect(project.nodes.board_1.shotList![1].linkedShotId).toBe(id);
     expect(Object.values(project.nodes).filter(n => n.stage === 'shot')).toHaveLength(2);
   });
 
@@ -294,7 +294,7 @@ describe('keyframes', () => {
     });
 
     it('404s for an unknown panel', async () => {
-      expect((await app.inject({ url: '/api/projects/project_1/nodes/board_1/storyboard-panels/nope/schematic.svg' })).statusCode).toBe(404);
+      expect((await app.inject({ url: '/api/projects/project_1/nodes/board_1/plans/nope/schematic.svg' })).statusCode).toBe(404);
     });
   });
 });

@@ -1,3 +1,4 @@
+import { bindPlanChild } from './shotCreation.js';
 import { resolvePlan } from '../domain/shotPlan.js';
 import { effectiveOptics } from '../domain/previs/camera.js';
 import { inCut } from '../domain/storyboard.js';
@@ -13,7 +14,7 @@ import {
   rehearsalPanelIntent,
   storyboardRehearsalCamera,
 } from '../domain/rehearsalIntent.js';
-import type { StoryboardPanel } from '../domain/storyboard.js';
+import type { ShotPlan } from '../domain/storyboard.js';
 import { canSkipPrevis, lookMeaning, travelMeaning, shotSpecFromPanel, specAperture } from '../domain/shotSpec.js';
 import { initializeVariantIdentity, selectedPanelPrevis } from '../domain/variantFamilies.js';
 import { generateDraftWithLineage } from '../observability/draftLineage.js';
@@ -53,7 +54,7 @@ const languageEngine = z.enum(['antigravity-cli', 'codex-cli', 'claude-cli', 'ol
 export type PrevisBatchPanelStatus = 'queued' | 'running' | 'done' | 'skipped' | 'failed';
 
 export interface PrevisBatchPanelState {
-  panelId: string;
+  planId: string;
   status: PrevisBatchPanelStatus;
   reason?: string;
   previsId?: string;
@@ -91,7 +92,7 @@ function nowIso(): string {
 export function createOrReusePanelPrevis(
   project: FilmProject,
   board: VersionNode,
-  panel: StoryboardPanel,
+  panel: ShotPlan,
   options: {
     id?: string;
     position?: { x: number; y: number };
@@ -127,7 +128,7 @@ export function createOrReusePanelPrevis(
     ...storyboardRehearsalCamera(panel),
     aspectRatio: panelRatio,
   };
-  const panelIndex = board.storyboardPanels?.findIndex((item) => item.id === panel.id) ?? 0;
+  const panelIndex = board.shotList?.findIndex((item) => item.id === panel.id) ?? 0;
 
   const newNode: VersionNode = {
     id: nodeId,
@@ -150,7 +151,7 @@ export function createOrReusePanelPrevis(
     position: options.position ?? placeDirectorChild(project, 'previs', board),
     artifacts: {
       metadata: {
-        storyboardPanelId: panel.id,
+        planId: panel.id,
         ...(panelIntent.referenceUrl ? { referenceUrl: panelIntent.referenceUrl } : {}),
       },
     },
@@ -164,6 +165,7 @@ export function createOrReusePanelPrevis(
   panel.linkedPrevisId = nodeId;
   project.nodes[nodeId] = newNode;
   initializeVariantIdentity(project.nodes, nodeId);
+  bindPlanChild(project, nodeId, board.id);
   return { node: project.nodes[nodeId], created: true };
 }
 
@@ -282,7 +284,7 @@ export async function generatePrevisLayout(options: {
   }
   const { planOwner: board, plan: panel } = resolvePlan(project.nodes, node.id) ?? {};
   if (!board || !panel) {
-    throw Object.assign(new Error('Link a storyboard panel before suggesting blocking.'), {
+    throw Object.assign(new Error('Link a shot plan before suggesting blocking.'), {
       statusCode: 422,
     });
   }
@@ -301,8 +303,8 @@ export async function generatePrevisLayout(options: {
     node,
   );
   const detailLevel = options.detailLevel ?? node.previsDetailLevel ?? DEFAULT_PREVIS_DETAIL;
-  const sceneLayout = project.nodes[board.parentId ?? '']?.previsBlocking;
-  const panels = board.storyboardPanels ?? [];
+  const sceneLayout = board?.previsBlocking;
+  const panels = board.shotList ?? [];
   const earlier = panels.slice(0, Math.max(0, panels.findIndex(item => item.id === panel.id)))
     .filter(item => inCut(item) && (!panel.coverageGroupId || item.coverageGroupId !== panel.coverageGroupId)).reverse();
   const choices = project.variantChoices?.[project.activeWorkingCutId ?? project.activeScriptId ?? 'project'];
@@ -318,8 +320,8 @@ export async function generatePrevisLayout(options: {
   const creatureDescriptions = [
     ...(activeStory?.artifacts?.characters ?? []).map((character: { name: string; role?: string }) => `${character.name}: ${character.role ?? ''}`),
     ...assets.map(({ name, coreDescription }) => `${name}: ${coreDescription ?? ''}`),
-    panel.beat,
-    ...(board.storyboardPanels ?? []).filter(inCut).map((item) => item.beat),
+    panel.action,
+    ...(board.shotList ?? []).filter(inCut).map((item) => item.action),
   ];
   const subjects = assets.map(({ name, coreDescription, variantDescription }) => ({
     name,
@@ -345,12 +347,11 @@ export async function generatePrevisLayout(options: {
       durationSec: spec.durationSec,
       transition: spec.transition,
     },
-    action: intent.beat,
+    action: intent.action,
     composition: intent.composition,
     look: intent.look,
     lookTarget: intent.lookTarget,
     travel: intent.travel,
-    dialogueCue: intent.dialogueCue,
     camera: { ...node.shotContextOverrides, aspectRatio, gate, projection },
     durationSec: node.plannedDurationSec,
     scene: {
@@ -384,9 +385,8 @@ export async function generatePrevisLayout(options: {
     'context.resolve previs-layout',
     'context',
     {
-      [ATTR.panelId]: panel.id,
-      'studio.storyboard.id': board.id,
-      'studio.scene_node.id': board.parentId,
+      [ATTR.planId]: panel.id,
+      'studio.scene_node.id': board.id,
     },
     (span) =>
       recordInput(
@@ -397,11 +397,11 @@ export async function generatePrevisLayout(options: {
           sceneMarksFrom: node.previsBlocking
             ? nodeId
             : sceneLayout
-              ? board.parentId
+              ? board.id
               : undefined,
           continuityFromPanels: earlier
             .filter((item) => item.id !== panel.id && item.linkedPrevisId)
-            .map((item) => ({ panelId: item.id, previsId: item.linkedPrevisId })),
+            .map((item) => ({ planId: item.id, previsId: item.linkedPrevisId })),
           direction: effectiveDirectionTrace(project, node),
           detailLevel,
         },
@@ -430,18 +430,17 @@ export async function generatePrevisLayout(options: {
   ].join('\n');
 
   const panelPath = (field: string) => ({
-    stage: 'storyboard',
+    stage: 'scene',
     nodeId: board.id,
-    path: `storyboardPanels[${panel.id}].${field}`,
+    path: `shotList[${panel.id}].${field}`,
   });
   const memberSources: Record<keyof typeof directionInput, PromptSource> = {
     panelSpec: panelPath('shotSize,lens,movement,look,lookTarget,travel,duration,transition'),
-    action: panelPath('beat'),
+    action: panelPath('action'),
     composition: panelPath('notes'),
     look: panelPath('look'),
     lookTarget: panelPath('lookTarget'),
     travel: panelPath('travel'),
-    dialogueCue: panelPath('dialogueCue'),
     camera: {
       stage: 'previs',
       nodeId,
@@ -450,7 +449,7 @@ export async function generatePrevisLayout(options: {
     durationSec: { stage: 'previs', nodeId, path: 'plannedDurationSec' },
     scene: {
       stage: 'scene',
-      nodeId: board.parentId ?? undefined,
+      nodeId: board.id ?? undefined,
       path: 'resolveRehearsalContext(scene): title, environment, blocking, continuity',
     },
     direction: {
@@ -467,7 +466,7 @@ export async function generatePrevisLayout(options: {
     },
     sceneMarks: {
       stage: node.previsBlocking ? 'previs' : 'scene',
-      nodeId: node.previsBlocking ? nodeId : board.parentId ?? undefined,
+      nodeId: node.previsBlocking ? nodeId : board.id ?? undefined,
       path: 'previsBlocking.objects',
     },
     continuity: {
@@ -497,7 +496,7 @@ export async function generatePrevisLayout(options: {
   await withSpan(
     'prompt.assemble previs-layout',
     'prompt',
-    { [ATTR.nodeId]: nodeId, [ATTR.panelId]: panel.id },
+    { [ATTR.nodeId]: nodeId, [ATTR.planId]: panel.id },
     (span) => recordPrompt({ prompt, sections: previsSections }, span),
   );
 
@@ -512,7 +511,7 @@ export async function generatePrevisLayout(options: {
             .filter(Boolean)
             .join('. '),
           move,
-          panel.beat,
+          panel.action,
         ),
         spec,
       );
@@ -565,25 +564,24 @@ export async function generatePrevisLayout(options: {
 
 function previsPanelBasis(
   project: FilmProject,
-  boardId: string,
-  panelId: string,
+  sceneNodeId: string,
+  planId: string,
   previsId: string,
 ) {
-  const board = project.nodes[boardId];
-  const panel = board?.storyboardPanels?.find((item) => item.id === panelId);
+  const board = project.nodes[sceneNodeId];
+  const panel = board?.shotList?.find((item) => item.id === planId);
   const previs = project.nodes[previsId];
-  if (!board || !panel || !previs || previs.stage !== 'previs' || previs.parentId !== boardId) {
+  if (!board || !panel || !previs || previs.stage !== 'previs' || previs.parentId !== sceneNodeId) {
     return undefined;
   }
-  const scene = board.parentId ? project.nodes[board.parentId] : undefined;
+  const scene = board;
   return {
     panel: {
       id: panel.id,
-      beat: panel.beat,
+      action: panel.action,
       shotSize: panel.shotSize, viewpoint: panel.viewpoint, viewpointSubject: panel.viewpointSubject,
       lens: panel.lens,
       movement: panel.movement,
-      dialogueCue: panel.dialogueCue,
       look: panel.look,
       lookTarget: panel.lookTarget,
       travel: panel.travel,
@@ -608,8 +606,8 @@ function previsPanelBasis(
       shotContextOverrides: previs.shotContextOverrides,
       plannedDurationSec: previs.plannedDurationSec,
     },
-    board: {
-      parentId: board.parentId,
+    owner: {
+      id: board.id,
       aspectRatio: board.artifacts?.metadata?.aspectRatio,
     },
     scene: scene
@@ -653,7 +651,7 @@ async function runPrevisBatchJob(
         await withSpan(
           'previs.batch.panel',
           'stage',
-          { [ATTR.nodeId]: job.nodeId, [ATTR.panelId]: panelState.panelId },
+          { [ATTR.nodeId]: job.nodeId, [ATTR.planId]: panelState.planId },
           async () => {
             panelState.status = 'running';
             job.updatedAt = nowIso();
@@ -666,8 +664,8 @@ async function runPrevisBatchJob(
                 options.projectRoot,
                 (fresh) => {
                   const freshBoard = fresh.nodes[job.nodeId];
-                  const freshPanel = freshBoard?.storyboardPanels?.find(
-                    (p) => p.id === panelState.panelId,
+                  const freshPanel = freshBoard?.shotList?.find(
+                    (p) => p.id === panelState.planId,
                   );
                   if (!freshBoard || !freshPanel) {
                     skipReason = 'panel.removed';
@@ -710,7 +708,7 @@ async function runPrevisBatchJob(
                 return;
               }
 
-              const basis = previsPanelBasis(linkedProject, job.nodeId, panelState.panelId, previsId);
+              const basis = previsPanelBasis(linkedProject, job.nodeId, panelState.planId, previsId);
               if (!basis) {
                 panelState.status = 'skipped';
                 panelState.reason = 'panel.removed';
@@ -740,8 +738,8 @@ async function runPrevisBatchJob(
                 options.projectRoot,
                 (fresh) => {
                   const freshBoard = fresh.nodes[job.nodeId];
-                  const freshPanel = freshBoard?.storyboardPanels?.find(
-                    (p) => p.id === panelState.panelId,
+                  const freshPanel = freshBoard?.shotList?.find(
+                    (p) => p.id === panelState.planId,
                   );
                   const freshPrevis = fresh.nodes[previsId!];
                   if (!freshBoard || !freshPanel) {
@@ -760,7 +758,7 @@ async function runPrevisBatchJob(
                   const latestBasis = previsPanelBasis(
                     fresh,
                     job.nodeId,
-                    panelState.panelId,
+                    panelState.planId,
                     previsId!,
                   );
                   if (!latestBasis || !isDeepStrictEqual(basis, latestBasis)) {
@@ -819,20 +817,20 @@ export function startPrevisBatchJob(options: {
   project: FilmProject;
   projectRoot: string;
   nodeId: string;
-  panelIds?: string[];
+  planIds?: string[];
   overwrite?: boolean;
   detailLevel?: PrevisDetailLevel;
   aspectRatio?: string;
   generateLayout: PrevisLayoutGenerator;
 }): PrevisBatchJob {
   const board = options.project.nodes[options.nodeId];
-  if (!board || board.stage !== 'storyboard') {
-    throw Object.assign(new Error('Storyboard node not found.'), { statusCode: 404 });
+  if (!board || board.stage !== 'scene') {
+    throw Object.assign(new Error('Scene not found.'), { statusCode: 404 });
   }
 
-  const savedPanels = (board.storyboardPanels ?? []).filter(inCut);
-  const requestedIds = options.panelIds?.length
-    ? Array.from(new Set(options.panelIds)).filter(id => !board.storyboardPanels?.some(panel => panel.id === id && !inCut(panel)))
+  const savedPanels = (board.shotList ?? []).filter(inCut);
+  const requestedIds = options.planIds?.length
+    ? Array.from(new Set(options.planIds)).filter(id => !board.shotList?.some(panel => panel.id === id && !inCut(panel)))
     : savedPanels.map((p) => p.id);
 
   const job: PrevisBatchJob = {
@@ -840,10 +838,10 @@ export function startPrevisBatchJob(options: {
     projectId: options.project.id,
     nodeId: options.nodeId,
     status: 'queued',
-    panels: requestedIds.map((panelId) => {
-      const saved = savedPanels.find((p) => p.id === panelId);
+    panels: requestedIds.map((planId) => {
+      const saved = savedPanels.find((p) => p.id === planId);
       return {
-        panelId,
+        planId,
         status: 'queued',
         ...(saved?.linkedPrevisId ? { previsId: saved.linkedPrevisId } : {}),
       };

@@ -52,10 +52,10 @@ async function setup(name: string) {
 
 async function setupRehearsal(name: string) {
   const { request, sceneId } = await setup(name);
-  const panel = { id: 'panel', beat: 'Enter.', notes: '', duration: 2 };
-  const board = await request('POST', '/nodes', { stage: 'storyboard', parentId: sceneId, storyboardPanels: [panel] });
-  await request('PATCH', `/nodes/${board.node.id}`, { storyboardPanels: [panel] });
-  const previs = await request('POST', '/nodes', { stage: 'previs', parentId: board.node.id, storyboardPanelId: panel.id });
+  const panel = { id: 'panel', action: 'Enter.', notes: '', duration: 2 };
+  const board = { node: { id: sceneId } };
+  await request('PATCH', `/nodes/${board.node.id}`, { shotList: [panel] });
+  const previs = await request('POST', '/nodes', { stage: 'previs', parentId: board.node.id, planId: panel.id });
   const approvalRoute = `/nodes/${previs.node.id}/approve-rehearsal`;
   await request('POST', approvalRoute);
   const shot = await request('POST', '/nodes', { stage: 'shot', parentId: previs.node.id });
@@ -129,10 +129,10 @@ describe('Phase 5 entry points', () => {
 
   it('reports panel-to-rehearsal and Shot drift and reapproves with the current panel duration', async () => {
     const { request, panel, board, previs, approvalRoute, shot } = await setupRehearsal('duration');
-    const { project: edited } = await request('PATCH', `/nodes/${board.node.id}`, { storyboardPanels: [{ ...panel, duration: 3 }] });
+    const { project: edited } = await request('PATCH', `/nodes/${board.node.id}`, { shotList: [{ ...panel, duration: 3 }] });
     expect(evaluateProjectReadiness(edited).items.find(item => item.category === 'duration')).toMatchObject({
       severity: 'warning', nodeId: shot.node.id,
-      message: expect.stringContaining('Storyboard panel 3s, Previs draft 2s, Approved rehearsal 2s'),
+      message: expect.stringContaining('Shot plan 3s, Previs draft 2s, Approved rehearsal 2s'),
     });
     expect(currentGenerationRehearsal(edited, edited.nodes[previs.node.id])).toBeUndefined();
     const { project: reapproved } = await request('POST', approvalRoute);
@@ -142,10 +142,10 @@ describe('Phase 5 entry points', () => {
       .toContain('Shot rehearsal snapshot 2s');
   });
 
-  it('reports a one-frame Storyboard panel edit and invalidates rehearsal approval', async () => {
+  it('reports a one-frame Shot plan edit and invalidates rehearsal approval', async () => {
     const { request, panel, board, previs, shot } = await setupRehearsal('one-frame-edit');
     const { project } = await request('PATCH', `/nodes/${board.node.id}`, {
-      storyboardPanels: [{ ...panel, duration: panel.duration + 1 / shot.project.fps }],
+      shotList: [{ ...panel, duration: panel.duration + 1 / shot.project.fps }],
     });
     expect(evaluateProjectReadiness(project).items.find(item => item.category === 'duration'))
       .toMatchObject({ severity: 'warning', nodeId: shot.node.id });
@@ -245,17 +245,17 @@ describe('Phase 5 entry points', () => {
   });
 
   it('refuses to approve a previs whose planned camera crosses the line the panel asks for', async () => {
-    const { request, project } = await setup('screen-direction');
-    const scene = Object.values(project.nodes).find(node => node.stage === 'scene')!;
+    const { request, project, sceneId } = await setup('screen-direction');
+    const scene = project.nodes[sceneId];
     // A 16:9 panel in this 9:16 project: the server frames the panel's own aspect, as this test plans it.
-    const panel = { id: 'walk', beat: 'Mara walks across the hall.', notes: '', duration: 2, aspectRatio: '16:9', shotSize: 'MS', lens: '35mm', movement: 'Static', travel: 'L -> R', look: 'R->L' };
-    const board = await request('POST', '/nodes', { stage: 'storyboard', parentId: scene.id, storyboardPanels: [panel] });
-    await request('PATCH', `/nodes/${board.node.id}`, { storyboardPanels: [panel] });
+    const panel = { id: 'walk', action: 'Mara walks across the hall.', notes: '', duration: 2, aspectRatio: '16:9', shotSize: 'MS', lens: '35mm', movement: 'Static', travel: 'L -> R', look: 'R->L' };
+    const board = { node: { id: scene.id } };
+    await request('PATCH', `/nodes/${board.node.id}`, { shotList: [panel] });
     const layout = {
       camera: { subjects: ['Mara'], angle: 'eye', side: 'left', follow: false },
       objects: [{ name: 'Mara', kind: 'actor', shape: 'cylinder', color: '#aabbcc', size: [0.5, 1.7, 0.5], position: [0, 0.85, 0], endPosition: [0, 0.85, 2] }],
     };
-    const previs = await request('POST', '/nodes', { stage: 'previs', parentId: board.node.id, storyboardPanelId: panel.id });
+    const previs = await request('POST', '/nodes', { stage: 'previs', parentId: board.node.id, planId: panel.id });
     const withLayout = previs.project as FilmProject;
     withLayout.nodes[previs.node.id]!.previsBlocking = layout as never;
     await ProjectService.saveProject(withLayout);

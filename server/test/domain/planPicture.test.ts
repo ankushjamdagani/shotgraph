@@ -1,11 +1,11 @@
 import { expect, it } from 'vitest';
 import { planPreviewPicture } from '../../src/domain/planPicture.js';
 import { renderSchematicSvg, shotSpecFromPanel } from '../../src/domain/shotSpec.js';
-import { storyboardPanelSchema } from '../../src/domain/storyboard.js';
+import { shotPlanSchema } from '../../src/domain/storyboard.js';
 
 const owner = { artifacts: { metadata: { aspectRatio: '9:16' } } };
 const nodes = { v: { approvedRehearsal: { frames: { startUrl: 'still.png' } } } };
-const plan = storyboardPanelSchema.parse({ id: 'p', duration: 2, beat: 'Turn', linkedPrevisId: 'v' });
+const plan = shotPlanSchema.parse({ id: 'p', duration: 2, action: 'Turn', linkedPrevisId: 'v' });
 
 it('orders approved Shot, still, sketch and local reference', () => {
   const reference = 'assets/ref.png';

@@ -76,17 +76,17 @@ describe('Scale Qualification & Master Finishing Contracts (F25, F26)', () => {
         const shotId = `shot_scale_${s}`;
         const takeId = `take_scale_${s}`;
         scenes.push({ id: sceneId, name: `Scene ${s + 1}`, order: s + 1, targetDurationSec: 5 });
-        const boardId = `board_scale_${s}`;
-        nodes[boardId] = {
-          id: boardId, stage: 'storyboard', parentId: null, sceneId, title: `Board ${s + 1}`,
+        const sceneNodeId = `board_scale_${s}`;
+        nodes[sceneNodeId] = {
+          id: sceneNodeId, stage: 'scene', parentId: null, sceneId, title: `Board ${s + 1}`,
           versionLabel: 'v1', modelEngine: 'external', prompt: '', artifacts: {},
           metadata: { createdAt: '2026-11-25T00:00:00.000Z', status: 'ready' },
-          storyboardPanels: [{ id: 'panel', beat: `Beat ${s + 1}`, notes: '', linkedShotId: shotId }],
+          shotList: [{ id: 'panel', action: `Beat ${s + 1}`, notes: '', linkedShotId: shotId }],
         };
         nodes[shotId] = {
           id: shotId,
           stage: 'shot',
-          parentId: boardId,
+          parentId: sceneNodeId,
           sceneId,
           title: `Shot ${s + 1}`,
           versionLabel: 'v1.0',

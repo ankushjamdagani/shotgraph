@@ -147,7 +147,7 @@ export function ShotFramesPanel({
     for (let attempt = 0; attempt < 240; attempt += 1) {
       await new Promise((resolve) => setTimeout(resolve, attempt === 0 ? 300 : 1200));
       const response = await apiFetch(
-        `/api/projects/${project.id}/nodes/${node.id}/storyboard-jobs/${jobId}`,
+        `/api/projects/${project.id}/nodes/${node.id}/plan-jobs/${jobId}`,
         { errorToast: false, signal: AbortSignal.timeout(15_000) },
       );
       const data = await response.json().catch(() => ({}));

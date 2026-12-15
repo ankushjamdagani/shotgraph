@@ -3,10 +3,10 @@ import { beatsForPanel, DIALOGUE_TRAILING_PAUSE_SEC, lineLengthSec } from './bea
 import { frameRate, framesToSeconds } from './timeline.js';
 import { isCurrentLineTake, resolveLineVoiceSettings, selectedLineTake } from './voiceContracts.js';
 import type { FilmProject } from '../services/projectService.js';
-import type { StoryboardPanel } from './storyboard.js';
+import type { ShotPlan } from './storyboard.js';
 
 export interface DialogueFitIssue {
-  panelId: string;
+  planId: string;
   needSec: number;
   haveSec: number;
   source: 'take' | 'estimate';
@@ -16,9 +16,9 @@ export function fitDuration(seconds: number, fps: number) {
   return framesToSeconds(Math.ceil(seconds * frameRate(fps) - 1e-8), fps);
 }
 
-export function dialogueFit(project: Pick<FilmProject, 'nodes' | 'assets' | 'fps'>, boardId: string,
-  panels: readonly StoryboardPanel[] = project.nodes[boardId]?.storyboardPanels ?? []): DialogueFitIssue[] {
-  const scene = project.nodes[project.nodes[boardId]?.parentId ?? ''];
+export function dialogueFit(project: Pick<FilmProject, 'nodes' | 'assets' | 'fps'>, sceneNodeId: string,
+  panels: readonly ShotPlan[] = project.nodes[sceneNodeId]?.shotList ?? []): DialogueFitIssue[] {
+  const scene = project.nodes[sceneNodeId];
   const script = project.nodes[scene?.parentId ?? ''];
   const screenplay = script?.artifacts.scenes?.find(entry => entry.id === scene.artifacts.scriptSceneId);
   if (!screenplay) return [];
@@ -41,7 +41,7 @@ export function dialogueFit(project: Pick<FilmProject, 'nodes' | 'assets' | 'fps
     }
     const haveSec = panel.duration ?? 4;
     return needSec - haveSec > 1 / frameRate(project.fps) + 1e-8
-      ? [{ panelId: panel.id, needSec, haveSec, source }] : [];
+      ? [{ planId: panel.id, needSec, haveSec, source }] : [];
   });
 }
 

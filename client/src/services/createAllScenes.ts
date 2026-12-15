@@ -39,24 +39,6 @@ export async function createAllScenes(
 
     currentProject = sceneResult.project;
     onProject(currentProject);
-
-    const storyboardResult = await apiJson<{ project: FilmProject; node: VersionNode }>(
-      `/api/projects/${currentProject.id}/nodes`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        errorToast: false,
-        body: JSON.stringify({
-          stage: 'storyboard',
-          parentId: sceneResult.node.id,
-          sceneId: sceneResult.node.sceneId,
-          projectId: currentProject.id,
-        }),
-      },
-    );
-
-    currentProject = storyboardResult.project;
-    onProject(currentProject);
     created += 1;
   }
 

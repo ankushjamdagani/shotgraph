@@ -22,8 +22,8 @@ const sceneA = { sceneId: 's1', sceneName: 'Opening', sceneOrder: 0 };
 const sceneB = { sceneId: 's2', sceneName: 'Chase', sceneOrder: 1 };
 const rows: GenerationRow[] = [
   row({ id: 'shotTake', kind: 'shotVideo', path: 'assets/generated/a.mp4', bytes: 5000, owner: { nodeId: 'shot', title: 'Shot 1', stage: 'shot', ...sceneB } }),
-  row({ id: 'frameNew', owner: { nodeId: 'sb', title: 'Board', stage: 'storyboard', ...sceneA }, current: true, inUse: [{ field: 'nodes.sb.x', nodeId: 'sb', soft: false }], rating: { output: { kind: 'frame', id: 'f2', traceId: 'a'.repeat(32) }, value: 'up' } }),
-  row({ id: 'frameOld', createdAt: '2026-11-01T10:00:00.000Z', owner: { nodeId: 'sb', title: 'Board', stage: 'storyboard', ...sceneA } }),
+  row({ id: 'frameNew', owner: { nodeId: 'sb', title: 'Board', stage: 'scene', ...sceneA }, current: true, inUse: [{ field: 'nodes.sb.x', nodeId: 'sb', soft: false }], rating: { output: { kind: 'frame', id: 'f2', traceId: 'a'.repeat(32) }, value: 'up' } }),
+  row({ id: 'frameOld', createdAt: '2026-11-01T10:00:00.000Z', owner: { nodeId: 'sb', title: 'Board', stage: 'scene', ...sceneA } }),
   row({ id: 'voice', kind: 'voiceTake', path: 'assets/voice/takes/v.wav', owner: { nodeId: 'voice', title: 'Voice', stage: 'voice', ...sceneA } }),
   row({ id: 'export', kind: 'export', path: 'assets/exports/e.mp4', bytes: 9000, owner: { nodeId: 'cut', title: 'Cut', stage: 'assembly' } }),
   row({ id: 'unrecorded:assets/motion/m.mp4', kind: 'motionRender', path: 'assets/motion/m.mp4', recorded: false }),

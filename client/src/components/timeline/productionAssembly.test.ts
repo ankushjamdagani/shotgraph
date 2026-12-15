@@ -135,7 +135,7 @@ it('previews schematics without saving media and carries panel origin through a 
   const p = structuredClone(project);
   const origin = { ownerId: 'board', itemId: 'panel' };
   Object.assign(p.nodes, {
-    board: { artifacts: {}, storyboardPanels: [{ id: 'panel', beat: 'Opening', notes: '' }] },
+    board: { artifacts: {}, shotList: [{ id: 'panel', action: 'Opening', notes: '' }] },
     picture: { title: 'Opening', artifacts: {}, filmTimelineSource: { ...origin, kind: 'panel', placeholder: true } },
   });
   const timeline = structuredClone(cut);

@@ -38,7 +38,7 @@ describe('skillSceneStaging', () => {
           practicals: ['oil lamp'],
         },
       },
-      blocking: { spatialLayout: 'Desk at center', cameraAxisNote: 'Keep north' },
+      blocking: { spatialLayout: 'Desk at center', directionNote: 'Keep north' },
       continuity: { enteringState: 'Dry coat', exitingState: 'Dry coat' },
       plannedDurationSec: 12,
     });

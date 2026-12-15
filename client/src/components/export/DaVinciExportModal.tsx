@@ -157,7 +157,7 @@ export const DaVinciExportModal: React.FC<DaVinciExportModalProps> = ({
             Creates FCPXML and EDL timelines. Exports the active video takes, attached overlays and dialogue into a portable media bundle.
             {bundleIntent === 'master_conform'
               ? ' Master Conform requires a real video Take selected for every placed Shot.'
-              : ' Offline Edit can include storyboard stills and reports where they are used.'}
+              : ' Offline Edit can include sketches and reports where they are used.'}
             {' Subtitles are included only when transcript text is available.'}
           </div>
           {error && <div className="space-y-2"><p role="alert" className="text-sm text-red-500">{error}</p>{onOpenVideo && <button onClick={onOpenVideo} className="text-sm underline">Create or open Video editor</button>}</div>}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FilmProject, VersionNode } from '../../src/services/projectService.js';
-import type { StoryboardPanel } from '../../src/domain/storyboard.js';
+import type { ShotPlan } from '../../src/domain/storyboard.js';
 import { buildStoryboardFramePrompt } from '../../src/services/storyboardFramePrompt.js';
 import { effectiveDirection, effectiveDirectionTrace } from '../../src/domain/direction.js';
 
@@ -19,25 +19,24 @@ function makeProject() {
     mood: node({ id: 'mood', stage: 'ideation', type: 'direction.mood', parentId: 'idea', title: 'Mood', direction: { mood: 'melancholic', tone: 'quiet' } }),
     look: node({ id: 'look', stage: 'ideation', type: 'direction.look', title: 'Look', direction: { look: 'teal noir, wet streets' } }),
     scene: node({
-      id: 'scene', stage: 'scene', parentId: 'story', sceneId: 'prod_1', title: 'Scene',
+      id: 'scene', stage: 'scene', parentId: 'story', sceneId: 'prod_1', title: 'Scene', direction: { notes: 'own board notes' },
       artifacts: {
         environment: { locationLook: 'Rain alley', timeAndWeather: 'Night', lightingSetup: 'Sodium key' },
-        blocking: { spatialLayout: 'Mara left', cameraAxisNote: 'Camera left' },
+        blocking: { spatialLayout: 'Mara left', directionNote: 'Camera left' },
         continuity: { enteringState: 'Coat soaked', exitingState: 'Coat torn' },
       },
     }),
-    sb: node({ id: 'sb', stage: 'storyboard', parentId: 'scene', sceneId: 'prod_1', title: 'Board', direction: { notes: 'own board notes' } }),
   };
   const project = {
     id: 'p', name: 'P', projectRoot: '/tmp/p', revision: 0, aspectRatio: '16:9', assets: {}, scenes: [], timelines: {},
     edges: { e1: { id: 'e1', type: 'direction_look', sourceNodeId: 'look', targetNodeId: 'scene' } },
     nodes,
   } as unknown as FilmProject;
-  return { project, sb: nodes.sb as VersionNode };
+  return { project, sb: nodes.scene as VersionNode };
 }
 
-const panel = (overrides: Partial<StoryboardPanel> = {}): StoryboardPanel => ({
-  id: 'pnl-1', beat: 'Mara looks up.', shotSize: 'MCU', lens: '50mm', movement: 'Static', notes: 'Rim light', duration: 3, ...overrides,
+const panel = (overrides: Partial<ShotPlan> = {}): ShotPlan => ({
+  id: 'pnl-1', action: 'Mara looks up.', shotSize: 'MCU', lens: '50mm', movement: 'Static', notes: 'Rim light', duration: 3, ...overrides,
 });
 
 describe('effectiveDirectionTrace', () => {
@@ -49,8 +48,8 @@ describe('effectiveDirectionTrace', () => {
     expect(byField.mood).toMatchObject({ value: 'melancholic', via: 'root_mood', nodeId: 'mood' });
     expect(byField.mood.overridden).toEqual([{ value: 'tense', via: 'genesis', nodeId: 'story' }]);
     expect(byField.look).toMatchObject({ value: 'teal noir, wet streets', via: 'edge_look', nodeId: 'look', forNodeId: 'scene' });
-    expect(byField.notes).toMatchObject({ value: 'own board notes', via: 'own', nodeId: 'sb' });
-    expect(traced.chain).toEqual(['idea', 'story', 'scene', 'sb']);
+    expect(byField.notes).toMatchObject({ value: 'own board notes', via: 'own', nodeId: 'scene' });
+    expect(traced.chain).toEqual(['idea', 'story', 'scene']);
   });
 });
 
@@ -70,18 +69,18 @@ describe('storyboard frame prompt sections', () => {
     const result = buildStoryboardFramePrompt({ project, node: sb, panel: panel(), style: 'cinematic_frame', supportedAspectRatios: ['16:9'] });
     const byKey = Object.fromEntries(result.sections.map(section => [section.key, section]));
     expect(byKey.lighting.source).toMatchObject({ stage: 'scene', nodeId: 'scene', path: 'artifacts.environment.lightingSetup' });
-    expect(byKey.beat.source).toMatchObject({ stage: 'storyboard', nodeId: 'sb', path: 'storyboardPanels[pnl-1].beat' });
+    expect(byKey.action.source).toMatchObject({ stage: 'scene', nodeId: 'scene', path: 'shotList[pnl-1].action' });
     expect(byKey.look.source).toMatchObject({ stage: 'direction', nodeId: 'look' });
     expect(byKey.look.source.via).toContain('look:edge_look@look');
     expect(byKey.mood_tone.source.via).toContain('mood:root_mood@mood');
-    expect(byKey.director_notes.source).toMatchObject({ nodeId: 'sb' });
+    expect(byKey.director_notes.source).toMatchObject({ nodeId: 'scene' });
     expect(byKey.exiting_state.source).toMatchObject({ nodeId: 'scene', path: 'artifacts.continuity.exitingState', note: 'closing panel only' });
   });
 
   it('marks sections cut by the length cap', () => {
     const { project, sb } = makeProject();
-    const result = buildStoryboardFramePrompt({ project, node: sb, panel: panel({ beat: 'x'.repeat(13000) }), style: 'storyboard_sketch', supportedAspectRatios: ['16:9'] });
-    const beat = result.sections.find(section => section.key === 'beat')!;
+    const result = buildStoryboardFramePrompt({ project, node: sb, panel: panel({ action: 'x'.repeat(13000) }), style: 'storyboard_sketch', supportedAspectRatios: ['16:9'] });
+    const beat = result.sections.find(section => section.key === 'action')!;
     expect(beat.truncated).toBe('partial');
     expect(result.prompt.slice(beat.offset, beat.offset! + beat.length!)).toBe(beat.text.slice(0, beat.length));
     expect(result.sections.filter(section => section.truncated === 'dropped').map(section => section.key)).toContain('location');

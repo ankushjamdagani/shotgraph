@@ -23,10 +23,10 @@ export function shotGenerationBrief(project: FilmProject, shotId: string) {
   const selectedBeatIds = shot.shotPerformanceBeatIds ?? [];
   return {
     selectedBeatIds,
-    action: shot.prompt || panel?.beat || '',
+    action: shot.prompt || panel?.action || '',
     story: story && { id: story.id, title: story.title, payoff: story.artifacts.payoff },
     scene: approved ? { id: scene?.id, title: approved.scene.title, objective: approved.scene.objective } : scene && { id: scene.id, title: screenplay?.slugline ?? scene.title, objective: screenplay?.objective },
-    storyboard: panel && { id: panel.id, label: panel.label, dialogueCue: approved ? approved.panel.dialogueCue : panel.dialogueCue, reference: shot.sourceRehearsal?.referenceUrl },
+    plan: panel && { id: panel.id, label: panel.label, reference: shot.sourceRehearsal?.referenceUrl },
     rehearsal: shot.sourceRehearsal && { id: shot.sourceRehearsal.id, current: shot.sourceRehearsal.id === currentGenerationRehearsal(project, previs)?.id, blockingCount: shot.sourceRehearsal.blocking?.objects.length ?? 0 },
     camera: shot.sourceRehearsal?.camera ?? shot.shotContextOverrides,
     direction: effectiveDirection(project, shot),

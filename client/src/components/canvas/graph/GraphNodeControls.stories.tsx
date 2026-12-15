@@ -3,7 +3,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { GraphNodeAdd } from './GraphNodeControls';
 
 const meta = { title: 'Graph/Add child', component: GraphNodeAdd,
-  args: { options: [{ stage: 'shot', label: 'Add shot' }, { stage: 'storyboard', label: 'Add storyboard' }], onAdd: () => {} },
+  args: { options: [{ stage: 'shot', label: 'Add shot' }, { stage: 'previs', label: 'Add Previs' }], onAdd: () => {} },
   parameters: { layout: 'centered' },
   render: function Example(args) {
     const [added, setAdded] = useState('');

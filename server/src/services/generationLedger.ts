@@ -20,7 +20,7 @@ export const GENERATION_KINDS = [
 export type GenerationKind = typeof GENERATION_KINDS[number];
 
 const generationRefSchema = z.object({
-  panelId: z.string().optional(),
+  planId: z.string().optional(),
   frameId: z.string().optional(),
   which: z.enum(['start', 'end']).optional(),
   takeId: z.string().optional(),
@@ -130,7 +130,7 @@ export function normalizeProjectPath(relPath: string) {
   return path.posix.normalize(relPath.split(path.sep).join('/')).replace(/^\.\/+/, '').replace(/\/+$/, '');
 }
 
-function parseLedger(raw: string): GenerationLedgerEntry[] {
+export function parseLedger(raw: string): GenerationLedgerEntry[] {
   const entries = new Map<string, GenerationLedgerEntry>();
   for (const line of raw.split('\n')) {
     if (!line.trim()) continue;

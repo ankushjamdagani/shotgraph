@@ -25,11 +25,11 @@ function insertLayout(): PrevisLayout {
   });
 }
 
-const spec = (fields: Parameters<typeof shotSpecFromPanel>[0]) => shotSpecFromPanel({ beat: '', notes: '', ...fields });
+const spec = (fields: Parameters<typeof shotSpecFromPanel>[0]) => shotSpecFromPanel({ action: '', notes: '', ...fields });
 
 describe('previs constrained by the panel spec', () => {
   it('constrains an insert to its one key subject, named in the beat', () => {
-    const insert = spec({ shotSize: 'Insert', beat: 'Mara slides the brass key across the desk.', lens: '100mm' });
+    const insert = spec({ shotSize: 'Insert', action: 'Mara slides the brass key across the desk.', lens: '100mm' });
     const layout = insertLayout();
     expect(layout.camera?.subjects).toHaveLength(4);
     expect(validatePrevisAgainstSpec(layout, insert).map(issue => issue.code)).toContain('subject_count');
@@ -54,7 +54,7 @@ describe('previs constrained by the panel spec', () => {
 
   it('frames an ECU on one subject as well, and a wider size keeps the model\'s subjects', () => {
     const layout = insertLayout();
-    expect(constrainPrevisToSpec(layout, spec({ shotSize: 'ECU', beat: 'Mara\'s eye' })).camera?.subjects).toEqual(['Mara']);
+    expect(constrainPrevisToSpec(layout, spec({ shotSize: 'ECU', action: 'Mara\'s eye' })).camera?.subjects).toEqual(['Mara']);
     expect(constrainPrevisToSpec(layout, spec({ shotSize: 'WS' })).camera?.subjects).toHaveLength(4);
   });
 
@@ -220,7 +220,7 @@ describe('previs constrained by the panel spec', () => {
     });
 
     it('is never hardcoded where rehearsals are created', () => {
-      const panel = shotProject().nodes.board_1.storyboardPanels![0]!;
+      const panel = shotProject().nodes.board_1.shotList![0]!;
       panel.lens = '10mm';
       expect(rehearsalCameraDefaults(panel, undefined).aperture).toBe('f/5.6');
       panel.lens = '85mm f/1.4';

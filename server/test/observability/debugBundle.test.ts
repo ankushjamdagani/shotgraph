@@ -78,14 +78,14 @@ describe('buildDebugBundle', () => {
           recordOutput({ synopsis: 'STORY_SECRET_PAYLOAD_TEXT' }, s);
         }),
       );
-      const sb = Object.values(project.nodes).find((n) => n.stage === 'storyboard')!;
-      await context.with(withScope({ projectId: project.id, projectRoot: root, action: 'skill.skill-storyboard-planner' }), () =>
+      const sb = Object.values(project.nodes).find((n) => n.stage === 'scene')!;
+      await context.with(withScope({ projectId: project.id, projectRoot: root, action: 'skill.shotListPlanner' }), () =>
         withSpan('request sb', 'request', { [ATTR.nodeId]: sb.id }, (s) => {
           sbTrace = s.spanContext().traceId;
         }),
       );
       await context.with(withScope({ projectId: project.id, projectRoot: root, action: 'storyboard.frame.generate' }), () =>
-        withSpan('request frame', 'request', { [ATTR.nodeId]: sb.id, [ATTR.panelId]: 'panel_1' }, (s) => {
+        withSpan('request frame', 'request', { [ATTR.nodeId]: sb.id, [ATTR.planId]: 'panel_1' }, (s) => {
           frameTrace = s.spanContext().traceId;
           recordPrompt({ prompt: largePrompt }, s);
           recordEvent('frame.debug', { [ATTR.rawResponse]: 'RAW_MODEL_EVENT_PAYLOAD' }, s);
@@ -104,11 +104,11 @@ describe('buildDebugBundle', () => {
       stampTrace(project.nodes.node_story_01, sharedTrace, { action: 'skill.skill-story-arc' });
       stampTrace(project.nodes.node_story_01, storyOldTrace, { action: 'skill.skill-story-arc' });
       stampTrace(project.nodes.node_story_01, storyTrace, { action: 'skill.skill-story-arc' });
-      stampTrace(sb, expiredTrace, { action: 'skill.skill-storyboard-planner' });
-      stampTrace(sb, sbTrace, { action: 'skill.skill-storyboard-planner' });
-      sb.storyboardPanels = [{
+      stampTrace(sb, expiredTrace, { action: 'skill.shotListPlanner' });
+      stampTrace(sb, sbTrace, { action: 'skill.shotListPlanner' });
+      sb.shotList = [{
         id: 'panel_1',
-        beat: 'Neon puddle',
+        action: 'Neon puddle',
         notes: '',
         frame: { id: 'frame_1', mediaUrl: 'assets/f1.png', source: 'generated', traceId: frameTrace, prompt: 'FRAME_PROMPT_PAYLOAD', createdAt: new Date().toISOString() },
       }];
@@ -270,27 +270,27 @@ describe('buildDebugBundle', () => {
   });
 
   describe('lineage at generation', () => {
-    async function capture(project: FilmProject, nodeId: string, panelId?: string): Promise<LineageRef> {
-      const snapshot = await saveLineageSnapshot(project.projectRoot, buildLineageSnapshot(project, nodeId, panelId)!);
+    async function capture(project: FilmProject, nodeId: string, planId?: string): Promise<LineageRef> {
+      const snapshot = await saveLineageSnapshot(project.projectRoot, buildLineageSnapshot(project, nodeId, planId)!);
       return { snapshot, capturedAt: '2026-12-02T00:00:00.000Z' };
     }
 
     async function frameProject(filler = 0) {
       const { root, project } = await makeProject('Context Test');
-      const sb = Object.values(project.nodes).find((n) => n.stage === 'storyboard')!;
+      const sb = Object.values(project.nodes).find((n) => n.stage === 'scene')!;
       project.nodes.node_story_01.artifacts.textContent = 'STORY_CREATIVE_TEXT ' + 'y'.repeat(filler);
       project.nodes.node_story_01.direction = { look: 'LOOK_CREATIVE_TEXT' };
-      sb.storyboardPanels = [{ id: 'panel_1', beat: 'PANEL_BEAT_TEXT', notes: 'PANEL_NOTES_TEXT', shotSize: 'MCU' }] as any;
+      sb.shotList = [{ id: 'panel_1', action: 'PANEL_BEAT_TEXT', notes: 'PANEL_NOTES_TEXT', shotSize: 'MCU' }] as any;
       const ref = await capture(project, sb.id, 'panel_1');
       let frameTrace = '';
       await context.with(withScope({ projectId: project.id, projectRoot: root, action: 'storyboard.frame.generate' }), () =>
-        withSpan('request frame', 'request', { [ATTR.nodeId]: sb.id, [ATTR.panelId]: 'panel_1' }, (s) => {
+        withSpan('request frame', 'request', { [ATTR.nodeId]: sb.id, [ATTR.planId]: 'panel_1' }, (s) => {
           frameTrace = s.spanContext().traceId;
           recordInput({ filler: 'z'.repeat(3000) }, s);
         }),
       );
       await tracing.flush();
-      sb.storyboardPanels![0]!.frame = { id: 'frame_1', mediaUrl: 'assets/f1.png', source: 'generated', traceId: frameTrace, prompt: 'FRAME_PROMPT_PAYLOAD', createdAt: new Date().toISOString(), lineage: ref };
+      sb.shotList![0]!.frame = { id: 'frame_1', mediaUrl: 'assets/f1.png', source: 'generated', traceId: frameTrace, prompt: 'FRAME_PROMPT_PAYLOAD', createdAt: new Date().toISOString(), lineage: ref };
       return { root, project, sb, ref, frameTrace };
     }
 
@@ -298,7 +298,7 @@ describe('buildDebugBundle', () => {
       const { project, sb, ref } = await frameProject();
       const { bundle } = await buildDebugBundle(project, 'frame:frame_1', { env: {} });
       expect(bundle.lineageAtGeneration?.ref).toEqual(ref);
-      expect(bundle.lineageAtGeneration?.snapshot.panel).toMatchObject({ beat: 'PANEL_BEAT_TEXT', shotSize: 'MCU' });
+      expect(bundle.lineageAtGeneration?.snapshot.panel).toMatchObject({ action: 'PANEL_BEAT_TEXT', shotSize: 'MCU' });
       expect(bundle.missing.some((entry) => 'kind' in entry)).toBe(false);
       expect(JSON.stringify(bundle.lineageAtGeneration)).toContain('STORY_CREATIVE_TEXT');
 
@@ -309,9 +309,9 @@ describe('buildDebugBundle', () => {
       // Structure, node ids, field names and sources are kept.
       expect(atGen.ref).toEqual(ref);
       expect(atGen.snapshot.targetNodeId).toBe(sb.id);
-      expect(atGen.snapshot.panelId).toBe('panel_1');
+      expect(atGen.snapshot.planId).toBe('panel_1');
       expect(atGen.snapshot.panel?.shotSize).toBe('MCU');
-      expect(atGen.snapshot.panel?.beat).toMatch(SHA);
+      expect(atGen.snapshot.panel?.action).toMatch(SHA);
       const story = atGen.snapshot.chain.find((node) => node.nodeId === 'node_story_01')!;
       expect(story.stage).toBe('story');
       expect(story.inputs.textContent).toMatch(SHA);
@@ -356,7 +356,7 @@ describe('buildDebugBundle', () => {
 
     it('stays within the byte limit with a snapshot and several missing traces at every limit', async () => {
       const { project, sb } = await frameProject(4_000);
-      for (const fake of ['1', '2', '3', '4', '5']) stampTrace(sb, fake.repeat(32), { action: 'skill.skill-storyboard-planner' });
+      for (const fake of ['1', '2', '3', '4', '5']) stampTrace(sb, fake.repeat(32), { action: 'skill.shotListPlanner' });
       const { bundle: full } = await buildDebugBundle(project, 'frame:frame_1', { env: {} });
       expect(full.lineageAtGeneration).not.toBeNull();
       expect(traceMissing(full).length).toBeGreaterThanOrEqual(5);

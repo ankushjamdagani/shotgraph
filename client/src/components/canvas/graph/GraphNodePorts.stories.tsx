@@ -6,7 +6,7 @@ import { getDefaultPortsForType } from '../../../utils/graphTopology';
 
 const cases = [
   ['Idea','ideation'],['Mood','taste'],['Story','story'],['Script','script'],
-  ['Scene','scene'],['Storyboard','storyboard'],['Shot','shot'],['Previs','previs'],
+  ['Scene','scene'],['Shot','shot'],['Previs','previs'],
   ['Video Take','gen.video_take'],['Motion Take','source.motion'],['Motion','editor.motion'],['Video','editor.video'],
   ['Voice','gen.voice'],['Sound','source.audio'],['VFX','vfx'],['Titles','assembly.text'],
 ];

@@ -25,9 +25,8 @@ function fixture() {
     id: 'p', revision: 3, activeScriptId: 'script', fps: 20, aspectRatio: '16:9', targetDurationSec: 4,
     timelines: {}, scenes: [], assets: {}, nodes: {
       script: { id: 'script', stage: 'script', artifacts: { scenes: [{ id: 's', slugline: 'INT. HOME', elements }] } },
-      scene: { id: 'scene', stage: 'scene', parentId: 'script', artifacts: { scriptSceneId: 's' } },
-      board: { id: 'board', stage: 'storyboard', parentId: 'scene', artifacts: {}, storyboardPanels: [
-        { id: 'first', beat: '', duration: 2 }, { id: 'second', beat: '', duration: 0.7, beatIds: ['a', 'cue', 'b'] },
+      scene: { id: 'scene', stage: 'scene', parentId: 'script', artifacts: { scriptSceneId: 's' }, shotList: [
+        { id: 'first', action: '', duration: 2 }, { id: 'second', action: '', duration: 0.7, beatIds: ['a', 'cue', 'b'] },
       ] },
       sound: { id: 'sound', stage: 'sound', artifacts: {}, soundItems: [{ id: 'item', title: 'Bell',
         cue: { scriptNodeId: 'script', scriptSceneId: 's', elementId: 'cue' }, spec: { takes: [] } }] },
@@ -36,16 +35,16 @@ function fixture() {
   openFilmTimeline(project);
   populateFilmTimeline(project);
   const doc = project.timelines[project.activeWorkingCutId!];
-  return { project, doc, elements, panel: project.nodes.board.storyboardPanels![1] };
+  return { project, doc, elements, panel: project.nodes.scene.shotList![1] };
 }
 
 describe('sound-first animatic', () => {
   it('uses only intervening pauses, one-frame tolerance and a readiness warning', () => {
     const { project, panel } = fixture();
-    expect(dialogueFit(project, 'board')).toEqual([{ panelId: 'second', needSec: expect.closeTo(1.55), haveSec: 0.7, source: 'estimate' }]);
-    expect(evaluateProjectReadiness(project).items.find(item => item.id === 'dialogue-fit-board-second')?.severity).toBe('warning');
+    expect(dialogueFit(project, 'scene')).toEqual([{ planId: 'second', needSec: expect.closeTo(1.55), haveSec: 0.7, source: 'estimate' }]);
+    expect(evaluateProjectReadiness(project).items.find(item => item.id === 'dialogue-fit-scene-second')?.severity).toBe('warning');
     panel.duration = 1.5;
-    expect(dialogueFit(project, 'board')).toEqual([]);
+    expect(dialogueFit(project, 'scene')).toEqual([]);
     expect(fitDuration(1.551, 20)).toBe(1.6);
   });
 
@@ -106,9 +105,9 @@ describe('sound-first animatic', () => {
     expect(panelPreview(project, clip.sourceId!)).toEqual({ file: 'start.png' });
     clip.sourceId = 'replacement';
     clip.frames = 40;
-    expect(timingPlan(project, doc).changed[0]).toMatchObject({ panelId: 'second', toSec: 2, needsReapproval: true });
+    expect(timingPlan(project, doc).changed[0]).toMatchObject({ planId: 'second', toSec: 2, needsReapproval: true });
     doc.sequence.push({ ...clip, id: 'split' });
-    expect(timingPlan(project, doc, [clip.id])).toEqual({ changed: [], ambiguous: [{ panelId: 'second', placementIds: [clip.id, 'split'] }] });
+    expect(timingPlan(project, doc, [clip.id])).toEqual({ changed: [], ambiguous: [{ planId: 'second', placementIds: [clip.id, 'split'] }] });
   });
 
   it('rejects stale revisions and writes only selected durations', async () => {
@@ -121,9 +120,9 @@ describe('sound-first animatic', () => {
       const post = (baseRevision: number) => app.inject({ method: 'POST', url: `/api/projects/p/timelines/${project.activeWorkingCutId}/timing-writeback`,
         payload: { placementIds: [doc.sequence[1].id], baseRevision } });
       expect((await post(2)).statusCode).toBe(409);
-      expect((await post(3)).json()).toEqual({ changed: [{ panelId: 'second', fromSec: 0.7, toSec: 1.35, needsReapproval: false }], ambiguous: [] });
+      expect((await post(3)).json()).toEqual({ changed: [{ planId: 'second', fromSec: 0.7, toSec: 1.35, needsReapproval: false }], ambiguous: [] });
       expect(panel.duration).toBe(1.35);
-      expect(project.nodes.board.storyboardPanels![0].duration).toBe(2);
+      expect(project.nodes.scene.shotList![0].duration).toBe(2);
       expect(save).toHaveBeenCalledTimes(1);
     } finally { save.mockRestore(); await app.close(); }
   });
@@ -140,9 +139,9 @@ describe('sound-first animatic', () => {
     panel.beatIds = ['a'];
     const snapshot = resolveLineVoiceSettings(settings, line);
     Object.assign(line, { selectedTakeId: 't', takes: [{ id: 't', settingsSnapshot: snapshot, transcriptSnapshot: 'One', speakerSnapshot: 'A', durationSec: 2 }] });
-    expect(dialogueFit(project, 'board')[0]).toMatchObject({ source: 'take', needSec: 2 });
+    expect(dialogueFit(project, 'scene')[0]).toMatchObject({ source: 'take', needSec: 2 });
     line.scratchVoiceId = 'X';
-    expect(dialogueFit(project, 'board')).toEqual([]);
+    expect(dialogueFit(project, 'scene')).toEqual([]);
     expect(parseSystemVoices('Aman (India)  en_IN  # hello')[0].id).toBe('Aman (India)');
   });
 
@@ -190,10 +189,10 @@ describe('placement coverage', () => {
   function grouped() {
     const data = fixture();
     const { project, panel, doc } = data;
-    const board = project.nodes.board;
-    const [first] = board.storyboardPanels!;
+    const board = project.nodes.scene;
+    const [first] = board.shotList!;
     const panels = addAngle([first, panel], panel, 'reaction', 'other');
-    board.storyboardPanels = panels;
+    board.shotList = panels;
     populateFilmTimeline(project);
     return { ...data, board, panels, clip: doc.sequence[1], timelineId: project.activeWorkingCutId! };
   }
@@ -201,8 +200,8 @@ describe('placement coverage', () => {
   it('preserves identity, dialogue anchors, independent duplicates and edited trims across angle changes', () => {
     const { project, doc, clip, panels, board, timelineId } = grouped();
     expect(doc.sequence).toHaveLength(2);
-    expect(boardCuts(project, board).map(cut => cut.toPanelId)).toEqual(['second']);
-    expect(dialogueFit(project, 'board').map(issue => issue.panelId)).toEqual(['second']);
+    expect(boardCuts(project, board).map(cut => cut.toPlanId)).toEqual(['second']);
+    expect(dialogueFit(project, 'scene').map(issue => issue.planId)).toEqual(['second']);
     const before = clip.sourceId;
     doc.sequence.push({ ...clip, id: 'copy' });
     doc.filmEdited = [clip.id, 'removed'];
@@ -242,7 +241,7 @@ describe('placement coverage', () => {
     populateFilmTimeline(project);
     expect(clip.panelOrigin?.itemId).toBe('other');
     switchAngle(project, timelineId, clip.id, 'second');
-    board.storyboardPanels = panels.filter(panel => panel.id !== 'second');
+    board.shotList = panels.filter(panel => panel.id !== 'second');
     populateFilmTimeline(project);
     expect(clip.angle).toBeUndefined();
     expect(clip.panelOrigin?.itemId).toBe('other');
@@ -266,8 +265,8 @@ describe('placement coverage', () => {
       await fn(project);
       return project;
     });
-    const post = (panelId: string, baseRevision = 3) => app.inject({ method: 'POST',
-      url: `/api/projects/p/timelines/${timelineId}/placements/${clip.id}/angle`, payload: { panelId, baseRevision } });
+    const post = (planId: string, baseRevision = 3) => app.inject({ method: 'POST',
+      url: `/api/projects/p/timelines/${timelineId}/placements/${clip.id}/angle`, payload: { planId, baseRevision } });
     try {
       expect((await post('')).statusCode).toBe(400);
       expect((await post('other', 2)).statusCode).toBe(409);

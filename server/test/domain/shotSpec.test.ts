@@ -4,7 +4,7 @@ import {
   sideForLook, specAperture, shotSpecSchema,
 } from '../../src/domain/shotSpec.js';
 
-const panel = { beat: 'She turns.', notes: '', shotSize: 'Medium Close-Up', lens: '85mm f/1.4', movement: 'Slow push in', look: 'R→L', duration: 2.5, transition: 'Match Cut' };
+const panel = { action: 'She turns.', notes: '', shotSize: 'Medium Close-Up', lens: '85mm f/1.4', movement: 'Slow push in', look: 'R→L', duration: 2.5, transition: 'Match Cut' };
 
 describe('panel spec', () => {
   it('normalises free text into the typed spec', () => {

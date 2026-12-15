@@ -40,7 +40,7 @@ export type SceneEnvironment = z.infer<typeof sceneEnvironmentSchema>;
 export const sceneBlockingSchema = z
   .object({
     spatialLayout: z.string().trim().max(2000).default(''),
-    cameraAxisNote: z.string().trim().max(1000).default(''),
+    directionNote: z.string().trim().max(1000).default(''),
   })
   .strict();
 export type SceneBlocking = z.infer<typeof sceneBlockingSchema>;

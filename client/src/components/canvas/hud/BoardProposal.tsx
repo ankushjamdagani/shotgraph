@@ -4,7 +4,7 @@ import { plannedDirections } from '../../../../../server/src/domain/previs/camer
 import { measuredDirections } from '../../../../../server/src/domain/cutContinuity';
 import { isStillTravel, parseAperture, parseLensMm, parseLook, parseTravel } from '../../../../../server/src/domain/shotSpec';
 import { parseRehearsalMove } from '../../../../../server/src/domain/rehearsalIntent';
-import type { StoryboardPanel } from '../../../../../server/src/domain/storyboard';
+import type { ShotPlan } from '../../../../../server/src/domain/storyboard';
 import type { RehearsalSnapshot } from '../../../../../server/src/services/projectService';
 import type { FilmProject, VersionNode } from '../../../types';
 import { apiFetch } from '../../../services/api';
@@ -12,14 +12,14 @@ import { toast } from '../../../services/toastService';
 
 type Field = 'duration' | 'lens' | 'movement' | 'look' | 'travel';
 
-export function boardDifferences(panel: StoryboardPanel, plan: RehearsalSnapshot) {
-  const changes: Partial<Pick<StoryboardPanel, Field>> = {};
+export function boardDifferences(panel: ShotPlan, plan: RehearsalSnapshot) {
+  const changes: Partial<Pick<ShotPlan, Field>> = {};
   const { durationSec, camera } = plan;
   if (!(durationSec > 0 && durationSec <= 300)) return changes;
   if (panel.duration !== durationSec) changes.duration = durationSec;
   const lens = camera.lensFocalLength;
   if (lens && lens !== panel.lens && (!parseLensMm(lens) || parseLensMm(lens) !== parseLensMm(panel.lens))) {
-    // An f-stop can be embedded in the free-text lens field. Keep the board's stop.
+    // An f-stop can be embedded in the free-text lens field. Keep the scene's stop.
     const stop = parseAperture(panel.lens);
     const focal = lens.replace(/\bf\s*\/?\s*\d+(?:\.\d+)?/gi, '').trim();
     if (focal) changes.lens = stop ? `${focal} ${stop}` : focal;
@@ -37,13 +37,13 @@ export function boardDifferences(panel: StoryboardPanel, plan: RehearsalSnapshot
   return changes;
 }
 
-export function proposedPanels(panels: StoryboardPanel[], panelId: string, changes: ReturnType<typeof boardDifferences>, checked: Field[]) {
+export function proposedPanels(panels: ShotPlan[], planId: string, changes: ReturnType<typeof boardDifferences>, checked: Field[]) {
   const patch = Object.fromEntries(checked.map(key => [key, changes[key]]));
-  return panels.map(item => item.id === panelId ? { ...item, ...patch } : item);
+  return panels.map(item => item.id === planId ? { ...item, ...patch } : item);
 }
 
-export function BoardProposal({ project, board, panel, plan, onUpdateProject }: {
-  project: FilmProject; board: VersionNode; panel: StoryboardPanel; plan: RehearsalSnapshot;
+export function BoardProposal({ project, scene, panel, plan, onUpdateProject }: {
+  project: FilmProject; scene: VersionNode; panel: ShotPlan; plan: RehearsalSnapshot;
   onUpdateProject: (project: FilmProject) => void;
 }) {
   const [selected, setSelected] = useState<Field[]>([]);
@@ -55,18 +55,18 @@ export function BoardProposal({ project, board, panel, plan, onUpdateProject }: 
   const apply = async () => {
     setSaving(true);
     try {
-      if (!board.storyboardPanels?.some(item => item.id === panel.id)) throw new Error('Panel no longer exists.');
-      const storyboardPanels = proposedPanels(board.storyboardPanels, panel.id, changes, checked);
-      const response = await apiFetch(`/api/projects/${project.id}/nodes/${board.id}`, {
-        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ storyboardPanels }),
+      if (!scene.shotList?.some(item => item.id === panel.id)) throw new Error('Panel no longer exists.');
+      const shotList = proposedPanels(scene.shotList, panel.id, changes, checked);
+      const response = await apiFetch(`/api/projects/${project.id}/nodes/${scene.id}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ shotList }),
       });
       const result = await response.json();
-      if (!response.ok) throw new Error(result.error || 'Could not save the board.');
+      if (!response.ok) throw new Error(result.error || 'Could not save the scene.');
       setSelected([]);
       onUpdateProject(result.project);
       toast.success('Board updated. Validate and approve the rehearsal again.');
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not save the board.');
+      toast.error(error instanceof Error ? error.message : 'Could not save the scene.');
     } finally {
       setSaving(false);
     }
@@ -80,6 +80,22 @@ export function BoardProposal({ project, board, panel, plan, onUpdateProject }: 
       <span>{changes[key]}</span>
     </label>)}
     <button type="button" disabled={!checked.length} onClick={() => void apply()}
-      className="rounded border border-subtle px-2 py-1 disabled:opacity-50">Apply to board</button>
+      className="rounded border border-subtle px-2 py-1 disabled:opacity-50">Apply to scene</button>
   </fieldset>;
+}
+
+export function ShotListProposal({ plans, saving, onAccept, onCancel }: {
+  plans: ShotPlan[]; saving: boolean; onAccept: () => void; onCancel: () => void;
+}) {
+  return <section className="space-y-2 rounded-lg border border-subtle bg-card p-3 text-xs">
+    <strong>Proposed shot list</strong>
+    <ol className="list-decimal space-y-2 pl-4">
+      {plans.map(plan => <li key={plan.id}>
+        <strong>{[plan.label, plan.coverage, plan.shotSize, plan.lens, plan.movement, (plan.duration ?? 4) + ' s'].filter(Boolean).join(' · ')}</strong>
+        <p>{plan.action}</p><p className="text-text-muted">{plan.notes}</p>
+      </li>)}
+    </ol>
+    <button disabled={saving} onClick={onAccept} className="mr-4 rounded bg-text-primary px-3 py-1 text-surface">Accept shot list</button>
+    <button disabled={saving} onClick={onCancel}>Discard</button>
+  </section>;
 }

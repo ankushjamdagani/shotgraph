@@ -45,7 +45,7 @@ import { collectOrphanFilmPictures, populateFilmTimeline, type FilmTimelineSourc
 import type { NodeDirection } from '../domain/direction.js';
 import { deriveTreatment, treatmentText } from '../domain/styleTreatment.js';
 import { ATTR, recordInput, recordOutput, withSpan } from '../observability/trace.js';
-import { fallbackActiveScript } from './graphDeletion.js';
+import { applyGraphDeletion, previewGraphDeletion, fallbackActiveScript, trashGraphDeletionMedia } from './graphDeletion.js';
 
 const execAsync = promisify(exec);
 
@@ -59,7 +59,6 @@ export type ProductionStage =
   | 'taste'       // 2. STYLE.md, palette, lighting rules
   | 'script'      // 3. Master dialogue & scene breakdown
   | 'shot'        // 5. Storyboard framing, lens, camera motion & rich prompt
-  | 'storyboard'  // Storyboard panels
   | 'footage'     // 6. Concrete rendered MP4 video takes & audio stems
   | 'voice'       // Voice performance controller (gen.voice)
   | 'voice_take'  // Immutable generated speech take (source.voice)
@@ -116,7 +115,8 @@ export interface VersionNode {
   shotPerformanceBeatIds?: string[];
   videoTakeArchived?: boolean;
   plannedDurationSec?: number;
-  storyboardPanels?: import('../domain/storyboard.js').StoryboardPanel[];
+  sketchSelections?: Record<string, string>;
+  shotList?: import('../domain/storyboard.js').ShotPlan[];
   shotId?: string; // Optional: links footage or vfx to a specific shot
   versionLabel: string; // e.g. "v1", "v2-humorous"
   stage: ProductionStage;
@@ -551,17 +551,16 @@ export class ProjectService {
         const sceneNodeId = 'node_scene_' + (index + 1);
         const shotId = index === 0 ? 'node_shot_01' : 'node_shot_' + (index + 1);
         add(sceneNodeId, 'scene', 'node_scene_01_v1', scene.name, { sceneId: scene.id, position: { x: 1320, y: 120 + index * 310 } });
-        const boardId = `node_board_${index + 1}`;
+        const planId = nanoid(12);
         const previsId = `node_previs_${index + 1}`;
         const durationSec = scene.targetDurationSec || 4;
         const rehearsal: RehearsalSnapshot = { id: nanoid(12), durationSec, aspectRatio, fps, camera: { cameraMovement: 'static' } };
-        add(boardId, 'storyboard', sceneNodeId, `Storyboard ${index + 1}`, { sceneId: scene.id,
-          storyboardPanels: [{ id: nanoid(12), label: 'Panel 1', beat: '', notes: '', duration: durationSec, linkedPrevisId: previsId, linkedShotId: shotId }],
-          position: { x: 1720, y: 120 + index * 310 } });
-        add(previsId, 'previs', boardId, `Previs ${index + 1}`, { type: 'previs.threejs', sceneId: scene.id,
-          plannedDurationSec: durationSec, approvedRehearsal: rehearsal, position: { x: 2120, y: 120 + index * 310 } });
+        initialNodes[sceneNodeId].shotList = [{ id: planId, label: 'Shot 1', action: '', notes: '', duration: durationSec, linkedPrevisId: previsId, linkedShotId: shotId }];
+        initialNodes[sceneNodeId].sketchSelections = {};
+        add(previsId, 'previs', sceneNodeId, `Previs ${index + 1}`, { type: 'previs.threejs', sceneId: scene.id,
+          artifacts: { metadata: { planId } }, plannedDurationSec: durationSec, approvedRehearsal: rehearsal, position: { x: 2120, y: 120 + index * 310 } });
         add(shotId, 'shot', previsId, 'Shot ' + (index + 1), { sceneId: scene.id, plannedDurationSec: durationSec,
-          sourceRehearsal: structuredClone(rehearsal), position: { x: 2520, y: 120 + index * 310 } });
+          artifacts: { metadata: { planId } }, sourceRehearsal: structuredClone(rehearsal), position: { x: 2520, y: 120 + index * 310 } });
         return { ...scene, scriptId: 'node_scene_01_v1' };
       });
       add('node_footage_01', 'footage', 'node_shot_01', 'Take 1', { sceneId: scenes[0].id, shotId: 'node_shot_01', position: { x: 2120, y: 120 } });
@@ -648,6 +647,7 @@ export class ProjectService {
 
     const project = initialProject;
     for (const node of Object.values(project.nodes)) {
+      if (node.stage === 'scene') { node.shotList ??= []; node.sketchSelections ??= {}; }
       node.type ??= node.stage;
       Object.assign(node, getDefaultPortsForType(node.type));
       const family = variantFamily(project.nodes, node.id);
@@ -666,8 +666,8 @@ export class ProjectService {
     }
     const stageRanks: Record<string, number> = {
       ideation: 0, story: 1, taste: 1, script: 2, scene: 3, assets: 3,
-      storyboard: 4, previs: 5, shot: 6, motion_take: 7, motion: 8,
-      footage: 7, voice: 3, voice_take: 4, sound: 7, vfx: 8, assembly: 9, render: 10,
+      previs: 4, shot: 5, motion_take: 6, motion: 7,
+      footage: 6, voice: 3, voice_take: 4, sound: 7, vfx: 8, assembly: 9, render: 10,
     };
     const stageWidths: Record<string, number> = {
       ideation: 320, story: 320, script: 320, assets: 300, taste: 280,
@@ -680,7 +680,7 @@ export class ProjectService {
         column: stageRanks[node.stage] ?? 8,
         order: ['ideation', 'story', 'script'].includes(node.stage) ? -1 : index,
         width: node.width ?? stageWidths[node.stage] ?? 336,
-        height: node.stage === 'taste' ? 280 : 220,
+        height: node.stage === 'scene' ? 440 : node.stage === 'taste' ? 280 : 220,
       })),
       [],
       { x: 120, y: 120 },
@@ -911,7 +911,7 @@ export class ProjectService {
     const resolved = parent.stage === 'previs' ? resolvePlan(project.nodes, parent.id) : undefined;
     const panel = resolved?.plan;
     if (parent.stage === 'previs' && !panel) {
-      throw Object.assign(new Error('Link the Previs to a storyboard panel before branching.'), { statusCode: 409 });
+      throw Object.assign(new Error('Link the Previs to a shot plan before branching.'), { statusCode: 409 });
     }
     const family = variantFamily(project.nodes, parent.id);
     let index = family.length;
@@ -950,12 +950,15 @@ export class ProjectService {
       newNode.approvedRehearsal = undefined;
       newNode.prompt = parent.prompt;
       newNode.previsBlocking = structuredClone(parent.previsBlocking);
-      newNode.artifacts.metadata = { ...newNode.artifacts.metadata, storyboardPanelId: panel.id };
+      newNode.artifacts.metadata = { ...newNode.artifacts.metadata, planId: panel.id };
       newNode.position = placeDirectorChild(project, 'previs', resolved.planOwner);
     }
 
-    if (parent.stage === 'storyboard') {
-      newNode.storyboardPanels = parent.storyboardPanels && mergeAndNormalizePlans([], parent.storyboardPanels, { branch: true });
+    if (parent.stage === 'scene') {
+      newNode.sketchSelections = { ...parent.sketchSelections };
+      newNode.previsBlocking = structuredClone(parent.previsBlocking);
+      newNode.direction = structuredClone(parent.direction);
+      newNode.shotList = parent.shotList && mergeAndNormalizePlans([], parent.shotList, { branch: true });
     }
     if (parent.type === 'source.motion' && parent.artifacts.metadata?.motionSourceRoot) {
       newNode.artifacts.metadata!.motionSourceRoot = await importMotionSource(project, motionRoot(project, parent), parent.artifacts.metadata!.motion);
@@ -999,11 +1002,14 @@ export class ProjectService {
   ): Promise<FilmProject> {
     const target = project.nodes[nodeId];
     if (!target) return project;
-    if (target.stage === 'scene' && Object.values(project.nodes).some(node =>
-      node.parentId === nodeId && node.stage === 'storyboard' && node.storyboardPanels?.some(panel => panel.linkedShotId || panel.linkedPrevisId))) {
-      throw Object.assign(new Error('Remove downstream Shots and Previs before deleting this node.'), { statusCode: 409 });
+    if (target.stage === 'scene') {
+      const impact = previewGraphDeletion(project, [nodeId]);
+      applyGraphDeletion(project, impact);
+      await this.saveProject(project);
+      if (deleteFilesFromSystem) await trashGraphDeletionMedia(project.projectRoot, impact.eligible);
+      return project;
     }
-    if ((target.stage === 'previs' || target.stage === 'storyboard') &&
+    if (target.stage === 'previs' &&
         Object.values(project.nodes).some(node => node.parentId === nodeId && (node.stage === 'previs' || node.stage === 'shot'))) {
       throw Object.assign(new Error('Remove downstream Shots and Previs before deleting this node.'), { statusCode: 409 });
     }
@@ -1134,7 +1140,7 @@ export class ProjectService {
     };
     if (
       patch.assetBindings !== undefined ||
-      patch.excludedAssetIds !== undefined || patch.storyboardPanels !== undefined || patch.direction !== undefined
+      patch.excludedAssetIds !== undefined || patch.shotList !== undefined || patch.direction !== undefined
     ) {
       syncDownstreamAssetStaleness(project);
     }

@@ -3,7 +3,7 @@ import { stampTrace } from '../observability/lineage.js';
 import type { LineageRef } from '../observability/lineageSnapshot.js';
 import { type ScreenplayScene } from '../domain/screenplay.js';
 import { linkMatchingSceneAssets, syncStoryCharacterAssets } from '../domain/assets.js';
-import { mergeAndNormalizePlans, type StoryboardPanel } from '../domain/storyboard.js';
+import { mergeAndNormalizePlans, type ShotPlan } from '../domain/storyboard.js';
 import { isDeepStrictEqual } from 'node:util';
 import { ProjectService, type FilmProject } from './projectService.js';
 
@@ -68,11 +68,12 @@ export async function attachSkillResult(original: FilmProject, targetId: string,
       node.artifacts.scenes = result.scenes as ScreenplayScene[];
       attached = true;
     }
-    if (node.stage === 'storyboard' && Array.isArray(result?.panels)) {
-      node.storyboardPanels = mergeAndNormalizePlans(
-        node.storyboardPanels ?? [],
-        result.panels as StoryboardPanel[],
+    if (node.stage === 'scene' && Array.isArray(result?.panels)) {
+      node.shotList = mergeAndNormalizePlans(
+        node.shotList ?? [],
+        result.panels as ShotPlan[],
       );
+      node.sketchSelections = Object.fromEntries(node.shotList.flatMap(p => p.frame ? [[p.id, p.frame.id]] : []));
       attached = true;
     }
     if (

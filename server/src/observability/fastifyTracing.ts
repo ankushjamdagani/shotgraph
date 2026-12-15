@@ -239,7 +239,7 @@ export function registerTracing(server: FastifyInstance, options: FastifyTracing
       'http.route': req.routeOptions?.url,
       'url.path': req.url.split('?')[0],
       [ATTR.nodeId]: params.nodeId,
-      [ATTR.panelId]: params.panelId,
+      [ATTR.planId]: params.planId,
       'studio.asset.id': params.assetId,
     }, span);
     req.studioSpan = span;

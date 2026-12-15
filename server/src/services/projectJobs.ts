@@ -5,7 +5,7 @@ import { cancelMotionJobById, listMotionJobs } from './motionRuntime.js';
 import { cancelPrevisBatchJob, listPrevisBatchJobs } from './previsBatch.js';
 import type { FilmProject } from './projectService.js';
 
-export type JobRegistryKind = 'storyboard' | 'asset' | 'comfy' | 'motion' | 'previs-batch';
+export type JobRegistryKind = 'plan' | 'asset' | 'comfy' | 'motion' | 'previs-batch';
 
 export interface NormalizedProjectJob {
   id: string;
@@ -13,7 +13,7 @@ export interface NormalizedProjectJob {
   registry: JobRegistryKind;
   nodeId: string;
   assetId?: string;
-  panelId?: string;
+  planId?: string;
   status: 'preparing' | 'submitting' | 'waiting' | 'complete' | 'failed' | 'cancelled';
   phase?: 'queued' | 'running' | 'unknown';
   cancellationRequested?: boolean;
@@ -81,16 +81,16 @@ export async function listProjectJobs(
     normalized.push({
       id: job.id,
       jobId: job.id,
-      registry: 'storyboard',
+      registry: 'plan',
       nodeId: job.nodeId,
-      ...(job.kind === 'panel' ? { panelId: job.panelId } : {}),
+      ...(job.kind === 'panel' ? { planId: job.planId } : {}),
       ...mapped,
       startedAt: parseTs(job.createdAt, now),
       updatedAt: parseTs(job.updatedAt, parseTs(job.createdAt, now)),
       ...(job.error ? { error: job.error } : {}),
       ...(job.traceId ? { traceId: job.traceId } : {}),
       ...('counts' in job ? { kind: job.kind, counts: job.counts } : {}),
-      title: job.kind === 'panel' ? 'Storyboard sketch' : job.kind === 'batch' ? `Sketch batch (${job.panelIds.length})`
+      title: job.kind === 'panel' ? 'Storyboard sketch' : job.kind === 'batch' ? `Sketch batch (${job.planIds.length})`
         : job.kind === 'keyframe' ? 'Shot keyframe' : 'Shot keyframe batch',
     });
   }
@@ -197,7 +197,7 @@ export async function cancelProjectJob(
     return {
       id: sb.id,
       jobId: sb.id,
-      registry: 'storyboard',
+      registry: 'plan',
       nodeId: sb.nodeId,
       ...('counts' in sb ? { kind: sb.kind, counts: sb.counts } : {}),
       ...mapped,

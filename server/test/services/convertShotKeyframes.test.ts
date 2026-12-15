@@ -14,16 +14,17 @@ it('previews, backs up and converts mixed history once without moving media', as
     const key = project.nodes.shot_1.keyframes!.takes[0];
     const sketch = { id: 's', source: 'imported', mediaUrl: 'assets/sketch.png', createdAt: 'today' };
     const end = { ...key, id: 'e', which: 'end', mediaUrl: 'assets/end.png' };
-    const panel = board.storyboardPanels![0];
+    const panel = board.shotList![0];
     delete panel.linkedShotId;
     delete project.nodes.shot_1;
     project.nodes.previs_1.approvedRehearsal!.referenceUrl = key.mediaUrl;
     Object.assign(panel, { frame: key, frameTakes: [sketch, { ...key, which: undefined }, end], endFrame: end,
       keyframeApproval: { startFrameId: 's', endFrameId: 'e', approvedAt: 'today' } });
-    board.storyboardPanels!.push({ id: 'plain', notes: '', beat: '' });
+    board.shotList!.push({ id: 'plain', notes: '', action: '' });
     const file = join(root, 'fixture', '.studio', 'project.json');
     await mkdir(join(root, 'fixture', '.studio'), { recursive: true });
-    const raw = JSON.stringify(project);
+    const raw = JSON.stringify(project, (key, value) => key === board.id
+      ? { ...value, stage: 'storyboard', storyboardPanels: value.shotList, shotList: undefined } : value);
     await writeFile(file, raw);
     const ledger = join(root, 'fixture', '.studio', 'generations.jsonl');
     await writeFile(ledger, JSON.stringify({ id: 'row', path: key.mediaUrl, kind: 'frame', nodeId: board.id,

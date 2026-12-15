@@ -1,15 +1,15 @@
-import type { StoryboardPanel } from '../../../server/src/domain/storyboard';
+import type { ShotPlan } from '../../../server/src/domain/storyboard';
 import type { FilmProject, VersionNode } from '../types';
 import { apiJson, projectRevision } from './api';
 
 export type PrevisBatchProgress = {
-  panelId: string;
+  planId: string;
   status: 'creating' | 'blocking' | 'saving' | 'done' | 'failed';
   error?: string;
 };
 
 interface ServerPrevisBatchPanel {
-  panelId: string;
+  planId: string;
   status: 'queued' | 'running' | 'done' | 'skipped' | 'failed';
   reason?: string;
   previsId?: string;
@@ -44,16 +44,16 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
 }
 
 function mapPanelProgress(panel: ServerPrevisBatchPanel): PrevisBatchProgress {
-  if (panel.status === 'queued') return { panelId: panel.panelId, status: 'creating' };
-  if (panel.status === 'running') return { panelId: panel.panelId, status: 'blocking' };
+  if (panel.status === 'queued') return { planId: panel.planId, status: 'creating' };
+  if (panel.status === 'running') return { planId: panel.planId, status: 'blocking' };
   if (panel.status === 'failed') {
     return {
-      panelId: panel.panelId,
+      planId: panel.planId,
       status: 'failed',
       error: panel.reason || 'Could not suggest blocking.',
     };
   }
-  return { panelId: panel.panelId, status: 'done' };
+  return { planId: panel.planId, status: 'done' };
 }
 
 async function pollPrevisBatchJob(
@@ -75,8 +75,8 @@ async function pollPrevisBatchJob(
     for (const panel of current.panels) {
       const mapped = mapPanelProgress(panel);
       const key = `${mapped.status}:${mapped.error ?? ''}`;
-      if (lastSent.get(panel.panelId) !== key) {
-        lastSent.set(panel.panelId, key);
+      if (lastSent.get(panel.planId) !== key) {
+        lastSent.set(panel.planId, key);
         options.onProgress(mapped);
       }
     }
@@ -116,18 +116,18 @@ async function pollPrevisBatchJob(
  */
 export async function previsAllPanels(
   initial: FilmProject,
-  board: VersionNode,
+  scene: VersionNode,
   options: {
     aspectRatio?: string;
     concurrency?: number;
     signal?: AbortSignal;
-    previsFor?: (project: FilmProject, panel: StoryboardPanel) => VersionNode | undefined;
+    previsFor?: (project: FilmProject, panel: ShotPlan) => VersionNode | undefined;
     onProject: (project: FilmProject) => void;
     onProgress: (progress: PrevisBatchProgress) => void;
   },
 ) {
   const { job } = await apiJson<{ job: ServerPrevisBatchJob }>(
-    `/api/projects/${initial.id}/nodes/${board.id}/previs-batch`,
+    `/api/projects/${initial.id}/nodes/${scene.id}/previs-batch`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -145,7 +145,7 @@ export async function previsAllPanels(
 /** Resumes polling if an active Previs batch job is already running for this storyboard. */
 export async function resumePrevisBatch(
   projectId: string,
-  boardId: string,
+  sceneNodeId: string,
   options: {
     signal?: AbortSignal;
     onProject: (project: FilmProject) => void;
@@ -153,7 +153,7 @@ export async function resumePrevisBatch(
   },
 ): Promise<void> {
   const { job } = await apiJson<{ job: ServerPrevisBatchJob | null }>(
-    `/api/projects/${projectId}/previs-batch?nodeId=${encodeURIComponent(boardId)}`,
+    `/api/projects/${projectId}/previs-batch?nodeId=${encodeURIComponent(sceneNodeId)}`,
     { errorToast: false, signal: options.signal },
   );
   if (job && (job.status === 'queued' || job.status === 'running')) {

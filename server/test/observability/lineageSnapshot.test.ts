@@ -36,11 +36,9 @@ function makeProject(projectRoot: string, revision: number | null = 3): FilmProj
       idea: { ...base, id: 'idea', stage: 'ideation', parentId: null, title: 'Idea', prompt: 'A courier in the rain', artifacts: { textContent: 'Premise text', metadata: { lastTraceId: 'f'.repeat(32) } } },
       story: { ...base, id: 'story', stage: 'story', parentId: 'idea', title: 'Story', prompt: 'Tell it tight', artifacts: { textContent: 'Story text' } },
       script: { ...base, id: 'script', stage: 'script', parentId: 'story', title: 'Script', prompt: '', artifacts: { textContent: 'INT. ALLEY - NIGHT' } },
-      scene_1: { ...base, id: 'scene_1', stage: 'scene', parentId: 'script', sceneId: 'prod_1', title: 'Scene', prompt: 'Neon alley', direction: { look: 'noir' }, artifacts: {} },
-      sb_1: {
-        ...base, id: 'sb_1', stage: 'storyboard', parentId: 'scene_1', sceneId: 'prod_1', title: 'Board', prompt: '', artifacts: {},
-        storyboardPanels: [{
-          id: 'p1', beat: 'Mara enters.', notes: 'Hold on the door', dialogueCue: 'MARA: Late again.', shotSize: 'MCU', lens: '50mm', duration: 4,
+      scene_1: { ...base, id: 'scene_1', stage: 'scene', parentId: 'script', sceneId: 'prod_1', title: 'Scene', prompt: 'Neon alley', direction: { look: 'noir' }, artifacts: {},
+        shotList: [{
+          id: 'p1', action: 'Mara enters.', notes: 'Hold on the door', shotSize: 'MCU', lens: '50mm', duration: 4,
           reference: '/assets/ref.png', referenceAssetId: 'asset_1', referenceVariantId: 'var_1', subjectAssetIds: ['asset_1'],
           frameError: 'old failure', linkedShotId: 'shot_9',
           frame: { id: 'fr_1', mediaUrl: '/f.png', source: 'generated', prompt: 'SELECTED FRAME PROMPT', createdAt: '2026-12-01T00:00:00.000Z' },
@@ -59,34 +57,34 @@ async function saved(root: string, snapshot: LineageSnapshot) {
 describe('lineageChain', () => {
   it('returns the target-first chain and the direction it resolved', async () => {
     const project = makeProject(await tmp());
-    const result = lineageChain(project, 'sb_1')!;
-    expect(result.chain.map(node => node.id)).toEqual(['sb_1', 'scene_1', 'script', 'story', 'idea']);
+    const result = lineageChain(project, 'scene_1')!;
+    expect(result.chain.map(node => node.id)).toEqual(['scene_1', 'script', 'story', 'idea']);
     expect(result.direction.direction).toBeDefined();
     expect(lineageChain(project, 'missing')).toBeUndefined();
   });
 
   it('lineage() still lists the same steps', async () => {
     const project = makeProject(await tmp());
-    const out = await lineage(project, 'sb_1', 'p1');
-    expect(out!.steps.map(step => step.nodeId)).toEqual(['sb_1', 'scene_1', 'script', 'story', 'idea']);
+    const out = await lineage(project, 'scene_1', 'p1');
+    expect(out!.steps.map(step => step.nodeId)).toEqual(['scene_1', 'script', 'story', 'idea']);
     expect(out!.steps[0]!.panel).toMatchObject({ id: 'p1', frameId: 'fr_1', prompt: 'SELECTED FRAME PROMPT' });
   });
 });
 
 describe('buildLineageSnapshot', () => {
-  it('captures the 5-node chain with inputs and the panel authoring fields, never the frame', async () => {
+  it('captures the 4-node chain with inputs and the panel authoring fields, never the frame', async () => {
     const project = makeProject(await tmp());
-    const snapshot = buildLineageSnapshot(project, 'sb_1', 'p1')!;
+    const snapshot = buildLineageSnapshot(project, 'scene_1', 'p1')!;
     expect(snapshot.version).toBe(1);
     expect(snapshot.projectRevision).toBe(3);
-    expect(snapshot.targetNodeId).toBe('sb_1');
-    expect(snapshot.panelId).toBe('p1');
-    expect(snapshot.chain).toHaveLength(5);
-    expect(snapshot.chain.map(node => node.nodeId)).toEqual(['sb_1', 'scene_1', 'script', 'story', 'idea']);
+    expect(snapshot.targetNodeId).toBe('scene_1');
+    expect(snapshot.planId).toBe('p1');
+    expect(snapshot.chain).toHaveLength(4);
+    expect(snapshot.chain.map(node => node.nodeId)).toEqual(['scene_1', 'script', 'story', 'idea']);
     expect(snapshot.chain.find(node => node.nodeId === 'idea')).toMatchObject({ stage: 'ideation', title: 'Idea', lastTraceId: 'f'.repeat(32), inputs: { prompt: 'A courier in the rain', textContent: 'Premise text' } });
     expect(snapshot.chain.find(node => node.nodeId === 'scene_1')!.inputs).toMatchObject({ prompt: 'Neon alley', direction: { look: 'noir' } });
     expect(snapshot.panel).toMatchObject({
-      beat: 'Mara enters.', notes: 'Hold on the door', dialogueCue: 'MARA: Late again.',
+      action: 'Mara enters.', notes: 'Hold on the door',
       reference: '/assets/ref.png', referenceAssetId: 'asset_1', referenceVariantId: 'var_1', subjectAssetIds: ['asset_1'],
     });
     const panelKeys = Object.keys(snapshot.panel!);
@@ -97,7 +95,7 @@ describe('buildLineageSnapshot', () => {
   });
 
   it('records a missing project revision as null', async () => {
-    const snapshot = buildLineageSnapshot(makeProject(await tmp(), null), 'sb_1')!;
+    const snapshot = buildLineageSnapshot(makeProject(await tmp(), null), 'scene_1')!;
     expect(snapshot.projectRevision).toBeNull();
     expect(snapshot.panel).toBeUndefined();
   });
@@ -105,7 +103,7 @@ describe('buildLineageSnapshot', () => {
   it('returns undefined for an unknown node or panel', async () => {
     const project = makeProject(await tmp());
     expect(buildLineageSnapshot(project, 'nope')).toBeUndefined();
-    expect(buildLineageSnapshot(project, 'sb_1', 'nope')).toBeUndefined();
+    expect(buildLineageSnapshot(project, 'scene_1', 'nope')).toBeUndefined();
   });
 });
 
@@ -126,7 +124,7 @@ describe('lineageRefSchema', () => {
 describe('save / read', () => {
   it('round-trips, names the file by the sha256 of its canonical content', async () => {
     const root = await tmp();
-    const snapshot = buildLineageSnapshot(makeProject(root), 'sb_1', 'p1')!;
+    const snapshot = buildLineageSnapshot(makeProject(root), 'scene_1', 'p1')!;
     const { digest, file } = await saved(root, snapshot);
     expect(digest).toMatch(LINEAGE_DIGEST);
     const content = await fs.readFile(file, 'utf8');
@@ -138,15 +136,15 @@ describe('save / read', () => {
   it('changes the digest when an upstream prompt changes', async () => {
     const root = await tmp();
     const project = makeProject(root);
-    const first = await saveLineageSnapshot(root, buildLineageSnapshot(project, 'sb_1', 'p1')!);
+    const first = await saveLineageSnapshot(root, buildLineageSnapshot(project, 'scene_1', 'p1')!);
     project.nodes.scene_1!.prompt = 'Neon alley, heavier rain';
-    const second = await saveLineageSnapshot(root, buildLineageSnapshot(project, 'sb_1', 'p1')!);
+    const second = await saveLineageSnapshot(root, buildLineageSnapshot(project, 'scene_1', 'p1')!);
     expect(second).not.toBe(first);
   });
 
   it('writes one file for a double save', async () => {
     const root = await tmp();
-    const snapshot = buildLineageSnapshot(makeProject(root), 'sb_1', 'p1')!;
+    const snapshot = buildLineageSnapshot(makeProject(root), 'scene_1', 'p1')!;
     const a = await saveLineageSnapshot(root, snapshot);
     const b = await saveLineageSnapshot(root, structuredClone(snapshot));
     expect(a).toBe(b);
@@ -156,7 +154,7 @@ describe('save / read', () => {
   it('replaces a dangling symlink at the snapshot path instead of treating it as saved', async () => {
     const root = await tmp();
     const outside = await tmp('outside-');
-    const snapshot = buildLineageSnapshot(makeProject(root), 'sb_1', 'p1')!;
+    const snapshot = buildLineageSnapshot(makeProject(root), 'scene_1', 'p1')!;
     const digest = sha(canonicalJson(snapshot));
     const file = path.join(lineageDir(root), `${digest}.json`);
     const target = path.join(outside, 'gone.json');
@@ -172,9 +170,9 @@ describe('save / read', () => {
     const root = await tmp();
     const project = makeProject(root);
     project.nodes.scene_1!.prompt = 'x'.repeat(MAX_SNAPSHOT_BYTES);
-    await expect(saveLineageSnapshot(root, buildLineageSnapshot(project, 'sb_1', 'p1')!)).rejects.toThrow(/too large/);
+    await expect(saveLineageSnapshot(root, buildLineageSnapshot(project, 'scene_1', 'p1')!)).rejects.toThrow(/too large/);
     expect(await fs.readdir(lineageDir(root)).catch(() => [])).toEqual([]);
-    expect(await captureLineageSafely(root, project, 'sb_1', 'p1')).toBeUndefined();
+    expect(await captureLineageSafely(root, project, 'scene_1', 'p1')).toBeUndefined();
   });
 
   it('returns undefined for an invalid digest', async () => {
@@ -187,7 +185,7 @@ describe('save / read', () => {
   it('returns undefined for a snapshot file symlinked outside', async () => {
     const root = await tmp();
     const outside = await tmp('outside-');
-    const snapshot = buildLineageSnapshot(makeProject(root), 'sb_1', 'p1')!;
+    const snapshot = buildLineageSnapshot(makeProject(root), 'scene_1', 'p1')!;
     const content = canonicalJson(snapshot);
     const digest = sha(content);
     await fs.writeFile(path.join(outside, 'x.json'), content);
@@ -199,7 +197,7 @@ describe('save / read', () => {
   it('returns undefined when .studio/lineage is a directory symlinked outside', async () => {
     const root = await tmp();
     const outside = await tmp('outside-');
-    const snapshot = buildLineageSnapshot(makeProject(root), 'sb_1', 'p1')!;
+    const snapshot = buildLineageSnapshot(makeProject(root), 'scene_1', 'p1')!;
     const content = canonicalJson(snapshot);
     const digest = sha(content);
     await fs.writeFile(path.join(outside, `${digest}.json`), content);
@@ -219,7 +217,7 @@ describe('save / read', () => {
     expect(await readLineageSnapshot(root, await put('{not json'))).toBeUndefined();
     expect(await readLineageSnapshot(root, await put(canonicalJson({ version: 2, chain: [] })))).toBeUndefined();
 
-    const snapshot = buildLineageSnapshot(makeProject(root), 'sb_1', 'p1')!;
+    const snapshot = buildLineageSnapshot(makeProject(root), 'scene_1', 'p1')!;
     expect(await readLineageSnapshot(root, await put(canonicalJson(snapshot), 'b'.repeat(64)))).toBeUndefined();
     // Valid content but not canonical (whitespace) does not match its own digest name either.
     const pretty = JSON.stringify(snapshot, null, 2);

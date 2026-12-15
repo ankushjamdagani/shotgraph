@@ -44,7 +44,7 @@ export interface BuildDebugBundleOptions {
 function collectNodeTraceIds(
   project: FilmProject,
   nodeId: string,
-  panelId: string | undefined,
+  planId: string | undefined,
   sink: Set<string>,
 ) {
   const node = project.nodes[nodeId];
@@ -63,8 +63,8 @@ function collectNodeTraceIds(
   for (const frame of node.keyframes?.takes ?? []) {
     if (frame.traceId && TRACE_ID_PATTERN.test(frame.traceId)) sink.add(frame.traceId);
   }
-  if (panelId) {
-    const panel = node.storyboardPanels?.find((entry) => entry.id === panelId);
+  if (planId) {
+    const panel = node.shotList?.find((entry) => entry.id === planId);
     if (panel) {
       for (const frame of [panel.frame, ...(panel.frameTakes ?? [])]) {
         if (frame?.traceId && TRACE_ID_PATTERN.test(frame.traceId)) sink.add(frame.traceId);
@@ -79,10 +79,10 @@ function collectNodeTraceIds(
  */
 export const LINEAGE_KEEP_KEYS: ReadonlySet<string> = new Set([
   // ids and references
-  'nodeId', 'panelId', 'targetNodeId', 'id', 'frameId', 'traceId', 'frameTraceId', 'lastTraceId', 'forNodeId', 'chain',
-  'nodeIds', 'panelIds', 'snapshot', 'capturedAt', 'referenceAssetId', 'referenceVariantId', 'subjectAssetIds',
+  'nodeId', 'planId', 'targetNodeId', 'id', 'frameId', 'traceId', 'frameTraceId', 'lastTraceId', 'forNodeId', 'chain',
+  'nodeIds', 'planIds', 'snapshot', 'capturedAt', 'referenceAssetId', 'referenceVariantId', 'subjectAssetIds',
   // graph structure, direction sources and trace summary metadata
-  'stage', 'field', 'via', 'skillId', 'action', 'traceAt', 'name', 'span', 'code', 'status', 'start', 'file',
+  'stage', 'field', 'via', 'skillId', 'traceAt', 'name', 'span', 'code', 'status', 'start', 'file',
   // panel enums
   'aspectRatio', 'shotSize', 'lens', 'transition',
 ]);
@@ -151,7 +151,7 @@ export async function buildDebugBundle(
   const resolved = resolveProjectOutput(project, kind, id, options.traceId);
 
   // Project-scoped only (`includeShared: false`): never pull from `~/.studio/runs`.
-  const chain = await lineage(project, resolved.nodeId, resolved.panelId, { includeShared: false, frameId: kind === 'frame' ? id : undefined });
+  const chain = await lineage(project, resolved.nodeId, resolved.planId, { includeShared: false, frameId: kind === 'frame' ? id : undefined });
   const atGeneration = await readOutputLineage(project, resolved);
 
   const candidateTraceIds = new Set<string>();
@@ -163,7 +163,7 @@ export async function buildDebugBundle(
     if (step.panel?.frameTraceId && TRACE_ID_PATTERN.test(step.panel.frameTraceId)) {
       candidateTraceIds.add(step.panel.frameTraceId);
     }
-    collectNodeTraceIds(project, step.nodeId, step.panel?.id ?? (step.nodeId === resolved.nodeId ? resolved.panelId : undefined), candidateTraceIds);
+    collectNodeTraceIds(project, step.nodeId, step.panel?.id ?? (step.nodeId === resolved.nodeId ? resolved.planId : undefined), candidateTraceIds);
   }
   for (const dn of chain?.directionNodes ?? []) {
     if (dn.traceId && TRACE_ID_PATTERN.test(dn.traceId)) candidateTraceIds.add(dn.traceId);

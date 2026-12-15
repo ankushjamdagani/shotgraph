@@ -23,12 +23,12 @@ import {
 const whichSchema = z.enum(['start', 'end']);
 const generate = frameOptionsSchema.extend({ which: whichSchema, requestId: z.string().min(1).max(120).optional() });
 const batch = generate.extend({
-  scope: z.enum(['default', 'selected', 'all']), panelIds: z.array(z.string().min(1)).optional(),
+  scope: z.enum(['default', 'selected', 'all']), planIds: z.array(z.string().min(1)).optional(),
   onlyMissing: z.boolean().default(true), which: z.enum(['start', 'end', 'both']).optional(),
 });
 type Batch = z.infer<typeof batch>;
 type Params = { id: string; shotId: string };
-type BoardParams = { id: string; boardId: string };
+type SceneParams = { id: string; sceneId: string };
 
 function fail(message: string, statusCode = 422): never {
   throw Object.assign(new Error(message), { statusCode });
@@ -45,16 +45,16 @@ function keysFor(shot: VersionNode): ShotKeyframes {
   return shot.keyframes ??= { takes: [], selection: {} };
 }
 
-function batchPlan(project: FilmProject, boardId: string, input: Batch) {
-  const board = project.nodes[boardId];
-  if (board?.stage !== 'storyboard') fail('Storyboard not found.', 404);
+function batchPlan(project: FilmProject, sceneId: string, input: Batch) {
+  const board = project.nodes[sceneId];
+  if (board?.stage !== 'scene') fail('Scene not found.', 404);
   let skipped = 0;
-  const panels = (board.storyboardPanels ?? []).filter(panel =>
-    input.scope === 'selected' ? input.panelIds?.includes(panel.id) : input.scope === 'all' || inCut(panel)
+  const panels = (board.shotList ?? []).filter(panel =>
+    input.scope === 'selected' ? input.planIds?.includes(panel.id) : input.scope === 'all' || inCut(panel)
   ).map(panel => {
-    const shot = planById(project.nodes, boardId, panel.id)?.shot;
+    const shot = planById(project.nodes, sceneId, panel.id)?.shot;
     const keys = shot?.keyframes;
-    const requested: KeyframeEnd[] = input.which === 'both' || (!input.which && keys?.endFrame === 'wanted')
+    const requested: KeyframeEnd[] = input.which === 'both' || (!input.which && (keys?.endFrame ?? panel.endFrame) === 'wanted')
       ? ['start', 'end'] : [input.which ?? 'start'];
     const ends = requested.filter(which => {
       if (!shot || !keys) return true;
@@ -65,14 +65,14 @@ function batchPlan(project: FilmProject, boardId: string, input: Batch) {
       return !(selected?.source === 'imported' || approved?.source === 'imported' || fresh(approved) || (input.onlyMissing && fresh(selected)));
     });
     skipped += requested.length - ends.length;
-    return { panelId: panel.id, shotId: shot?.id, willCreateShot: !shot, ends };
+    return { planId: panel.id, shotId: shot?.id, willCreateShot: !shot, ends };
   });
   return { panels, skipped };
 }
 
 export function registerShotKeyframeRoutes(server: FastifyInstance, deps: StoryboardRouteDeps) {
   const url = '/api/projects/:id/nodes/:shotId/keyframes';
-  const boardUrl = '/api/projects/:id/nodes/:boardId/keyframes';
+  const sceneUrl = '/api/projects/:id/nodes/:sceneId/keyframes';
   async function load(id: string) {
     const { project, projectRoot } = await deps.resolveProjectRoot(id);
     if (!project) fail('Project not found.', 404);
@@ -148,19 +148,19 @@ export function registerShotKeyframeRoutes(server: FastifyInstance, deps: Storyb
       const bytes = Buffer.from(base64.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, ''), 'base64');
       if (bytes.length > 12 * 1024 * 1024) fail('Frame image exceeds 12 MB.', 413);
       const fingerprint = shotFingerprint(project, shot.id);
-      const frame = await persistStoryboardFrame({ projectRoot, nodeId: shot.id, panelId: plan.id, bytes, source: 'imported',
+      const frame = await persistStoryboardFrame({ projectRoot, nodeId: shot.id, planId: plan.id, bytes, source: 'imported',
         which, kind: 'keyframe', existingFrames: shot.keyframes?.takes, aspectRatio: plan.aspectRatio ?? project.aspectRatio });
       return { success: true, frame, mediaUrl: frame.mediaUrl, ...await updateShotFrame(projectRoot, shot.id, which, { frame, fingerprint }) };
     });
   });
 
-  server.get<{ Params: BoardParams }>(boardUrl + '/batch-preview', async ({ params, query }) => {
+  server.get<{ Params: SceneParams }>(sceneUrl + '/batch-preview', async ({ params, query }) => {
     const input = batch.extend({
-      panelIds: z.preprocess(v => typeof v === 'string' ? v.split(',') : v, batch.shape.panelIds),
+      planIds: z.preprocess(v => typeof v === 'string' ? v.split(',') : v, batch.shape.planIds),
       onlyMissing: z.preprocess(v => v === 'false' ? false : v === 'true' ? true : v, batch.shape.onlyMissing),
     }).parse(query);
     const { project } = await load(params.id);
-    return { panels: batchPlan(project, params.boardId, input).panels };
+    return { panels: batchPlan(project, params.sceneId, input).panels };
   });
 
   async function enqueue(id: string, nodeId: string, input: Batch | z.infer<typeof generate>) {
@@ -183,7 +183,7 @@ export function registerShotKeyframeRoutes(server: FastifyInstance, deps: Storyb
       const { panels } = batchPlan(fresh, nodeId, input);
       if (!panels.some(p => p.willCreateShot)) return false;
       for (const row of panels) {
-        const found = planById(fresh.nodes, nodeId, row.panelId)!;
+        const found = planById(fresh.nodes, nodeId, row.planId)!;
         if (!found.shot) createShot(fresh, found.planOwner, found.plan);
       }
     }) : project;
@@ -220,7 +220,7 @@ export function registerShotKeyframeRoutes(server: FastifyInstance, deps: Storyb
           job.error = (error as Error).message;
           await updateShotFrame(projectRoot, shot.id, which, { error: job.error }).catch(() => undefined);
           await recordFailedAttemptSafely(projectRoot, { attemptId: job.id + '-' + shot.id + '-' + which,
-            kind: 'frame', nodeId: shot.id, ref: { panelId: plan.id, which }, traceId: job.traceId,
+            kind: 'frame', nodeId: shot.id, ref: { planId: plan.id, which }, traceId: job.traceId,
             provider: providerId, error: job.error, target: which });
         }
         job.updatedAt = new Date().toISOString();
@@ -232,6 +232,6 @@ export function registerShotKeyframeRoutes(server: FastifyInstance, deps: Storyb
 
   server.post<{ Params: Params }>(url, async ({ params, body }, reply) =>
     reply.code(202).send({ success: true, job: await enqueue(params.id, params.shotId, generate.parse(body)) }));
-  server.post<{ Params: BoardParams }>(boardUrl + '/batch', async ({ params, body }, reply) =>
-    reply.code(202).send({ success: true, job: await enqueue(params.id, params.boardId, batch.parse(body)) }));
+  server.post<{ Params: SceneParams }>(sceneUrl + '/batch', async ({ params, body }, reply) =>
+    reply.code(202).send({ success: true, job: await enqueue(params.id, params.sceneId, batch.parse(body)) }));
 }
