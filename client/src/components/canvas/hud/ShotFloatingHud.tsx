@@ -13,12 +13,16 @@ import { Input } from '../../ui/input';
 import { ComfyGenerationPanel } from './ComfyGenerationPanel';
 import { ShotGenerationReview } from './ShotGenerationReview';
 import { ShotBundlePanel } from './ShotBundlePanel';
+import { ShotFramesPanel } from './ShotFramesPanel';
+
+export type ShotHudTab = 'frames' | 'generate' | 'bundle' | 'takes';
 
 export interface ShotFloatingHudProps {
   node: VersionNode;
   project: FilmProject;
   onUpdateProject: (updated: FilmProject) => void;
   onClose: () => void;
+  initialTab?: ShotHudTab;
   focusTakeId?: string;
   onApplyTake?: (node: VersionNode, placementId?: string, shorten?: boolean) => Promise<void>;
   onMediaDrop?: (nodeId: string, file: File) => void;
@@ -34,12 +38,13 @@ export function ShotFloatingHud({
   onUpdateProject,
   onClose,
   onApplyTake,
+  initialTab,
   focusTakeId,
   onMediaDrop,
   onOpenPrevis,
   onFocusNode,
 }: ShotFloatingHudProps) {
-  const [tab, setTab] = useState<'generate' | 'bundle' | 'takes'>(focusTakeId ? 'takes' : 'generate');
+  const [tab, setTab] = useState<ShotHudTab>(focusTakeId ? 'takes' : initialTab ?? 'frames');
   const [showControls, setShowControls] = useState(false);
   const [editingBrief, setEditingBrief] = useState(false);
   const [takeId, setTakeId] = useState<string | undefined>(focusTakeId);
@@ -48,8 +53,10 @@ export function ShotFloatingHud({
       setTakeId(focusTakeId);
       setTab('takes');
       setShowArchived(true);
+    } else if (initialTab) {
+      setTab(initialTab);
     }
-  }, [focusTakeId]);
+  }, [focusTakeId, initialTab]);
   const [placementId, setPlacementId] = useState('');
   const [shortenTakeId, setShortenTakeId] = useState<string>();
   const cut = project.timelines?.[project.activeWorkingCutId ?? ''];
@@ -176,13 +183,29 @@ export function ShotFloatingHud({
         </div>
         <IconButton size="icon-sm" label="Close HUD" onClick={onClose}><X /></IconButton>
       </header>
-      <Tabs.Root value={tab} onValueChange={value => setTab(value === 'takes' || value === 'bundle' ? value : 'generate')}
+      <Tabs.Root value={tab} onValueChange={value => setTab(value === 'frames' || value === 'takes' || value === 'bundle' ? value : 'generate')}
         className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <Tabs.List aria-label="Shot workspace" className="flex shrink-0 gap-2 border-b border-subtle px-4">
+          <Tabs.Trigger value="frames" className="border-b-2 border-transparent px-1 py-2 text-xs text-text-muted data-[state=active]:border-focus data-[state=active]:text-text-primary">Frames</Tabs.Trigger>
           <Tabs.Trigger value="generate" className="border-b-2 border-transparent px-1 py-2 text-xs text-text-muted data-[state=active]:border-focus data-[state=active]:text-text-primary">Generate</Tabs.Trigger>
           <Tabs.Trigger value="bundle" className="border-b-2 border-transparent px-1 py-2 text-xs text-text-muted data-[state=active]:border-focus data-[state=active]:text-text-primary">Bundle</Tabs.Trigger>
           <Tabs.Trigger value="takes" className="border-b-2 border-transparent px-1 py-2 text-xs text-text-muted data-[state=active]:border-focus data-[state=active]:text-text-primary">Takes ({takes.filter(take => !take.videoTakeArchived).length})</Tabs.Trigger>
         </Tabs.List>
+        <Tabs.Content value="frames" className="min-h-0 overflow-y-auto p-4">
+          {tab === 'frames' && (
+            <ShotFramesPanel
+              project={project}
+              node={node}
+              onUpdateProject={onUpdateProject}
+              onUpdateRehearsal={
+                rehearsalState.kind === 'update_available'
+                  ? () => updateTakes('pull', rehearsalState.rehearsalId, rehearsalState.previsId)
+                  : undefined
+              }
+              updatingRehearsal={takeBusy}
+            />
+          )}
+        </Tabs.Content>
         <Tabs.Content value="generate" forceMount className="min-h-0 space-y-3 overflow-y-auto p-4 data-[state=inactive]:hidden">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <span>

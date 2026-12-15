@@ -1,4 +1,3 @@
-import { resolvePlan } from '../domain/shotPlan.js';
 // Post-check (no network): does the generated video open on the approved keyframe? Extracts frame 0 with ffmpeg and
 // compares a 64-bit difference hash (dHash) of it with the keyframe's.
 import { execFile } from 'node:child_process';
@@ -69,8 +68,9 @@ export async function compareFirstFrame(videoPath: string, keyframePath: string,
 export async function recordTakeFirstFrameCheck(project: FilmProject, take: VersionNode, shotId: string, videoRelativePath: string) {
   try {
     const shot = project.nodes[shotId];
-    const found = shot ? resolvePlan(project.nodes, shot.id) : undefined;
-    const keyframe = found && approvedKeyframes(found.plan)?.start;
+    const keyframe = take.generatedAgainst
+      ? shot?.keyframes?.takes.find(frame => frame.which === 'start' && frame.id === take.generatedAgainst?.startFrameId)
+      : approvedKeyframes(shot)?.start;
     if (!keyframe?.mediaUrl) return;
     const check = await compareFirstFrame(
       containedPath(project.projectRoot, videoRelativePath),

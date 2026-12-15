@@ -1,3 +1,4 @@
+import { planSignature } from '../src/domain/shotBundleReadiness.js';
 import { describe, expect, it } from 'vitest';
 import {
   alignedSourceStart,
@@ -218,17 +219,6 @@ describe('shotBundleBuilder handles and action marks', () => {
               duration: 2,
               linkedPrevisId: 'previs_1',
               linkedShotId: 'shot_1',
-              frameTakes: [
-                {
-                  id: 'ft_1',
-                  mediaUrl: 'assets/kf.png',
-                  prompt: 'kf',
-                  createdAt: '2026-01-01T00:00:00Z',
-                  compositionSource: { rehearsalId: 'reh_1' },
-                },
-              ],
-              activeFrameTakeId: 'ft_1',
-              keyframeApproval: { startFrameId: 'ft_1', approvedAt: '2026-01-01T00:00:00Z' },
             },
           ],
           artifacts: {},
@@ -280,6 +270,12 @@ describe('shotBundleBuilder handles and action marks', () => {
       },
     } as unknown as FilmProject;
 
+    const board = project.nodes.board_1;
+    project.nodes.shot_1.keyframes = {
+      takes: [{ id: 'ft_1', kind: 'keyframe', which: 'start', source: 'imported', mediaUrl: 'assets/kf.png', createdAt: 'today' }],
+      selection: { startFrameId: 'ft_1' },
+      approval: { startFrameId: 'ft_1', approvedAt: 'today', rehearsalId: 'reh_1', planSignature: planSignature(project, board, board.storyboardPanels![0]) },
+    };
     const built = buildShotBundle(project, 'shot_1');
     expect(built.blockers).toEqual([]);
     expect(built.bundle).toBeDefined();

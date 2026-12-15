@@ -1,3 +1,4 @@
+import { createShot } from '../../src/services/shotCreation.js';
 import Fastify from 'fastify';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -247,4 +248,26 @@ describe('generations gallery', () => {
     expect((await readLedger(root)).map(entry => entry.id)).toEqual([b.id]);
     expect((await list()).some(row => row.id === b.id)).toBe(true);
   });
+});
+
+it('restores a Shot end take from the ledger as the working end only', async () => {
+  const { server, root, base, list, revision } = await createApp();
+  const project = await ProjectService.loadProject(root);
+  const board = project.nodes.sb_1;
+  const shot = createShot(project, board, board.storyboardPanels![0]);
+  await ProjectService.saveProject(project);
+  const frame = await persistStoryboardFrame({ projectRoot: root, nodeId: shot.id, panelId: 'p1',
+    source: 'imported', kind: 'keyframe', which: 'end', bytes: PNG_1X1 });
+  const row = (await list()).find(item => item.path === frame.mediaUrl)!;
+  expect(row).toMatchObject({ current: false, canUse: true, owner: { nodeId: shot.id } });
+  const used = await server.inject({ method: 'POST', url: `${base}/generations/use`, payload: { id: row.id, revision: await revision() } });
+  expect(used.statusCode, used.body).toBe(200);
+  expect((await ProjectService.loadProject(root)).nodes[shot.id].keyframes).toEqual({ takes: [frame], selection: { endFrameId: frame.id } });
+  expect((await list()).find(item => item.id === row.id)?.current).toBe(true);
+  const remove = () => server.inject({ method: 'DELETE', url: `${base}/generations`, payload: { ids: [row.id] } });
+  expect((await remove()).statusCode).toBe(409);
+  await ProjectService.mutateProject(root, fresh => { fresh.nodes[shot.id].keyframes!.selection = {}; });
+  expect((await remove()).statusCode).toBe(200);
+  expect((await ProjectService.loadProject(root)).nodes[shot.id].keyframes!.takes).toEqual([]);
+  await server.close();
 });

@@ -56,7 +56,7 @@ export const storyboardFrameSchema = z
     createdAt: z.string().min(1),
     /** Graph context this frame was generated from: `<project>/.studio/lineage/<snapshot>.json`. */
     lineage: lineageRefSchema.optional(),
-    /** 'keyframe' when drawn over an approved rehearsal's previs frame; absent for plain storyboard frames. */
+    /** Shot takes are keyframes, with or without a composition. */
     kind: z.enum(FRAME_KINDS).optional(),
     /** Which end of the shot a keyframe pictures. */
     which: z.enum(KEYFRAME_ENDS).optional(),
@@ -73,6 +73,26 @@ export const storyboardFrameSchema = z
       .optional(),
   })
   .strict();
+
+const sketchSchema = storyboardFrameSchema.omit({ which: true, compositionSource: true, kind: true });
+
+const frameIds = z.object({
+  startFrameId: z.string().min(1).optional(),
+  endFrameId: z.string().min(1).optional(),
+}).strict();
+
+export const shotKeyframesSchema = z.object({
+  takes: z.array(storyboardFrameSchema.extend({ kind: z.literal('keyframe'), which: z.enum(KEYFRAME_ENDS) })),
+  selection: frameIds,
+  approval: frameIds.extend({
+    startFrameId: z.string().min(1), approvedAt: z.string().min(1), styleConflictFingerprint: z.string().optional(),
+    planSignature: z.string().optional(), rehearsalId: z.string().optional(),
+  }).optional(),
+  errors: z.object({ start: z.string().optional(), end: z.string().optional() }).strict().optional(),
+  endFrame: z.enum(['none', 'wanted']).optional(),
+}).strict();
+
+export type ShotKeyframes = Omit<z.infer<typeof shotKeyframesSchema>, 'takes'> & { takes: StoryboardFrame[] };
 
 export type StoryboardFrame = z.infer<typeof storyboardFrameSchema>;
 
@@ -112,22 +132,8 @@ export const storyboardPanelSchema = z
     /** Optional per-panel narrowing of the inherited asset pool. Empty = whole pool. */
     subjectAssetIds: z.array(z.string().min(1)).max(50).optional(),
     /** Current output frame. */
-    frame: storyboardFrameSchema.optional(),
-    /** Optional end keyframe (from the previs end pose), for reveals and pose arcs. `frame` is the start. */
-    endFrame: storyboardFrameSchema.optional(),
-    /** Every output kept for this panel, newest last (start and end keyframes both). */
-    frameTakes: z.array(storyboardFrameSchema).optional(),
-    /** The approved keyframe(s): the gate before any video spend. Ids point into `frameTakes`. */
-    keyframeApproval: z
-      .object({
-        startFrameId: z.string().min(1),
-        endFrameId: z.string().min(1).optional(),
-        approvedAt: z.string().min(1),
-        /** Fingerprint of the style conflicts the user approved past, when there were any. */
-        styleConflictFingerprint: z.string().min(1).optional(),
-      })
-      .strict()
-      .optional(),
+    frame: sketchSchema.optional(),
+    frameTakes: z.array(sketchSchema).optional(),
     frameError: z.string().max(2000).optional(),
     linkedPrevisId: z.string().trim().min(1).optional(),
     linkedShotId: z.string().trim().min(1).optional(),
@@ -347,8 +353,6 @@ export function mergeAndNormalizePlans(
       ...panel,
       frame: selected ?? saved?.frame,
       frameTakes: saved?.frameTakes,
-      endFrame: saved?.endFrame,
-      keyframeApproval: saved?.keyframeApproval,
       frameError: saved?.frameError,
       linkedPrevisId: saved?.linkedPrevisId,
       linkedShotId: saved?.linkedShotId,

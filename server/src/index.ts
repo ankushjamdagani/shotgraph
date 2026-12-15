@@ -1,3 +1,7 @@
+import { createShot, bindShotOwner } from './services/shotCreation.js';
+import { generatedAgainst } from './domain/shotBundleReadiness.js';
+import { shotApprovalState } from './services/frameFreshness.js';
+import { registerShotKeyframeRoutes } from './routes/shotKeyframeRoutes.js';
 import { shotRehearsalCandidate } from './services/shotRehearsalState.js';
 import { planById, resolvePlan } from './domain/shotPlan.js';
 import { cameraBodySchema } from './domain/cameraPackage.js';
@@ -791,7 +795,7 @@ server.get('/api/projects/:id/readiness', async (req, reply) => {
   const { id } = req.params as { id: string };
   const { project } = await resolveProjectRoot(id);
   if (!project) return reply.code(404).send({ success: false, error: 'Project not found' });
-  return { success: true, readiness: evaluateProjectReadiness(project) };
+  return { success: true, readiness: evaluateProjectReadiness(project, shot => shotApprovalState(project, shot).status) };
 });
 
 server.post('/api/projects/:id/save', async (req, reply) => {
@@ -1049,16 +1053,6 @@ server.patch('/api/projects/:id/node-positions', async (req, reply) => {
   return { success: true, project };
 });
 
-function bindShotOwner(project: FilmProject, shotId: string, ownerId: string) {
-  project.edges ??= {};
-  const edge = Object.values(project.edges).find(item => item.targetNodeId === shotId && item.targetPortId === 'in_story');
-  const id = edge?.id ?? 'edge_' + nanoid(8);
-  project.edges[id] = {
-    ...edge, id, type: 'primary', sourceNodeId: ownerId, sourcePortId: 'out_story',
-    targetNodeId: shotId, targetPortId: 'in_story',
-  };
-}
-
 // Add a new node directly to project DAG
 server.post('/api/projects/:id/nodes', async (req, reply) => {
   const { id } = req.params as { id: string };
@@ -1150,34 +1144,39 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
     if (stage === 'shot' && !directShot && !rehearsal) return reply.code(422).send({ error: 'Approve the rehearsal before creating a Shot.' });
   }
   if (project.nodes[nodeId]) return reply.code(409).send({ success: false, error: 'Node already exists.' });
+  if (stage === 'shot' && resolved) {
+    const node = createShot(project, resolved.planOwner, resolved.plan, { ...nodeData, id: nodeId, position: requestedPosition.data, owner });
+    await ProjectService.saveProject(project);
+    return { success: true, node, project };
+  }
   const panelRatio = rehearsalPanelAspectRatio(sourcePanel, nodeData.shotContextOverrides?.aspectRatio ?? board?.artifacts.metadata?.aspectRatio, project.aspectRatio);
   const panelIntent = sourcePanel && rehearsalPanelIntent(sourcePanel, panelRatio, {
     boardRatio: board?.artifacts.metadata?.aspectRatio, projectRatio: project.aspectRatio, styleTokens: project.styleTokens,
   });
-  const panelCamera = (directShot || stage === 'previs') && sourcePanel ? {
+  const panelCamera = stage === 'previs' && sourcePanel ? {
     ...nodeData.shotContextOverrides,
     ...storyboardRehearsalCamera(sourcePanel),
     aspectRatio: panelRatio,
   } : undefined;
-  const storyboardReference = rehearsal ? rehearsal.referenceUrl : panelIntent?.referenceUrl;
+  const storyboardReference = panelIntent?.referenceUrl;
   const newNode = {
     id: nodeId,
     parentId: ['assembly', 'motion'].includes(stage) ? null : nodeData.parentId || null,
     sceneId: directionType || ['ideation', 'story', 'assets', 'assembly', 'motion'].includes(stage) || (stage === 'script' && owner?.stage === 'story') ? undefined : sceneId || owner?.sceneId,
     shotId: ['assembly', 'motion'].includes(stage) ? undefined : owner?.stage === 'shot' ? owner.id : owner?.shotId,
     stage,
-    plannedDurationSec: directShot ? sourcePanel?.duration ?? scene?.targetDurationSec : rehearsal?.durationSec ?? (stage === 'previs' ? sourcePanel?.duration : undefined) ?? (typeof nodeData.plannedDurationSec === 'number' && nodeData.plannedDurationSec > 0
+    plannedDurationSec: (stage === 'previs' ? sourcePanel?.duration : undefined) ?? (typeof nodeData.plannedDurationSec === 'number' && nodeData.plannedDurationSec > 0
       ? nodeData.plannedDurationSec
-      : stage === 'previs' ? 4 : stage === 'shot' ? scene?.targetDurationSec : stage === 'scene' ? project.targetDurationSec / Math.max(1, scriptScenes.length) : owner?.plannedDurationSec),
-    ...(stage === 'footage' && owner ? { sourceRehearsal: structuredClone(owner.sourceRehearsal), shotContextOverrides: structuredClone(owner.shotContextOverrides) } : rehearsal ? { shotContextOverrides: structuredClone(rehearsal.camera), sourceRehearsal: structuredClone(rehearsal) } : panelCamera ? { shotContextOverrides: panelCamera } : nodeData.shotContextOverrides && typeof nodeData.shotContextOverrides === 'object' ? { shotContextOverrides: nodeData.shotContextOverrides } : {}),
+      : stage === 'previs' ? 4 : stage === 'scene' ? project.targetDurationSec / Math.max(1, scriptScenes.length) : owner?.plannedDurationSec),
+    ...(stage === 'footage' && owner ? { generatedAgainst: generatedAgainst(owner), sourceRehearsal: structuredClone(owner.sourceRehearsal), shotContextOverrides: structuredClone(owner.shotContextOverrides) } : panelCamera ? { shotContextOverrides: panelCamera } : nodeData.shotContextOverrides && typeof nodeData.shotContextOverrides === 'object' ? { shotContextOverrides: nodeData.shotContextOverrides } : {}),
     ...(directionType ? { type: directionType } : stage === 'assembly' ? { type: 'editor.video' } : stage === 'motion_take' ? { type: 'source.motion' } : stage === 'motion' ? { type: 'editor.motion' } : stage === 'export' ? { type: 'sink.export' } : stage === 'previs' ? { type: 'previs.threejs' } : {}),
     ...getDefaultPortsForType(directionType ?? (stage === 'previs' ? 'previs.threejs' : stage)),
     versionLabel: nodeData.versionLabel || 'v1.0',
-    title: (stage === 'shot' ? sourcePanel?.label || owner.title : nodeData.title || (stage === 'previs' ? sourcePanel?.label || `Panel ${(board?.storyboardPanels?.findIndex(item => item.id === sourcePanel?.id) ?? 0) + 1}` : undefined)) || `New ${stage.charAt(0).toUpperCase() + stage.slice(1)}`,
+    title: (nodeData.title || (stage === 'previs' ? sourcePanel?.label || `Panel ${(board?.storyboardPanels?.findIndex(item => item.id === sourcePanel?.id) ?? 0) + 1}` : undefined)) || `New ${stage.charAt(0).toUpperCase() + stage.slice(1)}`,
     ...(stage === 'scene' ? newSceneTitle(nodeData.title, autoScriptScene?.slugline) : {}),
     modelEngine: nodeData.modelEngine || 'antigravity-cli',
     modelName: typeof nodeData.modelName === 'string' ? nodeData.modelName : undefined,
-    prompt: (stage === 'shot' ? rehearsal?.action ?? (directShot ? sourcePanel?.beat : owner.prompt) : stage === 'footage' ? owner.prompt : stage === 'previs' && panelIntent ? rehearsalAction(panelIntent) : nodeData.prompt) || '',
+    prompt: (stage === 'footage' ? owner.prompt : stage === 'previs' && panelIntent ? rehearsalAction(panelIntent) : nodeData.prompt) || '',
     position: requestedPosition.data ?? placeDirectorChild(project, stage, owner),
     artifacts: directionType ? (() => {
       const options = Object.values(project.nodes).find(item => item.type === directionType)?.artifacts.metadata?.options ??
@@ -1198,16 +1197,6 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
   };
 
   if (stage === 'previs' && sourcePanel) sourcePanel.linkedPrevisId = nodeId;
-  if (stage === 'shot' && sourcePanel) {
-    sourcePanel.linkedShotId = nodeId;
-    bindShotOwner(project, nodeId, owner.id);
-    for (const timeline of Object.values(project.timelines).filter(doc => doc.kind === 'video')) {
-      for (const clip of timeline.sequence) {
-        const origin = project.nodes[clip.sourceId ?? '']?.filmTimelineSource;
-        if (origin?.ownerId === board?.id && origin?.itemId === sourcePanel.id) clip.shotId = nodeId;
-      }
-    }
-  }
   project.nodes[nodeId] = newNode as any;
   initializeVariantIdentity(project.nodes, nodeId);
   if (stage === 'scene') {
@@ -1530,6 +1519,7 @@ server.post('/api/projects/:id/nodes/:nodeId/pull-rehearsal', async (req, reply)
   shot.plannedDurationSec = approved.durationSec;
   shot.shotContextOverrides = { ...shot.shotContextOverrides, ...approved.camera };
   shot.artifacts.metadata = { ...shot.artifacts.metadata, referenceUrl: approved.referenceUrl };
+  syncDownstreamAssetStaleness(project);
   await ProjectService.saveProject(project, undefined, { historyLabel: 'Updated Shot from rehearsal' });
   return { project };
 });
@@ -1576,6 +1566,7 @@ server.post('/api/projects/:id/nodes/:takeId/reuse-take', async (req, reply) => 
   clone.sceneId = shot.sceneId;
   clone.shotId = shotId;
   clone.versionOfId = undefined;
+  clone.generatedAgainst = generatedAgainst(shot);
   clone.position = placeDirectorChild(project, clone.stage, shot);
   clone.metadata = { ...clone.metadata, createdAt: new Date().toISOString() };
   clone.artifacts.metadata = { ...clone.artifacts.metadata, reusedFromTakeId: takeId };
@@ -2239,6 +2230,7 @@ async function attachGeneratedMedia(req: FastifyRequest, reply: FastifyReply) {
       modelEngine: 'external',
       versionLabel: provider.label,
       prompt: job.prompt,
+      generatedAgainst: job.generatedAgainst,
       sourceRehearsal: job.rehearsal,
       // This path generates the cut length with no head handle, so marks sit at their cut-relative time.
       ...(isVideo && job.rehearsal?.actionMarks?.length ? { actionMarks: resolveGeneratedActionMarks(job.rehearsal.actionMarks, 0) } : {}),
@@ -2255,7 +2247,10 @@ async function attachGeneratedMedia(req: FastifyRequest, reply: FastifyReply) {
     if (isVideo) {
       // Post-checks and provenance; best effort, never blocks attaching the Take.
       await recordTakeFirstFrameCheck(fresh, fresh.nodes[nodeId], source.id, job.media);
-      const built = await buildAndStoreShotBundle(fresh, source.id).catch(() => undefined);
+      const against = generatedAgainst(fresh.nodes[source.id]);
+      const sameFrames = against?.startFrameId === job.generatedAgainst?.startFrameId && against?.endFrameId === job.generatedAgainst?.endFrameId
+        && against?.rehearsalId === job.generatedAgainst?.rehearsalId;
+      const built = sameFrames ? await buildAndStoreShotBundle(fresh, source.id).catch(() => undefined) : undefined;
       if (built?.bundle) fresh.nodes[nodeId].artifacts.metadata = { ...fresh.nodes[nodeId].artifacts.metadata, bundleHash: built.bundle.hash };
     }
     initializeVariantIdentity(fresh.nodes, nodeId);
@@ -2945,7 +2940,10 @@ server.post('/api/projects/:id/nodes/:nodeId/media', { bodyLimit: 512 * 1024 * 1
   }
   node.artifacts = {...node.artifacts, [media.hasVideo || media.image ? 'mediaUrl':'audioUrl']:media.relative, metadata:{...node.artifacts.metadata,...(media.hasVideo || media.image ? { video: media.video } : {}),sourceFile:media.source,durationSec:media.duration,waveform:media.waveform}};
   node.metadata.status = 'ready';
-  if (node.stage === 'footage' && node.shotId && media.hasVideo) await recordTakeFirstFrameCheck(fresh, node, node.shotId, media.relative);
+  if (node.stage === 'footage' && node.shotId && media.hasVideo) {
+    node.generatedAgainst = generatedAgainst(fresh.nodes[node.shotId]);
+    await recordTakeFirstFrameCheck(fresh, node, node.shotId, media.relative);
+  }
   await ProjectService.saveProject(fresh);
   return {success:true,project:fresh,node};
 });
@@ -3340,6 +3338,7 @@ registerMonitoringRoutes(server, monitoringServices);
 
 const imageRegistry = createRuntimeImageRegistry();
 registerAssetRoutes(server, { imageRegistry, voiceService, resolveProjectRoot });
+registerShotKeyframeRoutes(server, { imageRegistry, resolveProjectRoot });
 registerStoryboardRoutes(server, { imageRegistry, resolveProjectRoot });
 registerShotRoutes(server, { resolveProjectRoot });
 

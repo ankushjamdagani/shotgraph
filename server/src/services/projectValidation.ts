@@ -1,3 +1,4 @@
+import { shotKeyframesSchema } from '../domain/storyboard.js';
 import { resolvePlan } from '../domain/shotPlan.js';
 import { soundItemSchema } from '../domain/audio.js';
 import { SUPPORTED_PROJECT_FPS } from '../domain/timebase.js';
@@ -117,6 +118,8 @@ export function validateProject(project: FilmProject) {
     }
     const occupiedPlans = new Set<string>();
     for (const node of Object.values(project.nodes)) {
+        if (node.keyframes && (node.stage !== 'shot' || !shotKeyframesSchema.safeParse(node.keyframes).success))
+            error('Keyframes must belong to a Shot and identify the end of each take.');
         if (node.stage === 'shot') {
             const resolved = resolvePlan(project.nodes, node.id);
             if (!resolved || node.parentId !== (resolved.previs ?? resolved.planOwner).id)

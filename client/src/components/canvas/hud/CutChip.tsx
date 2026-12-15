@@ -4,6 +4,7 @@ import type { boardCuts, CutIssue } from '../../../../../server/src/domain/cutCo
 import { approvedKeyframes } from '../../../../../server/src/domain/shotBundleReadiness';
 import { renderSchematicSvg, shotSpecFromPanel } from '../../../../../server/src/domain/shotSpec';
 import type { StoryboardPanel } from '../../../../../server/src/domain/storyboard';
+import type { VersionNode } from '../../../types';
 import { resolveMediaPreviewSrc } from '../../../utils/storyboardPreview';
 
 type Cut = ReturnType<typeof boardCuts>[number];
@@ -13,8 +14,8 @@ const arrows = {
   toward_camera: '⊙ toward', away_from_camera: '⊗ away', unknown: '?', still: 'still', moving: 'moving',
 };
 
-export function cutFrame(panel: StoryboardPanel, outgoing: boolean, previs?: string) {
-  const approved = approvedKeyframes(panel);
+export function cutFrame(shot: Pick<VersionNode, 'keyframes'> | undefined, outgoing: boolean, previs?: string) {
+  const approved = approvedKeyframes(shot);
   // A single-keyframe shot's start frame stands in for its end when no previs end frame exists.
   if (outgoing) return approved?.end?.mediaUrl ?? previs ?? approved?.start?.mediaUrl;
   return approved?.start?.mediaUrl ?? previs;
@@ -28,9 +29,10 @@ export function editBreak(panel: StoryboardPanel, issue: CutIssue, note: string,
   return [...rest, { kind, fromPanelId, factsFingerprint, note: note.trim(), approvedAt }];
 }
 
-export function CutChip({ cut, panels, projectId, onChange }: {
+export function CutChip({ cut, panels, shots, projectId, onChange }: {
   cut: Cut;
   panels: [StoryboardPanel, StoryboardPanel];
+  shots: [VersionNode | undefined, VersionNode | undefined];
   projectId: string;
   onChange: (entries: StoryboardPanel['continuityBreaks']) => void;
 }) {
@@ -48,7 +50,7 @@ export function CutChip({ cut, panels, projectId, onChange }: {
         <div className="grid grid-cols-2 gap-2">
           {cut.facts.map((fact, index) => {
             const panel = panels[index];
-            const src = resolveMediaPreviewSrc(projectId, cutFrame(panel, index === 0, cut.frames[index]))
+            const src = resolveMediaPreviewSrc(projectId, cutFrame(shots[index], index === 0, cut.frames[index]))
               ?? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(renderSchematicSvg(shotSpecFromPanel(panel), panel.aspectRatio))}`;
             return <figure key={panel.id}>
               <figcaption>{index ? 'In' : 'Out'} · {panel.label || panel.id} · {fact.lead ?? 'Unknown lead'}</figcaption>

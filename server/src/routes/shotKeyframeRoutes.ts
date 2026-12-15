@@ -1,0 +1,237 @@
+import { planSignature } from '../domain/shotBundleReadiness.js';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { nanoid } from 'nanoid';
+import { z } from 'zod';
+import { inCut, type KeyframeEnd, type ShotKeyframes } from '../domain/storyboard.js';
+import { planById, resolvePlan } from '../domain/shotPlan.js';
+import { currentTraceId } from '../observability/trace.js';
+import { shotApprovalState, shotKeyframeFreshness } from '../services/frameFreshness.js';
+import { recordFailedAttemptSafely } from '../services/generationLedger.js';
+import { resolveModelForProvider } from '../services/imageProviders.js';
+import { emitJobChange } from '../services/jobEvents.js';
+import { ProjectService, type FilmProject, type VersionNode } from '../services/projectService.js';
+import { createShot } from '../services/shotCreation.js';
+import { shotRehearsalState } from '../services/shotRehearsalState.js';
+import { resolveShotComposition } from '../services/storyboardFramePrompt.js';
+import { persistStoryboardFrame, shotFingerprint, updateShotFrame } from '../services/storyboardFrames.js';
+import { END_ERROR, generateFrameWithFallback, resolveProvider } from '../services/frameGeneration.js';
+import { keyframeStyleGate } from '../services/styleConflictInputs.js';
+import {
+  findStoryboardJob, frameOptionsSchema, registerKeyframeJob, type KeyframeJob, type StoryboardRouteDeps,
+} from './storyboardRoutes.js';
+
+const whichSchema = z.enum(['start', 'end']);
+const generate = frameOptionsSchema.extend({ which: whichSchema, requestId: z.string().min(1).max(120).optional() });
+const batch = generate.extend({
+  scope: z.enum(['default', 'selected', 'all']), panelIds: z.array(z.string().min(1)).optional(),
+  onlyMissing: z.boolean().default(true), which: z.enum(['start', 'end', 'both']).optional(),
+});
+type Batch = z.infer<typeof batch>;
+type Params = { id: string; shotId: string };
+type BoardParams = { id: string; boardId: string };
+
+function fail(message: string, statusCode = 422): never {
+  throw Object.assign(new Error(message), { statusCode });
+}
+
+function target(project: FilmProject, id: string) {
+  const found = resolvePlan(project.nodes, id);
+  const shot = project.nodes[id];
+  if (!found || shot?.stage !== 'shot') fail('Shot or plan not found.', 404);
+  return { ...found, shot };
+}
+
+function keysFor(shot: VersionNode): ShotKeyframes {
+  return shot.keyframes ??= { takes: [], selection: {} };
+}
+
+function batchPlan(project: FilmProject, boardId: string, input: Batch) {
+  const board = project.nodes[boardId];
+  if (board?.stage !== 'storyboard') fail('Storyboard not found.', 404);
+  let skipped = 0;
+  const panels = (board.storyboardPanels ?? []).filter(panel =>
+    input.scope === 'selected' ? input.panelIds?.includes(panel.id) : input.scope === 'all' || inCut(panel)
+  ).map(panel => {
+    const shot = planById(project.nodes, boardId, panel.id)?.shot;
+    const keys = shot?.keyframes;
+    const requested: KeyframeEnd[] = input.which === 'both' || (!input.which && keys?.endFrame === 'wanted')
+      ? ['start', 'end'] : [input.which ?? 'start'];
+    const ends = requested.filter(which => {
+      if (!shot || !keys) return true;
+      const field = `${which}FrameId` as const;
+      const selected = keys.takes.find(t => t.which === which && t.id === keys.selection[field]);
+      const approved = keys.takes.find(t => t.which === which && t.id === keys.approval?.[field]);
+      const fresh = (frame: typeof selected) => shotKeyframeFreshness(project, shot, frame, which) === 'fresh';
+      return !(selected?.source === 'imported' || approved?.source === 'imported' || fresh(approved) || (input.onlyMissing && fresh(selected)));
+    });
+    skipped += requested.length - ends.length;
+    return { panelId: panel.id, shotId: shot?.id, willCreateShot: !shot, ends };
+  });
+  return { panels, skipped };
+}
+
+export function registerShotKeyframeRoutes(server: FastifyInstance, deps: StoryboardRouteDeps) {
+  const url = '/api/projects/:id/nodes/:shotId/keyframes';
+  const boardUrl = '/api/projects/:id/nodes/:boardId/keyframes';
+  async function load(id: string) {
+    const { project, projectRoot } = await deps.resolveProjectRoot(id);
+    if (!project) fail('Project not found.', 404);
+    return { project, projectRoot };
+  }
+
+  server.get<{ Params: Params }>(url + '/status', async ({ params }) => {
+    const { project } = await load(params.id);
+    const { shot } = target(project, params.shotId);
+    return {
+      approval: shotApprovalState(project, shot), rehearsal: shotRehearsalState(project, shot),
+      composition: { start: resolveShotComposition(project, shot, 'start')?.path, end: resolveShotComposition(project, shot, 'end')?.path },
+      takes: Object.fromEntries((shot.keyframes?.takes ?? []).map(t => [t.id, shotKeyframeFreshness(project, shot, t, t.which!)])),
+    };
+  });
+
+  server.post<{ Params: Params }>(url + '/select', async ({ params, body }) => {
+    const { which, frameId } = z.object({ which: whichSchema, frameId: z.string().min(1) }).strict().parse(body);
+    const { projectRoot } = await load(params.id);
+    const project = await ProjectService.mutateProject(projectRoot, fresh => {
+      const keys = keysFor(target(fresh, params.shotId).shot);
+      if (!keys.takes.some(t => t.which === which && t.id === frameId)) fail('Choose a take for the requested end.');
+      keys.selection[`${which}FrameId`] = frameId;
+    });
+    return { success: true, project };
+  });
+
+  server.post<{ Params: Params }>(url + '/end-intent', async ({ params, body }) => {
+    const { endFrame } = z.object({ endFrame: z.enum(['none', 'wanted']) }).strict().parse(body);
+    const { projectRoot } = await load(params.id);
+    const project = await ProjectService.mutateProject(projectRoot, fresh => {
+      keysFor(target(fresh, params.shotId).shot).endFrame = endFrame;
+    });
+    return { success: true, project };
+  });
+
+  server.post<{ Params: Params }>('/api/projects/:id/nodes/:shotId/keyframe-approval', async ({ params, body }, reply) => {
+    const input = z.object({
+      approved: z.boolean(), startFrameId: z.string().min(1).optional(), endFrameId: z.string().min(1).optional(),
+      acknowledgeStyleConflict: z.boolean().optional(),
+    }).strict().parse(body);
+    const { projectRoot } = await load(params.id);
+    let conflict: ReturnType<typeof keyframeStyleGate> | undefined;
+    const project = await ProjectService.mutateProject(projectRoot, fresh => {
+      const { shot, plan, planOwner } = target(fresh, params.shotId);
+      const keys = keysFor(shot);
+      if (!input.approved) { delete keys.approval; return; }
+      const { startFrameId, endFrameId } = input;
+      if (!startFrameId || !keys.takes.some(t => t.which === 'start' && t.id === startFrameId)) fail('Choose a start keyframe.');
+      if ((keys.endFrame === 'wanted' || endFrameId) && !keys.takes.some(t => t.which === 'end' && t.id === endFrameId)) fail('Choose an end keyframe.');
+      const gate = keyframeStyleGate(fresh, shot.id);
+      if (gate.conflicts.length && !input.acknowledgeStyleConflict) { conflict = gate; return false; }
+      keys.approval = {
+        startFrameId, endFrameId, approvedAt: new Date().toISOString(), planSignature: planSignature(fresh, planOwner, plan),
+        rehearsalId: shot.sourceRehearsal?.id, styleConflictFingerprint: gate.conflicts.length ? gate.fingerprint : undefined,
+      };
+    }, { historyLabel: input.approved ? 'Approved keyframe' : 'Withdrew keyframe approval' });
+    if (conflict) return reply.code(409).send({ success: false, code: 'style_conflict', error: 'The project style contradicts itself.', ...conflict });
+    return { success: true, project, approval: project.nodes[params.shotId].keyframes?.approval ?? null };
+  });
+
+  server.register(async scoped => {
+    scoped.addContentTypeParser('multipart/form-data', { parseAs: 'buffer' }, async (req: FastifyRequest, bytes: Buffer) => {
+      const form = await new Response(new Uint8Array(bytes), { headers: { 'content-type': req.headers['content-type']! } }).formData();
+      const file = form.get('file') ?? form.get('image');
+      if (!file || typeof file === 'string') fail('Choose an image.', 400);
+      return { which: form.get('which'), base64: Buffer.from(await file.arrayBuffer()).toString('base64') };
+    });
+    scoped.post<{ Params: Params }>(url + '/import', { bodyLimit: 17 * 1024 * 1024 }, async ({ params, body }) => {
+      const { which, base64 } = z.object({ which: whichSchema, base64: z.string().min(1) }).strict().parse(body);
+      const { project, projectRoot } = await load(params.id);
+      const { shot, plan } = target(project, params.shotId);
+      const bytes = Buffer.from(base64.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, ''), 'base64');
+      if (bytes.length > 12 * 1024 * 1024) fail('Frame image exceeds 12 MB.', 413);
+      const fingerprint = shotFingerprint(project, shot.id);
+      const frame = await persistStoryboardFrame({ projectRoot, nodeId: shot.id, panelId: plan.id, bytes, source: 'imported',
+        which, kind: 'keyframe', existingFrames: shot.keyframes?.takes, aspectRatio: plan.aspectRatio ?? project.aspectRatio });
+      return { success: true, frame, mediaUrl: frame.mediaUrl, ...await updateShotFrame(projectRoot, shot.id, which, { frame, fingerprint }) };
+    });
+  });
+
+  server.get<{ Params: BoardParams }>(boardUrl + '/batch-preview', async ({ params, query }) => {
+    const input = batch.extend({
+      panelIds: z.preprocess(v => typeof v === 'string' ? v.split(',') : v, batch.shape.panelIds),
+      onlyMissing: z.preprocess(v => v === 'false' ? false : v === 'true' ? true : v, batch.shape.onlyMissing),
+    }).parse(query);
+    const { project } = await load(params.id);
+    return { panels: batchPlan(project, params.boardId, input).panels };
+  });
+
+  async function enqueue(id: string, nodeId: string, input: Batch | z.infer<typeof generate>) {
+    const multiple = 'scope' in input;
+    const key = JSON.stringify([id, nodeId, input.which, input.requestId ?? input]);
+    const existing = findStoryboardJob(key);
+    if (existing) return existing;
+    const { project, projectRoot } = await load(id);
+    if (!multiple) {
+      const { shot } = target(project, nodeId);
+      if (input.which === 'end' && !resolveShotComposition(project, shot, 'end')) {
+        await updateShotFrame(projectRoot, shot.id, 'end', { error: END_ERROR });
+        fail(END_ERROR);
+      }
+    }
+    if (input.providerId === 'comfyui' && !input.workflowId) fail('Select a ComfyUI image workflow.', 400);
+    resolveModelForProvider(deps.imageRegistry.get(input.providerId), input.modelId, 'explicit');
+    const provider = await resolveProvider(deps, input.providerId);
+    const snapshot = multiple ? await ProjectService.mutateProject(projectRoot, fresh => {
+      const { panels } = batchPlan(fresh, nodeId, input);
+      if (!panels.some(p => p.willCreateShot)) return false;
+      for (const row of panels) {
+        const found = planById(fresh.nodes, nodeId, row.panelId)!;
+        if (!found.shot) createShot(fresh, found.planOwner, found.plan);
+      }
+    }) : project;
+    const concurrent = findStoryboardJob(key);
+    if (concurrent) return concurrent;
+    const { panels, skipped } = multiple ? batchPlan(snapshot, nodeId, input)
+      : { panels: [{ shotId: nodeId, ends: [input.which] }], skipped: 0 };
+    const tasks = panels.flatMap(row => row.ends.map(which => ({
+      ...target(snapshot, row.shotId!), which, fingerprint: shotFingerprint(snapshot, row.shotId!),
+    })));
+    const now = new Date().toISOString();
+    const { providerId, modelId, workflowId, style, aspectRatio } = input;
+    const job: KeyframeJob = {
+      id: 'sbj_' + nanoid(8), projectId: id, nodeId, kind: multiple ? 'keyframe-batch' : 'keyframe',
+      status: 'queued', createdAt: now, updatedAt: now, traceId: currentTraceId(), requestId: input.requestId,
+      which: input.which, options: { providerId, modelId, workflowId, style, aspectRatio },
+      counts: { skipped, failed: 0, completed: 0, stale: 0 },
+    };
+    registerKeyframeJob(job, key, async signal => {
+      for (const { shot, plan, planOwner, which, fingerprint } of tasks) {
+        if (signal.aborted) return;
+        try {
+          const frame = await generateFrameWithFallback(deps, {
+            projectRoot, project: snapshot, node: planOwner, panel: plan, provider,
+            frameOptions: { ...job.options, keyframe: { shot, which }, signal },
+          });
+          if (signal.aborted) return;
+          const { stale } = await updateShotFrame(projectRoot, shot.id, which, { frame, fingerprint });
+          job.counts[stale ? 'stale' : 'completed']++;
+          if (!multiple) { job.frameId = frame.id; job.stale = stale; }
+        } catch (error) {
+          if (signal.aborted) return;
+          job.counts.failed++;
+          job.error = (error as Error).message;
+          await updateShotFrame(projectRoot, shot.id, which, { error: job.error }).catch(() => undefined);
+          await recordFailedAttemptSafely(projectRoot, { attemptId: job.id + '-' + shot.id + '-' + which,
+            kind: 'frame', nodeId: shot.id, ref: { panelId: plan.id, which }, traceId: job.traceId,
+            provider: providerId, error: job.error, target: which });
+        }
+        job.updatedAt = new Date().toISOString();
+        emitJobChange(id);
+      }
+    });
+    return job;
+  }
+
+  server.post<{ Params: Params }>(url, async ({ params, body }, reply) =>
+    reply.code(202).send({ success: true, job: await enqueue(params.id, params.shotId, generate.parse(body)) }));
+  server.post<{ Params: BoardParams }>(boardUrl + '/batch', async ({ params, body }, reply) =>
+    reply.code(202).send({ success: true, job: await enqueue(params.id, params.boardId, batch.parse(body)) }));
+}

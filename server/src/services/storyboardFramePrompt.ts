@@ -17,7 +17,7 @@ import {
 import type { FilmProject, VersionNode } from './projectService.js';
 import { effectiveDirectionTrace, type DirectionFieldSource } from '../domain/direction.js';
 import { nonEmptySections, placeSections, type PromptSection, type PromptSource, type ReferenceImageTrace } from '../domain/promptProvenance.js';
-import { currentApprovedRehearsal } from '../domain/shotRehearsal.js';
+import { approvedKeyframes } from '../domain/shotBundleReadiness.js';
 import type { KeyframeEnd } from '../domain/storyboard.js';
 
 export interface StoryboardFramePromptInput {
@@ -28,7 +28,8 @@ export interface StoryboardFramePromptInput {
   supportedAspectRatios: string[];
   /** Override from the request (unsaved HUD state); defaults to the node/project ratio. */
   aspectRatio?: string;
-  /** Previs render the image must be drawn over: makes this a keyframe prompt. See `resolveKeyframeComposition`. */
+  /** Previs render the image must be drawn over: makes this a keyframe prompt. See `resolveShotComposition`. */
+  keyframe?: boolean;
   composition?: KeyframeComposition;
 }
 
@@ -44,19 +45,10 @@ export interface KeyframeComposition {
 export const COMPOSITION_INSTRUCTION =
   'Reference image 1 is the composition guide, a rough previs render of this exact shot: match this composition, camera position and subject placement exactly; render in the project style. Do not copy its grey proxy shapes, flat shading or placeholder faces; replace them with the real subjects, materials and light.';
 
-/**
- * The previs frame a keyframe is drawn over: the start (or end) frame captured when the panel's rehearsal was
- * approved. Undefined when the panel has no current approved rehearsal with captured frames.
- */
-export function resolveKeyframeComposition(
-  project: FilmProject,
-  node: VersionNode,
-  panel: StoryboardPanel,
-  which: KeyframeEnd = 'start',
-): KeyframeComposition | undefined {
-  const previs = project.nodes[panel.linkedPrevisId ?? ''];
-  if (!previs || previs.stage !== 'previs' || previs.parentId !== node.id) return undefined;
-  const rehearsal = currentApprovedRehearsal(project, previs);
+export function resolveShotComposition(project: FilmProject, shot: VersionNode, which: KeyframeEnd): KeyframeComposition | undefined {
+  const previs = project.nodes[shot.parentId ?? ''];
+  if (previs?.stage !== 'previs') return;
+  const rehearsal = shot.sourceRehearsal;
   const url = which === 'end' ? rehearsal?.frames?.endUrl : rehearsal?.frames?.startUrl;
   if (!rehearsal || !url || !isLocalProjectPath(url)) return undefined;
   return { path: url.replace(/^\.\//, '').replace(/^\/+/, ''), rehearsalId: rehearsal.id, previsNodeId: previs.id, which };
@@ -212,6 +204,7 @@ export function continuityReferenceFrames(
   node: VersionNode,
   panel: StoryboardPanel,
   style: StoryboardFrameStyle,
+  keyframe = false,
 ): string[] {
   const scene = project.scenes.find((candidate) => candidate.id === node.sceneId);
   const order = (board: VersionNode) => project.scenes.find((candidate) => candidate.id === board.sceneId)?.order ?? Infinity;
@@ -221,15 +214,18 @@ export function continuityReferenceFrames(
     .concat(node)
     .sort((left, right) => order(left) - order(right));
   // Panel ids are only unique within a storyboard (every board has a pnl-1), so match on board and panel.
-  const film = boards.flatMap((board) => (board.storyboardPanels ?? []).map((entry) => ({ board: board.id, entry })));
-  const here = film.findIndex(({ board, entry }) => board === node.id && entry.id === panel.id);
-  const usable = ({ board, entry }: (typeof film)[number]) => !(board === node.id && entry.id === panel.id) &&
-    isLocalProjectPath(entry.frame?.mediaUrl) && (entry.frame?.style ?? style) === style;
+  const film = boards.flatMap(board => (board.storyboardPanels ?? []).map(entry => {
+    const approved = approvedKeyframes(project.nodes[entry.linkedShotId ?? ''])?.start;
+    const sketch = (entry.frame?.style ?? style) === style ? entry.frame : undefined;
+    return { board: board.id, id: entry.id, frame: approved ?? (keyframe ? undefined : sketch) };
+  }));
+  const here = film.findIndex(entry => entry.board === node.id && entry.id === panel.id);
+  const usable = (entry: (typeof film)[number]) => isLocalProjectPath(entry.frame?.mediaUrl);
   // Only earlier frames: the film is drawn in order, and a later frame changing must not affect this one.
   const before = here < 0 ? [] : film.slice(0, here);
   const nearest = [...before].reverse().find(usable);
   const anchor = before.find(usable);
-  return [...new Set([nearest?.entry.frame?.mediaUrl, anchor?.entry.frame?.mediaUrl].filter((url): url is string => Boolean(url)))];
+  return [...new Set([nearest?.frame?.mediaUrl, anchor?.frame?.mediaUrl].filter((url): url is string => Boolean(url)))];
 }
 
 export function capReferenceImages(
@@ -257,10 +253,9 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
   // anchor them. Cast and explicit references come first, since they are what the director chose, but one slot is
   // kept for the nearest earlier frame: cast sheets cannot show the story's state (who holds the engine, what is
   // strapped to which hood), and a fully cast panel otherwise loses it.
-  // A keyframe spends its first slot on the previs composition and none on continuity frames: earlier drawings
-  // would pull the composition away from the rehearsal.
   const composition = input.composition;
-  const candidateFrames = composition ? [] : continuityReferenceFrames(project, node, panel, style)
+  const keyframe = input.keyframe || !!composition;
+  const candidateFrames = continuityReferenceFrames(project, node, panel, style, keyframe)
     .map((url) => url.replace(/^\.\//, '').replace(/^\/+/, ''));
   const castReferences = orderReferenceImages(panel.reference, subjectAssets, referencePool)
     .filter((path) => path !== composition?.path);
@@ -271,7 +266,7 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
   );
   const continuityFrames = candidateFrames
     .filter((url) => !assetReferences.includes(url))
-    .slice(0, Math.max(0, MAX_REFERENCE_IMAGES - assetReferences.length));
+    .slice(0, Math.max(0, MAX_REFERENCE_IMAGES - Number(!!composition) - assetReferences.length));
   const referenceImagePaths = [...(composition ? [composition.path] : []), ...assetReferences, ...continuityFrames];
   const referenceTrace = [
     ...(composition ? [{ path: composition.path, kind: 'composition' as const, used: true }] : []),
@@ -281,7 +276,10 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
   const environment = context.environment;
   const blocking = context.blocking;
   const continuity = context.continuity;
-  const direction = context.direction;
+  const directionNode = keyframe ? project.nodes[panel.linkedShotId ?? ''] ?? node : node;
+  const directionTrace = effectiveDirectionTrace(project, directionNode);
+  const direction = directionTrace.direction;
+  context.direction = direction;
 
   // Scene blocking and continuity describe the whole scene. Panels drawn with all of it pull later events (a rescue,
   // an extraction) into earlier frames, so the start state goes only to the opening panel, the end state only to the
@@ -301,7 +299,7 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
   const panelPath = (field: string) => `storyboardPanels[${panel.id}].${field}`;
   const fromPanel = (field: string): PromptSource => ({ stage: 'storyboard', nodeId: node.id, path: panelPath(field) });
   const fromScene = (field: string): PromptSource => ({ stage: 'scene', nodeId: sceneId, path: `artifacts.${field}` });
-  const directionSources = new Map(effectiveDirectionTrace(project, node).fields.map((field) => [field.field, field]));
+  const directionSources = new Map(directionTrace.fields.map((field) => [field.field, field]));
   const fromDirection = (...fields: DirectionFieldSource['field'][]): PromptSource => {
     const found = fields.map((field) => directionSources.get(field)).filter((entry): entry is DirectionFieldSource => Boolean(entry));
     return {
@@ -319,9 +317,9 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
 
   // A keyframe is the video's first frame, so it is drawn in the film's own look, never as a board sketch.
   const treatment = project.styleTokens?.imageTreatment as { renderStyle?: string; monochrome?: boolean } | undefined;
-  const keyframeLead = composition
+  const keyframeLead = keyframe
     ? [
-      'Final-look keyframe, the first frame of the shot\'s video: render it in the project\'s look',
+      `Final-look keyframe, the ${composition?.which === 'end' ? 'last' : 'first'} frame of the shot's video: render it in the project's look`,
       direction.look?.trim() ? ` (${direction.look.trim().replace(/[.\s]+$/, '')})` : '',
       treatment?.renderStyle ? `, ${treatment.renderStyle.replace(/_/g, ' ')} rendering` : '',
       treatment?.monochrome ? ', black-and-white' : ', full colour',
@@ -329,18 +327,18 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
     ].join('')
     : '';
   const specSections = nonEmptySections([
-    composition
+    keyframe
       ? { key: 'style_lead', text: keyframeLead, source: { stage: 'direction', path: 'direction.look + styleTokens.imageTreatment' } }
       : { key: 'style_lead', text: STYLE_LEADS[style], source: { stage: 'system', path: `STYLE_LEADS.${style}` } },
     {
       key: 'composition_reference',
       text: composition ? COMPOSITION_INSTRUCTION : '',
-      source: { stage: 'previs', nodeId: composition?.previsNodeId, path: `approvedRehearsal.frames.${composition?.which ?? 'start'}Url`, note: `rehearsal ${composition?.rehearsalId ?? ''}` },
+      source: { stage: 'shot', nodeId: directionNode.id, path: `sourceRehearsal.frames.${composition?.which ?? 'start'}Url`, note: `rehearsal ${composition?.rehearsalId ?? ''}` },
     },
     { key: 'aspect_ratio', text: `Frame aspect ratio: ${requestedRatio}.`, source: ratioSource },
     { key: 'framing', text: `Framing: ${formatStoryboardCamera(panel)}${panel.travel ? ` (Travel ${panel.travel})` : ''}${panel.lookTarget ? ` (Look target ${panel.lookTarget})` : ''}${panel.look ? ` (Look ${panel.look})` : ''}.`, source: fromPanel('shotSize,lens,movement,look,lookTarget,travel') },
-    { key: 'label', text: panel.label ? `Panel: ${panel.label}.` : '', source: fromPanel('label') },
-    { key: 'pov_rule', text: isPointOfViewPanel(panel) ? POV_RULE : '', source: { stage: 'system', path: 'POV_RULE', nodeId: node.id, note: 'POV viewpoint' } },
+    { key: 'label', text: !keyframe && panel.label ? `Panel: ${panel.label}.` : '', source: fromPanel('label') },
+    { key: 'pov_rule', text: isPointOfViewPanel(keyframe ? { ...panel, label: undefined } : panel) ? POV_RULE : '', source: { stage: 'system', path: 'POV_RULE', nodeId: node.id, note: 'POV viewpoint' } },
     { key: 'beat', text: panel.beat ? `Action beat: ${panel.beat}.` : '', source: fromPanel('beat') },
     { key: 'dialogue_cue', text: panel.dialogueCue ? `Dialogue/audio cue: ${panel.dialogueCue}.` : '', source: fromPanel('dialogueCue') },
     { key: 'notes', text: panel.notes ? `Composition & lighting notes: ${panel.notes}.` : '', source: fromPanel('notes') },
@@ -349,7 +347,7 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
     { key: 'lighting', text: environment?.lightingSetup ? `Lighting: ${environment.lightingSetup}.` : '', source: fromScene('environment.lightingSetup') },
     {
       key: 'light_rig',
-      text: environment?.lightRig ? `Light rig: ${describeLightRig(environment.lightRig, composition ? rehearsalCameraYawDeg(currentApprovedRehearsal(project, project.nodes[composition.previsNodeId])) : undefined)}.` : '',
+      text: environment?.lightRig ? `Light rig: ${describeLightRig(environment.lightRig, composition ? rehearsalCameraYawDeg(project.nodes[panel.linkedShotId ?? '']?.sourceRehearsal) : undefined)}.` : '',
       source: { ...fromScene('environment.lightRig'), note: composition ? 'camera-relative to the approved rehearsal camera' : 'scene-relative' },
     },
     {
@@ -384,7 +382,7 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
   const continuityNote = continuityFrames.length > 0
     ? ' Earlier storyboard frames from this film are attached as continuity references: match their drawing style and colour treatment, the characters\' faces, hair and wardrobe, and the vehicle designs and colours. Take the composition, camera angle and action only from this prompt, not from those frames.'
     : '';
-  const closer = composition ? '' : STYLE_CLOSERS[style] ?? '';
+  const closer = keyframe ? '' : STYLE_CLOSERS[style] ?? '';
   const limit = MAX_PROMPT_LENGTH - continuityNote.length - closer.length;
   const truncated = assembledPrompt.length > limit;
   const specPrompt = truncated ? `${assembledPrompt.slice(0, limit - 1)}…` : assembledPrompt;
@@ -396,7 +394,7 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
 
   const negativePrompt = [
     'text, watermark, subtitle, speech bubble, split panel, comic grid, collage',
-    composition ? undefined : STYLE_NEGATIVES[style],
+    keyframe ? undefined : STYLE_NEGATIVES[style],
     ...(direction.negativeGuards ?? []),
   ]
     .filter(Boolean)

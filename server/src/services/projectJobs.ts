@@ -23,6 +23,8 @@ export interface NormalizedProjectJob {
   error?: string;
   traceId?: string;
   title?: string;
+  kind?: 'keyframe' | 'keyframe-batch';
+  counts?: import('../routes/storyboardRoutes.js').KeyframeJob['counts'];
 }
 
 export const TERMINAL_JOB_LIMIT = 50;
@@ -87,7 +89,9 @@ export async function listProjectJobs(
       updatedAt: parseTs(job.updatedAt, parseTs(job.createdAt, now)),
       ...(job.error ? { error: job.error } : {}),
       ...(job.traceId ? { traceId: job.traceId } : {}),
-      title: job.kind === 'panel' ? 'Storyboard frame' : `Storyboard batch (${job.panelIds.length})`,
+      ...('counts' in job ? { kind: job.kind, counts: job.counts } : {}),
+      title: job.kind === 'panel' ? 'Storyboard sketch' : job.kind === 'batch' ? `Sketch batch (${job.panelIds.length})`
+        : job.kind === 'keyframe' ? 'Shot keyframe' : 'Shot keyframe batch',
     });
   }
 
@@ -195,6 +199,7 @@ export async function cancelProjectJob(
       jobId: sb.id,
       registry: 'storyboard',
       nodeId: sb.nodeId,
+      ...('counts' in sb ? { kind: sb.kind, counts: sb.counts } : {}),
       ...mapped,
       startedAt: parseTs(sb.createdAt, Date.now()),
       updatedAt: parseTs(sb.updatedAt, Date.now()),

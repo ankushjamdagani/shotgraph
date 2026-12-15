@@ -57,10 +57,7 @@ export function rehearsalPanelIntent(
   aspectRatio: string,
   frameContext?: { boardRatio?: unknown; projectRatio?: unknown; styleTokens?: Record<string, unknown> },
 ) {
-  // A keyframe is drawn FROM the approved rehearsal (panel -> previs -> keyframe). It must never feed back into the
-  // rehearsal's own intent, or generating or regenerating it would un-approve the rehearsal it came from.
-  const feedsPrevis = panel.frame?.kind !== 'keyframe';
-  const staleFrame = feedsPrevis && isStoryboardFrameStale(panel, {
+  const staleFrame = isStoryboardFrameStale(panel, {
     aspectRatio: panel.aspectRatio ?? storyboardAspectRatio(frameContext?.boardRatio, frameContext?.projectRatio),
     styleHash: computeStyleHash(frameContext?.styleTokens),
   });
@@ -77,7 +74,7 @@ export function rehearsalPanelIntent(
     travel: panel.travel,
     movement: panel.movement,
     transition: panel.transition,
-    referenceUrl: (feedsPrevis && !staleFrame && panel.frame?.mediaUrl) || panel.reference || undefined,
+    referenceUrl: (!staleFrame && panel.frame?.mediaUrl) || panel.reference || undefined,
     staleFrame,
   };
 }

@@ -7,11 +7,14 @@ const owner = { artifacts: { metadata: { aspectRatio: '9:16' } } };
 const nodes = { v: { approvedRehearsal: { frames: { startUrl: 'still.png' } } } };
 const plan = storyboardPanelSchema.parse({ id: 'p', duration: 2, beat: 'Turn', linkedPrevisId: 'v' });
 
-it('prefers the working frame, then a local reference, then the approved still', () => {
+it('orders approved Shot, still, sketch and local reference', () => {
   const reference = 'assets/ref.png';
   const frame = { id: 'f', source: 'imported' as const, mediaUrl: 'pick.png', createdAt: 'today' };
-  expect(planPreviewPicture(nodes, owner, { ...plan, reference, frame })).toEqual({ kind: 'frame', file: frame.mediaUrl });
-  expect(planPreviewPicture(nodes, owner, { ...plan, reference })).toEqual({ kind: 'reference', file: reference });
+  const shot = { keyframes: { selection: {}, takes: [{ ...frame, kind: 'keyframe' as const, which: 'start' as const, mediaUrl: 'approved.png' }], approval: { startFrameId: 'f', approvedAt: 'today' } } };
+  expect(planPreviewPicture({ ...nodes, shot }, owner, { ...plan, linkedShotId: 'shot', frame })).toEqual({ kind: 'frame', file: 'approved.png' });
+  expect(planPreviewPicture(nodes, owner, { ...plan, reference, frame })).toEqual({ kind: 'previs', file: 'still.png' });
+  expect(planPreviewPicture({}, owner, { ...plan, reference, frame })).toEqual({ kind: 'frame', file: frame.mediaUrl });
+  expect(planPreviewPicture({}, owner, { ...plan, reference })).toEqual({ kind: 'reference', file: reference });
   for (const invalid of ['assets/../private', 'https://example.org/image', undefined]) {
     expect(planPreviewPicture(nodes, owner, { ...plan, reference: invalid })).toEqual({ kind: 'previs', file: 'still.png' });
   }

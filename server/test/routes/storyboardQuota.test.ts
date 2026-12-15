@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { isQuotaError, quotaCooldownMs } from '../../src/routes/storyboardRoutes.js';
+import { isQuotaError, quotaCooldownMs } from '../../src/services/frameGeneration.js';
 import { ImagePipelineError } from '../../src/services/imageMediaPipeline.js';
 
 describe('frame provider quota fallback', () => {
@@ -24,7 +24,7 @@ describe('frame provider quota fallback', () => {
 
 describe('withProviderSlot', () => {
   test('caps concurrent renders per provider and queues the rest', async () => {
-    const { withProviderSlot } = await import('../../src/routes/storyboardRoutes.js');
+    const { withProviderSlot } = await import('../../src/services/frameGeneration.js');
     let active = 0;
     let peak = 0;
     const render = () => withProviderSlot('antigravity-cli', async () => {
@@ -49,7 +49,7 @@ describe('withProviderSlot', () => {
   });
 
   test('frees the slot when a render throws', async () => {
-    const { withProviderSlot } = await import('../../src/routes/storyboardRoutes.js');
+    const { withProviderSlot } = await import('../../src/services/frameGeneration.js');
     await expect(withProviderSlot('gemini', async () => { throw new Error('boom'); })).rejects.toThrow('boom');
     const results = await Promise.all(Array.from({ length: 3 }, () => withProviderSlot('gemini', async () => 1)));
     expect(results).toEqual([1, 1, 1]);

@@ -162,6 +162,18 @@ export interface UniversalGraphNode<TData = any, TArtifacts = any> {
   videoTakeArchived?: boolean;
   sourceRehearsal?: import('../../server/src/services/projectService').RehearsalSnapshot;
   storyboardPanels?: import('../../server/src/domain/storyboard').StoryboardPanel[];
+  keyframes?: {
+    takes: import('../../server/src/domain/storyboard').StoryboardFrame[];
+    selection: { startFrameId?: string; endFrameId?: string };
+    approval?: {
+      startFrameId: string;
+      endFrameId?: string;
+      approvedAt: string;
+      styleConflictFingerprint?: string;
+    };
+    errors?: { start?: string; end?: string };
+    endFrame?: 'none' | 'wanted';
+  };
   shotId?: string;
   modelEngine?: ModelEngine;
   modelName?: string;

@@ -58,7 +58,7 @@ function panelPicture(project: FilmProject, board: VersionNode, panel: Storyboar
   const file = picture.kind === 'frame' || picture.kind === 'reference' ? picture.file : undefined;
   return {
     key, origin: { ownerId: board.id, itemId: panel.id, kind: 'panel', sceneTitle,
-      placeholder: !panel.frame?.mediaUrl, reference: !panel.frame?.mediaUrl && !!file },
+      placeholder: picture.kind !== 'frame', reference: picture.kind === 'reference' },
     file, duration: panel.duration ?? duration, title: panel.label || `Panel ${index + 1}`, shotId: panel.linkedShotId,
   };
 }

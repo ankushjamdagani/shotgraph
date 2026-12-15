@@ -9,7 +9,7 @@ import { classifyTimelineSource } from './videoSources.js';
 import { rehearsalPanelAspectRatio, rehearsalPanelIntent } from './rehearsalIntent.js';
 import { sameRehearsalDuration } from './shotRehearsal.js';
 import { validateScreenplayTiming } from './screenplay.js';
-import { shotBundleGaps } from './shotBundleReadiness.js';
+import { shotBundleGaps, type ApprovalStatus } from './shotBundleReadiness.js';
 
 export interface ReadinessItem {
   id: string;
@@ -42,7 +42,7 @@ export interface ProjectReadinessReport {
   };
 }
 
-export function evaluateProjectReadiness(project: FilmProject): ProjectReadinessReport {
+export function evaluateProjectReadiness(project: FilmProject, approvalStatus?: (shot: FilmProject['nodes'][string]) => ApprovalStatus): ProjectReadinessReport {
   const items: ReadinessItem[] = [];
   const nodes = Object.values(project.nodes ?? {});
 
@@ -111,7 +111,7 @@ export function evaluateProjectReadiness(project: FilmProject): ProjectReadiness
     }
     // A placed shot that still needs a take must be able to produce a complete video bundle.
     if (placedShotIds.has(shot.id) && !takesByShot.has(shot.id)) {
-      for (const gap of shotBundleGaps(project, shot)) {
+      for (const gap of shotBundleGaps(project, shot, approvalStatus?.(shot))) {
         items.push({
           id: `bundle:${gap.code}:${shot.id}`,
           severity: 'warning',

@@ -1,3 +1,4 @@
+import { buildStoryboardFramePrompt, resolveShotComposition } from '../../src/services/storyboardFramePrompt.js';
 import type { FilmProject, VersionNode } from '../../src/services/projectService.js';
 
 export const PNG_1X1 =
@@ -42,8 +43,6 @@ export function shotProject(options: { approvedKeyframe?: boolean; withReference
     storyboardPanels: [{
       id: 'panel_1', beat: 'Mara crosses the doorway and stops at the brass key.', notes: '', shotSize: 'CU', lens: '85mm',
       movement: 'Push-In', look: 'R->L', duration: 2, linkedPrevisId: 'previs_1', linkedShotId: 'shot_1',
-      frame, frameTakes: [frame],
-      ...(approvedKeyframe ? { keyframeApproval: { startFrameId: 'frame_start', approvedAt: '2026-01-01T00:00:00Z' } } : {}),
     }],
   });
   const previs = node('previs_1', 'previs', {
@@ -52,9 +51,11 @@ export function shotProject(options: { approvedKeyframe?: boolean; withReference
   });
   const shot = node('shot_1', 'shot', {
     parentId: 'previs_1', sceneId: 'scene_a', title: 'Doorway', plannedDurationSec: 2,
+    keyframes: { takes: [frame], selection: { startFrameId: frame.id },
+      approval: approvedKeyframe ? { startFrameId: frame.id, approvedAt: frame.createdAt } : undefined },
     sourceRehearsal: structuredClone(rehearsal) as never,
   });
-  return {
+  const project = {
     id: 'project_1', name: 'Fixture', projectRoot: '/tmp/shot-fixture', targetDurationSec: 2, styleMarkdown: '',
     styleTokens: { imageTreatment: { renderStyle: 'photographic' } }, fps: 24, aspectRatio: '16:9',
     scenes: [{ id: 'scene_a', name: 'Alley', order: 0, targetDurationSec: 2 }],
@@ -71,4 +72,21 @@ export function shotProject(options: { approvedKeyframe?: boolean; withReference
     } as never,
     nodes: { board_1: board, previs_1: previs, shot_1: shot } as Record<string, VersionNode>,
   } as FilmProject;
+  refreshFixtureFrames(project);
+  return project;
+}
+
+export function refreshFixtureFrames(project: FilmProject) {
+  const shot = project.nodes.shot_1;
+  const node = project.nodes.board_1;
+  const panel = node.storyboardPanels![0];
+  for (const frame of shot.keyframes!.takes) {
+    const composition = resolveShotComposition(project, shot, frame.which!);
+    const { panelSignature, promptHash, styleHash } = buildStoryboardFramePrompt({
+      project, node, panel, composition, keyframe: true, style: 'storyboard_sketch', supportedAspectRatios: [],
+    });
+    Object.assign(frame, { panelSignature, promptHash, styleHash, compositionSource: composition && {
+      which: frame.which, rehearsalId: composition.rehearsalId, previsNodeId: composition.previsNodeId, frameUrl: composition.path, kind: 'previs',
+    } });
+  }
 }

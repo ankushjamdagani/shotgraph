@@ -7,7 +7,7 @@ import { evaluateProjectReadiness } from '../../src/domain/readiness.js';
 import { shotBundleGaps } from '../../src/domain/shotBundleReadiness.js';
 import { emptyTimeline } from '../../src/domain/timeline.js';
 import { buildAndStoreShotBundle, buildShotBundle, loadShotBundle, previousTakeBundle } from '../../src/services/shotBundleBuilder.js';
-import { shotProject } from '../helpers/shotProject.js';
+import { shotProject, refreshFixtureFrames } from '../helpers/shotProject.js';
 
 describe('buildShotBundle', () => {
   it('builds a complete provider-neutral bundle from the approved keyframe, rehearsal and assets', () => {
@@ -32,6 +32,7 @@ describe('buildShotBundle', () => {
   it('keeps travel, target and gaze separate in camera text', () => {
     const project = shotProject();
     Object.assign(project.nodes.board_1.storyboardPanels![0], { travel: 'runs right', lookTarget: 'door' });
+    refreshFixtureFrames(project);
     const { bundle } = buildShotBundle(project, 'shot_1');
     expect(bundle!.text.sections.camera).toContain('travel: moves screen-right, look target: door, look: the subject looks toward screen-left');
   });
@@ -49,7 +50,7 @@ describe('buildShotBundle', () => {
 
   it('names the source node and path for each field', () => {
     const { provenance } = buildShotBundle(shotProject(), 'shot_1').bundle!;
-    expect(provenance['images.startFrame']).toMatchObject({ nodeId: 'board_1', path: 'storyboardPanels[panel_1].frameTakes[frame_start]' });
+    expect(provenance['images.startFrame']).toMatchObject({ nodeId: 'shot_1', path: 'keyframes.takes[frame_start]' });
     expect(provenance['motion.camera']).toMatchObject({ nodeId: 'board_1', path: 'storyboardPanels[panel_1].movement,look' });
     expect(provenance['images.references[0]']).toMatchObject({ stage: 'asset', path: 'assets[asset_mara].variants[v1]' });
     expect(provenance['text.sections.environment']).toMatchObject({ stage: 'scene' });
@@ -66,12 +67,11 @@ describe('buildShotBundle', () => {
 
   it('adds the end frame, trim and controls when asked', () => {
     const project = shotProject();
-    const board = project.nodes.board_1;
-    const panel = board.storyboardPanels![0]!;
+    const keys = project.nodes.shot_1.keyframes!;
     const end = { id: 'frame_end', mediaUrl: 'assets/storyboard/board_1/panel_1/end.png', source: 'generated' as const, createdAt: '2026-01-01T00:00:00Z', kind: 'keyframe' as const, which: 'end' as const };
-    panel.endFrame = end;
-    panel.frameTakes!.push(end);
-    panel.keyframeApproval = { startFrameId: 'frame_start', endFrameId: 'frame_end', approvedAt: '2026-01-01T00:00:00Z' };
+    keys.takes.push(end);
+    refreshFixtureFrames(project);
+    keys.approval = { startFrameId: 'frame_start', endFrameId: 'frame_end', approvedAt: '2026-01-01T00:00:00Z' };
     const { bundle } = buildShotBundle(project, 'shot_1', { seed: 5, variations: 2, trim: { inSec: 0.5, outSec: 1 } });
     expect(bundle!.images.endFrame?.url).toBe(end.mediaUrl);
     expect(bundle!.motion).toMatchObject({ cutDurationSec: 0.5, generateDurationSec: 3, trim: { inSec: 0.5, outSec: 1 } });
@@ -106,6 +106,7 @@ describe('buildShotBundle', () => {
     const shot = project.nodes.shot_1 as unknown as { direction?: { look: string }; sourceRehearsal: { context: { assets: unknown[] } } };
     shot.sourceRehearsal.context.assets.length = 0;
     shot.direction = { look: 'Stop-Motion' };
+    refreshFixtureFrames(project);
     const built = buildShotBundle(project, 'shot_1');
     expect(built.warnings.join(' ')).toMatch(/No character or object assets/);
     expect(built.bundle!.text.sections.style).toBe('Stop-Motion');
@@ -120,6 +121,7 @@ describe('buildShotBundle', () => {
     const shot = project.nodes.shot_1 as unknown as { sourceRehearsal: { camera: { aperture: string; lensFocalLength: string } } };
     shot.sourceRehearsal.camera.aperture = 'f/1.8';
     shot.sourceRehearsal.camera.lensFocalLength = '10mm';
+    refreshFixtureFrames(project);
     const { camera } = buildShotBundle(project, 'shot_1').bundle!.text.sections;
     expect(camera).toContain('10mm');
     expect(camera).toContain('deep focus');
@@ -198,4 +200,11 @@ describe('bundle storage and diff', () => {
     expect(diffShotBundles(previous!.bundle, second.bundle!)).toEqual([{ path: 'controls.seed', before: 1, after: 2 }]);
     expect(await previousTakeBundle(fixture, 'shot_1', first.bundle!.hash)).toBeUndefined();
   });
+});
+
+it('blocks video when the approved start has become stale', () => {
+  const project = shotProject();
+  project.nodes.board_1.storyboardPanels![0].beat += ' Changed';
+  expect(shotBundleGaps(project, project.nodes.shot_1).map(gap => gap.code)).toEqual(['keyframe_not_current']);
+  expect(buildShotBundle(project, 'shot_1')).toMatchObject({ blockers: ['Doorway needs current keyframe approval.'] });
 });

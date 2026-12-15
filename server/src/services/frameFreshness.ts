@@ -1,15 +1,18 @@
+import { planSignature, type ApprovalStatus } from '../domain/shotBundleReadiness.js';
+import { resolvePlan } from '../domain/shotPlan.js';
+import { keyframeStyleGate } from './styleConflictInputs.js';
 import { isFrameStale, STORYBOARD_FRAME_STYLES, type KeyframeEnd, type StoryboardFrame, type StoryboardPanel } from '../domain/storyboard.js';
 import { computeStyleHash } from '../domain/styleTreatment.js';
 import type { FilmProject, VersionNode } from './projectService.js';
 import { resolveStoryboardContext } from './storyboardContext.js';
-import { buildStoryboardFramePrompt, framePromptCut, resolveKeyframeComposition } from './storyboardFramePrompt.js';
+import { buildStoryboardFramePrompt, framePromptCut, resolveShotComposition } from './storyboardFramePrompt.js';
 
 export type FrameFreshness = 'fresh' | 'stale' | 'missing' | 'imported';
 
 export function frameFreshness(
   project: FilmProject, board: VersionNode, panel: StoryboardPanel,
   frame: StoryboardFrame | undefined, which: KeyframeEnd,
-  options: { style?: string; aspectRatio?: string },
+  options: { style?: string; aspectRatio?: string }, shot?: VersionNode,
 ): FrameFreshness {
   if (!frame) return 'missing';
   if (frame.source === 'imported') return 'imported';
@@ -20,28 +23,45 @@ export function frameFreshness(
     ...framePromptCut(project, board, panel),
     panel, style, aspectRatio,
     supportedAspectRatios: frame.renderAspectRatio ? [frame.renderAspectRatio] : [],
-    composition: resolveKeyframeComposition(project, board, panel, which),
+    keyframe: !!shot, composition: shot && resolveShotComposition(project, shot, which),
   });
   return current.promptHash === frame.promptHash ? 'fresh' : 'stale';
 }
 
-export interface KeyframeApprovalState {
-  start: FrameFreshness;
-  end?: FrameFreshness;
-  startFrameId?: string;
-  endFrameId?: string;
+export function shotKeyframeFreshness(project: FilmProject, shot: VersionNode, frame: StoryboardFrame | undefined, which: KeyframeEnd): FrameFreshness {
+  if (!frame || frame.kind !== 'keyframe' || frame.which !== which) return 'missing';
+  if (frame.source === 'imported') return 'imported';
+  const found = resolvePlan(project.nodes, shot.id);
+  if (!found || frame.compositionSource?.rehearsalId !== shot.sourceRehearsal?.id) return 'stale';
+  return frameFreshness(project, found.planOwner, found.plan, frame, which, {}, shot);
 }
 
-export function keyframeApprovalFreshness(project: FilmProject, board: VersionNode, panel: StoryboardPanel): KeyframeApprovalState | undefined {
-  if (!panel.keyframeApproval) return;
-  const { startFrameId, endFrameId } = panel.keyframeApproval;
-  const frames = [panel.frame, panel.endFrame, ...(panel.frameTakes ?? [])];
-  const evaluate = (id: string, which: KeyframeEnd) => {
-    const frame = frames.find(entry => entry?.id === id && (entry.which ?? 'start') === which);
-    return frameFreshness(project, board, panel, frame, which, {});
-  };
-  return {
-    startFrameId, start: evaluate(startFrameId, 'start'),
-    ...(endFrameId ? { endFrameId, end: evaluate(endFrameId, 'end') } : {}),
-  };
+export interface ShotApprovalState {
+  status: ApprovalStatus;
+  reasons: string[];
+  start?: FrameFreshness;
+  end?: FrameFreshness;
+}
+
+export function shotApprovalState(project: FilmProject, shot: VersionNode): ShotApprovalState {
+  const keys = shot.keyframes;
+  const approval = keys?.approval;
+  if (!keys || !approval) return { status: 'none', reasons: [] };
+  const first = keys.takes.find(t => t.id === approval.startFrameId);
+  const last = keys.takes.find(t => t.id === approval.endFrameId);
+  const start = shotKeyframeFreshness(project, shot, first, 'start');
+  const end = approval.endFrameId ? shotKeyframeFreshness(project, shot, last, 'end') : undefined;
+  const result = (status: ShotApprovalState['status'], ...reasons: string[]) => ({ status, reasons, start, end });
+  const found = resolvePlan(project.nodes, shot.id);
+  if (!found || start === 'missing' || end === 'missing') return result('invalid', 'Approved frame missing or assigned to the wrong end.');
+  if (keys.endFrame === 'wanted' && (!end || end === 'stale')) return result('incomplete', 'A current end keyframe is required.');
+  if (start === 'stale' || end === 'stale') {
+    const uncomposed = shot.sourceRehearsal && ((start === 'stale' && !first?.compositionSource) || (end === 'stale' && !last?.compositionSource));
+    return result('stale', uncomposed ? 'Rehearsal adopted after this frame was drawn' : 'Keyframe inputs changed.');
+  }
+  if ((start === 'imported' || end === 'imported') && (approval.rehearsalId !== shot.sourceRehearsal?.id ||
+    approval.planSignature !== planSignature(project, found.planOwner, found.plan))) return result('reconfirm', 'The plan or adopted rehearsal changed.');
+  const gate = keyframeStyleGate(project, shot.id);
+  if ((gate.conflicts.length ? gate.fingerprint : undefined) !== approval.styleConflictFingerprint) return result('reconfirm', 'Style conflicts changed.');
+  return result('approved');
 }

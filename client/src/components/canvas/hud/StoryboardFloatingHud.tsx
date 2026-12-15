@@ -21,7 +21,6 @@ import {
   PANEL_TRANSITIONS,
   SHOT_SIZES,
   isStoryboardFrameStale,
-  type StoryboardFrameStyle,
   type StoryboardPanel,
 } from '../../../../../server/src/domain/storyboard';
 import type { FilmProject, NodeDirection, VersionNode } from '../../../types';
@@ -35,18 +34,19 @@ import { DebugBundleLink, GenerationFeedback, OutputRating, TraceLink } from '..
 import { cn } from '../../ui/cn';
 import { InlineRename } from '../../ui/inline-rename';
 import {
-  DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
 } from '../../ui/dropdown-menu';
 import { Button } from '../../ui/button';
-import { StoryboardFieldMenu, StoryboardGenerationSettings, StoryboardMenu, StoryboardMenuContent, StoryboardMenuContext, StoryboardTextSettings } from './StoryboardGenerationSettings';
+import { FrameProviderPicker } from './FrameProviderPicker';
+import { StoryboardFieldMenu, StoryboardMenu, StoryboardMenuContent, StoryboardMenuContext, StoryboardTextSettings } from './StoryboardGenerationSettings';
 import { schematicUrl } from '../../../utils/shotBundleView';
 import { useStoryboardFrameModels, useStoryboardTextModels } from './useStoryboardModels';
 import { NodeAssetsTab } from '../../assets/NodeAssetsTab';
 import { resolveClientNodeAssets } from '../../../utils/resolveClientAssets';
-import { StyleConflictDialog } from './StyleConflictDialog';
 import { PanelTimingBadge } from './PanelTimingBadge';
 import { dialogueFit } from '../../../../../server/src/domain/dialogueFit';
-import type { StyleConflict, StyleConflictSource } from '../../../../../server/src/domain/styleConflicts';
 import {
   AlertCircle,
   AlertTriangle,
@@ -93,11 +93,6 @@ const MOVEMENT_OPTIONS = [
 ];
 const PACING_SUGGESTIONS = ['Tight & urgent', 'Measured', 'Lingering & still', 'Building tension'];
 const MOOD_SUGGESTIONS = ['Tense & claustrophobic', 'Warm & nostalgic', 'Cold & clinical', 'Electric dusk'];
-
-const FRAME_STYLE_OPTIONS: Array<{ id: StoryboardFrameStyle; label: string }> = [
-  { id: 'storyboard_sketch', label: 'Storyboard sketch' },
-  { id: 'cinematic_frame', label: 'Cinematic frame' },
-];
 
 interface PanelFrameJobState {
   jobId: string;
@@ -234,7 +229,7 @@ interface StoryboardFloatingHudProps {
   onUpdateProject: (project: FilmProject) => void;
   onClose: () => void;
   onOpenAsset?: (assetId: string) => void;
-  onFocusNode?: (nodeId: string) => void;
+  onFocusNode?: (nodeId: string, tab?: string) => void;
   focusPanelId?: string;
 }
 
@@ -286,6 +281,19 @@ export function StoryboardFloatingHud({
   const [spawningShotPanelId, setSpawningShotPanelId] = useState<string | null>(null);
   const [previsBatch, setPrevisBatch] = useState<Record<string, PrevisBatchProgress> | null>(null);
   const [startingFrames, setStartingFrames] = useState(false);
+  const [keyframeBatchPreview, setKeyframeBatchPreview] = useState<Array<{
+    panelId: string;
+    shotId?: string;
+    willCreateShot: boolean;
+    ends: ('start' | 'end')[];
+  }>>([]);
+  const [keyframeBatchJob, setKeyframeBatchJob] = useState<{
+    jobId: string;
+    status: 'queued' | 'running' | 'complete' | 'failed';
+    completed?: number;
+    total?: number;
+    error?: string;
+  } | null>(null);
   const [staleFrames, setStaleFrames] = useState<Record<string, string>>({});
   const [frameSelections, setFrameSelections] = useState<Record<string, string>>({});
   const [panelJobs, setPanelJobs] = useState<Record<string, PanelFrameJobState>>({});
@@ -424,8 +432,6 @@ export function StoryboardFloatingHud({
         ...panel,
         frame: frameSelections[panel.id] ? panel.frame : saved.frame,
         frameTakes: saved.frameTakes,
-        endFrame: saved.endFrame,
-        keyframeApproval: saved.keyframeApproval,
         frameError: saved.frameError,
         linkedPrevisId: saved.linkedPrevisId,
         linkedShotId: saved.linkedShotId,
@@ -449,6 +455,24 @@ export function StoryboardFloatingHud({
     }).catch(() => {});
     return () => controller.abort();
   }, [project.id, project.revision, node.id, aspectRatio]);
+
+  useEffect(() => {
+    if (!panels.length) {
+      setKeyframeBatchPreview([]);
+      return;
+    }
+    const controller = new AbortController();
+    void apiFetch(`/api/projects/${project.id}/nodes/${node.id}/keyframes/batch-preview?scope=default`, {
+      signal: controller.signal, errorToast: false,
+    }).then(async (response) => {
+      if (!response.ok) return;
+      const data = await response.json();
+      if (!controller.signal.aborted) {
+        setKeyframeBatchPreview(Array.isArray(data.panels) ? data.panels : []);
+      }
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [project.id, project.revision, node.id, panels.length]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -595,11 +619,11 @@ export function StoryboardFloatingHud({
     return 'failed';
   };
 
-  const handleGenerateFrame = async (panel: StoryboardPanel, which: 'start' | 'end' = 'start'): Promise<'complete' | 'failed' | undefined> => {
+  const handleGenerateFrame = async (panel: StoryboardPanel): Promise<'complete' | 'failed' | undefined> => {
     const { option, style } = frameModels(panel);
     if (!option || option.disabled) return;
     if (isDirectionDirty) {
-      showPanelIssue(panel.id, 'Apply Direction changes before generating a keyframe.');
+      showPanelIssue(panel.id, 'Apply Direction changes before drawing a sketch.');
       return;
     }
     const existingJob = panelJobs[panel.id];
@@ -609,7 +633,7 @@ export function StoryboardFloatingHud({
       return;
     }
     if (!(node.storyboardPanels ?? []).some((saved) => saved.id === panel.id)) {
-      showPanelIssue(panel.id, 'Apply this panel before generating a keyframe.');
+      showPanelIssue(panel.id, 'Apply this panel before drawing a sketch.');
       return;
     }
     const savedInput = normalizePanelPayload(panel);
@@ -644,7 +668,6 @@ export function StoryboardFloatingHud({
             modelId: option.modelId,
             workflowId: option.workflowId,
             requestId: crypto.randomUUID(),
-            ...(which === 'end' ? { which } : {}),
             style,
             aspectRatio: panel.aspectRatio ?? aspectRatio,
             panelSnapshot,
@@ -653,7 +676,7 @@ export function StoryboardFloatingHud({
       );
       const data: any = await response.json().catch(() => ({}));
       if (!response.ok || !data.job) {
-        showPanelIssue(panel.id, data.error || 'Could not start keyframe generation.');
+        showPanelIssue(panel.id, data.error || 'Could not start sketch generation.');
         return;
       }
       setPanelJobs((previous) => ({
@@ -662,8 +685,8 @@ export function StoryboardFloatingHud({
       }));
       return pollPanelFrameJob(panel.id, data.job.id);
     } catch (error) {
-      console.error('Failed to start keyframe generation:', error);
-      showPanelIssue(panel.id, error instanceof Error ? error.message : 'Could not start keyframe generation.');
+      console.error('Failed to start sketch generation:', error);
+      showPanelIssue(panel.id, error instanceof Error ? error.message : 'Could not start sketch generation.');
     }
   };
 
@@ -1011,7 +1034,7 @@ export function StoryboardFloatingHud({
     try {
       const result = await createPanelPrevis(project, node, panel, undefined, aspectRatio);
       if (result.project) onUpdateProject(result.project);
-      onFocusNode?.(result.node.id);
+      onFocusNode?.(result.node.id, 'frames');
     } catch (err) {
       console.error('Failed to spawn shot from panel:', err);
       showPanelIssue(panel.id, err instanceof Error ? err.message : 'Could not create Previs for this panel.');
@@ -1022,7 +1045,7 @@ export function StoryboardFloatingHud({
 
   const handleOpenOrCreateShotFromPanel = async (panel: StoryboardPanel) => {
     if (panel.linkedShotId) {
-      onFocusNode?.(panel.linkedShotId);
+      onFocusNode?.(panel.linkedShotId, 'frames');
       return;
     }
     if (isDirty || !node.storyboardPanels?.some((saved) => saved.id === panel.id)) {
@@ -1052,7 +1075,7 @@ export function StoryboardFloatingHud({
         throw new Error(result.error || 'Could not create Shot for this panel.');
       }
       if (result.project) onUpdateProject(result.project);
-      onFocusNode?.(result.node.id);
+      onFocusNode?.(result.node.id, 'frames');
     } catch (err) {
       console.error('Failed to create Shot from panel:', err);
       const message = err instanceof Error ? err.message : 'Could not create Shot for this panel.';
@@ -1112,42 +1135,84 @@ export function StoryboardFloatingHud({
     }
   };
 
-  const [approvingKeyframe, setApprovingKeyframe] = useState<string>();
-  const [styleConflict, setStyleConflict] = useState<{
-    panel: StoryboardPanel; startFrameId?: string; endFrameId: string | null;
-    conflicts: StyleConflict[]; fingerprint: string; source: StyleConflictSource;
-  } | null>(null);
+  const keyframeBatchRunning = Boolean(
+    keyframeBatchJob && (keyframeBatchJob.status === 'queued' || keyframeBatchJob.status === 'running'),
+  );
 
-  const toggleKeyframeApproval = async (
-    panel: StoryboardPanel, approved: boolean,
-    acknowledged?: { fingerprint: string; startFrameId?: string; endFrameId: string | null },
-  ) => {
-    setApprovingKeyframe(panel.id);
-    // A re-send after the style warning approves the frames the user saw then, not whatever is selected now.
-    const startFrameId = acknowledged ? acknowledged.startFrameId : panel.frame?.id;
-    const endFrameId = acknowledged ? acknowledged.endFrameId : panel.endFrame?.id ?? null;
+  const handleBatchKeyframes = async () => {
+    if (isDirty || keyframeBatchRunning) return;
+    setKeyframeBatchJob({ jobId: '', status: 'queued', total: keyframeBatchPreview.length, completed: 0 });
     try {
-      const response = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}/storyboard-panels/${panel.id}/keyframe-approval`, {
-        method: 'POST', errorToast: false, headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(approved
-          ? { approved: true, startFrameId, endFrameId, ...(acknowledged ? { acknowledgedConflicts: acknowledged.fingerprint } : {}) }
-          : { approved: false }),
-      });
+      const response = await apiFetch(
+        `/api/projects/${project.id}/nodes/${node.id}/keyframes/batch`,
+        {
+          method: 'POST',
+          errorToast: false,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ scope: 'default', onlyMissing: true, which: 'both' }),
+        },
+      );
       const data: any = await response.json().catch(() => ({}));
-      if (response.status === 409 && data.code === 'style_conflict') {
-        setStyleConflict({ panel, startFrameId, endFrameId, conflicts: data.conflicts ?? [], fingerprint: data.fingerprint, source: data.source });
+      if (!response.ok) {
+        throw new Error(data.error || 'Could not start keyframe batch.');
+      }
+      if (data.project) onUpdateProject(data.project);
+      const jobId: string | undefined = data.job?.id ?? data.jobId;
+      if (!jobId) {
+        setKeyframeBatchJob(null);
         return;
       }
-      if (!response.ok) throw new Error(data.error || 'Could not update the keyframe approval.');
-      onUpdateProject(data.project);
+      setKeyframeBatchJob({
+        jobId,
+        status: 'running',
+        total: data.job?.total ?? keyframeBatchPreview.length,
+        completed: data.job?.completed ?? 0,
+      });
+      for (let attempt = 0; attempt < 300; attempt += 1) {
+        await sleep(attempt === 0 ? 500 : 1500);
+        if (!aliveRef.current) return;
+        const jobsRes = await apiFetch(`/api/projects/${project.id}/jobs`, {
+          errorToast: false,
+          signal: AbortSignal.timeout(15_000),
+        });
+        if (!jobsRes.ok) continue;
+        const jobsData = await jobsRes.json().catch(() => ({ jobs: [] }));
+        const job = (jobsData.jobs as any[] | undefined)?.find((entry) => entry.id === jobId);
+        if (!job) break;
+        if (job.status === 'complete' || job.status === 'failed' || job.status === 'cancelled') {
+          const freshRes = await apiFetch(`/api/projects/${project.id}`, { errorToast: false });
+          if (freshRes.ok) {
+            const freshProject = await freshRes.json();
+            if (aliveRef.current) onUpdateProject(freshProject);
+          }
+          if (job.status === 'failed') {
+            toast.error(job.error || 'Keyframe batch failed.');
+          }
+          setKeyframeBatchJob(null);
+          return;
+        }
+        setKeyframeBatchJob((prev) => prev ? {
+          ...prev,
+          status: 'running',
+          completed: typeof job.completed === 'number' ? job.completed : prev.completed,
+          total: typeof job.total === 'number' ? job.total : prev.total,
+        } : null);
+      }
+      setKeyframeBatchJob(null);
     } catch (error) {
-      showPanelIssue(panel.id, error instanceof Error ? error.message : 'Could not update the keyframe approval.');
-    } finally {
-      setApprovingKeyframe(undefined);
+      const message = error instanceof Error ? error.message : 'Could not start keyframe batch.';
+      toast.error(message);
+      setKeyframeBatchJob(null);
     }
   };
 
   const panelView = (panel: StoryboardPanel) => {
+    const shot = panel.linkedShotId ? project.nodes[panel.linkedShotId] : undefined;
+    const approvedStartId = shot?.keyframes?.approval?.startFrameId;
+    const approvedTake = approvedStartId
+      ? shot?.keyframes?.takes?.find((take) => take.id === approvedStartId)
+      : undefined;
+    const approvedKeyframeSrc = resolveMediaPreviewSrc(project.id, approvedTake?.mediaUrl);
     const frameSrc = resolveMediaPreviewSrc(project.id, panel.frame?.mediaUrl);
     const referenceSrc = resolveMediaPreviewSrc(project.id, panel.reference);
     const panelJob = panelJobs[panel.id];
@@ -1156,14 +1221,13 @@ export function StoryboardFloatingHud({
       ? schematicUrl(project.id, node.id, panel.id, panel.aspectRatio ?? aspectRatio,
         [panel.viewpoint, panel.viewpointSubject, panel.shotSize, panel.lens, panel.movement, panel.look, panel.lookTarget, panel.travel, panel.aspectRatio].join('|'))
       : undefined;
-    const endFrameSrc = resolveMediaPreviewSrc(project.id, panel.endFrame?.mediaUrl);
     return {
       linkedPrevis: panelPrevis(panel),
+      approvedKeyframeSrc,
       frameSrc,
       referenceSrc,
       schematicSrc,
-      endFrameSrc,
-      shownFrame: [frameSrc, referenceSrc, schematicSrc].find((src) => src && !failedFrameUrls.has(src)),
+      shownFrame: [approvedKeyframeSrc, frameSrc, referenceSrc, schematicSrc].find((src) => src && !failedFrameUrls.has(src)),
       panelJob,
       panelGenerating: panelJob?.status === 'queued' || panelJob?.status === 'running',
       frameIsStale: frameIsOutdated(panel),
@@ -1216,9 +1280,7 @@ export function StoryboardFloatingHud({
   const selectedPrevis = selectedPanel && panelPrevis(selectedPanel);
 
   const renderPanelEditorBody = (panel: StoryboardPanel, idx: number) => {
-    const { frameSrc, referenceSrc, schematicSrc, endFrameSrc, linkedPrevis, shownFrame, panelJob, panelGenerating, frameIsStale } = panelView(panel);
-    const previsFrames = linkedPrevis?.approvedRehearsal?.frames;
-    const keyframeApproved = Boolean(panel.keyframeApproval && panel.keyframeApproval.startFrameId === panel.frame?.id);
+    const { approvedKeyframeSrc, frameSrc, referenceSrc, schematicSrc, shownFrame, panelJob, panelGenerating, frameIsStale } = panelView(panel);
     const frameModel = frameModels(panel);
     return (
       <>
@@ -1235,12 +1297,16 @@ export function StoryboardFloatingHud({
             ) : (
               <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 text-text-muted">
                 <ImageIcon className="size-5" />
-                <span className="text-[10px] font-mono">{frameSrc || referenceSrc ? 'Image could not be loaded' : 'No keyframe yet'}</span>
+                <span className="text-[10px] font-mono">{approvedKeyframeSrc || frameSrc || referenceSrc ? 'Image could not be loaded' : 'No sketch yet'}</span>
               </div>
             )}
 
             <div className="absolute left-1.5 top-1.5 flex items-center gap-1">
-              {shownFrame && shownFrame === frameSrc ? (
+              {shownFrame && shownFrame === approvedKeyframeSrc ? (
+                <span className="rounded bg-emerald-400 px-1.5 py-0.5 text-[9px] font-mono font-semibold text-black">
+                  Keyframe
+                </span>
+              ) : shownFrame && shownFrame === frameSrc ? (
                 <span
                   className={cn(
                     'rounded px-1.5 py-0.5 text-[9px] font-mono font-semibold',
@@ -1249,7 +1315,7 @@ export function StoryboardFloatingHud({
                       : 'bg-emerald-400 text-black',
                   )}
                 >
-                  {frameIsStale ? 'STALE' : panel.frame?.kind === 'keyframe' ? 'KEYFRAME' : 'FRAME'}
+                  {frameIsStale ? 'Stale' : 'Sketch'}
                 </span>
               ) : shownFrame && shownFrame === referenceSrc ? (
                 <span className="rounded bg-blue-500/90 px-1.5 py-0.5 text-[9px] font-mono font-semibold text-white">
@@ -1316,82 +1382,54 @@ export function StoryboardFloatingHud({
               fps={project.fps}
               onFit={duration => patchPanel(panel.id, { duration })}
             />
-              <StoryboardGenerationSettings action="keyframe generation" actionButton={<button
-                type="button"
-                onClick={() => void handleGenerateFrame(panel)}
-                disabled={!frameModel.option || frameModel.option.disabled || panelGenerating}
-                className="inline-flex h-8 items-center justify-center gap-1.5 flex-1 rounded-l-md px-2 text-xs font-medium text-text-primary hover:bg-canvas disabled:opacity-40"
-              >
-                {panelGenerating ? (
-                  <Loader2 className="size-3 animate-spin" />
-                ) : panel.frame ? (
-                  <RefreshCw className="size-3" />
-                ) : (
-                  <Sparkles className="size-3" />
-                )}
-                <span>
-                  {panelGenerating
-                    ? 'Generating…'
-                    : panel.frame
-                      ? 'Regenerate'
-                      : 'Generate keyframe'}
-                </span>
-              </button>}
-                selected={frameModel.option?.label ?? 'No model selected'}
-                value={frameModel.option?.id ?? ''} options={frameModel.options} onChange={frameModel.onChange}>
-                {!frameModel.option && (
-                  <DropdownMenuItem disabled>
-                    {frameModel.loading ? 'Loading image models…' : 'Enable an image model in Settings'}
-                  </DropdownMenuItem>
-                )}
-                <DropdownMenuSeparator />
-                {previsFrames ? (
-                  // Over an approved previs the keyframe is the video's first frame, drawn in the film's own look.
-                  <DropdownMenuItem disabled>Drawn in the film's look over the approved previs</DropdownMenuItem>
-                ) : (
-                  <DropdownMenuRadioGroup aria-label="Keyframe style" value={frameModel.style}
-                    onValueChange={(style) => frameModel.onStyleChange(style as StoryboardFrameStyle)}>
-                    <div className="px-3 py-1 text-xs font-medium text-text-muted">Keyframe style</div>
-                    {FRAME_STYLE_OPTIONS.map(({ id, label }) => (
-                      <DropdownMenuRadioItem key={id} value={id}>{label}</DropdownMenuRadioItem>
-                    ))}
-                  </DropdownMenuRadioGroup>
-                )}
-              </StoryboardGenerationSettings>
+            <FrameProviderPicker
+              action="sketch generation"
+              option={frameModel.option}
+              loading={frameModel.loading}
+              options={frameModel.options}
+              onChange={frameModel.onChange}
+              style={frameModel.style}
+              onStyleChange={frameModel.onStyleChange}
+              hasComposition={false}
+              styleLabel="Sketch style"
+              actionButton={
+                <button
+                  type="button"
+                  onClick={() => void handleGenerateFrame(panel)}
+                  disabled={!frameModel.option || frameModel.option.disabled || panelGenerating}
+                  className="inline-flex h-8 items-center justify-center gap-1.5 flex-1 rounded-l-md px-2 text-xs font-medium text-text-primary hover:bg-canvas disabled:opacity-40"
+                >
+                  {panelGenerating ? (
+                    <Loader2 className="size-3 animate-spin" />
+                  ) : panel.frame ? (
+                    <RefreshCw className="size-3" />
+                  ) : (
+                    <Sparkles className="size-3" />
+                  )}
+                  <span>
+                    {panelGenerating
+                      ? 'Drawing…'
+                      : panel.frame
+                        ? 'Redraw sketch'
+                        : 'Draw sketch'}
+                  </span>
+                </button>
+              }
+            />
 
-            <button type="button" disabled={!previsFrames || panelGenerating || !frameModel.option || frameModel.option.disabled}
-              title={previsFrames ? 'Draw the end keyframe over the previs end frame' : 'Approve the previs rehearsal first; its end frame guides this keyframe'}
-              onClick={() => void handleGenerateFrame(panel, 'end')}
-              className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-subtle px-2 text-xs text-text-secondary hover:bg-canvas disabled:opacity-40">
-              <Sparkles aria-hidden="true" className="size-3" />
-              <span>{panel.endFrame ? 'Regenerate end keyframe' : 'Generate end keyframe'}</span>
-            </button>
-            <div className="flex items-center gap-2">
-              {schematicSrc && !failedFrameUrls.has(schematicSrc) && (
+            {schematicSrc && !failedFrameUrls.has(schematicSrc) && (
+              <div className="flex items-center gap-2">
                 <img src={schematicSrc} alt={`Schematic of panel ${idx + 1} drawn from its shot spec`} loading="lazy"
                   onError={() => setFailedFrameUrls((previous) => new Set(previous).add(schematicSrc))}
                   className="aspect-video w-16 rounded border border-subtle bg-canvas object-contain" />
-              )}
-              {endFrameSrc && !failedFrameUrls.has(endFrameSrc) && (
-                <img src={endFrameSrc} alt={`End keyframe of panel ${idx + 1}`} loading="lazy"
-                  onError={() => setFailedFrameUrls((previous) => new Set(previous).add(endFrameSrc))}
-                  className="aspect-video w-16 rounded border border-subtle bg-black object-contain" />
-              )}
-            </div>
-            <button type="button" disabled={!panel.frame || panelGenerating || approvingKeyframe === panel.id}
-              aria-pressed={keyframeApproved}
-              title="Approving the keyframe is the gate before any video is generated"
-              onClick={() => void toggleKeyframeApproval(panel, !keyframeApproved)}
-              className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-subtle px-2 text-xs text-text-secondary hover:bg-canvas disabled:opacity-40">
-              <Check aria-hidden="true" className="size-3" />
-              <span>{keyframeApproved ? 'Keyframe approved' : 'Approve keyframe'}</span>
-            </button>
+              </div>
+            )}
             <label className="inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-md border border-subtle px-2 text-xs text-text-secondary hover:bg-canvas focus-within:ring-1 focus-within:ring-focus">
               <Upload aria-hidden="true" className="size-3" />
               <span>Upload</span>
               <input
                 type="file"
-                aria-label={`Upload keyframe for panel ${idx + 1}`}
+                aria-label={`Upload sketch for panel ${idx + 1}`}
                 accept="image/png,image/jpeg,image/webp"
                 className="sr-only"
                 onChange={(event) => handleFrameFile(panel, event)}
@@ -1617,23 +1655,6 @@ export function StoryboardFloatingHud({
 
   return (
     <StoryboardMenuContext.Provider value={{ active: activeMenu, setActive: setActiveMenu }}>
-    {styleConflict && (
-      <StyleConflictDialog
-        open
-        conflicts={styleConflict.conflicts}
-        source={styleConflict.source}
-        onCancel={() => setStyleConflict(null)}
-        onOpenStyle={() => {
-          setStyleConflict(null);
-          window.dispatchEvent(new CustomEvent('studio:open-settings'));
-        }}
-        onApproveAnyway={() => {
-          const pending = styleConflict;
-          setStyleConflict(null);
-          void toggleKeyframeApproval(pending.panel, true, pending);
-        }}
-      />
-    )}
     <div className="w-[460px] max-w-full flex-initial min-h-0 max-h-[82vh] flex flex-col overflow-hidden rounded-2xl bg-surface border border-subtle shadow-2xl text-text-primary select-none z-30 animate-in fade-in zoom-in-95 duration-150">
       {/* Sticky Header & Tabs */}
       <div className="shrink-0 bg-surface border-b border-subtle">
@@ -1698,12 +1719,30 @@ export function StoryboardFloatingHud({
               type="button"
               disabled={startingFrames || isDirty || panelsNeedingFrames.length === 0}
               onClick={() => void handleGenerateAllFrames()}
-              title="Generate a keyframe for every panel that has none or an outdated one"
+              title="Draw a sketch for every panel that has none or an outdated one"
               className="ml-auto inline-flex h-7 items-center gap-1 rounded-lg border border-subtle bg-surface px-2.5 text-xs text-text-primary transition hover:bg-canvas disabled:opacity-50"
             >
               {startingFrames || framesRunning ? <Loader2 className="size-3 animate-spin" /> : <ImageIcon className="size-3" />}
               <span role="status">
-                {framesRunning ? `Keyframes ${framesRunning} rendering…` : panelsNeedingFrames.length ? `Keyframes for ${panelsNeedingFrames.length}` : 'Keyframes ready'}
+                {framesRunning ? `Sketches ${framesRunning} rendering…` : panelsNeedingFrames.length ? `Sketches for ${panelsNeedingFrames.length}` : 'Sketches ready'}
+              </span>
+            </button>
+          )}
+          {activeTab === 'panels' && panels.length > 0 && (
+            <button
+              type="button"
+              disabled={keyframeBatchRunning || isDirty || keyframeBatchPreview.length === 0}
+              onClick={() => void handleBatchKeyframes()}
+              title="Generate missing keyframes for default panels"
+              className="inline-flex h-7 items-center gap-1 rounded-lg border border-subtle bg-surface px-2.5 text-xs text-text-primary transition hover:bg-canvas disabled:opacity-50"
+            >
+              {keyframeBatchRunning ? <Loader2 className="size-3 animate-spin" /> : <Sparkles className="size-3" />}
+              <span role="status">
+                {keyframeBatchRunning
+                  ? `Keyframes ${keyframeBatchJob?.completed ?? 0}/${keyframeBatchJob?.total ?? keyframeBatchPreview.length}…`
+                  : keyframeBatchPreview.length
+                    ? `Keyframes for ${keyframeBatchPreview.length}`
+                    : 'Keyframes ready'}
               </span>
             </button>
           )}
@@ -1758,6 +1797,7 @@ export function StoryboardFloatingHud({
                     const expanded = expandedGroup === lead.coverageGroupId;
                     return <Fragment key={lead.id}>
                       {cutIndex > 0 && <CutChip cut={cuts[cutIndex - 1]} projectId={project.id} panels={[cutPanels[cutIndex - 1], lead]}
+                        shots={[project.nodes[cutPanels[cutIndex - 1].linkedShotId ?? ''], project.nodes[lead.linkedShotId ?? '']]}
                         onChange={continuityBreaks => patchPanel(lead.id, { continuityBreaks })} />}
                       {renderGap(cutIndex)}
                       {/* One row: alternates open beside their default so the strip never grows taller than one panel. */}
@@ -1768,8 +1808,10 @@ export function StoryboardFloatingHud({
                         // Number by cut position; alternates take a letter after their default.
                         const alternateIndex = alternates.indexOf(panel);
                         const number = `${String(cutIndex + 1).padStart(2, '0')}${alternateIndex >= 0 ? String.fromCharCode(98 + alternateIndex) : ''}`;
-                        const { shownFrame, panelJob, panelGenerating, frameIsStale, linkedPrevis } = panelView(panel);
+                        const { approvedKeyframeSrc, frameSrc, shownFrame, panelJob, panelGenerating, frameIsStale, linkedPrevis } = panelView(panel);
                         const panelLabel = panel.label || `Panel ${number}`;
+                        const isKeyframe = Boolean(shownFrame && shownFrame === approvedKeyframeSrc);
+                        const isSketch = Boolean(shownFrame && shownFrame === frameSrc);
                         const frameFailed = panelJob?.status === 'failed' || Boolean(panel.frameError);
                         const frameOutdated = Boolean(panel.frame) && frameIsStale;
                         const status = panelGenerating
@@ -1805,6 +1847,11 @@ export function StoryboardFloatingHud({
                               <span className="absolute left-1 top-1 rounded bg-surface/90 px-1 font-mono text-[10px] tabular-nums text-text-primary">
                                 {number}
                               </span>
+                              {(isKeyframe || isSketch) && (
+                                <span className="absolute bottom-1 left-1 rounded bg-surface/90 px-1 text-[9px] font-medium text-text-primary">
+                                  {isKeyframe ? 'Keyframe' : 'Sketch'}
+                                </span>
+                              )}
                               {status && (
                                 <span aria-hidden className="absolute right-1 top-1 grid size-4 place-items-center rounded bg-surface/90">
                                   {panelGenerating ? (

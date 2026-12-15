@@ -1,24 +1,18 @@
 import { frameFreshness } from '../services/frameFreshness.js';
-import { keyframeStyleGate } from '../services/styleConflictInputs.js';
 import type { FastifyInstance } from 'fastify';
-import { ATTR, currentTraceId, recordEvent, recordInput, recordPrompt, setAttrs, withSpan } from '../observability/trace.js';
-import { captureLineageSafely } from '../observability/lineageSnapshot.js';
+import { currentTraceId } from '../observability/trace.js';
+import { generateFrameWithFallback, resolveProvider } from '../services/frameGeneration.js';
 import { nanoid } from 'nanoid';
 import { z } from 'zod';
 import {
   inCut,
-  KEYFRAME_ENDS,
   STORYBOARD_FRAME_STYLES,
-  type StoryboardFrame,
-  type StoryboardFrameStyle,
   type StoryboardPanel,
 } from '../domain/storyboard.js';
-import { ImagePipelineError } from '../services/imageMediaPipeline.js';
 import { recordFailedAttemptSafely } from '../services/generationLedger.js';
 import { emitJobChange } from '../services/jobEvents.js';
 import {
   resolveModelForProvider,
-  type ImageProvider,
   type ImageProviderRegistry,
 } from '../services/imageProviders.js';
 import type { FilmProject, VersionNode } from '../services/projectService.js';
@@ -27,13 +21,6 @@ import {
   resolveStoryboardSubjectAssets,
 } from '../services/storyboardContext.js';
 import { renderSchematicSvg, shotSpecFromPanel } from '../domain/shotSpec.js';
-import { ProjectService } from '../services/projectService.js';
-import {
-  buildStoryboardFramePrompt,
-  framePromptCut,
-  capReferenceImages,
-  resolveKeyframeComposition,
-} from '../services/storyboardFramePrompt.js';
 import {
   persistStoryboardFrame,
   updateStoryboardPanelFrame,
@@ -66,7 +53,7 @@ const panelSnapshotSchema = z
   })
   .strict();
 
-const frameOptionsSchema = z
+export const frameOptionsSchema = z
   .object({
     providerId: z.string().trim().min(1).default('antigravity-cli'),
     modelId: z.string().trim().min(1).max(200).optional(),
@@ -78,8 +65,6 @@ const frameOptionsSchema = z
 
 const generateFrameBodySchema = frameOptionsSchema
   .extend({
-    /** Which keyframe to draw from the approved rehearsal's frames. Defaults to the start. */
-    which: z.enum(KEYFRAME_ENDS).optional(),
     panelSnapshot: panelSnapshotSchema.optional(),
     requestId: z.string().trim().min(1).max(120).optional(),
   })
@@ -100,13 +85,7 @@ const importFrameBodySchema = z
   })
   .strict();
 
-interface StoryboardFrameOptions {
-  providerId: string;
-  modelId?: string;
-  workflowId?: string;
-  style: StoryboardFrameStyle;
-  aspectRatio?: string;
-  which?: z.infer<typeof generateFrameBodySchema>['which'];
+interface StoryboardFrameOptions extends z.infer<typeof frameOptionsSchema> {
   panelSnapshot?: z.infer<typeof panelSnapshotSchema>;
 }
 
@@ -136,7 +115,34 @@ interface StoryboardBatchJob extends StoryboardJobBase {
   failed: Array<{ panelId: string; error: string }>;
 }
 
-type StoryboardJob = StoryboardPanelJob | StoryboardBatchJob;
+export interface KeyframeJob extends StoryboardJobBase {
+  kind: 'keyframe' | 'keyframe-batch';
+  counts: { completed: number; failed: number; skipped: number; stale: number };
+  frameId?: string;
+  stale?: boolean;
+  which?: 'start' | 'end' | 'both';
+}
+type StoryboardJob = StoryboardPanelJob | StoryboardBatchJob | KeyframeJob;
+
+export function registerKeyframeJob(job: KeyframeJob, key: string, run: (signal: AbortSignal) => Promise<void>) {
+  const controller = new AbortController();
+  activeStoryboardJobs.set(job.id, job);
+  jobControllers.set(job.id, controller);
+  requestIdToJobId.set(key, job.id);
+  job.status = 'running';
+  emitJobChange(job.projectId);
+  void run(controller.signal).then(() => {
+    if (!controller.signal.aborted) job.status = job.counts.failed && !job.counts.completed && !job.counts.stale ? 'failed' : 'complete';
+  }).catch(error => {
+    if (!controller.signal.aborted) { job.status = 'failed'; job.error = error.message; }
+  }).finally(() => {
+    job.updatedAt = nowIso();
+    jobControllers.delete(job.id);
+    if (!job.requestId) requestIdToJobId.delete(key);
+    emitJobChange(job.projectId);
+  });
+}
+
 
 const activeStoryboardJobs = new Map<string, StoryboardJob>();
 const requestIdToJobId = new Map<string, string>();
@@ -169,7 +175,7 @@ function jobKey(projectId: string, nodeId: string, scope: string, requestId?: st
   return `${projectId}:${nodeId}:${scope}:${requestId ?? ''}`;
 }
 
-function findStoryboardJob(key: string): StoryboardJob | undefined {
+export function findStoryboardJob(key: string): StoryboardJob | undefined {
   const jobId = requestIdToJobId.get(key);
   return jobId ? activeStoryboardJobs.get(jobId) : undefined;
 }
@@ -202,214 +208,6 @@ function effectivePanel(panel: StoryboardPanel, snapshot?: StoryboardFrameOption
     }
   }
   return merged;
-}
-
-async function resolveProvider(
-  deps: StoryboardRouteDeps,
-  providerId: string,
-): Promise<ImageProvider> {
-  const provider = deps.imageRegistry.get(providerId);
-  const availability = await provider.availability();
-  if (availability.status !== 'ready') {
-    throw Object.assign(
-      new Error(availability.reason || 'Image provider unavailable.'),
-      { statusCode: 503 },
-    );
-  }
-  return provider;
-}
-
-async function generateFrameForPanel(options: {
-  projectRoot: string;
-  project: FilmProject;
-  node: VersionNode;
-  panel: StoryboardPanel;
-  frameOptions: StoryboardFrameOptions;
-  provider: ImageProvider;
-}): Promise<StoryboardFrame> {
-  const { projectRoot, project, node, panel, frameOptions, provider } = options;
-  return withSpan('storyboard.frame', 'stage', { [ATTR.nodeId]: node.id, [ATTR.panelId]: panel.id, [ATTR.provider]: provider.id, 'studio.frame.style': frameOptions.style }, () =>
-    generateFrameForPanelTraced(projectRoot, project, node, panel, frameOptions, provider));
-}
-
-async function generateFrameForPanelTraced(projectRoot: string, project: FilmProject, node: VersionNode, panel: StoryboardPanel, frameOptions: StoryboardFrameOptions, provider: ImageProvider): Promise<StoryboardFrame> {
-  // With an approved rehearsal that has frames, this is keyframe generation: the previs frame is the composition.
-  const which = frameOptions.which ?? 'start';
-  const composition = resolveKeyframeComposition(project, node, panel, which);
-  if (which === 'end' && !composition) {
-    throw Object.assign(new Error('The end keyframe is drawn from the approved rehearsal\'s end frame. Approve the rehearsal and capture its frames first.'), { statusCode: 422 });
-  }
-  if (composition && !provider.capabilities.imageToImage) {
-    throw Object.assign(new Error(`${provider.label} cannot take a composition image. Choose an image provider that accepts a reference image (Gemini, ChatGPT or a ComfyUI workflow with depth control).`), { statusCode: 422 });
-  }
-  const prompt = await withSpan('prompt.assemble storyboard-frame', 'prompt', {}, async span => {
-    const built = buildStoryboardFramePrompt({
-      ...framePromptCut(project, node, panel),
-      panel,
-      style: frameOptions.style,
-      supportedAspectRatios: provider.capabilities.aspectRatios,
-      aspectRatio: panel.aspectRatio ?? frameOptions.aspectRatio,
-      ...(composition ? { composition } : {}),
-    });
-    recordInput({ panel, frameOptions, composition }, span);
-    recordPrompt({ prompt: built.prompt, negative: built.negativePrompt, sections: built.sections, references: built.referenceTrace }, span);
-    setAttrs({ 'studio.prompt.hash': built.promptHash, 'studio.panel.signature': built.panelSignature, 'studio.image.aspect_ratio': built.renderAspectRatio }, span);
-    return built;
-  });
-
-  const referenceImagePaths = capReferenceImages(
-    prompt.referenceImagePaths,
-    provider.capabilities,
-  );
-  if (referenceImagePaths.length < prompt.referenceImagePaths.length) {
-    recordEvent('references.capped', { kept: referenceImagePaths, dropped: prompt.referenceImagePaths.filter(path => !referenceImagePaths.includes(path)), reason: `${provider.id} accepts ${referenceImagePaths.length}` });
-  }
-
-  const modelId = resolveModelForProvider(provider, frameOptions.modelId, 'explicit');
-
-  const result = await provider.generate(
-    {
-      projectRoot,
-      assetId: `storyboard_${node.id}`,
-      prompt: prompt.prompt,
-      negativePrompt: prompt.negativePrompt,
-      modelId,
-      workflowId: frameOptions.workflowId,
-      aspectRatio: prompt.renderAspectRatio,
-      count: 1,
-      referenceImagePaths,
-    },
-    new AbortController().signal,
-  );
-
-  const image = result.images[0];
-  if (!image) {
-    throw new ImagePipelineError('EMPTY_OUTPUT', 'Provider returned no image.', 502);
-  }
-
-  // Graph context from the project object this render used, with the panel as rendered (request snapshot applied).
-  const lineage = await captureLineageSafely(projectRoot, withRenderedPanel(project, node, panel), node.id, panel.id);
-
-  return withSpan('persist storyboard-frame', 'persist', {}, () => persistStoryboardFrame({
-    projectRoot,
-    nodeId: node.id,
-    panelId: panel.id,
-    bytes: image.bytes,
-    source: 'generated',
-    providerId: provider.id,
-    modelId,
-    workflowId: frameOptions.workflowId,
-    style: frameOptions.style,
-    aspectRatio: prompt.aspectRatio,
-    renderAspectRatio: prompt.renderAspectRatio,
-    prompt: prompt.prompt,
-    promptHash: prompt.promptHash,
-    panelSignature: prompt.panelSignature,
-    styleHash: prompt.styleHash,
-    ...(typeof image.seed === 'number' ? { seed: image.seed } : {}),
-    existingFrames: panel.frameTakes,
-    traceId: currentTraceId(),
-    ...(lineage ? { lineage } : {}),
-    ...(composition ? {
-      kind: 'keyframe' as const,
-      which,
-      compositionSource: { kind: 'previs' as const, rehearsalId: composition.rehearsalId, previsNodeId: composition.previsNodeId, frameUrl: composition.path, which },
-    } : {}),
-  }));
-}
-
-function withRenderedPanel(project: FilmProject, node: VersionNode, panel: StoryboardPanel): FilmProject {
-  const panels = (node.storyboardPanels ?? []).map(item => (item.id === panel.id ? panel : item));
-  return { ...project, nodes: { ...project.nodes, [node.id]: { ...node, storyboardPanels: panels } } };
-}
-
-// Order to fall back through when an image provider is out of quota. ChatGPT (via Codex) first: it has its own
-// account quota separate from Google's.
-const QUOTA_FALLBACK_ORDER = ['chatgpt', 'gemini', 'antigravity-cli'];
-
-export function isQuotaError(error: unknown) {
-  if (error instanceof ImagePipelineError && error.code === 'QUOTA_EXHAUSTED') return true;
-  const message = error instanceof Error ? error.message : '';
-  return /quota|RESOURCE_EXHAUSTED|exhausted your capacity|\(429\)/i.test(message);
-}
-
-// Providers that reported an exhausted quota, until when. Skipping them saves a failed round trip per frame.
-const quotaCooldown = new Map<string, number>();
-
-/** Parses "resets in 4h19m5s" style hints; defaults to 15 minutes. */
-export function quotaCooldownMs(error: unknown) {
-  if (error instanceof ImagePipelineError && error.details?.retryDelaySec !== undefined) {
-    return error.details.retryDelaySec * 1000;
-  }
-  const message = error instanceof Error ? error.message : '';
-  const reset = /reset(?:s)?\s+(?:in|after)\s+((?:\d+h)?(?:\d+m)?(?:\d+s)?)/i.exec(message)?.[1];
-  if (!reset) return 15 * 60_000;
-  const part = (unit: string) => Number(new RegExp(`(\\d+)${unit}`).exec(reset)?.[1] ?? 0);
-  return Math.max(60_000, ((part('h') * 60 + part('m')) * 60 + part('s')) * 1000);
-}
-
-async function nextReadyProvider(deps: StoryboardRouteDeps, tried: Set<string>) {
-  for (const id of QUOTA_FALLBACK_ORDER.filter(id => !tried.has(id))) {
-    tried.add(id);
-    if ((quotaCooldown.get(id) ?? 0) > Date.now()) continue;
-    try {
-      return await resolveProvider(deps, id);
-    } catch {
-      // Not installed or not ready; try the next one.
-    }
-  }
-  return undefined;
-}
-
-// Renders each provider runs at once across all requests (several storyboards or users at the same time). The
-// antigravity CLI returns capacity errors above two.
-const PROVIDER_SLOTS: Record<string, number> = { 'antigravity-cli': 2, gemini: 3, chatgpt: 4 };
-const providerSlots = new Map<string, { active: number; waiting: (() => void)[] }>();
-
-export async function withProviderSlot<T>(providerId: string, run: () => Promise<T>): Promise<T> {
-  const limit = PROVIDER_SLOTS[providerId] ?? 3;
-  const slot = providerSlots.get(providerId) ?? { active: 0, waiting: [] };
-  providerSlots.set(providerId, slot);
-  if (slot.active >= limit) await new Promise<void>(resolve => slot.waiting.push(resolve));
-  else slot.active++;
-  try {
-    return await run();
-  } finally {
-    // Hand the slot straight to the next waiter, or free it.
-    const next = slot.waiting.shift();
-    if (next) next();
-    else slot.active--;
-  }
-}
-
-/** Generates with the chosen provider, switching to the next ready provider when one is out of quota. */
-async function generateFrameWithFallback(
-  deps: StoryboardRouteDeps,
-  options: Omit<Parameters<typeof generateFrameForPanel>[0], 'provider'> & { provider: ImageProvider },
-) {
-  return withSpan('storyboard.job', 'job', { [ATTR.nodeId]: options.node.id, [ATTR.panelId]: options.panel.id }, async () => {
-    const tried = new Set([options.provider.id]);
-    let lastError: unknown;
-    let first: ImageProvider | undefined = options.provider;
-    if ((quotaCooldown.get(first.id) ?? 0) > Date.now()) first = await nextReadyProvider(deps, tried) ?? options.provider;
-    for (let provider: ImageProvider | undefined = first; provider;) {
-      try {
-        const frameOptions = provider === options.provider
-          ? options.frameOptions
-          : { ...options.frameOptions, providerId: provider.id, modelId: undefined, workflowId: undefined };
-        const current = provider;
-        return await withProviderSlot(current.id, () => generateFrameForPanel({ ...options, frameOptions, provider: current }));
-      } catch (error) {
-        if (!isQuotaError(error)) throw error;
-        lastError = error;
-        quotaCooldown.set(provider.id, Date.now() + quotaCooldownMs(error));
-        const from = provider.id;
-        provider = await nextReadyProvider(deps, tried);
-        recordEvent('image.fallback', { from, to: provider?.id ?? 'none', [ATTR.reason]: error instanceof Error ? error.message.slice(0, 300) : 'quota' });
-      }
-    }
-    throw lastError;
-  });
 }
 
 async function runPanelJob(
@@ -447,7 +245,7 @@ async function runPanelJob(
       job.status = 'cancelled';
       return;
     }
-    await updateStoryboardPanelFrame(projectRoot, node.id, panel.id, { frame, which: frame.which });
+    await updateStoryboardPanelFrame(projectRoot, node.id, panel.id, { frame });
     job.frameId = frame.id;
     job.status = 'complete';
   } catch (error) {
@@ -616,7 +414,6 @@ export function registerStoryboardRoutes(server: FastifyInstance, deps: Storyboa
           ...(body.modelId ? { modelId: body.modelId } : {}),
           ...(body.workflowId ? { workflowId: body.workflowId } : {}),
           ...(body.aspectRatio ? { aspectRatio: body.aspectRatio } : {}),
-          ...(body.which ? { which: body.which } : {}),
           ...(body.panelSnapshot ? { panelSnapshot: body.panelSnapshot } : {}),
         },
       };
@@ -732,7 +529,7 @@ export function registerStoryboardRoutes(server: FastifyInstance, deps: Storyboa
       }
       if (job.status === 'complete') {
         const { project } = await deps.resolveProjectRoot(id);
-        return { success: true, job, ...(project ? { project } : {}) };
+        return { success: true, job, ...(job.kind === 'keyframe' ? { stale: job.stale } : {}), ...(project ? { project } : {}) };
       }
       return { success: true, job };
     },
@@ -790,65 +587,6 @@ export function registerStoryboardRoutes(server: FastifyInstance, deps: Storyboa
         .map(entry => ({ name: entry.asset.name, kind: entry.asset.category === 'character' ? 'actor' : 'prop' }));
       const svg = renderSchematicSvg(shotSpecFromPanel(panel), panel.aspectRatio ?? query.aspectRatio ?? context.aspectRatio, subjects);
       return reply.type('image/svg+xml; charset=utf-8').header('cache-control', 'no-cache').send(svg);
-    },
-  );
-
-  // Approving the keyframe is the gate before any video spend. `approved: false` withdraws it.
-  server.post(
-    '/api/projects/:id/nodes/:nodeId/storyboard-panels/:panelId/keyframe-approval',
-    async (req, reply) => {
-      const { id, nodeId, panelId } = req.params as { id: string; nodeId: string; panelId: string };
-      const body = z.object({
-        approved: z.boolean().default(true),
-        /** Defaults to the panel's current frame. */
-        startFrameId: z.string().min(1).optional(),
-        /** Omit or null for a single-keyframe shot. */
-        endFrameId: z.string().min(1).nullable().optional(),
-        /** Fingerprint of the style conflicts the user has seen and approves past (from the 409). */
-        acknowledgedConflicts: z.string().min(1).optional(),
-      }).strict().parse(req.body ?? {});
-      const { project, projectRoot } = await deps.resolveProjectRoot(id);
-      if (!project) return reply.code(404).send({ success: false, error: 'Project not found' });
-      const node = requireNode(project, nodeId);
-      const panel = requirePanel(node, panelId);
-      const known = (frameId: string) => [panel.frame, panel.endFrame, ...(panel.frameTakes ?? [])].some(frame => frame?.id === frameId);
-      const startFrameId = body.startFrameId ?? panel.frame?.id;
-      if (body.approved) {
-        if (!startFrameId || !known(startFrameId)) {
-          return reply.code(422).send({ success: false, error: 'Choose a generated or imported frame to approve as the keyframe.' });
-        }
-        if (body.endFrameId && !known(body.endFrameId)) {
-          return reply.code(422).send({ success: false, error: 'The end keyframe is no longer available.' });
-        }
-      }
-      // The style gate runs on the fresh project, so a conflict introduced since the 409 is not approved unseen.
-      let styleConflict: ReturnType<typeof keyframeStyleGate> | undefined;
-      const updated = await ProjectService.mutateProject(projectRoot, fresh => {
-        const target = fresh.nodes[nodeId]?.storyboardPanels?.find(item => item.id === panelId);
-        if (!target) return false;
-        if (!body.approved) {
-          delete target.keyframeApproval;
-          return;
-        }
-        const gate = keyframeStyleGate(fresh, nodeId, panelId);
-        if (gate.conflicts.length && body.acknowledgedConflicts !== gate.fingerprint) {
-          styleConflict = gate;
-          return false;
-        }
-        target.keyframeApproval = {
-          startFrameId: startFrameId!,
-          ...(body.endFrameId ? { endFrameId: body.endFrameId } : {}),
-          approvedAt: new Date().toISOString(),
-          ...(gate.conflicts.length ? { styleConflictFingerprint: gate.fingerprint } : {}),
-        };
-      }, { historyLabel: body.approved ? 'Approved keyframe' : 'Withdrew keyframe approval' });
-      if (styleConflict) {
-        return reply.code(409).send({
-          success: false, code: 'style_conflict', error: 'The project style contradicts itself.',
-          conflicts: styleConflict.conflicts, fingerprint: styleConflict.fingerprint, source: styleConflict.source,
-        });
-      }
-      return { success: true, project: updated, keyframeApproval: updated.nodes[nodeId]?.storyboardPanels?.find(item => item.id === panelId)?.keyframeApproval ?? null };
     },
   );
 

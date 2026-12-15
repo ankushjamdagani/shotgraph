@@ -108,7 +108,7 @@ import { SoundFloatingHud } from "./hud/SoundFloatingHud.js";
 import { StoryFloatingHud } from "./hud/StoryFloatingHud";
 import { AssetPanel } from "../assets/AssetPanel.js";
 import { ScriptFloatingHud } from "./hud/ScriptFloatingHud.js";
-import { ShotFloatingHud } from "./hud/ShotFloatingHud.js";
+import { ShotFloatingHud, type ShotHudTab } from "./hud/ShotFloatingHud.js";
 import { PrevisFloatingHud } from "./hud/PrevisFloatingHud.js";
 import { VfxFloatingHud } from "./hud/VfxFloatingHud.js";
 import { VideoFloatingHud } from "./hud/VideoFloatingHud.js";
@@ -285,6 +285,7 @@ function SpatialDirectorCanvasInner({
 
   // Active in-place floating HUD node ID
   const [activeHudId, setActiveHudId] = useState<string | null>(null);
+  const [focusHudTab, setFocusHudTab] = useState<{ nodeId: string; tab: string }>();
   const inspectorRef = useRef<HTMLDivElement>(null);
   const [focusedVoiceBeat, setFocusedVoiceBeat] = useState<{ nodeId: string; beatId: string }>();
   const [screenplayVisit, setScreenplayVisit] = useState<{
@@ -395,9 +396,10 @@ function SpatialDirectorCanvasInner({
     }
   }, []);
   const openHud = useCallback(
-    (id: string, beatId?: string, afterOpen?: () => void) => {
+    (id: string, beatId?: string, afterOpen?: () => void, tab?: string) => {
       const show = () => {
         setFocusedVoiceBeat(beatId ? { nodeId: id, beatId } : undefined);
+        setFocusHudTab(tab ? { nodeId: id, tab } : undefined);
         if (activeHudId !== id) {
           setScreenplayVisit(undefined);
           setInspectorReturn(undefined);
@@ -445,6 +447,7 @@ function SpatialDirectorCanvasInner({
   useEffect(() => {
     if (!activeHudId) {
       setFocusedVoiceBeat(undefined);
+      setFocusHudTab(undefined);
       setScreenplayVisit(undefined);
       setInspectorReturn(undefined);
     }
@@ -718,6 +721,7 @@ function SpatialDirectorCanvasInner({
         distinction?: string;
         characters?: Array<{ name: string; role: string }>;
       },
+      initialTab?: string,
     ) => {
       const directionType =
         stage === "direction.mood" || stage === "direction.look"
@@ -846,8 +850,12 @@ function SpatialDirectorCanvasInner({
         if (response.ok && result.project) {
           onUpdateProject(result.project);
           justCreatedNode.current = result.node.id;
-          if (stage === "shot") setActiveHudId(result.node.id);
-          else setActiveHudId(null);
+          if (stage === "shot") {
+            setFocusHudTab(initialTab ? { nodeId: result.node.id, tab: initialTab } : undefined);
+            setActiveHudId(result.node.id);
+          } else {
+            setActiveHudId(null);
+          }
           if (stage !== "assembly") onSelectNode(result.node.id);
           toast.success(`Created ${result.node.title}`);
         }
@@ -939,7 +947,7 @@ function SpatialDirectorCanvasInner({
 
   // Handle auto-adding next stage node
   const handleAutoAddNextStage = useCallback(
-    async (sourceNodeId: string, nextStage: string, panelId?: string) => {
+    async (sourceNodeId: string, nextStage: string, panelId?: string, initialTab?: string) => {
       for (const draft of hudDrafts.current.get(sourceNodeId)?.values() ?? []) {
         if (draft.dirty() && !await draft.save()) return;
       }
@@ -961,7 +969,7 @@ function SpatialDirectorCanvasInner({
           )?.[0] ?? "antigravity-cli",
         );
         setDevelopStory({ nodeId: sourceNodeId, point });
-      } else await handleAddNode(nextStage, point, sourceNodeId);
+      } else await handleAddNode(nextStage, point, sourceNodeId, undefined, initialTab);
     },
     [project.nodes, handleAddNode, getNode, availablePosition, addPanelPrevis],
   );
@@ -2473,14 +2481,14 @@ function SpatialDirectorCanvasInner({
             key={node.id}
             {...commonProps}
             onOpenAsset={(assetId) => setActiveAssetId(assetId)}
-            onFocusNode={id => openHud(id, undefined, () => onSelectNode(id))}
+            onFocusNode={(id, tab) => openHud(id, undefined, () => onSelectNode(id), tab)}
             focusPanelId={focusedVoiceBeat?.nodeId === node.id ? focusedVoiceBeat.beatId : undefined}
           />
         );
       case 'shot':
-        return <ShotFloatingHud key={node.id} {...commonProps} onApplyTake={applyTake} onOpenPrevis={id => openHud(id, undefined, () => onSelectNode(id))} onFocusNode={jumpToNode} focusTakeId={focusedVoiceBeat?.nodeId === node.id ? focusedVoiceBeat.beatId : undefined} />;
+        return <ShotFloatingHud key={node.id} {...commonProps} onApplyTake={applyTake} onOpenPrevis={id => openHud(id, undefined, () => onSelectNode(id))} onFocusNode={jumpToNode} initialTab={focusHudTab?.nodeId === node.id ? (focusHudTab.tab as ShotHudTab) : undefined} focusTakeId={focusedVoiceBeat?.nodeId === node.id ? focusedVoiceBeat.beatId : undefined} />;
       case 'previs':
-        return <PrevisFloatingHud key={node.id} {...commonProps} onCreateVariant={() => void startNodeVariant(node.id)} onFocusNode={id => openHud(id, undefined, () => onSelectNode(id))} onAutoAddNextStage={handleAutoAddNextStage} />;
+        return <PrevisFloatingHud key={node.id} {...commonProps} onCreateVariant={() => void startNodeVariant(node.id)} onFocusNode={(id, tab) => openHud(id, undefined, () => onSelectNode(id), tab)} onAutoAddNextStage={handleAutoAddNextStage} />;
       case "vfx":
         return (
           <VfxFloatingHud

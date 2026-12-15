@@ -1,0 +1,656 @@
+import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { Check, Image as ImageIcon, Loader2, RefreshCw, Sparkles, Upload } from 'lucide-react';
+import type { StoryboardFrame } from '../../../../../server/src/domain/storyboard';
+import type { StyleConflict, StyleConflictSource } from '../../../../../server/src/domain/styleConflicts';
+import type { FilmProject, VersionNode } from '../../../types';
+import { apiFetch } from '../../../services/api';
+import { toast } from '../../../services/toastService';
+import { resolveMediaPreviewSrc } from '../../../utils/storyboardPreview';
+import { Badge } from '../../ui/badge';
+import { Button } from '../../ui/button';
+import { cn } from '../../ui/cn';
+import { DebugBundleLink, OutputRating, TraceLink } from '../../ui/generation-feedback';
+import { FrameProviderPicker } from './FrameProviderPicker';
+import { StyleConflictDialog } from './StyleConflictDialog';
+import { useStoryboardFrameModels } from './useStoryboardModels';
+
+type KeyframeEnd = 'start' | 'end';
+
+export interface KeyframesStatusResponse {
+  approval: {
+    status: 'none' | 'approved' | 'invalid' | 'incomplete' | 'stale' | 'reconfirm';
+    reasons: string[];
+  };
+  takes: Record<string, 'fresh' | 'stale' | 'imported'>;
+  composition: { start?: string; end?: string };
+  rehearsal: {
+    kind: 'unrehearsed' | 'adopted' | 'update_available' | 'outdated';
+    rehearsalId?: string;
+    previsId?: string;
+  };
+}
+
+export interface ShotFramesPanelProps {
+  project: FilmProject;
+  node: VersionNode;
+  onUpdateProject: (updated: FilmProject) => void;
+  onUpdateRehearsal?: () => Promise<void>;
+  updatingRehearsal?: boolean;
+}
+
+const APPROVAL_STATUS_LABELS: Record<KeyframesStatusResponse['approval']['status'], string> = {
+  none: 'Not approved',
+  approved: 'Approved',
+  invalid: 'Approval invalid',
+  incomplete: 'Approval incomplete',
+  stale: 'Stale',
+  reconfirm: 'Needs reconfirmation',
+};
+
+export function ShotFramesPanel({
+  project,
+  node,
+  onUpdateProject,
+  onUpdateRehearsal,
+  updatingRehearsal,
+}: ShotFramesPanelProps) {
+  const [status, setStatus] = useState<KeyframesStatusResponse>();
+  const [statusError, setStatusError] = useState('');
+  const [generating, setGenerating] = useState<Partial<Record<KeyframeEnd, boolean>>>({});
+  const [importing, setImporting] = useState<Partial<Record<KeyframeEnd, boolean>>>({});
+  const [selecting, setSelecting] = useState(false);
+  const [togglingEndIntent, setTogglingEndIntent] = useState(false);
+  const [approving, setApproving] = useState(false);
+  const [localErrors, setLocalErrors] = useState<Partial<Record<KeyframeEnd, string>>>({});
+  const [styleConflict, setStyleConflict] = useState<{
+    startFrameId: string;
+    endFrameId?: string;
+    conflicts: StyleConflict[];
+    source: StyleConflictSource;
+  } | null>(null);
+
+  const frameModels = useStoryboardFrameModels(project.id);
+  const statusAbortRef = useRef<AbortController | null>(null);
+
+  const fetchStatus = useCallback(async () => {
+    statusAbortRef.current?.abort();
+    const controller = new AbortController();
+    statusAbortRef.current = controller;
+    try {
+      const response = await apiFetch(
+        `/api/projects/${project.id}/nodes/${node.id}/keyframes/status`,
+        { signal: controller.signal, errorToast: false },
+      );
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.error || 'Could not load frame status.');
+      }
+      const data = (await response.json()) as KeyframesStatusResponse;
+      if (!controller.signal.aborted) {
+        setStatus(data);
+        setStatusError('');
+      }
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      setStatusError(err instanceof Error ? err.message : 'Could not load frame status.');
+    }
+  }, [project.id, node.id]);
+
+  // Refetch status when project changes (debounced).
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void fetchStatus();
+    }, 200);
+    return () => {
+      window.clearTimeout(timer);
+      statusAbortRef.current?.abort();
+    };
+  }, [fetchStatus, project]);
+
+  const keyframes = node.keyframes;
+  const takes = keyframes?.takes ?? [];
+  const endWanted = keyframes?.endFrame === 'wanted';
+  const startTakes = takes.filter((t) => (t.which ?? 'start') === 'start');
+  const endTakes = takes.filter((t) => t.which === 'end');
+
+  const startWorkingTake =
+    startTakes.find((t) => t.id === keyframes?.selection?.startFrameId) ?? startTakes.at(-1);
+  const endWorkingTake =
+    endTakes.find((t) => t.id === keyframes?.selection?.endFrameId) ?? endTakes.at(-1);
+
+  const handleToggleEndIntent = async () => {
+    setTogglingEndIntent(true);
+    try {
+      const nextIntent = endWanted ? 'none' : 'wanted';
+      const response = await apiFetch(
+        `/api/projects/${project.id}/nodes/${node.id}/keyframes/end-intent`,
+        {
+          method: 'POST',
+          errorToast: false,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ endFrame: nextIntent }),
+        },
+      );
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || 'Could not update end frame setting.');
+      if (result.project) onUpdateProject(result.project);
+      await fetchStatus();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not update end frame setting.');
+    } finally {
+      setTogglingEndIntent(false);
+    }
+  };
+
+  // Generation runs as a job (202); poll it until it finishes, then the response carries the saved project.
+  const pollKeyframeJob = async (jobId: string) => {
+    for (let attempt = 0; attempt < 240; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, attempt === 0 ? 300 : 1200));
+      const response = await apiFetch(
+        `/api/projects/${project.id}/nodes/${node.id}/storyboard-jobs/${jobId}`,
+        { errorToast: false, signal: AbortSignal.timeout(15_000) },
+      );
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Could not check frame generation.');
+      if (data.job?.status === 'complete') return data;
+      if (data.job?.status === 'failed' || data.job?.status === 'cancelled') {
+        const fresh = await apiFetch(`/api/projects/${project.id}`, { errorToast: false });
+        return { ...data, project: fresh.ok ? await fresh.json() : undefined };
+      }
+    }
+    throw new Error('Generation timed out.');
+  };
+
+  const handleGenerate = async (which: KeyframeEnd) => {
+    const workingTake = which === 'start' ? startWorkingTake : endWorkingTake;
+    const model = frameModels({ id: `${node.id}:${which}`, frame: workingTake });
+    if (!model.option || model.option.disabled) return;
+    if (which === 'end' && !status?.composition?.end) return;
+
+    setGenerating((prev) => ({ ...prev, [which]: true }));
+    setLocalErrors((prev) => ({ ...prev, [which]: undefined }));
+    try {
+      const hasComposition = Boolean(status?.composition?.[which]);
+      const response = await apiFetch(
+        `/api/projects/${project.id}/nodes/${node.id}/keyframes`,
+        {
+          method: 'POST',
+          errorToast: false,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            which,
+            providerId: model.option.providerId,
+            modelId: model.option.modelId,
+            workflowId: model.option.workflowId,
+            ...(hasComposition ? {} : { style: model.style }),
+          }),
+        },
+      );
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const message = result.error || `Could not generate ${which} frame.`;
+        setLocalErrors((prev) => ({ ...prev, [which]: message }));
+        toast.error(message);
+        return;
+      }
+      const final = result.job?.id ? await pollKeyframeJob(result.job.id) : result;
+      if (final.project) onUpdateProject(final.project);
+      if (final.job?.status === 'failed') {
+        const message = final.job.error || `Could not generate ${which} frame.`;
+        setLocalErrors((prev) => ({ ...prev, [which]: message }));
+        toast.error(message);
+      } else if (final.stale || final.job?.stale) {
+        toast.warning('The shot changed while this frame was drawn. It is kept in history but not picked.');
+      }
+      await fetchStatus();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : `Could not generate ${which} frame.`;
+      setLocalErrors((prev) => ({ ...prev, [which]: message }));
+      toast.error(message);
+    } finally {
+      setGenerating((prev) => ({ ...prev, [which]: false }));
+    }
+  };
+
+  const handleImport = async (which: KeyframeEnd, file: File) => {
+    if (file.size > 12 * 1024 * 1024) {
+      const msg = 'Frame image must be under 12 MB.';
+      setLocalErrors((prev) => ({ ...prev, [which]: msg }));
+      toast.error(msg);
+      return;
+    }
+    setImporting((prev) => ({ ...prev, [which]: true }));
+    setLocalErrors((prev) => ({ ...prev, [which]: undefined }));
+    try {
+      const base64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result ?? ''));
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(file);
+      });
+      const response = await apiFetch(
+        `/api/projects/${project.id}/nodes/${node.id}/keyframes/import`,
+        {
+          method: 'POST',
+          errorToast: false,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ base64, which }),
+        },
+      );
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const message = result.error || `Could not import ${which} frame.`;
+        setLocalErrors((prev) => ({ ...prev, [which]: message }));
+        toast.error(message);
+        return;
+      }
+      if (result.project) onUpdateProject(result.project);
+      await fetchStatus();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : `Could not import ${which} frame.`;
+      setLocalErrors((prev) => ({ ...prev, [which]: message }));
+      toast.error(message);
+    } finally {
+      setImporting((prev) => ({ ...prev, [which]: false }));
+    }
+  };
+
+  const handleSelectTake = async (which: KeyframeEnd, frameId: string) => {
+    setSelecting(true);
+    try {
+      const response = await apiFetch(
+        `/api/projects/${project.id}/nodes/${node.id}/keyframes/select`,
+        {
+          method: 'POST',
+          errorToast: false,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ which, frameId }),
+        },
+      );
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || 'Could not select frame.');
+      if (result.project) onUpdateProject(result.project);
+      await fetchStatus();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not select frame.');
+    } finally {
+      setSelecting(false);
+    }
+  };
+
+  const handleApproval = async (
+    approved: boolean,
+    acknowledged?: { startFrameId: string; endFrameId?: string },
+  ) => {
+    const startFrameId = acknowledged?.startFrameId ?? startWorkingTake?.id;
+    const endFrameId = acknowledged
+      ? acknowledged.endFrameId
+      : endWanted
+        ? endWorkingTake?.id
+        : undefined;
+
+    if (approved && !startFrameId) {
+      toast.error('Generate or import a start frame before approving.');
+      return;
+    }
+
+    setApproving(true);
+    try {
+      const response = await apiFetch(
+        `/api/projects/${project.id}/nodes/${node.id}/keyframe-approval`,
+        {
+          method: 'POST',
+          errorToast: false,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(
+            approved
+              ? {
+                  startFrameId,
+                  ...(endFrameId ? { endFrameId } : {}),
+                  approved: true,
+                  ...(acknowledged ? { acknowledgeStyleConflict: true } : {}),
+                }
+              : {
+                  startFrameId: keyframes?.approval?.startFrameId ?? startFrameId ?? '',
+                  approved: false,
+                },
+          ),
+        },
+      );
+      const result = await response.json().catch(() => ({}));
+      if (response.status === 409 && result.code === 'style_conflict') {
+        setStyleConflict({
+          startFrameId: startFrameId!,
+          endFrameId,
+          conflicts: result.conflicts ?? [],
+          source: result.source,
+        });
+        return;
+      }
+      if (!response.ok) throw new Error(result.error || 'Could not update frame approval.');
+      if (result.project) onUpdateProject(result.project);
+      await fetchStatus();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not update frame approval.');
+    } finally {
+      setApproving(false);
+    }
+  };
+
+  const renderColumn = (which: KeyframeEnd) => {
+    const isEnd = which === 'end';
+    const greyed = isEnd && !endWanted;
+    const columnTakes = isEnd ? endTakes : startTakes;
+    const workingTake = isEnd ? endWorkingTake : startWorkingTake;
+    const approvedId = isEnd ? keyframes?.approval?.endFrameId : keyframes?.approval?.startFrameId;
+    const previsRelUrl = status?.composition?.[which];
+    const previsSrc = resolveMediaPreviewSrc(project.id, previsRelUrl);
+    const workingSrc = resolveMediaPreviewSrc(project.id, workingTake?.mediaUrl);
+    const model = frameModels({ id: `${node.id}:${which}`, frame: workingTake });
+    const hasComposition = Boolean(previsRelUrl);
+    const busy = Boolean(generating[which] || importing[which]);
+    const noEndComposition = isEnd && !hasComposition;
+    const generateDisabled =
+      greyed ||
+      busy ||
+      noEndComposition ||
+      !model.option ||
+      model.option.disabled;
+    const errorText = localErrors[which] || keyframes?.errors?.[which];
+
+    return (
+      <div className={cn('min-w-0 space-y-2.5 rounded-lg border border-subtle bg-card/40 p-2.5', greyed && 'opacity-60')}>
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-semibold">{isEnd ? 'End' : 'Start'}</span>
+          {isEnd && (
+            <button
+              type="button"
+              aria-pressed={endWanted}
+              disabled={togglingEndIntent}
+              onClick={() => void handleToggleEndIntent()}
+              className={cn(
+                'rounded border px-2 py-0.5 text-[11px] transition disabled:opacity-50',
+                endWanted
+                  ? 'border-focus bg-surface text-text-primary'
+                  : 'border-subtle bg-canvas text-text-muted hover:text-text-primary',
+              )}
+            >
+              Want an end frame
+            </button>
+          )}
+        </div>
+
+        {/* Previs still */}
+        <div className="space-y-1">
+          <span className="text-[10px] font-mono uppercase tracking-wider text-text-muted">Previs</span>
+          {previsSrc ? (
+            <img
+              src={previsSrc}
+              alt={`${isEnd ? 'End' : 'Start'} previs still`}
+              className="aspect-video w-full rounded border border-subtle bg-black object-contain"
+            />
+          ) : (
+            <div className="grid aspect-video w-full place-items-center rounded border border-dashed border-subtle bg-canvas text-[11px] text-text-muted">
+              No previs still
+            </div>
+          )}
+        </div>
+
+        {/* Working pick large */}
+        <div className="space-y-1">
+          <div className="relative aspect-video w-full overflow-hidden rounded-md border border-subtle bg-black">
+            {workingSrc ? (
+              <img
+                src={workingSrc}
+                alt={`${isEnd ? 'End' : 'Start'} working frame`}
+                className="size-full object-contain"
+              />
+            ) : (
+              <div className="flex size-full flex-col items-center justify-center gap-1 bg-canvas text-text-muted">
+                <ImageIcon className="size-4" />
+                <span className="text-[11px]">No {which} frame</span>
+              </div>
+            )}
+            {workingTake && workingTake.id === approvedId && (
+              <span className="absolute left-1.5 top-1.5 rounded bg-emerald-400 px-1.5 py-0.5 text-[9px] font-mono font-semibold text-black">
+                Approved
+              </span>
+            )}
+            {workingTake && status?.takes?.[workingTake.id] === 'stale' && (
+              <span className="absolute right-1.5 top-1.5 rounded bg-amber-400 px-1.5 py-0.5 text-[9px] font-mono font-semibold text-black">
+                Stale
+              </span>
+            )}
+            {workingTake?.traceId && (
+              <span className="absolute bottom-1 right-1 flex items-center gap-1 rounded bg-surface/90 px-1 py-0.5">
+                <OutputRating
+                  projectId={project.id}
+                  output={{ kind: 'frame', id: workingTake.id, traceId: workingTake.traceId }}
+                  compact
+                />
+                <TraceLink traceId={workingTake.traceId} projectId={project.id} />
+                <DebugBundleLink
+                  projectId={project.id}
+                  output={{ kind: 'frame', id: workingTake.id }}
+                  compact
+                />
+              </span>
+            )}
+            {busy && (
+              <div className="absolute inset-0 flex items-center justify-center bg-black/60">
+                <span className="inline-flex items-center gap-1.5 rounded bg-surface/95 px-2 py-1 text-[10px] font-mono">
+                  <Loader2 className="size-3 animate-spin" />
+                  {importing[which] ? 'Importing…' : 'Generating…'}
+                </span>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Actions: Generate/Regenerate + Import */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <FrameProviderPicker
+            action={`${which} keyframe generation`}
+            option={model.option}
+            loading={model.loading}
+            options={model.options}
+            onChange={model.onChange}
+            style={model.style}
+            onStyleChange={model.onStyleChange}
+            hasComposition={hasComposition}
+            styleLabel="Frame style"
+            actionButton={
+              <button
+                type="button"
+                disabled={generateDisabled}
+                title={
+                  noEndComposition
+                    ? "Generated end frames are drawn over the adopted rehearsal's end frame. Import one, or adopt a rehearsal."
+                    : undefined
+                }
+                onClick={() => void handleGenerate(which)}
+                className="inline-flex h-7 flex-1 items-center justify-center gap-1 rounded-l-md px-2 text-xs font-medium text-text-primary hover:bg-canvas disabled:opacity-40"
+              >
+                {generating[which] ? (
+                  <Loader2 className="size-3 animate-spin" />
+                ) : workingTake ? (
+                  <RefreshCw className="size-3" />
+                ) : (
+                  <Sparkles className="size-3" />
+                )}
+                <span>{generating[which] ? 'Generating…' : workingTake ? 'Regenerate' : 'Generate'}</span>
+              </button>
+            }
+          />
+          <label
+            className={cn(
+              'inline-flex h-7 cursor-pointer items-center justify-center gap-1 rounded-md border border-subtle bg-surface px-2 text-xs text-text-secondary hover:bg-canvas',
+              (greyed || busy) && 'pointer-events-none opacity-40',
+            )}
+          >
+            <Upload aria-hidden className="size-3" />
+            <span>Import</span>
+            <input
+              type="file"
+              aria-label={`Import ${which} frame`}
+              accept="image/png,image/jpeg,image/webp"
+              disabled={greyed || busy}
+              className="sr-only"
+              onChange={(event: ChangeEvent<HTMLInputElement>) => {
+                const file = event.target.files?.[0];
+                event.target.value = '';
+                if (file) void handleImport(which, file);
+              }}
+            />
+          </label>
+        </div>
+
+        {errorText && (
+          <p role="alert" className="text-xs text-danger break-words">
+            {errorText}
+          </p>
+        )}
+
+        {/* Horizontal history strip */}
+        {columnTakes.length > 0 && (
+          <div className="flex gap-1.5 overflow-x-auto pb-1" aria-label={`${isEnd ? 'End' : 'Start'} frame history`}>
+            {columnTakes.map((take: StoryboardFrame, index: number) => {
+              const src = resolveMediaPreviewSrc(project.id, take.mediaUrl);
+              const isSelected = workingTake?.id === take.id;
+              const isApproved = approvedId === take.id;
+              const isStale = status?.takes?.[take.id] === 'stale';
+              return (
+                <button
+                  key={take.id}
+                  type="button"
+                  disabled={selecting || greyed}
+                  aria-pressed={isSelected}
+                  title={`Take ${index + 1}${isApproved ? ' · Approved' : ''}${isStale ? ' · Stale' : ''}`}
+                  onClick={() => void handleSelectTake(which, take.id)}
+                  className={cn(
+                    'relative w-16 shrink-0 overflow-hidden rounded border bg-black text-left transition',
+                    isSelected ? 'border-focus ring-1 ring-focus' : 'border-subtle opacity-80 hover:opacity-100',
+                  )}
+                >
+                  <div className="aspect-video w-full">
+                    {src && <img src={src} alt={`Take ${index + 1}`} className="size-full object-cover" />}
+                  </div>
+                  {(isApproved || isStale) && (
+                    <div className="flex flex-wrap gap-0.5 bg-surface/90 px-1 py-0.5">
+                      {isApproved && (
+                        <span className="rounded bg-emerald-400 px-1 text-[8px] font-semibold text-black">
+                          Approved
+                        </span>
+                      )}
+                      {isStale && (
+                        <span className="rounded bg-amber-400 px-1 text-[8px] font-semibold text-black">
+                          Stale
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const rehearsalKind = status?.rehearsal.kind;
+  const approvalStatus = status?.approval.status ?? 'none';
+
+  return (
+    <div className="space-y-3 text-xs">
+      {styleConflict && (
+        <StyleConflictDialog
+          open
+          conflicts={styleConflict.conflicts}
+          source={styleConflict.source}
+          onCancel={() => setStyleConflict(null)}
+          onOpenStyle={() => {
+            setStyleConflict(null);
+            window.dispatchEvent(new CustomEvent('studio:open-settings'));
+          }}
+          onApproveAnyway={() => {
+            const pending = styleConflict;
+            setStyleConflict(null);
+            void handleApproval(true, {
+              startFrameId: pending.startFrameId,
+              endFrameId: pending.endFrameId,
+            });
+          }}
+        />
+      )}
+
+      {/* Rehearsal header */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-subtle bg-card/50 px-2.5 py-2">
+        <span className="text-text-secondary">
+          {rehearsalKind === 'unrehearsed'
+            ? "Unrehearsed: composition is the model's guess."
+            : rehearsalKind === 'update_available'
+              ? 'A newer rehearsal is approved. Update the Shot to redraw over it.'
+              : rehearsalKind === 'outdated'
+                ? 'The scene changed since the rehearsal was approved. Approve it again in the Previs.'
+                : rehearsalKind === 'adopted'
+                  ? 'Approved rehearsal linked'
+                  : statusError || 'Checking rehearsal status…'}
+        </span>
+        {rehearsalKind === 'update_available' && onUpdateRehearsal && (
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={updatingRehearsal}
+            onClick={() => void onUpdateRehearsal()}
+          >
+            Update Shot from rehearsal
+          </Button>
+        )}
+      </div>
+
+      {/* Start and End columns */}
+      <div className="grid grid-cols-2 gap-2.5">
+        {renderColumn('start')}
+        {renderColumn('end')}
+      </div>
+
+      {/* Approve bar */}
+      <div className="space-y-2 rounded-lg border border-subtle bg-card/50 p-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
+            <Badge>{APPROVAL_STATUS_LABELS[approvalStatus]}</Badge>
+            {status?.approval.reasons?.length ? (
+              <span className="text-text-muted">{status.approval.reasons.join(' · ')}</span>
+            ) : null}
+          </div>
+          <div className="flex items-center gap-1.5">
+            {keyframes?.approval && (
+              <Button
+                size="sm"
+                variant="quiet"
+                disabled={approving}
+                onClick={() => void handleApproval(false)}
+              >
+                Unapprove
+              </Button>
+            )}
+            <Button
+              size="sm"
+              variant="primary"
+              disabled={
+                approving ||
+                !startWorkingTake ||
+                (endWanted && !endWorkingTake)
+              }
+              onClick={() => void handleApproval(true)}
+            >
+              <Check className="size-3" />
+              <span>Approve frames</span>
+            </Button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

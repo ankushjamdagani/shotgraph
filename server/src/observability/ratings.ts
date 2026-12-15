@@ -1,3 +1,4 @@
+import { resolvePlan } from '../domain/shotPlan.js';
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
@@ -123,6 +124,11 @@ function resolveOutputRecord(
   }
   if (kind === 'frame') {
     for (const node of nodes) {
+      const take = node.keyframes?.takes.find(frame => frame.id === id);
+      if (take) return {
+        nodeId: node.id, panelId: resolvePlan(project.nodes, node.id)?.plan.id, traceId: take.traceId, lineage: take.lineage,
+        validTraceIds: take.traceId ? [take.traceId] : [], hasTrace: candidate => take.traceId === candidate,
+      };
       if (node.stage !== 'storyboard') continue;
       for (const panel of node.storyboardPanels ?? []) {
         const frames = [panel.frame, ...(panel.frameTakes ?? [])].filter(Boolean);

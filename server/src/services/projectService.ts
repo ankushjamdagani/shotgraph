@@ -107,6 +107,8 @@ export interface VersionNode {
   previsBlocking?: import('./previsLayout.js').PrevisLayout;
   previsDetailLevel?: import('../domain/previsDetail.js').PrevisDetailLevel;
   approvedRehearsal?: RehearsalSnapshot;
+  keyframes?: import('../domain/storyboard.js').ShotKeyframes;
+  generatedAgainst?: { startFrameId: string; endFrameId?: string; rehearsalId?: string };
   sourceRehearsal?: RehearsalSnapshot;
   actionMarks?: (ActionMark & { atGeneratedSec?: number })[];
   actionAlignment?: ActionAlignment;
@@ -1132,7 +1134,7 @@ export class ProjectService {
     };
     if (
       patch.assetBindings !== undefined ||
-      patch.excludedAssetIds !== undefined
+      patch.excludedAssetIds !== undefined || patch.storyboardPanels !== undefined || patch.direction !== undefined
     ) {
       syncDownstreamAssetStaleness(project);
     }

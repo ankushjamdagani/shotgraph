@@ -1,4 +1,4 @@
-import { resolvePlan } from '../domain/shotPlan.js';
+import { shotApprovalState } from './frameFreshness.js';
 import { computeStyleHash } from '../domain/styleTreatment.js';
 import { getAIProviders } from './aiProviders.js';
 import { ATTR, currentTraceId, recordInput, recordPrompt, setAttrs, withSpan } from '../observability/trace.js';
@@ -14,9 +14,9 @@ import { resolveCreativePlan, buildPlatformPromptsFromPlan, creativePlanFieldSou
 import { locateSections } from '../domain/promptProvenance.js';
 import { rationalFrameRate } from '../domain/timebase.js';
 import { selectedShotPerformance, shotGenerationBrief, type ShotGenerationBrief } from './shotGenerationBrief.js';
-import { currentGenerationRehearsal, rehearsalMotion, resolveGenerationAssets } from './rehearsalContext.js';
+import { rehearsalMotion, resolveGenerationAssets } from './rehearsalContext.js';
 import { effectiveDirection } from './directorSequence.js';
-import { approvedKeyframes } from '../domain/shotBundleReadiness.js';
+import { approvedKeyframes, generatedAgainst } from '../domain/shotBundleReadiness.js';
 import { formatActionMarkPromptLine, sortActionMarks } from '../domain/generationTiming.js';
 import { ComfyClient } from './comfyClient.js';
 import { atomicWrite, containedPath } from './fileSafety.js';
@@ -80,6 +80,7 @@ export type MediaJob = {
   media?: string;
   error?: string;
   cancellationRequested?: boolean;
+  generatedAgainst?: ReturnType<typeof generatedAgainst>;
   shotPlan?: string;
   assetSnapshots?: InputAssetSnapshot[];
   styleHash?: string;
@@ -214,6 +215,7 @@ export function mediaGenerationPlan(project: FilmProject, nodeId: string) {
     aspectRatio: plan.aspectRatio.value,
     camera: target.shotContextOverrides,
     rehearsalId: target.sourceRehearsal?.id,
+    generatedAgainst: generatedAgainst(target),
     performance: selectedShotPerformance(shotGenerationBrief(project, nodeId)),
     direction: { mood: plan.mood.value, look: plan.look.value, notes: plan.directorNotes.value },
     continuity: plan.continuityContext,
@@ -298,15 +300,12 @@ async function prepareMediaJob(project: FilmProject, input: MediaJobInput) {
     throw new Error('Select a compatible workflow for this node.');
   }
   if (workflow.kind === 'video') {
-    const rehearsal = currentGenerationRehearsal(project, project.nodes[target.parentId ?? '']);
-    if (!rehearsal || rehearsal.id !== target.sourceRehearsal?.id) {
-      throw Object.assign(new Error('Approve the current rehearsal in Previs and link it to this Shot.'), { statusCode: 409 });
+    if (shotApprovalState(project, target).status !== 'approved') {
+      throw Object.assign(new Error('Approve current keyframes before generating video.'), { statusCode: 409 });
     }
   }
   await requireProviderAccess('workflow:' + workflow.id, workflow.kind === 'image' ? 'Image' : 'Video');
-  // The approved keyframe is the start frame; the rehearsal's panel reference is only the fallback for shots without one.
-  const keyframe = target.stage === 'shot' ? (() => { const found = resolvePlan(project.nodes, target.id); return found && approvedKeyframes(found.plan)?.start.mediaUrl; })() : undefined;
-  const panelReference = target.stage === 'shot' ? keyframe || target.sourceRehearsal?.referenceUrl : undefined;
+  const panelReference = target.stage === 'shot' ? approvedKeyframes(target)?.start.mediaUrl : undefined;
   const inheritedReference = typeof panelReference === 'string' && panelReference.startsWith('assets/') ? panelReference : undefined;
   const reference = workflow.reference ? input.reference || inheritedReference : undefined;
   if (workflow.reference && !reference) throw new Error('Select a project reference image.');
@@ -430,6 +429,7 @@ export async function startMediaJob(project: FilmProject, input: MediaJobInput) 
       assetSnapshots: computeAssetSnapshots(resolveNodeAssets(project, input.nodeId).filter(entry =>
         assetIds.has(entry.asset.id)), styleHash),
       brief: shotGenerationBrief(project, input.nodeId),
+      generatedAgainst: generatedAgainst(project.nodes[input.nodeId]),
       rehearsal: structuredClone(project.nodes[input.nodeId]?.sourceRehearsal),
       appliedParameters: capabilities.appliedParameters,
       unsupportedSettings: capabilities.unsupportedReasons,

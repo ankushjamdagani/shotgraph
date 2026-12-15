@@ -1,3 +1,4 @@
+import { registerShotKeyframeRoutes } from '../../src/routes/shotKeyframeRoutes.js';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -6,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_PREVIS_DETAIL } from '../../src/domain/previsDetail.js';
 import { rehearsalPanelAspectRatio } from '../../src/domain/rehearsalIntent.js';
 import { currentApprovedRehearsal, rehearsalCameraDefaults } from '../../src/domain/shotRehearsal.js';
-import { registerStoryboardRoutes } from '../../src/routes/storyboardRoutes.js';
+import { cancelStoryboardJob, registerStoryboardRoutes } from '../../src/routes/storyboardRoutes.js';
 import { ImageProviderRegistry, type ImageGenerationRequest, type ImageProvider } from '../../src/services/imageProviders.js';
 import type { FilmProject } from '../../src/services/projectService.js';
 import { resolveRehearsalContext } from '../../src/services/rehearsalContext.js';
@@ -44,7 +45,7 @@ function approveRehearsal(project: FilmProject) {
   previs.shotContextOverrides = { cameraMovement: 'push_in', lensFocalLength: '85mm' };
   panel.frame = undefined;
   panel.frameTakes = [];
-  panel.keyframeApproval = undefined;
+  project.nodes.shot_1.keyframes = undefined;
   previs.approvedRehearsal = {
     id: 'rehearsal_1', durationSec: 2, aspectRatio: ratio, fps: project.fps,
     camera: { cameraMovement: 'push_in', lensFocalLength: '85mm', aperture: rehearsalCameraDefaults(panel, previs.shotContextOverrides).aperture ?? defaults.aperture },
@@ -65,7 +66,7 @@ describe('keyframes', () => {
     provider = makeProvider(imageToImage);
     app = Fastify();
     app.setErrorHandler((error: any, _request, reply) => reply.code(error.statusCode || 500).send({ success: false, error: error.message }));
-    registerStoryboardRoutes(app, {
+    for (const register of [registerStoryboardRoutes, registerShotKeyframeRoutes]) register(app, {
       imageRegistry: new ImageProviderRegistry([provider]),
       resolveProjectRoot: async () => ({ projectRoot: root, project: structuredClone(project) }),
     });
@@ -90,12 +91,13 @@ describe('keyframes', () => {
     await fs.rm(root, { recursive: true, force: true });
   });
 
+  const shotUrl = '/api/projects/project_1/nodes/shot_1';
   const base = '/api/projects/project_1/nodes/board_1/storyboard-panels/panel_1';
-  async function generate(payload: object) {
-    const start = await app.inject({ method: 'POST', url: `${base}/frames`, payload });
+  async function generate(payload: object, batch = false) {
+    const start = await app.inject({ method: 'POST', url: batch ? '/api/projects/project_1/nodes/board_1/keyframes/batch' : `${shotUrl}/keyframes`, payload: { which: 'start', ...payload } });
     if (start.statusCode !== 202) return start;
     for (let attempt = 0; attempt < 200; attempt += 1) {
-      const body = (await app.inject({ url: `/api/projects/project_1/nodes/board_1/storyboard-jobs/${start.json().job.id}` })).json();
+      const body = (await app.inject({ url: `/api/projects/project_1/nodes/${batch ? 'board_1' : 'shot_1'}/storyboard-jobs/${start.json().job.id}` })).json();
       if (body.job.status === 'complete' || body.job.status === 'failed') return { statusCode: 200, json: () => body } as any;
       await new Promise(resolve => setTimeout(resolve, 10));
     }
@@ -115,7 +117,7 @@ describe('keyframes', () => {
     expect(call!.referenceImagePaths![0]).toBe('assets/rehearsal/previs_1/start.png');
     expect(call!.prompt).toContain(COMPOSITION_INSTRUCTION);
     expect(call!.prompt).toContain('match this composition, camera position and subject placement exactly; render in the project style');
-    const frame = project.nodes.board_1!.storyboardPanels![0]!.frame!;
+    const frame = project.nodes.shot_1.keyframes!.takes[0];
     expect(frame).toMatchObject({
       kind: 'keyframe', which: 'start',
       compositionSource: { kind: 'previs', rehearsalId: 'rehearsal_1', previsNodeId: 'previs_1', frameUrl: 'assets/rehearsal/previs_1/start.png', which: 'start' },
@@ -135,23 +137,23 @@ describe('keyframes', () => {
 
   it('draws the end keyframe from the end frame without replacing the start frame', async () => {
     await generate({ providerId: 'fake', style: 'cinematic_frame' });
-    const start = project.nodes.board_1!.storyboardPanels![0]!.frame!;
+    const start = project.nodes.shot_1.keyframes!.takes[0];
     await generate({ providerId: 'fake', style: 'cinematic_frame', which: 'end' });
-    const panel = project.nodes.board_1!.storyboardPanels![0]!;
+    const keys = project.nodes.shot_1.keyframes!;
     expect(provider.calls[1]!.referenceImagePaths![0]).toBe('assets/rehearsal/previs_1/end.png');
-    expect(panel.frame!.id).toBe(start.id);
-    expect(panel.endFrame).toMatchObject({ kind: 'keyframe', which: 'end', compositionSource: { which: 'end', frameUrl: 'assets/rehearsal/previs_1/end.png' } });
-    expect(panel.frameTakes).toHaveLength(2);
+    expect(keys.selection.startFrameId).toBe(start.id);
+    expect(keys.takes[1]).toMatchObject({ kind: 'keyframe', which: 'end', compositionSource: { which: 'end', frameUrl: 'assets/rehearsal/previs_1/end.png' } });
+    expect(keys.takes).toHaveLength(2);
   });
 
-  it('a panel without approved rehearsal frames still draws a plain storyboard frame, and cannot draw an end keyframe', async () => {
-    project.nodes.previs_1!.approvedRehearsal!.frames = undefined;
+  it('an unrehearsed Shot draws an uncomposed start, and cannot draw an end keyframe', async () => {
+    project.nodes.shot_1.sourceRehearsal = undefined;
     expect((await generate({ providerId: 'fake' })).json().job.status).toBe('complete');
     expect(provider.calls[0]!.prompt).not.toContain(COMPOSITION_INSTRUCTION);
-    expect(project.nodes.board_1!.storyboardPanels![0]!.frame!.kind).toBeUndefined();
+    expect(project.nodes.shot_1.keyframes!.takes[0].kind).toBe('keyframe');
     const end = await generate({ providerId: 'fake', which: 'end' });
-    expect(end.json().job.status).toBe('failed');
-    expect(end.json().job.error).toMatch(/end keyframe/);
+    expect(end.statusCode).toBe(422);
+    expect(end.json().error).toMatch(/end keyframe/);
   });
 
   it('refuses a provider that cannot take a composition image', async () => {
@@ -164,22 +166,118 @@ describe('keyframes', () => {
   });
 
   describe('approval', () => {
-    const approve = (payload: object) => app.inject({ method: 'POST', url: `${base}/keyframe-approval`, payload });
+    const approve = (payload: object) => app.inject({ method: 'POST', url: `${shotUrl}/keyframe-approval`, payload: { approved: true, ...payload } });
 
     it('approves a generated frame, then withdraws the approval', async () => {
       await generate({ providerId: 'fake' });
-      const frame = project.nodes.board_1!.storyboardPanels![0]!.frame!;
-      const response = await approve({});
-      expect(response.json().keyframeApproval).toMatchObject({ startFrameId: frame.id });
-      expect(project.nodes.board_1!.storyboardPanels![0]!.keyframeApproval?.startFrameId).toBe(frame.id);
-      expect((await approve({ approved: false })).json().keyframeApproval).toBeNull();
-      expect(project.nodes.board_1!.storyboardPanels![0]!.keyframeApproval).toBeUndefined();
+      const frame = project.nodes.shot_1.keyframes!.takes[0];
+      const response = await approve({ startFrameId: frame.id });
+      expect(response.json().approval).toMatchObject({ startFrameId: frame.id });
+      expect(project.nodes.shot_1.keyframes!.approval?.startFrameId).toBe(frame.id);
+      expect((await approve({ approved: false })).json().approval).toBeNull();
+      expect(project.nodes.shot_1.keyframes!.approval).toBeUndefined();
     });
 
     it('refuses frames the panel does not have', async () => {
       expect((await approve({})).statusCode).toBe(422);
       expect((await approve({ startFrameId: 'nope' })).statusCode).toBe(422);
     });
+  });
+
+  it.each(['plan', 'rehearsal'])('retains a stale result when the %s changes in flight', async change => {
+    const original = provider.generate;
+    provider.generate = async (...args) => {
+      if (change === 'plan') project.nodes.board_1.storyboardPanels![0].beat += ' Changed';
+      else project.nodes.shot_1.sourceRehearsal!.id = 'other';
+      return original(...args);
+    };
+    const result = await generate({ providerId: 'fake' });
+    expect(result.json()).toMatchObject({ stale: true, job: { counts: { stale: 1, completed: 0 } } });
+    expect(project.nodes.shot_1.keyframes!.selection).toEqual({});
+    expect(project.nodes.shot_1.keyframes!.takes).toHaveLength(1);
+  });
+
+  it('imports both ends unrehearsed, checks roles, end intent and the Shot style gate', async () => {
+    delete project.nodes.shot_1.sourceRehearsal;
+    const post = (route: string, payload: object) => app.inject({ method: 'POST', url: shotUrl + route, payload });
+    const startFrameId = (await post('/keyframes/import', { which: 'start', base64: PNG_1X1 })).json().frame.id;
+    const endFrameId = (await post('/keyframes/import', { which: 'end', base64: PNG_1X1 })).json().frame.id;
+    expect((await post('/keyframes/select', { which: 'start', frameId: endFrameId })).statusCode).toBe(422);
+    expect((await post('/keyframes/select', { which: 'end', frameId: endFrameId })).statusCode).toBe(200);
+    const approve = (input: object) => post('/keyframe-approval', { approved: true, startFrameId, ...input });
+    expect((await approve({ startFrameId: endFrameId })).statusCode).toBe(422);
+    expect((await approve({ endFrameId: startFrameId })).statusCode).toBe(422);
+    expect((await post('/keyframes/end-intent', { endFrame: 'wanted' })).statusCode).toBe(200);
+    expect((await approve({})).statusCode).toBe(422);
+    project.nodes.shot_1.direction = { look: 'Saturated azulejo blues and tram yellow' };
+    project.styleTokens!.negativeConstraints = ['Lisbon: azulejo blues, tram yellow'];
+    const conflict = await approve({ endFrameId });
+    expect(conflict.statusCode).toBe(409);
+    expect(conflict.json()).toMatchObject({ code: 'style_conflict', source: { direction: 'shot', nodeId: 'shot_1' }, fingerprint: expect.any(String) });
+    expect((await approve({ endFrameId, acknowledgeStyleConflict: true })).statusCode).toBe(200);
+    expect((await app.inject({ url: shotUrl + '/keyframes/status' })).json()).toMatchObject({
+      approval: { status: 'approved' }, composition: {}, takes: { [startFrameId]: 'imported', [endFrameId]: 'imported' },
+    });
+  });
+
+  it('deduplicates and cancels a Shot job before it can select a result', async () => {
+    let finish!: () => void;
+    const waiting = new Promise<void>(resolve => { finish = resolve; });
+    const original = provider.generate;
+    provider.generate = async (...args) => { await waiting; return original(...args); };
+    const enqueue = () => app.inject({ method: 'POST', url: shotUrl + '/keyframes',
+      payload: { which: 'start', providerId: 'fake', requestId: 'dedupe' } });
+    const job = (await enqueue()).json().job;
+    expect(job).toMatchObject({ kind: 'keyframe', nodeId: 'shot_1' });
+    expect((await enqueue()).json().job.id).toBe(job.id);
+    expect(cancelStoryboardJob(project.id, job.id)?.status).toBe('cancelled');
+    finish();
+    await new Promise(resolve => setImmediate(resolve));
+    expect(project.nodes.shot_1.keyframes).toBeUndefined();
+  });
+
+  it('accepts multipart artwork without a rehearsal', async () => {
+    delete project.nodes.shot_1.sourceRehearsal;
+    const form = new FormData();
+    form.set('which', 'end');
+    form.set('file', new Blob([new Uint8Array(Buffer.from(PNG_1X1, 'base64'))], { type: 'image/png' }), 'end.png');
+    const request = new Request('http://localhost', { method: 'POST', body: form });
+    const response = await app.inject({ method: 'POST', url: shotUrl + '/keyframes/import',
+      headers: { 'content-type': request.headers.get('content-type')! }, payload: Buffer.from(await request.arrayBuffer()) });
+    expect(response.statusCode, response.body).toBe(200);
+    expect(response.json().frame).toMatchObject({ kind: 'keyframe', which: 'end', source: 'imported' });
+  });
+
+  it('creates a rehearsed Shot from the selected current Previs and composes both ends', async () => {
+    delete project.nodes.shot_1;
+    delete project.nodes.board_1.storyboardPanels![0].linkedShotId;
+    const result = await generate({ providerId: 'fake', scope: 'default', which: 'both' }, true);
+    expect(result.json().job.counts).toEqual({ completed: 2, skipped: 0, stale: 0, failed: 0 });
+    const id = project.nodes.board_1.storyboardPanels![0].linkedShotId!;
+    expect(project.nodes[id]).toMatchObject({ parentId: 'previs_1', sourceRehearsal: { id: 'rehearsal_1' } });
+    expect(project.nodes[id].keyframes!.takes.map(t => t.compositionSource?.which)).toEqual(['start', 'end']);
+  });
+
+  it('previews, creates and reuses Shots in one batch, skipping fresh approvals and imports', async () => {
+    const panels = project.nodes.board_1.storyboardPanels!;
+    await generate({ providerId: 'fake' });
+    const startFrameId = project.nodes.shot_1.keyframes!.selection.startFrameId;
+    await app.inject({ method: 'POST', url: shotUrl + '/keyframe-approval', payload: { approved: true, startFrameId } });
+    await app.inject({ method: 'POST', url: shotUrl + '/keyframes/import', payload: { which: 'end', base64: PNG_1X1 } });
+    project.nodes.board_1.storyboardPanels!.push({ id: 'p2', beat: 'Turn', notes: '' });
+    const preview = await app.inject({ url: '/api/projects/project_1/nodes/board_1/keyframes/batch-preview?scope=all&which=both' });
+    expect(preview.json().panels).toEqual([
+      { panelId: panels[0].id, shotId: 'shot_1', willCreateShot: false, ends: [] },
+      { panelId: 'p2', willCreateShot: true, ends: ['start', 'end'] },
+    ]);
+    const result = await generate({ providerId: 'fake', scope: 'all', which: 'both', onlyMissing: false }, true);
+    expect(result.json().job.counts).toEqual({ completed: 1, skipped: 2, failed: 1, stale: 0 });
+    const id = project.nodes.board_1.storyboardPanels![1].linkedShotId!;
+    expect(project.nodes[id]).toMatchObject({ stage: 'shot', parentId: 'board_1', keyframes: { errors: { end: expect.stringMatching(/end keyframe/) } } });
+    const again = await generate({ providerId: 'fake', scope: 'all' }, true);
+    expect(again.json().job.counts).toEqual({ completed: 0, skipped: 2, failed: 0, stale: 0 });
+    expect(project.nodes.board_1.storyboardPanels![1].linkedShotId).toBe(id);
+    expect(Object.values(project.nodes).filter(n => n.stage === 'shot')).toHaveLength(2);
   });
 
   describe('schematic.svg', () => {

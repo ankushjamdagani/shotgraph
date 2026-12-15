@@ -1,3 +1,4 @@
+import { resolvePlan } from '../domain/shotPlan.js';
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
@@ -135,8 +136,9 @@ export function buildLineageSnapshot(project: FilmProject, nodeId: string, panel
   if (!resolved) return undefined;
   let panel: PanelInputs | undefined;
   if (panelId) {
-    const source = resolved.target.storyboardPanels?.find(entry => entry.id === panelId);
-    if (!source) return undefined;
+    const source = resolved.target.stage === 'shot' ? resolvePlan(project.nodes, nodeId)?.plan
+      : resolved.target.storyboardPanels?.find(entry => entry.id === panelId);
+    if (!source || source.id !== panelId) return;
     const fields = Object.fromEntries(panelInputsSchema.keyof().options.flatMap(key => (key in source ? [[key, source[key]]] : [])));
     const parsed = panelInputsSchema.safeParse(fields);
     if (!parsed.success) {

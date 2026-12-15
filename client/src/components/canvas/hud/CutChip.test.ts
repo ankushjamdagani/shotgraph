@@ -6,11 +6,14 @@ const panel = { id: 'b', beat: '', notes: '', frameTakes: ['start', 'end'].map(i
 })) };
 
 it('uses the approved endpoint before previs, otherwise leaves the schematic fallback', () => {
-  const approved = { ...panel, keyframeApproval: { approvedAt: 'now', startFrameId: 'start', endFrameId: 'end' } };
+  const takes = (['start', 'end'] as const).map(which => ({
+    id: which, mediaUrl: which, createdAt: 'now', source: 'imported' as const, kind: 'keyframe' as const, which,
+  }));
+  const approved = { keyframes: { takes, selection: {}, approval: { approvedAt: 'now', startFrameId: 'start', endFrameId: 'end' } } };
   expect(cutFrame(approved, true, 'previs')).toBe('end');
   expect(cutFrame(approved, false, 'previs')).toBe('start');
-  expect(cutFrame(panel, false, 'previs')).toBe('previs');
-  expect(cutFrame(panel, true)).toBeUndefined();
+  expect(cutFrame(undefined, false, 'previs')).toBe('previs');
+  expect(cutFrame({ keyframes: { takes, selection: {} } }, true)).toBeUndefined();
 });
 
 it('requires a reason, stores the cut identity and supports removal', () => {

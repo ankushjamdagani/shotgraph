@@ -1,20 +1,29 @@
 import { resolvePlan } from './shotPlan.js';
 // Is a shot ready to become a ShotBundle? Pure: used by the project readiness report and by the bundle builder.
 import { resolveGenerationAssets } from '../services/rehearsalContext.js';
+import { storyboardAspectRatio } from './aspectRatio.js';
+import { computeStyleHash } from './styleTreatment.js';
+import { isFrameStale, storyboardPanelSignature } from './storyboard.js';
+
 import type { FilmProject, VersionNode } from '../services/projectService.js';
 import { ADAPTER_CAPABILITIES } from '../services/videoAdapters/capabilities.js';
 import { maxDuration } from '../services/videoAdapters/types.js';
 import type { StoryboardFrame, StoryboardPanel } from './storyboard.js';
 
-/** The approved keyframe pictures of a panel, or undefined while none is approved (or the approved one is gone). */
-export function approvedKeyframes(panel: StoryboardPanel): { start: StoryboardFrame; end?: StoryboardFrame } | undefined {
-  const approval = panel.keyframeApproval;
-  if (!approval) return undefined;
-  const find = (id: string) => [panel.frame, panel.endFrame, ...(panel.frameTakes ?? [])].find(frame => frame?.id === id);
-  const start = find(approval.startFrameId);
-  if (!start) return undefined;
-  const end = approval.endFrameId ? find(approval.endFrameId) : undefined;
-  return { start, ...(end ? { end } : {}) };
+export type ApprovalStatus = 'none' | 'approved' | 'invalid' | 'incomplete' | 'stale' | 'reconfirm';
+
+export function approvedKeyframes(shot?: Pick<VersionNode, 'keyframes'>): { start: StoryboardFrame; end?: StoryboardFrame } | undefined {
+  const keys = shot?.keyframes;
+  if (!keys?.approval) return;
+  const { startFrameId, endFrameId } = keys.approval;
+  const start = keys.takes.find(t => t.kind === 'keyframe' && t.id === startFrameId && t.which === 'start');
+  const end = keys.takes.find(t => t.kind === 'keyframe' && t.id === endFrameId && t.which === 'end');
+  if (start) return { start, end };
+}
+
+export function generatedAgainst(shot: VersionNode) {
+  const approval = shot.keyframes?.approval;
+  if (approval) return { startFrameId: approval.startFrameId, endFrameId: approval.endFrameId, rehearsalId: shot.sourceRehearsal?.id };
 }
 
 export function shotCutDurationSec(project: FilmProject, shot: VersionNode, panel?: StoryboardPanel): number | undefined {
@@ -23,22 +32,44 @@ export function shotCutDurationSec(project: FilmProject, shot: VersionNode, pane
 }
 
 export interface ShotBundleGap {
-  code: 'no_panel' | 'no_keyframe' | 'keyframe_missing_image' | 'character_without_reference' | 'duration_out_of_range';
+  code: 'keyframe_not_current' | 'no_panel' | 'no_keyframe' | 'keyframe_missing_image' | 'character_without_reference' | 'duration_out_of_range';
   message: string;
 }
 
+export function planSignature(project: FilmProject, board: VersionNode, panel: StoryboardPanel) {
+  const aspectRatio = panel.aspectRatio || storyboardAspectRatio(board.artifacts.metadata?.aspectRatio, project.aspectRatio);
+  return storyboardPanelSignature(panel, { aspectRatio });
+}
+
+// Pure callers can check stored visual inputs. Server callers supply the full evaluation including the prompt hash.
+function currentInputs(project: FilmProject, shot: VersionNode, board: VersionNode, panel: StoryboardPanel) {
+  const frames = approvedKeyframes(shot);
+  const approval = shot.keyframes?.approval;
+  if (!frames || !approval || (!frames.end && (shot.keyframes?.endFrame === 'wanted' || approval.endFrameId))) return false;
+  const aspectRatio = panel.aspectRatio || storyboardAspectRatio(board.artifacts.metadata?.aspectRatio, project.aspectRatio);
+  return [frames.start, frames.end].every(frame => {
+    if (!frame) return true;
+    if (frame.source === 'imported') return approval.planSignature === planSignature(project, board, panel) && approval.rehearsalId === shot.sourceRehearsal?.id;
+    return !!frame.promptHash && frame.compositionSource?.rehearsalId === shot.sourceRehearsal?.id &&
+      !isFrameStale(panel, frame, { aspectRatio, style: frame.style ?? 'storyboard_sketch', styleHash: computeStyleHash(project.styleTokens) });
+  });
+}
+
 /** Everything standing between this shot and a complete bundle. */
-export function shotBundleGaps(project: FilmProject, shot: VersionNode): ShotBundleGap[] {
+export function shotBundleGaps(project: FilmProject, shot: VersionNode, approvalStatus?: ApprovalStatus): ShotBundleGap[] {
   const gaps: ShotBundleGap[] = [];
   const found = resolvePlan(project.nodes, shot.id);
   if (!found) {
     return [{ code: 'no_panel', message: `${shot.title} is not linked to a storyboard panel, so it has no keyframe.` }];
   }
-  const keyframes = approvedKeyframes(found.plan);
+  const keyframes = approvedKeyframes(shot);
   if (!keyframes) {
     gaps.push({ code: 'no_keyframe', message: `${shot.title} has no approved keyframe. Approve one before any video is generated.` });
-  } else if (!keyframes.start.mediaUrl) {
+  } else if (!keyframes.start.mediaUrl || (keyframes.end && !keyframes.end.mediaUrl)) {
     gaps.push({ code: 'keyframe_missing_image', message: `${shot.title}'s approved keyframe has no image.` });
+  }
+  if (shot.keyframes?.approval && (approvalStatus ? approvalStatus !== 'approved' : !currentInputs(project, shot, found.planOwner, found.plan))) {
+    gaps.push({ code: 'keyframe_not_current', message: shot.title + ' needs current keyframe approval.' });
   }
   const assets = resolveGenerationAssets(project, shot);
   for (const asset of assets) {

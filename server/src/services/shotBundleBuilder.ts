@@ -1,3 +1,4 @@
+import { shotApprovalState } from './frameFreshness.js';
 import { resolvePlan } from '../domain/shotPlan.js';
 import { viewpointWords } from '../domain/storyboard.js';
 import { cameraReport, cameraReportText } from '../domain/cameraReport.js';
@@ -118,13 +119,13 @@ export function buildShotBundle(project: FilmProject, shotId: string, options: B
   const warnings: string[] = [];
 
   const found = resolvePlan(project.nodes, shot.id);
-  for (const gap of shotBundleGaps(project, shot)) {
-    if (gap.code === 'no_panel' || gap.code === 'no_keyframe' || gap.code === 'keyframe_missing_image') blockers.push(gap.message);
+  for (const gap of shotBundleGaps(project, shot, shotApprovalState(project, shot).status)) {
+    if (gap.code === 'keyframe_not_current' || gap.code === 'no_panel' || gap.code === 'no_keyframe' || gap.code === 'keyframe_missing_image') blockers.push(gap.message);
     else warnings.push(gap.message);
   }
   if (!found) return { blockers, warnings };
   const { planOwner: board, plan: panel } = found;
-  const keyframes = approvedKeyframes(panel);
+  const keyframes = approvedKeyframes(shot);
   if (!keyframes?.start.mediaUrl || blockers.length) return { blockers, warnings };
 
   const rehearsal = shot.sourceRehearsal;
@@ -138,16 +139,21 @@ export function buildShotBundle(project: FilmProject, shotId: string, options: B
   const direction = effectiveDirection(project, shot);
   const panelSource = (field: string): BundleSource => ({ nodeId: board.id, stage: 'storyboard', path: `storyboardPanels[${panel.id}].${field}` });
 
-  // Keyframe images.
-  const frameImage = (frame: NonNullable<typeof keyframes>['start']) => ({ url: frame.mediaUrl, frameId: frame.id, panelId: panel.id, nodeId: board.id });
+  const frameSource = (path: string): BundleSource => ({ nodeId: shot.id, stage: 'shot', path });
+  const frameImage = (frame: NonNullable<typeof keyframes>['start']) => ({ url: frame.mediaUrl, frameId: frame.id, panelId: panel.id, nodeId: shot.id });
   const provenance: ShotBundle['provenance'] = {
-    'images.startFrame': panelSource(`frameTakes[${keyframes.start.id}]`),
+    'images.startFrame': frameSource(`keyframes.takes[${keyframes.start.id}]`),
   };
-  if (keyframes.end) provenance['images.endFrame'] = panelSource(`frameTakes[${keyframes.end.id}]`);
-  const composition = keyframes.start.compositionSource;
-  const currentRehearsalId = previs?.approvedRehearsal?.id;
-  if (!composition) warnings.push('The approved keyframe was not drawn over a previs render, so its composition is not tied to the rehearsal.');
-  else if (currentRehearsalId && composition.rehearsalId !== currentRehearsalId) warnings.push('The approved keyframe was drawn over an older rehearsal than the one now approved.');
+  if (keyframes.end) provenance['images.endFrame'] = frameSource(`keyframes.takes[${keyframes.end.id}]`);
+  for (const frame of [keyframes.start, keyframes.end]) {
+    if (!frame) continue;
+    const composition = frame.compositionSource;
+    const currentRehearsalId = previs?.approvedRehearsal?.id;
+    const label = frame === keyframes.start ? 'start' : 'end';
+    if (!composition) warnings.push(`The approved ${label} keyframe was not drawn over a previs render, so its composition is not tied to the rehearsal.`);
+    else if (currentRehearsalId && composition.rehearsalId !== currentRehearsalId)
+      warnings.push(`The approved ${label} keyframe was drawn over an older rehearsal than the one now approved.`);
+  }
 
   // References: every asset variant in the shot that has an image, characters first.
   const references: BundleReference[] = resolveGenerationAssets(project, shot)
@@ -222,7 +228,7 @@ export function buildShotBundle(project: FilmProject, shotId: string, options: B
   const subjectAssets = [...characters, ...assets.filter(asset => !characters.includes(asset) && !isEnvironment(asset))];
   const environmentAssets = assets.filter(isEnvironment);
 const treatment = (project.styleTokens?.imageTreatment as { renderStyle?: string } | undefined)?.renderStyle;
-  for (const conflict of negativeStyleConflicts(project.styleTokens?.negativeConstraints as string[] | undefined, styleConflictLookTexts(project, board.id, panel.id).lookTexts)) {
+  for (const conflict of negativeStyleConflicts(project.styleTokens?.negativeConstraints as string[] | undefined, styleConflictLookTexts(project, shot.id).lookTexts)) {
     warnings.push(`The style's negative constraints include "${conflict.negative}", which describes the look this film asks for (${conflict.shared.join(', ')}). Every prompt tells the model to avoid it; move it out of the negatives in Project Style.`);
   }
   if (!subjectAssets.length) warnings.push('No character or object assets are linked to this shot, so the subject is described only by the keyframe and the beat. Faces and wardrobe may drift between shots.');

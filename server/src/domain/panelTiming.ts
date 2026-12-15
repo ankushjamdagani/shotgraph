@@ -5,6 +5,7 @@ import type { StoryboardPanel } from './storyboard.js';
 interface PanelProject {
   aspectRatio?: string;
   nodes: Record<string, {
+    keyframes?: import('./storyboard.js').ShotKeyframes;
     storyboardPanels?: StoryboardPanel[];
     approvedRehearsal?: { frames?: { startUrl?: string } };
     filmTimelineSource?: { kind: string; ownerId: string; itemId: string; placeholder: boolean };
@@ -44,7 +45,7 @@ export function timingPlan(project: PanelProject, doc: TimelineDocument, placeme
     }
     const fromSec = panel.duration ?? 4, toSec = framesToSeconds(clips[0].frames, doc.fps);
     if (Math.abs(fromSec - toSec) < 1e-8) continue;
-    const needsReapproval = !!(panel.keyframeApproval || project.nodes[panel.linkedPrevisId ?? '']?.approvedRehearsal);
+    const needsReapproval = !!(project.nodes[panel.linkedShotId ?? '']?.keyframes?.approval || project.nodes[panel.linkedPrevisId ?? '']?.approvedRehearsal);
     changed.push({ ownerId, panelId, fromSec, toSec, needsReapproval });
   }
   return { changed, ambiguous };

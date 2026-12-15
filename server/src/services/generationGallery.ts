@@ -77,6 +77,11 @@ function pointerState(project: FilmProject, entry: Pick<GenerationRow, 'kind' | 
   const takeId = entry.ref?.takeId;
   switch (entry.kind) {
     case 'frame': {
+      if (node?.stage === 'shot' && entry.ref?.which) {
+        const keys = node.keyframes;
+        const take = keys?.takes.find(t => t.id === entry.ref?.frameId && t.which === entry.ref?.which && t.mediaUrl === entry.path);
+        return { current: !!take && keys?.selection[`${entry.ref.which}FrameId`] === take.id, canUse: !!(take || entry.restore?.frame) };
+      }
       const panel = node?.storyboardPanels?.find(item => item.id === entry.ref?.panelId);
       if (!panel) return { current: false, canUse: false };
       const inTakes = panel.frameTakes?.some(frame => frame.mediaUrl === entry.path);
@@ -218,6 +223,17 @@ function applyUse(project: FilmProject, entry: GenerationEntry): VersionNode {
   const takeId = entry.ref?.takeId;
   switch (entry.kind) {
     case 'frame': {
+      if (node.stage === 'shot' && entry.ref?.which) {
+        const keys: NonNullable<VersionNode['keyframes']> = node.keyframes ??= { takes: [], selection: {} };
+        const existing = keys.takes.find(t => t.id === entry.ref?.frameId);
+        const frame = existing ?? storyboardFrameSchema.safeParse(entry.restore?.frame).data;
+        if (!frame || frame.kind !== 'keyframe' || frame.which !== entry.ref.which || frame.mediaUrl !== entry.path || frame.id !== entry.ref.frameId)
+          throw httpError(422, 'This keyframe cannot be restored.');
+        if (!existing) keys.takes.push(frame);
+        keys.selection[`${frame.which}FrameId`] = frame.id;
+        if (keys.errors) delete keys.errors[frame.which];
+        return node;
+      }
       const panel = node.storyboardPanels?.find(item => item.id === entry.ref?.panelId);
       if (!panel) throw httpError(404, 'The storyboard panel for this frame no longer exists.');
       // Several takes can share one file (same bytes, different context): prefer the take this entry recorded.
@@ -225,7 +241,7 @@ function applyUse(project: FilmProject, entry: GenerationEntry): VersionNode {
         ?? panel.frameTakes?.find(item => item.mediaUrl === entry.path);
       if (!frame) {
         const parsed = storyboardFrameSchema.safeParse(entry.restore?.frame);
-        if (!parsed.success) throw httpError(422, 'This frame cannot be restored to the panel.');
+        if (!parsed.success || parsed.data.which || parsed.data.compositionSource || parsed.data.kind === 'keyframe') throw httpError(422, 'This frame cannot be restored to the panel.');
         frame = parsed.data;
         panel.frameTakes = [...(panel.frameTakes ?? []), frame];
       }
@@ -342,6 +358,10 @@ export async function deleteGenerations(projectRoot: string, ids: string[]): Pro
     }
     let pruned = false;
     for (const node of Object.values(project.nodes)) {
+      if (node.keyframes) {
+        const kept = node.keyframes.takes.filter(frame => !trashedPaths.has(frame.mediaUrl));
+        if (kept.length !== node.keyframes.takes.length) { node.keyframes.takes = kept; pruned = true; }
+      }
       for (const panel of node.storyboardPanels ?? []) {
         const kept = panel.frameTakes?.filter(frame => !trashedPaths.has(frame.mediaUrl));
         if (kept && kept.length !== panel.frameTakes!.length) { panel.frameTakes = kept; pruned = true; }

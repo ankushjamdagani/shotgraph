@@ -1,3 +1,6 @@
+import { generatedAgainst } from '../../src/domain/shotBundleReadiness.js';
+import { shotProject } from '../helpers/shotProject.js';
+import { recordTakeFirstFrameCheck } from '../../src/services/firstFrameCheck.js';
 import { execFile, execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -34,6 +37,18 @@ describe.skipIf(!haveFfmpeg)('compareFirstFrame', () => {
     await lavfi(path.join(dir, 'other.mp4'), inverted, ['-t', '1', '-r', '24', '-pix_fmt', 'yuv420p']);
   });
   afterAll(async () => { await fs.rm(dir, { recursive: true, force: true }); });
+
+  it('checks the approved frame at generation even after another frame is approved', async () => {
+    const project = shotProject();
+    project.projectRoot = dir;
+    const shot = project.nodes.shot_1;
+    const take = { ...shot, generatedAgainst: generatedAgainst(shot), artifacts: { metadata: {} } };
+    expect(take.generatedAgainst).toMatchObject({ startFrameId: 'frame_start', rehearsalId: 'rehearsal_1' });
+    shot.keyframes!.takes[0].mediaUrl = 'key.png';
+    shot.keyframes!.approval!.startFrameId = 'other';
+    await recordTakeFirstFrameCheck(project, take, shot.id, 'match.mp4');
+    expect(take.artifacts.metadata).toMatchObject({ firstFrameCheck: { keyframeId: 'frame_start', matches: true } });
+  });
 
   it('sees ffmpeg', async () => { expect(await ffmpegAvailable()).toBe(true); });
 

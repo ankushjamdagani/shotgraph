@@ -1,3 +1,4 @@
+import { resolvePlan } from '../domain/shotPlan.js';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { isTraceId } from '../domain/traceId.js';
@@ -277,7 +278,7 @@ export async function lineage(
   project: FilmProject,
   nodeId: string,
   panelId?: string,
-  options: { includeShared?: boolean } = {},
+  options: { includeShared?: boolean; frameId?: string } = {},
 ) {
   const resolved = lineageChain(project, nodeId);
   if (!resolved) return undefined;
@@ -291,7 +292,12 @@ export async function lineage(
   for (const node of chain) {
     const step = stepFor(node);
     step.trace = await summaryOf(step.traceId);
-    if (node.id === target.id && panelId) {
+    if (node.id === target.id && node.keyframes) {
+      const keys = node.keyframes;
+      const plan = resolvePlan(project.nodes, node.id)?.plan;
+      const frame = keys.takes.find(t => t.id === options.frameId) ?? keys.takes.find(t => t.traceId && t.traceId === step.traceId) ?? keys.takes.find(t => t.id === keys.selection.startFrameId);
+      if (plan && (!panelId || panelId === plan.id)) step.panel = { id: plan.id, frameId: frame?.id, frameTraceId: frame?.traceId, frameTrace: await summaryOf(frame?.traceId), prompt: frame?.prompt };
+    } else if (node.id === target.id && panelId) {
       const panel = node.storyboardPanels?.find(entry => entry.id === panelId);
       if (panel) step.panel = { id: panel.id, frameId: panel.frame?.id, frameTraceId: panel.frame?.traceId, frameTrace: await summaryOf(panel.frame?.traceId), prompt: panel.frame?.prompt };
     }

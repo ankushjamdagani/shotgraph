@@ -57,8 +57,8 @@ export interface PrevisFloatingHudProps {
   onUpdateProject: (updated: FilmProject) => void;
   onClose: () => void;
   onCreateVariant?: () => void;
-  onAutoAddNextStage?: (nodeId: string, nextStage: string) => void;
-  onFocusNode?: (nodeId: string) => void;
+  onAutoAddNextStage?: (nodeId: string, nextStage: string, panelId?: string, initialTab?: string) => void;
+  onFocusNode?: (nodeId: string, tab?: string) => void;
   onOpenAsset?: (assetId: string) => void;
 }
 
@@ -778,9 +778,9 @@ export function PrevisFloatingHud({
           )}
           {(shot || onAutoAddNextStage) && (
             <button type="button" disabled={approving || (!shot && (!isCurrent || dirty || Boolean(blocking)))}
-              onClick={() => shot ? onFocusNode?.(shot.id) : onAutoAddNextStage?.(node.id, 'shot')}
+              onClick={() => shot ? onFocusNode?.(shot.id, 'frames') : onAutoAddNextStage?.(node.id, 'shot', undefined, 'frames')}
               className="inline-flex items-center gap-1 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-black disabled:opacity-50">
-              {shot ? 'Open Shot' : 'Create Shot'}
+              {shot ? 'Open Shot → Frames' : 'Create Shot'}
               <ArrowRight className="size-3" />
             </button>
           )}

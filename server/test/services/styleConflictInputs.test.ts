@@ -10,35 +10,35 @@ describe('styleConflictLookTexts', () => {
     project.nodes.shot_1.direction = { look: 'Shot azulejo blue and tram yellow look' };
     (project.styleTokens as Record<string, unknown>).imageTreatment = { renderStyle: 'stylized_3d' };
 
-    const result = styleConflictLookTexts(project, 'board_1', 'panel_1');
+    const result = styleConflictLookTexts(project, 'shot_1');
     expect(result).toEqual({
       lookTexts: ['Shot azulejo blue and tram yellow look', 'stylized_3d'],
       source: { direction: 'shot', nodeId: 'shot_1' },
     });
   });
 
-  it('falls back to the storyboard node effective direction when the panel has no existing Shot', () => {
+  it('uses Shot direction without a reverse link', () => {
     const project = shotProject();
-    project.nodes.board_1.direction = { look: 'Board azulejo blue and tram yellow look' };
+    project.nodes.shot_1.direction = { look: 'Board azulejo blue and tram yellow look' };
     project.nodes.board_1.storyboardPanels![0]!.linkedShotId = undefined;
     (project.styleTokens as Record<string, unknown>).imageTreatment = { renderStyle: 'photographic' };
 
-    const result = styleConflictLookTexts(project, 'board_1', 'panel_1');
+    const result = styleConflictLookTexts(project, 'shot_1');
     expect(result).toEqual({
       lookTexts: ['Board azulejo blue and tram yellow look', 'photographic'],
-      source: { direction: 'board', nodeId: 'board_1' },
+      source: { direction: 'shot', nodeId: 'shot_1' },
     });
   });
 
-  it('falls back to the storyboard node when linkedShotId points to a missing node', () => {
+  it('ignores a dangling reverse link', () => {
     const project = shotProject();
-    project.nodes.board_1.direction = { look: 'Board terracotta rooftops' };
-    delete project.nodes.shot_1;
+    project.nodes.shot_1.direction = { look: 'Board terracotta rooftops' };
+    project.nodes.board_1.storyboardPanels![0].linkedShotId = 'missing';
 
-    const result = styleConflictLookTexts(project, 'board_1', 'panel_1');
+    const result = styleConflictLookTexts(project, 'shot_1');
     expect(result).toEqual({
       lookTexts: ['Board terracotta rooftops', 'photographic'],
-      source: { direction: 'board', nodeId: 'board_1' },
+      source: { direction: 'shot', nodeId: 'shot_1' },
     });
   });
 });
@@ -52,7 +52,7 @@ describe('keyframeStyleGate', () => {
     ];
     project.nodes.shot_1.direction = { look: 'Saturated azulejo blues and tram yellows' };
 
-    const gate = keyframeStyleGate(project, 'board_1', 'panel_1');
+    const gate = keyframeStyleGate(project, 'shot_1');
     expect(gate.source).toEqual({ direction: 'shot', nodeId: 'shot_1' });
     expect(gate.conflicts).toEqual([
       {
@@ -68,7 +68,7 @@ describe('keyframeStyleGate', () => {
     (project.styleTokens as Record<string, unknown>).negativeConstraints = ['No heavy film grain'];
     project.nodes.shot_1.direction = { look: 'Saturated azulejo blues and tram yellows' };
 
-    const gate = keyframeStyleGate(project, 'board_1', 'panel_1');
+    const gate = keyframeStyleGate(project, 'shot_1');
     expect(gate.conflicts).toEqual([]);
     expect(gate.source).toEqual({ direction: 'shot', nodeId: 'shot_1' });
   });

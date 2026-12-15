@@ -1,3 +1,6 @@
+import { computeStyleHash } from '../domain/styleTreatment.js';
+import { planSignature } from '../domain/shotBundleReadiness.js';
+import { resolvePlan } from '../domain/shotPlan.js';
 import { syncDownstreamAssetStaleness } from './assetStaleness.js';
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -69,10 +72,12 @@ export async function persistStoryboardFrame(
     frame.lineage?.snapshot === options.lineage?.snapshot &&
     frame.kind === options.kind &&
     frame.which === options.which &&
+    frame.compositionSource?.rehearsalId === options.compositionSource?.rehearsalId &&
     frame.compositionSource?.frameUrl === options.compositionSource?.frameUrl
   );
   if (duplicate) return duplicate;
 
+  const frameId = `sbf_${nanoid(8)}`;
   const nodeSegment = safeSegment(options.nodeId);
   const panelSegment = safeSegment(options.panelId);
   const relPath = path.posix.join(
@@ -80,7 +85,8 @@ export async function persistStoryboardFrame(
     'storyboard',
     nodeSegment,
     panelSegment,
-    `${contentHash.slice(0, 12)}.${format.ext}`,
+    // Ledger entries are keyed by path. Identical pixels can belong to different ends or rehearsals.
+    options.which ? `${options.which}-${frameId}.${format.ext}` : `${contentHash.slice(0, 12)}.${format.ext}`,
   );
   const absPath = containedPath(options.projectRoot, relPath);
   await fs.mkdir(path.dirname(absPath), { recursive: true });
@@ -94,7 +100,6 @@ export async function persistStoryboardFrame(
   }
 
   const { width, height } = readImageDimensions(options.bytes, format.ext);
-  const frameId = `sbf_${nanoid(8)}`;
   const frame: StoryboardFrame = {
     id: frameId,
     mediaUrl: relPath,
@@ -124,7 +129,7 @@ export async function persistStoryboardFrame(
     path: relPath,
     kind: 'frame',
     nodeId: options.nodeId,
-    ref: { panelId: options.panelId, frameId },
+    ref: { panelId: options.panelId, frameId, which: options.which },
     traceId: options.traceId,
     provider: options.providerId ?? options.source,
     restore: { frame },
@@ -134,8 +139,6 @@ export async function persistStoryboardFrame(
 
 export interface UpdateStoryboardPanelOptions {
   frame?: StoryboardFrame;
-  /** 'end' stores the frame as the panel's end keyframe and leaves the start `frame` untouched. */
-  which?: 'start' | 'end';
   error?: string;
 }
 
@@ -163,8 +166,7 @@ export async function updateStoryboardPanelFrame(
     }
     const panel = panels[index]!;
     if (options.frame) {
-      if (options.which === 'end') panel.endFrame = options.frame;
-      else panel.frame = options.frame;
+      panel.frame = options.frame;
       const takes = panel.frameTakes ?? [];
       panel.frameTakes = takes.some((take) => take.id === options.frame!.id)
         ? takes
@@ -187,4 +189,33 @@ export async function updateStoryboardPanelFrame(
   throw lastError instanceof Error
     ? lastError
     : new Error('Could not update the storyboard panel.');
+}
+
+export function shotFingerprint(project: FilmProject, shotId: string) {
+  const found = resolvePlan(project.nodes, shotId);
+  if (!found?.shot) throw Object.assign(new Error('Shot plan not found.'), { statusCode: 404 });
+  return JSON.stringify([found.planOwner.id, found.plan.id, planSignature(project, found.planOwner, found.plan), computeStyleHash(project.styleTokens), found.shot.sourceRehearsal?.id]);
+}
+
+// mutateProject serializes the reload and commit under the project write lock.
+export async function updateShotFrame(root: string, shotId: string, which: 'start' | 'end',
+  result: { frame: StoryboardFrame; fingerprint: string } | { error: string }) {
+  let stale = false;
+  const project = await ProjectService.mutateProject(root, fresh => {
+    const shot = fresh.nodes[shotId];
+    if (shot?.stage !== 'shot') throw Object.assign(new Error('Shot not found.'), { statusCode: 404 });
+    const keys: NonNullable<typeof shot.keyframes> = shot.keyframes ??= { takes: [], selection: {} };
+    if ('error' in result) {
+      keys.errors = { ...keys.errors, [which]: result.error };
+      return;
+    }
+    const { frame } = result;
+    stale = shotFingerprint(fresh, shotId) !== result.fingerprint;
+    if (!keys.takes.some(item => item.id === frame.id)) keys.takes.push(frame);
+    if (!stale) keys.selection[`${which}FrameId`] = frame.id;
+    if (keys.errors) delete keys.errors[which];
+    stampTrace(shot, frame.traceId, { action: 'shot.keyframe.generate' });
+    syncDownstreamAssetStaleness(fresh);
+  });
+  return { project, stale };
 }

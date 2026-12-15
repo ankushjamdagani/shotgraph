@@ -60,6 +60,9 @@ function collectNodeTraceIds(
       }
     }
   }
+  for (const frame of node.keyframes?.takes ?? []) {
+    if (frame.traceId && TRACE_ID_PATTERN.test(frame.traceId)) sink.add(frame.traceId);
+  }
   if (panelId) {
     const panel = node.storyboardPanels?.find((entry) => entry.id === panelId);
     if (panel) {
@@ -148,7 +151,7 @@ export async function buildDebugBundle(
   const resolved = resolveProjectOutput(project, kind, id, options.traceId);
 
   // Project-scoped only (`includeShared: false`): never pull from `~/.studio/runs`.
-  const chain = await lineage(project, resolved.nodeId, resolved.panelId, { includeShared: false });
+  const chain = await lineage(project, resolved.nodeId, resolved.panelId, { includeShared: false, frameId: kind === 'frame' ? id : undefined });
   const atGeneration = await readOutputLineage(project, resolved);
 
   const candidateTraceIds = new Set<string>();

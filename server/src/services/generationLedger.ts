@@ -22,6 +22,7 @@ export type GenerationKind = typeof GENERATION_KINDS[number];
 const generationRefSchema = z.object({
   panelId: z.string().optional(),
   frameId: z.string().optional(),
+  which: z.enum(['start', 'end']).optional(),
   takeId: z.string().optional(),
   lineId: z.string().optional(),
   assetId: z.string().optional(),

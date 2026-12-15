@@ -1,6 +1,7 @@
+import { planSignature } from '../../src/domain/shotBundleReadiness.js';
 import { expect, it } from 'vitest';
-import { frameFreshness, keyframeApprovalFreshness } from '../../src/services/frameFreshness.js';
-import { buildStoryboardFramePrompt, resolveKeyframeComposition } from '../../src/services/storyboardFramePrompt.js';
+import { shotKeyframeFreshness, shotApprovalState } from '../../src/services/frameFreshness.js';
+import { continuityReferenceFrames, buildStoryboardFramePrompt, resolveShotComposition } from '../../src/services/storyboardFramePrompt.js';
 import { resolveRehearsalContext } from '../../src/services/rehearsalContext.js';
 import type { StoryboardFrame } from '../../src/domain/storyboard.js';
 import { shotProject } from '../helpers/shotProject.js';
@@ -14,19 +15,19 @@ function fixture() {
   previs.shotContextOverrides = { ...approved.camera };
   approved.context = resolveRehearsalContext(project, board, panel, '16:9', previs);
   function generate(which: 'start' | 'end'): StoryboardFrame {
-    const composition = resolveKeyframeComposition(project, board, panel, which);
+    const composition = resolveShotComposition(project, project.nodes.shot_1, which);
     expect(composition?.which).toBe(which);
     const { panelSignature, promptHash } = buildStoryboardFramePrompt({
       project, node: board, panel, composition, style: 'storyboard_sketch', supportedAspectRatios: [],
     });
-    return { id: which, which, mediaUrl: which + '.png', createdAt: 'today', source: 'generated', panelSignature, promptHash };
+    return { id: which, which, kind: 'keyframe', compositionSource: { ...composition!, kind: 'previs', frameUrl: composition!.path }, mediaUrl: which + '.png', createdAt: 'today', source: 'generated', panelSignature, promptHash };
   }
   return { project, board, panel, generate };
 }
 
 it('distinguishes missing, imported, changed signature, absent or changed prompt hash and fresh frames', () => {
-  const { project, board, panel, generate } = fixture();
-  const check = (frame?: StoryboardFrame) => frameFreshness(project, board, panel, frame, 'start', {});
+  const { project, generate } = fixture();
+  const check = (frame?: StoryboardFrame) => shotKeyframeFreshness(project, project.nodes.shot_1, frame, 'start');
   const frame = generate('start');
   expect(check()).toBe('missing');
   expect(check({ ...frame, source: 'imported', promptHash: undefined })).toBe('imported');
@@ -37,15 +38,62 @@ it('distinguishes missing, imported, changed signature, absent or changed prompt
 });
 
 it('evaluates both approved takes independently from the working pick', () => {
-  const { project, board, panel, generate } = fixture();
-  const check = () => keyframeApprovalFreshness(project, board, panel);
-  panel.keyframeApproval = undefined;
-  expect(check()).toBeUndefined();
-  panel.frameTakes = [generate('start'), generate('end')];
-  panel.keyframeApproval = { startFrameId: 'start', endFrameId: 'end', approvedAt: 'today' };
-  expect(check()).toEqual({ startFrameId: 'start', start: 'fresh', endFrameId: 'end', end: 'fresh' });
-  panel.frameTakes.shift();
+  const { project, generate } = fixture();
+  const keys = project.nodes.shot_1.keyframes!;
+  const check = () => shotApprovalState(project, project.nodes.shot_1);
+  keys.approval = undefined;
+  expect(check().status).toBe('none');
+  keys.takes = [generate('start'), generate('end')];
+  keys.approval = { startFrameId: 'start', endFrameId: 'end', approvedAt: 'today' };
+  expect(check()).toEqual({ status: 'approved', reasons: [], start: 'fresh', end: 'fresh' });
+  keys.takes.shift();
   expect(check()).toMatchObject({ start: 'missing', end: 'fresh' });
-  panel.keyframeApproval.startFrameId = 'end';
+  keys.approval.startFrameId = 'end';
   expect(check()?.start).toBe('missing');
+});
+
+it('distinguishes incomplete, invalid, stale and reconfirmation of imported artwork', () => {
+  const { project, panel, board, generate } = fixture();
+  const shot = project.nodes.shot_1;
+  const keys = shot.keyframes!;
+  const state = () => shotApprovalState(project, shot);
+  keys.endFrame = 'wanted';
+  expect(state().status).toBe('incomplete');
+  keys.approval!.endFrameId = 'end';
+  expect(state().status).toBe('invalid');
+  keys.takes.push({ ...generate('end'), promptHash: 'old' });
+  expect(state().status).toBe('incomplete');
+  keys.endFrame = 'none';
+  expect(state().status).toBe('stale');
+  delete keys.approval!.endFrameId;
+  panel.label = 'New name';
+  expect(state().status).toBe('approved');
+  keys.takes[0].compositionSource = undefined;
+  expect(state()).toMatchObject({ status: 'stale', reasons: ['Rehearsal adopted after this frame was drawn'] });
+  keys.takes[0].source = 'imported';
+  keys.approval!.planSignature = planSignature(project, board, panel);
+  keys.approval!.rehearsalId = shot.sourceRehearsal!.id;
+  expect(state().status).toBe('approved');
+  panel.beat += ' A change';
+  expect(state().status).toBe('reconfirm');
+  keys.approval!.planSignature = planSignature(project, board, panel);
+  shot.sourceRehearsal!.id = 'new';
+  expect(state().status).toBe('reconfirm');
+  keys.approval!.rehearsalId = 'new';
+  keys.approval!.styleConflictFingerprint = 'old';
+  expect(state().status).toBe('reconfirm');
+});
+
+it('uses approved neighbour pictures for continuity and only falls back to sketches for sketch requests', () => {
+  const { project, board, panel } = fixture();
+  panel.frame = { id: 'sketch', source: 'imported', createdAt: 'today', mediaUrl: 'assets/sketch.png' };
+  const next = { id: 'next', beat: 'Continue', notes: '' };
+  board.storyboardPanels!.push(next);
+  const refs = (keyframe: boolean) => continuityReferenceFrames(project, board, next, 'storyboard_sketch', keyframe);
+  const keys = project.nodes.shot_1.keyframes!;
+  expect(refs(true)).toEqual([keys.takes[0].mediaUrl]);
+  expect(refs(false)).toEqual([keys.takes[0].mediaUrl]);
+  delete keys.approval;
+  expect(refs(true)).toEqual([]);
+  expect(refs(false)).toEqual(['assets/sketch.png']);
 });

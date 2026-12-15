@@ -55,6 +55,12 @@ export function collectMediaReferences(project: FilmProject): Map<string, MediaR
     if (value && typeof value === 'object') {
       for (const [key, child] of Object.entries(value)) {
         if (SKIPPED_KEYS.has(key)) continue;
+        if (key === 'takes' && segments.at(-1) === 'keyframes' && Array.isArray(child)) {
+          const keys = project.nodes[segments[1]]?.keyframes;
+          const protectedIds = [keys?.selection.startFrameId, keys?.selection.endFrameId, keys?.approval?.startFrameId, keys?.approval?.endFrameId];
+          child.forEach((frame, i) => walk(frame, [...segments, key, String(i)], !protectedIds.includes(frame.id)));
+          continue;
+        }
         walk(child, [...segments, key], soft || key === 'frameTakes');
       }
     }

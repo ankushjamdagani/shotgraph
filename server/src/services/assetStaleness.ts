@@ -1,3 +1,5 @@
+import type { FilmProject, VersionNode } from './projectService.js';
+import { shotKeyframeFreshness } from './frameFreshness.js';
 import { createHash } from 'node:crypto';
 import {
   resolveNodeAssets,
@@ -73,7 +75,7 @@ export function detectAssetStaleness(
 }
 
 export function syncDownstreamAssetStaleness(project: AssetProjectLike): void {
-  const renderStages = new Set(['footage', 'motion_take', 'previs', 'storyboard', 'vfx']);
+  const renderStages = new Set(['footage', 'motion_take', 'previs', 'storyboard', 'shot', 'vfx']);
   const currentStyleHash = computeStyleHash(project.styleTokens);
   const storyboardStyleReason = 'Project style changed since this storyboard was generated.';
   for (const node of Object.values(project.nodes)) {
@@ -86,6 +88,15 @@ export function syncDownstreamAssetStaleness(project: AssetProjectLike): void {
         node.staleReason = check.reason;
         continue;
       }
+    }
+    if (node.stage === 'shot') {
+      const shot = node as VersionNode;
+      const keys = shot.keyframes;
+      const reason = 'Shot keyframe inputs have changed.';
+      const stale = keys?.takes.some(t => t.which && (keys.selection[`${t.which}FrameId`] === t.id || keys.approval?.[`${t.which}FrameId`] === t.id)
+        && shotKeyframeFreshness(project as FilmProject, shot, t, t.which) === 'stale');
+      if (stale) { node.isStale = true; node.staleReason = reason; }
+      else if (node.staleReason === reason) { delete node.isStale; delete node.staleReason; }
     }
     if (node.stage === 'storyboard' && currentStyleHash && Array.isArray(node.storyboardPanels)) {
       const hasStyleChange = node.storyboardPanels.some(panel =>

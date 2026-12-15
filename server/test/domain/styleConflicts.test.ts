@@ -1,7 +1,8 @@
+import { keyframeStyleGate } from '../../src/services/styleConflictInputs.js';
 import { describe, expect, it } from 'vitest';
 import { conflictFingerprint, negativeStyleConflicts } from '../../src/domain/styleConflicts.js';
 import { buildShotBundle } from '../../src/services/shotBundleBuilder.js';
-import { shotProject } from '../helpers/shotProject.js';
+import { shotProject, refreshFixtureFrames } from '../helpers/shotProject.js';
 
 // The Critic's Stroke: the pre-fix wizard filed the look and palette under negative constraints.
 const look = 'Stylised 3D animated feature look (Pixar/Illumination-like): soft subsurface skin, chunky expressive characters with big eyes, warm golden-hour sun, saturated azulejo blues and tram yellows, clean cel-smooth surfaces, no film grain.';
@@ -55,6 +56,8 @@ describe('shot bundle', () => {
     const project = shotProject();
     (project.styleTokens as Record<string, unknown>).negativeConstraints = negatives;
     (project.nodes.shot_1 as unknown as { direction: { look: string } }).direction = { look };
+    refreshFixtureFrames(project);
+    project.nodes.shot_1.keyframes!.approval!.styleConflictFingerprint = keyframeStyleGate(project, 'shot_1').fingerprint;
     const warnings = buildShotBundle(project, 'shot_1').warnings.join('\n');
     expect(warnings).toMatch(/negative constraints include "Lisbon: azulejo blues/);
     expect(warnings).not.toMatch(/No heavy film grain/);

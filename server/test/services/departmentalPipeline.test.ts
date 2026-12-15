@@ -1,3 +1,4 @@
+import { planSignature } from '../../src/domain/shotBundleReadiness.js';
 import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -224,7 +225,7 @@ describe('Departmental Fixes & Integration Verification (F06, F08, F12–F26)', 
         styleMarkdown: '',
         styleTokens: {},
         nodes: {
-          board: { id: 'board', stage: 'storyboard', storyboardPanels: [{ linkedPrevisId: 'previs' }] },
+          board: { id: 'board', stage: 'storyboard', artifacts: {}, storyboardPanels: [{ id: 'p', linkedShotId: 'shot_1', linkedPrevisId: 'previs' }] },
           previs: { id: 'previs', stage: 'previs', parentId: 'board', plannedDurationSec: 4,
             shotContextOverrides: rehearsal.camera, approvedRehearsal: rehearsal },
           shot_1: {
@@ -247,6 +248,12 @@ describe('Departmental Fixes & Integration Verification (F06, F08, F12–F26)', 
       await mkdir(join(projectRoot, 'assets'), { recursive: true });
       await writeFile(join(projectRoot, 'assets', 'ref.png'), new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]));
 
+      const board = project.nodes.board;
+      project.nodes.shot_1.keyframes = {
+        takes: [{ id: 'ref', kind: 'keyframe', which: 'start', source: 'imported', mediaUrl: 'assets/ref.png', createdAt: 'today' }],
+        selection: { startFrameId: 'ref' },
+        approval: { startFrameId: 'ref', approvedAt: 'today', rehearsalId: rehearsal.id, planSignature: planSignature(project, board, board.storyboardPanels![0]) },
+      };
       const saved = await saveWorkflow(project, wf);
       const cap = describeWorkflowCapabilities(saved, project, 'shot_1');
       expect(cap.supported).toContain('width');
