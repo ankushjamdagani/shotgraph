@@ -188,7 +188,7 @@ export interface UniversalGraphNode<TData = any, TArtifacts = any> {
     aspectRatio?: string;
     lightingStyle?: string;
     hazeAtmosphere?: 'none' | 'subtle' | 'volumetric' | 'heavy';
-    sensorFormat?: 'super35' | 'full_frame_35' | 'anamorphic' | '16mm' | 'medium_format';
+    cameraBody?: import('../../server/src/domain/cameraPackage').CameraBody;
     creativeSkills?: string[];
     allowRimLight?: boolean;
     guardOverrides?: {
@@ -346,6 +346,7 @@ export interface ProjectStyleOverrides {
 }
 
 export interface FilmProject {
+  camera?: import('../../server/src/domain/cameraPackage').CameraPackage;
   revision?: number;
   id: string;
   name: string;

@@ -1,8 +1,33 @@
+import { CAMERA_PRESETS, lensProjection, type CameraBody, type CameraPackage } from '../cameraPackage.js';
 // Pure previs math shared by the client viewport and the server motion seed.
 import { Box3, MathUtils, PerspectiveCamera, Quaternion, Ray, Vector3 } from 'three';
 import type { PrevisLayout, PrevisObject } from '../../services/previsLayout.js';
 import type { RehearsalMove } from '../rehearsalIntent.js';
 import { samplePrevisObject, samplePrevisPose } from './motion.js';
+
+export function effectiveOptics(camera: CameraPackage = CAMERA_PRESETS.super35, body: CameraBody | undefined,
+  ratio: number | string, lens?: string) {
+  const sensor = body ? CAMERA_PRESETS[body] : camera;
+  const [w, h] = String(ratio).split(':').map(Number);
+  const aspect = typeof ratio === 'number' ? ratio : w / h;
+  const widthMm = Math.min(sensor.sensorWidthMm, sensor.sensorHeightMm * aspect);
+  return {
+    gate: { body: sensor.body, widthMm, heightMm: widthMm / aspect },
+    projection: lensProjection(lens),
+  };
+}
+
+export type CameraOptics = ReturnType<typeof effectiveOptics>;
+
+export function verticalFov(focalMm: number, optics: CameraOptics) {
+  const widen = optics.projection === 'fisheye' ? 1.6 : 1;
+  return MathUtils.radToDeg(2 * Math.atan(optics.gate.heightMm * widen / (2 * focalMm)));
+}
+
+export function verticalFovToFocalLengthMm(fovDeg: number, heightMm: number, projection: CameraOptics['projection'] = 'rectilinear') {
+  const widen = projection === 'fisheye' ? 1.6 : 1;
+  return Number((heightMm * widen / (2 * Math.tan(MathUtils.degToRad(fovDeg) / 2))).toFixed(2));
+}
 
 export interface CameraKeyframe {
   timeSec: number;
@@ -507,6 +532,7 @@ export function planPrevisCamera(
   shotType?: string,
   cameraOffset?: [number, number, number],
   targetOffset?: [number, number, number],
+  optics = effectiveOptics(undefined, undefined, aspect, lensLabel),
 ): CameraKeyframe[] | undefined {
   const plan = layout.camera;
   if (!plan) return;
@@ -588,8 +614,8 @@ export function planPrevisCamera(
   const [width, height, length] = subject.size;
   // The panel spec's lens (plan.lensMm) outranks the free-text label.
   const focal = plan.lensMm ?? (Number(lensLabel?.match(/(\d+(?:\.\d+)?)\s*mm/i)?.[1]) || 35);
-  const vfov = 2 * Math.atan(12 / focal);
-  const fov = MathUtils.radToDeg(vfov);
+  const fov = verticalFov(focal, optics);
+  const vfov = MathUtils.degToRad(fov);
   const crop = anchored && (shotType === 'macro_detail' || shotType === 'extreme_close_up');
   // A spec-derived fill (plan.fill) replaces the close-shot heuristics.
   const nearSubject = plan.fill !== undefined ? 0 : crop ? Math.max(0.18, width * 0.23) : anchored && shotType === 'close_up' ? height * 0.56 : 0;
@@ -614,6 +640,16 @@ export function planPrevisCamera(
   const rigAdjust = mounted ? chooseRigAdjust(layout.objects, subjects, mounted, plan) : NO_ADJUST;
   const secondary = move === 'whip_pan' ? undefined : subjects.find(object => !framedSubjects.includes(object) && !setPiece(object));
   const pose = (t: number, turn = 0, scale = 1, lift = 0, share = 0): CameraKeyframe => {
+    if (plan.shoulder && subjects[1]) {
+      const shoulder = subjects[1];
+      const target = subjectAnchor(subject, t, plan.anchor ?? 'head');
+      const position = subjectAnchor(shoulder, t, 'head');
+      const back = position.clone().sub(target).setY(0).normalize();
+      const side = new Vector3(back.z, 0, -back.x);
+      position.addScaledVector(back, shoulder.size[2] * 0.5 + 0.45)
+        .addScaledVector(side, shoulder.size[0] * 0.58).add(positionOffset);
+      return { timeSec: t * duration, position: position.toArray(), target: target.add(aimOffset).toArray(), fov };
+    }
     if (mounted) {
       const rig = mountedCamera(subjects, mounted, plan, t, rigAdjust, duration, layout.objects);
       return {
@@ -716,7 +752,7 @@ export function planPrevisCamera(
   // Fast moves and shake need dense keys: the trajectory interpolates linearly between them.
   const fast = shake > 0 || move === 'whip_pan' || move === 'crash_zoom';
   const keyTimes = fast ? [...new Set([...samples, ...Array.from({ length: 97 }, (_, i) => i / 96)])].sort((a, b) => a - b) : samples;
-  if (mounted || reveal || overhead || plan.anchor === 'tail_light') return keyTimes.map(t => finish(pose(t), t));
+  if (plan.shoulder || mounted || reveal || overhead || plan.anchor === 'tail_light') return keyTimes.map(t => finish(pose(t), t));
   const visible = chooseVisibleCamera(layout.objects, framedSubjects, pose, aspect,
     // A whip pan's second subject is where it starts looking, handled by whip() itself.
     move === 'whip_pan' ? [] : subjects.filter(object => !framedSubjects.includes(object)), plan.anchor, plan);

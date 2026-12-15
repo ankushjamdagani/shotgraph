@@ -1,3 +1,4 @@
+import type { CameraOptics } from '../../../../../server/src/domain/previs/camera';
 import type { PrevisRenderConfig } from '../../../../../server/src/domain/lightingRig';
 import type { PrevisDetailLevel } from '../../../../../server/src/domain/previsDetail';
 import type { RehearsalMove } from '../../../../../server/src/domain/rehearsalIntent';
@@ -28,6 +29,7 @@ export interface PrevisViewport3DProps {
   durationSec?: number;
   viewMode?: 'viewfinder' | 'god_view';
   isPlaying?: boolean;
+  optics?: CameraOptics;
   aspectRatio?: string;
   lensLabel?: string;
   cameraOffset?: [number, number, number];
@@ -48,6 +50,7 @@ export function PrevisViewport3D({
   shotType,
   viewMode = 'viewfinder',
   isPlaying = false,
+  optics,
   aspectRatio = '2.39:1',
   lensLabel = '35mm Prime',
   cameraOffset,
@@ -175,19 +178,19 @@ export function PrevisViewport3D({
   }, [blocking, detailLevel, renderConfig]);
 
   useEffect(() => {
-    trajectoryRef.current = createRehearsalTrajectory(moveType, durationSec, lensLabel, cameraOffset, targetOffset, shotType, blocking, viewAspect);
-  }, [moveType, durationSec, lensLabel, cameraOffset, targetOffset, shotType, blocking, viewAspect]);
+    trajectoryRef.current = createRehearsalTrajectory(moveType, durationSec, lensLabel, cameraOffset, targetOffset, shotType, blocking, viewAspect, optics);
+  }, [moveType, durationSec, lensLabel, cameraOffset, targetOffset, shotType, blocking, viewAspect, optics]);
 
   useEffect(() => {
     const renderer = rendererRef.current, scene = sceneRef.current, camera = cameraRef.current;
     if (!renderer || !scene || !camera) return;
-    const post = createPrevisPost(renderer, scene, camera, lensLabel, apertureLabel);
+    const post = createPrevisPost(renderer, scene, camera, lensLabel, apertureLabel, optics);
     postRef.current = post;
     return () => {
       post?.dispose();
       postRef.current = undefined;
     };
-  }, [blocking, detailLevel, lensLabel, apertureLabel]);
+  }, [blocking, detailLevel, lensLabel, apertureLabel, optics]);
 
   useEffect(() => {
     const camera = cameraRef.current, canvas = canvasRef.current;
@@ -305,7 +308,7 @@ export function PrevisViewport3D({
   // Redraw the still frame whenever the scene, camera plan or view changes.
   useEffect(() => {
     renderFrame();
-  }, [renderFrame, viewMode, durationSec, moveType, lensLabel, cameraOffset, targetOffset, shotType, blocking, detailLevel, renderConfig, viewAspect, apertureLabel, isPlaying, canEditBlocking]);
+  }, [renderFrame, viewMode, durationSec, moveType, lensLabel, cameraOffset, targetOffset, shotType, blocking, detailLevel, renderConfig, viewAspect, optics, apertureLabel, isPlaying, canEditBlocking]);
 
   // Playback: advance the ref-held playhead inside the renderer's loop and only
   // push the HUD clock to React when its displayed tenth changes.

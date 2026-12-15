@@ -1,3 +1,4 @@
+import { effectiveOptics, verticalFovToFocalLengthMm, type CameraOptics } from '../../../../server/src/domain/previs/camera';
 /**
  * Mathematical Coordinate System Adapters for Shotgraph.
  * Canonical Source: Three.js (Right-Handed, Y-Up).
@@ -15,14 +16,7 @@ export function threeToBlenderVector(x: number, y: number, z: number): [number, 
   return [x, -z, y];
 }
 
-/**
- * Exact focal length (mm) from vertical FOV (Three.js convention) and sensor height (mm).
- */
-export function verticalFovToFocalLengthMm(fovDeg: number, sensorHeightMm = 24): number {
-  const clamped = Math.max(5, Math.min(160, fovDeg));
-  const rad = (clamped * Math.PI) / 180;
-  return Number(((sensorHeightMm / 2) / Math.tan(rad / 2)).toFixed(2));
-}
+export { verticalFovToFocalLengthMm };
 
 /**
  * Generates an executable Blender Python script to set up this exact camera trajectory.
@@ -30,10 +24,10 @@ export function verticalFovToFocalLengthMm(fovDeg: number, sensorHeightMm = 24):
 export function generateBlenderCameraScript(
   keyframes: CameraKeyframe[],
   fps = 30,
-  options: { durationSec?: number; sensorWidthMm?: number; sensorHeightMm?: number } = {}
+  options: { durationSec?: number; optics?: CameraOptics } = {}
 ): string {
-  const sensorWidthMm = options.sensorWidthMm ?? 36;
-  const sensorHeightMm = options.sensorHeightMm ?? 24;
+  const { gate: { widthMm: sensorWidthMm, heightMm: sensorHeightMm }, projection } =
+    options.optics ?? effectiveOptics(undefined, undefined, 16 / 9);
   const exactFps =
     Math.abs(fps - 24000 / 1001) < 0.01 || fps === 23.976
       ? 24000 / 1001
@@ -70,6 +64,9 @@ import mathutils
 
 def setup_camera():
     scene = bpy.context.scene
+    # ${projection} projection (fisheye exports the wide rectilinear base)
+    scene.render.resolution_x = ${Math.round(1080 * sensorWidthMm / sensorHeightMm)}
+    scene.render.resolution_y = 1080
     scene.render.fps = ${blenderFps}
     scene.render.fps_base = ${blenderFpsBase}
     scene.frame_start = 1

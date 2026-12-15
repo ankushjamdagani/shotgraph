@@ -82,7 +82,8 @@ describe('previs constrained by the panel spec', () => {
     expect(frame('CU', '85mm').distance).toBeLessThan(frame('MS', '85mm').distance);
     expect(frame('MS', '85mm').distance).toBeLessThan(frame('WS', '85mm').distance);
     expect(frame('CU', '24mm').fov).toBeGreaterThan(frame('CU', '85mm').fov);
-    expect(frame('CU', '85mm').fov).toBeCloseTo(2 * Math.atan(12 / 85) * 180 / Math.PI, 3);
+    // Default Super 35 gate cropped to 16:9 is 24.89 x 14.0 mm.
+    expect(frame('CU', '85mm').fov).toBeCloseTo(2 * Math.atan((24.89 / (16 / 9)) / 2 / 85) * 180 / Math.PI, 3);
   });
 
   describe('look and the camera side', () => {

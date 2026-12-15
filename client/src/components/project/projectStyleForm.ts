@@ -1,7 +1,9 @@
+import { CAMERA_PRESETS, type CameraPackage } from '../../../../server/src/domain/cameraPackage';
 import { SHOW_TRANSFORMS, type ShowTransform } from '../../../../server/src/domain/lightingRig';
 import type { FilmProject, ProjectStyleOverrides, RenderStyle } from '../../types';
 
 export interface ProjectStyleFormState {
+  camera?: CameraPackage;
   basePresetId: string;
   renderStyle: RenderStyle;
   lightingMood: string;
@@ -12,6 +14,7 @@ export interface ProjectStyleFormState {
 
 export interface ProjectStylePatchBody {
   revision: number;
+  camera?: CameraPackage;
   basePresetId: string;
   styleOverrides: ProjectStyleOverrides & { source: 'user' };
 }
@@ -31,6 +34,7 @@ export function initialProjectStyleForm(project: FilmProject): ProjectStyleFormS
     : 'aces_filmic';
 
   return {
+    camera: project.camera ?? CAMERA_PRESETS.super35,
     basePresetId: project.basePresetId ?? '',
     renderStyle: (overrides?.imageTreatment?.renderStyle ??
       tokens?.imageTreatment?.renderStyle ??
@@ -68,6 +72,7 @@ export function buildProjectStylePatch(
     .filter(Boolean);
 
   return {
+    camera: form.camera,
     revision: project.revision ?? 0,
     basePresetId: form.basePresetId,
     styleOverrides: {

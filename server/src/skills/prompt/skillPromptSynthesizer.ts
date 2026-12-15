@@ -1,3 +1,4 @@
+import { cameraBodySchema } from '../../domain/cameraPackage.js';
 import { ASPECT_RATIOS } from '../../domain/aspectRatio.js';
 import {
   SHOT_TYPES,
@@ -25,7 +26,7 @@ export const PromptSynthesizerInputSchema = z.object({
   fps: z.number().positive().optional().default(24),
   shotType: z.enum(SHOT_TYPES).optional().default('medium_shot'),
   lensFocalLength: z.string().optional().default('35mm'),
-  sensorFormat: z.string().optional(),
+  cameraBody: cameraBodySchema.optional(),
   aperture: z.string().optional().default('f/2.8'),
   shutterAngle: z.string().optional(),
   cameraElevation: z.string().optional(),
@@ -126,7 +127,7 @@ export const skillPromptSynthesizer: SkillDefinition<PromptSynthesizerInput, Pro
       fps: input.fps,
       shotType: input.shotType,
       lensFocalLength: input.lensFocalLength,
-      sensorFormat: input.sensorFormat,
+      cameraBody: input.cameraBody,
       aperture: input.aperture,
       shutterAngle: input.shutterAngle,
       cameraElevation: input.cameraElevation,

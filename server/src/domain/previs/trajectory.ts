@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import type { RehearsalMove } from '../rehearsalIntent.js';
 import type { PrevisLayout } from '../../services/previsLayout.js';
-import { planPrevisCamera, type CameraKeyframe } from './camera.js';
+import { effectiveOptics, verticalFov, planPrevisCamera, type CameraKeyframe } from './camera.js';
 
 export class CameraSplineTrajectory {
   keyframes: CameraKeyframe[];
@@ -212,15 +212,16 @@ export function createRehearsalTrajectory(
   shotType?: string,
   blocking?: PrevisLayout,
   aspect = 16 / 9,
+  optics = effectiveOptics(undefined, undefined, aspect, lensLabel),
 ) {
-  const planned = blocking && planPrevisCamera(blocking, move ?? 'push_in', durationSec, lensLabel, aspect, shotType, cameraOffset, targetOffset);
+  const planned = blocking && planPrevisCamera(blocking, move ?? 'push_in', durationSec, lensLabel, aspect, shotType, cameraOffset, targetOffset, optics);
   if (planned) return new CameraSplineTrajectory(planned, durationSec, true);
   const trajectory = createDefaultTrajectory(move, durationSec);
   const focalLength = Number(lensLabel?.match(/(\d+(?:\.\d+)?)\s*mm/i)?.[1]);
-  if (Number.isFinite(focalLength) && focalLength > 0) {
-    for (const keyframe of trajectory.keyframes) {
-      keyframe.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(keyframe.fov) / 2) * 35 / focalLength));
-    }
+  const opening = Math.tan(THREE.MathUtils.degToRad(trajectory.keyframes[0].fov) / 2);
+  for (const keyframe of trajectory.keyframes) {
+    const zoom = opening / Math.tan(THREE.MathUtils.degToRad(keyframe.fov) / 2);
+    keyframe.fov = verticalFov((focalLength || 35) * zoom, optics);
   }
   const framing: Record<string, number> = {
     extreme_wide: 2.45, wide_establishing: 1.6, medium_close_up: 0.8,
@@ -230,8 +231,6 @@ export function createRehearsalTrajectory(
   for (const keyframe of trajectory.keyframes) {
     const [x, y, z] = keyframe.position;
     keyframe.position = [x * distanceScale, y, z * distanceScale];
-    if (shotType === 'over_the_shoulder') keyframe.position[0] -= 0.45;
-    if (shotType === 'pov') keyframe.position[1] += 0.25;
     if (cameraOffset) keyframe.position = [keyframe.position[0] + cameraOffset[0], keyframe.position[1] + cameraOffset[1], keyframe.position[2] + cameraOffset[2]];
     if (targetOffset) keyframe.target = [keyframe.target[0] + targetOffset[0], keyframe.target[1] + targetOffset[1], keyframe.target[2] + targetOffset[2]];
   }

@@ -247,7 +247,8 @@ describe('Phase 5 entry points', () => {
   it('refuses to approve a previs whose planned camera crosses the line the panel asks for', async () => {
     const { request, project } = await setup('screen-direction');
     const scene = Object.values(project.nodes).find(node => node.stage === 'scene')!;
-    const panel = { id: 'walk', beat: 'Mara walks across the hall.', notes: '', duration: 2, shotSize: 'MS', lens: '35mm', movement: 'Static', travel: 'L -> R', look: 'R->L' };
+    // A 16:9 panel in this 9:16 project: the server frames the panel's own aspect, as this test plans it.
+    const panel = { id: 'walk', beat: 'Mara walks across the hall.', notes: '', duration: 2, aspectRatio: '16:9', shotSize: 'MS', lens: '35mm', movement: 'Static', travel: 'L -> R', look: 'R->L' };
     const board = await request('POST', '/nodes', { stage: 'storyboard', parentId: scene.id, storyboardPanels: [panel] });
     await request('PATCH', `/nodes/${board.node.id}`, { storyboardPanels: [panel] });
     const layout = {

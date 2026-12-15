@@ -42,6 +42,8 @@ describe('buildShotBundle', () => {
     expect(text).toMatch(/Mara moves/);
     expect(text).not.toMatch(/\(-?\d/);
     expect(text).not.toMatch(/\bmetres?\b|\b\d+(\.\d+)?\s?m\b/);
+    // The metric camera report is for the crew, not the prompt.
+    expect(bundle!.motion.cameraReport).toMatch(/Super 35, 85 mm at f\/2; camera \d+\.\d m high, \d+\.\d m from Mara/);
     expect(stripCoordinates('Mara moves from (0, 1, 0) to (1.5, 1, 0), 12 m away, 85mm lens')).toBe('Mara moves from to, away, 85mm lens');
   });
 

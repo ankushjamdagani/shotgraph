@@ -241,7 +241,7 @@ describe('coverage drafts', () => {
     mockRunModelJson.mockResolvedValueOnce({ panels: [proposal, { ...proposal, coverage: 'reaction' }] });
     const { panels } = await skillStoryboardPlanner.execute(input, context);
     expect(panels[0]).toMatchObject({ ...source, coverageDefault: true, coverageGroupId: 'a' });
-    expect(panels[1]).toMatchObject({ ...proposal, beat: 'Turn', beatIds: ['b'], duration: 2, shotSize: 'OTS' });
+    expect(panels[1]).toMatchObject({ ...proposal, beat: 'Turn', beatIds: ['b'], duration: 2, shotSize: 'MS', viewpoint: 'ots' });
     expect(panels[2].shotSize).toBe('CU');
     expect(new Set(panels.map(panel => panel.id)).size).toBe(3);
     mockRunModelJson.mockResolvedValueOnce({ panels: Array(4).fill(proposal) });

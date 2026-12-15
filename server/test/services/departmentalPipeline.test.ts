@@ -316,7 +316,7 @@ describe('Departmental Fixes & Integration Verification (F06, F08, F12–F26)', 
     const blender = BlenderBridge.generateAssemblyScript({
       fps: 23.976,
       durationSec: 4,
-      sensorHeightMm: 14,
+      optics: { gate: { body: 'super35', widthMm: 24.89, heightMm: 14 }, projection: 'rectilinear' },
       resolutionWidth: 1920,
       resolutionHeight: 1080,
       cameraKeyframes: [

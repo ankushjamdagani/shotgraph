@@ -1,3 +1,5 @@
+import { parseViewpoint } from '../../domain/storyboard.js';
+import { parseShotSize } from '../../domain/shotSpec.js';
 import { scriptBeatSchema } from '../../domain/screenplay.js';
 import { z } from 'zod';
 import type { SkillDefinition } from '../core/types.js';
@@ -99,10 +101,7 @@ function normalizePanels(
         typeof raw.beat === 'string'
           ? raw.beat.trim().slice(0, 2000)
           : '',
-      shotSize:
-        typeof raw.shotSize === 'string' && raw.shotSize.trim()
-          ? raw.shotSize.trim().slice(0, 40)
-          : 'WS',
+      ...plannerFraming(raw),
       lens:
         typeof raw.lens === 'string' && raw.lens.trim()
           ? raw.lens.trim().slice(0, 60)
@@ -171,10 +170,33 @@ export function plannedPanelCount(input: Pick<z.infer<typeof storyboardPlannerIn
   return Math.max(3, Math.min(12, Math.round(duration / (fast ? 1.6 : 3.5))));
 }
 
+// A coverage proposal keeps its role's framing (reaction is a CU, ots an MS) unless it names its own.
+function coverageFraming(panel: StoryboardPanel, proposal: Record<string, unknown>): StoryboardPanel {
+  const framing = plannerFraming(proposal);
+  const named = typeof proposal.shotSize === 'string' && Boolean(parseShotSize(proposal.shotSize));
+  return {
+    ...panel, ...proposal,
+    viewpoint: framing.viewpoint ?? panel.viewpoint,
+    viewpointSubject: framing.viewpointSubject ?? panel.viewpointSubject,
+    shotSize: named ? framing.shotSize : panel.shotSize,
+  } as StoryboardPanel;
+}
+
+function plannerFraming(raw: Record<string, unknown>) {
+  const text = typeof raw.shotSize === 'string' ? raw.shotSize : '';
+  const viewpoint: StoryboardPanel['viewpoint'] = raw.viewpoint === 'standard' || raw.viewpoint === 'ots' || raw.viewpoint === 'pov'
+    ? raw.viewpoint : parseViewpoint(text) ?? parseViewpoint(String(raw.coverage ?? ''));
+  return {
+    viewpoint,
+    viewpointSubject: typeof raw.viewpointSubject === 'string' ? raw.viewpointSubject.trim().slice(0, 160) : undefined,
+    shotSize: parseShotSize(text) ?? (viewpoint === 'pov' ? undefined : viewpoint === 'ots' ? 'MS' : 'WS'),
+  };
+}
+
 function panelForPlanning(panel: StoryboardPanel | undefined) {
   if (!panel) return undefined;
-  const { id, label, aspectRatio, beat, shotSize, lens, movement, dialogueCue, transition, look, lookTarget, travel, beatIds, notes, duration } = panel;
-  return { coverage: panel.coverage, coverageGroupId: panel.coverageGroupId, coverageDefault: panel.coverageDefault, id, label, aspectRatio, beat, shotSize, lens, movement, dialogueCue, transition, look, lookTarget, travel, beatIds, notes, duration };
+  const { id, label, aspectRatio, beat, viewpoint, viewpointSubject, shotSize, lens, movement, dialogueCue, transition, look, lookTarget, travel, beatIds, notes, duration } = panel;
+  return { coverage: panel.coverage, coverageGroupId: panel.coverageGroupId, coverageDefault: panel.coverageDefault, id, label, aspectRatio, beat, viewpoint, viewpointSubject, shotSize, lens, movement, dialogueCue, transition, look, lookTarget, travel, beatIds, notes, duration };
 }
 
 export const skillStoryboardPlanner: SkillDefinition<
@@ -198,18 +220,18 @@ export const skillStoryboardPlanner: SkillDefinition<
       const raw = await runModelJson<unknown>(
         `Propose one to three distinct alternate angles for this beat. Preserve staging, screen direction and action. ` +
         `Return only JSON {"panels":[{"coverageGroupId":${JSON.stringify(group)},"coverage":"reaction","shotSize":"CU","lens":"85mm","notes":"framing"}]}. ` +
-        `Use roles ${COVERAGE_ROLES.join(', ')}. Return only new angles. ` +
+        `Use roles ${COVERAGE_ROLES.join(', ')}. Name the wearer or foreground shoulder in viewpointSubject for pov or ots. Return only new angles. ` +
         JSON.stringify({ ...input, currentPanels: refiningPanels.map(panelForPlanning) }),
         context.modelEngine, { ...context, cwd: context.projectRoot, model: context.modelName },
       );
       const proposals = z.object({ panels: z.array(storyboardPanelSchema.pick({
-        coverageGroupId: true, shotSize: true, lens: true, movement: true, notes: true, label: true,
+        coverageGroupId: true, shotSize: true, viewpoint: true, viewpointSubject: true, lens: true, movement: true, notes: true, label: true,
       }).extend({ coverageGroupId: z.literal(group), coverage: z.enum(COVERAGE_ROLES) }).strip()).min(1).max(3) }).parse(raw);
       let panels = refiningPanels;
       for (const proposal of proposals.panels.reverse()) {
         const id = crypto.randomUUID();
         panels = addAngle(panels, source, proposal.coverage, id).map(panel =>
-          panel.id === id ? { ...panel, ...proposal } : panel);
+          panel.id === id ? coverageFraming(panel, proposal) : panel);
       }
       return { panels: validateCoverage(panels, refiningPanels) };
     }
@@ -238,7 +260,7 @@ export const skillStoryboardPlanner: SkillDefinition<
         `Let cut lengths follow the beats. Hold establishing shots and emotional beats long enough to read, and snap through action when the beat calls for it.\n` +
         `Choose a positive whole frame count for each panel. Report duration in seconds as frames / ${exactFps}, with at least 9 decimal places for non-terminating values.\n` +
         (targetFrames === undefined ? '' : `The panel frame counts must sum to exactly ${targetFrames} frames. Count only ungrouped panels and coverageDefault angles. Keep existing coverage fields.\n`) +
-        `Use concise film terminology: shotSize (EWS|WS|MS|MCU|CU|ECU|OTS|POV|Insert), lens (e.g. 24mm, 35mm, 50mm, 85mm), movement (Static|Push-In|Pull-Out|Pan|Tilt|Dolly|Tracking|Crane|Handheld|Orbit|Dolly Zoom|Whip Pan|Crash Zoom|Drone Dive|Chase), transition (Cut|Match Cut|J-Cut|L-Cut|Dissolve|Whip Pan|Smash Cut), look (gaze), lookTarget (who or what), travel (motion, independent of gaze, e.g. running screen-right while looking back screen-left). Use "still" when the lead is stationary. Set beatIds to the scene.elements IDs covered by each panel in screenplay order. Never invent IDs.\n` +
+        `Use concise film terminology: shotSize (EWS|WS|MS|MCU|CU|ECU|Insert), viewpoint (standard|pov|ots), viewpointSubject (name the POV wearer or foreground shoulder for ots), lens (e.g. 24mm, 35mm, 50mm, 85mm), movement (Static|Push-In|Pull-Out|Pan|Tilt|Dolly|Tracking|Crane|Handheld|Orbit|Dolly Zoom|Whip Pan|Crash Zoom|Drone Dive|Chase), transition (Cut|Match Cut|J-Cut|L-Cut|Dissolve|Whip Pan|Smash Cut), look (gaze), lookTarget (who or what), travel (motion, independent of gaze, e.g. running screen-right while looking back screen-left). Use "still" when the lead is stationary. Set beatIds to the scene.elements IDs covered by each panel in screenplay order. Never invent IDs.\n` +
         `For action and chase sequences, cut like an action director: vary shot size every panel, mix wide geography shots with bumper, hood, wheel, under-car, side-mount and interior car rigs, low angles, dutch angles, drone dives, whip pans and crash zooms. Keep screen direction consistent for each vehicle. Name the camera rig or angle in notes (e.g. "front bumper cam aimed at the truck", "dutch 20 degrees", "under-car cam", "heavy shake on impact").\n` +
         `When the Direction names a film camera approach (head-mounted or body POV cams, a creature's-eye view, bird's-eye or aerial coverage, a single rig), treat it as the film's signature coverage: build most panels around it, put the exact rig in notes (e.g. "head-mounted sparrow POV cam", "bird's-eye overhead looking straight down"), and use other angles only where geography or a reveal needs them.\n` +
         `For animals and other non-human subjects use their real scale and speed (a house sparrow is about 15 cm long and flies 8 to 12 m/s), and stage coverage at their eye level, on their back or head, or from above.\n` +

@@ -1,3 +1,4 @@
+import { CAMERA_PRESETS } from '../domain/cameraPackage.js';
 import { boundSceneTitle } from '../domain/scene.js';
 import {
   VOICE_CONTROLLER_NODE_TYPE,
@@ -135,7 +136,7 @@ export interface VersionNode {
   shotContextOverrides?: {
     shotType?: string;
     lensFocalLength?: string;
-    sensorFormat?: string;
+    cameraBody?: import('../domain/cameraPackage.js').CameraBody;
     aperture?: string;
     cameraMovement?: string;
     cameraOffset?: [number, number, number];
@@ -247,6 +248,7 @@ export interface ProductionScene {
 }
 
 export interface FilmProject {
+  camera?: import('../domain/cameraPackage.js').CameraPackage;
   draftId?: string;
   revision?: number;
   id: string;
@@ -625,6 +627,7 @@ export class ProjectService {
       projectRoot,
       targetDurationSec,
       aspectRatio,
+      camera: { ...CAMERA_PRESETS.super35 },
       fps,
       handles: { ...DEFAULT_PROJECT_HANDLES },
       ...(options?.projectIntent ? { projectIntent: options.projectIntent } : {}),

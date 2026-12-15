@@ -2,7 +2,7 @@ import { currentApprovedRehearsal } from '../domain/shotRehearsal.js';
 import { resolveNodeAssets, type ResolvedAssetEntry } from '../domain/assets.js';
 import type { StoryboardPanel } from '../domain/storyboard.js';
 import { describeStandInMotion } from '../domain/previs/motionWords.js';
-import { plannedDirections, planPrevisCamera } from '../domain/previs/camera.js';
+import { effectiveOptics, plannedDirections, planPrevisCamera } from '../domain/previs/camera.js';
 import { parseRehearsalMove, rehearsalPanelIntent } from '../domain/rehearsalIntent.js';
 import { resolveStoryboardContext, resolveStoryboardSubjectAssets } from './storyboardContext.js';
 import type { FilmProject, RehearsalSnapshot, VersionNode } from './projectService.js';
@@ -41,6 +41,8 @@ export function resolveRehearsalContext(project: FilmProject, board: VersionNode
     if (entry.viaNodeId === previs?.id) subjects.set(entry.asset.id, entry);
   }
   return {
+    ...effectiveOptics(project.camera, previs?.shotContextOverrides?.cameraBody, aspectRatio,
+      panel.lens?.trim() || previs?.shotContextOverrides?.lensFocalLength),
     panel: rehearsalPanelIntent(panel, aspectRatio, {
       boardRatio: board.artifacts.metadata?.aspectRatio, projectRatio: project.aspectRatio, styleTokens: project.styleTokens,
     }),
@@ -76,7 +78,7 @@ export function rehearsalCameraFrames(rehearsal: RehearsalSnapshot) {
   const [width, height] = aspectRatio.split(':').map(Number);
   return blocking && planPrevisCamera(blocking, parseRehearsalMove(camera.cameraMovement),
     durationSec, camera.lensFocalLength, width && height ? width / height : 16 / 9,
-    camera.shotType, camera.cameraOffset, camera.targetOffset);
+    camera.shotType, camera.cameraOffset, camera.targetOffset, rehearsal.context);
 }
 
 /**

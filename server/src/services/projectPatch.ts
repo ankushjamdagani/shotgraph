@@ -1,3 +1,4 @@
+import { cameraPackageSchema } from '../domain/cameraPackage.js';
 import { z } from 'zod';
 import { continuityLedgerSchema } from '../domain/continuity.js';
 import { projectIntentSchema } from '../domain/screenplay.js';
@@ -11,6 +12,7 @@ export const nodePositionsBodySchema = z.object({
 }).strict();
 
 export const projectPatchBodySchema = z.object({
+  camera: cameraPackageSchema.optional(),
   revision: z.number().int().nonnegative().optional(),
   name: z.string().trim().min(1).max(200).optional(),
   aspectRatio: z.enum(['9:16', '16:9', '1:1', '2.39:1', '4:3']).optional(),

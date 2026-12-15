@@ -7,7 +7,7 @@ const [lead, alternate] = addAngle([source], source, 'pov', 'b');
 it('groups without invalidating the existing frame and signs the coverage role', () => {
   expect(storyboardPanelSignature(lead)).toBe(storyboardPanelSignature(source));
   expect(storyboardPanelSignature({ ...lead, coverage: 'master' })).not.toBe(storyboardPanelSignature(lead));
-  expect(alternate).toMatchObject({ shotSize: 'POV', beatIds: ['turn'], duration: 4, beat: 'Turns' });
+  expect(alternate).toMatchObject({ viewpoint: 'pov', shotSize: undefined, beatIds: ['turn'], duration: 4, beat: 'Turns' });
   expect(angleOptions([lead, alternate], 'b')).toEqual([lead, alternate]);
   expect([lead, alternate].filter(inCut)).toEqual([lead]);
 });

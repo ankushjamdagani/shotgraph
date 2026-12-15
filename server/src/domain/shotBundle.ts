@@ -74,6 +74,8 @@ export const shotBundleSchema = z.object({
       effective: projectHandlesSchema,
     }).strict(),
     actionMarks: z.array(generatedActionMarkSchema).optional(),
+    /** Read-time camera report (body, lens, stop, height, distance to lead) for the crew; never sent in prompts. */
+    cameraReport: z.string().optional(),
     fps: z.number().positive(),
     aspectRatio: z.string().min(1),
   }).strict(),

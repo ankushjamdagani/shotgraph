@@ -1,3 +1,5 @@
+import { viewpointWords } from '../domain/storyboard.js';
+import { cameraReport, cameraReportText } from '../domain/cameraReport.js';
 // Builds the provider-neutral ShotBundle for a Shot node from the project graph, and stores it by content hash.
 import { createHash } from 'node:crypto';
 import { styleConflictLookTexts } from './styleConflictInputs.js';
@@ -43,7 +45,7 @@ export interface ShotBundleBuild {
 
 const SIZE_WORDS: Record<SpecShotSize, string> = {
   EWS: 'extreme wide shot', WS: 'wide shot', MS: 'medium shot', MCU: 'medium close-up', CU: 'close-up',
-  ECU: 'extreme close-up', Insert: 'insert shot of a detail', OTS: 'over-the-shoulder shot', POV: 'point-of-view shot',
+  ECU: 'extreme close-up', Insert: 'insert shot of a detail',
 };
 
 const DEFAULT_INTENSITY: Record<SpecMove, BundleIntensity | undefined> = {
@@ -94,7 +96,9 @@ function cameraSentence(spec: ShotSpec, move: ShotBundle['motion']['camera'], ap
     ? MOVE_WORDS.static
     : [INTENSITY_WORDS[move.intensity ?? 'moderate'], MOVE_WORDS[move.move], move.direction ? DIRECTION_WORDS[move.direction] : '']
       .filter(Boolean).join(' ');
-  return [
+  const base = [
+    viewpointWords(spec),
+    spec.projection === 'fisheye' ? 'fisheye lens, strong barrel distortion' : undefined,
     spec.shotSize ? SIZE_WORDS[spec.shotSize] : undefined,
     spec.lensMm ? `${spec.lensMm}mm lens` : undefined,
     depth,
@@ -103,6 +107,7 @@ function cameraSentence(spec: ShotSpec, move: ShotBundle['motion']['camera'], ap
     spec.lookTarget ? `look target: ${spec.lookTarget}` : undefined,
     spec.look ? `look: ${lookMeaning(spec.look)}` : undefined,
   ].filter(Boolean).join(', ') + '.';
+  return base;
 }
 
 export function buildShotBundle(project: FilmProject, shotId: string, options: BuildShotBundleOptions = {}): ShotBundleBuild {
@@ -266,6 +271,8 @@ const treatment = (project.styleTokens?.imageTreatment as { renderStyle?: string
   }
 
   if (blockers.length) return { blockers, warnings };
+  const report = cameraReport(rehearsal);
+  const cameraNotes = report ? cameraReportText(report) : undefined;
   const body: Omit<ShotBundle, 'hash'> = {
     version: SHOT_BUNDLE_VERSION,
     shotId,
@@ -286,6 +293,8 @@ const treatment = (project.styleTokens?.imageTreatment as { renderStyle?: string
         effective: { headSec: planned.headSec, tailSec: planned.tailSec },
       },
       ...(actionMarks.length ? { actionMarks } : {}),
+      // For the crew and the edit (DP notes, Blender handoff); kept out of model prompts, which cannot use metres.
+      ...(cameraNotes ? { cameraReport: cameraNotes } : {}),
       fps,
       aspectRatio,
     },

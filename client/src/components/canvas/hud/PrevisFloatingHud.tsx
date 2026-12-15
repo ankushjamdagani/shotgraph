@@ -1,3 +1,6 @@
+import { CAMERA_LABELS, type CameraBody } from '../../../../../server/src/domain/cameraPackage';
+import { effectiveOptics } from '../../../../../server/src/domain/previs/camera';
+import { cameraReport, cameraReportText } from '../../../../../server/src/domain/cameraReport';
 import { BoardProposal } from './BoardProposal';
 import { BlockingEditor, updateGaze } from './BlockingEditor';
 import { storyboardPanelForPrevis } from '../../../../../server/src/domain/variantFamilies';
@@ -92,6 +95,7 @@ export function PrevisFloatingHud({
   const cameraDefaults = rehearsalCameraDefaults(storyboardPanelForPrevis(project.nodes, node), initialOverrides);
   const defaultLens = initialOverrides.lensFocalLength || cameraDefaults.lens || '35mm Prime';
   const defaultAperture = initialOverrides.aperture || cameraDefaults.aperture || 'f/2.8';
+  const [cameraBody, setCameraBody] = useState(initialOverrides.cameraBody);
   const [shotType, setShotType] = useState(initialOverrides.shotType);
   const [moveType, setMoveType] = useState<string>(
     initialOverrides.cameraMovement || 'static',
@@ -167,7 +171,7 @@ export function PrevisFloatingHud({
   const [isSaved, setIsSaved] = useState(false);
 
   const dirty =
-    detailLevel !== savedDetailLevel || plannedDuration !== baselineDuration || shotType !== initialOverrides.shotType ||
+    cameraBody !== initialOverrides.cameraBody || detailLevel !== savedDetailLevel || plannedDuration !== baselineDuration || shotType !== initialOverrides.shotType ||
     JSON.stringify(actionMarks) !== JSON.stringify(savedMarks) ||
     moveType !== (initialOverrides.cameraMovement || 'static') ||
     lens !== defaultLens ||
@@ -188,6 +192,7 @@ export function PrevisFloatingHud({
           actionMarks,
           shotContextOverrides: {
             ...initialOverrides,
+            cameraBody: cameraBody ?? null,
             cameraMovement: moveType,
             shotType,
             lensFocalLength: lens,
@@ -209,14 +214,14 @@ export function PrevisFloatingHud({
   };
 
   useHudDraft(dirty, savePlan, {
-    signature: JSON.stringify({ detailLevel, plannedDuration, actionMarks, moveType, lens, aperture, cameraOffset, targetOffset, shotType }),
+    signature: JSON.stringify({ detailLevel, plannedDuration, actionMarks, moveType, cameraBody, lens, aperture, cameraOffset, targetOffset, shotType }),
     valid: Number.isFinite(plannedDuration) && plannedDuration > 0 && plannedDuration <= 300,
   });
 
   const [approving, setApproving] = useState(false);
   const [warnings, setWarnings] = useState<PrevisSpecIssue[]>([]);
   const [specFailure, setSpecFailure] = useState<{ reasons: string[]; issues: PrevisSpecIssue[]; signature: string }>();
-  const approvalSignature = JSON.stringify({ panel: storyboardPanelForPrevis(project.nodes, node), detailLevel, plannedDuration, actionMarks, moveType, lens, aperture, cameraOffset, targetOffset, shotType, blocking: effectiveBlocking });
+  const approvalSignature = JSON.stringify({ panel: storyboardPanelForPrevis(project.nodes, node), detailLevel, plannedDuration, actionMarks, moveType, cameraBody, lens, aperture, cameraOffset, targetOffset, shotType, blocking: effectiveBlocking });
   // Approval stays blocked until the previs changes: the same inputs would be refused for the same reasons.
   const specBlocked = Boolean(specFailure && specFailure.signature === approvalSignature);
   const approve = async () => {
@@ -279,6 +284,9 @@ export function PrevisFloatingHud({
   const aspectRatio = rehearsalPanelAspectRatio(panel, initialOverrides.aspectRatio ?? board?.artifacts.metadata?.aspectRatio, project.aspectRatio);
   const [aspectWidth, aspectHeight] = aspectRatio.split(':').map(Number);
   const viewAspect = aspectWidth / aspectHeight || 16 / 9;
+  const optics = useMemo(() => effectiveOptics(project.camera, cameraBody, viewAspect, lens),
+    [project.camera, cameraBody, viewAspect, lens]);
+  const report = useMemo(() => node.approvedRehearsal && cameraReport(node.approvedRehearsal), [node.approvedRehearsal]);
   const intent = panel && rehearsalPanelIntent(panel, aspectRatio);
   // Current means a Shot can use it: approved for this panel and still matching its scene and assets.
   const isCurrent = Boolean(currentGenerationRehearsal(project, node));
@@ -317,8 +325,8 @@ export function PrevisFloatingHud({
       const height = Math.max(2, 2 * Math.round(width / ratio / 2));
       const fps = approved.fps;
       const camera = new PerspectiveCamera(42.5, width / height, 0.1, 2000);
-      const trajectory = createRehearsalTrajectory(approved.camera.cameraMovement as PrevisViewport3DProps['moveType'], approved.durationSec, approved.camera.lensFocalLength, approved.camera.cameraOffset, approved.camera.targetOffset, approved.camera.shotType, approved.blocking, width / height);
-      const media = await renderPrevisAnimaticToMP4(stage, camera, trajectory, approved.durationSec, fps, width, height, approved.camera.lensFocalLength, approved.camera.aperture);
+      const trajectory = createRehearsalTrajectory(approved.camera.cameraMovement as PrevisViewport3DProps['moveType'], approved.durationSec, approved.camera.lensFocalLength, approved.camera.cameraOffset, approved.camera.targetOffset, approved.camera.shotType, approved.blocking, width / height, approved.context);
+      const media = await renderPrevisAnimaticToMP4(stage, camera, trajectory, approved.durationSec, fps, width, height, approved.camera.lensFocalLength, approved.camera.aperture, approved.context);
       if (media.type !== 'video/mp4') throw new Error('This browser could not encode the rehearsal as MP4.');
       const query = new URLSearchParams({ placementId: selectedPlacement, rehearsalId: approved.id, revision: String(project.revision ?? 0) });
       const response = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}/place-rehearsal?${query}`, {
@@ -347,10 +355,10 @@ export function PrevisFloatingHud({
       targetOffset,
       shotType,
       blocking ?? effectiveBlocking,
-      viewAspect,
+      viewAspect, optics,
     );
     const script = generateBlenderCameraScript(trajectory.keyframes, project.fps || 24, {
-      durationSec: plannedDuration,
+      durationSec: plannedDuration, optics,
     });
     navigator.clipboard.writeText(script);
     setCopiedBlender(true);
@@ -361,7 +369,7 @@ export function PrevisFloatingHud({
   const handleExportBlenderBundle = async () => {
     setIsExportingBlender(true);
     try {
-      const trajectory = createRehearsalTrajectory(moveType as PrevisViewport3DProps['moveType'], plannedDuration, lens, cameraOffset, targetOffset, shotType, blocking ?? effectiveBlocking, viewAspect);
+      const trajectory = createRehearsalTrajectory(moveType as PrevisViewport3DProps['moveType'], plannedDuration, lens, cameraOffset, targetOffset, shotType, blocking ?? effectiveBlocking, viewAspect, optics);
       const res = await apiFetch('/api/export/blender', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -395,7 +403,7 @@ export function PrevisFloatingHud({
       targetOffset,
       shotType,
       blocking ?? effectiveBlocking,
-      viewAspect,
+      viewAspect, optics,
     );
     const kfs = trajectory.keyframes;
     if (kfs.length >= 2) {
@@ -442,7 +450,7 @@ export function PrevisFloatingHud({
     ['Look target', panelSpec.lookTarget ?? 'Not set'],
     ['Look', panelSpec.look ? `${panelSpec.look} (${lookMeaning(panelSpec.look)})` : 'Not set'],
   ] : [];
-  const lenses = ['18mm', '24mm', '35mm Prime', '50mm', '85mm', '135mm'];
+  const lenses = ['8mm fisheye', '18mm', '24mm', '35mm Prime', '50mm', '85mm', '135mm'];
   const panelFields = [
     ['Action', intent?.beat], ['Composition', intent?.composition], ['Look', intent?.look], ['Look target', intent?.lookTarget], ['Travel', intent?.travel],
     ['Dialogue cue', intent?.dialogueCue], ['Editorial transition', intent?.transition],
@@ -485,7 +493,7 @@ export function PrevisFloatingHud({
               </figure>
               <figure>
                 <figcaption className="mb-2 font-medium">Rehearsal camera</figcaption>
-                <PrevisViewport3D renderConfig={renderConfig} blocking={proposalBlocking} detailLevel={detailLevel} moveType={moveType as PrevisViewport3DProps['moveType']}
+                <PrevisViewport3D optics={optics} renderConfig={renderConfig} blocking={proposalBlocking} detailLevel={detailLevel} moveType={moveType as PrevisViewport3DProps['moveType']}
                   durationSec={Math.max(0.1, plannedDuration)} lensLabel={lens} shotType={shotType}
                   cameraOffset={cameraOffset} targetOffset={targetOffset} aspectRatio={aspectRatio} showOverlay={false} />
               </figure>
@@ -523,7 +531,22 @@ export function PrevisFloatingHud({
         )}
         {(tab === 'spline' || tab === 'stage') && (
           <div className="space-y-2">
-            <PrevisViewport3D renderConfig={renderConfig} blocking={blocking ?? effectiveBlocking} detailLevel={detailLevel}
+            <label className="block space-y-1 text-xs">Camera body
+              <Select value={cameraBody ?? 'project'} onValueChange={value => setCameraBody(value === 'project' ? undefined : value as CameraBody)}>
+                <SelectTrigger aria-label="Camera body"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="project">Project · {CAMERA_LABELS[project.camera?.body ?? 'super35']}</SelectItem>
+                  {Object.entries(CAMERA_LABELS).map(([id, label]) => <SelectItem key={id} value={id}>{label}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </label>
+            {optics.projection === 'fisheye' && <p>Fisheye · approximate (barrel distortion over wide rectilinear)</p>}
+            {report && <section aria-label="Camera report" className="text-xs leading-5">
+              <strong>Approved camera{!isCurrent || dirty ? ' (previous plan)' : ''}</strong>
+              <p>{cameraReportText(report)}</p>
+              <p>Gate {report.gate.widthMm.toFixed(2)} × {report.gate.heightMm.toFixed(2)} mm · Distance to lead ({report.lead}) {report.start.distanceM.toFixed(1)} → {report.end.distanceM.toFixed(1)} m</p>
+            </section>}
+            <PrevisViewport3D optics={optics} renderConfig={renderConfig} blocking={blocking ?? effectiveBlocking} detailLevel={detailLevel}
               moveType={moveType as PrevisViewport3DProps['moveType']} durationSec={Math.max(0.1, plannedDuration || 0.1)}
               cameraOffset={cameraOffset} targetOffset={targetOffset}
               aspectRatio={aspectRatio} isPlaying={tab === 'spline' && playing} lensLabel={lens} apertureLabel={aperture} shotType={shotType}

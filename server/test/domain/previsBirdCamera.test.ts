@@ -197,8 +197,9 @@ describe('bird previs', () => {
       { at: 0, position: [6.2, 46.8, -7.2] }, { at: 0.38, position: [10.1, 45.15, -9.4] }, { at: 1, position: [10.65, 45.01, -9.8] }] };
     const hawk: PrevisObject = { name: 'Hawk', kind: 'bird', shape: 'sphere', color: '#5a4a3a', position: [2.5, 46.5, -13], size: [1.1, 0.25, 0.5],
       motion: [{ at: 0, position: [2.5, 46.5, -13] }, { at: 0.5, position: [-4.8, 55.5, -29.5] }, { at: 1, position: [-8.5, 67, -52] }] };
+    // 20 mm on the default Super 35 gate gives the ~38° view this canyon needs (the old 24 mm-high gate at 35 mm).
     const keys = planPrevisCamera({ camera: { subjects: ['Parent Sparrow', 'Hawk'], angle: 'eye', side: 'right', anchor: 'head', follow: false },
-      objects: [brick, landing, refuge, hawk] }, 'pull_out', 2.8, '35mm', 16 / 9, 'medium_shot')!;
+      objects: [brick, landing, refuge, hawk] }, 'pull_out', 2.8, '20mm', 16 / 9, 'medium_shot')!;
     const camera = new PerspectiveCamera(40, 16 / 9, 0.01, 500);
     for (const t of [0.5, 0.78, 1]) {
       const key = keys.reduce((best, frame) => Math.abs(frame.timeSec - t * 2.8) < Math.abs(best.timeSec - t * 2.8) ? frame : best);

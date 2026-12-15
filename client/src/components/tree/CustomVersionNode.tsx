@@ -1,3 +1,4 @@
+import { effectiveOptics } from '../../../../server/src/domain/previs/camera';
 import { computeStyleHash } from '../../../../server/src/domain/styleTreatment';
 import { previsRenderConfigFor } from '../../utils/three/previsRenderConfigFor';
 import { DEFAULT_PREVIS_DETAIL } from '../../../../server/src/domain/previsDetail';
@@ -549,6 +550,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
             durationSec={duration}
             viewMode={previsViewMode}
             isPlaying={isPrevisPlaying}
+            optics={effectiveOptics(data.project?.camera, overrides.cameraBody, ratio, lens)}
             lensLabel={lens}
             apertureLabel={aperture}
             aspectRatio={ratio}

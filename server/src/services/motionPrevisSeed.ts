@@ -1,3 +1,4 @@
+import { effectiveOptics } from '../domain/previs/camera.js';
 import { parseRehearsalMove } from '../domain/rehearsalIntent.js';
 import type { PrevisDetailLevel } from '../domain/previsDetail.js';
 import type { CameraKeyframe } from '../domain/previs/camera.js';
@@ -73,6 +74,7 @@ export function resolveShotPrevisSeed(
     camera?.shotType,
     blocking,
     aspect,
+    rehearsal?.context ?? effectiveOptics(project.camera, camera?.cameraBody, aspect, camera?.lensFocalLength),
   );
   const detailLevel = rehearsal?.detailLevel ?? previsNode?.previsDetailLevel;
 

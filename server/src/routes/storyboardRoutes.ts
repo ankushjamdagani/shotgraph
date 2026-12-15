@@ -48,6 +48,8 @@ const panelSnapshotSchema = z
   .object({
     label: z.string().trim().max(160).nullish(),
     beat: z.string().max(2000).optional(),
+    viewpoint: z.enum(['standard', 'pov', 'ots']).nullish(),
+    viewpointSubject: z.string().trim().max(160).nullish(),
     shotSize: z.string().trim().max(40).nullish(),
     lens: z.string().trim().max(60).nullish(),
     movement: z.string().trim().max(80).nullish(),

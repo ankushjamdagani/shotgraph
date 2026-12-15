@@ -1,3 +1,4 @@
+import { CAMERA_LABELS, CAMERA_PRESETS, type CameraBody } from '../../../../server/src/domain/cameraPackage';
 import React, { useEffect, useState } from 'react';
 import { SHOW_TRANSFORMS, type ShowTransform } from '../../../../server/src/domain/lightingRig';
 import { RENDER_STYLES, type RenderStyle } from '../../../../server/src/domain/styleTreatment';
@@ -106,6 +107,16 @@ export const ProjectStyleEditor: React.FC<ProjectStyleEditorProps> = ({
   );
   return (
     <form onSubmit={handleSave} className="space-y-4">
+      <div className="space-y-2">
+        <label htmlFor="project-camera" className="text-xs font-medium">Camera package</label>
+        <Select value={form.camera?.body} onValueChange={body => setForm(prev => ({ ...prev, camera: CAMERA_PRESETS[body as CameraBody] }))}>
+          <SelectTrigger id="project-camera" className="w-full text-xs"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            {Object.values(CAMERA_PRESETS).map(({ body, sensorWidthMm, sensorHeightMm }) =>
+              <SelectItem key={body} value={body}>{CAMERA_LABELS[body]} · {sensorWidthMm} × {sensorHeightMm} mm</SelectItem>)}
+          </SelectContent>
+        </Select>
+      </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div className="space-y-1.5">
           <Label

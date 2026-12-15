@@ -43,6 +43,8 @@ describe('projectStyleForm', () => {
       showTransform: 'aces_filmic',
       paletteAccent: '#C2412D',
       negativeConstraintsText: 'No neon',
+      // A project without a camera package starts on Super 35.
+      camera: { body: 'super35', sensorWidthMm: 24.89, sensorHeightMm: 18.66 },
     });
   });
 

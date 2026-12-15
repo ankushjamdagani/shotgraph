@@ -31,6 +31,7 @@ const cameraSchema = z.object({
   anchor: z.enum(['center', 'head', 'front', 'rear', 'tail_light']).optional(),
   follow: z.boolean().optional(),
   reveal: z.object({ subject: name, at: time }).strict().optional(),
+  shoulder: z.boolean().optional(),
   mount: z.enum(PREVIS_CAMERA_MOUNTS).optional(),
   roll: z.number().finite().min(-60).max(60).optional(),
   shake: z.number().finite().min(0).max(1).optional(),
@@ -437,9 +438,27 @@ export function constrainPrevisToSpec(layout: PrevisLayout, spec: ShotSpec): Pre
   const camera = layout.camera;
   if (!camera || !layout.objects.length) return layout;
   const next = { ...camera };
-  const rigged = Boolean(camera.mount) || camera.angle === 'overhead';
+  delete next.shoulder;
+  const special = spec.viewpoint === 'pov' || spec.viewpoint === 'ots';
+  if (special) {
+    const owner = layout.objects.find(object => [object.name, object.subjectId].some(value =>
+      value && spec.viewpointSubject && previsSubjectKey(value) === previsSubjectKey(spec.viewpointSubject)));
+    const others = cameraSubjectObjects(layout).filter(object => object !== owner);
+    const lead = others[0] ?? layout.objects.find(object => object !== owner && object.kind === 'actor');
+    next.angle = 'eye';
+    delete next.reveal;
+    delete next.mount;
+    if (spec.viewpoint === 'pov') {
+      next.mount = 'pov';
+      if (owner) next.subjects = [owner.name, ...others.slice(0, 3).map(object => object.name)];
+    } else if (owner && lead) {
+      next.shoulder = true;
+      next.subjects = [lead.name, owner.name];
+    }
+  }
+  const rigged = special || Boolean(camera.mount) || camera.angle === 'overhead';
 
-  if (singleSubjectSize(spec.shotSize)) {
+  if (!special && singleSubjectSize(spec.shotSize)) {
     const key = pickKeySubject(layout, `${spec.beat} ${spec.notes}`, spec.shotSize);
     if (key) {
       next.subjects = [key.name];
@@ -479,7 +498,7 @@ export function constrainPrevisToSpec(layout: PrevisLayout, spec: ShotSpec): Pre
   }
 
   const framed = cameraSubjectObjects({ ...layout, camera: next })[0];
-  if (spec.shotSize && spec.shotSize !== 'POV' && !camera.mount) {
+  if (spec.shotSize && !next.mount) {
     const fill = expectedFill(spec.shotSize, framed?.kind);
     if (fill !== undefined) next.fill = fill;
     if (framed && (framed.kind === 'actor' || framed.kind === 'bird') && (spec.shotSize === 'MCU' || spec.shotSize === 'CU' || spec.shotSize === 'ECU')
@@ -535,15 +554,24 @@ export function validatePrevisAgainstSpec(
   }
 
   const plan = layout?.camera;
+  const special = spec.viewpoint === 'pov' || spec.viewpoint === 'ots';
+  if (special) {
+    const pov = spec.viewpoint === 'pov';
+    const owner = layout && cameraSubjectObjects(layout)[pov ? 0 : 1];
+    if (!spec.viewpointSubject || !(pov ? plan?.mount === 'pov' : plan?.shoulder) ||
+        ![owner?.name, owner?.subjectId].some(value => value && previsSubjectKey(value) === previsSubjectKey(spec.viewpointSubject!))) {
+      fail('subject_missing', 'shotSize', `name and stage the ${pov ? 'POV wearer' : 'foreground shoulder'} (${spec.viewpointSubject || 'viewpoint subject missing'}).`);
+    }
+  }
   if (!layout || !plan) return issues;
   const subjects = cameraSubjectObjects(layout);
   if (plan.subjects.length && subjects.length < plan.subjects.length) {
     fail('subject_missing', 'shotSize', `the camera frames ${plan.subjects.filter(name => !subjects.some(object => object.name === name)).join(', ')}, which is not in the layout.`);
   }
-  if (singleSubjectSize(spec.shotSize) && plan.subjects.length !== 1) {
+  if (!special && singleSubjectSize(spec.shotSize) && plan.subjects.length !== 1) {
     fail('subject_count', 'shotSize', `a ${spec.shotSize} frames exactly one subject but the camera frames ${plan.subjects.length}.`);
   }
-  const rigged = Boolean(plan.mount) || plan.angle === 'overhead';
+  const rigged = special || Boolean(plan.mount) || plan.angle === 'overhead';
   const moving = planned?.moving ?? (planned?.screenTravel !== undefined || Boolean(subjects[0] && leadMoves(subjects[0])));
   if (!moving && spec.look && (spec.look === 'L->R' || spec.look === 'R->L' || spec.look === 'to_camera') && !rigged
     && !LOOK_SIDES[spec.look].includes(plan.side)) {
@@ -562,7 +590,7 @@ export function validatePrevisAgainstSpec(
     if (wrong) issues.push({ severity: 'warn', code: 'look_direction', field: 'look',
       message: `At mid-shot the moving lead faces a different direction than requested (${lookMeaning(spec.look)}).` });
   }
-  if (plan.fill !== undefined && spec.shotSize && spec.shotSize !== 'POV' && !plan.mount) {
+  if (plan.fill !== undefined && spec.shotSize && !plan.mount) {
     const expected = expectedFill(spec.shotSize, subjects[0]?.kind);
     if (expected !== undefined && (plan.fill < expected * 0.6 || plan.fill > expected * 1.6)) {
       fail('fill', 'shotSize', `a ${spec.shotSize} fills about ${expected} of the frame height but the camera framing fills ${plan.fill}.`);

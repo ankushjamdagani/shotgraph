@@ -1,3 +1,4 @@
+import { cameraBodySchema } from './domain/cameraPackage.js';
 import { isDeepStrictEqual } from 'node:util';
 import { initTracing, langfuseTarget } from './observability/otel.js';
 import { reconcilePending, stopEvalSyncTimer } from './observability/evalDataset.js';
@@ -66,7 +67,7 @@ import { REHEARSAL_MOVES, rehearsalPanelAspectRatio, rehearsalPanelIntent, story
 import { currentGenerationRehearsal, rehearsalAction, resolveRehearsalContext } from './services/rehearsalContext.js';
 import { DEFAULT_PREVIS_DETAIL, PREVIS_DETAIL_LEVELS } from './domain/previsDetail.js';
 import { previsLayoutSchema, sceneStageSchema, validatePrevisAgainstSpec } from './services/previsLayout.js';
-import { planPrevisCamera, plannedDirections, previsHoldsScreenDirection } from './domain/previs/camera.js';
+import { effectiveOptics, planPrevisCamera, plannedDirections, previsHoldsScreenDirection } from './domain/previs/camera.js';
 import { shotSpecFromPanel } from './domain/shotSpec.js';
 import { registerShotRoutes } from './routes/shotRoutes.js';
 import { recordTakeFirstFrameCheck } from './services/firstFrameCheck.js';
@@ -1653,6 +1654,7 @@ server.post('/api/projects/:id/nodes/:nodeId/approve-rehearsal', async (req, rep
   const spec = shotSpecFromPanel(panel, { lens: node.shotContextOverrides?.lensFocalLength, aperture: node.shotContextOverrides?.aperture });
   const cameraDefaults = rehearsalCameraDefaults(panel, node.shotContextOverrides);
   const camera = z.object({
+    cameraBody: cameraBodySchema.optional(),
     cameraMovement: z.enum(REHEARSAL_MOVES),
     cameraOffset: offset.optional(),
     targetOffset: offset.optional(),
@@ -1666,7 +1668,8 @@ server.post('/api/projects/:id/nodes/:nodeId/approve-rehearsal', async (req, rep
   const [ratioWidth, ratioHeight] = aspectRatio.split(':').map(Number);
   const aspect = ratioWidth && ratioHeight ? ratioWidth / ratioHeight : 16 / 9;
   const plannedFrames = layout && planPrevisCamera(layout, camera.data.cameraMovement, durationSec, camera.data.lensFocalLength, aspect,
-    node.shotContextOverrides?.shotType, camera.data.cameraOffset, camera.data.targetOffset);
+    node.shotContextOverrides?.shotType, camera.data.cameraOffset, camera.data.targetOffset,
+    effectiveOptics(project.camera, camera.data.cameraBody, aspect, panel.lens?.trim() || camera.data.lensFocalLength));
   const specIssues = validatePrevisAgainstSpec(layout, spec, {
     lensFocalLength: node.shotContextOverrides?.lensFocalLength, aperture: node.shotContextOverrides?.aperture,
   }, layout && {
@@ -2744,7 +2747,7 @@ server.delete('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
 // Update node attributes (position, colorTag, title, overrides, continuity)
 server.patch('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
   const { id, nodeId } = req.params as { id: string; nodeId: string };
-  const patch = z.object({ title:z.string().optional(), prompt:z.string().optional(), versionLabel:z.string().optional(), modelEngine:z.enum(['antigravity-cli','codex-cli','claude-cli','ollama','hyperframes','external']).optional(), modelName:z.string().trim().max(200).optional(), comfyWorkflowId:z.string().trim().min(1).max(200).optional(), storyboardPanels:z.array(storyboardPanelSchema).optional(), storyboardFrameSelections:z.record(z.string().min(1)).optional(), plannedDurationSec:z.number().positive().optional(), previsDetailLevel:z.enum(PREVIS_DETAIL_LEVELS).optional(), actionMarks:z.array(actionMarkSchema).optional(), actionAlignment:actionAlignmentSchema.optional(), direction:nodeDirectionSchema.optional(), assetBindings:z.array(z.object({assetId:z.string(),variantId:z.string().optional()})).optional(), excludedAssetIds:z.array(z.string()).optional(), artifacts:z.record(z.any()).optional(), metadata:z.record(z.any()).optional(), colorTag:z.string().optional(), width:z.number().positive().optional(), position:z.object({x:z.number(),y:z.number()}).optional(), shotContextOverrides:z.record(z.any()).optional(), continuitySnapshot:shotContinuitySnapshotSchema.optional(), vfxMetadata:z.record(z.any()).optional(), appliedDrafts:appliedDraftsSchema.optional() }).strict().parse(req.body);
+  const patch = z.object({ title:z.string().optional(), prompt:z.string().optional(), versionLabel:z.string().optional(), modelEngine:z.enum(['antigravity-cli','codex-cli','claude-cli','ollama','hyperframes','external']).optional(), modelName:z.string().trim().max(200).optional(), comfyWorkflowId:z.string().trim().min(1).max(200).optional(), storyboardPanels:z.array(storyboardPanelSchema).optional(), storyboardFrameSelections:z.record(z.string().min(1)).optional(), plannedDurationSec:z.number().positive().optional(), previsDetailLevel:z.enum(PREVIS_DETAIL_LEVELS).optional(), actionMarks:z.array(actionMarkSchema).optional(), actionAlignment:actionAlignmentSchema.optional(), direction:nodeDirectionSchema.optional(), assetBindings:z.array(z.object({assetId:z.string(),variantId:z.string().optional()})).optional(), excludedAssetIds:z.array(z.string()).optional(), artifacts:z.record(z.any()).optional(), metadata:z.record(z.any()).optional(), colorTag:z.string().optional(), width:z.number().positive().optional(), position:z.object({x:z.number(),y:z.number()}).optional(), shotContextOverrides:z.object({cameraBody:cameraBodySchema.nullish().transform(value => value ?? undefined)}).passthrough().optional(), continuitySnapshot:shotContinuitySnapshotSchema.optional(), vfxMetadata:z.record(z.any()).optional(), appliedDrafts:appliedDraftsSchema.optional() }).strict().parse(req.body);
   const { project } = await resolveProjectRoot(id);
   if (!project) {
     reply.status(404);
@@ -3095,6 +3098,8 @@ server.post('/api/export/blender', async (req, reply) => {
     fps: project.fps || 30,
     durationSec: resolvedDuration,
     aspectRatio: rehearsalPanelAspectRatio(undefined, aspectRatio, project.aspectRatio),
+    optics: shotNode?.sourceRehearsal?.context ?? effectiveOptics(project.camera, shotNode?.shotContextOverrides?.cameraBody,
+      rehearsalPanelAspectRatio(undefined, aspectRatio, project.aspectRatio), shotNode?.shotContextOverrides?.lensFocalLength),
     cameraKeyframes,
     lights,
     blockingProxies,
@@ -3278,7 +3283,7 @@ server.post('/api/projects/:id/nodes/:nodeId/synthesize-prompt', async (req, rep
       fps: project.fps,
       shotType: body.shotType ?? (overrides.shotType as any) ?? 'medium_shot',
       lensFocalLength: overrides.lensFocalLength || '35mm',
-      sensorFormat: overrides.sensorFormat,
+      cameraBody: overrides.cameraBody,
       aperture: overrides.aperture || 'f/2.8',
       shutterAngle: overrides.shutterAngle,
       cameraElevation: overrides.elevation,

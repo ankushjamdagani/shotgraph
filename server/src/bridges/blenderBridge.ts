@@ -1,3 +1,4 @@
+import { effectiveOptics, verticalFovToFocalLengthMm, type CameraOptics } from '../domain/previs/camera.js';
 import * as path from 'path';
 import * as fs from 'fs/promises';
 import { rationalFrameRate } from '../domain/timebase.js';
@@ -32,22 +33,13 @@ export interface BlenderExportOptions {
   aspectRatio?: AspectRatio;
   resolutionWidth?: number;
   resolutionHeight?: number;
-  sensorWidthMm?: number;
-  sensorHeightMm?: number;
+  optics?: CameraOptics;
   cameraKeyframes?: BlenderCameraKeyframe[];
   lights?: BlenderLightSpec[];
   blockingProxies?: BlenderBlockingProxy[];
 }
 
-/**
- * Exact focal length (mm) from vertical FOV (Three.js convention) and sensor height (mm).
- * f = (sensorHeight / 2) / tan(fovRad / 2)
- */
-export function verticalFovToFocalLengthMm(fovDeg: number, sensorHeightMm = 24): number {
-  const clamped = Math.max(5, Math.min(160, fovDeg));
-  const rad = (clamped * Math.PI) / 180;
-  return Number(((sensorHeightMm / 2) / Math.tan(rad / 2)).toFixed(2));
-}
+export { verticalFovToFocalLengthMm };
 
 export class BlenderBridge {
   /**
@@ -67,9 +59,8 @@ export class BlenderBridge {
     const width = options.resolutionWidth || dimensions[0];
     const height = options.resolutionHeight || dimensions[1];
 
-    const sensorWidthMm = options.sensorWidthMm ?? 36;
-    const sensorHeightMm =
-      options.sensorHeightMm ?? Number(((sensorWidthMm * height) / width).toFixed(3));
+    const { gate: { widthMm: sensorWidthMm, heightMm: sensorHeightMm }, projection } =
+      options.optics ?? effectiveOptics(undefined, undefined, width / height);
 
     const keyframes = options.cameraKeyframes?.length
       ? options.cameraKeyframes
@@ -181,6 +172,7 @@ def build_scene():
         bpy.context.collection.objects.link(cam)
     
     cam_data = cam.data
+    # ${projection} projection (fisheye exports the wide rectilinear base)
     cam_data.sensor_fit = 'VERTICAL'
     cam_data.sensor_width = ${sensorWidthMm.toFixed(3)}
     cam_data.sensor_height = ${sensorHeightMm.toFixed(3)}

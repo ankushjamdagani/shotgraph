@@ -1,3 +1,5 @@
+import { parseViewpoint } from './storyboard.js';
+import { lensProjection } from './cameraPackage.js';
 // Panel spec: the typed, normalised form of a storyboard panel's camera intent, plus the pure schematic drawn from it.
 // Pure and dependency-free (the client imports this file): no node APIs, no AI.
 import { z } from 'zod';
@@ -26,6 +28,9 @@ export const SPEC_TRANSITIONS = ['cut', 'match_cut', 'j_cut', 'l_cut', 'dissolve
 export type SpecTransition = (typeof SPEC_TRANSITIONS)[number];
 
 export const shotSpecSchema = z.object({
+  projection: z.enum(['rectilinear', 'fisheye']),
+  viewpoint: z.enum(['standard', 'pov', 'ots']).optional(),
+  viewpointSubject: z.string().optional(),
   shotSize: z.enum(SPEC_SHOT_SIZES).optional(),
   lensMm: z.number().positive().optional(),
   /** Explicit f-stop from the panel, e.g. "f/2.8". Absent when the panel does not name one. */
@@ -47,8 +52,6 @@ const sizePatterns: [RegExp, SpecShotSize][] = [
   [/^(ews|extreme[ _-]?wide|extreme[ _-]?long|establishing|ls ?x)/, 'EWS'],
   [/^(ecu|xcu|extreme[ _-]?close|big[ _-]?close)/, 'ECU'],
   [/^(mcu|medium[ _-]?close)/, 'MCU'],
-  [/^(ots|over[ _-]?the[ _-]?shoulder)/, 'OTS'],
-  [/^(pov|point[ _-]?of[ _-]?view)/, 'POV'],
   [/^(insert|detail|macro|cutaway)/, 'Insert'],
   [/^(ws|wide|long|full)/, 'WS'],
   [/^(cu|close)/, 'CU'],
@@ -56,7 +59,7 @@ const sizePatterns: [RegExp, SpecShotSize][] = [
 ];
 
 export function parseShotSize(value: string | undefined | null): SpecShotSize | undefined {
-  const key = value?.trim().toLowerCase();
+  const key = value?.toLowerCase().replace(/^(?:\s*)(ots|pov|over[ _-]?the[ _-]?shoulder|point[ _-]?of[ _-]?view)\b[\s,:-]*/, '').trim();
   if (!key) return undefined;
   return sizePatterns.find(([pattern]) => pattern.test(key))?.[1];
 }
@@ -137,7 +140,7 @@ function specMove(movement: string | undefined | null): SpecMove {
   return move === 'drone_dive' ? 'crane' : move;
 }
 
-type PanelSpecInput = Pick<StoryboardPanel, 'beat' | 'notes' | 'shotSize' | 'lens' | 'movement' | 'look' | 'lookTarget' | 'travel' | 'duration' | 'transition'>;
+type PanelSpecInput = Pick<StoryboardPanel, 'beat' | 'notes' | 'viewpoint' | 'viewpointSubject' | 'shotSize' | 'lens' | 'movement' | 'look' | 'lookTarget' | 'travel' | 'duration' | 'transition'>;
 
 /**
  * Normalises a panel into a ShotSpec. `fallback` fills fields the panel leaves empty (a Previs card's own lens or
@@ -149,10 +152,11 @@ export function shotSpecFromPanel(
 ): ShotSpec {
   const unparsed: string[] = [];
   const shotSize = parseShotSize(panel.shotSize);
-  if (panel.shotSize?.trim() && !shotSize) unparsed.push('shotSize');
+  const viewpoint = panel.viewpoint ?? parseViewpoint(panel.shotSize);
+  if (panel.shotSize?.trim() && !shotSize && !parseViewpoint(panel.shotSize)) unparsed.push('shotSize');
   const lensText = panel.lens?.trim() || fallback.lens;
   const lensMm = parseLensMm(lensText);
-  if (panel.lens?.trim() && lensMm === undefined) unparsed.push('lens');
+  if (panel.lens?.trim() && lensMm === undefined && lensProjection(lensText) !== 'fisheye') unparsed.push('lens');
   const travel = parseTravel(panel.travel);
   const look = parseLook(panel.look);
   if (panel.look?.trim() && !look) unparsed.push('look');
@@ -161,6 +165,8 @@ export function shotSpecFromPanel(
   if (panel.transition?.trim() && !transition) unparsed.push('transition');
   const aperture = parseAperture(panel.lens, panel.notes) ?? parseAperture(fallback.aperture, fallback.lens);
   return {
+    projection: lensProjection(lensText),
+    viewpoint, viewpointSubject: panel.viewpointSubject,
     ...(shotSize ? { shotSize } : {}),
     ...(lensMm !== undefined ? { lensMm } : {}),
     ...(aperture ? { aperture } : {}),
@@ -237,10 +243,10 @@ export function lookMeaning(look: SpecLook): string {
  * until the very tight sizes.
  */
 const PERSON_FILL: Partial<Record<SpecShotSize, number>> = {
-  EWS: 0.1, WS: 0.4, MS: 1.8, MCU: 2.6, CU: 4.2, ECU: 9, Insert: 0.8, OTS: 1.8,
+  EWS: 0.1, WS: 0.4, MS: 1.8, MCU: 2.6, CU: 4.2, ECU: 9, Insert: 0.8,
 };
 const OBJECT_FILL: Partial<Record<SpecShotSize, number>> = {
-  EWS: 0.1, WS: 0.35, MS: 0.8, MCU: 1.2, CU: 1.8, ECU: 3.5, Insert: 0.8, OTS: 0.8,
+  EWS: 0.1, WS: 0.35, MS: 0.8, MCU: 1.2, CU: 1.8, ECU: 3.5, Insert: 0.8,
 };
 
 export function expectedFill(size: SpecShotSize | undefined, kind: string | undefined): number | undefined {
@@ -274,7 +280,7 @@ export function schematicRatio(aspectRatio: string | undefined): number {
 
 /** Full-height figure as a multiple of frame height, per shot size (people framing). */
 const FIGURE_HEIGHT: Record<SpecShotSize, number> = {
-  EWS: 0.1, WS: 0.4, MS: 1.8, MCU: 2.6, CU: 4.2, ECU: 9, Insert: 0.5, OTS: 0.9, POV: 0.55,
+  EWS: 0.1, WS: 0.4, MS: 1.8, MCU: 2.6, CU: 4.2, ECU: 9, Insert: 0.5,
 };
 /** Head-centre height as a fraction of frame height, for sizes that crop the body. */
 const HEAD_LINE: Partial<Record<SpecShotSize, number>> = { MS: 0.28, MCU: 0.3, CU: 0.4, ECU: 0.5 };
@@ -362,7 +368,7 @@ export function renderSchematicSvg(spec: ShotSpec, aspectRatio: string | undefin
   const fy = margin;
   const size = spec.shotSize;
   const figureHeightFraction = size ? FIGURE_HEIGHT[size] : 0.4;
-  const single = singleSubjectSize(size) || size === 'POV';
+  const single = singleSubjectSize(size) || spec.viewpoint === 'pov';
   const count = size === 'Insert' || size === 'ECU' ? 1 : Math.max(1, Math.min(subjects.length || 1, figureHeightFraction > 2 ? 2 : 4));
   const names = subjects.slice(0, count).map(subject => subject.name);
 
@@ -379,12 +385,12 @@ export function renderSchematicSvg(spec: ShotSpec, aspectRatio: string | undefin
   const subjectXs = Array.from({ length: count }, (_, index) => fx + (frameW * (index + 1)) / (count + 1));
   const shapes: string[] = [];
   if (size === 'Insert') shapes.push(insertObject(0, subjectXs[0]!, fy, frameH));
-  else if (size === 'OTS') {
+  else if (spec.viewpoint === 'ots') {
     // Foreground shoulder, background subject.
     shapes.push(`<g data-role="subject" data-index="0" data-kind="foreground-shoulder" data-fig-height="1.3" fill="#3a3d45"><ellipse cx="${n(fx + frameW * 0.18)}" cy="${n(fy + frameH * 0.95)}" rx="${n(frameW * 0.2)}" ry="${n(frameH * 0.5)}"/><circle cx="${n(fx + frameW * 0.1)}" cy="${n(fy + frameH * 0.38)}" r="${n(frameH * 0.12)}"/></g>`);
-    shapes.push(figure(1, fx + frameW * 0.68, frameH * figureHeightFraction, fy, frameH, 'WS'));
-  } else if (size === 'POV') {
-    shapes.push(figure(0, subjectXs[0]!, frameH * figureHeightFraction, fy, frameH, 'WS'));
+    shapes.push(figure(1, fx + frameW * 0.68, frameH * figureHeightFraction, fy, frameH, size));
+  } else if (spec.viewpoint === 'pov') {
+    shapes.push(figure(0, subjectXs[0]!, frameH * figureHeightFraction, fy, frameH, size));
     shapes.push(`<g data-role="pov-marker" stroke="${INK}" stroke-opacity="0.5" fill="none"><circle cx="${n(fx + frameW / 2)}" cy="${n(fy + frameH / 2)}" r="${n(frameH * 0.06)}"/><line x1="${n(fx + frameW / 2 - frameH * 0.1)}" y1="${n(fy + frameH / 2)}" x2="${n(fx + frameW / 2 + frameH * 0.1)}" y2="${n(fy + frameH / 2)}"/></g>`);
   } else {
     subjectXs.forEach((x, index) => shapes.push(figure(index, x, frameH * figureHeightFraction, fy, frameH, size)));
@@ -412,7 +418,7 @@ export function renderSchematicSvg(spec: ShotSpec, aspectRatio: string | undefin
 
   parts.push(cameraGlyph(spec.movement, fx, fy, frameW, frameH));
 
-  const label = [size ?? 'Shot size not set', spec.lensMm ? `${spec.lensMm}mm` : undefined, spec.aperture].filter(Boolean).join(' · ');
+  const label = [spec.viewpoint?.toUpperCase(), spec.viewpointSubject, size ?? 'Shot size not set', spec.lensMm ? `${spec.lensMm}mm` : undefined, spec.aperture].filter(Boolean).join(' · ');
   const textStyle = `font-family="ui-monospace, Menlo, monospace" font-size="13" fill="${INK}"`;
   const baseline = fy + frameH + 22;
   parts.push(`<text data-role="shot-size" x="${fx}" y="${baseline}" ${textStyle}>${escapeXml(label)}</text>`);

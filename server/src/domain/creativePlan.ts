@@ -1,3 +1,4 @@
+import type { CameraBody } from './cameraPackage.js';
 import { z } from 'zod';
 import { ASPECT_RATIOS, type AspectRatio } from './aspectRatio.js';
 import { rationalFrameRate } from './timebase.js';
@@ -70,7 +71,7 @@ export interface CreativePlanInput {
   fps?: number;
   shotType?: ShotType;
   lensFocalLength?: string;
-  sensorFormat?: string;
+  cameraBody?: CameraBody;
   aperture?: string;
   shutterAngle?: string;
   cameraElevation?: string;
@@ -110,7 +111,7 @@ export interface ResolvedCreativePlan {
   dimensions: { width: number; height: number; arFlag: string; label: string };
   shotType: ResolvedField<ShotType>;
   lensFocalLength: ResolvedField<string>;
-  sensorFormat: ResolvedField<string | undefined>;
+  cameraBody: ResolvedField<CameraBody | undefined>;
   aperture: ResolvedField<string>;
   deepFocus: boolean;
   shutterAngle: ResolvedField<string>;
@@ -479,9 +480,9 @@ export function resolveCreativePlan(input: CreativePlanInput): ResolvedCreativeP
       value: lensFocalLength,
       source: src.lensFocalLength ?? (input.lensFocalLength ? 'shot' : 'default'),
     },
-    sensorFormat: {
-      value: input.sensorFormat,
-      source: input.sensorFormat ? 'shot' : 'default',
+    cameraBody: {
+      value: input.cameraBody,
+      source: input.cameraBody ? 'shot' : 'default',
     },
     aperture: { value: aperture, source: src.aperture ?? (input.aperture ? 'shot' : 'default') },
     deepFocus,

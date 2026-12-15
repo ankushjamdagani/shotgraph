@@ -45,6 +45,7 @@ export function bundleFieldRows(bundle: ShotBundle): BundleFieldRow[] {
           value: motion.actionMarks.map(mark => `${seconds(mark.atSec)} (gen ${seconds(mark.atGeneratedSec)}): ${mark.label}`).join(' · '),
         }]
       : []),
+    ...(motion.cameraReport ? [{ path: 'motion.cameraReport', label: 'Camera report', value: motion.cameraReport }] : []),
     { path: 'motion.fps', label: 'Frame rate', value: `${motion.fps} fps` },
     { path: 'motion.aspectRatio', label: 'Aspect ratio', value: motion.aspectRatio },
     ...(['subject', 'action', 'camera', 'environment', 'style'] as const).map(key => ({

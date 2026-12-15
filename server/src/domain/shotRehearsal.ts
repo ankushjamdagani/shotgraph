@@ -1,3 +1,4 @@
+import { effectiveOptics } from './previs/camera.js';
 import { DEFAULT_PREVIS_DETAIL } from './previsDetail.js';
 import { invalidActionMarks, sortActionMarks, type ActionMark } from './generationTiming.js';
 import { storyboardPanelForPrevis } from './variantFamilies.js';
@@ -26,7 +27,7 @@ function cameraPlan(camera: VersionNode['shotContextOverrides'], defaults: Rehea
     target: camera?.targetOffset ?? [0, 0, 0],
     shotType: camera?.shotType ?? 'medium_shot',
     elevation: camera?.elevation,
-    sensorFormat: camera?.sensorFormat,
+    cameraBody: camera?.cameraBody,
     shutterAngle: camera?.shutterAngle,
     motionSpeed: camera?.motionSpeed,
     aspectRatio: camera?.aspectRatio,
@@ -73,6 +74,10 @@ export function currentApprovedRehearsal(project: FilmProject, previs: VersionNo
         JSON.stringify(capturedScene.stage) !== JSON.stringify(scene?.previsBlocking ?? null)) return undefined;
     const ratio = rehearsalPanelAspectRatio(panel, previs.shotContextOverrides?.aspectRatio ?? board.artifacts.metadata?.aspectRatio, project.aspectRatio);
     if (ratio !== approved.aspectRatio) return undefined;
+    const optics = effectiveOptics(project.camera, previs.shotContextOverrides?.cameraBody, ratio,
+      panel.lens?.trim() || previs.shotContextOverrides?.lensFocalLength);
+    if (optics.projection !== approved.context.projection ||
+        JSON.stringify(optics.gate) !== JSON.stringify(approved.context.gate)) return undefined;
     const current = rehearsalPanelIntent(panel, ratio, {
       boardRatio: board.artifacts.metadata?.aspectRatio, projectRatio: project.aspectRatio, styleTokens: project.styleTokens,
     });

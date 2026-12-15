@@ -111,8 +111,8 @@ const STYLE_NEGATIVES: Partial<Record<StoryboardFrameStyle, string>> = {
 const POV_RULE =
   'Point-of-view shot: draw exactly what the character sees through its own eyes, from its eye height. The character itself is not in frame (at most a beak, hand or wingtip at the frame edge), and only what lies in its line of sight appears; places from the scene geography behind it stay out of frame.';
 
-function isPointOfViewPanel(panel: { shotSize?: string | null; movement?: string | null; label?: string | null }): boolean {
-  return [panel.shotSize, panel.movement, panel.label].some((value) => /\bPOV\b|point[- ]of[- ]view/i.test(value ?? ''));
+function isPointOfViewPanel(panel: { viewpoint?: string; shotSize?: string | null; movement?: string | null; label?: string | null }): boolean {
+  return panel.viewpoint ? panel.viewpoint === 'pov' : [panel.shotSize, panel.movement, panel.label].some((value) => /\bPOV\b|point[- ]of[- ]view/i.test(value ?? ''));
 }
 
 function ratioValue(ratio: string): number | undefined {
@@ -339,7 +339,7 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
     { key: 'aspect_ratio', text: `Frame aspect ratio: ${requestedRatio}.`, source: ratioSource },
     { key: 'framing', text: `Framing: ${formatStoryboardCamera(panel)}${panel.travel ? ` (Travel ${panel.travel})` : ''}${panel.lookTarget ? ` (Look target ${panel.lookTarget})` : ''}${panel.look ? ` (Look ${panel.look})` : ''}.`, source: fromPanel('shotSize,lens,movement,look,lookTarget,travel') },
     { key: 'label', text: panel.label ? `Panel: ${panel.label}.` : '', source: fromPanel('label') },
-    { key: 'pov_rule', text: isPointOfViewPanel(panel) ? POV_RULE : '', source: { stage: 'system', path: 'POV_RULE', nodeId: node.id, note: 'triggered by POV in panel shotSize/movement/label' } },
+    { key: 'pov_rule', text: isPointOfViewPanel(panel) ? POV_RULE : '', source: { stage: 'system', path: 'POV_RULE', nodeId: node.id, note: 'POV viewpoint' } },
     { key: 'beat', text: panel.beat ? `Action beat: ${panel.beat}.` : '', source: fromPanel('beat') },
     { key: 'dialogue_cue', text: panel.dialogueCue ? `Dialogue/audio cue: ${panel.dialogueCue}.` : '', source: fromPanel('dialogueCue') },
     { key: 'notes', text: panel.notes ? `Composition & lighting notes: ${panel.notes}.` : '', source: fromPanel('notes') },

@@ -36,7 +36,7 @@ export function parseRehearsalMove(movement: string | undefined): RehearsalMove 
 
 const shotTypes: Record<string, string> = {
   EWS: 'extreme_wide', WS: 'wide_establishing', MS: 'medium_shot', MCU: 'medium_close_up',
-  CU: 'close_up', ECU: 'extreme_close_up', OTS: 'over_the_shoulder', POV: 'pov', INSERT: 'macro_detail',
+  CU: 'close_up', ECU: 'extreme_close_up', INSERT: 'macro_detail',
 };
 
 export function storyboardRehearsalCamera(panel: StoryboardPanel) {
@@ -68,6 +68,7 @@ export function rehearsalPanelIntent(
     id: panel.id,
     durationSec: panel.duration,
     signature: JSON.stringify([storyboardPanelSignature(panel, { aspectRatio }), panel.duration, panel.transition]),
+    viewpoint: panel.viewpoint, viewpointSubject: panel.viewpointSubject,
     beat: panel.beat,
     composition: panel.notes,
     dialogueCue: panel.dialogueCue,

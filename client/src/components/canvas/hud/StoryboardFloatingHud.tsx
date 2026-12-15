@@ -75,8 +75,8 @@ const menuOptions = (values: readonly string[]) => values.map((id) => ({ id, lab
 
 type StoryboardTab = 'panels' | 'assets' | 'direction';
 
-const FRAMING_LABELS = { EWS: 'Extreme wide shot', WS: 'Wide shot', MS: 'Medium shot', MCU: 'Medium close-up', CU: 'Close-up', ECU: 'Extreme close-up', OTS: 'Over the shoulder', POV: 'Point of view', Insert: 'Insert' };
-const LENS_OPTIONS = ['18mm', '24mm', '35mm', '50mm', '85mm', '135mm'];
+const FRAMING_LABELS = { EWS: 'Extreme wide shot', WS: 'Wide shot', MS: 'Medium shot', MCU: 'Medium close-up', CU: 'Close-up', ECU: 'Extreme close-up', Insert: 'Insert' };
+const LENS_OPTIONS = ['8mm fisheye', '18mm', '24mm', '35mm', '50mm', '85mm', '135mm'];
 const MOVEMENT_OPTIONS = [
   'Static',
   'Push-In',
@@ -205,6 +205,8 @@ function normalizePanelPayload(panel: StoryboardPanel): StoryboardPanel {
   if (panel.coverageDefault) next.coverageDefault = true;
   if (panel.aspectRatio) next.aspectRatio = panel.aspectRatio;
   if (panel.label?.trim()) next.label = panel.label.trim();
+  if (panel.viewpoint) next.viewpoint = panel.viewpoint;
+  if (panel.viewpointSubject?.trim()) next.viewpointSubject = panel.viewpointSubject.trim();
   if (panel.shotSize?.trim()) next.shotSize = panel.shotSize.trim();
   if (panel.lens?.trim()) next.lens = panel.lens.trim();
   if (panel.movement?.trim()) next.movement = panel.movement.trim();
@@ -611,6 +613,8 @@ export function StoryboardFloatingHud({
     const panelSnapshot = {
       label: savedInput.label ?? null,
       beat: savedInput.beat,
+      viewpoint: savedInput.viewpoint ?? null,
+      viewpointSubject: savedInput.viewpointSubject ?? null,
       shotSize: savedInput.shotSize ?? null,
       lens: savedInput.lens ?? null,
       movement: savedInput.movement ?? null,
@@ -801,7 +805,7 @@ export function StoryboardFloatingHud({
       '',
       ...cutPanels.map(
         (p, i) =>
-          `[${i + 1}] ${p.label || `Panel ${i + 1}`} (${(p.duration ?? 4.0).toFixed(1)}s) · ${[p.shotSize, p.lens, p.movement].filter(Boolean).join(' · ')}${p.transition ? ` · ${p.transition}` : ''}\nBEAT: ${p.beat}${p.dialogueCue ? `\nAUDIO/CUE: ${p.dialogueCue}` : ''}${p.look ? `\nLOOK: ${p.look}` : ''}${p.lookTarget ? `\nLOOK TARGET: ${p.lookTarget}` : ''}${p.travel ? `\nTRAVEL: ${p.travel}` : ''}${p.notes ? `\nNOTES: ${p.notes}` : ''}\n`,
+          `[${i + 1}] ${p.label || `Panel ${i + 1}`} (${(p.duration ?? 4.0).toFixed(1)}s) · ${[p.viewpoint, p.viewpointSubject, p.shotSize, p.lens, p.movement].filter(Boolean).join(' · ')}${p.transition ? ` · ${p.transition}` : ''}\nBEAT: ${p.beat}${p.dialogueCue ? `\nAUDIO/CUE: ${p.dialogueCue}` : ''}${p.look ? `\nLOOK: ${p.look}` : ''}${p.lookTarget ? `\nLOOK TARGET: ${p.lookTarget}` : ''}${p.travel ? `\nTRAVEL: ${p.travel}` : ''}${p.notes ? `\nNOTES: ${p.notes}` : ''}\n`,
       ),
     ];
     try {
@@ -1104,7 +1108,7 @@ export function StoryboardFloatingHud({
     const saved = (node.storyboardPanels ?? []).some((entry) => entry.id === panel.id);
     const schematicSrc = saved
       ? schematicUrl(project.id, node.id, panel.id, panel.aspectRatio ?? aspectRatio,
-        [panel.shotSize, panel.lens, panel.movement, panel.look, panel.lookTarget, panel.travel, panel.aspectRatio].join('|'))
+        [panel.viewpoint, panel.viewpointSubject, panel.shotSize, panel.lens, panel.movement, panel.look, panel.lookTarget, panel.travel, panel.aspectRatio].join('|'))
       : undefined;
     const endFrameSrc = resolveMediaPreviewSrc(project.id, panel.endFrame?.mediaUrl);
     return {
@@ -1415,6 +1419,9 @@ export function StoryboardFloatingHud({
                   <p className="mb-1 text-xs text-text-muted">
                     Framing
                   </p>
+                  <StoryboardFieldMenu label="Viewpoint" value={panel.viewpoint ?? 'standard'}
+                    options={[{ id: 'standard', label: 'Standard' }, { id: 'pov', label: 'Point of view' }, { id: 'ots', label: 'Over the shoulder' }]}
+                    onChange={value => patchPanel(panel.id, { viewpoint: value as StoryboardPanel['viewpoint'], viewpointSubject: value === 'standard' ? undefined : panel.viewpointSubject })} />
                   <StoryboardFieldMenu label="Framing" value={panel.shotSize ?? 'WS'}
                     options={SHOT_SIZES.map((id) => ({ id, label: FRAMING_LABELS[id] }))}
                     onChange={(shotSize) => patchPanel(panel.id, { shotSize })} />
@@ -1444,6 +1451,7 @@ export function StoryboardFloatingHud({
               <p className="text-xs text-text-muted">covers: {panel.beatIds?.join(', ') || '—'}</p>
               {([
                 ['look', 'Look', 'Looks screen-left'],
+                ['viewpointSubject', 'Viewpoint subject', 'Wearer or shoulder'],
                 ['lookTarget', 'Look target', 'The door'],
                 ['travel', 'Travel', 'Runs screen-right, or still'],
               ] as const).map(([field, label, placeholder]) => (

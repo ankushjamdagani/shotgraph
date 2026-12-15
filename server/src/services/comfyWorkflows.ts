@@ -175,7 +175,7 @@ export function resolveNodeCreativePlan(project: FilmProject, nodeId: string, pr
     fps: rehearsal?.fps ?? project.fps,
     shotType: (overrides.shotType as ShotType | undefined) ?? 'medium_shot',
     lensFocalLength: overrides.lensFocalLength,
-    sensorFormat: overrides.sensorFormat,
+    cameraBody: overrides.cameraBody,
     aperture: overrides.aperture,
     shutterAngle: overrides.shutterAngle,
     cameraElevation: overrides.elevation,

@@ -1,3 +1,4 @@
+import type { CameraOptics } from '../../../../server/src/domain/previs/camera';
 import * as THREE from 'three';
 import { Muxer, ArrayBufferTarget } from 'mp4-muxer';
 import { applyPrevisCutaways, applyRehearsalBlocking, CameraSplineTrajectory, updatePrevisSubjectMarkers, configurePrevisRenderer, disposePrevisRenderer } from './cameraSpline.js';
@@ -19,6 +20,7 @@ export async function renderPrevisAnimaticToMP4(
   height = 360,
   lensLabel?: string,
   apertureLabel?: string,
+  optics?: CameraOptics,
 ): Promise<Blob> {
   if (typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined') {
     throw new Error('This browser could not encode the rehearsal as MP4.');
@@ -30,7 +32,7 @@ export async function renderPrevisAnimaticToMP4(
   try {
     configurePrevisRenderer(renderer, scene);
     renderer.setSize(width, height);
-    post = createPrevisPost(renderer, scene, camera, lensLabel, apertureLabel);
+    post = createPrevisPost(renderer, scene, camera, lensLabel, apertureLabel, optics);
 
     const target = new ArrayBufferTarget();
     const muxer = new Muxer({

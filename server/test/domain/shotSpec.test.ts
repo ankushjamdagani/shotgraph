@@ -14,8 +14,13 @@ describe('panel spec', () => {
   });
 
   it('understands the usual shot size, look and lens spellings', () => {
-    expect(['extreme wide', 'wide', 'Medium', 'CU', 'extreme close-up', 'OTS', 'POV', 'Insert', 'macro detail'].map(parseShotSize))
-      .toEqual(['EWS', 'WS', 'MS', 'CU', 'ECU', 'OTS', 'POV', 'Insert', 'Insert']);
+    expect(['extreme wide', 'wide', 'Medium', 'CU', 'extreme close-up', 'OTS MS', 'POV', 'Insert', 'macro detail'].map(parseShotSize))
+      .toEqual(['EWS', 'WS', 'MS', 'CU', 'ECU', 'MS', undefined, 'Insert', 'Insert']);
+    // Viewpoint is separate from size: OTS and POV are where the camera stands, not how much it frames.
+    expect(shotSpecFromPanel({ ...panel, shotSize: 'OTS MS' })).toMatchObject({ viewpoint: 'ots', shotSize: 'MS', unparsed: [] });
+    const pov = shotSpecFromPanel({ ...panel, shotSize: 'POV' });
+    expect(pov).toMatchObject({ viewpoint: 'pov', unparsed: [] });
+    expect(pov.shotSize).toBeUndefined();
     expect(['L->R', 'left to right', 'looks screen right', 'R->L', 'looking left', 'to camera', 'up', 'down', 'sideways'].map(parseLook))
       .toEqual(['L->R', 'L->R', 'L->R', 'R->L', 'R->L', 'to_camera', 'up', 'down', undefined]);
     expect(parseLensMm('35mm Prime')).toBe(35);

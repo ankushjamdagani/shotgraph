@@ -42,8 +42,8 @@ export function renderRehearsalStills(
     renderer.setSize(width, height, false);
     const camera = new THREE.PerspectiveCamera(42.5, width / height, 0.1, 2000);
     const { camera: shot, durationSec } = rehearsal;
-    const trajectory = createRehearsalTrajectory(shot.cameraMovement as TrajectoryMove, durationSec, shot.lensFocalLength, shot.cameraOffset, shot.targetOffset, shot.shotType, rehearsal.blocking, width / height);
-    post = createPrevisPost(renderer, scene, camera, shot.lensFocalLength, shot.aperture);
+    const trajectory = createRehearsalTrajectory(shot.cameraMovement as TrajectoryMove, durationSec, shot.lensFocalLength, shot.cameraOffset, shot.targetOffset, shot.shotType, rehearsal.blocking, width / height, rehearsal.context);
+    post = createPrevisPost(renderer, scene, camera, shot.lensFocalLength, shot.aperture, rehearsal.context);
     const capture = (timeSec: number) => {
       const focus = trajectory.evaluate(timeSec, camera);
       if (trajectory.near !== undefined && camera.near !== trajectory.near) {

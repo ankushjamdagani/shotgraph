@@ -1,3 +1,4 @@
+import { effectiveOptics } from '../domain/previs/camera.js';
 import { inCut } from '../domain/storyboard.js';
 import { isDeepStrictEqual } from 'node:util';
 import { nanoid } from 'nanoid';
@@ -292,7 +293,7 @@ export async function generatePrevisLayout(options: {
       board.artifacts.metadata?.aspectRatio,
     project.aspectRatio,
   );
-  const { panel: intent, scene, assets } = resolveRehearsalContext(
+  const { panel: intent, scene, assets, gate, projection } = resolveRehearsalContext(
     project,
     board,
     panel,
@@ -332,7 +333,7 @@ export async function generatePrevisLayout(options: {
   const directionInput = {
     // Binding: the camera is post-processed onto these and approval is blocked when the layout disagrees.
     panelSpec: {
-      shotSize: spec.shotSize,
+      shotSize: spec.shotSize, viewpoint: spec.viewpoint, viewpointSubject: spec.viewpointSubject, projection,
       lensMm: spec.lensMm,
       aperture: specAperture(spec),
       movement: spec.movement,
@@ -350,7 +351,7 @@ export async function generatePrevisLayout(options: {
     lookTarget: intent.lookTarget,
     travel: intent.travel,
     dialogueCue: intent.dialogueCue,
-    camera: { ...node.shotContextOverrides, aspectRatio },
+    camera: { ...node.shotContextOverrides, aspectRatio, gate, projection },
     durationSec: node.plannedDurationSec,
     scene: {
       title: scene.title,
@@ -423,7 +424,7 @@ export async function generatePrevisLayout(options: {
     detailLevel === 'blocking'
       ? 'Keep the set sparse. Prioritize recognizable silhouettes and the objects actors interact with.'
       : 'Add meaningful set geometry for the composition and action, especially occluders and spatial landmarks.',
-    'The panelSpec in the input is binding, not a suggestion. shotSize sets how much of the frame the subject fills (an Insert or ECU frames exactly one subject, the single object or body part the beat is about; do not list several). lensMm sets the field of view. travel describes movement independently of look and lookTarget (while running screen-right she looks back screen-left). Use motion marks for travel and facingDeg for gaze toward lookTarget. look is in screen terms: R->L means the subject looks toward screen-left, L->R toward screen-right, to_camera into the lens; stage the subject facing so the camera can honour it. Do not choose a camera that contradicts the panelSpec; the camera is corrected to it afterwards.',
+    'The panelSpec in the input is binding, not a suggestion. shotSize sets how much of the frame the subject fills (an Insert or ECU frames exactly one subject, the single object or body part the beat is about; do not list several). lensMm and gate set the field of view. Stage viewpointSubject by name as the POV wearer or the foreground shoulder for ots, alongside the lead. travel describes movement independently of look and lookTarget (while running screen-right she looks back screen-left). Use motion marks for travel and facingDeg for gaze toward lookTarget. look is in screen terms: R->L means the subject looks toward screen-left, L->R toward screen-right, to_camera into the lens; stage the subject facing so the camera can honour it. Do not choose a camera that contradicts the panelSpec; the camera is corrected to it afterwards.',
     'The following is creative input for the layout:',
     direction,
   ].join('\n');
@@ -507,7 +508,7 @@ export async function generatePrevisLayout(options: {
       constrainPrevisToSpec(
         completePrevisCamera(
           correctCreatureKinds(normalizeGeneratedPrevis(seedGeneratedShot(raw, sceneMarks, previous), continuity), creatureDescriptions),
-          [panel.notes, panel.movement, panel.shotSize?.toUpperCase() === 'POV' && 'POV']
+          [panel.notes, panel.movement, spec.viewpoint === 'pov' && 'POV']
             .filter(Boolean)
             .join('. '),
           move,
@@ -579,7 +580,7 @@ function previsPanelBasis(
     panel: {
       id: panel.id,
       beat: panel.beat,
-      shotSize: panel.shotSize,
+      shotSize: panel.shotSize, viewpoint: panel.viewpoint, viewpointSubject: panel.viewpointSubject,
       lens: panel.lens,
       movement: panel.movement,
       dialogueCue: panel.dialogueCue,
@@ -595,6 +596,9 @@ function previsPanelBasis(
       subjectAssetIds: panel.subjectAssetIds,
       linkedPrevisId: panel.linkedPrevisId,
     },
+    ...effectiveOptics(project.camera, previs.shotContextOverrides?.cameraBody,
+      rehearsalPanelAspectRatio(panel, previs.shotContextOverrides?.aspectRatio ?? board.artifacts.metadata?.aspectRatio, project.aspectRatio),
+      panel.lens?.trim() || previs.shotContextOverrides?.lensFocalLength),
     previs: {
       id: previs.id,
       parentId: previs.parentId,
