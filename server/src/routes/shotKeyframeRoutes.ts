@@ -89,6 +89,16 @@ export function registerShotKeyframeRoutes(server: FastifyInstance, deps: Storyb
     };
   });
 
+  /** Frame-approval status of every Shot, for card badges. Exact rules need server-only hashing. */
+  server.get<{ Params: { id: string } }>('/api/projects/:id/shot-approvals', async ({ params }) => {
+    const { project } = await load(params.id);
+    const approvals: Record<string, ReturnType<typeof shotApprovalState>['status']> = {};
+    for (const node of Object.values(project.nodes)) {
+      if (node.stage === 'shot') approvals[node.id] = shotApprovalState(project, node).status;
+    }
+    return { approvals, revision: project.revision ?? 0 };
+  });
+
   server.post<{ Params: Params }>(url + '/select', async ({ params, body }) => {
     const { which, frameId } = z.object({ which: whichSchema, frameId: z.string().min(1) }).strict().parse(body);
     const { projectRoot } = await load(params.id);

@@ -199,7 +199,7 @@ Each phase ships on its own, leaves the app working, and removes what it replace
 | **8** | **Timeline** | Project-level auto-assembled timeline with overrides, best-available picture, layer toggle, cut versions, music/titles/overlays, dialogue and SFX placement. Bottom dock + full-screen Edit. Remove Video, Motion and VFX nodes. | 7 |
 | **9** | **Export** | Header popover, 3 formats, readiness, history. Blender hidden. Remove the Export node and the other export entry points. | 8 |
 
-Phase 1 lands in slices: **1a** side panel ✅, **1b** Activity tray ✅, **1c** status model + card badge, **1d** AI split button.
+Phase 1 lands in slices: **1a** side panel ✅, **1b** Activity tray ✅, **1c** status model + card badge ✅, **1d** AI split button.
 
 Known e2e failures that predate the redesign (they also fail at the commit before Phase 0). Each is rewritten or deleted by the phase that reworks its flow:
 

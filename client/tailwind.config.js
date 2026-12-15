@@ -10,6 +10,9 @@ export default {
         'control-lg': 'var(--control-lg)',
         thumbnail: 'var(--thumbnail-height)',
       },
+      opacity: {
+        12: '0.12',
+      },
       transitionDuration: {
         fast: 'var(--duration-fast)',
         normal: 'var(--duration-normal)',
@@ -88,6 +91,8 @@ export default {
         danger: 'rgb(var(--danger-rgb) / <alpha-value>)',
         'danger-hover': 'var(--danger-hover)',
         'danger-solid': 'var(--danger-solid)',
+        warning: 'rgb(var(--warning-rgb) / <alpha-value>)',
+        success: 'rgb(var(--success-rgb) / <alpha-value>)',
         notification: 'var(--notification)',
         'row-hover': 'var(--row-hover)',
         'text-secondary': 'var(--text-secondary)',

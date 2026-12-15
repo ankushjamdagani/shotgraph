@@ -218,6 +218,10 @@ describe('keyframes', () => {
     expect((await app.inject({ url: shotUrl + '/keyframes/status' })).json()).toMatchObject({
       approval: { status: 'approved' }, composition: {}, takes: { [startFrameId]: 'imported', [endFrameId]: 'imported' },
     });
+    const projectUrl = shotUrl.slice(0, shotUrl.indexOf('/nodes/'));
+    expect((await app.inject({ url: projectUrl + '/shot-approvals' })).json()).toMatchObject({
+      approvals: { shot_1: 'approved' },
+    });
   });
 
   it('deduplicates and cancels a Shot job before it can select a result', async () => {

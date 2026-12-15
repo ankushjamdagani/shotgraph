@@ -157,7 +157,7 @@ test('creates an image, reuses it for a video take, and recovers a queued job', 
     const hud = page.getByRole('region', { name: 'Selected node inspector' });
     const shotTabs = hud.getByRole('tablist', { name: 'Shot workspace' });
     await expect(shotTabs.getByRole('tab')).toHaveCount(2);
-    await expect(shotCard.getByText('Ready to generate', { exact: true })).toBeVisible();
+    await expect(shotCard.getByRole('button', { name: 'Next: Generate keyframe' })).toBeVisible();
     await hud.getByRole('button', { name: 'Generate Shot', exact: true }).click();
     await expect(hud.getByText('Approved rehearsal linked', { exact: true })).toBeVisible();
     await hud.getByRole('combobox', { name: 'ComfyUI workflow' }).click();

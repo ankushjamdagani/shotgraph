@@ -18,10 +18,19 @@ function contrast(a, b) {
 }
 let failed = false;
 for (const theme of ['theme-film-lab-mono', 'theme-paper-ink']) {
-  const block = css.match(new RegExp(`\\.${theme} \\{([^}]+)`))[1];
-  const tokens = Object.fromEntries(
-    [...block.matchAll(/--([\w-]+): (#\w+);/g)].map((m) => [m[1], m[2]]),
-  );
+  const selectors =
+    theme === 'theme-film-lab-mono'
+      ? [':root', `.${theme}`]
+      : [`.${theme}`];
+  const tokens = {};
+  for (const selector of selectors) {
+    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    for (const match of css.matchAll(new RegExp(`${escaped} \\{([^}]+)\\}`, 'g'))) {
+      for (const m of match[1].matchAll(/--([\w-]+): (#\w+);/g)) {
+        tokens[m[1]] = m[2];
+      }
+    }
+  }
   for (const [role, threshold] of [
     ['text-primary', 4.5],
     ['text-muted', 4.5],
@@ -37,6 +46,13 @@ for (const theme of ['theme-film-lab-mono', 'theme-paper-ink']) {
       `${theme}: ${role} ${minimum.toFixed(2)}:1 ${minimum >= threshold ? 'PASS' : 'FAIL'}`,
     );
     if (minimum < threshold) failed = true;
+  }
+  for (const role of ['danger', 'warning', 'success']) {
+    const ratio = contrast(tokens[role], tokens['bg-card']);
+    console.log(
+      `${theme}: ${role} vs bg-card ${ratio.toFixed(2)}:1 ${ratio >= 4.5 ? 'PASS' : 'FAIL'}`,
+    );
+    if (ratio < 4.5) failed = true;
   }
 }
 process.exitCode = failed ? 1 : 0;

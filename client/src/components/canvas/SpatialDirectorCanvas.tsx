@@ -30,7 +30,8 @@ import { TimelinePreview } from "../timeline/TimelinePreview";
 import { HudDraftContext, type HudDraft } from "./graph/HudDraftContext";
 import { graphChildren, rootGraphTypes } from "./graph/graphCreation";
 import { DirectionChoiceHud } from "./hud/DirectionChoiceHud";
-import { describeJob, type ProjectJob } from "../activity/projectJobs";
+import { type ProjectJob } from "../activity/projectJobs";
+import { indexShotTakes, jobForNode, nodeStatus, type ShotApproval } from "./graph/nodeStatus";
 import {
   Dialog,
   DialogContent,
@@ -309,7 +310,8 @@ function SpatialDirectorCanvasInner({
   useEffect(() => {
     if (!activeHudId) setInspectorPinned(false);
   }, [activeHudId]);
-  const [focusHudTab, setFocusHudTab] = useState<{ nodeId: string; tab: string }>();
+  // `seq` makes asking for the same tab again (after switching tabs by hand) take effect.
+  const [focusHudTab, setFocusHudTab] = useState<{ nodeId: string; tab: string; seq: number }>();
   const inspectorRef = useRef<HTMLElement>(null);
   const inspectorHost = useContext(InspectorHostContext)?.host ?? null;
   const [focusedVoiceBeat, setFocusedVoiceBeat] = useState<{ nodeId: string; beatId: string }>();
@@ -424,7 +426,7 @@ function SpatialDirectorCanvasInner({
     (id: string, beatId?: string, afterOpen?: () => void, tab?: string) => {
       const show = () => {
         setFocusedVoiceBeat(beatId ? { nodeId: id, beatId } : undefined);
-        setFocusHudTab(tab ? { nodeId: id, tab } : undefined);
+        setFocusHudTab((current) => (tab ? { nodeId: id, tab, seq: (current?.seq ?? 0) + 1 } : undefined));
         if (activeHudId !== id) {
           setScreenplayVisit(undefined);
           setInspectorReturn(undefined);
@@ -564,9 +566,9 @@ function SpatialDirectorCanvasInner({
 
   /** The card's "Open in panel" action: opens the node even when the panel is pinned. */
   const handleOpenInPanel = useCallback(
-    (id: string) => {
-      if (activeHudId === id) return;
-      openHud(id, undefined, inspectorPinned ? () => setInspectorPinned(false) : undefined);
+    (id: string, tab?: string) => {
+      if (activeHudId === id && !tab) return;
+      openHud(id, undefined, inspectorPinned ? () => setInspectorPinned(false) : undefined, tab);
     },
     [activeHudId, inspectorPinned, openHud],
   );
@@ -1549,6 +1551,20 @@ function SpatialDirectorCanvasInner({
     [screenToFlowPosition, project.nodes],
   );
 
+  // Card status inputs computed once per project change, not once per node.
+  const takesByShot = useMemo(() => indexShotTakes(project), [project]);
+  const [shotApprovals, setShotApprovals] = useState<Record<string, ShotApproval>>();
+  useEffect(() => {
+    const controller = new AbortController();
+    void apiJson<{ approvals: Record<string, ShotApproval> }>(
+      `/api/projects/${project.id}/shot-approvals`,
+      { signal: controller.signal, errorToast: false },
+    )
+      .then((result) => { if (!controller.signal.aborted) setShotApprovals(result.approvals); })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [project.id, project.revision]);
+  const statusContext = useMemo(() => ({ takesByShot, shotApprovals }), [takesByShot, shotApprovals]);
   const [previewTakeId, setPreviewTakeId] = useState<string>();
   const [previewPlaying, setPreviewPlaying] = useState(false);
   const [cutVariantSource, setCutVariantSource] = useState<string>();
@@ -2059,12 +2075,9 @@ function SpatialDirectorCanvasInner({
                         toast.info("Choose a Take for this Shot first.");
                     }
                   : undefined,
-          jobLabel: (() => {
-            const job = projectJobs.find((item) => item.nodeId === node.id);
-            return job && !project.nodes["node_comfy_" + job.id]
-              ? describeJob(job)
-              : undefined;
-          })(),
+          status: nodeStatus(project, node, jobForNode(project, projectJobs, node.id), statusContext),
+          shotTakes: node.stage === "shot" ? (statusContext.takesByShot.get(node.id) ?? []) : undefined,
+          onOpenInPanel: handleOpenInPanel,
           onReuseTake:
             node.shotId &&
             node.stage === "footage" &&
@@ -2266,6 +2279,7 @@ function SpatialDirectorCanvasInner({
     matchingNodeIds,
     query,
     projectJobs,
+    statusContext,
     activeHudId,
     toolMode,
     onSelectNode,
@@ -2495,9 +2509,9 @@ function SpatialDirectorCanvasInner({
           />
         );
       case 'shot':
-        return <ShotFloatingHud key={node.id} {...commonProps} onApplyTake={applyTake} onOpenPrevis={id => openHud(id, undefined, () => onSelectNode(id))} onFocusNode={jumpToNode} initialTab={focusHudTab?.nodeId === node.id ? (focusHudTab.tab as ShotHudTab) : undefined} focusTakeId={focusedVoiceBeat?.nodeId === node.id ? focusedVoiceBeat.beatId : undefined} />;
+        return <ShotFloatingHud key={node.id} {...commonProps} onApplyTake={applyTake} onOpenPrevis={id => openHud(id, undefined, () => onSelectNode(id))} onFocusNode={jumpToNode} initialTab={focusHudTab?.nodeId === node.id ? (focusHudTab.tab as ShotHudTab) : undefined} tabRequestId={focusHudTab?.nodeId === node.id ? focusHudTab.seq : undefined} focusTakeId={focusedVoiceBeat?.nodeId === node.id ? focusedVoiceBeat.beatId : undefined} />;
       case 'previs':
-        return <PrevisFloatingHud key={node.id} {...commonProps} onCreateVariant={() => void startNodeVariant(node.id)} onFocusNode={(id: string, tab?: string) => openHud(id, undefined, () => onSelectNode(id), tab)} onAutoAddNextStage={handleAutoAddNextStage} />;
+        return <PrevisFloatingHud key={node.id} {...commonProps} initialTab={focusHudTab?.nodeId === node.id ? focusHudTab.tab : undefined} tabRequestId={focusHudTab?.nodeId === node.id ? focusHudTab.seq : undefined} onCreateVariant={() => void startNodeVariant(node.id)} onFocusNode={(id: string, tab?: string) => openHud(id, undefined, () => onSelectNode(id), tab)} onAutoAddNextStage={handleAutoAddNextStage} />;
       case "vfx":
         return (
           <VfxFloatingHud

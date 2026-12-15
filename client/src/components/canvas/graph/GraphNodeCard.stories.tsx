@@ -509,6 +509,94 @@ export const MotionFilmLab: Story = {
   globals: { theme: "dark" },
 };
 
+import type { NodeStatus } from "./nodeStatus";
+
+const STATUS_STORIES: NodeStatus[] = [
+  { state: "empty", label: "Empty" },
+  {
+    state: "draft",
+    label: "Draft",
+    next: { label: "Generate keyframe", nodeId: "shot_1", tab: "frames" },
+  },
+  { state: "approved", label: "Approved" },
+  {
+    state: "stale",
+    label: "Stale",
+    detail: "Previs camera changed",
+    next: { label: "Review Previs", nodeId: "previs_1" },
+  },
+  {
+    state: "running",
+    label: "Running",
+    detail: "Generating in ComfyUI",
+  },
+  {
+    state: "failed",
+    label: "Failed",
+    detail: "ComfyUI workflow timed out",
+  },
+];
+
+export const StatusEmpty: Story = {
+  args: {
+    kind: "idea",
+    title: "The last delivery",
+    status: STATUS_STORIES[0],
+  },
+};
+
+export const StatusDraft: Story = {
+  args: {
+    kind: "shot",
+    title: "Platform wide",
+    sceneCode: "LW · 01",
+    status: STATUS_STORIES[1],
+    takeCount: 0,
+    onOpenInPanel: () => {},
+  },
+};
+
+export const StatusApproved: Story = {
+  args: {
+    kind: "shot",
+    title: "Platform wide",
+    sceneCode: "LW · 01",
+    status: STATUS_STORIES[2],
+    takeCount: 2,
+  },
+};
+
+export const StatusStale: Story = {
+  args: {
+    kind: "shot",
+    title: "Platform wide",
+    sceneCode: "LW · 01",
+    status: STATUS_STORIES[3],
+    takeCount: 1,
+    onOpenInPanel: () => {},
+  },
+};
+
+export const StatusRunning: Story = {
+  args: {
+    kind: "shot",
+    title: "Platform wide",
+    sceneCode: "LW · 01",
+    status: STATUS_STORIES[4],
+    takeCount: 1,
+  },
+};
+
+export const StatusFailed: Story = {
+  args: {
+    kind: "shot",
+    title: "Platform wide",
+    sceneCode: "LW · 01",
+    status: STATUS_STORIES[5],
+    takeCount: 1,
+  },
+};
+
 export const VariantFamilyStates: Story = {
   render: function VariantFamilyStates() {
     const [activeId, setActiveId] = useState("a");

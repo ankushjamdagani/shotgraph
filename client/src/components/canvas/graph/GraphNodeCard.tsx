@@ -1,11 +1,16 @@
 import React, { type CSSProperties, type ReactNode } from "react";
 import {
+  AlertCircle,
   AlertTriangle,
   AudioLines,
   BookOpen,
   Box,
   Camera,
   Check,
+  CheckCircle2,
+  ChevronRight,
+  Circle,
+  CircleDashed,
   Clapperboard,
   Download,
   Edit2,
@@ -15,8 +20,8 @@ import {
   Image,
   Layers,
   Lightbulb,
+  Loader2,
   Palette,
-  RotateCw,
   Scissors,
   Sliders,
   Sparkles,
@@ -25,6 +30,7 @@ import {
   Volume2,
 } from "lucide-react";
 import type { VersionNode } from "../../../types";
+import type { NodeStatus } from "./nodeStatus";
 import { cn } from "../../ui/cn";
 import { AsciiArt } from "../../ui/ascii-art";
 import { GraphNodeHeaderActions } from "./GraphNodeHeaderActions";
@@ -151,13 +157,11 @@ export interface GraphNodeCardProps {
   onSelectVersion?: (id: string) => void;
   variantBadge?: ReactNode;
 
-  // Stale invalidation
-  isStale?: boolean;
-  staleReason?: string;
+  // Status row
+  status?: NodeStatus;
+  takeCount?: number;
   onResyncStale?: () => void;
-
-  // Job label
-  jobLabel?: string;
+  onOpenInPanel?: (nodeId: string, tab?: string) => void;
 
   // Interaction & Visual States
   selected?: boolean;
@@ -203,6 +207,18 @@ const NODE_ASCII_APPEARANCE = {
   saturation: "76%",
 } as const;
 
+const STATUS_BADGE_STYLES: Record<
+  NodeStatus["state"],
+  { className: string; Icon: React.ComponentType<{ className?: string }> }
+> = {
+  running: { className: "bg-hover text-text-primary", Icon: Loader2 },
+  failed: { className: "bg-danger/12 text-danger", Icon: AlertCircle },
+  stale: { className: "bg-warning/12 text-warning", Icon: AlertTriangle },
+  approved: { className: "bg-success/12 text-success", Icon: CheckCircle2 },
+  draft: { className: "bg-hover text-text-secondary", Icon: CircleDashed },
+  empty: { className: "bg-hover text-text-muted", Icon: Circle },
+};
+
 export function GraphNodeCard({
   kind,
   stage,
@@ -224,10 +240,10 @@ export function GraphNodeCard({
   versions,
   onSelectVersion,
   variantBadge,
-  isStale,
-  staleReason,
+  status,
+  takeCount,
   onResyncStale,
-  jobLabel,
+  onOpenInPanel,
   selected,
   isDimmed,
   isDragOver,
@@ -720,37 +736,80 @@ export function GraphNodeCard({
         </header>
       )}
 
-      {/* SOFT INVALIDATION (STALE FLAGGING) WARNING BAR */}
-      {isStale && (
-        <div className="flex items-center justify-between border-b border-amber-500/20 bg-amber-500/10 px-3 py-1 font-mono text-[10px] text-amber-300">
-          <div className="flex items-center gap-1.5 truncate">
-            <AlertTriangle className="size-3 shrink-0 text-amber-400" />
-            <span className="truncate">
-              {staleReason || "Upstream ancestor modified"}
-            </span>
+      {status && (() => {
+        const { className: badgeStyle, Icon: StatusIcon } =
+          STATUS_BADGE_STYLES[status.state];
+        const showAction =
+          (status.state === "stale" &&
+            (Boolean(onResyncStale) || Boolean(status.next && onOpenInPanel))) ||
+          Boolean(status.next && onOpenInPanel);
+        return (
+          <div
+            className={cn(
+              "flex items-center justify-between gap-2 border-b border-subtle px-3 py-1.5",
+              isModernNode && "relative z-10",
+            )}
+          >
+            <div className="flex min-w-0 items-center gap-2">
+              <span
+                title={status.detail || status.label}
+                className={cn(
+                  "inline-flex h-5 shrink-0 items-center gap-1 rounded-md px-1.5 text-xs font-medium",
+                  badgeStyle,
+                )}
+              >
+                <StatusIcon
+                  aria-hidden="true"
+                  className={cn(
+                    "size-3 shrink-0",
+                    status.state === "running" &&
+                      "animate-spin motion-reduce:animate-none",
+                  )}
+                />
+                <span>{status.label}</span>
+              </span>
+              {takeCount !== undefined && (
+                <span className="shrink-0 text-xs tabular-nums text-text-muted">
+                  {takeCount} {takeCount === 1 ? "take" : "takes"}
+                </span>
+              )}
+              {(status.state === "failed" ||
+                status.state === "stale" ||
+                status.state === "running") &&
+                status.detail && (
+                  <span
+                    className="min-w-0 truncate text-xs text-text-muted"
+                    title={status.detail}
+                  >
+                    {status.detail}
+                  </span>
+                )}
+            </div>
+            {showAction && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  // An explicit next step wins; generic upstream review is the fallback for stale nodes.
+                  if (status.next && onOpenInPanel) {
+                    onOpenInPanel(status.next.nodeId, status.next.tab);
+                    return;
+                  }
+                  if (status.state === "stale") onResyncStale?.();
+                }}
+                className="nodrag nopan inline-flex shrink-0 cursor-pointer items-center gap-0.5 rounded-md text-xs text-text-secondary transition hover:text-text-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-focus"
+              >
+                <span>
+                  {status.state === "stale"
+                    ? (status.next?.label ?? "Review")
+                    : `Next: ${status.next?.label}`}
+                </span>
+                <ChevronRight className="size-3" aria-hidden="true" />
+              </button>
+            )}
           </div>
-          {onResyncStale && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onResyncStale();
-              }}
-              className="nodrag flex shrink-0 cursor-pointer items-center gap-1 rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-bold text-amber-200 transition hover:bg-amber-500/30 active:scale-95"
-              title="Review upstream changes"
-            >
-              <RotateCw className="size-2.5" />
-              <span>Review</span>
-            </button>
-          )}
-        </div>
-      )}
-
-      {jobLabel && (
-        <p className="border-b border-subtle px-3 py-1 text-xs text-text-muted">
-          {jobLabel}
-        </p>
-      )}
+        );
+      })()}
 
       {/* NODE BODY CONTENT */}
       <div className={cn("p-3 space-y-2.5", isModernNode && "relative z-10")}>

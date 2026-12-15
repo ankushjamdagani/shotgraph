@@ -54,6 +54,9 @@ export interface PrevisFloatingHudProps {
   node: VersionNode;
   project: FilmProject;
   onUpdateProject: (updated: FilmProject) => void;
+  initialTab?: string;
+  /** Changes on every request to show `initialTab`, so a repeat request still switches. */
+  tabRequestId?: number;
   onCreateVariant?: () => void;
   onAutoAddNextStage?: (nodeId: string, nextStage: string, planId?: string, initialTab?: string) => void;
   onFocusNode?: (nodeId: string, tab?: string) => void;
@@ -64,13 +67,18 @@ export function PrevisFloatingHud({
   node,
   project,
   onUpdateProject,
+  initialTab,
+  tabRequestId,
   onCreateVariant,
   onAutoAddNextStage,
   onOpenAsset,
   onFocusNode,
 }: PrevisFloatingHudProps) {
   const detailFieldId = useId();
-  const [tab, setTab] = useState('plan');
+  const [tab, setTab] = useState(initialTab ?? 'plan');
+  useEffect(() => {
+    if (initialTab) setTab(initialTab);
+  }, [initialTab, tabRequestId]);
   const [copiedBlender, setCopiedBlender] = useState(false);
   const [copiedDelta, setCopiedDelta] = useState(false);
   const [isGeneratingLayout, setIsGeneratingLayout] = useState(false);

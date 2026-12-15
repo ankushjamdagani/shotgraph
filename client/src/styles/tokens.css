@@ -91,6 +91,10 @@
   --danger-solid: #bd3636;
   --danger-rgb: 241 139 150;
   --danger-hover: #a32d2d;
+  --warning: #f59e0b;
+  --warning-rgb: 245 158 11;
+  --success: #34d399;
+  --success-rgb: 52 211 153;
   --notification: #60a5fa;
   --row-hover: rgba(255, 255, 255, 0.04);
   --control-sm: 28px;
@@ -111,6 +115,10 @@
   --danger-solid: #b52f2f;
   --danger-rgb: 181 47 47;
   --danger-hover: #982626;
+  --warning: #925400;
+  --warning-rgb: 146 84 0;
+  --success: #157347;
+  --success-rgb: 21 115 71;
   --notification: #2563eb;
   --row-hover: rgba(0, 0, 0, 0.04);
   --shadow-dialog: 0 16px 48px rgba(0, 0, 0, 0.14);

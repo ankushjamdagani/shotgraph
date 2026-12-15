@@ -12,7 +12,7 @@ import type { TimelineSummary } from '../../../../server/src/domain/timelineSumm
 import { motionTakeInfo } from '../../../../server/src/domain/motionTakeInfo';
 import { takeMediaInfo } from '../../../../server/src/domain/mediaInfo';
 import { rehearsalCameraDefaults } from '../../../../server/src/domain/shotRehearsal';
-import { currentGenerationRehearsal } from '../../../../server/src/services/rehearsalContext';
+import { usableShotTakes, type NodeStatus } from '../canvas/graph/nodeStatus.js';
 import React, { useState, useMemo, useEffect } from "react";
 import { NodeResizeControl, ResizeControlVariant } from "@xyflow/react";
 import {
@@ -78,6 +78,8 @@ interface CustomVersionNodeProps {
     isDimmed?: boolean;
     onSelect: (nodeId: string) => void;
     onToggleHud?: (nodeId: string) => void;
+    /** Shot only: usable takes, indexed once per project by the canvas. */
+    shotTakes?: VersionNode[];
     onOpenVoice?: (nodeId: string, beatId?: string) => void;
     onBranch: (nodeId: string) => void;
     onDelete?: (nodeId: string) => void;
@@ -93,7 +95,8 @@ interface CustomVersionNodeProps {
     sceneSlugline?: string;
     sceneObjective?: string;
     fps?: number;
-    jobLabel?: string;
+    status?: NodeStatus;
+    onOpenInPanel?: (nodeId: string, tab?: string) => void;
     onUseTake?: () => void;
     onChooseTake?: () => void;
     onReuseTake?: () => void;
@@ -381,14 +384,10 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
     // Shot production status and take preview
     if (node.stage === "shot") {
       const project = data.project;
-      const previs = project?.nodes[node.parentId ?? ""];
-      const rehearsal = project && currentGenerationRehearsal(project, previs);
-      const takes = Object.values(project?.nodes ?? {}).filter(take =>
-        take.parentId === node.id && take.stage === "footage" && !take.videoTakeArchived && take.artifacts.mediaUrl);
+      const takes = data.shotTakes ?? (project ? usableShotTakes(project, node.id) : []);
       const preview = takes.find(take => take.id === node.preferredVideoTakeId) ?? takes.at(-1);
       const previewSrc = resolveMediaPreviewSrc(data.projectId, preview?.artifacts.mediaUrl);
       const reference = resolveMediaPreviewSrc(data.projectId, node.sourceRehearsal?.referenceUrl);
-      const ready = Boolean(rehearsal && rehearsal.id === node.sourceRehearsal?.id);
       return (
         <div className="space-y-2.5">
           {previewSrc ? (
@@ -401,10 +400,6 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
             </figure>
           )}
           {node.prompt?.trim() && <p className="line-clamp-2 break-words text-xs leading-relaxed text-zinc-200">{node.prompt}</p>}
-          <div className="flex items-center justify-between gap-2 border-t border-white/10 pt-2 text-[11px] text-zinc-300">
-            <span>{ready ? takes.length ? 'Rehearsal approved' : 'Ready to generate' : 'Review Previs'}</span>
-            <span className="shrink-0 tabular-nums">{takes.length} {takes.length === 1 ? 'take' : 'takes'}</span>
-          </div>
         </div>
       );
     }
@@ -422,7 +417,6 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
         projectRatio: data.projectAspectRatio,
         styleTokens: data.project?.styleTokens,
       }).referenceUrl);
-      const approved = data.project && currentGenerationRehearsal(data.project, node);
       const duration = node.plannedDurationSec || 3.5;
       const cameraDefaults = rehearsalCameraDefaults(panel || undefined, overrides);
       const lens = overrides.lensFocalLength || cameraDefaults.lens || "35mm Prime";
@@ -453,7 +447,6 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs text-text-secondary">
             <span>{lens} · {moveType.replaceAll("_", " ")} · {duration.toFixed(1)}s</span>
             <span className="capitalize">{node.previsDetailLevel ?? DEFAULT_PREVIS_DETAIL}</span>
-            <span className="text-text-primary">{approved ? "Approved" : node.approvedRehearsal ? "Review changes" : "Draft"}</span>
           </div>
         </div>
       );
@@ -1166,10 +1159,10 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
           </div>
         ) : undefined
       }
-      isStale={node.isStale}
-      staleReason={node.staleReason}
+      status={data.status}
+      takeCount={node.stage === "shot" ? (data.shotTakes ?? (data.project ? usableShotTakes(data.project, node.id) : [])).length : undefined}
       onResyncStale={onResyncStale ? () => onResyncStale(node.id) : undefined}
-      jobLabel={data.jobLabel}
+      onOpenInPanel={data.onOpenInPanel}
       selected={isSelected}
       isDimmed={isDimmed && !data.isAssetHighlighted}
       isDragOver={isDragOver || Boolean(data.isAssetHighlighted)}
@@ -1432,6 +1425,14 @@ export const CustomVersionNode = React.memo(
         prev.data.project?.nodes === next.data.project?.nodes &&
         prev.data.onOpenVoice === next.data.onOpenVoice
       )) &&
+      prev.data.status?.state === next.data.status?.state &&
+      prev.data.status?.label === next.data.status?.label &&
+      prev.data.status?.detail === next.data.status?.detail &&
+      prev.data.status?.next?.label === next.data.status?.next?.label &&
+      prev.data.status?.next?.nodeId === next.data.status?.next?.nodeId &&
+      prev.data.status?.next?.tab === next.data.status?.next?.tab &&
+      prev.data.onOpenInPanel === next.data.onOpenInPanel &&
+      (next.data.node.stage !== 'shot' || prev.data.project?.nodes === next.data.project?.nodes) &&
       prev.data.node.metadata === next.data.node.metadata &&
       prev.data.project?.styleTokens === next.data.project?.styleTokens &&
       prev.data.projectAspectRatio === next.data.projectAspectRatio &&

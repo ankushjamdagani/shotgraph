@@ -160,6 +160,10 @@ Variants share the existing wording and behavior: creation keeps selection, choo
 
 Selecting a node opens its properties in one docked panel on the right. It spans the full height below the header, beside the canvas, preview and timeline dock, and never floats over the graph. Width is resizable (340–720px, arrow keys step 24px) and remembered. The header holds a breadcrumb of ancestor kinds (Idea › Story › Script) followed by the node title, a Pin toggle and Close panel. Pinned keeps the current node while other nodes are selected; double-click a node to open it anyway. Clicking empty canvas keeps the panel open. Closing, switching or replacing the node always runs the unsaved-changes guard. Node editors fill the panel and carry no close buttons of their own; HUDs that scroll internally mark the container with `data-inspector-scroll`. Panel-level feedback (generations, close review) sits in the panel footer.
 
+## Node status
+
+Every card carries one status row under its header: a badge and, when there is one, the next action. States and colours: Running (primary text, spinning loader), Failed (`danger`), Stale (`warning`), Approved (`success`), Draft (secondary text), Empty (muted). The badge background is the state colour at 12%; draft and empty use `bg-hover`. `warning` and `success` are semantic tokens in both themes and must hold 4.5:1 on `bg-card` (`check-contrast.mjs` checks them). The next action reads "Next: Generate keyframe" and opens the node in the panel on the right tab; a stale node's action names what to review. Running and failed show the job detail after the badge. The status comes only from `nodeStatus()`; cards never derive their own status text.
+
 ## Graph browsing and creation recovery
 
 Graph nodes use a 12px silhouette, quiet type headers, and readable titles. Mood and Visual Look nodes expose a horizontal, snapping image carousel inside the node. Browsing is local; clicking an image explicitly saves that choice. Previous/next controls remain keyboard accessible. The minimap keeps its canvas drag behavior and adds a top-left resize handle with arrow-key resizing.

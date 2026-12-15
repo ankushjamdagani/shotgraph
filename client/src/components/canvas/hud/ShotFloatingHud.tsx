@@ -22,6 +22,8 @@ export interface ShotFloatingHudProps {
   project: FilmProject;
   onUpdateProject: (updated: FilmProject) => void;
   initialTab?: ShotHudTab;
+  /** Changes on every request to show `initialTab`, so a repeat request still switches. */
+  tabRequestId?: number;
   focusTakeId?: string;
   onApplyTake?: (node: VersionNode, placementId?: string, shorten?: boolean) => Promise<void>;
   onMediaDrop?: (nodeId: string, file: File) => void;
@@ -37,6 +39,7 @@ export function ShotFloatingHud({
   onUpdateProject,
   onApplyTake,
   initialTab,
+  tabRequestId,
   focusTakeId,
   onMediaDrop,
   onOpenPrevis,
@@ -54,7 +57,7 @@ export function ShotFloatingHud({
     } else if (initialTab) {
       setTab(initialTab);
     }
-  }, [focusTakeId, initialTab]);
+  }, [focusTakeId, initialTab, tabRequestId]);
   const [placementId, setPlacementId] = useState('');
   const [shortenTakeId, setShortenTakeId] = useState<string>();
   const cut = project.timelines?.[project.activeWorkingCutId ?? ''];
