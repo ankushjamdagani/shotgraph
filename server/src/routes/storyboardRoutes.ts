@@ -121,9 +121,13 @@ export interface KeyframeJob extends StoryboardJobBase {
   stale?: boolean;
   which?: 'start' | 'end' | 'both';
 }
-type StoryboardJob = ShotPlanJob | StoryboardBatchJob | KeyframeJob;
+export interface StyleFramesJob extends StoryboardJobBase {
+  kind: 'style-frames';
+  counts: { completed: number; failed: number; skipped: number; stale: number };
+}
+type StoryboardJob = ShotPlanJob | StoryboardBatchJob | KeyframeJob | StyleFramesJob;
 
-export function registerKeyframeJob(job: KeyframeJob, key: string, run: (signal: AbortSignal) => Promise<void>) {
+export function registerKeyframeJob(job: KeyframeJob | StyleFramesJob, key: string, run: (signal: AbortSignal) => Promise<void>) {
   const controller = new AbortController();
   activeStoryboardJobs.set(job.id, job);
   jobControllers.set(job.id, controller);

@@ -49,7 +49,7 @@ Idea ─► Treatment ─► Story ─► Script ─► Scene ─► Previs (one
 - Mood, tone, editorial pacing (shot length, cut rhythm, holds).
 - Look preset, palette accent, grain, haze, color/B&W, lighting style, **avoid list**.
 - **Moodboard:** reference images.
-- **Style frames:** 3–6 lookdev stills generated from the Treatment, stored as versions. Approved frames are sent as reference images to every image and video generation.
+- **Style frames:** 3–6 lookdev stills generated from the Treatment, stored as versions. Approved frames are sent as reference images to every image and video generation (keyframes, assets, and video takes; never to storyboard sketches, which are deliberately a drawn storyboard medium).
 - Attaches to **Story** (film default) and **Scene** (override). On a Scene the override is a **look-shift delta**: only the changed fields, shown as chips. It stays live against the parent.
 - Variants are A/B looks, each with its own style frames.
 
@@ -202,7 +202,7 @@ Each phase ships on its own, leaves the app working, and removes what it replace
 
 Phase 1 lands in slices: **1a** side panel ✅, **1b** Activity tray ✅, **1c** status model + card badge ✅, **1d** AI split button ✅.
 
-Phase 3 lands in slices: **3a** Treatment node, Story link, Scene look shift, Mood/Look/direction removed ✅; **3b** moodboard and style frames wired into generation.
+Phase 3 lands in slices: **3a** Treatment node, Story link, Scene look shift, Mood/Look/direction removed ✅; **3b** moodboard and style frames wired into generation ✅.
 
 Known e2e failures that predate the redesign (they also fail at the commit before Phase 0). Each is rewritten or deleted by the phase that reworks its flow:
 

@@ -15,7 +15,8 @@ import {
   type StoryboardSceneContext,
 } from './storyboardContext.js';
 import type { FilmProject, VersionNode } from './projectService.js';
-import { effectiveTreatmentTrace, type TreatmentFieldSource } from '../domain/treatment.js';
+import { effectiveStyleFrames, effectiveTreatmentTrace, type TreatmentFieldSource } from '../domain/treatment.js';
+import { recordEvent } from '../observability/trace.js';
 import { nonEmptySections, placeSections, type PromptSection, type PromptSource, type ReferenceImageTrace } from '../domain/promptProvenance.js';
 import { approvedKeyframes } from '../domain/shotBundleReadiness.js';
 import type { KeyframeEnd } from '../domain/storyboard.js';
@@ -31,6 +32,8 @@ export interface StoryboardFramePromptInput {
   /** Previs render the image must be drawn over: makes this a keyframe prompt. See `resolveShotComposition`. */
   keyframe?: boolean;
   composition?: KeyframeComposition;
+  /** Provider reference capabilities; when supplied, prompt sections and trace reflect post-cap references. */
+  referenceCapabilities?: { imageToImage: boolean; multiReference: boolean };
 }
 
 export interface KeyframeComposition {
@@ -75,6 +78,8 @@ export interface StoryboardFramePrompt {
   referenceTrace: ReferenceImageTrace[];
   /** Set for keyframes: the previs frame that fixes the composition (always `referenceImagePaths[0]`). */
   composition?: KeyframeComposition;
+  /** Set when keyframe style frames were skipped (e.g. because of a scene visual look shift). */
+  styleFramesSkippedReason?: 'scene-look-shift';
 }
 
 const DEFAULT_RATIO = '16:9';
@@ -255,28 +260,65 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
   // strapped to which hood), and a fully cast panel otherwise loses it.
   const composition = input.composition;
   const keyframe = input.keyframe || !!composition;
+  const directionNode = keyframe ? project.nodes[panel.linkedShotId ?? ''] ?? node : node;
+  const styleResult = keyframe ? effectiveStyleFrames(project, directionNode) : { frames: [] };
+  if (keyframe && styleResult.skippedReason) {
+    recordEvent('style_frames.skipped', {
+      reason: styleResult.skippedReason,
+      ...(styleResult.treatmentNodeId ? { treatmentNodeId: styleResult.treatmentNodeId } : {}),
+    });
+  }
+  const firstStyleFrame = keyframe ? styleResult.frames[0] : undefined;
+  const stylePath = firstStyleFrame && isLocalProjectPath(firstStyleFrame.path)
+    ? normalizeReferencePath(firstStyleFrame.path)
+    : undefined;
+
   const candidateFrames = continuityReferenceFrames(project, node, panel, style, keyframe)
     .map((url) => url.replace(/^\.\//, '').replace(/^\/+/, ''));
   const castReferences = orderReferenceImages(panel.reference, subjectAssets, referencePool)
     .filter((path) => path !== composition?.path);
-  const assetReferences = castReferences.slice(
-    0,
-    composition ? MAX_REFERENCE_IMAGES - 1
-      : candidateFrames.length > 0 ? MAX_REFERENCE_IMAGES - 1 : MAX_REFERENCE_IMAGES,
-  );
-  const continuityFrames = candidateFrames
-    .filter((url) => !assetReferences.includes(url))
-    .slice(0, Math.max(0, MAX_REFERENCE_IMAGES - Number(!!composition) - assetReferences.length));
-  const referenceImagePaths = [...(composition ? [composition.path] : []), ...assetReferences, ...continuityFrames];
-  const referenceTrace = [
-    ...(composition ? [{ path: composition.path, kind: 'composition' as const, used: true }] : []),
-    ...traceReferences(panel.reference, subjectAssets, referencePool, castReferences, assetReferences, candidateFrames, continuityFrames),
+  const assetReferences = keyframe
+    ? castReferences.slice(0, 2)
+    : castReferences.slice(
+        0,
+        composition ? MAX_REFERENCE_IMAGES - 1
+          : candidateFrames.length > 0 ? MAX_REFERENCE_IMAGES - 1 : MAX_REFERENCE_IMAGES,
+      );
+  const styleIncluded = Boolean(stylePath && stylePath !== composition?.path && !assetReferences.includes(stylePath));
+  const continuityFrames = keyframe && composition
+    ? []
+    : candidateFrames
+        .filter((url) => !assetReferences.includes(url) && (!styleIncluded || url !== stylePath))
+        .slice(0, Math.max(0, MAX_REFERENCE_IMAGES - Number(!!composition) - assetReferences.length - Number(styleIncluded)));
+  const candidatePaths = [
+    ...(composition ? [composition.path] : []),
+    ...assetReferences,
+    ...(styleIncluded && stylePath ? [stylePath] : []),
+    ...continuityFrames,
   ];
+  const referenceImagePaths = input.referenceCapabilities
+    ? capReferenceImages(candidatePaths, input.referenceCapabilities)
+    : candidatePaths;
+  const styleSent = Boolean(styleIncluded && stylePath && referenceImagePaths.includes(stylePath));
+  const capReason = input.referenceCapabilities
+    ? !input.referenceCapabilities.imageToImage
+      ? 'provider does not accept reference images'
+      : 'provider accepts at most 1 reference image'
+    : undefined;
+  const baseTraces = [
+    ...(composition ? [{ path: composition.path, kind: 'composition' as const, used: true }] : []),
+    ...traceReferences(panel.reference, subjectAssets, referencePool, castReferences, assetReferences, candidateFrames, continuityFrames, keyframe ? 2 : undefined),
+    ...(styleIncluded && stylePath ? [{ path: stylePath, kind: 'style' as const, used: true }] : []),
+  ];
+  const referenceTrace = baseTraces.map((entry) =>
+    entry.used && !referenceImagePaths.includes(entry.path)
+      ? { ...entry, used: false, ...(capReason ? { reason: capReason } : {}) }
+      : entry,
+  );
 
   const environment = context.environment;
   const blocking = context.blocking;
   const continuity = context.continuity;
-  const directionNode = keyframe ? project.nodes[panel.linkedShotId ?? ''] ?? node : node;
   const directionTrace = effectiveTreatmentTrace(project, directionNode);
   const direction = directionTrace.treatment;
   context.direction = direction;
@@ -376,6 +418,11 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
       text: assetReferences.length > 0 ? (composition ? `Reference images 2 to ${assetReferences.length + 1} show the real subjects, wardrobe and environment: keep them consistent.` : `Use the supplied reference images to keep subjects, wardrobe, and environment consistent.`) : '',
       source: { stage: 'system', path: 'reference_note', note: `${assetReferences.length} asset reference(s)` },
     },
+    {
+      key: 'style_reference',
+      text: styleSent ? 'The style reference sets the look (colour, contrast, grain, light). Match its rendering, not its content or composition.' : '',
+      source: { stage: 'treatment', nodeId: styleResult.treatmentNodeId, path: `styleFrames[${firstStyleFrame?.id ?? ''}]` },
+    },
   ]);
   const assembledPrompt = specSections.map((section) => section.text).join(' ');
   const continuityNote = continuityFrames.length > 0
@@ -412,7 +459,11 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
         negativePrompt,
         // Continuity frames are context, not this panel's spec: redrawing a neighbour must not mark this frame stale.
         // The uncapped cast, so whether earlier frames exist (and take a slot) does not change it either.
-        referenceImagePaths: [...(composition ? [composition.path] : []), ...castReferences.slice(0, MAX_REFERENCE_IMAGES)],
+        referenceImagePaths: [...(composition ? [composition.path] : []), ...castReferences.slice(0, MAX_REFERENCE_IMAGES), ...(styleSent && stylePath ? [stylePath] : [])],
+        ...(keyframe ? {
+          treatmentNodeId: styleResult.treatmentNodeId ?? null,
+          approvedStyleFrameIds: styleResult.frames.map((frame) => frame.id),
+        } : {}),
         aspectRatio: requestedRatio,
         renderAspectRatio,
         style,
@@ -435,6 +486,7 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
     sections,
     referenceTrace,
     ...(composition ? { composition } : {}),
+    ...(styleResult.skippedReason ? { styleFramesSkippedReason: styleResult.skippedReason } : {}),
   };
 }
 
@@ -451,6 +503,7 @@ function traceReferences(
   assetReferences: string[],
   candidateFrames: string[],
   continuityFrames: string[],
+  castCap?: number,
 ): ReferenceImageTrace[] {
   const origin = new Map<string, Pick<ReferenceImageTrace, 'kind' | 'assetId'>>();
   if (isLocalProjectPath(explicitReference)) origin.set(normalizeReferencePath(explicitReference), { kind: 'explicit' });
@@ -466,7 +519,13 @@ function traceReferences(
     path,
     ...(origin.get(path) ?? { kind: 'pool' as const }),
     used: assetReferences.includes(path),
-    ...(assetReferences.includes(path) ? {} : { reason: `over the ${MAX_REFERENCE_IMAGES}-image budget (one slot kept for continuity)` }),
+    ...(assetReferences.includes(path)
+      ? {}
+      : {
+          reason: castCap !== undefined
+            ? `over the ${castCap}-cast budget for keyframes`
+            : `over the ${MAX_REFERENCE_IMAGES}-image budget (one slot kept for continuity)`,
+        }),
   }));
   for (const path of candidateFrames) {
     if (traces.some((trace) => trace.path === path)) continue;

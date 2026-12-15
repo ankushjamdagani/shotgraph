@@ -18,7 +18,15 @@ import { AI_ACTION_IDS, type AiActionId } from '../domain/aiActions.js';
 import { CURRENT_PROJECT_SCHEMA_VERSION } from './projectFormat.js';
 import { workingCutSequenceSchema, validateWorkingCutSequence } from './workingCutSequence.js';
 import { productionSceneSchema, validateDirectorSequence } from './directorSequence.js';
+import path from 'node:path';
 import { z } from 'zod';
+import {
+  MAX_APPROVED_STYLE_FRAMES,
+  MAX_MOODBOARD_IMAGES,
+  MAX_STYLE_FRAMES,
+  moodboardImageSchema,
+  styleFrameSchema,
+} from '../domain/treatment.js';
 import { wouldCreateCycle } from './graphEngine.js';
 import type { FilmProject } from './projectService.js';
 const record = z.record(z.any());
@@ -148,6 +156,27 @@ export function validateProject(project: FilmProject) {
     for (const node of Object.values(project.nodes)) {
         if (node.keyframes && (node.stage !== 'shot' || !shotKeyframesSchema.safeParse(node.keyframes).success))
             error('Keyframes must belong to a Shot and identify the end of each take.');
+        if (node.moodboard !== undefined || node.styleFrames !== undefined) {
+            if (node.stage !== 'treatment') error('Moodboard and style frames belong to a Treatment node.');
+            const prefix = `assets/treatment/${node.id.replace(/[^a-zA-Z0-9_-]/g, '_')}/`;
+            const isSafeTreatmentPath = (p: string) =>
+                p.startsWith(prefix) && !p.includes('..') && !path.isAbsolute(p) && !p.includes('\\');
+            if (node.moodboard !== undefined) {
+                const parsed = z.array(moodboardImageSchema).max(MAX_MOODBOARD_IMAGES).safeParse(node.moodboard);
+                if (!parsed.success || parsed.data.some((img) => !isSafeTreatmentPath(img.path))) {
+                    error('Treatment moodboard is invalid.');
+                }
+            }
+            if (node.styleFrames !== undefined) {
+                const parsed = z.array(styleFrameSchema).max(MAX_STYLE_FRAMES).safeParse(node.styleFrames);
+                if (!parsed.success || parsed.data.some((frame) => !isSafeTreatmentPath(frame.path))) {
+                    error('Treatment style frames are invalid.');
+                }
+                if (parsed.success && parsed.data.filter((frame) => frame.approved).length > MAX_APPROVED_STYLE_FRAMES) {
+                    error(`At most ${MAX_APPROVED_STYLE_FRAMES} style frames can be approved.`);
+                }
+            }
+        }
         if (node.stage === 'scene' && node.parentId && project.nodes[node.parentId].stage !== 'script')
             error('A scene belongs to a script.');
         if (node.stage !== 'scene' && (node.shotList || node.sketchSelections)) error('Only scenes own plans.');

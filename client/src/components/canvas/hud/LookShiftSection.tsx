@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ChevronDown, Plus, X } from 'lucide-react';
-import { resolveHierarchyChain } from '../../../../../server/src/domain/treatment';
+import { hasVisualLookShift, resolveHierarchyChain } from '../../../../../server/src/domain/treatment';
 import { apiJson } from '../../../services/api';
 import { toast } from '../../../services/toastService';
 import type { FilmProject, TreatmentFields, VersionNode } from '../../../types';
@@ -404,6 +404,12 @@ export function LookShiftSection({
               {inherited.mood || inherited.look
                 ? `: ${[inherited.mood, inherited.look].filter(Boolean).join(' · ')}`
                 : '.'}
+            </p>
+          )}
+
+          {hasVisualLookShift(lookShift) && (
+            <p className="text-[11px] text-text-muted">
+              Style frames are not sent for this scene while its look is shifted.
             </p>
           )}
 

@@ -27,6 +27,7 @@ const generationRefSchema = z.object({
   lineId: z.string().optional(),
   assetId: z.string().optional(),
   variantId: z.string().optional(),
+  nodeId: z.string().optional(),
 }).strict();
 export type GenerationRef = z.infer<typeof generationRefSchema>;
 

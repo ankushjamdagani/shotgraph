@@ -241,6 +241,8 @@ export interface IdeaProtagonist {
   flaw: string;
 }
 
+export type { MoodboardImage, StyleFrame } from '../../server/src/domain/treatment';
+
 export interface VersionNode extends UniversalGraphNode {
   id: string;
   variantFamilyId?: string;
@@ -248,6 +250,8 @@ export interface VersionNode extends UniversalGraphNode {
   versionOfId?: string;
   treatment?: TreatmentFields;
   lookShift?: Partial<TreatmentFields>;
+  moodboard?: import('../../server/src/domain/treatment').MoodboardImage[];
+  styleFrames?: import('../../server/src/domain/treatment').StyleFrame[];
   parentId: string | null;
   stage: ProductionStage;
   title: string;

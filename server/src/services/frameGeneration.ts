@@ -67,6 +67,7 @@ async function generateFrameForPanelTraced(projectRoot: string, project: FilmPro
       style: frameOptions.style,
       supportedAspectRatios: provider.capabilities.aspectRatios,
       aspectRatio: panel.aspectRatio ?? frameOptions.aspectRatio,
+      referenceCapabilities: provider.capabilities,
       ...(composition ? { composition } : {}),
     });
     recordInput({ panel, frameOptions: { ...frameOptions, signal: undefined, keyframe: shot?.id }, composition }, span);

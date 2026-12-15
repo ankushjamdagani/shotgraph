@@ -3337,7 +3337,7 @@ registerAssetRoutes(server, { imageRegistry, voiceService, resolveProjectRoot })
 registerShotKeyframeRoutes(server, { imageRegistry, resolveProjectRoot });
 registerStoryboardRoutes(server, { imageRegistry, resolveProjectRoot });
 registerShotRoutes(server, { resolveProjectRoot });
-registerTreatmentRoutes(server, { resolveProjectRoot });
+registerTreatmentRoutes(server, { resolveProjectRoot, imageRegistry });
 
 // ==========================================
 // 8. Multi-Tab Scoped WebSocket AG-UI Gateway

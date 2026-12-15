@@ -69,7 +69,7 @@ describe('Kling', () => {
 
   it('drops references over its limit and fields it has no parameter for', () => {
     const many = bundle(value => {
-      value.images.references = Array.from({ length: 6 }, (_, index) => ({ assetId: `a${index}`, variantId: 'v', name: `Prop ${index}`, url: `p${index}.png`, role: 'object' as const }));
+      value.images.references = Array.from({ length: 6 }, (_, index) => ({ source: 'asset' as const, assetId: `a${index}`, variantId: 'v', name: `Prop ${index}`, url: `p${index}.png`, role: 'object' as const }));
       value.controls = { seed: 9, variations: 3 };
       value.audio = { dialogue: 'Hello', speaker: 'Mara' };
     });

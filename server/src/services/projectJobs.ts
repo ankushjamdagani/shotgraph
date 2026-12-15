@@ -23,7 +23,7 @@ export interface NormalizedProjectJob {
   error?: string;
   traceId?: string;
   title?: string;
-  kind?: 'keyframe' | 'keyframe-batch';
+  kind?: 'keyframe' | 'keyframe-batch' | 'style-frames';
   counts?: import('../routes/storyboardRoutes.js').KeyframeJob['counts'];
 }
 
@@ -91,6 +91,7 @@ export async function listProjectJobs(
       ...(job.traceId ? { traceId: job.traceId } : {}),
       ...('counts' in job ? { kind: job.kind, counts: job.counts } : {}),
       title: job.kind === 'panel' ? 'Storyboard sketch' : job.kind === 'batch' ? `Sketch batch (${job.planIds.length})`
+        : job.kind === 'style-frames' ? 'Style frames'
         : job.kind === 'keyframe' ? 'Shot keyframe' : 'Shot keyframe batch',
     });
   }

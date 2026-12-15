@@ -29,6 +29,35 @@ export const treatmentFieldsSchema = z
 
 export type TreatmentFields = z.infer<typeof treatmentFieldsSchema>;
 
+export const MAX_MOODBOARD_IMAGES = 12;
+export const MAX_STYLE_FRAMES = 24;
+export const MAX_APPROVED_STYLE_FRAMES = 6;
+
+export const moodboardImageSchema = z
+  .object({
+    id: z.string().min(1),
+    path: z.string().min(1),
+    name: z.string().max(200).optional(),
+    addedAt: z.string().min(1),
+  })
+  .strict();
+
+export type MoodboardImage = z.infer<typeof moodboardImageSchema>;
+
+export const styleFrameSchema = z
+  .object({
+    id: z.string().min(1),
+    path: z.string().min(1),
+    prompt: z.string().min(1),
+    modelId: z.string().max(200).optional(),
+    createdAt: z.string().min(1),
+    approved: z.boolean(),
+    approvedAt: z.string().min(1).optional(),
+  })
+  .strict();
+
+export type StyleFrame = z.infer<typeof styleFrameSchema>;
+
 export const TREATMENT_STRING_FIELDS = [
   'mood',
   'tone',
@@ -198,6 +227,55 @@ function resolveTreatment(
   }
 
   return resolved;
+}
+
+export function hasVisualLookShift(lookShift: Partial<TreatmentFields> | undefined): boolean {
+  if (!lookShift) return false;
+  return Boolean(
+    (typeof lookShift.basePresetId === 'string' && lookShift.basePresetId.trim()) ||
+    (typeof lookShift.look === 'string' && lookShift.look.trim()) ||
+    (typeof lookShift.paletteAccent === 'string' && lookShift.paletteAccent.trim()) ||
+    (typeof lookShift.grainIntensity === 'number' && Number.isFinite(lookShift.grainIntensity)) ||
+    lookShift.hazeAtmosphere ||
+    typeof lookShift.monochrome === 'boolean' ||
+    (typeof lookShift.lighting === 'string' && lookShift.lighting.trim()),
+  );
+}
+
+export interface EffectiveStyleFramesResult {
+  frames: StyleFrame[];
+  skippedReason?: 'scene-look-shift';
+  treatmentNodeId?: string;
+}
+
+export function effectiveStyleFrames(
+  project: FilmProject,
+  target: VersionNode,
+): EffectiveStyleFramesResult {
+  const chain = resolveHierarchyChain(project, target);
+  const storyNode = chain.find((n) => n.stage === 'story');
+  if (!storyNode) return { frames: [] };
+
+  const treatmentEdge = Object.values(project.edges ?? {}).find(
+    (e) => e.targetNodeId === storyNode.id && e.type === 'treatment',
+  );
+  const treatmentNode = treatmentEdge ? project.nodes[treatmentEdge.sourceNodeId] : undefined;
+  if (!treatmentNode || treatmentNode.stage !== 'treatment') {
+    return { frames: [] };
+  }
+
+  const sceneNode = chain.find((n) => n.stage === 'scene');
+  if (sceneNode) {
+    const shift = sceneNode.id === target.id ? target.lookShift : sceneNode.lookShift;
+    if (hasVisualLookShift(shift)) {
+      return { frames: [], skippedReason: 'scene-look-shift', treatmentNodeId: treatmentNode.id };
+    }
+  }
+
+  const frames = (treatmentNode.styleFrames ?? [])
+    .filter((frame) => frame.approved)
+    .sort((a, b) => (a.approvedAt ?? a.createdAt).localeCompare(b.approvedAt ?? b.createdAt));
+  return { frames, treatmentNodeId: treatmentNode.id };
 }
 
 export function describeTreatment(fields: TreatmentFields): string {

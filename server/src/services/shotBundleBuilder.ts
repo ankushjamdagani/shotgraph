@@ -8,7 +8,7 @@ import { styleConflictLookTexts } from './styleConflictInputs.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { canonicalAspectRatio } from '../domain/aspectRatio.js';
-import { effectiveTreatment } from '../domain/treatment.js';
+import { effectiveStyleFrames, effectiveTreatment } from '../domain/treatment.js';
 import {
   SHOT_BUNDLE_VERSION, shotBundleSchema, stableStringify, stripCoordinates,
   type BundleCameraDirection, type BundleIntensity, type BundleReference, type BundleReferenceRole,
@@ -155,9 +155,10 @@ export function buildShotBundle(project: FilmProject, shotId: string, options: B
       warnings.push(`The approved ${label} keyframe was drawn over an older rehearsal than the one now approved.`);
   }
 
-  // References: every asset variant in the shot that has an image, characters first.
-  const references: BundleReference[] = resolveGenerationAssets(project, shot)
+  // References: every asset variant in the shot that has an image, characters first, then up to 2 approved style frames.
+  const assetReferences: BundleReference[] = resolveGenerationAssets(project, shot)
     .flatMap(asset => asset.mediaUrl ? [{
+      source: 'asset' as const,
       assetId: asset.id, variantId: asset.variantId, name: asset.name, url: asset.mediaUrl,
       role: categoryRole(project.assets?.[asset.id]?.category),
       via: asset.viaNodeId,
@@ -167,6 +168,28 @@ export function buildShotBundle(project: FilmProject, shotId: string, options: B
       provenance[`images.references[${index}]`] = { nodeId: via, stage: 'asset', path: `assets[${reference.assetId}].variants[${reference.variantId}]` };
       return reference;
     });
+
+  const styleResult = effectiveStyleFrames(project, shot);
+  const styleReferences: BundleReference[] = styleResult.treatmentNodeId
+    ? styleResult.frames.slice(0, 2).map((frame, i) => {
+        const index = assetReferences.length + i;
+        provenance[`images.references[${index}]`] = {
+          nodeId: styleResult.treatmentNodeId!,
+          stage: 'treatment',
+          path: `styleFrames[${frame.id}]`,
+        };
+        return {
+          source: 'styleFrame' as const,
+          treatmentNodeId: styleResult.treatmentNodeId!,
+          frameId: frame.id,
+          name: `Style frame ${i + 1}`,
+          url: frame.path,
+          role: 'style' as const,
+        };
+      })
+    : [];
+
+  const references: BundleReference[] = [...assetReferences, ...styleReferences];
 
   // Motion.
   const duration = shotCutDurationSec(project, shot, panel) ?? 4;

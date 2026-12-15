@@ -2,7 +2,7 @@ import {layerSeconds,framesToSeconds} from '../domain/timeline.js';
 import { importMotionSource, motionRoot } from './motionSources.js';
 import { nanoid } from 'nanoid';
 import { z } from 'zod';
-import { effectiveTreatment } from '../domain/treatment.js';
+import { effectiveStyleFrames, effectiveTreatment } from '../domain/treatment.js';
 export { effectiveTreatment } from '../domain/treatment.js';
 import type { FilmProject, VersionNode } from './projectService.js';
 
@@ -59,10 +59,19 @@ export function resolveVideoSequence(project:FilmProject){
  return doc.sequence.map(c=>({title:project.nodes[c.shotId??c.sourceId??'']?.title??'Scene',take:project.nodes[c.sourceId??''],trimStartSec:c.sourceStartSec,durationSec:framesToSeconds(c.frames,doc.fps),layers:doc.layers.filter(l=>l.attachmentId===c.id).map(l=>layerSeconds(doc,l))}));
 }
 
+function shotTreatmentSignature(project: FilmProject, shot: VersionNode): string {
+  const style = effectiveStyleFrames(project, shot);
+  return JSON.stringify({
+    treatmentNodeId: style.treatmentNodeId ?? null,
+    treatment: effectiveTreatment(project, shot),
+    styleFrameIds: style.frames.map((frame) => frame.id),
+  });
+}
+
 export function markTreatmentChanges(project: FilmProject, before: Record<string, string>) {
   for (const take of Object.values(project.nodes)) {
     if ((take.stage !== 'footage' && take.stage !== 'motion_take') || !take.shotId || !project.nodes[take.shotId]) continue;
-    const current = JSON.stringify(effectiveTreatment(project, project.nodes[take.shotId]));
+    const current = shotTreatmentSignature(project, project.nodes[take.shotId]);
     if (before[take.shotId] !== undefined && before[take.shotId] !== current &&
         (take.artifacts.metadata?.comfyPromptId || take.type === 'source.motion')) {
       take.isStale = true;
@@ -73,7 +82,7 @@ export function markTreatmentChanges(project: FilmProject, before: Record<string
 
 export function captureShotTreatment(project: FilmProject) {
   return Object.fromEntries(Object.values(project.nodes).filter(node => node.stage === 'shot')
-    .map(node => [node.id, JSON.stringify(effectiveTreatment(project, node))]));
+    .map(node => [node.id, shotTreatmentSignature(project, node)]));
 }
 
 function activeWorkingCut(project: FilmProject) {

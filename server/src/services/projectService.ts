@@ -103,6 +103,8 @@ export interface VersionNode {
   versionOfId?: string;
   treatment?: TreatmentFields;
   lookShift?: Partial<TreatmentFields>;
+  moodboard?: import('../domain/treatment.js').MoodboardImage[];
+  styleFrames?: import('../domain/treatment.js').StyleFrame[];
   parentId: string | null;
   sceneId?: string; // Optional: populated for scene, shot, footage, vfx nodes
   previsBlocking?: import('./previsLayout.js').PrevisLayout;

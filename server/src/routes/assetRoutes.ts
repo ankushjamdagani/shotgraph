@@ -5,6 +5,7 @@ import { nanoid } from 'nanoid';
 import { z } from 'zod';
 import { ASSET_BINDABLE_STAGES, assetAngleSchema, assetBindingSchema, assetCategorySchema, assetVariantGenerationSchema, assetVoiceProfileSchema, assetVoiceVariantSchema, buildProjectAsset, defaultAssetFraming, projectAssetSchema, setAssetDefaultVariant, type AssetVariant } from '../domain/assets.js';
 import { assetReferenceUses } from '../domain/assetReferences.js';
+import { effectiveStyleFrames, resolveHierarchyChain } from '../domain/treatment.js';
 import { syncDownstreamAssetStaleness } from '../services/assetStaleness.js';
 import { runModelJson } from '../runners/modelRunner.js';
 import { containedPath, moveToTrash } from '../services/fileSafety.js';
@@ -172,6 +173,36 @@ async function trashIfUnshared(project: FilmProject, projectRoot: string, relPat
   if (hardReferences(collectMediaReferences(project), normalized).length) return;
   if ((await readLedger(projectRoot)).some((entry) => isMediaLedgerEntry(entry) && entry.path === normalized)) return;
   await moveToTrash(containedPath(projectRoot, relPath)).catch(() => {});
+}
+
+export function resolveAssetStyleStoryNode(project: FilmProject, assetId: string) {
+  const storyFromNode = (node: FilmProject['nodes'][string] | undefined) =>
+    node ? resolveHierarchyChain(project, node).find((ancestor) => ancestor.stage === 'story') : undefined;
+
+  for (const use of assetReferenceUses(project, assetId)) {
+    const story = storyFromNode(use.nodeId ? project.nodes[use.nodeId] : undefined);
+    if (story) return story;
+  }
+
+  for (const node of Object.values(project.nodes)) {
+    const bound = node.assetBindings?.some((b) => b.assetId === assetId);
+    const inShotList = node.shotList?.some(
+      (panel) => panel.subjectAssetIds?.includes(assetId) || panel.referenceAssetId === assetId,
+    );
+    const asScreenplayLocation = node.stage === 'script' && node.artifacts?.scenes?.some((s) => s.locationId === assetId);
+    const asStoryChar = node.stage === 'story' && node.artifacts?.characters?.some((c) => c.assetId === assetId);
+    if (bound || inShotList || asScreenplayLocation || asStoryChar) {
+      const story = storyFromNode(node);
+      if (story) return story;
+    }
+  }
+
+  const assetStoryId = project.assets?.[assetId]?.storyId;
+  if (assetStoryId && project.nodes[assetStoryId]?.stage === 'story') {
+    return project.nodes[assetStoryId];
+  }
+
+  return Object.values(project.nodes).find((n) => n.stage === 'story');
 }
 
 export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDeps): void {
@@ -784,11 +815,22 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
           comfyWorkflowId: workflowId ?? null,
         };
 
+        let promptText = compiled.synthesizedPrompt || asset.coreDescription;
+        const usingStory = resolveAssetStyleStoryNode(project, assetId);
+        if (usingStory && provider.capabilities.imageToImage) {
+          const styleFrame = effectiveStyleFrames(project, usingStory).frames[0];
+          const maxRefs = provider.capabilities.multiReference ? 4 : 1;
+          if (styleFrame?.path && refPaths.length < maxRefs && !refPaths.includes(styleFrame.path)) {
+            refPaths.push(styleFrame.path);
+            promptText = `${promptText} The style reference sets the look (colour, contrast, grain, light). Match its rendering, not its content or composition.`.trim();
+          }
+        }
+
         const result = await provider.generate(
           {
             projectRoot,
             assetId,
-            prompt: compiled.synthesizedPrompt || asset.coreDescription,
+            prompt: promptText,
             negativePrompt: [asset.negativeGuards, compiled.negativeGuards].filter(Boolean).join(', '),
             modelId: effectiveModelId,
             aspectRatio: body.aspectRatio || targetVariant.generation.aspectRatio || defaultAssetFraming(asset.category).aspectRatio,

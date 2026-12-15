@@ -2454,7 +2454,7 @@ function SpatialDirectorCanvasInner({
           />
         );
       case "treatment":
-        return <TreatmentFloatingHud key={node.id} {...commonProps} />;
+        return <TreatmentFloatingHud key={node.id} {...commonProps} projectJobs={projectJobs} />;
       case 'script':
         return (
           <ScriptFloatingHud

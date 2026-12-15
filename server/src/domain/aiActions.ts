@@ -13,6 +13,7 @@ export const AI_ACTIONS = {
   'shotList.refine': 'Text',
   'sketch.generate': 'Image',
   'keyframe.generate': 'Image',
+  'treatment.styleFrames': 'Image',
   'take.generate': 'Video',
 } as const satisfies Record<string, AiOutputMedia>;
 

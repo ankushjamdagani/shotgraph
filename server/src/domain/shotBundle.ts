@@ -33,13 +33,24 @@ const frameImageSchema = z.object({
   nodeId: z.string().optional(),
 }).strict();
 
-export const bundleReferenceSchema = z.object({
-  assetId: z.string().min(1),
-  variantId: z.string().min(1),
-  name: z.string(),
-  url: z.string().min(1),
-  role: z.enum(BUNDLE_REFERENCE_ROLES),
-}).strict();
+export const bundleReferenceSchema = z.discriminatedUnion('source', [
+  z.object({
+    source: z.literal('asset'),
+    assetId: z.string().min(1),
+    variantId: z.string().min(1),
+    name: z.string(),
+    url: z.string().min(1),
+    role: z.enum(BUNDLE_REFERENCE_ROLES),
+  }).strict(),
+  z.object({
+    source: z.literal('styleFrame'),
+    treatmentNodeId: z.string().min(1),
+    frameId: z.string().min(1),
+    name: z.string(),
+    url: z.string().min(1),
+    role: z.literal('style'),
+  }).strict(),
+]);
 export type BundleReference = z.infer<typeof bundleReferenceSchema>;
 
 export const shotBundleSchema = z.object({

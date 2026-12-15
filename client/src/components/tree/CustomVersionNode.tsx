@@ -250,16 +250,31 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
       };
       const presetLabel = t.basePresetId ? (presetNames[t.basePresetId] ?? t.basePresetId) : undefined;
       const summary = [t.mood?.trim(), presetLabel].filter(Boolean).join(" · ");
+      const approvedFrames = (node.styleFrames ?? []).filter((f) => f.approved).slice(0, 3);
       return (
-        <div className="flex items-center gap-2 text-xs text-text-secondary">
-          {t.paletteAccent && (
-            <span
-              className="size-3.5 shrink-0 rounded border border-subtle"
-              style={{ backgroundColor: t.paletteAccent }}
-              title={t.paletteAccent}
-            />
+        <div className="space-y-2">
+          <div className="flex items-center gap-2 text-xs text-text-secondary">
+            {t.paletteAccent && (
+              <span
+                className="size-3.5 shrink-0 rounded border border-subtle"
+                style={{ backgroundColor: t.paletteAccent }}
+                title={t.paletteAccent}
+              />
+            )}
+            <span className="truncate">{summary || t.look?.trim() || "No mood or preset set"}</span>
+          </div>
+          {approvedFrames.length > 0 && (
+            <div className="grid grid-cols-3 gap-1.5">
+              {approvedFrames.map((frame) => (
+                <img
+                  key={frame.id}
+                  src={resolveMediaPreviewSrc(data.projectId, frame.path)}
+                  alt="Approved style frame"
+                  className="aspect-video w-full rounded border border-subtle bg-card object-cover"
+                />
+              ))}
+            </div>
           )}
-          <span className="truncate">{summary || t.look?.trim() || "No mood or preset set"}</span>
         </div>
       );
     }

@@ -6,10 +6,15 @@ import * as path from 'node:path';
 import { ProjectService, type FilmProject, type VersionNode } from '../../src/services/projectService.js';
 import {
   describeTreatment,
+  effectiveStyleFrames,
   effectiveTreatment,
   effectiveTreatmentTrace,
   treatmentFieldsSchema,
 } from '../../src/domain/treatment.js';
+import { captureShotTreatment, markTreatmentChanges } from '../../src/services/directorSequence.js';
+import { buildShotBundle } from '../../src/services/shotBundleBuilder.js';
+import { resolveAssetStyleStoryNode } from '../../src/routes/assetRoutes.js';
+import { refreshFixtureFrames, shotProject } from '../helpers/shotProject.js';
 import { resolveCreativePlan } from '../../src/domain/creativePlan.js';
 import { refreshActiveStoryStyle, resolveStoryStyle } from '../../src/services/styleRefresh.js';
 import { buildStoryboardFramePrompt } from '../../src/services/storyboardFramePrompt.js';
@@ -376,5 +381,418 @@ describe('treatment staleness and initProject production paths', () => {
     } finally {
       await fs.rm(tmpDir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('effectiveStyleFrames and generation wiring', () => {
+  function makeStyleFrameProject() {
+    const styleFrames = [
+      { id: 'sf_1', path: 'assets/treatment/t1/style-frame_1.png', prompt: 'p1', createdAt: '2026-12-01T00:00:00Z', approved: true },
+      { id: 'sf_unapproved', path: 'assets/treatment/t1/style-frame_u.png', prompt: 'pu', createdAt: '2026-12-01T00:01:00Z', approved: false },
+      { id: 'sf_2', path: 'assets/treatment/t1/style-frame_2.png', prompt: 'p2', createdAt: '2026-12-01T00:02:00Z', approved: true },
+      { id: 'sf_3', path: 'assets/treatment/t1/style-frame_3.png', prompt: 'p3', createdAt: '2026-12-01T00:03:00Z', approved: true },
+    ];
+    const project: FilmProject = {
+      id: 'proj_sf_wire',
+      name: 'Style Wiring',
+      projectRoot: '/tmp/proj_sf_wire',
+      revision: 1,
+      targetDurationSec: 12,
+      aspectRatio: '16:9',
+      fps: 24,
+      styleMarkdown: '',
+      styleTokens: {},
+      scenes: [{ id: 'scene_1', name: 'Scene 1', order: 1, targetDurationSec: 12, scriptId: 'node_script_1' }],
+      edges: {
+        edge_t: {
+          id: 'edge_t',
+          sourceNodeId: 'node_treatment_1',
+          sourcePortId: 'out_treatment',
+          targetNodeId: 'node_story_1',
+          targetPortId: 'in_treatment',
+          type: 'treatment',
+        },
+      },
+      timelines: {},
+      assets: {
+        char_1: {
+          id: 'char_1',
+          schemaVersion: 1,
+          modelEngine: 'external',
+          name: 'Ada',
+          category: 'character',
+          coreDescription: 'Courier',
+          negativeGuards: '',
+          variants: [{ id: 'var_1', createdAt: '2026-12-01T00:00:00Z', label: 'Default', angle: 'portrait', promptDelta: '', generation: { providerId: 'comfyui' }, media: { mediaUrl: 'assets/library/char_1/var_1.png', source: 'imported', contentHash: 'h1', createdAt: '2026-12-01T00:00:00Z' } }],
+          defaultVariantId: 'var_1',
+          createdAt: '2026-12-01T00:00:00Z',
+          updatedAt: '2026-12-01T00:00:00Z',
+        },
+        char_2: {
+          id: 'char_2',
+          schemaVersion: 1,
+          modelEngine: 'external',
+          name: 'Bo',
+          category: 'character',
+          coreDescription: 'Pilot',
+          negativeGuards: '',
+          variants: [{ id: 'var_2', createdAt: '2026-12-01T00:00:00Z', label: 'Default', angle: 'portrait', promptDelta: '', generation: { providerId: 'comfyui' }, media: { mediaUrl: 'assets/library/char_2/var_2.png', source: 'imported', contentHash: 'h2', createdAt: '2026-12-01T00:00:00Z' } }],
+          defaultVariantId: 'var_2',
+          createdAt: '2026-12-01T00:00:00Z',
+          updatedAt: '2026-12-01T00:00:00Z',
+        },
+        char_3: {
+          id: 'char_3',
+          schemaVersion: 1,
+          modelEngine: 'external',
+          name: 'Cy',
+          category: 'character',
+          coreDescription: 'Mechanic',
+          negativeGuards: '',
+          variants: [{ id: 'var_3', createdAt: '2026-12-01T00:00:00Z', label: 'Default', angle: 'portrait', promptDelta: '', generation: { providerId: 'comfyui' }, media: { mediaUrl: 'assets/library/char_3/var_3.png', source: 'imported', contentHash: 'h3', createdAt: '2026-12-01T00:00:00Z' } }],
+          defaultVariantId: 'var_3',
+          createdAt: '2026-12-01T00:00:00Z',
+          updatedAt: '2026-12-01T00:00:00Z',
+        },
+      },
+      nodes: {
+        node_idea_1: makeNode('node_idea_1', 'ideation'),
+        node_treatment_1: makeNode('node_treatment_1', 'treatment', {
+          type: 'treatment',
+          treatment: { mood: 'Tense', look: 'Warm 35mm' },
+          styleFrames,
+        }),
+        node_story_1: makeNode('node_story_1', 'story', { parentId: 'node_idea_1' }),
+        node_script_1: makeNode('node_script_1', 'script', { parentId: 'node_story_1' }),
+        node_scene_1: makeNode('node_scene_1', 'scene', {
+          parentId: 'node_script_1',
+          sceneId: 'scene_1',
+          assetBindings: [
+            { assetId: 'char_1', variantId: 'var_1' },
+            { assetId: 'char_2', variantId: 'var_2' },
+            { assetId: 'char_3', variantId: 'var_3' },
+          ],
+          shotList: [
+            {
+              id: 'pnl-1',
+              action: 'Ada enters the hangar',
+              notes: '',
+              duration: 4,
+              subjectAssetIds: ['char_1', 'char_2', 'char_3'],
+              linkedPrevisId: 'node_previs_1',
+              linkedShotId: 'node_shot_1',
+              frame: { id: 'sk_1', mediaUrl: 'assets/sketches/sk_1.png', createdAt: '2026-12-01T00:00:00Z', source: 'generated', style: 'storyboard_sketch' },
+            },
+            {
+              id: 'pnl-2',
+              action: 'Bo looks up',
+              notes: '',
+              duration: 4,
+              subjectAssetIds: ['char_1', 'char_2', 'char_3'],
+              linkedShotId: 'node_shot_2',
+            },
+          ],
+        }),
+        node_previs_1: makeNode('node_previs_1', 'previs', {
+          parentId: 'node_scene_1',
+          sceneId: 'scene_1',
+          approvedRehearsal: {
+            id: 'reh_1',
+            aspectRatio: '16:9',
+            fps: 24,
+            durationSec: 4,
+            camera: { lensFocalLength: '35mm', aperture: 'f/2.8', cameraMovement: 'static' },
+            frames: { startUrl: 'assets/previs/reh_1_start.png', endUrl: 'assets/previs/reh_1_start.png', capturedAt: '2026-12-01T00:00:00Z' },
+          },
+        }),
+        node_shot_1: makeNode('node_shot_1', 'shot', {
+          parentId: 'node_previs_1',
+          sceneId: 'scene_1',
+          sourceRehearsal: {
+            id: 'reh_1',
+            aspectRatio: '16:9',
+            fps: 24,
+            durationSec: 4,
+            camera: { lensFocalLength: '35mm', aperture: 'f/2.8', cameraMovement: 'static' },
+            frames: { startUrl: 'assets/previs/reh_1_start.png', endUrl: 'assets/previs/reh_1_start.png', capturedAt: '2026-12-01T00:00:00Z' },
+          },
+          keyframes: {
+            takes: [{ id: 'kf_1', mediaUrl: 'assets/keyframes/kf_1.png', createdAt: '2026-12-01T00:00:00Z', source: 'generated', kind: 'keyframe', which: 'start' }],
+            selection: { startFrameId: 'kf_1' },
+            approval: { startFrameId: 'kf_1', approvedAt: '2026-12-01T00:00:00Z' },
+          },
+        }),
+        node_shot_2: makeNode('node_shot_2', 'shot', { parentId: 'node_previs_1', sceneId: 'scene_1' }),
+        node_take_1: makeNode('node_take_1', 'footage', {
+          parentId: 'node_shot_1',
+          shotId: 'node_shot_1',
+          artifacts: { metadata: { comfyPromptId: 'prompt_1' } },
+        }),
+      },
+    };
+    return project;
+  }
+
+  it('resolves approved style frames, skips on visual scene lookShift, and keeps on non-visual lookShift', () => {
+    const project = makeStyleFrameProject();
+    expect(effectiveStyleFrames(project, project.nodes.node_shot_1).frames.map((f) => f.id)).toEqual(['sf_1', 'sf_2', 'sf_3']);
+
+    // Non-visual shift (mood/tone/pacing/avoid) still receives style frames.
+    project.nodes.node_scene_1.lookShift = { mood: 'Frantic', shotLength: '2s', negativeGuards: ['lens flare'] };
+    expect(effectiveStyleFrames(project, project.nodes.node_shot_1).frames.map((f) => f.id)).toEqual(['sf_1', 'sf_2', 'sf_3']);
+
+    // Visual shift skips style frames with reason.
+    project.nodes.node_scene_1.lookShift = { monochrome: true };
+    expect(effectiveStyleFrames(project, project.nodes.node_shot_1)).toEqual({
+      frames: [],
+      skippedReason: 'scene-look-shift',
+      treatmentNodeId: 'node_treatment_1',
+    });
+
+    // No linked Treatment returns empty frames without skippedReason.
+    project.edges = {};
+    expect(effectiveStyleFrames(project, project.nodes.node_shot_1)).toEqual({ frames: [] });
+  });
+
+  it('wires style frame into keyframe prompts (with and without composition) and never into sketches', () => {
+    const project = makeStyleFrameProject();
+    const scene = project.nodes.node_scene_1;
+    const panel2 = scene.shotList![1];
+
+    // Keyframe WITH composition: composition + up to 2 cast + 1 style frame, no continuity.
+    const withComp = buildStoryboardFramePrompt({
+      project,
+      node: scene,
+      panel: panel2,
+      style: 'cinematic_frame',
+      supportedAspectRatios: ['16:9'],
+      keyframe: true,
+      composition: { path: 'assets/previs/reh_1_start.png', rehearsalId: 'reh_1', previsNodeId: 'node_previs_1', which: 'start' },
+    });
+    expect(withComp.referenceImagePaths).toEqual([
+      'assets/previs/reh_1_start.png',
+      'assets/library/char_1/var_1.png',
+      'assets/library/char_2/var_2.png',
+      'assets/treatment/t1/style-frame_1.png',
+    ]);
+    expect(withComp.referenceTrace.some((t) => t.kind === 'style' && t.used)).toBe(true);
+    expect(withComp.prompt).toContain('The style reference sets the look (colour, contrast, grain, light). Match its rendering, not its content or composition.');
+
+    // Keyframe WITHOUT composition: up to 2 cast + 1 style frame + continuity fills the 4th slot.
+    const withoutComp = buildStoryboardFramePrompt({
+      project,
+      node: scene,
+      panel: panel2,
+      style: 'cinematic_frame',
+      supportedAspectRatios: ['16:9'],
+      keyframe: true,
+    });
+    expect(withoutComp.referenceImagePaths).toEqual([
+      'assets/library/char_1/var_1.png',
+      'assets/library/char_2/var_2.png',
+      'assets/treatment/t1/style-frame_1.png',
+      'assets/keyframes/kf_1.png',
+    ]);
+
+    // Sketch (keyframe: false) never receives style frames.
+    const sketch = buildStoryboardFramePrompt({
+      project,
+      node: scene,
+      panel: panel2,
+      style: 'storyboard_sketch',
+      supportedAspectRatios: ['16:9'],
+    });
+    expect(sketch.referenceImagePaths).not.toContain('assets/treatment/t1/style-frame_1.png');
+    expect(sketch.prompt).not.toContain('The style reference sets the look');
+
+    // Visual scene look shift skips style frame and records reason.
+    project.nodes.node_scene_1.lookShift = { lighting: 'Harsh sodium' };
+    const shifted = buildStoryboardFramePrompt({
+      project,
+      node: scene,
+      panel: panel2,
+      style: 'cinematic_frame',
+      supportedAspectRatios: ['16:9'],
+      keyframe: true,
+    });
+    expect(shifted.styleFramesSkippedReason).toBe('scene-look-shift');
+    expect(shifted.referenceImagePaths).not.toContain('assets/treatment/t1/style-frame_1.png');
+  });
+
+  it('adds up to 2 style frames to video bundle references with provenance and marks takes stale on approve/unapprove/delete', () => {
+    const project = shotProject();
+    project.scenes = [{ id: 'scene_a', name: 'Scene A', order: 1, targetDurationSec: 12, scriptId: 'script_1' }];
+    project.nodes.story_1 = makeNode('story_1', 'story');
+    project.nodes.script_1 = makeNode('script_1', 'script', { parentId: 'story_1' });
+    project.nodes.board_1.parentId = 'script_1';
+    project.nodes.treatment_1 = makeNode('treatment_1', 'treatment', {
+      type: 'treatment',
+      treatment: { mood: 'Tense' },
+      styleFrames: [
+        { id: 'sf_1', path: 'assets/treatment/t1/style-frame_1.png', prompt: 'p1', createdAt: '2026-12-01T00:00:00Z', approved: true },
+        { id: 'sf_unapproved', path: 'assets/treatment/t1/style-frame_u.png', prompt: 'pu', createdAt: '2026-12-01T00:01:00Z', approved: false },
+        { id: 'sf_2', path: 'assets/treatment/t1/style-frame_2.png', prompt: 'p2', createdAt: '2026-12-01T00:02:00Z', approved: true },
+        { id: 'sf_3', path: 'assets/treatment/t1/style-frame_3.png', prompt: 'p3', createdAt: '2026-12-01T00:03:00Z', approved: true },
+      ],
+    });
+    project.edges = {
+      edge_t: {
+        id: 'edge_t',
+        sourceNodeId: 'treatment_1',
+        sourcePortId: 'out_treatment',
+        targetNodeId: 'story_1',
+        targetPortId: 'in_treatment',
+        type: 'treatment',
+      },
+    };
+    project.nodes.take_1 = makeNode('take_1', 'footage', {
+      parentId: 'shot_1',
+      shotId: 'shot_1',
+      artifacts: { metadata: { comfyPromptId: 'prompt_1' } },
+    });
+    refreshFixtureFrames(project);
+
+    const built = buildShotBundle(project, 'shot_1');
+    expect(built.blockers).toEqual([]);
+    expect(built.bundle).toBeDefined();
+    const styleRefs = built.bundle!.images.references.filter((r) => r.source === 'styleFrame');
+    expect(styleRefs).toEqual([
+      { source: 'styleFrame', treatmentNodeId: 'treatment_1', frameId: 'sf_1', name: 'Style frame 1', url: 'assets/treatment/t1/style-frame_1.png', role: 'style' },
+      { source: 'styleFrame', treatmentNodeId: 'treatment_1', frameId: 'sf_2', name: 'Style frame 2', url: 'assets/treatment/t1/style-frame_2.png', role: 'style' },
+    ]);
+    const firstStyleIndex = built.bundle!.images.references.findIndex((r) => r.source === 'styleFrame');
+    expect(built.bundle!.provenance[`images.references[${firstStyleIndex}]`]).toEqual({
+      nodeId: 'treatment_1',
+      stage: 'treatment',
+      path: 'styleFrames[sf_1]',
+    });
+
+    // Moodboard edit does NOT mark takes stale.
+    const beforeMood = captureShotTreatment(project);
+    project.nodes.treatment_1.moodboard = [{ id: 'mb_1', path: 'assets/treatment/t1/mb_1.png', addedAt: '2026-12-01T00:00:00Z' }];
+    markTreatmentChanges(project, beforeMood);
+    expect(project.nodes.take_1.isStale).toBeUndefined();
+
+    // Unapproving an approved style frame marks takes stale.
+    const beforeUnapprove = captureShotTreatment(project);
+    project.nodes.treatment_1.styleFrames![0].approved = false;
+    markTreatmentChanges(project, beforeUnapprove);
+    expect(project.nodes.take_1.isStale).toBe(true);
+  });
+
+  it('orders effectiveStyleFrames by approvedAt ascending, omits style prompt/trace when capped, and marks stale on variant relink or 2nd frame approval', () => {
+    const project = makeStyleFrameProject();
+    // Approve sf_3 earlier than sf_1, and unapprove sf_2.
+    project.nodes.node_treatment_1.styleFrames = [
+      { id: 'sf_1', path: 'assets/treatment/node_treatment_1/style-frame_1.png', prompt: 'p1', createdAt: '2026-12-01T00:00:00Z', approved: true, approvedAt: '2026-12-01T00:05:00Z' },
+      { id: 'sf_2', path: 'assets/treatment/node_treatment_1/style-frame_2.png', prompt: 'p2', createdAt: '2026-12-01T00:01:00Z', approved: false },
+      { id: 'sf_3', path: 'assets/treatment/node_treatment_1/style-frame_3.png', prompt: 'p3', createdAt: '2026-12-01T00:02:00Z', approved: true, approvedAt: '2026-12-01T00:02:00Z' },
+    ];
+    expect(effectiveStyleFrames(project, project.nodes.node_shot_1).frames.map((f) => f.id)).toEqual(['sf_3', 'sf_1']);
+
+    const scene = project.nodes.node_scene_1;
+    const panel2 = scene.shotList![1];
+
+    // Text-only provider (imageToImage: false): style frame dropped, no style sentence, trace used: false with reason.
+    const textOnly = buildStoryboardFramePrompt({
+      project,
+      node: scene,
+      panel: panel2,
+      style: 'cinematic_frame',
+      supportedAspectRatios: ['16:9'],
+      keyframe: true,
+      referenceCapabilities: { imageToImage: false, multiReference: false },
+    });
+    expect(textOnly.referenceImagePaths).toEqual([]);
+    expect(textOnly.prompt).not.toContain('The style reference sets the look');
+    expect(textOnly.referenceTrace.find((t) => t.kind === 'style')).toMatchObject({
+      used: false,
+      reason: expect.stringMatching(/does not accept reference/),
+    });
+
+    // 1-reference provider (multiReference: false) with cast present: style frame dropped, no style sentence, trace used: false.
+    const singleRef = buildStoryboardFramePrompt({
+      project,
+      node: scene,
+      panel: panel2,
+      style: 'cinematic_frame',
+      supportedAspectRatios: ['16:9'],
+      keyframe: true,
+      referenceCapabilities: { imageToImage: true, multiReference: false },
+    });
+    expect(singleRef.referenceImagePaths).toHaveLength(1);
+    expect(singleRef.prompt).not.toContain('The style reference sets the look');
+    expect(singleRef.referenceTrace.find((t) => t.kind === 'style')).toMatchObject({
+      used: false,
+      reason: expect.stringMatching(/1 reference/),
+    });
+
+    // Approving a second frame changes keyframe promptHash (marking keyframes stale).
+    const before2ndHash = buildStoryboardFramePrompt({
+      project,
+      node: scene,
+      panel: panel2,
+      style: 'cinematic_frame',
+      supportedAspectRatios: ['16:9'],
+      keyframe: true,
+    }).promptHash;
+    project.nodes.node_treatment_1.styleFrames![1].approved = true;
+    project.nodes.node_treatment_1.styleFrames![1].approvedAt = '2026-12-01T00:06:00Z';
+    const after2ndHash = buildStoryboardFramePrompt({
+      project,
+      node: scene,
+      panel: panel2,
+      style: 'cinematic_frame',
+      supportedAspectRatios: ['16:9'],
+      keyframe: true,
+    }).promptHash;
+    expect(after2ndHash).not.toBe(before2ndHash);
+
+    // Relinking to a Treatment variant with identical fields marks takes & keyframes stale.
+    project.nodes.node_treatment_2 = makeNode('node_treatment_2', 'treatment', {
+      type: 'treatment',
+      treatment: { ...project.nodes.node_treatment_1.treatment },
+    });
+    const beforeRelink = captureShotTreatment(project);
+    project.edges!.edge_t.sourceNodeId = 'node_treatment_2';
+    markTreatmentChanges(project, beforeRelink);
+    expect(project.nodes.node_take_1.isStale).toBe(true);
+    const afterRelinkHash = buildStoryboardFramePrompt({
+      project,
+      node: scene,
+      panel: panel2,
+      style: 'cinematic_frame',
+      supportedAspectRatios: ['16:9'],
+      keyframe: true,
+    }).promptHash;
+    expect(afterRelinkHash).not.toBe(after2ndHash);
+  });
+
+  it('resolves asset using Story from shot binding under Story B instead of Story A', () => {
+    const project = makeStyleFrameProject();
+    project.assets!.prop_1 = {
+      id: 'prop_1',
+      schemaVersion: 1,
+      modelEngine: 'external',
+      name: 'Brass Key',
+      category: 'prop',
+      coreDescription: 'Old brass key',
+      negativeGuards: '',
+      variants: [{ id: 'vp_1', createdAt: '2026-12-01T00:00:00Z', label: 'Default', angle: 'portrait', promptDelta: '', generation: { providerId: 'comfyui' } }],
+      defaultVariantId: 'vp_1',
+      createdAt: '2026-12-01T00:00:00Z',
+      updatedAt: '2026-12-01T00:00:00Z',
+    };
+    project.nodes.node_story_b = makeNode('node_story_b', 'story', { parentId: 'node_idea_1' });
+    project.nodes.node_script_b = makeNode('node_script_b', 'script', { parentId: 'node_story_b' });
+    project.nodes.node_scene_b = makeNode('node_scene_b', 'scene', { parentId: 'node_script_b', sceneId: 'scene_b' });
+    project.nodes.node_shot_b = makeNode('node_shot_b', 'shot', {
+      parentId: 'node_scene_b',
+      sceneId: 'scene_b',
+      assetBindings: [{ assetId: 'prop_1', variantId: 'vp_1' }],
+    });
+
+    const resolvedStory = resolveAssetStyleStoryNode(project, 'prop_1');
+    expect(resolvedStory?.id).toBe('node_story_b');
   });
 });

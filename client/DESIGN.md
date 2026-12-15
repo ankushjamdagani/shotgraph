@@ -182,6 +182,10 @@ The Story step owns engine verification and generation loading. Reloading an unf
 
 In the Scene panel, Look shift overrides individual Treatment fields as removable `Field: value` chips. Picking a field from the Shift look menu pre-fills it from the Story's linked Treatment and opens an inline editor; inherited values appear as muted text. When the Story has no Treatment, the section offers a one-click action to create and link one.
 
+## Moodboard and style frames
+
+In the Treatment panel, **Moodboard** uses a square thumbnail grid (`object-cover`, `border-subtle`, 6px/12px radius) with an `Add images` button, drag-and-drop onto the grid, and per-tile remove buttons. **Style frames** uses an `AiActionButton` (`treatment.styleFrames`) paired with a 1–6 count selector, followed by a 16:9 version grid (newest first) with approve toggle (`aria-pressed`), delete, and a Radix `Dialog` lightbox for full-size inspection. Both sections mutate immediately through their routes rather than the text draft.
+
 ## Previs
 
 The live card uses the linked storyboard reference with camera, duration and approval status on a quiet surface. Selecting the card opens its 3D view. The inspector defaults to Board, with paired reference and camera frames and a way to restore camera and timing from the panel. Camera owns playback and framing. Blocking distinguishes the shared scene layout from shot-specific start and end marks. Detail level switches between Blocking, Staging and Look for each Previs variant while preserving its camera, timing and marks. The card shows the saved detail level. Storyboard suggestions include recognizable proxies, named framing targets and timed action marks. Blocking previews the generated camera angle and side. Timeline placement renders the approved plan. Assets and Export stay in their own tabs.

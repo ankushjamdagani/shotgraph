@@ -49,6 +49,8 @@ function hasAuthoredContent(node: VersionNode): boolean {
   return Boolean(node.prompt?.trim())
     || hasValue(node.artifacts)
     || hasValue(node.treatment)
+    || Boolean(node.moodboard?.length)
+    || Boolean(node.styleFrames?.length)
     || Boolean(node.shotList?.length)
     || Boolean(node.soundItems?.length);
 }
@@ -204,6 +206,17 @@ export function nodeStatus(project: FilmProject, node: VersionNode, job?: Projec
       label: 'Stale',
       ...(node.staleReason ? { detail: node.staleReason } : {}),
     };
+  }
+
+  if (node.stage === 'treatment') {
+    const hasApprovedStyleFrames = (node.styleFrames ?? []).some((frame) => frame.approved);
+    const authored = hasAuthoredContent(node);
+    const base = authored
+      ? ({ state: 'draft', label: 'Draft' } as const)
+      : ({ state: 'empty', label: 'Empty' } as const);
+    return hasApprovedStyleFrames
+      ? base
+      : { ...base, next: { label: 'Generate style frames', nodeId: node.id } };
   }
 
   return hasAuthoredContent(node)

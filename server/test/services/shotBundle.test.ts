@@ -16,7 +16,7 @@ describe('buildShotBundle', () => {
     expect(shotBundleSchema.parse(bundle)).toEqual(bundle);
     expect(bundle!.images.startFrame).toMatchObject({ url: 'assets/storyboard/board_1/panel_1/start.png', frameId: 'frame_start', planId: 'panel_1' });
     expect(bundle!.images.endFrame).toBeUndefined();
-    expect(bundle!.images.references).toEqual([{ assetId: 'asset_mara', variantId: 'v1', name: 'Mara', url: 'assets/library/mara.png', role: 'character' }]);
+    expect(bundle!.images.references).toEqual([{ source: 'asset', assetId: 'asset_mara', variantId: 'v1', name: 'Mara', url: 'assets/library/mara.png', role: 'character' }]);
     expect(bundle!.motion).toMatchObject({
       camera: { move: 'push_in', direction: 'in', intensity: 'subtle', locked: false },
       cutDurationSec: 2, generateDurationSec: 3, trim: { inSec: 0.5, outSec: 2.5 }, fps: 24, aspectRatio: '16:9',
