@@ -9,7 +9,6 @@ import {
   Film,
   Scissors,
   Download,
-  X,
   Loader2,
 } from 'lucide-react';
 import { cn } from '../../ui/cn';
@@ -24,7 +23,6 @@ export interface VideoFloatingHudProps {
   node: VersionNode;
   project: FilmProject;
   onUpdateProject?: (updated: FilmProject) => void;
-  onClose: () => void;
   onOpenDaVinciExport?: () => void;
   onOpenTimeline?: () => void;
 }
@@ -33,7 +31,6 @@ export const VideoFloatingHud: React.FC<VideoFloatingHudProps> = ({
   node,
   project,
   onUpdateProject = () => {},
-  onClose,
   onOpenDaVinciExport,
   onOpenTimeline,
 }) => {
@@ -89,9 +86,9 @@ export const VideoFloatingHud: React.FC<VideoFloatingHudProps> = ({
   };
 
   return (
-    <div className="w-[440px] rounded-2xl bg-card border border-subtle shadow-xl text-text-primary space-y-3 p-4 z-40 select-none animate-in fade-in zoom-in-95 duration-150">
+    <div className="flex h-full min-h-0 w-full flex-col bg-card text-text-primary space-y-3 p-4 select-none">
       {/* HEADER */}
-      <div className="sticky top-0 z-20 -mx-4 -mt-4 flex items-center justify-between rounded-t-2xl border-b border-subtle bg-card/95 px-4 pt-3.5 pb-2.5 backdrop-blur-xl">
+      <div className="sticky top-0 z-20 -mx-4 -mt-4 flex items-center justify-between border-b border-subtle bg-card/95 px-4 pt-3.5 pb-2.5 backdrop-blur-xl">
         <div className="flex items-center gap-2">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-subtle bg-app px-2.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider text-text-primary">
             <Star className="size-3 fill-current text-text-muted" />
@@ -106,13 +103,6 @@ export const VideoFloatingHud: React.FC<VideoFloatingHudProps> = ({
           <span className="font-mono text-[10px] font-bold text-amber-300 bg-amber-950/80 border border-amber-500/30 px-2 py-0.5 rounded-full">
             {formatTimecode(totalDurationSec)}
           </span>
-          <button
-            onClick={onClose}
-            aria-label="Close inspector"
-            className="p-1 rounded-lg text-text-muted hover:text-text-primary hover:bg-app transition"
-          >
-            <X className="size-4" />
-          </button>
         </div>
       </div>
 

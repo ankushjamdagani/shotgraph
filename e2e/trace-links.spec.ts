@@ -23,7 +23,7 @@ test('a node HUD links to the trace of its last generation', async ({ page, requ
   await page.getByRole('button', { name: 'Find node', exact: true }).click();
   const find = page.getByRole('textbox', { name: 'Find node' });
   await find.fill(idea.title); await find.press('Enter'); await find.press('Escape');
-  const open = page.locator(`.react-flow__node[data-id="${idea.id}"]`).getByRole('button', { name: 'Open HUD', exact: true });
+  const open = page.locator(`.react-flow__node[data-id="${idea.id}"]`).getByRole('button', { name: 'Open in panel', exact: true });
   await open.focus(); await open.press('Enter');
 
   const inspector = page.getByRole('region', { name: 'Selected node inspector' });
@@ -45,7 +45,7 @@ test('the Shot HUD links the selected take to the trace that generated it', asyn
   expect(patched.ok(), await patched.text()).toBeTruthy();
 
   await page.goto('/?projectId=' + project.id);
-  await page.locator(`.react-flow__node[data-id="${shot.id}"]`).getByRole('button', { name: 'Open HUD', exact: true }).press('Enter');
+  await page.locator(`.react-flow__node[data-id="${shot.id}"]`).getByRole('button', { name: 'Open in panel', exact: true }).press('Enter');
   const inspector = page.getByRole('region', { name: 'Selected node inspector' });
   await inspector.getByRole('tab', { name: /^Takes \(/ }).click();
   await inspector.getByRole('list', { name: 'Video takes' }).getByRole('button').first().click();
@@ -91,7 +91,7 @@ test('applying a generated Idea draft records traceHistory, syncs footer & popov
   await find.fill(idea.title); await find.press('Enter'); await find.press('Escape');
   const card = page.locator(`.react-flow__node[data-id="${idea.id}"]`);
   await card.hover();
-  await card.getByRole('button', { name: 'Open HUD', exact: true }).click();
+  await card.getByRole('button', { name: 'Open in panel', exact: true }).click();
 
   const hud = page.getByRole('region', { name: 'Selected node inspector' });
   await hud.getByPlaceholder("Describe your raw film idea, character, or 'what if'...").fill('Birthday watch apology.');
@@ -211,7 +211,7 @@ test('real mocked voice generation stamps producer trace, rates take in Voice HU
     await page.getByRole('textbox', { name: 'Find node' }).fill(voiceNode.title);
     await page.getByRole('textbox', { name: 'Find node' }).press('Enter');
     await page.getByRole('textbox', { name: 'Find node' }).press('Escape');
-    await page.locator(`.react-flow__node[data-id="${voiceNode.id}"]`).getByRole('button', { name: 'Open HUD', exact: true }).press('Enter');
+    await page.locator(`.react-flow__node[data-id="${voiceNode.id}"]`).getByRole('button', { name: 'Open in panel', exact: true }).press('Enter');
 
     const reloadedTake = page.getByTestId('voice-floating-hud').locator(`[data-voice-take="${take.id}"]`);
     await expect(reloadedTake.getByRole('button', { name: 'Needs work', exact: true })).toHaveAttribute('aria-pressed', 'true');
@@ -250,7 +250,7 @@ test('Generations popover lists generated and manual-edit rows with ratings for 
   await page.getByRole('button', { name: 'Find node', exact: true }).click();
   const find = page.getByRole('textbox', { name: 'Find node' });
   await find.fill(idea.title); await find.press('Enter'); await find.press('Escape');
-  const open = page.locator(`.react-flow__node[data-id="${idea.id}"]`).getByRole('button', { name: 'Open HUD', exact: true });
+  const open = page.locator(`.react-flow__node[data-id="${idea.id}"]`).getByRole('button', { name: 'Open in panel', exact: true });
   await open.focus(); await open.press('Enter');
 
   const inspector = page.getByRole('region', { name: 'Selected node inspector' });

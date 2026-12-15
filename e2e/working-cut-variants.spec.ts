@@ -69,10 +69,10 @@ test('keeps one film timeline across playback and reload', async ({ request, pag
     await find.press('Enter');
     const sceneCard = page.locator('.react-flow__node[data-id="' + scene.id + '"]');
     await sceneCard.hover();
-    await sceneCard.getByRole('button', { name: 'Open HUD', exact: true }).click();
+    await sceneCard.getByRole('button', { name: 'Open in panel', exact: true }).click();
     const inspector = page.getByRole('region', { name: 'Selected node inspector' });
     await expect(inspector).toBeVisible();
-    await inspector.getByRole('button', { name: 'Close HUD' }).click();
+    await inspector.getByRole('button', { name: 'Close panel' }).click();
     await expect(inspector).toHaveCount(0);
     await page.getByRole('button', { name: 'Select Platform wide', exact: true }).click();
     await expect(page.getByRole('slider', { name: 'Trim Platform wide end', exact: true })).toHaveAttribute('aria-valuenow', '2');

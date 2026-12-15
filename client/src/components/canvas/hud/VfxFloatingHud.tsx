@@ -5,7 +5,6 @@ import { toast } from '../../../services/toastService.js';
 import { useHudDraft } from '../graph/HudDraftContext';
 import {
   Sparkles,
-  X,
   Play,
   Pause,
   Layers,
@@ -22,7 +21,6 @@ export interface VfxFloatingHudProps {
   node: VersionNode;
   project: FilmProject;
   onUpdateProject?: (updated: FilmProject) => void;
-  onClose: () => void;
   onAutoAddNextStage?: (nodeId: string, nextStage: string) => void;
   onOpenAsset?: (assetId: string) => void;
 }
@@ -31,7 +29,6 @@ export const VfxFloatingHud: React.FC<VfxFloatingHudProps> = ({
   node,
   project,
   onUpdateProject,
-  onClose,
   onAutoAddNextStage,
   onOpenAsset,
 }) => {
@@ -173,9 +170,9 @@ export const VfxFloatingHud: React.FC<VfxFloatingHudProps> = ({
   };
 
   return (
-    <div className="w-[420px] rounded-2xl bg-zinc-950/95 backdrop-blur-xl border border-cyan-500/30 shadow-[0_16px_48px_rgba(0,0,0,0.8),0_0_24px_rgba(6,182,212,0.15)] text-text-primary space-y-3 p-4 z-40 select-none animate-in fade-in zoom-in-95 duration-150">
+    <div className="flex h-full min-h-0 w-full flex-col bg-zinc-950/95 backdrop-blur-xl text-text-primary space-y-3 p-4 select-none">
       {/* HEADER */}
-      <div className="sticky top-0 z-20 -mx-4 -mt-4 flex items-center justify-between rounded-t-2xl border-b border-white/[0.08] bg-zinc-950/95 px-4 pt-3.5 pb-2.5 backdrop-blur-xl">
+      <div className="sticky top-0 z-20 -mx-4 -mt-4 flex items-center justify-between border-b border-white/[0.08] bg-zinc-950/95 px-4 pt-3.5 pb-2.5 backdrop-blur-xl">
         <div className="flex items-center gap-2">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-cyan-400/40 bg-cyan-400/15 px-2.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider text-cyan-300">
             <Sparkles className="size-3 text-cyan-400" />
@@ -199,14 +196,6 @@ export const VfxFloatingHud: React.FC<VfxFloatingHudProps> = ({
               <span>Saving...</span>
             </span>
           )}
-          <button
-            onClick={onClose}
-            aria-label="Close HUD"
-            title="Close HUD"
-            className="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition"
-          >
-            <X className="size-4" />
-          </button>
         </div>
       </div>
 

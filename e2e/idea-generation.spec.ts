@@ -13,7 +13,7 @@ async function openIdea(page: any, project: any) {
   await find.fill(node.title); await find.press('Enter'); await find.press('Escape');
   const card = page.locator(`.react-flow__node[data-id="${node.id}"]`);
   await card.hover();
-  await card.getByRole('button', { name: 'Open HUD', exact: true }).click();
+  await card.getByRole('button', { name: 'Open in panel', exact: true }).click();
   return { node, hud: page.getByRole('region', { name: 'Selected node inspector' }), pitch: page.getByPlaceholder("Describe your raw film idea, character, or 'what if'...") };
 }
 

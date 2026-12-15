@@ -79,7 +79,7 @@ test('Storyboard batches HUD edits and accepts a frame through a keyboard-access
   await finder.fill(node.title);
   await finder.press('Enter');
   await finder.press('Escape');
-  await card.getByRole('button', { name: 'Open HUD', exact: true }).press('Enter');
+  await card.getByRole('button', { name: 'Open in panel', exact: true }).press('Enter');
 
   const inspector = page.getByRole('region', { name: 'Selected node inspector' });
   await expect(inspector.getByRole('textbox', { name: 'Scene draft direction' })).toBeVisible();
@@ -306,7 +306,7 @@ test('Storyboard batches HUD edits and accepts a frame through a keyboard-access
   await page.getByTestId('canvas-node-drop-menu').getByRole('button', { name: 'Close on hands' }).click();
   await expect.poll(async () => (await savedBoard()).storyboardPanels[1].linkedPrevisId).toBeTruthy();
   const previousPanels = (await savedBoard()).storyboardPanels;
-  await card.getByRole('button', { name: 'Open HUD', exact: true }).press('Enter');
+  await card.getByRole('button', { name: 'Open in panel', exact: true }).press('Enter');
   await inspector.getByRole('button', { name: 'Insert between panels 1 and 2' }).click();
   const insert = page.getByRole('dialog', { name: 'Insert storyboard panel' });
   await insert.getByRole('textbox').fill('Hold on the door.');

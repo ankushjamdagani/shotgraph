@@ -29,7 +29,7 @@ const project: FilmProject = {
 const meta = {
   title: 'Canvas/Voice HUD',
   component: VoiceFloatingHud,
-  args: { node: voice, project, onClose: () => {}, onUpdateProject: () => {} },
+  args: { node: voice, project, onUpdateProject: () => {} },
 } satisfies Meta<typeof VoiceFloatingHud>;
 export default meta;
 type Story = StoryObj<typeof meta>;

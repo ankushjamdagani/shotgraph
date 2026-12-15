@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Camera, Crosshair, X } from 'lucide-react';
+import { Camera, Crosshair } from 'lucide-react';
 import { Tabs } from 'radix-ui';
 import { alignedSourceStart } from '../../../../../server/src/domain/generationTiming';
 import { resolvePlan } from '../../../../../server/src/domain/shotPlan';
@@ -7,7 +7,7 @@ import { shotRehearsalState } from '../../../../../server/src/services/shotRehea
 import type { FilmProject, VersionNode } from '../../../types';
 import { apiFetch } from '../../../services/api';
 import { toast } from '../../../services/toastService';
-import { Button, IconButton } from '../../ui/button';
+import { Button } from '../../ui/button';
 import { DebugBundleLink, OutputRating, TraceLink } from '../../ui/generation-feedback';
 import { Input } from '../../ui/input';
 import { ComfyGenerationPanel } from './ComfyGenerationPanel';
@@ -21,7 +21,6 @@ export interface ShotFloatingHudProps {
   node: VersionNode;
   project: FilmProject;
   onUpdateProject: (updated: FilmProject) => void;
-  onClose: () => void;
   initialTab?: ShotHudTab;
   focusTakeId?: string;
   onApplyTake?: (node: VersionNode, placementId?: string, shorten?: boolean) => Promise<void>;
@@ -36,7 +35,6 @@ export function ShotFloatingHud({
   node,
   project,
   onUpdateProject,
-  onClose,
   onApplyTake,
   initialTab,
   focusTakeId,
@@ -174,14 +172,13 @@ export function ShotFloatingHud({
   };
 
   return (
-    <section className="flex max-h-[82vh] w-[420px] min-h-0 flex-col overflow-hidden rounded-xl border border-subtle bg-surface text-text-primary">
+    <section className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-surface text-text-primary">
       <header className="flex shrink-0 items-center gap-3 border-b border-subtle px-4 py-3">
         <Camera aria-hidden className="size-4 shrink-0 text-accent-primary" />
         <div className="min-w-0 flex-1">
           <span className="text-xs text-text-muted">Shot</span>
           <h2 className="truncate text-sm font-semibold" title={node.title}>{node.title}</h2>
         </div>
-        <IconButton size="icon-sm" label="Close HUD" onClick={onClose}><X /></IconButton>
       </header>
       <Tabs.Root value={tab} onValueChange={value => setTab(value === 'frames' || value === 'takes' || value === 'bundle' ? value : 'generate')}
         className="flex min-h-0 flex-1 flex-col overflow-hidden">

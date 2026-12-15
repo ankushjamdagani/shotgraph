@@ -199,4 +199,21 @@ Each phase ships on its own, leaves the app working, and removes what it replace
 | **8** | **Timeline** | Project-level auto-assembled timeline with overrides, best-available picture, layer toggle, cut versions, music/titles/overlays, dialogue and SFX placement. Bottom dock + full-screen Edit. Remove Video, Motion and VFX nodes. | 7 |
 | **9** | **Export** | Header popover, 3 formats, readiness, history. Blender hidden. Remove the Export node and the other export entry points. | 8 |
 
+Phase 1 lands in slices: **1a** side panel ✅, **1b** Activity tray, **1c** status model + card badge, **1d** AI split button.
+
+Known e2e failures that predate the redesign (they also fail at the commit before Phase 0). Each is rewritten or deleted by the phase that reworks its flow:
+
+| Test | Owner phase |
+|---|---|
+| `canvas-graph` › creates a Script from the Story edge and drags the card body | 4 |
+| `canvas-graph` › direction nodes show inline visual options | 3 (Mood/Look removed) |
+| `scene-audio` › Draft Read and separate Voice and Sound editors | 4–5 (Voice/Sound nodes removed) |
+| `working-cut-variants` › keeps one film timeline across playback and reload | 8 (Video node removed) |
+| `comfy-generation` › creates an image, reuses it for a video take, and recovers a queued job | 7 |
+| `previs-handoff` › Previs HUD renders a saved rehearsal; storyboard panel owns one rehearsal; each panel has its own Previs family (3 tests) | 6 |
+| `scifi-audit-fixes` › Scene creation from the Script card keeps canonical duration | 4 |
+| `storyboard-frame` › Storyboard batches HUD edits and accepts a frame through upload | 5 |
+| `project-saving` › global Save includes a note while its text editor still has focus | not owned; fix separately |
+| `trace-links` › trace link, Shot take trace, Idea draft traceHistory, mocked voice trace, Generations popover ratings (5 tests) | not owned; fix separately |
+
 After phase 9, update `PRODUCT.md` and `README.md` to match.

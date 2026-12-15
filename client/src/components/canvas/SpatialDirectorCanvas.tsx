@@ -19,6 +19,7 @@ import {
 } from "../../../../server/src/domain/variantFamilies";
 import { useProjectEditor } from "../../services/projectEditing";
 import { createPortal } from "react-dom";
+import { InspectorHostContext } from "./inspectorHost";
 import { IconButton } from "../ui/button";
 import { Tooltip } from "../ui/tooltip";
 import { Loader2, Search, Undo2, Redo2 } from "lucide-react";
@@ -69,7 +70,6 @@ import {
   BackgroundVariant,
   MarkerType,
   useReactFlow,
-  useViewport,
   useNodesInitialized,
   useStore,
   useStoreApi,
@@ -116,6 +116,13 @@ import {
 } from "lucide-react";
 import { toast } from "../../services/toastService.js";
 import { GenerationsPopover } from "../ui/generation-feedback.js";
+import {
+  InspectorPanel,
+  INSPECTOR_DEFAULT_WIDTH,
+  clampInspectorWidth,
+  inspectorBreadcrumb,
+  inspectorScrollBody,
+} from "./InspectorPanel.js";
 
 interface SpatialDirectorCanvasProps {
   project: FilmProject;
@@ -220,7 +227,6 @@ function SpatialDirectorCanvasInner({
   onOpenProjectSettings,
   historyHost,
 }: SpatialDirectorCanvasProps) {
-  const viewport = useViewport();
   const {
     fitView,
     zoomIn,
@@ -272,10 +278,36 @@ function SpatialDirectorCanvasInner({
   // Canvas tool mode (Select / Box select)
   const [toolMode, setToolMode] = useState<CanvasToolMode>("select");
 
-  // Active in-place floating HUD node ID
+  // Active in-place inspector panel node ID
   const [activeHudId, setActiveHudId] = useState<string | null>(null);
+  const [inspectorPinned, setInspectorPinned] = useState(false);
+  const [inspectorWidth, setInspectorWidth] = useState<number>(() => {
+    try {
+      const raw = window.localStorage.getItem("shotgraph.inspectorWidth");
+      if (raw) {
+        const parsed = Number(raw);
+        if (Number.isFinite(parsed)) return clampInspectorWidth(parsed);
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return INSPECTOR_DEFAULT_WIDTH;
+  });
+  const handleInspectorWidthChange = useCallback((next: number) => {
+    const clamped = clampInspectorWidth(next);
+    setInspectorWidth(clamped);
+    try {
+      window.localStorage.setItem("shotgraph.inspectorWidth", String(clamped));
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+  useEffect(() => {
+    if (!activeHudId) setInspectorPinned(false);
+  }, [activeHudId]);
   const [focusHudTab, setFocusHudTab] = useState<{ nodeId: string; tab: string }>();
-  const inspectorRef = useRef<HTMLDivElement>(null);
+  const inspectorRef = useRef<HTMLElement>(null);
+  const inspectorHost = useContext(InspectorHostContext)?.host ?? null;
   const [focusedVoiceBeat, setFocusedVoiceBeat] = useState<{ nodeId: string; beatId: string }>();
   const [screenplayVisit, setScreenplayVisit] = useState<{
     target: ScreenplayTarget;
@@ -415,7 +447,7 @@ function SpatialDirectorCanvasInner({
   const openScreenplay = (target: ScreenplayTarget, position: InspectorPosition = {}) => {
     const origin = project.nodes[activeHudId ?? ''];
     if (!origin || project.nodes[target.scriptNodeId]?.stage !== 'script') return;
-    const scrollTop = inspectorRef.current?.querySelector('[data-inspector-scroll]')?.scrollTop ?? 0;
+    const scrollTop = inspectorScrollBody(inspectorRef.current)?.scrollTop ?? 0;
     guardHudClose(origin.id, () => {
       setInspectorReturn(undefined);
       setScreenplayVisit({ target, position, scrollTop, originId: origin.id, originStage: origin.stage });
@@ -444,7 +476,7 @@ function SpatialDirectorCanvasInner({
 
   useLayoutEffect(() => {
     if (!inspectorReturn || inspectorReturn.nodeId !== activeHudId) return;
-    const body = inspectorRef.current?.querySelector('[data-inspector-scroll]');
+    const body = inspectorScrollBody(inspectorRef.current);
     if (body) body.scrollTop = inspectorReturn.scrollTop;
   }, [activeHudId, inspectorReturn]);
 
@@ -515,12 +547,13 @@ function SpatialDirectorCanvasInner({
   } | null>(null);
   const [addingAllScenes, setAddingAllScenes] = useState(false);
 
-  const handleToggleHud = useCallback(
+  /** The card's "Open in panel" action: opens the node even when the panel is pinned. */
+  const handleOpenInPanel = useCallback(
     (id: string) => {
-      if (activeHudId === id) guardHudClose(id, () => setActiveHudId(null));
-      else openHud(id);
+      if (activeHudId === id) return;
+      openHud(id, undefined, inspectorPinned ? () => setInspectorPinned(false) : undefined);
     },
-    [activeHudId, guardHudClose, openHud],
+    [activeHudId, inspectorPinned, openHud],
   );
 
   // Escape key closes menus or active floating HUD or delete modal
@@ -763,7 +796,7 @@ function SpatialDirectorCanvasInner({
           },
         );
         onUpdateProject(result.project);
-        setActiveHudId(result.node.id);
+        openHud(result.node.id);
         return;
       }
 
@@ -841,10 +874,9 @@ function SpatialDirectorCanvasInner({
           onUpdateProject(result.project);
           justCreatedNode.current = result.node.id;
           if (stage === "shot") {
-            setFocusHudTab(initialTab ? { nodeId: result.node.id, tab: initialTab } : undefined);
-            setActiveHudId(result.node.id);
-          } else {
-            setActiveHudId(null);
+            openHud(result.node.id, undefined, undefined, initialTab);
+          } else if (activeHudId) {
+            guardHudClose(activeHudId, () => setActiveHudId(null));
           }
           if (stage !== "assembly") onSelectNode(result.node.id);
           toast.success(`Created ${result.node.title}`);
@@ -859,6 +891,9 @@ function SpatialDirectorCanvasInner({
       onSelectNode,
       screenToFlowPosition,
       availablePosition,
+      openHud,
+      guardHudClose,
+      activeHudId,
     ],
   );
 
@@ -1323,6 +1358,7 @@ function SpatialDirectorCanvasInner({
       { zoom: Math.max(0.65, getViewport().zoom), duration: 220 },
     );
     onSelectNode(id);
+    if (saved && !inspectorPinned && activeHudId !== id) openHud(id);
   };
 
   // Handle direct typed wire connections
@@ -1945,7 +1981,7 @@ function SpatialDirectorCanvasInner({
               : undefined,
           onSelectVersion: activateVariant,
           onSelect: onSelectNode,
-          onToggleHud: handleToggleHud,
+          onToggleHud: handleOpenInPanel,
           onOpenVoice: node.stage === "voice" ? openHud : undefined,
           onBranch: (id: string) => void startNodeVariant(id),
           onDelete: (id: string) =>
@@ -2219,7 +2255,7 @@ function SpatialDirectorCanvasInner({
     activeHudId,
     toolMode,
     onSelectNode,
-    handleToggleHud,
+    handleOpenInPanel,
     openHud,
     onBranchNode,
     handleRenameNode,
@@ -2267,25 +2303,6 @@ function SpatialDirectorCanvasInner({
   }, [computedFlow, setNodes, setEdges]);
 
   const canvasArea = useRef<HTMLDivElement>(null);
-
-  const hudPosition = (nodeId: string) => {
-    const area = canvasArea.current?.getBoundingClientRect();
-    const active = nodes.find((node) => node.id === nodeId);
-    if (!area || !active) return null;
-    const width = Math.max(100, Math.min(460, area.width - 24));
-    const height = Math.min(540, area.height - 64);
-    const x = active.position.x * viewport.zoom + viewport.x;
-    const y = active.position.y * viewport.zoom + viewport.y;
-    const right = x + (active.measured?.width ?? 320) * viewport.zoom + 52;
-    const desiredLeft =
-      right + width <= area.width - 12 ? right : x - width - 12;
-    return {
-      width,
-      maxHeight: Math.max(100, height),
-      left: Math.max(12, Math.min(desiredLeft, area.width - width - 12)),
-      top: Math.max(52, Math.min(y, area.height - height - 12)),
-    };
-  };
 
   const panNodeIntoView = useCallback((id: string) => {
     const savedNode = projectRef.current.nodes[id];
@@ -2349,12 +2366,9 @@ function SpatialDirectorCanvasInner({
 
     if (node.type?.startsWith("assembly."))
       return (
-        <div className="space-y-3 rounded-2xl bg-surface p-3 text-sm text-text-primary">
-          <header className="sticky top-0 z-20 -mx-3 -mt-3 flex items-center justify-between gap-2 rounded-t-2xl border-b border-subtle bg-surface/95 px-3 py-2.5 backdrop-blur-xl">
+        <div className="flex h-full min-h-0 w-full flex-col space-y-3 bg-surface p-3 text-sm text-text-primary">
+          <header className="sticky top-0 z-20 -mx-3 -mt-3 flex items-center justify-between gap-2 border-b border-subtle bg-surface/95 px-3 py-2.5 backdrop-blur-xl">
             <h3 className="truncate font-semibold">{node.title}</h3>
-            <Button size="sm" variant="quiet" onClick={commonProps.onClose}>
-              Close
-            </Button>
           </header>
           {node.artifacts.textContent !== undefined && (
             <p className="whitespace-pre-wrap">{node.artifacts.textContent}</p>
@@ -2567,7 +2581,6 @@ function SpatialDirectorCanvasInner({
     setNodes,
   ]);
 
-  const activeHudPosition = activeHudId ? hudPosition(activeHudId) : undefined;
   const screenplayTarget = screenplayVisit?.target.scriptNodeId === activeHudId ? screenplayVisit?.target : undefined;
 
   return (
@@ -3349,9 +3362,10 @@ function SpatialDirectorCanvasInner({
           </div>
         </DialogContent>
       </Dialog>
-      <div
-        ref={canvasArea}
-        className="relative min-h-0 flex-1"
+      <div className="flex min-h-0 flex-1">
+        <div
+          ref={canvasArea}
+          className="relative min-h-0 min-w-0 flex-1"
         onDragOverCapture={(event) => {
           if (
             event.dataTransfer.types.includes("application/x-shotgraph-note")
@@ -3472,6 +3486,7 @@ function SpatialDirectorCanvasInner({
               event.target.closest('button, a, input, textarea, select, [role="button"], [contenteditable], .react-flow__handle')) return;
             if (selectedNodeId === node.id) panNodeIntoView(node.id);
             else onSelectNode(node.id);
+            if (!inspectorPinned && activeHudId !== node.id) openHud(node.id);
           }}
           onNodeDoubleClick={(event, node) => {
             if (
@@ -3482,8 +3497,15 @@ function SpatialDirectorCanvasInner({
                   'button,input,select,.react-flow__handle,[role="menuitem"]',
                 )
               )
-            )
-              openHud(node.id);
+            ) {
+              openHud(
+                node.id,
+                undefined,
+                inspectorPinned && activeHudId !== node.id
+                  ? () => setInspectorPinned(false)
+                  : undefined,
+              );
+            }
           }}
           zoomOnDoubleClick={false}
           onPaneClick={() => {
@@ -3578,88 +3600,6 @@ function SpatialDirectorCanvasInner({
           />
           <DraggableGraphMinimap />
         </ReactFlow>
-        {activeHudId && activeHudPosition && (
-          <div
-            key={activeHudId}
-            ref={inspectorRef}
-            role="region"
-            aria-label="Selected node inspector"
-            style={activeHudPosition}
-            className="studio-inspector absolute z-40 flex flex-col overflow-hidden pointer-events-auto bg-transparent border-0 rounded-2xl shadow-2xl"
-          >
-            <HudDraftContext.Provider value={registerFor(activeHudId)}>
-              <ScreenplayNavigationContext.Provider value={{
-                target: screenplayTarget,
-                restore: inspectorReturn?.nodeId === activeHudId ? inspectorReturn.position : undefined,
-                back: screenplayTarget && screenplayVisit && project.nodes[screenplayVisit.originId] ? {
-                  label: `Back to ${screenplayVisit.originStage === 'voice' ? 'Voice' : screenplayVisit.originStage === 'sound' ? 'Sound' : 'Scene'}`,
-                  go: returnFromScreenplay,
-                } : undefined,
-                openEditor: openHud,
-                openScript: openScreenplay,
-              }}>
-                {renderFloatingHudForNode(activeHudId)}
-              </ScreenplayNavigationContext.Provider>
-            </HudDraftContext.Provider>
-            {project.nodes[activeHudId] && (
-              <div className="shrink-0 mt-1 flex justify-end px-2">
-                <GenerationsPopover
-                  nodeId={activeHudId}
-                  traceHistory={project.nodes[activeHudId].artifacts.metadata?.traceHistory}
-                  projectId={project.id}
-                />
-              </div>
-            )}
-            {closeHudReview?.id === activeHudId && (
-              <div className="shrink-0 mt-1.5 flex items-center justify-between gap-2 rounded-xl bg-surface border border-subtle px-3 py-2 shadow-lg text-xs">
-                <span className="text-text-muted truncate">Unsaved changes</span>
-                <div className="flex flex-wrap items-center justify-end gap-1.5">
-                  <button
-                    type="button"
-                    disabled={savingHud}
-                    onClick={() => setCloseHudReview(undefined)}
-                    className="px-2.5 py-1 rounded-lg text-[11px] font-mono text-text-muted hover:text-text-primary disabled:opacity-50"
-                  >
-                    Keep editing
-                  </button>
-                  <button
-                    type="button"
-                    disabled={savingHud}
-                    onClick={() => {
-                      closeHudReview.proceed();
-                      setCloseHudReview(undefined);
-                    }}
-                    className="px-2.5 py-1 rounded-lg bg-card hover:bg-surface border border-subtle text-[11px] font-mono text-text-muted hover:text-text-primary transition disabled:opacity-50"
-                  >
-                    Discard
-                  </button>
-                  <button
-                    type="button"
-                    disabled={savingHud}
-                    onClick={async () => {
-                      if (!closeHudReview) return;
-                      setSavingHud(true);
-                      try {
-                        const dirty = [
-                          ...(hudDrafts.current.get(closeHudReview.id)?.values() ?? []),
-                        ].filter((draft) => draft.dirty());
-                        for (const draft of dirty) if (!(await draft.save())) return;
-                        closeHudReview.proceed();
-                        setCloseHudReview(undefined);
-                      } catch {
-                      } finally {
-                        setSavingHud(false);
-                      }
-                    }}
-                    className="px-2.5 py-1 rounded-lg bg-card hover:bg-surface border border-subtle text-[11px] font-mono text-text-primary transition disabled:opacity-50"
-                  >
-                    {savingHud ? 'Applying…' : 'Apply and leave'}
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
 
         {/* CONTEXT MENUS (Canvas & Node) */}
         {contextMenu && (
@@ -3893,6 +3833,111 @@ function SpatialDirectorCanvasInner({
           </div>
         )}
       </div>
+      {activeHudId && (() => {
+        const inspector = (
+        <InspectorPanel
+          key={activeHudId}
+          inspectorRef={inspectorRef}
+          width={inspectorWidth}
+          onWidthChange={handleInspectorWidthChange}
+          pinned={inspectorPinned}
+          onTogglePin={() => setInspectorPinned((prev) => !prev)}
+          onClose={() => guardHudClose(activeHudId, () => setActiveHudId(null))}
+          breadcrumb={inspectorBreadcrumb(project, activeHudId)}
+          onOpenAncestor={(id) => openHud(id, undefined, () => onSelectNode(id))}
+          footer={
+            project.nodes[activeHudId] || closeHudReview?.id === activeHudId ? (
+              <>
+                {project.nodes[activeHudId] && (
+                  <div className="flex justify-end">
+                    <GenerationsPopover
+                      nodeId={activeHudId}
+                      traceHistory={project.nodes[activeHudId].artifacts.metadata?.traceHistory}
+                      projectId={project.id}
+                    />
+                  </div>
+                )}
+                {closeHudReview?.id === activeHudId && (
+                  <div className="mt-1.5 flex items-center justify-between gap-2 rounded-xl border border-subtle bg-card px-3 py-2 text-xs">
+                    <span className="truncate text-text-muted">Unsaved changes</span>
+                    <div className="flex flex-wrap items-center justify-end gap-1.5">
+                      <button
+                        type="button"
+                        disabled={savingHud}
+                        onClick={() => setCloseHudReview(undefined)}
+                        className="rounded-lg px-2.5 py-1 font-mono text-[11px] text-text-muted hover:text-text-primary disabled:opacity-50"
+                      >
+                        Keep editing
+                      </button>
+                      <button
+                        type="button"
+                        disabled={savingHud}
+                        onClick={() => {
+                          closeHudReview.proceed();
+                          setCloseHudReview(undefined);
+                        }}
+                        className="rounded-lg border border-subtle bg-surface px-2.5 py-1 font-mono text-[11px] text-text-muted transition hover:bg-hover hover:text-text-primary disabled:opacity-50"
+                      >
+                        Discard
+                      </button>
+                      <button
+                        type="button"
+                        disabled={savingHud}
+                        onClick={async () => {
+                          if (!closeHudReview) return;
+                          setSavingHud(true);
+                          try {
+                            const dirty = [
+                              ...(hudDrafts.current.get(closeHudReview.id)?.values() ?? []),
+                            ].filter((draft) => draft.dirty());
+                            for (const draft of dirty) if (!(await draft.save())) return;
+                            closeHudReview.proceed();
+                            setCloseHudReview(undefined);
+                          } catch {
+                          } finally {
+                            setSavingHud(false);
+                          }
+                        }}
+                        className="rounded-lg border border-subtle bg-surface px-2.5 py-1 font-mono text-[11px] text-text-primary transition hover:bg-hover disabled:opacity-50"
+                      >
+                        {savingHud ? 'Applying…' : 'Apply and leave'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </>
+            ) : undefined
+          }
+        >
+          <HudDraftContext.Provider value={registerFor(activeHudId)}>
+            <ScreenplayNavigationContext.Provider
+              value={{
+                target: screenplayTarget,
+                restore:
+                  inspectorReturn?.nodeId === activeHudId
+                    ? inspectorReturn.position
+                    : undefined,
+                back:
+                  screenplayTarget &&
+                  screenplayVisit &&
+                  project.nodes[screenplayVisit.originId]
+                    ? {
+                        label: `Back to ${screenplayVisit.originStage === 'voice' ? 'Voice' : screenplayVisit.originStage === 'sound' ? 'Sound' : 'Scene'}`,
+                        go: returnFromScreenplay,
+                      }
+                    : undefined,
+                openEditor: openHud,
+                openScript: openScreenplay,
+              }}
+            >
+              {renderFloatingHudForNode(activeHudId)}
+            </ScreenplayNavigationContext.Provider>
+          </HudDraftContext.Provider>
+        </InspectorPanel>
+        );
+        return inspectorHost ? createPortal(inspector, inspectorHost) : inspector;
+      })()}
+    </div>
 
       {/* NODE DELETION CONFIRMATION DIALOG (Studio / System Trash) */}
     </div>

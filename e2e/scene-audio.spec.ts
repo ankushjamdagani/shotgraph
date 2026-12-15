@@ -69,7 +69,7 @@ test('Script has a Draft Read and scene audio opens separate Voice and Sound edi
     await finder.fill(node.title);
     await finder.press('Enter');
     await finder.press('Escape');
-    const button = page.locator(`.react-flow__node[data-id="${node.id}"]`).getByRole('button', { name: 'Open HUD', exact: true });
+    const button = page.locator(`.react-flow__node[data-id="${node.id}"]`).getByRole('button', { name: 'Open in panel', exact: true });
     await button.focus();
     await button.press('Enter');
   };
@@ -78,7 +78,7 @@ test('Script has a Draft Read and scene audio opens separate Voice and Sound edi
   await page.getByRole('button', { name: 'Draft Read', exact: true }).click();
   await expect(page.getByText('Read complete')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Cast Read', exact: true })).toBeDisabled();
-  await page.getByRole('region', { name: 'Selected node inspector' }).getByTitle('Close HUD').click();
+  await page.getByRole('region', { name: 'Selected node inspector' }).getByRole('button', { name: 'Close panel' }).click();
 
   await open(scene);
   const inspector = page.getByRole('region', { name: 'Selected node inspector' });
@@ -87,7 +87,7 @@ test('Script has a Draft Read and scene audio opens separate Voice and Sound edi
   await inspector.getByRole('button', { name: 'Back to Scene', exact: true }).click();
   await expect(inspector.getByRole('button', { name: 'Open in Script', exact: true })).toBeVisible();
   await expect(inspector.getByRole('button', { name: 'Audio', exact: true })).toHaveCount(0);
-  await inspector.getByTitle('Close HUD').click();
+  await inspector.getByRole('button', { name: 'Close panel' }).click();
   const addSceneChild = async (name: string) => {
     await page.locator(`.react-flow__node[data-id="${scene.id}"]`).getByRole('button', { name: 'Add child node' }).press('Enter');
     await page.getByRole('menuitem', { name, exact: true }).click();
@@ -110,7 +110,7 @@ test('Script has a Draft Read and scene audio opens separate Voice and Sound edi
   await expect(playback.getByRole('checkbox', { name: 'Include action narration' })).toBeVisible();
   await playback.getByRole('button', { name: 'Play', exact: true }).click();
   await expect(voice.getByText('Read complete')).toBeVisible();
-  await voice.getByRole('button', { name: 'Close voice HUD' }).click();
+  await inspector.getByRole('button', { name: 'Close panel' }).click();
 
   const voiceCard = page.getByTestId('voice-node-preview');
   await expect(voiceCard.getByRole('img', { name: 'Take ready' })).toBeVisible();
@@ -129,13 +129,13 @@ test('Script has a Draft Read and scene audio opens separate Voice and Sound edi
   await placedLine.click();
   await timeline.getByRole('button', { name: 'Open source node', exact: true }).click();
   await expect(voice.locator('[data-voice-beat="line"]')).toBeFocused();
-  await voice.getByRole('button', { name: 'Close voice HUD' }).click();
+  await inspector.getByRole('button', { name: 'Close panel' }).click();
 
   await open(script);
   await page.getByRole('region', { name: 'Selected node inspector' }).getByRole('button', { name: 'Cast Read', exact: true }).click();
   await expect(page.getByText('INT. HALL - NIGHT · Voice unprepared')).toBeVisible();
   await expect(page.getByText('Read complete')).toBeVisible();
-  await page.getByRole('region', { name: 'Selected node inspector' }).getByTitle('Close HUD').click();
+  await page.getByRole('region', { name: 'Selected node inspector' }).getByRole('button', { name: 'Close panel' }).click();
 
   const withVoice = await (await request.get(`/api/projects/${project.id}`)).json();
   const sceneVoice = Object.values(withVoice.nodes as Record<string, typeof scene>).find((entry) => entry.stage === 'voice');
@@ -154,15 +154,15 @@ test('Script has a Draft Read and scene audio opens separate Voice and Sound edi
   await expect(voice.getByText('Wait outside.', { exact: true })).toBeVisible();
   expect(await voiceScroll.evaluate((body) => body.scrollTop)).toBeCloseTo(scrollBefore, 0);
   await expect(voice.getByRole('img', { name: 'Out of date' })).toBeVisible();
-  await voice.getByRole('button', { name: 'Close voice HUD' }).click();
+  await inspector.getByRole('button', { name: 'Close panel' }).click();
   await expect(voiceCard.getByRole('img', { name: 'Out of date' })).toBeVisible();
   await voiceCard.getByRole('button', { name: 'Open Mara: Wait outside. (outdated)', exact: true }).press('Enter');
   await expect(voice.locator('[data-voice-beat="line"]')).toBeFocused();
-  await voice.getByRole('button', { name: 'Close voice HUD' }).click();
+  await inspector.getByRole('button', { name: 'Close panel' }).click();
   await expect(placedLine).toBeVisible();
 
   await open(scene);
-  await inspector.getByTitle('Close HUD').click();
+  await inspector.getByRole('button', { name: 'Close panel' }).click();
   await addSceneChild('Add Sound');
   const sound = page.getByTestId('sound-floating-hud');
   await expect(sound.getByText('Add from Script', { exact: true })).toBeVisible();

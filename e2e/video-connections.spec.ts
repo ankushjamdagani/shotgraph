@@ -14,7 +14,7 @@ test('a rendered Shot take can be added to the film timeline and previewed', asy
   expect(imported.ok(), await imported.text()).toBeTruthy();
 
   await page.goto(`/?projectId=${project.id}`);
-  await page.locator(`.react-flow__node[data-id="${shot.id}"]`).getByRole('button', { name: 'Open HUD', exact: true }).press('Enter');
+  await page.locator(`.react-flow__node[data-id="${shot.id}"]`).getByRole('button', { name: 'Open in panel', exact: true }).press('Enter');
   const hud = page.getByRole('region', { name: 'Selected node inspector' });
   await hud.getByRole('tab', { name: 'Takes (1)', exact: true }).click();
   await hud.getByRole('button', { name: new RegExp(`^${take.title}`) }).click();

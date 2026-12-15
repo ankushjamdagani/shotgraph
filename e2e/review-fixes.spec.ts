@@ -15,7 +15,7 @@ async function inspect(page: Page, title: string, id: string) {
   await find.fill(title); await find.press('Enter'); await find.press('Escape');
   const card = page.locator(`.react-flow__node[data-id="${id}"]`);
   await card.hover();
-  await card.getByRole('button', { name: 'Open HUD', exact: true }).click();
+  await card.getByRole('button', { name: 'Open in panel', exact: true }).click();
   return page.getByRole('region', { name: 'Selected node inspector' });
 }
 
@@ -106,7 +106,7 @@ test('montage uses selected BPM and Export writes an actual source folder', asyn
   const response = await cooking;
   expect(response.request().postDataJSON()).toMatchObject({ bpm: 90, projectName: project.name });
   await expect(hud.getByRole('region', { name: 'Montage recipe' })).toContainText('90 BPM');
-  await hud.getByRole('button', { name: 'Close inspector', exact: true }).click();
+  await hud.getByRole('button', { name: 'Close panel', exact: true }).click();
   hud = await inspect(page, delivery.title, delivery.id);
   const exporting = page.waitForResponse(r => r.url().endsWith(`/timelines/${video.id}/source-export`));
   await hud.getByRole('button', { name: 'Export source folder' }).click();

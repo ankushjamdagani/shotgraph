@@ -18,8 +18,12 @@ test.describe('Spatial Director Canvas & Composable DAG', () => {
     const count = await flowNodes.count();
     expect(count).toBeGreaterThan(0);
 
-    // 4. Click a node to select it
+    // 4. Click a node to select it; selection opens the docked panel, which closes on demand.
     await flowNodes.first().click();
+    const selectedInspector = page.getByRole('region', { name: 'Selected node inspector' });
+    await expect(selectedInspector).toBeVisible();
+    await selectedInspector.getByRole('button', { name: 'Close panel' }).click();
+    await expect(selectedInspector).toHaveCount(0);
 
     await expect(page.getByRole('button', { name: 'Fit View', exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: 'Reset zoom to 100%' }).click();
@@ -124,7 +128,7 @@ test('creates a Script from the Story edge and drags the card body', async ({ pa
     await find.press('Enter');
     await find.press('Escape');
     await card.hover();
-    await expect(card.getByRole('button', { name: 'Open HUD' })).toBeVisible();
+    await expect(card.getByRole('button', { name: 'Open in panel' })).toBeVisible();
     await expect(card.getByRole('button', { name: 'Drag node' })).toHaveCount(0);
     await expect(card.getByText('Inspect HUD')).toHaveCount(0);
     await expect(card.locator('.react-flow__handle-top, .react-flow__handle-bottom')).toHaveCount(0);
@@ -199,8 +203,10 @@ test('creates a Script from the Story edge and drags the card body', async ({ pa
     await inspector.getByRole('tab', { name: 'Camera', exact: true }).click();
     await inspector.getByRole('spinbutton', { name: 'Duration (s)' }).fill('4');
     expect(Object.values((await (await request.get(base)).json()).nodes).filter((node: any) => node.type === 'source.motion')).toHaveLength(0);
-    // Clicking the canvas closes the HUD; its pending plan edit is saved, not dropped.
+    // Clicking the canvas keeps the panel open; closing it saves the pending plan edit.
     await page.locator('.react-flow__pane').click({ position: { x: 300, y: 52 } });
+    await expect(inspector).toBeVisible();
+    await inspector.getByRole('button', { name: 'Close panel' }).click();
     await expect(inspector).toHaveCount(0);
     await expect.poll(async () => (await (await request.get(base)).json()).nodes[previs.id].plannedDurationSec).toBe(4);
   } finally {
@@ -297,7 +303,7 @@ test('HUD stays open on outside click with sticky header, and Idea/Story bodies 
     // 2. Open Story HUD, verify outside clicks keep it open, verify sticky header, then switch HUD and close
     const storyCard = page.locator('[data-node-stage="story"]').first();
     const lookCard = page.locator('[data-node-stage="taste"]').first();
-    await storyCard.getByRole('button', { name: 'Open HUD' }).click();
+    await storyCard.getByRole('button', { name: 'Open in panel' }).click();
     const inspector = page.getByRole('region', { name: 'Selected node inspector' });
     await expect(inspector.getByText('Narrative Arc', { exact: true })).toBeVisible();
 
@@ -313,16 +319,24 @@ test('HUD stays open on outside click with sticky header, and Idea/Story bodies 
     await page.mouse.click(emptyCanvas.x, emptyCanvas.y);
     await expect(inspector.getByText('Narrative Arc', { exact: true })).toBeVisible();
 
-    const closeStory = inspector.getByRole('button', { name: 'Close HUD' });
+    // A shorter window makes the Story editor overflow the full-height panel.
+    await page.setViewportSize({ width: 1440, height: 560 });
+    const closeStory = inspector.getByRole('button', { name: 'Close panel' });
     const headerBefore = await closeStory.boundingBox();
-    await inspector.locator('.overflow-y-auto').first().evaluate(el => { el.scrollTop = 140; });
+    const scrolled = await inspector.locator('[data-inspector-scroll], .overflow-y-auto').evaluateAll(els => {
+      const body = els.reverse().find(el => el.scrollHeight > el.clientHeight);
+      if (!body) return 0;
+      body.scrollTop = 140;
+      return body.scrollTop;
+    });
+    expect(scrolled).toBeGreaterThan(0);
     const headerAfter = await closeStory.boundingBox();
     expect(Math.abs(headerAfter!.y - headerBefore!.y)).toBeLessThanOrEqual(2);
 
-    await lookCard.getByRole('button', { name: 'Open HUD' }).press('Enter');
+    await lookCard.getByRole('button', { name: 'Open in panel' }).press('Enter');
     await expect(inspector).toContainText('Visual Look');
 
-    await inspector.getByRole('button', { name: 'Close HUD' }).click();
+    await inspector.getByRole('button', { name: 'Close panel' }).click();
     const discard = page.getByRole('button', { name: 'Discard', exact: true });
     await discard.click();
     await expect(inspector).toHaveCount(0);

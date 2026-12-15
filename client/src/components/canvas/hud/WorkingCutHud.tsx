@@ -3,14 +3,12 @@ import { useHudDraft } from '../graph/HudDraftContext';
 import { updateWorkingCut, workingCutScenes } from '../workingCuts';
 import { useState } from 'react';
 import type { FilmProject, VersionNode } from '../../../types';
-import { Button } from '../../ui/button';
 import { LayerFields } from './LayerFields';
 
-export function WorkingCutHud({ node, project, onUpdateProject, onClose }: {
+export function WorkingCutHud({ node, project, onUpdateProject }: {
   node: VersionNode;
   project: FilmProject;
   onUpdateProject: (project: FilmProject) => void;
-  onClose: () => void;
 }) {
   const sequence = project.timelines[node.id];
   const [layers, setLayers] = useState(sequence?sequence.layers.filter(l=>!l.attachmentId).map(l=>layerSeconds(sequence,l)):[]);
@@ -34,10 +32,9 @@ export function WorkingCutHud({ node, project, onUpdateProject, onClose }: {
   };
   useHudDraft(JSON.stringify(layers) !== savedLayers, save, { signature: JSON.stringify(layers), valid: layers.every(layer => layer.offsetSec >= 0 && layer.durationSec > 0 && layer.offsetSec + layer.durationSec <= duration) });
 
-  return <section className="space-y-4 rounded-xl bg-card p-4 text-text-primary">
-    <header className="sticky top-0 z-20 -mx-4 -mt-4 flex items-center justify-between rounded-t-xl border-b border-subtle bg-card/95 px-4 pt-3.5 pb-2.5 backdrop-blur-xl">
+  return <section className="flex h-full min-h-0 w-full flex-col space-y-4 bg-card p-4 text-text-primary">
+    <header className="sticky top-0 z-20 -mx-4 -mt-4 flex items-center justify-between border-b border-subtle bg-card/95 px-4 pt-3.5 pb-2.5 backdrop-blur-xl">
       <h2 className="font-semibold">{node.title}</h2>
-      <Button variant="quiet" onClick={onClose}>Close</Button>
     </header>
     <ol className="list-inside list-decimal text-sm text-text-muted">
       {scenes.map((scene) => <li key={scene.id}>{scene.name}</li>)}

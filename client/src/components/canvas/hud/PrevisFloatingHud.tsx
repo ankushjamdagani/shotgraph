@@ -32,7 +32,6 @@ import type { FilmProject, VersionNode } from '../../../types';
 import { toast } from '../../../services/toastService';
 import {
   Box,
-  X,
   Copy,
   Check,
   ArrowRight,
@@ -55,7 +54,6 @@ export interface PrevisFloatingHudProps {
   node: VersionNode;
   project: FilmProject;
   onUpdateProject: (updated: FilmProject) => void;
-  onClose: () => void;
   onCreateVariant?: () => void;
   onAutoAddNextStage?: (nodeId: string, nextStage: string, planId?: string, initialTab?: string) => void;
   onFocusNode?: (nodeId: string, tab?: string) => void;
@@ -66,7 +64,6 @@ export function PrevisFloatingHud({
   node,
   project,
   onUpdateProject,
-  onClose,
   onCreateVariant,
   onAutoAddNextStage,
   onOpenAsset,
@@ -456,7 +453,7 @@ export function PrevisFloatingHud({
   ];
 
   return (
-    <Tabs.Root value={tab} onValueChange={setTab} className="z-30 flex max-h-[85vh] w-[min(570px,92vw)] min-h-0 flex-col overflow-hidden rounded-xl border border-subtle bg-surface text-text-primary shadow-2xl">
+    <Tabs.Root value={tab} onValueChange={setTab} className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-surface text-text-primary">
       <header className="flex shrink-0 items-center gap-3 border-b border-subtle px-4 py-3">
         <Box className="size-4 shrink-0 text-text-secondary" />
         <div className="min-w-0 flex-1">
@@ -470,9 +467,6 @@ export function PrevisFloatingHud({
           <button type="button" disabled={Boolean(blocking) || approving || savingPlan} onClick={onCreateVariant}
             className="rounded border border-subtle px-2 py-1 text-xs disabled:opacity-50">Create variant</button>
         )}
-        <button type="button" onClick={onClose} aria-label="Close HUD" className="rounded-md p-2 hover:bg-canvas">
-          <X className="size-4" />
-        </button>
       </header>
       <Tabs.List aria-label="Previs workspace" className="flex shrink-0 flex-wrap border-b border-subtle px-3">
         {([['plan', 'Plan'], ['spline', 'Camera'], ['stage', 'Blocking'], ['assets', 'Assets'], ['export', 'Export']] as const).map(([id, label]) => (

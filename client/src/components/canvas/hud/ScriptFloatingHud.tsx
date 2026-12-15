@@ -9,7 +9,6 @@ import {
   Loader2,
   Plus,
   Sparkles,
-  X,
 } from 'lucide-react';
 import {
   compileScriptNarration,
@@ -33,7 +32,6 @@ interface ScriptFloatingHudProps {
   node: VersionNode;
   project: FilmProject;
   onUpdateProject: (updated: FilmProject) => void;
-  onClose: () => void;
   onAutoAddNextStage?: (nodeId: string, nextStage: string) => void;
   onOpenAsset?: (assetId: string) => void;
 }
@@ -117,7 +115,6 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
   node,
   project,
   onUpdateProject,
-  onClose,
   onOpenAsset,
 }) => {
   const editor = useProjectEditor();
@@ -422,7 +419,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
   };
 
   return (
-    <div className="w-[460px] max-w-full flex-initial min-h-0 max-h-[82vh] flex flex-col overflow-hidden rounded-2xl bg-surface border border-subtle shadow-2xl text-text-primary select-none z-30 animate-in fade-in zoom-in-95 duration-150">
+    <div className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-surface text-text-primary select-none">
       {/* Sticky HUD Header & Tabs */}
       <div className="shrink-0 bg-surface border-b border-subtle">
         <div className="flex items-center justify-between px-4 pt-3.5 pb-2.5 border-b border-subtle">
@@ -441,14 +438,6 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
               title="Copy script read-through"
             >
               {copied ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              className="p-1 rounded-md text-text-muted hover:text-text-primary hover:bg-card transition"
-              title="Close HUD"
-            >
-              <X className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>

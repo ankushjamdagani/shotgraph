@@ -14,7 +14,6 @@ import {
   Trash2,
   Upload,
   Volume2,
-  X,
 } from 'lucide-react';
 import { apiJson, projectRevision } from '../../../services/api';
 import { getDefaultAudioSpec, resolveActiveSoundTake, SOUND_IMPORT_MAX_BYTES, type SoundItem } from '../../../../../server/src/domain/audio';
@@ -30,7 +29,6 @@ export interface SoundFloatingHudProps {
   node: VersionNode;
   project: FilmProject;
   onUpdateProject: (updated: FilmProject) => void;
-  onClose: () => void;
   focusItemId?: string;
 }
 
@@ -169,7 +167,7 @@ export function SoundFloatingHud(props: SoundFloatingHudProps) {
     </IconButton>
   ) : undefined;
   if (!node.soundItems) {
-    return <SoundHudFrame node={node} onClose={props.onClose} footer={footer}>
+    return <SoundHudFrame node={node} footer={footer}>
       {renderEditor()}
     </SoundHudFrame>;
   }
@@ -187,7 +185,7 @@ export function SoundFloatingHud(props: SoundFloatingHudProps) {
     ))}
   </> : undefined;
 
-  return <SoundHudFrame node={node} onClose={props.onClose} footer={footer} top={
+  return <SoundHudFrame node={node} footer={footer} top={
     <form className="flex items-center gap-2" onSubmit={(event) => {
       event.preventDefault();
       if (title.trim() && !disabled) void add();
@@ -213,19 +211,18 @@ export function SoundFloatingHud(props: SoundFloatingHudProps) {
   </SoundHudFrame>;
 }
 
-function SoundHudFrame({ node, onClose, children, top, footer }: Pick<SoundFloatingHudProps, 'node' | 'onClose'> & {
+function SoundHudFrame({ node, children, top, footer }: Pick<SoundFloatingHudProps, 'node'> & {
   children: React.ReactNode;
   top?: React.ReactNode;
   footer: React.ReactNode;
 }) {
   return <div data-testid="sound-floating-hud"
-    className="z-40 flex max-h-[82vh] w-[460px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-subtle bg-surface text-text-primary shadow-dialog">
+    className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-surface text-text-primary">
     <header className="flex shrink-0 items-center gap-2 border-b border-subtle px-4 py-3">
       <span className="flex size-7 shrink-0 items-center justify-center rounded-md border border-subtle bg-card">
         <Volume2 className="size-3.5" aria-hidden="true" />
       </span>
       <h2 className="min-w-0 flex-1 truncate text-sm font-medium">{node.title}</h2>
-      <IconButton label="Close audio HUD" size="icon-sm" variant="quiet" onClick={onClose}><X /></IconButton>
     </header>
     {top && <div role="region" aria-label="Add a sound" className="shrink-0 border-b border-subtle px-3 py-2.5">{top}</div>}
     <div data-inspector-scroll className="min-h-0 flex-1 overflow-y-auto px-3 py-3">{children}</div>
@@ -233,7 +230,7 @@ function SoundHudFrame({ node, onClose, children, top, footer }: Pick<SoundFloat
   </div>;
 }
 
-function AudioSourcePreview({ node, project, onClose, audioUrl }: SoundFloatingHudProps & { audioUrl: string }) {
+function AudioSourcePreview({ node, project, audioUrl }: SoundFloatingHudProps & { audioUrl: string }) {
   const [playing, setPlaying] = useState(false);
   const audition = useRef<AbortController | undefined>(undefined);
   useEffect(() => () => audition.current?.abort(), []);
@@ -253,12 +250,13 @@ function AudioSourcePreview({ node, project, onClose, audioUrl }: SoundFloatingH
       if (audition.current === run) setPlaying(false);
     }
   };
-  return <section className="w-80 space-y-3 rounded-xl border border-subtle bg-surface p-4">
+  return <section className="flex h-full min-h-0 w-full flex-col space-y-3 bg-surface p-4">
     <div className="flex items-center justify-between gap-2">
       <p className="text-sm font-medium">{node.title}</p>
-      <IconButton size="icon-sm" label="Close audio HUD" onClick={onClose}><X /></IconButton>
     </div>
-    <Button size="sm" variant="secondary" onClick={() => void play()}>{playing ? 'Stop audition' : 'Audition audio'}</Button>
+    <div>
+      <Button size="sm" variant="secondary" onClick={() => void play()}>{playing ? 'Stop audition' : 'Audition audio'}</Button>
+    </div>
   </section>;
 }
 

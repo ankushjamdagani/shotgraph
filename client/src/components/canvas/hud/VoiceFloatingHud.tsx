@@ -9,7 +9,6 @@ import {
   Play,
   Sparkles,
   Trash2,
-  X,
 } from 'lucide-react';
 import { TableReadControls } from './TableReadControls';
 import { isCurrentLineTake, resolveLineVoiceSettings, selectedLineTake } from '../../../../../server/src/domain/voiceContracts';
@@ -31,16 +30,14 @@ export interface VoiceFloatingHudProps {
   node: VersionNode;
   project: FilmProject;
   onUpdateProject: (updated: FilmProject) => void;
-  onClose: () => void;
   focusBeatId?: string;
 }
 
 export function VoiceFloatingHud(props: VoiceFloatingHudProps) {
   const controller = props.node.voiceController;
   if (!controller || controller.source.mode !== 'linked-scene') {
-    return <section className="space-y-2 rounded-xl border border-subtle bg-surface p-4 text-sm">
+    return <section className="flex h-full min-h-0 w-full flex-col bg-surface p-4 text-sm">
       <p>Open Voice from a Scene to work on its dialogue.</p>
-      <Button size="sm" variant="secondary" onClick={props.onClose}>Close</Button>
     </section>;
   }
   return <SceneVoiceEditor {...props} controller={controller} />;
@@ -50,7 +47,6 @@ function SceneVoiceEditor({
   node,
   project,
   onUpdateProject,
-  onClose,
   focusBeatId,
   controller,
 }: VoiceFloatingHudProps & { controller: NonNullable<VersionNode['voiceController']> }) {
@@ -188,7 +184,7 @@ function SceneVoiceEditor({
   return (
     <div
       data-testid="voice-floating-hud"
-      className="w-[460px] max-w-[calc(100vw-2rem)] max-h-[82vh] flex flex-col overflow-hidden rounded-2xl border border-subtle bg-surface text-text-primary shadow-dialog z-40"
+      className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-surface text-text-primary"
     >
       {/* Sticky Header */}
       <div className="shrink-0 flex items-center justify-between gap-2 border-b border-subtle bg-surface/95 px-4 pt-3.5 pb-2.5 backdrop-blur-xl">
@@ -202,11 +198,6 @@ function SceneVoiceEditor({
               Scene Dialogue · {readyCount}/{dialogueLines.length} lines ready
             </p>
           </div>
-        </div>
-        <div className="flex items-center gap-1.5 shrink-0">
-          <IconButton label="Close voice HUD" size="icon-sm" variant="quiet" onClick={onClose}>
-            <X className="size-3.5" />
-          </IconButton>
         </div>
       </div>
 

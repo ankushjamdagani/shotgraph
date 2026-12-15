@@ -153,7 +153,7 @@ test('creates an image, reuses it for a video take, and recovers a queued job', 
     const videoWorkflow = await configure('video');
     await page.goto(`/?projectId=${projectId}`);
     const shotCard = page.locator(`.react-flow__node[data-id="${shot.id}"]`);
-    await shotCard.getByRole('button', { name: 'Open HUD', exact: true }).press('Enter');
+    await shotCard.getByRole('button', { name: 'Open in panel', exact: true }).press('Enter');
     const hud = page.getByRole('region', { name: 'Selected node inspector' });
     const shotTabs = hud.getByRole('tablist', { name: 'Shot workspace' });
     await expect(shotTabs.getByRole('tab')).toHaveCount(2);
@@ -224,7 +224,7 @@ test('creates an image, reuses it for a video take, and recovers a queued job', 
     await page.goto(`/?projectId=${projectId}`);
     await expect.poll(() => page.frameLocator('iframe[title="Timeline composition preview"]').locator('video').evaluate((element: HTMLVideoElement) => element.videoWidth)).toBe(160);
 
-    await page.locator(`.react-flow__node[data-id="${shot.id}"]`).getByRole('button', { name: 'Open HUD', exact: true }).press('Enter');
+    await page.locator(`.react-flow__node[data-id="${shot.id}"]`).getByRole('button', { name: 'Open in panel', exact: true }).press('Enter');
     await hud.getByRole('tab', { name: 'Takes (1)', exact: true }).click();
     await expect(hud.getByRole('tabpanel', { name: 'Takes (1)' }).locator('video')).toBeVisible();
     await expect(hud.getByRole('button', { name: 'In timeline', exact: true })).toBeDisabled();

@@ -82,7 +82,7 @@ test('rendered video takes stay inside Shot and preference does not edit the tim
 
   await page.goto(`/?projectId=${project.id}`);
   const card = page.locator(`.react-flow__node[data-id="${shot.id}"]`);
-  await card.getByRole('button', { name: 'Open HUD', exact: true }).press('Enter');
+  await card.getByRole('button', { name: 'Open in panel', exact: true }).press('Enter');
   const inspector = page.getByRole('region', { name: 'Selected node inspector' });
   await inspector.getByRole('tab', { name: 'Takes (1)', exact: true }).click();
   await expect(inspector.getByRole('button', { name: 'Take 1 · Preferred' })).toBeVisible();
@@ -147,7 +147,7 @@ test('Previs HUD renders a saved rehearsal into its timeline clip', async ({ pag
   });
   expect(edited.ok(), await edited.text()).toBeTruthy();
   await page.goto(`/?projectId=${project.id}`);
-  await page.locator(`.react-flow__node[data-id="${previs.id}"]`).getByRole('button', { name: 'Open HUD', exact: true }).press('Enter');
+  await page.locator(`.react-flow__node[data-id="${previs.id}"]`).getByRole('button', { name: 'Open in panel', exact: true }).press('Enter');
   const inspector = page.getByRole('region', { name: 'Selected node inspector' });
   await expect(inspector.getByText('Storyboard reference', { exact: true })).toBeVisible();
   await inspector.getByRole('tab', { name: 'Camera', exact: true }).click();
@@ -211,7 +211,7 @@ test('each panel has its own Previs family and an approved alternative can take 
 
   await page.goto(`/?projectId=${project.id}`);
   const card = page.locator(`.react-flow__node[data-id="${wide.id}"]`);
-  await card.getByRole('button', { name: 'Open HUD', exact: true }).press('Enter');
+  await card.getByRole('button', { name: 'Open in panel', exact: true }).press('Enter');
   const inspector = page.getByRole('region', { name: 'Selected node inspector' });
   const branchResponse = page.waitForResponse(response => response.url().endsWith('/api/tree/branch'));
   await inspector.getByRole('button', { name: 'Create variant', exact: true }).click();

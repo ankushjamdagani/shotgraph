@@ -70,12 +70,10 @@ export function DirectionChoiceHud({
   node,
   project,
   onUpdateProject,
-  onClose,
 }: {
   node: VersionNode;
   project: FilmProject;
   onUpdateProject: (project: FilmProject) => void;
-  onClose: () => void;
 }) {
   const isLook = node.type === 'direction.look';
   const kind = isLook ? 'Visual Look' : 'Mood & Tone';
@@ -243,7 +241,7 @@ export function DirectionChoiceHud({
   const currentOption = options[safeOptionIdx];
 
   return (
-    <div className="w-[460px] max-h-[82vh] flex flex-col overflow-hidden rounded-2xl bg-surface border border-subtle shadow-2xl text-text-primary z-30 select-none animate-in fade-in zoom-in-95 duration-150">
+    <div className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-surface text-text-primary select-none">
       {/* Sticky HUD Header & Tabs */}
       <div className="shrink-0 bg-surface border-b border-subtle">
         <div className="flex items-center justify-between px-4 pt-3.5 pb-2.5 border-b border-subtle">
@@ -274,14 +272,6 @@ export function DirectionChoiceHud({
               ) : (
                 <Copy className="w-3.5 h-3.5" />
               )}
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              className="p-1 rounded-md text-text-muted hover:text-text-primary hover:bg-card transition"
-              title="Close HUD"
-            >
-              <X className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>

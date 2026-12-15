@@ -657,7 +657,8 @@ export function GraphNodeCard({
                                               : "border-white/30 bg-white/20 text-white"
                     : "border-white/10 bg-white/5 text-zinc-400 hover:bg-white/15 hover:text-white",
                 )}
-                title={isHudOpen ? "Close HUD" : "Open HUD"}
+                title="Open in panel"
+                aria-label="Open in panel"
               >
                 <Sliders className="size-3" />
               </button>
@@ -712,11 +713,6 @@ export function GraphNodeCard({
               <span className="inline-flex items-center gap-1 rounded border border-amber-400/30 bg-amber-400/15 px-1.5 py-0.5 font-mono text-[9px] font-semibold tracking-wider text-amber-300 uppercase">
                 <Star className="size-2.5 fill-amber-300 text-amber-300" />
                 CUT
-              </span>
-            )}
-            {isHudOpen && (
-              <span className="rounded border border-subtle bg-card px-1.5 py-0.5 font-mono text-[9px] font-semibold tracking-wider text-text-primary uppercase">
-                HUD
               </span>
             )}
             {headerExtra}

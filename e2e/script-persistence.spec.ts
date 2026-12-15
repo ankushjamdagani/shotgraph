@@ -22,7 +22,7 @@ test('a drafted screenplay is reviewable, saves on Apply and survives reopening'
     await page.getByRole('button', { name: 'Find node', exact: true }).click();
     const find = page.getByRole('textbox', { name: 'Find node' });
     await find.fill(script.title); await find.press('Enter'); await find.press('Escape');
-    const button = page.locator(`.react-flow__node[data-id="${script.id}"]`).getByRole('button', { name: 'Open HUD', exact: true });
+    const button = page.locator(`.react-flow__node[data-id="${script.id}"]`).getByRole('button', { name: 'Open in panel', exact: true });
     await button.focus(); await button.press('Enter');
     return page.getByRole('region', { name: 'Selected node inspector' });
   }

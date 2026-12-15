@@ -440,8 +440,7 @@ export const HoverActions: Story = {
           {editing && (
             <GraphNodeHud
               title="Edit shot"
-              onClose={() => setEditing(false)}
-              className="relative mt-2 sm:absolute sm:left-[calc(100%+3rem)] sm:top-0 sm:mt-0"
+              className="relative mt-2 w-72 rounded-dialog border border-control shadow-dialog sm:absolute sm:left-[calc(100%+3rem)] sm:top-0 sm:mt-0"
             >
               <label className="grid gap-1 text-sm">
                 Title
@@ -478,8 +477,7 @@ export const HoverActions: Story = {
           {sceneOpen && (
             <GraphNodeHud
               title="Station Arrival"
-              onClose={() => setSceneOpen(false)}
-              className="relative mt-2 sm:absolute sm:left-[calc(100%+3rem)] sm:top-0 sm:mt-0"
+              className="relative mt-2 w-72 rounded-dialog border border-control shadow-dialog sm:absolute sm:left-[calc(100%+3rem)] sm:top-0 sm:mt-0"
             >
               <p className="text-xs text-text-muted">Platform wide · 3s</p>
               <p className="mt-1 text-xs text-text-muted">Courier turns · 2s</p>

@@ -5,7 +5,7 @@ import path from 'node:path';
 async function hud(page: any, id: string, title: string) {
   await page.getByRole('button', { name: 'Find node', exact: true }).click();
   const find = page.getByRole('textbox', { name: 'Find node' }); await find.fill(title); await find.press('Enter'); await find.press('Escape');
-  const button = page.locator(`.react-flow__node[data-id="${id}"]`).getByRole('button', { name: 'Open HUD', exact: true }); await button.focus(); await button.press('Enter');
+  const button = page.locator(`.react-flow__node[data-id="${id}"]`).getByRole('button', { name: 'Open in panel', exact: true }); await button.focus(); await button.press('Enter');
   return page.getByRole('region', { name: 'Selected node inspector' });
 }
 
@@ -24,7 +24,7 @@ test('Idea generation acknowledges its saved revision before adding Story withou
   const inspector = await hud(page, idea.id, idea.title);
   await inspector.getByRole('button', { name: 'Sharpen Idea', exact: true }).click();
   await expect(inspector).toContainText('Happy birthday, my friend and wife.');
-  await inspector.getByRole('button', { name: 'Close HUD', exact: true }).click();
+  await inspector.getByRole('button', { name: 'Close panel', exact: true }).click();
   await page.locator(`.react-flow__node[data-id="${idea.id}"]`).getByRole('button', { name: 'Develop story', exact: true }).click();
   const latest = (await (await request.get(base)).json()).revision;
   expect(latest).toBeGreaterThanOrEqual(committedRevision);
