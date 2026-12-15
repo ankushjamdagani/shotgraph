@@ -36,6 +36,7 @@ import { collectOrphanFilmPictures, populateFilmTimeline, type FilmTimelineSourc
 import type { NodeDirection } from '../domain/direction.js';
 import { deriveTreatment, treatmentText } from '../domain/styleTreatment.js';
 import { ATTR, recordInput, recordOutput, withSpan } from '../observability/trace.js';
+import { fallbackActiveScript } from './graphDeletion.js';
 
 const execAsync = promisify(exec);
 
@@ -1004,7 +1005,7 @@ export class ProjectService {
     ) {
       throw Object.assign(new Error(`"${target.title}" is placed in a timeline. Remove or replace that placement before deleting it.`), { statusCode: 409 });
     }
-    if (project.activeScriptId === nodeId) project.activeScriptId = undefined;
+    if (project.activeScriptId === nodeId) project.activeScriptId = fallbackActiveScript(project, new Set([nodeId]));
     removeDeletedCutReferences(project, nodeId);
 
     if (deleteFilesFromSystem) {

@@ -271,5 +271,14 @@ describe('Phase 5 entry points', () => {
     expect(refused.statusCode, refused.body).toBe(422);
     expect(refused.json().issues.map((issue: { code: string }) => issue.code)).toContain('screen_direction');
   });
+
+  it('falls back to the remaining script when the active one is deleted', async () => {
+    const { request, project } = await setup('script-fallback');
+    const original = Object.values(project.nodes).find(node => node.stage === 'script')!;
+    const scratch = await request('POST', '/nodes', { stage: 'script', parentId: original.parentId });
+    expect(scratch.project.activeScriptId).toBe(scratch.node.id);
+    const deleted = await request('DELETE', `/nodes/${scratch.node.id}`);
+    expect(deleted.project.activeScriptId).toBe(original.id);
+  });
 });
 
