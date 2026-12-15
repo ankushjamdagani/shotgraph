@@ -9,3 +9,23 @@ Project skills `threejs-*` (from CloudAI-X/threejs-skills, installed via `npx sk
 - Rendering must be a pure function of time `t` (seconds). No wall-clock state (`Date.now`, `Timer` deltas, `mixer.update(dt)`) driving what is drawn; use `mixer.setTime(t)` and sample motion from `t`. Exports and motion captures render frame-by-frame.
 - Motion compositions are captured in headless Playwright Chromium (`server/src/services/motionRuntime.ts`), where WebGL is usually software-rendered. Stay on WebGL; no WebGPU/TSL for now.
 - Dispose geometries, materials, textures and renderers you create. Share unit geometries rather than allocating per mesh.
+
+## Delegating to agy and Codex
+
+Target design: `docs/flow-redesign.md`. Build it phase by phase; commit when a phase is verified.
+
+**agy** (`agy -p`) implements; Claude writes the spec and verifies; Codex reviews.
+
+- Headless print mode denies every shell command not on an allow-list. Run it with the repo's list:
+  `agy -p "$(cat spec.md)" --mode accept-edits --settings scripts/agy-settings.json`
+- Allow rules are command **prefixes** without wildcards: `command(grep)`, `command(sed -n)`. `command(grep *)` matches nothing.
+- Tell agy to run one simple command per call (no pipes, `&&` or `;`) and to prefer its file tools. Do `rm` of whole directories yourself before handing off; then tell agy which paths are already gone.
+- If agy needs a file's contents (defaults, constants), give them in the spec or delete the file only after agy runs. Otherwise it guesses.
+- agy exits 0 even when every tool call was denied. Check `git status` and the log for `auto-denied` before trusting its report.
+- Run `npm run check`, `npm run lint` and `npm test` on a clean tree first, so pre-existing failures are known.
+
+**Codex** reviews read-only:
+  `codex exec -s read-only "<review instructions; run git diff yourself>"`
+  `codex review --uncommitted` takes no custom prompt; combining them errors out.
+
+**Browser checks**: run this session's own servers (`.claude/launch.json` `verify-server` / `verify-client`). Projects are throwaway; any project may be opened, edited or deleted. The server registry resolves a project by id, so a copied folder with the same id opens the original path.

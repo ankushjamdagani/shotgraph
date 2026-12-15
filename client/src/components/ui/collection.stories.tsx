@@ -2,7 +2,6 @@ import { AsciiArt } from './ascii-art';
 import { getDefaultStartAppearance } from './page-background';
 import { CollectionSort, type CollectionSortValue } from './collection-sort';
 import { ProjectNameCue } from './collection';
-import { startPanelBackgrounds, getStartPanelBackground } from '../../dev/start-panel-backgrounds';
 import { ProjectStartPanel } from './project-start-panel';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { getPageBackground } from './page-background';
@@ -146,20 +145,6 @@ export const FramedWelcome: Story = {
             </article>)}</div>
         </div>
         </main>
-      </div>
-    </div>;
-  },
-};
-
-export const WelcomeBackgrounds: Story = {
-  render: function CollectionHoverPreview() {
-    const [choice, setChoice] = useState<string>('36 · ASCII living meadow');
-    return <div className="w-[min(1100px,90vw)]">
-      <div className="mb-4 flex flex-wrap gap-2">
-        {startPanelBackgrounds.map(option => <Button key={option} variant={option === choice ? 'primary' : 'secondary'} onClick={() => setChoice(option)}>{option}</Button>)}
-      </div>
-      <div className="flex h-[650px] [&>section]:m-0 [&>section]:flex [&>section]:basis-full">
-        <ProjectStartPanel onCreate={() => {}} onOpenFolder={() => {}} style={getStartPanelBackground(choice)} />
       </div>
     </div>;
   },

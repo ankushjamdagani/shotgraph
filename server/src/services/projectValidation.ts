@@ -162,6 +162,17 @@ export function validateProject(project: FilmProject) {
         previs: ['scene'],
         shot: ['previs', 'scene'],
     };
+    const removedPorts: Record<string, Set<string>> = {
+        previs: new Set(['out_media', 'out_spatial', 'out_code']),
+        shot: new Set(['out_spatial']),
+        footage: new Set(['in_spatial', 'in_animatic']),
+    };
+    for (const [id, edge] of Object.entries(project.edges || {})) {
+        const source = project.nodes[edge.sourceNodeId];
+        const target = project.nodes[edge.targetNodeId];
+        if ((source && removedPorts[source.stage]?.has(edge.sourcePortId)) || (target && removedPorts[target.stage]?.has(edge.targetPortId)))
+            delete project.edges![id];
+    }
     const accepted: NonNullable<FilmProject['edges']> = {};
     for (const [id, edge] of Object.entries(project.edges || {})) {
         const source = project.nodes[edge.sourceNodeId];

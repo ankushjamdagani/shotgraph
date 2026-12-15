@@ -3,10 +3,8 @@ import { GraphEdge, UniversalGraphNode, TypedPortDefinition, PortType } from '..
 export const PORT_COLOR_MAP: Record<PortType, string> = {
   story: '#38BDF8',        // Sky
   style: '#EC4899',        // Pink
-  spatial_3d: '#A855F7',   // Purple
   media: '#10B981',        // Emerald
   audio: '#F59E0B',        // Amber
-  control_curve: '#EAB308',// Yellow
   code_spec: '#3B82F6',    // Blue
 };
 
@@ -21,8 +19,7 @@ export function arePortsCompatible(
   if (sourcePort.direction === targetPort.direction) return false; // Both input or both output
   if (sourcePort.type === targetPort.type) return true; // Direct type match
 
-  // Permissive multi-modal conversions:
-  // e.g. spatial_3d can feed into media (animatic), code_spec can take anything
+  // code_spec inputs accept any source.
   if (targetPort.type === 'code_spec') return true;
   return false;
 }
@@ -110,7 +107,6 @@ export function getDefaultPortsForType(nodeType: string): {
     case 'shot':
       inputPorts['in_story'] = makePort('in_story', 'Rehearsal or plan', 'story', 'input', 'urn:vs:rehearsal:v1');
       outputPorts['out_shot'] = makePort('out_shot', 'Shot Framing', 'story', 'output', 'urn:vs:shot-spec:v1', true);
-      outputPorts['out_spatial'] = makePort('out_spatial', 'Camera Rig', 'spatial_3d', 'output', 'urn:vs:camera-spline:v1', true);
       break;
 
     case 'previs':
@@ -118,9 +114,6 @@ export function getDefaultPortsForType(nodeType: string): {
       inputPorts['in_story'] = makePort('in_story', 'Shot plan', 'story', 'input', 'urn:vs:scene-spec:v1');
       outputPorts['out_story'] = makePort('out_story', 'Approved rehearsal', 'story', 'output', 'urn:vs:rehearsal:v1', true);
       inputPorts['in_audio'] = makePort('in_audio', 'Audio Sync', 'audio', 'input', 'urn:vs:audio-stem:v1');
-      outputPorts['out_media'] = makePort('out_media', 'Animatic Video', 'media', 'output', 'urn:vs:video-stream:v1', true);
-      outputPorts['out_spatial'] = makePort('out_spatial', 'Camera Matrix', 'spatial_3d', 'output', 'urn:vs:camera-matrix:v1', true);
-      outputPorts['out_code'] = makePort('out_code', 'Blender / Three.js Code', 'code_spec', 'output', 'urn:vs:code-spec:v1', true);
       break;
 
     case 'motion_take':
@@ -143,8 +136,6 @@ export function getDefaultPortsForType(nodeType: string): {
     case 'gen.video_take':
     case 'footage':
       inputPorts['in_shot'] = makePort('in_shot', 'Shot Prompt', 'story', 'input', 'urn:vs:shot-spec:v1');
-      inputPorts['in_spatial'] = makePort('in_spatial', 'Camera Matrix', 'spatial_3d', 'input', 'urn:vs:camera-matrix:v1');
-      inputPorts['in_animatic'] = makePort('in_animatic', 'Animatic Reference', 'media', 'input', 'urn:vs:video-stream:v1');
       outputPorts['out_media'] = makePort('out_media', 'Rendered Take', 'media', 'output', 'urn:vs:video-stream:v1', true);
       break;
 

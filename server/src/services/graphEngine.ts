@@ -1,10 +1,8 @@
 export type PortType =
   | 'story'
   | 'style'
-  | 'spatial_3d'
   | 'media'
   | 'audio'
-  | 'control_curve'
   | 'code_spec';
 
 export interface TypedPortDefinition {
@@ -141,16 +139,12 @@ export function getDefaultPortsForType(nodeType: string): {
     case 'shot':
       inputPorts['in_story'] = makePort('in_story', 'Approved rehearsal or panel', 'story', 'input', 'urn:vs:rehearsal:v1');
       outputPorts['out_shot'] = makePort('out_shot', 'Shot Framing', 'story', 'output', 'urn:vs:shot-spec:v1', true);
-      outputPorts['out_spatial'] = makePort('out_spatial', 'Camera Rig', 'spatial_3d', 'output', 'urn:vs:camera-spline:v1', true);
       break;
 
     case 'previs.threejs':
       inputPorts['in_story'] = makePort('in_story', 'Shot plan', 'story', 'input', 'urn:vs:scene-spec:v1');
       outputPorts['out_story'] = makePort('out_story', 'Approved rehearsal', 'story', 'output', 'urn:vs:rehearsal:v1', true);
       inputPorts['in_audio'] = makePort('in_audio', 'Audio Sync', 'audio', 'input', 'urn:vs:audio-stem:v1');
-      outputPorts['out_media'] = makePort('out_media', 'Animatic Video', 'media', 'output', 'urn:vs:video-stream:v1', true);
-      outputPorts['out_spatial'] = makePort('out_spatial', 'Camera Matrix', 'spatial_3d', 'output', 'urn:vs:camera-matrix:v1', true);
-      outputPorts['out_code'] = makePort('out_code', 'Blender / Three.js Code', 'code_spec', 'output', 'urn:vs:code-spec:v1', true);
       break;
 
     case 'motion_take':
@@ -173,8 +167,6 @@ export function getDefaultPortsForType(nodeType: string): {
     case 'gen.video_take':
     case 'footage':
       inputPorts['in_shot'] = makePort('in_shot', 'Shot Prompt', 'story', 'input', 'urn:vs:shot-spec:v1');
-      inputPorts['in_spatial'] = makePort('in_spatial', 'Camera Matrix', 'spatial_3d', 'input', 'urn:vs:camera-matrix:v1');
-      inputPorts['in_animatic'] = makePort('in_animatic', 'Animatic Reference', 'media', 'input', 'urn:vs:video-stream:v1');
       outputPorts['out_media'] = makePort('out_media', 'Rendered Take', 'media', 'output', 'urn:vs:video-stream:v1', true);
       break;
 

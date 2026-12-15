@@ -180,18 +180,6 @@ test('Previs HUD renders a saved rehearsal into its timeline clip', async ({ pag
   }, { timeout: 12000 }).toBe(rehearsal.id);
 });
 
-test('the Previs prototype gallery compares three cards and HUDs', async ({ page }) => {
-  await page.goto('/prototypes');
-  await page.getByRole('navigation', { name: 'Node types' }).getByRole('button', { name: /^Previs/ }).click();
-  await expect(page.getByRole('tab', { name: 'Staging', exact: true })).toBeVisible();
-  await page.getByText('B · Match the board', { exact: true }).click();
-  await expect(page.getByRole('tab', { name: 'Compare frames' })).toBeVisible();
-  await page.getByRole('tab', { name: 'Revision', exact: true }).click();
-  await expect(page.getByText('Storyboard 1B frame redrawn', { exact: true })).toBeVisible();
-  await page.getByText('C · Timing-first', { exact: true }).click();
-  await expect(page.getByRole('tab', { name: 'Rehearsal', exact: true })).toBeVisible();
-});
-
 test('each panel has its own Previs family and an approved alternative can take over the same Shot', async ({ page, request, project }) => {
   const root = `/api/projects/${project.id}`;
   const scene = Object.values(project.nodes).find((entry: any) => entry.stage === 'scene') as { id: string };

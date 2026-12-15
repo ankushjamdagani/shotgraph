@@ -81,8 +81,11 @@ describe('Universal Graph Engine', () => {
     expect(previsPorts.inputPorts.in_story.schemaUri).toBe(getDefaultPortsForType('scene').outputPorts.out_story.schemaUri);
     expect(previsPorts.outputPorts.out_story.schemaUri).toBe(getDefaultPortsForType('shot').inputPorts.in_story.schemaUri);
     expect(previsPorts.inputPorts['in_audio']).toBeDefined();
-    expect(previsPorts.outputPorts['out_media']).toBeDefined();
-    expect(previsPorts.outputPorts['out_spatial']).toBeDefined();
-    expect(previsPorts.outputPorts['out_code']).toBeDefined();
+    expect(previsPorts.outputPorts['out_media']).toBeUndefined();
+    expect(previsPorts.outputPorts['out_spatial']).toBeUndefined();
+    expect(previsPorts.outputPorts['out_code']).toBeUndefined();
+    expect(getDefaultPortsForType('shot').outputPorts['out_spatial']).toBeUndefined();
+    expect(getDefaultPortsForType('footage').inputPorts['in_spatial']).toBeUndefined();
+    expect(getDefaultPortsForType('footage').inputPorts['in_animatic']).toBeUndefined();
   });
 });

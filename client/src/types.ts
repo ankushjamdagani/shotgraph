@@ -104,10 +104,8 @@ export type ProductionStage =
 export type PortType =
   | 'story'         // Screenplay, dialogue, prompts, negative guards
   | 'style'         // Aesthetic tokens, color palettes, prompt DNA
-  | 'spatial_3d'    // Camera trajectories, 3D meshes, transforms, lighting
   | 'media'         // Rendered frames, MP4 video streams, alpha mattes
   | 'audio'         // Dialogue voice stems, sound effects, music tracks
-  | 'control_curve' // Continuous scalar/vector curves (FOV zoom, ease curves)
   | 'code_spec';    // Three.js scene graphs, Remotion JSX, Blender Python
 
 export interface TypedPortDefinition {
@@ -463,16 +461,5 @@ export interface GlobalStylePreset {
     negativeConstraints: string[];
   };
   styleDocMarkdown: string;
-  updatedAt: number;
-}
-
-export interface AgentPresence {
-  agentId: string;
-  name: string;
-  modelEngine: ModelEngine;
-  color: string;
-  activeNodeId: string | null;
-  status: 'idle' | 'thinking' | 'generating' | 'rendering' | 'error';
-  activityMessage: string;
   updatedAt: number;
 }

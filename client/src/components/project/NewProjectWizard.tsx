@@ -45,10 +45,6 @@ import { treatmentText } from '../../../../server/src/domain/styleTreatment';
 import { inferAspectRatio } from '../../utils/inferAspectRatio';
 import type { ProjectMode } from '../../../../server/src/domain/screenplay';
 
-const VisualListTools = import.meta.env.DEV
-  ? React.lazy(() => import('../../dev/VisualListTools'))
-  : null;
-
 const DRAFT_STORAGE_KEY = 'shotgraph_create_project_draft_v1';
 
 interface StylePresetSummary {
@@ -161,9 +157,7 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
   const draftActive = useRef(true);
 
   // Navigation & Variant
-  const [visualListVariant, setVisualListVariant] = useState<VisualListVariant>(
-    setupDefaults.cardLayout,
-  );
+  const visualListVariant: VisualListVariant = setupDefaults.cardLayout;
   const [currentStep, setCurrentStep] = useState<number>(() => {
     if (
       initialDraft?.currentStep &&
@@ -349,20 +343,20 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
   );
 
   // Form Width state (compact: 832px, balanced: 1024px, wide: 1240px, full: 1440px)
-  const [wizardWidth, setWizardWidth] = useState<WizardWidth>(setupDefaults.formWidth);
+  const wizardWidth: WizardWidth = setupDefaults.formWidth;
 
   const activeWidthClass = WIZARD_WIDTH_CLASSES[wizardWidth];
 
   // Steps indicator variant state (dots, numbered, segments, pills)
-  const [stepIndicatorVariant, setStepIndicatorVariant] = useState<StepIndicatorVariant>(setupDefaults.stepIndicator);
+  const stepIndicatorVariant: StepIndicatorVariant = setupDefaults.stepIndicator;
 
-  const [storyContent, setStoryContent] = useState<StoryContentVariant>(setupDefaults.storyContent);
-  const [storyPresentation, setStoryPresentation] = useState<StoryPresentationVariant>(setupDefaults.storyPresentation);
-  const [headerVariant, setHeaderVariant] = useState<SetupHeaderVariant>(setupDefaults.headerLayout);
-  const [inputVariant, setInputVariant] = useState<SetupInputVariant>(setupDefaults.inputStyle);
-  const [ideaInputVariant, setIdeaInputVariant] = useState<ProjectIdeaInputVariant>(setupDefaults.ideaInput);
-  const [flowVariant, setFlowVariant] = useState<SetupFlowVariant>(setupDefaults.flowLayout);
-  const [footerVariant, setFooterVariant] = useState<SetupActionsVariant>(setupDefaults.footerLayout);
+  const storyContent: StoryContentVariant = setupDefaults.storyContent;
+  const storyPresentation: StoryPresentationVariant = setupDefaults.storyPresentation;
+  const headerVariant: SetupHeaderVariant = setupDefaults.headerLayout;
+  const inputVariant: SetupInputVariant = setupDefaults.inputStyle;
+  const ideaInputVariant: ProjectIdeaInputVariant = setupDefaults.ideaInput;
+  const flowVariant = setupDefaults.flowLayout as SetupFlowVariant;
+  const footerVariant: SetupActionsVariant = setupDefaults.footerLayout;
   const [waitingForEngine, setWaitingForEngine] = useState(false);
   const navigationRun = useRef(0);
   const lastSharpenSigRef = useRef<string | null>(null);
@@ -1939,26 +1933,6 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
               </form>
 
           {emptySetupFrom === undefined && <EmptyProjectAction disabled={isSubmitting} onClick={skipDirectToStudio} />}
-
-          {VisualListTools && (
-            <React.Suspense fallback={null}>
-              <VisualListTools
-                onChange={setVisualListVariant}
-                onWidthChange={setWizardWidth}
-                onStepIndicatorChange={setStepIndicatorVariant}
-                onFlowChange={setFlowVariant}
-                onFooterChange={setFooterVariant}
-                onHeaderChange={setHeaderVariant}
-                onStoryChange={setStoryPresentation}
-                onStoryContentChange={setStoryContent}
-                onIdeaInputChange={setIdeaInputVariant}
-                onInputChange={setInputVariant}
-                initialVariant={visualListVariant}
-                initialWidth={wizardWidth}
-                initialStepIndicator={stepIndicatorVariant}
-              />
-            </React.Suspense>
-          )}
         </Primitive.Content>
       </Primitive.Portal>
     </Primitive.Root></SetupInputContext.Provider>

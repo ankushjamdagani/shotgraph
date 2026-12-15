@@ -59,8 +59,6 @@ import React, {
   useEffect,
   useLayoutEffect,
   useRef,
-  lazy,
-  Suspense,
 } from "react";
 import {
   ReactFlow,
@@ -81,17 +79,12 @@ import {
 } from "@xyflow/react";
 import { CustomVersionNode } from "../tree/CustomVersionNode.js";
 import { StickyNoteNode, StickyColor } from "../tree/StickyNoteNode.js";
-const NodeDesignTools = import.meta.env.DEV
-  ? lazy(() => import("../../dev/NodeDesignTools.js"))
-  : null;
 import {
   FloatingCanvasToolbar,
   CanvasToolMode,
 } from "./FloatingCanvasToolbar.js";
-import { AgentCursorOverlay } from "../tree/AgentCursorOverlay.js";
 import {
   FilmProject,
-  AgentPresence,
   VersionNode,
   GraphEdge,
   WorkspaceFocusMode,
@@ -126,7 +119,6 @@ import { GenerationsPopover } from "../ui/generation-feedback.js";
 
 interface SpatialDirectorCanvasProps {
   project: FilmProject;
-  agents: AgentPresence[];
   selectedNodeId: string | null;
   workspaceFocus?: WorkspaceFocusMode;
   autoArrangeOnOpen?: boolean;
@@ -214,7 +206,6 @@ function computeMinimalPanIntoBounds({
 
 function SpatialDirectorCanvasInner({
   project,
-  agents,
   selectedNodeId,
   workspaceFocus = "all",
   autoArrangeOnOpen = false,
@@ -1885,10 +1876,6 @@ function SpatialDirectorCanvasInner({
           : undefined,
         data: {
           node,
-          onChangeEngine: ["ideation", "story", "taste", "script", "previs"].includes(node.stage)
-            ? (modelEngine: VersionNode["modelEngine"], modelName = "") =>
-                configureNode(node.id, { modelEngine, modelName })
-            : undefined,
           onChangeWorkflow: ["shot", "assets"].includes(node.stage)
             ? (comfyWorkflowId: string) =>
                 configureNode(node.id, { comfyWorkflowId })
@@ -3385,7 +3372,6 @@ function SpatialDirectorCanvasInner({
           );
         }}
       >
-        <AgentCursorOverlay agents={agents} />
         <div
           data-canvas-actions
           aria-label="Canvas actions"
@@ -3909,12 +3895,6 @@ function SpatialDirectorCanvasInner({
       </div>
 
       {/* NODE DELETION CONFIRMATION DIALOG (Studio / System Trash) */}
-
-      {NodeDesignTools && (
-        <Suspense fallback={null}>
-          <NodeDesignTools />
-        </Suspense>
-      )}
     </div>
   );
 }

@@ -6,7 +6,7 @@ import { ProjectStartPanel } from '../ui/project-start-panel';
 import { getCollectionLayout, getCollectionListStyle, getCardHoverStyle } from '../ui/collection-appearance';
 import { getPageBackground, getDefaultStartAppearance, type ProjectBackgroundStyles } from '../ui/page-background';
 import { useDialog } from '../common/useDialog';
-import { navigateToCreateProject, navigateToPrototypes } from '../../utils/routes';
+import { navigateToCreateProject } from '../../utils/routes';
 import {
   Button,
   IconButton,
@@ -51,15 +51,10 @@ import {
   LayoutGrid,
   List,
   ArrowUpRight,
-  Sparkles,
 } from 'lucide-react';
 import { ProjectRegistryEntry, FilmProject } from '../../types';
 import { StudioTheme } from '../ui-ux/ThemeCustomizer';
 import { ThemeToggle } from '../ui-ux/ThemeToggle';
-
-const ProjectDesignTools = import.meta.env.DEV
-  ? React.lazy(() => import('../../dev/ProjectDesignTools'))
-  : null;
 
 
 
@@ -385,11 +380,10 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
   onThemeChange,
   onOpenAIProviders,
 }) => {
-  const [backgroundStyles, setBackgroundStyles] =
-    useState<ProjectBackgroundStyles>({ page: getPageBackground(), start: getDefaultStartAppearance(), panel: { borderBottomColor: 'transparent' } });
+  const backgroundStyles: ProjectBackgroundStyles = { page: getPageBackground(), start: getDefaultStartAppearance(), panel: { borderBottomColor: 'transparent' } };
   const look = getCollectionLayout();
   const splitWorkspace = true;
-  const [emptyVariant, setEmptyVariant] = useState<ProjectsEmptyVariant>('invitation');
+  const emptyVariant: ProjectsEmptyVariant = 'invitation';
   const [projects, setProjects] = useState<ProjectRegistryEntry[]>([]);
   const [sortOrder, setSortOrder] = useState<CollectionSortValue>({by:'opened',direction:'desc'});
   const [searchQuery, setSearchQuery] = useState('');
@@ -893,14 +887,6 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
                 onThemeChange={onThemeChange}
               />
             )}
-            <Button
-              variant="secondary"
-              onClick={navigateToPrototypes}
-              className="border-amber-400/30 text-amber-300 hover:bg-amber-400/10 font-medium"
-            >
-              <Sparkles />
-              Node Prototypes
-            </Button>
             <Button onClick={handleOpenWizard}>
               <Plus />
               New Project
@@ -973,11 +959,6 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
           </div>
         </div>
       </div>
-      {ProjectDesignTools && (
-        <React.Suspense fallback={null}>
-          <ProjectDesignTools onChange={setBackgroundStyles} onEmptyChange={setEmptyVariant} />
-        </React.Suspense>
-      )}
       <div
         ref={resultsRef}
         className={cn(

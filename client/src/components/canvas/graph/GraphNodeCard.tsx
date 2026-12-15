@@ -27,7 +27,6 @@ import {
 import type { VersionNode } from "../../../types";
 import { cn } from "../../ui/cn";
 import { AsciiArt } from "../../ui/ascii-art";
-import { useNodeAsciiAppearance } from "../../../dev/nodeAppearanceStore";
 import { GraphNodeHeaderActions } from "./GraphNodeHeaderActions";
 import { graphColor } from "./GraphNodeControls";
 import {
@@ -196,6 +195,14 @@ export interface GraphNodeCardProps {
   resizeControls?: ReactNode;
 }
 
+const NODE_ASCII_APPEARANCE = {
+  kind: "36",
+  motion: "paused",
+  depth: 0.85,
+  hue: 38,
+  saturation: "76%",
+} as const;
+
 export function GraphNodeCard({
   kind,
   stage,
@@ -253,7 +260,7 @@ export function GraphNodeCard({
   const Icon = config.icon;
   const label = config.label;
   const tagColor = graphColor(colorTag);
-  const asciiAppearance = useNodeAsciiAppearance();
+  const asciiAppearance = NODE_ASCII_APPEARANCE;
   const isIdeaNode = resolvedKind === "idea";
   const isStoryNode = resolvedKind === "story";
   const isScriptNode = resolvedKind === "script";

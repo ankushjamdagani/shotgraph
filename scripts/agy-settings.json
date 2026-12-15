@@ -1,0 +1,1 @@
+{"permissions":{"allow":["command(grep)","command(rg)","command(ls)","command(cat)","command(find)","command(sed -n)","command(head)","command(tail)","command(wc)","command(npx tsc)","command(npm run check)","command(npm run lint)","command(npm test)","command(npm install)"]}}

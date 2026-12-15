@@ -150,8 +150,7 @@ import { resolveScriptSpokenDialogue } from './domain/voice.js';
 import { refreshActiveStoryStyle } from './services/styleRefresh.js';
 import { computeStyleHash, deriveTreatment, presetForTreatment } from './domain/styleTreatment.js';
 import { BlenderBridge } from './bridges/blenderBridge.js';
-import { AgentManager } from './swarm/agentManager.js';
-import { AGUIServerMessage, AGUIClientMessageSchema } from './protocol/aguiEvents.js';
+import { AGUIServerMessage } from './protocol/aguiEvents.js';
 import { DEFAULT_HOST, registerStudioAccess, remoteAccessEnabled, sessionCookieName } from './security/studioAccess.js';
 
 const PORT = Number(process.env.PORT || 3030);
@@ -2410,24 +2409,6 @@ server.post('/api/skills/execute', async (req, reply) => {
 
   const startedAt = Date.now(), requestId = currentTraceId() ?? nanoid(12), timeoutMs = generationBudget(skillGenerationTask(skillId), modelEngine);
   const controller=new AbortController();const cancel=()=>{if(!reply.raw.writableEnded)controller.abort();};reply.raw.on('close',cancel);
-  // Update agent status to working
-  const agentId =
-    modelEngine === 'codex-cli' ? 'codex-writer' : modelEngine === 'claude-cli' ? 'claude-motion' :
-    modelEngine === 'ollama' ? 'ollama-local' : 'agy-director';
-
-  AgentManager.updatePresence(agentId, {
-    status: 'thinking',
-    activeNodeId: targetNodeId || null,
-    activityMessage: `Executing skill ${skillId}...`,
-  });
-
-  broadcastAGUI(
-    {
-      event: 'agent:presence',
-      data: AgentManager.getPresence(agentId)!,
-    },
-    project.id
-  );
 
   try {
     const cacheable = ['skill-story-arc', 'skill-beat-scriptwriter', 'skill-idea-sharpen'].includes(skillId);
@@ -2439,38 +2420,6 @@ server.post('/api/skills/execute', async (req, reply) => {
       modelName,
       styleGuideMd: project.styleMarkdown,
       styleTokensJson: project.styleTokens,
-      onStdoutChunk: (chunk) => {
-        broadcastAGUI(
-          {
-            event: 'agent:stream_delta',
-            data: {
-              sessionId: `session_${project.id}`,
-              agentId,
-              nodeId: targetNodeId || 'root',
-              type: 'text',
-              chunk,
-              timestamp: Date.now(),
-            },
-          },
-          project.id
-        );
-      },
-      onThinking: (thought) => {
-        broadcastAGUI(
-          {
-            event: 'agent:stream_delta',
-            data: {
-              sessionId: `session_${project.id}`,
-              agentId,
-              nodeId: targetNodeId || 'root',
-              type: 'thought',
-              chunk: thought,
-              timestamp: Date.now(),
-            },
-          },
-          project.id
-        );
-      },
     });
 
     // Uncached skills run directly (no scope). Either way the generation records the graph context it ran against
@@ -2491,20 +2440,6 @@ server.post('/api/skills/execute', async (req, reply) => {
       ? await attachSkillResult(project, targetNodeId, result, { skillId, lineage: generated.lineage })
       : undefined;
 
-    AgentManager.updatePresence(agentId, {
-      status: 'idle',
-      activeNodeId: null,
-      activityMessage: 'Task completed successfully',
-    });
-
-    broadcastAGUI(
-      {
-        event: 'agent:presence',
-        data: AgentManager.getPresence(agentId)!,
-      },
-      project.id
-    );
-
     // The Hook HUD reviews unattached results itself; every other HUD gets a 409
     // so it cannot apply stale generated fields locally.
     if (attachment?.status === 'conflict' && skillId !== 'skill-idea-sharpen') {
@@ -2521,19 +2456,6 @@ server.post('/api/skills/execute', async (req, reply) => {
   } catch (err: any) {
     reply.raw.off('close',cancel);
     const failure = generationFailure(err, modelEngine, Date.now() - startedAt);
-    AgentManager.updatePresence(agentId, {
-      status: 'error',
-      activeNodeId: null,
-      activityMessage: failure.message,
-    });
-
-    broadcastAGUI(
-      {
-        event: 'agent:presence',
-        data: AgentManager.getPresence(agentId)!,
-      },
-      project.id
-    );
 
     reply.status(err.statusCode || 500);
     return { success: false, error: failure.message, diagnostics: { ...failure, requestId, timeoutMs } };
@@ -3363,41 +3285,6 @@ server.get('/ws/ag-ui', { websocket: true }, (connection, req) => {
   } else {
     globalClients.add(connection);
   }
-
-  // Send current agent presences on connect
-  for (const presence of AgentManager.listPresences()) {
-    connection.send(
-      JSON.stringify({
-        event: 'agent:presence',
-        data: presence,
-      })
-    );
-  }
-
-  connection.on('message', async (raw: Buffer) => {
-    try {
-      const msg = JSON.parse(raw.toString('utf-8'));
-      const parsed = AGUIClientMessageSchema.safeParse(msg);
-      if (parsed.success) {
-        if (parsed.data.event === 'timeline:scrub') {
-          broadcastAGUI(
-            {
-              event: 'state:timeline_sync',
-              data: {
-                projectId: projectId || 'active',
-                playheadSec: parsed.data.data.playheadSec,
-                isPlaying: false,
-                updatedBy: 'client',
-              },
-            },
-            projectId
-          );
-        }
-      }
-    } catch {
-      // Ignore malformed JSON
-    }
-  });
 
   connection.on('close', () => {
     if (projectId) {

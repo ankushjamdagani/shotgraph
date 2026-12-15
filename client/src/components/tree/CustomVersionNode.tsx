@@ -35,7 +35,7 @@ import {
 import { cn } from "../ui/cn.js";
 import { resolveMediaPreviewSrc } from "../../utils/storyboardPreview";
 import { toast } from "../../services/toastService.js";
-import { type ModelEngine, VersionNode } from "../../types.js";
+import { VersionNode } from "../../types.js";
 import {
   GraphNodeActions,
   type GraphVersion,
@@ -44,7 +44,6 @@ import { GraphNodeCard } from "../canvas/graph/GraphNodeCard.js";
 import {
   GraphNodeWorkflow,
 } from "../canvas/graph/GraphNodeControls.js";
-import { ModelEngineMenu } from "../canvas/hud/ModelEngineMenu";
 import {
   GraphNodePorts,
   type GraphPort,
@@ -68,7 +67,6 @@ interface CustomVersionNodeProps {
     variantStatus?: string;
     hasVariants?: boolean;
     onChangeWorkflow?: (id: string) => Promise<void>;
-    onChangeEngine?: (engine: ModelEngine, modelName?: string) => Promise<void>;
     projectId: string;
     projectAspectRatio?: string;
     effectiveAspectRatio?: string;
@@ -1264,7 +1262,6 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
       footer={
         node.stage === "shot" ? undefined : voiceFooter ||
         data.onChangeWorkflow ||
-        data.onChangeEngine ||
         (isModernNode && otherActions.length > 0) ? (
           <div className="space-y-1.5">
             {voiceFooter}
@@ -1276,18 +1273,9 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
                 onChange={data.onChangeWorkflow}
               />
             )}
-            {(data.onChangeEngine || (isModernNode && otherActions.length > 0)) && (
+            {isModernNode && otherActions.length > 0 && (
               <div className="flex items-center justify-between gap-1.5">
-                {data.onChangeEngine && (
-                  <ModelEngineMenu
-                    modelEngine={node.modelEngine}
-                    modelName={node.modelName ?? ""}
-                    dropDirection="up"
-                    onModelChange={(engine, modelName) => data.onChangeEngine!(engine, modelName)}
-                  />
-                )}
-                {isModernNode && otherActions.length > 0 && (
-                  <div className="flex items-center justify-end gap-1.5 flex-wrap ml-auto">
+                <div className="flex items-center justify-end gap-1.5 flex-wrap ml-auto">
                     {otherActions.map(({ label, icon: Icon, run }) => (
                       <button
                         key={label}
@@ -1328,7 +1316,6 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
                   </button>
                     ))}
                   </div>
-                )}
               </div>
             )}
           </div>

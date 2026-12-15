@@ -21,16 +21,13 @@ import { ProjectReview } from './components/project/ProjectReview';
 import { toast } from './services/toastService';
 import { ApiError, apiFetch, forgetSessionToken, sessionToken, projectRevision, rememberProjectRevision } from './services/api';
 import { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
-import { FilmProject, AgentPresence, WorkspaceFocusMode } from './types.js';
+import { FilmProject, WorkspaceFocusMode } from './types.js';
 import {
   isCreateProjectRoute,
   navigateToCreateProject,
   navigateToProjectsHub,
   navigateToProject,
-  isPrototypesRoute,
-  navigateToPrototypes,
 } from './utils/routes';
-import { NodePrototypesPage } from './components/canvas/prototypes/NodePrototypesPage';
 import { SpatialDirectorCanvas } from './components/canvas/SpatialDirectorCanvas.js';
 import { ProductionAssemblyWorkspace } from './components/timeline/ProductionAssemblyWorkspace';
 
@@ -62,7 +59,6 @@ import {
   LayoutGrid,
   Settings,
   Trash2,
-  Sparkles,
   Images,
 } from 'lucide-react';
 
@@ -79,7 +75,6 @@ function App() {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [saveAsOpen, setSaveAsOpen] = useState(false);
   const [reviewLatest, setReviewLatest] = useState(false);
-  const [isPrototypesOpen, setIsPrototypesOpen] = useState(isPrototypesRoute());
   const [blockedNavigation, setBlockedNavigation] = useState<(() => void) | null>(null);
   const saveProject = useCallback(async () => {
     const current = projectRef.current;
@@ -128,8 +123,7 @@ function App() {
   const [canvasHistoryHost, setCanvasHistoryHost] = useState<HTMLDivElement | null>(null);
   const [backend, setBackend] = useState<BackendStatus>({ state: 'connecting', attempt: 0 });
   const retryBackend = useRef<() => void>(() => {});
-  const [safeAreas, setSafeAreas] = useState(false);
-  const [agents, setAgents] = useState<AgentPresence[]>([]);
+    const [safeAreas, setSafeAreas] = useState(false);
   const [timelineRequest, setTimelineRequest] = useState<TimelineRequest>();
   const [timelineSource, setTimelineSource] = useState<{ nodeId: string; beatId?: string }>();
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
@@ -255,9 +249,7 @@ function App() {
   useEffect(() => {
     const urlParams = new URLSearchParams(window.location.search);
     const initialProjectId = urlParams.get('projectId');
-    if (isPrototypesRoute()) {
-      setIsPrototypesOpen(true);
-    } else if (isCreateProjectRoute()) {
+    if (isCreateProjectRoute()) {
       setIsNewProjectOpen(true);
     } else if (initialProjectId) {
       loadProjectById(initialProjectId);
@@ -274,13 +266,9 @@ function App() {
       void requestNavigation(() => {
         window.history.replaceState({}, '', requested);
         const pid = new URLSearchParams(window.location.search).get('projectId');
-        if (isPrototypesRoute()) {
-          setIsPrototypesOpen(true);
-        } else if (isCreateProjectRoute()) {
-          setIsPrototypesOpen(false);
+        if (isCreateProjectRoute()) {
           setIsNewProjectOpen(true);
         } else {
-          setIsPrototypesOpen(false);
           setIsNewProjectOpen(false);
           if (pid) void loadProjectById(pid);
           else { ++loadSequence.current; setSelectedNodeId(null); setProject(null); }
@@ -296,18 +284,13 @@ function App() {
     const handleRouteChange = (e: Event) => {
       const detail = (e as CustomEvent).detail;
       void requestNavigation(() => {
-        if (detail?.route === 'prototypes') {
-          setIsPrototypesOpen(true);
-        } else if (detail?.route === 'create') {
-          setIsPrototypesOpen(false);
+        if (detail?.route === 'create') {
           setIsNewProjectOpen(true);
         } else if (detail?.route === 'hub') {
-          setIsPrototypesOpen(false);
           setIsNewProjectOpen(false);
           setProject(null);
           setSelectedNodeId(null);
         } else if (detail?.route === 'editor' && detail?.projectId) {
-          setIsPrototypesOpen(false);
           setIsNewProjectOpen(false);
           void loadProjectById(detail.projectId);
         }
@@ -379,8 +362,7 @@ function App() {
         ws.onmessage = (event) => {
           if (disposed) return;
           let msg; try {msg=JSON.parse(event.data);}catch{return;}
-          if (msg.event === 'agent:presence') setAgents(prev => [...prev.filter(a=>a.agentId!==msg.data.agentId),msg.data]);
-          if (historyTransition.current && ['state:timeline_sync', 'project:updated'].includes(msg.event)) return;
+          if (historyTransition.current && msg.event === 'project:updated') return;
           if (msg.event === 'project:file_changed' || msg.event === 'project:updated') notifyProjectFilesChanged(project.id);
           if (msg.event === 'project:updated' && msg.data.id === project.id && !projectSaveState(project.id).hasUnsavedChanges()) {
             rememberProjectRevision(msg.data);
@@ -390,7 +372,7 @@ function App() {
         ws.onclose = (event) => {
           if (disposed) return;
           if (event.code === 1008) forgetSessionToken(); // stale token after a server restart
-          opening = false; ws = undefined; attempts++; setAgents([]);
+          opening = false; ws = undefined; attempts++;
           update({ state: 'reconnecting', attempt: attempts });
           timer = setTimeout(connect, Math.min(15000, 1000 * 2 ** (attempts - 1)));
         };
@@ -416,7 +398,7 @@ function App() {
   }, []);
   useEffect(() => {
     setSaveAsOpen(false);setHistoryOpen(false);
-    setAgents([]);setTrimmerData(null);setIsProjectSettingsOpen(false);
+    setTrimmerData(null);setIsProjectSettingsOpen(false);
     setIsDaVinciExportOpen(false);setIsCmdPaletteOpen(false);setIsDeleteModalOpen(false);setGalleryRequest(null);
   }, [project?.id]);
   const updateProject = useCallback((updated: FilmProject) => setProject(prev => prev?.id === updated.id && (prev?.revision||0) > (updated.revision||0) ? prev : updated), []);
@@ -523,18 +505,6 @@ function App() {
       setIsDeletingActiveProject(false);
     }
   };
-
-  // Root view: When on prototypes route, show Node Prototypes Page
-  if (isPrototypesOpen) {
-    return (
-      <NodePrototypesPage
-        onClose={() => {
-          setIsPrototypesOpen(false);
-          navigateToProjectsHub();
-        }}
-      />
-    );
-  }
 
   // Root view: When on root (no project loaded), show Projects Page or Genesis Wizard directly!
   if (!project) {
@@ -658,15 +628,6 @@ function App() {
           <div ref={setCanvasHistoryHost} />
 
           <button
-            onClick={() => void requestNavigation(navigateToPrototypes)}
-            className="flex items-center gap-1.5 px-2.5 h-7 rounded text-xs font-semibold bg-amber-400/15 border border-amber-400/30 text-amber-300 hover:bg-amber-400/25 transition active:scale-[0.98]"
-            title="Node Redesign Prototypes Lab"
-          >
-            <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-            <span>Prototypes</span>
-          </button>
-
-          <button
             onClick={() => setIsReadinessOpen(true)}
             className="flex items-center gap-1.5 px-2.5 h-7 rounded text-xs font-medium bg-card border border-subtle hover:bg-subtle text-text-primary transition active:scale-[0.98]"
             title="Inspect production readiness & blockers"
@@ -728,7 +689,6 @@ function App() {
             key={`${project.id}:${historyEpoch}`}
             historyHost={canvasHistoryHost}
             project={project}
-            agents={agents}
             selectedNodeId={selectedNodeId}
             workspaceFocus={workspaceFocus}
             autoArrangeOnOpen={autoArrangeProjectId === project.id}

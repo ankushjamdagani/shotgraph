@@ -35,8 +35,6 @@ function allowsReference(source: VersionNode, target: VersionNode, output: Typed
     || (output.type==='audio'&&input.type==='audio')
     || ((target.type==='editor.video'||target.type==='editor.motion')&&source.type==='assembly.text'&&input.id==='in_text')
     || ((target.type==='editor.video'||target.type==='editor.motion')&&source.type==='assembly.overlay'&&input.type==='media')
-    || (source.stage === 'previs' && target.stage === 'footage' && ['in_spatial', 'in_animatic'].includes(input.id))
-    || (source.stage === 'shot' && target.shotId === source.id && input.id === 'in_spatial')
     || (output.type === 'media' && target.type === 'editor.video' && availableVideoSource(source))
     || (output.type === 'media' && target.stage === 'vfx' && input.type === 'media')
     || (target.stage === 'export' && (source.stage === 'assembly' || source.stage === 'motion'));
