@@ -19,3 +19,12 @@ it('reports actual placements and separates missing Video, placements, Takes and
   expect(videoDeliveryIssue(project)).toBeUndefined();
   expect(timelineSummary(project, 'video')?.rows[0]).toMatchObject({ source: 'Birthday', durationSec: 2, attached: true });
 });
+
+it('counts a placement with a newer source waiting as outdated', () => {
+  const project: any = { nodes: { old: { id: 'old', stage: 'footage', title: 'Keyframe v1', parentId: null, artifacts: { mediaUrl: 'v1.png' } } }, timelines: {} };
+  project.timelines.video = emptyTimeline('video', 24, 320, 240);
+  project.timelines.video.sequence.push({ id: 'clip', frames: 48, sourceStartSec: 0, volume: 1, sourceId: 'old' });
+  expect(timelineSummary(project, 'video')?.staleCount).toBe(0);
+  project.timelines.video.filmAlternatives = { clip: 'new' };
+  expect(timelineSummary(project, 'video')).toMatchObject({ staleCount: 1, rows: [{ stale: true }] });
+});

@@ -9,7 +9,9 @@ export function timelineSummary(project: SummaryProject, id: string) {
     const source = project.nodes[clip.sourceId ?? ''];
     const attached = doc.kind === 'motion' ? !!source?.artifacts.metadata?.motionSourceRoot : !!source?.artifacts.mediaUrl;
     return { id: clip.id, title: project.nodes[clip.shotId ?? '']?.title ?? source?.title ?? 'Unassigned placement',
-      source: source?.title ?? 'Choose a Take', durationSec: framesToSeconds(clip.frames, doc.fps), attached, stale: !!source?.isStale };
+      source: source?.title ?? 'Choose a Take', durationSec: framesToSeconds(clip.frames, doc.fps), attached,
+      // A newer source waiting in filmAlternatives (a redrawn keyframe) is the editor's "Update available": outdated too.
+      stale: !!source?.isStale || !!doc.filmAlternatives?.[clip.id] };
   });
   return { kind: doc.kind, width: doc.width, height: doc.height, fps: doc.fps, durationSec: framesToSeconds(timelineFrames(doc), doc.fps),
     rows, layerCount: doc.layers.length, missingCount: rows.filter(row => !row.attached).length, staleCount: rows.filter(row => row.stale).length };

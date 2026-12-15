@@ -1255,7 +1255,8 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
       type={node.type}
       title={node.title}
       sceneCode={node.stage === "voice" ? undefined : sceneCode}
-      sceneId={["scene", "voice", "storyboard"].includes(node.stage) ? undefined : node.sceneId}
+      sceneLabel={["scene", "voice", "storyboard"].includes(node.stage) || !node.sceneId ? undefined
+        : data.project?.scenes?.find(scene => scene.id === node.sceneId)?.name}
       versionLabel={variantLabel}
       hasVariants={hasVariants || node.stage === "voice"}
       isActiveVariant={isActiveVariant || (node.stage === "voice" && !hasVariants)}
@@ -1619,6 +1620,7 @@ export const CustomVersionNode = React.memo(
       prev.data.versions === next.data.versions &&
       prev.data.isAssetHighlighted === next.data.isAssetHighlighted &&
       prev.data.project?.assets === next.data.project?.assets &&
+      prev.data.project?.scenes === next.data.project?.scenes &&
       prev.data.node.assetBindings === next.data.node.assetBindings &&
       prev.data.node.excludedAssetIds === next.data.node.excludedAssetIds
     );

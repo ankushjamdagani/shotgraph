@@ -19,7 +19,7 @@ import { AIProvidersDialog } from './components/settings/AIProvidersDialog';
 import { useDialog } from './components/common/useDialog';
 import { ProjectReview } from './components/project/ProjectReview';
 import { toast } from './services/toastService';
-import { apiFetch, forgetSessionToken, sessionToken, projectRevision, rememberProjectRevision } from './services/api';
+import { ApiError, apiFetch, forgetSessionToken, sessionToken, projectRevision, rememberProjectRevision } from './services/api';
 import { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import { FilmProject, AgentPresence, WorkspaceFocusMode } from './types.js';
 import {
@@ -209,7 +209,18 @@ function App() {
     const sequence = ++loadSequence.current;
     setIsLoadingProject(true);
     try {
-      const res = await apiFetch(`/api/projects/${projectId}`);
+      // A server restart or a network blip is not a missing project: retry those (no answer, or a 5xx), and leave the
+      // project in the URL unless the server answers that it does not exist.
+      const transient = (error: unknown) => !(error instanceof ApiError) || error.status >= 500;
+      let res: Response | undefined;
+      for (let attempt = 0; !res; attempt++) {
+        try {
+          res = await apiFetch(`/api/projects/${projectId}`);
+        } catch (error) {
+          if (!transient(error) || attempt >= 4 || sequence !== loadSequence.current) throw error;
+          await new Promise(resolve => setTimeout(resolve, 750 * (attempt + 1)));
+        }
+      }
       const data: FilmProject = await res.json();
       if (sequence !== loadSequence.current) return;
       if (data && data.id) {
@@ -232,7 +243,9 @@ function App() {
       if (sequence !== loadSequence.current) return;
       toast.error((err as Error).message);
       setProject(null);
-      const url = new URL(window.location.href); url.searchParams.delete('projectId'); window.history.replaceState({}, '', url);
+      if (err instanceof ApiError && err.status === 404) {
+        const url = new URL(window.location.href); url.searchParams.delete('projectId'); window.history.replaceState({}, '', url);
+      }
     } finally {
       if (sequence === loadSequence.current) setIsLoadingProject(false);
     }

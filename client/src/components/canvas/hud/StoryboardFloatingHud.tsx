@@ -1224,13 +1224,18 @@ export function StoryboardFloatingHud({
                   </DropdownMenuItem>
                 )}
                 <DropdownMenuSeparator />
-                <DropdownMenuRadioGroup aria-label="Keyframe style" value={frameModel.style}
-                  onValueChange={(style) => frameModel.onStyleChange(style as StoryboardFrameStyle)}>
-                  <div className="px-3 py-1 text-xs font-medium text-text-muted">Keyframe style</div>
-                  {FRAME_STYLE_OPTIONS.map(({ id, label }) => (
-                    <DropdownMenuRadioItem key={id} value={id}>{label}</DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
+                {previsFrames ? (
+                  // Over an approved previs the keyframe is the video's first frame, drawn in the film's own look.
+                  <DropdownMenuItem disabled>Drawn in the film's look over the approved previs</DropdownMenuItem>
+                ) : (
+                  <DropdownMenuRadioGroup aria-label="Keyframe style" value={frameModel.style}
+                    onValueChange={(style) => frameModel.onStyleChange(style as StoryboardFrameStyle)}>
+                    <div className="px-3 py-1 text-xs font-medium text-text-muted">Keyframe style</div>
+                    {FRAME_STYLE_OPTIONS.map(({ id, label }) => (
+                      <DropdownMenuRadioItem key={id} value={id}>{label}</DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                )}
               </StoryboardGenerationSettings>
 
             <button type="button" disabled={!previsFrames || panelGenerating || !frameModel.option || frameModel.option.disabled}

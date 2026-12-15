@@ -136,7 +136,8 @@ export interface GraphNodeCardProps {
   type?: string;
   title: string;
   sceneCode?: string;
-  sceneId?: string;
+  /** The scene's name (its slugline), never its internal id. */
+  sceneLabel?: string;
   versionLabel?: string;
   colorTag?: VersionNode["colorTag"];
   onColorTag?: (color: VersionNode["colorTag"]) => void;
@@ -205,7 +206,7 @@ export function GraphNodeCard({
   type,
   title,
   sceneCode,
-  sceneId,
+  sceneLabel,
   versionLabel,
   colorTag,
   onColorTag,
@@ -897,9 +898,9 @@ export function GraphNodeCard({
             </div>
           )}
 
-          {sceneId && !isVoiceNode && (
-            <div className="mt-1 flex items-center justify-end font-mono text-[9px] uppercase tracking-widest text-text-muted">
-              <span>{sceneId}</span>
+          {sceneLabel && !isVoiceNode && (
+            <div className="mt-1 flex min-w-0 items-center justify-end font-mono text-[9px] uppercase tracking-widest text-text-muted">
+              <span className="truncate" title={sceneLabel}>{sceneLabel}</span>
             </div>
           )}
         </div>

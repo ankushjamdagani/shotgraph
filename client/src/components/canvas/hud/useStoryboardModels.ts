@@ -106,8 +106,10 @@ export function useStoryboardFrameModels(projectId: string) {
         }));
       }
       const models = provider.models?.length ? provider.models : [{ id: provider.defaultModelId, label: provider.label }];
+      // Two CLI agents both call their model "Default CLI Image Agent": name the provider so the menu tells them apart.
+      const twin = (label: string) => providers.some(other => other.id !== provider.id && other.models?.some(model => model.label === label));
       return models.map(({ id, label }) => ({
-        id: `${provider.id}:${id}`, label,
+        id: `${provider.id}:${id}`, label: twin(label) ? `${label} · ${provider.label}` : label,
         providerId: provider.id, modelId: id, disabled,
       }));
     });
