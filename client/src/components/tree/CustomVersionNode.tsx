@@ -10,7 +10,8 @@ import type { FilmProject } from '../../types.js';
 import type { TimelineSummary } from '../../../../server/src/domain/timelineSummary';
 import { motionTakeInfo } from '../../../../server/src/domain/motionTakeInfo';
 import { takeMediaInfo } from '../../../../server/src/domain/mediaInfo';
-import { currentApprovedRehearsal, rehearsalCameraDefaults } from '../../../../server/src/domain/shotRehearsal';
+import { rehearsalCameraDefaults } from '../../../../server/src/domain/shotRehearsal';
+import { currentGenerationRehearsal } from '../../../../server/src/services/rehearsalContext';
 import { isStoryboardFrameStale } from '../../../../server/src/domain/storyboard';
 import { resolveMediaPreviewSrc, storyboardAspectRatio } from '../../utils/storyboardPreview';
 import React, { useState, useMemo, useEffect } from "react";
@@ -488,7 +489,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
     if (node.stage === "shot") {
       const project = data.project;
       const previs = project?.nodes[node.parentId ?? ""];
-      const rehearsal = project && currentApprovedRehearsal(project, previs);
+      const rehearsal = project && currentGenerationRehearsal(project, previs);
       const takes = Object.values(project?.nodes ?? {}).filter(take =>
         take.parentId === node.id && take.stage === "footage" && !take.videoTakeArchived && take.artifacts.mediaUrl);
       const preview = takes.find(take => take.id === node.preferredVideoTakeId) ?? takes.at(-1);
@@ -528,7 +529,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
         projectRatio: data.projectAspectRatio,
         styleTokens: data.project?.styleTokens,
       }).referenceUrl);
-      const approved = data.project && currentApprovedRehearsal(data.project, node);
+      const approved = data.project && currentGenerationRehearsal(data.project, node);
       const duration = node.plannedDurationSec || 3.5;
       const cameraDefaults = rehearsalCameraDefaults(panel || undefined, overrides);
       const lens = overrides.lensFocalLength || cameraDefaults.lens || "35mm Prime";

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Camera, X } from 'lucide-react';
 import { Tabs } from 'radix-ui';
 import { currentApprovedRehearsal } from '../../../../../server/src/domain/shotRehearsal';
+import { currentGenerationRehearsal } from '../../../../../server/src/services/rehearsalContext';
 import type { FilmProject, VersionNode } from '../../../types';
 import { apiFetch } from '../../../services/api';
 import { toast } from '../../../services/toastService';
@@ -65,7 +66,10 @@ export function ShotFloatingHud({
   const usableFrames = placement && cut && Number.isFinite(duration)
     ? Math.floor((duration - placement.sourceStartSec) * cut.fps + 0.001) : placement?.frames ?? 0;
   const previs = project.nodes[node.parentId ?? ''];
-  const latestRehearsal = currentApprovedRehearsal(project, previs);
+  // The server takes only an approval whose panel, scene and assets still match (`currentGenerationRehearsal`); an
+  // approval the scene has moved past since (an asset bound, staging refined) must be approved again in the Previs.
+  const latestRehearsal = currentGenerationRehearsal(project, previs);
+  const outdatedRehearsal = !latestRehearsal && Boolean(currentApprovedRehearsal(project, previs));
   const needsRehearsal = !latestRehearsal || latestRehearsal.id !== node.sourceRehearsal?.id;
   const needsShortening = Boolean(placement && usableFrames < placement.frames);
   const updateTakes = async (operation: 'add' | 'prefer' | 'archive' | 'pull', id?: string) => {
@@ -130,7 +134,9 @@ export function ShotFloatingHud({
         </Tabs.List>
         <Tabs.Content value="generate" forceMount className="min-h-0 space-y-3 overflow-y-auto p-4 data-[state=inactive]:hidden">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span>{latestRehearsal && needsRehearsal ? 'New rehearsal approved' : needsRehearsal ? 'Rehearsal approval needed' : 'Approved rehearsal linked'}</span>
+            <span>{latestRehearsal && needsRehearsal ? 'New rehearsal approved'
+              : outdatedRehearsal ? 'The scene changed since the rehearsal was approved. Approve it again in the Previs.'
+                : needsRehearsal ? 'Rehearsal approval needed' : 'Approved rehearsal linked'}</span>
             {latestRehearsal && needsRehearsal
               ? <Button size="sm" variant="secondary" disabled={takeBusy} onClick={() => void updateTakes('pull', latestRehearsal.id)}>Use approved rehearsal</Button>
               : previs && onOpenPrevis && <Button size="sm" variant="quiet" onClick={() => onOpenPrevis(previs.id)}>Open Previs</Button>}

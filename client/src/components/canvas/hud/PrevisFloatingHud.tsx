@@ -1,7 +1,8 @@
 import { storyboardPanelForPrevis } from '../../../../../server/src/domain/variantFamilies';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select';
 import { resolveMediaPreviewSrc } from '../../../utils/storyboardPreview';
-import { currentApprovedRehearsal, rehearsalCameraDefaults } from '../../../../../server/src/domain/shotRehearsal';
+import { rehearsalCameraDefaults } from '../../../../../server/src/domain/shotRehearsal';
+import { currentGenerationRehearsal } from '../../../../../server/src/services/rehearsalContext';
 import { Tabs } from 'radix-ui';
 import { DEFAULT_PREVIS_DETAIL, PREVIS_DETAIL_LEVELS, type PrevisDetailLevel } from '../../../../../server/src/domain/previsDetail';
 import { REHEARSAL_MOVES, rehearsalPanelAspectRatio, rehearsalPanelIntent, storyboardRehearsalCamera } from '../../../../../server/src/domain/rehearsalIntent';
@@ -256,7 +257,8 @@ export function PrevisFloatingHud({
   const [aspectWidth, aspectHeight] = aspectRatio.split(':').map(Number);
   const viewAspect = aspectWidth / aspectHeight || 16 / 9;
   const intent = panel && rehearsalPanelIntent(panel, aspectRatio);
-  const isCurrent = Boolean(currentApprovedRehearsal(project, node));
+  // Current means a Shot can use it: approved for this panel and still matching its scene and assets.
+  const isCurrent = Boolean(currentGenerationRehearsal(project, node));
   const approvedIntent = node.approvedRehearsal?.context?.panel;
   const boardChanged = Boolean(approvedIntent && (approvedIntent.signature !== intent?.signature || approvedIntent.referenceUrl !== intent?.referenceUrl));
   const referenceSrc = resolveMediaPreviewSrc(project.id, intent?.referenceUrl);

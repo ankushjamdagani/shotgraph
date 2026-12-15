@@ -1,6 +1,6 @@
 import { describeStagingDirection, effectiveDirection } from '../../../../../server/src/domain/direction';
 import { findSceneScript, useScreenplayNavigation } from './ScreenplayNavigation';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import type {
   SceneBlocking,
   SceneContinuity,
@@ -180,6 +180,9 @@ export function SceneFloatingHud({
   const [fieldRefinePrompt, setFieldRefinePrompt] = useState('');
   const [copied, setCopied] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  // Suggestions from a staging run while their own PATCH is in flight. Apply's save can go out before it comes back,
+  // and saving the node's older artifacts then erased them.
+  const latestSuggestions = useRef<{ nodeId: string; items: SuggestedSceneAsset[] } | undefined>(undefined);
   const [justApplied, setJustApplied] = useState(false);
   const [showManualFields, setShowManualFields] = useState(false);
 
@@ -257,6 +260,7 @@ export function SceneFloatingHud({
           direction: cleanedDirection,
           artifacts: {
             ...node.artifacts,
+            ...(latestSuggestions.current?.nodeId === node.id ? { suggestedAssets: latestSuggestions.current.items } : {}),
             ...(scriptSceneId ? { scriptSceneId } : {}),
             environment,
             blocking,
@@ -380,6 +384,7 @@ export function SceneFloatingHud({
         const filteredSuggestions = res.result.suggestedAssets.filter(
           (item) => item?.name && !existingNames.has(item.name.trim().toLowerCase()),
         );
+        latestSuggestions.current = { nodeId: node.id, items: filteredSuggestions };
         try {
           const patchRes = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}`, {
             method: 'PATCH',
@@ -398,6 +403,9 @@ export function SceneFloatingHud({
           }
         } catch {
           // Non-fatal: staging draft is still preserved
+        } finally {
+          // From here the node holds them, and a later dismissal must not be undone by a save.
+          latestSuggestions.current = undefined;
         }
       }
       if (typeof res.result.plannedDurationSec === 'number' && res.result.plannedDurationSec > 0) {
