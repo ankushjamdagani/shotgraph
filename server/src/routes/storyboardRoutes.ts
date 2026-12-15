@@ -6,6 +6,7 @@ import { captureLineageSafely } from '../observability/lineageSnapshot.js';
 import { nanoid } from 'nanoid';
 import { z } from 'zod';
 import {
+  inCut,
   KEYFRAME_ENDS,
   STORYBOARD_FRAME_STYLES,
   isStoryboardFrameStale,
@@ -229,6 +230,19 @@ async function generateFrameForPanel(options: {
     generateFrameForPanelTraced(projectRoot, project, node, panel, frameOptions, provider));
 }
 
+// The prompt uses opening/closing state and earlier frames across boards. For a
+// single alternate render, substitute it at its beat without adding another cut.
+function framePromptCut(project: FilmProject, node: VersionNode, panel: StoryboardPanel) {
+  const nodes = { ...project.nodes };
+  for (const board of Object.values(nodes)) {
+    if (board.stage !== 'storyboard' || !board.storyboardPanels?.some(entry => entry.coverageGroupId)) continue;
+    const storyboardPanels = board.storyboardPanels.filter(inCut).map(entry =>
+      board.id === node.id && panel.coverageGroupId && entry.coverageGroupId === panel.coverageGroupId ? panel : entry);
+    nodes[board.id] = { ...board, storyboardPanels };
+  }
+  return { project: { ...project, nodes }, node: nodes[node.id] };
+}
+
 async function generateFrameForPanelTraced(projectRoot: string, project: FilmProject, node: VersionNode, panel: StoryboardPanel, frameOptions: StoryboardFrameOptions, provider: ImageProvider): Promise<StoryboardFrame> {
   // With an approved rehearsal that has frames, this is keyframe generation: the previs frame is the composition.
   const which = frameOptions.which ?? 'start';
@@ -241,8 +255,7 @@ async function generateFrameForPanelTraced(projectRoot: string, project: FilmPro
   }
   const prompt = await withSpan('prompt.assemble storyboard-frame', 'prompt', {}, async span => {
     const built = buildStoryboardFramePrompt({
-      project,
-      node,
+      ...framePromptCut(project, node, panel),
       panel,
       style: frameOptions.style,
       supportedAspectRatios: provider.capabilities.aspectRatios,
@@ -583,8 +596,7 @@ function frameNeedsGeneration(
   if (isStoryboardFrameStale(panel, { aspectRatio, style, styleHash: computeStyleHash(project.styleTokens) })) return true;
   if (!frame.promptHash) return true;
   const current = buildStoryboardFramePrompt({
-    project,
-    node,
+    ...framePromptCut(project, node, panel),
     panel,
     style,
     aspectRatio,
@@ -669,9 +681,9 @@ export function registerStoryboardRoutes(server: FastifyInstance, deps: Storyboa
       const existingJob = findStoryboardJob(dedupKey);
       if (existingJob) return { success: true, job: existingJob };
 
-      const requested = body.panelIds?.length
+      const requested = (body.panelIds?.length
         ? (node.storyboardPanels ?? []).filter((panel) => body.panelIds!.includes(panel.id))
-        : (node.storyboardPanels ?? []);
+        : (node.storyboardPanels ?? [])).filter(inCut);
       const panels = body.onlyMissing
         ? requested.filter((panel) => frameNeedsGeneration(project, node, panel, body))
         : requested;

@@ -1,4 +1,5 @@
 import { DEFAULT_PREVIS_DETAIL } from './previsDetail.js';
+import { invalidActionMarks, sortActionMarks, type ActionMark } from './generationTiming.js';
 import { storyboardPanelForPrevis } from './variantFamilies.js';
 import { rehearsalPanelAspectRatio, rehearsalPanelIntent } from './rehearsalIntent.js';
 import type { StoryboardPanel } from './storyboard.js';
@@ -40,6 +41,21 @@ export function sameRehearsalDuration(left: number | undefined, right: number | 
   return left === right;
 }
 
+export function actionMarksFreshnessReasons(
+  previsMarks: readonly ActionMark[] | undefined,
+  approvedMarks: readonly ActionMark[] | undefined,
+  durationSec: number,
+): string[] {
+  const reasons: string[] = [];
+  for (const mark of invalidActionMarks(previsMarks, durationSec)) {
+    reasons.push(`Action mark "${mark.label}" at ${mark.atSec.toFixed(2)}s is outside the ${durationSec.toFixed(2)}s duration.`);
+  }
+  if (JSON.stringify(sortActionMarks(previsMarks ?? [])) !== JSON.stringify(sortActionMarks(approvedMarks ?? []))) {
+    reasons.push('Action marks changed since rehearsal approval.');
+  }
+  return reasons;
+}
+
 export function currentApprovedRehearsal(project: FilmProject, previs: VersionNode | undefined) {
   if (previs?.stage !== 'previs' || !previs.approvedRehearsal) return undefined;
   const approved = previs.approvedRehearsal;
@@ -67,5 +83,6 @@ export function currentApprovedRehearsal(project: FilmProject, previs: VersionNo
   if (JSON.stringify(blocking?.objects ?? []) !== JSON.stringify(approved.blocking?.objects ?? [])) return undefined;
   if (JSON.stringify(blocking?.axis) !== JSON.stringify(approved.blocking?.axis)) return undefined;
   if (JSON.stringify(blocking?.camera) !== JSON.stringify(approved.blocking?.camera)) return undefined;
+  if (actionMarksFreshnessReasons(previs.actionMarks, approved.actionMarks, approved.durationSec).length > 0) return undefined;
   return approved;
 }

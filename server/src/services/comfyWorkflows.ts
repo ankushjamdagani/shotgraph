@@ -16,6 +16,7 @@ import { selectedShotPerformance, shotGenerationBrief, type ShotGenerationBrief 
 import { currentGenerationRehearsal, rehearsalMotion, resolveGenerationAssets } from './rehearsalContext.js';
 import { effectiveDirection } from './directorSequence.js';
 import { approvedKeyframes, panelForShot } from '../domain/shotBundleReadiness.js';
+import { formatActionMarkPromptLine, sortActionMarks } from '../domain/generationTiming.js';
 import { ComfyClient } from './comfyClient.js';
 import { atomicWrite, containedPath } from './fileSafety.js';
 import { emitJobChange } from './jobEvents.js';
@@ -164,6 +165,7 @@ export function resolveNodeCreativePlan(project: FilmProject, nodeId: string, pr
     movingStandIns.length ? `Movement across the shot: ${movingStandIns.join('; ')}.` : '',
     brief?.storyboard?.dialogueCue && `Storyboard cue: ${brief.storyboard.dialogueCue}`,
     directionText.length ? `Performance, in order: ${directionText.join(' / ')}` : '',
+    ...sortActionMarks(rehearsal?.actionMarks ?? []).map(formatActionMarkPromptLine),
   ].filter(Boolean).join('\n');
   return resolveCreativePlan({
     shotConcept,

@@ -8,7 +8,10 @@ const bundle: ShotBundle = {
   motion: {
     action: { main: 'Mara opens the door', then: ['she steps in'] },
     camera: { move: 'push_in', direction: 'in', intensity: 'subtle', locked: false },
-    cutDurationSec: 1.5, generateDurationSec: 3, trim: { inSec: 0, outSec: 1.5 }, fps: 24, aspectRatio: '16:9',
+    cutDurationSec: 1.5, generateDurationSec: 3, trim: { inSec: 0.5, outSec: 2 },
+    handles: { requested: { headSec: 0.5, tailSec: 0.5 }, effective: { headSec: 0.5, tailSec: 0.5 } },
+    actionMarks: [{ id: 'm1', label: 'Door opens', atSec: 0.8, atGeneratedSec: 1.3 }],
+    fps: 24, aspectRatio: '16:9',
   },
   text: { sections: { subject: 'Mara', action: 'opens the door', camera: 'slow push in', environment: 'hallway', style: 'noir' }, negative: '' },
   controls: { variations: 1 },
@@ -34,7 +37,9 @@ describe('bundleFieldRows', () => {
   it('renders structured fields with duration, trim and camera', () => {
     expect(rows.find(r => r.path === 'motion.action')?.value).toBe('Mara opens the door → she steps in');
     expect(rows.find(r => r.path === 'motion.camera')?.value).toBe('push in · in · subtle');
-    expect(rows.find(r => r.path === 'motion.duration')?.value).toBe('cut 1.5s · generate 3s · trim 0s to 1.5s');
+    expect(rows.find(r => r.path === 'motion.duration')?.value).toBe('cut 1.5s · generate 3s · trim 0.5s to 2s');
+    expect(rows.find(r => r.path === 'motion.handles')?.value).toBe('head 0.5s (req 0.5s) · tail 0.5s (req 0.5s)');
+    expect(rows.find(r => r.path === 'motion.actionMarks')?.value).toBe('0.8s (gen 1.3s): Door opens');
     expect(rows.find(r => r.path === 'text.negative')?.value).toBe('None');
   });
   it('attaches the nearest provenance entry', () => {

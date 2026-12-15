@@ -14,6 +14,9 @@ import { storyboardPanelForPrevis } from './domain/variantFamilies.js';
 import { shotVideoProvider } from './services/shotVideoProviders.js';
 import { shotGenerationBrief } from './services/shotGenerationBrief.js';
 import { SUPPORTED_PROJECT_FPS, rationalFrameRate } from './domain/timebase.js';
+import {
+  actionAlignmentSchema, actionMarkSchema, alignedSourceStart, invalidActionMarks, resolveGeneratedActionMarks, sortActionMarks,
+} from './domain/generationTiming.js';
 import { compileScriptAction, compileScriptDialogue, projectIntentSchema } from './domain/screenplay.js';
 import { ideaFieldsSchema } from './domain/idea.js';
 import { shotContinuitySnapshotSchema } from './domain/continuity.js';
@@ -31,6 +34,7 @@ import { resolveActiveSoundTake } from './domain/audio.js';
 import { isCurrentLineTake, resolveLineVoiceSettings, selectedLineTake } from './domain/voiceContracts.js';
 import { registerSoundRoutes } from './routes/soundRoutes.js';
 import { registerTimelineTimingRoutes } from './routes/timelineTimingRoutes.js';
+import { registerTimelineAngleRoutes } from './routes/timelineAngleRoutes.js';
 import { registerStoryboardRoutes } from './routes/storyboardRoutes.js';
 import { generationBudget, generationFailure, skillGenerationTask } from './services/generationPolicy.js';
 import { effectiveShotAspectRatio } from './domain/aspectRatio.js';
@@ -1431,7 +1435,10 @@ server.post('/api/projects/:id/timelines/:cutId/place-source',async(req,reply)=>
  const duration=doc.kind==='motion'&&source.type==='source.motion'?source.artifacts.metadata?.motion?.durationSec:videoSourceDuration(source)??5;
  if(input.kind==='main'){
   if(doc.kind==='motion'?source.type!=='source.motion':!availableVideoSource(source))return reply.code(400).send({error:'Choose a source compatible with this editor.'});
-  doc.sequence=doc.sequence.filter(c=>c.shotId||c.sourceId||c.sceneId!==source.sceneId);doc.sequence.push({id:nanoid(12),sourceId:source.id,shotId:source.shotId,sceneId:source.sceneId,sourceStartSec:0,frames:Math.max(1,secondsToFrames(duration,doc.fps)),volume:1});
+  doc.sequence=doc.sequence.filter(c=>c.shotId||c.sourceId||c.sceneId!==source.sceneId);
+  const frames = Math.max(1,secondsToFrames(duration,doc.fps));
+  const aligned = alignedSourceStart(source, frames, doc.fps, duration);
+  doc.sequence.push({id:nanoid(12),sourceId:source.id,shotId:source.shotId,sceneId:source.sceneId,sourceStartSec:aligned.sourceStartSec,frames,volume:1});
  }else{
   const kind=source.type==='assembly.text'?'text':source.artifacts.audioUrl&&!source.artifacts.mediaUrl?'sound':'overlay';
   const laneId = editorialKind && `editorial-${editorialKind}`;
@@ -1580,7 +1587,8 @@ server.patch('/api/projects/:id/scenes/:sceneId/shots', async (req, reply) => {
     const cut = project.timelines[cutId ?? project.activeWorkingCutId ?? ''];
     const groups=cut?timelineScenes(cut):[];const placement=groups.find(item=>item.sceneId===sceneId);
     if (!placement) return reply.code(409).send({ success: false, error: 'Add this Scene to the Video before editing its placements.' });
-    placement.shots=shots;replaceTimelineScenes(cut!,groups,id=>project.scenes.find(s=>s.id===id)?.targetDurationSec??5);
+    // The client does not send panel bindings; keep them on the placements it kept.
+    placement.shots=shots.map(shot=>{const existing=shot.placementId?placement.shots.find(entry=>entry.placementId===shot.placementId):undefined;return {...shot,angle:existing?.angle,panelOrigin:existing?.panelOrigin};});replaceTimelineScenes(cut!,groups,id=>project.scenes.find(s=>s.id===id)?.targetDurationSec??5);
   }
   await ProjectService.saveProject(project);
   return { success: true, project };
@@ -1670,6 +1678,13 @@ server.post('/api/projects/:id/nodes/:nodeId/approve-rehearsal', async (req, rep
   if (blockers.length) {
     return reply.code(422).send({ error: 'The previs does not match the panel spec.', reasons: blockers.map(issue => issue.message), issues: blockers });
   }
+  const outOfBoundsMarks = invalidActionMarks(node.actionMarks, durationSec);
+  if (outOfBoundsMarks.length) {
+    return reply.code(422).send({
+      error: `Action marks must fall within the ${durationSec.toFixed(2)}s rehearsal duration.`,
+      reasons: outOfBoundsMarks.map(mark => `"${mark.label}" at ${mark.atSec.toFixed(2)}s exceeds ${durationSec.toFixed(2)}s.`),
+    });
+  }
   const context = resolveRehearsalContext(project, board, panel, aspectRatio, node);
   node.plannedDurationSec = durationSec;
   node.approvedRehearsal = {
@@ -1683,6 +1698,7 @@ server.post('/api/projects/:id/nodes/:nodeId/approve-rehearsal', async (req, rep
     referenceUrl: context.panel.referenceUrl,
     detailLevel: node.previsDetailLevel ?? DEFAULT_PREVIS_DETAIL,
     blocking: structuredClone(node.previsBlocking ?? project.nodes[board.parentId ?? '']?.previsBlocking),
+    ...(node.actionMarks?.length ? { actionMarks: structuredClone(sortActionMarks(node.actionMarks)) } : {}),
   };
   await ProjectService.saveProject(project, undefined, { historyLabel: 'Approved rehearsal' });
   return { success: true, project, warnings };
@@ -1911,14 +1927,17 @@ server.post('/api/projects/:id/nodes/:nodeId/use-in-video', async (req, reply) =
   const frames = Math.max(1, secondsToFrames(duration, doc.fps));
   const slot = shot && doc.sequence.find(clip => clip.shotId === shot.id && clip.id.startsWith('film_'));
   if (slot) {
-    if (slot.sourceId === source.id) return { project };
+    const aligned = alignedSourceStart(source, Math.min(slot.frames, frames), doc.fps, duration);
+    const nextStart = source.actionAlignment ? aligned.sourceStartSec : slot.sourceStartSec;
+    if (slot.sourceId === source.id && slot.sourceStartSec === nextStart) return { project };
     slot.sourceId = source.id;
-    slot.sourceStartSec = 0;
+    slot.sourceStartSec = nextStart;
     slot.frames = Math.min(slot.frames, frames);
   } else {
+    const aligned = alignedSourceStart(source, frames, doc.fps, duration);
     if (shot) doc.sequence = doc.sequence.filter(clip => clip.shotId || clip.sourceId || clip.sceneId !== shot.sceneId);
     doc.sequence.push({ id: nanoid(12), sourceId: source.id, shotId: shot?.id,
-      sceneId: shot?.sceneId ?? source.sceneId, sourceStartSec: 0, frames, volume: 1 });
+      sceneId: shot?.sceneId ?? source.sceneId, sourceStartSec: aligned.sourceStartSec, frames, volume: 1 });
   }
   await ProjectService.saveProject(project);
   return { project };
@@ -2206,6 +2225,8 @@ async function attachGeneratedMedia(req: FastifyRequest, reply: FastifyReply) {
       versionLabel: provider.label,
       prompt: job.prompt,
       sourceRehearsal: job.rehearsal,
+      // This path generates the cut length with no head handle, so marks sit at their cut-relative time.
+      ...(isVideo && job.rehearsal?.actionMarks?.length ? { actionMarks: resolveGeneratedActionMarks(job.rehearsal.actionMarks, 0) } : {}),
       ...(job.styleHash ? { inputStyleHash: job.styleHash } : {}),
       ...(job.assetSnapshots?.length ? { inputAssetSnapshots: job.assetSnapshots } : {}),
       position: placeDirectorChild(fresh, 'footage', fresh.nodes[source.id]),
@@ -2723,7 +2744,7 @@ server.delete('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
 // Update node attributes (position, colorTag, title, overrides, continuity)
 server.patch('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
   const { id, nodeId } = req.params as { id: string; nodeId: string };
-  const patch = z.object({ title:z.string().optional(), prompt:z.string().optional(), versionLabel:z.string().optional(), modelEngine:z.enum(['antigravity-cli','codex-cli','claude-cli','ollama','hyperframes','external']).optional(), modelName:z.string().trim().max(200).optional(), comfyWorkflowId:z.string().trim().min(1).max(200).optional(), storyboardPanels:z.array(storyboardPanelSchema).optional(), storyboardFrameSelections:z.record(z.string().min(1)).optional(), plannedDurationSec:z.number().positive().optional(), previsDetailLevel:z.enum(PREVIS_DETAIL_LEVELS).optional(), direction:nodeDirectionSchema.optional(), assetBindings:z.array(z.object({assetId:z.string(),variantId:z.string().optional()})).optional(), excludedAssetIds:z.array(z.string()).optional(), artifacts:z.record(z.any()).optional(), metadata:z.record(z.any()).optional(), colorTag:z.string().optional(), width:z.number().positive().optional(), position:z.object({x:z.number(),y:z.number()}).optional(), shotContextOverrides:z.record(z.any()).optional(), continuitySnapshot:shotContinuitySnapshotSchema.optional(), vfxMetadata:z.record(z.any()).optional(), appliedDrafts:appliedDraftsSchema.optional() }).strict().parse(req.body);
+  const patch = z.object({ title:z.string().optional(), prompt:z.string().optional(), versionLabel:z.string().optional(), modelEngine:z.enum(['antigravity-cli','codex-cli','claude-cli','ollama','hyperframes','external']).optional(), modelName:z.string().trim().max(200).optional(), comfyWorkflowId:z.string().trim().min(1).max(200).optional(), storyboardPanels:z.array(storyboardPanelSchema).optional(), storyboardFrameSelections:z.record(z.string().min(1)).optional(), plannedDurationSec:z.number().positive().optional(), previsDetailLevel:z.enum(PREVIS_DETAIL_LEVELS).optional(), actionMarks:z.array(actionMarkSchema).optional(), actionAlignment:actionAlignmentSchema.optional(), direction:nodeDirectionSchema.optional(), assetBindings:z.array(z.object({assetId:z.string(),variantId:z.string().optional()})).optional(), excludedAssetIds:z.array(z.string()).optional(), artifacts:z.record(z.any()).optional(), metadata:z.record(z.any()).optional(), colorTag:z.string().optional(), width:z.number().positive().optional(), position:z.object({x:z.number(),y:z.number()}).optional(), shotContextOverrides:z.record(z.any()).optional(), continuitySnapshot:shotContinuitySnapshotSchema.optional(), vfxMetadata:z.record(z.any()).optional(), appliedDrafts:appliedDraftsSchema.optional() }).strict().parse(req.body);
   const { project } = await resolveProjectRoot(id);
   if (!project) {
     reply.status(404);
@@ -2734,6 +2755,28 @@ server.patch('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
   if (nodePatch.previsDetailLevel !== undefined && existing?.stage !== 'previs') {
     return reply.code(422).send({ error: 'Detail level belongs to a Previs node.' });
   }
+  if (nodePatch.actionMarks !== undefined) {
+    if (existing?.stage !== 'previs') {
+      return reply.code(422).send({ error: 'Action marks belong to a Previs node.' });
+    }
+    const maxDuration = nodePatch.plannedDurationSec ?? existing.plannedDurationSec;
+    if (typeof maxDuration === 'number' && invalidActionMarks(nodePatch.actionMarks, maxDuration).length > 0) {
+      return reply.code(422).send({ error: `Action marks must fall within the ${maxDuration.toFixed(2)}s previs duration.` });
+    }
+    nodePatch.actionMarks = sortActionMarks(nodePatch.actionMarks);
+  }
+  if (nodePatch.actionAlignment !== undefined) {
+    if (existing?.stage !== 'footage') {
+      return reply.code(422).send({ error: 'Action alignment belongs to a video take.' });
+    }
+    if (existing.actionMarks?.length && !existing.actionMarks.some(mark => mark.id === nodePatch.actionAlignment!.markId)) {
+      return reply.code(422).send({ error: 'Choose an action mark from this take.' });
+    }
+    const takeDuration = Number(existing.artifacts?.metadata?.durationSec);
+    if (Number.isFinite(takeDuration) && nodePatch.actionAlignment.takeSec > takeDuration + 1e-6) {
+      return reply.code(422).send({ error: 'Aligned time exceeds the take duration.' });
+    }
+  }
   if (existing?.stage === 'footage' && existing.shotId && existing.artifacts.mediaUrl && nodePatch.artifacts) {
     return reply.code(409).send({ error: 'The media and generation details of a saved take are immutable.' });
   }
@@ -2741,7 +2784,7 @@ server.patch('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
     const savedPanels = existing?.storyboardPanels ?? [];
     nodePatch.storyboardPanels = mergeStoryboardPanels(savedPanels, nodePatch.storyboardPanels ?? savedPanels, storyboardFrameSelections);
   }
-  const changesContent = nodePatch.prompt !== undefined || nodePatch.artifacts !== undefined || nodePatch.storyboardPanels !== undefined || nodePatch.direction !== undefined || nodePatch.plannedDurationSec !== undefined || nodePatch.previsDetailLevel !== undefined || nodePatch.shotContextOverrides !== undefined;
+  const changesContent = nodePatch.prompt !== undefined || nodePatch.artifacts !== undefined || nodePatch.storyboardPanels !== undefined || nodePatch.direction !== undefined || nodePatch.plannedDurationSec !== undefined || nodePatch.previsDetailLevel !== undefined || nodePatch.actionMarks !== undefined || nodePatch.shotContextOverrides !== undefined;
   if (existing && (appliedDrafts?.length || changesContent)) {
     const resolvedDrafts = appliedDrafts?.length
       ? await resolveAppliedDraftEntries(project.projectRoot, appliedDrafts)
@@ -3273,6 +3316,7 @@ const voiceService = new VoiceGenerationService(createRuntimeVoiceRegistry());
 registerVoiceRoutes(server, { voiceService, resolveProjectRoot });
 registerSoundRoutes(server, { resolveProjectRoot });
 registerTimelineTimingRoutes(server, resolveProjectRoot);
+registerTimelineAngleRoutes(server, resolveProjectRoot);
 registerGenerationRoutes(server, { resolveProjectRoot });
 // Flush queued spans before Langfuse stops so they are not dropped.
 const monitoringServices = createMonitoringServices({ beforeStop: async id => { if (id === 'langfuse') await tracing.flush(); } });

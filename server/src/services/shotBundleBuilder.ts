@@ -17,6 +17,9 @@ import { withSpan, recordInput, recordOutput, ATTR } from '../observability/trac
 import type { FilmProject } from './projectService.js';
 import { rehearsalCameraYawDeg, rehearsalMotion, resolveGenerationAssets } from './rehearsalContext.js';
 import { describeLightRig } from '../domain/lightingRig.js';
+import {
+  formatActionMarkPromptLine, planGenerationTiming, resolveGeneratedActionMarks, resolveProjectHandles,
+} from '../domain/generationTiming.js';
 import type { LightRig } from '../domain/scene.js';
 import { selectedShotPerformance, shotGenerationBrief } from './shotGenerationBrief.js';
 import { negativeStyleConflicts } from '../domain/styleConflicts.js';
@@ -155,9 +158,28 @@ export function buildShotBundle(project: FilmProject, shotId: string, options: B
 
   // Motion.
   const duration = shotCutDurationSec(project, shot, panel) ?? 4;
-  const trim = options.trim ?? { inSec: 0, outSec: duration };
-  const cut = trim.outSec - trim.inSec;
-  if (!(cut > 0)) blockers.push('The trim window has no length.');
+  const fps = rehearsal?.fps ?? project.fps;
+  const requestedHandles = resolveProjectHandles(project.handles);
+  const cut = options.trim ? options.trim.outSec - options.trim.inSec : duration;
+  if (!(cut > 0)) {
+    blockers.push('The trim window has no length.');
+    return { blockers, warnings };
+  }
+  const planned = planGenerationTiming({
+    cutSec: cut,
+    handles: requestedHandles,
+    rule: { kind: 'range', min: MIN_GENERATE_SEC, max: 300, step: 0.001 },
+    fps,
+  });
+  if (!planned.ok) {
+    blockers.push(planned.error);
+    return { blockers, warnings };
+  }
+  warnings.push(...planned.warnings);
+  const trim = options.trim ?? planned.trim;
+  const effectiveHeadSec = options.trim ? options.trim.inSec : planned.headSec;
+  const rawActionMarks = rehearsal?.actionMarks ?? previs?.actionMarks;
+  const actionMarks = resolveGeneratedActionMarks(rawActionMarks, effectiveHeadSec);
   const lead = rehearsalMotion(rehearsal);
   const leadWords = lead[0]?.words;
   const speed = shot.shotContextOverrides?.motionSpeed;
@@ -180,7 +202,9 @@ export function buildShotBundle(project: FilmProject, shotId: string, options: B
   const then = [...new Set([...rest, ...extraActions, ...motionWords])].map(stripCoordinates).filter(Boolean);
   provenance['motion.action'] = rehearsal?.context ? panelSource('beat') : { nodeId: shot.id, stage: 'shot', path: 'prompt' };
   provenance['motion.cutDurationSec'] = { nodeId: shot.id, stage: 'shot', path: rehearsal ? 'sourceRehearsal.durationSec' : 'plannedDurationSec' };
-  provenance['motion.trim'] = { nodeId: shot.id, stage: 'shot', path: options.trim ? 'request.trim' : 'sourceRehearsal.durationSec' };
+  provenance['motion.trim'] = { nodeId: shot.id, stage: 'shot', path: options.trim ? 'request.trim' : 'handles + cutDurationSec' };
+  provenance['motion.handles'] = { stage: 'project', path: 'handles' };
+  if (actionMarks.length) provenance['motion.actionMarks'] = { nodeId: previs?.id, stage: 'previs', path: 'actionMarks' };
   const aspectRatio = canonicalAspectRatio(rehearsal?.aspectRatio) ?? canonicalAspectRatio(panel.aspectRatio)
     ?? canonicalAspectRatio(project.aspectRatio) ?? '16:9';
   provenance['motion.aspectRatio'] = { nodeId: shot.id, stage: 'shot', path: 'sourceRehearsal.aspectRatio' };
@@ -209,6 +233,7 @@ const treatment = (project.styleTokens?.imageTreatment as { renderStyle?: string
       ...rest.map(text => beatSentences.length ? text : `Then ${text.charAt(0).toLowerCase()}${text.slice(1)}`),
       ...extraActions.map(text => `Then ${text.charAt(0).toLowerCase()}${text.slice(1)}`),
       motionWords.length ? `Screen direction: ${motionWords.join('; ')}` : undefined,
+      ...actionMarks.map(mark => formatActionMarkPromptLine(mark)),
     ]).replace(/\s+/g, ' ') + '.'),
     camera: cameraSentence(spec, camera, aperture),
     environment: stripCoordinates(sentenceJoin([
@@ -254,9 +279,14 @@ const treatment = (project.styleTokens?.imageTreatment as { renderStyle?: string
       action: { main: stripCoordinates(main), then },
       camera,
       cutDurationSec: Number(cut.toFixed(3)),
-      generateDurationSec: Number(Math.max(cut, MIN_GENERATE_SEC).toFixed(3)),
+      generateDurationSec: planned.generateSec,
       trim: { inSec: Number(trim.inSec.toFixed(3)), outSec: Number(trim.outSec.toFixed(3)) },
-      fps: rehearsal?.fps ?? project.fps,
+      handles: {
+        requested: requestedHandles,
+        effective: { headSec: planned.headSec, tailSec: planned.tailSec },
+      },
+      ...(actionMarks.length ? { actionMarks } : {}),
+      fps,
       aspectRatio,
     },
     text: { sections, negative },

@@ -37,6 +37,14 @@ export function bundleFieldRows(bundle: ShotBundle): BundleFieldRow[] {
     { path: 'motion.action', label: 'Action', value: [motion.action.main, ...motion.action.then].filter(Boolean).join(' → ') || 'None' },
     { path: 'motion.camera', label: 'Camera', value: `${camera}${motion.camera.locked ? ' · locked off' : ''}` },
     { path: 'motion.duration', label: 'Duration', value: `cut ${seconds(motion.cutDurationSec)} · generate ${seconds(motion.generateDurationSec)} · trim ${seconds(motion.trim.inSec)} to ${seconds(motion.trim.outSec)}` },
+    { path: 'motion.handles', label: 'Handles', value: `head ${seconds(motion.handles.effective.headSec)} (req ${seconds(motion.handles.requested.headSec)}) · tail ${seconds(motion.handles.effective.tailSec)} (req ${seconds(motion.handles.requested.tailSec)})` },
+    ...(motion.actionMarks?.length
+      ? [{
+          path: 'motion.actionMarks',
+          label: 'Action marks',
+          value: motion.actionMarks.map(mark => `${seconds(mark.atSec)} (gen ${seconds(mark.atGeneratedSec)}): ${mark.label}`).join(' · '),
+        }]
+      : []),
     { path: 'motion.fps', label: 'Frame rate', value: `${motion.fps} fps` },
     { path: 'motion.aspectRatio', label: 'Aspect ratio', value: motion.aspectRatio },
     ...(['subject', 'action', 'camera', 'environment', 'style'] as const).map(key => ({

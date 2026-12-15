@@ -19,7 +19,7 @@ describe('buildShotBundle', () => {
     expect(bundle!.images.references).toEqual([{ assetId: 'asset_mara', variantId: 'v1', name: 'Mara', url: 'assets/library/mara.png', role: 'character' }]);
     expect(bundle!.motion).toMatchObject({
       camera: { move: 'push_in', direction: 'in', intensity: 'subtle', locked: false },
-      cutDurationSec: 2, generateDurationSec: 3, trim: { inSec: 0, outSec: 2 }, fps: 24, aspectRatio: '16:9',
+      cutDurationSec: 2, generateDurationSec: 3, trim: { inSec: 0.5, outSec: 2.5 }, fps: 24, aspectRatio: '16:9',
     });
     expect(bundle!.motion.action.main).toBe('Mara crosses the doorway and stops at the brass key.');
     expect(bundle!.text.sections.camera).toMatch(/close-up, 85mm lens, shallow depth of field, slow push in toward the subject, look: the subject looks toward screen-left/);

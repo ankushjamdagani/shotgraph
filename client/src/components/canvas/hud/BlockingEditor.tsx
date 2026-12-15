@@ -37,38 +37,64 @@ export function renameSubject(layout: PrevisLayout, index: number, name?: string
   };
 }
 
-function StageMap({ layout, change }: { layout: PrevisLayout; change: (layout: PrevisLayout) => void }) {
-  const [drag, setDrag] = useState<{ index: number; radius: number }>();
+const LABELLED_KINDS = new Set(['actor', 'vehicle', 'bird']);
+
+/** People, creatures, vehicles and anything the stage points at get a name on the plan; scenery stays a quiet dot. */
+export function stageMapLabelled(layout: PrevisLayout) {
+  const targets = new Set([layout.axis?.a, layout.axis?.b, ...layout.objects.map(item => item.lookAt)].filter(Boolean));
+  return layout.objects.map(item => LABELLED_KINDS.has(item.kind ?? '') || Boolean(item.subjectId) || targets.has(item.name));
+}
+
+/** Square plan extent (centre + half-size in metres) that fits every object and mark. */
+export function stageMapFrame(layout: PrevisLayout) {
   const points = layout.objects.flatMap(item => [item.position, ...(item.marks ?? []).map(mark => mark.position)]);
-  const radius = drag?.radius ?? Math.max(4, ...points.flatMap(([x, , z]) => [Math.abs(x), Math.abs(z)])) * 1.2;
+  if (!points.length) return { cx: 0, cz: 0, radius: 4 };
+  const xs = points.map(([x]) => x), zs = points.map(([, , z]) => z);
+  const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cz = (Math.min(...zs) + Math.max(...zs)) / 2;
+  const half = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs)) / 2;
+  return { cx, cz, radius: Math.max(2, half * 1.2) };
+}
+
+function StageMap({ layout, change }: { layout: PrevisLayout; change: (layout: PrevisLayout) => void }) {
+  const [drag, setDrag] = useState<{ index: number; frame: ReturnType<typeof stageMapFrame> }>();
+  const frame = drag?.frame ?? stageMapFrame(layout);
+  const { cx, cz, radius } = frame;
+  const labelled = stageMapLabelled(layout);
   const a = layout.objects.find(item => item.name === layout.axis?.a)?.position;
   const b = layout.objects.find(item => item.name === layout.axis?.b)?.position;
+  // Draw scenery first so people stay on top.
+  const order = layout.objects.map((_, index) => index).sort((i, j) => Number(labelled[i]) - Number(labelled[j]));
   return <svg aria-label="Top-down stage" viewBox="-150 -150 300 300" className="w-full h-64 touch-none rounded bg-canvas"
     onPointerUp={() => setDrag(undefined)} onPointerCancel={() => setDrag(undefined)}
     onPointerMove={event => {
       const matrix = event.currentTarget.getScreenCTM();
       if (!drag || !matrix) return;
       const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
-      const metres = (value: number) => Math.max(-600, Math.min(600, Math.round(value * radius / 15) / 10));
+      const metres = (value: number, centre: number) => Math.max(-600, Math.min(600, Math.round((value * radius / 150 + centre) * 10) / 10));
       change({ ...layout, objects: layout.objects.map((item, i) => i !== drag.index ? item :
-        { ...item, position: [metres(point.x), item.position[1], metres(point.y)] }) });
+        { ...item, position: [metres(point.x, cx), item.position[1], metres(point.y, cz)] }) });
     }}>
-    <path d="M-150 0H150 M0 -150V150" stroke="currentColor" opacity=".2" />
-    <g transform={`scale(${150 / radius})`}>
+    <g transform={`scale(${150 / radius}) translate(${-cx} ${-cz})`}>
+      <path d={`M${-600} 0H600 M0 -600V600`} stroke="currentColor" opacity=".2" strokeWidth={radius / 150} />
       {a && b && <line x1={a[0]} y1={a[2]} x2={b[0]} y2={b[2]} stroke="#eab308" strokeWidth={radius / 70} />}
-      {layout.objects.map((item, index) => <g key={index}>
-        {item.marks?.map((mark, i) => <circle key={i} cx={mark.position[0]} cy={mark.position[2]} r={radius / 34}
-          fill="none" stroke={item.color} strokeWidth={radius / 90}><title>{mark.label}</title></circle>)}
-        <g transform={`translate(${item.position[0]} ${item.position[2]}) scale(${radius / 150})`} className="cursor-grab"
-          onPointerDown={event => {
-            event.stopPropagation();
-            event.currentTarget.setPointerCapture(event.pointerId);
-            setDrag({ index, radius });
-          }}>
-          <circle r="9" fill={item.color} stroke="currentColor" />
-          <text y="-13" textAnchor="middle" fontSize="11" fill="currentColor">{item.name}</text>
-        </g>
-      </g>)}
+      {order.map(index => {
+        const item = layout.objects[index];
+        return <g key={index}>
+          {item.marks?.map((mark, i) => <circle key={i} cx={mark.position[0]} cy={mark.position[2]} r={radius / 34}
+            fill="none" stroke={item.color} strokeWidth={radius / 90}><title>{mark.label}</title></circle>)}
+          <g transform={`translate(${item.position[0]} ${item.position[2]}) scale(${radius / 150})`} className="cursor-grab"
+            opacity={labelled[index] ? 1 : 0.55}
+            onPointerDown={event => {
+              event.stopPropagation();
+              event.currentTarget.setPointerCapture(event.pointerId);
+              setDrag({ index, frame });
+            }}>
+            <title>{item.name}</title>
+            <circle r={labelled[index] ? 9 : 4} fill={item.color} stroke={labelled[index] ? 'currentColor' : 'none'} />
+            {labelled[index] && <text y="-13" textAnchor="middle" fontSize="11" fill="currentColor">{item.name}</text>}
+          </g>
+        </g>;
+      })}
     </g>
   </svg>;
 }

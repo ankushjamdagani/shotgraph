@@ -5,6 +5,11 @@ import { ScreenplayNavigationContext, type InspectorPosition, type ScreenplayTar
 import { timelineSummary } from '../../../../server/src/domain/timelineSummary';
 import { effectiveShotAspectRatio } from '../../../../server/src/domain/aspectRatio';
 import { availableVideoSource } from '../../../../server/src/domain/videoSources';
+import {
+  alignedSourceStart,
+  type ActionAlignment,
+  type GeneratedActionMark,
+} from '../../../../server/src/domain/generationTiming';
 import { ActiveTimelineContext } from "../timeline/activeTimeline";
 import { useContext } from "react";
 import {
@@ -1551,33 +1556,64 @@ function SpatialDirectorCanvasInner({
     }
     const prior = placement.sourceId;
     const duration = Number(savedTake.artifacts.metadata?.durationSec);
-    const availableFrames = Number.isFinite(duration) ? Math.floor((duration - placement.sourceStartSec) * cut.fps + 0.001) : placement.frames;
+    const takeWithMarks = savedTake as typeof savedTake & {
+      actionMarks?: GeneratedActionMark[];
+      actionAlignment?: ActionAlignment;
+    };
+    const alignment = takeWithMarks.actionAlignment
+      ? alignedSourceStart(
+          takeWithMarks,
+          placement.frames,
+          cut.fps,
+          Number.isFinite(duration) ? duration : placement.frames / cut.fps,
+        )
+      : undefined;
+    const nextSourceStartSec = alignment?.aligned ? alignment.sourceStartSec : placement.sourceStartSec;
+    const availableFrames = Number.isFinite(duration)
+      ? Math.floor((duration - nextSourceStartSec) * cut.fps + 0.001)
+      : placement.frames;
     if (availableFrames < 1 || (availableFrames < placement.frames && !shorten)) {
       toast.warning("This take is too short for the placement’s current trim.");
       return;
     }
-    const update = (source: FilmProject["timelines"][string], value: string | undefined, frames: number) => ({
+    const update = (
+      source: FilmProject["timelines"][string],
+      value: string | undefined,
+      frames: number,
+      sourceStartSec: number,
+    ) => ({
       ...source,
-      sequence: source.sequence.map((clip) => clip.id === placement.id ? { ...clip, sourceId: value, frames } : clip),
+      sequence: source.sequence.map((clip) =>
+        clip.id === placement.id ? { ...clip, sourceId: value, sourceStartSec, frames } : clip,
+      ),
     });
     const replacementFrames = Math.min(availableFrames, placement.frames);
     const saved = await updateWorkingCut(current, cutId, {
-      cut: update(cut, take.id, replacementFrames),
+      cut: update(cut, take.id, replacementFrames, nextSourceStartSec),
     });
     projectRef.current = saved;
     onUpdateProject(saved);
     setChooseTakeFor(undefined);
-    toast.success("Take selected.", undefined, 6000, {
+    const alignmentNote = alignment?.aligned && alignment.residualSec !== 0
+      ? ` (clamped by ${Math.abs(alignment.residualSec).toFixed(2)}s)`
+      : "";
+    toast.success(`Take selected${alignmentNote}.`, undefined, 6000, {
       label: "Undo",
       onClick: async () => {
         const latest = projectRef.current,
           doc = latest.timelines[cutId];
         const selected = doc?.sequence.find(clip => clip.id === placement.id);
-        if (selected?.sourceId !== take.id || selected.frames !== replacementFrames || selected.sourceStartSec !== placement.sourceStartSec) {
+        if (
+          selected?.sourceId !== take.id ||
+          selected.frames !== replacementFrames ||
+          Math.abs(selected.sourceStartSec - nextSourceStartSec) > 1e-4
+        ) {
           throw new Error("This placement changed after selection.");
         }
         onUpdateProject(
-          await updateWorkingCut(latest, cutId, { cut: update(doc, prior, placement.frames) }),
+          await updateWorkingCut(latest, cutId, {
+            cut: update(doc, prior, placement.frames, placement.sourceStartSec),
+          }),
         );
       },
     });

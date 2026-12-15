@@ -1,3 +1,4 @@
+import { inCut } from './storyboard.js';
 import type { FilmProject, RehearsalSnapshot, VersionNode } from '../services/projectService.js';
 import { previsSubjectKey } from '../services/previsLayout.js';
 import { currentGenerationRehearsal, rehearsalCameraFrames } from '../services/rehearsalContext.js';
@@ -112,7 +113,7 @@ export function cutIssues(facts: ScreenFacts[], panels: StoryboardPanel[]): CutI
 }
 
 export function boardCuts(project: FilmProject, board: VersionNode, plan = rehearsalCameraFrames) {
-  const panels = board.storyboardPanels ?? [];
+  const panels = (board.storyboardPanels ?? []).filter(inCut);
   if (panels.length < 2) return [];
   const choices = project.variantChoices?.[project.activeWorkingCutId ?? project.activeScriptId ?? 'project'];
   const cast = Object.values(project.assets ?? {}).filter(asset => asset.category === 'character');

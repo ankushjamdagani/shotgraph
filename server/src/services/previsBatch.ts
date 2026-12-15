@@ -1,3 +1,4 @@
+import { inCut } from '../domain/storyboard.js';
 import { isDeepStrictEqual } from 'node:util';
 import { nanoid } from 'nanoid';
 import { z } from 'zod';
@@ -301,7 +302,8 @@ export async function generatePrevisLayout(options: {
   const detailLevel = options.detailLevel ?? node.previsDetailLevel ?? DEFAULT_PREVIS_DETAIL;
   const sceneLayout = project.nodes[board.parentId ?? '']?.previsBlocking;
   const panels = board.storyboardPanels ?? [];
-  const earlier = panels.slice(0, Math.max(0, panels.findIndex(item => item.id === panel.id))).reverse();
+  const earlier = panels.slice(0, Math.max(0, panels.findIndex(item => item.id === panel.id)))
+    .filter(item => inCut(item) && (!panel.coverageGroupId || item.coverageGroupId !== panel.coverageGroupId)).reverse();
   const choices = project.variantChoices?.[project.activeWorkingCutId ?? project.activeScriptId ?? 'project'];
   const previous = previsContinuityObjects(earlier.map(item => {
     const rehearsal = selectedPanelPrevis(project.nodes, item, choices);
@@ -316,7 +318,7 @@ export async function generatePrevisLayout(options: {
     ...(activeStory?.artifacts?.characters ?? []).map((character: { name: string; role?: string }) => `${character.name}: ${character.role ?? ''}`),
     ...assets.map(({ name, coreDescription }) => `${name}: ${coreDescription ?? ''}`),
     panel.beat,
-    ...(board.storyboardPanels ?? []).map((item) => item.beat),
+    ...(board.storyboardPanels ?? []).filter(inCut).map((item) => item.beat),
   ];
   const subjects = assets.map(({ name, coreDescription, variantDescription }) => ({
     name,
@@ -824,9 +826,9 @@ export function startPrevisBatchJob(options: {
     throw Object.assign(new Error('Storyboard node not found.'), { statusCode: 404 });
   }
 
-  const savedPanels = board.storyboardPanels ?? [];
+  const savedPanels = (board.storyboardPanels ?? []).filter(inCut);
   const requestedIds = options.panelIds?.length
-    ? Array.from(new Set(options.panelIds))
+    ? Array.from(new Set(options.panelIds)).filter(id => !board.storyboardPanels?.some(panel => panel.id === id && !inCut(panel)))
     : savedPanels.map((p) => p.id);
 
   const job: PrevisBatchJob = {

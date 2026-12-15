@@ -28,6 +28,7 @@ export const higgsfieldAdapter: VideoAdapter = {
     }
 
     const duration = planDuration(capabilities, bundle);
+    if (duration.error) dropped.push({ field: 'motion.cutDurationSec', reason: duration.error });
     degraded.push(...duration.degraded);
     const composed = composePrompt(bundle, capabilities.promptCharBudget);
     degraded.push(...composed.degraded);
@@ -45,6 +46,11 @@ export const higgsfieldAdapter: VideoAdapter = {
       ...(usePreset ? { motion_id: motionId, ...(bundle.controls.motionStrength !== undefined ? { motion_strength: bundle.controls.motionStrength } : {}) } : {}),
       ...(bundle.controls.seed !== undefined ? { seed: bundle.controls.seed } : {}),
     };
-    return { adapterId: 'higgsfield', request, prompt: composed.prompt, dropped, degraded, generateDurationSec: duration.generateDurationSec, trim: duration.trim };
+    return {
+      adapterId: 'higgsfield', request, prompt: composed.prompt, dropped, degraded,
+      generateDurationSec: duration.generateDurationSec, trim: duration.trim,
+      ...(duration.actionMarks ? { actionMarks: duration.actionMarks } : {}),
+      ...(duration.error ? { error: duration.error } : {}),
+    };
   },
 };

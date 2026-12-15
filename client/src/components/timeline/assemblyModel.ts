@@ -1,4 +1,5 @@
 export interface AssemblyShot {
+  angle?: string;
   panelOrigin?: { ownerId: string; itemId: string };
   thumbnail?: string;
   volume?:number;

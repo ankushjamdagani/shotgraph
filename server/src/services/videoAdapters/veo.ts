@@ -28,6 +28,7 @@ export const veoAdapter: VideoAdapter = {
       degraded.push({ field: 'motion.camera', reason: `Veo has no camera presets; the ${bundle.motion.camera.move.replace(/_/g, ' ')} is described in the prompt only` });
     }
     const duration = planDuration(capabilities, bundle);
+    if (duration.error) dropped.push({ field: 'motion.cutDurationSec', reason: duration.error });
     degraded.push(...duration.degraded);
     const dialogue = bundle.audio ? `${bundle.audio.speaker ? `${bundle.audio.speaker} says: ` : ''}"${bundle.audio.dialogue}"` : undefined;
     const composed = composePrompt(bundle, capabilities.promptCharBudget, { dialogue });
@@ -51,6 +52,11 @@ export const veoAdapter: VideoAdapter = {
         personGeneration: 'allow_adult',
       },
     };
-    return { adapterId: 'veo', request, prompt: composed.prompt, negativePrompt: bundle.text.negative, dropped, degraded, generateDurationSec: duration.generateDurationSec, trim: duration.trim };
+    return {
+      adapterId: 'veo', request, prompt: composed.prompt, negativePrompt: bundle.text.negative,
+      dropped, degraded, generateDurationSec: duration.generateDurationSec, trim: duration.trim,
+      ...(duration.actionMarks ? { actionMarks: duration.actionMarks } : {}),
+      ...(duration.error ? { error: duration.error } : {}),
+    };
   },
 };

@@ -1,3 +1,4 @@
+import { angleOptions } from '../../../../server/src/domain/storyboard';
 import { panelPreview, timingPlan } from '../../../../server/src/domain/panelTiming';
 import { isCurrentLineTake, resolveLineVoiceSettings, resolveSelectedVoiceTake, selectedLineTake } from '../../../../server/src/domain/voiceContracts';
 import { availableVideoSource, videoSourceDuration } from '../../../../server/src/domain/videoSources';
@@ -134,6 +135,18 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
     const changed = useCallback((next: AssemblyDocument) => setView(next), []);
     const flush = () => editor ? editor.save(async () => { }) : save();
     const timing = timingPlan(project, document);
+    const chooseAngle = async (placementId: string, panelId: string) => {
+        if (!node || !await flush()) return;
+        setBusy(true);
+        try {
+            const result = await apiJson<{ project: FilmProject }>(route + '/placements/' + encodeURIComponent(placementId) + '/angle', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ panelId, baseRevision: projectRevision(project.id) || latest.current.revision || 0 }),
+            });
+            onUpdateProject(result.project);
+        } catch { /* Transport reports errors. */ }
+        finally { setBusy(false); }
+    };
     const writeTiming = async () => {
         if (!node || !await flush()) return;
         setBusy(true);
@@ -323,8 +336,21 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
     safeAreas={safeAreas} onToggleSafeAreas={onToggleSafeAreas}
     defaultTitleSize={Math.max(8, Math.round(Math.min(settings.width, settings.height) * 32 / 720))}
     playbackReady={!!preview && readyPreview === preview}
-    sourceUpdate={(placementId) => base?.filmAlternatives?.[placementId] && <Button size="sm" variant="secondary"
+    sourceUpdate={(placementId) => {
+        const clip = base?.sequence.find(entry => entry.id === placementId);
+        const origin = clip?.panelOrigin;
+        const options = origin ? angleOptions(project.nodes[origin.ownerId]?.storyboardPanels ?? [], origin.itemId) : [];
+        return <>
+          {options.length > 0 && <Select disabled={running} value={clip?.angle ?? ''} onValueChange={id => void chooseAngle(placementId, id)}>
+            <SelectTrigger aria-label={`Angles (${options.length})`}>Angles ({options.length})</SelectTrigger>
+            <SelectContent>{options.map(panel => <SelectItem key={panel.id} value={panel.id}>
+              {panel.label || panel.coverage || panel.id} · {panel.shotSize}{panel.coverageDefault ? ' (default)' : ''}
+            </SelectItem>)}</SelectContent>
+          </Select>}
+          {base?.filmAlternatives?.[placementId] && <Button size="sm" variant="secondary"
         onClick={() => setSourceUpdateId(placementId)}>Update available</Button>}
+        </>;
+    }}
     production fps={frameRate(settings.fps)} onChange={changed} onEditing={setEditing} selectedSource={selectedNodeId} onSelectSource={(id) => onSelectNode(project.nodes[id]?.filmTimelineSource?.ownerId ?? project.nodes[id]?.editorialAudio?.ownerId ?? id)} onOpenSource={onInspectSource ? (id) => {
         const origin = project.nodes[id]?.filmTimelineSource;
         if (origin && project.nodes[origin.ownerId]) {

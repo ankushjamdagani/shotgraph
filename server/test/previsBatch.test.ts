@@ -102,6 +102,20 @@ async function createStoryboardProject(panelCount = 2): Promise<FilmProject> {
 }
 
 describe('previsBatch', () => {
+  it('queues only the coverage default in a previs batch', async () => {
+    const project = await createStoryboardProject(2);
+    const panels = project.nodes.node_board.storyboardPanels!;
+    Object.assign(panels[0], { coverageGroupId: 'g', coverageDefault: true });
+    panels[1].coverageGroupId = 'g';
+    await ProjectService.saveProject(project);
+    const job = startPrevisBatchJob({
+      project, projectRoot: project.projectRoot, nodeId: 'node_board',
+      generateLayout: async () => ({ layout: sampleLayout('Hero') }),
+    });
+    expect(job.panels.map(panel => panel.panelId)).toEqual(['pnl-1']);
+    await waitForPrevisBatchJob(job.id);
+  });
+
   it('runs panels sequentially, creates/links Previs nodes, and marks panels done', async () => {
     const project = await createStoryboardProject(2);
     const order: string[] = [];

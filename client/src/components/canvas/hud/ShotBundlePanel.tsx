@@ -118,7 +118,16 @@ export function ShotBundlePanel({ project, node, onFocusNode }: {
           </Tabs.List>
         </Tabs.Root>
         {rendering && <div className="space-y-2" role="region" aria-label={`${provider} request`}>
-          <p className="text-text-muted">Generates {rendering.generateDurationSec}s, keeps {rendering.trim.inSec}s to {rendering.trim.outSec}s.</p>
+          {rendering.error ? (
+            <p role="alert" className="text-danger font-medium">{rendering.error}</p>
+          ) : (
+            <p className="text-text-muted">Generates {rendering.generateDurationSec}s, keeps {rendering.trim.inSec}s to {rendering.trim.outSec}s.</p>
+          )}
+          {rendering.actionMarks && rendering.actionMarks.length > 0 && (
+            <p className="text-text-muted">
+              Action marks (generated time): {rendering.actionMarks.map(mark => `${mark.atGeneratedSec.toFixed(2)}s ${mark.label}`).join(' · ')}
+            </p>
+          )}
           {rendering.dropped.length > 0 && <div role="alert" className="space-y-1 text-danger"><p className="font-medium">Dropped</p><ul className="list-disc pl-4">{noteLines(rendering.dropped).map(line => <li key={line}>{line}</li>)}</ul></div>}
           {rendering.degraded.length > 0 && <div className="space-y-1 text-text-secondary"><p className="font-medium">Degraded</p><ul className="list-disc pl-4">{noteLines(rendering.degraded).map(line => <li key={line}>{line}</li>)}</ul></div>}
           <div><p className="mb-1 text-text-muted">Final prompt</p><pre tabIndex={0} aria-label="Final prompt" className="max-h-40 overflow-auto whitespace-pre-wrap rounded border border-subtle bg-canvas p-2 font-mono">{rendering.prompt}</pre></div>

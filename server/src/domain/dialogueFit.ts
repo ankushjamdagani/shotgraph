@@ -1,3 +1,4 @@
+import { inCut } from './storyboard.js';
 import { beatsForPanel, DIALOGUE_TRAILING_PAUSE_SEC, lineLengthSec } from './beatTiming.js';
 import { frameRate, framesToSeconds } from './timeline.js';
 import { isCurrentLineTake, resolveLineVoiceSettings, selectedLineTake } from './voiceContracts.js';
@@ -25,7 +26,7 @@ export function dialogueFit(project: Pick<FilmProject, 'nodes' | 'assets' | 'fps
     const source = node.voiceController?.source;
     return source?.mode === 'linked-scene' && source.sceneNodeId === scene.id && source.scriptSceneId === screenplay.id;
   })?.voiceController;
-  return panels.flatMap((panel): DialogueFitIssue[] => {
+  return panels.filter(inCut).flatMap((panel): DialogueFitIssue[] => {
     let needSec = 0, pause = 0;
     let source: DialogueFitIssue['source'] = 'take';
     for (const beat of beatsForPanel(panel, screenplay.elements)) {

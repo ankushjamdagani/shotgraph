@@ -46,6 +46,7 @@ export const klingAdapter: VideoAdapter = {
     }
 
     const duration = planDuration(capabilities, bundle);
+    if (duration.error) dropped.push({ field: 'motion.cutDurationSec', reason: duration.error });
     degraded.push(...duration.degraded);
     const composed = composePrompt(bundle, capabilities.promptCharBudget);
     degraded.push(...composed.degraded);
@@ -70,6 +71,8 @@ export const klingAdapter: VideoAdapter = {
     return {
       adapterId: 'kling', request, prompt: composed.prompt, negativePrompt: bundle.text.negative,
       dropped, degraded, generateDurationSec: duration.generateDurationSec, trim: duration.trim,
+      ...(duration.actionMarks ? { actionMarks: duration.actionMarks } : {}),
+      ...(duration.error ? { error: duration.error } : {}),
     };
   },
 };

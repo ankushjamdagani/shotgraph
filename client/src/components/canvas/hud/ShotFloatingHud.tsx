@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
-import { Camera, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Camera, Crosshair, X } from 'lucide-react';
 import { Tabs } from 'radix-ui';
+import { alignedSourceStart } from '../../../../../server/src/domain/generationTiming';
 import { currentApprovedRehearsal } from '../../../../../server/src/domain/shotRehearsal';
 import { currentGenerationRehearsal } from '../../../../../server/src/services/rehearsalContext';
 import type { FilmProject, VersionNode } from '../../../types';
@@ -57,14 +58,32 @@ export function ShotFloatingHud({
   const [showArchived, setShowArchived] = useState(false);
   const [takeBusy, setTakeBusy] = useState(false);
   const [placing, setPlacing] = useState(false);
+  const [aligning, setAligning] = useState(false);
+  const [takePlayheadSec, setTakePlayheadSec] = useState(0);
+  const [selectedMarkId, setSelectedMarkId] = useState('');
+  const videoRef = useRef<HTMLVideoElement | null>(null);
   const takes = Object.values(project.nodes).filter(entry => entry.stage === 'footage' && entry.parentId === node.id);
   const visibleTakes = takes.filter(take => showArchived || !take.videoTakeArchived);
   const currentTake = visibleTakes.find(take => take.id === takeId)
     ?? visibleTakes.find(take => take.id === node.preferredVideoTakeId)
     ?? visibleTakes.at(-1);
+  const currentTakeWithMarks = currentTake;
+  // Only marks snapshotted at submission carry a generated-time position.
+  const takeActionMarks = (currentTakeWithMarks?.actionMarks ?? []).flatMap(mark =>
+    mark.atGeneratedSec === undefined ? [] : [{ ...mark, atGeneratedSec: mark.atGeneratedSec }]);
+  const takeAlignment = currentTakeWithMarks?.actionAlignment;
+  useEffect(() => {
+    setTakePlayheadSec(0);
+    setSelectedMarkId(takeAlignment?.markId ?? takeActionMarks[0]?.id ?? '');
+  }, [currentTake?.id]);
   const duration = Number(currentTake?.artifacts.metadata?.durationSec);
+  const mediaDurationSec = Number.isFinite(duration) && duration > 0 ? duration : (placement && cut ? placement.frames / cut.fps : 0);
+  const alignmentResult = placement && cut && takeAlignment
+    ? alignedSourceStart(currentTakeWithMarks, placement.frames, cut.fps, mediaDurationSec)
+    : undefined;
+  const effectiveSourceStartSec = alignmentResult?.aligned ? alignmentResult.sourceStartSec : (placement?.sourceStartSec ?? 0);
   const usableFrames = placement && cut && Number.isFinite(duration)
-    ? Math.floor((duration - placement.sourceStartSec) * cut.fps + 0.001) : placement?.frames ?? 0;
+    ? Math.floor((duration - effectiveSourceStartSec) * cut.fps + 0.001) : placement?.frames ?? 0;
   const previs = project.nodes[node.parentId ?? ''];
   // The server takes only an approval whose panel, scene and assets still match (`currentGenerationRehearsal`); an
   // approval the scene has moved past since (an asset bound, staging refined) must be approved again in the Previs.
@@ -113,7 +132,41 @@ export function ShotFloatingHud({
       setPlacing(false);
     }
   };
-  const isPlaced = placement?.sourceId === currentTake?.id;
+  const isPlaced = Boolean(
+    placement &&
+    currentTake &&
+    placement.sourceId === currentTake.id &&
+    (!alignmentResult?.aligned || Math.abs(placement.sourceStartSec - alignmentResult.sourceStartSec) < 1e-4),
+  );
+  const needsRealign = Boolean(
+    placement &&
+    currentTake &&
+    placement.sourceId === currentTake.id &&
+    alignmentResult?.aligned &&
+    Math.abs(placement.sourceStartSec - alignmentResult.sourceStartSec) >= 1e-4,
+  );
+
+  const alignAction = async () => {
+    if (!currentTake || !selectedMarkId) return;
+    setAligning(true);
+    try {
+      const response = await apiFetch(`/api/projects/${project.id}/nodes/${currentTake.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          actionAlignment: { markId: selectedMarkId, takeSec: Number(takePlayheadSec.toFixed(3)) },
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not save action alignment.');
+      onUpdateProject(result.project);
+      toast.success('Action alignment saved.');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not save action alignment.');
+    } finally {
+      setAligning(false);
+    }
+  };
 
   return (
     <section className="flex max-h-[82vh] w-[420px] min-h-0 flex-col overflow-hidden rounded-xl border border-subtle bg-surface text-text-primary">
@@ -167,8 +220,69 @@ export function ShotFloatingHud({
             </ul>
           ) : <p className="text-sm text-text-muted">Generated and imported takes appear here.</p>}
           {currentTake?.artifacts.mediaUrl && (
-            <video key={currentTake.id} controls playsInline preload="metadata" className="aspect-video w-full rounded-md bg-black"
-              aria-label={currentTake.title} src={`/api/projects/${project.id}/media/${currentTake.artifacts.mediaUrl}`} />
+            <div className="space-y-1.5">
+              <video
+                ref={videoRef}
+                key={currentTake.id}
+                controls
+                playsInline
+                preload="metadata"
+                className="aspect-video w-full rounded-md bg-black"
+                aria-label={currentTake.title}
+                src={`/api/projects/${project.id}/media/${currentTake.artifacts.mediaUrl}`}
+                onTimeUpdate={event => setTakePlayheadSec(event.currentTarget.currentTime)}
+              />
+              {takeActionMarks.length > 0 && mediaDurationSec > 0 && (
+                <div className="space-y-1.5 rounded border border-subtle p-2 text-xs">
+                  <div className="relative h-4 w-full rounded bg-canvas" aria-label="Take action marks scrubber">
+                    {takeActionMarks.map(mark => {
+                      const pct = Math.max(0, Math.min(100, (mark.atGeneratedSec / mediaDurationSec) * 100));
+                      return (
+                        <button
+                          key={mark.id}
+                          type="button"
+                          title={`${mark.label} (${mark.atGeneratedSec.toFixed(2)}s)`}
+                          aria-label={`Jump to ${mark.label} at ${mark.atGeneratedSec.toFixed(2)}s`}
+                          style={{ left: `${pct}%` }}
+                          className="absolute top-0 bottom-0 w-1.5 -translate-x-1/2 rounded-sm bg-accent-primary hover:bg-focus"
+                          onClick={() => {
+                            if (videoRef.current) videoRef.current.currentTime = mark.atGeneratedSec;
+                            setTakePlayheadSec(mark.atGeneratedSec);
+                            setSelectedMarkId(mark.id);
+                          }}
+                        />
+                      );
+                    })}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {takeActionMarks.length > 1 && (
+                      <select
+                        aria-label="Action mark to align"
+                        value={selectedMarkId}
+                        onChange={event => setSelectedMarkId(event.target.value)}
+                        className="rounded border border-subtle bg-surface px-2 py-1 text-xs"
+                      >
+                        {takeActionMarks.map(mark => (
+                          <option key={mark.id} value={mark.id}>{mark.label} ({mark.atGeneratedSec.toFixed(2)}s)</option>
+                        ))}
+                      </select>
+                    )}
+                    <Button size="sm" variant="secondary" loading={aligning} disabled={!selectedMarkId} onClick={() => void alignAction()}>
+                      <Crosshair aria-hidden className="mr-1 size-3.5" />
+                      Align action ({takePlayheadSec.toFixed(2)}s)
+                    </Button>
+                    {takeAlignment && (
+                      <span className="text-text-muted">
+                        Aligned {takeActionMarks.find(m => m.id === takeAlignment.markId)?.label ?? 'mark'} at {takeAlignment.takeSec.toFixed(2)}s
+                        {alignmentResult && alignmentResult.residualSec !== 0
+                          ? ` (clamped ${Math.abs(alignmentResult.residualSec).toFixed(2)}s)`
+                          : ''}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
           )}
           {currentTake && <TakeChecks metadata={currentTake.artifacts.metadata} />}
           {currentTake && !currentTake.artifacts.mediaUrl && onMediaDrop && (
@@ -189,7 +303,7 @@ export function ShotFloatingHud({
               </select>}
               {onApplyTake && <Button size="sm" loading={placing} disabled={!cut || isPlaced || currentTake.videoTakeArchived ||
                 (placements.length > 0 && (!placement || usableFrames < 1))} onClick={() => void applyTake()}>
-                {isPlaced ? 'In timeline' : confirmingShorten ? 'Shorten clip and use take' : placements.length ? 'Use in timeline' : 'Add to timeline'}
+                {isPlaced ? 'In timeline' : confirmingShorten ? 'Shorten clip and use take' : needsRealign ? 'Re-align in timeline' : placements.length ? 'Use in timeline' : 'Add to timeline'}
               </Button>}
               {confirmingShorten && <Button size="sm" variant="quiet" onClick={() => setShortenTakeId(undefined)}>Cancel</Button>}
               {!currentTake.videoTakeArchived && node.preferredVideoTakeId !== currentTake.id &&

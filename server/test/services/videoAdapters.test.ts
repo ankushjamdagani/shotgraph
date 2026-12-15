@@ -31,14 +31,15 @@ describe('duration', () => {
     expect(fields(kling.degraded)).toContain('motion.generateDurationSec');
     expect(veoAdapter.render(short)).toMatchObject({ generateDurationSec: 4 });
     expect(higgsfieldAdapter.render(short)).toMatchObject({ generateDurationSec: 3 });
-    expect(renderAllAdapters(short).comfyui).toMatchObject({ generateDurationSec: 1, trim: { inSec: 0.25, outSec: 0.75 } });
+    expect(renderAllAdapters(short).comfyui).toMatchObject({ generateDurationSec: 2, trim: { inSec: 0.5, outSec: 1 } });
   });
 
-  it('shortens the cut, and says so, when the provider cannot reach it', () => {
+  it('refuses, never shortens, a cut longer than the provider can make', () => {
     const long = bundle(value => { value.motion.cutDurationSec = 12; value.motion.trim = { inSec: 0, outSec: 12 }; });
     const rendering = veoAdapter.render(long);
-    expect(rendering).toMatchObject({ generateDurationSec: 8, trim: { inSec: 0, outSec: 8 } });
-    expect(rendering.degraded.find(note => note.field === 'motion.trim')?.reason).toMatch(/at most 8s/);
+    expect(rendering.error).toMatch(/shorter than the cut/);
+    expect(rendering.trim).toEqual({ inSec: 0, outSec: 12 });
+    expect(rendering.dropped.find(note => note.field === 'motion.cutDurationSec')?.reason).toMatch(/shorter than the cut/);
   });
 });
 
@@ -137,10 +138,10 @@ describe('ComfyUI', () => {
     expect(rendering.request).toEqual({
       bindings: {
         prompt: rendering.prompt, negativePrompt: expect.any(String), reference: 'assets/storyboard/board_1/panel_1/start.png', seed: 3,
-        width: 1024, height: 576, frames: 48, fps: 24, durationSec: 2,
+        width: 1024, height: 576, frames: 72, fps: 24, durationSec: 3,
       },
     });
-    expect(rendering.generateDurationSec).toBe(2);
+    expect(rendering.generateDurationSec).toBe(3);
   });
 
   it('lists what the workflow does not bind, and what ComfyUI cannot take', () => {

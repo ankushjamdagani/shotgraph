@@ -139,12 +139,13 @@ it('previews schematics without saving media and carries panel origin through a 
     picture: { title: 'Opening', artifacts: {}, filmTimelineSource: { ...origin, kind: 'panel', placeholder: true } },
   });
   const timeline = structuredClone(cut);
-  Object.assign(timeline.sequence[0], { sourceId: 'picture', panelOrigin: origin });
+  Object.assign(timeline.sequence[0], { sourceId: 'picture', angle: origin.itemId, panelOrigin: origin });
   const view = readAssembly(p, timeline);
   expect(view.shots[0].thumbnail).toMatch(/^data:image\/svg/);
   const split = splitAssembly(view, 'placement', 2, 30);
   split.shots[1].takeId = 'take';
   const saved = writeAssembly(p, timeline, split).cut;
+  expect(saved.sequence.map(clip => clip.angle)).toEqual([origin.itemId, origin.itemId]);
   expect(saved.sequence.map(clip => clip.panelOrigin)).toEqual([origin, origin]);
   expect(JSON.stringify(saved)).not.toContain('data:image');
   expect(p.nodes.picture.artifacts.mediaUrl).toBeUndefined();

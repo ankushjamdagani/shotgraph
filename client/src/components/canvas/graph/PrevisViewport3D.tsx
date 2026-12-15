@@ -122,6 +122,8 @@ export function PrevisViewport3D({
     timeRef.current = sec;
     setCurrentSec(sec);
     renderFrame();
+    const { durationSec: duration, onProgress: report } = frameInputs.current;
+    report?.(duration > 0 ? sec / duration : 0, sec);
   }, [renderFrame]);
 
   useEffect(() => {

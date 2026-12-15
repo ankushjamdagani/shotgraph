@@ -30,6 +30,12 @@ import { syncVoiceControllerStaleness } from './voiceRelationships.js';
 import { GraphEdge, TypedPortDefinition, getDefaultPortsForType, getActiveLineageNodeIds } from './graphEngine.js';
 import { arrangeGraphNodes } from '../domain/arrangeGraphNodes.js';
 import type { AspectRatio } from '../domain/aspectRatio.js';
+import {
+  DEFAULT_PROJECT_HANDLES,
+  type ActionAlignment,
+  type ActionMark,
+  type ProjectHandles,
+} from '../domain/generationTiming.js';
 import type { ContinuityLedger, ShotContinuitySnapshot } from '../domain/continuity.js';
 import type { ProjectIntent } from '../domain/screenplay.js';
 import { collectOrphanFilmPictures, populateFilmTimeline, type FilmTimelineSource } from './filmTimeline.js';
@@ -72,6 +78,7 @@ export interface RehearsalSnapshot {
   detailLevel?: import('../domain/previsDetail.js').PrevisDetailLevel;
   /** PNG frames the client captured from the previs at approval; the composition guide for keyframes. */
   frames?: RehearsalFrames;
+  actionMarks?: ActionMark[];
 }
 
 export interface RehearsalFrames {
@@ -98,6 +105,8 @@ export interface VersionNode {
   previsDetailLevel?: import('../domain/previsDetail.js').PrevisDetailLevel;
   approvedRehearsal?: RehearsalSnapshot;
   sourceRehearsal?: RehearsalSnapshot;
+  actionMarks?: (ActionMark & { atGeneratedSec?: number })[];
+  actionAlignment?: ActionAlignment;
   preferredVideoTakeId?: string;
   shotPerformanceBeatIds?: string[];
   videoTakeArchived?: boolean;
@@ -246,6 +255,7 @@ export interface FilmProject {
   targetDurationSec: number;
   aspectRatio: AspectRatio;
   fps: number;
+  handles?: ProjectHandles;
   projectIntent?: ProjectIntent;
   continuityLedger?: ContinuityLedger;
   scenes: ProductionScene[];
@@ -616,6 +626,7 @@ export class ProjectService {
       targetDurationSec,
       aspectRatio,
       fps,
+      handles: { ...DEFAULT_PROJECT_HANDLES },
       ...(options?.projectIntent ? { projectIntent: options.projectIntent } : {}),
       scenes: finalScenes,
       activeStoryId: initialNodes.node_story_01?.id,

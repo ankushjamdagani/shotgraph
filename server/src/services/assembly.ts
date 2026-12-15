@@ -102,8 +102,12 @@ export function applyAssemblySources(
     const previous = new Map(before.sequence.map(clip => [clip.id, clip]));
     for (const clip of cut.sequence) {
       const original = previous.get(clip.id);
-      if (original) clip.panelOrigin = original.panelOrigin;
-      else if (clip.panelOrigin && !before.sequence.some(entry =>
+      if (original) {
+        clip.panelOrigin = original.panelOrigin;
+        clip.angle = original.angle;
+      } else if (clip.angle && clip.angle !== clip.panelOrigin?.itemId) {
+        throw Object.assign(new Error('Unknown storyboard angle.'), { statusCode: 400 });
+      } else if (clip.panelOrigin && !before.sequence.some(entry =>
         entry.panelOrigin?.ownerId === clip.panelOrigin?.ownerId && entry.panelOrigin?.itemId === clip.panelOrigin?.itemId)) {
         throw Object.assign(new Error('Unknown storyboard placement.'), { statusCode: 400 });
       }

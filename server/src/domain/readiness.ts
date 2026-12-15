@@ -1,3 +1,4 @@
+import { inCut } from './storyboard.js';
 import { dialogueFit, fitMessage } from './dialogueFit.js';
 import { boardCuts } from './cutContinuity.js';
 import type { FilmProject } from '../services/projectService.js';
@@ -150,7 +151,7 @@ export function evaluateProjectReadiness(project: FilmProject): ProjectReadiness
   const durationsByPrevis = new Map<string, { label: string; duration: number | undefined }[]>();
   for (const previs of nodes.filter(node => node.stage === 'previs')) {
     const panel = storyboardPanelForPrevis(project.nodes, previs);
-    if (!panel) continue;
+    if (!panel || !inCut(panel)) continue;
     const board = project.nodes[previs.parentId ?? ''];
     const ratio = rehearsalPanelAspectRatio(panel, previs.shotContextOverrides?.aspectRatio ?? board?.artifacts.metadata?.aspectRatio, project.aspectRatio);
     const intent = rehearsalPanelIntent(panel, ratio, {

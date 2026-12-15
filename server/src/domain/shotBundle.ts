@@ -2,6 +2,7 @@
 // Pure (the client imports this file for types, the schema and the diff). Built by services/shotBundleBuilder.ts,
 // rendered into provider requests by services/videoAdapters/*.
 import { z } from 'zod';
+import { generatedActionMarkSchema, projectHandlesSchema } from './generationTiming.js';
 import { SPEC_MOVES } from './shotSpec.js';
 
 export const SHOT_BUNDLE_VERSION = 1 as const;
@@ -68,6 +69,11 @@ export const shotBundleSchema = z.object({
     generateDurationSec: z.number().positive(),
     /** The window of the generated clip that is kept. */
     trim: z.object({ inSec: z.number().min(0), outSec: z.number().positive() }).strict(),
+    handles: z.object({
+      requested: projectHandlesSchema,
+      effective: projectHandlesSchema,
+    }).strict(),
+    actionMarks: z.array(generatedActionMarkSchema).optional(),
     fps: z.number().positive(),
     aspectRatio: z.string().min(1),
   }).strict(),

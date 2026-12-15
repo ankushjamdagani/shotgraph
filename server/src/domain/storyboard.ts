@@ -1,6 +1,12 @@
 import { z } from 'zod';
 import { lineageRefSchema } from './lineageRef.js';
 
+export const COVERAGE_ROLES = ['master', 'two_shot', 'single', 'ots', 'reaction', 'insert', 'pov'] as const;
+export type CoverageRole = typeof COVERAGE_ROLES[number];
+const coverageSizes: Record<CoverageRole, StoryboardShotSize> = {
+  master: 'WS', two_shot: 'MS', single: 'MCU', ots: 'OTS', reaction: 'CU', insert: 'Insert', pov: 'POV',
+};
+
 export const SHOT_SIZES = ['EWS', 'WS', 'MS', 'MCU', 'CU', 'ECU', 'OTS', 'POV', 'Insert'] as const;
 export type StoryboardShotSize = typeof SHOT_SIZES[number];
 
@@ -80,6 +86,9 @@ export const storyboardPanelSchema = z
     movement: z.string().trim().max(80).optional(),
     dialogueCue: z.string().max(1000).optional(),
     transition: z.string().trim().max(40).optional(),
+    coverageGroupId: z.string().trim().min(1).optional(),
+    coverage: z.enum(COVERAGE_ROLES).optional(),
+    coverageDefault: z.literal(true).optional(),
     beatIds: z.array(z.string().trim().min(1)).optional(),
     continuityBreaks: z.array(z.object({
       kind: z.enum(['look', 'travel', 'axis']),
@@ -124,6 +133,79 @@ export const storyboardPanelSchema = z
 
 export type StoryboardPanel = z.infer<typeof storyboardPanelSchema>;
 
+export function inCut(panel: StoryboardPanel) {
+  return !panel.coverageGroupId || !!panel.coverageDefault;
+}
+
+export function angleOptions(panels: readonly StoryboardPanel[], id: string) {
+  const group = panels.find(panel => panel.id === id)?.coverageGroupId;
+  return group ? panels.filter(panel => panel.coverageGroupId === group) : [];
+}
+
+export function addAngle(panels: StoryboardPanel[], source: StoryboardPanel, coverage: CoverageRole, id: string) {
+  const coverageGroupId = source.coverageGroupId ?? source.id;
+  const alternate: StoryboardPanel = {
+    id, coverageGroupId, coverage, beat: source.beat, beatIds: source.beatIds,
+    duration: source.duration, aspectRatio: source.aspectRatio, dialogueCue: source.dialogueCue,
+    shotSize: coverageSizes[coverage], notes: '', label: coverage.replace('_', ' '),
+  };
+  return panels.flatMap(panel => panel.id !== source.id ? [panel] : [
+    panel.coverageGroupId ? panel : { ...panel, coverageGroupId, coverageDefault: true as const }, alternate,
+  ]);
+}
+
+// Keep a beat in its cut position when promoting an angle or moving its stack.
+export function coverageStacks(panels: StoryboardPanel[]) {
+  return panels.filter(inCut).map(lead => [
+    lead, ...angleOptions(panels, lead.id).filter(panel => !inCut(panel)),
+  ]);
+}
+
+export function makeDefault(panels: StoryboardPanel[], id: string) {
+  return coverageStacks(panels).flatMap(stack => {
+    const next = stack.find(panel => panel.id === id);
+    if (!next || inCut(next)) return stack;
+    return [{ ...next, coverageDefault: true as const },
+      ...stack.filter(panel => panel !== next).map(panel => ({ ...panel, coverageDefault: undefined }))];
+  });
+}
+
+export function validateCoverage(panels: StoryboardPanel[], previous: StoryboardPanel[] = []) {
+  const fail = (message: string): never => { throw Object.assign(new Error(message), { statusCode: 400 }); };
+  const ids = new Set(panels.map(panel => panel.id));
+  if (ids.size !== panels.length) fail('Storyboard panel IDs must be unique.');
+  const savedGroups = new Map(previous.map(panel => [panel.id, panel.coverageGroupId]));
+  const groups = new Map<string, StoryboardPanel[]>();
+  for (const panel of panels) {
+    const group = panel.coverageGroupId;
+    if (savedGroups.get(panel.id) && savedGroups.get(panel.id) !== group) fail('A coverage group ID cannot change.');
+    if (!group) {
+      if (panel.coverageDefault) fail('A default angle needs a coverage group.');
+      continue;
+    }
+    const members = groups.get(group) ?? [];
+    members.push(panel);
+    groups.set(group, members);
+  }
+  const promote = new Set<string>();
+  for (const [group, members] of groups) {
+    if (panels.some(panel => panel.id === group && !panel.coverageGroupId)) fail('Coverage group conflicts with a standalone panel.');
+    const defaults = members.filter(inCut);
+    if (!defaults.length && previous.some(panel => panel.coverageGroupId === group && panel.coverageDefault && !ids.has(panel.id))) {
+      promote.add(members[0].id);
+    } else if (defaults.length !== 1) fail('Each coverage group needs exactly one default angle.');
+  }
+  // A group left with one angle is no longer coverage: the panel stands alone again.
+  const single = new Set([...groups].filter(([, members]) => members.length === 1).map(([group]) => group));
+  return panels.map(panel => {
+    if (panel.coverageGroupId && single.has(panel.coverageGroupId)) {
+      const { coverageGroupId: _group, coverageDefault: _default, ...rest } = panel;
+      return rest;
+    }
+    return promote.has(panel.id) ? { ...panel, coverageDefault: true as const } : panel;
+  });
+}
+
 export interface StoryboardPanelSignatureOptions {
   aspectRatio?: string;
   style?: string;
@@ -147,6 +229,7 @@ function fnv1a(input: string): string {
 export function storyboardPanelSignature(
   panel: Pick<
     StoryboardPanel,
+    | 'coverage'
     | 'beat'
     | 'shotSize'
     | 'lens'
@@ -162,6 +245,7 @@ export function storyboardPanelSignature(
   options: StoryboardPanelSignatureOptions = {},
 ): string {
   const payload = JSON.stringify({
+    coverage: panel.coverage,
     beat: panel.beat ?? '',
     shotSize: panel.shotSize ?? '',
     lens: panel.lens ?? '',
@@ -187,7 +271,7 @@ export function storyboardPanelSignature(
  * are user assets and are never considered stale.
  */
 export function isStoryboardFrameStale(
-  panel: Pick<StoryboardPanel, 'frame' | 'beat' | 'shotSize' | 'lens' | 'movement' | 'look' | 'lookTarget' | 'travel' | 'notes' | 'dialogueCue' | 'reference' | 'referenceAssetId' | 'referenceVariantId' | 'subjectAssetIds'>,
+  panel: Pick<StoryboardPanel, 'frame' | 'coverage' | 'beat' | 'shotSize' | 'lens' | 'movement' | 'look' | 'lookTarget' | 'travel' | 'notes' | 'dialogueCue' | 'reference' | 'referenceAssetId' | 'referenceVariantId' | 'subjectAssetIds'>,
   options: StoryboardPanelSignatureOptions = {},
 ): boolean {
   const frame = panel.frame;
@@ -203,8 +287,8 @@ export function isStoryboardFrameStale(
   );
 }
 
-export function formatStoryboardCamera(panel: Pick<StoryboardPanel, 'shotSize' | 'lens' | 'movement'>): string {
-  const parts = [panel.shotSize, panel.lens, panel.movement]
+export function formatStoryboardCamera(panel: Pick<StoryboardPanel, 'coverage' | 'shotSize' | 'lens' | 'movement'>): string {
+  const parts = [panel.coverage?.replace('_', ' '), panel.shotSize, panel.lens, panel.movement]
     .map((part) => part?.trim())
     .filter(Boolean);
   return parts.length > 0 ? parts.join(' · ') : 'WS · 24mm · Static';
@@ -221,7 +305,7 @@ export function mergeStoryboardPanels(
   if (existingPanels.some(panel => panel.linkedPrevisId && !retained.has(panel.id))) {
     throw Object.assign(new Error('Remove the linked Previs before deleting its panel.'), { statusCode: 409 });
   }
-  return incomingPanels.map(panel => {
+  return validateCoverage(incomingPanels, existingPanels).map(panel => {
     const saved = savedPanels.get(panel.id);
     const selectedId = frameSelections?.[panel.id];
     const selected = saved?.frameTakes?.find(take => take.id === selectedId);

@@ -297,6 +297,34 @@ describe('storyboard frame routes', () => {
     expect(provider.calls).toHaveLength(1);
   });
 
+  it('skips non-default angles even when explicitly included in a frame batch', async () => {
+    const panels = project.nodes.sb_1.storyboardPanels!;
+    Object.assign(panels[0], { coverageGroupId: 'g', coverageDefault: true });
+    panels[1].coverageGroupId = 'g';
+    const start = await app.inject({
+      method: 'POST', url: '/api/projects/project_1/nodes/sb_1/storyboard-frames/batch',
+      payload: { providerId: 'fake', panelIds: ['p1', 'p2'] },
+    });
+    expect(start.json().job.panelIds).toEqual(['p1']);
+    await waitForJob(start.json().job.id);
+    expect(panels[1].frame).toBeUndefined();
+  });
+
+  it('keeps hidden alternates out of prompt continuity and includes the coverage role', async () => {
+    const panels = project.nodes.sb_1.storyboardPanels!;
+    Object.assign(panels[0], { coverageGroupId: 'g', coverageDefault: true });
+    panels.splice(1, 0, { id: 'alt', coverageGroupId: 'g', beat: '', notes: '',
+      frame: { id: 'f', mediaUrl: 'assets/alternate.png', createdAt: 'now', source: 'imported' } });
+    panels[2].coverage = 'reaction';
+    const start = await app.inject({
+      method: 'POST', url: '/api/projects/project_1/nodes/sb_1/storyboard-panels/p2/frames',
+      payload: { providerId: 'fake' },
+    });
+    await waitForJob(start.json().job.id);
+    expect(provider.calls[0].referenceImagePaths).not.toContain('assets/alternate.png');
+    expect(provider.calls[0].prompt).toContain('reaction · CU');
+  });
+
   it('batch-generates only missing panels and completes both', async () => {
     const start = await app.inject({
       method: 'POST',

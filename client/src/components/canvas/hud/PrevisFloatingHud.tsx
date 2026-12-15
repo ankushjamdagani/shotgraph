@@ -19,8 +19,10 @@ import { PerspectiveCamera, Scene } from 'three';
 import { renderPrevisAnimaticToMP4 } from '../../../utils/three/webCodecsExporter';
 import type { PrevisLayout } from '../../../../../server/src/services/previsLayout';
 import { PrevisViewport3D, type PrevisViewport3DProps } from '../graph/PrevisViewport3D';
-import { useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { useHudDraft } from '../graph/HudDraftContext';
+import { ActionMarksEditor } from './ActionMarksEditor';
+import type { ActionMark } from '../../../../../server/src/domain/generationTiming';
 import { apiFetch } from '../../../services/api';
 import { useAppliedDrafts } from '../../../services/useSkillGeneration';
 import type { FilmProject, VersionNode } from '../../../types';
@@ -78,6 +80,10 @@ export function PrevisFloatingHud({
     project.scenes.find((scene) => scene.id === node.sceneId)?.targetDurationSec ??
     3.5;
   const [plannedDuration, setPlannedDuration] = useState<number>(baselineDuration);
+  const savedMarks = useMemo(() => node.actionMarks ?? [], [node.actionMarks]);
+  const [actionMarks, setActionMarks] = useState<ActionMark[]>(savedMarks);
+  useEffect(() => setActionMarks(savedMarks), [savedMarks]);
+  const [playheadSec, setPlayheadSec] = useState(0);
 
   const savedDetailLevel = node.previsDetailLevel ?? DEFAULT_PREVIS_DETAIL;
   const [detailLevel, setDetailLevel] = useState<PrevisDetailLevel>(savedDetailLevel);
@@ -162,6 +168,7 @@ export function PrevisFloatingHud({
 
   const dirty =
     detailLevel !== savedDetailLevel || plannedDuration !== baselineDuration || shotType !== initialOverrides.shotType ||
+    JSON.stringify(actionMarks) !== JSON.stringify(savedMarks) ||
     moveType !== (initialOverrides.cameraMovement || 'static') ||
     lens !== defaultLens ||
     aperture !== defaultAperture ||
@@ -178,6 +185,7 @@ export function PrevisFloatingHud({
         body: JSON.stringify({
           previsDetailLevel: detailLevel,
           plannedDurationSec: plannedDuration,
+          actionMarks,
           shotContextOverrides: {
             ...initialOverrides,
             cameraMovement: moveType,
@@ -201,14 +209,14 @@ export function PrevisFloatingHud({
   };
 
   useHudDraft(dirty, savePlan, {
-    signature: JSON.stringify({ detailLevel, plannedDuration, moveType, lens, aperture, cameraOffset, targetOffset, shotType }),
+    signature: JSON.stringify({ detailLevel, plannedDuration, actionMarks, moveType, lens, aperture, cameraOffset, targetOffset, shotType }),
     valid: Number.isFinite(plannedDuration) && plannedDuration > 0 && plannedDuration <= 300,
   });
 
   const [approving, setApproving] = useState(false);
   const [warnings, setWarnings] = useState<PrevisSpecIssue[]>([]);
   const [specFailure, setSpecFailure] = useState<{ reasons: string[]; issues: PrevisSpecIssue[]; signature: string }>();
-  const approvalSignature = JSON.stringify({ panel: storyboardPanelForPrevis(project.nodes, node), detailLevel, plannedDuration, moveType, lens, aperture, cameraOffset, targetOffset, shotType, blocking: effectiveBlocking });
+  const approvalSignature = JSON.stringify({ panel: storyboardPanelForPrevis(project.nodes, node), detailLevel, plannedDuration, actionMarks, moveType, lens, aperture, cameraOffset, targetOffset, shotType, blocking: effectiveBlocking });
   // Approval stays blocked until the previs changes: the same inputs would be refused for the same reasons.
   const specBlocked = Boolean(specFailure && specFailure.signature === approvalSignature);
   const approve = async () => {
@@ -520,7 +528,8 @@ export function PrevisFloatingHud({
               cameraOffset={cameraOffset} targetOffset={targetOffset}
               aspectRatio={aspectRatio} isPlaying={tab === 'spline' && playing} lensLabel={lens} apertureLabel={aperture} shotType={shotType}
               viewMode={tab === 'stage' ? 'god_view' : 'viewfinder'}
-              onBlockingChange={tab === 'stage' && !savingBlocking && !isGeneratingLayout ? changeStageBlocking : undefined} showScrubber />
+              onBlockingChange={tab === 'stage' && !savingBlocking && !isGeneratingLayout ? changeStageBlocking : undefined} showScrubber
+              onProgress={(_, sec) => setPlayheadSec(Math.round(sec * (playing ? 10 : 100)) / (playing ? 10 : 100))} />
             {tab === 'spline' && (
               <div className="grid gap-3">
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -566,6 +575,8 @@ export function PrevisFloatingHud({
                 ))}
               </div>
             )}
+            {tab === 'spline' && <ActionMarksEditor marks={actionMarks} durationSec={plannedDuration} playheadSec={playheadSec}
+              disabled={savingPlan} onChange={setActionMarks} />}
             {tab === 'spline' && <div className="flex flex-wrap gap-2">
               <button type="button" onClick={() => setPlaying(value => !value)} className="rounded border border-subtle px-2 py-1">{playing ? 'Pause rehearsal' : 'Play rehearsal'}</button>
               <button type="button" disabled={!dirty || savingPlan || Boolean(blocking)} onClick={() => void savePlan().catch(error => toast.error(error.message))} className="rounded border border-subtle px-2 py-1 disabled:opacity-50">Save camera</button>

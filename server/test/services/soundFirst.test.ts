@@ -1,3 +1,6 @@
+import { registerTimelineAngleRoutes } from '../../src/routes/timelineAngleRoutes.js';
+import { addAngle } from '../../src/domain/storyboard.js';
+import { boardCuts } from '../../src/domain/cutContinuity.js';
 import { VoiceGenerationService } from '../../src/services/voiceGenerationService.js';
 import { VoiceProviderRegistry, createDeterministicTestVoiceProvider } from '../../src/services/voiceProviders.js';
 import { describe, expect, it, vi } from 'vitest';
@@ -6,7 +9,7 @@ import { dialogueFit, fitDuration } from '../../src/domain/dialogueFit.js';
 import { evaluateProjectReadiness } from '../../src/domain/readiness.js';
 import { panelPreview, timingPlan } from '../../src/domain/panelTiming.js';
 import { voiceSettingsSchema, resolveLineVoiceSettings, type VoiceLineCue } from '../../src/domain/voiceContracts.js';
-import { openFilmTimeline, populateFilmTimeline } from '../../src/services/filmTimeline.js';
+import { openFilmTimeline, populateFilmTimeline, switchAngle } from '../../src/services/filmTimeline.js';
 import { ProjectService, type FilmProject } from '../../src/services/projectService.js';
 import { registerTimelineTimingRoutes } from '../../src/routes/timelineTimingRoutes.js';
 import { castScratchVoice } from '../../src/services/sceneVoice.js';
@@ -181,4 +184,102 @@ describe('sound-first animatic', () => {
     expect(result.audioBytes.subarray(0, 4).toString()).toBe('RIFF');
     expect(result.audioBytes.readUInt32LE(24)).toBe(24000);
   }, 20000);
+});
+
+describe('placement coverage', () => {
+  function grouped() {
+    const data = fixture();
+    const { project, panel, doc } = data;
+    const board = project.nodes.board;
+    const [first] = board.storyboardPanels!;
+    const panels = addAngle([first, panel], panel, 'reaction', 'other');
+    board.storyboardPanels = panels;
+    populateFilmTimeline(project);
+    return { ...data, board, panels, clip: doc.sequence[1], timelineId: project.activeWorkingCutId! };
+  }
+
+  it('preserves identity, dialogue anchors, independent duplicates and edited trims across angle changes', () => {
+    const { project, doc, clip, panels, board, timelineId } = grouped();
+    expect(doc.sequence).toHaveLength(2);
+    expect(boardCuts(project, board).map(cut => cut.toPanelId)).toEqual(['second']);
+    expect(dialogueFit(project, 'board').map(issue => issue.panelId)).toEqual(['second']);
+    const before = clip.sourceId;
+    doc.sequence.push({ ...clip, id: 'copy' });
+    doc.filmEdited = [clip.id, 'removed'];
+    doc.filmSources!.push('removed');
+    Object.assign(clip, { frames: 9, sourceStartSec: 0.25, volume: 0.4, shotId: 'old' });
+    switchAngle(project, timelineId, clip.id, 'other');
+    populateFilmTimeline(project);
+    expect(clip).toMatchObject({ angle: 'other', frames: 9, sourceStartSec: 0.25, volume: 0.4, panelOrigin: { itemId: 'other' } });
+    expect(clip.shotId).toBeUndefined();
+    expect(clip.sourceId).not.toBe(before);
+    expect(doc.sequence[2].sourceId).toBe(before);
+    expect(doc.filmEdited).toEqual([clip.id, 'removed']);
+    expect(doc.filmSources).toContain('removed');
+    expect(doc.layers[0].startFrame).toBe(40);
+    panels[2].reference = 'assets/new.png';
+    populateFilmTimeline(project);
+    expect(project.nodes[doc.filmAlternatives![clip.id]].filmTimelineSource?.itemId).toBe('other');
+    switchAngle(project, timelineId, clip.id, 'other');
+    expect(doc.filmAlternatives![clip.id]).toBeTruthy();
+    switchAngle(project, timelineId, clip.id, 'second');
+    expect(doc.filmAlternatives![clip.id]).toBeUndefined();
+  });
+
+  it('names the panel origin of a placement that has none, so its angles can be picked', () => {
+    const { project, doc, clip } = grouped();
+    const origin = clip.panelOrigin;
+    delete clip.panelOrigin;
+    doc.filmEdited = [clip.id];
+    populateFilmTimeline(project);
+    expect(clip.panelOrigin).toEqual(origin);
+  });
+
+  it('follows a new default, falls back after removal and keeps a deleted placement deleted', () => {
+    const { project, doc, clip, panels, board, timelineId } = grouped();
+    delete panels[1].coverageDefault;
+    panels[2].coverageDefault = true;
+    populateFilmTimeline(project);
+    expect(clip.panelOrigin?.itemId).toBe('other');
+    switchAngle(project, timelineId, clip.id, 'second');
+    board.storyboardPanels = panels.filter(panel => panel.id !== 'second');
+    populateFilmTimeline(project);
+    expect(clip.angle).toBeUndefined();
+    expect(clip.panelOrigin?.itemId).toBe('other');
+    doc.sequence.pop();
+    doc.filmEdited = [clip.id];
+    populateFilmTimeline(project);
+    expect(doc.sequence).toHaveLength(1);
+  });
+
+  it('checks revision under lock, group membership and the full preferred take trim', async () => {
+    const { project, clip, panels, timelineId } = grouped();
+    panels[2].linkedShotId = 'shot';
+    Object.assign(project.nodes, {
+      shot: { id: 'shot', stage: 'shot', sceneId: 's', preferredVideoTakeId: 'take', artifacts: {} },
+      take: { id: 'take', stage: 'footage', parentId: 'shot', artifacts: { mediaUrl: 'take.mp4', metadata: { durationSec: 1 } } },
+    });
+    clip.sourceStartSec = 0.5;
+    const app = Fastify();
+    registerTimelineAngleRoutes(app, async () => ({ project }));
+    const mutate = vi.spyOn(ProjectService, 'mutateProject').mockImplementation(async (_, fn) => {
+      await fn(project);
+      return project;
+    });
+    const post = (panelId: string, baseRevision = 3) => app.inject({ method: 'POST',
+      url: `/api/projects/p/timelines/${timelineId}/placements/${clip.id}/angle`, payload: { panelId, baseRevision } });
+    try {
+      expect((await post('')).statusCode).toBe(400);
+      expect((await post('other', 2)).statusCode).toBe(409);
+      expect((await post('first')).statusCode).toBe(422);
+      expect((await post('other')).statusCode).toBe(422);
+      expect(clip.angle).toBeUndefined();
+      project.nodes.take.artifacts.metadata!.durationSec = 2;
+      expect((await post('other')).statusCode).toBe(200);
+      expect(clip).toMatchObject({ sourceId: 'take', shotId: 'shot', angle: 'other' });
+    } finally {
+      mutate.mockRestore();
+      await app.close();
+    }
+  });
 });

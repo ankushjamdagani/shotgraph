@@ -231,3 +231,24 @@ describe('skillStoryboardPlanner', () => {
     });
   });
 });
+
+describe('coverage drafts', () => {
+  const source = storyboardPanelSchema.parse({ id: 'a', beat: 'Turn', beatIds: ['b'], duration: 2 });
+  const context = { projectRoot: '/tmp', modelEngine: 'antigravity-cli' as const };
+  it('adds only alternate camera proposals and preserves existing IDs and timing', async () => {
+    const input = { fps: 24 as const, aspectRatio: '16:9', currentPanels: [source], instruction: 'Suggest coverage', coveragePanelId: 'a' };
+    const proposal = { coverageGroupId: 'a', coverage: 'ots', notes: 'Over her shoulder' };
+    mockRunModelJson.mockResolvedValueOnce({ panels: [proposal, { ...proposal, coverage: 'reaction' }] });
+    const { panels } = await skillStoryboardPlanner.execute(input, context);
+    expect(panels[0]).toMatchObject({ ...source, coverageDefault: true, coverageGroupId: 'a' });
+    expect(panels[1]).toMatchObject({ ...proposal, beat: 'Turn', beatIds: ['b'], duration: 2, shotSize: 'OTS' });
+    expect(panels[2].shotSize).toBe('CU');
+    expect(new Set(panels.map(panel => panel.id)).size).toBe(3);
+    mockRunModelJson.mockResolvedValueOnce({ panels: Array(4).fill(proposal) });
+    await expect(skillStoryboardPlanner.execute(input, context)).rejects.toThrow();
+    mockRunModelJson.mockResolvedValueOnce({ panels: panels.map(({ id }) => ({ id, duration: 2 })) });
+    const refined = await skillStoryboardPlanner.execute({ ...input, currentPanels: panels, coveragePanelId: undefined,
+      scene: { slugline: '', objective: '', targetDurationSec: 2 } }, context);
+    expect(refined.panels[1]).toMatchObject({ id: panels[1].id, coverageGroupId: 'a', coverage: 'ots' });
+  });
+});

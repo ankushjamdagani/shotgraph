@@ -8,7 +8,7 @@ import {
   sceneEnvironmentSchema,
 } from '../../domain/scene.js';
 import { isSupportedProjectFps, rationalFrameRate } from '../../domain/timebase.js';
-import { storyboardPanelSchema, type StoryboardPanel } from '../../domain/storyboard.js';
+import { addAngle, COVERAGE_ROLES, validateCoverage, storyboardPanelSchema, type StoryboardPanel } from '../../domain/storyboard.js';
 
 export const storyboardPlannerInput = z.object({
   scene: z
@@ -37,6 +37,7 @@ export const storyboardPlannerInput = z.object({
   fps: z.number().refine(isSupportedProjectFps, 'Use a supported project frame rate.'),
   aspectRatio: z.string().trim().max(40).default('16:9'),
   targetPanels: z.number().int().min(1).max(16).optional(),
+  coveragePanelId: z.string().min(1).optional(),
   currentPanels: z.array(storyboardPanelSchema).optional(),
   insertion: z.object({ previous: storyboardPanelSchema.optional(), next: storyboardPanelSchema.optional() }).optional(),
   instruction: z.string().trim().max(2000).optional(),
@@ -80,10 +81,16 @@ function normalizePanels(
     if (frames < 1 || Math.abs(framePosition - frames) > 0.000001) {
       throw new Error(`Panel ${rawId} duration must be a whole number of project frames.`);
     }
-    totalFrames += frames;
+    const coverage = existing ?? storyboardPanelSchema.pick({
+      coverage: true, coverageGroupId: true, coverageDefault: true,
+    }).strip().parse(raw);
+    if (!coverage.coverageGroupId || coverage.coverageDefault) totalFrames += frames;
 
     return {
       id: rawId,
+      coverage: coverage.coverage,
+      coverageGroupId: coverage.coverageGroupId,
+      coverageDefault: coverage.coverageDefault,
       label:
         typeof raw.label === 'string' && raw.label.trim()
           ? raw.label.trim().slice(0, 160)
@@ -141,7 +148,7 @@ function normalizePanels(
   if (targetFrames !== undefined && totalFrames !== targetFrames) {
     throw new Error(`Storyboard durations total ${totalFrames} frames. Expected exactly ${targetFrames} frames.`);
   }
-  return panels;
+  return validateCoverage(panels, existingPanels);
 }
 
 const actionPace = /\b(action|chase|pursuit|race|racing|kinetic|rapid|fast[- ]paced|high[- ]octane|fight|crash|stunt|explosion|heist|adrenaline)\b/i;
@@ -167,7 +174,7 @@ export function plannedPanelCount(input: Pick<z.infer<typeof storyboardPlannerIn
 function panelForPlanning(panel: StoryboardPanel | undefined) {
   if (!panel) return undefined;
   const { id, label, aspectRatio, beat, shotSize, lens, movement, dialogueCue, transition, look, lookTarget, travel, beatIds, notes, duration } = panel;
-  return { id, label, aspectRatio, beat, shotSize, lens, movement, dialogueCue, transition, look, lookTarget, travel, beatIds, notes, duration };
+  return { coverage: panel.coverage, coverageGroupId: panel.coverageGroupId, coverageDefault: panel.coverageDefault, id, label, aspectRatio, beat, shotSize, lens, movement, dialogueCue, transition, look, lookTarget, travel, beatIds, notes, duration };
 }
 
 export const skillStoryboardPlanner: SkillDefinition<
@@ -184,6 +191,28 @@ export const skillStoryboardPlanner: SkillDefinition<
   async execute(input, context) {
     const refiningPanels = !input.insertion && input.instruction ? input.currentPanels : undefined;
     const exactFps = rationalFrameRate(input.fps).exactFps;
+    if (input.coveragePanelId) {
+      const source = refiningPanels?.find(panel => panel.id === input.coveragePanelId);
+      if (!source || !refiningPanels) throw new Error('Select a panel to suggest coverage.');
+      const group = source.coverageGroupId ?? source.id;
+      const raw = await runModelJson<unknown>(
+        `Propose one to three distinct alternate angles for this beat. Preserve staging, screen direction and action. ` +
+        `Return only JSON {"panels":[{"coverageGroupId":${JSON.stringify(group)},"coverage":"reaction","shotSize":"CU","lens":"85mm","notes":"framing"}]}. ` +
+        `Use roles ${COVERAGE_ROLES.join(', ')}. Return only new angles. ` +
+        JSON.stringify({ ...input, currentPanels: refiningPanels.map(panelForPlanning) }),
+        context.modelEngine, { ...context, cwd: context.projectRoot, model: context.modelName },
+      );
+      const proposals = z.object({ panels: z.array(storyboardPanelSchema.pick({
+        coverageGroupId: true, shotSize: true, lens: true, movement: true, notes: true, label: true,
+      }).extend({ coverageGroupId: z.literal(group), coverage: z.enum(COVERAGE_ROLES) }).strip()).min(1).max(3) }).parse(raw);
+      let panels = refiningPanels;
+      for (const proposal of proposals.panels.reverse()) {
+        const id = crypto.randomUUID();
+        panels = addAngle(panels, source, proposal.coverage, id).map(panel =>
+          panel.id === id ? { ...panel, ...proposal } : panel);
+      }
+      return { panels: validateCoverage(panels, refiningPanels) };
+    }
     const targetSec = input.scene?.targetDurationSec;
     // Scene budgets are in seconds. Round the budget once onto the project frame grid.
     const targetFrames = !input.insertion && targetSec !== undefined
@@ -208,7 +237,7 @@ export const skillStoryboardPlanner: SkillDefinition<
         `Respect the Scene's spatialLayout, cameraAxisNote (180-degree line), lightingSetup, continuity, scriptDialogue/scriptAction, Direction, and bound Assets.\n` +
         `Let cut lengths follow the beats. Hold establishing shots and emotional beats long enough to read, and snap through action when the beat calls for it.\n` +
         `Choose a positive whole frame count for each panel. Report duration in seconds as frames / ${exactFps}, with at least 9 decimal places for non-terminating values.\n` +
-        (targetFrames === undefined ? '' : `The panel frame counts must sum to exactly ${targetFrames} frames.\n`) +
+        (targetFrames === undefined ? '' : `The panel frame counts must sum to exactly ${targetFrames} frames. Count only ungrouped panels and coverageDefault angles. Keep existing coverage fields.\n`) +
         `Use concise film terminology: shotSize (EWS|WS|MS|MCU|CU|ECU|OTS|POV|Insert), lens (e.g. 24mm, 35mm, 50mm, 85mm), movement (Static|Push-In|Pull-Out|Pan|Tilt|Dolly|Tracking|Crane|Handheld|Orbit|Dolly Zoom|Whip Pan|Crash Zoom|Drone Dive|Chase), transition (Cut|Match Cut|J-Cut|L-Cut|Dissolve|Whip Pan|Smash Cut), look (gaze), lookTarget (who or what), travel (motion, independent of gaze, e.g. running screen-right while looking back screen-left). Use "still" when the lead is stationary. Set beatIds to the scene.elements IDs covered by each panel in screenplay order. Never invent IDs.\n` +
         `For action and chase sequences, cut like an action director: vary shot size every panel, mix wide geography shots with bumper, hood, wheel, under-car, side-mount and interior car rigs, low angles, dutch angles, drone dives, whip pans and crash zooms. Keep screen direction consistent for each vehicle. Name the camera rig or angle in notes (e.g. "front bumper cam aimed at the truck", "dutch 20 degrees", "under-car cam", "heavy shake on impact").\n` +
         `When the Direction names a film camera approach (head-mounted or body POV cams, a creature's-eye view, bird's-eye or aerial coverage, a single rig), treat it as the film's signature coverage: build most panels around it, put the exact rig in notes (e.g. "head-mounted sparrow POV cam", "bird's-eye overhead looking straight down"), and use other angles only where geography or a reveal needs them.\n` +

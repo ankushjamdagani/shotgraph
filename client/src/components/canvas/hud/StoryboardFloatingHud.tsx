@@ -17,6 +17,7 @@ import {
   compileScriptDialogue,
 } from '../../../../../server/src/domain/screenplay';
 import {
+  addAngle, coverageStacks, COVERAGE_ROLES, inCut, makeDefault, validateCoverage,
   PANEL_TRANSITIONS,
   SHOT_SIZES,
   isStoryboardFrameStale,
@@ -199,6 +200,9 @@ function normalizePanelPayload(panel: StoryboardPanel): StoryboardPanel {
     beat: panel.beat ?? '',
     notes: panel.notes ?? '',
   };
+  if (panel.coverageGroupId) next.coverageGroupId = panel.coverageGroupId;
+  if (panel.coverage) next.coverage = panel.coverage;
+  if (panel.coverageDefault) next.coverageDefault = true;
   if (panel.aspectRatio) next.aspectRatio = panel.aspectRatio;
   if (panel.label?.trim()) next.label = panel.label.trim();
   if (panel.shotSize?.trim()) next.shotSize = panel.shotSize.trim();
@@ -318,15 +322,21 @@ export function StoryboardFloatingHud({
     [project.assets],
   );
 
-  const totalDuration = panels.reduce((seconds, panel) => seconds + (panel.duration ?? 4), 0);
+  const [expandedGroup, setExpandedGroup] = useState(initialPanels.find(panel => panel.id === focusPanelId)?.coverageGroupId);
+  const [coverageTarget, setCoverageTarget] = useState<string>();
+  const [suggestion, setSuggestion] = useState<{ source: StoryboardPanel; angles: StoryboardPanel[]; draftId?: string }>();
+  const stacks = coverageStacks(panels);
+  const cutPanels = stacks.map(stack => stack[0]);
+  const totalDuration = cutPanels.reduce((seconds, panel) => seconds + (panel.duration ?? 4), 0);
 
   const [rename, setRename] = useState<{ panelId: string; value: string } | null>(null);
   const [selectedPanelId, setSelectedPanelId] = useState<string | null>(
-    () => focusPanelId ?? initialPanels[0]?.id ?? null,
+    () => focusPanelId ?? initialPanels.find(inCut)?.id ?? null,
   );
   // Selection falls back to the first panel when the selected one is removed or replaced.
-  const selectedIndex = Math.max(0, panels.findIndex((panel) => panel.id === selectedPanelId));
+  const selectedIndex = panels.indexOf(panels.find(panel => panel.id === selectedPanelId) ?? cutPanels[0]);
   const selectedPanel = panels[selectedIndex];
+  const selectedStack = stacks.findIndex(stack => stack.includes(selectedPanel));
   const thumbnailStripRef = useRef<HTMLDivElement>(null);
   const revealThumbnail = (panelId: string) => requestAnimationFrame(() => {
     thumbnailStripRef.current
@@ -343,6 +353,7 @@ export function StoryboardFloatingHud({
     if (!focusPanelId || !initialPanels.some((panel) => panel.id === focusPanelId)) return;
     setActiveTab('panels');
     setSelectedPanelId(focusPanelId);
+    setExpandedGroup(initialPanels.find(panel => panel.id === focusPanelId)?.coverageGroupId);
     const frame = revealThumbnail(focusPanelId);
     return () => cancelAnimationFrame(frame);
   }, [focusPanelId, node.id]);
@@ -709,11 +720,12 @@ export function StoryboardFloatingHud({
     const moved = panels[index];
     if (moved) revealThumbnail(moved.id);
     setPanels((items) => {
-      const target = index + direction;
-      if (target < 0 || target >= items.length) return items;
-      const updated = [...items];
-      [updated[index], updated[target]] = [updated[target], updated[index]];
-      return updated;
+      const updated = coverageStacks(items);
+      const from = updated.findIndex(stack => stack.includes(moved));
+      const target = from + direction;
+      if (from < 0 || !updated[target]) return items;
+      [updated[from], updated[target]] = [updated[target], updated[from]];
+      return updated.flat();
     });
   };
 
@@ -722,6 +734,7 @@ export function StoryboardFloatingHud({
     if (!source) return;
     const copy: StoryboardPanel = {
       ...source,
+      coverageGroupId: undefined, coverageDefault: undefined,
       id: `pnl-${Date.now()}`,
       label: `${source.label || `Panel ${String(index + 1).padStart(2, '0')}`} (Copy)`,
       linkedPrevisId: undefined,
@@ -743,7 +756,7 @@ export function StoryboardFloatingHud({
     const index = panels.findIndex((item) => item.id === id);
     const neighbor = panels[index + 1] ?? panels[index - 1];
     if (id === selectedPanel?.id && neighbor) selectPanel(neighbor.id);
-    setPanels((items) => items.filter((item) => item.id !== id));
+    setPanels((items) => validateCoverage(items.filter((item) => item.id !== id), items));
     setFrameSelections((previous) => Object.fromEntries(
       Object.entries(previous).filter(([panelId]) => panelId !== id),
     ));
@@ -784,9 +797,9 @@ export function StoryboardFloatingHud({
     setCopyIssue(false);
     const lines = [
       `STORYBOARD: ${node.title.toUpperCase()}`,
-      `ASPECT RATIO: ${aspectRatio} · RUNTIME: ${totalDuration.toFixed(1)}s · ${panels.length} PANELS`,
+      `ASPECT RATIO: ${aspectRatio} · RUNTIME: ${totalDuration.toFixed(1)}s · ${cutPanels.length} PANELS`,
       '',
-      ...panels.map(
+      ...cutPanels.map(
         (p, i) =>
           `[${i + 1}] ${p.label || `Panel ${i + 1}`} (${(p.duration ?? 4.0).toFixed(1)}s) · ${[p.shotSize, p.lens, p.movement].filter(Boolean).join(' · ')}${p.transition ? ` · ${p.transition}` : ''}\nBEAT: ${p.beat}${p.dialogueCue ? `\nAUDIO/CUE: ${p.dialogueCue}` : ''}${p.look ? `\nLOOK: ${p.look}` : ''}${p.lookTarget ? `\nLOOK TARGET: ${p.lookTarget}` : ''}${p.travel ? `\nTRAVEL: ${p.travel}` : ''}${p.notes ? `\nNOTES: ${p.notes}` : ''}\n`,
       ),
@@ -800,9 +813,10 @@ export function StoryboardFloatingHud({
     }
   };
 
-  const runPlanner = async (action: typeof plannerAction, instruction?: string, gap?: PanelGap) => {
+  const runPlanner = async (action: typeof plannerAction, instruction?: string, gap?: PanelGap, coveragePanelId?: string) => {
     const model = action === 'refine' ? refineModel : breakdownModel;
     if (!model.available || generation.running || isSaving || (action === 'breakdown' && panels.length > 0)) return;
+    setCoverageTarget(coveragePanelId);
     setPlannerAction(action);
     setPlannerInstruction(instruction);
     setPlannerGap(gap);
@@ -931,13 +945,20 @@ export function StoryboardFloatingHud({
           previous: gap.previous && normalizePanelPayload(gap.previous),
           next: gap.next && normalizePanelPayload(gap.next),
         } } : {}),
-        ...(gap ? { targetPanels: 1 } : action === 'refine' ? { targetPanels: panels.length } : {}),
+        ...(gap ? { targetPanels: 1 } : action === 'refine' && cutPanels.length <= 16 ? { targetPanels: cutPanels.length } : {}),
+        ...(coveragePanelId ? { coveragePanelId } : {}),
         ...(instruction ? { instruction } : {}),
         ...(action === 'refine' ? { currentPanels: panels.map(normalizePanelPayload) } : {}),
       },
     });
 
     const nextPanels = outcome?.result.panels;
+    if (coveragePanelId) {
+      const source = panels.find(panel => panel.id === coveragePanelId);
+      const angles = nextPanels?.filter(panel => !panels.some(item => item.id === panel.id));
+      if (source && angles?.length) setSuggestion({ source, angles, draftId: outcome?.draftId });
+      return;
+    }
     if (gap) {
       const drafted = nextPanels?.[0];
       if (drafted) {
@@ -993,7 +1014,7 @@ export function StoryboardFloatingHud({
   };
 
   const previsBatchRunning = Boolean(previsBatch && Object.values(previsBatch).some(item => !['done', 'failed'].includes(item.status)));
-  const panelsNeedingPrevis = (node.storyboardPanels ?? []).filter((panel) => !panelPrevis(panel)?.previsBlocking).length;
+  const panelsNeedingPrevis = (node.storyboardPanels ?? []).filter(inCut).filter((panel) => !panelPrevis(panel)?.previsBlocking).length;
   const previsBatchDone = previsBatch ? Object.values(previsBatch).filter(item => item.status === 'done').length : 0;
   const handlePrevisAllPanels = async () => {
     if (isDirty) {
@@ -1018,7 +1039,7 @@ export function StoryboardFloatingHud({
     }
   };
 
-  const panelsNeedingFrames = (node.storyboardPanels ?? []).filter((panel) => {
+  const panelsNeedingFrames = (node.storyboardPanels ?? []).filter(inCut).filter((panel) => {
     const job = panelJobs[panel.id];
     return !(job && (job.status === 'queued' || job.status === 'running')) && (!panel.frame || frameIsOutdated(panel));
   });
@@ -1100,8 +1121,8 @@ export function StoryboardFloatingHud({
   };
 
   const renderGap = (index: number) => {
-    const previous = panels[index - 1];
-    const next = panels[index];
+    const previous = cutPanels[index - 1];
+    const next = cutPanels[index];
     const label = previous && next ? `Insert between panels ${index} and ${index + 1}`
       : previous ? 'Insert after last panel' : next ? 'Insert before first panel' : 'Insert first panel';
     const selectedRatio = gapRatio ?? aspectRatio;
@@ -1655,78 +1676,113 @@ export function StoryboardFloatingHud({
 
       {copyIssue && <p role="alert" className="px-4 py-2 text-xs text-danger">Could not copy the shot list. Check clipboard access and try again.</p>}
 
+      {suggestion && <div className="border-b border-subtle px-4 py-2 text-xs">
+        <strong>Suggested coverage · {suggestion.source.label || suggestion.source.beat}</strong>
+        {suggestion.angles.map(angle => <p key={angle.id}>{angle.coverage} · {angle.shotSize} {angle.lens} · {angle.notes}</p>)}
+        <Button size="sm" disabled={!panels.some(panel => panel.id === suggestion.source.id)}
+          onClick={() => {
+            const group = suggestion.source.coverageGroupId ?? suggestion.source.id;
+            setPanels(items => items.flatMap(panel => panel.id !== suggestion.source.id ? [panel] : [
+              panel.coverageGroupId ? panel : { ...panel, coverageGroupId: group, coverageDefault: true as const },
+              ...suggestion.angles.map(angle => ({ ...angle, beat: panel.beat, beatIds: panel.beatIds, duration: panel.duration })),
+            ]));
+            setExpandedGroup(group);
+            drafts.add(suggestion.draftId);
+            setSuggestion(undefined);
+          }}>Accept coverage</Button>
+        <Button size="sm" variant="ghost" onClick={() => setSuggestion(undefined)}>Discard</Button>
+      </div>}
       <Tabs.Root value={selectedPanel?.id ?? ''} onValueChange={selectPanel} className="flex min-h-0 flex-1 flex-col">
         {activeTab === 'panels' && panels.length > 0 && (
           <div className="shrink-0 border-b border-subtle bg-surface px-4 pt-2">
                 <Tabs.List
                   ref={thumbnailStripRef}
                   aria-label="Storyboard panels"
-                  className="-mx-1 flex snap-x gap-1 overflow-x-auto bg-surface px-1 pb-2 pt-1 custom-scrollbar"
+                  className="-mx-1 flex max-h-[35vh] snap-x gap-1 overflow-auto bg-surface px-1 pb-2 pt-1 custom-scrollbar"
                 >
-                  {panels.map((panel, idx) => {
-                    const { shownFrame, panelJob, panelGenerating, frameIsStale, linkedPrevis } = panelView(panel);
-                    const panelLabel = panel.label || `Panel ${idx + 1}`;
-                    const frameFailed = panelJob?.status === 'failed' || Boolean(panel.frameError);
-                    const frameOutdated = Boolean(panel.frame) && frameIsStale;
-                    const status = panelGenerating
-                      ? 'generating frame'
-                      : frameFailed
-                        ? 'frame issue'
-                        : frameOutdated
-                          ? 'frame outdated'
-                          : linkedPrevis
-                            ? 'Previs linked'
-                            : undefined;
-                    return (
-                      <Fragment key={panel.id}>
-                      {idx > 0 && <CutChip cut={cuts[idx - 1]} projectId={project.id} panels={[panels[idx - 1], panel]}
-                        onChange={continuityBreaks => patchPanel(panel.id, { continuityBreaks })} />}
-                      {renderGap(idx)}
-                      <Tabs.Trigger
-                        value={panel.id}
-                        data-panel-id={panel.id}
-                        aria-label={`Panel ${idx + 1}: ${panelLabel}${status ? `, ${status}` : ''}`}
-                        aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight"
-                        title={`${panelLabel} · Alt+Arrow keys reorder`}
-                        onKeyDown={(event) => {
-                          // Radix roving focus ignores modified arrows, so Alt+Arrow is free for reordering.
-                          if (!event.altKey || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return;
-                          event.preventDefault();
-                          movePanel(idx, event.key === 'ArrowLeft' ? -1 : 1);
-                        }}
-                        className="group w-[86px] shrink-0 snap-start rounded-md p-1 text-left text-text-muted hover:bg-card focus-visible:outline focus-visible:outline-focus data-[state=active]:bg-card data-[state=active]:text-text-primary"
-                      >
-                        <span className="relative grid aspect-video w-full place-items-center overflow-hidden rounded-md border border-subtle bg-canvas text-text-muted group-data-[state=active]:border-text-primary">
-                          {shownFrame ? (
-                            <img src={shownFrame} alt="" loading="lazy" className="size-full object-cover"
-                              onError={() => setFailedFrameUrls((previous) => new Set(previous).add(shownFrame))} />
-                          ) : <ImageIcon aria-hidden className="size-4" />}
-                          <span className="absolute left-1 top-1 rounded bg-surface/90 px-1 font-mono text-[10px] tabular-nums text-text-primary">
-                            {String(idx + 1).padStart(2, '0')}
-                          </span>
-                          {status && (
-                            <span aria-hidden className="absolute right-1 top-1 grid size-4 place-items-center rounded bg-surface/90">
-                              {panelGenerating ? (
-                                <Loader2 className="size-3 animate-spin" />
-                              ) : frameFailed ? (
-                                <AlertTriangle className="size-3 text-danger" />
-                              ) : frameOutdated ? (
-                                <span className="size-1.5 rounded-full bg-amber-400" />
-                              ) : (
-                                <Camera className="size-3 text-text-primary" />
+                  {stacks.map(([lead, ...alternates], cutIndex) => {
+                    const expanded = expandedGroup === lead.coverageGroupId;
+                    return <Fragment key={lead.id}>
+                      {cutIndex > 0 && <CutChip cut={cuts[cutIndex - 1]} projectId={project.id} panels={[cutPanels[cutIndex - 1], lead]}
+                        onChange={continuityBreaks => patchPanel(lead.id, { continuityBreaks })} />}
+                      {renderGap(cutIndex)}
+                      {/* One row: alternates open beside their default so the strip never grows taller than one panel. */}
+                      <div role="group" aria-label={alternates.length ? `Coverage for ${lead.label || 'panel'}` : undefined}
+                        className={`flex shrink-0 items-center gap-1 ${alternates.length ? 'rounded-md border border-dashed border-subtle pr-1' : ''}`}>
+                      {[lead, ...(expanded ? alternates : [])].map(panel => {
+                        const idx = panels.indexOf(panel);
+                        // Number by cut position; alternates take a letter after their default.
+                        const alternateIndex = alternates.indexOf(panel);
+                        const number = `${String(cutIndex + 1).padStart(2, '0')}${alternateIndex >= 0 ? String.fromCharCode(98 + alternateIndex) : ''}`;
+                        const { shownFrame, panelJob, panelGenerating, frameIsStale, linkedPrevis } = panelView(panel);
+                        const panelLabel = panel.label || `Panel ${number}`;
+                        const frameFailed = panelJob?.status === 'failed' || Boolean(panel.frameError);
+                        const frameOutdated = Boolean(panel.frame) && frameIsStale;
+                        const status = panelGenerating
+                          ? 'generating frame'
+                          : frameFailed
+                            ? 'frame issue'
+                            : frameOutdated
+                              ? 'frame outdated'
+                              : linkedPrevis
+                                ? 'Previs linked'
+                                : undefined;
+                        return (
+                          <Fragment key={panel.id}>
+                          <Tabs.Trigger
+                            value={panel.id}
+                            data-panel-id={panel.id}
+                            aria-label={`Panel ${number}: ${panelLabel}${status ? `, ${status}` : ''}`}
+                            aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight"
+                            title={`${panelLabel} · Alt+Arrow keys reorder`}
+                            onKeyDown={(event) => {
+                              // Radix roving focus ignores modified arrows, so Alt+Arrow is free for reordering.
+                              if (!event.altKey || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return;
+                              event.preventDefault();
+                              movePanel(idx, event.key === 'ArrowLeft' ? -1 : 1);
+                            }}
+                            className="group w-[86px] shrink-0 snap-start rounded-md p-1 text-left text-text-muted hover:bg-card focus-visible:outline focus-visible:outline-focus data-[state=active]:bg-card data-[state=active]:text-text-primary"
+                          >
+                            <span className="relative grid aspect-video w-full place-items-center overflow-hidden rounded-md border border-subtle bg-canvas text-text-muted group-data-[state=active]:border-text-primary">
+                              {shownFrame ? (
+                                <img src={shownFrame} alt="" loading="lazy" className="size-full object-cover"
+                                  onError={() => setFailedFrameUrls((previous) => new Set(previous).add(shownFrame))} />
+                              ) : <ImageIcon aria-hidden className="size-4" />}
+                              <span className="absolute left-1 top-1 rounded bg-surface/90 px-1 font-mono text-[10px] tabular-nums text-text-primary">
+                                {number}
+                              </span>
+                              {status && (
+                                <span aria-hidden className="absolute right-1 top-1 grid size-4 place-items-center rounded bg-surface/90">
+                                  {panelGenerating ? (
+                                    <Loader2 className="size-3 animate-spin" />
+                                  ) : frameFailed ? (
+                                    <AlertTriangle className="size-3 text-danger" />
+                                  ) : frameOutdated ? (
+                                    <span className="size-1.5 rounded-full bg-amber-400" />
+                                  ) : (
+                                    <Camera className="size-3 text-text-primary" />
+                                  )}
+                                </span>
                               )}
                             </span>
-                          )}
-                        </span>
-                        <span className="mt-1 block truncate px-0.5 text-xs font-medium">{panelLabel}</span>
-                        <span className="block px-0.5 font-mono text-[10px] tabular-nums text-text-muted">
-                          {(panel.duration ?? 4).toFixed(1)}s
-                        </span>
-                      </Tabs.Trigger>
-                      </Fragment>
-                    );
+                            <span className="mt-1 block truncate px-0.5 text-xs font-medium">{panelLabel}</span>
+                            <span className="block px-0.5 font-mono text-[10px] tabular-nums text-text-muted">
+                              {(panel.duration ?? 4).toFixed(1)}s
+                            </span>
+                          </Tabs.Trigger>
+                          {panel === lead && alternates.length > 0 && <button type="button" aria-expanded={expanded}
+                            className="shrink-0 whitespace-nowrap rounded-full bg-card px-2 py-1 text-[10px] text-text-muted hover:text-text-primary"
+                            onClick={() => {
+                              if (expanded && alternates.includes(selectedPanel)) selectPanel(lead.id);
+                              setExpandedGroup(expanded ? undefined : lead.coverageGroupId);
+                            }}>{expanded ? '−' : '+'} {alternates.length} alternate{alternates.length === 1 ? '' : 's'}</button>}
+                          </Fragment>
+                        );
+                      })}
+                      </div>
+                    </Fragment>;
                   })}
-                  {renderGap(panels.length)}
+                  {renderGap(cutPanels.length)}
                 </Tabs.List>
           </div>
         )}
@@ -1792,6 +1848,17 @@ export function StoryboardFloatingHud({
                         {selectedPrevis ? `Open ${selectedPrevis.title}` : 'Create Previs'}
                       </span>
                     </button>
+                    <StoryboardMenu id="add-angle">
+                      <DropdownMenuTrigger asChild><Button size="sm" variant="ghost">Add angle</Button></DropdownMenuTrigger>
+                      <StoryboardMenuContent id="add-angle">
+                        {COVERAGE_ROLES.map(role => <DropdownMenuItem key={role} onSelect={() => {
+                          const id = crypto.randomUUID();
+                          setPanels(items => addAngle(items, selectedPanel, role, id));
+                          setExpandedGroup(selectedPanel.coverageGroupId ?? selectedPanel.id);
+                          selectPanel(id);
+                        }}>{role.replace('_', ' ')}</DropdownMenuItem>)}
+                      </StoryboardMenuContent>
+                    </StoryboardMenu>
                     <StoryboardMenu id="panel-actions">
                       <DropdownMenuTrigger asChild>
                         <button type="button" data-storyboard-menu-trigger aria-label={`Actions for panel ${selectedIndex + 1}`}
@@ -1800,10 +1867,17 @@ export function StoryboardFloatingHud({
                         </button>
                       </DropdownMenuTrigger>
                       <StoryboardMenuContent id="panel-actions">
-                        <DropdownMenuItem disabled={selectedIndex === 0} onSelect={() => movePanel(selectedIndex, -1)}>
+                        {!inCut(selectedPanel) && <DropdownMenuItem onSelect={() => {
+                          setPanels(items => makeDefault(items, selectedPanel.id));
+                        }}>Make default</DropdownMenuItem>}
+                        <DropdownMenuItem disabled={generation.running || isSaving || !refineModel.available}
+                          onSelect={() => void runPlanner('refine', 'Propose up to 3 alternate angles for the selected beat.', undefined, selectedPanel.id)}>
+                          Suggest coverage
+                        </DropdownMenuItem>
+                        <DropdownMenuItem disabled={selectedStack === 0} onSelect={() => movePanel(selectedIndex, -1)}>
                           <ChevronLeft /> Move earlier
                         </DropdownMenuItem>
-                        <DropdownMenuItem disabled={selectedIndex === panels.length - 1} onSelect={() => movePanel(selectedIndex, 1)}>
+                        <DropdownMenuItem disabled={selectedStack === stacks.length - 1} onSelect={() => movePanel(selectedIndex, 1)}>
                           <ChevronRight /> Move later
                         </DropdownMenuItem>
                         <DropdownMenuItem onSelect={() => duplicatePanel(selectedIndex)}>
@@ -2003,7 +2077,7 @@ export function StoryboardFloatingHud({
                 </button>
               </div>
               <GenerationFeedback {...generation} onStop={generation.stop} />
-              <button type="button" disabled={isSaving || generation.running || (plannerAction === 'breakdown' && panels.length > 0)} onClick={() => void runPlanner(plannerAction, plannerInstruction, plannerGap)}
+              <button type="button" disabled={isSaving || generation.running || (plannerAction === 'breakdown' && panels.length > 0)} onClick={() => void runPlanner(plannerAction, plannerInstruction, plannerGap, coverageTarget)}
                 className="rounded px-2 py-1 text-xs font-medium underline underline-offset-2 hover:bg-canvas focus-visible:outline focus-visible:outline-focus">
                 Retry {plannerAction === 'insert' ? 'panel draft' : plannerAction === 'breakdown' ? 'breakdown' : 'refinement'}
               </button>

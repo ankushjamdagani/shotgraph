@@ -30,6 +30,7 @@ export function renderComfyUI(bundle: ShotBundle, options: { bound?: readonly Co
   if (bundle.controls.variations > 1) dropped.push({ field: 'controls.variations', reason: 'one workflow run produces one video; run it again for more variations' });
 
   const duration = planDuration(capabilities, bundle);
+  if (duration.error) dropped.push({ field: 'motion.cutDurationSec', reason: duration.error });
   degraded.push(...duration.degraded);
   const composed = composePrompt(bundle, capabilities.promptCharBudget);
   degraded.push(...composed.degraded);
@@ -63,6 +64,8 @@ export function renderComfyUI(bundle: ShotBundle, options: { bound?: readonly Co
     prompt: composed.prompt,
     negativePrompt: bound.has('negativePrompt') ? bundle.text.negative : undefined,
     dropped, degraded, generateDurationSec: duration.generateDurationSec, trim: duration.trim,
+    ...(duration.actionMarks ? { actionMarks: duration.actionMarks } : {}),
+    ...(duration.error ? { error: duration.error } : {}),
   };
 }
 
