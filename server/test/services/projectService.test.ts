@@ -172,4 +172,20 @@ describe('ProjectService DAG and Folder Management', () => {
     expect(mood.position!.x).toBe(story.position!.x);
     expect(look.position!.y - mood.position!.y).toBeGreaterThanOrEqual(280);
   });
+
+  it('keeps the chosen tone and pacing when no mood card was picked', async () => {
+    const project = await ProjectService.initProject(tempDir, 'Tone only', {
+      initGit: false,
+      basePresetId: 'editorial_grain',
+      genesisConfig: {
+        tone: 'Dry & deadpan',
+        pacing: 'Building tension',
+        branches: [{ id: 1, title: 'Opening', aesthetic: 'Editorial 35mm', story: 'A quiet arrival.' }],
+      },
+    });
+    const mood = project.nodes.node_direction_mood;
+    expect(mood).toBeDefined();
+    expect(mood.direction).toMatchObject({ tone: 'Dry & deadpan', pacing: 'Building tension' });
+    expect(mood.artifacts.metadata?.selected).toBe('Dry & deadpan · Building tension');
+  });
 });

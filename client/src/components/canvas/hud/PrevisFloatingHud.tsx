@@ -1,7 +1,7 @@
 import { storyboardPanelForPrevis } from '../../../../../server/src/domain/variantFamilies';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select';
 import { resolveMediaPreviewSrc } from '../../../utils/storyboardPreview';
-import { currentApprovedRehearsal } from '../../../../../server/src/domain/shotRehearsal';
+import { currentApprovedRehearsal, rehearsalCameraDefaults } from '../../../../../server/src/domain/shotRehearsal';
 import { Tabs } from 'radix-ui';
 import { DEFAULT_PREVIS_DETAIL, PREVIS_DETAIL_LEVELS, type PrevisDetailLevel } from '../../../../../server/src/domain/previsDetail';
 import { REHEARSAL_MOVES, rehearsalPanelAspectRatio, rehearsalPanelIntent, storyboardRehearsalCamera } from '../../../../../server/src/domain/rehearsalIntent';
@@ -77,17 +77,21 @@ export function PrevisFloatingHud({
   const savedDetailLevel = node.previsDetailLevel ?? DEFAULT_PREVIS_DETAIL;
   const [detailLevel, setDetailLevel] = useState<PrevisDetailLevel>(savedDetailLevel);
   const initialOverrides = node.shotContextOverrides ?? {};
+  // Empty camera fields fall back to the panel spec (lens, then a lens-appropriate stop), as the server does.
+  const cameraDefaults = rehearsalCameraDefaults(storyboardPanelForPrevis(project.nodes, node), initialOverrides);
+  const defaultLens = initialOverrides.lensFocalLength || cameraDefaults.lens || '35mm Prime';
+  const defaultAperture = initialOverrides.aperture || cameraDefaults.aperture || 'f/2.8';
   const [shotType, setShotType] = useState(initialOverrides.shotType);
   const [moveType, setMoveType] = useState<string>(
     initialOverrides.cameraMovement || 'static',
   );
   const [lens, setLens] = useState<string>(
-    initialOverrides.lensFocalLength || '35mm Prime',
+    defaultLens,
   );
   const [cameraOffset, setCameraOffset] = useState<[number, number, number]>(node.shotContextOverrides?.cameraOffset ?? [0, 0, 0]);
   const [targetOffset, setTargetOffset] = useState<[number, number, number]>(node.shotContextOverrides?.targetOffset ?? [0, 0, 0]);
   const [aperture, setAperture] = useState<string>(
-    initialOverrides.aperture || 'f/1.8',
+    defaultAperture,
   );
   const board = project.nodes[node.parentId ?? ''];
   const scene = project.nodes[board?.parentId ?? ''];
@@ -152,8 +156,8 @@ export function PrevisFloatingHud({
   const dirty =
     detailLevel !== savedDetailLevel || plannedDuration !== baselineDuration || shotType !== initialOverrides.shotType ||
     moveType !== (initialOverrides.cameraMovement || 'static') ||
-    lens !== (initialOverrides.lensFocalLength || '35mm Prime') ||
-    aperture !== (initialOverrides.aperture || 'f/1.8') ||
+    lens !== defaultLens ||
+    aperture !== defaultAperture ||
     cameraOffset.some((value, index) => value !== (node.shotContextOverrides?.cameraOffset?.[index] ?? 0)) ||
     targetOffset.some((value, index) => value !== (node.shotContextOverrides?.targetOffset?.[index] ?? 0));
 
@@ -262,6 +266,7 @@ export function PrevisFloatingHud({
     setShotType(camera.shotType);
     setMoveType(camera.cameraMovement);
     setLens(camera.lensFocalLength ?? '35mm Prime');
+    setAperture(rehearsalCameraDefaults(panel, {}).aperture ?? 'f/2.8');
     setPlannedDuration(panel.duration ?? 4);
     setCameraOffset([0, 0, 0]);
     setTargetOffset([0, 0, 0]);
@@ -502,7 +507,7 @@ export function PrevisFloatingHud({
                   </label>
                   {([
                     ['Lens', lens, setLens, lenses],
-                    ['Aperture', aperture, setAperture, ['f/1.4', 'f/1.8', 'f/2.8', 'f/4.0', 'f/8.0']],
+                    ['Aperture', aperture, setAperture, ['f/1.4', 'f/1.8', 'f/2', 'f/2.8', 'f/4.0', 'f/5.6', 'f/8.0', 'f/11']],
                     ['Movement', moveType, setMoveType, REHEARSAL_MOVES],
                   ] as const).map(([label, value, update, options]) => (
                     <div key={label} className="grid min-w-0 gap-1">

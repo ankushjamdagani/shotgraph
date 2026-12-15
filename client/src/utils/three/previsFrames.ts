@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { RehearsalSnapshot } from '../../../../server/src/services/projectService';
-import { applyRehearsalBlocking, configurePrevisRenderer, createRehearsalTrajectory, disposePrevisRenderer, disposePrevisScene, setupPrevisScene, updatePrevisSubjectMarkers } from './cameraSpline.js';
+import { applyPrevisCutaways, applyRehearsalBlocking, configurePrevisRenderer, createRehearsalTrajectory, disposePrevisRenderer, disposePrevisScene, setupPrevisScene, updatePrevisSubjectMarkers } from './cameraSpline.js';
 import { createPrevisPost } from './previsPost.js';
 
 type TrajectoryMove = Parameters<typeof createRehearsalTrajectory>[0];
@@ -44,6 +44,7 @@ export function renderRehearsalStills(rehearsal: Pick<RehearsalSnapshot, 'blocki
         camera.updateProjectionMatrix();
       }
       applyRehearsalBlocking(scene, timeSec, durationSec);
+      applyPrevisCutaways(scene, camera, timeSec, durationSec);
       updatePrevisSubjectMarkers(scene, camera);
       if (post) post.render(focus); else renderer.render(scene, camera);
       return renderer.domElement.toDataURL('image/png');

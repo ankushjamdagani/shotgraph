@@ -7,6 +7,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { createPrevisPost } from '../../../utils/three/previsPost.js';
 import {
+  applyPrevisCutaways,
   applyRehearsalBlocking,
   updatePrevisSubjectMarkers,
   CameraSplineTrajectory,
@@ -48,7 +49,7 @@ export function PrevisViewport3D({
   lensLabel = '35mm Prime',
   cameraOffset,
   targetOffset,
-  apertureLabel = 'f/1.8',
+  apertureLabel = 'f/2.8',
   showOverlay = true,
   showScrubber = false,
   onProgress,
@@ -104,6 +105,7 @@ export function PrevisViewport3D({
       camera.updateProjectionMatrix();
     }
     applyRehearsalBlocking(scene, sec, duration, draggedRef.current);
+    applyPrevisCutaways(scene, mode === 'viewfinder' ? camera : undefined, sec, duration);
     updatePrevisSubjectMarkers(scene, camera);
     if (postRef.current) postRef.current.render(focus);
     else renderer.render(scene, camera);

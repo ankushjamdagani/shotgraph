@@ -81,6 +81,27 @@ describe('buildShotBundle', () => {
     expect(sections.environment).toBe('Rain-soaked alley. Night. Sodium practicals');
   });
 
+  it('keeps simultaneous beat sentences as prose and states screen direction once, without carried props', () => {
+    const project = shotProject();
+    const shot = project.nodes.shot_1 as unknown as { sourceRehearsal: { blocking: { objects: unknown[] }; context: { panel: { beat: string } } } };
+    shot.sourceRehearsal.context.panel.beat = 'Mara climbs the stair. A half-turn below, Theo follows her.';
+    shot.sourceRehearsal.blocking.objects.push({ name: 'Key', kind: 'prop', shape: 'box', color: '#ccaa00', size: [0.1, 0.1, 0.1], position: [0.2, 1.2, 0], endPosition: [3.2, 1.2, 0] });
+    const { action } = buildShotBundle(project, 'shot_1').bundle!.text.sections;
+    expect(action).toMatch(/^Mara climbs the stair\. A half-turn below, Theo follows her\. Screen direction: Mara moves [a-z -]+\.$/);
+    expect(action).not.toMatch(/\bthen\b|Key moves/i);
+  });
+
+  it('does not repeat the render style the look already names, and warns when no subject asset is linked', () => {
+    const project = shotProject();
+    (project.styleTokens as { imageTreatment: { renderStyle: string } }).imageTreatment.renderStyle = 'stop_motion';
+    const shot = project.nodes.shot_1 as unknown as { direction?: { look: string }; sourceRehearsal: { context: { assets: unknown[] } } };
+    shot.sourceRehearsal.context.assets.length = 0;
+    shot.direction = { look: 'Stop-Motion' };
+    const built = buildShotBundle(project, 'shot_1');
+    expect(built.warnings.join(' ')).toMatch(/No character or object assets/);
+    expect(built.bundle!.text.sections.style).toBe('Stop-Motion');
+  });
+
   it('never promises shallow depth of field on an ultra-wide lens', () => {
     const project = shotProject();
     const board = project.nodes.board_1 as unknown as { artifacts: { storyboardPanels?: Array<{ lens?: string; shotSize?: string }> }; storyboardPanels?: Array<{ lens?: string; shotSize?: string }> };

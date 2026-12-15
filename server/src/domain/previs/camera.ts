@@ -286,6 +286,75 @@ function chooseRigAdjust(objects: PrevisObject[], subjects: PrevisObject[], moun
   return best.adjust;
 }
 
+/**
+ * Sample points inside a subject's box (a 3x3x3 grid out to 40% either side of the centre), in world space. Visibility is
+ * judged on these, not on the box centre: a cat standing on a stair is hidden by the tread under it from a lens
+ * below the step even though the centre ray grazes past, and a column can hide half a figure.
+ */
+const SUBJECT_SAMPLES: [number, number, number][] = [-0.4, 0, 0.4].flatMap(x => [-0.4, 0, 0.4].flatMap(y => [-0.4, 0, 0.4].map(z => [x, y, z] as [number, number, number])));
+function subjectSamplePoints(object: PrevisObject, progress: number) {
+  const { position, yaw } = samplePrevisObject(object, progress);
+  return SUBJECT_SAMPLES.map(([x, y, z]) => new Vector3(x * object.size[0], y * object.size[1], z * object.size[2]).applyAxisAngle(up, yaw).add(position));
+}
+
+/**
+ * Fraction of a subject's sample points with no blocker box between them and the lens (framing is scored separately,
+ * so a deliberate crop is not mistaken for occlusion). A
+ * container around the subject (a glowing core inside a truck) is what the shot frames, not an occluder.
+ */
+function visibleFraction(camera: PerspectiveCamera, points: Vector3[], blockers: Box3[]) {
+  const ray = new Ray();
+  const direction = new Vector3();
+  const hit = new Vector3();
+  let seen = 0;
+  for (const point of points) {
+    direction.subVectors(point, camera.position);
+    const length = direction.length();
+    ray.set(camera.position, direction.normalize());
+    const reach = Math.max(0, length - 0.15) ** 2;
+    if (!blockers.some(box => !box.containsPoint(point) && ray.intersectBox(box, hit) && hit.distanceToSquared(camera.position) < reach)) seen += 1;
+  }
+  return seen / points.length;
+}
+
+/**
+ * Walls are a set's wild walls: when one stands between the lens and a framed subject (a stair inside a walled tower,
+ * a room shot from outside) the camera sees through it, because a real set pulls that wall out. The planner counts
+ * walls as see-through and renderers hide the same walls, via this one function, so plan and picture agree. Anything
+ * else (a column, a landing, a car) stays solid. Not applied when the shot hides a subject behind a wall on purpose
+ * (a reveal) or rides a rig.
+ */
+/** A box thin in two dimensions: a baluster, a pole, a cable. */
+export const isRod = (object: PrevisObject) => [...object.size].sort((a, b) => a - b)[1]! < 0.1;
+
+export const isCutawayWall = (object: PrevisObject) => object.kind === 'wall';
+
+export function previsCutawayWalls(layout: PrevisLayout | undefined, cameraPosition: Vector3, progress: number): PrevisObject[] {
+  const plan = layout?.camera;
+  if (!layout || !plan || plan.reveal || plan.mount) return [];
+  const subjects = resolvePrevisCameraSubjects(layout);
+  const walls = layout.objects.filter(object => isCutawayWall(object) && !subjects.includes(object));
+  if (!subjects.length || !walls.length) return [];
+  // Cut what blocks the subjects anywhere in the shot, not just now: a static camera must keep one set of walls,
+  // or a wall pops in or out mid-shot. `progress` only places the walls (they could move); the subjects use every time.
+  const points = Array.from({ length: 9 }, (_, index) => index / 8)
+    .flatMap(time => subjects.flatMap(object => subjectSamplePoints(object, time)));
+  const ray = new Ray();
+  const direction = new Vector3();
+  const hit = new Vector3();
+  return walls.filter(wall => {
+    const box = subjectBounds([wall], progress);
+    if (box.containsPoint(cameraPosition)) return true;
+    return points.some(point => {
+      if (box.containsPoint(point)) return false;
+      direction.subVectors(point, cameraPosition);
+      const length = direction.length();
+      ray.set(cameraPosition, direction.normalize());
+      return ray.intersectBox(box, hit) !== null && hit.distanceToSquared(cameraPosition) < Math.max(0, length - 0.15) ** 2;
+    });
+  });
+}
+
 function chooseVisibleCamera(
   objects: PrevisObject[],
   subjects: PrevisObject[],
@@ -301,7 +370,15 @@ function chooseVisibleCamera(
       ? subjectAnchor(object, t, anchor) : samplePrevisObject(object, t).position),
     // Other named subjects (the hawk pulling away behind the sparrow) are worth keeping in frame, below the lead.
     extras: extras.map(object => samplePrevisObject(object, t).position),
-    blockers: objects.filter(object => !subjects.includes(object) && !extras.includes(object)).map(object => subjectBounds([object], t)),
+    blockers: objects.filter(object => !isCutawayWall(object) && !subjects.includes(object) && !extras.includes(object)).map(object => subjectBounds([object], t)),
+  }));
+  // Occlusion is judged on a denser set of times: a column hides a climber for a fraction of a second between keys.
+  const volumeTimes = [0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1];
+  const volumeStages = volumeTimes.map(t => ({
+    volumes: subjects.map(object => subjectSamplePoints(object, t)),
+    // A rod (a baluster, a cable) crosses a sliver of a figure: not an occluder worth steering the lens for.
+    blockers: objects.filter(object => !isRod(object) && !isCutawayWall(object) && !subjects.includes(object) && !extras.includes(object)).map(object => subjectBounds([object], t)),
+    walls: objects.filter(object => isCutawayWall(object) && !subjects.includes(object) && !extras.includes(object)).map(object => subjectBounds([object], t)),
   }));
   const camera = new PerspectiveCamera(45, aspect, 0.1, 500);
   const ray = new Ray();
@@ -315,13 +392,40 @@ function chooseVisibleCamera(
     [0, 1, 1.1], [0, 1, 3.4],
     // A two-shot may only exist from round the far side (the hawk leaving behind the planned camera).
     ...(extras.length ? [-1, 1].flatMap(side => [[side * 2.5, 0.75, 0], [side * 2.5, 1, 0]]).concat([[Math.PI, 0.75, 0], [Math.PI, 1, 0], [Math.PI, 0.8, 1.1]]) : []),
+    // Set pieces can wall a subject in from every low angle (a stair inside a tower, steps under a landing), so
+    // also try the whole circle from higher up (not for a two-shot, which needs its own side-on rigs), where a lens looks down over treads and ledges.
+    ...(extras.length ? [] : [0, -1, 1]).flatMap(side => [0, 0.3, 0.6, 0.8, 1, 1.2, 1.4, 1.6, 1.8, 2, 2.3, 2.7, Math.PI].flatMap(angle =>
+      (side === 0 ? angle === 0 : angle > 0 && angle < Math.PI)
+        ? [0.9, 1.8, 3].flatMap(rise => [1, 1.35, 1.7].map(scale => [side * angle, scale, rise])) : [])),
   ];
   // With a second subject, also try a two-shot: the gaze turned part of the way toward it, so the lead sits to one
   // side and the other (a hawk pulling away) fills the open side of the frame.
   const shares = extras.length ? [0, 0.3, 0.45, 0.6] : [0];
+  // Visibility swamps the mild preference for the requested side: a subject nobody can see is not framed. Scaled so
+  // the total weight does not depend on how many times are sampled.
+  const volumeWeight = 5 / volumeTimes.length;
+  // Screen direction is the spec's (the requested side was set from the eyeline): the lead's travel, or its facing
+  // when it stands still, must read the same way (left-to-right or back) as from the requested side. No amount of
+  // visibility buys a camera across the 180-degree line, so a flipped candidate ranks below every compliant one.
+  const lead = subjects[0];
+  const travel = lead ? samplePrevisObject(lead, 1).position.sub(samplePrevisObject(lead, 0).position).setY(0) : new Vector3();
+  if (lead && travel.length() < 0.3) travel.set(Math.sin(samplePrevisObject(lead, 0).yaw), 0, Math.cos(samplePrevisObject(lead, 0).yaw));
+  const direction0 = (turn: number, scale: number, lift: number, share: number) => {
+    const frame = poses(0.5, turn, scale, lift, share);
+    camera.position.set(...frame.position);
+    camera.lookAt(...frame.target);
+    camera.updateMatrixWorld();
+    return travel.clone().normalize().dot(new Vector3().setFromMatrixColumn(camera.matrixWorld, 0));
+  };
+  const wanted = lead && !extras.length ? Math.sign(direction0(0, 1, 0, 0)) : 0;
 
-  for (const [turn, scale, lift, share] of shares.flatMap(share => rigs.map(([turn, scale, lift]) => [turn, scale, lift, share]))) {
+  const scoreRig = (turn: number, scale: number, lift: number, share: number) => {
     let score = -Math.abs(turn) * 0.8 - Math.abs(scale - 1) * 2 - lift * 1.2 - share;
+    if (wanted) {
+      // Lateral travel reads as screen direction; travel along the lens axis barely moves across the frame.
+      const lateral = direction0(turn, scale, lift, share) * wanted;
+      score += lateral > 0.02 ? 5 * Math.min(lateral, 1) : -10_000;
+    }
     for (const [index, stage] of stages.entries()) {
       const frame = poses(sampleTimes[index], turn, scale, lift, share);
       camera.position.set(...frame.position);
@@ -339,17 +443,49 @@ function chooseVisibleCamera(
         direction.subVectors(target, camera.position);
         const length = direction.length();
         ray.set(camera.position, direction.normalize());
-        // A container around the subject (a glowing core inside a truck) is what the shot frames, not an occluder.
         return !stage.blockers.some(box => !box.containsPoint(target) && ray.intersectBox(box, hit) &&
           hit.distanceToSquared(camera.position) < Math.max(0, length - 0.15) ** 2);
       };
       const visible = stage.targets.filter(target => seen(target)).length;
       // A second subject counts, and counts again when it sits clear of the frame edge (a hawk in the top corner
       // reads as cut off).
-      score += (visible ? 8 + visible * 2 : -5) + stage.extras.filter(target => seen(target)).length * 2
-        + stage.extras.filter(target => seen(target, 0.8)).length;
+      score += (visible ? 8 + visible * 2 : -5)
+        + stage.extras.filter(target => seen(target)).length * 2 + stage.extras.filter(target => seen(target, 0.8)).length;
     }
+    for (const [index, stage] of volumeStages.entries()) {
+      const frame = poses(volumeTimes[index], turn, scale, lift, share);
+      camera.position.set(...frame.position);
+      camera.lookAt(...frame.target);
+      camera.fov = frame.fov;
+      camera.updateProjectionMatrix();
+      camera.updateMatrixWorld();
+      const fractions = stage.volumes.map(points => visibleFraction(camera, points, stage.blockers));
+      // Cutting a wall away works, but a shot that needs none is cleaner.
+      const uncut = stage.walls.length
+        ? stage.volumes.reduce((sum, points) => sum + visibleFraction(camera, points, [...stage.blockers, ...stage.walls]), 0) / Math.max(1, stage.volumes.length)
+        : 1;
+      const mean = fractions.reduce((sum, fraction) => sum + fraction, 0) / Math.max(1, fractions.length);
+      // The worst-seen subject counts again: nobody should be sacrificed for the lead.
+      score -= volumeWeight * (60 * (1 - mean) + 120 * (1 - Math.min(...fractions, 1)) + 1 * (1 - uncut));
+    }
+    return score;
+  };
+  for (const [turn, scale, lift, share] of shares.flatMap(share => rigs.map(([turn, scale, lift]) => [turn, scale, lift, share]))) {
+    const score = scoreRig(turn, scale, lift, share);
     if (score > best.score) best = { turn, scale, lift, share, score };
+  }
+  // The grid is coarse and occlusion is sensitive to where exactly the lens sits (a column's shadow is a few
+  // centimetres wide on a climber), so polish the winner: deterministic coordinate descent with shrinking steps.
+  for (const step of [1, 0.5, 0.25]) {
+    for (let pass = 0; pass < 3; pass += 1) {
+      let improved = false;
+      for (const [dTurn, dScale, dLift] of [[0.1, 0, 0], [-0.1, 0, 0], [0, 0.1, 0], [0, -0.1, 0], [0, 0, 0.4], [0, 0, -0.4]]) {
+        const turn = best.turn + dTurn * step, scale = Math.max(0.3, best.scale + dScale * step), lift = Math.max(0, best.lift + dLift * step);
+        const score = scoreRig(turn, scale, lift, best.share);
+        if (score > best.score + 1e-9) { best = { turn, scale, lift, share: best.share, score }; improved = true; }
+      }
+      if (!improved) break;
+    }
   }
   return best;
 }

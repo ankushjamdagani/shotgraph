@@ -2,7 +2,7 @@ import type { PrevisDetailLevel } from '../../../../server/src/domain/previsDeta
 import type { PrevisLayout } from '../../../../server/src/services/previsLayout';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { resolvePrevisCameraSubjects } from './previsCamera.js';
+import { isCutawayWall, previsCutawayWalls, resolvePrevisCameraSubjects } from './previsCamera.js';
 import { previsDistanceTravelled, samplePrevisObject, samplePrevisPose } from './previsMotion.js';
 import { addPrevisSubjectMarkers } from './previsMarkers.js';
 import { birdWingPose, createPrevisProxy, isSharedPrevisGeometry, poseBirdWings, previsBirdNestled, previsRoofInhabited, type PrevisActorRig, type PrevisBirdRig } from './previsAppearance.js';
@@ -22,6 +22,7 @@ export function setupPrevisScene(
   const look = detailLevel === 'look';
   scene.userData.previsDetailLevel = detailLevel;
   scene.userData.previsFocusSubject = resolvePrevisCameraSubjects(blocking)[0]?.name;
+  scene.userData.previsLayout = blocking;
   // Outdoors the backdrop is sky: a dark studio void would swallow a hawk or a sparrow seen from below.
   const exterior = (blocking?.objects ?? []).some(object => object.kind === 'building' || object.kind === 'road' || object.kind === 'bridge');
   scene.background = new THREE.Color(exterior ? (look ? 0x8a9bb0 : 0x5b6b7e) : look ? 0x28313a : 0x0a0c10);
@@ -211,6 +212,22 @@ export function disposePrevisScene(scene: THREE.Scene) {
   // The environment map belongs to the renderer cache, not the scene.
   scene.environment = null;
   scene.clear();
+}
+
+/**
+ * Pulls a set's wild walls out of the picture where they would stand between the planned lens and the framed
+ * subjects (see `previsCutawayWalls`). Pass no camera (an orbit or edit view) to put every wall back. A pure function
+ * of the camera position and the playhead, so exports and frame captures match the live viewport.
+ */
+export function applyPrevisCutaways(scene: THREE.Scene, camera: THREE.Camera | undefined, timeSec: number, durationSec: number) {
+  const layout = scene.userData.previsLayout as PrevisLayout | undefined;
+  if (!layout) return;
+  const progress = THREE.MathUtils.clamp(timeSec / Math.max(0.01, durationSec), 0, 1);
+  const hidden = new Set(camera ? previsCutawayWalls(layout, camera.position, progress) : []);
+  for (const object of scene.children) {
+    const proxy = object.userData.previsProxy as PrevisLayout['objects'][number] | undefined;
+    if (proxy && isCutawayWall(proxy)) object.visible = !hidden.has(proxy);
+  }
 }
 
 export function applyRehearsalBlocking(scene: THREE.Scene, timeSec: number, durationSec: number, draggedObject?: THREE.Object3D) {

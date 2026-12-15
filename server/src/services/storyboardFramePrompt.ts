@@ -314,8 +314,21 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
       ? { stage: 'storyboard', nodeId: node.id, path: 'artifacts.metadata.aspectRatio' }
       : { stage: 'project', path: project.aspectRatio ? 'aspectRatio' : 'default' };
 
+  // A keyframe is the video's first frame, so it is drawn in the film's own look, never as a board sketch.
+  const treatment = project.styleTokens?.imageTreatment as { renderStyle?: string; monochrome?: boolean } | undefined;
+  const keyframeLead = composition
+    ? [
+      'Final-look keyframe, the first frame of the shot\'s video: render it in the project\'s look',
+      direction.look?.trim() ? ` (${direction.look.trim().replace(/[.\s]+$/, '')})` : '',
+      treatment?.renderStyle ? `, ${treatment.renderStyle.replace(/_/g, ' ')} rendering` : '',
+      treatment?.monochrome ? ', black-and-white' : ', full colour',
+      ', finished materials and lighting, no text or captions.',
+    ].join('')
+    : '';
   const specSections = nonEmptySections([
-    { key: 'style_lead', text: STYLE_LEADS[style], source: { stage: 'system', path: `STYLE_LEADS.${style}` } },
+    composition
+      ? { key: 'style_lead', text: keyframeLead, source: { stage: 'direction', path: 'direction.look + styleTokens.imageTreatment' } }
+      : { key: 'style_lead', text: STYLE_LEADS[style], source: { stage: 'system', path: `STYLE_LEADS.${style}` } },
     {
       key: 'composition_reference',
       text: composition ? COMPOSITION_INSTRUCTION : '',
@@ -363,7 +376,7 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
   const continuityNote = continuityFrames.length > 0
     ? ' Earlier storyboard frames from this film are attached as continuity references: match their drawing style and colour treatment, the characters\' faces, hair and wardrobe, and the vehicle designs and colours. Take the composition, camera angle and action only from this prompt, not from those frames.'
     : '';
-  const closer = STYLE_CLOSERS[style] ?? '';
+  const closer = composition ? '' : STYLE_CLOSERS[style] ?? '';
   const limit = MAX_PROMPT_LENGTH - continuityNote.length - closer.length;
   const truncated = assembledPrompt.length > limit;
   const specPrompt = truncated ? `${assembledPrompt.slice(0, limit - 1)}…` : assembledPrompt;
@@ -375,7 +388,7 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
 
   const negativePrompt = [
     'text, watermark, subtitle, speech bubble, split panel, comic grid, collage',
-    STYLE_NEGATIVES[style],
+    composition ? undefined : STYLE_NEGATIVES[style],
     ...(direction.negativeGuards ?? []),
   ]
     .filter(Boolean)

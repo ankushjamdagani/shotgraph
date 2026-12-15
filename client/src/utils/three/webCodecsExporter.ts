@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Muxer, ArrayBufferTarget } from 'mp4-muxer';
-import { applyRehearsalBlocking, CameraSplineTrajectory, updatePrevisSubjectMarkers, configurePrevisRenderer, disposePrevisRenderer } from './cameraSpline.js';
+import { applyPrevisCutaways, applyRehearsalBlocking, CameraSplineTrajectory, updatePrevisSubjectMarkers, configurePrevisRenderer, disposePrevisRenderer } from './cameraSpline.js';
 
 import { createPrevisPost } from './previsPost.js';
 
@@ -63,6 +63,7 @@ export async function renderPrevisAnimaticToMP4(
           camera.updateProjectionMatrix();
         }
         applyRehearsalBlocking(scene, timeSec, durationSec);
+        applyPrevisCutaways(scene, camera, timeSec, durationSec);
         updatePrevisSubjectMarkers(scene, camera);
         if (post) post.render(focus);
         else renderer.render(scene, camera);

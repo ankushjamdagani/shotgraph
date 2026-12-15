@@ -481,7 +481,9 @@ export class ProjectService {
         {
           kind: 'mood' as const,
           title: 'Mood & Tone',
-          selected: genConfig.customMood || genConfig.mood,
+          // Tone and pacing alone are still a mood choice; without this they were dropped silently.
+          selected: genConfig.customMood || genConfig.mood
+            || [genConfig.tone, genConfig.pacing].map(value => value?.trim()).filter(Boolean).join(' · '),
           options: genConfig.moodOptions,
           direction: {
             ...(genConfig.customMood || genConfig.mood ? { mood: genConfig.customMood || genConfig.mood } : {}),

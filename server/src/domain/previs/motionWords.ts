@@ -27,9 +27,15 @@ export function describeStandInMotion(layout: PrevisLayout | undefined): StandIn
   const theta = lead && side ? samplePrevisObject(lead, 0).yaw + PREVIS_SIDE_ANGLES[side] : undefined;
   const right = theta === undefined ? undefined : new Vector3(Math.cos(theta), 0, -Math.sin(theta));
   const towardCamera = theta === undefined ? undefined : new Vector3(Math.sin(theta), 0, Math.cos(theta));
-  return layout.objects.flatMap(object => {
+  const movers = layout.objects.flatMap(object => {
     const ends = path(object);
-    if (!ends) return [];
+    return ends ? [{ object, ends }] : [];
+  });
+  // Something that starts and ends beside an earlier mover travels with it (a carried prop): one line for both.
+  const carried = (index: number) => movers.slice(0, index).some(({ ends }) =>
+    ends[0].distanceTo(movers[index]!.ends[0]) < 0.6 && ends[1].distanceTo(movers[index]!.ends[1]) < 0.6);
+  return movers.flatMap(({ object, ends }, index) => {
+    if (carried(index)) return [];
     const travel = ends[1].clone().sub(ends[0]);
     const flat = Math.hypot(travel.x, travel.z);
     if (travel.length() < 1e-6) return [];

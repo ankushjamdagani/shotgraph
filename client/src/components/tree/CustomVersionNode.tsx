@@ -10,7 +10,7 @@ import type { FilmProject } from '../../types.js';
 import type { TimelineSummary } from '../../../../server/src/domain/timelineSummary';
 import { motionTakeInfo } from '../../../../server/src/domain/motionTakeInfo';
 import { takeMediaInfo } from '../../../../server/src/domain/mediaInfo';
-import { currentApprovedRehearsal } from '../../../../server/src/domain/shotRehearsal';
+import { currentApprovedRehearsal, rehearsalCameraDefaults } from '../../../../server/src/domain/shotRehearsal';
 import { isStoryboardFrameStale } from '../../../../server/src/domain/storyboard';
 import { resolveMediaPreviewSrc, storyboardAspectRatio } from '../../utils/storyboardPreview';
 import React, { useState, useMemo, useEffect } from "react";
@@ -530,8 +530,9 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
       }).referenceUrl);
       const approved = data.project && currentApprovedRehearsal(data.project, node);
       const duration = node.plannedDurationSec || 3.5;
-      const lens = overrides.lensFocalLength || "35mm Prime";
-      const aperture = overrides.aperture || "f/1.8";
+      const cameraDefaults = rehearsalCameraDefaults(panel || undefined, overrides);
+      const lens = overrides.lensFocalLength || cameraDefaults.lens || "35mm Prime";
+      const aperture = overrides.aperture || cameraDefaults.aperture || "f/2.8";
 
       return (
         <div className="space-y-2.5">

@@ -9,11 +9,11 @@ export function createPrevisPost(
   scene: Scene,
   camera: PerspectiveCamera,
   lensLabel = '35mm Prime',
-  apertureLabel = 'f/1.8',
+  apertureLabel = 'f/2.8',
 ) {
   if (scene.userData.previsDetailLevel !== 'look') return;
   const focalLength = Number(lensLabel.match(/(\d+(?:\.\d+)?)\s*mm/i)?.[1]) || 35;
-  const fNumber = Number(apertureLabel.match(/f\s*\/\s*(\d+(?:\.\d+)?)/i)?.[1]) || 1.8;
+  const fNumber = Number(apertureLabel.match(/f\s*\/\s*(\d+(?:\.\d+)?)/i)?.[1]) || 2.8;
   // BokehPass uses a screen-space blur factor, so scale it by entrance pupil diameter.
   const bokeh = new BokehPass(scene, camera, { aperture: 0.001 * focalLength / fNumber, maxblur: 0.025 });
   const composer = new EffectComposer(renderer);

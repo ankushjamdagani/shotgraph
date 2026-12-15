@@ -170,8 +170,9 @@ export function buildShotBundle(project: FilmProject, shotId: string, options: B
   const performedActions = performance.filter(beat => beat.kind === 'action').map(beat => beat.text);
   const motionWords = lead.map(({ name, words }) => `${name} moves ${words}`);
   const [main = shot.title, ...rest] = beatSentences.length ? beatSentences : performedActions;
-  const then = [...new Set([...rest, ...(beatSentences.length ? performedActions : []).filter(text => !beatSentences.includes(text)), ...motionWords])]
-    .map(stripCoordinates).filter(Boolean);
+  // The beat's own sentences can be simultaneous, so they stay prose; only actions beyond the beat are "then".
+  const extraActions = (beatSentences.length ? performedActions : []).filter(text => !beatSentences.includes(text));
+  const then = [...new Set([...rest, ...extraActions, ...motionWords])].map(stripCoordinates).filter(Boolean);
   provenance['motion.action'] = rehearsal?.context ? panelSource('beat') : { nodeId: shot.id, stage: 'shot', path: 'prompt' };
   provenance['motion.cutDurationSec'] = { nodeId: shot.id, stage: 'shot', path: rehearsal ? 'sourceRehearsal.durationSec' : 'plannedDurationSec' };
   provenance['motion.trim'] = { nodeId: shot.id, stage: 'shot', path: options.trim ? 'request.trim' : 'sourceRehearsal.durationSec' };
@@ -185,19 +186,26 @@ export function buildShotBundle(project: FilmProject, shotId: string, options: B
   const isEnvironment = (asset: { id: string }) => project.assets?.[asset.id]?.category === 'environment';
   const subjectAssets = [...characters, ...assets.filter(asset => !characters.includes(asset) && !isEnvironment(asset))];
   const environmentAssets = assets.filter(isEnvironment);
+  if (!subjectAssets.length) warnings.push('No character or object assets are linked to this shot, so the subject is described only by the keyframe and the beat. Faces and wardrobe may drift between shots.');
+  const normalized = (text: string | undefined) => (text ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
   const sentenceJoin = (parts: Array<string | undefined>) =>
     parts.map(part => part?.trim().replace(/[.;\s]+$/, '')).filter(Boolean).join('. ');
   const environment = rehearsal?.context?.scene.environment;
   const treatment = (project.styleTokens?.imageTreatment as { renderStyle?: string } | undefined)?.renderStyle;
   const sections: ShotBundle['text']['sections'] = {
     subject: stripCoordinates(subjectAssets.map(asset => [asset.name, [asset.coreDescription, asset.variantDescription].filter(Boolean).join(', ')].filter(Boolean).join(': ')).join('; ')),
-    action: stripCoordinates([main, ...then.map(text => `then ${text.replace(/\.$/, '')}`)].join(', ').replace(/\.,/g, ',').replace(/\s+/g, ' ')),
+    action: stripCoordinates(sentenceJoin([
+      main,
+      ...rest.map(text => beatSentences.length ? text : `Then ${text.charAt(0).toLowerCase()}${text.slice(1)}`),
+      ...extraActions.map(text => `Then ${text.charAt(0).toLowerCase()}${text.slice(1)}`),
+      motionWords.length ? `Screen direction: ${motionWords.join('; ')}` : undefined,
+    ]).replace(/\s+/g, ' ') + '.'),
     camera: cameraSentence(spec, camera, aperture),
     environment: stripCoordinates(sentenceJoin([
       ...(environment?.locationLook ? [] : environmentAssets.map(asset => [asset.name, asset.coreDescription].filter(Boolean).join(': '))),
       environment?.locationLook, environment?.timeAndWeather, environment?.lightingSetup,
     ])),
-    style: stripCoordinates([direction.look, direction.mood && `mood: ${direction.mood}`, direction.tone && `tone: ${direction.tone}`, treatment && `${treatment.replace(/_/g, ' ')} rendering`].filter(Boolean).join('; ')),
+    style: stripCoordinates([direction.look, direction.mood && `mood: ${direction.mood}`, direction.tone && `tone: ${direction.tone}`, treatment && !normalized(direction.look).includes(normalized(treatment)) && `${treatment.replace(/_/g, ' ')} rendering`].filter(Boolean).join('; ')),
   };
   provenance['text.sections.subject'] = { stage: 'asset', path: 'resolveGenerationAssets(shot)', note: assets.map(asset => asset.id).join(',') };
   provenance['text.sections.action'] = provenance['motion.action']!;

@@ -124,6 +124,15 @@ describe('keyframes', () => {
     expect(currentApprovedRehearsal(project, project.nodes.previs_1)?.id).toBe('rehearsal_1');
   });
 
+  it('draws a keyframe in the film look even when the board style is a sketch', async () => {
+    const finished = (await generate({ providerId: 'fake', style: 'storyboard_sketch' })).json();
+    expect(finished.job.status).toBe('complete');
+    const [call] = provider.calls;
+    expect(call!.prompt).toMatch(/^Final-look keyframe/);
+    expect(call!.prompt).not.toMatch(/graphite pencil|black-and-white pencil storyboard/i);
+    expect(call!.negativePrompt ?? '').not.toContain('full-colour painting');
+  });
+
   it('draws the end keyframe from the end frame without replacing the start frame', async () => {
     await generate({ providerId: 'fake', style: 'cinematic_frame' });
     const start = project.nodes.board_1!.storyboardPanels![0]!.frame!;
