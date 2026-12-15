@@ -80,7 +80,7 @@ export async function lineageWithGeneration(project: FilmProject, nodeId: string
   }
   if (resolved.nodeId !== nodeId) throw mismatchError(`Output ${kind}:${id} does not belong to node "${nodeId}".`);
   if (query.planId !== undefined && resolved.planId !== query.planId) {
-    throw mismatchError(`Output ${kind}:${id} does not belong to panel "${query.planId}".`);
+    throw mismatchError(`Output ${kind}:${id} does not belong to shot plan "${query.planId}".`);
   }
   return { ...current, ...(await readOutputLineage(project, resolved)) };
 }

@@ -907,7 +907,7 @@ export class ProjectService {
     if (parent.stage === 'ideation') throw Object.assign(new Error('A project has one Idea. Edit the existing Idea.'), { statusCode: 400 });
     if (parent.type === 'editor.video') throw Object.assign(new Error('This project has one film timeline.'), { statusCode: 400 });
     if (parent.type === VOICE_TAKE_NODE_TYPE) throw Object.assign(new Error('Voice takes are immutable. Generate another take from the Voice controller.'), { statusCode: 400 });
-    if (parent.stage === 'shot') throw Object.assign(new Error('Edit the existing Previs or Shot for this panel.'), { statusCode: 409 });
+    if (parent.stage === 'shot') throw Object.assign(new Error('Edit the existing Previs or Shot for this shot plan.'), { statusCode: 409 });
     const resolved = parent.stage === 'previs' ? resolvePlan(project.nodes, parent.id) : undefined;
     const panel = resolved?.plan;
     if (parent.stage === 'previs' && !panel) {

@@ -106,10 +106,10 @@ export function applyAssemblySources(
         clip.panelOrigin = original.panelOrigin;
         clip.angle = original.angle;
       } else if (clip.angle && clip.angle !== clip.panelOrigin?.itemId) {
-        throw Object.assign(new Error('Unknown storyboard angle.'), { statusCode: 400 });
+        throw Object.assign(new Error('Unknown shot list angle.'), { statusCode: 400 });
       } else if (clip.panelOrigin && !before.sequence.some(entry =>
         entry.panelOrigin?.ownerId === clip.panelOrigin?.ownerId && entry.panelOrigin?.itemId === clip.panelOrigin?.itemId)) {
-        throw Object.assign(new Error('Unknown storyboard placement.'), { statusCode: 400 });
+        throw Object.assign(new Error('Unknown shot list placement.'), { statusCode: 400 });
       }
     }
     const tracked = new Set(before.filmSources);

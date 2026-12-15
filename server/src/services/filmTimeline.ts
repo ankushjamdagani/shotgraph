@@ -75,7 +75,7 @@ function bindPicture(project: FilmProject, clip: TimelineClip, picture: Candidat
 export function switchAngle(project: FilmProject, timelineId: string, placementId: string, planId: string) {
   const doc = project.timelines[timelineId];
   const clip = doc?.kind === 'video' && doc.sequence.find(item => item.id === placementId);
-  if (!clip || !clip.panelOrigin) throw Object.assign(new Error('Storyboard placement not found.'), { statusCode: 404 });
+  if (!clip || !clip.panelOrigin) throw Object.assign(new Error('Shot list placement not found.'), { statusCode: 404 });
   const board = project.nodes[clip.panelOrigin.ownerId];
   const panels = board?.shotList ?? [];
   const panel = angleOptions(panels, clip.panelOrigin.itemId).find(item => item.id === planId);

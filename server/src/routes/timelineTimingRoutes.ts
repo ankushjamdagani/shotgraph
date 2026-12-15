@@ -17,12 +17,12 @@ export function registerTimelineTimingRoutes(server: FastifyInstance,
     if (!project || doc?.kind !== 'video') return reply.code(404).send({ error: 'Timeline not found.' });
     if (input.data.baseRevision !== (project.revision ?? 0)) return reply.code(409).send({ error: 'Project changed. Reload before writing timing.' });
     const { changed, ambiguous } = timingPlan(project, doc, input.data.placementIds);
-    if (changed.some(change => change.toSec > 300)) return reply.code(422).send({ error: 'Panel duration exceeds 300 seconds.' });
+    if (changed.some(change => change.toSec > 300)) return reply.code(422).send({ error: 'Shot plan duration exceeds 300 seconds.' });
     for (const change of changed) {
       const panel = project.nodes[change.ownerId].shotList!.find(entry => entry.id === change.planId)!;
       panel.duration = change.toSec;
     }
-    if (changed.length) await ProjectService.saveProject(project, undefined, { historyLabel: 'Wrote timeline timing to board' });
+    if (changed.length) await ProjectService.saveProject(project, undefined, { historyLabel: 'Wrote timeline timing to shot list' });
     return { changed: changed.map(({ planId, fromSec, toSec, needsReapproval }) =>
       ({ planId, fromSec, toSec, needsReapproval })), ambiguous };
   });

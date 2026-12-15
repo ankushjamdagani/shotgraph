@@ -27,7 +27,7 @@ export async function approveRehearsalWithFrames({ apiFetch, projectId, previsId
   const approved = await approve.json();
   if (!approve.ok) {
     const reasons: string[] = Array.isArray(approved.reasons) ? approved.reasons : [];
-    if (reasons.length) throw new SpecMismatchError(approved.error || 'The previs does not match the panel spec.', reasons, approved.issues ?? []);
+    if (reasons.length) throw new SpecMismatchError(approved.error || 'The previs does not match the shot plan spec.', reasons, approved.issues ?? []);
     throw new Error(approved.error || 'Could not approve the rehearsal.');
   }
   const rehearsal = (approved.project as FilmProject).nodes[previsId]?.approvedRehearsal;

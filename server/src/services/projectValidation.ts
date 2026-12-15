@@ -189,7 +189,7 @@ export function validateProject(project: FilmProject) {
             if (!directorStages[target.stage].includes(source.stage))
                 error(`A ${target.stage} accepts context from ${directorStages[target.stage].join(' or ')}.`);
             if ((target.stage === 'shot' || target.stage === 'previs') && source.id !== target.parentId)
-                error('This connection must match the owning panel or rehearsal.');
+                error('This connection must match the owning scene or rehearsal.');
             if (target.sceneId && source.sceneId && target.sceneId !== source.sceneId)
                 error('This connection crosses scene ownership. Use a shared asset or take reference instead.');
         }

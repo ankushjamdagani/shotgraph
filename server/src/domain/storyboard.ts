@@ -338,17 +338,17 @@ export function mergeAndNormalizePlans(
     throw Object.assign(new Error('Choose a sketch for a saved plan.'), { statusCode: 409 });
   }
   if (existingPanels.some(panel => panel.linkedShotId && !retained.has(panel.id))) {
-    throw Object.assign(new Error('Remove the linked Shot before deleting its panel.'), { statusCode: 409 });
+    throw Object.assign(new Error('Remove the linked Shot before deleting its shot plan.'), { statusCode: 409 });
   }
   if (existingPanels.some(panel => panel.linkedPrevisId && !retained.has(panel.id))) {
-    throw Object.assign(new Error('Remove the linked Previs before deleting its panel.'), { statusCode: 409 });
+    throw Object.assign(new Error('Remove the linked Previs before deleting its shot plan.'), { statusCode: 409 });
   }
   return validateCoverage(incomingPanels, existingPanels).map(panel => {
     const saved = savedPanels.get(panel.id);
     const selectedId = frameSelections?.[panel.id];
     const selected = saved?.frameTakes?.find(take => take.id === selectedId);
     if (selectedId && !selected && saved?.frame?.id !== selectedId) {
-      throw Object.assign(new Error('The selected storyboard take is no longer available.'), { statusCode: 409 });
+      throw Object.assign(new Error('The selected sketch take is no longer available.'), { statusCode: 409 });
     }
     return {
       ...panel,

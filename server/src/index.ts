@@ -1654,7 +1654,7 @@ server.post('/api/projects/:id/nodes/:nodeId/approve-rehearsal', async (req, rep
   const { planOwner: board, plan: panel } = resolvePlan(project.nodes, node.id) ?? {};
   const durationSec = rehearsalDuration(panel, node);
   if (!board || !panel || !durationSec || durationSec <= 0 || durationSec > 300 || !Number.isFinite(durationSec)) {
-    return reply.code(422).send({ error: 'A saved panel and positive rehearsal duration are required.' });
+    return reply.code(422).send({ error: 'A saved shot plan and positive rehearsal duration are required.' });
   }
   const offset = z.tuple([z.number().finite().min(-10).max(10), z.number().finite().min(-10).max(10), z.number().finite().min(-10).max(10)]);
   // The panel spec is the source of truth: a previs that cannot honour it is not approved, and the reasons go back.
@@ -1686,7 +1686,7 @@ server.post('/api/projects/:id/nodes/:nodeId/approve-rehearsal', async (req, rep
   const blockers = specIssues.filter(issue => issue.severity === 'block');
   const warnings = specIssues.filter(issue => issue.severity === 'warn');
   if (blockers.length) {
-    return reply.code(422).send({ error: 'The previs does not match the panel spec.', reasons: blockers.map(issue => issue.message), issues: blockers });
+    return reply.code(422).send({ error: 'The previs does not match the shot plan spec.', reasons: blockers.map(issue => issue.message), issues: blockers });
   }
   const outOfBoundsMarks = invalidActionMarks(node.actionMarks, durationSec);
   if (outOfBoundsMarks.length) {
@@ -2906,7 +2906,7 @@ server.post('/api/projects/:id/nodes/:nodeId/place-rehearsal', { bodyLimit: 64 *
   const origin = source?.filmTimelineSource;
   const panelMatch = origin?.ownerId === board.id && origin?.itemId === panel.id;
   const shotMatch = panel.linkedShotId && placement.shotId === panel.linkedShotId;
-  if (!panelMatch && !shotMatch) return reply.code(422).send({ error: 'Choose a placement for this panel or Shot.' });
+  if (!panelMatch && !shotMatch) return reply.code(422).send({ error: 'Choose a placement for this shot plan or Shot.' });
   if (!Buffer.isBuffer(req.body) || !req.body.length) return reply.code(400).send({ error: 'A rendered rehearsal is required.' });
   const required = placement.sourceStartSec + framesToSeconds(placement.frames, cut.fps);
   if (required > rehearsal.durationSec + 0.001) return reply.code(422).send({ error: 'The rehearsal is shorter than this placement. Trim the placement or approve a longer rehearsal.' });

@@ -166,7 +166,7 @@ describe('attachSkillResult', () => {
         { panels: [{ id: 'pnl-2', label: 'Panel 02', action: 'Replacement', notes: '' }] },
         { skillId: 'shotListPlanner' },
       ),
-    ).rejects.toThrow('Remove the linked Previs before deleting its panel.');
+    ).rejects.toThrow('Remove the linked Previs before deleting its shot plan.');
   });
 
   it('returns unsupported and does not mark the node ready when output cannot be attached', async () => {

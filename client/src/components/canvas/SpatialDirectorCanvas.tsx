@@ -924,7 +924,7 @@ function SpatialDirectorCanvasInner({
       onUpdateProject(result.project);
       openHud(result.node.id);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not create Previs for this panel.');
+      toast.error(error instanceof Error ? error.message : 'Could not create Previs for this shot plan.');
     }
   }, [onUpdateProject, openHud]);
 

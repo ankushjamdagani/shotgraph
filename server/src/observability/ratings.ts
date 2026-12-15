@@ -144,7 +144,7 @@ function resolveOutputRecord(
         };
       }
     }
-    throw notFoundError(`Storyboard frame "${id}" was not found in this project.`);
+    throw notFoundError(`Frame "${id}" was not found in this project.`);
   }
   if (kind === 'voiceTake') {
     for (const node of nodes) {

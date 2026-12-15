@@ -60,7 +60,7 @@ export function CutChip({ cut, panels, shots, projectId, onChange }: {
                   <span>Look {arrows[fact.look]}</span><span>Travel {arrows[fact.travel ?? fact.travelState]}</span>
                 </div>
               </div>
-              <p className="text-text-muted">{fact.source === 'panel' ? 'Panel intent' : 'Measured'}{fact.lookTarget && ` · looking at ${fact.lookTarget}`}</p>
+              <p className="text-text-muted">{fact.source === 'panel' ? 'Plan intent' : 'Measured'}{fact.lookTarget && ` · looking at ${fact.lookTarget}`}</p>
             </figure>;
           })}
         </div>

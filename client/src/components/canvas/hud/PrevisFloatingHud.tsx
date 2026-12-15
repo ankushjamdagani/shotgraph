@@ -464,7 +464,7 @@ export function PrevisFloatingHud({
           <h3 className="truncate text-sm font-semibold">{node.title}</h3>
         </div>
         <span role="status" className="text-xs text-text-secondary">
-          {savingPlan ? 'Saving…' : dirty ? 'Unsaved changes' : planChanged ? 'Panel changed' : isSaved ? 'Saved' : isCurrent ? 'Approved' : node.approvedRehearsal ? 'Review changes' : 'Draft'}
+          {savingPlan ? 'Saving…' : dirty ? 'Unsaved changes' : planChanged ? 'Plan changed' : isSaved ? 'Saved' : isCurrent ? 'Approved' : node.approvedRehearsal ? 'Review changes' : 'Draft'}
         </span>
         {panel && onCreateVariant && (
           <button type="button" disabled={Boolean(blocking) || approving || savingPlan} onClick={onCreateVariant}
@@ -501,8 +501,8 @@ export function PrevisFloatingHud({
               plan={{ id: node.id, durationSec: plannedDuration, fps: project.fps, aspectRatio, blocking: proposalBlocking,
                 camera: { cameraMovement: moveType, lensFocalLength: lens, cameraOffset, targetOffset, shotType } }} />}
             {panelSpec && (
-              <section aria-label="Panel spec" className="space-y-1 rounded-lg border border-subtle p-2.5">
-                <h4 className="font-medium">Panel spec the previs must satisfy</h4>
+              <section aria-label="Shot plan spec" className="space-y-1 rounded-lg border border-subtle p-2.5">
+                <h4 className="font-medium">Shot plan spec the previs must satisfy</h4>
                 <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
                   {specRows.map(([label, value]) => <div key={label} className="contents"><dt className="text-text-muted">{label}</dt><dd>{value}</dd></div>)}
                 </dl>
@@ -511,15 +511,15 @@ export function PrevisFloatingHud({
             )}
             {specFailure && specBlocked && (
               <div role="alert" className="space-y-1 rounded-lg border border-danger p-2.5 text-danger">
-                <p className="font-medium">Spec cannot be satisfied. Change the camera or blocking, or edit the panel.</p>
+                <p className="font-medium">Spec cannot be satisfied. Change the camera or blocking, or edit the shot plan.</p>
                 <ul className="list-disc space-y-0.5 pl-4">{specFailure.reasons.map(reason => <li key={reason}>{reason}</li>)}</ul>
               </div>
             )}
             {intent?.staleFrame && <p className="text-text-secondary">The generated scene frame is out of date. Refresh it in Shots to use it for this rehearsal.</p>}
-            {planChanged && <p className="text-text-secondary">The shot plan changed after approval. Review the panel and approve a new revision.</p>}
+            {planChanged && <p className="text-text-secondary">The shot plan changed after approval. Review the plan and approve a new revision.</p>}
             <div className="flex flex-wrap items-center justify-between gap-2 border-y border-subtle py-2">
               <span className="text-text-secondary">{panel ? formatStoryboardCamera(panel) : 'Shot plan unavailable'} · {aspectRatio} · {plannedDuration}s</span>
-              <button type="button" disabled={!panel} onClick={resetCameraFromPanel} className="rounded border border-subtle px-2 py-1">Use panel camera and timing</button>
+              <button type="button" disabled={!panel} onClick={resetCameraFromPanel} className="rounded border border-subtle px-2 py-1">Use plan camera and timing</button>
             </div>
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2">
               {panelFields.map(([label, value]) => value && <div key={label} className="contents">
@@ -625,7 +625,7 @@ export function PrevisFloatingHud({
             </div>
             <p className="text-xs text-text-secondary">{blocking
               ? blockingScope === 'shot' ? 'Editing this shot’s marks.' : 'Editing the shared scene layout.'
-              : node.previsBlocking ? 'This shot has its own blocking.' : `This shot uses the shared layout for ${affectedPanels} ${affectedPanels === 1 ? 'panel' : 'panels'}.`}</p>
+              : node.previsBlocking ? 'This shot has its own blocking.' : `This shot uses the shared layout for ${affectedPanels} ${affectedPanels === 1 ? 'shot plan' : 'shot plans'}.`}</p>
             {framing && (
               <div className="space-y-2 rounded-lg border border-subtle p-2.5">
                 <p className="text-text-secondary">
@@ -768,7 +768,7 @@ export function PrevisFloatingHud({
             className="rounded-lg border border-subtle px-2.5 py-1.5 text-xs disabled:opacity-50">
             {approving ? 'Approving and capturing frames…' : isCurrent && !dirty ? 'Approved · recapture frames' : node.approvedRehearsal ? 'Approve new revision' : 'Approve rehearsal'}
           </button>
-          {specBlocked && <span id={`${detailFieldId}-spec-blocked`} className="text-danger">Blocked by the panel spec</span>}
+          {specBlocked && <span id={`${detailFieldId}-spec-blocked`} className="text-danger">Blocked by the shot plan spec</span>}
           {shot && !isShotSource && (
             <button type="button" disabled={applying || !isCurrent || dirty || Boolean(blocking)}
               onClick={() => void applyToShot()} className="rounded-lg border border-subtle px-2.5 py-1.5 text-xs disabled:opacity-50">

@@ -47,7 +47,7 @@ export function StyleConflictDialog({
   onApproveAnyway,
   onCancel,
 }: StyleConflictDialogProps) {
-  const directionSourceLabel = source.direction === 'shot' ? 'Shot direction' : 'Board direction';
+  const directionSourceLabel = source.direction === 'shot' ? 'Shot direction' : 'Scene direction';
 
   const conflictItems = useMemo(
     () =>

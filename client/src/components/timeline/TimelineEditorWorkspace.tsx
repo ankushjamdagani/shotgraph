@@ -159,13 +159,13 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
                 ...changed.map(row => `${row.planId} · ${row.fromSec.toFixed(2)} s → ${row.toSec.toFixed(2)} s${row.needsReapproval ? ' · needs re-approval' : ''}`),
                 ...ambiguous.map(row => `${row.planId} · skipped (multiple placements)`),
             ];
-            if (!changed.length || !window.confirm(['Write timing to board?', ...list].join('\n'))) return;
+            if (!changed.length || !window.confirm(['Write timing to the shot list?', ...list].join('\n'))) return;
             const result = await apiJson<{ changed: unknown[] }>(route + '/timing-writeback', {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ baseRevision: fresh.revision ?? 0 }),
             });
             onUpdateProject(await apiJson<FilmProject>(`/api/projects/${project.id}`));
-            toast.success(`Updated timing for ${result.changed.length} panels.`);
+            toast.success(`Updated timing for ${result.changed.length} shot plans.`);
         } catch { /* Transport reports errors. */ }
         finally { setBusy(false); }
     };
@@ -404,7 +404,7 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
           Target {project.targetDurationSec}s · Timeline {framesToSeconds(timelineFrames(document), document.fps).toFixed(1)}s
         </span>}
         {node && adapter.kind === 'video' && timing.changed.length > 0 &&
-          <Button size="sm" disabled={busy || !valid} onClick={() => void writeTiming()}>Write timing to board ({timing.changed.length})</Button>}
+          <Button size="sm" disabled={busy || !valid} onClick={() => void writeTiming()}>Write timing to shot list ({timing.changed.length})</Button>}
         {node && adapter.kind === 'video' && timing.ambiguous.length > 0 &&
           <span className="text-xs">Multiple placements skipped · {timing.ambiguous.map(row => row.planId).join(', ')}</span>}
         {node && configControls}

@@ -55,7 +55,7 @@ export function BoardProposal({ project, scene, panel, plan, onUpdateProject }: 
   const apply = async () => {
     setSaving(true);
     try {
-      if (!scene.shotList?.some(item => item.id === panel.id)) throw new Error('Panel no longer exists.');
+      if (!scene.shotList?.some(item => item.id === panel.id)) throw new Error('Shot plan no longer exists.');
       const shotList = proposedPanels(scene.shotList, panel.id, changes, checked);
       const response = await apiFetch(`/api/projects/${project.id}/nodes/${scene.id}`, {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ shotList }),
@@ -64,7 +64,7 @@ export function BoardProposal({ project, scene, panel, plan, onUpdateProject }: 
       if (!response.ok) throw new Error(result.error || 'Could not save the scene.');
       setSelected([]);
       onUpdateProject(result.project);
-      toast.success('Board updated. Validate and approve the rehearsal again.');
+      toast.success('Shot list updated. Validate and approve the rehearsal again.');
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Could not save the scene.');
     } finally {
@@ -72,7 +72,7 @@ export function BoardProposal({ project, scene, panel, plan, onUpdateProject }: 
     }
   };
   return <fieldset disabled={saving} className="space-y-2 rounded-lg border border-subtle p-2 text-xs">
-    <legend>Board says / Rehearsal does</legend>
+    <legend>Plan says / Rehearsal does</legend>
     {fields.map(key => <label key={key} className="grid grid-cols-3 items-center gap-2">
       <span className="capitalize"><input type="checkbox" checked={selected.includes(key)}
         onChange={event => setSelected(event.target.checked ? [...selected, key] : selected.filter(item => item !== key))} /> {key}</span>

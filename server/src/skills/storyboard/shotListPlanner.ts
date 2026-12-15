@@ -59,10 +59,10 @@ function normalizePanels(
   elements?: { id: string }[],
 ): ShotPlan[] {
   if (!Array.isArray(rawPanels) || rawPanels.length === 0) {
-    throw new Error('Storyboard planner did not return any panels.');
+    throw new Error('Shot list planner did not return any shot plans.');
   }
   if (existingPanels && rawPanels.length !== existingPanels.length) {
-    throw new Error('Storyboard refinement must keep the same panel IDs and order.');
+    throw new Error('Shot list refinement must keep the same shot plan IDs and order.');
   }
   let totalFrames = 0;
 
@@ -71,17 +71,17 @@ function normalizePanels(
     const rawId = typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : `pnl-${idx + 1}`;
     const existing = existingPanels?.[idx];
     if (existing && raw.id !== existing.id) {
-      throw new Error('Storyboard refinement must keep the same panel IDs and order.');
+      throw new Error('Shot list refinement must keep the same shot plan IDs and order.');
     }
     const duration = raw.duration;
     if (typeof duration !== 'number' || !Number.isFinite(duration) || duration <= 0 || duration > 300) {
-      throw new Error(`Panel ${rawId} needs a positive duration in seconds, up to 300.`);
+      throw new Error(`Shot plan ${rawId} needs a positive duration in seconds, up to 300.`);
     }
     const framePosition = duration * exactFps;
     const frames = Math.round(framePosition);
     // Allow decimal serialization error while rejecting any subframe timing.
     if (frames < 1 || Math.abs(framePosition - frames) > 0.000001) {
-      throw new Error(`Panel ${rawId} duration must be a whole number of project frames.`);
+      throw new Error(`Shot plan ${rawId} duration must be a whole number of project frames.`);
     }
     const coverage = existing ?? shotPlanSchema.pick({
       coverage: true, coverageGroupId: true, coverageDefault: true,
@@ -142,7 +142,7 @@ function normalizePanels(
     };
   });
   if (targetFrames !== undefined && totalFrames !== targetFrames) {
-    throw new Error(`Storyboard durations total ${totalFrames} frames. Expected exactly ${targetFrames} frames.`);
+    throw new Error(`Shot list durations total ${totalFrames} frames. Expected exactly ${targetFrames} frames.`);
   }
   return validateCoverage(panels, existingPanels);
 }
@@ -212,7 +212,7 @@ export const shotListPlanner: SkillDefinition<
     const exactFps = rationalFrameRate(input.fps).exactFps;
     if (input.coveragePlanId) {
       const source = refiningPanels?.find(panel => panel.id === input.coveragePlanId);
-      if (!source || !refiningPanels) throw new Error('Select a panel to suggest coverage.');
+      if (!source || !refiningPanels) throw new Error('Select a shot plan to suggest coverage.');
       const group = source.coverageGroupId ?? source.id;
       const raw = await runModelJson<unknown>(
         `Propose one to three distinct alternate angles for this beat. Preserve staging, screen direction and action. ` +
@@ -287,7 +287,7 @@ export const shotListPlanner: SkillDefinition<
     );
 
     if (input.insertion && raw.panels?.length !== 1) {
-      throw new Error('The planner must return exactly one panel for an insertion. Try drafting the panel again.');
+      throw new Error('The planner must return exactly one shot plan for an insertion. Try drafting the plan again.');
     }
     return {
       panels: normalizePanels(raw.panels, exactFps, targetFrames, refiningPanels?.length ? refiningPanels : undefined, input.scene?.elements),

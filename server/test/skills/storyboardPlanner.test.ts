@@ -169,7 +169,7 @@ describe('shotListPlanner', () => {
     expect(mockRunModelJson.mock.calls[0][0]).toContain('Draft exactly one new shot plan');
     expect(mockRunModelJson.mock.calls[0][0]).toContain('She steps outside');
     mockRunModelJson.mockResolvedValueOnce({ panels: [{ action: 'One', duration: 2 }, { action: 'Two', duration: 2 }] });
-    await expect(shotListPlanner.execute(input, context)).rejects.toThrow('exactly one panel');
+    await expect(shotListPlanner.execute(input, context)).rejects.toThrow('exactly one shot plan');
   });
 
   describe('pacing', () => {
@@ -225,7 +225,7 @@ describe('shotListPlanner', () => {
       const ok = await run([{ id: 'p-a', action: 'new a', duration: 2 }, { id: 'p-b', action: 'new b', duration: 4 }], { currentPanels, instruction: 'tighter' });
       expect(ok.panels.map(p => p.id)).toEqual(['p-a', 'p-b']);
       await expect(run([{ id: 'p-b', action: 'x', duration: 2 }, { id: 'p-a', action: 'y', duration: 4 }], { currentPanels, instruction: 'tighter' }))
-        .rejects.toThrow('same panel IDs');
+        .rejects.toThrow('same shot plan IDs');
     });
   });
 });
