@@ -37,7 +37,7 @@ describe('Voice provider registry (T03) and Gemini + normalization pipeline (T04
   it('rejects unknown providers/models/unsupported controls and does not expose fake providers in production', async () => {
     const prod = createProductionVoiceRegistry();
     const descriptors = await prod.listDescriptors();
-    expect(descriptors.map((d) => d.id)).toEqual(['gemini', 'elevenlabs', 'kokoro']);
+    expect(descriptors.map((d) => d.id)).toEqual(['gemini', 'elevenlabs', 'kokoro', 'system']);
     expect(descriptors[0].capabilities.cloning).toBe(false);
     expect(descriptors[0].capabilities.streaming).toBe(false);
     expect(descriptors[0].capabilities.multiSpeaker).toBe(false);

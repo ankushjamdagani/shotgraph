@@ -42,11 +42,14 @@ const cameraSchema = z.object({
   aperture: z.string().regex(/^f\/\d+(\.\d+)?$/).optional(),
 }).strict();
 
-export const previsLayoutSchema = z.object({
+const layoutFields = z.object({
+  axis: z.object({ a: name, b: name }).strict().optional(),
   camera: cameraSchema.optional(),
   objects: z.array(z.object({
     name,
     subjectId: name.optional(),
+    marks: z.array(z.object({ label: name, position: vector }).strict()).max(40).optional(),
+    lookAt: name.optional(),
     shape: z.enum(['box', 'sphere', 'cylinder']),
     kind: z.enum(PREVIS_OBJECT_KINDS).optional(),
     facingDeg: z.number().finite().min(-360).max(360).optional(),
@@ -59,7 +62,40 @@ export const previsLayoutSchema = z.object({
   }).strict()).max(40),
 }).strict();
 
-export type PrevisLayout = z.infer<typeof previsLayoutSchema>;
+export type PrevisLayout = z.infer<typeof layoutFields>;
+
+export function resolveLookAt(layout: PrevisLayout): PrevisLayout {
+  return { ...layout, objects: layout.objects.map(object => {
+    if (!object.lookAt || object.facingDeg !== undefined) return object;
+    const target = layout.objects.find(item => item.name === object.lookAt);
+    if (!target) return object;
+    const [x, , z] = target.motion?.[0].position ?? target.position;
+    const [ox, , oz] = object.motion?.[0].position ?? object.position;
+    return { ...object, facingDeg: Math.atan2(x - ox, z - oz) * 180 / Math.PI };
+  }) };
+}
+
+export const previsLayoutSchema = layoutFields.superRefine(({ objects, axis }, ctx) => {
+  const subject = (value: string) => {
+    const matches = objects.filter(item => item.name === value);
+    return matches.length === 1 ? matches[0] : undefined;
+  };
+  objects.forEach((object, index) => {
+    if (object.lookAt && (!subject(object.lookAt) || object.lookAt === object.name)) {
+      ctx.addIssue({ code: 'custom', path: ['objects', index, 'lookAt'], message: 'Choose another uniquely named subject.' });
+    }
+  });
+  if (!axis) return;
+  const a = subject(axis.a)?.position, b = subject(axis.b)?.position;
+  if (!a || !b || Math.hypot(a[0] - b[0], a[2] - b[2]) < 0.5) {
+    ctx.addIssue({ code: 'custom', path: ['axis'], message: 'Choose two uniquely named subjects at least 0.5 m apart on the ground.' });
+  }
+}).transform(resolveLookAt);
+
+export const sceneStageSchema = previsLayoutSchema.refine(
+  layout => !layout.camera && !layout.objects.some(item => item.endPosition || item.motion),
+  'Set moving stand-ins and cameras in shot blocking.',
+);
 export type PrevisObject = PrevisLayout['objects'][number];
 
 export function previsSubjectKey(name: string) {
@@ -107,7 +143,7 @@ export function normalizeGeneratedPrevis(raw: unknown, continuity: PrevisObject[
     const key = vehicleKey(object);
     return key && object.kind === 'vehicle' ? [[key, object] as const] : [];
   }));
-  const layout = previsLayoutSchema.parse({
+  const layout = layoutFields.parse({
     ...raw,
     objects: raw.objects.map(object => {
       if (!object || typeof object !== 'object' || !Array.isArray(object.size)) return object;

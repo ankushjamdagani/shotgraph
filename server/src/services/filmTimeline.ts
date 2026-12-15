@@ -1,3 +1,5 @@
+import { DIALOGUE_TRAILING_PAUSE_SEC, SILENCE_DEFAULT_SEC, lineLengthSec, panelForBeat } from '../domain/beatTiming.js';
+import { resolveActiveSoundTake } from '../domain/audio.js';
 import { createHash } from 'node:crypto';
 import { clipStarts, emptyTimeline, framesToSeconds, layerFrames, secondsToFrames, type TimelineClip } from '../domain/timeline.js';
 import { defaultMotionComposition } from '../domain/motionComposition.js';
@@ -8,7 +10,7 @@ import type { FilmProject, VersionNode } from './projectService.js';
 export interface FilmTimelineSource {
   ownerId: string;
   itemId: string;
-  kind: 'scene' | 'panel' | 'shot' | 'dialogue';
+  kind: 'scene' | 'panel' | 'shot' | 'dialogue' | 'sound';
   placeholder: boolean;
   sceneTitle?: string;
   reference?: boolean;
@@ -34,7 +36,7 @@ function activeChildren(project: FilmProject, parentId: string, stage: VersionNo
 }
 
 function pinSource(project: FilmProject, candidate: Candidate) {
-  const audio = candidate.origin.kind === 'dialogue';
+  const audio = candidate.origin.kind === 'dialogue' || candidate.origin.kind === 'sound';
   const id = identity('source', candidate.key, candidate.origin.ownerId, candidate.file ?? '', candidate.title);
   project.nodes[id] ??= {
     id, type: audio ? 'source.audio' : 'source.film-picture', stage: audio ? 'sound' : 'footage',
@@ -134,11 +136,12 @@ export function populateFilmTimeline(project: FilmProject) {
       key: sceneKey, origin: { ownerId: scene?.id ?? script.id, itemId: screenplay.id, kind: 'scene', sceneTitle: screenplay.slugline, placeholder: true },
       title: screenplay.slugline, duration,
     });
-    return { screenplay, scene, sceneId, sceneKey, prefix, pictures };
+    return { screenplay, scene, sceneId, sceneKey, prefix, pictures, board };
   });
   const live = new Set(projections.flatMap(({ pictures, screenplay, prefix }) => [
     ...pictures.map(candidate => candidate.key),
-    ...screenplay.elements.flatMap(beat => beat.kind === 'dialogue' ? [identity(...prefix, 'dialogue', beat.id)] : []),
+    ...screenplay.elements.flatMap(beat => beat.kind === 'dialogue' ? [identity(...prefix, 'dialogue', beat.id)] :
+      beat.kind === 'cue' && ['sound', 'music'].includes(beat.cueType) ? [identity(...prefix, 'sound', beat.id)] : []),
   ]));
   const isPlaceholder = (sourceId?: string) => {
     const node = project.nodes[sourceId ?? ''];
@@ -153,7 +156,7 @@ export function populateFilmTimeline(project: FilmProject) {
     !seen.has(clip.id) || live.has(clip.id) || replacedSceneKeys.has(clip.id) || !isPlaceholder(clip.sourceId) || protectedClip(clip, index));
   doc.layers = doc.layers.filter(layer => !seen.has(layer.id) || live.has(layer.id) ||
     !isPlaceholder(layer.nodeId) || edited.has(layer.id) || layer.attachmentId || layer.sourceStartSec ||
-    layer.volume !== 1 || layer.fadeInFrames || layer.fadeOutFrames || layer.laneId !== 'editorial-dialogue');
+    layer.volume !== 1 || layer.fadeInFrames || layer.fadeOutFrames || layer.laneId !== (project.nodes[layer.nodeId]?.filmTimelineSource?.kind === 'sound' ? 'editorial-sound' : 'editorial-dialogue'));
   // Keep user deletions as tombstones, but let an upstream beat reappear after an automatic removal.
   for (const key of seen) {
     if (!live.has(key) && !edited.has(key) && !doc.sequence.some(clip => clip.id === key) && !doc.layers.some(layer => layer.id === key)) {
@@ -163,6 +166,7 @@ export function populateFilmTimeline(project: FilmProject) {
 
   for (const { sceneId, sceneKey, pictures } of projections) {
     const createClip = (candidate: Candidate, frames = frameLength(candidate.duration)): TimelineClip => ({
+      panelOrigin: candidate.origin.kind === 'panel' ? { ownerId: candidate.origin.ownerId, itemId: candidate.origin.itemId } : undefined,
       id: candidate.key, sceneId, shotId: project.nodes[candidate.shotId ?? '']?.sceneId === sceneId ? candidate.shotId : undefined,
       sourceId: pinSource(project, candidate), sourceStartSec: 0, volume: 1, frames,
     });
@@ -190,6 +194,7 @@ export function populateFilmTimeline(project: FilmProject) {
         const next = pinSource(project, candidate);
         placement.sourceId = next;
         placement.sceneId = sceneId;
+        if (candidate.origin.kind === 'panel') placement.panelOrigin = { ownerId: candidate.origin.ownerId, itemId: candidate.origin.itemId };
         if (project.nodes[candidate.shotId ?? '']?.sceneId === sceneId) placement.shotId = candidate.shotId;
       } else if (placement && candidate.file && source?.filmTimelineSource && candidate.file !== source.artifacts.mediaUrl) {
         alternatives[placement.id] = pinSource(project, candidate);
@@ -202,10 +207,13 @@ export function populateFilmTimeline(project: FilmProject) {
 
   }
 
-  for (const { screenplay, scene, sceneId, prefix } of projections) {
+  const starts = clipStarts(doc);
+  const sounds = Object.values(project.nodes).flatMap(owner => (owner.soundItems ?? []).map(item => ({ owner, item })));
+  for (const { screenplay, scene, sceneId, prefix, board } of projections) {
     const sceneIndex = doc.sequence.findIndex((clip) => clip.sceneId === sceneId);
     if (sceneIndex < 0) continue;
-    let cursor = framesToSeconds(clipStarts(doc)[sceneIndex], doc.fps);
+    let cursor = framesToSeconds(starts[sceneIndex], doc.fps);
+    const offsets = new Map<string, number>();
     const voice = scene && Object.values(project.nodes).find((node) => {
       const source = node.voiceController?.source;
       return source?.mode === 'linked-scene' && source.sceneNodeId === scene.id && source.scriptSceneId === screenplay.id;
@@ -213,33 +221,66 @@ export function populateFilmTimeline(project: FilmProject) {
     const controller = voice?.voiceController;
     for (const beat of screenplay.elements) {
       const line = controller?.lines?.find((entry) => entry.elementId === beat.id);
-      if (beat.kind === 'silence') cursor += line?.pauseSec ?? 1.5;
-      if (beat.kind !== 'dialogue') continue;
-      const selected = line && selectedLineTake(line);
-      const take = line && controller && selected
-        && isCurrentLineTake(line, resolveLineVoiceSettings(controller.settings, line, project.assets), selected) ? selected : undefined;
-      const seconds = take?.durationSec ?? Math.max(0.6, beat.line.trim().split(/\s+/).length / 2.5);
-      const key = identity(...prefix, 'dialogue', beat.id);
-      const candidate: Candidate = {
-        key, origin: { ownerId: voice?.id ?? script.id, itemId: beat.id, kind: 'dialogue', placeholder: !take },
-        title: `${beat.speaker} · ${beat.line.slice(0, 80)}`, duration: seconds, file: take?.audioUrl,
-      };
-      const layer = doc.layers.find(({ id }) => id === key);
-      const laneId = 'editorial-dialogue';
-      if (layer && isPlaceholder(layer.nodeId) && !edited.has(layer.id) && !layer.attachmentId &&
-          layer.sourceStartSec === 0 && layer.volume === 1 && layer.fadeInFrames === 0 && layer.fadeOutFrames === 0 &&
-          layer.laneId === laneId) {
-        layer.startFrame = secondsToFrames(cursor, doc.fps);
+      if (beat.kind === 'silence') cursor += line?.pauseSec ?? SILENCE_DEFAULT_SEC;
+      if (beat.kind !== 'dialogue' && !(beat.kind === 'cue' && ['sound', 'music'].includes(beat.cueType))) continue;
+      const panel = panelForBeat(beat, board?.storyboardPanels ?? []);
+      const index = panel ? doc.sequence.findIndex(clip => clip.panelOrigin?.ownerId === board?.id &&
+        clip.panelOrigin?.itemId === panel.id) : -1;
+      const start = panel && index >= 0 ? framesToSeconds(starts[index], doc.fps) + (offsets.get(panel.id) ?? 0) : cursor;
+      const kind = beat.kind === 'dialogue' ? 'dialogue' : 'sound';
+      const key = identity(...prefix, kind, beat.id);
+      const laneId = 'editorial-' + kind;
+      const layer = doc.layers.find(entry => entry.id === key);
+      let candidate: Candidate;
+      if (beat.kind === 'dialogue') {
+        const selected = line && selectedLineTake(line);
+        const take = line && controller && selected &&
+          isCurrentLineTake(line, resolveLineVoiceSettings(controller.settings, line, project.assets), selected) ? selected : undefined;
+        candidate = {
+          key, origin: { ownerId: voice?.id ?? script.id, itemId: beat.id, kind, placeholder: !take },
+          title: `${beat.speaker} · ${beat.line.slice(0, 80)}`, duration: lineLengthSec(beat, take), file: take?.audioUrl,
+        };
+      } else {
+        const linked = sounds.filter(({ item: { cue } }) => cue?.scriptNodeId === script.id &&
+          cue.scriptSceneId === screenplay.id && cue.elementId === beat.id);
+        const manual = doc.layers.some(entry => {
+          const ref = project.nodes[entry.nodeId]?.editorialAudio;
+          return ref?.kind === 'sound' && linked.some(({ owner, item }) => ref.ownerId === owner.id && ref.itemId === item.id);
+        });
+        if (manual) {
+          if (layer && !edited.has(key) && layer.laneId === laneId && !layer.attachmentId && !layer.sourceStartSec &&
+              layer.volume === 1 && !layer.fadeInFrames && !layer.fadeOutFrames) doc.layers.splice(doc.layers.indexOf(layer), 1);
+          seen.add(key);
+          continue;
+        }
+        const link = linked.find(({ item }) => resolveActiveSoundTake(item.spec)) ?? linked[0];
+        const take = resolveActiveSoundTake(link?.item.spec);
+        candidate = {
+          key, origin: { ownerId: link?.owner.id ?? script.id, itemId: link?.item.id ?? beat.id, kind, placeholder: !take },
+          title: link?.item.title ?? beat.description, duration: take?.durationSec || SILENCE_DEFAULT_SEC, file: take?.audioUrl,
+        };
+      }
+      const seconds = candidate.duration;
+      const followsBeat = layer && !edited.has(layer.id) && !layer.attachmentId &&
+        layer.sourceStartSec === 0 && layer.volume === 1 && layer.fadeInFrames === 0 && layer.fadeOutFrames === 0 &&
+        layer.laneId === laneId && project.nodes[layer.nodeId]?.filmTimelineSource?.kind === kind;
+      if (layer && followsBeat) layer.startFrame = secondsToFrames(start, doc.fps);
+      if (layer && followsBeat && isPlaceholder(layer.nodeId)) {
         layer.frames = frameLength(seconds);
         layer.nodeId = pinSource(project, candidate);
-      } else if (layer && take && project.nodes[layer.nodeId]?.filmTimelineSource && take.audioUrl !== project.nodes[layer.nodeId]?.artifacts.audioUrl) {
+      } else if (layer && candidate.file && project.nodes[layer.nodeId]?.filmTimelineSource && candidate.file !== project.nodes[layer.nodeId]?.artifacts.audioUrl) {
         alternatives[layer.id] = pinSource(project, candidate);
       } else if (!seen.has(key) && doc.lanes.some((lane) => lane.id === laneId)) {
         doc.layers.push(layerFrames(doc, { id: key, nodeId: pinSource(project, candidate), kind: 'sound', laneId,
-          offsetSec: cursor, durationSec: seconds }));
+          offsetSec: start, durationSec: seconds }));
       }
       seen.add(key);
-      cursor = Math.max(cursor, layer ? framesToSeconds(layer.startFrame + layer.frames, doc.fps) : cursor + seconds) + (line?.pauseSec ?? 0.35);
+      if (kind === 'dialogue') {
+        const pause = line?.pauseSec ?? DIALOGUE_TRAILING_PAUSE_SEC;
+        if (panel) offsets.set(panel.id, (offsets.get(panel.id) ?? 0) + seconds + pause);
+        const end = layer && !followsBeat ? framesToSeconds(layer.startFrame + layer.frames, doc.fps) : start + seconds;
+        cursor = Math.max(cursor, end + pause);
+      }
     }
   }
   doc.filmSources = [...seen];

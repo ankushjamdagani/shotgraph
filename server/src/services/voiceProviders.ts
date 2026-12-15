@@ -1,3 +1,4 @@
+import { SystemVoiceProvider } from './systemVoiceProvider.js';
 import {
   type VoiceCatalogEntry,
   type VoiceJobMode,
@@ -66,6 +67,10 @@ export class VoiceProviderRegistry {
 
   register(provider: VoiceProvider): void {
     this.providers.set(provider.id, provider);
+  }
+
+  has(providerId: string) {
+    return this.providers.has(providerId);
   }
 
   get(providerId: string): VoiceProvider {
@@ -161,7 +166,7 @@ export class VoiceProviderRegistry {
 }
 
 export function createProductionVoiceRegistry(): VoiceProviderRegistry {
-  return new VoiceProviderRegistry([new GeminiVoiceProvider(), new ElevenLabsVoiceProvider(), new KokoroVoiceProvider()]);
+  return new VoiceProviderRegistry([new GeminiVoiceProvider(), new ElevenLabsVoiceProvider(), new KokoroVoiceProvider(), new SystemVoiceProvider()]);
 }
 
 /**

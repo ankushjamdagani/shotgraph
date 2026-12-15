@@ -1,3 +1,4 @@
+import { DIALOGUE_TRAILING_PAUSE_SEC, SILENCE_DEFAULT_SEC } from '../domain/beatTiming.js';
 import { nanoid } from 'nanoid';
 import { resolveNodeAssets } from '../domain/assets.js';
 import type { VoiceLineCue } from '../domain/voiceContracts.js';
@@ -51,17 +52,19 @@ export function buildSceneVoiceLines(
       const characterName = el.speaker;
       const prev = previous?.kind === 'dialogue' ? previous : undefined;
       const castOverride = prev?.characterName === characterName ? prev?.castOverride : undefined;
+      const characterAssetId = castOverride ? prev?.characterAssetId : matchCharacterAssetId(project, sceneNode.id, characterName);
       lines.push({
         id: prev?.id ?? `vl_${nanoid(8)}`,
         elementId: el.id,
         order: order++,
         kind: 'dialogue',
         characterName,
-        characterAssetId: castOverride ? prev?.characterAssetId : matchCharacterAssetId(project, sceneNode.id, characterName),
+        characterAssetId,
         castOverride,
+        scratchVoiceId: prev?.characterName === characterName && prev.characterAssetId === characterAssetId ? prev.scratchVoiceId : undefined,
         text: el.line,
         parenthetical: el.delivery,
-        pauseSec: prev?.pauseSec ?? 0.35,
+        pauseSec: prev?.pauseSec ?? DIALOGUE_TRAILING_PAUSE_SEC,
         settingsOverride: prev?.characterName === characterName ? prev?.settingsOverride : undefined,
         takes: prev?.takes ?? [],
         selectedTakeId: prev?.selectedTakeId,
@@ -74,7 +77,7 @@ export function buildSceneVoiceLines(
         elementId: el.id,
         order: order++,
         kind: 'silence',
-        pauseSec: prev?.pauseSec ?? 1.5,
+        pauseSec: prev?.pauseSec ?? SILENCE_DEFAULT_SEC,
         takes: [],
       });
     }
@@ -101,4 +104,22 @@ export function refreshSceneVoiceLines(project: FilmProject) {
       if (!(error instanceof VoicePipelineError)) throw error;
     }
   }
+}
+
+/** Called under the project lock before synthesizing a scratch line. */
+export function castScratchVoice(project: FilmProject, target: VoiceLineCue, voices: readonly string[]) {
+  if (target.scratchVoiceId || target.settingsOverride?.voiceId) return false;
+  const character = (line: VoiceLineCue) => line.characterAssetId ?? line.characterName?.trim().toLowerCase();
+  const cast = new Map<string | undefined, string>();
+  for (const node of Object.values(project.nodes)) {
+    for (const line of node.voiceController?.lines ?? []) {
+      if (line.scratchVoiceId) cast.set(character(line), line.scratchVoiceId);
+    }
+  }
+  const counts = new Map<string, number>();
+  for (const voice of cast.values()) counts.set(voice, (counts.get(voice) ?? 0) + 1);
+  const voice = cast.get(character(target)) ?? [...voices].sort((a, b) => (counts.get(a) ?? 0) - (counts.get(b) ?? 0))[0];
+  if (!voice) throw new VoicePipelineError('INVALID_INPUT', 'No macOS voices available.', 422);
+  target.scratchVoiceId = voice;
+  return true;
 }

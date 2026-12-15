@@ -1,3 +1,4 @@
+import { panelPreview, timingPlan } from '../../../../server/src/domain/panelTiming';
 import { isCurrentLineTake, resolveLineVoiceSettings, resolveSelectedVoiceTake, selectedLineTake } from '../../../../server/src/domain/voiceContracts';
 import { availableVideoSource, videoSourceDuration } from '../../../../server/src/domain/videoSources';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -132,6 +133,29 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
     } }, [base, project.revision]);
     const changed = useCallback((next: AssemblyDocument) => setView(next), []);
     const flush = () => editor ? editor.save(async () => { }) : save();
+    const timing = timingPlan(project, document);
+    const writeTiming = async () => {
+        if (!node || !await flush()) return;
+        setBusy(true);
+        try {
+            const fresh = await apiJson<FilmProject>(`/api/projects/${project.id}`);
+            const cut = fresh.timelines[node.id];
+            if (!cut) return;
+            const { changed, ambiguous } = timingPlan(fresh, cut);
+            const list = [
+                ...changed.map(row => `${row.panelId} · ${row.fromSec.toFixed(2)} s → ${row.toSec.toFixed(2)} s${row.needsReapproval ? ' · needs re-approval' : ''}`),
+                ...ambiguous.map(row => `${row.panelId} · skipped (multiple placements)`),
+            ];
+            if (!changed.length || !window.confirm(['Write timing to board?', ...list].join('\n'))) return;
+            const result = await apiJson<{ changed: unknown[] }>(route + '/timing-writeback', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ baseRevision: fresh.revision ?? 0 }),
+            });
+            onUpdateProject(await apiJson<FilmProject>(`/api/projects/${project.id}`));
+            toast.success(`Updated timing for ${result.changed.length} panels.`);
+        } catch { /* Transport reports errors. */ }
+        finally { setBusy(false); }
+    };
     const load = async () => { const value = initialStatus ?? await apiJson<{
         job?: MotionJob;
         previewUrl?: string;
@@ -237,7 +261,7 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
             setBusy(false);
         }
     };
-    const sourceKey = JSON.stringify([...new Set([...view.shots.flatMap(s => s.takeId ? [s.takeId] : []), ...view.items.map(i => i.nodeId ?? i.id)])].sort().map(id => { const n = project.nodes[id]; return [id, n?.type, n?.artifacts.mediaUrl, n?.artifacts.audioUrl, n?.artifacts.alphaOverlayUrl, n?.artifacts.metadata?.motionSourceRoot, n?.artifacts.metadata?.motion]; }));
+    const sourceKey = JSON.stringify([...new Set([...view.shots.flatMap(s => s.takeId ? [s.takeId] : []), ...view.items.map(i => i.nodeId ?? i.id)])].sort().map(id => { const n = project.nodes[id]; return [id, n?.type, n?.artifacts.mediaUrl, n?.artifacts.audioUrl, n?.artifacts.alphaOverlayUrl, n?.artifacts.metadata?.motionSourceRoot, n?.artifacts.metadata?.motion, panelPreview(project, id)]; }));
     // Before any shot has media (storyboard and previs work) there is nothing to render, so skip the preview job.
     const hasRenderableSource = (JSON.parse(sourceKey) as unknown[][]).some(entry => entry.slice(2).some(Boolean));
     const [prepareError, setPrepareError] = useState<string>();
@@ -278,7 +302,7 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
         setView((current) => ({
             ...current,
             shots: current.shots.map((clip) => clip.id === sourceUpdateId ? {
-                ...clip, takeId: replacement.id, name: replacement.title, take: replacement.title,
+                ...clip, thumbnail: undefined, takeId: replacement.id, name: replacement.title, take: replacement.title,
                 nodeId: project.nodes[clip.nodeId ?? '']?.stage === 'shot' ? clip.nodeId : replacement.id,
             } : clip),
             items: current.items.map((clip) => {
@@ -353,6 +377,10 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
         {node && adapter.kind === 'video' && <span className="text-xs tabular-nums text-text-muted">
           Target {project.targetDurationSec}s · Timeline {framesToSeconds(timelineFrames(document), document.fps).toFixed(1)}s
         </span>}
+        {node && adapter.kind === 'video' && timing.changed.length > 0 &&
+          <Button size="sm" disabled={busy || !valid} onClick={() => void writeTiming()}>Write timing to board ({timing.changed.length})</Button>}
+        {node && adapter.kind === 'video' && timing.ambiguous.length > 0 &&
+          <span className="text-xs">Multiple placements skipped · {timing.ambiguous.map(row => row.panelId).join(', ')}</span>}
         {node && configControls}
         {node?.artifacts.mediaUrl && <a download href={mediaUrl(project.id, node.artifacts.mediaUrl)} className="text-xs underline underline-offset-4">Download last export{node.isStale ? ' (out of date)' : ''}</a>}
         {node && adapter.canHandoff && onOpenDaVinciExport && <Button size="sm" variant="quiet" onClick={() => void flush().then(saved => { if (saved) onOpenDaVinciExport(); })}>DaVinci handoff</Button>}

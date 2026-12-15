@@ -42,6 +42,8 @@ import { useStoryboardFrameModels, useStoryboardTextModels } from './useStoryboa
 import { NodeAssetsTab } from '../../assets/NodeAssetsTab';
 import { resolveClientNodeAssets } from '../../../utils/resolveClientAssets';
 import { StyleConflictDialog } from './StyleConflictDialog';
+import { PanelTimingBadge } from './PanelTimingBadge';
+import { dialogueFit } from '../../../../../server/src/domain/dialogueFit';
 import type { StyleConflict, StyleConflictSource } from '../../../../../server/src/domain/styleConflicts';
 import {
   AlertCircle,
@@ -360,6 +362,7 @@ export function StoryboardFloatingHud({
     const board = { ...node, storyboardPanels: panels };
     return boardCuts({ ...project, nodes: { ...project.nodes, [node.id]: board } }, board, cameraFrames);
   }, [project, node, panels, cameraFrames]);
+  const timingIssues = useMemo(() => dialogueFit(project, node.id, panels), [project, node.id, panels]);
 
   const isPanelsDirty = useMemo(() => {
     const normalizedCurrent = panels.map(normalizePanelPayload);
@@ -1237,6 +1240,11 @@ export function StoryboardFloatingHud({
               />
               <span>s</span>
             </label>
+            <PanelTimingBadge
+              issue={timingIssues.find(issue => issue.panelId === panel.id)}
+              fps={project.fps}
+              onFit={duration => patchPanel(panel.id, { duration })}
+            />
               <StoryboardGenerationSettings action="keyframe generation" actionButton={<button
                 type="button"
                 onClick={() => void handleGenerateFrame(panel)}

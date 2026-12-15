@@ -1,3 +1,5 @@
+import { BoardProposal } from './BoardProposal';
+import { BlockingEditor, updateGaze } from './BlockingEditor';
 import { storyboardPanelForPrevis } from '../../../../../server/src/domain/variantFamilies';
 import { previsRenderConfig } from '../../../../../server/src/domain/lightingRig';
 import { previsRenderConfigFor, projectShowTransform } from '../../../utils/three/previsRenderConfigFor';
@@ -143,7 +145,8 @@ export function PrevisFloatingHud({
   };
   useHudDraft(Boolean(blocking), () => saveBlocking(), { reviewOnClose: true });
 
-  const changeStageBlocking = (layout: PrevisLayout) => {
+  const changeStageBlocking = (next: PrevisLayout) => {
+    const layout = updateGaze(blocking ?? effectiveBlocking, next);
     setBlocking(layout);
     if (blocking) return;
     const revision = project.revision ?? 0;
@@ -205,7 +208,7 @@ export function PrevisFloatingHud({
   const [approving, setApproving] = useState(false);
   const [warnings, setWarnings] = useState<PrevisSpecIssue[]>([]);
   const [specFailure, setSpecFailure] = useState<{ reasons: string[]; issues: PrevisSpecIssue[]; signature: string }>();
-  const approvalSignature = JSON.stringify({ detailLevel, plannedDuration, moveType, lens, aperture, cameraOffset, targetOffset, shotType, blocking: effectiveBlocking });
+  const approvalSignature = JSON.stringify({ panel: storyboardPanelForPrevis(project.nodes, node), detailLevel, plannedDuration, moveType, lens, aperture, cameraOffset, targetOffset, shotType, blocking: effectiveBlocking });
   // Approval stays blocked until the previs changes: the same inputs would be refused for the same reasons.
   const specBlocked = Boolean(specFailure && specFailure.signature === approvalSignature);
   const approve = async () => {
@@ -243,6 +246,7 @@ export function PrevisFloatingHud({
 
   const cut = project.timelines?.[project.activeWorkingCutId ?? ''];
   const panel = storyboardPanelForPrevis(project.nodes, node);
+  const proposalBlocking = blocking && blockingScope === 'shot' ? blocking : effectiveBlocking;
   const shot = project.nodes[panel?.linkedShotId ?? ''];
   const isShotSource = shot?.parentId === node.id && shot.sourceRehearsal?.id === node.approvedRehearsal?.id;
   const [applying, setApplying] = useState(false);
@@ -398,7 +402,7 @@ export function PrevisFloatingHud({
   const handleGenerate3DLayout = async () => {
     setIsGeneratingLayout(true);
     try {
-      const response = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}/previs-layout`, {
+      const response = await apiFetch(`/api/projects/${project.id}/nodes/${blockingScope === 'scene' ? scene.id + '/scene-stage/suggest' : node.id + '/previs-layout'}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ detailLevel }),
@@ -473,11 +477,14 @@ export function PrevisFloatingHud({
               </figure>
               <figure>
                 <figcaption className="mb-2 font-medium">Rehearsal camera</figcaption>
-                <PrevisViewport3D renderConfig={renderConfig} blocking={effectiveBlocking} detailLevel={detailLevel} moveType={moveType as PrevisViewport3DProps['moveType']}
+                <PrevisViewport3D renderConfig={renderConfig} blocking={proposalBlocking} detailLevel={detailLevel} moveType={moveType as PrevisViewport3DProps['moveType']}
                   durationSec={Math.max(0.1, plannedDuration)} lensLabel={lens} shotType={shotType}
                   cameraOffset={cameraOffset} targetOffset={targetOffset} aspectRatio={aspectRatio} showOverlay={false} />
               </figure>
             </div>
+            {panel && board && <BoardProposal key={panel.id} project={project} board={board} panel={panel} onUpdateProject={onUpdateProject}
+              plan={{ id: node.id, durationSec: plannedDuration, fps: project.fps, aspectRatio, blocking: proposalBlocking,
+                camera: { cameraMovement: moveType, lensFocalLength: lens, cameraOffset, targetOffset, shotType } }} />}
             {panelSpec && (
               <section aria-label="Panel spec" className="space-y-1 rounded-lg border border-subtle p-2.5">
                 <h4 className="font-medium">Panel spec the previs must satisfy</h4>
@@ -487,7 +494,7 @@ export function PrevisFloatingHud({
                 {panelSpec.unparsed.length > 0 && <p className="text-text-secondary">Could not read: {panelSpec.unparsed.join(', ')}. Fix these on the storyboard panel.</p>}
               </section>
             )}
-            {specFailure && (
+            {specFailure && specBlocked && (
               <div role="alert" className="space-y-1 rounded-lg border border-danger p-2.5 text-danger">
                 <p className="font-medium">Spec cannot be satisfied. Change the camera or blocking, or edit the panel.</p>
                 <ul className="list-disc space-y-0.5 pl-4">{specFailure.reasons.map(reason => <li key={reason}>{reason}</li>)}</ul>
@@ -617,79 +624,11 @@ export function PrevisFloatingHud({
             )}
             {blocking ? (
               <>
-                {blocking.objects.map((proxy, index) => (
-                  <div key={index} className="space-y-2 rounded-lg border border-subtle bg-canvas p-2">
-                    <div className="flex items-center gap-2">
-                      <input aria-label={`Stand-in ${index + 1} name`} value={proxy.name} className="min-w-0 flex-1 bg-surface p-1 text-xs"
-                        onChange={event => setBlocking({ ...blocking, objects: blocking.objects.map((item, i) => i === index ? { ...item, name: event.target.value } : item) })} />
-                      <button type="button" className="text-xs" onClick={() => setBlocking({ ...blocking, objects: blocking.objects.filter((_, i) => i !== index) })}>Remove</button>
-                    </div>
-                    {proxy.motion?.map((mark, markIndex) => (
-                      <fieldset key={markIndex} className="grid grid-cols-4 gap-2">
-                        <legend className="text-text-secondary">Action mark {markIndex + 1} (m)</legend>
-                        <label className="text-text-muted">Time (s)
-                          <input type="number" step="0.01" min="0" max={plannedDuration} disabled={markIndex === 0}
-                            value={Number((mark.at * plannedDuration).toFixed(2))}
-                            className="w-full bg-surface p-1 text-text-primary"
-                            onChange={event => {
-                              const at = Number(event.target.value) / plannedDuration;
-                              if (!Number.isFinite(at) || at <= proxy.motion![markIndex - 1].at || at > 1 || at >= (proxy.motion![markIndex + 1]?.at ?? 2)) return;
-                              setBlocking({ ...blocking, objects: blocking.objects.map((item, i) => i === index
-                                ? { ...item, motion: proxy.motion!.map((frame, f) => f === markIndex ? { ...frame, at } : frame) }
-                                : item) });
-                            }} />
-                        </label>
-                        {(['X', 'Y', 'Z'] as const).map((axis, axisIndex) => (
-                          <label key={axis} className="text-text-muted">{axis}
-                            <input type="number" step="0.1" min="-100" max="100" value={mark.position[axisIndex]}
-                              className="w-full bg-surface p-1 text-text-primary"
-                              onChange={event => {
-                                const value = Number(event.target.value);
-                                if (!Number.isFinite(value) || value < -100 || value > 100) return;
-                                const position = [...mark.position] as typeof mark.position;
-                                position[axisIndex] = value;
-                                setBlocking({ ...blocking, objects: blocking.objects.map((item, i) => i === index
-                                  ? { ...item, ...(markIndex === 0 ? { position } : {}), motion: proxy.motion!.map((frame, f) => f === markIndex ? { ...frame, position } : frame) }
-                                  : item) });
-                              }} />
-                          </label>
-                        ))}
-                      </fieldset>
-                    ))}
-                    {!proxy.motion && ([
-                      ['Start mark', 'position', proxy.position],
-                      ['End mark', 'endPosition', proxy.endPosition],
-                    ] as const).map(([label, key, coordinates]) => coordinates && (
-                      <fieldset key={key} className="grid grid-cols-3 gap-2">
-                        <legend className="text-text-secondary">{label} (m)</legend>
-                        {(['X', 'Y', 'Z'] as const).map((axis, axisIndex) => (
-                          <label key={axis} className="text-text-muted">{axis}
-                            <input type="number" step="0.1" min="-100" max="100" value={coordinates[axisIndex]}
-                              className="w-full bg-surface p-1 text-text-primary"
-                              onChange={event => {
-                                const value = Number(event.target.value);
-                                if (!Number.isFinite(value) || value < -100 || value > 100) return;
-                                const next = [...coordinates] as typeof proxy.position;
-                                next[axisIndex] = value;
-                                setBlocking({ ...blocking, objects: blocking.objects.map((item, i) => i === index ? { ...item, [key]: next } : item) });
-                              }} />
-                          </label>
-                        ))}
-                      </fieldset>
-                    ))}
-                    {blockingScope === 'shot' && !proxy.motion && <button type="button" className="rounded border border-subtle px-2 py-1"
-                      onClick={() => setBlocking({ ...blocking, objects: blocking.objects.map((item, i) => i === index
-                        ? { ...item, endPosition: item.endPosition ? undefined : [...item.position] }
-                        : item) })}>
-                      {proxy.endPosition ? 'Remove end mark' : 'Add end mark'}
-                    </button>}
-                  </div>
-                ))}
+                <BlockingEditor blocking={blocking} blockingScope={blockingScope} plannedDuration={plannedDuration} onChange={setBlocking} />
                 <div className="flex flex-wrap gap-2 text-xs">
-                  <button type="button" disabled={blocking.objects.length >= 40} onClick={() => setBlocking({ ...blocking, objects: [...blocking.objects, { name: 'Stand-in', kind: 'actor', shape: 'box', color: '#94a3b8', position: [0, 0.9, 0], size: [0.5, 1.8, 0.4] }] })}>Add stand-in</button>
-                  {blockingScope === 'shot' && <button type="button" onClick={() => void handleGenerate3DLayout()} disabled={isGeneratingLayout}>{isGeneratingLayout ? 'Suggesting…' : 'Suggest from storyboard'}</button>}
+                  <button type="button" onClick={() => void handleGenerate3DLayout()} disabled={isGeneratingLayout}>{isGeneratingLayout ? 'Suggesting…' : blockingScope === 'scene' ? 'Suggest stage' : 'Suggest from storyboard'}</button>
                   <button type="button" disabled={savingBlocking || isGeneratingLayout} onClick={() => { blockingDrafts.clear(); setBlocking(undefined); }}>Cancel</button>
-                  <button type="button" disabled={savingBlocking || isGeneratingLayout} onClick={() => void saveBlocking()} className="rounded border border-subtle px-2 py-1">{blockingScope === 'shot' ? 'Save shot blocking' : 'Save scene blocking'}</button>
+                  <button type="button" disabled={savingBlocking || isGeneratingLayout} onClick={() => void saveBlocking()} className="rounded border border-subtle px-2 py-1">{blockingScope === 'shot' ? 'Save shot blocking' : 'Save stage'}</button>
                 </div>
               </>
             ) : (

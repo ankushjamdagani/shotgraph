@@ -1,3 +1,4 @@
+import { dialogueFit, fitMessage } from './dialogueFit.js';
 import { boardCuts } from './cutContinuity.js';
 import type { FilmProject } from '../services/projectService.js';
 import { timelineIssues, timelineFrames, framesToSeconds } from './timeline.js';
@@ -263,6 +264,10 @@ export function evaluateProjectReadiness(project: FilmProject): ProjectReadiness
 
   const blockerCount = items.filter((i) => i.severity === 'blocker').length;
   for (const board of nodes.filter(node => node.stage === 'storyboard')) {
+    for (const issue of dialogueFit(project, board.id)) items.push({
+      id: `dialogue-fit-${board.id}-${issue.panelId}`, category: 'audio', severity: 'warning', nodeId: board.id,
+      message: `${issue.panelId} · ${fitMessage(issue)} (${issue.source})`,
+    });
     for (const cut of boardCuts(project, board)) {
       const pending = cut.issues.filter(issue => !issue.approved);
       if (pending.length) items.push({

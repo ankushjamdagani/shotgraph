@@ -57,7 +57,7 @@ import {
   type AssemblyDocument,
 } from './productionAssembly';
 import {
-  assemblyDuration,assemblyGroups,snapTime,reconcileAssemblyTransitions,
+  trimPlacement, trimShortcut, assemblyDuration,assemblyGroups,snapTime,reconcileAssemblyTransitions,
   sampleShots,
   sampleItems,
   shotStart,
@@ -425,29 +425,13 @@ export function AssemblyWorkspace({
   ) =>
     setShots((all) =>
       all.map((s) => {
-        if (!canEdit || s.id !== id || s.placeholder) return s;
+        if (!canEdit || s.id !== id) return s;
         const duration = initialDuration ?? s.duration;
         const trim = initialTrim ?? s.trimStart ?? 0;
         const minimum=Math.max(1/fps,(all[all.findIndex(v=>v.id===id)-1]?.transition?.duration??0)+(s.transition?.duration??0)+1/fps);
         const boundary=shotStart(all,s.id)+(edge==='end'?duration:0);
         const frames = initialDuration!==undefined&&snapping?snapTime(boundary+delta,fps,[time,...all.filter(v=>v.id!==id).flatMap(v=>[shotStart(all,v.id),shotStart(all,v.id)+v.duration])],.08)-boundary:Math.round(delta*fps)/fps;
-        if (edge === 'end')
-          return {
-            ...s,
-            duration: Math.max(
-              minimum,
-              Math.min(
-                s.sourceDuration === undefined ? 120 : s.sourceDuration - trim,
-                duration + frames,
-              ),
-            ),
-          };
-        const applied = Math.max(-trim, Math.min(duration - minimum, frames));
-        return {
-          ...s,
-          trimStart: trim + applied,
-          duration: duration - applied,
-        };
+        return trimPlacement(s, edge, frames, minimum, duration, trim);
       }),
     );
   const total = assemblyDuration(shots, kind === 'motion' && shots.length ? [] : items);
@@ -1139,6 +1123,7 @@ export function AssemblyWorkspace({
                               }
                             }}
                           >
+                            {s.thumbnail && <img alt="" className="absolute right-2 bottom-1 h-8 max-w-[40%] object-contain" src={s.thumbnail} />}
                             <span className="w-full truncate text-text-muted">
                               {s.scene}
                             </span>
@@ -1207,7 +1192,7 @@ export function AssemblyWorkspace({
                                           shot.id === s.id
                                             ? {
                                                 ...shot,
-                                                take: take.title, takeId: take.id,
+                                                take: take.title, takeId: take.id, thumbnail: undefined,
                                                 videoSourceDuration: take.duration, sourceDuration: take.duration,
                                               }
                                             : shot,
@@ -2141,7 +2126,15 @@ export function AssemblyWorkspace({
     );
   };
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden text-text-primary">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden text-text-primary"
+      onKeyDown={event => {
+        if (!canEdit || !selected || selected !== selectedShot?.id || event.metaKey || event.ctrlKey || event.altKey ||
+            (event.target as HTMLElement).closest('input,textarea,select,[contenteditable=true]')) return;
+        const shortcut = trimShortcut(event, fps);
+        if (!shortcut) return;
+        event.preventDefault();
+        trimShot(selected, shortcut.edge, shortcut.delta);
+      }}>
       <div className="flex min-h-8 shrink-0 flex-wrap items-center gap-2 border-b border-subtle bg-app px-3 text-xs text-text-muted">
         {production ? (
           toolbar

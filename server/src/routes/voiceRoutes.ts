@@ -301,7 +301,7 @@ export function registerVoiceRoutes(server: FastifyInstance, deps: VoiceRoutesDe
       if (!action || action.kind !== 'action' || !action.description.trim()) {
         return reply.code(404).send({ error: 'Screenplay action not found.' });
       }
-      const settings = DEFAULT_VOICE_SETTINGS;
+      const settings = await voiceService.sceneDefaults(DEFAULT_VOICE_SETTINGS);
       const provider = registry.get(settings.providerId);
       const key = createHash('sha256').update(JSON.stringify([action.description, settings, provider.adapterVersion])).digest('hex');
       const audioUrl = `assets/voice/rehearsal/${key}.wav`;
@@ -371,7 +371,7 @@ export function registerVoiceRoutes(server: FastifyInstance, deps: VoiceRoutesDe
 
       const nodeId = `node_${nanoid(10)}`;
       const synced = buildSceneVoiceLines(project, sceneNode, []);
-      const defaultSettings = { ...DEFAULT_VOICE_SETTINGS };
+      const defaultSettings = await voiceService.sceneDefaults({ ...DEFAULT_VOICE_SETTINGS });
       const now = new Date().toISOString();
       const ports = getDefaultPortsForType(VOICE_CONTROLLER_NODE_TYPE);
       const voiceNode: VersionNode = {
@@ -532,7 +532,7 @@ export function registerVoiceRoutes(server: FastifyInstance, deps: VoiceRoutesDe
         return reply.code(400).send({ success: false, error: 'Dialogue line has no text to synthesize.' });
       }
 
-      const effectiveSettings = resolveLineVoiceSettings(node.voiceController.settings, line, project.assets);
+      const effectiveSettings = await voiceService.lineSettings(project, voiceId, line, node.voiceController.settings);
 
       const takeId = `vt_${nanoid(8)}`;
       const synthesized = await voiceService.synthesizeInlineTake({
@@ -544,7 +544,8 @@ export function registerVoiceRoutes(server: FastifyInstance, deps: VoiceRoutesDe
 
       const take: VoiceTakeRecord = {
         id: takeId,
-        label: body.label ?? `Take ${line.takes.length + 1}`,
+        label: synthesized.scratch ? 'Scratch' : body.label ?? `Take ${line.takes.length + 1}`,
+        ...(synthesized.scratch ? { scratch: true as const } : {}),
         audioUrl: synthesized.audioUrl,
         durationSec: synthesized.durationSec,
         sampleRate: synthesized.sampleRate,

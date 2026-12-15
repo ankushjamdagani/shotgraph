@@ -51,6 +51,10 @@ export function currentApprovedRehearsal(project: FilmProject, previs: VersionNo
       !sameRehearsalDuration(rehearsalDuration(panel, previs), approved.durationSec)) return undefined;
   if (approved.context) {
     if (project.fps !== approved.fps) return undefined;
+    // Shot blocking replaces the inherited layout. Its approval still depends on the shared stage.
+    const capturedScene = approved.context.scene;
+    if (capturedScene && 'stage' in capturedScene &&
+        JSON.stringify(capturedScene.stage) !== JSON.stringify(scene?.previsBlocking ?? null)) return undefined;
     const ratio = rehearsalPanelAspectRatio(panel, previs.shotContextOverrides?.aspectRatio ?? board.artifacts.metadata?.aspectRatio, project.aspectRatio);
     if (ratio !== approved.aspectRatio) return undefined;
     const current = rehearsalPanelIntent(panel, ratio, {
@@ -61,6 +65,7 @@ export function currentApprovedRehearsal(project: FilmProject, previs: VersionNo
   if (JSON.stringify(cameraPlan(previs.shotContextOverrides, rehearsalCameraDefaults(panel, previs.shotContextOverrides))) !== JSON.stringify(cameraPlan(approved.camera))) return undefined;
   const blocking = previs.previsBlocking ?? scene?.previsBlocking;
   if (JSON.stringify(blocking?.objects ?? []) !== JSON.stringify(approved.blocking?.objects ?? [])) return undefined;
+  if (JSON.stringify(blocking?.axis) !== JSON.stringify(approved.blocking?.axis)) return undefined;
   if (JSON.stringify(blocking?.camera) !== JSON.stringify(approved.blocking?.camera)) return undefined;
   return approved;
 }

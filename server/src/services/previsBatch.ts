@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { nanoid } from 'nanoid';
 import { z } from 'zod';
+import { resolveNodeAssets } from '../domain/assets.js';
 import { effectiveDirectionTrace, filmCameraApproach } from '../domain/direction.js';
 import { DEFAULT_PREVIS_DETAIL, type PrevisDetailLevel } from '../domain/previsDetail.js';
 import { locateSections, type PromptSource } from '../domain/promptProvenance.js';
@@ -11,7 +12,7 @@ import {
 } from '../domain/rehearsalIntent.js';
 import type { StoryboardPanel } from '../domain/storyboard.js';
 import { canSkipPrevis, lookMeaning, travelMeaning, shotSpecFromPanel, specAperture } from '../domain/shotSpec.js';
-import { initializeVariantIdentity, storyboardPanelForPrevis } from '../domain/variantFamilies.js';
+import { initializeVariantIdentity, selectedPanelPrevis, storyboardPanelForPrevis } from '../domain/variantFamilies.js';
 import { generateDraftWithLineage } from '../observability/draftLineage.js';
 import {
   applyNodeSaveAttribution,
@@ -38,7 +39,7 @@ import {
   completePrevisCamera,
   constrainPrevisToSpec, correctCreatureKinds,
   normalizeGeneratedPrevis,
-  previsContinuityObjects,
+  previsContinuityObjects, previsSubjectKey, sceneStageSchema, type PrevisObject,
   type PrevisLayout,
 } from './previsLayout.js';
 import { ProjectService, type FilmProject, type VersionNode } from './projectService.js';
@@ -186,15 +187,89 @@ export function applyPrevisBlocking(
   return node;
 }
 
+const matchesSubject = (a: PrevisObject, b: PrevisObject) =>
+  a.subjectId && b.subjectId ? a.subjectId === b.subjectId :
+    a.name === b.name || Boolean(previsSubjectKey(a.name) && previsSubjectKey(a.name) === previsSubjectKey(b.name));
+
+export function stageSeeds(scene: PrevisLayout | undefined, shot: PrevisLayout | undefined, previous: PrevisObject[]) {
+  const seeds = [...(shot?.objects ?? [])];
+  for (const object of scene?.objects ?? []) {
+    if (seeds.some(seed => matchesSubject(seed, object))) continue;
+    const last = previous.find(item => matchesSubject(item, object));
+    const position = last?.motion?.at(-1)?.position ?? last?.endPosition ?? last?.position
+      ?? object.marks?.[0]?.position ?? object.position;
+    seeds.push({ ...object, position });
+  }
+  return seeds;
+}
+
+export function seedGeneratedShot(raw: unknown, seeds: PrevisObject[], previous: PrevisObject[]) {
+  if (!raw || typeof raw !== 'object' || !('objects' in raw) || !Array.isArray(raw.objects)) return raw;
+  // A single-subject camera may still need the off-screen gaze target on stage.
+  const objects = [...raw.objects];
+  for (const item of objects) {
+    if (typeof item?.name !== 'string') continue;
+    const target = seeds.find(seed => matchesSubject(seed, item))?.lookAt;
+    if (!target || objects.some(other => other?.name === target)) continue;
+    const standIn = seeds.find(seed => seed.name === target);
+    if (standIn) objects.push(standIn);
+  }
+  return { ...raw, objects: objects.map(item => {
+    if (typeof item?.name !== 'string') return item;
+    const seed = seeds.find(other => matchesSubject(other, item));
+    const last = previous.find(other => matchesSubject(other, item));
+    const position = seed?.motion?.[0]?.position ?? seed?.position ?? last?.motion?.at(-1)?.position ?? last?.endPosition ?? last?.position;
+    if (!position) return item;
+    const lookAt = seed?.lookAt ?? item.lookAt;
+    return {
+      ...item, position,
+      ...(lookAt ? { lookAt } : {}),
+      ...(Array.isArray(item.motion) ? { motion: item.motion.map((mark: unknown, i: number) =>
+        i || !mark || typeof mark !== 'object' ? mark : { ...mark, position }) } : {}),
+    };
+  }) };
+}
+
 export async function generatePrevisLayout(options: {
   project: FilmProject;
   projectRoot: string;
   nodeId: string;
   detailLevel?: PrevisDetailLevel;
+  scope?: 'scene' | 'shot';
   generationCache: GenerationCache;
 }): Promise<{ layout: PrevisLayout; traceId?: string; draftId?: string }> {
   const { project, projectRoot, nodeId, generationCache } = options;
   const node = project.nodes[nodeId];
+  if (options.scope === 'scene') {
+    if (node?.stage !== 'scene') throw Object.assign(new Error('Scene not found.'), { statusCode: 404 });
+    const engine = languageEngine.safeParse(node.modelEngine);
+    if (!engine.success) throw Object.assign(new Error('Choose a model on the Scene card.'), { statusCode: 400 });
+    const model = engine.data === 'ollama' ? await resolveOllamaModel(node.modelName) : node.modelName;
+    const script = project.nodes[node.parentId ?? '']?.artifacts.scenes?.find(scene => scene.id === node.artifacts.scriptSceneId);
+    const prompt = [
+      'Plan a shared scene stage. Return JSON only, {objects, axis?:{a,b}}. No camera, endPosition, motion or path.',
+      'Use up to 40 objects with unique name, optional subjectId, kind (actor, vehicle, bird, prop, wall, door, table, chair, building, road, bridge or barrier), shape (box, sphere or cylinder), color (#RRGGBB), position [x,y,z] and size [width,height,length] in metres, Y up.',
+      'Give movers marks [{label,position}] starting with their entry. Set lookAt to another exact name for gaze. Set axis a and b to the two principal names at least 0.5 m apart on XZ when applicable.',
+      JSON.stringify({
+        scope: 'scene', title: node.title, staging: node.prompt, text: node.artifacts.textContent,
+        environment: node.artifacts.environment, blocking: node.artifacts.blocking, continuity: node.artifacts.continuity,
+        script, cast: project.nodes[project.activeStoryId ?? '']?.artifacts.characters,
+        assets: resolveNodeAssets(project, nodeId).map(({ asset, variant }) => ({
+          name: asset.name, description: asset.coreDescription, variant: variant.promptDelta,
+        })),
+      }),
+    ].join('\n');
+    const parse = (raw: unknown) => sceneStageSchema.parse(normalizeGeneratedPrevis(raw));
+    const result = await generateDraftWithLineage(generationCache, {
+      scope: project.id, task: 'previs-layout-raw-v1', inputs: [nodeId, engine.data, model, prompt],
+      projectRoot, project, nodeId,
+      generate: async () => parse(await runModelJson(prompt, engine.data, {
+        cwd: projectRoot, model: model || undefined, timeoutMs: generationBudget('previs', engine.data),
+      })),
+    });
+    const traceId = currentTraceId();
+    return { layout: sceneStageSchema.parse(result.value), traceId, draftId: traceId };
+  }
   if (!node || (node.stage !== 'previs' && node.type !== 'previs.threejs')) {
     throw Object.assign(new Error('Previs node not found.'), { statusCode: 404 });
   }
@@ -225,16 +300,15 @@ export async function generatePrevisLayout(options: {
   );
   const detailLevel = options.detailLevel ?? node.previsDetailLevel ?? DEFAULT_PREVIS_DETAIL;
   const sceneLayout = project.nodes[board.parentId ?? '']?.previsBlocking;
-  const continuity = previsContinuityObjects([
-    sceneLayout,
-    ...(board.storyboardPanels ?? [])
-      .filter((item) => item.id !== panel.id)
-      .map((item) => {
-        const rehearsal = project.nodes[item.linkedPrevisId ?? ''];
-        return rehearsal?.approvedRehearsal?.blocking ?? rehearsal?.previsBlocking;
-      }),
-  ]);
-  const sceneMarks = (node.previsBlocking ?? sceneLayout)?.objects;
+  const panels = board.storyboardPanels ?? [];
+  const earlier = panels.slice(0, Math.max(0, panels.findIndex(item => item.id === panel.id))).reverse();
+  const choices = project.variantChoices?.[project.activeWorkingCutId ?? project.activeScriptId ?? 'project'];
+  const previous = previsContinuityObjects(earlier.map(item => {
+    const rehearsal = selectedPanelPrevis(project.nodes, item, choices);
+    return rehearsal?.previsBlocking ?? rehearsal?.approvedRehearsal?.blocking;
+  }));
+  const sceneMarks = stageSeeds(sceneLayout, node.previsBlocking, previous);
+  const continuity = previsContinuityObjects([{ objects: previous }, sceneLayout]);
   const move = node.shotContextOverrides?.cameraMovement as string | undefined;
   // What each subject is, in the film's words: cast roles, asset descriptions and the panels' action.
   const activeStory = project.nodes[project.activeStoryId ?? ''];
@@ -280,6 +354,7 @@ export async function generatePrevisLayout(options: {
       title: scene.title,
       environment: scene.environment,
       blocking: scene.blocking,
+      axis: sceneLayout?.axis,
       continuity: scene.continuity,
     },
     direction: effectiveDirection(project, node),
@@ -288,11 +363,12 @@ export async function generatePrevisLayout(options: {
     sceneMarks,
     continuity: continuity
       .slice(0, 40)
-      .map(({ name, subjectId, kind, position, size, facingDeg, color, motion, endPosition }) => ({
+      .map(({ name, subjectId, kind, position, size, facingDeg, color, motion, endPosition, marks, lookAt }) => ({
         name,
         subjectId,
         kind,
-        position: motion || endPosition ? undefined : position,
+        position: motion?.at(-1)?.position ?? endPosition ?? position,
+        marks, lookAt,
         size,
         facingDeg,
         color,
@@ -320,7 +396,7 @@ export async function generatePrevisLayout(options: {
             : sceneLayout
               ? board.parentId
               : undefined,
-          continuityFromPanels: (board.storyboardPanels ?? [])
+          continuityFromPanels: earlier
             .filter((item) => item.id !== panel.id && item.linkedPrevisId)
             .map((item) => ({ panelId: item.id, previsId: item.linkedPrevisId })),
           direction: effectiveDirectionTrace(project, node),
@@ -338,7 +414,7 @@ export async function generatePrevisLayout(options: {
     'Use one vehicle object for each exterior car. The renderer supplies the body, cabin, wheels and lights. Use actor only for people. For a cockpit interior, place a person and the visible interior objects.',
     "Use bird for every bird (including chicks in a nest). Its size is [wingspan, body height, body length]: a house sparrow is about [0.23, 0.08, 0.15], a pigeon [0.65, 0.18, 0.32], a hawk [1.1, 0.25, 0.5], a chick [0.08, 0.06, 0.08]. The renderer supplies body, head, beak, tail and wings, flaps or glides them, and turns, pitches and banks the bird along its path, so its position is its body centre. Birds fly at real speed (a sparrow 8 to 12 m/s, a stooping hawk 25 to 40 m/s) along curved 3D paths: give flights 4 to 12 marks that change height and weave around obstacles, never through them. A perched bird sits on its perch (body centre about half its height above the surface). Stage a strike, snatch or near miss at true distance: at the moment of the strike the attacker passes within one or two of its own body lengths of its target (a hawk's talons within about 1 m of the sparrow), not metres away.",
     'Use building for city buildings and towers: size [width, height, depth], centred at y = height / 2. The renderer draws floors, windows and a roof parapet. Lay out streets, canyons and rooftops at real scale (storeys about 3.2 m, a street canyon 15 to 30 m wide) and keep landmarks where continuity puts them.',
-    'Reuse stable subject IDs, dimensions, scene landmarks and screen direction from continuity. Choose fresh starts, turns, speeds and stops for the action in this panel. Keep only objects essential to recognizing the action, its scale or the intended occlusion.',
+    'Reuse stable subject IDs, dimensions, scene landmarks and screen direction from continuity. Start at sceneMarks.position (already advanced from prior panels), else the continuity endpoint. Preserve lookAt and include its target. Choose turns, speeds and stops for this panel. Keep only objects essential to recognizing the action, its scale or the intended occlusion.',
     'Give each moving object motion with 2 to 12 ordered marks {at, position, facingDeg?, easing?}. at is a fraction from 0 through 1. Start at 0; time each reveal, turn, stop or hold deliberately. Easing into each mark is linear, ease_in, ease_out, ease_in_out or hold. Avoid starting and stopping every subject together. Static objects omit motion and endPosition.',
     'Camera: subjects (1 to 4 exact object names), angle (overhead, high, eye or low), side (front, rear, left, right, front_three_quarter or rear_three_quarter), optional anchor (center, head, front, rear or tail_light), follow (boolean). Use shot notes to choose the side, height and precise subject or part. For reveals keep the object that hides the subject, choose a stationary camera and include reveal {subject, at} with the exact revealed object name and the normalized time it should come into view.',
     "Optional action camera: mount (front_bumper, hood, roof, rear_bumper, side, wheel, under or interior) rigs the camera to the first subject, which must be a moving vehicle; a second subject becomes what the rig aims at (for example the car being chased). mount pov is a head-mounted camera on the first subject (any moving bird, person or vehicle): it looks where the subject travels, pitches into climbs and dives and banks with it; a second subject ahead of it becomes what it looks at. Use pov for POV, head-mounted, helmet or creature-cam notes, and make the first subject's path carry the shot (its curve is the camera move). roll is a dutch angle in degrees (-60 to 60). shake (0 to 1) adds operator or engine vibration. Use these when the notes ask for car rigs, dutch angles, impacts or handheld energy.",
@@ -428,7 +504,7 @@ export async function generatePrevisLayout(options: {
     const parse = (raw: unknown) =>
       constrainPrevisToSpec(
         completePrevisCamera(
-          correctCreatureKinds(normalizeGeneratedPrevis(raw, continuity), creatureDescriptions),
+          correctCreatureKinds(normalizeGeneratedPrevis(seedGeneratedShot(raw, sceneMarks, previous), continuity), creatureDescriptions),
           [panel.notes, panel.movement, panel.shotSize?.toUpperCase() === 'POV' && 'POV']
             .filter(Boolean)
             .join('. '),

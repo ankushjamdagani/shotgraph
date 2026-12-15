@@ -30,6 +30,7 @@ import { registerAssetRoutes } from './routes/assetRoutes.js';
 import { resolveActiveSoundTake } from './domain/audio.js';
 import { isCurrentLineTake, resolveLineVoiceSettings, selectedLineTake } from './domain/voiceContracts.js';
 import { registerSoundRoutes } from './routes/soundRoutes.js';
+import { registerTimelineTimingRoutes } from './routes/timelineTimingRoutes.js';
 import { registerStoryboardRoutes } from './routes/storyboardRoutes.js';
 import { generationBudget, generationFailure, skillGenerationTask } from './services/generationPolicy.js';
 import { effectiveShotAspectRatio } from './domain/aspectRatio.js';
@@ -60,7 +61,7 @@ import { saveProjectPoint } from './services/projectSavePoints.js';
 import { REHEARSAL_MOVES, rehearsalPanelAspectRatio, rehearsalPanelIntent, storyboardRehearsalCamera } from './domain/rehearsalIntent.js';
 import { currentGenerationRehearsal, rehearsalAction, resolveRehearsalContext } from './services/rehearsalContext.js';
 import { DEFAULT_PREVIS_DETAIL, PREVIS_DETAIL_LEVELS } from './domain/previsDetail.js';
-import { previsLayoutSchema, validatePrevisAgainstSpec } from './services/previsLayout.js';
+import { previsLayoutSchema, sceneStageSchema, validatePrevisAgainstSpec } from './services/previsLayout.js';
 import { planPrevisCamera, plannedDirections, previsHoldsScreenDirection } from './domain/previs/camera.js';
 import { shotSpecFromPanel } from './domain/shotSpec.js';
 import { registerShotRoutes } from './routes/shotRoutes.js';
@@ -1585,6 +1586,17 @@ server.patch('/api/projects/:id/scenes/:sceneId/shots', async (req, reply) => {
   return { success: true, project };
 });
 
+server.post('/api/projects/:id/nodes/:sceneNodeId/scene-stage/suggest', async (req, reply) => {
+  const { id, sceneNodeId } = req.params as { id: string; sceneNodeId: string };
+  const { project, projectRoot } = await resolveProjectRoot(id);
+  if (project?.nodes[sceneNodeId]?.stage !== 'scene') return reply.code(404).send({ error: 'Scene not found.' });
+  try {
+    return await generatePrevisLayout({ project, projectRoot, nodeId: sceneNodeId, generationCache, scope: 'scene' });
+  } catch (error: any) {
+    return reply.code(error?.statusCode || 502).send({ error: error?.message || 'Could not suggest a stage.' });
+  }
+});
+
 server.put('/api/projects/:id/nodes/:nodeId/previs-blocking', async (req, reply) => {
   const { id, nodeId } = req.params as { id: string; nodeId: string };
   const { project } = await resolveProjectRoot(id);
@@ -1602,7 +1614,7 @@ server.put('/api/projects/:id/nodes/:nodeId/previs-blocking', async (req, reply)
   // node's stored blocking moved away from the layout the edit started from.
   const untouched = input.base !== undefined && isDeepStrictEqual(node.previsBlocking ?? null, input.base);
   if (input.revision !== (project.revision ?? 0) && !untouched) return reply.code(409).send({ error: 'The project changed. Reopen blocking before saving.' });
-  if (node.stage === 'scene' && (input.blocking.camera || input.blocking.objects.some(item => item.endPosition || item.motion))) {
+  if (node.stage === 'scene' && !sceneStageSchema.safeParse(input.blocking).success) {
     return reply.code(422).send({ error: 'Set moving stand-ins in shot blocking.' });
   }
   const resolvedDrafts = input.appliedDrafts?.length
@@ -3260,6 +3272,7 @@ server.post('/api/projects/:id/nodes/:nodeId/synthesize-prompt', async (req, rep
 const voiceService = new VoiceGenerationService(createRuntimeVoiceRegistry());
 registerVoiceRoutes(server, { voiceService, resolveProjectRoot });
 registerSoundRoutes(server, { resolveProjectRoot });
+registerTimelineTimingRoutes(server, resolveProjectRoot);
 registerGenerationRoutes(server, { resolveProjectRoot });
 // Flush queued spans before Langfuse stops so they are not dropped.
 const monitoringServices = createMonitoringServices({ beforeStop: async id => { if (id === 'langfuse') await tracing.flush(); } });

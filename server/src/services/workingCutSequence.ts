@@ -36,7 +36,7 @@ export function validateWorkingCutSequence(project: FilmProject, timelines: Reco
         }
         for (const layer of doc.layers) {
             const source = project.nodes[layer.nodeId];
-            const supported = layer.kind === 'text' ? source?.type === 'assembly.text' : layer.kind === 'sound' ? !!source?.artifacts.audioUrl || source?.filmTimelineSource?.kind === 'dialogue' && source.filmTimelineSource.placeholder : !!(source?.artifacts.alphaOverlayUrl ?? source?.artifacts.mediaUrl) || (doc.kind === 'motion' && source?.type === 'source.motion');
+            const supported = layer.kind === 'text' ? source?.type === 'assembly.text' : layer.kind === 'sound' ? !!source?.artifacts.audioUrl || (source?.filmTimelineSource?.kind === 'dialogue' || source?.filmTimelineSource?.kind === 'sound') && source.filmTimelineSource.placeholder : !!(source?.artifacts.alphaOverlayUrl ?? source?.artifacts.mediaUrl) || (doc.kind === 'motion' && source?.type === 'source.motion');
             if (doc.kind === 'video' ? !!source && !supportsVideoSource(source) && source.type !== 'assembly.text' && !source.artifacts.audioUrl && !source.filmTimelineSource : source?.type?.startsWith('editor.'))
                 issues.push({ cutId, nodeId: layer.nodeId, message: 'Import exported output as ordinary media instead of connecting editors.' });
             if (!supported)

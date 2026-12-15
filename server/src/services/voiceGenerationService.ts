@@ -1,3 +1,5 @@
+import { castScratchVoice } from './sceneVoice.js';
+import { resolveLineVoiceSettings, type VoiceLineCue, type VoiceSettings } from '../domain/voiceContracts.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
@@ -71,12 +73,41 @@ export class VoiceGenerationService {
     return this.registry;
   }
 
+  async sceneDefaults(fallback: VoiceSettings): Promise<VoiceSettings> {
+    if (process.platform !== 'darwin' || !this.registry.has('system') || !this.registry.has(fallback.providerId) ||
+        (await this.registry.get(fallback.providerId).availability()).status === 'ready') return fallback;
+    const scratch = this.registry.get('system');
+    if ((await scratch.availability()).status !== 'ready') return fallback;
+    const voices = await scratch.listVoices(scratch.defaultModelId);
+    const voice = voices.find(entry => entry.languages?.includes(fallback.language)) ?? voices[0];
+    return voice ? { ...fallback, providerId: scratch.id, modelId: scratch.defaultModelId, voiceId: voice.id } : fallback;
+  }
+
+  async lineSettings(project: FilmProject, voiceId: string, line: VoiceLineCue, fallback: VoiceSettings) {
+    const settings = resolveLineVoiceSettings(fallback, line, project.assets);
+    if (settings.providerId !== 'system' || line.scratchVoiceId || line.settingsOverride?.voiceId) return settings;
+    const voices = await this.registry.listVoices('system', settings.modelId);
+    const fresh = await ProjectService.mutateProject(project.projectRoot, current => {
+      const controller = current.nodes[voiceId]?.voiceController;
+      const target = controller?.lines?.find(entry => entry.id === line.id);
+      if (!controller || !target || target.characterName !== line.characterName ||
+          target.characterAssetId !== line.characterAssetId ||
+          resolveLineVoiceSettings(controller.settings, target, current.assets).providerId !== 'system') {
+        throw new VoicePipelineError('ATTACHMENT_CONFLICT', 'Dialogue casting changed. Try again.', 409);
+      }
+      return castScratchVoice(current, target, voices.map(voice => voice.id));
+    }, { historyLabel: 'Cast scratch voice' });
+    const controller = fresh.nodes[voiceId].voiceController!;
+    return resolveLineVoiceSettings(controller.settings, controller.lines!.find(entry => entry.id === line.id)!, fresh.assets);
+  }
+
   async synthesizeInlineTake(input: {
     projectRoot: string;
     transcript: string;
     settings: import('../domain/voice.js').VoiceSettings;
     targetRelPath: string;
   }): Promise<{
+    scratch?: true;
     audioUrl: string;
     durationSec: number;
     sampleRate: number;
@@ -118,6 +149,7 @@ export class VoiceGenerationService {
     });
     const waveform = await computeAudioWaveform(normalized.audioAbsPath).catch(() => []);
     return {
+      ...(provider.id === 'system' ? { scratch: true as const } : {}),
       audioUrl: normalized.audioRelPath,
       durationSec: normalized.durationSec,
       sampleRate: normalized.sampleRate,
@@ -765,6 +797,7 @@ export class VoiceGenerationService {
                   const existingTakes = listControllerTakes(freshProject.nodes, voiceNodeId);
                   const takeIndex = existingTakes.length + 1;
                   const takeData: VoiceTake = voiceTakeSchema.parse({
+                    ...(provider.id === 'system' ? { scratch: true } : {}),
                     controllerId: voiceNodeId,
                     requestId: input.requestId,
                     providerId: provider.id,
@@ -789,7 +822,7 @@ export class VoiceGenerationService {
                     stage: 'voice_take',
                     parentId: voiceNodeId,
                     versionLabel: `Take ${takeIndex}`,
-                    title: `${freshControllerNode.title} · Take ${takeIndex}`,
+                    title: provider.id === 'system' ? 'Scratch' : `${freshControllerNode.title} · Take ${takeIndex}`,
                     modelEngine: 'external',
                     prompt: '',
                     position: {

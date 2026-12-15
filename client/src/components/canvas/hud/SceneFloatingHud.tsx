@@ -1,3 +1,4 @@
+import { SceneStage } from './BlockingEditor';
 import { describeStagingDirection, effectiveDirection } from '../../../../../server/src/domain/direction';
 import { findSceneScript, useScreenplayNavigation } from './ScreenplayNavigation';
 import { useMemo, useRef, useState } from 'react';
@@ -35,7 +36,7 @@ import {
   X,
 } from 'lucide-react';
 
-type SceneTab = 'staging' | 'assets' | 'direction';
+type SceneTab = 'stage' | 'staging' | 'assets' | 'direction';
 
 type SceneRefineField =
   | 'all'
@@ -183,7 +184,7 @@ export function SceneFloatingHud({
 
   const [activeTab, setActiveTab] = useState<SceneTab>(() => {
     const tab = navigation?.restore?.tab;
-    return tab === 'assets' || tab === 'direction' ? tab : 'staging';
+    return tab === 'stage' || tab === 'assets' || tab === 'direction' ? tab : 'staging';
   });
   const [refinePrompt, setRefinePrompt] = useState('');
   const [activeRefineField, setActiveRefineField] = useState<SingleSceneField | null>(null);
@@ -558,6 +559,7 @@ export function SceneFloatingHud({
         <div className="grid grid-cols-4">
           {([
             { id: 'staging', label: 'Staging' },
+            { id: 'stage', label: 'Stage' },
             { id: 'assets', label: 'Assets' },
             { id: 'direction', label: 'Direction' },
           ] as const).map((tab) => (
@@ -1225,6 +1227,7 @@ export function SceneFloatingHud({
           </div>
         ) : null}
 
+        {node && <SceneStage key={node.id} node={node} project={project} onUpdateProject={onUpdateProject} visible={activeTab === 'stage'} />}
         {activeTab === 'assets' && node && (
           <NodeAssetsTab
             node={node}

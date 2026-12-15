@@ -11,6 +11,7 @@ export const transitionSchema = z.object({ kind: z.enum(['dissolve', 'fade-black
 export const timelineClipSchema = z.object({
     id: z.string().min(1), sourceId: z.string().min(1).optional(), shotId: z.string().min(1).optional(), sceneId: z.string().min(1).optional(),
     sourceStartSec: z.number().finite().nonnegative(), frames: z.number().int().positive(), volume: z.number().min(0).max(1).default(1), transition: transitionSchema.optional(),
+    panelOrigin: z.object({ ownerId: z.string().min(1), itemId: z.string().min(1) }).strict().optional(),
     sourceTimecode: z.string().optional(), reelName: z.string().optional(), colorSpace: z.string().optional(),
 }).strict();
 export const timelineLaneSchema = z.object({ id: z.string().min(1), name: z.string().trim().min(1).max(100), kind: z.enum(['sound', 'overlay', 'text']), muted: z.boolean().default(false), volume: z.number().min(0).max(1).default(1) }).strict();
@@ -126,12 +127,13 @@ export function timelineScenes(doc: TimelineDocument) {
             groups.push(group);
         }
         if (clip.shotId || clip.sourceId)
-            group!.shots.push({ placementId: clip.id, shotId: clip.shotId ?? clip.sourceId!, videoTakeId: clip.sourceId, durationSec: framesToSeconds(clip.frames, doc.fps), trimStartSec: clip.sourceStartSec, layers: doc.layers.filter(l => l.attachmentId === clip.id).map(l => layerSeconds(doc, l)), volume: clip.volume, transition: clip.transition });
+            group!.shots.push({ placementId: clip.id, panelOrigin: clip.panelOrigin, shotId: clip.shotId ?? clip.sourceId!, videoTakeId: clip.sourceId, durationSec: framesToSeconds(clip.frames, doc.fps), trimStartSec: clip.sourceStartSec, layers: doc.layers.filter(l => l.attachmentId === clip.id).map(l => layerSeconds(doc, l)), volume: clip.volume, transition: clip.transition });
     }
     return groups;
 }
 export interface SceneShotView {
     placementId?: string;
+    panelOrigin?: TimelineClip['panelOrigin'];
     shotId: string;
     videoTakeId?: string;
     durationSec: number;
@@ -168,7 +170,7 @@ export function replaceTimelineScenes(doc: TimelineDocument, groups: {
     doc.sequence = groups.flatMap((group, index) => group.shots.length ? group.shots.map(s => {
         const id = s.placementId ?? crypto.randomUUID();
         attached.push(...(s.layers ?? []).map(l => layerFrames(doc, l, id)));
-        return timelineClipSchema.parse({ id, shotId: s.shotId, sceneId: group.sceneId, sourceId: s.videoTakeId, sourceStartSec: s.trimStartSec, frames: Math.max(1, secondsToFrames(s.durationSec, doc.fps)), volume: s.volume ?? 1, transition: s.transition });
+        return timelineClipSchema.parse({ id, panelOrigin: s.panelOrigin, shotId: s.shotId, sceneId: group.sceneId, sourceId: s.videoTakeId, sourceStartSec: s.trimStartSec, frames: Math.max(1, secondsToFrames(s.durationSec, doc.fps)), volume: s.volume ?? 1, transition: s.transition });
     }) : [{ id: `empty:${group.sceneId}:${index}`, sceneId: group.sceneId, sourceStartSec: 0, frames: Math.max(1, secondsToFrames(plannedDuration(group.sceneId), doc.fps)), volume: 1 }]);
     for (const layer of attached)
         if (!doc.lanes.some(l => l.id === layer.laneId))

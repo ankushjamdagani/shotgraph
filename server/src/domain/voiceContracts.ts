@@ -100,6 +100,7 @@ export const voiceTakeRecordSchema = z
     channels: z.number().int().positive(),
     waveform: z.array(z.number().min(0).max(1)).default([]),
     contentHash: z.string().trim().min(1),
+    scratch: z.boolean().optional(),
     transcriptSnapshot: z.string(),
     inputFingerprint: z.string().trim().min(1),
     settingsSnapshot: voiceSettingsSchema,
@@ -120,6 +121,7 @@ export const voiceLineCueSchema = z
     characterName: z.string().max(160).optional(),
     characterAssetId: z.string().min(1).optional(),
     castOverride: z.boolean().optional(),
+    scratchVoiceId: z.string().min(1).optional(),
     text: z.string().max(4000).optional(),
     parenthetical: z.string().max(400).optional(),
     pauseSec: z.number().finite().min(0).max(60).optional(),
@@ -152,6 +154,7 @@ export const voiceTakeSchema = z
     modelId: z.string().trim().min(1),
     voiceId: z.string().trim().min(1),
     effectiveSettings: voiceSettingsSchema,
+    scratch: z.boolean().optional(),
     transcriptSnapshot: z.string(),
     inputFingerprint: z.string().trim().min(1),
     adapterVersion: z.string().trim().min(1),
@@ -553,6 +556,12 @@ export function resolveLineVoiceSettings(
   const cast = asset?.voiceVariants?.find((variant) => variant.id === asset.defaultVoiceVariantId)
     ?? asset?.voiceVariants?.[0];
   const settings = { ...fallback, ...(cast?.settings ?? asset?.voiceProfile?.settings), ...line.settingsOverride };
+  if (settings.providerId === 'system') {
+    settings.voiceId = line.settingsOverride?.voiceId ?? line.scratchVoiceId ?? settings.voiceId;
+    settings.directionText = '';
+    settings.deliveryPreset = 'neutral';
+    return settings;
+  }
   if (line.settingsOverride?.directionText === undefined && line.parenthetical?.trim()) {
     settings.directionText = [settings.directionText, line.parenthetical].filter(Boolean).join(' ').slice(0, 1000);
   }

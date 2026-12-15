@@ -1,4 +1,6 @@
 export interface AssemblyShot {
+  panelOrigin?: { ownerId: string; itemId: string };
+  thumbnail?: string;
   volume?:number;
   transition?:{kind:'dissolve'|'fade-black';duration:number};
   id: string;
@@ -159,4 +161,20 @@ export function reconcileAssemblyTransitions(shots: AssemblyShot[], fps: number)
     const duration = outgoing / fps;
     return duration === shot.transition.duration ? shot : { ...shot, transition: { ...shot.transition, duration } };
   });
+}
+
+export function trimShortcut(event: { key: string; shiftKey: boolean }, fps: number) {
+  const direction = ['.', '>'].includes(event.key) ? 1 : [',', '<'].includes(event.key) ? -1 : 0;
+  if (!direction) return;
+  return { edge: event.shiftKey ? 'start' as const : 'end' as const, delta: direction / fps };
+}
+
+export function trimPlacement(shot: AssemblyShot, edge: 'start' | 'end', delta: number, minimum: number,
+  duration = shot.duration, trim = shot.trimStart ?? 0): AssemblyShot {
+  if (edge === 'end') {
+    const available = shot.sourceDuration === undefined ? Infinity : shot.sourceDuration - trim;
+    return { ...shot, duration: Math.max(minimum, Math.min(available, duration + delta)) };
+  }
+  const applied = Math.max(-trim, Math.min(duration - minimum, delta));
+  return { ...shot, trimStart: trim + applied, duration: duration - applied };
 }

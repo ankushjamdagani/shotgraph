@@ -1,3 +1,4 @@
+import { panelPreview } from '../domain/panelTiming.js';
 import { evaluateVideoDelivery } from '../domain/timelineSummary.js';
 import { timelineContentIdentity as contentIdentity, timelineSourceContentIdentity } from './timelineContentIdentity.js';
 import { validateRenderedVideoSource } from './renderedVideoSource.js';
@@ -37,7 +38,7 @@ const prepared = new Map<string, Prepared>();
 registerLiveBuildRoots(() => [...prepared.values()].map(value => value.root));
 const key = (projectId: string, nodeId: string) => projectId + ':' + nodeId;
 export function timelinePreviewUrl(project: FilmProject, nodeId: string) { const value = prepared.get(key(project.id, nodeId)); return value?.signature === sourceIdentity(project, nodeId) ? value.url : undefined; }
-function sourceIdentity(project: FilmProject, nodeId: string) { const doc = project.timelines[nodeId]; return JSON.stringify([...new Set([...doc.sequence.flatMap(c => c.sourceId ? [c.sourceId] : []), ...doc.layers.map(l => l.nodeId)])].sort().map(id => { const n = project.nodes[id]; return n?.type === 'source.motion' ? motionIdentity(project, n) : [id, n?.artifacts]; })); }
+function sourceIdentity(project: FilmProject, nodeId: string) { const doc = project.timelines[nodeId]; return JSON.stringify([...new Set([...doc.sequence.flatMap(c => c.sourceId ? [c.sourceId] : []), ...doc.layers.map(l => l.nodeId)])].sort().map(id => { const n = project.nodes[id]; return n?.type === 'source.motion' ? motionIdentity(project, n) : [id, n?.artifacts, panelPreview(project, id)]; })); }
 export async function prepareTimeline(project: FilmProject, nodeId: string, job: MotionJob, signal: AbortSignal): Promise<Prepared> {
     const doc = timelineSchema.parse(project.timelines[nodeId]), signature = sourceIdentity(project, nodeId), cacheKey = key(project.id, nodeId), old = prepared.get(cacheKey);
     if (doc.kind === 'video') for (const sourceId of new Set([...doc.sequence.flatMap(c => c.sourceId ? [c.sourceId] : []), ...doc.layers.map(l => l.nodeId)])) { const source = project.nodes[sourceId]; if (source) await validateRenderedVideoSource(project, source); }
@@ -67,7 +68,12 @@ export async function prepareTimeline(project: FilmProject, nodeId: string, job:
         }
         else {
             const file = node.artifacts.alphaOverlayUrl ?? node.artifacts.mediaUrl ?? node.artifacts.audioUrl;
-            if (!file){if(node.filmTimelineSource?.kind==='dialogue')continue;if(node.filmTimelineSource)sources.push({id,kind:'pending',text:node.title+' · Picture missing'});else if(node.stage==='footage')sources.push({id,kind:'pending',text:node.title+' — generate or import video to preview this Take.'});continue;}
+            const preview = !file && panelPreview(project, id);
+            if (preview) {
+                sources.push({ id, kind: 'image', url: preview.file ? register(preview.file) : preview.url! });
+                continue;
+            }
+            if (!file){if(node.filmTimelineSource?.kind==='dialogue'||node.filmTimelineSource?.kind==='sound')continue;if(node.filmTimelineSource)sources.push({id,kind:'pending',text:node.title+' · Picture missing'});else if(node.stage==='footage')sources.push({id,kind:'pending',text:node.title+' — generate or import video to preview this Take.'});continue;}
             const image = node.artifacts.metadata?.image === true || /\.(png|jpe?g|webp|svg)$/i.test(file), audio = !node.artifacts.mediaUrl && !node.artifacts.alphaOverlayUrl;
             sources.push({ id, kind: image ? 'image' : audio ? 'audio' : 'video', url: register(file), audioUrl: !audio && node.artifacts.audioUrl ? register(node.artifacts.audioUrl) : undefined });
         }
