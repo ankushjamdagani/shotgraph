@@ -7,6 +7,7 @@ import { getCollectionLayout, getCollectionListStyle, getCardHoverStyle } from '
 import { getPageBackground, getDefaultStartAppearance, type ProjectBackgroundStyles } from '../ui/page-background';
 import { useDialog } from '../common/useDialog';
 import { navigateToCreateProject } from '../../utils/routes';
+import { formatRelativeTime } from '../../utils/relativeTime';
 import {
   Button,
   IconButton,
@@ -693,19 +694,6 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
       : (a.lastOpenedAt || 0) - (b.lastOpenedAt || 0);
     return sortOrder.direction === 'asc' ? comparison : -comparison;
   });
-
-  const formatRelativeTime = (timestamp: number) => {
-    if (!timestamp) return 'Never';
-    const diffMs = Date.now() - timestamp;
-    const diffSec = Math.floor(diffMs / 1000);
-    if (diffSec < 60) return 'Just now';
-    const diffMin = Math.floor(diffSec / 60);
-    if (diffMin < 60) return `${diffMin}m ago`;
-    const diffHour = Math.floor(diffMin / 60);
-    if (diffHour < 24) return `${diffHour}h ago`;
-    const diffDays = Math.floor(diffHour / 24);
-    return `${diffDays}d ago`;
-  };
 
   const formatCutDuration = (sec?: number) => {
     const total = Math.max(0, Math.floor(sec || 0));

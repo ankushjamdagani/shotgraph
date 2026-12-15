@@ -8,6 +8,10 @@ import { ProjectSaveControls } from './components/ui/project-save-controls';
 import { ReadinessReport } from './components/project/ReadinessReport';
 import { ProjectSizeChip } from './components/generations/ProjectSizeChip';
 import { SystemStatusChip } from './components/observability/SystemStatusChip';
+import { ActivityChip } from './components/activity/ActivityChip';
+import { useProjectJobs } from './components/activity/useProjectJobs';
+import { detectJobTransitions, jobTitle, type ProjectJob } from './components/activity/projectJobs';
+import { toast as sonnerToast } from 'sonner';
 import type { BackendStatus } from './services/systemStatus';
 import { notifyProjectFilesChanged, onOpenGenerationsGallery } from './services/generations';
 import { ProjectEditingContext, useProjectSaveState } from './services/projectEditing';
@@ -59,7 +63,6 @@ import {
   LayoutGrid,
   Settings,
   Trash2,
-  Images,
 } from 'lucide-react';
 
 function App() {
@@ -126,6 +129,33 @@ function App() {
     const [safeAreas, setSafeAreas] = useState(false);
   const [timelineRequest, setTimelineRequest] = useState<TimelineRequest>();
   const [timelineSource, setTimelineSource] = useState<{ nodeId: string; beatId?: string }>();
+  const [focusNodeRequest, setFocusNodeRequest] = useState<{ projectId: string; nodeId: string; seq: number }>();
+  const openActivityNode = useCallback((projectId: string, nodeId: string) => {
+    setFocusNodeRequest(prev => ({ projectId, nodeId, seq: (prev?.seq ?? 0) + 1 }));
+  }, []);
+  const { jobs: projectJobs, error: projectJobsError, cancel: cancelProjectJob, refresh: refreshProjectJobs } = useProjectJobs(project?.id);
+  const prevJobStatusesRef = useRef<Map<string, ProjectJob['status']> | null>(null);
+  const prevJobProjectIdRef = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (prevJobProjectIdRef.current !== project?.id) {
+      prevJobProjectIdRef.current = project?.id;
+      prevJobStatusesRef.current = null;
+    }
+    if (!project) return;
+    const { transitions, nextStatuses } = detectJobTransitions(prevJobStatusesRef.current, projectJobs);
+    prevJobStatusesRef.current = nextStatuses;
+    for (const { type, job } of transitions) {
+      const title = jobTitle(job, project);
+      const action = job.nodeId && project.nodes[job.nodeId]
+        ? { label: 'Open', onClick: () => openActivityNode(project.id, job.nodeId) }
+        : undefined;
+      if (type === 'complete') {
+        sonnerToast(`${title} is ready`, { action });
+      } else {
+        sonnerToast.error(`${title} failed`, { description: job.error, action });
+      }
+    }
+  }, [project, projectJobs, openActivityNode]);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [autoArrangeProjectId, setAutoArrangeProjectId] = useState<string | null>(null);
 
@@ -643,15 +673,6 @@ function App() {
           </button>
 
           <button
-            onClick={() => setGalleryRequest({})}
-            className="flex items-center gap-1.5 px-2.5 h-7 rounded text-xs font-medium bg-card border border-subtle hover:bg-subtle text-text-primary transition active:scale-[0.98]"
-            title="Every generated file in this project"
-          >
-            <Images className="w-3.5 h-3.5 text-text-muted" />
-            <span>Generations</span>
-          </button>
-
-          <button
             onClick={() => setIsProjectSettingsOpen(true)}
             className="flex items-center gap-1.5 px-2.5 h-7 rounded text-xs font-medium bg-card border border-subtle hover:bg-subtle text-text-primary transition active:scale-[0.98]"
             title="Settings (⌘,)"
@@ -701,6 +722,8 @@ function App() {
             onBranchNode={handleBranchNode}
             onTimelineRequest={setTimelineRequest}
             timelineSource={timelineSource}
+            focusNodeRequest={focusNodeRequest}
+            projectJobs={projectJobs}
             onUpdateProject={updateProject}
             onMediaDrop={handleMediaDrop}
             onOpenDaVinciExport={() => setIsDaVinciExportOpen(true)}
@@ -711,6 +734,7 @@ function App() {
       </main>
       </div>
       <ProjectSaveControls state={saveState} projectRoot={project.projectRoot}
+        activityControl={<ActivityChip project={project} jobs={projectJobs} error={projectJobsError} onCancel={cancelProjectJob} onRefreshJobs={() => void refreshProjectJobs()} onOpenNode={nodeId => openActivityNode(project.id, nodeId)} onOpenGenerations={() => setGalleryRequest({})} />}
         storageControl={<ProjectSizeChip projectId={project.id} />} statusControl={<SystemStatusChip backend={backend} onRetryBackend={() => retryBackend.current()} />}
         historyOpen={historyOpen} onHistoryChange={open => { if (!historyBusy) setHistoryOpen(open); }}
         historyContent={<ProjectHistoryPanel key={project.id} projectId={project.id} revision={project.revision ?? 0} busy={historyBusy} onClose={() => { if (!historyBusy) setHistoryOpen(false); }}

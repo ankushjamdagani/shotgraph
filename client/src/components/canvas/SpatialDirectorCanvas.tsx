@@ -30,7 +30,7 @@ import { TimelinePreview } from "../timeline/TimelinePreview";
 import { HudDraftContext, type HudDraft } from "./graph/HudDraftContext";
 import { graphChildren, rootGraphTypes } from "./graph/graphCreation";
 import { DirectionChoiceHud } from "./hud/DirectionChoiceHud";
-import { describeJob, ProjectJobs, type ProjectJob } from "./ProjectJobs";
+import { describeJob, type ProjectJob } from "../activity/projectJobs";
 import {
   Dialog,
   DialogContent,
@@ -134,6 +134,8 @@ interface SpatialDirectorCanvasProps {
   onBranchNode: (nodeId: string) => void;
   onTimelineRequest?: (request: TimelineRequest) => void;
   timelineSource?: { nodeId: string; beatId?: string };
+  focusNodeRequest?: { projectId: string; nodeId: string; seq: number };
+  projectJobs?: ProjectJob[];
   onUpdateProject: (updated: FilmProject) => void;
   onMediaDrop: (nodeId: string, file: File) => void;
   onOpenDaVinciExport?: () => void;
@@ -221,6 +223,8 @@ function SpatialDirectorCanvasInner({
   onBranchNode,
   onTimelineRequest,
   timelineSource,
+  focusNodeRequest,
+  projectJobs = [],
   onUpdateProject,
   onMediaDrop,
   onOpenDaVinciExport,
@@ -443,6 +447,17 @@ function SpatialDirectorCanvasInner({
     if (owner?.stage === "shot") openHud(owner.id, source.id, () => onSelectNode(owner.id));
     else openHud(timelineSource.nodeId, timelineSource.beatId, () => onSelectNode(timelineSource.nodeId));
   }, [timelineSource, project.nodes, openHud, onSelectNode]);
+
+  const lastFocusRequest = useRef(focusNodeRequest);
+  useEffect(() => {
+    if (!focusNodeRequest || lastFocusRequest.current === focusNodeRequest) return;
+    lastFocusRequest.current = focusNodeRequest;
+    // A toast's Open can outlive its project; never focus a same-id node elsewhere.
+    if (focusNodeRequest.projectId !== project.id) return;
+    // jumpToNode opens the panel unless it is pinned; an explicit Open still wins over the pin.
+    jumpToNode(focusNodeRequest.nodeId);
+    if (inspectorPinned) handleOpenInPanel(focusNodeRequest.nodeId);
+  });
 
   const openScreenplay = (target: ScreenplayTarget, position: InspectorPosition = {}) => {
     const origin = project.nodes[activeHudId ?? ''];
@@ -1536,7 +1551,6 @@ function SpatialDirectorCanvasInner({
 
   const [previewTakeId, setPreviewTakeId] = useState<string>();
   const [previewPlaying, setPreviewPlaying] = useState(false);
-  const [projectJobs, setProjectJobs] = useState<ProjectJob[]>([]);
   const [cutVariantSource, setCutVariantSource] = useState<string>();
   const [cutVariantTitle, setCutVariantTitle] = useState("");
   const [chooseTakeFor, setChooseTakeFor] = useState<string>();
@@ -3424,15 +3438,6 @@ function SpatialDirectorCanvasInner({
               <Search />
             </IconButton>
           </Tooltip>
-          <ProjectJobs
-            key={project.id}
-            project={project}
-            onJobs={setProjectJobs}
-            onOpenNode={(id) => {
-              jumpToNode(id);
-              openHud(id);
-            }}
-          />
           {selectedGraphIds.length > 1 && (
             <Button
               size="sm"

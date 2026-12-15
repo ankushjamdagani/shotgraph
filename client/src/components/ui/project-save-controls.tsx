@@ -8,12 +8,14 @@ const labels = {
   saved: 'All changes saved', saving: 'Saving…', dirty: 'Unsaved changes',
   invalid: 'Needs attention', error: 'Couldn’t save', conflict: 'Project changed elsewhere',
 } as const;
-export function ProjectSaveControls({ state, projectRoot, historyOpen = false, onHistoryChange, historyContent, storageControl, statusControl, onReviewLatest, onRetry }: {
+export function ProjectSaveControls({ state, projectRoot, historyOpen = false, onHistoryChange, historyContent, activityControl, storageControl, statusControl, onReviewLatest, onRetry }: {
   state: ProjectSaveSnapshot;
   projectRoot: string;
   historyOpen?: boolean;
   onHistoryChange(open: boolean): void;
   historyContent?: ReactNode;
+  /** Running jobs and recent generations chip (see `ActivityChip`). */
+  activityControl?: ReactNode;
   /** Project size chip (see `ProjectSizeChip`). */
   storageControl?: ReactNode;
   /** Studio connection + monitoring chip (see `SystemStatusChip`). */
@@ -36,6 +38,7 @@ export function ProjectSaveControls({ state, projectRoot, historyOpen = false, o
     </div>
     <span aria-label="Project path" className="min-w-0 flex-1 truncate" title={projectRoot}>{projectRoot}</span>
     <div className="flex h-full shrink-0 items-center gap-3">
+      {activityControl}
       {storageControl}
       {statusControl}
       <Popover open={historyOpen} onOpenChange={onHistoryChange}>

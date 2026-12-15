@@ -20,6 +20,22 @@ export const GENERATION_KIND_LABELS: Record<GenerationKind, string> = {
   image: 'Images',
 };
 
+/** Singular label for one generated file, e.g. in a list of recent results. */
+export const GENERATION_KIND_ITEM_LABELS: Record<GenerationKind, string> = {
+  frame: 'Keyframe',
+  shotVideo: 'Shot video',
+  motionRender: 'Motion render',
+  motionSource: 'Motion source',
+  export: 'Export',
+  voiceTake: 'Voice take',
+  voiceCache: 'Voice cache',
+  voiceSample: 'Voice sample',
+  soundTake: 'Sound take',
+  foley: 'Foley',
+  overlay: 'Overlay',
+  image: 'Image',
+};
+
 interface GenerationMediaRef {
   field: string;
   nodeId?: string;
