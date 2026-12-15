@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { Box3, PerspectiveCamera, Ray, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { isRod, planPrevisCamera, previsCutawayWalls, resolvePrevisCameraSubjects, type CameraKeyframe } from '../../src/domain/previs/camera.js';
+import { isRod, planPrevisCamera, plannedScreenTravel, previsCutawayWalls, previsHoldsScreenDirection, resolvePrevisCameraSubjects, type CameraKeyframe } from '../../src/domain/previs/camera.js';
+import { shotSpecFromPanel } from '../../src/domain/shotSpec.js';
 import { samplePrevisObject } from '../../src/domain/previs/motion.js';
-import { previsLayoutSchema, type PrevisLayout, type PrevisObject } from '../../src/services/previsLayout.js';
+import { previsLayoutSchema, validatePrevisAgainstSpec, type PrevisLayout, type PrevisObject } from '../../src/services/previsLayout.js';
 
 // "The Measured Ascent" panel 01 (WS, 24mm, static, eyeline L -> R): Arthur and Barnaby climb a spiral stair inside a
 // walled tower with a central column. The planner used to put the lens in front of the tower, where the column
@@ -94,4 +95,20 @@ describe('previs camera for a stair inside a walled tower', () => {
     const reveal = { ...layout, camera: { ...layout.camera!, reveal: { subject: 'Arthur', at: 0.5 } } } as PrevisLayout;
     expect(previsCutawayWalls(reveal, new Vector3(...frame.position), 0)).toEqual([]);
   });
+
+  it('the spec check judges the planned camera: it passes this plan and catches one that crossed the line', () => {
+    const spec = shotSpecFromPanel({ id: 'pnl-1', shotSize: 'WS', lens: '24mm', movement: 'Static', eyeline: 'L -> R' } as Parameters<typeof shotSpecFromPanel>[0]);
+    expect(previsHoldsScreenDirection(layout, 'static', 'wide_establishing')).toBe(true);
+    const check = (planned: CameraKeyframe[]) => validatePrevisAgainstSpec(layout, spec, {}, {
+      holdsDirection: true, screenTravel: plannedScreenTravel(layout, planned),
+    }).filter(issue => issue.code === 'screen_direction');
+    expect(plannedScreenTravel(layout, frames)).toBeGreaterThan(0.02);
+    expect(check(frames)).toEqual([]);
+    // The first wild-wall planner put the lens behind the back wall: still "side: left" in the layout, but R -> L on screen.
+    const crossed = frames.map(frame => ({ ...frame, position: [2.21, 5.43, -10.07] as CameraKeyframe['position'], target: [-0.1, 2.13, -1.28] as CameraKeyframe['target'] }));
+    expect(layout.camera?.side).toBe('left');
+    expect(check(crossed)).toHaveLength(1);
+    expect(check(crossed)[0]!.message).toMatch(/right to left.*crossed the line/);
+  });
 });
+

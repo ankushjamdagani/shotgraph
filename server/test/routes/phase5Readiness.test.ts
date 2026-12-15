@@ -6,6 +6,7 @@ import path from 'node:path';
 import type { InjectOptions } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { evaluateProjectReadiness } from '../../src/domain/readiness.js';
+import { planPrevisCamera, plannedScreenTravel } from '../../src/domain/previs/camera.js';
 import { emptyTimeline } from '../../src/domain/timeline.js';
 import { currentGenerationRehearsal } from '../../src/services/rehearsalContext.js';
 import { ProjectService, type FilmProject } from '../../src/services/projectService.js';
@@ -242,4 +243,33 @@ describe('Phase 5 entry points', () => {
     }).toMatchObject({ status: 'failed', error: expect.stringContaining('Master export requires a real video Take') });
 
   });
+
+  it('refuses to approve a previs whose planned camera crosses the line the panel asks for', async () => {
+    const { request, project } = await setup('screen-direction');
+    const scene = Object.values(project.nodes).find(node => node.stage === 'scene')!;
+    const panel = { id: 'walk', beat: 'Mara walks across the hall.', notes: '', duration: 2, shotSize: 'MS', lens: '35mm', movement: 'Static', eyeline: 'L -> R' };
+    const board = await request('POST', '/nodes', { stage: 'storyboard', parentId: scene.id, storyboardPanels: [panel] });
+    await request('PATCH', `/nodes/${board.node.id}`, { storyboardPanels: [panel] });
+    const layout = {
+      camera: { subjects: ['Mara'], angle: 'eye', side: 'left', follow: false },
+      objects: [{ name: 'Mara', kind: 'actor', shape: 'cylinder', color: '#aabbcc', size: [0.5, 1.7, 0.5], position: [0, 0.85, 0], endPosition: [0, 0.85, 2] }],
+    };
+    const previs = await request('POST', '/nodes', { stage: 'previs', parentId: board.node.id, storyboardPanelId: panel.id });
+    const withLayout = previs.project as FilmProject;
+    withLayout.nodes[previs.node.id]!.previsBlocking = layout as never;
+    await ProjectService.saveProject(withLayout);
+    const route = `/api/projects/${project.id}/nodes/${previs.node.id}/approve-rehearsal`;
+    expect((await app.inject({ method: 'POST', url: route, headers })).statusCode).toBe(200);
+
+    // Swing the camera with a framing offset until the walk reads right-to-left, as a user dragging it round could.
+    const parsed = (await import('../../src/services/previsLayout.js')).previsLayoutSchema.parse(layout);
+    const offsets: [number, number, number][] = [[0, 0, -10], [0, 0, 10], [-10, 0, 0], [10, 0, 0], [-10, 0, -10], [10, 0, 10], [10, 0, -10], [-10, 0, 10]];
+    const crossing = offsets.find(offset => (plannedScreenTravel(parsed, planPrevisCamera(parsed, 'static', 2, '35mm', 16 / 9, undefined, offset)) ?? 1) < 0);
+    expect(crossing, 'some framing offset crosses the line').toBeDefined();
+    await request('PATCH', `/nodes/${previs.node.id}`, { shotContextOverrides: { cameraMovement: 'static', lensFocalLength: '35mm', cameraOffset: crossing } });
+    const refused = await app.inject({ method: 'POST', url: route, headers });
+    expect(refused.statusCode, refused.body).toBe(422);
+    expect(refused.json().issues.map((issue: { code: string }) => issue.code)).toContain('screen_direction');
+  });
 });
+

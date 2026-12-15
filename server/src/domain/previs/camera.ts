@@ -408,8 +408,7 @@ function chooseVisibleCamera(
   // when it stands still, must read the same way (left-to-right or back) as from the requested side. No amount of
   // visibility buys a camera across the 180-degree line, so a flipped candidate ranks below every compliant one.
   const lead = subjects[0];
-  const travel = lead ? samplePrevisObject(lead, 1).position.sub(samplePrevisObject(lead, 0).position).setY(0) : new Vector3();
-  if (lead && travel.length() < 0.3) travel.set(Math.sin(samplePrevisObject(lead, 0).yaw), 0, Math.cos(samplePrevisObject(lead, 0).yaw));
+  const travel = lead ? leadTravel(lead) : new Vector3();
   const direction0 = (turn: number, scale: number, lift: number, share: number) => {
     const frame = poses(0.5, turn, scale, lift, share);
     camera.position.set(...frame.position);
@@ -709,4 +708,41 @@ export function planPrevisCamera(
     // A whip pan's second subject is where it starts looking, handled by whip() itself.
     move === 'whip_pan' ? [] : subjects.filter(object => !framedSubjects.includes(object)), plan.anchor);
   return keyTimes.map(t => finish(pose(t, visible.turn, visible.scale, visible.lift, visible.share), t));
+}
+
+/** The lead's ground travel over the shot, or its facing when it barely moves: what screen direction is read from. */
+function leadTravel(lead: PrevisObject): Vector3 {
+  const travel = samplePrevisObject(lead, 1).position.sub(samplePrevisObject(lead, 0).position).setY(0);
+  if (travel.length() < 0.3) travel.set(Math.sin(samplePrevisObject(lead, 0).yaw), 0, Math.cos(samplePrevisObject(lead, 0).yaw));
+  return travel;
+}
+
+/**
+ * Whether `planPrevisCamera` holds the requested screen direction for this layout. It does not for rigs (mounts,
+ * overheads, tail-light anchors), reveals, or a close two-shot whose second subject is framed as an extra.
+ */
+export function previsHoldsScreenDirection(layout: PrevisLayout, move: RehearsalMove, shotType?: string): boolean {
+  const plan = layout.camera;
+  if (!plan || plan.mount || plan.reveal || plan.angle === 'overhead' || plan.anchor === 'tail_light') return false;
+  const subjects = resolvePrevisCameraSubjects(layout);
+  if (!subjects.length) return false;
+  const wide = shotType === 'extreme_wide' || shotType === 'wide_establishing';
+  return subjects.length === 1 || (wide && move !== 'pull_out') || move === 'whip_pan';
+}
+
+/**
+ * How the lead's travel (or facing) reads through the planned camera at mid-shot: the cosine against the camera's
+ * screen-right, so above 0 is left-to-right and below 0 right-to-left. Undefined without a lead or a plan.
+ */
+export function plannedScreenTravel(layout: PrevisLayout, frames: CameraKeyframe[] | undefined): number | undefined {
+  const lead = resolvePrevisCameraSubjects(layout)[0];
+  if (!lead || !frames?.length) return undefined;
+  const middle = (frames[0]!.timeSec + frames[frames.length - 1]!.timeSec) / 2;
+  const frame = frames.reduce((best, candidate) =>
+    Math.abs(candidate.timeSec - middle) < Math.abs(best.timeSec - middle) ? candidate : best);
+  const camera = new PerspectiveCamera(frame.fov);
+  camera.position.set(...frame.position);
+  camera.lookAt(...frame.target);
+  camera.updateMatrixWorld();
+  return leadTravel(lead).normalize().dot(new Vector3().setFromMatrixColumn(camera.matrixWorld, 0));
 }

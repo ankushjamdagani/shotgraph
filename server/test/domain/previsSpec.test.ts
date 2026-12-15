@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
-import { planPrevisCamera } from '../../src/domain/previs/camera.js';
+import { planPrevisCamera, previsHoldsScreenDirection } from '../../src/domain/previs/camera.js';
 import { describeStandInMotion } from '../../src/domain/previs/motionWords.js';
 import { shotSpecFromPanel } from '../../src/domain/shotSpec.js';
 import {
@@ -129,6 +129,31 @@ describe('previs constrained by the panel spec', () => {
       expect(issue).toMatchObject({ code: 'eyeline_side', field: 'eyeline' });
       expect(issue!.message).toMatch(/^spec cannot be satisfied: /);
       expect(validatePrevisAgainstSpec({ ...wrong, camera: { ...wrong.camera, angle: 'overhead' } }, faceLeft)).toEqual([]);
+    });
+  });
+
+  describe('screen direction through the planned camera', () => {
+    const layout = completePrevisCamera(insertLayout(), '', 'static', '');
+    const mara = { ...layout, camera: { ...layout.camera!, subjects: ['Mara'], side: 'left' as const } };
+    const lToR = spec({ shotSize: 'MS', eyeline: 'L->R' });
+    const codes = (target: PrevisLayout, screenTravel: number, holdsDirection = true) =>
+      validatePrevisAgainstSpec(target, lToR, {}, { holdsDirection, screenTravel }).map(issue => issue.code);
+
+    it('flags a planned camera that reads the lead the wrong way, or straight down the lens, though the side is right', () => {
+      expect(codes(mara, 0.6)).toEqual([]);
+      expect(codes(mara, -0.6)).toEqual(['screen_direction']);
+      expect(codes(mara, 0.01)).toEqual(['screen_direction']);
+    });
+
+    it('leaves alone what the planner does not hold to a direction: rigs, reveals, overheads and close two-shots', () => {
+      expect(codes(mara, -0.6, false)).toEqual([]);
+      expect(codes({ ...mara, camera: { ...mara.camera, angle: 'overhead' } }, -0.6)).toEqual([]);
+      expect(previsHoldsScreenDirection(mara, 'static', 'medium_shot')).toBe(true);
+      expect(previsHoldsScreenDirection({ ...mara, camera: { ...mara.camera, angle: 'overhead' } }, 'static')).toBe(false);
+      expect(previsHoldsScreenDirection({ ...mara, camera: { ...mara.camera, reveal: { subject: 'Mara', at: 0.5 } } } as PrevisLayout, 'static')).toBe(false);
+      const twoShot = { ...mara, camera: { ...mara.camera, subjects: ['Mara', 'Writing desk'] } };
+      expect(previsHoldsScreenDirection(twoShot, 'static', 'medium_shot')).toBe(false);
+      expect(previsHoldsScreenDirection(twoShot, 'static', 'wide_establishing')).toBe(true);
     });
   });
 

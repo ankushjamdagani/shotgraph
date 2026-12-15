@@ -61,6 +61,7 @@ import { REHEARSAL_MOVES, rehearsalPanelAspectRatio, rehearsalPanelIntent, story
 import { currentGenerationRehearsal, rehearsalAction, resolveRehearsalContext } from './services/rehearsalContext.js';
 import { DEFAULT_PREVIS_DETAIL, PREVIS_DETAIL_LEVELS } from './domain/previsDetail.js';
 import { previsLayoutSchema, validatePrevisAgainstSpec } from './services/previsLayout.js';
+import { planPrevisCamera, plannedScreenTravel, previsHoldsScreenDirection } from './domain/previs/camera.js';
 import { shotSpecFromPanel } from './domain/shotSpec.js';
 import { registerShotRoutes } from './routes/shotRoutes.js';
 import { recordTakeFirstFrameCheck } from './services/firstFrameCheck.js';
@@ -1631,12 +1632,6 @@ server.post('/api/projects/:id/nodes/:nodeId/approve-rehearsal', async (req, rep
   // The panel spec is the source of truth: a previs that cannot honour it is not approved, and the reasons go back.
   const spec = shotSpecFromPanel(panel, { lens: node.shotContextOverrides?.lensFocalLength, aperture: node.shotContextOverrides?.aperture });
   const cameraDefaults = rehearsalCameraDefaults(panel, node.shotContextOverrides);
-  const specIssues = validatePrevisAgainstSpec(node.previsBlocking ?? project.nodes[board.parentId ?? '']?.previsBlocking, spec, {
-    lensFocalLength: node.shotContextOverrides?.lensFocalLength, aperture: node.shotContextOverrides?.aperture,
-  });
-  if (specIssues.length) {
-    return reply.code(422).send({ error: 'The previs does not match the panel spec.', reasons: specIssues.map(issue => issue.message), issues: specIssues });
-  }
   const camera = z.object({
     cameraMovement: z.enum(REHEARSAL_MOVES),
     cameraOffset: offset.optional(),
@@ -1646,6 +1641,21 @@ server.post('/api/projects/:id/nodes/:nodeId/approve-rehearsal', async (req, rep
   }).passthrough().safeParse({ cameraMovement: 'static', lensFocalLength: cameraDefaults.lens ?? '35mm Prime', aperture: cameraDefaults.aperture, ...node.shotContextOverrides });
   if (!camera.success) return reply.code(422).send({ error: 'Choose a supported camera move and valid framing offsets.' });
   const aspectRatio = rehearsalPanelAspectRatio(panel, camera.data.aspectRatio ?? board.artifacts.metadata?.aspectRatio, project.aspectRatio);
+  // Judge the camera that will actually be rendered, not only the layout's side: cutaways can move it across the line.
+  const layout = node.previsBlocking ?? project.nodes[board.parentId ?? '']?.previsBlocking;
+  const [ratioWidth, ratioHeight] = aspectRatio.split(':').map(Number);
+  const aspect = ratioWidth && ratioHeight ? ratioWidth / ratioHeight : 16 / 9;
+  const plannedFrames = layout && planPrevisCamera(layout, camera.data.cameraMovement, durationSec, camera.data.lensFocalLength, aspect,
+    node.shotContextOverrides?.shotType, camera.data.cameraOffset, camera.data.targetOffset);
+  const specIssues = validatePrevisAgainstSpec(layout, spec, {
+    lensFocalLength: node.shotContextOverrides?.lensFocalLength, aperture: node.shotContextOverrides?.aperture,
+  }, layout && {
+    holdsDirection: previsHoldsScreenDirection(layout, camera.data.cameraMovement, node.shotContextOverrides?.shotType),
+    screenTravel: plannedScreenTravel(layout, plannedFrames),
+  });
+  if (specIssues.length) {
+    return reply.code(422).send({ error: 'The previs does not match the panel spec.', reasons: specIssues.map(issue => issue.message), issues: specIssues });
+  }
   const context = resolveRehearsalContext(project, board, panel, aspectRatio, node);
   node.plannedDurationSec = durationSec;
   node.approvedRehearsal = {

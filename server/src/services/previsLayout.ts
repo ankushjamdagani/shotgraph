@@ -340,7 +340,7 @@ export function completePrevisCamera(layout: PrevisLayout, notes: string, move: 
 // instead of the previs silently overriding the spec.
 
 export interface PrevisSpecIssue {
-  code: 'subject_count' | 'eyeline_side' | 'lens' | 'aperture' | 'fill' | 'camera_missing' | 'subject_missing';
+  code: 'subject_count' | 'eyeline_side' | 'screen_direction' | 'lens' | 'aperture' | 'fill' | 'camera_missing' | 'subject_missing';
   field: 'shotSize' | 'eyeline' | 'lens' | 'aperture';
   message: string;
 }
@@ -421,6 +421,11 @@ export function validatePrevisAgainstSpec(
   layout: PrevisLayout | undefined,
   spec: ShotSpec,
   camera: { lensFocalLength?: string; aperture?: string } = {},
+  /**
+   * The planned camera, which `camera.side` alone does not pin down (wild-wall cutaways can move it). `screenTravel` is
+   * `plannedScreenTravel`, how the lead's travel reads (above 0 left-to-right). Only judged where the planner holds direction.
+   */
+  planned?: { screenTravel?: number; holdsDirection: boolean },
 ): PrevisSpecIssue[] {
   const issues: PrevisSpecIssue[] = [];
   const fail = (code: PrevisSpecIssue['code'], field: PrevisSpecIssue['field'], message: string) =>
@@ -457,6 +462,13 @@ export function validatePrevisAgainstSpec(
   if (spec.eyeline && (spec.eyeline === 'L->R' || spec.eyeline === 'R->L' || spec.eyeline === 'to_camera') && !rigged
     && !EYELINE_SIDES[spec.eyeline].includes(plan.side)) {
     fail('eyeline_side', 'eyeline', `eyeline ${spec.eyeline} (${eyelineMeaning(spec.eyeline)}) needs the camera on ${EYELINE_SIDES[spec.eyeline].join(' or ')}, not ${plan.side}.`);
+  }
+  if ((spec.eyeline === 'L->R' || spec.eyeline === 'R->L') && !rigged && planned?.holdsDirection && planned.screenTravel !== undefined) {
+    const wanted = spec.eyeline === 'L->R' ? 1 : -1;
+    if (planned.screenTravel * wanted <= 0.02) {
+      const reads = Math.abs(planned.screenTravel) <= 0.02 ? 'straight along the lens' : planned.screenTravel > 0 ? 'left to right' : 'right to left';
+      fail('screen_direction', 'eyeline', `eyeline ${spec.eyeline} (${eyelineMeaning(spec.eyeline)}) but through the planned camera the lead reads ${reads}: the camera has crossed the line.`);
+    }
   }
   if (plan.fill !== undefined && spec.shotSize && spec.shotSize !== 'POV' && !plan.mount) {
     const expected = expectedFill(spec.shotSize, subjects[0]?.kind);
