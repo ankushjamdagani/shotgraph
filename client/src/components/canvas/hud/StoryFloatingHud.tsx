@@ -1,16 +1,16 @@
 import { useAppliedDrafts, useSkillGeneration } from '../../../services/useSkillGeneration';
+import { resolveAncestorIdea } from '../../../../../server/src/domain/idea';
 import { GenerationFeedback } from '../../ui/generation-feedback';
 import type {
   FilmProject as ResultProject,
   StoryCharacter,
-  StoryPacing,
   StoryStructure,
 } from '../../../types';
 import { useHudDraft } from '../graph/HudDraftContext';
 import { apiFetch, apiJson } from '../../../services/api';
 import React, { useEffect, useState } from 'react';
 import { VersionNode, FilmProject } from '../../../types.js';
-import { BookOpen, Copy, Check, X, Sparkles, Loader2, ExternalLink, Plus } from 'lucide-react';
+import { AlertTriangle, BookOpen, Copy, Check, X, Sparkles, Loader2, ExternalLink, Plus } from 'lucide-react';
 import { toast } from '../../../services/toastService.js';
 import { Button } from '../../ui';
 import { cn } from '../../ui/cn';
@@ -28,42 +28,36 @@ interface StoryFloatingHudProps {
   onOpenNode?: (nodeId: string) => void;
 }
 
-type RefineTargetField = 'all' | 'premise' | 'synopsis' | 'payoff' | 'distinction' | 'characters';
-type SingleStoryField = 'premise' | 'synopsis' | 'payoff' | 'distinction';
+type RefineTargetField = 'all' | 'synopsis' | 'payoff' | 'angle' | 'characters';
+type SingleStoryField = 'synopsis' | 'payoff' | 'angle';
 
 const STRUCTURE_OPTIONS: Array<{ value: StoryStructure; label: string }> = [
-  { value: 'three_act', label: 'Three-Act (Setup, Confront, Climax)' },
-  { value: 'heros_journey', label: "Hero's Journey (Call, Abyss, Return)" },
-  { value: 'viral_hook', label: 'Viral 5-Beat Hook & Payoff' },
-  { value: 'problem_solution', label: 'Problem-Agitation-Solution' },
-];
-
-const PACING_OPTIONS: Array<{ value: StoryPacing; label: string }> = [
+  { value: 'three_act', label: 'Three-Act' },
+  { value: 'slow_burn', label: 'Slow Burn' },
   { value: 'fast_escalation', label: 'Fast Escalation' },
-  { value: 'slow_burn', label: 'Slow-Burn Psychological' },
+  { value: 'twist_reveal', label: 'Twist Reveal' },
+  { value: 'loop', label: 'Loop' },
+  { value: 'heros_journey', label: "Hero's Journey" },
+  { value: 'problem_solution', label: 'Problem-Solution' },
+  { value: 'viral_hook', label: 'Viral Hook' },
   { value: 'rhythmic_pulse', label: 'Rhythmic Pulse' },
-  { value: 'twist_reveal', label: 'Sudden Midpoint Reversal' },
 ];
 
 function readParentIdea(node: VersionNode, project: FilmProject) {
-  const parent = node.parentId ? project.nodes[node.parentId] : undefined;
-  const ideaNode =
-    parent?.stage === 'ideation'
-      ? parent
-      : Object.values(project.nodes).find((n) => n.stage === 'ideation');
-  if (!ideaNode?.artifacts) return undefined;
-  const a = ideaNode.artifacts;
-  if (!a.logLine && !a.protagonist && !a.opposition && !a.stakes && !a.dramaticQuestion) {
+  const ideaNode = resolveAncestorIdea(project, node);
+  if (!ideaNode) return undefined;
+  const a = ideaNode.artifacts ?? {};
+  const pitch = a.pitch ?? ideaNode.prompt ?? '';
+  if (!pitch && !a.logLine && !a.dramaticQuestion && !a.payoff && !a.formatNotes && !a.tags?.length) {
     return undefined;
   }
   return {
+    ...(pitch ? { pitch } : {}),
     ...(a.logLine ? { logLine: a.logLine } : {}),
-    ...(a.protagonist ? { protagonist: a.protagonist } : {}),
-    ...(a.opposition ? { opposition: a.opposition } : {}),
-    ...(a.stakes ? { stakes: a.stakes } : {}),
     ...(a.dramaticQuestion ? { dramaticQuestion: a.dramaticQuestion } : {}),
-    ...(a.endingFeel ? { endingFeel: a.endingFeel } : {}),
-    ...(a.scale ? { scale: a.scale } : {}),
+    ...(a.payoff ? { payoff: a.payoff } : {}),
+    ...(a.formatNotes ? { formatNotes: a.formatNotes } : {}),
+    ...(a.tags?.length ? { tags: a.tags } : {}),
   };
 }
 
@@ -79,21 +73,21 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
   onOpenNode,
 }) => {
   const initialStructure = (node.artifacts?.structure || 'three_act') as StoryStructure;
-  const initialPacing = (node.artifacts?.pacing || 'fast_escalation') as StoryPacing;
   const initialCharacters: StoryCharacter[] = node.artifacts?.characters ?? [];
+  const initialSynopsis = node.artifacts?.synopsis ?? node.artifacts?.textContent ?? '';
 
-  const [premiseText, setPremiseText] = useState(node.prompt || '');
-  const [synopsisText, setSynopsisText] = useState(node.artifacts?.textContent || '');
+  const [angle, setAngle] = useState(node.artifacts?.angle || '');
+  const [synopsisText, setSynopsisText] = useState(initialSynopsis);
   const [payoff, setPayoff] = useState(node.artifacts?.payoff || '');
-  const [distinction, setDistinction] = useState(node.artifacts?.distinction || '');
   const [characters, setCharacters] = useState<StoryCharacter[]>(initialCharacters);
   const [structure, setStructure] = useState<StoryStructure>(initialStructure);
-  const [pacing, setPacing] = useState<StoryPacing>(initialPacing);
   const [arcDirection, setArcDirection] = useState('');
   const [activeRefineField, setActiveRefineField] = useState<SingleStoryField | null>(null);
   const [fieldRefinePrompt, setFieldRefinePrompt] = useState('');
   const [activeTab, setActiveTab] = useState<'story' | 'assets'>('story');
   const [addingTreatment, setAddingTreatment] = useState(false);
+  const [keepingStale, setKeepingStale] = useState(false);
+  const [pendingClearStale, setPendingClearStale] = useState(false);
   const [copied, setCopied] = useState(false);
   const [isSaved, setIsSaved] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -113,6 +107,7 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
       .map((c) => ({
         name: (c.assetId ? project.assets?.[c.assetId]?.name ?? c.name : c.name).trim(),
         role: c.role.trim(),
+        ...(c.description?.trim() ? { description: c.description.trim() } : {}),
         ...(c.assetId ? { assetId: c.assetId } : {}),
       }))
       .filter((c) => c.name.length > 0);
@@ -154,6 +149,31 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
     }
   };
 
+  const handleKeepStale = async () => {
+    setKeepingStale(true);
+    try {
+      const res = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          isStale: false,
+          staleReason: null,
+        }),
+      });
+      const data = await res.json();
+      if (data.success && data.project) {
+        setPendingClearStale(false);
+        onUpdateProject(data.project);
+        toast.success('Story kept up to date');
+      }
+    } catch (err) {
+      console.error('Failed to clear story stale state:', err);
+      toast.error('Failed to keep story');
+    } finally {
+      setKeepingStale(false);
+    }
+  };
+
   const handleSaveStory = async () => {
     setIsSaving(true);
     try {
@@ -163,15 +183,14 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          prompt: premiseText,
+          ...(pendingClearStale ? { isStale: false, staleReason: null } : {}),
           artifacts: {
             ...node.artifacts,
-            textContent: synopsisText,
+            angle: angle.trim() || undefined,
+            synopsis: synopsisText,
             payoff: payoff.trim() || undefined,
-            distinction: distinction.trim() || undefined,
             characters: normalizedChars.length ? normalizedChars : undefined,
             structure,
-            pacing,
           },
           ...(appliedDrafts.length ? { appliedDrafts } : {}),
         }),
@@ -179,6 +198,7 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
       const data = await res.json();
       if (data.success && data.node) {
         drafts.clear();
+        setPendingClearStale(false);
         onUpdateProject(data.project);
         setIsSaved(true);
         setTimeout(() => setIsSaved(false), 2000);
@@ -194,23 +214,21 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
   };
 
   const isDirty =
-    premiseText !== (node.prompt || '') ||
-    synopsisText !== (node.artifacts?.textContent || '') ||
+    pendingClearStale ||
+    angle !== (node.artifacts?.angle || '') ||
+    synopsisText !== initialSynopsis ||
     payoff !== (node.artifacts?.payoff || '') ||
-    distinction !== (node.artifacts?.distinction || '') ||
     JSON.stringify(cleanCharacters(characters)) !== JSON.stringify(cleanCharacters(initialCharacters)) ||
-    structure !== initialStructure ||
-    pacing !== initialPacing;
+    structure !== initialStructure;
 
   const handleCancelStory = () => {
     drafts.clear();
-    setPremiseText(node.prompt || '');
-    setSynopsisText(node.artifacts?.textContent || '');
+    setPendingClearStale(false);
+    setAngle(node.artifacts?.angle || '');
+    setSynopsisText(initialSynopsis);
     setPayoff(node.artifacts?.payoff || '');
-    setDistinction(node.artifacts?.distinction || '');
     setCharacters(initialCharacters);
     setStructure(initialStructure);
-    setPacing(initialPacing);
   };
 
   useHudDraft(isDirty, handleSaveStory);
@@ -218,13 +236,12 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
   const handleCopyStory = () => {
     const normalizedChars = cleanCharacters(characters);
     const lines = [
-      `PREMISE:\n${premiseText}`,
-      synopsisText && `NARRATIVE ARC:\n${synopsisText}`,
+      angle && `ANGLE: ${angle}`,
+      synopsisText && `SYNOPSIS:\n${synopsisText}`,
       payoff && `ENDING PAYOFF: ${payoff}`,
-      distinction && `DISTINCTION: ${distinction}`,
       normalizedChars.length > 0 &&
         `CHARACTERS:\n${normalizedChars.map((c) => `- ${c.name}${c.role ? `: ${c.role}` : ''}`).join('\n')}`,
-      `STRUCTURE: ${structure} · PACING: ${pacing} · DURATION: ${project.targetDurationSec}s`,
+      `STRUCTURE: ${structure} · DURATION: ${project.targetDurationSec}s`,
     ].filter(Boolean);
     navigator.clipboard.writeText(lines.join('\n\n'));
     setCopied(true);
@@ -232,13 +249,13 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const runStoryRefine = async (targetField: RefineTargetField, promptDirection?: string) => {
+  const runStoryRefine = async (
+    targetField: RefineTargetField,
+    promptDirection?: string,
+    clearStaleOnResult = false,
+  ) => {
     if (!storyAction.ready || !activeEngine) {
       toast.error(storyAction.unavailableReason || 'Choose a model first.');
-      return;
-    }
-    if (!premiseText.trim()) {
-      toast.warning('Add a Story premise first.');
       return;
     }
     const normalizedChars = cleanCharacters(characters);
@@ -250,10 +267,9 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
     const trimmedDirection = promptDirection?.trim();
     const result = await generation.run<{
       result: {
-        premise?: string;
         synopsis?: string;
         payoff?: string;
-        distinction?: string;
+        angle?: string;
         characters?: StoryCharacter[];
       };
       project?: ResultProject;
@@ -266,43 +282,51 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
       modelEngine: activeEngine,
       modelName: storyAction.model?.modelName,
       input: {
-        premise: premiseText,
         synopsis: synopsisText,
         structure,
-        pacing,
         durationSec: project.targetDurationSec,
         targetField,
         ...(trimmedDirection ? { direction: trimmedDirection } : {}),
         ...(payoff.trim() ? { payoff: payoff.trim() } : {}),
-        ...(distinction.trim() ? { distinction: distinction.trim() } : {}),
+        ...(angle.trim() ? { angle: angle.trim() } : {}),
         ...(normalizedChars.length ? { characters: normalizedChars } : {}),
         ...(boundAssets.length ? { assets: boundAssets } : {}),
         idea: readParentIdea(node, project),
       },
-      // Trace-only: which node/field each input came from.
       contextSources: {
-        premise: { stage: 'story', nodeId: node.id, path: 'draft.premise' },
         synopsis: { stage: 'story', nodeId: node.id, path: 'draft.synopsis' },
         structure: { stage: 'story', nodeId: node.id, path: 'draft.structure' },
-        pacing: { stage: 'story', nodeId: node.id, path: 'draft.pacing' },
         durationSec: { stage: 'project', path: 'project.targetDurationSec' },
         payoff: { stage: 'story', nodeId: node.id, path: 'draft.payoff' },
-        distinction: { stage: 'story', nodeId: node.id, path: 'draft.distinction' },
+        angle: { stage: 'story', nodeId: node.id, path: 'draft.angle' },
         characters: { stage: 'story', nodeId: node.id, path: 'draft.characters' },
         assets: { stage: 'asset', path: 'resolveNodeAssets(story).active', assetIds: resolveClientNodeAssets(project, node.id).active.map(({ asset }) => asset.id) },
-        idea: { stage: 'ideation', nodeId: (node.parentId && project.nodes[node.parentId]?.stage === 'ideation' ? node.parentId : Object.values(project.nodes).find((n) => n.stage === 'ideation')?.id), path: 'artifacts (logLine, protagonist, opposition, stakes, dramaticQuestion)' },
+        idea: { stage: 'ideation', nodeId: resolveAncestorIdea(project, node)?.id, path: 'artifacts (pitch, logLine, dramaticQuestion, payoff, formatNotes, tags)' },
         ...(trimmedDirection ? { direction: { stage: 'user', path: 'refine instruction' } } : {}),
       },
     });
     if (result?.result) {
+      const nextSynopsis = result.result.synopsis?.trim();
+      const nextPayoff = result.result.payoff?.trim();
+      const nextAngle = result.result.angle?.trim();
+      const hasUsableResult = Boolean(
+        nextSynopsis ||
+        (nextPayoff && nextPayoff !== payoff.trim()) ||
+        (nextAngle && nextAngle !== angle.trim()) ||
+        (Array.isArray(result.result.characters) && result.result.characters.length > 0),
+      );
+      if (!hasUsableResult) {
+        toast.error('Story refinement returned no usable changes.');
+        return;
+      }
       if (targetField === 'all') drafts.set(result.draftId);
       else drafts.add(result.draftId);
       if (result.project) onUpdateProject(result.project);
-      if (result.result.premise) setPremiseText(result.result.premise);
       if (result.result.synopsis) setSynopsisText(result.result.synopsis);
       if (result.result.payoff) setPayoff(result.result.payoff);
-      if (result.result.distinction) setDistinction(result.result.distinction);
+      if (result.result.angle) setAngle(result.result.angle);
       if (Array.isArray(result.result.characters)) setCharacters(result.result.characters);
+      if (clearStaleOnResult) setPendingClearStale(true);
 
       if (targetField === 'all') setArcDirection('');
       else {
@@ -421,7 +445,7 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
           </div>
         </div>
 
-        {/* Clean Underline Tabs (no bordered container) */}
+        {/* Clean Underline Tabs */}
         <div className="grid grid-cols-2">
           {(
             [
@@ -450,92 +474,113 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
       <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3.5">
         <GenerationFeedback {...generation} onStop={generation.stop} />
 
+        {node.isStale && (
+          <div
+            role="status"
+            className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-3 space-y-2"
+          >
+            <div className="flex items-start gap-2">
+              <AlertTriangle className="size-4 shrink-0 text-amber-400 mt-0.5" />
+              <div className="min-w-0 text-xs text-text-primary">
+                <p className="font-medium">Upstream idea changed</p>
+                <p className="text-[11px] text-text-muted">
+                  {node.staleReason || 'Review the idea changes and keep or refine this story.'}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                disabled={keepingStale || isGenerating}
+                onClick={() => void handleKeepStale()}
+              >
+                {keepingStale ? 'Keeping…' : 'Keep'}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="primary"
+                disabled={keepingStale || isGenerating}
+                onClick={() =>
+                  void runStoryRefine(
+                    'all',
+                    `Update the story to reflect the changed idea fields (${node.staleReason || 'idea updated'}).`,
+                    true,
+                  )
+                }
+              >
+                Refine from idea
+              </Button>
+            </div>
+          </div>
+        )}
+
         {activeTab === 'story' ? (
           <div className="space-y-3">
-            {/* Core Premise / Hook */}
+            {/* Angle */}
             <div>
-              {renderFieldHeader(
-                'premise',
-                'Premise & Hook',
-                <span className="text-[10px] font-mono text-text-muted">{premiseText.length} chars</span>,
-              )}
-              <textarea
+              {renderFieldHeader('angle', 'Angle')}
+              <input
+                type="text"
+                aria-label="Angle"
                 disabled={isGenerating}
-                value={premiseText}
-                onChange={(e) => setPremiseText(e.target.value)}
-                rows={2}
-                placeholder="One-sentence story premise and central hook..."
-                className="w-full p-2.5 rounded-xl bg-card border border-subtle text-xs text-text-primary leading-relaxed focus:border-text-primary focus:outline-none resize-none transition"
+                value={angle}
+                onChange={(e) => setAngle(e.target.value)}
+                placeholder="One line: what makes this story variant different..."
+                className={inputClass}
               />
             </div>
 
-            {/* Narrative Arc */}
+            {/* Synopsis */}
             <div>
-              {renderFieldHeader('synopsis', 'Narrative Arc')}
+              {renderFieldHeader(
+                'synopsis',
+                'Synopsis',
+                <span className="text-[10px] font-mono text-text-muted">{synopsisText.length} chars</span>,
+              )}
               <textarea
+                aria-label="Synopsis"
                 disabled={isGenerating}
                 value={synopsisText}
                 onChange={(e) => setSynopsisText(e.target.value)}
-                rows={5}
-                placeholder="Act I: Inciting incident...&#10;Act II: Escalation and midpoint reversal...&#10;Act III: Climax and emotional payoff..."
+                rows={6}
+                placeholder="Write the story synopsis..."
                 className="w-full p-2.5 rounded-xl bg-card border border-subtle text-xs text-text-primary leading-relaxed focus:border-text-primary focus:outline-none resize-none transition"
               />
             </div>
 
-            {/* Structure & Pacing */}
-            <div className="grid grid-cols-2 gap-2 text-xs">
-              <div>
-                <label className={cn(fieldLabelClass, 'mb-1')}>Structure</label>
-                <select
-                  value={structure}
-                  onChange={(e) => setStructure(e.target.value as StoryStructure)}
-                  className="w-full p-1.5 rounded-lg bg-card border border-subtle text-xs text-text-primary focus:border-text-primary focus:outline-none cursor-pointer"
-                >
-                  {STRUCTURE_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className={cn(fieldLabelClass, 'mb-1')}>Plot Pacing</label>
-                <select
-                  value={pacing}
-                  onChange={(e) => setPacing(e.target.value as StoryPacing)}
-                  className="w-full p-1.5 rounded-lg bg-card border border-subtle text-xs text-text-primary focus:border-text-primary focus:outline-none cursor-pointer"
-                >
-                  {PACING_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
+            {/* Structure */}
+            <div className="text-xs">
+              <label htmlFor="story-structure-select" className={cn(fieldLabelClass, 'mb-1')}>
+                Structure
+              </label>
+              <select
+                id="story-structure-select"
+                value={structure}
+                onChange={(e) => setStructure(e.target.value as StoryStructure)}
+                className="w-full p-1.5 rounded-lg bg-card border border-subtle text-xs text-text-primary focus:border-text-primary focus:outline-none cursor-pointer"
+              >
+                {STRUCTURE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
             </div>
 
-            {/* Ending Payoff & Distinction */}
+            {/* Ending Payoff */}
             <div>
               {renderFieldHeader('payoff', 'Ending Payoff')}
               <textarea
                 rows={2}
+                aria-label="Ending Payoff"
                 disabled={isGenerating}
                 value={payoff}
                 onChange={(e) => setPayoff(e.target.value)}
                 placeholder="Concrete climax & resolution beat..."
                 className="w-full p-2 rounded-lg bg-card border border-subtle text-xs text-text-primary placeholder:text-text-muted focus:border-text-primary focus:outline-none resize-none transition"
-              />
-            </div>
-
-            <div>
-              {renderFieldHeader('distinction', 'Angle Distinction')}
-              <input
-                type="text"
-                disabled={isGenerating}
-                value={distinction}
-                onChange={(e) => setDistinction(e.target.value)}
-                placeholder="What sets this story branch apart..."
-                className={inputClass}
               />
             </div>
 

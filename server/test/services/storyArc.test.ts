@@ -4,8 +4,8 @@ import { runModelJson } from '../../src/runners/modelRunner.js';
 import { planningSubject } from '../../src/domain/planningSubject.js';
 vi.mock('../../src/runners/modelRunner.js', () => ({ runModelJson: vi.fn() }));
 
-test('Story arc uses its own contract and selected premise, with provider budget', async () => {
-  const input = storyArcInput.parse({ premise: 'A kid in a red hat runs with his dog.', synopsis: 'A quiet reunion.', structure: 'three_act', pacing: 'slow_burn', durationSec: 30, direction: 'Make Act II more suspenseful' });
+test('Story arc uses its own contract and structure, with provider budget', async () => {
+  const input = storyArcInput.parse({ synopsis: 'A quiet reunion.', structure: 'slow_burn', durationSec: 30, direction: 'Make Act II more suspenseful' });
   vi.mocked(runModelJson).mockResolvedValue({ synopsis: 'Setup, obstacle, reunion.' });
   expect(await skillStoryArc.execute(input, { projectRoot: '/tmp', modelEngine: 'antigravity-cli', timeoutMs: 300000 })).toEqual({ synopsis: 'Setup, obstacle, reunion.' });
   expect(vi.mocked(runModelJson).mock.calls[0][0]).toContain('A quiet reunion.');
@@ -14,10 +14,9 @@ test('Story arc uses its own contract and selected premise, with provider budget
   expect(storyArcOutput.safeParse({ prompt: 'Wrong Shot contract' }).success).toBe(false);
   expect(
     storyArcOutput.safeParse({
-      premise: 'A kid risks curfew to guide his dog home.',
       synopsis: 'Setup, obstacle, reunion.',
       payoff: 'A quiet reunion under neon rain',
-      distinction: 'Told without dialogue',
+      angle: 'Told without dialogue',
       characters: [{ name: 'Hana', role: 'Rooftop gardener' }],
     }).success,
   ).toBe(true);
@@ -28,10 +27,8 @@ test('Story arc supports targeted single-field and character-creation refinement
   vi.mocked(runModelJson).mockResolvedValueOnce({ payoff: 'They share a quiet sunrise.' });
   const payoffRes = await skillStoryArc.execute(
     storyArcInput.parse({
-      premise: 'A kid in a red hat runs with his dog.',
       synopsis: 'Existing arc.',
-      structure: 'three_act',
-      pacing: 'slow_burn',
+      structure: 'slow_burn',
       durationSec: 30,
       targetField: 'payoff',
       direction: 'Make the ending warmer',
@@ -45,10 +42,8 @@ test('Story arc supports targeted single-field and character-creation refinement
   });
   const charRes = await skillStoryArc.execute(
     storyArcInput.parse({
-      premise: 'A kid in a red hat runs with his dog.',
       synopsis: 'Existing arc.',
       structure: 'three_act',
-      pacing: 'slow_burn',
       durationSec: 30,
       targetField: 'characters',
       characters: [{ name: 'Hana', role: 'Gardener' }],

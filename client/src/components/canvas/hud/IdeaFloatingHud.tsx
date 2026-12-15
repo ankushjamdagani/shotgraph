@@ -3,12 +3,11 @@ import { apiFetch } from '../../../services/api';
 import { useAppliedDrafts } from '../../../services/useSkillGeneration';
 import React, { useRef, useState } from 'react';
 import { VersionNode, FilmProject } from '../../../types.js';
-import { Lightbulb, Copy, Check, Loader2, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Lightbulb, Copy, Check, Loader2, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { AiActionButton } from '../../ai/AiActionButton';
 import { textModelEngine, useAiAction } from '../../ai/useAiAction';
 import { toast } from '../../../services/toastService.js';
 import {
-  EMPTY_IDEA_FIELDS,
   IdeaAnswer,
   IdeaFieldsEditor,
   IdeaQuestion,
@@ -26,21 +25,30 @@ interface IdeaFloatingHudProps {
   onAutoAddNextStage?: (nodeId: string, nextStage: string) => void;
 }
 
+type SharpenProposalField = 'pitch' | 'logLine' | 'dramaticQuestion' | 'payoff';
+
+interface SharpenProposalItem {
+  field: SharpenProposalField;
+  label: string;
+  before: string;
+  after: string;
+}
+
+const PROPOSAL_LABELS: Record<SharpenProposalField, string> = {
+  pitch: 'Pitch',
+  logLine: 'Logline',
+  dramaticQuestion: 'Dramatic Question',
+  payoff: 'Ending Payoff',
+};
+
 function readIdeaFields(node: VersionNode): IdeaStructuredFields {
   return {
+    pitch: node.artifacts?.pitch ?? node.prompt ?? '',
     logLine: node.artifacts?.logLine || node.artifacts?.textContent || '',
-    protagonist: {
-      nameOrRole: node.artifacts?.protagonist?.nameOrRole || '',
-      want: node.artifacts?.protagonist?.want || '',
-      flaw: node.artifacts?.protagonist?.flaw || '',
-    },
-    opposition: node.artifacts?.opposition || '',
-    stakes: node.artifacts?.stakes || '',
     dramaticQuestion: node.artifacts?.dramaticQuestion || '',
-    endingFeel: node.artifacts?.endingFeel || '',
     payoff: node.artifacts?.payoff ?? '',
     formatNotes: node.artifacts?.formatNotes ?? '',
-    scale: node.artifacts?.scale || 'contained',
+    tags: Array.isArray(node.artifacts?.tags) ? node.artifacts.tags : [],
   };
 }
 
@@ -49,7 +57,6 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
   project,
   onUpdateProject,
 }) => {
-  const [promptText, setPromptText] = useState(node.prompt || '');
   const [ideaFields, setIdeaFields] = useState<IdeaStructuredFields>(() => readIdeaFields(node));
   const sharpenAction = useAiAction(project, 'idea.sharpen', onUpdateProject);
   const activeEngine = textModelEngine(sharpenAction.model?.id);
@@ -59,6 +66,7 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
   );
   const [questions, setQuestions] = useState<IdeaQuestion[]>([]);
   const [questionIndex, setQuestionIndex] = useState(0);
+  const [sharpenProposals, setSharpenProposals] = useState<SharpenProposalItem[]>([]);
   const [isLoadingQuestions, setIsLoadingQuestions] = useState(false);
   const [isLoadingNextQuestion, setIsLoadingNextQuestion] = useState(false);
   const [isSynthesizing, setIsSynthesizing] = useState(false);
@@ -69,15 +77,10 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
   const [isSaved, setIsSaved] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
-  const draft = { promptText, ideaFields };
-  const currentDraft = useRef(draft);
-  currentDraft.current = draft;
   const drafts = useAppliedDrafts();
 
   const hasPendingIdeaRequest = isLoadingQuestions || isLoadingNextQuestion || isSynthesizing || isRefining;
-  const isDirty =
-    promptText !== (node.prompt || '') ||
-    JSON.stringify(ideaFields) !== JSON.stringify(readIdeaFields(node));
+  const isDirty = JSON.stringify(ideaFields) !== JSON.stringify(readIdeaFields(node));
 
   const handleSaveIdea = async () => {
     setIsSaving(true);
@@ -87,18 +90,14 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          prompt: promptText,
           artifacts: {
             ...node.artifacts,
+            pitch: ideaFields.pitch,
             logLine: ideaFields.logLine,
-            protagonist: ideaFields.protagonist,
-            opposition: ideaFields.opposition,
-            stakes: ideaFields.stakes,
             dramaticQuestion: ideaFields.dramaticQuestion,
-            endingFeel: ideaFields.endingFeel,
             payoff: ideaFields.payoff,
             formatNotes: ideaFields.formatNotes,
-            scale: ideaFields.scale,
+            tags: ideaFields.tags,
           },
           ...(appliedDrafts.length ? { appliedDrafts } : {}),
         }),
@@ -127,8 +126,8 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
     drafts.clear();
     setQuestions([]);
     setQuestionIndex(0);
+    setSharpenProposals([]);
     setSharpenError('');
-    setPromptText(node.prompt || '');
     setIdeaFields(readIdeaFields(node));
   };
 
@@ -139,12 +138,13 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
       toast.error(sharpenAction.unavailableReason || 'Choose a model first.');
       return;
     }
-    if (!promptText.trim()) {
-      toast.error('Enter your raw pitch first.');
+    if (!ideaFields.pitch.trim()) {
+      toast.error('Enter your pitch first.');
       return;
     }
     const epoch = requestEpoch.current;
     setSharpenError('');
+    setSharpenProposals([]);
     setIsLoadingQuestions(true);
     try {
       const res = await apiFetch('/api/skills/execute', {
@@ -158,7 +158,7 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
           modelName: sharpenAction.model?.modelName,
           input: {
             mode: 'next_question',
-            rawIdea: promptText.trim(),
+            rawIdea: ideaFields.pitch.trim(),
             genre: project.projectIntent?.genre,
             targetDurationSec: project.targetDurationSec,
             existingIdea: ideaFields.logLine ? ideaFields : undefined,
@@ -211,7 +211,7 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
           modelName: sharpenAction.model?.modelName,
           input: {
             mode: 'next_question',
-            rawIdea: promptText.trim(),
+            rawIdea: ideaFields.pitch.trim(),
             genre: project.projectIntent?.genre,
             targetDurationSec: project.targetDurationSec,
             existingIdea: ideaFields.logLine ? ideaFields : undefined,
@@ -260,7 +260,7 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
           modelName: sharpenAction.model?.modelName,
           input: {
             mode: 'synthesize',
-            rawIdea: promptText.trim(),
+            rawIdea: ideaFields.pitch.trim(),
             genre: project.projectIntent?.genre,
             targetDurationSec: project.targetDurationSec,
             answers,
@@ -271,18 +271,24 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
       const data = await res.json();
       if (epoch !== requestEpoch.current) return;
       if (res.ok && data.result?.idea) {
-        setIdeaFields(current => ({
-          ...EMPTY_IDEA_FIELDS,
-          ...data.result.idea,
-          payoff: current.payoff,
-          formatNotes: current.formatNotes,
-        }));
+        const proposed = data.result.idea as Partial<Record<SharpenProposalField, string>>;
+        const fields: SharpenProposalField[] = ['pitch', 'logLine', 'dramaticQuestion', 'payoff'];
+        const proposals: SharpenProposalItem[] = fields
+          .map((field) => {
+            const after = typeof proposed[field] === 'string' ? proposed[field]!.trim() : '';
+            const before = ideaFields[field].trim();
+            if (!after || after === before) return null;
+            return { field, label: PROPOSAL_LABELS[field], before, after };
+          })
+          .filter((item): item is SharpenProposalItem => Boolean(item));
+
+        setSharpenProposals(proposals);
         drafts.set(data.draftId);
         if (data.project) onUpdateProject(data.project);
         setQuestions([]);
         setQuestionIndex(0);
-        setActiveTab('details');
-        toast.success('Idea sharpened');
+        setActiveTab('pitch');
+        toast.success(proposals.length > 0 ? 'Review sharpened proposals' : 'Idea sharpened');
       } else {
         throw new Error(data.error || 'Could not synthesize idea.');
       }
@@ -294,12 +300,35 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
     }
   };
 
+  const acceptProposal = (field: SharpenProposalField) => {
+    const item = sharpenProposals.find((p) => p.field === field);
+    if (!item) return;
+    setIdeaFields((prev) => ({ ...prev, [field]: item.after }));
+    setSharpenProposals((prev) => prev.filter((p) => p.field !== field));
+  };
+
+  const rejectProposal = (field: SharpenProposalField) => {
+    setSharpenProposals((prev) => prev.filter((p) => p.field !== field));
+  };
+
+  const acceptAllProposals = () => {
+    if (sharpenProposals.length === 0) return;
+    setIdeaFields((prev) => {
+      const next = { ...prev };
+      for (const item of sharpenProposals) {
+        next[item.field] = item.after;
+      }
+      return next;
+    });
+    setSharpenProposals([]);
+  };
+
   const handleRefineIdea = async (targetField: 'all' | IdeaRefineField, directionPrompt?: string): Promise<boolean> => {
     if (!sharpenAction.ready || !activeEngine) {
       toast.error(sharpenAction.unavailableReason || 'Choose a model first.');
       return false;
     }
-    const rawPitch = promptText.trim() || ideaFields.logLine.trim();
+    const rawPitch = ideaFields.pitch.trim() || ideaFields.logLine.trim();
     if (!rawPitch) {
       toast.error('Enter a pitch or logline before refining.');
       return false;
@@ -334,12 +363,21 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
       const data = await res.json();
       if (epoch !== requestEpoch.current) return false;
       if (res.ok && data.result?.idea) {
-        setIdeaFields(current => ({
-          ...EMPTY_IDEA_FIELDS,
-          ...data.result.idea,
-          payoff: current.payoff,
-          formatNotes: current.formatNotes,
-        }));
+        const refined = data.result.idea as Partial<Record<SharpenProposalField, string>>;
+        if (targetField === 'all') {
+          setIdeaFields((current) => ({
+            ...current,
+            ...(typeof refined.pitch === 'string' && refined.pitch.trim() ? { pitch: refined.pitch.trim() } : {}),
+            ...(typeof refined.logLine === 'string' && refined.logLine.trim() ? { logLine: refined.logLine.trim() } : {}),
+            ...(typeof refined.dramaticQuestion === 'string' ? { dramaticQuestion: refined.dramaticQuestion.trim() } : {}),
+            ...(typeof refined.payoff === 'string' ? { payoff: refined.payoff.trim() } : {}),
+          }));
+        } else {
+          const nextValue = refined[targetField];
+          if (typeof nextValue === 'string' && (nextValue.trim() || targetField === 'dramaticQuestion' || targetField === 'payoff')) {
+            setIdeaFields((current) => ({ ...current, [targetField]: nextValue.trim() }));
+          }
+        }
         if (targetField === 'all') drafts.set(data.draftId);
         else drafts.add(data.draftId);
         if (data.project) onUpdateProject(data.project);
@@ -360,16 +398,12 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
 
   const handleCopy = () => {
     const lines = [
-      `PITCH:\n${promptText}`,
+      ideaFields.pitch && `PITCH:\n${ideaFields.pitch}`,
       ideaFields.logLine && `LOGLINE:\n${ideaFields.logLine}`,
       ideaFields.dramaticQuestion && `DRAMATIC QUESTION:\n${ideaFields.dramaticQuestion}`,
-      ideaFields.protagonist.nameOrRole &&
-        `PROTAGONIST: ${ideaFields.protagonist.nameOrRole} (Want: ${ideaFields.protagonist.want} | Flaw: ${ideaFields.protagonist.flaw})`,
-      ideaFields.opposition && `OPPOSITION: ${ideaFields.opposition}`,
-      ideaFields.stakes && `STAKES: ${ideaFields.stakes}`,
-      ideaFields.payoff && `STORY PAYOFF: ${ideaFields.payoff}`,
+      ideaFields.payoff && `ENDING PAYOFF: ${ideaFields.payoff}`,
       ideaFields.formatNotes && `FORMAT NOTES: ${ideaFields.formatNotes}`,
-      `SCALE: ${ideaFields.scale}${ideaFields.endingFeel ? ` · ENDING: ${ideaFields.endingFeel}` : ''}`,
+      ideaFields.tags.length > 0 && `TAGS: ${ideaFields.tags.join(', ')}`,
     ].filter(Boolean);
     navigator.clipboard.writeText(lines.join('\n\n'));
     setCopied(true);
@@ -434,7 +468,7 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
         {activeTab === 'pitch' ? (
           questions.length > 0 ? (
             <IdeaQuestionsCard
-              rawIdea={promptText}
+              rawIdea={ideaFields.pitch}
               questions={questions}
               isLoadingNext={isLoadingNextQuestion}
               isSynthesizing={isSynthesizing}
@@ -454,20 +488,84 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
             <div className="space-y-3">
               <div>
                 <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-text-muted mb-1">
-                  <span>Raw Pitch</span>
-                  <span>{promptText.length} chars</span>
+                  <label htmlFor="idea-pitch-input">Pitch</label>
+                  <span>{ideaFields.pitch.length} chars</span>
                 </div>
                 <textarea
-                  value={promptText}
-                  onChange={(e) => setPromptText(e.target.value)}
+                  id="idea-pitch-input"
+                  value={ideaFields.pitch}
+                  onChange={(e) => setIdeaFields((prev) => ({ ...prev, pitch: e.target.value }))}
                   rows={5}
-                  placeholder="Describe your raw film idea, character, or 'what if'..."
+                  placeholder="Describe your film idea, conflict, stakes, or 'what if'..."
                   className="w-full p-2.5 rounded-xl bg-card border border-subtle text-xs text-text-primary leading-relaxed focus:border-text-primary focus:outline-none resize-none transition"
                 />
                 <p className="mt-1.5 text-[11px] text-text-muted leading-relaxed">
-                  Original seed pitch. Use guided Q&amp;A below to populate or rebuild Idea Details.
+                  Use Sharpen to answer conflict, stakes, and ending questions and review proposed updates.
                 </p>
               </div>
+
+              {sharpenProposals.length > 0 && (
+                <div className="space-y-2 rounded-xl border border-subtle bg-card/70 p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-mono uppercase tracking-wider text-text-primary">
+                      Sharpen proposals
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={acceptAllProposals}
+                        className="px-2 py-0.5 rounded bg-surface border border-subtle text-[11px] text-text-primary hover:bg-card transition"
+                      >
+                        Accept all
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSharpenProposals([])}
+                        className="px-2 py-0.5 rounded text-[11px] text-text-muted hover:text-text-primary transition"
+                      >
+                        Dismiss
+                      </button>
+                    </div>
+                  </div>
+                  <div className="space-y-2">
+                    {sharpenProposals.map((item) => (
+                      <div key={item.field} className="rounded-lg border border-subtle bg-surface p-2.5 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10px] font-mono uppercase text-text-muted">
+                            {item.label}
+                          </span>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => acceptProposal(item.field)}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-card border border-subtle text-[11px] text-text-primary hover:bg-surface transition"
+                            >
+                              <Check className="size-3" />
+                              Accept
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => rejectProposal(item.field)}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] text-text-muted hover:text-text-primary transition"
+                            >
+                              <X className="size-3" />
+                              Reject
+                            </button>
+                          </div>
+                        </div>
+                        {item.before && (
+                          <div className="text-[11px] text-text-muted line-through">
+                            {item.before}
+                          </div>
+                        )}
+                        <div className="text-xs text-text-primary leading-relaxed">
+                          {item.after}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {sharpenError && (
                 <p role="alert" className="text-xs text-red-400">
@@ -545,10 +643,10 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
             </button>
             <AiActionButton
               action={sharpenAction}
-              label={hasDetails ? 'Refine' : 'Sharpen Idea'}
+              label={hasDetails ? 'Sharpen again' : 'Sharpen Idea'}
               busyLabel="Analyzing…"
               busy={isLoadingQuestions}
-              disabled={!promptText.trim()}
+              disabled={!ideaFields.pitch.trim()}
               size="sm"
               onClick={() => void handleStartSharpen()}
             />

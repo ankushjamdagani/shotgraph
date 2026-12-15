@@ -630,22 +630,15 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
 
     // 8. General Text Previews for Ideation / Story / Taste / VFX / Assembly
     if (node.stage === "ideation") {
-      const logLine = node.artifacts?.logLine || node.artifacts?.textContent;
+      const pitch = node.artifacts?.pitch ?? node.prompt;
+      const logLine = node.artifacts?.logLine;
       const dramaticQuestion = node.artifacts?.dramaticQuestion;
-      const scaleLabel =
-        node.artifacts?.scale === "contained"
-          ? "Contained"
-          : node.artifacts?.scale === "multi_location"
-            ? "Multi-location"
-            : node.artifacts?.scale === "expansive"
-              ? "Expansive"
-              : undefined;
-      const endingFeel = node.artifacts?.endingFeel;
+      const tags = Array.isArray(node.artifacts?.tags) ? node.artifacts.tags : [];
       return (
         <div className="space-y-2">
           <ScrollableNodeText
-            text={logLine || node.prompt}
-            placeholder="Enter core idea or premise..."
+            text={logLine || pitch}
+            placeholder="Enter core idea or pitch..."
           />
           {dramaticQuestion && (
             <p className="text-[11px] leading-snug text-text-muted border-l-2 border-subtle pl-2 line-clamp-2">
@@ -658,18 +651,13 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
           {node.artifacts?.formatNotes && (
             <p className="text-[11px] leading-snug text-text-muted line-clamp-2">Format notes: {node.artifacts.formatNotes}</p>
           )}
-          {(scaleLabel || endingFeel) && (
+          {tags.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-              {scaleLabel && (
-                <span className="rounded border border-subtle bg-surface px-1.5 py-0.5 font-mono text-[9.5px] uppercase text-text-muted">
-                  {scaleLabel}
+              {tags.map((tag) => (
+                <span key={tag} className="rounded border border-subtle bg-surface px-1.5 py-0.5 font-mono text-[9.5px] uppercase text-text-muted">
+                  {tag}
                 </span>
-              )}
-              {endingFeel && (
-                <span className="rounded border border-subtle bg-surface px-1.5 py-0.5 font-mono text-[9.5px] uppercase text-text-muted">
-                  {endingFeel}
-                </span>
-              )}
+              ))}
             </div>
           )}
         </div>
@@ -679,30 +667,24 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
     if (node.stage === "story") {
       const structureLabels: Record<string, string> = {
         three_act: "Three-Act",
-        heros_journey: "Hero's Journey",
-        viral_hook: "Viral Hook",
-        problem_solution: "Problem-Solution",
-      };
-      const pacingLabels: Record<string, string> = {
-        fast_escalation: "Fast Escalation",
         slow_burn: "Slow Burn",
-        rhythmic_pulse: "Rhythmic Pulse",
+        fast_escalation: "Fast Escalation",
         twist_reveal: "Twist Reveal",
+        loop: "Loop",
+        heros_journey: "Hero's Journey",
+        problem_solution: "Problem-Solution",
+        viral_hook: "Viral Hook",
+        rhythmic_pulse: "Rhythmic Pulse",
       };
       const structureLabel = node.artifacts?.structure
         ? structureLabels[node.artifacts.structure]
         : undefined;
-      const pacingLabel = node.artifacts?.pacing
-        ? pacingLabels[node.artifacts.pacing]
-        : undefined;
       return (
         <StoryCardPreview
-          synopsis={node.artifacts?.textContent}
-          premise={node.prompt}
+          synopsis={node.artifacts?.synopsis || node.artifacts?.textContent}
           payoff={node.artifacts?.payoff}
           cast={(node.artifacts?.characters ?? []).map(character => character.name.trim()).filter(Boolean)}
           structure={structureLabel}
-          pacing={pacingLabel}
         />
       );
     }
@@ -939,15 +921,6 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
           },
         ]
       : []),
-    ...(node.stage === "story" && onAutoAddNextStage
-      ? [
-          {
-            label: "Script",
-            icon: Plus,
-            run: () => onAutoAddNextStage(node.id, "script"),
-          },
-        ]
-      : []),
     ...(node.stage === "script" && onAutoAddNextStage
       ? [
           {
@@ -1174,6 +1147,13 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
         ) : undefined
       }
       status={data.status}
+      summary={
+        node.stage === "story" && node.artifacts?.angle ? (
+          <p className="truncate" title={node.artifacts.angle}>
+            {node.artifacts.angle}
+          </p>
+        ) : undefined
+      }
       takeCount={node.stage === "shot" ? (data.shotTakes ?? (data.project ? usableShotTakes(data.project, node.id) : [])).length : undefined}
       onResyncStale={onResyncStale ? () => onResyncStale(node.id) : undefined}
       onOpenInPanel={data.onOpenInPanel}

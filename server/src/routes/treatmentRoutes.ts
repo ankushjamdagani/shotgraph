@@ -57,6 +57,7 @@ function linkedStoryForTreatment(project: FilmProject, nodeId: string) {
   );
   const storyNode = treatmentEdge ? project.nodes[treatmentEdge.targetNodeId] : undefined;
   const storySummary = (
+    storyNode?.artifacts?.synopsis ||
     storyNode?.artifacts?.logLine ||
     storyNode?.artifacts?.textContent ||
     storyNode?.prompt ||

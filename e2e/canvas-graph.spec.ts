@@ -299,7 +299,7 @@ test('HUD stays open on outside click with sticky header, and Idea/Story bodies 
     const treatmentCard = page.locator('[data-node-stage="treatment"]').first();
     await storyCard.getByRole('button', { name: 'Open in panel' }).click();
     const inspector = page.getByRole('region', { name: 'Selected node inspector' });
-    await expect(inspector.getByText('Narrative Arc', { exact: true })).toBeVisible();
+    await expect(inspector.getByText('Synopsis', { exact: true })).toBeVisible();
 
     const emptyCanvas = await page.locator('.react-flow__pane').evaluate(pane => {
       const { left, top, width, height } = pane.getBoundingClientRect();
@@ -311,7 +311,7 @@ test('HUD stays open on outside click with sticky header, and Idea/Story bodies 
       throw new Error('No clear canvas area to click.');
     });
     await page.mouse.click(emptyCanvas.x, emptyCanvas.y);
-    await expect(inspector.getByText('Narrative Arc', { exact: true })).toBeVisible();
+    await expect(inspector.getByText('Synopsis', { exact: true })).toBeVisible();
 
     // A shorter window makes the Story editor overflow the full-height panel.
     await page.setViewportSize({ width: 1440, height: 560 });

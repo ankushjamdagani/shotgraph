@@ -28,7 +28,7 @@ import type { AspectRatio } from '../../server/src/domain/aspectRatio';
 import type { ProjectIntent } from '../../server/src/domain/screenplay';
 import type { ContinuityLedger, ShotContinuitySnapshot } from '../../server/src/domain/continuity';
 import type { TreatmentFields } from '../../server/src/domain/treatment';
-import type { StoryCharacter, StoryPacing, StoryStructure } from '../../server/src/domain/story';
+import type { StoryCharacter, StoryStructure } from '../../server/src/domain/story';
 import type { RenderStyle } from '../../server/src/domain/styleTreatment';
 export type {
   AspectRatio,
@@ -38,7 +38,6 @@ export type {
   TreatmentFields,
   RenderStyle,
   StoryCharacter,
-  StoryPacing,
   StoryStructure,
   AssetAngle,
   AssetBinding,
@@ -235,12 +234,6 @@ export interface NodeMetadata {
 
 export type IdeaScale = 'contained' | 'multi_location' | 'expansive';
 
-export interface IdeaProtagonist {
-  nameOrRole: string;
-  want: string;
-  flaw: string;
-}
-
 export type { MoodboardImage, StyleFrame } from '../../server/src/domain/treatment';
 
 export interface VersionNode extends UniversalGraphNode {
@@ -261,18 +254,15 @@ export interface VersionNode extends UniversalGraphNode {
   modelEngine: ModelEngine;
   artifacts: {
     textContent?: string;
+    pitch?: string;
     logLine?: string;
-    protagonist?: IdeaProtagonist;
-    opposition?: string;
-    stakes?: string;
     dramaticQuestion?: string;
-    endingFeel?: string;
     formatNotes?: string;
-    scale?: IdeaScale;
+    tags?: string[];
+    angle?: string;
+    synopsis?: string;
     payoff?: string;
-    distinction?: string;
     structure?: StoryStructure;
-    pacing?: StoryPacing;
     characters?: StoryCharacter[];
     mediaUrl?: string;
     audioUrl?: string;

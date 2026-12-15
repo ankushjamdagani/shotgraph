@@ -52,7 +52,14 @@ export function describeProjectChangeDetail(before: FilmProject, after: FilmProj
     if (!next) return `${previous.stage} removed from the graph`;
     const changes: string[] = [];
     if (JSON.stringify(previous.position) !== JSON.stringify(next.position)) changes.push('position');
-    if (previous.prompt !== next.prompt || previous.artifacts.textContent !== next.artifacts.textContent) changes.push('text');
+    if (
+      previous.prompt !== next.prompt ||
+      previous.artifacts.textContent !== next.artifacts.textContent ||
+      previous.artifacts.pitch !== next.artifacts.pitch ||
+      previous.artifacts.logLine !== next.artifacts.logLine ||
+      previous.artifacts.synopsis !== next.artifacts.synopsis ||
+      previous.artifacts.angle !== next.artifacts.angle
+    ) changes.push('text');
     if (previous.title !== next.title) changes.push('name');
     if (previous.plannedDurationSec !== next.plannedDurationSec) changes.push('duration');
     if (previous.modelEngine !== next.modelEngine || previous.modelName !== next.modelName) changes.push('model');

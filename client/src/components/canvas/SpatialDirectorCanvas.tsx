@@ -85,6 +85,11 @@ import {
   FloatingCanvasToolbar,
   CanvasToolMode,
 } from "./FloatingCanvasToolbar.js";
+const NewProjectWizard = React.lazy(() =>
+  import("../project/NewProjectWizard.js").then((m) => ({
+    default: m.NewProjectWizard,
+  })),
+);
 import {
   FilmProject,
   VersionNode,
@@ -527,6 +532,7 @@ function SpatialDirectorCanvasInner({
   };
 
   // Context Menu State
+  const [isNewIdeaWizardOpen, setIsNewIdeaWizardOpen] = useState(false);
   const [contextMenu, setContextMenu] = useState<{
     type: "canvas" | "node";
     screenX: number;
@@ -757,6 +763,7 @@ function SpatialDirectorCanvasInner({
         summary?: string;
         pitch?: string;
         payoff?: string;
+        angle?: string;
         distinction?: string;
         characters?: Array<{ name: string; role: string }>;
       },
@@ -854,19 +861,18 @@ function SpatialDirectorCanvasInner({
         title,
         modelEngine: parent?.modelEngine ?? "antigravity-cli",
         modelName: parent?.modelName,
-        prompt: story?.summary || story?.pitch || story?.story || "",
+        prompt: "",
         position: center,
         artifacts: story
           ? {
-              textContent: story.story,
+              synopsis: story.story,
               ...(story.payoff ? { payoff: story.payoff } : {}),
-              ...(story.distinction ? { distinction: story.distinction } : {}),
+              ...(story.angle || story.distinction ? { angle: story.angle || story.distinction } : {}),
               ...(story.characters?.length ? { characters: story.characters } : {}),
               structure: "three_act",
-              pacing: "fast_escalation",
             }
           : nodeStage === "story"
-            ? { structure: "three_act", pacing: "fast_escalation" }
+            ? { structure: "three_act" }
             : {},
         metadata: {
           createdAt: new Date().toISOString(),
@@ -2638,6 +2644,7 @@ function SpatialDirectorCanvasInner({
             onSetToolMode={setToolMode}
             onAddStickyNote={() => handleAddStickyNote()}
             onAddNode={(stage) => handleAddNode(stage)}
+            onNewIdea={() => setIsNewIdeaWizardOpen(true)}
             onZoomIn={zoomIn}
             onZoomOut={zoomOut}
             onResetZoom={() => {
@@ -2730,22 +2737,22 @@ function SpatialDirectorCanvasInner({
                   }
                   const sourceNode = project.nodes[developStory.nodeId];
                   const prompt =
+                    sourceNode?.artifacts?.pitch?.trim() ||
                     sourceNode?.artifacts?.logLine?.trim() ||
                     sourceNode?.prompt?.trim();
                   if (!prompt) {
-                    setStoryError("Edit the Idea first and add a brief.");
+                    setStoryError("Edit the Idea first and add a pitch.");
                     return;
                   }
                   const ideaArtifacts = sourceNode?.stage === "ideation" ? sourceNode.artifacts : undefined;
-                  const ideaPayload = ideaArtifacts && (ideaArtifacts.logLine || ideaArtifacts.protagonist || ideaArtifacts.dramaticQuestion)
+                  const ideaPayload = ideaArtifacts && (ideaArtifacts.pitch || ideaArtifacts.logLine || ideaArtifacts.dramaticQuestion || ideaArtifacts.payoff)
                     ? {
+                        ...(ideaArtifacts.pitch ? { pitch: ideaArtifacts.pitch } : {}),
                         ...(ideaArtifacts.logLine ? { logLine: ideaArtifacts.logLine } : {}),
-                        ...(ideaArtifacts.protagonist ? { protagonist: ideaArtifacts.protagonist } : {}),
-                        ...(ideaArtifacts.opposition ? { opposition: ideaArtifacts.opposition } : {}),
-                        ...(ideaArtifacts.stakes ? { stakes: ideaArtifacts.stakes } : {}),
                         ...(ideaArtifacts.dramaticQuestion ? { dramaticQuestion: ideaArtifacts.dramaticQuestion } : {}),
-                        ...(ideaArtifacts.endingFeel ? { endingFeel: ideaArtifacts.endingFeel } : {}),
-                        ...(ideaArtifacts.scale ? { scale: ideaArtifacts.scale } : {}),
+                        ...(ideaArtifacts.payoff ? { payoff: ideaArtifacts.payoff } : {}),
+                        ...(ideaArtifacts.formatNotes ? { formatNotes: ideaArtifacts.formatNotes } : {}),
+                        ...(ideaArtifacts.tags?.length ? { tags: ideaArtifacts.tags } : {}),
                       }
                     : undefined;
                   setGeneratingStory(true);
@@ -3593,6 +3600,16 @@ function SpatialDirectorCanvasInner({
                             {item.label}
                           </Button>
                         ))}
+                      <Button
+                        variant="quiet"
+                        className="w-full justify-start"
+                        onClick={() => {
+                          setIsNewIdeaWizardOpen(true);
+                          setContextMenu(null);
+                        }}
+                      >
+                        New idea…
+                      </Button>
                     </div>
                   </div>
                 </div>
@@ -3874,6 +3891,25 @@ function SpatialDirectorCanvasInner({
     </div>
 
       {/* NODE DELETION CONFIRMATION DIALOG (Studio / System Trash) */}
+      {isNewIdeaWizardOpen && (
+        <React.Suspense fallback={null}>
+          <NewProjectWizard
+            isOpen={isNewIdeaWizardOpen}
+            onClose={() => setIsNewIdeaWizardOpen(false)}
+            onProjectCreated={() => {}}
+            addToProject={{
+              projectId: project.id,
+              revision: project.revision ?? 0,
+              onIdeaAdded: ({ project: updated, ideaNodeId }) => {
+                setIsNewIdeaWizardOpen(false);
+                onUpdateProject(updated);
+                onSelectNode(ideaNodeId);
+                openHud(ideaNodeId);
+              },
+            }}
+          />
+        </React.Suspense>
+      )}
     </div>
   );
 }

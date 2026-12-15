@@ -15,7 +15,20 @@ export function motionIdentity(project: FilmProject, node: VersionNode): string 
     const plan: unknown[] = [];
     let ancestor: VersionNode | undefined = project.nodes[node.shotId ?? ''];
     while (ancestor) {
-        plan.push([ancestor.id, ancestor.prompt, ancestor.artifacts.textContent, ancestor.plannedDurationSec, ancestor.shotContextOverrides, ancestor.shotList, ancestor.lookShift]);
+        plan.push([
+            ancestor.id,
+            ancestor.prompt,
+            ancestor.artifacts.textContent,
+            ...(ancestor.stage === 'ideation'
+                ? [{ pitch: ancestor.artifacts.pitch, logLine: ancestor.artifacts.logLine, dramaticQuestion: ancestor.artifacts.dramaticQuestion, payoff: ancestor.artifacts.payoff }]
+                : ancestor.stage === 'story'
+                    ? [{ angle: ancestor.artifacts.angle, synopsis: ancestor.artifacts.synopsis, payoff: ancestor.artifacts.payoff, structure: ancestor.artifacts.structure }]
+                    : []),
+            ancestor.plannedDurationSec,
+            ancestor.shotContextOverrides,
+            ancestor.shotList,
+            ancestor.lookShift,
+        ]);
         ancestor = project.nodes[ancestor.parentId ?? ''];
     }
     return JSON.stringify([node.artifacts.metadata?.motionSourceRoot, node.artifacts.metadata?.motion, node.prompt, plan, effectiveTreatment(project, project.nodes[node.shotId!])]);

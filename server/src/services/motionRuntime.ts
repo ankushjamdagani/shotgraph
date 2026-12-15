@@ -414,7 +414,31 @@ function planningSignature(project: FilmProject, nodeId: string) {
   const shot = project.nodes[node.shotId!], ancestors: unknown[] = [];
   let current = shot;
   while (current) {
-    ancestors.push({ id: current.id, prompt: current.prompt, text: current.artifacts.textContent, duration: current.plannedDurationSec, context: current.shotContextOverrides, shotList: current.shotList, blocking: current.sourceRehearsal?.blocking ?? current.approvedRehearsal?.blocking ?? current.previsBlocking });
+    ancestors.push({
+      id: current.id,
+      prompt: current.prompt,
+      text: current.artifacts.textContent,
+      ...(current.stage === 'ideation'
+        ? {
+            pitch: current.artifacts.pitch,
+            logLine: current.artifacts.logLine,
+            dramaticQuestion: current.artifacts.dramaticQuestion,
+            payoff: current.artifacts.payoff,
+          }
+        : {}),
+      ...(current.stage === 'story'
+        ? {
+            angle: current.artifacts.angle,
+            synopsis: current.artifacts.synopsis,
+            payoff: current.artifacts.payoff,
+            structure: current.artifacts.structure,
+          }
+        : {}),
+      duration: current.plannedDurationSec,
+      context: current.shotContextOverrides,
+      shotList: current.shotList,
+      blocking: current.sourceRehearsal?.blocking ?? current.approvedRehearsal?.blocking ?? current.previsBlocking,
+    });
     current = project.nodes[current.parentId ?? ''];
   }
   return JSON.stringify({ sceneId: shot.sceneId, prompt: node.prompt, ancestors, direction: effectiveTreatment(project, shot) });

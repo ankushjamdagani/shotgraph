@@ -27,12 +27,11 @@ describe('ProjectService DAG and Folder Management', () => {
     const idea = Object.values(project.nodes).find(node => node.stage === 'ideation');
     const story = Object.values(project.nodes).find(node => node.stage === 'story');
     expect(story?.parentId).toBe(idea?.id);
-    expect(story?.prompt).toBe('An unexpected reunion.');
-    expect(story?.artifacts?.textContent).toBe(concept);
-    expect(story?.artifacts?.structure).toBe('three_act');
-    expect(story?.artifacts?.pacing).toBe('slow_burn');
+    expect(story?.prompt).toBe('');
+    expect(story?.artifacts?.synopsis).toBe(concept);
+    expect(story?.artifacts?.structure).toBe('slow_burn');
     expect(story?.artifacts?.metadata?.genesisConfig.customSpecs).toBe('Keep all dialogue in French.');
-    expect((await ProjectService.loadProject(tempDir)).nodes[story!.id].artifacts.textContent).toBe(concept);
+    expect((await ProjectService.loadProject(tempDir)).nodes[story!.id].artifacts.synopsis).toBe(concept);
   });
 
   it('persists the wizard draft ID and refreshes cached trace attribution after a save', async () => {
@@ -97,7 +96,7 @@ describe('ProjectService DAG and Folder Management', () => {
     expect(project.nodes['node_treatment_01'].stage).toBe('treatment');
     expect(project.timelines).toEqual({});
     expect(project.activeWorkingCutId).toBeUndefined();
-    expect(project.schemaVersion).toBe(7);
+    expect(project.schemaVersion).toBe(8);
     expect(project.styleMarkdown).toContain('PROJECT STYLE GUIDE');
 
     // Verify subdirectories exist

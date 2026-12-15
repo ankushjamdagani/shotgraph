@@ -131,8 +131,6 @@ export function validateProject(project: FilmProject) {
         }
     }
     const error = (message: string) => { throw Object.assign(new Error(message), { statusCode: 400 }); };
-    const ideas = Object.values(project.nodes).filter(n => n.stage === 'ideation');
-    if (ideas.length > 1) error('A project has one Idea. Edit the existing Idea.');
     {
         const issues = validateWorkingCutSequence(project, project.timelines);
         if (issues.length) throw Object.assign(new Error(issues[0].message), { statusCode: 422, issues });

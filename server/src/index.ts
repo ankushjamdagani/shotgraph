@@ -37,6 +37,7 @@ import {
 } from './domain/screenplay.js';
 import { bindScreenplayAssets, formatAmbiguousAssetError, formatSlugline } from './domain/assetReferences.js';
 import { ideaFieldsSchema } from './domain/idea.js';
+import { storyStructureSchema } from './domain/story.js';
 import { shotContinuitySnapshotSchema } from './domain/continuity.js';
 import { evaluateProjectReadiness } from './domain/readiness.js';
 import { SHOT_TYPES, HAZE_LEVELS } from './domain/creativePlan.js';
@@ -377,6 +378,37 @@ server.post('/api/projects/open', async (req, reply) => {
   }
 });
 
+const genesisConfigSchema = z.object({
+  look: z.string().optional(),
+  moodOptions: z.array(z.object({ title: z.string().max(500), description: z.string().max(4000) })).max(40).optional(),
+  lookOptions: z.array(z.object({ title: z.string().max(500), description: z.string().max(4000) })).max(40).optional(),
+  modelEngine: z.enum(['antigravity-cli', 'codex-cli', 'claude-cli', 'ollama', 'external', 'hyperframes']).optional(),
+  mood: z.string().optional(),
+  customMood: z.string().optional(),
+  tone: z.string().optional(),
+  pacing: z.string().optional(),
+  directorDirective: z.string().optional(),
+  referenceUrls: z.array(z.string()).optional(),
+  customSpecs: z.string().optional(),
+  branches: z.array(z.object({
+    id: z.number(),
+    title: z.string(),
+    aesthetic: z.string(),
+    customLook: z.string().optional(),
+    summary: z.string().optional(),
+    story: z.string().optional(),
+    subject: z.string().optional(),
+    tension: z.string().optional(),
+    payoff: z.string().optional(),
+    pitch: z.string().optional(),
+    angle: z.string().optional(),
+    distinction: z.string().optional(),
+    structure: storyStructureSchema.optional(),
+    characters: z.array(z.object({ name: z.string().min(1), role: z.string().default(''), description: z.string().optional() })).optional(),
+    beats: z.array(z.object({ label: z.string(), text: z.string() })).optional(),
+  })).optional(),
+});
+
 // Create new project with format presets & Genesis flow
 server.post('/api/projects/create', async (req, reply) => {
   const {
@@ -404,7 +436,7 @@ server.post('/api/projects/create', async (req, reply) => {
     ideaPrompt:z.string().optional(),
     ideaArtifacts:ideaFieldsSchema.optional(),
     emptyDAG:z.boolean().optional(),
-    genesisConfig:z.object({look:z.string().optional(),moodOptions:z.array(z.object({title:z.string().max(500),description:z.string().max(4000)})).max(40).optional(),lookOptions:z.array(z.object({title:z.string().max(500),description:z.string().max(4000)})).max(40).optional(),modelEngine:z.enum(['antigravity-cli','codex-cli','claude-cli','ollama','external','hyperframes']).optional(),mood:z.string().optional(),customMood:z.string().optional(),tone:z.string().optional(),pacing:z.string().optional(),directorDirective:z.string().optional(),referenceUrls:z.array(z.string()).optional(),customSpecs:z.string().optional(),branches:z.array(z.object({id:z.number(),title:z.string(),aesthetic:z.string(),customLook:z.string().optional(),summary:z.string().optional(),story:z.string().optional(),subject:z.string().optional(),tension:z.string().optional(),payoff:z.string().optional(),pitch:z.string().optional(),distinction:z.string().optional(),characters:z.array(z.object({name:z.string().min(1),role:z.string().default('')})).optional(),beats:z.array(z.object({label:z.string(),text:z.string()})).optional()})).optional()}).optional(),
+    genesisConfig:genesisConfigSchema.optional(),
   }).strict().parse(req.body);
 
   const projectName = (name && name.trim()) || 'Untitled Video Project';
@@ -439,6 +471,37 @@ server.post('/api/projects/create', async (req, reply) => {
     recordError(err);
     reply.status(err.statusCode || 500);
     return { success: false, error: err.message, traceId: currentTraceId() };
+  }
+});
+
+// Add a new Idea -> Treatment -> Story branch to an open project
+server.post('/api/projects/:id/ideas', async (req, reply) => {
+  const { id } = req.params as { id: string };
+  const body = z.object({
+    revision: z.number().int().nonnegative(),
+    ideaPrompt: z.string().optional(),
+    ideaArtifacts: ideaFieldsSchema.optional(),
+    genesisConfig: genesisConfigSchema,
+    projectIntent: projectIntentSchema.optional(),
+    targetDurationSec: z.number().positive().max(86400).optional(),
+  }).strict().parse(req.body);
+
+  const { project } = await resolveProjectRoot(id);
+  if (!project) {
+    return reply.code(404).send({ success: false, error: 'Project not found' });
+  }
+
+  try {
+    const result = await ProjectService.addIdeaBranch(project.projectRoot, {
+      revision: body.revision,
+      ideaPrompt: body.ideaPrompt,
+      ideaArtifacts: body.ideaArtifacts,
+      genesisConfig: body.genesisConfig,
+    });
+    return { success: true, ...result };
+  } catch (err: any) {
+    recordError(err);
+    return reply.code(err.statusCode || 500).send({ success: false, error: err.message, traceId: currentTraceId() });
   }
 });
 
@@ -713,9 +776,9 @@ server.post('/api/ai/story-directions', async (req, reply) => {
 
   const prompt = `Suggest three distinct story concepts for this brief: ${JSON.stringify(input)}.
 This is ideation before scriptwriting. Describe the premise, central character or subject, main tension, and emotional promise in 60–90 words of flowing prose. Keep each concept suitable for the requested duration without dividing it into scenes or timestamps. Do not generate a script, dialogue, shot list, timed beats, scene breakdown, or production instructions. The script stage handles those later.
-Also provide alternate concise descriptions of the SAME concept for comparison: subject (under 12 words), tension (under 18 words), payoff (under 18 words), pitch (two sentences, at most 40 words), and distinction (under 12 words explaining what makes this direction different). These are conceptual descriptions, never scene beats.
+Also provide alternate concise descriptions of the SAME concept for comparison: subject (under 12 words), tension (under 18 words), payoff (under 18 words), pitch (two sentences, at most 40 words), and angle (under 12 words explaining what makes this direction different). These are conceptual descriptions, never scene beats.
 Return JSON with the exact structure:
-{"directions":[{"title":"short evocative title","summary":"one sentence premise under 120 characters","story":"one short paragraph describing the story concept","subject":"central subject","tension":"main tension","payoff":"emotional promise","pitch":"two sentence pitch","distinction":"what makes it different","characters":[{"name":"newly introduced character if any","role":"brief role"}]}]}`;
+{"directions":[{"title":"short evocative title","summary":"one sentence premise under 120 characters","story":"one short paragraph describing the story concept","subject":"central subject","tension":"main tension","payoff":"emotional promise","pitch":"two sentence pitch","angle":"what makes it different","characters":[{"name":"newly introduced character if any","role":"brief role"}]}]}`;
 
   const startedAt = Date.now(), requestId = currentTraceId() ?? nanoid(12);
   const sse = wantsSse(req) ? openSseStream(req, reply) : null;
@@ -757,6 +820,7 @@ Return JSON with the exact structure:
           tension: z.string().optional(),
           payoff: z.string().optional(),
           pitch: z.string().optional(),
+          angle: z.string().optional(),
           distinction: z.string().optional(),
           characters: z.array(z.object({ name: z.string().min(1), role: z.string().default('') })).optional(),
 
@@ -768,6 +832,7 @@ Return JSON with the exact structure:
         title: d.title,
         summary: d.summary || d.story.slice(0, 120),
         story: d.story,
+        ...(d.angle || d.distinction ? { angle: d.angle || d.distinction } : {}),
       }));
 
     });
@@ -1822,7 +1887,7 @@ server.post('/api/projects/:id/nodes/:nodeId/motion/:action', async (req, reply)
     const previsSeed = resolveShotPrevisSeed(project, shot, node.artifacts.metadata?.motion?.durationSec);
     const planning = { shot: { title: shot.title, prompt: shot.prompt, plannedDurationSec: shot.plannedDurationSec, shotContextOverrides: shot.shotContextOverrides, direction: effectiveTreatment(project, shot), assets: resolvedShotAssets }, scene: scene && { name: scene.name, targetDurationSec: scene.targetDurationSec }, shotList: resolvePlan(project.nodes, shot.id)?.scene.shotList, ancestors: [] as unknown[], direction: effectiveTreatment(project, shot), output: node.artifacts.metadata?.motion, ...(previsSeed ? { previs: previsSeed } : {}) };
     let ancestor = project.nodes[shot.parentId ?? ''];
-    while (ancestor) { planning.ancestors.push({ stage: ancestor.stage, title: ancestor.title, prompt: ancestor.prompt, text: ancestor.artifacts.logLine || ancestor.artifacts.textContent, ...(ancestor.stage === 'ideation' ? { logLine: ancestor.artifacts.logLine, protagonist: ancestor.artifacts.protagonist, opposition: ancestor.artifacts.opposition, stakes: ancestor.artifacts.stakes, dramaticQuestion: ancestor.artifacts.dramaticQuestion, endingFeel: ancestor.artifacts.endingFeel, scale: ancestor.artifacts.scale } : {}), ...(ancestor.stage === 'story' ? { payoff: ancestor.artifacts.payoff, distinction: ancestor.artifacts.distinction, structure: ancestor.artifacts.structure, pacing: ancestor.artifacts.pacing, characters: ancestor.artifacts.characters } : {}), ...(ancestor.stage === 'script' ? { spokenDialogue: compileScriptDialogue(ancestor.artifacts.scenes) || ancestor.prompt, visualAction: compileScriptAction(ancestor.artifacts.scenes) || ancestor.artifacts.textContent, scenes: ancestor.artifacts.scenes } : {}), shotList: ancestor.shotList, ...(ancestor.lookShift ? { lookShift: ancestor.lookShift } : {}) }); ancestor = project.nodes[ancestor.parentId ?? '']; }
+    while (ancestor) { planning.ancestors.push({ stage: ancestor.stage, title: ancestor.title, prompt: ancestor.prompt, text: ancestor.artifacts.synopsis || ancestor.artifacts.logLine || ancestor.artifacts.pitch || ancestor.artifacts.textContent, ...(ancestor.stage === 'ideation' ? { pitch: ancestor.artifacts.pitch, logLine: ancestor.artifacts.logLine, dramaticQuestion: ancestor.artifacts.dramaticQuestion, payoff: ancestor.artifacts.payoff, formatNotes: ancestor.artifacts.formatNotes, tags: ancestor.artifacts.tags } : {}), ...(ancestor.stage === 'story' ? { angle: ancestor.artifacts.angle, synopsis: ancestor.artifacts.synopsis, payoff: ancestor.artifacts.payoff, structure: ancestor.artifacts.structure, characters: ancestor.artifacts.characters } : {}), ...(ancestor.stage === 'script' ? { spokenDialogue: compileScriptDialogue(ancestor.artifacts.scenes) || ancestor.prompt, visualAction: compileScriptAction(ancestor.artifacts.scenes) || ancestor.artifacts.textContent, scenes: ancestor.artifacts.scenes } : {}), shotList: ancestor.shotList, ...(ancestor.lookShift ? { lookShift: ancestor.lookShift } : {}) }); ancestor = project.nodes[ancestor.parentId ?? '']; }
     await withSpan('context.resolve motion-planning', 'context', { 'studio.shot.id': shot.id, 'studio.scene.id': scene?.id }, span => recordInput({ planning, ancestorIds: planningAncestorIds(project, shot), previsSeed: Boolean(previsSeed) }, span));
     job.provider = node.modelEngine; job.timeoutMs = generationBudget('motion', node.modelEngine);
     job.message = 'Generating a complete composition from the Shot plan…';
@@ -2636,13 +2701,17 @@ server.delete('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
 // Update node attributes (position, colorTag, title, overrides, continuity)
 server.patch('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
   const { id, nodeId } = req.params as { id: string; nodeId: string };
-  const patch = z.object({ title:z.string().optional(), prompt:z.string().optional(), versionLabel:z.string().optional(), modelEngine:z.enum(['antigravity-cli','codex-cli','claude-cli','ollama','hyperframes','external']).optional(), modelName:z.string().trim().max(200).optional(), comfyWorkflowId:z.string().trim().min(1).max(200).optional(), shotList:z.array(shotPlanSchema).optional(), sketchSelections:z.record(z.string().min(1)).optional(), plannedDurationSec:z.number().positive().optional(), previsDetailLevel:z.enum(PREVIS_DETAIL_LEVELS).optional(), actionMarks:z.array(actionMarkSchema).optional(), actionAlignment:actionAlignmentSchema.optional(), treatment:treatmentFieldsSchema.optional(), lookShift:treatmentFieldsSchema.optional(), assetBindings:z.array(z.object({assetId:z.string(),variantId:z.string().optional()})).optional(), excludedAssetIds:z.array(z.string()).optional(), artifacts:z.record(z.any()).optional(), metadata:z.record(z.any()).optional(), colorTag:z.string().optional(), width:z.number().positive().optional(), position:z.object({x:z.number(),y:z.number()}).optional(), shotContextOverrides:z.object({cameraBody:cameraBodySchema.nullish().transform(value => value ?? undefined)}).passthrough().optional(), continuitySnapshot:shotContinuitySnapshotSchema.optional(), vfxMetadata:z.record(z.any()).optional(), appliedDrafts:appliedDraftsSchema.optional() }).strict().parse(req.body);
+  const patch = z.object({ title:z.string().optional(), prompt:z.string().optional(), versionLabel:z.string().optional(), modelEngine:z.enum(['antigravity-cli','codex-cli','claude-cli','ollama','hyperframes','external']).optional(), modelName:z.string().trim().max(200).optional(), comfyWorkflowId:z.string().trim().min(1).max(200).optional(), shotList:z.array(shotPlanSchema).optional(), sketchSelections:z.record(z.string().min(1)).optional(), plannedDurationSec:z.number().positive().optional(), previsDetailLevel:z.enum(PREVIS_DETAIL_LEVELS).optional(), actionMarks:z.array(actionMarkSchema).optional(), actionAlignment:actionAlignmentSchema.optional(), treatment:treatmentFieldsSchema.optional(), lookShift:treatmentFieldsSchema.optional(), assetBindings:z.array(z.object({assetId:z.string(),variantId:z.string().optional()})).optional(), excludedAssetIds:z.array(z.string()).optional(), isStale:z.boolean().optional(), staleReason:z.string().nullable().optional(), artifacts:z.record(z.any()).optional(), metadata:z.record(z.any()).optional(), colorTag:z.string().optional(), width:z.number().positive().optional(), position:z.object({x:z.number(),y:z.number()}).optional(), shotContextOverrides:z.object({cameraBody:cameraBodySchema.nullish().transform(value => value ?? undefined)}).passthrough().optional(), continuitySnapshot:shotContinuitySnapshotSchema.optional(), vfxMetadata:z.record(z.any()).optional(), appliedDrafts:appliedDraftsSchema.optional() }).strict().parse(req.body);
   const { project } = await resolveProjectRoot(id);
   if (!project) {
     reply.status(404);
     return { success: false, error: 'Project not found' };
   }
-  const { appliedDrafts, ...nodePatch } = patch;
+  const { appliedDrafts, staleReason: rawStaleReason, ...restPatch } = patch;
+  const nodePatch = {
+    ...restPatch,
+    ...(rawStaleReason !== undefined ? { staleReason: rawStaleReason ?? undefined } : {}),
+  };
   const { sketchSelections } = patch;
   const existing = project.nodes[nodeId];
   const stageError = assertTreatmentPatchStage(existing, nodePatch);
@@ -2691,6 +2760,7 @@ server.patch('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
     const existingMeta = existing.artifacts?.metadata;
     const incomingMeta = nodePatch.artifacts?.metadata;
     const nextArtifacts = {
+      ...(existing.stage === 'ideation' && nodePatch.artifacts ? existing.artifacts : {}),
       ...(nodePatch.artifacts ?? existing.artifacts),
       metadata: {
         ...(existingMeta ?? {}),

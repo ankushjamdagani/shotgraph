@@ -112,8 +112,7 @@ const samplePreviews: Record<
         synopsis="A night courier finds a missing passenger's parcel and follows its trail through the transit hubs of New Kowloon."
         payoff="She delivers the parcel to the passenger's daughter at the first morning train."
         cast={["Mei", "Lina"]}
-        structure="Three-Act"
-        pacing="Slow Burn"
+        structure="Slow Burn"
       />
     ),
     footer: (

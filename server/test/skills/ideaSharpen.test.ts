@@ -14,13 +14,13 @@ describe('skill-idea-sharpen sequential mode', () => {
       genre: 'Psychological thriller',
       answers: [
         {
-          question: 'Who is the keeper?',
-          topic: 'protagonist',
+          question: 'Who pushes back against the keeper?',
+          topic: 'conflict',
           answer: 'A retired sonar operator hiding from a mistake.',
         },
         {
-          question: 'What is the scale?',
-          topic: 'scale',
+          question: 'How does it end?',
+          topic: 'ending',
           answer: '(Skipped)',
           skipped: true,
         },
@@ -68,44 +68,45 @@ describe('skill-idea-sharpen sequential mode', () => {
   });
 
   it('validates refine mode inputs for targeted single-field updates', async () => {
-    const { IdeaSharpenInputSchema } = await import('../../src/skills/ideation/skillIdeaSharpen.js');
     const parsed = IdeaSharpenInputSchema.parse({
       mode: 'refine',
       rawIdea: 'A courier finds a lost robot dog.',
-      targetField: 'stakes',
+      targetField: 'logLine',
       direction: 'Raise the personal cost',
       existingIdea: {
+        pitch: 'A courier finds a lost robot dog.',
         logLine: 'A courier risks curfew to save a robot dog.',
-        protagonist: { nameOrRole: 'Mara', want: 'Finish her route', flaw: 'Never slows down' },
-        opposition: 'Curfew drones',
-        stakes: 'Loses her license',
         dramaticQuestion: 'Will Mara risk her livelihood?',
-        endingFeel: 'bittersweet',
-        scale: 'contained',
+        payoff: 'She keeps the dog.',
+        formatNotes: '30s',
+        tags: ['sci-fi'],
       },
     });
     expect(parsed.mode).toBe('refine');
-    expect(parsed.targetField).toBe('stakes');
+    expect(parsed.targetField).toBe('logLine');
     expect(parsed.direction).toBe('Raise the personal cost');
   });
 
-  it('infers scale from fallback text when synthesize output omits scale', () => {
+  it('normalizes synthesize output into pitch, logLine, dramaticQuestion, and payoff without legacy fields', () => {
     const parsed = IdeaSharpenOutputSchema.parse(
       normalizeSynthesizeResponse(
         {
           idea: {
+            pitch: 'A courier outruns rival crews across the desert.',
             logLine: 'A courier outruns rival crews.',
-            protagonist: { nameOrRole: 'Kai', want: 'Deliver the drive', flaw: 'Trusts no one' },
-            opposition: 'Three syndicate crews',
-            stakes: 'Captured if caught',
             dramaticQuestion: 'Will Kai reach the border?',
-            endingFeel: 'bittersweet',
+            payoff: 'Kai crosses the border at dawn.',
           },
         },
         undefined,
         'A multi-vehicle highway chase across the desert',
       ),
     );
-    expect(parsed.idea?.scale).toBe('multi_location');
+    expect(parsed.idea).toEqual({
+      pitch: 'A courier outruns rival crews across the desert.',
+      logLine: 'A courier outruns rival crews.',
+      dramaticQuestion: 'Will Kai reach the border?',
+      payoff: 'Kai crosses the border at dawn.',
+    });
   });
 });

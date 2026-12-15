@@ -334,22 +334,19 @@ export function ScrollableNodeText({
   );
 }
 
-export function StoryCardPreview({ synopsis, premise, payoff, cast, structure, pacing }: {
+export function StoryCardPreview({ synopsis, payoff, cast, structure }: {
   synopsis?: string;
-  premise?: string;
   payoff?: string;
   cast: string[];
   structure?: string;
-  pacing?: string;
 }) {
-  const text = synopsis?.trim() || premise?.trim();
+  const text = synopsis?.trim();
   const ending = payoff?.trim();
-  const rhythm = [structure, pacing].filter(Boolean).join(' · ');
 
   return (
     <div className="space-y-2.5 border-l border-sky-300/45 pl-3">
       <div>
-        {text && <h4 className="mb-1 text-[11px] font-semibold text-sky-200">{synopsis?.trim() ? 'Synopsis' : 'Premise'}</h4>}
+        {text && <h4 className="mb-1 text-[11px] font-semibold text-sky-200">Synopsis</h4>}
         <ScrollableNodeText bare text={text} placeholder="Open Story to write a synopsis." />
       </div>
       {ending && ending !== text && (
@@ -358,10 +355,10 @@ export function StoryCardPreview({ synopsis, premise, payoff, cast, structure, p
           <p className="line-clamp-2 break-words text-[11.5px] leading-relaxed text-zinc-300">{ending}</p>
         </div>
       )}
-      {(cast.length > 0 || rhythm) && (
+      {(cast.length > 0 || structure) && (
         <div className="space-y-1 border-t border-white/10 pt-2 text-[11px] text-zinc-300">
           {cast.length > 0 && <p className="truncate" title={cast.join(', ')}><span className="mr-1.5 font-medium text-sky-200">Cast</span>{cast.join(', ')}</p>}
-          {rhythm && <p>{rhythm}</p>}
+          {structure && <p>{structure}</p>}
         </div>
       )}
     </div>

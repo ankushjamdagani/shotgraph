@@ -18,7 +18,10 @@
       "command(node client/scripts/check-contrast.mjs)",
       "command(npm --workspace=client run)",
       "command(npm --workspace=server run)",
-      "command(npx vitest run)"
+      "command(npx vitest run)",
+      "command(git diff)",
+      "command(git show)",
+      "command(git status)"
     ]
   }
 }

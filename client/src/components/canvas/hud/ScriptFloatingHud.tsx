@@ -303,7 +303,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
     }
     const parentNode = resolveStoryParent();
     const premise = parentNode?.prompt?.trim() || '';
-    const synopsis = parentNode?.artifacts?.textContent?.trim() || '';
+    const synopsis = parentNode?.artifacts?.synopsis?.trim() || parentNode?.artifacts?.textContent?.trim() || '';
     const context = synopsis || premise;
     if (!context) {
       toast.warning('Connect a Story node with a premise or synopsis before drafting.');
@@ -316,7 +316,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
       (parentNode?.parentId ? project.nodes[parentNode.parentId] : undefined) ??
       Object.values(project.nodes).find((n) => n.stage === 'ideation');
     const storyCharacters = scriptCharacters(
-      ideaNode?.artifacts?.protagonist,
+      undefined,
       parentNode?.artifacts?.characters ?? [],
       [...(parentNode?.assetBindings ?? []), ...(node.assetBindings ?? [])]
         .map((b) => project.assets?.[b.assetId])
@@ -383,7 +383,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
     if (!instruction) return false;
 
     const parentNode = resolveStoryParent();
-    const storyContext = [parentNode?.prompt, parentNode?.artifacts?.textContent].filter(Boolean).join('\n\n');
+    const storyContext = [parentNode?.prompt, parentNode?.artifacts?.synopsis || parentNode?.artifacts?.textContent].filter(Boolean).join('\n\n');
     const targetSec = project.targetDurationSec;
 
     const result = await generation.run<{
@@ -410,7 +410,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
         instruction: { stage: 'user', path: 'refine instruction' },
         scenes: { stage: 'script', nodeId: node.id, path: 'draft.scenes' },
         targetDurationSec: { stage: 'project', path: 'project.targetDurationSec' },
-        storyContext: { stage: 'story', nodeId: parentNode?.id, path: 'prompt + artifacts.textContent' },
+        storyContext: { stage: 'story', nodeId: parentNode?.id, path: 'artifacts.synopsis' },
         language: { stage: 'project', path: 'project.projectIntent.language' },
       },
     });

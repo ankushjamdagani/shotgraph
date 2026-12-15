@@ -15,22 +15,20 @@ describe('generation result attachment', () => {
   afterEach(async () => { vi.restoreAllMocks(); await fs.rm(root, { recursive: true, force: true }); });
   const output = { fullSpokenScript: 'Happy birthday.', beats: [] };
 
-  it('attaches a Story synopsis and structured fields without replacing its selected premise', async () => {
-    const premise = original.nodes.node_story_01.prompt;
+  it('attaches a Story synopsis and structured fields without replacing its title', async () => {
     expect(
       await attachSkillResult(original, 'node_story_01', {
         synopsis: 'The kid and dog reunite beneath the neon sky.',
         payoff: 'Quiet warmth in the rain',
-        distinction: 'Zero dialogue, pure visual rhythm',
+        angle: 'Zero dialogue, pure visual rhythm',
         characters: [{ name: 'Hana', role: 'Rooftop gardener' }],
       }),
     ).toMatchObject({ status: 'attached' });
     const saved = await ProjectService.loadProject(root);
     const node = saved.nodes.node_story_01;
-    expect(node.prompt).toBe(premise);
-    expect(node.artifacts.textContent).toBe('The kid and dog reunite beneath the neon sky.');
+    expect(node.artifacts.synopsis).toBe('The kid and dog reunite beneath the neon sky.');
     expect(node.artifacts.payoff).toBe('Quiet warmth in the rain');
-    expect(node.artifacts.distinction).toBe('Zero dialogue, pure visual rhythm');
+    expect(node.artifacts.angle).toBe('Zero dialogue, pure visual rhythm');
     expect(node.artifacts.characters).toEqual([
       { name: 'Hana', role: 'Rooftop gardener', assetId: expect.stringMatching(/^asset_/) },
     ]);

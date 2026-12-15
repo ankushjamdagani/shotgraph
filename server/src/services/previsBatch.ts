@@ -362,7 +362,7 @@ export async function generatePrevisLayout(options: {
       continuity: scene.continuity,
     },
     direction: effectiveTreatment(project, node),
-    filmCameraApproach: filmCameraApproach(project),
+    filmCameraApproach: filmCameraApproach(project, node),
     subjects,
     sceneMarks,
     continuity: continuity

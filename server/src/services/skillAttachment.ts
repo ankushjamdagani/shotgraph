@@ -5,7 +5,7 @@ import { linkMatchingSceneAssets, syncStoryCharacterAssets } from '../domain/ass
 import { bindScreenplayAssets, formatAmbiguousAssetError } from '../domain/assetReferences.js';
 import { mergeAndNormalizePlans, type ShotPlan } from '../domain/storyboard.js';
 import { isDeepStrictEqual } from 'node:util';
-import { ProjectService, type FilmProject } from './projectService.js';
+import { ProjectService, propagateIdeaStaleness, type FilmProject } from './projectService.js';
 
 // Presentation edits and other nodes do not invalidate a target's generated output.
 function attachmentBasis(project: FilmProject, targetId: string) {
@@ -42,20 +42,19 @@ export async function attachSkillResult(original: FilmProject, targetId: string,
     }
     let attached = false;
     if (result?.idea && node.stage === 'ideation') {
-      node.artifacts.logLine = result.idea.logLine;
-      node.artifacts.protagonist = result.idea.protagonist;
-      node.artifacts.opposition = result.idea.opposition;
-      node.artifacts.stakes = result.idea.stakes;
-      node.artifacts.dramaticQuestion = result.idea.dramaticQuestion;
-      node.artifacts.endingFeel = result.idea.endingFeel;
-      node.artifacts.scale = result.idea.scale;
+      const prevArtifacts = structuredClone(node.artifacts);
+      const prevPrompt = node.prompt;
+      if (typeof result.idea.pitch === 'string' && result.idea.pitch.trim()) node.artifacts.pitch = result.idea.pitch.trim();
+      if (typeof result.idea.logLine === 'string') node.artifacts.logLine = result.idea.logLine;
+      if (typeof result.idea.dramaticQuestion === 'string') node.artifacts.dramaticQuestion = result.idea.dramaticQuestion;
+      if (typeof result.idea.payoff === 'string') node.artifacts.payoff = result.idea.payoff;
+      propagateIdeaStaleness(latest, node.id, prevArtifacts, prevPrompt, node);
       attached = true;
     }
-    if (node.stage === 'story' && (result?.synopsis || result?.premise || result?.payoff || result?.distinction || result?.characters)) {
-      if (typeof result.premise === 'string' && result.premise.trim()) node.prompt = result.premise.trim();
-      if (typeof result.synopsis === 'string' && result.synopsis.trim()) node.artifacts.textContent = result.synopsis;
+    if (node.stage === 'story' && (result?.synopsis || result?.payoff || result?.angle || result?.characters)) {
+      if (typeof result.synopsis === 'string' && result.synopsis.trim()) node.artifacts.synopsis = result.synopsis;
       if (typeof result.payoff === 'string' && result.payoff.trim()) node.artifacts.payoff = result.payoff.trim();
-      if (typeof result.distinction === 'string' && result.distinction.trim()) node.artifacts.distinction = result.distinction.trim();
+      if (typeof result.angle === 'string' && result.angle.trim()) node.artifacts.angle = result.angle.trim();
       if (Array.isArray(result.characters)) {
         const filteredChars = result.characters.filter(
           (c: any) => c && typeof c.name === 'string' && c.name.trim(),

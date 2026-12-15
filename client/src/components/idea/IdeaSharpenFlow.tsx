@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import { Check, ChevronLeft, ChevronRight, Loader2, PenLine, RotateCcw, Sparkles, X } from 'lucide-react';
-import type { IdeaProtagonist, IdeaScale } from '../../types';
 import { cn } from '../ui/cn';
 import { Button, IconButton, Input, Label, Textarea } from '../ui';
 import { CopyCardButton } from '../ui/copy-card-button';
@@ -13,7 +12,7 @@ export interface IdeaQuestionOption {
 
 export interface IdeaQuestion {
   id: string;
-  topic: 'protagonist' | 'opposition' | 'stakes' | 'endingFeel' | 'scale' | 'other';
+  topic: 'conflict' | 'stakes' | 'ending' | 'other';
   question: string;
   options: IdeaQuestionOption[];
 }
@@ -26,34 +25,22 @@ export interface IdeaAnswer {
 }
 
 export interface IdeaStructuredFields {
+  pitch: string;
   logLine: string;
-  protagonist: IdeaProtagonist;
-  opposition: string;
-  stakes: string;
   dramaticQuestion: string;
-  endingFeel: string;
-  payoff?: string;
-  formatNotes?: string;
-  scale: IdeaScale;
+  payoff: string;
+  formatNotes: string;
+  tags: string[];
 }
 
 export const EMPTY_IDEA_FIELDS: IdeaStructuredFields = {
+  pitch: '',
   logLine: '',
-  protagonist: { nameOrRole: '', want: '', flaw: '' },
-  opposition: '',
-  stakes: '',
   dramaticQuestion: '',
-  endingFeel: '',
-  scale: 'contained',
+  payoff: '',
+  formatNotes: '',
+  tags: [],
 };
-
-const SCALE_OPTIONS: Array<{ value: IdeaScale; label: string; hint: string }> = [
-  { value: 'contained', label: 'Contained', hint: '1 location, 1–2 characters' },
-  { value: 'multi_location', label: 'Multi-location', hint: '2–4 locations' },
-  { value: 'expansive', label: 'Expansive', hint: 'World-building' },
-];
-
-const ENDING_FEEL_OPTIONS = ['hopeful', 'bittersweet', 'tragic', 'triumphant', 'ambiguous'];
 
 interface IdeaQuestionsCardProps {
   rawIdea: string;
@@ -602,7 +589,7 @@ export const IdeaQuestionsCard: React.FC<IdeaQuestionsCardProps> = ({
   );
 };
 
-export type IdeaRefineField = 'logLine' | 'dramaticQuestion' | 'protagonist' | 'opposition' | 'stakes';
+export type IdeaRefineField = 'pitch' | 'logLine' | 'dramaticQuestion' | 'payoff';
 
 interface IdeaFieldsEditorProps {
   value: IdeaStructuredFields;
@@ -611,6 +598,7 @@ interface IdeaFieldsEditorProps {
   onRefineField?: (field: IdeaRefineField, direction: string) => Promise<boolean | void> | boolean | void;
   isRefining?: boolean;
   compact?: boolean;
+  showPitch?: boolean;
 }
 
 export const IdeaFieldsEditor: React.FC<IdeaFieldsEditorProps> = ({
@@ -620,15 +608,29 @@ export const IdeaFieldsEditor: React.FC<IdeaFieldsEditorProps> = ({
   onRefineField,
   isRefining = false,
   compact = false,
+  showPitch = false,
 }) => {
   const [activeField, setActiveField] = useState<IdeaRefineField | null>(null);
   const [fieldPrompt, setFieldPrompt] = useState('');
+  const [tagDraft, setTagDraft] = useState('');
 
   const update = (patch: Partial<IdeaStructuredFields>) =>
     onChange({ ...value, ...patch });
 
-  const updateProtagonist = (patch: Partial<IdeaProtagonist>) =>
-    onChange({ ...value, protagonist: { ...value.protagonist, ...patch } });
+  const addTag = (raw: string) => {
+    const cleaned = raw.trim();
+    if (!cleaned) return;
+    if (value.tags.some((t) => t.toLowerCase() === cleaned.toLowerCase())) {
+      setTagDraft('');
+      return;
+    }
+    update({ tags: [...value.tags, cleaned] });
+    setTagDraft('');
+  };
+
+  const removeTag = (tag: string) => {
+    update({ tags: value.tags.filter((t) => t !== tag) });
+  };
 
   const submitFieldRefine = async (field: IdeaRefineField) => {
     if (!onRefineField) return;
@@ -734,7 +736,32 @@ export const IdeaFieldsEditor: React.FC<IdeaFieldsEditorProps> = ({
 
   return (
     <div className={cn(compact ? 'space-y-3 text-xs' : 'space-y-6 text-sm')}>
-      {/* Section 1: Premise */}
+      {showPitch && (
+        <div>
+          {renderFieldHeader('pitch', 'Pitch', 'idea-pitch')}
+          {compact ? (
+            <textarea
+              id="idea-pitch"
+              rows={3}
+              disabled={isRefining}
+              value={value.pitch}
+              onChange={(e) => update({ pitch: e.target.value })}
+              placeholder="Core pitch..."
+              className={compactTextareaClass}
+            />
+          ) : (
+            <Textarea
+              id="idea-pitch"
+              rows={3}
+              value={value.pitch}
+              onChange={(e) => update({ pitch: e.target.value })}
+              placeholder="Core pitch..."
+            />
+          )}
+        </div>
+      )}
+
+      {/* Logline & Dramatic Question */}
       <div className={compact ? 'space-y-3' : 'space-y-4'}>
         <div>
           {renderFieldHeader(
@@ -793,218 +820,119 @@ export const IdeaFieldsEditor: React.FC<IdeaFieldsEditorProps> = ({
         </div>
       </div>
 
-      {/* Section 2: Character & Conflict */}
+      {/* Payoff & Format notes */}
       <div className={cn(compact ? 'space-y-3' : 'space-y-4 border-t border-subtle pt-5')}>
-        {!compact && (
-          <span className="block text-xs font-mono uppercase tracking-wider text-text-muted">
-            Character & Conflict
-          </span>
-        )}
-        <div className={cn('grid gap-2.5', compact ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-3')}>
-          <div>
-            {renderFieldHeader('protagonist', 'Protagonist', 'idea-protagonist')}
-            {compact ? (
-              <input
-                id="idea-protagonist"
-                type="text"
-                disabled={isRefining}
-                value={value.protagonist.nameOrRole}
-                onChange={(e) => updateProtagonist({ nameOrRole: e.target.value })}
-                placeholder="Who (e.g. Mara, relay operator)"
-                className={compactInputClass}
-              />
-            ) : (
-              <Input
-                id="idea-protagonist"
-                type="text"
-                value={value.protagonist.nameOrRole}
-                onChange={(e) => updateProtagonist({ nameOrRole: e.target.value })}
-                placeholder="Who (e.g. Mara, relay operator)"
-              />
-            )}
-          </div>
-          <div>
-            <Label htmlFor="idea-want" className={cn(compact ? compactLabelClass : 'block text-xs text-text-muted', 'mb-1')}>Want</Label>
-            {compact ? (
-              <input
-                id="idea-want"
-                type="text"
-                disabled={isRefining}
-                value={value.protagonist.want}
-                onChange={(e) => updateProtagonist({ want: e.target.value })}
-                placeholder="Tangible external goal"
-                className={compactInputClass}
-              />
-            ) : (
-              <Input
-                id="idea-want"
-                type="text"
-                value={value.protagonist.want}
-                onChange={(e) => updateProtagonist({ want: e.target.value })}
-                placeholder="Tangible external goal"
-              />
-            )}
-          </div>
-          <div>
-            <Label htmlFor="idea-flaw" className={cn(compact ? compactLabelClass : 'block text-xs text-text-muted', 'mb-1')}>Flaw</Label>
-            {compact ? (
-              <input
-                id="idea-flaw"
-                type="text"
-                disabled={isRefining}
-                value={value.protagonist.flaw}
-                onChange={(e) => updateProtagonist({ flaw: e.target.value })}
-                placeholder="Internal blindspot or habit"
-                className={compactInputClass}
-              />
-            ) : (
-              <Input
-                id="idea-flaw"
-                type="text"
-                value={value.protagonist.flaw}
-                onChange={(e) => updateProtagonist({ flaw: e.target.value })}
-                placeholder="Internal blindspot or habit"
-              />
-            )}
-          </div>
-        </div>
-        <div className={cn('grid gap-2.5', compact ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2')}>
-          <div>
-            {renderFieldHeader('opposition', 'Opposition', 'idea-opposition')}
-            {compact ? (
-              <input
-                id="idea-opposition"
-                type="text"
-                disabled={isRefining}
-                value={value.opposition}
-                onChange={(e) => update({ opposition: e.target.value })}
-                placeholder="Who or what pushes back"
-                className={compactInputClass}
-              />
-            ) : (
-              <Input
-                id="idea-opposition"
-                type="text"
-                value={value.opposition}
-                onChange={(e) => update({ opposition: e.target.value })}
-                placeholder="Who or what pushes back"
-              />
-            )}
-          </div>
-          <div>
-            {renderFieldHeader('stakes', 'Stakes', 'idea-stakes')}
-            {compact ? (
-              <input
-                id="idea-stakes"
-                type="text"
-                disabled={isRefining}
-                value={value.stakes}
-                onChange={(e) => update({ stakes: e.target.value })}
-                placeholder="What they lose if they fail"
-                className={compactInputClass}
-              />
-            ) : (
-              <Input
-                id="idea-stakes"
-                type="text"
-                value={value.stakes}
-                onChange={(e) => update({ stakes: e.target.value })}
-                placeholder="What they lose if they fail"
-              />
-            )}
-          </div>
-        </div>
-      </div>
-
-      {compact && (
-        <div className="grid gap-2.5">
-          <div>
-            <Label htmlFor="idea-payoff" className={compactLabelClass}>Story payoff</Label>
+        <div>
+          {renderFieldHeader('payoff', 'Ending Payoff', 'idea-payoff')}
+          {compact ? (
             <textarea
               id="idea-payoff"
-              rows={3}
-              value={value.payoff ?? ''}
-              onChange={event => update({ payoff: event.target.value })}
+              rows={2}
+              disabled={isRefining}
+              value={value.payoff}
+              onChange={(e) => update({ payoff: e.target.value })}
+              placeholder="Concrete ending beat or emotional resolution..."
               className={compactTextareaClass}
             />
-          </div>
-          <div>
-            <Label htmlFor="idea-format-notes" className={compactLabelClass}>Format notes</Label>
+          ) : (
+            <Textarea
+              id="idea-payoff"
+              rows={2}
+              value={value.payoff}
+              onChange={(e) => update({ payoff: e.target.value })}
+              placeholder="Concrete ending beat or emotional resolution..."
+            />
+          )}
+        </div>
+
+        <div>
+          <Label
+            htmlFor="idea-format-notes"
+            className={cn(compact ? compactLabelClass : 'block text-xs font-mono uppercase tracking-wider text-text-muted', 'mb-1')}
+          >
+            Format Notes
+          </Label>
+          {compact ? (
             <textarea
               id="idea-format-notes"
-              rows={3}
-              value={value.formatNotes ?? ''}
-              onChange={event => update({ formatNotes: event.target.value })}
+              rows={2}
+              disabled={isRefining}
+              value={value.formatNotes}
+              onChange={(e) => update({ formatNotes: e.target.value })}
+              placeholder="Runtime, aspect, delivery or format constraints..."
               className={compactTextareaClass}
             />
-          </div>
+          ) : (
+            <Textarea
+              id="idea-format-notes"
+              rows={2}
+              value={value.formatNotes}
+              onChange={(e) => update({ formatNotes: e.target.value })}
+              placeholder="Runtime, aspect, delivery or format constraints..."
+            />
+          )}
         </div>
-      )}
 
-      {/* Section 3: Ending & Scale */}
-      <div className={cn('grid gap-5', compact ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2 border-t border-subtle pt-5')}>
-        <div className="space-y-2">
-          <Label htmlFor="idea-ending-feel" className="block text-xs font-mono uppercase tracking-wider text-text-muted">
-            Ending Feel
+        <div>
+          <Label
+            htmlFor="idea-tags"
+            className={cn(compact ? compactLabelClass : 'block text-xs font-mono uppercase tracking-wider text-text-muted', 'mb-1')}
+          >
+            Tags
           </Label>
-          <div className="flex flex-wrap gap-1.5">
-            {ENDING_FEEL_OPTIONS.map((opt) => {
-              const active = value.endingFeel.toLowerCase() === opt;
-              return (
-                <button
-                  key={opt}
-                  type="button"
-                  onClick={() => update({ endingFeel: opt })}
-                  className={cn(
-                    'rounded-md border px-2.5 py-1 text-xs capitalize transition',
-                    active
-                      ? 'border-text-primary bg-card text-text-primary font-medium'
-                      : 'border-subtle bg-transparent text-text-muted hover:text-text-primary',
-                  )}
+          {value.tags.length > 0 && (
+            <div className="mb-1.5 flex flex-wrap gap-1.5">
+              {value.tags.map((tag) => (
+                <span
+                  key={tag}
+                  className="inline-flex items-center gap-1 rounded-md border border-subtle bg-card px-2 py-0.5 text-[11px] text-text-primary"
                 >
-                  {opt}
-                </button>
-              );
-            })}
-          </div>
-          <Input
-            id="idea-ending-feel"
-            type="text"
-            value={value.endingFeel}
-            onChange={(e) => update({ endingFeel: e.target.value })}
-            placeholder="Or type a custom ending feel..."
-          />
-        </div>
-
-        <div className="space-y-2">
-          <span className="block text-xs font-mono uppercase tracking-wider text-text-muted">
-            Production Scale
-          </span>
-          <div className="grid grid-cols-3 gap-2">
-            {SCALE_OPTIONS.map((opt) => {
-              const active = value.scale === opt.value;
-              return (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => update({ scale: opt.value })}
-                  className={cn(
-                    'rounded-thumbnail border p-2.5 text-left transition',
-                    active
-                      ? 'border-text-primary bg-card text-text-primary'
-                      : 'border-subtle bg-transparent text-text-muted hover:text-text-primary hover:bg-card/50',
-                  )}
-                >
-                  <div className="text-xs font-medium truncate">{opt.label}</div>
-                  {!compact && (
-                    <div className="mt-1 text-[11px] text-text-muted leading-tight">
-                      {opt.hint}
-                    </div>
-                  )}
-                </button>
-              );
-            })}
-          </div>
+                  <span>{tag}</span>
+                  <button
+                    type="button"
+                    onClick={() => removeTag(tag)}
+                    aria-label={`Remove tag ${tag}`}
+                    className="text-text-muted hover:text-text-primary"
+                  >
+                    <X className="size-3" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+          {compact ? (
+            <input
+              id="idea-tags"
+              type="text"
+              disabled={isRefining}
+              value={tagDraft}
+              onChange={(e) => setTagDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ',') {
+                  e.preventDefault();
+                  addTag(tagDraft);
+                }
+              }}
+              onBlur={() => addTag(tagDraft)}
+              placeholder="Add tag and press Enter..."
+              className={compactInputClass}
+            />
+          ) : (
+            <Input
+              id="idea-tags"
+              type="text"
+              value={tagDraft}
+              onChange={(e) => setTagDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ',') {
+                  e.preventDefault();
+                  addTag(tagDraft);
+                }
+              }}
+              onBlur={() => addTag(tagDraft)}
+              placeholder="Add tag and press Enter..."
+            />
+          )}
         </div>
       </div>
     </div>

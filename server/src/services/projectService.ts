@@ -1,6 +1,8 @@
 import { mergeAndNormalizePlans } from '../domain/storyboard.js';
 import { resolvePlan } from '../domain/shotPlan.js';
 import { CAMERA_PRESETS } from '../domain/cameraPackage.js';
+import { IDEA_FIELD_LABELS, type IdeaFields } from '../domain/idea.js';
+import { storyStructureSchema, type StoryStructure } from '../domain/story.js';
 import { boundSceneTitle } from '../domain/scene.js';
 import {
   VOICE_CONTROLLER_NODE_TYPE,
@@ -177,18 +179,15 @@ export interface VersionNode {
   soundItems?: import('../domain/audio.js').SoundItem[];
   artifacts: {
     textContent?: string;
+    pitch?: string;
     logLine?: string;
-    protagonist?: import('../domain/idea.js').IdeaProtagonist;
-    opposition?: string;
-    stakes?: string;
     dramaticQuestion?: string;
-    endingFeel?: string;
     formatNotes?: string;
-    scale?: import('../domain/idea.js').IdeaScale;
+    tags?: string[];
+    angle?: string;
+    synopsis?: string;
     payoff?: string;
-    distinction?: string;
     structure?: import('../domain/story.js').StoryStructure;
-    pacing?: import('../domain/story.js').StoryPacing;
     characters?: import('../domain/story.js').StoryCharacter[];
     mediaUrl?: string; // e.g. MP4, PNG, WAV
     audioUrl?: string; // Voice stem or sound design WAV/MP3
@@ -306,7 +305,9 @@ export interface GenesisBranchConfig {
   story?: string;
   payoff?: string;
   pitch?: string;
+  angle?: string;
   distinction?: string;
+  structure?: StoryStructure;
   characters?: import('../domain/story.js').StoryCharacter[];
   beats?: Array<{ label: string; text: string }>;
 }
@@ -346,6 +347,79 @@ export interface ProjectInitOptions {
   ideaArtifacts?: import('../domain/idea.js').IdeaFields;
   emptyDAG?: boolean;
   genesisConfig?: GenesisProjectConfig;
+}
+
+export function mergeIdeaArtifacts<T extends Record<string, any>>(
+  existing: T | undefined,
+  patch: Record<string, any> | undefined,
+): T {
+  const merged: Record<string, any> = { ...(existing ?? {}) };
+  if (!patch) return merged as T;
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === null) {
+      delete merged[key];
+    } else if (value !== undefined) {
+      merged[key] = value;
+    }
+  }
+  return merged as T;
+}
+
+export function propagateIdeaStaleness(
+  project: FilmProject,
+  ideaNodeId: string,
+  prevArtifacts: VersionNode['artifacts'] | undefined,
+  prevPrompt: string | undefined,
+  nextNode: Pick<VersionNode, 'artifacts' | 'prompt'>,
+): void {
+  const changedLabels: string[] = [];
+  const prevPitch = prevArtifacts?.pitch ?? prevPrompt ?? '';
+  const nextPitch = nextNode.artifacts?.pitch ?? nextNode.prompt ?? '';
+  if ((nextPitch ?? '') !== prevPitch) {
+    changedLabels.push(IDEA_FIELD_LABELS.pitch);
+  }
+  const stringFields: Array<keyof Omit<IdeaFields, 'pitch' | 'tags'>> = [
+    'logLine',
+    'dramaticQuestion',
+    'payoff',
+    'formatNotes',
+  ];
+  for (const field of stringFields) {
+    if ((nextNode.artifacts?.[field] ?? '') !== (prevArtifacts?.[field] ?? '')) {
+      changedLabels.push(IDEA_FIELD_LABELS[field]);
+    }
+  }
+  const prevTags = Array.isArray(prevArtifacts?.tags) ? prevArtifacts.tags : [];
+  const nextTags = Array.isArray(nextNode.artifacts?.tags) ? nextNode.artifacts.tags : [];
+  if (JSON.stringify(nextTags) !== JSON.stringify(prevTags)) {
+    changedLabels.push(IDEA_FIELD_LABELS.tags);
+  }
+  if (changedLabels.length === 0) return;
+
+  const storyIdsFromEdges = new Set(
+    Object.values(project.edges ?? {})
+      .filter((edge) => edge.sourceNodeId === ideaNodeId)
+      .map((edge) => edge.targetNodeId),
+  );
+  const prefix = 'Idea changed: ';
+  for (const candidate of Object.values(project.nodes)) {
+    if (candidate.stage !== 'story') continue;
+    if (candidate.parentId !== ideaNodeId && !storyIdsFromEdges.has(candidate.id)) continue;
+    const existingLabels =
+      candidate.isStale && candidate.staleReason?.startsWith(prefix)
+        ? candidate.staleReason
+            .slice(prefix.length)
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean)
+        : [];
+    const mergedLabels = [
+      ...existingLabels,
+      ...changedLabels.filter((label) => !existingLabels.includes(label)),
+    ];
+    candidate.isStale = true;
+    candidate.staleReason = `${prefix}${mergedLabels.join(', ')}`;
+  }
 }
 
 export class ProjectService {
@@ -466,44 +540,52 @@ export class ProjectService {
     } else if (options?.genesisConfig?.branches && options.genesisConfig.branches.length > 0) {
       finalScenes = [];
       const genConfig = options.genesisConfig;
-      const story = genConfig.branches![0];
+      const branch = genConfig.branches![0];
       const engine = genConfig.modelEngine ?? 'antigravity-cli';
       const metadata = { createdAt: new Date().toISOString(), status: 'ready' as const };
-      const brief = options.ideaPrompt?.trim() || story.summary || story.title;
+      const brief = options?.ideaArtifacts?.pitch?.trim() || options.ideaPrompt?.trim() || branch.summary || branch.title;
       initialNodes.node_idea_01 = {
         id: 'node_idea_01', parentId: null, stage: 'ideation', title: name,
-        versionLabel: 'v1.0', modelEngine: engine, prompt: brief,
-        position: { x: 120, y: 120 }, artifacts: { logLine: options?.ideaArtifacts?.logLine || brief, ...(options?.ideaArtifacts ?? {}) }, metadata,
+        versionLabel: 'v1.0', modelEngine: engine, prompt: '',
+        position: { x: 120, y: 120 },
+        artifacts: {
+          ...(options?.ideaArtifacts ?? {}),
+          pitch: options?.ideaArtifacts?.pitch ?? brief,
+          logLine: options?.ideaArtifacts?.logLine || brief,
+        },
+        metadata,
       };
-      genConfig.branches!.forEach((branch, index) => {
-        const id = 'node_story_' + String(index + 1).padStart(2, '0');
-        const narrative = branch.story || branch.summary || branch.title;
-        const premise = branch.summary || branch.pitch || narrative;
-        initialNodes[id] = {
-          id, parentId: 'node_idea_01', stage: 'story', title: branch.title,
-          versionLabel: 'v1.0', modelEngine: engine, prompt: premise,
-          position: { x: 520, y: 120 + index * 220 },
-          artifacts: {
-            textContent: narrative,
-            ...(branch.payoff ? { payoff: branch.payoff } : {}),
-            ...(branch.distinction ? { distinction: branch.distinction } : {}),
-            ...(branch.characters?.length ? { characters: branch.characters } : {}),
-            structure: 'three_act',
-            ...(genConfig.pacing?.toLowerCase().includes('unhurried') ? { pacing: 'slow_burn' as const } : {}),
-            metadata: {
-              genesisConfig: { ...genConfig, branches: [branch] },
-              aesthetic: branch.aesthetic,
-              mood: genConfig.mood,
-            },
+      const narrative = branch.story || branch.summary || branch.title;
+      const parsedStructure = storyStructureSchema.safeParse(branch.structure);
+      const storyStructure: StoryStructure = parsedStructure.success
+        ? parsedStructure.data
+        : genConfig.pacing?.toLowerCase().includes('unhurried')
+          ? 'slow_burn'
+          : 'three_act';
+      const angle = branch.angle || branch.distinction;
+      initialNodes.node_story_01 = {
+        id: 'node_story_01', parentId: 'node_idea_01', stage: 'story', title: branch.title,
+        versionLabel: 'v1.0', modelEngine: engine, prompt: '',
+        position: { x: 520, y: 120 },
+        artifacts: {
+          synopsis: narrative,
+          ...(branch.payoff ? { payoff: branch.payoff } : {}),
+          ...(angle ? { angle } : {}),
+          ...(branch.characters?.length ? { characters: branch.characters } : {}),
+          structure: storyStructure,
+          metadata: {
+            genesisConfig: { ...genConfig, branches: [branch] },
+            aesthetic: branch.aesthetic,
+            mood: genConfig.mood,
           },
-          metadata: { ...metadata },
-        };
-      });
+        },
+        metadata: { ...metadata },
+      };
       const treatmentFields: TreatmentFields = {
         ...(genConfig.customMood || genConfig.mood ? { mood: genConfig.customMood || genConfig.mood } : {}),
         ...(genConfig.tone ? { tone: genConfig.tone } : {}),
         ...(genConfig.pacing?.trim() ? { cutRhythm: genConfig.pacing.trim() } : {}),
-        ...(story.customLook || genConfig.look || story.aesthetic ? { look: story.customLook || genConfig.look || story.aesthetic } : {}),
+        ...(branch.customLook || genConfig.look || branch.aesthetic ? { look: branch.customLook || genConfig.look || branch.aesthetic } : {}),
         ...(options?.basePresetId ? { basePresetId: options.basePresetId } : {}),
         ...(genConfig.paletteAccent ? { paletteAccent: genConfig.paletteAccent } : {}),
         ...(genConfig.lighting ? { lighting: genConfig.lighting } : {}),
@@ -1136,18 +1218,31 @@ export class ProjectService {
       }
     }
 
-    project.nodes[nodeId] = {
+    const mergedPatch =
+      current.stage === 'ideation' && patch.artifacts !== undefined
+        ? { ...patch, artifacts: mergeIdeaArtifacts(current.artifacts, patch.artifacts) }
+        : patch;
+
+    const updatedNode: VersionNode = {
       ...project.nodes[nodeId],
-      ...patch,
+      ...mergedPatch,
       shotContextOverrides: {
         ...(project.nodes[nodeId].shotContextOverrides || {}),
-        ...(patch.shotContextOverrides || {}),
+        ...(mergedPatch.shotContextOverrides || {}),
       },
       vfxMetadata: {
         ...(project.nodes[nodeId].vfxMetadata || {}),
-        ...(patch.vfxMetadata || {}),
+        ...(mergedPatch.vfxMetadata || {}),
       },
     };
+    if ((mergedPatch as { staleReason?: string | null }).staleReason === null || (mergedPatch.isStale === false && mergedPatch.staleReason === undefined)) {
+      delete updatedNode.staleReason;
+    }
+    project.nodes[nodeId] = updatedNode;
+
+    if (current.stage === 'ideation' && (mergedPatch.artifacts !== undefined || mergedPatch.prompt !== undefined)) {
+      propagateIdeaStaleness(project, nodeId, current.artifacts, current.prompt, updatedNode);
+    }
     if (
       patch.assetBindings !== undefined ||
       patch.excludedAssetIds !== undefined || patch.shotList !== undefined || patch.treatment !== undefined || patch.lookShift !== undefined
@@ -1197,5 +1292,194 @@ export class ProjectService {
 
     await this.saveProject(project);
     return project.nodes[nodeId];
+  }
+
+  /**
+   * Adds a new Idea -> Treatment -> Story branch below the current graph's bounding box.
+   */
+  static async addIdeaBranch(
+    projectRoot: string,
+    options: {
+      revision: number;
+      ideaPrompt?: string;
+      ideaArtifacts?: IdeaFields;
+      genesisConfig: GenesisProjectConfig;
+    },
+  ): Promise<{ project: FilmProject; ideaNodeId: string; storyNodeId: string; treatmentNodeId: string }> {
+    const branch = options.genesisConfig.branches?.[0];
+    if (!branch) {
+      throw Object.assign(new Error('A chosen story branch is required.'), { statusCode: 400 });
+    }
+    let ideaNodeId = '';
+    let storyNodeId = '';
+    let treatmentNodeId = '';
+
+    const saved = await this.mutateProject(
+      projectRoot,
+      (fresh) => {
+        if ((fresh.revision ?? 0) !== options.revision) {
+          throw Object.assign(
+            new Error('Project revision mismatch. Reload before adding a new Idea.'),
+            { statusCode: 409 },
+          );
+        }
+
+        const freshId = (prefix: string) => {
+          let candidate = `${prefix}_${nanoid(8)}`;
+          while (fresh.nodes[candidate]) candidate = `${prefix}_${nanoid(8)}`;
+          return candidate;
+        };
+
+        ideaNodeId = freshId('node_idea');
+        storyNodeId = freshId('node_story');
+        treatmentNodeId = freshId('node_treatment');
+
+        const existingNodes = Object.values(fresh.nodes);
+        const minX = existingNodes.length
+          ? Math.min(...existingNodes.map((n) => n.position?.x ?? 120))
+          : 120;
+        const maxY = existingNodes.length
+          ? Math.max(
+              ...existingNodes.map(
+                (n) =>
+                  (n.position?.y ?? 120) +
+                  (n.stage === 'scene' ? 440 : n.stage === 'treatment' ? 280 : 220),
+              ),
+            )
+          : 120;
+        const baseY = existingNodes.length ? maxY + 100 : 120;
+
+        const genConfig = options.genesisConfig;
+        const engine = genConfig.modelEngine ?? 'antigravity-cli';
+        const metadata = { createdAt: new Date().toISOString(), status: 'ready' as const };
+        const brief =
+          options.ideaArtifacts?.pitch?.trim() ||
+          options.ideaPrompt?.trim() ||
+          branch.summary ||
+          branch.title;
+
+        const ideaNode: VersionNode = {
+          id: ideaNodeId,
+          parentId: null,
+          stage: 'ideation',
+          type: 'ideation',
+          title: branch.title || 'Idea',
+          versionLabel: 'v1.0',
+          variantFamilyId: ideaNodeId,
+          variantLabel: 'Variant A',
+          modelEngine: engine,
+          prompt: '',
+          position: { x: minX, y: baseY },
+          artifacts: {
+            ...(options.ideaArtifacts ?? {}),
+            pitch: options.ideaArtifacts?.pitch ?? brief,
+            logLine: options.ideaArtifacts?.logLine || brief,
+          },
+          metadata,
+          ...getDefaultPortsForType('ideation'),
+        };
+
+        const narrative = branch.story || branch.summary || branch.title;
+        const parsedStructure = storyStructureSchema.safeParse(branch.structure);
+        const storyStructure: StoryStructure = parsedStructure.success
+          ? parsedStructure.data
+          : genConfig.pacing?.toLowerCase().includes('unhurried')
+            ? 'slow_burn'
+            : 'three_act';
+        const angle = branch.angle || branch.distinction;
+
+        const storyNode: VersionNode = {
+          id: storyNodeId,
+          parentId: ideaNodeId,
+          stage: 'story',
+          type: 'story',
+          title: branch.title,
+          versionLabel: 'v1.0',
+          variantFamilyId: storyNodeId,
+          variantLabel: 'Variant A',
+          modelEngine: engine,
+          prompt: '',
+          position: { x: minX + 400, y: baseY },
+          artifacts: {
+            synopsis: narrative,
+            ...(branch.payoff ? { payoff: branch.payoff } : {}),
+            ...(angle ? { angle } : {}),
+            ...(branch.characters?.length ? { characters: branch.characters } : {}),
+            structure: storyStructure,
+            metadata: {
+              genesisConfig: { ...genConfig, branches: [branch] },
+              aesthetic: branch.aesthetic,
+              mood: genConfig.mood,
+            },
+          },
+          metadata: { ...metadata },
+          ...getDefaultPortsForType('story'),
+        };
+
+        const treatmentFields: TreatmentFields = {
+          ...(genConfig.customMood || genConfig.mood ? { mood: genConfig.customMood || genConfig.mood } : {}),
+          ...(genConfig.tone ? { tone: genConfig.tone } : {}),
+          ...(genConfig.pacing?.trim() ? { cutRhythm: genConfig.pacing.trim() } : {}),
+          ...(branch.customLook || genConfig.look || branch.aesthetic
+            ? { look: branch.customLook || genConfig.look || branch.aesthetic }
+            : {}),
+          ...(fresh.basePresetId ? { basePresetId: fresh.basePresetId } : {}),
+          ...(genConfig.paletteAccent ? { paletteAccent: genConfig.paletteAccent } : {}),
+          ...(genConfig.lighting ? { lighting: genConfig.lighting } : {}),
+          ...(typeof genConfig.grainIntensity === 'number' ? { grainIntensity: genConfig.grainIntensity } : {}),
+          ...(typeof genConfig.monochrome === 'boolean' ? { monochrome: genConfig.monochrome } : {}),
+          ...(genConfig.negativeGuards?.length ? { negativeGuards: genConfig.negativeGuards } : {}),
+        };
+
+        const treatmentNode: VersionNode = {
+          id: treatmentNodeId,
+          parentId: null,
+          stage: 'treatment',
+          type: 'treatment',
+          title: 'Treatment',
+          versionLabel: 'v1.0',
+          variantFamilyId: treatmentNodeId,
+          variantLabel: 'Variant A',
+          modelEngine: 'external',
+          prompt: '',
+          position: { x: minX, y: baseY + 270 },
+          treatment: treatmentFields,
+          artifacts: {},
+          metadata: { ...metadata },
+          ...getDefaultPortsForType('treatment'),
+        };
+
+        fresh.nodes[ideaNodeId] = ideaNode;
+        fresh.nodes[storyNodeId] = storyNode;
+        fresh.nodes[treatmentNodeId] = treatmentNode;
+        fresh.edges ??= {};
+
+        const ideaOutput = Object.values(ideaNode.outputPorts ?? {}).find((p) => p.type === 'story');
+        const storyInput = Object.values(storyNode.inputPorts ?? {}).find((p) => p.type === 'story');
+        if (ideaOutput && storyInput) {
+          const edgeId = 'edge_' + nanoid(8);
+          fresh.edges[edgeId] = {
+            id: edgeId,
+            sourceNodeId: ideaNodeId,
+            sourcePortId: ideaOutput.id,
+            targetNodeId: storyNodeId,
+            targetPortId: storyInput.id,
+            type: 'primary',
+          };
+        }
+        const treatmentEdgeId = 'edge_' + nanoid(8);
+        fresh.edges[treatmentEdgeId] = {
+          id: treatmentEdgeId,
+          sourceNodeId: treatmentNodeId,
+          sourcePortId: 'out_treatment',
+          targetNodeId: storyNodeId,
+          targetPortId: 'in_treatment',
+          type: 'treatment',
+        };
+      },
+      { historyLabel: 'Added Idea branch', historyDetail: branch.title },
+    );
+
+    return { project: saved, ideaNodeId, storyNodeId, treatmentNodeId };
   }
 }

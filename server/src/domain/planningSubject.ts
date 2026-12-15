@@ -5,7 +5,7 @@ interface PlanningNode {
   stage: string;
   parentId?: string | null;
   prompt?: string;
-  artifacts: { textContent?: string; scenes?: ScreenplayScene[] };
+  artifacts: { pitch?: string; logLine?: string; synopsis?: string; textContent?: string; scenes?: ScreenplayScene[] };
 }
 interface PlanningProject { nodes: Record<string, PlanningNode> }
 
@@ -18,7 +18,11 @@ export function planningSubject(project: PlanningProject, node: PlanningNode): s
     const text =
       current.stage === 'script'
         ? compileScriptAction(current.artifacts.scenes) || current.artifacts.textContent
-        : current.prompt || current.artifacts.textContent;
+        : current.stage === 'story'
+          ? current.artifacts.synopsis || current.prompt || current.artifacts.textContent
+          : current.stage === 'ideation'
+            ? current.artifacts.pitch || current.artifacts.logLine || current.prompt || current.artifacts.textContent
+            : current.prompt || current.artifacts.textContent;
     if (typeof text === 'string' && text.trim()) return text.trim();
     current = project.nodes[current.parentId ?? ''];
   }

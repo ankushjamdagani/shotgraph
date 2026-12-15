@@ -1,3 +1,4 @@
+import { resolveAncestorIdea } from './idea.js';
 import type { FilmProject, VersionNode } from '../services/projectService.js';
 import { z } from 'zod';
 
@@ -299,8 +300,12 @@ export function describeTreatment(fields: TreatmentFields): string {
 const cameraLanguage =
   /\b(pov|point[- ]of[- ]view|first[- ]person|bird'?s[- ]eye|aerial|overhead|top[- ]down|drone|fpv|head[- ]?(mounted|mount|cam)|helmet[- ]?cam|body[- ]?cam|gopro|handheld|steadicam|cameras?|cam|shot (from|on|in|with|through)|filmed|lens|macro|slow[- ]motion|one[- ]take|long take|single take)\b/i;
 
-export function filmCameraApproach(project: Pick<FilmProject, 'nodes'>): string | undefined {
-  const idea = Object.values(project.nodes).find((node) => node.stage === 'ideation');
-  const sentences = (idea?.prompt ?? '').split(/(?<=[.!?])\s+/).filter((sentence) => cameraLanguage.test(sentence));
+export function filmCameraApproach(
+  project: Pick<FilmProject, 'nodes' | 'edges'>,
+  targetNode?: VersionNode,
+): string | undefined {
+  const idea = resolveAncestorIdea(project, targetNode);
+  const pitch = idea?.artifacts?.pitch ?? idea?.prompt ?? '';
+  const sentences = pitch.split(/(?<=[.!?])\s+/).filter((sentence) => cameraLanguage.test(sentence));
   return sentences.join(' ').trim().slice(0, 600) || undefined;
 }

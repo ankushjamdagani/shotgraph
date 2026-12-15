@@ -64,7 +64,16 @@ export async function previewProjectHistory(root: string, historyId: string) {
       targetDurationSec: snapshot.targetDurationSec, nodeCount: Object.keys(snapshot.nodes).length,
       sceneNames: snapshot.scenes.map(scene => scene.name),
       texts: Object.values(snapshot.nodes).filter(node => ['ideation', 'story', 'script'].includes(node.stage))
-        .map(node => ({ title: node.title, text: (node.artifacts.logLine || node.artifacts.textContent || node.prompt || '').slice(0, 1500) })).filter(item => item.text).slice(0, 5) },
+        .map(node => ({
+          title: node.title,
+          text: (
+            node.stage === 'ideation'
+              ? node.artifacts.pitch || node.artifacts.logLine || node.prompt || ''
+              : node.stage === 'story'
+                ? node.artifacts.synopsis || node.artifacts.textContent || node.prompt || ''
+                : node.artifacts.textContent || node.prompt || ''
+          ).slice(0, 1500),
+        })).filter(item => item.text).slice(0, 5) },
     changes, missingMedia: missingMedia.sort(),
   };
 }

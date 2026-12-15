@@ -92,7 +92,16 @@ describe('Phase 5 entry points', () => {
         ],
       },
     });
-    const [clay, location] = Object.values(project.nodes).filter(node => node.stage === 'story');
+    const [clay] = Object.values(project.nodes).filter(node => node.stage === 'story');
+    const location = {
+      ...clay,
+      id: 'node_story_02',
+      title: 'Location',
+      variantLabel: 'Variant B',
+      versionOfId: clay.id,
+      artifacts: { ...clay.artifacts, metadata: { ...clay.artifacts?.metadata, aesthetic: 'live action in hard shadow' } },
+    };
+    project.nodes[location.id] = location;
     const script = {
       ...clay, id: 'clay-script', stage: 'script' as const, parentId: clay.id, title: 'Clay script', artifacts: {},
     };

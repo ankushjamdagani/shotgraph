@@ -12,27 +12,28 @@ async function openHud(page: any, id: string, title: string) {
 
 test('Story failure preserves the selected draft and retry uses the dedicated arc contract', async ({ page, request, project }) => {
   const base = `/api/projects/${project.id}`, story = project.nodes.node_story_01;
-  await request.patch(`${base}/nodes/${story.id}`, { data: { prompt: 'Selected red-hat kid and dog story.', artifacts: { ...story.artifacts, textContent: 'Preserve this authored synopsis.' } } });
+  await request.patch(`${base}/nodes/${story.id}`, { data: { artifacts: { ...story.artifacts, synopsis: 'Preserve this authored synopsis.' } } });
   let retry = false, captured: any;
   await page.route('**/api/skills/execute', async route => {
     captured = route.request().postDataJSON();
     await route.fulfill(retry ? { json: { success: true, result: { synopsis: 'The kid and dog escape the curfew together.' } } } : { status: 504, json: { success: false, error: 'Story request exceeded its budget. Retry.', diagnostics: { requestId: 'story-failure', code: 'TIMEOUT' } } });
   });
   await page.goto('/?projectId=' + project.id); await openHud(page, story.id, story.title);
-  const fields = page.getByRole('region', { name: 'Selected node inspector' }).locator('textarea');
-  await fields.nth(0).fill('Keep the selected sci-fi red hat and dog premise.');
   const hud = page.getByRole('region', { name: 'Selected node inspector' });
+  const angleField = hud.getByLabel('Angle');
+  const synopsisField = hud.getByLabel('Synopsis');
+  await angleField.fill('Sci-fi red hat and dog escape.');
   await hud.getByRole('button', { name: 'Refine', exact: true }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'Story request exceeded' })).toBeVisible();
-  await expect(fields.nth(1)).toHaveValue('Preserve this authored synopsis.');
-  expect(captured).toMatchObject({ skillId: 'skill-story-arc', input: { premise: 'Keep the selected sci-fi red hat and dog premise.', synopsis: 'Preserve this authored synopsis.' } });
-  expect((await (await request.get(base)).json()).nodes[story.id].artifacts.textContent).toBe('Preserve this authored synopsis.');
+  await expect(synopsisField).toHaveValue('Preserve this authored synopsis.');
+  expect(captured).toMatchObject({ skillId: 'skill-story-arc', input: { angle: 'Sci-fi red hat and dog escape.', synopsis: 'Preserve this authored synopsis.' } });
+  expect((await (await request.get(base)).json()).nodes[story.id].artifacts.synopsis).toBe('Preserve this authored synopsis.');
   retry = true; await hud.getByRole('button', { name: 'Retry', exact: true }).click();
-  await expect(fields.nth(1)).toHaveValue('The kid and dog escape the curfew together.');
+  await expect(synopsisField).toHaveValue('The kid and dog escape the curfew together.');
   // Generated text is a draft until applied.
-  expect((await (await request.get(base)).json()).nodes[story.id].artifacts.textContent).toBe('Preserve this authored synopsis.');
+  expect((await (await request.get(base)).json()).nodes[story.id].artifacts.synopsis).toBe('Preserve this authored synopsis.');
   await hud.getByRole('button', { name: 'Apply', exact: true }).click();
-  await expect.poll(async () => (await (await request.get(base)).json()).nodes[story.id].artifacts.textContent).toBe('The kid and dog escape the curfew together.');
+  await expect.poll(async () => (await (await request.get(base)).json()).nodes[story.id].artifacts.synopsis).toBe('The kid and dog escape the curfew together.');
 });
 
 test('Script failure preserves text and displays configured budget diagnostics', async ({ page, request, project }) => {

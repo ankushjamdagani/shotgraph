@@ -14,6 +14,7 @@ interface FloatingCanvasToolbarProps {
   onSetToolMode: (mode: CanvasToolMode) => void;
   onAddStickyNote: () => void;
   onAddNode: (stage: string) => void;
+  onNewIdea?: () => void;
   onZoomIn: () => void;
   onZoomOut: () => void;
   onFitView: () => void;
@@ -26,7 +27,7 @@ const tools = [
 ] as const;
 
 export function FloatingCanvasToolbar({
-  hasIdea, toolMode, embedded = false, tooltipSide = 'right', onSetToolMode, onAddStickyNote, onAddNode, onZoomIn, onZoomOut, onFitView, onResetZoom,
+  hasIdea, toolMode, embedded = false, tooltipSide = 'right', onSetToolMode, onAddStickyNote, onAddNode, onNewIdea, onZoomIn, onZoomOut, onFitView, onResetZoom,
 }: FloatingCanvasToolbarProps) {
   const viewActions = [
     { label: 'Zoom in', icon: ZoomIn, run: onZoomIn },
@@ -49,6 +50,7 @@ export function FloatingCanvasToolbar({
       </DropdownMenuTrigger></Tooltip>
       <DropdownMenuContent side={tooltipSide} align="start" className="graph-menu">
         {rootGraphTypes.filter(item => item.stage !== 'ideation' || !hasIdea).map(item => <DropdownMenuItem key={item.stage} onSelect={() => onAddNode(item.stage)}>{item.label}</DropdownMenuItem>)}
+        {onNewIdea && <DropdownMenuItem onSelect={onNewIdea}>New idea…</DropdownMenuItem>}
       </DropdownMenuContent>
     </DropdownMenu>
     <Tooltip side={tooltipSide} label="Add note (N)"><IconButton size="icon-sm" variant="quiet" label="Add note" draggable

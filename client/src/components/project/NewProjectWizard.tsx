@@ -45,7 +45,7 @@ import { treatmentText } from '../../../../server/src/domain/styleTreatment';
 import { inferAspectRatio } from '../../utils/inferAspectRatio';
 import type { ProjectMode } from '../../../../server/src/domain/screenplay';
 
-const DRAFT_STORAGE_KEY = 'shotgraph_create_project_draft_v1';
+const DRAFT_STORAGE_KEY = 'shotgraph_create_project_draft_v1:v8';
 
 interface StylePresetSummary {
   id: string;
@@ -81,6 +81,11 @@ interface NewProjectWizardProps {
   isOpen: boolean;
   onClose: () => void;
   onProjectCreated: (project: FilmProject) => void;
+  addToProject?: {
+    projectId: string;
+    revision: number;
+    onIdeaAdded: (result: { project: FilmProject; ideaNodeId: string }) => void;
+  };
 }
 
 interface StoryBeat {
@@ -116,9 +121,9 @@ const loadSavedDraft = () => {
 };
 
 export const NewProjectWizard: React.FC<NewProjectWizardProps> = (props) => {
-  const [draft] = useState(loadSavedDraft);
+  const [draft] = useState(() => (props.addToProject ? null : loadSavedDraft()));
   const [choice, setChoice] = useState<'resume' | 'fresh'>();
-  if (draft && !choice) {
+  if (draft && !choice && !props.addToProject) {
     return (
       <Primitive.Root open={props.isOpen} onOpenChange={open => { if (!open) props.onClose(); }}>
         <Primitive.Portal>
@@ -142,8 +147,10 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
   isOpen,
   onClose,
   onProjectCreated,
+  addToProject,
   initialDraft,
 }) => {
+  const isAddMode = Boolean(addToProject);
   const [draftId] = useState(() => initialDraft?.draftId ?? crypto.randomUUID());
   const wizardHeaders = useCallback((init?: ApiRequestInit) => {
     const headers = new Headers(init?.headers);
@@ -185,6 +192,7 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
   const [locationError, setLocationError] = useState(false);
 
   useEffect(() => {
+    if (isAddMode) return;
     const controller = new AbortController();
     wizardFetch('/api/projects/default-location', { signal: controller.signal })
       .then(async (response) => {
@@ -199,11 +207,11 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
         if (!controller.signal.aborted) setLocationError(true);
       });
     return () => controller.abort();
-  }, []);
+  }, [isAddMode, wizardFetch]);
 
   const [prompt, setPrompt] = useState<string>(() => initialDraft?.prompt || '');
   const [ideaFields, setIdeaFields] = useState<IdeaStructuredFields>(
-    () => initialDraft?.ideaFields || EMPTY_IDEA_FIELDS,
+    () => ({ ...EMPTY_IDEA_FIELDS, ...(initialDraft?.ideaFields ?? {}) }),
   );
   const [sharpenQuestions, setSharpenQuestions] = useState<IdeaQuestion[]>(
     () => (Array.isArray(initialDraft?.sharpenQuestions) ? initialDraft.sharpenQuestions : []),
@@ -409,6 +417,7 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
   const [presetOverrideId, setPresetOverrideId] = useState<string | null>(null);
 
   useEffect(() => {
+    if (isAddMode) return;
     const controller = new AbortController();
     wizardFetch('/api/style-presets', { signal: controller.signal, errorToast: false })
       .then(async (res) => {
@@ -429,6 +438,7 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
   }, [primaryAesthetic, deriveInputText, selectedMode]);
 
   useEffect(() => {
+    if (isAddMode) return;
     const controller = new AbortController();
     setIsResolvingStyle(true);
     setDeriveError('');
@@ -515,7 +525,7 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
         sharpenCustom,
         updatedAt: Date.now(),
       };
-      localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(draft));
+      if (!isAddMode) localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(draft));
     } catch {}
   }, [
     draftId,
@@ -546,6 +556,7 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
     stepUrls,
     refinePrompt,
     ideaFields,
+    isAddMode,
     sharpenQuestions,
     sharpenSelected,
     sharpenCustom,
@@ -558,7 +569,9 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
     generation.current?.abort();
     moodGeneration.current?.abort();
     engineTest.current?.abort();
-    try { localStorage.removeItem(DRAFT_STORAGE_KEY); } catch {}
+    if (!isAddMode) {
+      try { localStorage.removeItem(DRAFT_STORAGE_KEY); } catch {}
+    }
     onClose();
   };
 
@@ -655,7 +668,15 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
       engineOverride?: ModelEngine,
     ): Promise<StoryVariation[]> => {
       const engine = engineOverride || selectedModel;
-      const textBrief = prompt.trim() || title.trim() || 'A cinematic film concept';
+      const textBrief = ideaFields.pitch.trim() || prompt.trim() || title.trim() || 'A cinematic film concept';
+      const hasIdeaFields = Boolean(
+        ideaFields.pitch.trim() ||
+        ideaFields.logLine.trim() ||
+        ideaFields.dramaticQuestion.trim() ||
+        ideaFields.payoff.trim() ||
+        ideaFields.formatNotes.trim() ||
+        ideaFields.tags.length > 0,
+      );
       if (isUserExplicit) {
         setIsAmbientGenerating(true);
       }
@@ -680,7 +701,7 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
               tone: selectedTone.trim() || undefined,
               pacing: selectedPacing.trim() || undefined,
               directive: customDirective,
-              idea: ideaFields.logLine || ideaFields.dramaticQuestion ? ideaFields : undefined,
+              idea: hasIdeaFields ? ideaFields : undefined,
             },
             {
               signal: controller.signal,
@@ -990,7 +1011,7 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
       setErrorMsg('Choose one story direction before creating your project.');
       return;
     }
-    if (!resolvedPresetId || !resolvedRenderStyle) {
+    if (!isAddMode && (!resolvedPresetId || !resolvedRenderStyle)) {
       toast.error('Resolve or choose a style preset before creating your project.');
       return;
     }
@@ -1001,25 +1022,76 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
     setErrorMsg('');
     const projectName = projectTitle.trim() || chosenStory?.title || 'Untitled Video Project';
 
-    const branchOrder = [...chosenStoryIds, ...allVariations.map(item => item.id).filter(id => !chosenStoryIds.includes(id))];
-    const branchesData = branchOrder.map((cardId) => {
-      const v = allVariations.find((item) => item.id === cardId);
-      return {
-        id: cardId,
-        title: v?.title || `Track #${cardId}`,
-        aesthetic: branchAesthetics[cardId] || 'Warm 35mm Film',
-        customLook: branchAesthetics[cardId] === 'Custom look' ? customAesthetics[cardId] || '' : '',
-        summary: v?.summary || '',
-        story: v?.story || v?.summary || '',
-        ...(v?.payoff ? { payoff: v.payoff } : {}),
-        ...(v?.pitch ? { pitch: v.pitch } : {}),
-        ...(v?.distinction ? { distinction: v.distinction } : {}),
-        ...(v?.characters?.length ? { characters: v.characters } : {}),
-      };
-    });
+    const selectedBranch = chosenStory;
+    const branchesData = selectedBranch
+      ? [
+          {
+            id: selectedBranch.id,
+            title: selectedBranch.title || `Track #${selectedBranch.id}`,
+            aesthetic: branchAesthetics[selectedBranch.id] || 'Warm 35mm Film',
+            customLook: branchAesthetics[selectedBranch.id] === 'Custom look' ? customAesthetics[selectedBranch.id] || '' : '',
+            summary: selectedBranch.summary || '',
+            story: selectedBranch.story || selectedBranch.summary || '',
+            ...(selectedBranch.payoff ? { payoff: selectedBranch.payoff } : {}),
+            ...(selectedBranch.pitch ? { pitch: selectedBranch.pitch } : {}),
+            ...(selectedBranch.angle || selectedBranch.distinction
+              ? { angle: selectedBranch.angle || selectedBranch.distinction }
+              : {}),
+            ...(selectedBranch.characters?.length ? { characters: selectedBranch.characters } : {}),
+          },
+        ]
+      : [];
     const allUrls = Object.values(stepUrls).flat();
+    const pitchText = prompt.trim() || projectName;
+    const nextIdeaArtifacts = {
+      ...ideaFields,
+      pitch: ideaFields.pitch || pitchText,
+      logLine: ideaFields.logLine || pitchText,
+      payoff: ideaFields.payoff || chosenStory?.payoff?.trim() || '',
+      formatNotes: ideaFields.formatNotes || customSpecs.trim(),
+    };
+    const nextGenesisConfig = {
+      mood: selectedMood,
+      moodOptions: [...presetMoods.map(option => ({ title: option.label, description: option.description })),
+        ...aiMoods.map(option => ({ title: option.title, description: option.desc }))],
+      lookOptions: visualLooks.map(option => ({ title: option.value, description: option.description })),
+      customMood: customMoodText,
+      ...(emptyDAG ? { look: lookText } : {}),
+      ...(selectedTone.trim() ? { tone: selectedTone.trim() } : {}),
+      ...(selectedPacing.trim() ? { pacing: selectedPacing.trim() } : {}),
+      modelEngine: selectedModel,
+      directorDirective: customDirective,
+      branches: emptyDAG ? [] : branchesData,
+      referenceUrls: allUrls,
+      customSpecs,
+    };
 
     try {
+      if (addToProject) {
+        const res = await wizardFetch(`/api/projects/${addToProject.projectId}/ideas`, {
+          errorToast: false,
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            revision: addToProject.revision,
+            ideaPrompt: pitchText,
+            ideaArtifacts: nextIdeaArtifacts,
+            genesisConfig: nextGenesisConfig,
+          }),
+        });
+        const data = await res.json();
+        if (res.ok && data.success && data.project) {
+          setIsExiting(true);
+          setTimeout(() => {
+            addToProject.onIdeaAdded({ project: data.project, ideaNodeId: data.ideaNodeId });
+          }, 320);
+        } else {
+          toast.error(data.error || 'Failed to add idea branch.');
+          setIsSubmitting(false);
+        }
+        return;
+      }
+
       const res = await wizardFetch('/api/projects/create', {
         errorToast: false,
         method: 'POST',
@@ -1036,29 +1108,10 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
             language: 'en',
           },
           basePresetId: resolvedPresetId,
-          ideaPrompt: emptyDAG ? undefined : prompt.trim() || projectName,
-          ideaArtifacts: emptyDAG ? undefined : {
-            ...ideaFields,
-            logLine: ideaFields.logLine || prompt.trim() || projectName,
-            payoff: chosenStory?.payoff?.trim() ?? '',
-            formatNotes: customSpecs.trim(),
-          },
+          ideaPrompt: emptyDAG ? undefined : pitchText,
+          ideaArtifacts: emptyDAG ? undefined : nextIdeaArtifacts,
           emptyDAG,
-          genesisConfig: {
-            mood: selectedMood,
-            moodOptions: [...presetMoods.map(option => ({ title: option.label, description: option.description })),
-              ...aiMoods.map(option => ({ title: option.title, description: option.desc }))],
-            lookOptions: visualLooks.map(option => ({ title: option.value, description: option.description })),
-            customMood: customMoodText,
-            ...(emptyDAG ? { look: lookText } : {}),
-            ...(selectedTone.trim() ? { tone: selectedTone.trim() } : {}),
-            ...(selectedPacing.trim() ? { pacing: selectedPacing.trim() } : {}),
-            modelEngine: selectedModel,
-            directorDirective: customDirective,
-            branches: emptyDAG ? [] : branchesData,
-            referenceUrls: allUrls,
-            customSpecs,
-          },
+          genesisConfig: nextGenesisConfig,
         }),
       });
       const data = await res.json();
@@ -1155,7 +1208,7 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
     !isSharpening &&
     !isSynthesizingIdea &&
     (currentStep !== 5 || Boolean(chosenStory)) &&
-    (currentStep !== 7 || (Boolean(resolvedPresetId && resolvedRenderStyle) && !isResolvingStyle));
+    (currentStep !== 7 || isAddMode || (Boolean(resolvedPresetId && resolvedRenderStyle) && !isResolvingStyle));
 
   const next = () => {
     if (!canContinue) return;
@@ -1322,7 +1375,7 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
                       }
                       primary={
                         currentStep === 7
-                          ? 'Create project'
+                          ? (isAddMode ? 'Add Idea' : 'Create project')
                           : currentStep === 1
                             ? 'Sharpen Idea'
                             : currentStep === 2
@@ -1399,7 +1452,7 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
                                 },
                                 {
                                   label: 'Generating tailored questions',
-                                  detail: 'Checking protagonist, stakes, ending',
+                                  detail: 'Checking conflict, stakes, ending',
                                   state: ssePhase === 'parsing' ? ('done' as const) : ssePhase === 'generating' ? ('active' as const) : ('pending' as const),
                                 },
                                 {
@@ -1507,7 +1560,7 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
                                 },
                                 {
                                   label: 'Drafting logline & dramatic question',
-                                  detail: 'Distilling protagonist, opposition, stakes',
+                                  detail: 'Distilling logline, conflict, stakes',
                                   state: ssePhase === 'parsing' ? ('done' as const) : ssePhase === 'generating' ? ('active' as const) : ('pending' as const),
                                 },
                                 {
@@ -1818,17 +1871,19 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
                         data-art-exclusion
                         className={cn("w-full mx-auto px-2 sm:px-4", activeWidthClass)}
                       >
-                        <div className="mb-8 space-y-5 border-b border-subtle pb-6">
-                          <ProjectTitleField value={projectTitle} onChange={value => { setTitle(value); setTitleEdited(true); }} />
-                          <div className="space-y-2">
-                            <Label htmlFor="project-folder" className="text-xs text-text-muted">Project folder</Label>
-                            <div className="flex flex-wrap gap-2 sm:flex-nowrap">
-                              <Input id="project-folder" value={folderPath} onChange={event => setFolderPath(event.target.value)} placeholder={displayedLocation} aria-describedby="project-folder-help" />
-                              <Button variant="secondary" borderTone="subtle" loading={isPickingDir} onClick={handlePickDirectory}><FolderOpen />Choose folder</Button>
+                        {!isAddMode && (
+                          <div className="mb-8 space-y-5 border-b border-subtle pb-6">
+                            <ProjectTitleField value={projectTitle} onChange={value => { setTitle(value); setTitleEdited(true); }} />
+                            <div className="space-y-2">
+                              <Label htmlFor="project-folder" className="text-xs text-text-muted">Project folder</Label>
+                              <div className="flex flex-wrap gap-2 sm:flex-nowrap">
+                                <Input id="project-folder" value={folderPath} onChange={event => setFolderPath(event.target.value)} placeholder={displayedLocation} aria-describedby="project-folder-help" />
+                                <Button variant="secondary" borderTone="subtle" loading={isPickingDir} onClick={handlePickDirectory}><FolderOpen />Choose folder</Button>
+                              </div>
+                              <p id="project-folder-help" className="break-all text-xs text-text-muted">Save to: {displayedLocation}</p>
                             </div>
-                            <p id="project-folder-help" className="break-all text-xs text-text-muted">Save to: {displayedLocation}</p>
                           </div>
-                        </div>
+                        )}
                         {emptySetupFrom === undefined && chosenStory && (
                           <div className="mb-6 space-y-1.5">
                             <Label htmlFor="wizard-story-payoff" className="text-xs text-text-muted">Story payoff</Label>
@@ -1849,63 +1904,67 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
                             />
                           </div>
                         )}
-                        <ProjectSettingsFields
-                          aspect={selectedAspect}
-                          onAspectChange={(aspect) => {
-                            setSelectedAspect(aspect);
-                            setAspectEdited(true);
-                          }}
-                          duration={selectedDuration}
-                          onDurationChange={setSelectedDuration}
-                          fps={selectedFps}
-                          onFpsChange={setSelectedFps}
-                          projectMode={selectedMode}
-                          onProjectModeChange={setSelectedMode}
-                          notes={customSpecs}
-                          onNotesChange={value => handleTextChangeWithUrlExtraction(2, value, setCustomSpecs)}
-                          references={<ReferenceLinks urls={stepUrls[2] || []} onRemove={url => removeUrl(2, url)} />}
-                        />
-                        <div className="mt-6 rounded-lg border border-subtle bg-card/60 p-4 space-y-3">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div>
-                              <div className="text-xs font-medium text-text-muted">Resolved Style</div>
-                              <div className="text-sm font-semibold text-text-primary">
-                                {isResolvingStyle
-                                  ? 'Resolving style preset…'
-                                  : resolvedPreset?.name || resolvedPresetId || 'Unresolved'}
+                        {!isAddMode && (
+                          <>
+                            <ProjectSettingsFields
+                              aspect={selectedAspect}
+                              onAspectChange={(aspect) => {
+                                setSelectedAspect(aspect);
+                                setAspectEdited(true);
+                              }}
+                              duration={selectedDuration}
+                              onDurationChange={setSelectedDuration}
+                              fps={selectedFps}
+                              onFpsChange={setSelectedFps}
+                              projectMode={selectedMode}
+                              onProjectModeChange={setSelectedMode}
+                              notes={customSpecs}
+                              onNotesChange={value => handleTextChangeWithUrlExtraction(2, value, setCustomSpecs)}
+                              references={<ReferenceLinks urls={stepUrls[2] || []} onRemove={url => removeUrl(2, url)} />}
+                            />
+                            <div className="mt-6 rounded-lg border border-subtle bg-card/60 p-4 space-y-3">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                  <div className="text-xs font-medium text-text-muted">Resolved Style</div>
+                                  <div className="text-sm font-semibold text-text-primary">
+                                    {isResolvingStyle
+                                      ? 'Resolving style preset…'
+                                      : resolvedPreset?.name || resolvedPresetId || 'Unresolved'}
+                                  </div>
+                                </div>
+                                <span className="rounded-full border border-subtle bg-surface px-2.5 py-0.5 text-xs font-mono text-text-muted">
+                                  {resolvedRenderStyle ? resolvedRenderStyle.replace(/_/g, ' ') : '—'}
+                                </span>
+                              </div>
+                              {deriveError && (
+                                <p role="alert" className="text-xs text-red-400">
+                                  {deriveError}
+                                </p>
+                              )}
+                              <div className="space-y-1.5">
+                                <Label htmlFor="wizard-style-preset" className="text-xs text-text-muted">
+                                  Style preset
+                                </Label>
+                                <Select
+                                  value={resolvedPresetId ?? ''}
+                                  onValueChange={(value) => setPresetOverrideId(value)}
+                                  disabled={stylePresets.length === 0}
+                                >
+                                  <SelectTrigger id="wizard-style-preset" aria-label="Style preset">
+                                    <SelectValue placeholder={isResolvingStyle ? 'Resolving preset…' : 'Select a style preset'} />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    {stylePresets.map((preset) => (
+                                      <SelectItem key={preset.id} value={preset.id}>
+                                        {preset.name}
+                                      </SelectItem>
+                                    ))}
+                                  </SelectContent>
+                                </Select>
                               </div>
                             </div>
-                            <span className="rounded-full border border-subtle bg-surface px-2.5 py-0.5 text-xs font-mono text-text-muted">
-                              {resolvedRenderStyle ? resolvedRenderStyle.replace(/_/g, ' ') : '—'}
-                            </span>
-                          </div>
-                          {deriveError && (
-                            <p role="alert" className="text-xs text-red-400">
-                              {deriveError}
-                            </p>
-                          )}
-                          <div className="space-y-1.5">
-                            <Label htmlFor="wizard-style-preset" className="text-xs text-text-muted">
-                              Style preset
-                            </Label>
-                            <Select
-                              value={resolvedPresetId ?? ''}
-                              onValueChange={(value) => setPresetOverrideId(value)}
-                              disabled={stylePresets.length === 0}
-                            >
-                              <SelectTrigger id="wizard-style-preset" aria-label="Style preset">
-                                <SelectValue placeholder={isResolvingStyle ? 'Resolving preset…' : 'Select a style preset'} />
-                              </SelectTrigger>
-                              <SelectContent>
-                                {stylePresets.map((preset) => (
-                                  <SelectItem key={preset.id} value={preset.id}>
-                                    {preset.name}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                          </div>
-                        </div>
+                          </>
+                        )}
                         {emptySetupFrom === undefined && <SetupReview
                           name={projectTitle.trim() || chosenStory?.title || 'Untitled Video Project'}
                           showProjectDetails={false}
@@ -1932,7 +1991,7 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
                 </SetupFlow>
               </form>
 
-          {emptySetupFrom === undefined && <EmptyProjectAction disabled={isSubmitting} onClick={skipDirectToStudio} />}
+          {!isAddMode && emptySetupFrom === undefined && <EmptyProjectAction disabled={isSubmitting} onClick={skipDirectToStudio} />}
         </Primitive.Content>
       </Primitive.Portal>
     </Primitive.Root></SetupInputContext.Provider>

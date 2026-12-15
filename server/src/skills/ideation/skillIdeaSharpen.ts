@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { SkillDefinition, SkillExecutionContext } from '../core/types.js';
 import { runModelJson } from '../../runners/modelRunner.js';
-import { ideaFieldsSchema, ideaScaleSchema, inferIdeaScale, type IdeaScale } from '../../domain/idea.js';
+import { ideaFieldsSchema } from '../../domain/idea.js';
 
 export const IdeaQuestionOptionSchema = z.object({
   label: z.string().min(1),
@@ -11,7 +11,7 @@ export const IdeaQuestionOptionSchema = z.object({
 
 export const IdeaQuestionSchema = z.object({
   id: z.string().min(1),
-  topic: z.enum(['protagonist', 'opposition', 'stakes', 'endingFeel', 'scale', 'other']).default('other'),
+  topic: z.enum(['conflict', 'stakes', 'ending', 'other']).default('other'),
   question: z.string().min(1),
   options: z.array(IdeaQuestionOptionSchema).min(2).max(5),
 });
@@ -25,11 +25,10 @@ export const IdeaAnswerSchema = z.object({
 
 export const IdeaRefineFieldSchema = z.enum([
   'all',
+  'pitch',
   'logLine',
   'dramaticQuestion',
-  'protagonist',
-  'opposition',
-  'stakes',
+  'payoff',
 ]);
 export type IdeaRefineField = z.infer<typeof IdeaRefineFieldSchema>;
 
@@ -50,42 +49,25 @@ export const IdeaSharpenOutputSchema = z.object({
   question: IdeaQuestionSchema.optional(),
   done: z.boolean().optional(),
   idea: z.object({
+    pitch: z.string().optional(),
     logLine: z.string().min(1),
-    protagonist: z.object({
-      nameOrRole: z.string(),
-      want: z.string(),
-      flaw: z.string(),
-    }),
-    opposition: z.string(),
-    stakes: z.string(),
     dramaticQuestion: z.string(),
-    endingFeel: z.string(),
-    scale: ideaScaleSchema,
+    payoff: z.string().optional(),
   }).optional(),
 });
 export type IdeaSharpenOutput = z.infer<typeof IdeaSharpenOutputSchema>;
 
-const ALLOWED_TOPICS = new Set(['protagonist', 'opposition', 'stakes', 'endingFeel', 'scale', 'other']);
+const ALLOWED_TOPICS = new Set(['conflict', 'stakes', 'ending', 'other']);
 
 function normalizeTopic(rawTopic: unknown): z.infer<typeof IdeaQuestionSchema>['topic'] {
   if (typeof rawTopic !== 'string') return 'other';
   const t = rawTopic.trim();
   if (ALLOWED_TOPICS.has(t)) return t as z.infer<typeof IdeaQuestionSchema>['topic'];
   const lower = t.toLowerCase();
-  if (lower.includes('protagonist') || lower.includes('character') || lower.includes('want') || lower.includes('flaw')) return 'protagonist';
-  if (lower.includes('oppos') || lower.includes('conflict') || lower.includes('antagon')) return 'opposition';
+  if (lower.includes('conflict') || lower.includes('oppos') || lower.includes('antagon') || lower.includes('protagonist')) return 'conflict';
   if (lower.includes('stake') || lower.includes('risk')) return 'stakes';
-  if (lower.includes('end') || lower.includes('tone') || lower.includes('feel')) return 'endingFeel';
-  if (lower.includes('scale') || lower.includes('scope') || lower.includes('location')) return 'scale';
+  if (lower.includes('end') || lower.includes('payoff') || lower.includes('resolv')) return 'ending';
   return 'other';
-}
-
-function normalizeScale(rawScale: unknown): IdeaScale {
-  if (typeof rawScale !== 'string') return 'contained';
-  const lower = rawScale.trim().toLowerCase();
-  if (lower === 'multi_location' || lower.includes('multi') || lower.includes('few')) return 'multi_location';
-  if (lower === 'expansive' || lower.includes('world') || lower.includes('large') || lower.includes('epic')) return 'expansive';
-  return 'contained';
 }
 
 function normalizeSingleQuestion(candidate: any, index: number): z.infer<typeof IdeaQuestionSchema> | null {
@@ -166,26 +148,16 @@ export function normalizeSynthesizeResponse(
   if (!raw || typeof raw !== 'object') return raw;
   const obj = raw as Record<string, any>;
   const src = obj.idea && typeof obj.idea === 'object' ? obj.idea : obj;
-  const prot = src.protagonist && typeof src.protagonist === 'object' ? src.protagonist : {};
-  const logLine = String(src.logLine ?? src.logline ?? '').trim() || fallback?.logLine || '';
-  const hasExplicitScale = typeof src.scale === 'string' && src.scale.trim().length > 0;
+  const pitch = String(src.pitch ?? '').trim() || fallback?.pitch || fallbackText?.trim() || '';
+  const logLine = String(src.logLine ?? src.logline ?? '').trim() || fallback?.logLine || pitch;
 
   return {
     idea: {
+      ...(pitch ? { pitch } : {}),
       logLine,
-      protagonist: {
-        nameOrRole: String(prot.nameOrRole ?? prot.name ?? '').trim() || fallback?.protagonist?.nameOrRole || '',
-        want: String(prot.want ?? '').trim() || fallback?.protagonist?.want || '',
-        flaw: String(prot.flaw ?? '').trim() || fallback?.protagonist?.flaw || '',
-      },
-      opposition: String(src.opposition ?? '').trim() || fallback?.opposition || '',
-      stakes: String(src.stakes ?? '').trim() || fallback?.stakes || '',
       dramaticQuestion:
         String(src.dramaticQuestion ?? src.dramatic_question ?? '').trim() || fallback?.dramaticQuestion || '',
-      endingFeel: String(src.endingFeel ?? src.ending_feel ?? '').trim() || fallback?.endingFeel || '',
-      scale: hasExplicitScale
-        ? normalizeScale(src.scale)
-        : (fallback?.scale ?? inferIdeaScale(fallbackText || logLine)),
+      payoff: String(src.payoff ?? src.endingPayoff ?? '').trim() || fallback?.payoff || '',
     },
   };
 }
@@ -193,8 +165,8 @@ export function normalizeSynthesizeResponse(
 export const skillIdeaSharpen: SkillDefinition<IdeaSharpenInput, IdeaSharpenOutput> = {
   id: 'skill-idea-sharpen',
   name: 'Sharpen Film Idea (Q&A)',
-  description: 'Parses a raw film idea, asks targeted multiple-choice questions for missing dramatic pillars, and synthesizes structured Idea fields.',
-  version: '1.0.0',
+  description: 'Parses a raw film idea, asks targeted multiple-choice questions about conflict, stakes, and ending, and proposes sharpened Idea fields.',
+  version: '2.0.0',
   inputSchema: IdeaSharpenInputSchema,
   outputSchema: IdeaSharpenOutputSchema,
 
@@ -226,10 +198,9 @@ SO FAR (Question ${priorAnswers.length + 1} of up to ${input.maxQuestions}):
 ${historyBlock}
 
 Analyze what is already clear from the pitch and the creator's previous answers, and decide the SINGLE highest-leverage remaining missing or vague dramatic pillar among:
-- Protagonist (who they are, what they want, what flaw holds them back)
-- Opposition & Stakes (what pushes back, what they lose if they fail)
-- Ending Feel (triumphant, bittersweet, tragic, ambiguous)
-- Production Scale (contained single location, few locations, or expansive world-building)
+- Conflict (who wants what, and what pushes back)
+- Stakes (what they risk or lose if they fail)
+- Ending (how the central tension resolves / emotional payoff)
 
 Rules:
 1. Never ask about details the user already stated in the pitch or already answered/skipped above.
@@ -237,14 +208,14 @@ Rules:
 3. Ask 1 concise, plain-English question (no film-school jargon).
 4. Provide 3 to 4 concrete, vivid options tailored specifically to this idea and prior choices.
 5. Put your strongest dramatic choice first and mark "recommended": true on that first option only.
-6. If all essential dramatic pillars are already clear and no further question is needed, return {"done": true}.
+6. If conflict, stakes, and ending are already clear and no further question is needed, return {"done": true}.
 
 Return JSON only with this exact structure:
 {
   "done": false,
   "question": {
     "id": "q${priorAnswers.length + 1}",
-    "topic": "stakes",
+    "topic": "conflict | stakes | ending",
     "question": "<1 concise question>",
     "options": [
       { "label": "<strongest tailored choice>", "description": "<1-line dramatic reason>", "recommended": true },
@@ -264,22 +235,18 @@ Return JSON only with this exact structure:
 
     if (input.mode === 'refine') {
       const baseIdea = {
+        pitch: input.existingIdea?.pitch || input.rawIdea,
         logLine: input.existingIdea?.logLine || input.rawIdea,
-        protagonist: input.existingIdea?.protagonist ?? { nameOrRole: '', want: '', flaw: '' },
-        opposition: input.existingIdea?.opposition ?? '',
-        stakes: input.existingIdea?.stakes ?? '',
         dramaticQuestion: input.existingIdea?.dramaticQuestion ?? '',
-        endingFeel: input.existingIdea?.endingFeel ?? '',
-        scale: input.existingIdea?.scale ?? 'contained',
+        payoff: input.existingIdea?.payoff ?? '',
       };
       const target = input.targetField ?? 'all';
       if (target !== 'all') {
         const fieldSpec: Record<Exclude<IdeaRefineField, 'all'>, string> = {
+          pitch: '{"pitch":"sharp 1-3 sentence pitch"}',
           logLine: '{"logLine":"1-2 crisp sentences"}',
           dramaticQuestion: '{"dramaticQuestion":"single Will X...? question"}',
-          protagonist: '{"protagonist":{"nameOrRole":"who they are","want":"external goal","flaw":"internal blindspot"}}',
-          opposition: '{"opposition":"who or what pushes back"}',
-          stakes: '{"stakes":"what they lose if they fail"}',
+          payoff: '{"payoff":"concrete ending beat or emotional resolution"}',
         };
         const raw = await runModelJson<Record<string, any>>(
           `Refine ONLY the "${target}" field for this film Idea based on the creator's direction and existing Idea context.\n` +
@@ -290,16 +257,7 @@ Return JSON only with this exact structure:
         );
         const merged = {
           ...baseIdea,
-          ...(target === 'protagonist' && raw?.protagonist
-            ? {
-                protagonist: {
-                  nameOrRole: String(raw.protagonist.nameOrRole ?? baseIdea.protagonist.nameOrRole).trim(),
-                  want: String(raw.protagonist.want ?? baseIdea.protagonist.want).trim(),
-                  flaw: String(raw.protagonist.flaw ?? baseIdea.protagonist.flaw).trim(),
-                },
-              }
-            : {}),
-          ...(target !== 'protagonist' && typeof raw?.[target] === 'string' && raw[target].trim()
+          ...(typeof raw?.[target] === 'string' && raw[target].trim()
             ? { [target]: raw[target].trim() }
             : {}),
         };
@@ -309,11 +267,11 @@ Return JSON only with this exact structure:
       const raw = await runModelJson<unknown>(
         `Refine this structured film Idea as a whole based on the creator's direction. Keep unchanged parts faithful.\n` +
           JSON.stringify({ rawPitch: input.rawIdea, genre: input.genre, existingIdea: baseIdea, direction: input.direction }) +
-          '\nReturn JSON only: {"idea":{"logLine":"...","protagonist":{"nameOrRole":"...","want":"...","flaw":"..."},"opposition":"...","stakes":"...","dramaticQuestion":"...","endingFeel":"...","scale":"contained"}}.',
+          '\nReturn JSON only: {"idea":{"pitch":"...","logLine":"...","dramaticQuestion":"...","payoff":"..."}}.',
         context.modelEngine,
         { ...context, cwd: context.projectRoot, model: context.modelName },
       );
-      return IdeaSharpenOutputSchema.parse(normalizeSynthesizeResponse(raw, baseIdea));
+      return IdeaSharpenOutputSchema.parse(normalizeSynthesizeResponse(raw, baseIdea, input.rawIdea));
     }
 
     const answersBlock = (input.answers ?? [])
@@ -322,7 +280,7 @@ Return JSON only with this exact structure:
       .join('\n');
 
     const prompt = `You are a seasoned filmmaker and story development executive.
-Synthesize the creator's raw pitch and their Q&A answers into a sharp, structured Idea record.
+Synthesize the creator's raw pitch and their Q&A answers into sharp, concise Idea fields.
 
 RAW PITCH:
 "${input.rawIdea}"
@@ -334,25 +292,18 @@ ${answersBlock || '(No extra answers provided; infer the strongest dramatic defa
 
 Rules:
 1. Keep everything faithful to the raw pitch and the creator's answers. Do not invent unrelated subplots.
-2. "logLine": 1 to 2 crisp sentences (protagonist + inciting incident + goal + stakes).
-3. "dramaticQuestion": A single "Will X...?" tension question the audience waits to see answered.
-4. "scale": REQUIRED — infer from the idea and answers, and set to exactly one of "contained" (1 location, 1-2 characters), "multi_location" (chases, journeys, road trips, several places, or a crew), or "expansive" (world-building, wars, many factions).
-5. "endingFeel": Short label like "hopeful", "bittersweet", "tragic", "triumphant", or "ambiguous".
+2. "pitch": A sharpened 1 to 3 sentence pitch incorporating the conflict, stakes, and tone from the answers.
+3. "logLine": 1 to 2 crisp sentences (character + inciting incident + goal + stakes).
+4. "dramaticQuestion": A single "Will X...?" tension question the audience waits to see answered.
+5. "payoff": A concrete ending beat or emotional resolution (under 25 words).
 
 Return JSON only with this exact structure:
 {
   "idea": {
+    "pitch": "<1-3 crisp sentences>",
     "logLine": "<1-2 sentences>",
-    "protagonist": {
-      "nameOrRole": "<who the protagonist is>",
-      "want": "<tangible external goal>",
-      "flaw": "<internal blindspot or habit holding them back>"
-    },
-    "opposition": "<who or what pushes back>",
-    "stakes": "<what happens if they fail>",
     "dramaticQuestion": "<Will they...? question>",
-    "endingFeel": "<emotional landing>",
-    "scale": "contained | multi_location | expansive"
+    "payoff": "<concrete ending payoff>"
   }
 }`;
 
@@ -361,10 +312,6 @@ Return JSON only with this exact structure:
       cwd: context.projectRoot,
       model: context.modelName,
     });
-    const fallbackText = [
-      input.rawIdea,
-      ...(input.answers ?? []).filter((a) => !a.skipped).map((a) => a.answer),
-    ].join(' ');
-    return IdeaSharpenOutputSchema.parse(normalizeSynthesizeResponse(raw, undefined, fallbackText));
+    return IdeaSharpenOutputSchema.parse(normalizeSynthesizeResponse(raw, input.existingIdea, input.rawIdea));
   },
 };

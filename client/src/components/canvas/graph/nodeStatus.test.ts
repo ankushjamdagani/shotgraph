@@ -394,4 +394,19 @@ describe('nodeStatus', () => {
       label: 'Draft',
     });
   });
+
+  it('returns Stale with next action "Review idea change" for a stale Story', () => {
+    const staleStory = makeNode({
+      id: 'story_1',
+      stage: 'story',
+      isStale: true,
+      staleReason: 'Idea changed: Pitch',
+    });
+    expect(nodeStatus(makeProject({ story_1: staleStory }), staleStory)).toEqual({
+      state: 'stale',
+      label: 'Stale',
+      detail: 'Idea changed: Pitch',
+      next: { label: 'Review idea change', nodeId: 'story_1' },
+    });
+  });
 });

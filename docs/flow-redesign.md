@@ -43,7 +43,7 @@ Idea ─► Treatment ─► Story ─► Script ─► Scene ─► Previs (one
 - Fields: pitch, logline, dramatic question, payoff, format notes, tags.
 - **Sharpen** assist (conflict, stakes, ending questions) lives inside the panel.
 - Editing marks child Stories "idea changed". No automatic rewrite.
-- The New Project wizard only creates nodes. It finishes with Idea → Treatment → chosen Story connected on the canvas. Re-running it creates a new Idea branch.
+- The New Project wizard only creates nodes. It finishes with Idea → Treatment → chosen Story connected on the canvas. Re-running it creates a new Idea branch. (The no-genesis sample template is reworked as later phases land.)
 
 ### Treatment (replaces Mood + Look)
 - Mood, tone, editorial pacing (shot length, cut rhythm, holds).
@@ -204,11 +204,13 @@ Phase 1 lands in slices: **1a** side panel ✅, **1b** Activity tray ✅, **1c**
 
 Phase 3 lands in slices: **3a** Treatment node, Story link, Scene look shift, Mood/Look/direction removed ✅; **3b** moodboard and style frames wired into generation ✅.
 
+Phase 4 lands in slices: **4a** Idea fields and Sharpen, Story fields, "idea changed" staleness, wizard creates nodes only and adds Idea branches ✅; **4b** Story cast proposals → Assets merge, voice takes on dialogue lines and Read, Voice/Voice Take nodes removed; **4c** Script scenes create Scene nodes 1:1.
+
 Known e2e failures that predate the redesign (they also fail at the commit before Phase 0). Each is rewritten or deleted by the phase that reworks its flow:
 
 | Test | Owner phase |
 |---|---|
-| `canvas-graph` › creates a Script from the Story edge and drags the card body | 4 |
+| `canvas-graph` › creates a Script from the Story edge and drags the card body (Script part passes since 4a; fails at "Add storyboard") | 5 |
 | `scene-audio` › Draft Read and separate Voice and Sound editors | 4–5 (Voice/Sound nodes removed) |
 | `working-cut-variants` › keeps one film timeline across playback and reload | 8 (Video node removed) |
 | `comfy-generation` › creates an image, reuses it for a video take, and recovers a queued job | 7 |

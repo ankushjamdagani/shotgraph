@@ -205,6 +205,7 @@ export function nodeStatus(project: FilmProject, node: VersionNode, job?: Projec
       state: 'stale',
       label: 'Stale',
       ...(node.staleReason ? { detail: node.staleReason } : {}),
+      ...(node.stage === 'story' ? { next: { label: 'Review idea change', nodeId: node.id } } : {}),
     };
   }
 
