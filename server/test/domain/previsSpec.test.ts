@@ -4,7 +4,7 @@ import { planPrevisCamera, previsHoldsScreenDirection } from '../../src/domain/p
 import { describeStandInMotion } from '../../src/domain/previs/motionWords.js';
 import { shotSpecFromPanel } from '../../src/domain/shotSpec.js';
 import {
-  completePrevisCamera, constrainPrevisToSpec, normalizeGeneratedPrevis, pickKeySubject, previsLayoutSchema, validatePrevisAgainstSpec,
+  completePrevisCamera, constrainPrevisToSpec, correctCreatureKinds, normalizeGeneratedPrevis, pickKeySubject, previsLayoutSchema, validatePrevisAgainstSpec,
   type PrevisLayout,
 } from '../../src/services/previsLayout.js';
 import { rehearsalCameraDefaults } from '../../src/domain/shotRehearsal.js';
@@ -130,6 +130,56 @@ describe('previs constrained by the panel spec', () => {
       expect(issue!.message).toMatch(/^spec cannot be satisfied: /);
       expect(validatePrevisAgainstSpec({ ...wrong, camera: { ...wrong.camera, angle: 'overhead' } }, faceLeft)).toEqual([]);
     });
+  });
+
+  it('corrects a walking animal the model classed as a bird or prop, and leaves real birds alone', () => {
+    const layout = normalizeGeneratedPrevis({
+      camera: { subjects: ['Barnaby'], angle: 'eye', side: 'left' },
+      objects: [
+        { name: 'Barnaby', kind: 'bird', shape: 'sphere', color: '#5c5346', position: [0, 0.2, 0], size: [0.38, 0.16, 0.24] },
+        { name: 'Gull', kind: 'bird', shape: 'sphere', color: '#eeeeee', position: [2, 3, 0], size: [0.4, 0.2, 0.5] },
+        { name: 'Unlit_Match', kind: 'prop', shape: 'box', color: '#aa8855', position: [0.1, 0.2, 0], size: [0.05, 0.01, 0.01] },
+      ],
+    });
+    const fixed = correctCreatureKinds(layout, ['Barnaby: Unbothered tabby who steals the last match', 'Gull: a cheeky herring gull', 'Barnaby, an unbothered cat, drops the unlit match.']);
+    expect(fixed.objects.map(object => `${object.name}:${object.kind}`)).toEqual(['Barnaby:actor', 'Gull:bird', 'Unlit_Match:prop']);
+    expect(correctCreatureKinds(layout, ['A storm rages.'])).toBe(layout);
+    const leash = normalizeGeneratedPrevis({ objects: [
+      { name: 'Leash', kind: 'prop', shape: 'box', color: '#aa0000', position: [0, 0.5, 0], endPosition: [2, 0.5, 0], size: [0.02, 0.02, 1] },
+      { name: 'Rex', kind: 'prop', shape: 'box', color: '#664422', position: [0, 0.3, 0], size: [0.3, 0.5, 0.8] },
+    ] });
+    expect(correctCreatureKinds(leash, ["Leash: the dog's red leash", 'Rex: a scruffy terrier']).objects.map(object => object.kind)).toEqual(['prop', 'prop']);
+  });
+
+  it('leaves far still scenery out of the framing unless the shot is an extreme wide', () => {
+    const lantern = normalizeGeneratedPrevis({
+      camera: { subjects: ['Arthur', 'Barnaby', 'FresnelPedestal', 'CargoShipBow'], angle: 'eye', side: 'left' },
+      objects: [
+        { name: 'Arthur', kind: 'actor', shape: 'cylinder', color: '#223344', position: [-2.2, 0.875, 0], size: [0.48, 1.75, 0.3] },
+        { name: 'Barnaby', kind: 'actor', shape: 'sphere', color: '#5c5346', position: [0.62, 1.02, 0.15], size: [0.38, 0.16, 0.24] },
+        { name: 'FresnelPedestal', kind: 'prop', shape: 'cylinder', color: '#333333', position: [0, 0.55, 0], size: [0.85, 1.1, 0.85] },
+        { name: 'CargoShipBow', kind: 'vehicle', shape: 'box', color: '#444444', position: [19.5, 2, -21], size: [8.5, 7, 22] },
+      ],
+    });
+    expect(constrainPrevisToSpec(lantern, spec({ shotSize: 'WS', lens: '24mm', eyeline: 'L -> R' })).camera?.subjects).toEqual(['Arthur', 'Barnaby', 'FresnelPedestal']);
+    expect(constrainPrevisToSpec(lantern, spec({ shotSize: 'EWS', lens: '24mm', eyeline: 'L -> R' })).camera?.subjects).toContain('CargoShipBow');
+    const pedestalFirst = { ...lantern, camera: { ...lantern.camera!, subjects: ['FresnelPedestal', 'Arthur', 'Barnaby'] } };
+    expect(constrainPrevisToSpec(pedestalFirst, spec({ shotSize: 'WS', lens: '24mm', eyeline: 'L -> R' })).camera?.subjects).toEqual(['Arthur', 'FresnelPedestal', 'Barnaby']);
+    expect(constrainPrevisToSpec(pedestalFirst, spec({ shotSize: 'WS', lens: '24mm' })).camera?.subjects?.[0]).toBe('FresnelPedestal');
+    const sailing = { ...lantern, objects: lantern.objects.map(object => object.name === 'CargoShipBow' ? { ...object, endPosition: [12, 2, -10] as [number, number, number] } : object) };
+    expect(constrainPrevisToSpec(sailing, spec({ shotSize: 'WS', lens: '24mm', eyeline: 'L -> R' })).camera?.subjects).toContain('CargoShipBow');
+  });
+
+  it('drops a car rig whose first subject is not a moving vehicle', () => {
+    const room = (subjects: string[]) => normalizeGeneratedPrevis({
+      camera: { subjects, angle: 'eye', side: 'right', mount: 'interior' },
+      objects: [
+        { name: 'Arthur', kind: 'actor', shape: 'cylinder', color: '#223344', position: [0, 0.85, 0], endPosition: [1, 0.85, 0], size: [0.5, 1.7, 0.5] },
+        { name: 'Van', kind: 'vehicle', shape: 'box', color: '#888888', position: [0, 0.8, 6], endPosition: [8, 0.8, 6], size: [2, 1.6, 4.5] },
+      ],
+    });
+    expect(completePrevisCamera(room(['Arthur']), '', 'push_in', '').camera?.mount).toBeUndefined();
+    expect(completePrevisCamera(room(['Van']), '', 'tracking', '').camera?.mount).toBe('interior');
   });
 
   describe('screen direction through the planned camera', () => {

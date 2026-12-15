@@ -243,9 +243,16 @@ export function completePrevisCamera(layout: PrevisLayout, notes: string, move: 
   const low = /\b(wheel[- ]height|low angle|ground[- ]level|low beside)\b/.test(note);
   const moverNames = new Set(layout.objects.filter(object => object.motion || object.endPosition).map(object => object.name));
   // Car rigs need a moving vehicle; a POV needs any moving subject.
+  // A car rig rides the first framed subject, so that subject must be a moving vehicle: an "interior" mount on a
+  // person in a room otherwise exempted the shot from the spec's camera side.
+  const firstFramed = layout.objects.find(object => [object.name, object.subjectId].some(name =>
+    name && layout.camera?.subjects?.[0] && previsSubjectKey(name) === previsSubjectKey(layout.camera.subjects[0])));
+  const movingVehicle = (object: PrevisObject | undefined) => object?.kind === 'vehicle' && moverNames.has(object.name);
   const mount = proposedMount === 'pov'
     ? (layout.objects.some(object => moverNames.has(object.name)) ? proposedMount : undefined)
-    : proposedMount;
+    : proposedMount && (layout.camera?.subjects?.length
+      ? movingVehicle(firstFramed)
+      : layout.objects.some(movingVehicle)) ? proposedMount : undefined;
   const dutch = /\b(dutch|canted|tilted horizon)\b/.test(note);
   const roll = layout.camera?.roll ?? (dutch ? 18 : undefined);
   const shake = layout.camera?.shake ?? (/\b(shaky|shake|rattling|vibrat\w*|impact)\b/.test(note) ? 0.5 : undefined);
@@ -383,6 +390,9 @@ function cameraSubjectObjects(layout: PrevisLayout) {
   });
 }
 
+/** Beyond this many metres from the lead subject, a still object is scenery rather than a framed subject. */
+const FAR_SCENERY_M = 12;
+
 export function constrainPrevisToSpec(layout: PrevisLayout, spec: ShotSpec): PrevisLayout {
   const camera = layout.camera;
   if (!camera || !layout.objects.length) return layout;
@@ -395,6 +405,36 @@ export function constrainPrevisToSpec(layout: PrevisLayout, spec: ShotSpec): Pre
       next.subjects = [key.name];
       // A reveal of some other object cannot coexist with a one-subject frame.
       if (next.reveal && previsSubjectKey(next.reveal.subject) !== previsSubjectKey(key.name)) delete next.reveal;
+    }
+  }
+
+  // A still landmark far beyond the action (a ship past the lantern-room glass, a skyline behind a rooftop) is
+  // scenery: framing it with the people pulled a room-sized WS back 40 m. Only an extreme wide frames the far horizon.
+  if (!rigged && spec.shotSize !== 'EWS' && (next.subjects?.length ?? 0) > 1) {
+    const [lead, ...rest] = cameraSubjectObjects({ ...layout, camera: next });
+    const still = (object: PrevisObject) => !object.motion?.length && !object.endPosition;
+    const reach = (object: PrevisObject) => {
+      // Distance from the lead's centre to the nearest point of the object's footprint (rotation ignored: an upper bound).
+      const gap = (axis: 0 | 2) => Math.max(0, Math.abs(object.position[axis] - lead.position[axis]) - Math.max(object.size[0], object.size[2]) / 2);
+      return Math.hypot(gap(0), gap(2));
+    };
+    const far = lead ? rest.filter(object => still(object) && reach(object) > FAR_SCENERY_M) : [];
+    if (far.length) {
+      next.subjects = next.subjects!.filter(name => !far.some(object => previsSubjectKey(object.name) === previsSubjectKey(name)
+        || (object.subjectId && previsSubjectKey(object.subjectId) === previsSubjectKey(name))));
+      if (next.reveal && far.some(object => previsSubjectKey(object.name) === previsSubjectKey(next.reveal!.subject))) delete next.reveal;
+    }
+  }
+
+  // The eyeline is a subject's gaze or travel, judged on the lead; a pedestal or a table has neither. Lead with the
+  // first framed person, animal, bird or vehicle instead.
+  if (!rigged && spec.eyeline && (next.subjects?.length ?? 0) > 1) {
+    const framedObjects = cameraSubjectObjects({ ...layout, camera: next });
+    const looks = (object: PrevisObject) => object.kind === 'actor' || object.kind === 'bird' || object.kind === 'vehicle';
+    const looker = framedObjects.find(looks);
+    if (framedObjects[0] && !looks(framedObjects[0]) && looker) {
+      const index = framedObjects.indexOf(looker);
+      next.subjects = [next.subjects![index], ...next.subjects!.filter((_, at) => at !== index)];
     }
   }
 
@@ -481,3 +521,37 @@ export function validatePrevisAgainstSpec(
 
 /** Test-visible list so callers can iterate sides without re-declaring them. */
 export const PREVIS_SIDES: readonly PrevisSideName[] = SIDE_NAMES;
+
+const WALKING_ANIMAL = /\b(?:cat|kitten|tabby|tomcat|dog|puppy|hound|terrier|horse|pony|foal|fox|rabbit|hare|mouse|rat|squirrel|deer|cow|pig|goat|sheep|bear|wolf|lion|tiger|monkey|lizard|frog|toad|turtle|tortoise)s?\b/i;
+const FLYING_ANIMAL = /\b(?:bird|gull|seagull|sparrow|hawk|falcon|eagle|pigeon|dove|crow|raven|owl|parrot|duck|goose|swan|robin|finch|bat|butterfly|bee)s?\b/i;
+
+/**
+ * Corrects a creature's kind from what the film says it is. Continuity carries each subject's kind from panel to
+ * panel, so one model slip (a tabby cat drawn as a `bird`, with flight rigs and a perch stance, or as a `prop` that
+ * never faces where it walks) stuck for the whole scene. `descriptions` are lines that name a subject and say what it
+ * is: "Barnaby: Unbothered tabby…" from the cast and assets, and action beats ("Barnaby, an unbothered tabby cat…").
+ */
+export function correctCreatureKinds(layout: PrevisLayout, descriptions: ReadonlyArray<string | undefined>): PrevisLayout {
+  const text = descriptions.filter(Boolean).join('\n');
+  const about = (name: string) => {
+    const key = name.replace(/[_-]+/g, ' ').trim();
+    if (key.length < 3) return '';
+    const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    // What follows the name in the same clause: "Barnaby: Unbothered tabby", "Barnaby, an unbothered tabby cat".
+    return [...text.matchAll(new RegExp(`\\b${escaped}\\b[^.\\n;]{0,60}`, 'gi'))].map(match => match[0].slice(key.length)).join(' ');
+  };
+  let changed = false;
+  const objects = layout.objects.map(object => {
+    if (object.kind !== 'bird' && object.kind !== 'prop' && object.kind !== undefined) return object;
+    const said = about(object.name);
+    const animal = said.match(WALKING_ANIMAL);
+    // "the dog's leash" names an owner, not what the object is.
+    const possessive = animal && /^['’]s\b/.test(said.slice((animal.index ?? 0) + animal[0].length));
+    const walking = animal && !possessive && !FLYING_ANIMAL.test(said);
+    // A prop must also move on its own to be a creature; a bird slip needs no such proof.
+    if (!walking || (object.kind !== 'bird' && !object.motion && !object.endPosition)) return object;
+    changed = true;
+    return { ...object, kind: 'actor' as const };
+  });
+  return changed ? { ...layout, objects } : layout;
+}

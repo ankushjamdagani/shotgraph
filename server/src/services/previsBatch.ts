@@ -36,7 +36,7 @@ import { getDefaultPortsForType } from './graphEngine.js';
 import { emitJobChange } from './jobEvents.js';
 import {
   completePrevisCamera,
-  constrainPrevisToSpec,
+  constrainPrevisToSpec, correctCreatureKinds,
   normalizeGeneratedPrevis,
   previsContinuityObjects,
   type PrevisLayout,
@@ -236,6 +236,14 @@ export async function generatePrevisLayout(options: {
   ]);
   const sceneMarks = (node.previsBlocking ?? sceneLayout)?.objects;
   const move = node.shotContextOverrides?.cameraMovement as string | undefined;
+  // What each subject is, in the film's words: cast roles, asset descriptions and the panels' action.
+  const activeStory = project.nodes[project.activeStoryId ?? ''];
+  const creatureDescriptions = [
+    ...(activeStory?.artifacts?.characters ?? []).map((character: { name: string; role?: string }) => `${character.name}: ${character.role ?? ''}`),
+    ...assets.map(({ name, coreDescription }) => `${name}: ${coreDescription ?? ''}`),
+    panel.beat,
+    ...(board.storyboardPanels ?? []).map((item) => item.beat),
+  ];
   const subjects = assets.map(({ name, coreDescription, variantDescription }) => ({
     name,
     coreDescription,
@@ -319,7 +327,7 @@ export async function generatePrevisLayout(options: {
 
   const prompt = [
     'Plan a storyboard rehearsal. Return only JSON with objects (up to 40) and a camera plan.',
-    'Object fields: name, optional stable subjectId, kind (actor, vehicle, bird, building, road, bridge, barrier, table, chair, door, wall or prop; actor is any person or walking animal such as a cat, dog or horse, and prop is only an inanimate object), shape (box, sphere or cylinder), color (#RRGGBB), position [x,y,z], size [width,height,length] in meters before rotation.',
+    'Object fields: name, optional stable subjectId, kind (actor, vehicle, bird, building, road, bridge, barrier, table, chair, door, wall or prop; actor is any person or walking animal such as a cat, dog or horse; bird is only a bird or other flying creature; prop is only an inanimate object), shape (box, sphere or cylinder), color (#RRGGBB), position [x,y,z], size [width,height,length] in meters before rotation.',
     'Use real-world scale, Y up and facingDeg measured about Y, with 0 facing +Z and 90 facing +X. Every dimension must be between 0.01 and 600 meters, and positions within ±600 meters.',
     'Vehicles move at real speed: 100 km/h is 28 m/s, 200 km/h is 56 m/s, so a 4 second shot at 200 km/h covers about 220 m. For driving shots lay a road (or bridge) along the direction of travel that is long enough for the whole move, typically 3.5 m per lane, 0.1 m thick, centred at y=0.05, and place vehicles on it. Use barrier for jersey barriers and guard rails. Roads draw their own lane lines, so never add lane-dash objects.',
     'Use one vehicle object for each exterior car. The renderer supplies the body, cabin, wheels and lights. Use actor only for people. For a cockpit interior, place a person and the visible interior objects.',
@@ -413,7 +421,7 @@ export async function generatePrevisLayout(options: {
     const parse = (raw: unknown) =>
       constrainPrevisToSpec(
         completePrevisCamera(
-          normalizeGeneratedPrevis(raw, continuity),
+          correctCreatureKinds(normalizeGeneratedPrevis(raw, continuity), creatureDescriptions),
           [panel.notes, panel.movement, panel.shotSize?.toUpperCase() === 'POV' && 'POV']
             .filter(Boolean)
             .join('. '),

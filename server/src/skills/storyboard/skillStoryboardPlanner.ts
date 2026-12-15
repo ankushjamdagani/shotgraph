@@ -206,6 +206,7 @@ export const skillStoryboardPlanner: SkillDefinition<
         `When the Direction names a film camera approach (head-mounted or body POV cams, a creature's-eye view, bird's-eye or aerial coverage, a single rig), treat it as the film's signature coverage: build most panels around it, put the exact rig in notes (e.g. "head-mounted sparrow POV cam", "bird's-eye overhead looking straight down"), and use other angles only where geography or a reveal needs them.\n` +
         `For animals and other non-human subjects use their real scale and speed (a house sparrow is about 15 cm long and flies 8 to 12 m/s), and stage coverage at their eye level, on their back or head, or from above.\n` +
         `Give every panel one playable action with a visible start and end state. Name the primary subject, its position relative to a landmark, and the intended screen direction. Keep matching props and geography coherent across panels. Put only the line or cue that lands in this shot in dialogueCue.\n` +
+        `Write beat as what happens in the story world and how it is framed. The Direction's look, render style and medium (e.g. stop-motion, 16mm, anime, tactile miniature) are applied when frames are drawn; never write them into beat or notes.\n` +
         JSON.stringify(planningInput) +
         `\nReturn ONLY valid JSON matching:\n` +
         `{\n` +
