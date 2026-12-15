@@ -1,6 +1,7 @@
-import { describe, expect, test } from 'vitest';
-import { isQuotaError, quotaCooldownMs } from '../../src/services/frameGeneration.js';
+import { describe, expect, test, vi } from 'vitest';
+import { generateFrame, isQuotaError, quotaCooldownMs } from '../../src/services/frameGeneration.js';
 import { ImagePipelineError } from '../../src/services/imageMediaPipeline.js';
+import type { ImageProvider } from '../../src/services/imageProviders.js';
 
 describe('frame provider quota fallback', () => {
   test('recognises quota failures from each image provider', () => {
@@ -19,6 +20,39 @@ describe('frame provider quota fallback', () => {
     expect(quotaCooldownMs(new Error('quota is used up (resets in 4h19m5s)'))).toBe(((4 * 60 + 19) * 60 + 5) * 1000);
     expect(quotaCooldownMs(new Error('Your quota will reset after 2m'))).toBe(120_000);
     expect(quotaCooldownMs(new Error('You exceeded your current quota'))).toBe(15 * 60_000);
+  });
+  test('does not fall back to another provider on quota error and preserves retry-after info', async () => {
+    const generate = vi.fn().mockRejectedValue(new Error('Gemini image request failed (429): resets in 2m'));
+    const provider: ImageProvider = {
+      id: 'gemini',
+      label: 'Gemini',
+      defaultModelId: 'gemini-2.5-flash-image',
+      modelPolicy: 'catalog',
+      models: [{ id: 'gemini-2.5-flash-image', label: 'Nano Banana' }],
+      capabilities: { textToImage: true, imageToImage: true, multiReference: true, maxVariations: 4, aspectRatios: ['16:9'] },
+      availability: async () => ({ status: 'ready' }),
+      generate,
+    };
+    const node = { id: 'n1', stage: 'scene', title: 'S1', prompt: 'Hero', artifacts: {}, shotList: [] } as any;
+    const project = {
+      id: 'p1', name: 'Film', projectRoot: '/tmp/film', targetDurationSec: 30, aspectRatio: '16:9', fps: 24,
+      scenes: [], timelines: {}, nodes: { n1: node }, styleMarkdown: '', styleTokens: {},
+    } as any;
+    const panel = { id: 'pl1', action: 'Hero walks', duration: 2, notes: '' } as any;
+
+    await expect(generateFrame({
+      projectRoot: '/tmp/film',
+      project,
+      node,
+      panel,
+      frameOptions: { providerId: 'gemini', modelId: 'gemini-2.5-flash-image', style: 'storyboard_sketch' },
+      provider,
+    })).rejects.toMatchObject({
+      code: 'QUOTA_EXHAUSTED',
+      statusCode: 429,
+      details: { retryDelaySec: 120 },
+    });
+    expect(generate).toHaveBeenCalledTimes(1);
   });
 });
 

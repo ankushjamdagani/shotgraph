@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { effectiveDirection, describeStagingDirection, filmCameraApproach } from '../../../../../../server/src/domain/direction';
 import { compileScriptAction, compileScriptDialogue, type ScreenplayScene } from '../../../../../../server/src/domain/screenplay';
-import { coverageStacks, inCut, isStoryboardFrameStale, type ShotPlan } from '../../../../../../server/src/domain/storyboard';
+import { coverageStacks, inCut, isStoryboardFrameStale, type ShotPlan, type StoryboardFrameStyle } from '../../../../../../server/src/domain/storyboard';
 import { computeStyleHash } from '../../../../../../server/src/domain/styleTreatment';
 import { selectedPanelPrevis } from '../../../../../../server/src/domain/variantFamilies';
 import type { FilmProject, NodeDirection, VersionNode } from '../../../../types';
@@ -11,7 +11,7 @@ import { previsAllPanels, resumePrevisBatch, type PrevisBatchProgress } from '..
 import { toast } from '../../../../services/toastService';
 import { useSkillGeneration } from '../../../../services/useSkillGeneration';
 import { resolveClientNodeAssets } from '../../../../utils/resolveClientAssets';
-import { useStoryboardFrameModels, useStoryboardTextModels } from '../useStoryboardModels';
+import { parseImageModelId, textModelEngine, useAiAction } from '../../../ai/useAiAction';
 import { useShotStatuses } from './PlanChips';
 import { normalizePlanPayload, useShotListDraft, type PlanGap } from './useShotListDraft';
 
@@ -108,12 +108,16 @@ export function useShotListController({
     onSelectPlan: selectPlan,
   });
 
-  const frameModels = useStoryboardFrameModels(project.id);
-  const textModels = useStoryboardTextModels(scene.modelEngine, scene.modelName);
-  const breakdownModel = textModels('breakdown');
-  const refineModel = textModels('refine');
+  const breakdownAction = useAiAction(project, 'shotList.breakdown', onUpdateProject);
+  const refineAction = useAiAction(project, 'shotList.refine', onUpdateProject);
+  const sketchAction = useAiAction(project, 'sketch.generate', onUpdateProject);
+  const [sketchStyles, setSketchStyles] = useState<Record<string, StoryboardFrameStyle>>({});
+  const sketchStyleFor = (plan: Pick<ShotPlan, 'id' | 'frame'>): StoryboardFrameStyle =>
+    sketchStyles[plan.id] ?? plan.frame?.style ?? 'storyboard_sketch';
+  const setSketchStyle = (planId: string, style: StoryboardFrameStyle) =>
+    setSketchStyles((previous) => ({ ...previous, [planId]: style }));
   const generation = useSkillGeneration(
-    (plannerAction === 'refine' ? refineModel.engine : breakdownModel.engine) ?? 'antigravity-cli',
+    textModelEngine((plannerAction === 'refine' ? refineAction : breakdownAction).model?.id) ?? 'antigravity-cli',
     'script',
   );
   const shotStatuses = useShotStatuses(project, scene);
@@ -230,8 +234,13 @@ export function useShotListController({
   };
 
   const handleGenerateFrame = async (plan: ShotPlan): Promise<'complete' | 'failed' | undefined> => {
-    const { option, style } = frameModels(plan);
-    if (!option || option.disabled) return;
+    if (!sketchAction.ready) {
+      toast.error(sketchAction.unavailableReason || 'Choose a model first.');
+      return;
+    }
+    const parsed = parseImageModelId(sketchAction.model?.id);
+    if (!parsed) return;
+    const style = sketchStyleFor(plan);
     if (isDirectionDirty) {
       showPanelIssue(plan.id, 'Apply Direction changes before drawing a sketch.');
       return;
@@ -269,9 +278,9 @@ export function useShotListController({
           errorToast: false,
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            providerId: option.providerId,
-            modelId: option.modelId,
-            workflowId: option.workflowId,
+            providerId: parsed.providerId,
+            modelId: parsed.modelId,
+            workflowId: parsed.workflowId,
             requestId: crypto.randomUUID(),
             style,
             aspectRatio: plan.aspectRatio ?? draft.aspectRatio,
@@ -432,8 +441,13 @@ export function useShotListController({
     gap?: PlanGap,
     coveragePlanId?: string,
   ) => {
-    const model = action === 'refine' ? refineModel : breakdownModel;
-    if (!model.available || generation.running || draft.isSaving || (action === 'breakdown' && draft.plans.length > 0)) {
+    const modelAction = action === 'refine' ? refineAction : breakdownAction;
+    const engine = textModelEngine(modelAction.model?.id);
+    if (!modelAction.ready || !engine) {
+      toast.error(modelAction.unavailableReason || 'Choose a model first.');
+      return;
+    }
+    if (generation.running || draft.isSaving || (action === 'breakdown' && draft.plans.length > 0)) {
       return;
     }
     setCoverageTarget(coveragePlanId);
@@ -485,8 +499,8 @@ export function useShotListController({
       skillId: 'shotListPlanner',
       targetNodeId: scene.id,
       autoAttach: false,
-      modelEngine: model.engine,
-      modelName: model.model,
+      modelEngine: engine,
+      modelName: modelAction.model?.modelName,
       contextSources: {
         fps: { stage: 'project', path: 'project.fps' },
         'scene.slugline': linkedScriptScene
@@ -625,9 +639,11 @@ export function useShotListController({
     failedFrameUrls,
     onFrameError: (url: string) => setFailedFrameUrls((previous) => new Set(previous).add(url)),
     shotStatuses,
-    frameModels,
-    breakdownModel,
-    refineModel,
+    breakdownAction,
+    refineAction,
+    sketchAction,
+    sketchStyleFor,
+    setSketchStyle,
     generation,
     plannerAction,
     plannerInstruction,

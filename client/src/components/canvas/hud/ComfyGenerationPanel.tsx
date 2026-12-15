@@ -2,6 +2,9 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../../ui/
 import { useEffect, useState } from 'react';
 import type { FilmProject, VersionNode } from '../../../types';
 import { apiFetch } from '../../../services/api';
+import { toast } from '../../../services/toastService';
+import { AiActionButton } from '../../ai/AiActionButton';
+import { parseVideoWorkflowId, useAiAction } from '../../ai/useAiAction';
 import { Button } from '../../ui/button';
 import { Input, Textarea } from '../../ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select';
@@ -27,9 +30,9 @@ export function ComfyGenerationPanel({ node, project, onUpdateProject, expanded,
   const kind = node.stage === 'shot' ? 'video' : 'image';
   const endpoint = `/api/projects/${project.id}/comfy`;
   const storage = `shotgraph-comfy:${project.id}:${node.id}`;
+  const takeAction = useAiAction(project, 'take.generate', onUpdateProject);
   const [workflows, setWorkflows] = useState<Workflow[]>([]);
-  const [workflowId, setWorkflowId] = useState(() => node.comfyWorkflowId ?? localStorage.getItem(storage + ':workflow') ?? '');
-  useEffect(() => { if (node.comfyWorkflowId) setWorkflowId(node.comfyWorkflowId); }, [node.comfyWorkflowId]);
+  const workflowId = parseVideoWorkflowId(takeAction.model?.id) ?? '';
   const [jobId, setJobId] = useState(() => localStorage.getItem(storage + ':job') ?? '');
   const [job, setJob] = useState<Job>();
   const [promptOverride, setPromptOverride] = useState<string>();
@@ -55,6 +58,10 @@ export function ComfyGenerationPanel({ node, project, onUpdateProject, expanded,
   }>();
   const inputs = { nodeId: node.id, workflowId, prompt, reference: reference || undefined, seed: workflowId ? seed : undefined };
   const reviewGeneration = async () => {
+    if (!takeAction.ready || !workflowId) {
+      toast.error(takeAction.unavailableReason || 'Choose a model first.');
+      return;
+    }
     setSubmitting(true);
     setError('');
     try { setReview((await submitRequest('review', inputs)).review); }
@@ -101,8 +108,6 @@ export function ComfyGenerationPanel({ node, project, onUpdateProject, expanded,
         if (controller.signal.aborted) return;
         const matching = data.workflows.filter((item: Workflow) => item?.kind === kind);
         setWorkflows(matching);
-        const preferred = data.defaultWorkflowIds?.[kind];
-        if (matching.some((item: Workflow) => item.id === preferred)) setWorkflowId(current => current || preferred);
       })
       .catch((failure) => { if (!controller.signal.aborted) setError(failure.message); });
     return () => controller.abort();
@@ -150,7 +155,10 @@ export function ComfyGenerationPanel({ node, project, onUpdateProject, expanded,
   }, [job?.startedAt, job?.status]);
 
   const start = async (fresh: boolean) => {
-    if (!workflow) return;
+    if (!takeAction.ready || !workflow) {
+      toast.error(takeAction.unavailableReason || 'Choose a model first.');
+      return;
+    }
     setSubmitting(true);
     setError('');
     try {
@@ -179,35 +187,26 @@ export function ComfyGenerationPanel({ node, project, onUpdateProject, expanded,
       setSaving(false);
     }
   };
-  const chooseWorkflow = async (id: string) => {
-    const response = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}`, {
-      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ comfyWorkflowId: id }),
-    });
-    if (response.ok) {
-      setWorkflowId(id);
-      onUpdateProject((await response.json()).project);
-    }
-  };
   const content = <>
     {!workflows.length && <p className="text-xs text-text-muted">Import a workflow in Settings → AI Providers.</p>}
-    <Select value={workflowId} disabled={busy} onValueChange={(value) => void chooseWorkflow(value).catch(() => {})}>
-      <SelectTrigger aria-label="ComfyUI workflow" className="w-full"><SelectValue placeholder="Choose a workflow" /></SelectTrigger>
-      <SelectContent>{workflows.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}</SelectContent>
-    </Select>
-    {workflow && <>
-      {kind === 'image' && <Textarea aria-label="Generation prompt" value={prompt} disabled={busy} onChange={event => setPromptOverride(event.target.value)} />}
-      {workflow.reference && <Select value={reference} disabled={busy} onValueChange={setReference}>
-        <SelectTrigger aria-label="Reference image" className="w-full"><SelectValue placeholder="Choose a project image" /></SelectTrigger>
-        <SelectContent>{keyframeReference && <SelectItem value={keyframeReference}>Keyframe</SelectItem>}{references.filter((item) => item.url !== keyframeReference).map((item) => <SelectItem key={item.id} value={item.url}>{item.label}</SelectItem>)}</SelectContent>
-      </Select>}
-      {workflow.seed && <label className="block text-xs">Seed<Input type="number" min="0" step="1" value={seed} disabled={busy} onChange={(event) => setSeed(Number(event.target.value))} /></label>}
-      <div className="flex flex-wrap gap-2">
-        <Button disabled={busy || job?.status === 'submitting' || !prompt.trim() || (workflow.reference && !reference)} onClick={() => void reviewGeneration()}>Review generation inputs</Button>
-      </div>
-      {workflow.bindings && workflow.bindings.length > 0 && (
-        <p className="text-[11px] text-text-muted">Workflow bindings: {workflow.bindings.join(', ')}</p>
-      )}
-    </>}
+    {kind === 'image' && <Textarea aria-label="Generation prompt" value={prompt} disabled={busy} onChange={event => setPromptOverride(event.target.value)} />}
+    {workflow?.reference && <Select value={reference} disabled={busy} onValueChange={setReference}>
+      <SelectTrigger aria-label="Reference image" className="w-full"><SelectValue placeholder="Choose a project image" /></SelectTrigger>
+      <SelectContent>{keyframeReference && <SelectItem value={keyframeReference}>Keyframe</SelectItem>}{references.filter((item) => item.url !== keyframeReference).map((item) => <SelectItem key={item.id} value={item.url}>{item.label}</SelectItem>)}</SelectContent>
+    </Select>}
+    {workflow?.seed && <label className="block text-xs">Seed<Input type="number" min="0" step="1" value={seed} disabled={busy} onChange={(event) => setSeed(Number(event.target.value))} /></label>}
+    <div className="flex flex-wrap gap-2">
+      <AiActionButton
+        action={takeAction}
+        label="Review generation inputs"
+        busy={submitting}
+        disabled={busy || job?.status === 'submitting' || !prompt.trim() || Boolean(workflow?.reference && !reference)}
+        onClick={() => void reviewGeneration()}
+      />
+    </div>
+    {workflow?.bindings && workflow.bindings.length > 0 && (
+      <p className="text-[11px] text-text-muted">Workflow bindings: {workflow.bindings.join(', ')}</p>
+    )}
     <Dialog open={!!review} onOpenChange={open => { if (!open && !submitting) setReview(undefined); }}>
       <DialogContent>
         <DialogTitle>Review generation</DialogTitle>

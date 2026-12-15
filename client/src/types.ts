@@ -370,6 +370,7 @@ export interface FilmProject {
   activeScriptId?: string;
   activeWorkingCutId?: string;
   variantChoices?: Record<string, Record<string, string>>;
+  aiActionModels?: Record<string, string>;
   variantSceneStates?: Record<string, Record<string, { sceneId: string; shots: SceneShot[] }>>;
   variantShotStates?: Record<string, Record<string, SceneShot>>;
   timelines: Record<string, TimelineDocument>;

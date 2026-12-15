@@ -33,4 +33,6 @@ Target design: `docs/flow-redesign.md`. Build it phase by phase; commit when a p
 
 **Browser checks** (restart `verify-client` after any `client/tailwind.config.js` change: the running Vite server keeps the old config and new colour classes silently don't exist): run this session's own servers (`.claude/launch.json` `verify-server` / `verify-client`). Projects are throwaway; any project may be opened, edited or deleted. The server registry resolves a project by id, so a copied folder with the same id opens the original path.
 
+`verify-server` does not reload: restart it after any `server/src` change, or new routes 404.
+
 **E2E**: Playwright starts its own servers (3131/3100), so run one e2e command at a time and don't edit files during a run (the Vite dev server picks up edits). Run the specs a phase touches. Some failures predate the redesign (listed in `docs/flow-redesign.md`); to check whether a failure is new, run it at the base commit in a throwaway worktree: `git worktree add --detach <scratch>/base HEAD`, symlink `node_modules`, `client/node_modules` and `server/node_modules`, run, then `git worktree remove --force`.

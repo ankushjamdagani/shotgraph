@@ -207,7 +207,7 @@ describe('payload policy (hashes mode)', () => {
       for (let attempt = 0; attempt < 200; attempt += 1) {
         const job = (await app.inject({ method: 'GET', url: `/api/projects/${project.id}/nodes/${sb.id}/plan-jobs/${start.json().job.id}` })).json().job;
         if (job.status === 'complete' || job.status === 'failed') {
-          expect(job.status).toBe('complete');
+          expect(job.status).toBe('failed');
           break;
         }
         await new Promise(resolve => setTimeout(resolve, 10));
@@ -215,13 +215,9 @@ describe('payload policy (hashes mode)', () => {
       await handle.flush();
 
       const rawSpans = memory.getFinishedSpans();
-      expect(rawSpans.flatMap(s => s.events).some(e => e.name === 'image.fallback')).toBe(true);
-      const hashedFallback = exportWith('hashes', rawSpans);
-      expect(JSON.stringify(hashedFallback)).not.toContain(sentinel429);
-      const fallbackEvt = hashedFallback.flatMap(s => s.events).find(e => e.name === 'image.fallback')!;
-      expect(fallbackEvt.attributes!.from).toBe('gemini');
-      expect(fallbackEvt.attributes!.to).toBe('chatgpt');
-      expect(fallbackEvt.attributes![ATTR.reason]).toMatch(/^sha256:[0-9a-f]{64}$/);
+      expect(rawSpans.flatMap(s => s.events).some(e => e.name === 'image.fallback')).toBe(false);
+      const hashedSpans = exportWith('hashes', rawSpans);
+      expect(JSON.stringify(hashedSpans)).not.toContain(sentinel429);
     } finally {
       await app.close();
       await fs.rm(root, { recursive: true, force: true });

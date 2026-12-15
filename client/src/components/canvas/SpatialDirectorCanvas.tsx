@@ -21,11 +21,12 @@ import { useProjectEditor } from "../../services/projectEditing";
 import { createPortal } from "react-dom";
 import { InspectorHostContext } from "./inspectorHost";
 import { IconButton } from "../ui/button";
+import { AiActionButton } from "../ai/AiActionButton";
+import { textModelEngine, useAiAction } from "../ai/useAiAction";
 import { Tooltip } from "../ui/tooltip";
 import { Loader2, Search, Undo2, Redo2 } from "lucide-react";
 import { DraggableGraphMinimap } from "./graph/DraggableGraphMinimap";
 import { graphPorts, isGraphConnectionValid } from "./graph/graphPorts";
-import { nodeLanguageEngines } from "./graph/GraphNodeControls";
 import { TimelinePreview } from "../timeline/TimelinePreview";
 import { HudDraftContext, type HudDraft } from "./graph/HudDraftContext";
 import { graphChildren, rootGraphTypes } from "./graph/graphCreation";
@@ -541,8 +542,7 @@ function SpatialDirectorCanvasInner({
     point?: { x: number; y: number };
   }>();
   const [generateStory, setGenerateStory] = useState(false);
-  const [storyEngine, setStoryEngine] =
-    useState<(typeof nodeLanguageEngines)[number][0]>("antigravity-cli");
+  const storyDirectionsAction = useAiAction(project, "story.directions", onUpdateProject);
   const [storyIdeas, setStoryIdeas] = useState<
     { title: string; story: string }[]
   >([]);
@@ -1009,11 +1009,6 @@ function SpatialDirectorCanvasInner({
       if (nextStage === "previs" && planId) {
         await addPanelPrevis(sourceNodeId, planId, point);
       } else if (nextStage === "story") {
-        setStoryEngine(
-          nodeLanguageEngines.find(
-            ([id]) => id === sourceNode.modelEngine,
-          )?.[0] ?? "antigravity-cli",
-        );
         setDevelopStory({ nodeId: sourceNodeId, point });
       } else await handleAddNode(nextStage, point, sourceNodeId, undefined, initialTab, planId);
     },
@@ -2729,21 +2724,6 @@ function SpatialDirectorCanvasInner({
           </DialogDescription>
           {generateStory ? (
             <>
-              <label className="grid gap-1 text-sm">
-                Language engine
-                <select
-                  value={storyEngine}
-                  onChange={(event) =>
-                    setStoryEngine(event.target.value as typeof storyEngine)
-                  }
-                  className="rounded-md border border-control bg-card p-2"
-                >
-                  <option value="antigravity-cli">Antigravity</option>
-                  <option value="codex-cli">Codex CLI</option>
-                  <option value="claude-cli">Claude Code</option>
-                  <option value="ollama">Ollama</option>
-                </select>
-              </label>
               {storyError && (
                 <p role="alert" className="text-sm text-danger">
                   {storyError}
@@ -2776,10 +2756,18 @@ function SpatialDirectorCanvasInner({
                   </div>
                 ))}
               </div>
-              <Button
-                loading={generatingStory}
+              <AiActionButton
+                action={storyDirectionsAction}
+                label="Generate alternatives"
+                busyLabel="Generating story ideas…"
+                busy={generatingStory}
+                variant="primary"
                 onClick={async () => {
                   if (!developStory) return;
+                  if (!storyDirectionsAction.ready) {
+                    toast.error(storyDirectionsAction.unavailableReason || "Choose a model first.");
+                    return;
+                  }
                   const sourceNode = project.nodes[developStory.nodeId];
                   const prompt =
                     sourceNode?.artifacts?.logLine?.trim() ||
@@ -2812,7 +2800,8 @@ function SpatialDirectorCanvasInner({
                         body: JSON.stringify({
                           prompt,
                           duration: project.targetDurationSec,
-                          modelEngine: storyEngine,
+                          modelEngine: textModelEngine(storyDirectionsAction.model?.id),
+                          modelName: storyDirectionsAction.model?.modelName,
                           draftId: storyDraft.current,
                           ...(ideaPayload ? { idea: ideaPayload } : {}),
                         }),
@@ -2827,11 +2816,7 @@ function SpatialDirectorCanvasInner({
                     setGeneratingStory(false);
                   }
                 }}
-              >
-                {generatingStory
-                  ? "Generating story ideas…"
-                  : "Generate alternatives"}
-              </Button>
+              />
             </>
           ) : (
             <div className="flex gap-2">
@@ -3813,13 +3798,6 @@ function SpatialDirectorCanvasInner({
                         y: growthPicker.flowY,
                       };
                       if (option.stage === "story") {
-                        setStoryEngine(
-                          nodeLanguageEngines.find(
-                            ([id]) =>
-                              id ===
-                              project.nodes[growthPicker.sourceNodeId]?.modelEngine,
-                          )?.[0] ?? "antigravity-cli",
-                        );
                         setDevelopStory({
                           nodeId: growthPicker.sourceNodeId,
                           point,

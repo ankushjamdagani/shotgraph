@@ -1,18 +1,20 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { Check, Image as ImageIcon, Loader2, RefreshCw, Sparkles, Upload } from 'lucide-react';
-import type { StoryboardFrame } from '../../../../../server/src/domain/storyboard';
+import type { StoryboardFrame, StoryboardFrameStyle } from '../../../../../server/src/domain/storyboard';
 import type { StyleConflict, StyleConflictSource } from '../../../../../server/src/domain/styleConflicts';
 import type { FilmProject, VersionNode } from '../../../types';
 import { apiFetch } from '../../../services/api';
 import { toast } from '../../../services/toastService';
 import { resolveMediaPreviewSrc } from '../../../utils/storyboardPreview';
+import { AiActionButton } from '../../ai/AiActionButton';
+import { parseImageModelId, useAiAction } from '../../ai/useAiAction';
 import { Badge } from '../../ui/badge';
 import { Button } from '../../ui/button';
 import { cn } from '../../ui/cn';
+import { DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem } from '../../ui/dropdown-menu';
 import { DebugBundleLink, OutputRating, TraceLink } from '../../ui/generation-feedback';
-import { FrameProviderPicker } from './FrameProviderPicker';
+import { FRAME_STYLE_OPTIONS } from './FrameProviderPicker';
 import { StyleConflictDialog } from './StyleConflictDialog';
-import { useStoryboardFrameModels } from './useStoryboardModels';
 
 type KeyframeEnd = 'start' | 'end';
 
@@ -69,7 +71,15 @@ export function ShotFramesPanel({
     source: StyleConflictSource;
   } | null>(null);
 
-  const frameModels = useStoryboardFrameModels(project.id);
+  const startKeyframeAction = useAiAction(project, 'keyframe.generate', onUpdateProject, {
+    requireReference: Boolean(status?.composition?.start),
+  });
+  const endKeyframeAction = useAiAction(project, 'keyframe.generate', onUpdateProject, {
+    requireReference: Boolean(status?.composition?.end),
+  });
+  const [frameStyles, setFrameStyles] = useState<Partial<Record<KeyframeEnd, StoryboardFrameStyle>>>({});
+  const styleFor = (which: KeyframeEnd, workingTake?: StoryboardFrame): StoryboardFrameStyle =>
+    frameStyles[which] ?? workingTake?.style ?? 'storyboard_sketch';
   const statusAbortRef = useRef<AbortController | null>(null);
 
   const fetchStatus = useCallback(async () => {
@@ -163,8 +173,13 @@ export function ShotFramesPanel({
 
   const handleGenerate = async (which: KeyframeEnd) => {
     const workingTake = which === 'start' ? startWorkingTake : endWorkingTake;
-    const model = frameModels({ id: `${node.id}:${which}`, frame: workingTake });
-    if (!model.option || model.option.disabled) return;
+    const action = which === 'end' ? endKeyframeAction : startKeyframeAction;
+    if (!action.ready) {
+      toast.error(action.unavailableReason || 'Choose a model first.');
+      return;
+    }
+    const parsed = parseImageModelId(action.model?.id);
+    if (!parsed) return;
     if (which === 'end' && !status?.composition?.end) return;
 
     setGenerating((prev) => ({ ...prev, [which]: true }));
@@ -179,10 +194,10 @@ export function ShotFramesPanel({
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             which,
-            providerId: model.option.providerId,
-            modelId: model.option.modelId,
-            workflowId: model.option.workflowId,
-            ...(hasComposition ? {} : { style: model.style }),
+            providerId: parsed.providerId,
+            modelId: parsed.modelId,
+            workflowId: parsed.workflowId,
+            ...(hasComposition ? {} : { style: styleFor(which, workingTake) }),
           }),
         },
       );
@@ -346,16 +361,11 @@ export function ShotFramesPanel({
     const previsRelUrl = status?.composition?.[which];
     const previsSrc = resolveMediaPreviewSrc(project.id, previsRelUrl);
     const workingSrc = resolveMediaPreviewSrc(project.id, workingTake?.mediaUrl);
-    const model = frameModels({ id: `${node.id}:${which}`, frame: workingTake });
     const hasComposition = Boolean(previsRelUrl);
     const busy = Boolean(generating[which] || importing[which]);
     const noEndComposition = isEnd && !hasComposition;
-    const generateDisabled =
-      greyed ||
-      busy ||
-      noEndComposition ||
-      !model.option ||
-      model.option.disabled;
+    const generateDisabled = greyed || busy || noEndComposition;
+    const currentStyle = styleFor(which, workingTake);
     const errorText = localErrors[which] || keyframes?.errors?.[which];
 
     return (
@@ -449,37 +459,38 @@ export function ShotFramesPanel({
 
         {/* Actions: Generate/Regenerate + Import */}
         <div className="flex flex-wrap items-center gap-1.5">
-          <FrameProviderPicker
-            action={`${which} keyframe generation`}
-            option={model.option}
-            loading={model.loading}
-            options={model.options}
-            onChange={model.onChange}
-            style={model.style}
-            onStyleChange={model.onStyleChange}
-            hasComposition={hasComposition}
-            styleLabel="Frame style"
-            actionButton={
-              <button
-                type="button"
-                disabled={generateDisabled}
-                title={
-                  noEndComposition
-                    ? "Generated end frames are drawn over the adopted rehearsal's end frame. Import one, or adopt a rehearsal."
-                    : undefined
-                }
-                onClick={() => void handleGenerate(which)}
-                className="inline-flex h-7 flex-1 items-center justify-center gap-1 rounded-l-md px-2 text-xs font-medium text-text-primary hover:bg-canvas disabled:opacity-40"
-              >
-                {generating[which] ? (
-                  <Loader2 className="size-3 animate-spin" />
-                ) : workingTake ? (
-                  <RefreshCw className="size-3" />
-                ) : (
-                  <Sparkles className="size-3" />
-                )}
-                <span>{generating[which] ? 'Generating…' : workingTake ? 'Regenerate' : 'Generate'}</span>
-              </button>
+          <AiActionButton
+            action={isEnd ? endKeyframeAction : startKeyframeAction}
+            label={workingTake ? 'Regenerate' : 'Generate'}
+            busyLabel="Generating…"
+            busy={Boolean(generating[which])}
+            disabled={generateDisabled}
+            icon={workingTake ? <RefreshCw aria-hidden="true" /> : <Sparkles aria-hidden="true" />}
+            size="sm"
+            onClick={() => void handleGenerate(which)}
+            menuExtra={
+              hasComposition ? (
+                <DropdownMenuItem disabled>
+                  Drawn in the film&apos;s look over the approved previs
+                </DropdownMenuItem>
+              ) : (
+                <DropdownMenuRadioGroup
+                  aria-label="Frame style"
+                  value={currentStyle}
+                  onValueChange={(nextStyle) =>
+                    setFrameStyles((prev) => ({ ...prev, [which]: nextStyle as StoryboardFrameStyle }))
+                  }
+                >
+                  <div className="px-3 py-1 text-[11px] font-medium uppercase tracking-wider text-text-muted">
+                    Frame style
+                  </div>
+                  {FRAME_STYLE_OPTIONS.map(({ id, label }) => (
+                    <DropdownMenuRadioItem key={id} value={id}>
+                      {label}
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              )
             }
           />
           <label

@@ -1,4 +1,6 @@
 import { createShot, bindPlanChild } from './services/shotCreation.js';
+import { AI_ACTIONS, aiActionIdSchema } from './domain/aiActions.js';
+import { createDefaultAiModelCatalogSources, getAiModelCatalog } from './services/aiModelCatalog.js';
 import { generatedAgainst } from './domain/shotBundleReadiness.js';
 import { shotApprovalState } from './services/frameFreshness.js';
 import { registerShotKeyframeRoutes } from './routes/shotKeyframeRoutes.js';
@@ -2404,7 +2406,9 @@ server.post('/api/skills/execute', async (req, reply) => {
   if (skillId === 'shotListPlanner' && target?.stage !== 'scene') return reply.code(400).send({ error: 'Choose a scene to plan shots.' });
   const nodeEngine = languageEngine.safeParse(target?.modelEngine);
   const modelEngine = request.modelEngine ?? (nodeEngine.success ? nodeEngine.data : await defaultLanguageEngine());
-  const explicitModel = request.modelName ?? (modelEngine === target?.modelEngine ? target.modelName || undefined : undefined);
+  const explicitModel = request.modelEngine
+    ? (request.modelName || undefined)
+    : (request.modelName ?? (modelEngine === target?.modelEngine ? target.modelName || undefined : undefined));
   const modelName = modelEngine === 'ollama' ? await resolveOllamaModel(explicitModel) : explicitModel;
 
   const startedAt = Date.now(), requestId = currentTraceId() ?? nanoid(12), timeoutMs = generationBudget(skillGenerationTask(skillId), modelEngine);
@@ -3267,6 +3271,49 @@ const monitoringServices = createMonitoringServices({ beforeStop: async id => { 
 registerMonitoringRoutes(server, monitoringServices);
 
 const imageRegistry = createRuntimeImageRegistry();
+const aiCatalogSources = createDefaultAiModelCatalogSources({
+  listImageProviders: () => imageRegistry.listDescriptors(),
+  listVoiceProviders: () => voiceService.getProviderRegistry().listDescriptors(),
+});
+
+server.get('/api/projects/:id/ai/models', async (req, reply) => {
+  const { id } = req.params as { id: string };
+  const { output } = z.object({ output: z.enum(['Text', 'Image', 'Video', 'Voice']) }).strict().parse(req.query ?? {});
+  const { project } = await resolveProjectRoot(id);
+  if (!project) return reply.code(404).send({ success: false, error: 'Project not found.' });
+  const catalog = await getAiModelCatalog(project, output, aiCatalogSources);
+  return { success: true, ...catalog };
+});
+
+server.patch('/api/projects/:id/ai/action-models', async (req, reply) => {
+  const { id } = req.params as { id: string };
+  const body = z.object({
+    revision: z.number().int().nonnegative(),
+    action: aiActionIdSchema,
+    modelId: z.string().trim().min(1).max(300).nullable(),
+  }).strict().parse(req.body ?? {});
+  const { project } = await resolveProjectRoot(id);
+  if (!project) return reply.code(404).send({ success: false, error: 'Project not found.' });
+  if (body.revision !== (project.revision ?? 0)) {
+    return reply.code(409).send({ success: false, error: 'Project changed. Reload before saving.' });
+  }
+  if (body.modelId !== null) {
+    const catalog = await getAiModelCatalog(project, AI_ACTIONS[body.action], aiCatalogSources);
+    if (!catalog.models.some((item) => item.id === body.modelId)) {
+      return reply.code(400).send({ success: false, error: 'Model is not in the catalog for this action.' });
+    }
+  }
+  const next = { ...(project.aiActionModels ?? {}) };
+  if (body.modelId === null) {
+    delete next[body.action];
+  } else {
+    next[body.action] = body.modelId;
+  }
+  project.aiActionModels = Object.keys(next).length ? next : undefined;
+  await ProjectService.saveProject(project);
+  return { success: true, project };
+});
+
 registerAssetRoutes(server, { imageRegistry, voiceService, resolveProjectRoot });
 registerShotKeyframeRoutes(server, { imageRegistry, resolveProjectRoot });
 registerStoryboardRoutes(server, { imageRegistry, resolveProjectRoot });

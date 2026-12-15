@@ -15,6 +15,7 @@ import { BookOpen, Copy, Check, X, Sparkles, Loader2 } from 'lucide-react';
 import { toast } from '../../../services/toastService.js';
 import { cn } from '../../ui/cn';
 import { RefineBar } from './RefineBar';
+import { textModelEngine, useAiAction } from '../../ai/useAiAction';
 import { resolveClientNodeAssets } from '../../../utils/resolveClientAssets';
 import { NodeAssetsTab } from '../../assets/NodeAssetsTab';
 
@@ -113,8 +114,9 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
     setCharacters(node.artifacts?.characters ?? []);
   }, [node.artifacts?.characters]);
 
-  const activeEngine = node.modelEngine === 'external' ? 'antigravity-cli' : node.modelEngine;
-  const generation = useSkillGeneration(activeEngine, 'story');
+  const storyAction = useAiAction(project, 'story.refine', onUpdateProject);
+  const activeEngine = textModelEngine(storyAction.model?.id);
+  const generation = useSkillGeneration(activeEngine ?? 'antigravity-cli', 'story');
   const drafts = useAppliedDrafts();
   const isGenerating = generation.running;
 
@@ -212,6 +214,10 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
   };
 
   const runStoryRefine = async (targetField: RefineTargetField, promptDirection?: string) => {
+    if (!storyAction.ready || !activeEngine) {
+      toast.error(storyAction.unavailableReason || 'Choose a model first.');
+      return;
+    }
     if (!premiseText.trim()) {
       toast.warning('Add a Story premise first.');
       return;
@@ -239,7 +245,7 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
       targetNodeId: node.id,
       autoAttach: false,
       modelEngine: activeEngine,
-      modelName: node.modelName?.trim() || undefined,
+      modelName: storyAction.model?.modelName,
       input: {
         premise: premiseText,
         synopsis: synopsisText,
@@ -641,6 +647,7 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
             running={isGenerating}
             submitLabel={generation.error ? 'Retry' : 'Refine'}
             runningLabel="Refining…"
+            aiAction={storyAction}
           />
         )}
 

@@ -1,7 +1,7 @@
 import { frameFreshness } from '../services/frameFreshness.js';
 import type { FastifyInstance } from 'fastify';
 import { currentTraceId } from '../observability/trace.js';
-import { generateFrameWithFallback, resolveProvider } from '../services/frameGeneration.js';
+import { generateFrame, resolveProvider } from '../services/frameGeneration.js';
 import { nanoid } from 'nanoid';
 import { z } from 'zod';
 import {
@@ -232,7 +232,7 @@ async function runPanelJob(
     const savedPanel = requirePanel(node, job.planId);
     const panel = effectivePanel(savedPanel, job.options.planSnapshot);
 
-    const frame = await generateFrameWithFallback(deps, {
+    const frame = await generateFrame({
       projectRoot,
       project,
       node,
@@ -308,7 +308,7 @@ async function runBatchJob(
           if (!project) throw new Error('Project not found');
           const node = requireNode(project, job.nodeId);
           const panel = requirePanel(node, planId);
-          const frame = await generateFrameWithFallback(deps, {
+          const frame = await generateFrame({
             projectRoot,
             project,
             node,

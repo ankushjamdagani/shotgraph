@@ -160,9 +160,9 @@ test('creates an image, reuses it for a video take, and recovers a queued job', 
     await expect(shotCard.getByRole('button', { name: 'Next: Generate keyframe' })).toBeVisible();
     await hud.getByRole('button', { name: 'Generate Shot', exact: true }).click();
     await expect(hud.getByText('Approved rehearsal linked', { exact: true })).toBeVisible();
-    await hud.getByRole('combobox', { name: 'ComfyUI workflow' }).click();
-    await page.getByRole('option', { name: 'Video fixture' }).click();
-    await expect.poll(async () => (await (await request.get(api)).json()).nodes[shot.id].comfyWorkflowId).toBe(videoWorkflow);
+    await hud.getByRole('button', { name: 'Choose model for Review generation inputs' }).click();
+    await page.getByRole('menuitem', { name: /Video fixture/ }).click();
+    await expect.poll(async () => (await (await request.get(api)).json()).aiActionModels?.['take.generate']).toBe(`workflow:${videoWorkflow}`);
     const brief = hud.getByRole('region', { name: 'Shot generation brief' });
     await brief.getByRole('textbox', { name: 'Action in this shot' }).fill('Camera follows the lead across the bridge.');
     await expect(hud.getByRole('button', { name: 'Review generation inputs' })).toBeDisabled();

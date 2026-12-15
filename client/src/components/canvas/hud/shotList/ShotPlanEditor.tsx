@@ -38,19 +38,26 @@ import { schematicUrl } from '../../../../utils/shotBundleView';
 import { resolveMediaPreviewSrc } from '../../../../utils/storyboardPreview';
 import { Button } from '../../../ui/button';
 import { cn } from '../../../ui/cn';
-import { DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '../../../ui/dropdown-menu';
+import {
+  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '../../../ui/dropdown-menu';
 import { DebugBundleLink, GenerationFeedback, OutputRating, TraceLink } from '../../../ui/generation-feedback';
 import { InlineRename } from '../../../ui/inline-rename';
+import { AiActionButton } from '../../../ai/AiActionButton';
+import type { AiActionState } from '../../../ai/useAiAction';
+import type { StoryboardFrameStyle } from '../../../../../../server/src/domain/storyboard';
 import { ShotListProposal } from '../BoardProposal';
-import { FrameProviderPicker } from '../FrameProviderPicker';
+import { FRAME_STYLE_OPTIONS } from '../FrameProviderPicker';
 import { PanelTimingBadge } from '../PanelTimingBadge';
 import {
   StoryboardFieldMenu,
   StoryboardMenu,
   StoryboardMenuContent,
-  StoryboardTextSettings,
 } from '../StoryboardGenerationSettings';
-import type { StoryboardTextModel, useStoryboardFrameModels } from '../useStoryboardModels';
 import type { PlanGap } from './useShotListDraft';
 
 const menuOptions = (values: readonly string[]) => values.map((id) => ({ id, label: id }));
@@ -217,9 +224,11 @@ export function ShotPlanEditor({
   onOpenOrCreateShot,
   previsFor,
   frameIsOutdated,
-  frameModels,
-  breakdownModel,
-  refineModel,
+  sketchAction,
+  sketchStyleFor,
+  onSketchStyleChange,
+  breakdownAction,
+  refineAction,
   generation,
   plannerAction,
   onRunPlanner,
@@ -261,9 +270,11 @@ export function ShotPlanEditor({
   onOpenOrCreateShot: (plan: ShotPlan) => Promise<void>;
   previsFor: (plan: ShotPlan) => VersionNode | undefined;
   frameIsOutdated: (plan: ShotPlan) => boolean;
-  frameModels: ReturnType<typeof useStoryboardFrameModels>;
-  breakdownModel: StoryboardTextModel;
-  refineModel: StoryboardTextModel;
+  sketchAction: AiActionState;
+  sketchStyleFor: (plan: Pick<ShotPlan, 'id' | 'frame'>) => StoryboardFrameStyle;
+  onSketchStyleChange: (planId: string, style: StoryboardFrameStyle) => void;
+  breakdownAction: AiActionState;
+  refineAction: AiActionState;
   generation: {
     running: boolean;
     error: string;
@@ -396,7 +407,7 @@ export function ShotPlanEditor({
           const panelJob = panelJobs[plan.id];
           const panelGenerating = panelJob?.status === 'queued' || panelJob?.status === 'running';
           const frameIsStale = frameIsOutdated(plan);
-          const frameModel = frameModels(plan);
+          const sketchStyle = sketchStyleFor(plan);
 
           return (
             <div className="space-y-4">
@@ -526,7 +537,7 @@ export function ShotPlanEditor({
                       </DropdownMenuItem>
                     )}
                     <DropdownMenuItem
-                      disabled={generation.running || isSaving || !refineModel.available}
+                      disabled={generation.running || isSaving || !refineAction.model?.available}
                       onSelect={() =>
                         void onRunPlanner(
                           'refine',
@@ -669,32 +680,29 @@ export function ShotPlanEditor({
                     onFit={(duration) => onPatchPlan(plan.id, { duration })}
                   />
 
-                  <FrameProviderPicker
-                    action="sketch generation"
-                    option={frameModel.option}
-                    loading={frameModel.loading}
-                    options={frameModel.options}
-                    onChange={frameModel.onChange}
-                    style={frameModel.style}
-                    onStyleChange={frameModel.onStyleChange}
-                    hasComposition={false}
-                    styleLabel="Sketch style"
-                    actionButton={
-                      <button
-                        type="button"
-                        onClick={() => void onGenerateFrame(plan)}
-                        disabled={!frameModel.option || frameModel.option.disabled || panelGenerating}
-                        className="inline-flex h-8 items-center justify-center gap-1.5 flex-1 rounded-l-md px-2 text-xs font-medium text-text-primary hover:bg-canvas disabled:opacity-40"
+                  <AiActionButton
+                    action={sketchAction}
+                    label={plan.frame ? 'Redraw sketch' : 'Draw sketch'}
+                    busyLabel="Drawing…"
+                    busy={panelGenerating}
+                    icon={plan.frame ? <RefreshCw aria-hidden="true" /> : <Sparkles aria-hidden="true" />}
+                    size="sm"
+                    onClick={() => void onGenerateFrame(plan)}
+                    menuExtra={
+                      <DropdownMenuRadioGroup
+                        aria-label="Sketch style"
+                        value={sketchStyle}
+                        onValueChange={(nextStyle) => onSketchStyleChange(plan.id, nextStyle as StoryboardFrameStyle)}
                       >
-                        {panelGenerating ? (
-                          <Loader2 className="size-3 animate-spin" />
-                        ) : plan.frame ? (
-                          <RefreshCw className="size-3" />
-                        ) : (
-                          <Sparkles className="size-3" />
-                        )}
-                        <span>{panelGenerating ? 'Drawing…' : plan.frame ? 'Redraw sketch' : 'Draw sketch'}</span>
-                      </button>
+                        <div className="px-3 py-1 text-[11px] font-medium uppercase tracking-wider text-text-muted">
+                          Sketch style
+                        </div>
+                        {FRAME_STYLE_OPTIONS.map(({ id, label }) => (
+                          <DropdownMenuRadioItem key={id} value={id}>
+                            {label}
+                          </DropdownMenuRadioItem>
+                        ))}
+                      </DropdownMenuRadioGroup>
                     }
                   />
 
@@ -1015,20 +1023,14 @@ export function ShotPlanEditor({
               >
                 Add blank
               </Button>
-              <StoryboardTextSettings
-                action="scene breakdown"
-                model={breakdownModel}
-                actionButton={
-                  <Button
-                    type="submit"
-                    size="sm"
-                    variant="ghost"
-                    disabled={generation.running || !breakdownModel.available || isSaving}
-                  >
-                    {generation.running ? <Loader2 className="animate-spin" /> : <Sparkles />}
-                    {generation.running ? 'Drafting…' : 'Draft plans from scene'}
-                  </Button>
-                }
+              <AiActionButton
+                action={breakdownAction}
+                label="Draft plans from scene"
+                busyLabel="Drafting…"
+                busy={generation.running}
+                disabled={isSaving}
+                size="sm"
+                onClick={() => void onRunPlanner('breakdown', draftPrompt.trim() || undefined)}
               />
             </div>
           </div>

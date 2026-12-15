@@ -1,11 +1,9 @@
-import { createContext, useContext, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
+import { createContext, useContext, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import { ChevronDown } from 'lucide-react';
-import type { StoryboardTextModel } from './useStoryboardModels';
 import { Button } from '../../ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../../ui/dialog';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup,
-  DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger,
+  DropdownMenuRadioItem, DropdownMenuTrigger,
 } from '../../ui/dropdown-menu';
 
 export const StoryboardMenuContext = createContext<{
@@ -86,58 +84,5 @@ export function StoryboardGenerationSettings({ action, selected, value, options,
       </StoryboardMenuContent>
     </StoryboardMenu>
     </div>
-  );
-}
-
-export function StoryboardTextSettings({ action, model, actionButton }: { action: string; model: StoryboardTextModel; actionButton?: ReactNode }) {
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState('');
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  return (
-    <>
-      <StoryboardGenerationSettings action={action} selected={model.label} value={model.value}
-        options={model.options} onChange={model.onChange} triggerRef={triggerRef} actionButton={actionButton}>
-        {model.engine === 'ollama' && model.installed.length > 0 && (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuRadioGroup aria-label="Installed Ollama models" value={model.modelInput} onValueChange={model.onModelChange}>
-              <DropdownMenuRadioItem value="">Use configured Ollama model</DropdownMenuRadioItem>
-              {model.installed.map((id) => <DropdownMenuRadioItem key={id} value={id}>{id}</DropdownMenuRadioItem>)}
-            </DropdownMenuRadioGroup>
-          </>
-        )}
-        {model.available && model.value !== 'inherited' && (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => {
-              setDraft(model.modelInput);
-              setEditing(true);
-            }}>Custom model name…</DropdownMenuItem>
-          </>
-        )}
-      </StoryboardGenerationSettings>
-      <Dialog open={editing} onOpenChange={setEditing}>
-        <DialogContent className="max-w-sm" onCloseAutoFocus={(event) => {
-          event.preventDefault();
-          triggerRef.current?.focus();
-        }}>
-          <DialogTitle>Custom model name</DialogTitle>
-          <DialogDescription>Enter the model ID accepted by the selected provider.</DialogDescription>
-          <form className="mt-4 space-y-4" onSubmit={(event) => {
-            event.preventDefault();
-            model.onModelChange(draft.trim());
-            setEditing(false);
-          }}>
-            <input aria-label="Model name" value={draft} onChange={(event) => setDraft(event.target.value)}
-              placeholder={model.configuredModel || 'Use provider default'} maxLength={200}
-              className="h-9 w-full rounded-md border border-control bg-canvas px-2 text-sm focus-visible:outline focus-visible:outline-focus" />
-            <div className="flex justify-end gap-2">
-              <Button type="button" variant="quiet" onClick={() => setEditing(false)}>Cancel</Button>
-              <Button type="submit">Use model</Button>
-            </div>
-          </form>
-        </DialogContent>
-      </Dialog>
-    </>
   );
 }

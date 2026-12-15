@@ -3,7 +3,9 @@ import { apiFetch } from '../../../services/api';
 import { useAppliedDrafts } from '../../../services/useSkillGeneration';
 import React, { useRef, useState } from 'react';
 import { VersionNode, FilmProject } from '../../../types.js';
-import { Lightbulb, Copy, Check, Sparkles, Loader2, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Lightbulb, Copy, Check, Loader2, ChevronLeft, ChevronRight } from 'lucide-react';
+import { AiActionButton } from '../../ai/AiActionButton';
+import { textModelEngine, useAiAction } from '../../ai/useAiAction';
 import { toast } from '../../../services/toastService.js';
 import {
   EMPTY_IDEA_FIELDS,
@@ -49,7 +51,8 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
 }) => {
   const [promptText, setPromptText] = useState(node.prompt || '');
   const [ideaFields, setIdeaFields] = useState<IdeaStructuredFields>(() => readIdeaFields(node));
-  const activeEngine = node.modelEngine === 'external' ? 'antigravity-cli' : node.modelEngine;
+  const sharpenAction = useAiAction(project, 'idea.sharpen', onUpdateProject);
+  const activeEngine = textModelEngine(sharpenAction.model?.id);
   const hasDetails = Boolean(ideaFields.logLine || ideaFields.dramaticQuestion);
   const [activeTab, setActiveTab] = useState<'pitch' | 'details'>(() =>
     hasDetails ? 'details' : 'pitch',
@@ -132,6 +135,10 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
   useHudDraft(isDirty, handleSaveIdea);
 
   const handleStartSharpen = async () => {
+    if (!sharpenAction.ready || !activeEngine) {
+      toast.error(sharpenAction.unavailableReason || 'Choose a model first.');
+      return;
+    }
     if (!promptText.trim()) {
       toast.error('Enter your raw pitch first.');
       return;
@@ -148,7 +155,7 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
           skillId: 'skill-idea-sharpen',
           projectId: project.id,
           modelEngine: activeEngine,
-          modelName: node.modelName?.trim() || undefined,
+          modelName: sharpenAction.model?.modelName,
           input: {
             mode: 'next_question',
             rawIdea: promptText.trim(),
@@ -185,6 +192,10 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
     answersSoFar: IdeaAnswer[],
     fromIndex: number,
   ): Promise<'next' | 'done' | 'error'> => {
+    if (!sharpenAction.ready || !activeEngine) {
+      toast.error(sharpenAction.unavailableReason || 'Choose a model first.');
+      return 'error';
+    }
     const epoch = requestEpoch.current;
     setSharpenError('');
     setIsLoadingNextQuestion(true);
@@ -197,7 +208,7 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
           skillId: 'skill-idea-sharpen',
           projectId: project.id,
           modelEngine: activeEngine,
-          modelName: node.modelName?.trim() || undefined,
+          modelName: sharpenAction.model?.modelName,
           input: {
             mode: 'next_question',
             rawIdea: promptText.trim(),
@@ -228,6 +239,10 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
   };
 
   const handleCompleteQuestions = async (answers: IdeaAnswer[]) => {
+    if (!sharpenAction.ready || !activeEngine) {
+      toast.error(sharpenAction.unavailableReason || 'Choose a model first.');
+      return;
+    }
     const epoch = requestEpoch.current;
     setSharpenError('');
     setIsSynthesizing(true);
@@ -242,7 +257,7 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
           targetNodeId: node.id,
           autoAttach: false,
           modelEngine: activeEngine,
-          modelName: node.modelName?.trim() || undefined,
+          modelName: sharpenAction.model?.modelName,
           input: {
             mode: 'synthesize',
             rawIdea: promptText.trim(),
@@ -280,6 +295,10 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
   };
 
   const handleRefineIdea = async (targetField: 'all' | IdeaRefineField, directionPrompt?: string): Promise<boolean> => {
+    if (!sharpenAction.ready || !activeEngine) {
+      toast.error(sharpenAction.unavailableReason || 'Choose a model first.');
+      return false;
+    }
     const rawPitch = promptText.trim() || ideaFields.logLine.trim();
     if (!rawPitch) {
       toast.error('Enter a pitch or logline before refining.');
@@ -300,7 +319,7 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
           targetNodeId: node.id,
           autoAttach: false,
           modelEngine: activeEngine,
-          modelName: node.modelName?.trim() || undefined,
+          modelName: sharpenAction.model?.modelName,
           input: {
             mode: 'refine',
             rawIdea: rawPitch,
@@ -524,21 +543,15 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
             >
               Fill details manually
             </button>
-            <button
-              type="button"
-              onClick={handleStartSharpen}
-              disabled={isLoadingQuestions || !promptText.trim()}
-              className="shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-card hover:bg-surface border border-subtle text-[11px] font-mono text-text-primary transition disabled:opacity-50"
-            >
-              {isLoadingQuestions ? (
-                <Loader2 className="size-3 animate-spin" />
-              ) : (
-                <Sparkles className="size-3" />
-              )}
-              <span>
-                {isLoadingQuestions ? 'Analyzing…' : hasDetails ? 'Refine' : 'Sharpen Idea'}
-              </span>
-            </button>
+            <AiActionButton
+              action={sharpenAction}
+              label={hasDetails ? 'Refine' : 'Sharpen Idea'}
+              busyLabel="Analyzing…"
+              busy={isLoadingQuestions}
+              disabled={!promptText.trim()}
+              size="sm"
+              onClick={() => void handleStartSharpen()}
+            />
           </div>
         )}
         {activeTab === 'details' && (
@@ -550,6 +563,7 @@ export const IdeaFloatingHud: React.FC<IdeaFloatingHudProps> = ({
             running={isRefining}
             submitLabel="Refine"
             runningLabel="Refining…"
+            aiAction={sharpenAction}
           />
         )}
 

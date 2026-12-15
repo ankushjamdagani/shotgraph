@@ -200,7 +200,8 @@ describe('storyboard frame routes', () => {
 
   afterEach(async () => {
     await app.close();
-    await fs.rm(tempRoot, { recursive: true, force: true });
+    // A failed job records its attempt after reporting failure; retry while that write lands.
+    await fs.rm(tempRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
   });
 
   async function waitForJob(jobId: string, client: FastifyInstance = app): Promise<any> {
@@ -430,7 +431,7 @@ describe('storyboard frame routes', () => {
   );
 
   it.each(['plans/p1/frames', 'plan-frames/batch'])(
-    'drops the previous model and workflow on quota fallback for %s',
+    'does not fall back to another provider on quota error for %s',
     async (route) => {
       const previous = {
         ...makeProvider(),
@@ -450,12 +451,9 @@ describe('storyboard frame routes', () => {
           payload: { providerId: previous.id, modelId: previous.defaultModelId, workflowId: 'old-workflow' },
         });
         expect(start.statusCode, start.body).toBe(202);
-        expect((await waitForJob(start.json().job.id, fallbackApp)).job.status).toBe('complete');
-        expect(next.calls.length).toBeGreaterThan(0);
-        for (const call of next.calls) {
-          expect(call.modelId).toBe('gemini-default');
-          expect(call.workflowId).toBeUndefined();
-        }
+        const result = await waitForJob(start.json().job.id, fallbackApp);
+        expect(result.job.status).toBe('failed');
+        expect(next.calls).toEqual([]);
       } finally {
         await fallbackApp.close();
       }

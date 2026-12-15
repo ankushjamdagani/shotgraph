@@ -3,6 +3,7 @@ import { Tabs } from 'radix-ui';
 import type { AdapterId, AdapterRendering } from '../../../../../server/src/services/videoAdapters/types';
 import type { ShotBundle, BundleDifference } from '../../../../../server/src/domain/shotBundle';
 import { apiFetch } from '../../../services/api';
+import { parseVideoWorkflowId, useAiAction } from '../../ai/useAiAction';
 import { resolveMediaPreviewSrc } from '../../../utils/storyboardPreview';
 import { bundleFieldRows, bundleUrl, diffRows, noteLines, prettyJson, sourceLabel } from '../../../utils/shotBundleView';
 import type { FilmProject, VersionNode } from '../../../types';
@@ -33,10 +34,12 @@ export function ShotBundlePanel({ project, node, onFocusNode }: {
   const [data, setData] = useState<BundleResponse>();
   const [error, setError] = useState('');
   const [provider, setProvider] = useState<AdapterId>('higgsfield');
+  const takeAction = useAiAction(project, 'take.generate');
+  const workflowId = parseVideoWorkflowId(takeAction.model?.id);
   useEffect(() => {
     const controller = new AbortController();
     setError('');
-    void apiFetch(bundleUrl(project.id, node.id, node.comfyWorkflowId ? { workflowId: node.comfyWorkflowId } : {}), { signal: controller.signal, errorToast: false })
+    void apiFetch(bundleUrl(project.id, node.id, workflowId ? { workflowId } : {}), { signal: controller.signal, errorToast: false })
       .then(async response => {
         const body = await response.json();
         if (!response.ok) throw new Error(body.error || 'Could not build the bundle.');
@@ -44,7 +47,7 @@ export function ShotBundlePanel({ project, node, onFocusNode }: {
       })
       .catch(failure => { if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : 'Could not build the bundle.'); });
     return () => controller.abort();
-  }, [project.id, project.revision, node.id, node.comfyWorkflowId]);
+  }, [project.id, project.revision, node.id, workflowId]);
 
   if (error) return <p role="alert" className="text-xs text-danger">{error}</p>;
   if (!data) return <p role="status" className="text-xs text-text-muted">Building the bundle…</p>;

@@ -141,18 +141,11 @@ function withRenderedPanel(project: FilmProject, node: VersionNode, panel: ShotP
   return { ...project, nodes: { ...project.nodes, [node.id]: { ...node, shotList: panels } } };
 }
 
-// Order to fall back through when an image provider is out of quota. ChatGPT (via Codex) first: it has its own
-// account quota separate from Google's.
-const QUOTA_FALLBACK_ORDER = ['chatgpt', 'gemini', 'antigravity-cli'];
-
 export function isQuotaError(error: unknown) {
   if (error instanceof ImagePipelineError && error.code === 'QUOTA_EXHAUSTED') return true;
   const message = error instanceof Error ? error.message : '';
   return /quota|RESOURCE_EXHAUSTED|exhausted your capacity|\(429\)/i.test(message);
 }
-
-// Providers that reported an exhausted quota, until when. Skipping them saves a failed round trip per frame.
-const quotaCooldown = new Map<string, number>();
 
 /** Parses "resets in 4h19m5s" style hints; defaults to 15 minutes. */
 export function quotaCooldownMs(error: unknown) {
@@ -164,19 +157,6 @@ export function quotaCooldownMs(error: unknown) {
   if (!reset) return 15 * 60_000;
   const part = (unit: string) => Number(new RegExp(`(\\d+)${unit}`).exec(reset)?.[1] ?? 0);
   return Math.max(60_000, ((part('h') * 60 + part('m')) * 60 + part('s')) * 1000);
-}
-
-async function nextReadyProvider(deps: ProviderDeps, tried: Set<string>) {
-  for (const id of QUOTA_FALLBACK_ORDER.filter(id => !tried.has(id))) {
-    tried.add(id);
-    if ((quotaCooldown.get(id) ?? 0) > Date.now()) continue;
-    try {
-      return await resolveProvider(deps, id);
-    } catch {
-      // Not installed or not ready; try the next one.
-    }
-  }
-  return undefined;
 }
 
 // Renders each provider runs at once across all requests (several storyboards or users at the same time). The
@@ -200,32 +180,34 @@ export async function withProviderSlot<T>(providerId: string, run: () => Promise
   }
 }
 
-/** Generates with the chosen provider, switching to the next ready provider when one is out of quota. */
-export async function generateFrameWithFallback(
-  deps: ProviderDeps,
+/** Generates with the chosen provider only — never falls back to another provider on quota or error. */
+export async function generateFrame(
   options: Omit<Parameters<typeof generateFrameForPanel>[0], 'provider'> & { provider: ImageProvider },
 ) {
   return withSpan('storyboard.job', 'job', { [ATTR.nodeId]: options.frameOptions.keyframe?.shot.id ?? options.node.id, [ATTR.planId]: options.panel.id }, async () => {
-    const tried = new Set([options.provider.id]);
-    let lastError: unknown;
-    let first: ImageProvider | undefined = options.provider;
-    if ((quotaCooldown.get(first.id) ?? 0) > Date.now()) first = await nextReadyProvider(deps, tried) ?? options.provider;
-    for (let provider: ImageProvider | undefined = first; provider;) {
-      try {
-        const frameOptions = provider === options.provider
-          ? options.frameOptions
-          : { ...options.frameOptions, providerId: provider.id, modelId: undefined, workflowId: undefined };
-        const current = provider;
-        return await withProviderSlot(current.id, () => generateFrameForPanel({ ...options, frameOptions, provider: current }));
-      } catch (error) {
-        if (!isQuotaError(error)) throw error;
-        lastError = error;
-        quotaCooldown.set(provider.id, Date.now() + quotaCooldownMs(error));
-        const from = provider.id;
-        provider = await nextReadyProvider(deps, tried);
-        recordEvent('image.fallback', { from, to: provider?.id ?? 'none', [ATTR.reason]: error instanceof Error ? error.message.slice(0, 300) : 'quota' });
+    try {
+      return await withProviderSlot(options.provider.id, () => generateFrameForPanel(options));
+    } catch (error) {
+      if (isQuotaError(error)) {
+        const retrySec = Math.ceil(quotaCooldownMs(error) / 1000);
+        if (error instanceof ImagePipelineError && error.details?.retryDelaySec !== undefined) {
+          throw error;
+        }
+        const message = error instanceof Error ? error.message : 'Provider quota exhausted.';
+        throw new ImagePipelineError(
+          'QUOTA_EXHAUSTED',
+          message,
+          429,
+          true,
+          {
+            ...(error instanceof ImagePipelineError ? error.details : undefined),
+            status: error instanceof ImagePipelineError ? error.details?.status ?? 429 : 429,
+            message,
+            retryDelaySec: retrySec,
+          },
+        );
       }
+      throw error;
     }
-    throw lastError;
   });
 }

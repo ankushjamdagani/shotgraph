@@ -8,8 +8,9 @@ import {
   FileText,
   Loader2,
   Plus,
-  Sparkles,
 } from 'lucide-react';
+import { AiActionButton } from '../../ai/AiActionButton';
+import { textModelEngine, useAiAction } from '../../ai/useAiAction';
 import {
   compileScriptNarration,
   type ScreenplayScene,
@@ -172,8 +173,11 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
     if (!target.edit && row instanceof HTMLElement) row.focus({ preventScroll: true });
   }, [target]);
 
-  const effectiveEngine = node.modelEngine === 'external' ? 'antigravity-cli' : node.modelEngine;
-  const generation = useSkillGeneration(effectiveEngine, 'script');
+  const writeAction = useAiAction(project, 'script.write', onUpdateProject);
+  const refineAction = useAiAction(project, 'script.refine', onUpdateProject);
+  const writeEngine = textModelEngine(writeAction.model?.id);
+  const refineEngine = textModelEngine(refineAction.model?.id);
+  const generation = useSkillGeneration(writeEngine ?? refineEngine ?? 'antigravity-cli', 'script');
   const drafts = useAppliedDrafts();
   const generating = generation.running;
 
@@ -241,6 +245,10 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
   };
 
   const handleDraftFromStory = async () => {
+    if (!writeAction.ready || !writeEngine) {
+      toast.error(writeAction.unavailableReason || 'Choose a model first.');
+      return;
+    }
     const parentNode = resolveStoryParent();
     const premise = parentNode?.prompt?.trim() || '';
     const synopsis = parentNode?.artifacts?.textContent?.trim() || '';
@@ -280,8 +288,8 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
       projectId: project.id,
       targetNodeId: node.id,
       autoAttach: false,
-      modelEngine: effectiveEngine,
-      modelName: node.modelName?.trim() || undefined,
+      modelEngine: writeEngine,
+      modelName: writeAction.model?.modelName,
       input: {
         direction: describeStagingDirection(effectiveDirection(project, node)),
         premise: (premise || context).slice(0, 4000),
@@ -315,6 +323,10 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
   };
 
   const handleRefineScript = async (customInstruction?: string): Promise<boolean> => {
+    if (!refineAction.ready || !refineEngine) {
+      toast.error(refineAction.unavailableReason || 'Choose a model first.');
+      return false;
+    }
     const instruction = (customInstruction ?? refinePrompt).trim();
     if (!instruction) return false;
 
@@ -331,8 +343,8 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
       projectId: project.id,
       targetNodeId: node.id,
       autoAttach: false,
-      modelEngine: effectiveEngine,
-      modelName: node.modelName?.trim() || undefined,
+      modelEngine: refineEngine,
+      modelName: refineAction.model?.modelName,
       input: {
         direction: describeStagingDirection(effectiveDirection(project, node)),
         instruction,
@@ -513,14 +525,13 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
                       </p>
                       <GenerationFeedback {...generation} onStop={generation.stop} />
                     </div>
-                    <button
-                      type="button"
+                    <AiActionButton
+                      action={writeAction}
+                      label={generation.error ? 'Retry Draft from Story' : 'Draft from Story'}
+                      busy={generating}
+                      size="sm"
                       onClick={() => void handleDraftFromStory()}
-                      className="h-7 px-3 rounded-lg bg-card hover:bg-surface border border-subtle text-[11px] font-mono text-text-primary inline-flex items-center gap-1.5 transition"
-                    >
-                      <Sparkles className="size-3" />
-                      <span>{generation.error ? 'Retry Draft from Story' : 'Draft from Story'}</span>
-                    </button>
+                    />
                   </>
                 )}
                 <button
@@ -694,6 +705,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
             disabled={!refinePrompt.trim()}
             submitLabel="Refine"
             runningLabel="Refining…"
+            aiAction={refineAction}
           />
         </div>
       )}

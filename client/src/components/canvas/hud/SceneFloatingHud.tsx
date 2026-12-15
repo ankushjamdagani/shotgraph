@@ -2,11 +2,12 @@ import { SceneStage } from './BlockingEditor';
 import { describeStagingDirection, effectiveDirection } from '../../../../../server/src/domain/direction';
 import { findSceneScript, useScreenplayNavigation } from './ScreenplayNavigation';
 import { useMemo, useRef, useState } from 'react';
-import { StoryboardMenuContext, StoryboardTextSettings } from './StoryboardGenerationSettings';
+import { StoryboardMenuContext } from './StoryboardGenerationSettings';
+import { AiActionButton } from '../../ai/AiActionButton';
+import { textModelEngine, useAiAction } from '../../ai/useAiAction';
 import { ShotListStrip } from './shotList/ShotListStrip';
 import { ShotPlanEditor } from './shotList/ShotPlanEditor';
 import { useShotListController } from './shotList/useShotListController';
-import { Button } from '../../ui/button';
 import type {
   LightRig,
   SceneBlocking,
@@ -220,8 +221,9 @@ export function SceneFloatingHud({
   const canPrevScene = availableIdx > 0;
   const canNextScene = availableIdx >= 0 && availableIdx < availableScenes.length - 1;
 
-  const activeEngine = node?.modelEngine === 'external' ? 'antigravity-cli' : node?.modelEngine || 'antigravity-cli';
-  const generation = useSkillGeneration(activeEngine, 'script');
+  const sceneAction = useAiAction(project, 'scene.refine', onUpdateProject);
+  const activeEngine = textModelEngine(sceneAction.model?.id);
+  const generation = useSkillGeneration(activeEngine ?? 'antigravity-cli', 'script');
   const drafts = useAppliedDrafts();
   const isGenerating = generation.running;
 
@@ -367,6 +369,10 @@ export function SceneFloatingHud({
 
   const runSceneStaging = async (targetField: SceneRefineField, instruction?: string) => {
     if (!node) return;
+    if (!sceneAction.ready || !activeEngine) {
+      toast.error(sceneAction.unavailableReason || 'Choose a model first.');
+      return;
+    }
 
     const trimmedInstruction = instruction?.trim();
     const stagingDirection = describeStagingDirection(effectiveDirection(project, { ...node, direction: cleanDirection(direction, guardsDraft) }));
@@ -386,7 +392,7 @@ export function SceneFloatingHud({
       targetNodeId: node.id,
       autoAttach: false,
       modelEngine: activeEngine,
-      modelName: node.modelName?.trim() || undefined,
+      modelName: sceneAction.model?.modelName,
       input: {
         ...(linkedScriptScene
           ? {
@@ -610,7 +616,7 @@ export function SceneFloatingHud({
             isDirty={isCombinedDirty}
             isSaving={isSaving || shotList.draft.isSaving}
             plannerRunning={shotList.generation.running}
-            breakdownModel={shotList.breakdownModel}
+            breakdownAction={shotList.breakdownAction}
             panelJobs={shotList.panelJobs}
             failedFrameUrls={shotList.failedFrameUrls}
             onFrameError={shotList.onFrameError}
@@ -690,9 +696,11 @@ export function SceneFloatingHud({
             onOpenOrCreateShot={shotList.handleOpenOrCreateShot}
             previsFor={shotList.previsFor}
             frameIsOutdated={shotList.frameIsOutdated}
-            frameModels={shotList.frameModels}
-            breakdownModel={shotList.breakdownModel}
-            refineModel={shotList.refineModel}
+            sketchAction={shotList.sketchAction}
+            sketchStyleFor={shotList.sketchStyleFor}
+            onSketchStyleChange={shotList.setSketchStyle}
+            breakdownAction={shotList.breakdownAction}
+            refineAction={shotList.refineAction}
             generation={shotList.generation}
             plannerAction={shotList.plannerAction}
             onRunPlanner={shotList.runPlanner}
@@ -855,14 +863,13 @@ export function SceneFloatingHud({
                       </p>
                     )}
                     <div className="flex items-center justify-center gap-2 pt-0.5">
-                      <button
-                        type="button"
+                      <AiActionButton
+                        action={sceneAction}
+                        label={generation.error ? 'Retry' : 'Generate'}
+                        busy={isGenerating}
+                        size="sm"
                         onClick={() => void runSceneStaging('all')}
-                        className="h-7 px-3 rounded-lg bg-card hover:bg-surface border border-subtle text-[11px] font-mono text-text-primary inline-flex items-center gap-1.5 transition"
-                      >
-                        <Sparkles className="size-3" />
-                        <span>{generation.error ? 'Retry' : 'Generate'}</span>
-                      </button>
+                      />
                       <button
                         type="button"
                         onClick={() => setShowManualFields(true)}
@@ -1386,25 +1393,13 @@ export function SceneFloatingHud({
               placeholder="Refine plans, framing, pacing, or cuts…"
               className={cn(inputClass, 'min-w-0 flex-1')}
             />
-            <StoryboardTextSettings
-              action="shot list refinement"
-              model={shotList.refineModel}
-              actionButton={
-                <Button
-                  type="submit"
-                  size="sm"
-                  variant="ghost"
-                  disabled={
-                    shotList.draft.isSaving ||
-                    shotList.generation.running ||
-                    !shotList.refinePrompt.trim() ||
-                    !shotList.refineModel.available
-                  }
-                >
-                  <Sparkles />
-                  Refine
-                </Button>
-              }
+            <AiActionButton
+              action={shotList.refineAction}
+              label="Refine"
+              busy={shotList.generation.running}
+              disabled={shotList.draft.isSaving || !shotList.refinePrompt.trim()}
+              size="sm"
+              onClick={() => void shotList.runPlanner('refine', shotList.refinePrompt.trim())}
             />
           </form>
         </div>
@@ -1486,6 +1481,7 @@ export function SceneFloatingHud({
             disabled={!refinePrompt.trim()}
             submitLabel="Refine"
             runningLabel={generation.elapsedSec > 0 ? `${generation.elapsedSec}s…` : 'Refining…'}
+            aiAction={sceneAction}
           />
         </div>
       )}

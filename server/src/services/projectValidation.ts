@@ -13,15 +13,17 @@ import {
     voiceControllerSchema,
     voiceTakeSchema,
 } from '../domain/voice.js';
-import {
-    projectAssetSchema,
-} from '../domain/assets.js';
+import { projectAssetSchema } from '../domain/assets.js';
+import { AI_ACTION_IDS, type AiActionId } from '../domain/aiActions.js';
 import { workingCutSequenceSchema, validateWorkingCutSequence } from './workingCutSequence.js';
 import { productionSceneSchema, validateDirectorSequence } from './directorSequence.js';
 import { z } from 'zod';
 import { wouldCreateCycle } from './graphEngine.js';
 import type { FilmProject } from './projectService.js';
 const record = z.record(z.any());
+const aiActionModelsSchema = z.object(
+    Object.fromEntries(AI_ACTION_IDS.map((id) => [id, z.string().min(1).optional()])) as Record<AiActionId, z.ZodOptional<z.ZodString>>,
+).strict();
 export const projectSchema = z.object({
     id: z.string().min(1), name: z.string().trim().min(1), projectRoot: z.string().min(1),
     fps: z.number().refine((v) => (SUPPORTED_PROJECT_FPS as readonly number[]).includes(v), {
@@ -30,6 +32,7 @@ export const projectSchema = z.object({
     targetDurationSec: z.number().positive(), aspectRatio: z.enum(['9:16', '16:9', '1:1', '2.39:1', '4:3']),
     scenes: z.array(productionSceneSchema),
     activeScriptId: z.string().optional(),
+    aiActionModels: aiActionModelsSchema.optional(),
     projectIntent: projectIntentSchema.optional(),
     continuityLedger: continuityLedgerSchema.optional(),
     schemaVersion: z.literal(5), edges: record, timelines: workingCutSequenceSchema,

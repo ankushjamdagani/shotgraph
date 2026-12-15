@@ -14,7 +14,7 @@ import { createShot } from '../services/shotCreation.js';
 import { shotRehearsalState } from '../services/shotRehearsalState.js';
 import { resolveShotComposition } from '../services/storyboardFramePrompt.js';
 import { persistStoryboardFrame, shotFingerprint, updateShotFrame } from '../services/storyboardFrames.js';
-import { END_ERROR, generateFrameWithFallback, resolveProvider } from '../services/frameGeneration.js';
+import { END_ERROR, generateFrame, resolveProvider } from '../services/frameGeneration.js';
 import { keyframeStyleGate } from '../services/styleConflictInputs.js';
 import {
   findStoryboardJob, frameOptionsSchema, registerKeyframeJob, type KeyframeJob, type StoryboardRouteDeps,
@@ -216,7 +216,7 @@ export function registerShotKeyframeRoutes(server: FastifyInstance, deps: Storyb
       for (const { shot, plan, planOwner, which, fingerprint } of tasks) {
         if (signal.aborted) return;
         try {
-          const frame = await generateFrameWithFallback(deps, {
+          const frame = await generateFrame({
             projectRoot, project: snapshot, node: planOwner, panel: plan, provider,
             frameOptions: { ...job.options, keyframe: { shot, which }, signal },
           });

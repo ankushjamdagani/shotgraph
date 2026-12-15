@@ -1,6 +1,6 @@
 import { Fragment, useMemo, useState, type RefObject } from 'react';
 import { Popover, Tabs } from 'radix-ui';
-import { AlertTriangle, Camera, Check, Copy, Image as ImageIcon, Loader2, Plus, Sparkles } from 'lucide-react';
+import { AlertTriangle, Camera, Check, Copy, Image as ImageIcon, Loader2, Plus } from 'lucide-react';
 import { ASPECT_RATIOS } from '../../../../../../server/src/domain/aspectRatio';
 import { boardCuts } from '../../../../../../server/src/domain/cutContinuity';
 import { coverageStacks, inCut, type ShotPlan } from '../../../../../../server/src/domain/storyboard';
@@ -11,8 +11,9 @@ import { resolveMediaPreviewSrc } from '../../../../utils/storyboardPreview';
 import { Button } from '../../../ui/button';
 import { CutChip } from '../CutChip';
 import type { KeyframesStatusResponse } from '../ShotFramesPanel';
-import { StoryboardFieldMenu, StoryboardTextSettings } from '../StoryboardGenerationSettings';
-import type { StoryboardTextModel } from '../useStoryboardModels';
+import { StoryboardFieldMenu } from '../StoryboardGenerationSettings';
+import { AiActionButton } from '../../../ai/AiActionButton';
+import type { AiActionState } from '../../../ai/useAiAction';
 import { Batches } from './Batches';
 import { PlanChips } from './PlanChips';
 import { planDuration } from './planStatus';
@@ -39,7 +40,7 @@ export function ShotListStrip({
   isDirty,
   isSaving,
   plannerRunning,
-  breakdownModel,
+  breakdownAction,
   panelJobs,
   failedFrameUrls,
   onFrameError,
@@ -69,7 +70,7 @@ export function ShotListStrip({
   isDirty: boolean;
   isSaving: boolean;
   plannerRunning: boolean;
-  breakdownModel: StoryboardTextModel;
+  breakdownAction: AiActionState;
   panelJobs: Record<string, { jobId: string; status: string; error?: string }>;
   failedFrameUrls: Set<string>;
   onFrameError: (url: string) => void;
@@ -221,23 +222,14 @@ export function ShotListStrip({
               >
                 Add blank
               </Button>
-              <StoryboardTextSettings
-                action="plan draft"
-                model={breakdownModel}
-                actionButton={
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={!breakdownModel.available}
-                    onClick={() => {
-                      setOpenGap(undefined);
-                      onDraftPlan(gap, gapPrompt.trim() || undefined);
-                    }}
-                  >
-                    <Sparkles />
-                    Draft plan
-                  </Button>
-                }
+              <AiActionButton
+                action={breakdownAction}
+                label="Draft plan"
+                size="sm"
+                onClick={() => {
+                  setOpenGap(undefined);
+                  onDraftPlan(gap, gapPrompt.trim() || undefined);
+                }}
               />
             </div>
           </Popover.Content>
