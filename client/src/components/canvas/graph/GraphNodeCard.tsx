@@ -51,8 +51,7 @@ export const graphNodeTypes = {
   motion: { label: "Motion", width: 336, icon: Layers },
   take: { label: "Video Take", width: 336, icon: Film },
   asset: { label: "Asset", width: 300, icon: Image },
-  mood: { label: "Mood", width: 280, icon: AudioLines },
-  look: { label: "Visual Look", width: 280, icon: Palette },
+  treatment: { label: "Treatment", width: 280, icon: Palette },
   voice: { label: "Voice", width: 320, icon: AudioLines },
   voiceTake: { label: "Voice Take", width: 296, icon: Volume2 },
   sound: { label: "Sound", width: 280, icon: Volume2 },
@@ -69,8 +68,7 @@ export function resolveNodeKind(
   stageOrKind?: string,
   nodeType?: string,
 ): GraphNodeKind {
-  if (nodeType === "direction.mood") return "mood";
-  if (nodeType === "direction.look") return "look";
+  if (nodeType === "treatment") return "treatment";
   if (nodeType === "gen.voice") return "voice";
   if (nodeType === "source.voice") return "voiceTake";
   if (nodeType === "source.audio") return "sound";
@@ -103,11 +101,8 @@ export function resolveNodeKind(
     case "assets":
     case "asset":
       return "asset";
-    case "taste":
-    case "look":
-      return "look";
-    case "mood":
-      return "mood";
+    case "treatment":
+      return "treatment";
     case "voice":
       return "voice";
     case "voice_take":
@@ -290,7 +285,7 @@ export function GraphNodeCard({
   const isMotionNode = resolvedKind === "motion" || stage === "motion" || type === "editor.motion";
   const isExportNode = resolvedKind === "export" || stage === "export" || type === "sink.export";
   const isAssetNode = resolvedKind === "asset" || stage === "assets";
-  const isDirectionNode = resolvedKind === "mood" || resolvedKind === "look" || Boolean(type?.startsWith("direction."));
+  const isDirectionNode = resolvedKind === "treatment" || stage === "treatment" || type === "treatment";
   const isVoiceNode = resolvedKind === "voice" || type === "gen.voice";
   const isVoiceTakeNode = resolvedKind === "voiceTake" || type === "source.voice";
   const isSoundNode = resolvedKind === "sound" || stage === "sound" || type === "source.audio";

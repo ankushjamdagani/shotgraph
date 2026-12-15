@@ -202,6 +202,8 @@ Each phase ships on its own, leaves the app working, and removes what it replace
 
 Phase 1 lands in slices: **1a** side panel ✅, **1b** Activity tray ✅, **1c** status model + card badge ✅, **1d** AI split button ✅.
 
+Phase 3 lands in slices: **3a** Treatment node, Story link, Scene look shift, Mood/Look/direction removed ✅; **3b** moodboard and style frames wired into generation.
+
 Known e2e failures that predate the redesign (they also fail at the commit before Phase 0). Each is rewritten or deleted by the phase that reworks its flow:
 
 | Test | Owner phase |

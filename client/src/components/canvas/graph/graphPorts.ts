@@ -7,29 +7,21 @@ import type { GraphPort } from './GraphNodePorts';
 
 export function declaredPorts(node: VersionNode) {
   const defaults = getDefaultPortsForType(node.type || node.stage);
-  const isDirection = node.type === 'direction.mood' || node.type === 'direction.look';
-  const ports = isDirection ? getDefaultPortsForType('taste').outputPorts : { ...defaults.outputPorts, ...node.outputPorts };
+  const ports = { ...defaults.outputPorts, ...node.outputPorts };
   const isSceneAudio = node.voiceController?.source.mode === 'linked-scene' || !!node.soundItems;
   if (isSceneAudio) delete ports.out_audio;
-  const inputs = isDirection ? {} : { ...defaults.inputPorts, ...node.inputPorts };
-  if (node.stage === 'script' && inputs.in_style) {
-    inputs.in_mood = { ...inputs.in_style, id: 'in_mood', name: 'Mood' };
-    inputs.in_look = { ...inputs.in_style, id: 'in_look', name: 'Visual Look' };
-  }
+  const inputs = { ...defaults.inputPorts, ...node.inputPorts };
   return {
     inputs: Object.values(inputs),
-    outputs: Object.values(ports).filter(port => !isDirection || port.id === 'out_style'),
+    outputs: Object.values(ports),
   };
 }
 
-function directionKind(node: VersionNode) {
-  return node.type === 'direction.mood' ? 'in_mood' : node.type === 'direction.look' ? 'in_look' : undefined;
-}
-
 function allowsReference(source: VersionNode, target: VersionNode, output: TypedPortDefinition, input: TypedPortDefinition) {
-  const kind = directionKind(source);
-  if (kind) return target.stage === 'script' && output.id === 'out_style' && input.id === kind;
-  if (input.id === 'in_mood' || input.id === 'in_look' || !arePortsCompatible(output, input)) return false;
+  if (source.stage === 'treatment' && target.stage === 'story' && output.id === 'out_treatment' && input.id === 'in_treatment') {
+    return true;
+  }
+  if (!arePortsCompatible(output, input)) return false;
   return (source.type === 'source.motion' && target.type === 'editor.motion' && output.type === 'code_spec' && input.id === 'in_code')
     || (output.type === 'style' && input.id === 'in_style')
     || (output.type==='audio'&&input.type==='audio')
@@ -48,9 +40,10 @@ export function isGraphConnectionValid(project: FilmProject, connection: Pick<Ed
   if (!output || !input || !allowsReference(source, target, output, input)) return false;
   const edges = project.edges ?? {};
   if (wouldCreateCycle(source.id, target.id, edges)) return false;
+  const isTreatmentToStory = source.stage === 'treatment' && target.stage === 'story';
   return !Object.values(edges).some(edge =>
     (edge.sourceNodeId === source.id && edge.targetNodeId === target.id && edge.targetPortId === input.id)
-    || (!directionKind(source) && !input.allowMultiple && edge.targetNodeId === target.id && edge.targetPortId === input.id));
+    || (!isTreatmentToStory && !input.allowMultiple && edge.targetNodeId === target.id && edge.targetPortId === input.id));
 }
 
 export function graphPorts(project: FilmProject, edges: Edge[]) {

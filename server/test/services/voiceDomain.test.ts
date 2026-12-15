@@ -133,22 +133,16 @@ describe('voice domain schemas and contracts (T01)', () => {
     expect(isVoiceTakeStale(take, 'different')).toBe(true);
   });
 
-  it('resolves canonical spoken dialogue from script.prompt only and ignores visual action and look', () => {
+  it('resolves canonical spoken dialogue from script.prompt only', () => {
     const resolved = resolveScriptSpokenDialogue({
       id: 'script_1',
       stage: 'script',
       title: 'Opening Beat',
       prompt: 'Every frame remembers.',
-      direction: {
-        mood: 'Quiet awe',
-        look: '35mm anamorphic neon rain',
-        notes: 'Hold pause before final word',
-      },
     });
     expect(resolved.brokenSource).toBe(false);
     expect(resolved.transcript).toBe('Every frame remembers.');
-    expect(resolved.suggestedDirection).toBe('Quiet awe. Hold pause before final word');
-    expect(resolved.suggestedDirection).not.toContain('35mm');
+    expect(resolved.suggestedDirection).toBeUndefined();
 
     // Empty prompt must not fall back to visual action textContent
     const emptyPrompt = resolveScriptSpokenDialogue({

@@ -2,17 +2,17 @@ import { useAppliedDrafts, useSkillGeneration } from '../../../services/useSkill
 import { GenerationFeedback } from '../../ui/generation-feedback';
 import type {
   FilmProject as ResultProject,
-  NodeDirection,
   StoryCharacter,
   StoryPacing,
   StoryStructure,
 } from '../../../types';
 import { useHudDraft } from '../graph/HudDraftContext';
-import { apiFetch } from '../../../services/api';
+import { apiFetch, apiJson } from '../../../services/api';
 import React, { useEffect, useState } from 'react';
 import { VersionNode, FilmProject } from '../../../types.js';
-import { BookOpen, Copy, Check, X, Sparkles, Loader2 } from 'lucide-react';
+import { BookOpen, Copy, Check, X, Sparkles, Loader2, ExternalLink, Plus } from 'lucide-react';
 import { toast } from '../../../services/toastService.js';
+import { Button } from '../../ui';
 import { cn } from '../../ui/cn';
 import { RefineBar } from './RefineBar';
 import { textModelEngine, useAiAction } from '../../ai/useAiAction';
@@ -25,6 +25,7 @@ interface StoryFloatingHudProps {
   onUpdateProject: (updated: FilmProject) => void;
   onAutoAddNextStage?: (nodeId: string, nextStage: string) => void;
   onOpenAsset?: (assetId: string) => void;
+  onOpenNode?: (nodeId: string) => void;
 }
 
 type RefineTargetField = 'all' | 'premise' | 'synopsis' | 'payoff' | 'distinction' | 'characters';
@@ -43,19 +44,6 @@ const PACING_OPTIONS: Array<{ value: StoryPacing; label: string }> = [
   { value: 'rhythmic_pulse', label: 'Rhythmic Pulse' },
   { value: 'twist_reveal', label: 'Sudden Midpoint Reversal' },
 ];
-
-function cleanDirection(direction: NodeDirection, guardsDraft: string): NodeDirection {
-  const next: NodeDirection = {};
-  const stringKeys = ['mood', 'tone', 'pacing', 'look', 'lighting', 'paletteAccent', 'notes'] as const;
-  for (const key of stringKeys) {
-    const val = direction[key];
-    if (typeof val === 'string' && val.trim()) next[key] = val.trim();
-  }
-  if (typeof direction.monochrome === 'boolean') next.monochrome = direction.monochrome;
-  const guards = guardsDraft.split(',').map((s) => s.trim()).filter(Boolean);
-  if (guards.length > 0) next.negativeGuards = guards;
-  return next;
-}
 
 function readParentIdea(node: VersionNode, project: FilmProject) {
   const parent = node.parentId ? project.nodes[node.parentId] : undefined;
@@ -88,6 +76,7 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
   project,
   onUpdateProject,
   onOpenAsset,
+  onOpenNode,
 }) => {
   const initialStructure = (node.artifacts?.structure || 'three_act') as StoryStructure;
   const initialPacing = (node.artifacts?.pacing || 'fast_escalation') as StoryPacing;
@@ -100,12 +89,11 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
   const [characters, setCharacters] = useState<StoryCharacter[]>(initialCharacters);
   const [structure, setStructure] = useState<StoryStructure>(initialStructure);
   const [pacing, setPacing] = useState<StoryPacing>(initialPacing);
-  const [direction, setDirection] = useState<NodeDirection>(node.direction ?? {});
-  const [guardsDraft, setGuardsDraft] = useState(() => (node.direction?.negativeGuards ?? []).join(', '));
   const [arcDirection, setArcDirection] = useState('');
   const [activeRefineField, setActiveRefineField] = useState<SingleStoryField | null>(null);
   const [fieldRefinePrompt, setFieldRefinePrompt] = useState('');
-  const [activeTab, setActiveTab] = useState<'story' | 'assets' | 'direction'>('story');
+  const [activeTab, setActiveTab] = useState<'story' | 'assets'>('story');
+  const [addingTreatment, setAddingTreatment] = useState(false);
   const [copied, setCopied] = useState(false);
   const [isSaved, setIsSaved] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -129,7 +117,42 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
       }))
       .filter((c) => c.name.length > 0);
 
-  const cleanedDirection = cleanDirection(direction, guardsDraft);
+  const treatmentEdge = Object.values(project.edges ?? {}).find(
+    (e) => e.type === 'treatment' && e.targetNodeId === node.id,
+  );
+  const linkedTreatment = treatmentEdge ? project.nodes[treatmentEdge.sourceNodeId] : undefined;
+
+  const handleAddTreatment = async () => {
+    setAddingTreatment(true);
+    try {
+      const created = await apiJson<{ node: VersionNode; project: FilmProject }>(
+        `/api/projects/${project.id}/nodes`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ stage: 'treatment', title: 'Treatment' }),
+        },
+      );
+      const linked = await apiJson<{ project: FilmProject }>(
+        `/api/projects/${project.id}/treatment-links`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            revision: created.project.revision ?? 0,
+            treatmentId: created.node.id,
+            storyId: node.id,
+          }),
+        },
+      );
+      onUpdateProject(linked.project);
+      onOpenNode?.(created.node.id);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Failed to add Treatment');
+    } finally {
+      setAddingTreatment(false);
+    }
+  };
 
   const handleSaveStory = async () => {
     setIsSaving(true);
@@ -141,7 +164,6 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           prompt: premiseText,
-          direction: cleanedDirection,
           artifacts: {
             ...node.artifacts,
             textContent: synopsisText,
@@ -178,8 +200,7 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
     distinction !== (node.artifacts?.distinction || '') ||
     JSON.stringify(cleanCharacters(characters)) !== JSON.stringify(cleanCharacters(initialCharacters)) ||
     structure !== initialStructure ||
-    pacing !== initialPacing ||
-    JSON.stringify(cleanedDirection) !== JSON.stringify(node.direction ?? {});
+    pacing !== initialPacing;
 
   const handleCancelStory = () => {
     drafts.clear();
@@ -190,8 +211,6 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
     setCharacters(initialCharacters);
     setStructure(initialStructure);
     setPacing(initialPacing);
-    setDirection(node.direction ?? {});
-    setGuardsDraft((node.direction?.negativeGuards ?? []).join(', '));
   };
 
   useHudDraft(isDirty, handleSaveStory);
@@ -403,12 +422,11 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
         </div>
 
         {/* Clean Underline Tabs (no bordered container) */}
-        <div className="grid grid-cols-3">
+        <div className="grid grid-cols-2">
           {(
             [
               { id: 'story', label: 'Story' },
               { id: 'assets', label: 'Assets' },
-              { id: 'direction', label: 'Direction' },
             ] as const
           ).map((tab) => (
             <button
@@ -520,108 +538,36 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
                 className={inputClass}
               />
             </div>
-          </div>
-        ) : activeTab === 'direction' ? (
-          <div className="space-y-3">
-            <p className="text-[11px] text-text-muted">
-              Empty fields inherit from upstream Mood &amp; Visual Look.
-            </p>
-            <div className="grid grid-cols-2 gap-2.5">
-              <div>
-                <label className={cn(fieldLabelClass, 'mb-1')}>Mood</label>
-                <input
-                  type="text"
-                  maxLength={500}
-                  value={direction.mood ?? ''}
-                  placeholder="Inherit mood"
-                  onChange={(e) => setDirection({ ...direction, mood: e.target.value })}
-                  className={inputClass}
-                />
+
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-subtle bg-card px-3 py-2">
+              <div className="min-w-0">
+                <div className={fieldLabelClass}>Treatment</div>
+                <div className="truncate text-xs text-text-primary">
+                  {linkedTreatment ? (linkedTreatment.title || 'Treatment') : 'None linked'}
+                </div>
               </div>
-              <div>
-                <label className={cn(fieldLabelClass, 'mb-1')}>Tone</label>
-                <input
-                  type="text"
-                  maxLength={500}
-                  value={direction.tone ?? ''}
-                  placeholder="Inherit tone"
-                  onChange={(e) => setDirection({ ...direction, tone: e.target.value })}
-                  className={inputClass}
-                />
-              </div>
-              <div>
-                <label className={cn(fieldLabelClass, 'mb-1')}>Scene Rhythm Override</label>
-                <input
-                  type="text"
-                  maxLength={300}
-                  value={direction.pacing ?? ''}
-                  placeholder="Inherit scene rhythm"
-                  onChange={(e) => setDirection({ ...direction, pacing: e.target.value })}
-                  className={inputClass}
-                />
-              </div>
-              <div>
-                <label className={cn(fieldLabelClass, 'mb-1')}>Visual Look</label>
-                <input
-                  type="text"
-                  maxLength={500}
-                  value={direction.look ?? ''}
-                  placeholder="Inherit look"
-                  onChange={(e) => setDirection({ ...direction, look: e.target.value })}
-                  className={inputClass}
-                />
-              </div>
-              <div>
-                <label className={cn(fieldLabelClass, 'mb-1')}>Lighting</label>
-                <input
-                  type="text"
-                  maxLength={500}
-                  value={direction.lighting ?? ''}
-                  placeholder="Inherit lighting"
-                  onChange={(e) => setDirection({ ...direction, lighting: e.target.value })}
-                  className={inputClass}
-                />
-              </div>
-              <div>
-                <label className={cn(fieldLabelClass, 'mb-1')}>Color Mode</label>
-                <select
-                  value={direction.monochrome === undefined ? '' : direction.monochrome ? 'yes' : 'no'}
-                  onChange={(e) =>
-                    setDirection({
-                      ...direction,
-                      monochrome: e.target.value === '' ? undefined : e.target.value === 'yes',
-                    })
-                  }
-                  className="w-full px-2 py-1.5 rounded-lg bg-card border border-subtle text-xs text-text-primary focus:border-text-primary focus:outline-none cursor-pointer"
+              {linkedTreatment ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => onOpenNode?.(linkedTreatment.id)}
                 >
-                  <option value="">Inherit</option>
-                  <option value="yes">B&amp;W</option>
-                  <option value="no">Color</option>
-                </select>
-              </div>
-            </div>
-
-            <div>
-              <label className={cn(fieldLabelClass, 'mb-1')}>Negative Guards</label>
-              <input
-                type="text"
-                value={guardsDraft}
-                placeholder="Comma-separated (e.g. no neon bloom, no plastic skin)"
-                onChange={(e) => setGuardsDraft(e.target.value)}
-                className={inputClass}
-              />
-            </div>
-
-            <div>
-              <label className={cn(fieldLabelClass, 'mb-1')}>Director Notes</label>
-              <textarea
-                rows={2}
-                maxLength={2000}
-                value={direction.notes ?? ''}
-                placeholder="Inherit notes"
-                onChange={(e) => setDirection({ ...direction, notes: e.target.value })}
-                className="w-full p-2 rounded-lg bg-card border border-subtle text-xs text-text-primary placeholder:text-text-muted focus:border-text-primary focus:outline-none resize-none transition"
-              />
+                  <ExternalLink className="size-3" />
+                  Open
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  disabled={addingTreatment}
+                  onClick={() => void handleAddTreatment()}
+                >
+                  <Plus className="size-3" />
+                  Add Treatment
+                </Button>
+              )}
             </div>
           </div>
         ) : null}

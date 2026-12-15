@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { FilmProject, VersionNode } from '../../src/services/projectService.js';
 import type { ShotPlan } from '../../src/domain/storyboard.js';
 import { buildStoryboardFramePrompt } from '../../src/services/storyboardFramePrompt.js';
-import { effectiveDirection, effectiveDirectionTrace } from '../../src/domain/direction.js';
+import { effectiveTreatment, effectiveTreatmentTrace } from '../../src/domain/treatment.js';
 
 const node = (fields: Record<string, unknown>) => ({
   versionLabel: 'v1', modelEngine: 'antigravity-cli', prompt: '', parentId: null,
@@ -12,14 +12,21 @@ const node = (fields: Record<string, unknown>) => ({
 function makeProject() {
   const nodes: Record<string, unknown> = {
     idea: node({ id: 'idea', stage: 'ideation', title: 'Idea' }),
-    story: node({
-      id: 'story', stage: 'story', parentId: 'idea', title: 'Story',
-      artifacts: { metadata: { genesisConfig: { mood: 'tense', branches: [{ aesthetic: 'genesis look' }], directorDirective: 'genesis notes' } } },
+    story: node({ id: 'story', stage: 'story', parentId: 'idea', title: 'Story' }),
+    treatment: node({
+      id: 'treatment',
+      stage: 'treatment',
+      type: 'treatment',
+      title: 'Treatment',
+      treatment: { mood: 'melancholic', tone: 'quiet', look: 'warm 35mm' },
     }),
-    mood: node({ id: 'mood', stage: 'ideation', type: 'direction.mood', parentId: 'idea', title: 'Mood', direction: { mood: 'melancholic', tone: 'quiet' } }),
-    look: node({ id: 'look', stage: 'ideation', type: 'direction.look', title: 'Look', direction: { look: 'teal noir, wet streets' } }),
     scene: node({
-      id: 'scene', stage: 'scene', parentId: 'story', sceneId: 'prod_1', title: 'Scene', direction: { notes: 'own board notes' },
+      id: 'scene',
+      stage: 'scene',
+      parentId: 'story',
+      sceneId: 'prod_1',
+      title: 'Scene',
+      lookShift: { look: 'teal noir, wet streets' },
       artifacts: {
         environment: { locationLook: 'Rain alley', timeAndWeather: 'Night', lightingSetup: 'Sodium key' },
         blocking: { spatialLayout: 'Mara left', directionNote: 'Camera left' },
@@ -29,7 +36,7 @@ function makeProject() {
   };
   const project = {
     id: 'p', name: 'P', projectRoot: '/tmp/p', revision: 0, aspectRatio: '16:9', assets: {}, scenes: [], timelines: {},
-    edges: { e1: { id: 'e1', type: 'direction_look', sourceNodeId: 'look', targetNodeId: 'scene' } },
+    edges: { e1: { id: 'e1', type: 'treatment', sourceNodeId: 'treatment', targetNodeId: 'story' } },
     nodes,
   } as unknown as FilmProject;
   return { project, sb: nodes.scene as VersionNode };
@@ -39,16 +46,15 @@ const panel = (overrides: Partial<ShotPlan> = {}): ShotPlan => ({
   id: 'pnl-1', action: 'Mara looks up.', shotSize: 'MCU', lens: '50mm', movement: 'Static', notes: 'Rim light', duration: 3, ...overrides,
 });
 
-describe('effectiveDirectionTrace', () => {
-  it('returns the same direction as effectiveDirection and names the winning layer per field', () => {
+describe('effectiveTreatmentTrace', () => {
+  it('returns the same treatment as effectiveTreatment and names the winning layer per field', () => {
     const { project, sb } = makeProject();
-    const traced = effectiveDirectionTrace(project, sb);
-    expect(traced.direction).toEqual(effectiveDirection(project, sb));
+    const traced = effectiveTreatmentTrace(project, sb);
+    expect(traced.treatment).toEqual(effectiveTreatment(project, sb));
     const byField = Object.fromEntries(traced.fields.map(field => [field.field, field]));
-    expect(byField.mood).toMatchObject({ value: 'melancholic', via: 'root_mood', nodeId: 'mood' });
-    expect(byField.mood.overridden).toEqual([{ value: 'tense', via: 'genesis', nodeId: 'story' }]);
-    expect(byField.look).toMatchObject({ value: 'teal noir, wet streets', via: 'edge_look', nodeId: 'look', forNodeId: 'scene' });
-    expect(byField.notes).toMatchObject({ value: 'own board notes', via: 'own', nodeId: 'scene' });
+    expect(byField.mood).toMatchObject({ value: 'melancholic', via: 'story_treatment', nodeId: 'treatment' });
+    expect(byField.look).toMatchObject({ value: 'teal noir, wet streets', via: 'scene_shift', nodeId: 'scene', forNodeId: 'scene' });
+    expect(byField.look.overridden).toEqual([{ value: 'warm 35mm', via: 'story_treatment', nodeId: 'treatment' }]);
     expect(traced.chain).toEqual(['idea', 'story', 'scene']);
   });
 });
@@ -70,10 +76,9 @@ describe('storyboard frame prompt sections', () => {
     const byKey = Object.fromEntries(result.sections.map(section => [section.key, section]));
     expect(byKey.lighting.source).toMatchObject({ stage: 'scene', nodeId: 'scene', path: 'artifacts.environment.lightingSetup' });
     expect(byKey.action.source).toMatchObject({ stage: 'scene', nodeId: 'scene', path: 'shotList[pnl-1].action' });
-    expect(byKey.look.source).toMatchObject({ stage: 'direction', nodeId: 'look' });
-    expect(byKey.look.source.via).toContain('look:edge_look@look');
-    expect(byKey.mood_tone.source.via).toContain('mood:root_mood@mood');
-    expect(byKey.director_notes.source).toMatchObject({ nodeId: 'scene' });
+    expect(byKey.look.source).toMatchObject({ stage: 'treatment', nodeId: 'scene' });
+    expect(byKey.look.source.via).toContain('look:scene_shift@scene');
+    expect(byKey.mood_tone.source.via).toContain('mood:story_treatment@treatment');
     expect(byKey.exiting_state.source).toMatchObject({ nodeId: 'scene', path: 'artifacts.continuity.exitingState', note: 'closing panel only' });
   });
 

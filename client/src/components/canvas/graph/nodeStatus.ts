@@ -48,6 +48,7 @@ function hasValue(value: unknown, depth = 0): boolean {
 function hasAuthoredContent(node: VersionNode): boolean {
   return Boolean(node.prompt?.trim())
     || hasValue(node.artifacts)
+    || hasValue(node.treatment)
     || Boolean(node.shotList?.length)
     || Boolean(node.soundItems?.length);
 }

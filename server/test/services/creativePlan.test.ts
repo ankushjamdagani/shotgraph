@@ -222,7 +222,7 @@ describe('monochrome resolution', () => {
 
   it('lets explicit settings and specific prose beat project-wide style', () => {
     expect(plan({ styleGuideMd: '- Monochrome: Yes', direction: { monochrome: false } })).toMatchObject({ monochrome: false, monochromeSource: 'direction_node' });
-    expect(plan({ styleTokens: { imageTreatment: { monochrome: true } }, direction: { notes: 'shoot it in black and white' } })).toMatchObject({ monochrome: true, monochromeSource: 'direction_node' });
+    expect(plan({ styleTokens: { imageTreatment: { monochrome: true } }, direction: { look: 'shoot it in black and white' } })).toMatchObject({ monochrome: true, monochromeSource: 'direction_node' });
     expect(plan({ styleTokens: { imageTreatment: { monochrome: true } }, monochrome: false })).toMatchObject({ monochrome: false, monochromeSource: 'shot' });
     expect(plan({ styleTokens: { imageTreatment: { monochrome: false } }, styleGuideMd: 'monochrome' })).toMatchObject({ monochrome: false, monochromeSource: 'project_style' });
     expect(plan({})).toMatchObject({ monochrome: false, monochromeSource: 'default' });

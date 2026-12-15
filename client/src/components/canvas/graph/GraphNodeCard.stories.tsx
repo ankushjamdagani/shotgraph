@@ -79,8 +79,7 @@ const sampleTitles: Record<GraphNodeKind, string> = {
   previs: "Camera blocking",
   take: "Rain on platform",
   asset: "Courier jacket",
-  mood: "Quiet dread",
-  look: "Warm tungsten",
+  treatment: "Quiet dread · Editorial Grain",
   voice: "Narrator — Opening Beat",
   voiceTake: "Take 1 · Kore",
   sound: "Platform hum",
@@ -235,18 +234,7 @@ const samplePreviews: Record<
       </div>
     ),
   },
-  mood: {
-    body: (
-      <PromptTextPreview
-        text="Low-frequency synthesizer hum layered beneath persistent rainfall."
-        label="Acoustic Palette"
-      />
-    ),
-    footer: (
-      <div className="text-[10px] font-mono text-text-muted">Direction DNA</div>
-    ),
-  },
-  look: {
+  treatment: {
     body: (
       <PromptTextPreview
         text="Kodak 5219 tungsten balance, muted emerald shadow tones, soft bloom highlights."

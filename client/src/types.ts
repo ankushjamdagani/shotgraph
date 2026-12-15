@@ -27,7 +27,7 @@ import type {
 import type { AspectRatio } from '../../server/src/domain/aspectRatio';
 import type { ProjectIntent } from '../../server/src/domain/screenplay';
 import type { ContinuityLedger, ShotContinuitySnapshot } from '../../server/src/domain/continuity';
-import type { NodeDirection } from '../../server/src/domain/direction';
+import type { TreatmentFields } from '../../server/src/domain/treatment';
 import type { StoryCharacter, StoryPacing, StoryStructure } from '../../server/src/domain/story';
 import type { RenderStyle } from '../../server/src/domain/styleTreatment';
 export type {
@@ -35,7 +35,7 @@ export type {
   ProjectIntent,
   ContinuityLedger,
   ShotContinuitySnapshot,
-  NodeDirection,
+  TreatmentFields,
   RenderStyle,
   StoryCharacter,
   StoryPacing,
@@ -62,7 +62,7 @@ export type {
 export type WorkspaceFocusMode = 'all' | 'story' | 'shots' | 'edit';
 
 const WORKSPACE_FOCUS_STAGES: Record<Exclude<WorkspaceFocusMode, 'all'>, ReadonlySet<ProductionStage>> = {
-  story: new Set<ProductionStage>(['ideation', 'taste', 'story', 'script']),
+  story: new Set<ProductionStage>(['ideation', 'treatment', 'story', 'script']),
   shots: new Set<ProductionStage>([
     'scene',
     'shot',
@@ -90,7 +90,7 @@ export type ProductionStage =
   | 'motion_take'
   | 'previs'
   | 'ideation'    // 1. Premise, hooks, angles
-  | 'taste'       // 2. STYLE.md, palette, lighting rules
+  | 'treatment'   // 2. Mood, pacing, look, avoid list
   | 'script'      // 3. Master dialogue & scene breakdown
   | 'shot'        // 5. Storyboard framing, lens, camera motion & rich prompt
   | 'footage'     // 6. Concrete rendered MP4 video takes & audio stems
@@ -123,7 +123,7 @@ export interface GraphEdge {
   sourcePortId: string;
   targetNodeId: string;
   targetPortId: string;
-  type?: 'primary' | 'effect_feed' | 'camera_control' | 'audio_sync' | 'direction_mood' | 'direction_look';
+  type?: 'primary' | 'effect_feed' | 'camera_control' | 'audio_sync' | 'treatment';
 }
 
 export interface UniversalGraphNode<TData = any, TArtifacts = any> {
@@ -246,7 +246,8 @@ export interface VersionNode extends UniversalGraphNode {
   variantFamilyId?: string;
   variantLabel?: string;
   versionOfId?: string;
-  direction?: NodeDirection;
+  treatment?: TreatmentFields;
+  lookShift?: Partial<TreatmentFields>;
   parentId: string | null;
   stage: ProductionStage;
   title: string;

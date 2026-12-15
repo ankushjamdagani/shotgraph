@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { PerspectiveCamera, Vector3 } from 'three';
 import { planPrevisCamera } from '../../src/domain/previs/camera.js';
 import { samplePrevisObject, samplePrevisPose } from '../../src/domain/previs/motion.js';
-import { filmCameraApproach } from '../../src/domain/direction.js';
+import { filmCameraApproach } from '../../src/domain/treatment.js';
 import { completePrevisCamera, normalizeGeneratedPrevis, type PrevisObject } from '../../src/services/previsLayout.js';
 
 const sparrow: PrevisObject = {

@@ -3,7 +3,7 @@ import { syncAssemblyUsage } from './assembly.js';
 import { timelineScenes, replaceTimelineScenes, secondsToFrames, framesToSeconds } from '../domain/timeline.js';
 import type { FilmProject } from './projectService.js';
 import { variantFamily, variantRoot } from '../domain/variantFamilies.js';
-import { captureShotDirection, markDirectionChanges } from './directorSequence.js';
+import { captureShotTreatment, markTreatmentChanges } from './directorSequence.js';
 function fail(message: string): never { throw Object.assign(new Error(message), { statusCode: 400 }); }
 export function rememberVariantContext(project: FilmProject) {
     project.variantChoices ??= {};
@@ -21,7 +21,7 @@ export function activateNodeVariant(project: FilmProject, nodeId: string, option
         fail('The project has one Idea; edit it instead of selecting a variant.');
     rememberVariantContext(project);
     const previousStoryId = project.activeStoryId;
-    const before = captureShotDirection(project), family = variantFamily(project.nodes, nodeId), ids = new Set(family.map(n => n.id));
+    const before = captureShotTreatment(project), family = variantFamily(project.nodes, nodeId), ids = new Set(family.map(n => n.id));
     const timelineId = options.consumerId ?? project.activeWorkingCutId, doc = project.timelines[timelineId ?? ''], scope = timelineId ?? project.activeScriptId ?? 'project', root = variantRoot(project.nodes, nodeId);
     project.variantChoices ??= {};
     project.variantChoices[scope] ??= {};
@@ -99,11 +99,6 @@ export function activateNodeVariant(project: FilmProject, nodeId: string, option
             for (const l of doc.layers)
                 if (ids.has(l.nodeId) && (!options.placementId || l.id === options.placementId))
                     l.nodeId = node.id;
-        if ((node.type === 'direction.mood' || node.type === 'direction.look') && family.some(n => n.artifacts.metadata?.projectDefault))
-            for (const member of family) {
-                member.artifacts.metadata ??= {};
-                member.artifacts.metadata.projectDefault = member.id === node.id;
-            }
         if (options.consumerId && !doc) {
             if (!project.nodes[options.consumerId])
                 fail('Choose an existing consumer.');
@@ -119,5 +114,5 @@ export function activateNodeVariant(project: FilmProject, nodeId: string, option
     if (project.activeStoryId !== previousStoryId) refreshActiveStoryStyle(project);
     rememberVariantContext(project);
     syncAssemblyUsage(project);
-    markDirectionChanges(project, before);
+    markTreatmentChanges(project, before);
 }

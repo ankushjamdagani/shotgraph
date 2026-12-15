@@ -1,7 +1,6 @@
 export const rootGraphTypes = [
   { stage: 'ideation', label: 'Idea' },
-  { stage: 'direction.mood', label: 'Mood & Tone' },
-  { stage: 'direction.look', label: 'Visual Look' },
+  { stage: 'treatment', label: 'Treatment' },
   { stage: 'vfx', label: 'Effect' },
 ] as const;
 

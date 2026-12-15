@@ -94,10 +94,10 @@ describe('ProjectService DAG and Folder Management', () => {
     expect(project.scenes.length).toBe(4);
     expect(project.nodes['node_idea_01']).toBeDefined();
     expect(project.nodes['node_idea_01'].stage).toBe('ideation');
-    expect(project.nodes['node_taste_01'].stage).toBe('taste');
+    expect(project.nodes['node_treatment_01'].stage).toBe('treatment');
     expect(project.timelines).toEqual({});
     expect(project.activeWorkingCutId).toBeUndefined();
-    expect(project.schemaVersion).toBe(6);
+    expect(project.schemaVersion).toBe(7);
     expect(project.styleMarkdown).toContain('PROJECT STYLE GUIDE');
 
     // Verify subdirectories exist
@@ -166,26 +166,25 @@ describe('ProjectService DAG and Folder Management', () => {
     });
     const idea = project.nodes.node_idea_01;
     const story = project.nodes.node_story_01;
-    const mood = project.nodes.node_direction_mood;
-    const look = project.nodes.node_direction_look;
+    const treatment = project.nodes.node_treatment_01;
     expect(idea.position!.x).toBeLessThan(story.position!.x);
-    expect(mood.position!.x).toBe(story.position!.x);
-    expect(look.position!.y - mood.position!.y).toBeGreaterThanOrEqual(280);
+    expect(treatment.position!.x).toBe(story.position!.x);
+    expect(treatment.position!.y - story.position!.y).toBeGreaterThanOrEqual(200);
   });
 
-  it('keeps the chosen tone and pacing when no mood card was picked', async () => {
+  it('keeps the chosen tone on the linked Treatment when no mood card was picked', async () => {
     const project = await ProjectService.initProject(tempDir, 'Tone only', {
       initGit: false,
       basePresetId: 'editorial_grain',
       genesisConfig: {
         tone: 'Dry & deadpan',
-        pacing: 'Building tension',
         branches: [{ id: 1, title: 'Opening', aesthetic: 'Editorial 35mm', story: 'A quiet arrival.' }],
       },
     });
-    const mood = project.nodes.node_direction_mood;
-    expect(mood).toBeDefined();
-    expect(mood.direction).toMatchObject({ tone: 'Dry & deadpan', pacing: 'Building tension' });
-    expect(mood.artifacts.metadata?.selected).toBe('Dry & deadpan · Building tension');
+    const treatment = project.nodes.node_treatment_01;
+    expect(treatment).toBeDefined();
+    expect(treatment.treatment).toMatchObject({ tone: 'Dry & deadpan', look: 'Editorial 35mm' });
+    const edge = Object.values(project.edges ?? {}).find((e) => e.type === 'treatment');
+    expect(edge).toMatchObject({ sourceNodeId: 'node_treatment_01', targetNodeId: 'node_story_01' });
   });
 });

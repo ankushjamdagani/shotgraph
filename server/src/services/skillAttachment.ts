@@ -119,11 +119,8 @@ export async function attachSkillResult(original: FilmProject, targetId: string,
       } else node.artifacts.textContent = result.fullSpokenScript;
       attached = true;
     }
-    if ((node.type === 'direction.mood' || node.type === 'direction.look') && result?.direction) {
-      if (typeof result.selected === 'string' && result.selected.trim()) {
-        node.artifacts.metadata = { ...node.artifacts.metadata, selected: result.selected.trim() };
-      }
-      node.direction = { ...node.direction, ...result.direction };
+    if (node.stage === 'treatment' && result?.direction) {
+      node.treatment = { ...node.treatment, ...result.direction };
       attached = true;
     }
     if (result?.styleMarkdown) {

@@ -1,32 +1,20 @@
-import { syncDownstreamAssetStaleness } from './assetStaleness.js';
 import { deriveTreatment, treatmentText } from '../domain/styleTreatment.js';
-import { ProjectRegistry } from './projectRegistry.js';
-import type { FilmProject, GenesisProjectConfig } from './projectService.js';
+import { effectiveTreatment } from '../domain/treatment.js';
+import type { FilmProject, VersionNode } from './projectService.js';
 
-export function refreshActiveStoryStyle(project: FilmProject): void {
-  if (project.styleOverrides?.source === 'user' || !project.basePresetId) return;
-  const story = project.nodes[project.activeStoryId ?? ''];
-  if (story?.stage !== 'story') return;
-
-  const metadata = story.artifacts.metadata;
-  const config: GenesisProjectConfig | undefined = metadata?.genesisConfig;
-  const branch = config?.branches?.[0];
-  const look = story.direction?.look || branch?.customLook || branch?.aesthetic || config?.look || metadata?.aesthetic || '';
-  const text = treatmentText(look, story.direction?.mood || config?.mood || metadata?.mood, config?.customMood);
-  const treatment = deriveTreatment(text, project.projectIntent);
-
-  const overrides = {
-    ...project.styleOverrides,
-    imageTreatment: { ...project.styleOverrides?.imageTreatment, renderStyle: treatment.renderStyle },
-    cinematography: {
-      ...project.styleOverrides?.cinematography,
-      lightingMood: story.direction?.lighting || config?.lighting || treatment.lightingMood,
-    },
+/** Derive Story-scoped style attributes purely from that Story's effective Treatment. */
+export function resolveStoryStyle(project: FilmProject, target: VersionNode) {
+  const resolvedTreatment = effectiveTreatment(project, target);
+  const text = treatmentText(resolvedTreatment.look || '', resolvedTreatment.mood);
+  const derived = deriveTreatment(text, project.projectIntent);
+  return {
+    renderStyle: derived.renderStyle,
+    lightingMood: resolvedTreatment.lighting || derived.lightingMood,
+    treatment: resolvedTreatment,
   };
-  const base = ProjectRegistry.requireStylePresetSync(project.basePresetId);
-  const resolved = ProjectRegistry.resolveCompositeStyle(base, overrides, project.additionalConstraints);
-  project.styleOverrides = overrides;
-  project.styleTokens = resolved.tokens;
-  project.styleMarkdown = resolved.markdown;
-  syncDownstreamAssetStaleness(project);
+}
+
+export function refreshActiveStoryStyle(_project: FilmProject): void {
+  // Story style is derived per Story from its effective Treatment at read time;
+  // never write Treatment-derived values into shared project-level styleTokens.
 }

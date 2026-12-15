@@ -23,7 +23,7 @@ import { emitJobChange } from './jobEvents.js';
 import { recordFailedAttemptSafely, recordGenerationSafely } from './generationLedger.js';
 import { registerLiveBuildRoots, schedulePruneProjectCaches } from './cachePruning.js';
 import { syncAssemblyUsage } from './assembly.js';
-import { effectiveDirection } from './directorSequence.js';
+import { effectiveTreatment } from './directorSequence.js';
 import { probeMedia } from './mediaService.js';
 const require = createRequire(import.meta.url);
 interface Prepared { signature: string; server: http.Server; url: string; rendererEntry?: string; root: string; buildRoot: string; composition: MotionComposition; identity: string }
@@ -417,7 +417,7 @@ function planningSignature(project: FilmProject, nodeId: string) {
     ancestors.push({ id: current.id, prompt: current.prompt, text: current.artifacts.textContent, duration: current.plannedDurationSec, context: current.shotContextOverrides, shotList: current.shotList, blocking: current.sourceRehearsal?.blocking ?? current.approvedRehearsal?.blocking ?? current.previsBlocking });
     current = project.nodes[current.parentId ?? ''];
   }
-  return JSON.stringify({ sceneId: shot.sceneId, prompt: node.prompt, ancestors, direction: effectiveDirection(project, shot) });
+  return JSON.stringify({ sceneId: shot.sceneId, prompt: node.prompt, ancestors, direction: effectiveTreatment(project, shot) });
 }
 export async function renderMotion(project: FilmProject, nodeId: string, job: MotionJob, signal: AbortSignal, attach = true) {
   const plan = planningSignature(project, nodeId);

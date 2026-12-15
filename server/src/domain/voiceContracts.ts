@@ -322,7 +322,7 @@ export interface VoiceDialogueResolution {
 /**
  * Canonical spoken-dialogue resolver.
  * Script stores spoken dialogue exclusively in `prompt`; `artifacts.textContent`
- * and `direction.look` are visual descriptions and are never read as speech.
+ * is a visual description and is never read as speech.
  */
 export function resolveScriptSpokenDialogue(
   scriptNode:
@@ -332,7 +332,6 @@ export function resolveScriptSpokenDialogue(
         title?: string;
         prompt?: string;
         artifacts?: { scenes?: ScreenplayScene[] };
-        direction?: { mood?: string; look?: string; notes?: string };
       }
     | undefined,
 ): VoiceDialogueResolution {
@@ -345,16 +344,11 @@ export function resolveScriptSpokenDialogue(
   }
   const compiled = compileScriptNarration(scriptNode.artifacts?.scenes);
   const transcript = compiled || (typeof scriptNode.prompt === 'string' ? scriptNode.prompt.trim() : '');
-  const suggestedParts = [
-    scriptNode.direction?.mood?.trim(),
-    scriptNode.direction?.notes?.trim(),
-  ].filter(Boolean);
   return {
     transcript,
     brokenSource: false,
     scriptNodeId: scriptNode.id,
     scriptTitle: scriptNode.title,
-    suggestedDirection: suggestedParts.length ? suggestedParts.join('. ') : undefined,
   };
 }
 

@@ -529,7 +529,7 @@ export function registerAssetRoutes(server: FastifyInstance, deps: AssetRoutesDe
     const baseVariant =
       asset.variants.find((v) => v.id === (body.sourceVariantId || asset.defaultVariantId)) ?? asset.variants[0];
     const sceneNode = body.sceneNodeId ? project.nodes[body.sceneNodeId] : undefined;
-    const sceneDir = sceneNode?.direction;
+    const sceneDir = sceneNode?.lookShift;
     const sceneDelta = sceneDir
       ? [sceneDir.mood ? `mood: ${sceneDir.mood}` : '', sceneDir.look ? `look: ${sceneDir.look}` : '']
           .filter(Boolean)

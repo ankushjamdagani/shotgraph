@@ -15,7 +15,7 @@ import { locateSections } from '../domain/promptProvenance.js';
 import { rationalFrameRate } from '../domain/timebase.js';
 import { selectedShotPerformance, shotGenerationBrief, type ShotGenerationBrief } from './shotGenerationBrief.js';
 import { rehearsalMotion, resolveGenerationAssets } from './rehearsalContext.js';
-import { effectiveDirection } from './directorSequence.js';
+import { effectiveTreatment } from './directorSequence.js';
 import { approvedKeyframes, generatedAgainst } from '../domain/shotBundleReadiness.js';
 import { formatActionMarkPromptLine, sortActionMarks } from '../domain/generationTiming.js';
 import { ComfyClient } from './comfyClient.js';
@@ -140,7 +140,7 @@ export function resolveNodeCreativePlan(project: FilmProject, nodeId: string, pr
   const target = project.nodes[nodeId];
   if (!target) return undefined;
   const scene = project.scenes.find((item) => item.id === target.sceneId);
-  const direction = effectiveDirection(project, target);
+  const direction = effectiveTreatment(project, target);
   const rehearsal = target.stage === 'shot' ? target.sourceRehearsal : undefined;
   const overrides = rehearsal ? {
     ...rehearsal.camera,

@@ -25,16 +25,17 @@ function fixture() {
     nodes[id] = { id, stage, parentId, title: id, prompt: '', sceneId: 'prod', artifacts: {},
       metadata: { createdAt: '2026-01-01', status: 'ready' }, ...getDefaultPortsForType(stage), ...props };
   }
-  add('script', 'script', null, { artifacts: { scenes: [{ id: 's', setting: 'INT', locationId: 'loc_hall', timeOfDay: '', slugline: 'INT. HALL', objective: '', elements: [
+  add('story', 'story', null);
+  add('script', 'script', 'story', { artifacts: { scenes: [{ id: 's', setting: 'INT', locationId: 'loc_hall', timeOfDay: '', slugline: 'INT. HALL', objective: '', elements: [
     { kind: 'dialogue', id: 'line', speakerId: 'char_mara', speaker: 'Mara', line: 'Stay close to me.' },
   ] }] } });
   add('scene', 'scene', 'script', { artifacts: { scriptSceneId: 's', blocking: { cameraAxisNote: 'Hold' } },
-    assetBindings: [{ assetId: 'actor', variantId: 'base' }], direction: { notes: 'base', tone: 'cool' } });
-  add('look', 'taste', null, getDefaultPortsForType('direction.look'));
+    assetBindings: [{ assetId: 'actor', variantId: 'base' }], lookShift: { tone: 'cool' } });
+  add('treatment', 'treatment', null, getDefaultPortsForType('treatment'));
   add('empty', 'storyboard', 'scene');
   for (const id of ['a', 'b']) {
     add(id, 'storyboard', 'scene', {
-      variantFamilyId: 'a', direction: { notes: id }, assetBindings: [{ assetId: 'actor', variantId: id }],
+      variantFamilyId: 'a', lookShift: { mood: id }, assetBindings: [{ assetId: 'actor', variantId: id }],
       artifacts: { metadata: { aspectRatio: '4:3' } },
       storyboardPanels: [
         { id: 'p', beat: 'Turns', beatIds: ['line'], duration: 0.1, notes: 'Wide', dialogueCue: '  Wait  ',
@@ -77,12 +78,12 @@ function fixture() {
       createdAt: now, updatedAt: now,
     },
   };
-  return { schemaVersion: 6, id: 'film', projectRoot: '/tmp/fixture', name: 'Fixture', targetDurationSec: 10, fps: 24,
+  return { schemaVersion: 7, id: 'film', projectRoot: '/tmp/fixture', name: 'Fixture', targetDurationSec: 10, fps: 24,
     aspectRatio: '16:9', activeScriptId: 'script', activeWorkingCutId: 'cut', nodes, assets,
     scenes: [{ id: 'prod', name: 'Hall', order: 1, targetDurationSec: 10, scriptId: 'script' }],
     timelines: { cut: doc }, variantChoices: { cut: { a: 'b' }, other: { a: 'a' } },
     edges: {
-      look: { id: 'look', sourceNodeId: 'look', sourcePortId: 'out_style', targetNodeId: 'b', targetPortId: 'in_look' },
+      treatment: { id: 'treatment', sourceNodeId: 'treatment', sourcePortId: 'out_treatment', targetNodeId: 'story', targetPortId: 'in_treatment', type: 'treatment' },
       direct: { id: 'direct', sourceNodeId: 'b', sourcePortId: 'out_story', targetNodeId: 'shotb', targetPortId: 'in_story' },
     } };
 }
@@ -104,12 +105,12 @@ it('moves scoped choices, takes, direct shots and continuity while retaining edi
   } finally { await rm(root, { recursive: true, force: true }); }
   const other = project.nodes.pv.parentId!;
   expect(project.variantChoices).toEqual({ cut: { scene: 'scene' }, other: { scene: other } });
-  expect(project.nodes.scene).toMatchObject({ direction: { notes: 'b', tone: 'cool' }, assetBindings: [{ variantId: 'b' }],
+  expect(project.nodes.scene).toMatchObject({ lookShift: { tone: 'cool' }, assetBindings: [{ variantId: 'b' }],
     artifacts: { blocking: { directionNote: 'Hold' }, metadata: { aspectRatio: '4:3' } } });
   expect(project.nodes[other].assetBindings![0].variantId).toBe('a');
   expect(project.nodes.takea.sceneId).toBe(project.nodes[other].sceneId);
   expect(project.nodes.takeb.sceneId).toBe('prod');
-  expect(project.edges!.look.targetNodeId).toBe('scene');
+  expect(project.edges!.treatment.targetNodeId).toBe('story');
   expect(project.edges!.direct.sourceNodeId).toBe('scene');
   expect(resolvePlan(project.nodes, 'shota')?.scene.id).toBe(other);
   expect(resolvePlan(project.nodes, 'shotb')?.plan).toMatchObject({ action: 'Turns', notes: 'Wide\nDialogue: Wait' });

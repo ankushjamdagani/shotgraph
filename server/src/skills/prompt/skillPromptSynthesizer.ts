@@ -144,7 +144,6 @@ export const skillPromptSynthesizer: SkillDefinition<PromptSynthesizerInput, Pro
       direction: {
         mood: input.mood,
         look: input.look,
-        notes: input.directorNotes,
       },
       styleTokens: tokens,
       styleGuideMd: context.styleGuideMd,

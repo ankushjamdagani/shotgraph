@@ -15,7 +15,7 @@ import {
   type StoryboardSceneContext,
 } from './storyboardContext.js';
 import type { FilmProject, VersionNode } from './projectService.js';
-import { effectiveDirectionTrace, type DirectionFieldSource } from '../domain/direction.js';
+import { effectiveTreatmentTrace, type TreatmentFieldSource } from '../domain/treatment.js';
 import { nonEmptySections, placeSections, type PromptSection, type PromptSource, type ReferenceImageTrace } from '../domain/promptProvenance.js';
 import { approvedKeyframes } from '../domain/shotBundleReadiness.js';
 import type { KeyframeEnd } from '../domain/storyboard.js';
@@ -277,8 +277,8 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
   const blocking = context.blocking;
   const continuity = context.continuity;
   const directionNode = keyframe ? project.nodes[panel.linkedShotId ?? ''] ?? node : node;
-  const directionTrace = effectiveDirectionTrace(project, directionNode);
-  const direction = directionTrace.direction;
+  const directionTrace = effectiveTreatmentTrace(project, directionNode);
+  const direction = directionTrace.treatment;
   context.direction = direction;
 
   // Scene blocking and continuity describe the whole scene. Panels drawn with all of it pull later events (a rescue,
@@ -300,11 +300,11 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
   const fromPanel = (field: string): PromptSource => ({ stage: 'scene', nodeId: node.id, path: panelPath(field) });
   const fromScene = (field: string): PromptSource => ({ stage: 'scene', nodeId: sceneId, path: `artifacts.${field}` });
   const directionSources = new Map(directionTrace.fields.map((field) => [field.field, field]));
-  const fromDirection = (...fields: DirectionFieldSource['field'][]): PromptSource => {
-    const found = fields.map((field) => directionSources.get(field)).filter((entry): entry is DirectionFieldSource => Boolean(entry));
+  const fromDirection = (...fields: TreatmentFieldSource['field'][]): PromptSource => {
+    const found = fields.map((field) => directionSources.get(field)).filter((entry): entry is TreatmentFieldSource => Boolean(entry));
     return {
-      stage: 'direction',
-      path: fields.map((field) => `direction.${field}`).join(','),
+      stage: 'treatment',
+      path: fields.map((field) => `treatment.${field}`).join(','),
       ...(found[0]?.nodeId ? { nodeId: found[0].nodeId } : {}),
       ...(found.length ? { via: found.map((entry) => `${entry.field}:${entry.via}${entry.nodeId ? `@${entry.nodeId}` : ''}`).join(' ') } : {}),
     };
@@ -316,19 +316,20 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
       : { stage: 'project', path: project.aspectRatio ? 'aspectRatio' : 'default' };
 
   // A keyframe is the video's first frame, so it is drawn in the film's own look, never as a board sketch.
-  const treatment = project.styleTokens?.imageTreatment as { renderStyle?: string; monochrome?: boolean } | undefined;
+  const treatment = project.styleTokens?.imageTreatment as { renderStyle?: string } | undefined;
+  const isMonochrome = typeof direction.monochrome === 'boolean' ? direction.monochrome : false;
   const keyframeLead = keyframe
     ? [
       `Final-look keyframe, the ${composition?.which === 'end' ? 'last' : 'first'} frame of the shot's video: render it in the project's look`,
       direction.look?.trim() ? ` (${direction.look.trim().replace(/[.\s]+$/, '')})` : '',
       treatment?.renderStyle ? `, ${treatment.renderStyle.replace(/_/g, ' ')} rendering` : '',
-      treatment?.monochrome ? ', black-and-white' : ', full colour',
+      isMonochrome ? ', black-and-white' : ', full colour',
       ', finished materials and lighting, no text or captions.',
     ].join('')
     : '';
   const specSections = nonEmptySections([
     keyframe
-      ? { key: 'style_lead', text: keyframeLead, source: { stage: 'direction', path: 'direction.look + styleTokens.imageTreatment' } }
+      ? { key: 'style_lead', text: keyframeLead, source: { stage: 'treatment', path: 'treatment.look + treatment.monochrome' } }
       : { key: 'style_lead', text: STYLE_LEADS[style], source: { stage: 'system', path: `STYLE_LEADS.${style}` } },
     {
       key: 'composition_reference',
@@ -365,7 +366,6 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
       text: direction.mood || direction.tone ? `Mood/Tone: ${[direction.mood, direction.tone].filter(Boolean).join(', ')}.` : '',
       source: fromDirection('mood', 'tone'),
     },
-    { key: 'director_notes', text: direction.notes ? `Director notes: ${direction.notes}.` : '', source: fromDirection('notes') },
     {
       key: 'subjects',
       text: subjectDescriptions.length > 0 ? `Subjects/Assets in frame: ${subjectDescriptions.join(' | ')}.` : '',

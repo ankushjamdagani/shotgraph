@@ -4,10 +4,24 @@ import { keyframeStyleGate, styleConflictLookTexts } from '../../src/services/st
 import { shotProject } from '../helpers/shotProject.js';
 
 describe('styleConflictLookTexts', () => {
-  it('prefers the linked Shot effective direction when the Shot node exists and includes renderStyle', () => {
+  it('prefers the linked Shot effective treatment when the Shot node exists and includes renderStyle', () => {
     const project = shotProject();
-    project.nodes.board_1.direction = { look: 'Board pastel watercolor look' };
-    project.nodes.shot_1.direction = { look: 'Shot azulejo blue and tram yellow look' };
+    project.nodes.treatment_1 = {
+      id: 'treatment_1', stage: 'treatment', type: 'treatment', parentId: null, title: 'Treatment', prompt: '',
+      modelEngine: 'external', versionLabel: 'v1', artifacts: {}, treatment: {},
+      metadata: { status: 'ready', createdAt: '2026-01-01T00:00:00Z' },
+    };
+    project.nodes.story_1 = {
+      id: 'story_1', stage: 'story', parentId: null, title: 'Story', prompt: '',
+      modelEngine: 'external', versionLabel: 'v1', artifacts: {},
+      metadata: { status: 'ready', createdAt: '2026-01-01T00:00:00Z' },
+    };
+    project.edges = {
+      ...project.edges,
+      edge_tr_1: { id: 'edge_tr_1', sourceNodeId: 'treatment_1', sourcePortId: 'out_treatment', targetNodeId: 'story_1', targetPortId: 'in_treatment', type: 'treatment' },
+    };
+    project.nodes.board_1.parentId = 'story_1';
+    project.nodes.board_1.lookShift = { look: 'Shot azulejo blue and tram yellow look' };
     (project.styleTokens as Record<string, unknown>).imageTreatment = { renderStyle: 'stylized_3d' };
 
     const result = styleConflictLookTexts(project, 'shot_1');
@@ -17,9 +31,24 @@ describe('styleConflictLookTexts', () => {
     });
   });
 
-  it('uses Shot direction without a reverse link', () => {
+  it('uses Shot treatment without a reverse link', () => {
     const project = shotProject();
-    project.nodes.shot_1.direction = { look: 'Board azulejo blue and tram yellow look' };
+    project.nodes.treatment_1 = {
+      id: 'treatment_1', stage: 'treatment', type: 'treatment', parentId: null, title: 'Treatment', prompt: '',
+      modelEngine: 'external', versionLabel: 'v1', artifacts: {}, treatment: {},
+      metadata: { status: 'ready', createdAt: '2026-01-01T00:00:00Z' },
+    };
+    project.nodes.story_1 = {
+      id: 'story_1', stage: 'story', parentId: null, title: 'Story', prompt: '',
+      modelEngine: 'external', versionLabel: 'v1', artifacts: {},
+      metadata: { status: 'ready', createdAt: '2026-01-01T00:00:00Z' },
+    };
+    project.edges = {
+      ...project.edges,
+      edge_tr_1: { id: 'edge_tr_1', sourceNodeId: 'treatment_1', sourcePortId: 'out_treatment', targetNodeId: 'story_1', targetPortId: 'in_treatment', type: 'treatment' },
+    };
+    project.nodes.board_1.parentId = 'story_1';
+    project.nodes.board_1.lookShift = { look: 'Board azulejo blue and tram yellow look' };
     project.nodes.board_1.shotList![0]!.linkedShotId = undefined;
     (project.styleTokens as Record<string, unknown>).imageTreatment = { renderStyle: 'photographic' };
 
@@ -32,7 +61,22 @@ describe('styleConflictLookTexts', () => {
 
   it('ignores a dangling reverse link', () => {
     const project = shotProject();
-    project.nodes.shot_1.direction = { look: 'Board terracotta rooftops' };
+    project.nodes.treatment_1 = {
+      id: 'treatment_1', stage: 'treatment', type: 'treatment', parentId: null, title: 'Treatment', prompt: '',
+      modelEngine: 'external', versionLabel: 'v1', artifacts: {}, treatment: {},
+      metadata: { status: 'ready', createdAt: '2026-01-01T00:00:00Z' },
+    };
+    project.nodes.story_1 = {
+      id: 'story_1', stage: 'story', parentId: null, title: 'Story', prompt: '',
+      modelEngine: 'external', versionLabel: 'v1', artifacts: {},
+      metadata: { status: 'ready', createdAt: '2026-01-01T00:00:00Z' },
+    };
+    project.edges = {
+      ...project.edges,
+      edge_tr_1: { id: 'edge_tr_1', sourceNodeId: 'treatment_1', sourcePortId: 'out_treatment', targetNodeId: 'story_1', targetPortId: 'in_treatment', type: 'treatment' },
+    };
+    project.nodes.board_1.parentId = 'story_1';
+    project.nodes.board_1.lookShift = { look: 'Board terracotta rooftops' };
     project.nodes.board_1.shotList![0].linkedShotId = 'missing';
 
     const result = styleConflictLookTexts(project, 'shot_1');
@@ -50,7 +94,22 @@ describe('keyframeStyleGate', () => {
       'No heavy film grain',
       'Lisbon: azulejo blues, tram yellow, terracotta rooftops',
     ];
-    project.nodes.shot_1.direction = { look: 'Saturated azulejo blues and tram yellows' };
+    project.nodes.treatment_1 = {
+      id: 'treatment_1', stage: 'treatment', type: 'treatment', parentId: null, title: 'Treatment', prompt: '',
+      modelEngine: 'external', versionLabel: 'v1', artifacts: {}, treatment: {},
+      metadata: { status: 'ready', createdAt: '2026-01-01T00:00:00Z' },
+    };
+    project.nodes.story_1 = {
+      id: 'story_1', stage: 'story', parentId: null, title: 'Story', prompt: '',
+      modelEngine: 'external', versionLabel: 'v1', artifacts: {},
+      metadata: { status: 'ready', createdAt: '2026-01-01T00:00:00Z' },
+    };
+    project.edges = {
+      ...project.edges,
+      edge_tr_1: { id: 'edge_tr_1', sourceNodeId: 'treatment_1', sourcePortId: 'out_treatment', targetNodeId: 'story_1', targetPortId: 'in_treatment', type: 'treatment' },
+    };
+    project.nodes.board_1.parentId = 'story_1';
+    project.nodes.board_1.lookShift = { look: 'Saturated azulejo blues and tram yellows' };
 
     const gate = keyframeStyleGate(project, 'shot_1');
     expect(gate.source).toEqual({ direction: 'shot', nodeId: 'shot_1' });
@@ -66,7 +125,22 @@ describe('keyframeStyleGate', () => {
   it('returns empty conflicts when negatives are real negations or absent', () => {
     const project = shotProject();
     (project.styleTokens as Record<string, unknown>).negativeConstraints = ['No heavy film grain'];
-    project.nodes.shot_1.direction = { look: 'Saturated azulejo blues and tram yellows' };
+    project.nodes.treatment_1 = {
+      id: 'treatment_1', stage: 'treatment', type: 'treatment', parentId: null, title: 'Treatment', prompt: '',
+      modelEngine: 'external', versionLabel: 'v1', artifacts: {}, treatment: {},
+      metadata: { status: 'ready', createdAt: '2026-01-01T00:00:00Z' },
+    };
+    project.nodes.story_1 = {
+      id: 'story_1', stage: 'story', parentId: null, title: 'Story', prompt: '',
+      modelEngine: 'external', versionLabel: 'v1', artifacts: {},
+      metadata: { status: 'ready', createdAt: '2026-01-01T00:00:00Z' },
+    };
+    project.edges = {
+      ...project.edges,
+      edge_tr_1: { id: 'edge_tr_1', sourceNodeId: 'treatment_1', sourcePortId: 'out_treatment', targetNodeId: 'story_1', targetPortId: 'in_treatment', type: 'treatment' },
+    };
+    project.nodes.board_1.parentId = 'story_1';
+    project.nodes.board_1.lookShift = { look: 'Saturated azulejo blues and tram yellows' };
 
     const gate = keyframeStyleGate(project, 'shot_1');
     expect(gate.conflicts).toEqual([]);

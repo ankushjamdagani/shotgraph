@@ -214,28 +214,22 @@ test('creates a Script from the Story edge and drags the card body', async ({ pa
   }
 });
 
-test('direction nodes show inline visual options and save their selection', async ({page,project,request}, testInfo) => {
-  const created = await request.post(`/api/projects/${project.id}/nodes`, {data:{stage:'taste',type:'direction.mood',title:'Emotional direction',position:{x:120,y:750}}});
+test('treatment nodes appear on the canvas and can be found by search', async ({page,project,request}, testInfo) => {
+  const created = await request.post(`/api/projects/${project.id}/nodes`, {data:{stage:'treatment',type:'treatment',title:'Emotional treatment',treatment:{mood:'Quiet dread',basePresetId:'editorial_grain',paletteAccent:'#C2412D'},position:{x:120,y:750}}});
   expect(created.ok()).toBeTruthy();
   const data = await created.json();
-  const node = Object.values(data.project.nodes).find((n:any) => n.type === 'direction.mood') as any;
+  const node = Object.values(data.project.nodes).find((n:any) => n.id === data.node.id) as any;
   await page.goto(`/?projectId=${project.id}`);
   await page.getByRole('button',{name:'Reset zoom to 100%'}).click();
   const card = page.locator(`.react-flow__node[data-id="${node.id}"]`);
-  await expect(card.getByLabel('Mood options')).toBeVisible();
-  await card.getByRole('button',{name:'Next option',exact:true}).click();
-  const choice = card.getByRole('button',{name:`Choose ${node.artifacts.metadata.options[1].title}`,exact:true});
-  await choice.click();
-  await expect(choice).toHaveAttribute('aria-pressed','true');
-  await expect.poll(async () => (await (await request.get(`/api/projects/${project.id}`)).json()).nodes[node.id].artifacts.metadata.selected).toBe(node.artifacts.metadata.options[1].title);
+  await expect(card).toContainText('Quiet dread');
   await card.screenshot({path:testInfo.outputPath('nodes-dark.png')});
   await page.evaluate(() => localStorage.setItem('studio_theme','paper-ink'));
   await page.reload();
-  await expect(page.locator(`.react-flow__node[data-id="${node.id}"]`).getByLabel('Mood options')).toBeVisible();
-  await expect.poll(() => page.locator(`.react-flow__node[data-id="${node.id}"]`).getByLabel('Mood options').evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+  await expect(page.locator(`.react-flow__node[data-id="${node.id}"]`)).toContainText('Quiet dread');
   await page.getByRole('button', {name:'Find node',exact:true}).click();
   const search = page.getByRole('textbox', {name:'Find node'});
-  await search.fill('Emotional direction');
+  await search.fill('Emotional treatment');
   await search.press('Enter');
   // Let the authored 320ms focus animation finish before the visual capture.
   await page.waitForTimeout(400);
@@ -302,7 +296,7 @@ test('HUD stays open on outside click with sticky header, and Idea/Story bodies 
 
     // 2. Open Story HUD, verify outside clicks keep it open, verify sticky header, then switch HUD and close
     const storyCard = page.locator('[data-node-stage="story"]').first();
-    const lookCard = page.locator('[data-node-stage="taste"]').first();
+    const treatmentCard = page.locator('[data-node-stage="treatment"]').first();
     await storyCard.getByRole('button', { name: 'Open in panel' }).click();
     const inspector = page.getByRole('region', { name: 'Selected node inspector' });
     await expect(inspector.getByText('Narrative Arc', { exact: true })).toBeVisible();
@@ -333,12 +327,10 @@ test('HUD stays open on outside click with sticky header, and Idea/Story bodies 
     const headerAfter = await closeStory.boundingBox();
     expect(Math.abs(headerAfter!.y - headerBefore!.y)).toBeLessThanOrEqual(2);
 
-    await lookCard.getByRole('button', { name: 'Open in panel' }).press('Enter');
-    await expect(inspector).toContainText('Visual Look');
+    await treatmentCard.getByRole('button', { name: 'Open in panel' }).press('Enter');
+    await expect(inspector).toContainText('Mood & pacing');
 
     await inspector.getByRole('button', { name: 'Close panel' }).click();
-    const discard = page.getByRole('button', { name: 'Discard', exact: true });
-    await discard.click();
     await expect(inspector).toHaveCount(0);
   } finally {
     await request.delete(base);

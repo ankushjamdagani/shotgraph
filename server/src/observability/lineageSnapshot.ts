@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { z } from 'zod';
-import type { effectiveDirectionTrace } from '../domain/direction.js';
+import type { effectiveTreatmentTrace } from '../domain/treatment.js';
 import { LINEAGE_DIGEST, lineageRefSchema, type LineageRef } from '../domain/lineageRef.js';
 import { shotPlanSchema } from '../domain/storyboard.js';
 import { atomicWrite, isInside, readContainedFile, serialized } from '../services/fileSafety.js';
@@ -47,14 +47,16 @@ export const snapshotNodeSchema = z.object({
     prompt: z.string().optional(),
     textContent: z.string().optional(),
     direction: z.unknown().optional(),
+    treatment: z.unknown().optional(),
+    lookShift: z.unknown().optional(),
   }).strict(),
 }).strict();
 export type SnapshotNode = z.infer<typeof snapshotNodeSchema>;
 
-/** `effectiveDirectionTrace` output: the effective direction and which layer supplied each field. */
+/** `effectiveTreatmentTrace` output: the effective treatment and which layer supplied each field. */
 const directionLayerSchema = { via: z.string(), nodeId: z.string().optional() };
 const directionTraceSchema = z.object({
-  direction: z.record(z.unknown()),
+  treatment: z.record(z.unknown()),
   fields: z.array(z.object({
     ...directionLayerSchema,
     field: z.string(),
@@ -65,11 +67,11 @@ const directionTraceSchema = z.object({
   chain: z.array(z.string()),
 }).strict();
 
-// Compile-time tie: `directionTraceSchema` is strict, so a field added to `effectiveDirectionTrace`'s output
+// Compile-time tie: `directionTraceSchema` is strict, so a field added to `effectiveTreatmentTrace`'s output
 // (at any level) must be added here too, or every capture would fail to parse. `npm run check` fails until it is.
 type AssertTrue<T extends true> = T;
 type SameKeys<A, B> = [Exclude<keyof A, keyof B>, Exclude<keyof B, keyof A>] extends [never, never] ? true : false;
-type SourceTrace = ReturnType<typeof effectiveDirectionTrace>;
+type SourceTrace = ReturnType<typeof effectiveTreatmentTrace>;
 type SchemaTrace = z.infer<typeof directionTraceSchema>;
 export type DirectionTraceSchemaInSync = [
   AssertTrue<SourceTrace extends SchemaTrace ? true : false>,
@@ -122,7 +124,8 @@ function snapshotNode(node: VersionNode): SnapshotNode {
     inputs: {
       ...(typeof node.prompt === 'string' ? { prompt: node.prompt } : {}),
       ...(typeof textContent === 'string' ? { textContent } : {}),
-      ...(node.direction !== undefined ? { direction: node.direction } : {}),
+      ...(node.treatment !== undefined ? { treatment: node.treatment } : {}),
+      ...(node.lookShift !== undefined ? { lookShift: node.lookShift } : {}),
     },
   };
 }
@@ -154,7 +157,7 @@ export function buildLineageSnapshot(project: FilmProject, nodeId: string, planI
     ...(planId ? { planId } : {}),
     ...(panel ? { panel } : {}),
     chain: resolved.chain.map(snapshotNode),
-    direction: { ...resolved.direction, direction: { ...resolved.direction.direction } },
+    direction: { ...resolved.direction, treatment: { ...resolved.direction.treatment } },
     directionNodes: resolved.directionNodes.map(snapshotNode),
   };
 }

@@ -48,12 +48,10 @@ import {
   GraphNodePorts,
   type GraphPort,
 } from "../canvas/graph/GraphNodePorts.js";
-import { DirectionNodeChoices } from "../canvas/graph/DirectionNodeChoices.js";
 import { graphChildren } from "../canvas/graph/graphCreation.js";
 import { PrevisViewport3D } from "../canvas/graph/PrevisViewport3D.js";
 import { AssetPills } from "../assets/AssetPills.js";
 import {
-  PromptTextPreview,
   SceneNodePreview,
   ScriptNodePreview,
   ScrollableNodeText,
@@ -71,7 +69,6 @@ interface CustomVersionNodeProps {
     projectAspectRatio?: string;
     effectiveAspectRatio?: string;
     timelineSummary?: TimelineSummary;
-    onChooseDirection?: (title: string) => Promise<void>;
     isActiveCut: boolean;
     isSelected: boolean;
     isHudOpen?: boolean;
@@ -242,15 +239,28 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
 
   // Node Stage Specific Preview Body
   const stagePreview = useMemo(() => {
-    // 1. Direction Mood & Look
-    if (node.type === "direction.mood" || node.type === "direction.look") {
+    if (node.stage === "treatment" || node.type === "treatment") {
+      const t = node.treatment ?? {};
+      const presetNames: Record<string, string> = {
+        editorial_grain: "Editorial Grain",
+        kinetic_type: "Kinetic Type",
+        analog_16mm: "Analog 16mm",
+        hyper_clean: "Hyper Clean",
+        pop_bold: "Pop Bold",
+      };
+      const presetLabel = t.basePresetId ? (presetNames[t.basePresetId] ?? t.basePresetId) : undefined;
+      const summary = [t.mood?.trim(), presetLabel].filter(Boolean).join(" · ");
       return (
-        <DirectionNodeChoices
-          kind={node.type === "direction.mood" ? "mood" : "look"}
-          options={node.artifacts.metadata?.options ?? []}
-          selected={node.artifacts.metadata?.selected}
-          onChoose={data.onChooseDirection}
-        />
+        <div className="flex items-center gap-2 text-xs text-text-secondary">
+          {t.paletteAccent && (
+            <span
+              className="size-3.5 shrink-0 rounded border border-subtle"
+              style={{ backgroundColor: t.paletteAccent }}
+              title={t.paletteAccent}
+            />
+          )}
+          <span className="truncate">{summary || t.look?.trim() || "No mood or preset set"}</span>
+        </div>
       );
     }
 
@@ -825,19 +835,11 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
 
     if (node.stage === 'assembly' || node.type === 'editor.video') return <TimelineNodeSummary summary={data.timelineSummary} />;
 
-    if (["taste", "render"].includes(node.stage)) {
-      return (
-        <PromptTextPreview
-          text={node.artifacts?.textContent || node.prompt}
-          placeholder="Awaiting generation prompt..."
-        />
-      );
-    }
-
     return null;
   }, [
     node.type,
     node.stage,
+    node.treatment,
     node.artifacts,
     node.prompt,
     node.assetBindings,
@@ -856,7 +858,6 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
     data.effectiveAspectRatio,
     data.timelineSummary,
     data.fps,
-    data.onChooseDirection,
     data.shotRows,
     data.sceneDurationSec,
     data.onFocusShot,
@@ -893,17 +894,15 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
       "motion",
       "export",
       "assets",
-      "taste",
+      "treatment",
       "voice",
-      "direction",
       "sound",
     ].includes(node.stage) ||
     [
       "source.motion",
       "editor.motion",
       "sink.export",
-      "direction.mood",
-      "direction.look",
+      "treatment",
     ].includes(node.type || "");
 
   const otherActions = [

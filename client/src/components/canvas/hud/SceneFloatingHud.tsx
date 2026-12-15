@@ -1,5 +1,6 @@
 import { SceneStage } from './BlockingEditor';
-import { describeStagingDirection, effectiveDirection } from '../../../../../server/src/domain/direction';
+import { describeTreatment, effectiveTreatment } from '../../../../../server/src/domain/treatment';
+import { LookShiftSection } from './LookShiftSection';
 import { findSceneScript, useScreenplayNavigation } from './ScreenplayNavigation';
 import { useMemo, useRef, useState } from 'react';
 import { StoryboardMenuContext } from './StoryboardGenerationSettings';
@@ -17,8 +18,8 @@ import type {
 import type { ScreenplayScene } from '../../../../../server/src/domain/screenplay';
 import type {
   FilmProject,
-  NodeDirection,
   ProductionScene,
+  TreatmentFields,
   VersionNode,
 } from '../../../types';
 import { apiFetch } from '../../../services/api';
@@ -43,7 +44,7 @@ import {
   X,
 } from 'lucide-react';
 
-type SceneTab = 'shots' | 'staging' | 'stage' | 'assets' | 'direction';
+type SceneTab = 'shots' | 'staging' | 'stage' | 'assets';
 
 type SceneRefineField =
   | 'all'
@@ -80,28 +81,9 @@ const EMPTY_CONTINUITY: SceneContinuity = {
   exitingState: '',
 };
 
-const PACING_SUGGESTIONS = ['Tight & urgent', 'Measured', 'Lingering & still', 'Building tension'];
-const MOOD_SUGGESTIONS = ['Tense & claustrophobic', 'Warm & nostalgic', 'Cold & clinical', 'Electric dusk'];
-
 const fieldLabelClass = 'block text-[10px] font-mono uppercase tracking-wider text-text-muted';
 const inputClass =
   'w-full px-2.5 py-1.5 rounded-lg bg-canvas border border-subtle text-xs text-text-primary placeholder:text-text-muted focus:border-text-primary focus:outline-none transition';
-
-function cleanDirection(direction: NodeDirection, guardsDraft: string): NodeDirection {
-  const next: NodeDirection = {};
-  const keys = ['mood', 'tone', 'pacing', 'notes'] as const;
-  for (const key of keys) {
-    const val = direction[key];
-    if (typeof val === 'string' && val.trim()) next[key] = val.trim();
-  }
-  if (typeof direction.monochrome === 'boolean') next.monochrome = direction.monochrome;
-  const guards = guardsDraft
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
-  if (guards.length > 0) next.negativeGuards = guards;
-  return next;
-}
 
 function hasAnyText(obj: Record<string, unknown>): boolean {
   return Object.values(obj).some((v) => typeof v === 'string' && v.trim().length > 0);
@@ -183,17 +165,14 @@ export function SceneFloatingHud({
   const [targetDurationSec, setTargetDurationSec] = useState<number>(
     node?.plannedDurationSec ?? scene?.targetDurationSec ?? 15,
   );
-  const [direction, setDirection] = useState<NodeDirection>(node?.direction ?? {});
-  const [guardsDraft, setGuardsDraft] = useState(() =>
-    (node?.direction?.negativeGuards ?? []).join(', '),
-  );
+  const [lookShift, setLookShift] = useState<Partial<TreatmentFields>>(node?.lookShift ?? {});
   const [practicalsDraft, setPracticalsDraft] = useState(() =>
     (node?.artifacts?.environment?.lightRig?.practicals ?? []).join(', '),
   );
 
   const [activeTab, setActiveTab] = useState<SceneTab>(() => {
     const tab = navigation?.restore?.tab;
-    return tab === 'staging' || tab === 'stage' || tab === 'assets' || tab === 'direction' ? tab : 'shots';
+    return tab === 'staging' || tab === 'stage' || tab === 'assets' ? tab : 'shots';
   });
   const [activeMenu, setActiveMenu] = useState<string | null>(null);
   const [refinePrompt, setRefinePrompt] = useState('');
@@ -227,11 +206,6 @@ export function SceneFloatingHud({
   const drafts = useAppliedDrafts();
   const isGenerating = generation.running;
 
-  const cleanedDirection = useMemo(
-    () => cleanDirection(direction, guardsDraft),
-    [direction, guardsDraft],
-  );
-
   const currentSignature = useMemo(
     () =>
       JSON.stringify({
@@ -240,9 +214,9 @@ export function SceneFloatingHud({
         blocking,
         continuity,
         targetDurationSec,
-        direction: cleanedDirection,
+        lookShift,
       }),
-    [scriptSceneId, environment, blocking, continuity, targetDurationSec, cleanedDirection],
+    [scriptSceneId, environment, blocking, continuity, targetDurationSec, lookShift],
   );
 
   const savedSignature = useMemo(
@@ -259,10 +233,7 @@ export function SceneFloatingHud({
         blocking: { ...EMPTY_BLOCKING, ...(node?.artifacts?.blocking ?? {}) },
         continuity: { ...EMPTY_CONTINUITY, ...(node?.artifacts?.continuity ?? {}) },
         targetDurationSec: node?.plannedDurationSec ?? scene?.targetDurationSec ?? 15,
-        direction: cleanDirection(
-          node?.direction ?? {},
-          (node?.direction?.negativeGuards ?? []).join(', '),
-        ),
+        lookShift: node?.lookShift ?? {},
       }),
     [node, scene?.targetDurationSec],
   );
@@ -279,7 +250,7 @@ export function SceneFloatingHud({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           plannedDurationSec: targetDurationSec,
-          direction: cleanedDirection,
+          lookShift,
           artifacts: {
             ...node.artifacts,
             ...(latestSuggestions.current?.nodeId === node.id ? { suggestedAssets: latestSuggestions.current.items } : {}),
@@ -323,16 +294,13 @@ export function SceneFloatingHud({
     setBlocking({ ...EMPTY_BLOCKING, ...(node?.artifacts?.blocking ?? {}) });
     setContinuity({ ...EMPTY_CONTINUITY, ...(node?.artifacts?.continuity ?? {}) });
     setTargetDurationSec(node?.plannedDurationSec ?? scene?.targetDurationSec ?? 15);
-    setDirection(node?.direction ?? {});
-    setGuardsDraft((node?.direction?.negativeGuards ?? []).join(', '));
+    setLookShift(node?.lookShift ?? {});
     setPracticalsDraft((node?.artifacts?.environment?.lightRig?.practicals ?? []).join(', '));
   };
 
-  const isDirectionDirty = useMemo(
-    () =>
-      JSON.stringify(cleanDirection(node?.direction ?? {}, (node?.direction?.negativeGuards ?? []).join(', '))) !==
-      JSON.stringify(cleanedDirection),
-    [node?.direction, cleanedDirection],
+  const isLookShiftDirty = useMemo(
+    () => JSON.stringify(node?.lookShift ?? {}) !== JSON.stringify(lookShift),
+    [node?.lookShift, lookShift],
   );
 
   const shotList = useShotListController({
@@ -342,8 +310,8 @@ export function SceneFloatingHud({
     linkedScriptScene,
     productionSceneName: scene?.name,
     targetDurationSec,
-    directionDraft: cleanedDirection,
-    isDirectionDirty,
+    lookShiftDraft: lookShift,
+    isLookShiftDirty,
     focusPlanId,
     onUpdateProject,
     onFocusNode,
@@ -375,7 +343,7 @@ export function SceneFloatingHud({
     }
 
     const trimmedInstruction = instruction?.trim();
-    const stagingDirection = describeStagingDirection(effectiveDirection(project, { ...node, direction: cleanDirection(direction, guardsDraft) }));
+    const stagingDirection = node ? describeTreatment(effectiveTreatment(project, { ...node, lookShift })) : '';
     const res = await generation.run<{
       result: {
         environment?: SceneEnvironment;
@@ -424,7 +392,7 @@ export function SceneFloatingHud({
         blocking: { stage: 'scene', nodeId: node.id, path: 'draft.blocking' },
         continuity: { stage: 'scene', nodeId: node.id, path: 'draft.continuity' },
         plannedDurationSec: { stage: 'scene', nodeId: node.id, path: 'draft.plannedDurationSec' },
-        direction: { stage: 'direction', nodeId: node.id, path: 'effectiveDirection(scene + draft direction)' },
+        direction: { stage: 'treatment', nodeId: node.id, path: 'effectiveTreatment(scene + draft lookShift)' },
         existingAssetNames: { stage: 'asset', path: 'project.assets[*].name' },
         ...(trimmedInstruction ? { instruction: { stage: 'user', path: 'refine instruction' } } : {}),
       },
@@ -642,13 +610,12 @@ export function SceneFloatingHud({
           />
         )}
 
-        <div className="grid grid-cols-5">
+        <div className="grid grid-cols-4">
           {([
             { id: 'shots', label: 'Shots' },
             { id: 'staging', label: 'Staging' },
             { id: 'stage', label: 'Stage' },
             { id: 'assets', label: 'Assets' },
-            { id: 'direction', label: 'Direction' },
           ] as const).map((tab) => (
             <button
               key={tab.id}
@@ -1258,107 +1225,16 @@ export function SceneFloatingHud({
             </div>
               </>
             )}
+            {node && (
+              <LookShiftSection
+                project={project}
+                sceneNode={node}
+                lookShift={lookShift}
+                onChangeLookShift={setLookShift}
+                onUpdateProject={onUpdateProject}
+              />
+            )}
           </>
-        ) : activeTab === 'direction' ? (
-          /* Direction Tab */
-          <div className="space-y-3">
-            <div>
-              <label className="block text-[11px] font-medium text-text-muted mb-1">
-                Scene Rhythm Override
-              </label>
-              <input
-                type="text"
-                value={direction.pacing ?? ''}
-                onChange={(e) => setDirection({ ...direction, pacing: e.target.value })}
-                placeholder="e.g. Measured, lingering on pauses"
-                className={inputClass}
-              />
-              <div className="flex flex-wrap gap-1 mt-1.5">
-                {PACING_SUGGESTIONS.map((item) => (
-                  <button
-                    key={item}
-                    type="button"
-                    onClick={() => setDirection({ ...direction, pacing: item })}
-                    className="px-2 py-0.5 rounded-full bg-canvas hover:bg-card border border-subtle text-[10px] text-text-muted hover:text-text-primary transition"
-                  >
-                    {item}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-medium text-text-muted mb-1">
-                Atmospheric Mood
-              </label>
-              <input
-                type="text"
-                value={direction.mood ?? ''}
-                onChange={(e) => setDirection({ ...direction, mood: e.target.value })}
-                placeholder="e.g. Electric dusk, quiet tension"
-                className={inputClass}
-              />
-              <div className="flex flex-wrap gap-1 mt-1.5">
-                {MOOD_SUGGESTIONS.map((item) => (
-                  <button
-                    key={item}
-                    type="button"
-                    onClick={() => setDirection({ ...direction, mood: item })}
-                    className="px-2 py-0.5 rounded-full bg-canvas hover:bg-card border border-subtle text-[10px] text-text-muted hover:text-text-primary transition"
-                  >
-                    {item}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className="block text-[11px] font-medium text-text-muted mb-1">
-                  Color Mode
-                </label>
-                <select
-                  value={direction.monochrome === undefined ? '' : direction.monochrome ? 'yes' : 'no'}
-                  onChange={(e) =>
-                    setDirection({
-                      ...direction,
-                      monochrome: e.target.value === '' ? undefined : e.target.value === 'yes',
-                    })
-                  }
-                  className="w-full h-8 rounded-lg bg-canvas border border-subtle px-2 text-xs text-text-primary focus:border-text-primary focus:outline-none"
-                >
-                  <option value="">Inherit</option>
-                  <option value="yes">Black &amp; White</option>
-                  <option value="no">Color</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-[11px] font-medium text-text-muted mb-1">
-                  Negative Guards
-                </label>
-                <input
-                  type="text"
-                  value={guardsDraft}
-                  onChange={(e) => setGuardsDraft(e.target.value)}
-                  placeholder="neon, glossy, CGI…"
-                  className={inputClass}
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-medium text-text-muted mb-1">
-                Director Notes
-              </label>
-              <textarea
-                rows={3}
-                value={direction.notes ?? ''}
-                onChange={(e) => setDirection({ ...direction, notes: e.target.value })}
-                placeholder="Scene-level performance or camera notes inherited by child shots…"
-                className={cn(inputClass, 'resize-none leading-relaxed')}
-              />
-            </div>
-          </div>
         ) : null}
 
         {node && <SceneStage key={node.id} node={node} project={project} onUpdateProject={onUpdateProject} visible={activeTab === 'stage'} />}

@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { effectiveDirection, describeStagingDirection, filmCameraApproach } from '../../../../../../server/src/domain/direction';
+import { effectiveTreatment, describeTreatment, filmCameraApproach } from '../../../../../../server/src/domain/treatment';
 import { compileScriptAction, compileScriptDialogue, type ScreenplayScene } from '../../../../../../server/src/domain/screenplay';
 import { coverageStacks, inCut, isStoryboardFrameStale, type ShotPlan, type StoryboardFrameStyle } from '../../../../../../server/src/domain/storyboard';
 import { computeStyleHash } from '../../../../../../server/src/domain/styleTreatment';
 import { selectedPanelPrevis } from '../../../../../../server/src/domain/variantFamilies';
-import type { FilmProject, NodeDirection, VersionNode } from '../../../../types';
+import type { FilmProject, TreatmentFields, VersionNode } from '../../../../types';
 import { apiFetch } from '../../../../services/api';
 import { createPanelPrevis } from '../../../../services/createPanelPrevis';
 import { previsAllPanels, resumePrevisBatch, type PrevisBatchProgress } from '../../../../services/previsAllPanels';
@@ -32,8 +32,8 @@ export function useShotListController({
   linkedScriptScene,
   productionSceneName,
   targetDurationSec,
-  directionDraft,
-  isDirectionDirty,
+  lookShiftDraft,
+  isLookShiftDirty,
   focusPlanId,
   onUpdateProject,
   onFocusNode,
@@ -45,8 +45,8 @@ export function useShotListController({
   linkedScriptScene?: ScreenplayScene;
   productionSceneName?: string;
   targetDurationSec: number;
-  directionDraft: NodeDirection;
-  isDirectionDirty: boolean;
+  lookShiftDraft: Partial<TreatmentFields>;
+  isLookShiftDirty: boolean;
   focusPlanId?: string;
   onUpdateProject: (project: FilmProject) => void;
   onFocusNode?: (nodeId: string, tab?: string) => void;
@@ -241,7 +241,7 @@ export function useShotListController({
     const parsed = parseImageModelId(sketchAction.model?.id);
     if (!parsed) return;
     const style = sketchStyleFor(plan);
-    if (isDirectionDirty) {
+    if (isLookShiftDirty) {
       showPanelIssue(plan.id, 'Apply Direction changes before drawing a sketch.');
       return;
     }
@@ -478,7 +478,7 @@ export function useShotListController({
       : undefined;
     const cameraApproach = filmCameraApproach(project);
     const dirSummary = [
-      describeStagingDirection(effectiveDirection(project, { ...scene, direction: directionDraft })),
+      describeTreatment(effectiveTreatment(project, { ...scene, lookShift: lookShiftDraft })),
       cameraApproach && `Film camera approach: ${cameraApproach}`,
     ]
       .filter(Boolean)
@@ -512,7 +512,7 @@ export function useShotListController({
         'scene.environment': { stage: 'scene', nodeId: scene.id, path: 'artifacts.environment' },
         'scene.blocking': { stage: 'scene', nodeId: scene.id, path: 'artifacts.blocking' },
         'scene.continuity': { stage: 'scene', nodeId: scene.id, path: 'artifacts.continuity' },
-        direction: { stage: 'direction', nodeId: scene.id, path: 'effectiveDirection(scene) + filmCameraApproach(idea)' },
+        direction: { stage: 'treatment', nodeId: scene.id, path: 'effectiveTreatment(scene) + filmCameraApproach(idea)' },
         assets: {
           stage: 'asset',
           path: 'resolveNodeAssets(scene).active',

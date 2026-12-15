@@ -87,7 +87,7 @@ export interface CreativePlanInput {
   continuitySnapshot?: ShotContinuitySnapshot;
   assets?: CreativePlanAsset[];
   referenceImageUrls?: string[];
-  direction?: import('./direction.js').NodeDirection;
+  direction?: import('./treatment.js').TreatmentFields;
   styleTokens?: Record<string, any>;
   styleGuideMd?: string;
   projectIntent?: Partial<ProjectIntent>;
@@ -310,7 +310,6 @@ export function resolveCreativePlan(input: CreativePlanInput): ResolvedCreativeP
     input.styleGuideMd ?? '',
     direction.mood ?? '',
     direction.look ?? '',
-    direction.notes ?? '',
     input.shotConcept ?? '',
   ]
     .join('\n')
@@ -349,7 +348,7 @@ export function resolveCreativePlan(input: CreativePlanInput): ResolvedCreativeP
 
   // Monochrome: explicit settings win over prose, specific (shot, direction) over project-wide (tokens, STYLE.md).
   // Prose is read with negation, so the generated STYLE.md line "Monochrome: No" means colour.
-  const directionProse = monochromeInProse([direction.mood, direction.look, direction.notes].join('\n'));
+  const directionProse = monochromeInProse([direction.mood, direction.look].join('\n'));
   const conceptProse = monochromeInProse(input.shotConcept ?? '');
   const [monochrome, monochromeSource]: [boolean, ProvenanceSource] =
     typeof input.monochrome === 'boolean' ? [input.monochrome, src.monochrome ?? 'shot']
@@ -517,8 +516,8 @@ export function resolveCreativePlan(input: CreativePlanInput): ResolvedCreativeP
       source: direction.look?.trim() ? src.look ?? 'direction_node' : 'default',
     },
     directorNotes: {
-      value: direction.notes?.trim() || undefined,
-      source: direction.notes?.trim() ? src.notes ?? 'direction_node' : 'default',
+      value: undefined,
+      source: 'default',
     },
     archetype,
     palette,

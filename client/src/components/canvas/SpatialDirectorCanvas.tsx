@@ -30,7 +30,7 @@ import { graphPorts, isGraphConnectionValid } from "./graph/graphPorts";
 import { TimelinePreview } from "../timeline/TimelinePreview";
 import { HudDraftContext, type HudDraft } from "./graph/HudDraftContext";
 import { graphChildren, rootGraphTypes } from "./graph/graphCreation";
-import { DirectionChoiceHud } from "./hud/DirectionChoiceHud";
+import { TreatmentFloatingHud } from "./hud/TreatmentFloatingHud";
 import { type ProjectJob } from "../activity/projectJobs";
 import { indexShotTakes, jobForNode, nodeStatus, type ShotApproval } from "./graph/nodeStatus";
 import {
@@ -763,11 +763,7 @@ function SpatialDirectorCanvasInner({
       initialTab?: string,
       planId?: string,
     ) => {
-      const directionType =
-        stage === "direction.mood" || stage === "direction.look"
-          ? stage
-          : undefined;
-      const nodeStage = directionType ? "taste" : stage;
+      const nodeStage = stage;
       const center =
         customPos ??
         availablePosition(
@@ -821,10 +817,8 @@ function SpatialDirectorCanvasInner({
       const newId = `node_${stage}_${Math.random().toString(36).slice(2, 7)}`;
       const title =
         story?.title ??
-        (directionType
-          ? directionType === "direction.mood"
-            ? "Mood"
-            : "Visual Look"
+        (stage === "treatment"
+          ? "Treatment"
           : stage === "export"
             ? "New Deliverable Master"
           : stage === "assembly"
@@ -851,7 +845,7 @@ function SpatialDirectorCanvasInner({
         sceneId: parent?.sceneId,
         shotId: parent?.stage === "shot" ? parent.id : parent?.shotId,
         stage: nodeStage as VersionNode["stage"],
-        ...(directionType ? { type: directionType } : {}),
+        ...(stage === "treatment" ? { type: "treatment" } : {}),
         ...(nodeStage === "export" ? { type: "sink.export" } : {}),
         ...(nodeStage === "motion" ? { type: "editor.motion" } : {}),
         ...(nodeStage === "motion_take" ? { type: "source.motion" } : {}),
@@ -1083,20 +1077,14 @@ function SpatialDirectorCanvasInner({
   );
 
   // Beautify Flow Auto-Layout
-  const [directionLink, setDirectionLink] = useState<{
-    sourceId: string;
-    targetId: string;
+  const saveTreatmentLink = async (change: {
+    treatmentId: string;
+    storyId: string;
     remove?: boolean;
-  }>();
-  const saveDirectionLink = async (change: {
-    sourceId: string;
-    targetId: string;
-    remove?: boolean;
-    replace?: boolean;
   }) => {
     const latest = projectRef.current;
     const response = await apiFetch(
-      `/api/projects/${latest.id}/direction-links`,
+      `/api/projects/${latest.id}/treatment-links`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1105,7 +1093,6 @@ function SpatialDirectorCanvasInner({
     );
     if (response.ok) {
       onUpdateProject((await response.json()).project);
-      setDirectionLink(undefined);
       setEdgeInfo(undefined);
     }
   };
@@ -1393,26 +1380,16 @@ function SpatialDirectorCanvasInner({
       if (source?.type === "asset.entity" && target?.type === "asset.group") {
         // Handled by standard edge creation with asset_member type
       }
-      if (
-        source?.type === "direction.mood" ||
-        source?.type === "direction.look"
-      ) {
-        const allowedTargets = new Set(["ideation", "story", "script", "scene", "shot"]);
-        if (!target || !allowedTargets.has(target.stage)) {
-          toast.warning("Connect Mood & Tone or Visual Look to Idea, Story, Script, Scene, or Shot.");
+      if (source?.stage === "treatment") {
+        if (!target || target.stage !== "story") {
+          toast.warning("Connect a Treatment to a Story.");
           return;
         }
-        const kind =
-          source.type === "direction.mood"
-            ? "direction_mood"
-            : "direction_look";
         const existing = Object.values(project.edges ?? {}).find(
-          (edge) => edge.targetNodeId === target.id && edge.type === kind,
+          (edge) => edge.targetNodeId === target.id && edge.type === "treatment",
         );
-        const change = { sourceId: source.id, targetId: target.id };
         if (existing?.sourceNodeId === source.id) return;
-        if (existing) setDirectionLink(change);
-        else void saveDirectionLink(change).catch(() => {});
+        void saveTreatmentLink({ treatmentId: source.id, storyId: target.id }).catch(() => {});
         return;
       }
 
@@ -1945,24 +1922,6 @@ function SpatialDirectorCanvasInner({
           projectAspectRatio: project.aspectRatio,
           effectiveAspectRatio: effectiveShotAspectRatio(node.shotContextOverrides?.aspectRatio ?? project.nodes[node.shotId ?? '']?.shotContextOverrides?.aspectRatio, project.aspectRatio),
           timelineSummary: timelineSummary(project, node.stage === 'export' ? node.parentId ?? Object.values(project.edges ?? {}).find(edge => edge.targetNodeId === node.id)?.sourceNodeId ?? '' : node.id),
-          onChooseDirection: async (selected: string) => {
-            const current = projectRef.current;
-            const result = await apiJson<{ project: FilmProject }>(
-              `/api/projects/${current.id}/direction/${node.id}`,
-              {
-                method: "PATCH",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                  revision:
-                    projectRevision(current.id) || current.revision || 0,
-                  selected,
-                  notes: current.nodes[node.id]?.direction?.notes ?? "",
-                }),
-              },
-            );
-            projectRef.current = result.project;
-            onUpdateProject(result.project);
-          },
           isActiveCut,
           isSelected:
             selectedNodeId === node.id ||
@@ -2137,18 +2096,15 @@ function SpatialDirectorCanvasInner({
         flowEdges.push({
           id: edge.id,
           source: edge.sourceNodeId,
-          ...(edge.type === "direction_mood" || edge.type === "direction_look"
+          ...(edge.type === "treatment"
             ? {
-                label: edge.type === "direction_mood" ? "Mood" : "Visual Look",
+                label: "Treatment",
                 labelBgPadding: [5, 3],
                 labelBgBorderRadius: 3,
                 labelStyle: { fill: "var(--text-primary)" },
                 labelBgStyle: { fill: "var(--bg-surface)" },
                 data: {
-                  relationship:
-                    edge.type === "direction_mood"
-                      ? "Mood reference"
-                      : "Visual Look reference",
+                  relationship: "Treatment reference",
                 },
                 reconnectable: false,
               }
@@ -2162,7 +2118,7 @@ function SpatialDirectorCanvasInner({
             stroke: strokeColor,
             strokeWidth,
             opacity,
-            ...(edge.type?.startsWith("direction_")
+            ...(edge.type === "treatment"
               ? { strokeDasharray: "5 4" }
               : {}),
           },
@@ -2483,6 +2439,10 @@ function SpatialDirectorCanvasInner({
             {...commonProps}
             onAutoAddNextStage={handleAutoAddNextStage}
             onOpenAsset={(assetId) => setActiveAssetId(assetId)}
+            onOpenNode={(id) => {
+              jumpToNode(id);
+              openHud(id, undefined, () => onSelectNode(id));
+            }}
           />
         );
       case "ideation":
@@ -2493,8 +2453,8 @@ function SpatialDirectorCanvasInner({
             onAutoAddNextStage={handleAutoAddNextStage}
           />
         );
-      case "taste":
-        return <DirectionChoiceHud key={node.id} {...commonProps} />;
+      case "treatment":
+        return <TreatmentFloatingHud key={node.id} {...commonProps} />;
       case 'script':
         return (
           <ScriptFloatingHud
@@ -2931,30 +2891,6 @@ function SpatialDirectorCanvasInner({
         </DialogContent>
       </Dialog>
       <Dialog
-        open={!!directionLink}
-        onOpenChange={(open) => {
-          if (!open) setDirectionLink(undefined);
-        }}
-      >
-        <DialogContent>
-          <DialogTitle>Replace direction connection?</DialogTitle>
-          <DialogDescription>
-            {project.nodes[directionLink?.sourceId ?? ""]?.title} will supply
-            direction to {project.nodes[directionLink?.targetId ?? ""]?.title}.
-          </DialogDescription>
-          <Button
-            onClick={() =>
-              directionLink &&
-              void saveDirectionLink({ ...directionLink, replace: true }).catch(
-                () => {},
-              )
-            }
-          >
-            Replace connection
-          </Button>
-        </DialogContent>
-      </Dialog>
-      <Dialog
         open={!!upstreamReview}
         onOpenChange={(open) => {
           if (!open && !relationBusy) setUpstreamReview(undefined);
@@ -3108,8 +3044,9 @@ function SpatialDirectorCanvasInner({
               variant="secondary"
               onClick={() => {
                 if (edgeInfo.direction)
-                  void saveDirectionLink({
-                    ...edgeInfo.direction,
+                  void saveTreatmentLink({
+                    treatmentId: edgeInfo.direction.sourceId,
+                    storyId: edgeInfo.direction.targetId,
                     remove: true,
                   }).catch(() => {});
               }}

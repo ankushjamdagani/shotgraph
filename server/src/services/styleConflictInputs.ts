@@ -1,4 +1,4 @@
-import { effectiveDirection } from '../domain/direction.js';
+import { effectiveTreatment } from '../domain/treatment.js';
 import {
   conflictFingerprint,
   negativeStyleConflicts,
@@ -21,7 +21,7 @@ export interface KeyframeStyleGateResult {
 export function styleConflictLookTexts(project: FilmProject, shotId: string): StyleConflictLookInputs {
   const target = project.nodes[shotId];
   const source: StyleConflictSource = { direction: 'shot', nodeId: shotId };
-  const direction = target ? effectiveDirection(project, target) : {};
+  const direction = target ? effectiveTreatment(project, target) : {};
   const treatment = (project.styleTokens?.imageTreatment as { renderStyle?: string } | undefined)?.renderStyle;
   const lookTexts = [direction.look, treatment].filter(
     (text): text is string => typeof text === 'string' && text.trim().length > 0,

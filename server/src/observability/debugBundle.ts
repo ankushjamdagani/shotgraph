@@ -88,7 +88,7 @@ export const LINEAGE_KEEP_KEYS: ReadonlySet<string> = new Set([
 ]);
 /** Keys whose object or array values are lineage structure: walked, so their own keys decide what is kept. */
 const LINEAGE_CONTAINER_KEYS = new Set([
-  'steps', 'chain', 'trace', 'frameTrace', 'errors', 'panel', 'direction', 'fields', 'overridden', 'directionNodes', 'inputs',
+  'steps', 'chain', 'trace', 'frameTrace', 'errors', 'panel', 'direction', 'treatment', 'lookShift', 'fields', 'overridden', 'directionNodes', 'inputs',
   'ref', 'snapshot',
 ]);
 

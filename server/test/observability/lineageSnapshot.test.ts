@@ -36,7 +36,7 @@ function makeProject(projectRoot: string, revision: number | null = 3): FilmProj
       idea: { ...base, id: 'idea', stage: 'ideation', parentId: null, title: 'Idea', prompt: 'A courier in the rain', artifacts: { textContent: 'Premise text', metadata: { lastTraceId: 'f'.repeat(32) } } },
       story: { ...base, id: 'story', stage: 'story', parentId: 'idea', title: 'Story', prompt: 'Tell it tight', artifacts: { textContent: 'Story text' } },
       script: { ...base, id: 'script', stage: 'script', parentId: 'story', title: 'Script', prompt: '', artifacts: { textContent: 'INT. ALLEY - NIGHT' } },
-      scene_1: { ...base, id: 'scene_1', stage: 'scene', parentId: 'script', sceneId: 'prod_1', title: 'Scene', prompt: 'Neon alley', direction: { look: 'noir' }, artifacts: {},
+      scene_1: { ...base, id: 'scene_1', stage: 'scene', parentId: 'script', sceneId: 'prod_1', title: 'Scene', prompt: 'Neon alley', lookShift: { look: 'noir' }, artifacts: {},
         shotList: [{
           id: 'p1', action: 'Mara enters.', notes: 'Hold on the door', shotSize: 'MCU', lens: '50mm', duration: 4,
           reference: '/assets/ref.png', referenceAssetId: 'asset_1', referenceVariantId: 'var_1', subjectAssetIds: ['asset_1'],
@@ -59,7 +59,7 @@ describe('lineageChain', () => {
     const project = makeProject(await tmp());
     const result = lineageChain(project, 'scene_1')!;
     expect(result.chain.map(node => node.id)).toEqual(['scene_1', 'script', 'story', 'idea']);
-    expect(result.direction.direction).toBeDefined();
+    expect(result.direction.treatment).toBeDefined();
     expect(lineageChain(project, 'missing')).toBeUndefined();
   });
 
@@ -82,7 +82,7 @@ describe('buildLineageSnapshot', () => {
     expect(snapshot.chain).toHaveLength(4);
     expect(snapshot.chain.map(node => node.nodeId)).toEqual(['scene_1', 'script', 'story', 'idea']);
     expect(snapshot.chain.find(node => node.nodeId === 'idea')).toMatchObject({ stage: 'ideation', title: 'Idea', lastTraceId: 'f'.repeat(32), inputs: { prompt: 'A courier in the rain', textContent: 'Premise text' } });
-    expect(snapshot.chain.find(node => node.nodeId === 'scene_1')!.inputs).toMatchObject({ prompt: 'Neon alley', direction: { look: 'noir' } });
+    expect(snapshot.chain.find(node => node.nodeId === 'scene_1')!.inputs).toMatchObject({ prompt: 'Neon alley', lookShift: { look: 'noir' } });
     expect(snapshot.panel).toMatchObject({
       action: 'Mara enters.', notes: 'Hold on the door',
       reference: '/assets/ref.png', referenceAssetId: 'asset_1', referenceVariantId: 'var_1', subjectAssetIds: ['asset_1'],

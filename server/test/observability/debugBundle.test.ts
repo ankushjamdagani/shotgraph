@@ -11,7 +11,7 @@ import {
 } from '../../src/observability/debugBundle.js';
 import { buildLineageSnapshot, saveLineageSnapshot, type LineageRef } from '../../src/observability/lineageSnapshot.js';
 import { stampTrace } from '../../src/observability/lineage.js';
-import { nodeDirectionSchema } from '../../src/domain/direction.js';
+import { treatmentFieldsSchema } from '../../src/domain/treatment.js';
 import { initTracing } from '../../src/observability/otel.js';
 import { recordRating } from '../../src/observability/ratings.js';
 import { ATTR, recordEvent, recordInput, recordOutput, recordPrompt, withScope, withSpan } from '../../src/observability/trace.js';
@@ -264,7 +264,7 @@ describe('buildDebugBundle', () => {
   });
 
   it('never keeps a direction field by name: LINEAGE_KEEP_KEYS matches keys at any depth', () => {
-    const directionKeys = Object.keys(nodeDirectionSchema.shape);
+    const directionKeys = Object.keys(treatmentFieldsSchema.shape);
     expect(directionKeys.length).toBeGreaterThan(0);
     expect(directionKeys.filter((key) => LINEAGE_KEEP_KEYS.has(key))).toEqual([]);
   });
@@ -279,7 +279,7 @@ describe('buildDebugBundle', () => {
       const { root, project } = await makeProject('Context Test');
       const sb = Object.values(project.nodes).find((n) => n.stage === 'scene')!;
       project.nodes.node_story_01.artifacts.textContent = 'STORY_CREATIVE_TEXT ' + 'y'.repeat(filler);
-      project.nodes.node_story_01.direction = { look: 'LOOK_CREATIVE_TEXT' };
+      project.nodes.node_treatment_01.treatment = { look: 'LOOK_CREATIVE_TEXT' };
       sb.shotList = [{ id: 'panel_1', action: 'PANEL_BEAT_TEXT', notes: 'PANEL_NOTES_TEXT', shotSize: 'MCU' }] as any;
       const ref = await capture(project, sb.id, 'panel_1');
       let frameTrace = '';
@@ -315,15 +315,16 @@ describe('buildDebugBundle', () => {
       const story = atGen.snapshot.chain.find((node) => node.nodeId === 'node_story_01')!;
       expect(story.stage).toBe('story');
       expect(story.inputs.textContent).toMatch(SHA);
-      expect((story.inputs.direction as any).look).toMatch(SHA);
+      const treatmentNode = atGen.snapshot.directionNodes.find((node) => node.nodeId === 'node_treatment_01')!;
+      expect((treatmentNode.inputs.treatment as any).look).toMatch(SHA);
       const look = atGen.snapshot.direction.fields.find((field) => field.field === 'look')!;
-      expect(look).toMatchObject({ field: 'look', nodeId: 'node_story_01' });
+      expect(look).toMatchObject({ field: 'look', nodeId: 'node_treatment_01' });
       expect(look.via).toBe(bundle.lineageAtGeneration!.snapshot.direction.fields.find((field) => field.field === 'look')!.via);
       expect(String(look.value)).toMatch(SHA);
-      expect(String(atGen.snapshot.direction.direction.look)).toMatch(SHA);
+      expect(String(atGen.snapshot.direction.treatment.look)).toMatch(SHA);
       // The current-graph lineage uses the same projection.
       const lookNow = hashed.lineage!.direction.fields.find((field) => field.field === 'look')!;
-      expect(lookNow).toMatchObject({ field: 'look', nodeId: 'node_story_01' });
+      expect(lookNow).toMatchObject({ field: 'look', nodeId: 'node_treatment_01' });
       expect(String(lookNow.value)).toMatch(SHA);
       expect(hashed.lineage!.steps.find((step) => step.panel)!.panel!.prompt).toMatch(SHA);
       expect(hashed.lineage!.steps.map((step) => step.nodeId)).toEqual(bundle.lineage!.steps.map((step) => step.nodeId));

@@ -1,5 +1,5 @@
 import type { FilmProject, VersionNode } from './projectService.js';
-import { effectiveDirection } from '../domain/direction.js';
+import { effectiveTreatment } from '../domain/treatment.js';
 import { resolveNodeAssets, type ResolvedAssetEntry } from '../domain/assets.js';
 import { storyboardAspectRatio } from '../domain/aspectRatio.js';
 
@@ -25,7 +25,7 @@ export interface StoryboardSceneContext {
   environment?: StoryboardSceneEnvironment;
   blocking?: StoryboardSceneBlocking;
   continuity?: StoryboardSceneContinuity;
-  direction: ReturnType<typeof effectiveDirection>;
+  direction: ReturnType<typeof effectiveTreatment>;
   /** Effective asset pool: scene ancestry (Story → Script → Scene) − exclusions. */
   assets: ResolvedAssetEntry[];
   aspectRatio: string;
@@ -63,7 +63,7 @@ export function resolveStoryboardContext(
     ...(environment ? { environment } : {}),
     ...(blocking ? { blocking } : {}),
     ...(continuity ? { continuity } : {}),
-    direction: effectiveDirection(project, node),
+    direction: effectiveTreatment(project, node),
     assets: resolveNodeAssets(project, node.id),
     aspectRatio: requestedRatio,
   };

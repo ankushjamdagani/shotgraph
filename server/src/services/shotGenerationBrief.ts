@@ -1,6 +1,6 @@
 import { resolvePlan } from '../domain/shotPlan.js';
 import { currentGenerationRehearsal, resolveGenerationAssets } from './rehearsalContext.js';
-import { effectiveDirection } from './directorSequence.js';
+import { effectiveTreatment } from './directorSequence.js';
 import { resolveLineVoiceSettings } from '../domain/voiceContracts.js';
 import type { FilmProject } from './projectService.js';
 
@@ -29,7 +29,7 @@ export function shotGenerationBrief(project: FilmProject, shotId: string) {
     plan: panel && { id: panel.id, label: panel.label, reference: shot.sourceRehearsal?.referenceUrl },
     rehearsal: shot.sourceRehearsal && { id: shot.sourceRehearsal.id, current: shot.sourceRehearsal.id === currentGenerationRehearsal(project, previs)?.id, blockingCount: shot.sourceRehearsal.blocking?.objects.length ?? 0 },
     camera: shot.sourceRehearsal?.camera ?? shot.shotContextOverrides,
-    direction: effectiveDirection(project, shot),
+    direction: effectiveTreatment(project, shot),
     durationSec: shot.sourceRehearsal?.durationSec ?? shot.plannedDurationSec,
     assets,
     performance: (screenplay?.elements ?? []).flatMap(beat => {

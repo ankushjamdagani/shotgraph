@@ -1,4 +1,4 @@
-import { describeStagingDirection, effectiveDirection } from '../../../../../server/src/domain/direction';
+import { describeTreatment, effectiveTreatment } from '../../../../../server/src/domain/treatment';
 import { scriptCharacters } from '../../../utils/scriptCharacters';
 import { useScreenplayNavigation } from './ScreenplayNavigation';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -20,10 +20,9 @@ import { apiFetch } from '../../../services/api';
 import { useProjectEditor } from '../../../services/projectEditing';
 import { toast } from '../../../services/toastService.js';
 import { useAppliedDrafts, useSkillGeneration } from '../../../services/useSkillGeneration';
-import type { FilmProject, NodeDirection, VersionNode } from '../../../types.js';
+import type { FilmProject, VersionNode } from '../../../types.js';
 import { GenerationFeedback } from '../../ui/generation-feedback';
 import { useHudDraft } from '../graph/HudDraftContext';
-import { LIGHTING_SUGGESTIONS, PACING_SUGGESTIONS, TONE_SUGGESTIONS } from './directionSuggestions';
 import { RefineBar } from './RefineBar';
 import { ScriptPaperVariant } from './ScriptBodyVariants';
 import { TableReadControls } from './TableReadControls';
@@ -37,7 +36,7 @@ interface ScriptFloatingHudProps {
   onOpenAsset?: (assetId: string) => void;
 }
 
-type ScriptTab = 'script' | 'assets' | 'direction';
+type ScriptTab = 'script' | 'assets';
 
 const makeId = (prefix: string) => `${prefix}_${Math.random().toString(36).slice(2, 8)}`;
 
@@ -125,14 +124,6 @@ function normalizeScenes(scenes: ScreenplayScene[]): ScreenplayScene[] {
     .filter((scene) => scene.slugline && scene.elements.length > 0);
 }
 
-function cleanDirection(dir: NodeDirection): NodeDirection {
-  return Object.fromEntries(
-    Object.entries(dir).filter(([, val]) =>
-      typeof val === 'string' ? Boolean(val.trim()) : Array.isArray(val) ? val.length > 0 : val !== undefined,
-    ),
-  );
-}
-
 export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
   node,
   project,
@@ -149,10 +140,8 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
     () => (Array.isArray(node.artifacts?.scenes) ? node.artifacts.scenes : []),
     [node.artifacts?.scenes],
   );
-  const initialDirection = useMemo<NodeDirection>(() => node.direction ?? {}, [node.direction]);
 
   const [scenes, setScenes] = useState<ScreenplayScene[]>(initialScenes);
-  const [direction, setDirection] = useState<NodeDirection>(initialDirection);
   const [refinePrompt, setRefinePrompt] = useState('');
   const [sceneIdx, setSceneIdx] = useState(() => Math.max(0, initialScenes.findIndex((scene) => scene.id === target?.sceneId)));
   const [editingBeatId, setEditingBeatId] = useState<string | null>(() =>
@@ -163,10 +152,10 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
   const [justApplied, setJustApplied] = useState(false);
   const [pendingAssetCreates, setPendingAssetCreates] = useState(0);
 
-  const previousSource = useRef({ nodeId: node.id, scenes: JSON.stringify(initialScenes), direction: JSON.stringify(initialDirection) });
+  const previousSource = useRef({ nodeId: node.id, scenes: JSON.stringify(initialScenes) });
   useEffect(() => {
     const previous = previousSource.current;
-    const incoming = { nodeId: node.id, scenes: JSON.stringify(initialScenes), direction: JSON.stringify(initialDirection) };
+    const incoming = { nodeId: node.id, scenes: JSON.stringify(initialScenes) };
     previousSource.current = incoming;
     if (previous.nodeId !== node.id) {
       setActiveTab('script');
@@ -174,16 +163,12 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
       setSceneIdx(0);
       setEditingBeatId(null);
       setScenes(initialScenes);
-      setDirection(initialDirection);
       return;
     }
     if (incoming.scenes !== previous.scenes) {
       setScenes((draft) => JSON.stringify(draft) === previous.scenes ? initialScenes : draft);
     }
-    if (incoming.direction !== previous.direction) {
-      setDirection((draft) => JSON.stringify(draft) === previous.direction ? initialDirection : draft);
-    }
-  }, [node.id, initialScenes, initialDirection]);
+  }, [node.id, initialScenes]);
 
   useEffect(() => {
     const assets = project.assets ?? {};
@@ -234,12 +219,10 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
 
   const narrationPreview = useMemo(() => compileScriptNarration(scenes), [scenes]);
 
-  const isDirty = useMemo(() => {
-    return (
-      JSON.stringify(scenes) !== JSON.stringify(initialScenes) ||
-      JSON.stringify(cleanDirection(direction)) !== JSON.stringify(cleanDirection(initialDirection))
-    );
-  }, [scenes, initialScenes, direction, initialDirection]);
+  const isDirty = useMemo(
+    () => JSON.stringify(scenes) !== JSON.stringify(initialScenes),
+    [scenes, initialScenes],
+  );
 
   const handleSave = async (): Promise<boolean> => {
     if (pendingAssetCreates > 0) return false;
@@ -274,7 +257,6 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          direction: cleanDirection(direction),
           artifacts: {
             ...node.artifacts,
             scenes: cleanedScenes,
@@ -304,7 +286,6 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
   const handleCancel = () => {
     drafts.clear();
     setScenes(initialScenes);
-    setDirection(initialDirection);
   };
 
   const resolveStoryParent = () => {
@@ -362,7 +343,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
       modelEngine: writeEngine,
       modelName: writeAction.model?.modelName,
       input: {
-        direction: describeStagingDirection(effectiveDirection(project, node)),
+        direction: describeTreatment(effectiveTreatment(project, node)),
         premise: (premise || context).slice(0, 4000),
         ...(fullSynopsis ? { synopsis: fullSynopsis.slice(0, 8000) } : {}),
         ...(storyCharacters.length ? { characters: storyCharacters } : {}),
@@ -374,7 +355,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
       },
       // Trace-only: which node/field each input came from.
       contextSources: {
-        direction: { stage: 'direction', nodeId: node.id, path: 'effectiveDirection(script)' },
+        direction: { stage: 'treatment', nodeId: node.id, path: 'effectiveTreatment(script)' },
         premise: premise ? { stage: 'story', nodeId: parentNode?.id, path: 'prompt' } : { stage: 'story', nodeId: parentNode?.id, path: 'artifacts.textContent' },
         synopsis: { stage: 'story', nodeId: parentNode?.id, path: 'artifacts.textContent + artifacts.payoff' },
         characters: { stage: 'mixed', path: 'idea.artifacts.protagonist + story.artifacts.characters + character assets', nodeId: ideaNode?.id, assetIds: storyCharacters.flatMap((c) => ('id' in c && c.id ? [c.id] : [])) },
@@ -417,7 +398,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
       modelEngine: refineEngine,
       modelName: refineAction.model?.modelName,
       input: {
-        direction: describeStagingDirection(effectiveDirection(project, node)),
+        direction: describeTreatment(effectiveTreatment(project, node)),
         instruction,
         scenes,
         ...(targetSec ? { targetDurationSec: targetSec } : {}),
@@ -425,7 +406,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
         language: project.projectIntent?.language || 'en',
       },
       contextSources: {
-        direction: { stage: 'direction', nodeId: node.id, path: 'effectiveDirection(script)' },
+        direction: { stage: 'treatment', nodeId: node.id, path: 'effectiveTreatment(script)' },
         instruction: { stage: 'user', path: 'refine instruction' },
         scenes: { stage: 'script', nodeId: node.id, path: 'draft.scenes' },
         targetDurationSec: { stage: 'project', path: 'project.targetDurationSec' },
@@ -550,8 +531,8 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
         )}
 
         {/* Clean Underline Tabs */}
-        <div className="grid grid-cols-3">
-          {(['script', 'assets', 'direction'] as const).map((tab) => (
+        <div className="grid grid-cols-2">
+          {(['script', 'assets'] as const).map((tab) => (
             <button
               key={tab}
               type="button"
@@ -562,7 +543,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
                   : 'border-transparent text-text-muted hover:text-text-primary'
               }`}
             >
-              {tab === 'script' ? 'Script' : tab === 'assets' ? 'Assets' : 'Direction'}
+              {tab === 'script' ? 'Script' : 'Assets'}
             </button>
           ))}
         </div>
@@ -665,86 +646,6 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
               />
             )}
           </>
-        ) : activeTab === 'direction' ? (
-          /* Direction Tab */
-          <div className="space-y-3">
-            <div>
-              <label className="block text-[11px] font-medium text-text-muted mb-1">Scene Rhythm Override</label>
-              <input
-                type="text"
-                value={direction.pacing ?? ''}
-                onChange={(e) => setDirection({ ...direction, pacing: e.target.value })}
-                placeholder="e.g. Measured, lingering on pauses"
-                className="w-full h-8 rounded-lg bg-canvas border border-subtle px-2.5 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-text-primary"
-              />
-              <div className="flex flex-wrap gap-1 mt-1.5">
-                {PACING_SUGGESTIONS.map((item) => (
-                  <button
-                    key={item}
-                    type="button"
-                    onClick={() => setDirection({ ...direction, pacing: item })}
-                    className="px-2 py-0.5 rounded-full bg-canvas hover:bg-surface border border-subtle text-[10px] text-text-muted hover:text-text-primary transition"
-                  >
-                    {item}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div>
-              <label className="block text-[11px] font-medium text-text-muted mb-1">Atmospheric Mood</label>
-              <input
-                type="text"
-                value={direction.mood ?? ''}
-                onChange={(e) => setDirection({ ...direction, mood: e.target.value })}
-                placeholder="e.g. Electric dusk, quiet tension"
-                className="w-full h-8 rounded-lg bg-canvas border border-subtle px-2.5 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-text-primary"
-              />
-              <div className="flex flex-wrap gap-1 mt-1.5">
-                {TONE_SUGGESTIONS.map((item) => (
-                  <button
-                    key={item}
-                    type="button"
-                    onClick={() => setDirection({ ...direction, mood: item })}
-                    className="px-2 py-0.5 rounded-full bg-canvas hover:bg-surface border border-subtle text-[10px] text-text-muted hover:text-text-primary transition"
-                  >
-                    {item}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div>
-              <label className="block text-[11px] font-medium text-text-muted mb-1">Visual Look & Grade</label>
-              <input
-                type="text"
-                value={direction.look ?? ''}
-                onChange={(e) => setDirection({ ...direction, look: e.target.value })}
-                placeholder="e.g. 35mm anamorphic, tungsten glow"
-                className="w-full h-8 rounded-lg bg-canvas border border-subtle px-2.5 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-text-primary"
-              />
-              <div className="flex flex-wrap gap-1 mt-1.5">
-                {LIGHTING_SUGGESTIONS.map((item) => (
-                  <button
-                    key={item}
-                    type="button"
-                    onClick={() => setDirection({ ...direction, look: item })}
-                    className="px-2 py-0.5 rounded-full bg-canvas hover:bg-surface border border-subtle text-[10px] text-text-muted hover:text-text-primary transition"
-                  >
-                    {item}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div>
-              <label className="block text-[11px] font-medium text-text-muted mb-1">Director Notes</label>
-              <textarea
-                rows={3}
-                value={direction.notes ?? ''}
-                onChange={(e) => setDirection({ ...direction, notes: e.target.value })}
-                placeholder="e.g. Let silence carry the turn before the final line..."
-                className="w-full rounded-lg bg-canvas border border-subtle p-2.5 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-text-primary resize-none"
-              />
-            </div>
-          </div>
         ) : null}
 
         {activeTab === 'assets' && (

@@ -209,7 +209,22 @@ describe('keyframes', () => {
     expect((await approve({ endFrameId: startFrameId })).statusCode).toBe(422);
     expect((await post('/keyframes/end-intent', { endFrame: 'wanted' })).statusCode).toBe(200);
     expect((await approve({})).statusCode).toBe(422);
-    project.nodes.shot_1.direction = { look: 'Saturated azulejo blues and tram yellow' };
+    project.nodes.treatment_1 = {
+      id: 'treatment_1', stage: 'treatment', type: 'treatment', parentId: null, title: 'Treatment', prompt: '',
+      modelEngine: 'external', versionLabel: 'v1', artifacts: {}, treatment: {},
+      metadata: { status: 'ready', createdAt: '2026-01-01T00:00:00Z' },
+    };
+    project.nodes.story_1 = {
+      id: 'story_1', stage: 'story', parentId: null, title: 'Story', prompt: '',
+      modelEngine: 'external', versionLabel: 'v1', artifacts: {},
+      metadata: { status: 'ready', createdAt: '2026-01-01T00:00:00Z' },
+    };
+    project.edges = {
+      ...project.edges,
+      edge_tr_1: { id: 'edge_tr_1', sourceNodeId: 'treatment_1', sourcePortId: 'out_treatment', targetNodeId: 'story_1', targetPortId: 'in_treatment', type: 'treatment' },
+    };
+    project.nodes.board_1.parentId = 'story_1';
+    project.nodes.board_1.lookShift = { look: 'Saturated azulejo blues and tram yellow' };
     project.styleTokens!.negativeConstraints = ['Lisbon: azulejo blues, tram yellow'];
     const conflict = await approve({ endFrameId });
     expect(conflict.statusCode).toBe(409);

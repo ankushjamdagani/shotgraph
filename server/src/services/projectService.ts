@@ -17,7 +17,7 @@ import { isMediaLedgerEntry, normalizeProjectPath, readLedger, tombstoneGenerati
 import { variantFamily, variantRoot, variantLabel } from '../domain/variantFamilies.js';
 import { recordProjectHistory, readProjectHistorySnapshot, describeProjectChange, describeProjectChangeDetail } from './projectHistory.js';
 import { removeDeletedCutReferences, type WorkingCut } from './workingCutSequence.js';
-import { copyScriptScenes, placeDirectorChild } from './directorSequence.js';
+import { captureShotTreatment, copyScriptScenes, markTreatmentChanges, placeDirectorChild } from './directorSequence.js';
 import { validateProject } from './projectValidation.js';
 import { EventEmitter } from 'node:events';
 export const projectEvents = new EventEmitter();
@@ -43,7 +43,7 @@ import {
 import type { ContinuityLedger, ShotContinuitySnapshot } from '../domain/continuity.js';
 import type { ProjectIntent } from '../domain/screenplay.js';
 import { collectOrphanFilmPictures, populateFilmTimeline, type FilmTimelineSource } from './filmTimeline.js';
-import type { NodeDirection } from '../domain/direction.js';
+import type { TreatmentFields } from '../domain/treatment.js';
 import { deriveTreatment, treatmentText } from '../domain/styleTreatment.js';
 import { ATTR, recordInput, recordOutput, withSpan } from '../observability/trace.js';
 import { applyGraphDeletion, previewGraphDeletion, fallbackActiveScript, trashGraphDeletionMedia } from './graphDeletion.js';
@@ -57,7 +57,7 @@ export type ProductionStage =
   | 'motion_take'
   | 'previs'
   | 'ideation'    // 1. Premise, hooks, angles
-  | 'taste'       // 2. STYLE.md, palette, lighting rules
+  | 'treatment'   // 2. Mood, pacing, look, avoid list
   | 'script'      // 3. Master dialogue & scene breakdown
   | 'shot'        // 5. Storyboard framing, lens, camera motion & rich prompt
   | 'footage'     // 6. Concrete rendered MP4 video takes & audio stems
@@ -101,7 +101,8 @@ export interface VersionNode {
   variantFamilyId?: string;
   variantLabel?: string;
   versionOfId?: string;
-  direction?: NodeDirection;
+  treatment?: TreatmentFields;
+  lookShift?: Partial<TreatmentFields>;
   parentId: string | null;
   sceneId?: string; // Optional: populated for scene, shot, footage, vfx nodes
   previsBlocking?: import('./previsLayout.js').PrevisLayout;
@@ -496,49 +497,32 @@ export class ProjectService {
           metadata: { ...metadata },
         };
       });
-      const directions = [
-        {
-          kind: 'mood' as const,
-          title: 'Mood & Tone',
-          // Tone and pacing alone are still a mood choice; without this they were dropped silently.
-          selected: genConfig.customMood || genConfig.mood
-            || [genConfig.tone, genConfig.pacing].map(value => value?.trim()).filter(Boolean).join(' · '),
-          options: genConfig.moodOptions,
-          direction: {
-            ...(genConfig.customMood || genConfig.mood ? { mood: genConfig.customMood || genConfig.mood } : {}),
-            ...(genConfig.tone ? { tone: genConfig.tone } : {}),
-            ...(genConfig.pacing ? { pacing: genConfig.pacing } : {}),
-          },
-        },
-        {
-          kind: 'look' as const,
-          title: 'Visual Look',
-          selected: story.customLook || genConfig.look || story.aesthetic,
-          options: genConfig.lookOptions,
-          direction: {
-            ...(story.customLook || genConfig.look || story.aesthetic ? { look: story.customLook || genConfig.look || story.aesthetic } : {}),
-            ...(options?.basePresetId ? { basePresetId: options.basePresetId } : {}),
-            ...(genConfig.paletteAccent ? { paletteAccent: genConfig.paletteAccent } : {}),
-            ...(genConfig.lighting ? { lighting: genConfig.lighting } : {}),
-            ...(typeof genConfig.grainIntensity === 'number' ? { grainIntensity: genConfig.grainIntensity } : {}),
-            ...(typeof genConfig.monochrome === 'boolean' ? { monochrome: genConfig.monochrome } : {}),
-            ...(genConfig.negativeGuards?.length ? { negativeGuards: genConfig.negativeGuards } : {}),
-          },
-        },
-      ];
-      for (const [index, direction] of directions.entries()) {
-        if (!direction.selected) continue;
-        const id = 'node_direction_' + direction.kind;
-        const opts = direction.options ?? [];
-        initialNodes[id] = {
-          id, parentId: 'node_idea_01', type: 'direction.' + direction.kind, stage: 'taste', title: direction.title,
-          versionLabel: 'v1.0', modelEngine: 'external', prompt: '', position: { x: 120, y: 390 + index * 180 },
-          direction: direction.direction,
-          artifacts: { metadata: { selected: direction.selected, projectDefault: true,
-            options: opts.some(option => option.title === direction.selected) ? opts : [{ title: direction.selected, description: '' }, ...opts] } },
-          metadata: { ...metadata },
-        };
-      }
+      const treatmentFields: TreatmentFields = {
+        ...(genConfig.customMood || genConfig.mood ? { mood: genConfig.customMood || genConfig.mood } : {}),
+        ...(genConfig.tone ? { tone: genConfig.tone } : {}),
+        ...(genConfig.pacing?.trim() ? { cutRhythm: genConfig.pacing.trim() } : {}),
+        ...(story.customLook || genConfig.look || story.aesthetic ? { look: story.customLook || genConfig.look || story.aesthetic } : {}),
+        ...(options?.basePresetId ? { basePresetId: options.basePresetId } : {}),
+        ...(genConfig.paletteAccent ? { paletteAccent: genConfig.paletteAccent } : {}),
+        ...(genConfig.lighting ? { lighting: genConfig.lighting } : {}),
+        ...(typeof genConfig.grainIntensity === 'number' ? { grainIntensity: genConfig.grainIntensity } : {}),
+        ...(typeof genConfig.monochrome === 'boolean' ? { monochrome: genConfig.monochrome } : {}),
+        ...(genConfig.negativeGuards?.length ? { negativeGuards: genConfig.negativeGuards } : {}),
+      };
+      initialNodes.node_treatment_01 = {
+        id: 'node_treatment_01',
+        parentId: null,
+        type: 'treatment',
+        stage: 'treatment',
+        title: 'Treatment',
+        versionLabel: 'v1.0',
+        modelEngine: 'external',
+        prompt: '',
+        position: { x: 120, y: 390 },
+        treatment: treatmentFields,
+        artifacts: {},
+        metadata: { ...metadata },
+      };
     } else {
       const metadata = { createdAt: new Date().toISOString(), status: 'idle' as const };
       const add = (id: string, stage: ProductionStage, parentId: string | null, title: string, fields: Partial<VersionNode> = {}) => {
@@ -547,7 +531,11 @@ export class ProjectService {
       };
       add('node_idea_01', 'ideation', null, 'Idea Concept & Thesis', { prompt: options?.ideaPrompt ?? name, position: { x: 120, y: 120 } });
       add('node_story_01', 'story', 'node_idea_01', name, { position: { x: 520, y: 120 } });
-      add('node_taste_01', 'taste', null, 'Visual Look', { type: 'direction.look', position: { x: 120, y: 400 } });
+      add('node_treatment_01', 'treatment', null, 'Treatment', {
+        type: 'treatment',
+        treatment: options?.basePresetId ? { basePresetId: options.basePresetId } : {},
+        position: { x: 120, y: 400 },
+      });
       add('node_scene_01_v1', 'script', 'node_story_01', 'Screenplay', { position: { x: 920, y: 120 } });
       finalScenes = scenes.map((scene, index) => {
         const sceneNodeId = 'node_scene_' + (index + 1);
@@ -666,13 +654,24 @@ export class ProjectService {
         }
       }
     }
+    if (project.nodes.node_treatment_01 && project.nodes.node_story_01) {
+      const id = 'edge_' + nanoid(8);
+      project.edges![id] = {
+        id,
+        sourceNodeId: 'node_treatment_01',
+        sourcePortId: 'out_treatment',
+        targetNodeId: 'node_story_01',
+        targetPortId: 'in_treatment',
+        type: 'treatment',
+      };
+    }
     const stageRanks: Record<string, number> = {
-      ideation: 0, story: 1, taste: 1, script: 2, scene: 3, assets: 3,
+      ideation: 0, story: 1, treatment: 1, script: 2, scene: 3, assets: 3,
       previs: 4, shot: 5, motion_take: 6, motion: 7,
       footage: 6, voice: 3, voice_take: 4, sound: 7, vfx: 8, assembly: 9, render: 10,
     };
     const stageWidths: Record<string, number> = {
-      ideation: 320, story: 320, script: 320, assets: 300, taste: 280,
+      ideation: 320, story: 320, script: 320, assets: 300, treatment: 280,
       voice: 320, voice_take: 296, sound: 280,
     };
     const initialPositions = arrangeGraphNodes(
@@ -682,7 +681,7 @@ export class ProjectService {
         column: stageRanks[node.stage] ?? 8,
         order: ['ideation', 'story', 'script'].includes(node.stage) ? -1 : index,
         width: node.width ?? stageWidths[node.stage] ?? 336,
-        height: node.stage === 'scene' ? 440 : node.stage === 'taste' ? 280 : 220,
+        height: node.stage === 'scene' ? 440 : node.stage === 'treatment' ? 280 : 220,
       })),
       [],
       { x: 120, y: 120 },
@@ -960,15 +959,14 @@ export class ProjectService {
     if (parent.stage === 'scene') {
       newNode.sketchSelections = { ...parent.sketchSelections };
       newNode.previsBlocking = structuredClone(parent.previsBlocking);
-      newNode.direction = structuredClone(parent.direction);
+      newNode.lookShift = structuredClone(parent.lookShift);
       newNode.shotList = parent.shotList && mergeAndNormalizePlans([], parent.shotList, { branch: true });
+    }
+    if (parent.stage === 'treatment') {
+      newNode.treatment = structuredClone(parent.treatment);
     }
     if (parent.type === 'source.motion' && parent.artifacts.metadata?.motionSourceRoot) {
       newNode.artifacts.metadata!.motionSourceRoot = await importMotionSource(project, motionRoot(project, parent), parent.artifacts.metadata!.motion);
-    }
-    if (parent.type === 'direction.mood' || parent.type === 'direction.look') {
-      newNode.artifacts = structuredClone(parent.artifacts);
-      newNode.artifacts.metadata = { ...newNode.artifacts.metadata, projectDefault: false };
     }
     if (parent.stage === 'scene' && parent.sceneId) {
       const scene = project.scenes.find(item => item.id === parent.sceneId);
@@ -1006,8 +1004,10 @@ export class ProjectService {
     const target = project.nodes[nodeId];
     if (!target) return project;
     if (target.stage === 'scene') {
+      const beforeTreatment = captureShotTreatment(project);
       const impact = previewGraphDeletion(project, [nodeId]);
       applyGraphDeletion(project, impact);
+      markTreatmentChanges(project, beforeTreatment);
       await this.saveProject(project);
       if (deleteFilesFromSystem) await trashGraphDeletionMedia(project.projectRoot, impact.eligible);
       return project;
@@ -1077,10 +1077,12 @@ export class ProjectService {
       }
     }
 
+    const beforeTreatment = captureShotTreatment(project);
     project.edges = Object.fromEntries(Object.entries(project.edges || {}).filter(([,edge])=>edge.sourceNodeId!==nodeId && edge.targetNodeId!==nodeId));
     if(project.activeSinkNodeId===nodeId)project.activeSinkNodeId=undefined;
     project.activePathNodeIds=undefined;
     delete project.nodes[nodeId];
+    markTreatmentChanges(project, beforeTreatment);
     for (const node of Object.values(project.nodes)) {
       if (
         node.type === VOICE_CONTROLLER_NODE_TYPE &&
@@ -1105,11 +1107,14 @@ export class ProjectService {
       throw new Error(`Node "${nodeId}" not found in project.`);
     }
 
+    const beforeTreatment =
+      patch.treatment !== undefined || patch.lookShift !== undefined
+        ? captureShotTreatment(project)
+        : undefined;
     const current = project.nodes[nodeId];
     const planChanged = (current.stage === 'shot' || current.stage === 'script') && (
       (patch.prompt !== undefined && patch.prompt !== current.prompt) ||
       (patch.shotPerformanceBeatIds !== undefined && JSON.stringify(patch.shotPerformanceBeatIds) !== JSON.stringify(current.shotPerformanceBeatIds)) ||
-      (patch.direction !== undefined && JSON.stringify(patch.direction) !== JSON.stringify(current.direction)) ||
       (patch.artifacts?.textContent !== undefined && patch.artifacts.textContent !== current.artifacts.textContent) ||
       (patch.artifacts?.scenes !== undefined &&
         JSON.stringify(patch.artifacts.scenes) !== JSON.stringify(current.artifacts.scenes)) ||
@@ -1143,9 +1148,12 @@ export class ProjectService {
     };
     if (
       patch.assetBindings !== undefined ||
-      patch.excludedAssetIds !== undefined || patch.shotList !== undefined || patch.direction !== undefined
+      patch.excludedAssetIds !== undefined || patch.shotList !== undefined || patch.treatment !== undefined || patch.lookShift !== undefined
     ) {
       syncDownstreamAssetStaleness(project);
+    }
+    if (beforeTreatment) {
+      markTreatmentChanges(project, beforeTreatment);
     }
 
     if (patch.continuitySnapshot !== undefined) {

@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { nanoid } from 'nanoid';
 import { z } from 'zod';
 import { resolveNodeAssets } from '../domain/assets.js';
-import { effectiveDirectionTrace, filmCameraApproach } from '../domain/direction.js';
+import { effectiveTreatmentTrace, filmCameraApproach } from '../domain/treatment.js';
 import { DEFAULT_PREVIS_DETAIL, type PrevisDetailLevel } from '../domain/previsDetail.js';
 import { locateSections, type PromptSource } from '../domain/promptProvenance.js';
 import {
@@ -34,7 +34,7 @@ import {
 } from '../observability/trace.js';
 import { runModelJson } from '../runners/modelRunner.js';
 import { resolveOllamaModel } from '../runners/ollamaRunner.js';
-import { effectiveDirection, placeDirectorChild } from './directorSequence.js';
+import { effectiveTreatment, placeDirectorChild } from './directorSequence.js';
 import type { GenerationCache } from './generationCache.js';
 import { generationBudget } from './generationPolicy.js';
 import { getDefaultPortsForType } from './graphEngine.js';
@@ -361,7 +361,7 @@ export async function generatePrevisLayout(options: {
       axis: sceneLayout?.axis,
       continuity: scene.continuity,
     },
-    direction: effectiveDirection(project, node),
+    direction: effectiveTreatment(project, node),
     filmCameraApproach: filmCameraApproach(project),
     subjects,
     sceneMarks,
@@ -402,7 +402,7 @@ export async function generatePrevisLayout(options: {
           continuityFromPanels: earlier
             .filter((item) => item.id !== panel.id && item.linkedPrevisId)
             .map((item) => ({ planId: item.id, previsId: item.linkedPrevisId })),
-          direction: effectiveDirectionTrace(project, node),
+          direction: effectiveTreatmentTrace(project, node),
           detailLevel,
         },
         span,
@@ -453,9 +453,9 @@ export async function generatePrevisLayout(options: {
       path: 'resolveRehearsalContext(scene): title, environment, blocking, continuity',
     },
     direction: {
-      stage: 'direction',
+      stage: 'treatment',
       nodeId,
-      path: 'effectiveDirection(previs)',
+      path: 'effectiveTreatment(previs)',
       note: 'per-field winners in context.resolve previs-layout',
     },
     filmCameraApproach: { stage: 'ideation', path: 'filmCameraApproach(project)' },

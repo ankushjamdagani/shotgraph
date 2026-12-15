@@ -2,8 +2,8 @@ import {layerSeconds,framesToSeconds} from '../domain/timeline.js';
 import { importMotionSource, motionRoot } from './motionSources.js';
 import { nanoid } from 'nanoid';
 import { z } from 'zod';
-import { effectiveDirection } from '../domain/direction.js';
-export { directionNodeValue, effectiveDirection } from '../domain/direction.js';
+import { effectiveTreatment } from '../domain/treatment.js';
+export { effectiveTreatment } from '../domain/treatment.js';
 import type { FilmProject, VersionNode } from './projectService.js';
 
 export const shotLayerSchema = z.object({
@@ -59,21 +59,21 @@ export function resolveVideoSequence(project:FilmProject){
  return doc.sequence.map(c=>({title:project.nodes[c.shotId??c.sourceId??'']?.title??'Scene',take:project.nodes[c.sourceId??''],trimStartSec:c.sourceStartSec,durationSec:framesToSeconds(c.frames,doc.fps),layers:doc.layers.filter(l=>l.attachmentId===c.id).map(l=>layerSeconds(doc,l))}));
 }
 
-export function markDirectionChanges(project: FilmProject, before: Record<string, string>) {
+export function markTreatmentChanges(project: FilmProject, before: Record<string, string>) {
   for (const take of Object.values(project.nodes)) {
     if ((take.stage !== 'footage' && take.stage !== 'motion_take') || !take.shotId || !project.nodes[take.shotId]) continue;
-    const current = JSON.stringify(effectiveDirection(project, project.nodes[take.shotId]));
+    const current = JSON.stringify(effectiveTreatment(project, project.nodes[take.shotId]));
     if (before[take.shotId] !== undefined && before[take.shotId] !== current &&
         (take.artifacts.metadata?.comfyPromptId || take.type === 'source.motion')) {
       take.isStale = true;
-      take.staleReason = 'Inherited Mood or Visual Look changed.';
+      take.staleReason = 'Inherited Treatment or Scene look shift changed.';
     }
   }
 }
 
-export function captureShotDirection(project: FilmProject) {
+export function captureShotTreatment(project: FilmProject) {
   return Object.fromEntries(Object.values(project.nodes).filter(node => node.stage === 'shot')
-    .map(node => [node.id, JSON.stringify(effectiveDirection(project, node))]));
+    .map(node => [node.id, JSON.stringify(effectiveTreatment(project, node))]));
 }
 
 function activeWorkingCut(project: FilmProject) {
@@ -87,7 +87,7 @@ export function activeCutLayers(project: FilmProject) {
 }
 
 const columns: Record<string, number> = {
-  ideation: 120, story: 520, script: 920, scene: 1320,
+  ideation: 120, treatment: 120, story: 520, script: 920, scene: 1320,
   previs: 1720, assets: 1720, shot: 2120, footage: 2520, motion_take: 2520, motion: 2920, voice: 1320, voice_take: 1720, sound: 2920,
   vfx: 3320, assembly: 3720,
 };

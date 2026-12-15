@@ -103,9 +103,24 @@ describe('buildShotBundle', () => {
   it('does not repeat the render style the look already names, and warns when no subject asset is linked', () => {
     const project = shotProject();
     (project.styleTokens as { imageTreatment: { renderStyle: string } }).imageTreatment.renderStyle = 'stop_motion';
-    const shot = project.nodes.shot_1 as unknown as { direction?: { look: string }; sourceRehearsal: { context: { assets: unknown[] } } };
+    const shot = project.nodes.shot_1 as unknown as { sourceRehearsal: { context: { assets: unknown[] } } };
     shot.sourceRehearsal.context.assets.length = 0;
-    shot.direction = { look: 'Stop-Motion' };
+    project.nodes.treatment_1 = {
+      id: 'treatment_1', stage: 'treatment', type: 'treatment', parentId: null, title: 'Treatment', prompt: '',
+      modelEngine: 'external', versionLabel: 'v1', artifacts: {}, treatment: {},
+      metadata: { status: 'ready', createdAt: '2026-01-01T00:00:00Z' },
+    };
+    project.nodes.story_1 = {
+      id: 'story_1', stage: 'story', parentId: null, title: 'Story', prompt: '',
+      modelEngine: 'external', versionLabel: 'v1', artifacts: {},
+      metadata: { status: 'ready', createdAt: '2026-01-01T00:00:00Z' },
+    };
+    project.edges = {
+      ...project.edges,
+      edge_tr_1: { id: 'edge_tr_1', sourceNodeId: 'treatment_1', sourcePortId: 'out_treatment', targetNodeId: 'story_1', targetPortId: 'in_treatment', type: 'treatment' },
+    };
+    project.nodes.board_1.parentId = 'story_1';
+    project.nodes.board_1.lookShift = { look: 'Stop-Motion' };
     refreshFixtureFrames(project);
     const built = buildShotBundle(project, 'shot_1');
     expect(built.warnings.join(' ')).toMatch(/No character or object assets/);

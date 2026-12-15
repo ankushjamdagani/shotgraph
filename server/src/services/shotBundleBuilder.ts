@@ -8,7 +8,7 @@ import { styleConflictLookTexts } from './styleConflictInputs.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { canonicalAspectRatio } from '../domain/aspectRatio.js';
-import { effectiveDirection } from '../domain/direction.js';
+import { effectiveTreatment } from '../domain/treatment.js';
 import {
   SHOT_BUNDLE_VERSION, shotBundleSchema, stableStringify, stripCoordinates,
   type BundleCameraDirection, type BundleIntensity, type BundleReference, type BundleReferenceRole,
@@ -136,7 +136,7 @@ export function buildShotBundle(project: FilmProject, shotId: string, options: B
   const sceneId = shot.sceneId ?? scene?.sceneId;
   const brief = shotGenerationBrief(project, shotId);
   const performance = selectedShotPerformance(brief);
-  const direction = effectiveDirection(project, shot);
+  const direction = effectiveTreatment(project, shot);
   const panelSource = (field: string): BundleSource => ({ nodeId: board.id, stage: 'scene', path: `shotList[${panel.id}].${field}` });
 
   const frameSource = (path: string): BundleSource => ({ nodeId: shot.id, stage: 'shot', path });
@@ -259,10 +259,10 @@ const treatment = (project.styleTokens?.imageTreatment as { renderStyle?: string
   provenance['text.sections.action'] = provenance['motion.action']!;
   provenance['text.sections.camera'] = panelSource('shotSize,lens,movement,look,lookTarget,travel');
   provenance['text.sections.environment'] = { nodeId: scene?.id, stage: 'scene', path: 'artifacts.environment' };
-  provenance['text.sections.style'] = { stage: 'direction', path: 'effectiveDirection(shot)' };
+  provenance['text.sections.style'] = { stage: 'treatment', path: 'effectiveTreatment(shot)' };
   const negative = [...new Set(['text, watermark, subtitles, logo', ...(direction.negativeGuards ?? []),
     ...assets.map(asset => project.assets?.[asset.id]?.negativeGuards ?? '')].filter(Boolean))].join(', ');
-  provenance['text.negative'] = { stage: 'direction', path: 'effectiveDirection(shot).negativeGuards + asset.negativeGuards' };
+  provenance['text.negative'] = { stage: 'treatment', path: 'effectiveTreatment(shot).negativeGuards + asset.negativeGuards' };
 
   // Audio: the first selected dialogue line, with the speaker's voice sample when the asset has one.
   const dialogue = performance.find(beat => beat.kind === 'dialogue');

@@ -1,4 +1,4 @@
-import { effectiveDirection } from './directorSequence.js';
+import { effectiveTreatment } from './directorSequence.js';
 import { framesToSeconds, clipStarts } from '../domain/timeline.js';
 import type { FilmProject, VersionNode } from './projectService.js';
 export function motionSegments(project: FilmProject, node: VersionNode) {
@@ -15,10 +15,10 @@ export function motionIdentity(project: FilmProject, node: VersionNode): string 
     const plan: unknown[] = [];
     let ancestor: VersionNode | undefined = project.nodes[node.shotId ?? ''];
     while (ancestor) {
-        plan.push([ancestor.id, ancestor.prompt, ancestor.artifacts.textContent, ancestor.plannedDurationSec, ancestor.shotContextOverrides, ancestor.shotList, ancestor.direction]);
+        plan.push([ancestor.id, ancestor.prompt, ancestor.artifacts.textContent, ancestor.plannedDurationSec, ancestor.shotContextOverrides, ancestor.shotList, ancestor.lookShift]);
         ancestor = project.nodes[ancestor.parentId ?? ''];
     }
-    return JSON.stringify([node.artifacts.metadata?.motionSourceRoot, node.artifacts.metadata?.motion, node.prompt, plan, effectiveDirection(project, project.nodes[node.shotId!])]);
+    return JSON.stringify([node.artifacts.metadata?.motionSourceRoot, node.artifacts.metadata?.motion, node.prompt, plan, effectiveTreatment(project, project.nodes[node.shotId!])]);
 }
 export function syncMotionUsage(project: FilmProject) {
     for (const id of Object.keys(project.timelines)) {

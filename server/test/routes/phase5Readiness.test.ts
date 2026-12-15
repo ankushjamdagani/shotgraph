@@ -5,6 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import type { InjectOptions } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { getDefaultPortsForType } from '../../src/services/graphEngine.js';
+import { resolveStoryStyle } from '../../src/services/styleRefresh.js';
 import { evaluateProjectReadiness } from '../../src/domain/readiness.js';
 import { planPrevisCamera, plannedScreenTravel } from '../../src/domain/previs/camera.js';
 import { emptyTimeline } from '../../src/domain/timeline.js';
@@ -96,6 +98,27 @@ describe('Phase 5 entry points', () => {
     };
     project.nodes[script.id] = script;
     project.projectIntent = { mode: 'animation' } as FilmProject['projectIntent'];
+    project.nodes.treatment_loc = {
+      ...clay,
+      id: 'treatment_loc',
+      stage: 'treatment',
+      type: 'treatment',
+      parentId: null,
+      ...getDefaultPortsForType('treatment'),
+      treatment: { look: 'live action in hard shadow' },
+      artifacts: {},
+    };
+    project.edges = {
+      ...project.edges,
+      edge_tr_loc: {
+        id: 'edge_tr_loc',
+        sourceNodeId: 'treatment_loc',
+        sourcePortId: 'out_treatment',
+        targetNodeId: location.id,
+        targetPortId: 'in_treatment',
+        type: 'treatment',
+      },
+    };
     await ProjectService.saveProject(project);
     const activate = async (nodeId: string) => {
       const response = await app.inject({
@@ -105,27 +128,20 @@ describe('Phase 5 entry points', () => {
       expect(response.statusCode, response.body).toBe(200);
       project = response.json().project;
     };
+    const initialTokens = structuredClone(project.styleTokens);
     await activate(location.id);
-    expect(project.styleTokens).toMatchObject({
-      imageTreatment: { renderStyle: 'photographic', grainIntensity: 12 },
-      cinematography: { lightingMood: 'High-Contrast Noir' },
+    expect(project.styleTokens).toEqual(initialTokens);
+    expect(resolveStoryStyle(project, location)).toMatchObject({
+      renderStyle: 'photographic',
+      lightingMood: 'High-Contrast Noir',
     });
     await activate(script.id);
     expect(project.activeStoryId).toBe(clay.id);
-    expect(project.styleTokens).toMatchObject({
-      imageTreatment: { renderStyle: 'stop_motion' },
-      cinematography: { lightingMood: 'Warm Morning Dawn' },
+    expect(project.styleTokens).toEqual(initialTokens);
+    expect(resolveStoryStyle(project, clay)).toMatchObject({
+      renderStyle: 'stop_motion',
+      lightingMood: 'Warm Morning Dawn',
     });
-    const markdown = await fs.readFile(path.join(project.projectRoot, 'STYLE.md'), 'utf8');
-    expect(markdown).toContain('Render style: stop_motion');
-    expect(markdown).toContain('Warm Morning Dawn');
-
-    project.styleOverrides!.source = 'user';
-    await ProjectService.saveProject(project);
-    const tokens = project.styleTokens;
-    await activate(location.id);
-    expect(project.styleTokens).toEqual(tokens);
-    expect(await fs.readFile(path.join(project.projectRoot, 'STYLE.md'), 'utf8')).toBe(markdown);
   });
 
   it('reports panel-to-rehearsal and Shot drift and reapproves with the current panel duration', async () => {

@@ -174,9 +174,13 @@ Every card carries one status row under its header: a badge and, when there is o
 
 ## Graph browsing and creation recovery
 
-Graph nodes use a 12px silhouette, quiet type headers, and readable titles. Mood and Visual Look nodes expose a horizontal, snapping image carousel inside the node. Browsing is local; clicking an image explicitly saves that choice. Previous/next controls remain keyboard accessible. The minimap keeps its canvas drag behavior and adds a top-left resize handle with arrow-key resizing.
+Graph nodes use a 12px silhouette, quiet type headers, and readable titles. Treatment cards show the mood, look preset name, and palette swatch, and link to a Story via a Treatment edge. The minimap keeps its canvas drag behavior and adds a top-left resize handle with arrow-key resizing.
 
 The Story step owns engine verification and generation loading. Reloading an unfinished draft reattaches with the same draft identity and inputs, recovering shared in-flight work or the server's persisted successful result. Failed recovery offers Retry story directions; an empty deck never displays a zero-of-zero counter. Operational failures use Sonner toasts; recovery actions remain in context.
+
+## Look shift
+
+In the Scene panel, Look shift overrides individual Treatment fields as removable `Field: value` chips. Picking a field from the Shift look menu pre-fills it from the Story's linked Treatment and opens an inline editor; inherited values appear as muted text. When the Story has no Treatment, the section offers a one-click action to create and link one.
 
 ## Previs
 

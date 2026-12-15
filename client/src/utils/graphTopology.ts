@@ -58,26 +58,21 @@ export function getDefaultPortsForType(nodeType: string): {
 
     case 'story':
       inputPorts.in_idea = makePort('in_idea', 'Idea', 'story', 'input', 'urn:vs:story:v1');
-      inputPorts.in_mood = makePort('in_mood', 'Mood & Tone', 'style', 'input');
-      inputPorts.in_look = makePort('in_look', 'Visual Look', 'style', 'input');
+      inputPorts.in_treatment = makePort('in_treatment', 'Treatment', 'style', 'input');
       outputPorts.out_story = makePort('out_story', 'Story', 'story', 'output', 'urn:vs:story:v1', true);
       break;
     case 'scene':
       inputPorts.in_story = makePort('in_story', 'Production context', 'story', 'input');
-      inputPorts.in_mood = makePort('in_mood', 'Mood & Tone', 'style', 'input');
-      inputPorts.in_look = makePort('in_look', 'Visual Look', 'style', 'input');
       outputPorts.out_story = makePort('out_story', 'Visual context', 'story', 'output', 'urn:vs:scene-spec:v1', true);
       break;
 
-    case 'direction.mood':
-    case 'direction.look':
-      outputPorts.out_style = makePort('out_style', nodeType === 'direction.mood' ? 'Mood & Tone' : 'Visual Look', 'style', 'output', undefined, true);
+    case 'treatment':
+      outputPorts.out_treatment = makePort('out_treatment', 'Treatment', 'style', 'output', undefined, true);
       break;
 
     case 'story.master_script':
     case 'script':
       inputPorts['in_story'] = makePort('in_story', 'Story In', 'story', 'input', 'urn:vs:story:v1');
-      inputPorts['in_style'] = makePort('in_style', 'Style In', 'style', 'input', 'urn:vs:style:v1');
       outputPorts['out_story'] = makePort('out_story', 'Screenplay Beats', 'story', 'output', 'urn:vs:screenplay:v1', true);
       break;
 

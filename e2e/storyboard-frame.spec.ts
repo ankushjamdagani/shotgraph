@@ -188,19 +188,20 @@ test('Storyboard batches HUD edits and accepts a frame through a keyboard-access
   await expect(inspector.getByRole('spinbutton', { name: 'Panel 1 duration' })).toBeVisible();
   await expect(inspector.getByRole('spinbutton', { name: 'Panel 2 duration' })).toHaveCount(0);
   await expect(inspector.getByRole('tab', { name: 'Panel 1: Opening wide' })).toHaveAttribute('aria-selected', 'true');
-  await inspector.getByRole('button', { name: 'Direction', exact: true }).click();
-  await inspector.getByRole('textbox').first().fill('Cold');
+  await inspector.getByRole('button', { name: 'Staging', exact: true }).click();
+  await inspector.getByRole('button', { name: 'Shift look', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Mood', exact: true }).click();
+  await inspector.getByPlaceholder('Override mood…').fill('Cold');
   // Let the shared editor's autosave interval elapse while the HUD is dirty.
   await page.waitForTimeout(950);
   await inspector.getByTitle('Close', { exact: true }).click();
   await expect(inspector.getByRole('button', { name: 'Keep editing' })).toBeVisible();
   const original = await savedBoard();
   expect(original.storyboardPanels ?? []).toEqual([]);
-  expect(original.direction?.mood).toBeUndefined();
+  expect(original.lookShift?.mood).toBeUndefined();
   await inspector.getByRole('button', { name: 'Keep editing' }).click();
   await cancel.click();
   await expect(apply).toBeDisabled();
-  await expect(inspector.getByRole('textbox').first()).toHaveValue('');
   await inspector.getByRole('button', { name: 'Panels', exact: true }).click();
   await expect(inspector.getByRole('textbox', { name: 'Scene draft direction' })).toBeVisible();
   await expect(inspector.getByRole('tablist', { name: 'Storyboard panels' })).toHaveCount(0);
@@ -213,8 +214,10 @@ test('Storyboard batches HUD edits and accepts a frame through a keyboard-access
   await expect(duration).toHaveValue('3.5');
   await expect(subject).toHaveAttribute('aria-pressed', 'false');
   await subject.click();
-  await inspector.getByRole('button', { name: 'Direction', exact: true }).click();
-  await inspector.getByRole('textbox').first().fill('Cold');
+  await inspector.getByRole('button', { name: 'Staging', exact: true }).click();
+  await inspector.getByRole('button', { name: 'Shift look', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Mood', exact: true }).click();
+  await inspector.getByPlaceholder('Override mood…').fill('Cold');
   const boardRoute = `**/api/projects/${project.id}/nodes/${node.id}`;
   await page.route(boardRoute, (route) => route.request().method() === 'PATCH'
     ? route.fulfill({ status: 422, json: { error: 'Panel duration was rejected.' } })
@@ -222,14 +225,14 @@ test('Storyboard batches HUD edits and accepts a frame through a keyboard-access
   await apply.click();
   await expect(inspector.getByRole('alert').filter({ hasText: 'Storyboard changes weren’t saved' }))
     .toContainText('Panel duration was rejected.');
-  await expect(inspector.getByRole('textbox').first()).toHaveValue('Cold');
+  await expect(inspector.getByPlaceholder('Override mood…')).toHaveValue('Cold');
   await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'Panel duration was rejected.' })).toHaveCount(0);
   await page.unroute(boardRoute);
   await apply.click();
   await expect(apply).toBeDisabled();
   const saved = await savedBoard();
   expect(saved.storyboardPanels.map((panel: any) => panel.label)).toEqual(['Opening wide', 'Close on hands']);
-  expect(saved.direction.mood).toBe('Cold');
+  expect(saved.lookShift.mood).toBe('Cold');
   expect(saved.storyboardPanels[1].subjectAssetIds).toEqual([asset.id]);
 
   await inspector.getByRole('button', { name: 'Panels', exact: true }).click();

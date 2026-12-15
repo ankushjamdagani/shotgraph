@@ -6,7 +6,7 @@ import { isBlobRef, runsRoot, type StoredSpan } from './localSink.js';
 import { readRatings, type RatingValue } from './ratingLog.js';
 import { ATTR } from './trace.js';
 import { isInside, readContainedFile } from '../services/fileSafety.js';
-import { effectiveDirectionTrace, resolveHierarchyChain } from '../domain/direction.js';
+import { effectiveTreatmentTrace, resolveHierarchyChain } from '../domain/treatment.js';
 import type { FilmProject, VersionNode } from '../services/projectService.js';
 
 /** Reading side of the local trace store: list, load as a tree, and walk lineage from a node back to the idea. */
@@ -264,7 +264,7 @@ export function lineageChain(project: FilmProject, nodeId: string) {
   const target = project.nodes[nodeId];
   if (!target) return undefined;
   const chain = resolveHierarchyChain(project, target).reverse();
-  const direction = effectiveDirectionTrace(project, target);
+  const direction = effectiveTreatmentTrace(project, target);
   const directionNodes = [...new Set(direction.fields.map(field => field.nodeId).filter((id): id is string => Boolean(id) && !chain.some(node => node.id === id)))]
     .map(id => project.nodes[id]).filter((node): node is VersionNode => Boolean(node));
   return { target, chain, direction, directionNodes };
