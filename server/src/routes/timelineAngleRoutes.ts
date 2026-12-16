@@ -2,7 +2,6 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { switchAngle } from '../services/filmTimeline.js';
 import { ProjectService, type FilmProject } from '../services/projectService.js';
-import { syncAssemblyUsage } from '../services/assembly.js';
 
 export function registerTimelineAngleRoutes(server: FastifyInstance,
   resolveProjectRoot: (id: string) => Promise<{ project?: FilmProject }>) {
@@ -19,7 +18,6 @@ export function registerTimelineAngleRoutes(server: FastifyInstance,
         throw Object.assign(new Error('Project changed. Reload before switching angles.'), { statusCode: 409 });
       }
       switchAngle(fresh, timelineId, placementId, input.data.planId);
-      syncAssemblyUsage(fresh);
     }, { historyLabel: 'Switched placement angle' });
     return { project: updated };
   });

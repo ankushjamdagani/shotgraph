@@ -38,10 +38,8 @@ test('asset library edits save consecutively and reach a bound Shot prompt', asy
   expect(JSON.stringify(await synthesis.json())).toContain('Lead presenter in a green jacket');
 });
 
-test('Video and Motion exports survive saving and reloading with declared ports', async ({ request, project }) => {
-  const motionTake = (await add(request, project.id, 'footage', 'node_shot_01', 'Code take', { source: 'code' })).node;
-  const motion = (await add(request, project.id, 'motion', motionTake.id, 'Motion')).node;
-  for (const parent of [motion, project.nodes[project.activeWorkingCutId]]) {
+test('a timeline Export survives saving and reloading with declared ports', async ({ request, project }) => {
+  for (const parent of [project.nodes[project.activeWorkingCutId]]) {
     const result = await add(request, project.id, 'export', parent.id, 'Delivery');
     const edge = Object.values(result.project.edges).find((e: any) => e.targetNodeId === result.node.id) as any;
     expect(result.node.inputPorts[edge.targetPortId].type).toBe(result.project.nodes[parent.id].outputPorts[edge.sourcePortId].type);
@@ -92,20 +90,11 @@ test('Motion source editor persists settings and source code', async ({ page, re
   await expect(page.getByTestId('motion-workspace').getByLabel('Duration (seconds)', { exact: true })).toHaveValue('4');
 });
 
-test('montage uses selected BPM and Export writes an actual source folder', async ({ page, request, project }) => {
+test('Export writes an actual source folder', async ({ page, request, project }) => {
   const video = project.nodes[project.activeWorkingCutId];
   const { node: delivery } = await add(request, project.id, 'export', video.id, 'Review Delivery');
   await page.goto('/?projectId=' + project.id);
-  let hud = await inspect(page, video.title, video.id);
-  await hud.getByRole('button', { name: 'Montage Rhythm' }).click();
-  await hud.getByRole('slider').fill('90');
-  const cooking = page.waitForResponse(r => r.url().endsWith('/api/skills/cook/montage-recipe'));
-  await hud.getByRole('button', { name: 'Generate Rhythm Recipe' }).click();
-  const response = await cooking;
-  expect(response.request().postDataJSON()).toMatchObject({ bpm: 90, projectName: project.name });
-  await expect(hud.getByRole('region', { name: 'Montage recipe' })).toContainText('90 BPM');
-  await hud.getByRole('button', { name: 'Close panel', exact: true }).click();
-  hud = await inspect(page, delivery.title, delivery.id);
+  const hud = await inspect(page, delivery.title, delivery.id);
   const exporting = page.waitForResponse(r => r.url().endsWith(`/timelines/${video.id}/source-export`));
   await hud.getByRole('button', { name: 'Export source folder' }).click();
   const exported = await exporting;

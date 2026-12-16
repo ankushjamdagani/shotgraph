@@ -123,7 +123,7 @@ async function setupExportProject() {
     artifacts: {},
     metadata: { createdAt: new Date().toISOString(), status: 'idle' },
   };
-  const doc = emptyTimeline('video', 24);
+  const doc = emptyTimeline(24);
   doc.deliveryProfile = 'prores_422_hq';
   doc.colorSpace = 'rec709';
   doc.sequence = [{ id: 'c1', sourceId: footageId, shotId: shot.id, sceneId: shot.sceneId ?? 'scene_1', frames: 3, sourceStartSec: 0, volume: 1 }];

@@ -66,7 +66,7 @@ async function setupAssembly(request: APIRequestContext, scratch: string) {
     },
   );
   expect(imported.ok(), await imported.text()).toBeTruthy();
-  const rootVideo=await add('assembly','','Video');
+  const rootVideo={id:(await (await request.post(base+'/film-timeline')).json()).project.activeWorkingCutId as string};
   let current = await snapshot();
   const membership=await request.patch(base+'/timelines/'+rootVideo.id,{data:{revision:current.revision,activate:true,document:replaceTimelineScenes({...structuredClone(current.timelines[rootVideo.id]),width:90,height:160},[{sceneId:scene.sceneId,shots:[]}])}});expect(membership.ok(),await membership.text()).toBeTruthy();current=await snapshot();
   const placements = await request.patch(
@@ -154,12 +154,6 @@ test('real assembly saves text sources, trim, split, undo, audio lanes and deliv
     (n: any) => n.type === 'assembly.text',
   ) as any;
   expect(textSource.parentId).toBe(shot.id);
-  expect(
-    Object.values(current.edges).some(
-      (e: any) =>
-        e.sourceNodeId === textSource.id && e.targetNodeId === cutId,
-    ),
-  ).toBeTruthy();
   await page
     .getByRole('button', { name: 'Select Platform', exact: true })
     .click();

@@ -42,3 +42,5 @@ Target design: `docs/flow-redesign.md`. Build it phase by phase; commit when a p
 **Panel drafts autosave**: the project editor saves any `useHudDraft` that reports dirty. A panel that seeds its form from defaults differing from what the server stores (e.g. a record the server creates on first use) reads as dirty after the next project update and silently overwrites the server's values. Seed from the same shared function the server uses (`seedPrevisShot`), and in e2e wait a few seconds after a save before asserting stored values.
 
 **E2E**: Playwright starts its own servers (3131/3100), so run one e2e command at a time and don't edit files during a run (the Vite dev server picks up edits). Run the specs a phase touches. Some failures predate the redesign (listed in `docs/flow-redesign.md`); to check whether a failure is new, run it at the base commit in a throwaway worktree: `git worktree add --detach <scratch>/base HEAD`, symlink `node_modules`, `client/node_modules` and `server/node_modules`, run, then `git worktree remove --force`.
+
+@RTK.md

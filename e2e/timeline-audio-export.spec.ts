@@ -9,7 +9,7 @@ test('MP4 audio stays unfaded at zero and preserves explicitly configured fades'
  const base='/api/projects/'+project.id,id=project.activeWorkingCutId;
  const state=async()=>(await request.get(base)).json();
  const save=async(document:any)=>{const r=await request.patch(base+'/timelines/'+id,{data:{revision:(await state()).revision,document}});expect(r.ok(),await r.text()).toBeTruthy();};
- await save(emptyTimeline('video',10,16,16));
+ await save(emptyTimeline(10,16,16));
  const tone=path.join(scratch,'tone.wav');execFileSync('ffmpeg',['-v','error','-f','lavfi','-i','sine=frequency=440:sample_rate=48000:duration=1',tone]);
  const imported=await request.post(base+'/timelines/'+id+'/import?filename=tone.wav&duration=1&as=layer',{headers:{'Content-Type':'application/octet-stream'},data:await fs.readFile(tone)});expect(imported.ok(),await imported.text()).toBeTruthy();
  const render=async()=>{
@@ -52,7 +52,7 @@ test('generated voice take node exports cleanly with and without fades', async (
       const r = await request.patch(base + '/timelines/' + cutId, { data: { revision: (await state()).revision, document } });
       expect(r.ok(), await r.text()).toBeTruthy();
     };
-    await saveCut(emptyTimeline('video', 10, 16, 16));
+    await saveCut(emptyTimeline(10, 16, 16));
 
     const script = Object.values((await state()).nodes as Record<string, any>).find((n: any) => n.stage === 'script');
     const charAssetRes = await request.post(base + '/assets', {

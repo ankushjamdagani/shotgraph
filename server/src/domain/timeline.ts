@@ -24,7 +24,7 @@ export const timelineLayerSchema = z.object({
     blendMode: blendModeSchema.optional(),
 }).strict();
 export const timelineSchema = z.object({
-    version: z.literal(1), kind: z.enum(['video', 'motion']), fps: z.number().finite().min(1).max(120), width: z.number().int().min(16).max(4096), height: z.number().int().min(16).max(4096),
+    version: z.literal(1), fps: z.number().finite().min(1).max(120), width: z.number().int().min(16).max(4096), height: z.number().int().min(16).max(4096),
     deliveryProfile: deliveryProfileSchema.optional(),
     colorSpace: timelineColorSpaceSchema.optional(),
     filmScriptId: z.string().optional(),
@@ -40,12 +40,12 @@ export type TimelineTransition = z.infer<typeof transitionSchema>;
 export const frameRate = (fps: number) => rationalFrameRate(fps).exactFps;
 export const framesToSeconds = (frames: number, fps: number) => frames / frameRate(fps);
 export const secondsToFrames = (seconds: number, fps: number) => Math.round(seconds * frameRate(fps));
-export function emptyTimeline(kind: TimelineDocument['kind'], fps = 30, width = 1280, height = 720): TimelineDocument { return { version: 1, kind, fps, width, height, sequence: [], lanes: [], layers: [] }; }
+export function emptyTimeline(fps = 30, width = 1280, height = 720): TimelineDocument { return { version: 1, fps, width, height, sequence: [], lanes: [], layers: [] }; }
 export function clipStarts(doc: TimelineDocument) {
     let frame = 0;
     return doc.sequence.map((clip, index) => { const start = frame; frame += clip.frames - (index < doc.sequence.length - 1 ? clip.transition?.frames ?? 0 : 0); return start; });
 }
-export function timelineFrames(doc: TimelineDocument) { const starts = clipStarts(doc); const picture = (starts.at(-1) ?? 0) + (doc.sequence.at(-1)?.frames ?? 0); return doc.kind === 'motion' && picture ? picture : Math.max(picture, ...doc.layers.filter(l => !l.attachmentId).map(l => l.startFrame + l.frames)); }
+export function timelineFrames(doc: TimelineDocument) { const starts = clipStarts(doc); const picture = (starts.at(-1) ?? 0) + (doc.sequence.at(-1)?.frames ?? 0); return Math.max(picture, ...doc.layers.filter(l => !l.attachmentId).map(l => l.startFrame + l.frames)); }
 export function timelineIssues(doc: TimelineDocument) {
     const issues: string[] = [];
     const clipIds = new Set<string>(), layerIds = new Set<string>(), laneIds = new Set<string>();

@@ -12,7 +12,7 @@ test('reordering transition clips saves valid timing, clears terminal transition
  // Assemble the sample film first and keep its film state, so the sample scenes stay removed (tombstoned).
  expect((await request.post(base+'/film-timeline')).ok()).toBeTruthy();
  const film=(await state()).timelines[id];
- const r=await request.patch(base+'/timelines/'+id,{data:{revision:(await state()).revision,document:{...emptyTimeline('video',24,160,90),filmScriptId:film.filmScriptId,filmSources:film.filmSources,filmEdited:film.filmEdited,sequence:clips}}});expect(r.ok(),await r.text()).toBeTruthy();
+ const r=await request.patch(base+'/timelines/'+id,{data:{revision:(await state()).revision,document:{...emptyTimeline(24,160,90),filmScriptId:film.filmScriptId,filmSources:film.filmSources,filmEdited:film.filmEdited,sequence:clips}}});expect(r.ok(),await r.text()).toBeTruthy();
  await page.goto('/?projectId='+project.id);
  const a=page.getByRole('button',{name:'Select Reorder A',exact:true}),b=page.getByRole('button',{name:'Select Reorder B',exact:true});
  await b.focus();await b.press('Alt+ArrowRight');

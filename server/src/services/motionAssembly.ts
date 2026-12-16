@@ -1,13 +1,5 @@
 import { effectiveTreatment } from './directorSequence.js';
-import { framesToSeconds, clipStarts } from '../domain/timeline.js';
 import type { FilmProject, VersionNode } from './projectService.js';
-export function motionSegments(project: FilmProject, node: VersionNode) {
-    const doc = project.timelines[node.id];
-    if (!doc || doc.kind !== 'motion')
-        throw new Error('Motion timeline not found.');
-    const starts = clipStarts(doc);
-    return doc.sequence.map((c, index) => ({ id: c.id, takeId: c.sourceId!, shotId: c.shotId!, sceneId: c.sceneId!, trimStartSec: c.sourceStartSec, durationSec: framesToSeconds(c.frames, doc.fps), startSec: framesToSeconds(starts[index], doc.fps) }));
-}
 export function motionIdentity(project: FilmProject, node: VersionNode): string {
     const doc = project.timelines[node.id];
     if (doc)

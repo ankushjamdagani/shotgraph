@@ -58,7 +58,7 @@ test('one film timeline grows from screenplay placeholders and shares the previe
   await expect(timeline.getByRole('group', { name: 'Shot markers' }).getByRole('button')).toHaveCount(3);
   await expect(timeline.getByRole('button', { name: 'Go to shot 2: Close' })).toBeVisible();
   const after = await read();
-  expect(Object.values(after.timelines).filter((doc: any) => doc.kind === 'video')).toHaveLength(1);
+  expect(Object.values(after.timelines)).toHaveLength(1);
   const cut = after.timelines[after.activeWorkingCutId];
   expect(cut.sequence.slice(0, 2).map((clip: any) => clip.frames)).toEqual([cut.fps, cut.fps * 2]);
   expect(cut.layers).toHaveLength(1);

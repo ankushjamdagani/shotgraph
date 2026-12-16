@@ -35,7 +35,7 @@ const project = {
     },
   },
 } as unknown as FilmProject;
-const cut:WorkingCut={...emptyTimeline('video',30),lanes:[{id:'titles',name:'Titles',kind:'text',muted:false,volume:1}],sequence:[{id:'placement',shotId:'shot',sceneId:'scene',sourceId:'take',sourceStartSec:2,frames:180,volume:1}],layers:[]};
+const cut:WorkingCut={...emptyTimeline(30),lanes:[{id:'titles',name:'Titles',kind:'text',muted:false,volume:1}],sequence:[{id:'placement',shotId:'shot',sceneId:'scene',sourceId:'take',sourceStartSec:2,frames:180,volume:1}],layers:[]};
 cut.layers.push(layerFrames(cut,{id:'title',nodeId:'text',kind:'text',laneId:'titles',offsetSec:1,durationSec:4},'placement'));
 describe('production assembly', () => {
   it('round trips real sources, placement identity, lanes and timing', () => {

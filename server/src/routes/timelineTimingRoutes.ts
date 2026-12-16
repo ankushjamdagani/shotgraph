@@ -14,7 +14,7 @@ export function registerTimelineTimingRoutes(server: FastifyInstance,
     if (!input.success) return reply.code(400).send({ error: 'Invalid timing request.' });
     const { project } = await resolveProjectRoot(id);
     const doc = project?.timelines[timelineId];
-    if (!project || doc?.kind !== 'video') return reply.code(404).send({ error: 'Timeline not found.' });
+    if (!project || !doc) return reply.code(404).send({ error: 'Timeline not found.' });
     if (input.data.baseRevision !== (project.revision ?? 0)) return reply.code(409).send({ error: 'Project changed. Reload before writing timing.' });
     const { changed, ambiguous } = timingPlan(project, doc, input.data.placementIds);
     if (changed.some(change => change.toSec > 300)) return reply.code(422).send({ error: 'Shot plan duration exceeds 300 seconds.' });

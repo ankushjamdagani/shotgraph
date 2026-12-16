@@ -8,14 +8,16 @@ interface Source {
   filmTimelineSource?: { placeholder: boolean };
   artifacts: { mediaUrl?: string; metadata?: Record<string, any> };
 }
-export function isMotionVideoSource(source: Source) { return source.type === 'source.motion' || source.type === 'editor.motion'; }
+export function isCodeTake(source: Source) { return source.type === 'source.motion'; }
+/** A code take renders natively in the timeline (no pre-render); it plays once it has a composition source. */
+export function hasCodeSource(source: Source) { return typeof source.artifacts.metadata?.motionSourceRoot === 'string'; }
 export function supportsVideoSource(source: Source) {
-  // A code take is footage too, but only its render can play.
-  if (isMotionVideoSource(source)) return !!source.artifacts.mediaUrl;
+  if (isCodeTake(source)) return hasCodeSource(source);
   return source.stage === 'footage' || source.type === 'assembly.overlay' && !!source.artifacts.mediaUrl;
 }
-export function availableVideoSource(source: Source) { return supportsVideoSource(source) && (!isMotionVideoSource(source) || !source.isStale); }
+export const availableVideoSource = supportsVideoSource;
 export function videoSourceDuration(source: Source) {
+  if (isCodeTake(source)) return source.artifacts.metadata?.motion?.durationSec;
   return source.artifacts.metadata?.image ? undefined : source.artifacts.metadata?.video?.durationSec ?? source.artifacts.metadata?.durationSec;
 }
 
@@ -30,7 +32,7 @@ export function hasVideoMedia(source: Source) {
 
 export function classifyTimelineSource(node: Source | undefined): 'real_take' | 'still' | 'placeholder' | 'motion' | 'missing' {
   if (!node || node.videoTakeArchived) return 'missing';
-  if (isMotionVideoSource(node)) return 'motion';
+  if (isCodeTake(node)) return 'motion';
   const { mediaUrl, metadata } = node.artifacts;
   if (mediaUrl && (metadata?.image === true || imageMedia.test(mediaUrl))) return 'still';
   if (node.filmTimelineSource?.placeholder) return 'placeholder';
@@ -38,7 +40,9 @@ export function classifyTimelineSource(node: Source | undefined): 'real_take' | 
   return 'missing';
 }
 
-export function isRealTakeForShot(source: Source | undefined, shotId: string) {
-  return !!source && classifyTimelineSource(source) === 'real_take' &&
-    (source.parentId === shotId || source.shotId === shotId);
+/** The Shot's own picture: a generated or imported video, or a code take with its composition source. */
+export function isTakeForShot(source: Source | undefined, shotId: string) {
+  if (!source || (source.parentId !== shotId && source.shotId !== shotId)) return false;
+  const kind = classifyTimelineSource(source);
+  return kind === 'real_take' || kind === 'motion' && hasCodeSource(source);
 }

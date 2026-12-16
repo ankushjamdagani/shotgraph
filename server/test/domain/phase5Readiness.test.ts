@@ -17,7 +17,7 @@ function node(id: string, stage: VersionNode['stage'], fields: Partial<VersionNo
 const fixtureVideo = 'assets/reference.mp4';
 
 function cutFixture() {
-  const cut = emptyTimeline('video', 24, 320, 240);
+  const cut = emptyTimeline(24, 320, 240);
   const still = node('picture', 'footage', {
     type: 'source.film-picture',
     filmTimelineSource: { kind: 'panel', ownerId: 'board', itemId: 'panel', placeholder: false },

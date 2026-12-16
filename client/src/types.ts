@@ -64,9 +64,8 @@ const WORKSPACE_FOCUS_STAGES: Record<Exclude<WorkspaceFocusMode, 'all'>, Readonl
     'shot',
     'previs',
     'footage',
-    'motion',
   ]),
-  edit: new Set<ProductionStage>(['footage', 'motion', 'sound', 'vfx', 'assembly', 'export']),
+  edit: new Set<ProductionStage>(['footage', 'sound', 'assembly', 'export']),
 };
 
 export function isStageInWorkspaceFocus(stage: ProductionStage | undefined, focus: WorkspaceFocusMode): boolean {
@@ -74,12 +73,11 @@ export function isStageInWorkspaceFocus(stage: ProductionStage | undefined, focu
   return WORKSPACE_FOCUS_STAGES[focus].has(stage);
 }
 
-export type ModelEngine = 'antigravity-cli' | 'codex-cli' | 'claude-cli' | 'ollama' | 'hyperframes' | 'external' | 'chatgpt';
+export type ModelEngine = 'antigravity-cli' | 'codex-cli' | 'claude-cli' | 'ollama' | 'external' | 'chatgpt';
 
 export type ProductionStage =
   | 'story'
   | 'scene'
-  | 'motion'
   | 'previs'
   | 'ideation'    // 1. Premise, hooks, angles
   | 'treatment'   // 2. Mood, pacing, look, avoid list
@@ -87,7 +85,6 @@ export type ProductionStage =
   | 'shot'        // 5. Storyboard framing, lens, camera motion & rich prompt
   | 'footage'     // 6. Concrete rendered MP4 video takes & audio stems
   | 'sound'       // Generic audio source (source.audio)
-  | 'vfx'         // 7. Alpha channel motion graphics, kinetic text & visual effects (Track V2)
   | 'assembly'   // Video
   | 'export';     // 8. Multi-format distribution master & delivery bundle
 
@@ -202,12 +199,6 @@ export interface UniversalGraphNode<TData = any, TArtifacts = any> {
     };
   };
   continuitySnapshot?: ShotContinuitySnapshot;
-  vfxMetadata?: {
-    overlayType?: 'kinetic_text' | 'ui_mockup' | 'callout_badge' | 'atmospheric_vfx';
-    inPointSec?: number;
-    durationSec?: number;
-    blendMode?: 'normal' | 'screen' | 'multiply' | 'additive';
-  };
   filmTimelineSource?: import('../../server/src/services/filmTimeline').FilmTimelineSource;
   editorialAudio?: import('../../server/src/services/projectService').VersionNode['editorialAudio'];
   soundItems?: import('../../server/src/domain/audio').SoundItem[];

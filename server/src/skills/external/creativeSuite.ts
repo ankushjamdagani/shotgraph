@@ -7,7 +7,7 @@ export interface CreativeSkillMeta {
   recipeVersion: string;
   provenance: 'local-prompt-recipe';
   category: 'motion' | 'direction' | 'audio' | 'assembly' | 'orchestration' | 'vector';
-  relevantStages: Array<'ideation' | 'script' | 'assets' | 'shot' | 'footage' | 'vfx' | 'assembly' | 'render'>;
+  relevantStages: Array<'ideation' | 'script' | 'assets' | 'shot' | 'footage' | 'assembly' | 'render'>;
   description: string;
   keyDirectives: string[];
 }
@@ -21,7 +21,7 @@ export const CREATIVE_SKILLS_CATALOG: Record<string, CreativeSkillMeta> = {
     recipeVersion: '1.1.0-local',
     provenance: 'local-prompt-recipe',
     category: 'motion',
-    relevantStages: ['shot', 'vfx', 'assembly'],
+    relevantStages: ['shot', 'assembly'],
     description:
       'Local prompt recipe inspired by code-rendered commercial motion graphics, kinetic typography spring physics, and Remotion/GSAP compositions.',
     keyDirectives: [
@@ -39,7 +39,7 @@ export const CREATIVE_SKILLS_CATALOG: Record<string, CreativeSkillMeta> = {
     recipeVersion: '1.1.0-local',
     provenance: 'local-prompt-recipe',
     category: 'motion',
-    relevantStages: ['assets', 'shot', 'vfx'],
+    relevantStages: ['assets', 'shot'],
     description:
       'Local prompt recipe for natural animation physics, weight-shifting, idle breathing cycles, and smooth easing curves.',
     keyDirectives: [
@@ -75,7 +75,7 @@ export const CREATIVE_SKILLS_CATALOG: Record<string, CreativeSkillMeta> = {
     recipeVersion: '1.1.0-local',
     provenance: 'local-prompt-recipe',
     category: 'vector',
-    relevantStages: ['assets', 'vfx'],
+    relevantStages: ['assets'],
     description:
       'Local prompt recipe for SVG vector animations, path morphing, isometric UI infographics, and micro-interaction visual assets.',
     keyDirectives: [

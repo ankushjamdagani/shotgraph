@@ -1,7 +1,6 @@
 export const rootGraphTypes = [
   { stage: 'ideation', label: 'Idea' },
   { stage: 'treatment', label: 'Treatment' },
-  { stage: 'vfx', label: 'Effect' },
 ] as const;
 
 export const graphChildren: Record<string, { stage: string; label: string }[]> = {
@@ -9,8 +8,4 @@ export const graphChildren: Record<string, { stage: string; label: string }[]> =
   story: [{ stage: 'script', label: 'Add script' }],
   // A Scene's Previs is made with it; Shots come from a shot plan (directly, or by approving its rehearsal).
   scene: [{ stage: 'shot', label: 'Add Shot' }],
-  footage: [{ stage: 'assembly', label: 'Assemble Video' }],
-  vfx: [{ stage: 'assembly', label: 'Add to Video' }],
-  assembly: [{ stage: 'export', label: 'Export Master' }],
-  motion: [{ stage: 'export', label: 'Export Deliverable' }],
 };

@@ -51,7 +51,7 @@ export function createShot(project: FilmProject, board: VersionNode, sourcePanel
   initializeVariantIdentity(project.nodes, nodeId);
   sourcePanel.linkedShotId = nodeId;
   bindPlanChild(project, nodeId, owner.id);
-  for (const timeline of Object.values(project.timelines ?? {}).filter(doc => doc.kind === 'video')) {
+  for (const timeline of Object.values(project.timelines ?? {})) {
     for (const clip of timeline.sequence) {
       const origin = project.nodes[clip.sourceId ?? '']?.filmTimelineSource;
       if (origin?.ownerId === board.id && origin?.itemId === sourcePanel.id) clip.shotId = nodeId;

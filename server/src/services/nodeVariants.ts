@@ -1,5 +1,4 @@
 import { refreshActiveStoryStyle } from './styleRefresh.js';
-import { syncAssemblyUsage } from './assembly.js';
 import { timelineScenes, replaceTimelineScenes, secondsToFrames, framesToSeconds } from '../domain/timeline.js';
 import type { FilmProject } from './projectService.js';
 import { variantFamily, variantRoot } from '../domain/variantFamilies.js';
@@ -44,8 +43,7 @@ export function activateNodeVariant(project: FilmProject, nodeId: string, option
         }
     }
     else if (project.timelines[nodeId]) {
-        if (project.timelines[nodeId].kind === 'video')
-            project.activeWorkingCutId = nodeId;
+        project.activeWorkingCutId = nodeId;
         project.activeSinkNodeId = nodeId;
     }
     else if (node.stage === 'scene' && doc) {
@@ -80,8 +78,6 @@ export function activateNodeVariant(project: FilmProject, nodeId: string, option
         }
     }
     else if ((node.stage === 'footage' || node.type === 'source.motion') && doc) {
-        if ((doc.kind === 'motion') !== (node.type === 'source.motion'))
-            fail('Select a Take compatible with this editor.');
         const matches = doc.sequence.filter(c => (ids.has(c.sourceId ?? '') || c.shotId === node.shotId) && (!options.placementId || c.id === options.placementId));
         if (matches.length > 1)
             fail('Choose a timeline placement before selecting its Take Variant.');
@@ -113,6 +109,5 @@ export function activateNodeVariant(project: FilmProject, nodeId: string, option
     if (!switchedShotPlacement) project.variantChoices[scope][root] = node.id;
     if (project.activeStoryId !== previousStoryId) refreshActiveStoryStyle(project);
     rememberVariantContext(project);
-    syncAssemblyUsage(project);
     markTreatmentChanges(project, before);
 }

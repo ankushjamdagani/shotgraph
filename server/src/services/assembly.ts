@@ -33,11 +33,11 @@ export function createAssemblyNode(
     id,
     type: kind === 'sound' ? AUDIO_SOURCE_NODE_TYPE : `assembly.${kind}`,
     title,
-    stage: kind === 'sound' ? 'sound' : 'vfx',
+    stage: kind === 'sound' ? 'sound' : 'assembly',
     parentId: shotId ? owner.id : null,
     sceneId: owner.sceneId,
     shotId,
-    position: placeDirectorNode(project, kind === 'sound' ? 'sound' : 'vfx', {
+    position: placeDirectorNode(project, kind === 'sound' ? 'sound' : 'assembly', {
       x: (owner.position?.x ?? 0) + 400,
       y: owner.position?.y ?? 0,
     }),
@@ -120,21 +120,4 @@ export function applyAssemblySources(
     cut.filmAlternatives = before.filmAlternatives;
   }
   project.timelines[cutId] = cut;
-  syncAssemblyUsage(project);
-}
-/** Usage is derived from the canonical timeline, including editable Motion layers. */
-export function syncAssemblyUsage(project:FilmProject){
- project.edges??={};for(const id of Object.keys(project.edges))if(id.startsWith('assembly_usage:')||id.startsWith('motion_usage:'))delete project.edges[id];
- for(const [editorId,doc] of Object.entries(project.timelines)){
-  const editor=project.nodes[editorId];if(!editor)continue;
-  const ids=new Set([...doc.sequence.flatMap(c=>c.sourceId?[c.sourceId]:[]),...doc.layers.map(l=>l.nodeId)]);
-  for(const sourceId of ids){
-   const source=project.nodes[sourceId];if(!source || source.filmTimelineSource)continue;
-   const code=doc.kind==='motion'&&source.type==='source.motion';const sound=!!source.artifacts.audioUrl&&!source.artifacts.mediaUrl;const text=source.type==='assembly.text';
-   const portId=code?'out_code':sound?'out_audio':text?'out_text':'out_media';const type=code?'code_spec':sound?'audio':text?'story':'media';const input=code?'in_code':sound?'in_audio':text?'in_text':'in_media';
-   source.outputPorts={...source.outputPorts,[portId]:{id:portId,name:code?'Editable code take':'Timeline content',type,schemaUri:'urn:vs:timeline-source:v1',direction:'output',allowMultiple:true}};
-   editor.inputPorts={...editor.inputPorts,[input]:{id:input,name:code?'Code takes':'Timeline content',type,schemaUri:'urn:vs:timeline-source:v1',direction:'input',allowMultiple:true}};
-   const id=`assembly_usage:${sourceId}:${editorId}`;project.edges[id]={id,sourceNodeId:sourceId,sourcePortId:portId,targetNodeId:editorId,targetPortId:input,type:'primary'};
-  }
- }
 }

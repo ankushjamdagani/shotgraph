@@ -7,7 +7,6 @@ import { type AssetBinding, type InputAssetSnapshot, type ProjectAsset } from '.
 import { deriveAssetReferenceText } from '../domain/assetReferences.js';
 import { syncDownstreamAssetStaleness } from './assetStaleness.js';
 import { syncMotionUsage } from './motionAssembly.js';
-import { syncAssemblyUsage } from './assembly.js';
 import { importMotionSource, motionRoot } from './motionSources.js';
 import { collectMediaReferences, hardReferences } from './mediaReferences.js';
 import { isMediaLedgerEntry, normalizeProjectPath, readLedger, tombstoneGenerations } from './generationLedger.js';
@@ -50,7 +49,6 @@ const execAsync = promisify(exec);
 export type ProductionStage =
   | 'story'
   | 'scene'
-  | 'motion'
   | 'previs'
   | 'ideation'    // 1. Premise, hooks, angles
   | 'treatment'   // 2. Mood, pacing, look, avoid list
@@ -58,8 +56,7 @@ export type ProductionStage =
   | 'shot'        // 5. Storyboard framing, lens, camera motion & rich prompt
   | 'footage'     // 6. Concrete rendered MP4 video takes & audio stems
   | 'sound'       // Generic audio source (source.audio)
-  | 'vfx'         // 7. Alpha channel motion graphics, kinetic text & visual effects (Track V2)
-  | 'assembly'   // Video
+  | 'assembly'    // Timeline record and its text/overlay sources; none of them are graph nodes
   | 'export';     // 8. Multi-format distribution master & delivery bundle
 
 export interface RehearsalSnapshot {
@@ -136,7 +133,7 @@ export interface VersionNode {
   stageOrder?: number; // 1 to 8 for horizontal layout
   title: string;
   titleSource?: 'user' | 'script';
-  modelEngine: 'antigravity-cli' | 'codex-cli' | 'claude-cli' | 'ollama' | 'hyperframes' | 'external' | 'chatgpt';
+  modelEngine: 'antigravity-cli' | 'codex-cli' | 'claude-cli' | 'ollama' | 'external' | 'chatgpt';
   modelName?: string;
   comfyWorkflowId?: string;
   prompt: string;
@@ -168,12 +165,6 @@ export interface VersionNode {
     hazeAtmosphere?: 'none' | 'subtle' | 'volumetric' | 'heavy';
   };
   continuitySnapshot?: ShotContinuitySnapshot;
-  vfxMetadata?: {
-    overlayType?: 'kinetic_text' | 'ui_mockup' | 'callout_badge' | 'atmospheric_vfx';
-    inPointSec?: number;
-    durationSec?: number;
-    blendMode?: 'normal' | 'screen' | 'multiply' | 'additive';
-  };
   externalFallback?: {
     platform: string;
     synthesizedPrompt: string;
@@ -311,7 +302,7 @@ export interface GenesisBranchConfig {
   beats?: Array<{ label: string; text: string }>;
 }
 
-export type ModelEngineType = 'antigravity-cli' | 'codex-cli' | 'claude-cli' | 'ollama' | 'hyperframes' | 'external' | 'chatgpt';
+export type ModelEngineType = 'antigravity-cli' | 'codex-cli' | 'claude-cli' | 'ollama' | 'external' | 'chatgpt';
 
 export interface GenesisProjectConfig {
   mood?: string;
@@ -660,7 +651,6 @@ export class ProjectService {
         return { ...scene, name: sampleSlugline(index), order: index, scriptId: 'node_scene_01_v1' };
       });
       add('node_footage_01', 'footage', 'node_shot_01', 'Take 1', { sceneId: scenes[0].id, shotId: 'node_shot_01', position: { x: 2120, y: 120 } });
-      add('node_vfx_01', 'vfx', null, 'Effect', { position: { x: 2520, y: 450 } });
     }
 
     if (!options?.basePresetId) {
@@ -789,8 +779,8 @@ export class ProjectService {
     }
     const stageRanks: Record<string, number> = {
       ideation: 0, story: 1, treatment: 1, script: 2, scene: 3, assets: 3,
-      previs: 4, shot: 5, motion: 7,
-      footage: 6, sound: 7, vfx: 8, assembly: 9, render: 10,
+      previs: 4, shot: 5,
+      footage: 6, sound: 7, assembly: 9, render: 10,
     };
     const stageWidths: Record<string, number> = {
       ideation: 320, story: 320, script: 320, assets: 300, treatment: 280,
@@ -888,7 +878,6 @@ export class ProjectService {
     syncMotionUsage(project);
     populateFilmTimeline(project);
     collectOrphanFilmPictures(project);
-    syncAssemblyUsage(project);
     const projectV3 = readProjectFormat(project);
 
     projectV3.revision = (existing.revision || 0) + 1;
@@ -1055,7 +1044,6 @@ export class ProjectService {
       assetBindings: parent.assetBindings ? structuredClone(parent.assetBindings) : undefined,
       excludedAssetIds: parent.excludedAssetIds ? [...parent.excludedAssetIds] : undefined,
       shotContextOverrides: parent.shotContextOverrides ? { ...parent.shotContextOverrides } : undefined,
-      vfxMetadata: parent.vfxMetadata ? { ...parent.vfxMetadata } : undefined,
       artifacts: structuredClone(parent.artifacts),
       metadata: {
         createdAt: new Date().toISOString(),
@@ -1245,10 +1233,6 @@ export class ProjectService {
       shotContextOverrides: {
         ...(project.nodes[nodeId].shotContextOverrides || {}),
         ...(mergedPatch.shotContextOverrides || {}),
-      },
-      vfxMetadata: {
-        ...(project.nodes[nodeId].vfxMetadata || {}),
-        ...(mergedPatch.vfxMetadata || {}),
       },
     };
     if ((mergedPatch as { staleReason?: string | null }).staleReason === null || (mergedPatch.isStale === false && mergedPatch.staleReason === undefined)) {

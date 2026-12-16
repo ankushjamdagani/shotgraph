@@ -564,9 +564,9 @@ function App() {
 
   const selectEditorNode = (id: string | null) => {
     if (id === selectedNodeId) return;
-    if (id && project.timelines[id] && (project.activeSinkNodeId !== id || project.timelines[id].kind==='video' && project.activeWorkingCutId !== id)) {
+    if (id && project.timelines[id] && (project.activeSinkNodeId !== id || project.activeWorkingCutId !== id)) {
       void editor.save(async () => {}).then(async saved => { if (!saved) return; const current = await updateWorkingCut(project, id, { activate: true }); updateProject(current); setSelectedNodeId(id); }).catch(() => {});
-    } else if (['source.motion', 'editor.motion'].includes(project.nodes[selectedNodeId ?? '']?.type ?? '') || ['source.motion', 'editor.motion'].includes(project.nodes[id ?? '']?.type ?? '')) {
+    } else if (project.nodes[selectedNodeId ?? '']?.type === 'source.motion' || project.nodes[id ?? '']?.type === 'source.motion') {
       void editor.save(async () => {}).then(saved => { if (saved) setSelectedNodeId(id); }).catch(() => {});
     } else setSelectedNodeId(id);
   };
@@ -791,10 +791,10 @@ function App() {
               if (!await editor.save(async () => {})) return;
               const current = projectRef.current;
               if (!current) return;
-              let id = current.activeWorkingCutId ?? Object.keys(current.timelines).find(id => current.timelines[id].kind === 'video');
+              let id: string | undefined = current.activeWorkingCutId ?? Object.keys(current.timelines)[0];
               if (!id) {
-                const result = await apiJson<{project: FilmProject; node: FilmProject['nodes'][string]}>(`/api/projects/${current.id}/nodes`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ stage: 'assembly', title: 'Video' }) });
-                updateProject(result.project); id = result.node.id;
+                const result = await apiJson<{project: FilmProject}>(`/api/projects/${current.id}/film-timeline`, { method: 'POST' });
+                updateProject(result.project); id = result.project.activeWorkingCutId ?? undefined;
               }
               if (id) selectEditorNode(id); setIsDaVinciExportOpen(false);
             })().catch(error => toast.error(error.message)); }}

@@ -159,7 +159,7 @@ export interface GenerationGroup {
   count: number;
 }
 
-const STAGE_ORDER = ['script', 'scene', 'previs', 'shot', 'footage', 'voice', 'voice_take', 'sound', 'vfx', 'assembly'];
+const STAGE_ORDER = ['script', 'scene', 'previs', 'shot', 'footage', 'voice', 'voice_take', 'sound', 'assembly'];
 const stageRank = (stage?: string) => { const index = STAGE_ORDER.indexOf(stage ?? ''); return index < 0 ? STAGE_ORDER.length : index; };
 
 function dayLabel(iso: string) {

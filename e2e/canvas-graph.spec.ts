@@ -59,11 +59,11 @@ test.describe('Spatial Director Canvas & Composable DAG', () => {
     await expect(titleMenu).toBeVisible();
     await expect.poll(async () => (await titleMenu.boundingBox())?.width).toBe((await title.boundingBox())?.width);
     const pane = page.locator('.react-flow__pane');
-    await page.mouse.click(650, 105);
+    await page.mouse.click(500, 120);
     await expect(titleMenu).toHaveCount(0);
     await page.getByRole('button', { name: 'Find node', exact: true }).click();
     await expect(page.getByRole('textbox', { name: 'Find node' })).toBeFocused();
-    await page.mouse.click(650, 105);
+    await page.mouse.click(500, 120);
     await expect(page.getByRole('textbox', { name: 'Find node' })).toHaveCount(0);
 
     await page.getByRole('button', { name: 'Add note', exact: true }).dragTo(pane, { targetPosition: { x: 380, y: 150 } });
@@ -150,8 +150,8 @@ test('creates a Script from the Story edge and drags the card body', async ({ pa
     await expect(card).toBeVisible();
     await page.getByRole('button', { name: /Fit canvas to screen/i }).click();
     await expect(card).toBeInViewport();
-    // The single film Timeline is created automatically; creating a Script adds no other editor.
-    await expect(page.locator('[data-node-stage="assembly"]')).toHaveCount(1);
+    // The timeline is a workspace, never a canvas card.
+    await expect(page.locator('[data-node-stage="assembly"]')).toHaveCount(0);
     await page.screenshot({ path: info.outputPath('canvas-controls.png'), animations: 'disabled' });
     await page.getByRole('button', { name: 'Reset zoom to 100%' }).click();
     await expect.poll(() => page.locator('.react-flow__viewport').evaluate(element =>

@@ -4,7 +4,7 @@ import { timelineSummary, videoDeliveryIssue } from '../../src/domain/timelineSu
 it('reports actual placements and separates missing Video, placements, Takes and media', () => {
   const project: any = { nodes: { scene: { id: 'scene', stage: 'scene', title: 'Existing scene', parentId: null, artifacts: {} } }, timelines: {} };
   expect(videoDeliveryIssue(project)?.code).toBe('NO_VIDEO');
-  project.activeWorkingCutId = 'video'; project.timelines.video = emptyTimeline('video', 25, 320, 240);
+  project.activeWorkingCutId = 'video'; project.timelines.video = emptyTimeline(25, 320, 240);
   expect(videoDeliveryIssue(project)?.code).toBe('NO_PLACEMENTS');
   project.timelines.video.sequence.push({ id: 'clip', frames: 50, sourceStartSec: 0, volume: 1 });
   expect(videoDeliveryIssue(project)?.code).toBe('NO_SELECTED_TAKE');
@@ -22,7 +22,7 @@ it('reports actual placements and separates missing Video, placements, Takes and
 
 it('counts a placement with a newer source waiting as outdated', () => {
   const project: any = { nodes: { old: { id: 'old', stage: 'footage', title: 'Keyframe v1', parentId: null, artifacts: { mediaUrl: 'v1.png' } } }, timelines: {} };
-  project.timelines.video = emptyTimeline('video', 24, 320, 240);
+  project.timelines.video = emptyTimeline(24, 320, 240);
   project.timelines.video.sequence.push({ id: 'clip', frames: 48, sourceStartSec: 0, volume: 1, sourceId: 'old' });
   expect(timelineSummary(project, 'video')?.staleCount).toBe(0);
   project.timelines.video.filmAlternatives = { clip: 'new' };

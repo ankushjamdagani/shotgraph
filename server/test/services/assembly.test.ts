@@ -36,10 +36,10 @@ function fixture(): FilmProject {
       }),
       shot: node('shot', 'shot', { sceneId: 'scene' }),
     },
-    timelines:{cut:{...emptyTimeline('video',30,1920,1080),sequence:[{id:'slot',shotId:'shot',sceneId:'scene',sourceStartSec:0,frames:180,volume:1}]}},
+    timelines:{cut:{...emptyTimeline(30,1920,1080),sequence:[{id:'slot',shotId:'shot',sceneId:'scene',sourceStartSec:0,frames:180,volume:1}]}},
   } as unknown as FilmProject;
 }
-test('native sources and usage links are created with the cut and overrun warnings are saveable', () => {
+test('native text sources are created with the cut and overrun warnings are saveable', () => {
   const project = fixture();
   const cut = project.timelines.cut;
   cut.lanes=[{id:'text-lane',kind:'text',name:'Titles',muted:false,volume:1}];
@@ -68,9 +68,6 @@ test('native sources and usage links are created with the cut and overrun warnin
     parentId: 'shot',
     artifacts: { textContent: 'Hello' },
   });
-  expect(Object.values(project.edges!)).toContainEqual(
-    expect.objectContaining({ sourceNodeId:'title',targetNodeId:'cut' }),
-  );
   expect(
     validateWorkingCutSequence(project, project.timelines),
   ).toEqual([]);

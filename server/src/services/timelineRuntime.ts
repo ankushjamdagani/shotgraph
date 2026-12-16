@@ -1,7 +1,7 @@
 import { panelPreview } from '../domain/panelTiming.js';
 import { evaluateVideoDelivery } from '../domain/timelineSummary.js';
 import { timelineContentIdentity as contentIdentity, timelineSourceContentIdentity } from './timelineContentIdentity.js';
-import { validateRenderedVideoSource } from './renderedVideoSource.js';
+import { validateTimelineSource } from './renderedVideoSource.js';
 import { assemblyWarnings } from './workingCutSequence.js';
 import fs from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
@@ -41,7 +41,7 @@ export function timelinePreviewUrl(project: FilmProject, nodeId: string) { const
 function sourceIdentity(project: FilmProject, nodeId: string) { const doc = project.timelines[nodeId]; return JSON.stringify([...new Set([...doc.sequence.flatMap(c => c.sourceId ? [c.sourceId] : []), ...doc.layers.map(l => l.nodeId)])].sort().map(id => { const n = project.nodes[id]; return n?.type === 'source.motion' ? motionIdentity(project, n) : [id, n?.artifacts, panelPreview(project, id)]; })); }
 export async function prepareTimeline(project: FilmProject, nodeId: string, job: MotionJob, signal: AbortSignal): Promise<Prepared> {
     const doc = timelineSchema.parse(project.timelines[nodeId]), signature = sourceIdentity(project, nodeId), cacheKey = key(project.id, nodeId), old = prepared.get(cacheKey);
-    if (doc.kind === 'video') for (const sourceId of new Set([...doc.sequence.flatMap(c => c.sourceId ? [c.sourceId] : []), ...doc.layers.map(l => l.nodeId)])) { const source = project.nodes[sourceId]; if (source) await validateRenderedVideoSource(project, source); }
+    for (const sourceId of new Set([...doc.sequence.flatMap(c => c.sourceId ? [c.sourceId] : []), ...doc.layers.map(l => l.nodeId)])) { const source = project.nodes[sourceId]; if (source) await validateTimelineSource(project, source); }
     const contentSignature = await timelineSourceContentIdentity(project, nodeId);
     if (old?.signature === signature && old.contentSignature === contentSignature) {
         job.previewUrl = old.url;
@@ -57,9 +57,9 @@ export async function prepareTimeline(project: FilmProject, nodeId: string, job:
         const node = project.nodes[id];
         if (!node)
             continue;
-        if (doc.kind === 'video') await validateRenderedVideoSource(project, node);
+        await validateTimelineSource(project, node);
         job.message = 'Preparing ' + node.title + '…';
-        if (doc.kind === 'motion' && node.type === 'source.motion') {
+        if (node.type === 'source.motion') {
             const value = await prepareMotion(project, id, { ...job, nodeId: id }, signal);
             sources.push({ id, kind: 'motion', url: value.url, width: value.composition.width, height: value.composition.height });
         }
@@ -169,7 +169,7 @@ async function renderAudio(project: FilmProject, doc: TimelineDocument, output: 
             if (!node)
                 continue;
             let file: string | undefined;
-            if (doc.kind === 'motion' && node.type === 'source.motion') {
+            if (node.type === 'source.motion') {
                 job.message = 'Rendering native audio: ' + node.title;
                 const rendered = await renderMotion(project, id, { ...job, nodeId: id }, signal, false);
                 temporary.push(rendered!);
@@ -278,12 +278,10 @@ export async function renderTimeline(project: FilmProject, nodeId: string, job: 
     if (!timelineFrames(doc))
         throw new Error('Add content before exporting.');
     const deliveryProfile = doc.deliveryProfile ?? 'h264_review';
-    const delivery = doc.kind === 'video' && doc.sequence.length > 0
+    const delivery = doc.sequence.length > 0
         ? evaluateVideoDelivery(project, doc, deliveryProfile === 'prores_422_hq' ? 'master_conform' : 'offline_edit')
         : undefined;
     if (delivery?.blocker) throw new Error(delivery.blocker.message);
-    if (doc.kind === 'motion' && doc.sequence.some(clip => !clip.sourceId))
-        throw new Error('Choose a Take for every planned placement before exporting.');
     const signature = await contentIdentity(project, nodeId), ready = await prepareTimeline(project, nodeId, job, signal), folder = containedPath(project.projectRoot, 'assets/exports');
     await fs.mkdir(folder, { recursive: true });
     const colorSpace = doc.colorSpace ?? 'rec709';
@@ -296,7 +294,6 @@ export async function renderTimeline(project: FilmProject, nodeId: string, job: 
         'studio.export.fps': doc.fps,
         'studio.export.frames': count,
         'studio.export.color_space': colorSpace,
-        'studio.export.kind': doc.kind,
     });
     const browser = await chromium.launch({ headless: true });
     const stop = () => { void browser.close(); };
@@ -359,7 +356,7 @@ export async function renderTimeline(project: FilmProject, nodeId: string, job: 
         node.artifacts = { ...node.artifacts, mediaUrl, metadata: { ...node.artifacts.metadata, video: measured.video ? { ...measured.video, mediaUrl } : undefined, durationSec: measured.duration, renderContentIdentity: signature, renderInputIdentity: motionIdentity(fresh, node), output: { width: doc.width, height: doc.height, fps: doc.fps, rationalFps: rationalFrameRate(doc.fps).ffmpegRate, deliveryProfile, colorSpace }, ...(audioSummary ? { audioMastering: audioSummary } : {}) } };
         node.isStale = false;
         delete node.staleReason;
-        await ProjectService.saveProject(fresh, undefined, { historyLabel: `Exported ${doc.kind === 'motion' ? 'Motion' : 'Video'} ${isProResMaster ? 'ProRes MOV' : 'MP4'}` });
+        await ProjectService.saveProject(fresh, undefined, { historyLabel: `Exported Video ${isProResMaster ? 'ProRes MOV' : 'MP4'}` });
         const { video, durationSec, renderContentIdentity, renderInputIdentity, output: outputSettings, audioMastering } = node.artifacts.metadata!;
         await recordGenerationSafely(fresh.projectRoot, { path: mediaUrl, kind: 'export', nodeId, provider: deliveryProfile, restore: { video, durationSec, renderContentIdentity, renderInputIdentity, output: outputSettings, audioMastering } });
         job.message = [`${isProResMaster ? 'ProRes 422 HQ MOV' : 'MP4'} export ready.`, ...(delivery?.warnings ?? [])].join(' ');
@@ -380,7 +377,7 @@ export async function exportTimelineSources(project: FilmProject, nodeId: string
     try {
         for (const id of new Set([...doc.sequence.flatMap(c => c.sourceId ? [c.sourceId] : []), ...doc.layers.map(l => l.nodeId)])) {
             const n = project.nodes[id];
-            if (doc.kind === 'motion' && n.type === 'source.motion') {
+            if (n.type === 'source.motion') {
                 const relative = await importMotionSource(project, motionRoot(project, n), n.artifacts.metadata!.motion), folder = 'source-' + randomUUID();
                 await fs.rename(containedPath(project.projectRoot, relative), path.join(destination, folder));
                 sources.push({ id, title: n.title, kind: 'motion', folder, composition: n.artifacts.metadata!.motion, shotId: n.shotId, sceneId: n.sceneId });

@@ -88,7 +88,7 @@ export function applyGraphDeletion(project: FilmProject, impact: ReturnType<type
   const clean = (id?: string) => id && !removed.has(id) ? id : undefined;
   project.activeStoryId = clean(project.activeStoryId);
   project.activeScriptId = clean(project.activeScriptId) ?? fallbackActiveScript(project, removed);
-  project.activeWorkingCutId = clean(project.activeWorkingCutId) ?? Object.keys(sequence).find(id=>sequence[id].kind==='video');
+  project.activeWorkingCutId = clean(project.activeWorkingCutId) ?? Object.keys(sequence)[0];
   project.activeSinkNodeId = clean(project.activeSinkNodeId) ?? project.activeWorkingCutId;
   project.activePathNodeIds = undefined;
   project.scenes = project.scenes.filter(scene => !removedScenes.has(scene.id));

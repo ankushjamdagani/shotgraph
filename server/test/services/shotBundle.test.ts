@@ -174,7 +174,7 @@ describe('bundle readiness', () => {
 
   it('surfaces the gaps as warnings for placed shots without a real take', () => {
     const placed = (fixture = shotProject()) => {
-      const cut = emptyTimeline('video', 24, 320, 240);
+      const cut = emptyTimeline(24, 320, 240);
       cut.sequence.push({ id: 'clip', shotId: 'shot_1', sourceId: 'shot_1', frames: 48, sourceStartSec: 0, volume: 1 });
       return { ...fixture, activeWorkingCutId: 'cut', timelines: { cut } };
     };

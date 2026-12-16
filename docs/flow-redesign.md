@@ -210,6 +210,10 @@ Phase 5 lands in slices: **5a** shot list rows name one shot type ✅; **5b** Sc
 
 Phase 7 lands in slices: **7a** one-flow Shot panel ✅ (header with shot type, duration and rehearsal status; Keyframes → Prompt → Generate → Takes, no tabs; the prompt follows the shot plan's action until edited, marked Auto/Edited with "Use plan action"; "What the model receives" folds under it; Generate picks AI video or Import; "Choose placement" stays while a shot can sit in the cut more than once (Phase 8 makes it one placement per shot); video generation refuses an outdated or not-yet-pulled rehearsal on the server, not only in the UI); **7b** Code as a take source, Motion Take removed ✅ (a code take is a Shot's `footage` take with `type: 'source.motion'`, created with `source: 'code'`; it lives in the Shot's Takes with its runtime, settings, size, source and render state, and "Edit composition" opens it in the Motion editor; it plays in a timeline only once rendered and fresh).
 
+Phase 8 lands in slices:
+- **8a** Video, Motion and VFX nodes leave the graph ✅. The timeline is one project timeline (no `kind`), opened with `POST /film-timeline` and never a canvas card; its record stays an internal `editor.video` node, and its text/overlay sources are internal `assembly` nodes. Code takes render natively: the timeline plays and exports a code take straight from its composition source (no pre-render, no masters), so it is placeable once it has a source. Timeline usage edges, HyperFrames overlays, Motion timelines, Montage Rhythm and the Video/Motion/VFX/Working Cut panels are removed. This supersedes 7b's "plays only once rendered".
+- **8b** Cut versions dropdown. **8c** Best-available picture, layer toggle, one placement per shot. **8d** Music/titles/overlays layers, full-screen Edit.
+
 Phase 6 lands in slices:
 - **6a** One Previs node per Scene. It is created with its Scene (1:1, like 4c) and holds the scene's set/stage (`previsBlocking`, moved from the Scene), the light rig (moved from Scene `artifacts.environment.lightRig`), the detail level, and `previsShots[planId]`: per-shot camera overrides, optional shot blocking (moving stand-ins), action marks, duration and `approvedRehearsal`. Approving a shot (`POST /nodes/:previsId/shots/:planId/approve`) creates its Shot node on first approval (parent = the Previs, `artifacts.metadata.planId`). Plans lose `linkedPrevisId`; per-plan Previs nodes, "Create Shot", "Use this rehearsal in Shot" and the previs Assets/Export tabs are removed. The Previs panel gains a shot selector; Lighting moves fully here. ✅ A Scene variant gets its own Previs seeded with the set and rig; a Previs variant copies set, rig and cameras without approvals. 
 - **6b** Full-screen Previs workspace: viewport with a scrub bar across the whole scene and shot ranges; Set, Blocking, Cameras (one per shot), Lighting sections; per-shot approval. ✅ The Previs panel's full-screen button (Esc leaves) shows a large viewport (camera view, or a 16:9 stage view on Blocking) over a scene strip: one segment per shot sized by duration, with its state and the playhead. Clicking a segment picks that shot at that moment; "Play scene from here" plays on into the next shot. The Plan/Camera/Blocking/Lighting controls and approval sit beside it.
@@ -221,11 +225,13 @@ Known e2e failures that predate the redesign (they also fail at the commit befor
 |---|---|
 | `working-cut-variants` › keeps one film timeline across playback and reload (fails at the inspector closing on a Video card) | 8 (Video node removed) |
 | ~~`comfy-generation`~~ passes since 7a (Shot flow without tabs; the spec approves keyframes before video) | 7 ✅ |
-| `motion-output` › shared Motion timeline … direct MP4 export (fails finding the Motion node on the canvas) | 8 (Motion node removed) |
-| `rendered-motion-video` › rendered Motion Takes and masters place into Video … (fails at the sequence check: the film timeline also holds scene placeholder clips) | 8 |
-| `video-connections` › a rendered take joins the film timeline and is previewed (fails at "Add to timeline": the shot is already placed, so the button reads "Use in timeline") | 8 |
+| ~~`motion-output`~~ shared Motion timeline test deleted with Motion timelines | 8a ✅ |
+| ~~`rendered-motion-video`~~ rewritten: a code take plays natively in the timeline | 8a ✅ |
+| ~~`video-connections`~~ passes since 8a | 8a ✅ |
+| `director-sequence` › Script variants preserve the timeline, and `timeline-audio-export` › generated voice take exports (export refuses the new Script scenes' slate placeholders: `NO_MEDIA`) | 8c (slates are the last best-available picture) |
 | ~~`previs-handoff`~~ rewritten for one Previs per Scene in 6a | 6 ✅ |
 | `project-saving` › global Save includes a note while its text editor still has focus | not owned; fix separately |
 | `trace-links` › trace link, Shot take trace, Idea draft traceHistory, mocked voice trace, Generations popover ratings (5 tests) | not owned; fix separately |
+| Also failing at 23ffcac (7b), not yet triaged: `client-monitoring`, `create-project-selection` (3), `davinci-recovery`, `genesis-wizard` (2), `idea-generation` (2), `integrity` › mobile review flow, `project-history-actions` › moving back preserves the open editor draft, `project-saving` › global Save includes an open Idea inspector | not owned; fix separately |
 
 After phase 9, update `PRODUCT.md` and `README.md` to match.

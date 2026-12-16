@@ -35,7 +35,7 @@ test('keeps one film timeline across playback and reload', async ({ request, pag
     const imported = await request.post(base + '/nodes/' + take.id + '/media?filename=platform.mp4&start=0&duration=5',
       { headers: { 'Content-Type': 'application/octet-stream' }, data: await readFile(rawVideo) });
     expect(imported.ok(), await imported.text()).toBeTruthy();
-    const videoNode = await node('assembly', '', 'Original Video');
+    const videoNode = { id: (await (await request.post(base + '/film-timeline')).json()).project.activeWorkingCutId as string };
     const beforeVideo = await snapshot();
     const membership = await request.patch(base + '/timelines/' + videoNode.id, { data: { revision: beforeVideo.revision, activate: true, document: replaceTimelineScenes(structuredClone(beforeVideo.timelines[videoNode.id]),[{sceneId:scene.sceneId,shots:[]}]) } });
     expect(membership.ok(), await membership.text()).toBeTruthy();
@@ -46,12 +46,8 @@ test('keeps one film timeline across playback and reload', async ({ request, pag
     } });
     expect(saved.ok()).toBeTruthy();
     const before = await snapshot();
-    const createdCut = await request.post(base + '/timelines', { data: {
-      revision: before.revision, sourceId: originalId, title: 'Festival Cut', start: 'copy',
-    } });
-    expect(createdCut.status()).toBe(409);
     const duplicate = await request.post(base + '/nodes', { data: { stage: 'assembly', title: 'Another timeline' } });
-    expect(duplicate.status()).toBe(409);
+    expect(duplicate.status()).toBe(400);
     const changed = await request.patch(base + '/scenes/' + scene.sceneId + '/shots', { data: {
       cutId: originalId, revision: before.revision,
       shots: [{ shotId: shot.id, trimStartSec: 1, durationSec: 2 }],

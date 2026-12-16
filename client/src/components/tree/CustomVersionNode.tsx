@@ -171,25 +171,6 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
     node.plannedDurationSec,
   ]);
 
-  const [isVfxPlaying, setIsVfxPlaying] = useState(false);
-  const [vfxElapsedSec, setVfxElapsedSec] = useState(0);
-
-  useEffect(() => {
-    if (!isVfxPlaying) return;
-    const duration =
-      node.vfxMetadata?.durationSec ||
-      (node.artifacts?.metadata as any)?.durationSec ||
-      3.0;
-    const intervalMs = 50;
-    const interval = setInterval(() => {
-      setVfxElapsedSec((prev) => {
-        const next = prev + intervalMs / 1000;
-        return next >= duration ? 0 : next;
-      });
-    }, intervalMs);
-    return () => clearInterval(interval);
-  }, [isVfxPlaying, node.vfxMetadata?.durationSec, node.artifacts?.metadata]);
-
   const [isMotionPlaying, setIsMotionPlaying] = useState(false);
   const [motionElapsedSec, setMotionElapsedSec] = useState(0);
 
@@ -381,7 +362,6 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
       );
     }
 
-    if (node.stage === 'motion' || node.type === 'editor.motion') return <TimelineNodeSummary summary={data.timelineSummary} />;
     if (node.stage === 'export' || node.type === 'sink.export') return <TimelineNodeSummary summary={data.timelineSummary} delivery />;
 
     // 4. Script Screenplay Card
@@ -688,147 +668,6 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
       );
     }
 
-    // 9. VFX & Transparent Motion Graphics Overlay (Pin 9 Viewport, Track V2)
-    if (node.stage === "vfx") {
-      const vfxMeta = node.vfxMetadata || {};
-      const overlayType = vfxMeta.overlayType || "kinetic_text";
-      const blendMode = vfxMeta.blendMode || "screen";
-      const inPointSec = vfxMeta.inPointSec ?? 0.5;
-      const durationSec = vfxMeta.durationSec ?? 3.0;
-      const motionPreset = (vfxMeta as any).motionPreset || "glitch";
-      const textPayload =
-        (vfxMeta as any).textPayload ||
-        node.artifacts?.textContent ||
-        node.prompt ||
-        "SECTOR 04 // PROTOCOL BREACH DETECTED";
-      const colorTint = (vfxMeta as any).colorTint || "#22d3ee";
-      const progress0to1 = Math.min(1, vfxElapsedSec / (durationSec || 1));
-
-      return (
-        <div className="space-y-2.5">
-          {/* Alpha Transparency Checkered Viewport (Pin 9 Edge-to-Edge Monitor) */}
-          <div className="relative overflow-hidden rounded-lg border border-cyan-500/25 bg-black/80">
-            <div className="relative h-32 w-full overflow-hidden bg-[linear-gradient(45deg,#18181b_25%,transparent_25%),linear-gradient(-45deg,#18181b_25%,transparent_25%),linear-gradient(45deg,transparent_75%,#18181b_75%),linear-gradient(-45deg,transparent_75%,#18181b_75%)] bg-[size:12px_12px] bg-[#09090b] flex flex-col justify-between p-2.5">
-              {/* Playback Scrub Ribbon at Top */}
-              {isVfxPlaying && (
-                <div className="absolute top-0 inset-x-0 h-1 bg-black/60 z-20 overflow-hidden">
-                  <div
-                    className="h-full bg-gradient-to-r from-cyan-400 via-teal-300 to-cyan-500 shadow-[0_0_8px_rgba(34,211,238,0.8)] transition-all duration-75"
-                    style={{ width: `${progress0to1 * 100}%` }}
-                  />
-                </div>
-              )}
-
-              {/* Viewport Header Telemetry */}
-              <div className="flex items-center justify-between z-10 text-[8.5px] font-mono">
-                <span className="rounded bg-black/80 backdrop-blur-md px-2 py-0.5 border border-cyan-400/40 text-cyan-300 font-bold flex items-center gap-1">
-                  <span
-                    className={cn(
-                      "size-1.5 rounded-full",
-                      isVfxPlaying
-                        ? "bg-cyan-400 animate-pulse"
-                        : "bg-cyan-500",
-                    )}
-                  />
-                  <span>TRACK V2: ALPHA</span>
-                </span>
-                <span className="rounded bg-black/80 backdrop-blur-md px-1.5 py-0.5 border border-white/10 text-zinc-300">
-                  {durationSec.toFixed(1)}s · {motionPreset.toUpperCase()}
-                </span>
-              </div>
-
-              {/* Centered Overlay Simulation Preview */}
-              <div className="my-auto flex flex-col items-center justify-center text-center px-2 z-10">
-                {overlayType === "kinetic_text" && (
-                  <div className="space-y-0.5">
-                    <span className="text-[7.5px] font-mono tracking-widest text-cyan-400/80 font-bold block uppercase">
-                      SYS // OVERLAY
-                    </span>
-                    <h5
-                      className="text-[12px] font-extrabold tracking-tight uppercase transition-all drop-shadow-[0_0_8px_rgba(34,211,238,0.6)]"
-                      style={{ color: colorTint }}
-                    >
-                      {textPayload}
-                    </h5>
-                    <div className="h-0.5 w-16 mx-auto bg-gradient-to-r from-transparent via-cyan-400 to-transparent" />
-                  </div>
-                )}
-
-                {overlayType === "callout_badge" && (
-                  <div className="relative border border-cyan-400/60 rounded p-1.5 bg-black/80 backdrop-blur-sm space-y-0.5 text-left min-w-[170px] shadow-[0_0_12px_rgba(6,182,212,0.25)]">
-                    <div className="flex items-center justify-between text-[7px] font-mono text-cyan-400">
-                      <span>BIO-SCAN</span>
-                      <span>[LOCK 98%]</span>
-                    </div>
-                    <div className="text-[9.5px] font-bold text-white tracking-wide truncate">
-                      {textPayload}
-                    </div>
-                    <div className="absolute -top-0.5 -left-0.5 size-1.5 border-t border-l border-cyan-400" />
-                    <div className="absolute -top-0.5 -right-0.5 size-1.5 border-t border-r border-cyan-400" />
-                    <div className="absolute -bottom-0.5 -left-0.5 size-1.5 border-b border-l border-cyan-400" />
-                    <div className="absolute -bottom-0.5 -right-0.5 size-1.5 border-b border-r border-cyan-400" />
-                  </div>
-                )}
-
-                {overlayType === "atmospheric_vfx" && (
-                  <div className="relative h-12 w-full flex items-center justify-center">
-                    <div className="absolute inset-x-0 h-2 bg-gradient-to-r from-transparent via-cyan-400/70 to-transparent blur-sm" />
-                    <div className="absolute inset-x-4 h-0.5 bg-cyan-200 shadow-[0_0_10px_rgba(34,211,238,0.9)]" />
-                    <span className="relative text-[8px] font-mono font-bold text-cyan-200 uppercase tracking-widest bg-black/60 px-2 py-0.5 rounded border border-cyan-400/40">
-                      ANAMORPHIC FLARE
-                    </span>
-                  </div>
-                )}
-
-                {overlayType === "ui_mockup" && (
-                  <div className="grid grid-cols-3 gap-1 w-full max-w-[200px] bg-black/80 p-1 rounded border border-cyan-400/40 text-[7px] text-cyan-300 font-mono text-center">
-                    <div className="bg-cyan-950/60 p-1 rounded">HUD 100%</div>
-                    <div className="bg-cyan-950/60 p-1 rounded">24.2V</div>
-                    <div className="bg-cyan-950/60 p-1 rounded">LAT 37.7</div>
-                  </div>
-                )}
-              </div>
-
-              {/* Viewport Footer Telemetry */}
-              <div className="flex items-center justify-between z-10 text-[8px] font-mono text-zinc-400">
-                <span className="bg-black/80 px-1.5 py-0.5 rounded border border-white/10">
-                  IN: 00:0{inPointSec.toFixed(1)}
-                </span>
-                <span className="bg-black/80 px-1.5 py-0.5 rounded border border-cyan-500/30 text-cyan-300 font-bold uppercase">
-                  {blendMode} BLEND
-                </span>
-              </div>
-            </div>
-
-            {/* Tape Deck Scrubber Ribbon (Pin 3) */}
-            <div className="border-t border-white/10 bg-black/90 px-2 py-1.5 space-y-1">
-              <div className="relative h-3 w-full bg-zinc-900 rounded overflow-hidden flex items-center px-1">
-                <div className="absolute inset-0 flex justify-between items-center px-2 pointer-events-none opacity-25">
-                  {Array.from({ length: 12 }).map((_, i) => (
-                    <div key={i} className="h-1.5 w-px bg-cyan-400" />
-                  ))}
-                </div>
-                <div
-                  className="absolute left-0 top-0 bottom-0 bg-cyan-500/30 transition-all duration-75"
-                  style={{ width: `${progress0to1 * 100}%` }}
-                />
-                <div
-                  className="absolute top-0 bottom-0 w-1 bg-cyan-400 shadow-[0_0_8px_rgba(34,211,238,0.8)] transition-all duration-75 z-10"
-                  style={{ left: `${progress0to1 * 100}%` }}
-                />
-              </div>
-
-              <div className="flex items-center justify-between font-mono text-[8px] text-zinc-500">
-                <span>00:0{inPointSec.toFixed(1)}</span>
-                <span className="text-zinc-400">Track V2 · ProRes 4444</span>
-                <span>00:0{(inPointSec + durationSec).toFixed(1)}</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      );
-    }
-
     if (node.stage === 'assembly' || node.type === 'editor.video') return <TimelineNodeSummary summary={data.timelineSummary} />;
 
     return null;
@@ -863,9 +702,6 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
     previsViewMode,
     isTakePlaying,
     takeElapsedSec,
-    isVfxPlaying,
-    vfxElapsedSec,
-    node.vfxMetadata,
     isMotionPlaying,
     motionElapsedSec,
   ]);
@@ -886,9 +722,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
       "shot",
       "previs",
       "footage",
-      "vfx",
       "assembly",
-      "motion",
       "export",
       "assets",
       "treatment",
@@ -897,7 +731,6 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
     ].includes(node.stage) ||
     [
       "source.motion",
-      "editor.motion",
       "sink.export",
       "treatment",
     ].includes(node.type || "");
@@ -965,25 +798,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
             : []),
         ]
       : []),
-    ...(node.stage === "vfx"
-      ? [
-          {
-            label: isVfxPlaying ? "Pause Loop" : "Play Loop",
-            icon: isVfxPlaying ? Pause : Play,
-            run: () => setIsVfxPlaying((prev) => !prev),
-          },
-          ...(onAutoAddNextStage
-            ? [
-                {
-                  label: "Add Master Cut",
-                  icon: Star,
-                  run: () => onAutoAddNextStage(node.id, "assembly"),
-                },
-              ]
-            : []),
-        ]
-      : []),
-    ...(node.stage === "assembly"
+        ...(node.stage === "assembly"
       ? [
           {
             label: "Open Video timeline",
@@ -1028,25 +843,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
             : []),
         ]
       : []),
-    ...(node.stage === "motion" || node.type === "editor.motion"
-      ? [
-          {
-            label: "Open Motion timeline",
-            icon: isMotionPlaying ? Pause : Play,
-            run: () => onSelect(node.id),
-          },
-          ...(onAutoAddNextStage
-            ? [
-                {
-                  label: "Export Master",
-                  icon: Star,
-                  run: () => onAutoAddNextStage(node.id, "export"),
-                },
-              ]
-            : []),
-        ]
-      : []),
-    ...(node.stage === "export" || node.type === "sink.export"
+        ...(node.stage === "export" || node.type === "sink.export"
       ? [
           ...(onOpenDaVinciExport
             ? [
@@ -1224,7 +1021,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
         <>
           {voiceBody ?? stagePreview}
           {data.project &&
-            ["story", "script", "scene", "previs", "vfx"].includes(
+            ["story", "script", "scene", "previs"].includes(
               node.stage,
             ) && (
               <AssetPills
@@ -1271,18 +1068,10 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
                       node.stage === "scene" &&
                         "hover:border-purple-400/40 hover:text-purple-200",
                       node.stage === "assembly" && "hover:border-amber-400/50 hover:text-amber-200",
-                      node.stage === "vfx" &&
-                        (isVfxPlaying
-                          ? "border-cyan-400/80 bg-cyan-500/25 text-cyan-200 shadow-[0_0_8px_rgba(34,211,238,0.3)] animate-pulse"
-                          : "hover:border-cyan-400/40 hover:text-cyan-200"),
                       (node.type === "source.motion") &&
                         (isMotionPlaying
                           ? "border-emerald-400/80 bg-emerald-500/25 text-emerald-200 shadow-[0_0_8px_rgba(16,185,129,0.3)] animate-pulse"
                           : "hover:border-emerald-400/40 hover:text-emerald-200"),
-                      (node.stage === "motion" || node.type === "editor.motion") &&
-                        (isMotionPlaying
-                          ? "border-teal-400/80 bg-teal-500/25 text-teal-200 shadow-[0_0_8px_rgba(20,184,166,0.3)] animate-pulse"
-                          : "hover:border-teal-400/40 hover:text-teal-200"),
                       (node.stage === "export" || node.type === "sink.export") &&
                         "hover:border-violet-400/40 hover:text-violet-200",
                     )}

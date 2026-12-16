@@ -106,15 +106,6 @@ export function getDefaultPortsForType(nodeType: string): {
       outputPorts['out_media'] = makePort('out_media', 'Rendered code take', 'media', 'output', 'urn:vs:video-stream:v1', true);
       break;
 
-    case 'motion':
-    case 'editor.motion':
-      inputPorts['in_code'] = makePort('in_code', 'Code takes', 'code_spec', 'input', 'urn:vs:motion-composition:v1', true);
-      inputPorts['in_media']=makePort('in_media','Visual layers','media','input','urn:vs:timeline-source:v1',true);
-      inputPorts['in_audio']=makePort('in_audio','Audio','audio','input','urn:vs:timeline-source:v1',true);
-      inputPorts['in_text']=makePort('in_text','Titles','story','input','urn:vs:timeline-source:v1',true);
-      outputPorts['out_bundle'] = makePort('out_bundle', 'Motion Composition', 'code_spec', 'output', 'urn:vs:motion-bundle:v1', true);
-      outputPorts['out_media'] = makePort('out_media', 'Rendered Master', 'media', 'output', 'urn:vs:video-stream:v1', true);
-      break;
 
     case 'gen.video_take':
     case 'footage':
@@ -122,11 +113,6 @@ export function getDefaultPortsForType(nodeType: string): {
       outputPorts['out_media'] = makePort('out_media', 'Rendered Take', 'media', 'output', 'urn:vs:video-stream:v1', true);
       break;
 
-    case 'vfx.overlay':
-    case 'vfx':
-      inputPorts['in_media'] = makePort('in_media', 'Media Stream', 'media', 'input', 'urn:vs:video-stream:v1');
-      outputPorts['out_media'] = makePort('out_media', 'Composited Media', 'media', 'output', 'urn:vs:video-stream:v1', true);
-      break;
 
     case 'editor.video':
     case 'sink.video_assembly':

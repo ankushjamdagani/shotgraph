@@ -6,8 +6,9 @@ import { clipStarts, emptyTimeline, framesToSeconds, layerFrames, secondsToFrame
 import { defaultMotionComposition } from '../domain/motionComposition.js';
 import { preferredDialogueTake } from '../domain/voiceContracts.js';
 import { angleOptions, inCut, type ShotPlan } from '../domain/storyboard.js';
-import { classifyTimelineSource, isRealTakeForShot, videoSourceDuration } from '../domain/videoSources.js';
+import { classifyTimelineSource, isTakeForShot, videoSourceDuration } from '../domain/videoSources.js';
 import type { FilmProject, VersionNode } from './projectService.js';
+import { getDefaultPortsForType } from './graphEngine.js';
 
 export interface FilmTimelineSource {
   ownerId: string;
@@ -74,7 +75,7 @@ function bindPicture(project: FilmProject, clip: TimelineClip, picture: Candidat
 
 export function switchAngle(project: FilmProject, timelineId: string, placementId: string, planId: string) {
   const doc = project.timelines[timelineId];
-  const clip = doc?.kind === 'video' && doc.sequence.find(item => item.id === placementId);
+  const clip = doc?.sequence.find(item => item.id === placementId);
   if (!clip || !clip.panelOrigin) throw Object.assign(new Error('Shot list placement not found.'), { statusCode: 404 });
   const board = project.nodes[clip.panelOrigin.ownerId];
   const panels = board?.shotList ?? [];
@@ -83,7 +84,7 @@ export function switchAngle(project: FilmProject, timelineId: string, placementI
   if (clip.panelOrigin.itemId !== planId) {
     const shot = project.nodes[panel.linkedShotId ?? ''];
     const take = project.nodes[shot?.preferredVideoTakeId ?? ''];
-    const useTake = shot?.stage === 'shot' && shot.sceneId === clip.sceneId && isRealTakeForShot(take, shot.id);
+    const useTake = shot?.stage === 'shot' && shot.sceneId === clip.sceneId && isTakeForShot(take, shot.id);
     if (useTake) {
       const duration = videoSourceDuration(take);
       if (!Number.isFinite(duration) || duration + 0.001 < clip.sourceStartSec + framesToSeconds(clip.frames, doc.fps)) {
@@ -100,8 +101,7 @@ export function switchAngle(project: FilmProject, timelineId: string, placementI
 
 export function openFilmTimeline(project: FilmProject): boolean {
   const active = project.activeWorkingCutId;
-  const existing = active && project.timelines[active]?.kind === 'video' ? active
-    : Object.keys(project.timelines).find((id) => project.timelines[id].kind === 'video');
+  const existing = active && project.timelines[active] ? active : Object.keys(project.timelines)[0];
   const id = existing ?? identity('timeline', project.id);
   const doc = project.timelines[id];
   if (doc?.filmSources && active === id) return false;
@@ -110,9 +110,11 @@ export function openFilmTimeline(project: FilmProject): boolean {
     project.nodes[id] = {
       id, type: 'editor.video', stage: 'assembly', title: 'Timeline', parentId: null,
       prompt: '', modelEngine: 'external', versionLabel: 'v1', artifacts: {},
+      // Its output port carries Export nodes until Export moves to the header (Phase 9).
+      ...getDefaultPortsForType('editor.video'),
       metadata: { createdAt: new Date().toISOString(), status: 'ready' },
     };
-    project.timelines[id] = emptyTimeline('video', size.fps, size.width, size.height);
+    project.timelines[id] = emptyTimeline(size.fps, size.width, size.height);
   }
   const film = project.timelines[id];
   film.filmSources ??= [];
@@ -144,7 +146,7 @@ export function collectOrphanFilmPictures(project: FilmProject) {
 /** Runs inside the project save lock, after screenplay dialogue has been refreshed. */
 export function populateFilmTimeline(project: FilmProject) {
   const doc = project.timelines[project.activeWorkingCutId ?? ''];
-  if (doc?.kind !== 'video' || !doc.filmSources) return;
+  if (!doc?.filmSources) return;
   const script = project.nodes[project.activeScriptId ?? doc.filmScriptId ?? '']
     ?? Object.values(project.nodes).find((node) => node.stage === 'script' && !node.versionOfId);
   const scenes = script?.stage === 'script' ? script.artifacts.scenes ?? [] : [];

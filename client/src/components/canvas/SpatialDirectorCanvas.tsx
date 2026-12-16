@@ -107,9 +107,6 @@ import { AssetPanel } from "../assets/AssetPanel.js";
 import { ScriptFloatingHud } from "./hud/ScriptFloatingHud.js";
 import { ShotFloatingHud, type ShotHudTab } from "./hud/ShotFloatingHud.js";
 import { PrevisFloatingHud } from "./hud/PrevisFloatingHud.js";
-import { VfxFloatingHud } from "./hud/VfxFloatingHud.js";
-import { VideoFloatingHud } from "./hud/VideoFloatingHud.js";
-import { MotionFloatingHud } from "./hud/MotionFloatingHud.js";
 import { ExportFloatingHud } from "./hud/ExportFloatingHud.js";
 import {
   Sparkles,
@@ -162,8 +159,6 @@ const STAGE_DEFAULT_X: Record<string, number> = {
   shot: 1320,
   previs: 1140,
   footage: 1500,
-  motion: 1900,
-  vfx: 1860,
   assembly: 2220,
   export: 2580,
   render: 2580,
@@ -786,10 +781,6 @@ function SpatialDirectorCanvasInner({
           ? "Treatment"
           : stage === "export"
             ? "New Deliverable Master"
-          : stage === "assembly"
-            ? "New Video"
-            : stage === "motion"
-              ? "New Motion"
               : stage === "script"
                   ? "New Script"
                   : stage === "shot"
@@ -810,7 +801,6 @@ function SpatialDirectorCanvasInner({
         stage: nodeStage as VersionNode["stage"],
         ...(stage === "treatment" ? { type: "treatment" } : {}),
         ...(nodeStage === "export" ? { type: "sink.export" } : {}),
-        ...(nodeStage === "motion" ? { type: "editor.motion" } : {}),
         ...(nodeStage === "sound" ? { type: "source.audio" } : {}),
         versionLabel: "v1.0",
         title,
@@ -1137,10 +1127,8 @@ function SpatialDirectorCanvasInner({
       assets: 3,
       previs: 5,
       shot: 6,
-      motion: 8,
       footage: 7,
       sound: 7,
-      vfx: 8,
       assembly: 9,
       render: 10,
     };
@@ -1335,59 +1323,6 @@ function SpatialDirectorCanvasInner({
         return;
       }
 
-      if (
-        source?.type === "source.motion" &&
-        target?.type === "editor.motion"
-      ) {
-        void apiJson<{ project: FilmProject }>(
-          `/api/projects/${project.id}/nodes/${source.id}/use-in-motion`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              motionId: target.id,
-              revision: project.revision ?? 0,
-            }),
-          },
-        )
-          .then((result) => onUpdateProject(result.project))
-          .catch(() => {});
-        return;
-      }
-      if (target?.type === "editor.video" && source && availableVideoSource(source)) {
-        void apiJson<{ project: FilmProject }>(
-          `/api/projects/${project.id}/nodes/${source.id}/use-in-video`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              videoId: target.id,
-              revision: project.revision ?? 0,
-            }),
-          },
-        )
-          .then((result) => onUpdateProject(result.project))
-          .catch(() => {});
-        return;
-      }
-
-      if (target?.type === "editor.video" || target?.type === "editor.motion") {
-        void apiJson<{ project: FilmProject }>(
-          `/api/projects/${project.id}/timelines/${target.id}/place-source`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              revision: projectRevision(project.id) || project.revision || 0,
-              sourceId: source.id,
-              kind: "layer",
-            }),
-          },
-        )
-          .then((result) => onUpdateProject(result.project))
-          .catch(() => {});
-        return;
-      }
 
       // 1. Cycle detection
       if (
@@ -1626,10 +1561,7 @@ function SpatialDirectorCanvasInner({
     try {
       if (projectEditor && !(await projectEditor.save(async () => {}))) return;
       const current = projectRef.current;
-      if (
-        current.nodes[id]?.type === "source.motion" ||
-        current.nodes[id]?.type === "editor.motion"
-      ) {
+      if (current.nodes[id]?.type === "source.motion") {
         onSelectNode(id);
         return;
       }
@@ -1824,8 +1756,7 @@ function SpatialDirectorCanvasInner({
       for (const node of Object.values(project.nodes)) {
         if (
           (node.sceneId && activeSceneIds.has(node.sceneId)) ||
-          selectedTakeIds.has(node.id) ||
-          (node.type === "editor.video" && node.parentId === script?.id)
+          selectedTakeIds.has(node.id)
         )
           activeLineageSet.add(node.id);
       }
@@ -1833,7 +1764,8 @@ function SpatialDirectorCanvasInner({
 
     // 1. Version Nodes
     Object.values(project.nodes).forEach((node) => {
-      if (node.editorialAudio || node.filmTimelineSource || (node.stage === "footage" && node.shotId)) return;
+      // Takes live in their Shot; the timeline and its sources live in the timeline workspace.
+      if (node.editorialAudio || node.filmTimelineSource || (node.stage === "footage" && node.shotId) || node.stage === "assembly") return;
       const isActiveCut = Boolean(selectedTakeIds.has(node.id));
 
       const stageKey = node.stage || "ideation";
@@ -2314,14 +2246,6 @@ function SpatialDirectorCanvasInner({
       node.stage === "sound"
     )
       return <AudioSourceHud key={node.id} node={node} project={project} />;
-    if (node.type === "editor.motion")
-      return (
-        <MotionFloatingHud
-          key={node.id}
-          {...commonProps}
-          onAutoAddNextStage={handleAutoAddNextStage}
-        />
-      );
     if (node.type === "sink.export")
       return (
         <ExportFloatingHud
@@ -2330,15 +2254,8 @@ function SpatialDirectorCanvasInner({
           onOpenDaVinciExport={onOpenDaVinciExport}
         />
       );
-    if (node.type === "editor.video" || node.stage === "assembly")
-      return (
-        <VideoFloatingHud
-          key={node.id}
-          {...commonProps}
-          onOpenDaVinciExport={onOpenDaVinciExport}
-          onOpenTimeline={() => { onSelectNode(node.id); commonProps.onClose(); onTimelineRequest?.({ play: true }); }}
-        />
-      );
+    // The timeline and its text/overlay sources live in the timeline workspace, not the inspector.
+    if (node.stage === "assembly") return null;
     switch (node.stage) {
       case "scene": {
         const scene = project.scenes.find(
@@ -2401,22 +2318,6 @@ function SpatialDirectorCanvasInner({
         return <ShotFloatingHud key={node.id} {...commonProps} onApplyTake={applyTake} onOpenPrevis={(id, planId) => openHud(id, planId, () => onSelectNode(id))} onFocusNode={jumpToNode} onOpenCodeTake={(id) => { onSelectNode(id); commonProps.onClose(); }} initialTab={focusHudTab?.nodeId === node.id ? (focusHudTab.tab as ShotHudTab) : undefined} tabRequestId={focusHudTab?.nodeId === node.id ? focusHudTab.seq : undefined} focusTakeId={focusedVoiceBeat?.nodeId === node.id ? focusedVoiceBeat.beatId : undefined} />;
       case 'previs':
         return <PrevisFloatingHud key={node.id} {...commonProps} initialTab={focusHudTab?.nodeId === node.id ? focusHudTab.tab : undefined} tabRequestId={focusHudTab?.nodeId === node.id ? focusHudTab.seq : undefined} layout={expandedHudId === node.id ? 'workspace' : 'panel'} focusPlanId={focusedVoiceBeat?.nodeId === node.id ? focusedVoiceBeat.beatId : undefined} onCreateVariant={() => void startNodeVariant(node.id)} onFocusNode={(id: string, tab?: string) => openHud(id, undefined, () => onSelectNode(id), tab)} />;
-      case "vfx":
-        return (
-          <VfxFloatingHud
-            key={node.id}
-            {...commonProps}
-            onAutoAddNextStage={handleAutoAddNextStage}
-          />
-        );
-      case "motion":
-        return (
-          <MotionFloatingHud
-            key={node.id}
-            {...commonProps}
-            onAutoAddNextStage={handleAutoAddNextStage}
-          />
-        );
 
       case "export":
         return (

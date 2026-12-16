@@ -406,7 +406,6 @@ describe('Departmental Fixes & Integration Verification (F06, F08, F12–F26)', 
       scenes: [{ id: 's1', name: 'Scene 1', order: 0, targetDurationSec: 10 }],
       timelines: {
         cut_1: {
-          kind: 'video',
           fps: 24,
           width: 1920,
           height: 1080,

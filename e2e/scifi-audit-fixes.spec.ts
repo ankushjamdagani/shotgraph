@@ -101,7 +101,7 @@ test('Add real rendered Motion updates Video immediately and retains undo withou
   await page.goto('/?projectId=' + project.id);
   await page.getByRole('button', { name: 'DaVinci handoff', exact: true }).click(); await expect(page.getByRole('dialog')).toContainText('0.0s');
   await page.getByRole('dialog').getByRole('button', { name: 'Close export', exact: true }).first().click();
-  await page.getByRole('button', { name: 'Add', exact: true }).click(); await page.getByRole('menuitem', { name: 'Add Video Take: Sci-fi rendered Motion', exact: true }).click();
+  await page.getByRole('button', { name: 'Add', exact: true }).click(); await page.getByRole('menuitem', { name: 'Add Take: Sci-fi rendered Motion', exact: true }).click();
   await expect.poll(async () => (await state()).timelines[videoId].sequence.length).toBe(1);
   await expect(page.getByTestId('timeline-editor-workspace')).toContainText('1.00s · Sci-fi rendered Motion');
   await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeEnabled();

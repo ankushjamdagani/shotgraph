@@ -20,7 +20,7 @@ import { DropdownMenuItem } from '../ui/dropdown-menu';
 import { AssemblyWorkspace } from './AssemblyWorkspace';
 import { TimelinePreviewSurface } from './TimelinePreviewSurface';
 import { readAssembly, writeAssembly, emptyAssembly, mediaUrl, previewVideoSources, type AssemblyDocument } from './productionAssembly';
-import { editorAdapters, editorSources } from './editorAdapters';
+import { timelineSources, editorSources } from './editorAdapters';
 import type { TimelineRequest } from '../canvas/workingCuts';
 export function TimelineEditorWorkspace({ project, node, children, onUpdateProject, onSelectNode, selectedNodeId, request, safeAreas, onToggleSafeAreas, onOpenDaVinciExport, onInspectSource, initialStatus }: {
     project: FilmProject;
@@ -39,7 +39,7 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
         job?: MotionJob;
     };
 }) {
-    const base = node ? project.timelines[node.id] : undefined, adapter = editorAdapters[base?.kind ?? 'video'];
+    const base = node ? project.timelines[node.id] : undefined, adapter = timelineSources;
     const [view, setView] = useState<AssemblyDocument>(() => base ? readAssembly(project, base) : structuredClone(emptyAssembly));
     const [settings, setSettings] = useState<{
         fps: number;
@@ -55,7 +55,7 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
         colorSpace: base?.colorSpace ?? 'rec709',
     }));
     const [epoch, setEpoch] = useState(0), [editing, setEditing] = useState(false), [busy, setBusy] = useState(false), [preview, setPreview] = useState(initialStatus?.previewUrl), [mediaKey, setMediaKey] = useState<string>(), [job, setJob] = useState<MotionJob | undefined>(initialStatus?.job);
-    const [picker, setPicker] = useState<'audio' | 'overlay'>(), [settingsOpen, setSettingsOpen] = useState(false), [variantOpen, setVariantOpen] = useState(false), [variantTitle, setVariantTitle] = useState('');
+    const [picker, setPicker] = useState<'audio' | 'overlay'>(), [settingsOpen, setSettingsOpen] = useState(false);
     const [readyPreview, setReadyPreview] = useState<string>();
     const latest = useRef(project);
     latest.current = project;
@@ -71,7 +71,7 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
     // Bumped whenever `baseline` moves: the project can arrive (live update) before the save response sets it.
     const [baselineVersion, setBaselineVersion] = useState(0);
     const route = `/api/projects/${project.id}/timelines/${node?.id ?? ''}`, editor = useProjectEditor();
-    let document: TimelineDocument = base ?? emptyTimeline(adapter.kind, settings.fps, settings.width, settings.height), valid = true;
+    let document: TimelineDocument = base ?? emptyTimeline(settings.fps, settings.width, settings.height), valid = true;
     try {
         document = writeAssembly(project, { ...document, ...settings }, view).cut;
         valid = !timelineIssues(document).length && view.shots.every(s => s.duration >= 1 / settings.fps - .00001 && (s.trimStart ?? 0) >= 0 && (s.sourceDuration === undefined || (s.trimStart ?? 0) + s.duration <= s.sourceDuration + 1 / settings.fps));
@@ -269,7 +269,7 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
         try {
             const image = file.type.startsWith('image'), audio = file.type.startsWith('audio');
             const duration = image ? 5 : await new Promise<number>((resolve, reject) => { const el = window.document.createElement(audio ? 'audio' : 'video'), url = URL.createObjectURL(file); const finish = () => { clearTimeout(timer); URL.revokeObjectURL(url); el.removeAttribute('src'); el.load(); }; const timer = setTimeout(() => { finish(); reject(new Error('Media metadata could not be read.')); }, 15000); el.onloadedmetadata = () => { const d = el.duration; finish(); Number.isFinite(d) && d > 0 ? resolve(d) : reject(new Error('Invalid media duration.')); }; el.onerror = () => { finish(); reject(new Error('Media could not be read.')); }; el.src = url; });
-            const main = adapter.importMain(file) || (adapter.kind === 'video' && image);
+            const main = adapter.importMain(file) || image;
             const query = new URLSearchParams({ filename: file.name, duration: String(duration), as: main ? 'clip' : 'layer', ...(placementId ? { placementId } : {}) });
             const result = await apiJson<{
                 project: FilmProject;
@@ -300,17 +300,16 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
         });
     }, [sourceKey, project.revision, signature, job?.status, baselineVersion]);
     const running = busy || job?.status === 'running';
-    const roots = Object.keys(project.timelines).filter(id => project.timelines[id].kind === adapter.kind);
     const [openingError, setOpeningError] = useState(false);
     const [openAttempt, setOpenAttempt] = useState(0);
     useEffect(() => {
-        if (adapter.kind !== 'video' || base?.filmSources || initialStatus) return;
+        if (base?.filmSources || initialStatus) return;
         let active = true;
         void apiJson<{ project: FilmProject }>(`/api/projects/${project.id}/film-timeline`, { method: 'POST' })
             .then(({ project }) => { if (active) onUpdateProject(project); })
             .catch(() => { if (active) setOpeningError(true); });
         return () => { active = false; };
-    }, [project.id, adapter.kind, base?.filmSources, openAttempt]);
+    }, [project.id, base?.filmSources, openAttempt]);
     const [sourceUpdateId, setSourceUpdateId] = useState<string>();
     const replacementId = sourceUpdateId && base?.filmAlternatives?.[sourceUpdateId];
     const replacement = replacementId ? project.nodes[replacementId] : undefined;
@@ -339,9 +338,9 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
         setSourceUpdateId(undefined);
     };
     const configControls = <><Button size="sm" variant="quiet" disabled={!node} onClick={() => setSettingsOpen(true)}>Output settings</Button><Button size="sm" variant="secondary" disabled={!node || running || !valid} onClick={() => void run('prepare')}>Prepare preview</Button><Button size="sm" disabled={!node || running || !valid || !timelineFrames(document)} onClick={() => void run('export')}>{settings.deliveryProfile === 'prores_422_hq' ? 'Export ProRes MOV' : 'Export MP4'}</Button><Button size="sm" variant="quiet" disabled={!node || running} onClick={() => void run('source-export')}>Export sources</Button></>;
-    return <div className="flex size-full min-h-0 flex-col bg-app" data-testid="timeline-editor-workspace" data-editor-kind={adapter.kind}>
+    return <div className="flex size-full min-h-0 flex-col bg-app" data-testid="timeline-editor-workspace">
   {node && job?.status === 'running' && <div role="status" className="flex h-10 min-w-0 shrink-0 items-center gap-3 border-b border-subtle px-3 py-1 text-xs text-text-muted"><span className="truncate">{job?.message??'Timeline'}</span>{job?.status === 'running' && <><progress aria-label="Export progress" value={job.progress} max="1" className="w-32"/><Button size="sm" variant="quiet" onClick={() => void apiJson(route + '/job', { method: 'DELETE' }).catch(() => { })}>Cancel</Button></>}</div>}
-  <AssemblyWorkspace key={node?.id} documentScope={String(epoch)} kind={adapter.kind} layoutId={project.id} canEdit={!!node && !busy && !(job?.status === 'running' && job.action === 'render')} initial={view} document={view}
+  <AssemblyWorkspace key={node?.id} documentScope={String(epoch)} layoutId={project.id} canEdit={!!node && !busy && !(job?.status === 'running' && job.action === 'render')} initial={view} document={view}
     safeAreas={safeAreas} onToggleSafeAreas={onToggleSafeAreas}
     defaultTitleSize={Math.max(8, Math.round(Math.min(settings.width, settings.height) * 32 / 720))}
     playbackReady={!!preview && readyPreview === preview}
@@ -373,7 +372,7 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
             : owner?.soundItems?.some((cue) => cue.id === source?.itemId);
         if (source && itemExists) onInspectSource(source.ownerId, source.itemId);
         else onInspectSource(id);
-    } : undefined} onImport={importFile} onPickSource={setPicker} audioOptions={audioPlaceables.map(n => ({ id: n.id, title: n.title, duration: videoSourceDuration(n) }))} onReplaceAudio={replaceAudio} request={request} takeOptions={shot => editorSources(project, adapter, shot.nodeId).map(n => ({ id: n.id, title: n.title, duration: adapter.duration(n) }))} renderPreview={(assembly, time, playing, pause, screening) => {
+    } : undefined} onImport={importFile} onPickSource={setPicker} audioOptions={audioPlaceables.map(n => ({ id: n.id, title: n.title, duration: videoSourceDuration(n) }))} onReplaceAudio={replaceAudio} request={request} takeOptions={shot => editorSources(project, shot.nodeId).map(n => ({ id: n.id, title: n.title, duration: adapter.duration(n) }))} renderPreview={(assembly, time, playing, pause, screening) => {
         if (!node) return <p className="max-w-60 px-3 text-center text-sm text-text-muted">
             {openingError ? 'Timeline could not be opened.' : 'Opening timeline…'}
         </p>;
@@ -402,25 +401,21 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
         preparedKey.current = '';
         void run('prepare');
       }}
-      sources={[...(adapter.kind === 'video' ? (mediaKey ? previewVideoSources(project, assembly, window.location.origin, mediaKey) : []) : []), ...assembly.items.filter(i => i.kind === 'text').map(i => ({ id: i.nodeId ?? i.id, kind: 'text' as const, text: i.text, font: i.font, size: i.size, color: i.color, align: i.align }))]}
+      sources={[...(mediaKey ? previewVideoSources(project, assembly, window.location.origin, mediaKey) : []), ...assembly.items.filter(i => i.kind === 'text').map(i => ({ id: i.nodeId ?? i.id, kind: 'text' as const, text: i.text, font: i.font, size: i.size, color: i.color, align: i.align }))]}
       safeAreas={screening.guides}
     />; }} toolbar={<>
-        {adapter.kind === 'motion' && <><strong className="text-sm">{adapter.label}</strong>{node && <Select value={node.id} onValueChange={id => void flush().then(saved => { if (saved) onSelectNode(id); })}>
-            <SelectTrigger aria-label={`Active ${adapter.label}`} className="h-8 w-44"><SelectValue /></SelectTrigger>
-            <SelectContent>{roots.map(id => <SelectItem key={id} value={id}>{project.nodes[id].title}</SelectItem>)}</SelectContent>
-        </Select>}{node && <Button size="sm" variant="quiet" disabled={running} onClick={() => { setVariantTitle(''); setVariantOpen(true); }}>New Variant</Button>}</>}
-        {node && adapter.kind === 'video' && <span className="text-xs tabular-nums text-text-muted">
+        {node && <span className="text-xs tabular-nums text-text-muted">
           Target {project.targetDurationSec}s · Timeline {framesToSeconds(timelineFrames(document), document.fps).toFixed(1)}s
         </span>}
-        {node && adapter.kind === 'video' && timing.changed.length > 0 &&
+        {node && timing.changed.length > 0 &&
           <Button size="sm" disabled={busy || !valid} onClick={() => void writeTiming()}>Write timing to shot list ({timing.changed.length})</Button>}
-        {node && adapter.kind === 'video' && timing.ambiguous.length > 0 &&
+        {node && timing.ambiguous.length > 0 &&
           <span className="text-xs">Multiple placements skipped · {timing.ambiguous.map(row => row.planId).join(', ')}</span>}
         {node && configControls}
         {node?.artifacts.mediaUrl && <a download href={mediaUrl(project.id, node.artifacts.mediaUrl)} className="text-xs underline underline-offset-4">Download last export{node.isStale ? ' (out of date)' : ''}</a>}
-        {node && adapter.canHandoff && onOpenDaVinciExport && <Button size="sm" variant="quiet" onClick={() => void flush().then(saved => { if (saved) onOpenDaVinciExport(); })}>DaVinci handoff</Button>}
+        {node && onOpenDaVinciExport && <Button size="sm" variant="quiet" onClick={() => void flush().then(saved => { if (saved) onOpenDaVinciExport(); })}>DaVinci handoff</Button>}
         {openingError && <Button size="sm" onClick={() => { setOpeningError(false); setOpenAttempt((attempt) => attempt + 1); }}>Retry opening timeline</Button>}
-    </>} addOptions={<>{editorSources(project, adapter).map(n => <DropdownMenuItem key={n.id} onSelect={() => addMain(n.id)}>Add {adapter.sourceLabel}: {n.title}</DropdownMenuItem>)}{adapter.canAddScenes && project.scenes.map(scene => <DropdownMenuItem key={scene.id} onSelect={() => { const shots = Object.values(project.nodes).filter(n => n.stage === 'shot' && n.sceneId === scene.id); setView(v => ({ ...v, shots: [...v.shots, ...(shots.length ? shots.map(n => ({ id: crypto.randomUUID(), nodeId: n.id, sceneId: scene.id, scene: scene.name, name: n.title, duration: n.plannedDurationSec ?? scene.targetDurationSec, take: 'Choose take', volume: 100 })) : [{ id: crypto.randomUUID(), sceneId: scene.id, scene: scene.name, name: scene.name, duration: scene.targetDurationSec, take: 'Add a shot', placeholder: true }])] })); }}>Add scene: {scene.name}</DropdownMenuItem>)}</>}>{children}</AssemblyWorkspace>
+    </>} addOptions={<>{editorSources(project).map(n => <DropdownMenuItem key={n.id} onSelect={() => addMain(n.id)}>Add {adapter.sourceLabel}: {n.title}</DropdownMenuItem>)}{project.scenes.map(scene => <DropdownMenuItem key={scene.id} onSelect={() => { const shots = Object.values(project.nodes).filter(n => n.stage === 'shot' && n.sceneId === scene.id); setView(v => ({ ...v, shots: [...v.shots, ...(shots.length ? shots.map(n => ({ id: crypto.randomUUID(), nodeId: n.id, sceneId: scene.id, scene: scene.name, name: n.title, duration: n.plannedDurationSec ?? scene.targetDurationSec, take: 'Choose take', volume: 100 })) : [{ id: crypto.randomUUID(), sceneId: scene.id, scene: scene.name, name: scene.name, duration: scene.targetDurationSec, take: 'Add a shot', placeholder: true }])] })); }}>Add scene: {scene.name}</DropdownMenuItem>)}</>}>{children}</AssemblyWorkspace>
   <Dialog open={!!sourceUpdateId} onOpenChange={(open) => { if (!open) setSourceUpdateId(undefined); }}>
     <DialogContent>
       <DialogTitle>Update clip source</DialogTitle>
@@ -433,21 +428,11 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
       </Button>
     </DialogContent>
   </Dialog>
-  <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}><DialogContent><DialogTitle>{adapter.label} output settings</DialogTitle><DialogDescription>Timing is stored in output frames. Source trims retain their original source time.</DialogDescription><div className="grid grid-cols-3 gap-3">{(['width', 'height'] as const).map(key => <label key={key} className="grid gap-1 text-sm">{{ width: 'Width', height: 'Height' }[key]}<Input aria-label={`Output ${key}`} type="number" value={settings[key]} onChange={e => setSettings(s => ({ ...s, [key]: Number(e.target.value) }))}/></label>)}<label className="grid gap-1 text-sm">FPS<Select value={String(normalizeProjectFps(settings.fps))} onValueChange={v => setSettings(s => ({ ...s, fps: Number(v) }))}><SelectTrigger aria-label="Output fps"><SelectValue /></SelectTrigger><SelectContent>{SUPPORTED_PROJECT_FPS.map(rate => <SelectItem key={rate} value={String(rate)}>{rate === 23.976 ? '23.976 (24000/1001)' : rate === 29.97 ? '29.97 (30000/1001)' : rate === 59.94 ? '59.94 (60000/1001)' : `${rate} fps`}</SelectItem>)}</SelectContent></Select></label></div><div className="grid grid-cols-2 gap-3"><label className="grid gap-1 text-sm">Delivery profile<Select value={settings.deliveryProfile} onValueChange={v => setSettings(s => ({ ...s, deliveryProfile: v as DeliveryProfile }))}><SelectTrigger aria-label="Delivery profile"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="h264_review">H.264 Review (MP4 8-bit 4:2:0)</SelectItem><SelectItem value="prores_422_hq">ProRes 422 HQ Master (MOV 10-bit 4:2:2)</SelectItem></SelectContent></Select></label><label className="grid gap-1 text-sm">Color space<Select value={settings.colorSpace} onValueChange={v => setSettings(s => ({ ...s, colorSpace: v as TimelineColorSpace }))}><SelectTrigger aria-label="Output color space"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="rec709">Rec.709</SelectItem><SelectItem value="srgb">sRGB</SelectItem><SelectItem value="rec2020">Rec.2020</SelectItem></SelectContent></Select></label></div><Button disabled={!valid} onClick={() => { void save().then(saved => { if (saved)
+  <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}><DialogContent><DialogTitle>Timeline output settings</DialogTitle><DialogDescription>Timing is stored in output frames. Source trims retain their original source time.</DialogDescription><div className="grid grid-cols-3 gap-3">{(['width', 'height'] as const).map(key => <label key={key} className="grid gap-1 text-sm">{{ width: 'Width', height: 'Height' }[key]}<Input aria-label={`Output ${key}`} type="number" value={settings[key]} onChange={e => setSettings(s => ({ ...s, [key]: Number(e.target.value) }))}/></label>)}<label className="grid gap-1 text-sm">FPS<Select value={String(normalizeProjectFps(settings.fps))} onValueChange={v => setSettings(s => ({ ...s, fps: Number(v) }))}><SelectTrigger aria-label="Output fps"><SelectValue /></SelectTrigger><SelectContent>{SUPPORTED_PROJECT_FPS.map(rate => <SelectItem key={rate} value={String(rate)}>{rate === 23.976 ? '23.976 (24000/1001)' : rate === 29.97 ? '29.97 (30000/1001)' : rate === 59.94 ? '59.94 (60000/1001)' : `${rate} fps`}</SelectItem>)}</SelectContent></Select></label></div><div className="grid grid-cols-2 gap-3"><label className="grid gap-1 text-sm">Delivery profile<Select value={settings.deliveryProfile} onValueChange={v => setSettings(s => ({ ...s, deliveryProfile: v as DeliveryProfile }))}><SelectTrigger aria-label="Delivery profile"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="h264_review">H.264 Review (MP4 8-bit 4:2:0)</SelectItem><SelectItem value="prores_422_hq">ProRes 422 HQ Master (MOV 10-bit 4:2:2)</SelectItem></SelectContent></Select></label><label className="grid gap-1 text-sm">Color space<Select value={settings.colorSpace} onValueChange={v => setSettings(s => ({ ...s, colorSpace: v as TimelineColorSpace }))}><SelectTrigger aria-label="Output color space"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="rec709">Rec.709</SelectItem><SelectItem value="srgb">sRGB</SelectItem><SelectItem value="rec2020">Rec.2020</SelectItem></SelectContent></Select></label></div><Button disabled={!valid} onClick={() => { void save().then(saved => { if (saved)
         setSettingsOpen(false); }); }}>Save output settings</Button></DialogContent></Dialog>
   <Dialog open={!!picker} onOpenChange={open => { if (!open)
         setPicker(undefined); }}><DialogContent><DialogTitle>Place {picker === 'audio' ? 'audio' : 'visual layer'}</DialogTitle><DialogDescription>Source content stays reusable. Placement timing and transforms belong to this timeline.</DialogDescription><div className="max-h-80 space-y-2 overflow-y-auto">{picker === 'audio' && editorialTakes.map(({ sourceId, title, itemId, takeId }) =>
         <Button key={`${sourceId}:${itemId}`} variant="secondary" className="h-auto min-h-8 w-full justify-start whitespace-normal text-left"
-            onClick={() => void place(sourceId, 'layer', { itemId, takeId })}>{title}</Button>)}{(picker === 'audio' ? audioPlaceables : Object.values(project.nodes).filter(n => !n.videoTakeArchived && (!!(n.artifacts.mediaUrl || n.artifacts.alphaOverlayUrl) || adapter.kind === 'motion' && n.type === 'source.motion')).filter(n => adapter.kind === 'video' ? availableVideoSource(n) : !n.type?.startsWith('editor.'))).map(n => <Button key={n.id} variant="secondary" className="w-full justify-start" onClick={() => void place(n.id, 'layer')}>{n.title}</Button>)}</div></DialogContent></Dialog>
-  <Dialog open={variantOpen} onOpenChange={setVariantOpen}><DialogContent><DialogTitle>Create {adapter.label} Variant</DialogTitle><DialogDescription>The current selection stays active.</DialogDescription><Input aria-label="Variant name" value={variantTitle} onChange={e => setVariantTitle(e.target.value)}/><div className="flex gap-2">{(['copy', 'empty'] as const).map(start => <Button key={start} disabled={!variantTitle.trim() || running} variant={start === 'copy' ? 'primary' : 'secondary'} onClick={() => { void (async () => { if (!node || !await flush())
-        return; try {
-        const result = await apiJson<{
-            project: FilmProject;
-        }>(`/api/projects/${project.id}/timelines`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision: projectRevision(project.id) || latest.current.revision || 0, sourceId: node.id, title: variantTitle.trim(), start }) });
-        onUpdateProject(result.project);
-        setVariantOpen(false);
-        toast.success('Variant created.');
-    }
-    catch { /* Transport reports errors. */ } })(); }}>{start === 'copy' ? 'Copy current timeline' : 'Start empty'}</Button>)}</div></DialogContent></Dialog>
+            onClick={() => void place(sourceId, 'layer', { itemId, takeId })}>{title}</Button>)}{(picker === 'audio' ? audioPlaceables : Object.values(project.nodes).filter(n => !n.videoTakeArchived && (!!(n.artifacts.mediaUrl || n.artifacts.alphaOverlayUrl) || n.type === 'source.motion')).filter(n => availableVideoSource(n))).map(n => <Button key={n.id} variant="secondary" className="w-full justify-start" onClick={() => void place(n.id, 'layer')}>{n.title}</Button>)}</div></DialogContent></Dialog>
  </div>;
 }

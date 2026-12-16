@@ -51,7 +51,7 @@ test('a scene owns its shots and Script variants preserve the independent Video'
       data: { revision: (await creak.json()).project.revision, base64: (await readFile(audio)).toString('base64'), mimeType: 'audio/wav' },
     });
     expect(importedAudio.ok(), await importedAudio.text()).toBeTruthy();
-    const videoNode = await add('assembly', '', 'Crossing Video');
+    const videoNode = (await (await request.post(`${api}/film-timeline`)).json()).project.activeWorkingCutId as string;
     const placedSound = await request.post(`${api}/timelines/${videoNode}/place-source`, { data: {
       revision: (await (await request.get(api)).json()).revision, sourceId: sceneNode.id, kind: 'layer', itemId, takeId: (await importedAudio.json()).take.id,
     } });

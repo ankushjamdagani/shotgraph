@@ -11,7 +11,6 @@ describe('Scale Qualification & Master Finishing Contracts (F25, F26)', () => {
   it('supports ProRes 422 HQ master profile & colorSpace on timelineSchema while enforcing 1000-placement cap', () => {
     const valid = timelineSchema.parse({
       version: 1,
-      kind: 'video',
       fps: 23.976,
       width: 1920,
       height: 1080,
@@ -35,7 +34,6 @@ describe('Scale Qualification & Master Finishing Contracts (F25, F26)', () => {
     expect(() =>
       timelineSchema.parse({
         version: 1,
-        kind: 'video',
         fps: 24,
         width: 1920,
         height: 1080,
@@ -169,7 +167,7 @@ describe('Scale Qualification & Master Finishing Contracts (F25, F26)', () => {
       created.nodes = nodes;
       created.continuityLedger = { schemaVersion: 1, entries };
       created.timelines[cutId] = {
-        ...emptyTimeline('video', 23.976, 1920, 804),
+        ...emptyTimeline(23.976, 1920, 804),
         ...(created.timelines[cutId] ?? {}),
         fps: 23.976,
         width: 1920,

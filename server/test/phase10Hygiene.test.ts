@@ -23,7 +23,7 @@ function picture(id: string, extra: Record<string, unknown> = {}, mediaUrl?: str
 
 describe('orphan film pictures', () => {
   it('removes unreferenced placeholders, keeps referenced and pinned media', () => {
-    const timeline = emptyTimeline('video');
+    const timeline = emptyTimeline();
     timeline.sequence.push({ id: 'c1', sourceId: 'inSequence', frames: 10 } as never);
     timeline.layers.push({ id: 'l1', nodeId: 'inLayer' } as never);
     timeline.filmAlternatives = { slot: 'alt' };

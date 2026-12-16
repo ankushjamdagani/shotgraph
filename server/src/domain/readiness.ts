@@ -82,7 +82,7 @@ export function evaluateProjectReadiness(project: FilmProject, approvalStatus?: 
 
   // Coverage & shots
   const takesByShot = new Set(nodes.flatMap(node =>
-    classifyTimelineSource(node) === 'real_take' ? [node.parentId, node.shotId] : []));
+    ['real_take', 'motion'].includes(classifyTimelineSource(node)) ? [node.parentId, node.shotId] : []));
   const shots = nodes.filter((n) => n.stage === 'shot');
   const activeCut = project.activeWorkingCutId ? project.timelines?.[project.activeWorkingCutId] : undefined;
   const placedShotIds = new Set((activeCut?.sequence ?? []).map((c) => c.shotId).filter(Boolean));

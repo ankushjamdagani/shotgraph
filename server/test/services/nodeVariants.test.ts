@@ -79,8 +79,8 @@ function fixture(): FilmProject {
       },
     ],
     timelines:{
-      cut:{...emptyTimeline('video',24),sequence:[{id:'slot',shotId:'shot',sceneId:'scene',sourceId:'take',frames:72,sourceStartSec:1,volume:1}],lanes:[{id:'sound',name:'Audio',kind:'sound',volume:1,muted:false}],layers:[{id:'audio',nodeId:'sound',kind:'sound',laneId:'sound',startFrame:0,frames:72,sourceStartSec:0,x:50,y:50,scale:1,opacity:1,volume:1,fadeInFrames:0,fadeOutFrames:0}]},
-      other:{...emptyTimeline('video',24),lanes:[{id:'sound',name:'Audio',kind:'sound',volume:1,muted:false}],layers:[{id:'audio',nodeId:'sound',kind:'sound',laneId:'sound',startFrame:0,frames:72,sourceStartSec:0,x:50,y:50,scale:1,opacity:1,volume:1,fadeInFrames:0,fadeOutFrames:0}]},
+      cut:{...emptyTimeline(24),sequence:[{id:'slot',shotId:'shot',sceneId:'scene',sourceId:'take',frames:72,sourceStartSec:1,volume:1}],lanes:[{id:'sound',name:'Audio',kind:'sound',volume:1,muted:false}],layers:[{id:'audio',nodeId:'sound',kind:'sound',laneId:'sound',startFrame:0,frames:72,sourceStartSec:0,x:50,y:50,scale:1,opacity:1,volume:1,fadeInFrames:0,fadeOutFrames:0}]},
+      other:{...emptyTimeline(24),lanes:[{id:'sound',name:'Audio',kind:'sound',volume:1,muted:false}],layers:[{id:'audio',nodeId:'sound',kind:'sound',laneId:'sound',startFrame:0,frames:72,sourceStartSec:0,x:50,y:50,scale:1,opacity:1,volume:1,fadeInFrames:0,fadeOutFrames:0}]},
     },
   } as unknown as FilmProject;
 }

@@ -90,7 +90,7 @@ test('node families retain independent branches and show only the selected upstr
   const scene = (await writeScriptScenes(request, base, script.id, [{ id: 'sc_01', name: 'Scene 01' }])).sc_01;
   const shot = await createShotFromPanel(request, base, scene.id, 'Shot 01');
   const take = await node('footage', shot.id, 'Take A');
-  const editor=await node('assembly','','Video');
+  const editor={id:(await (await request.post(base+'/film-timeline')).json()).project.activeWorkingCutId as string};
   let current = await snapshot();
   const membership=await request.patch(base+'/timelines/'+editor.id,{data:{revision:current.revision,activate:true,document:replaceTimelineScenes(structuredClone(current.timelines[editor.id]),[{sceneId:scene.sceneId,shots:[]}])}});expect(membership.ok(),await membership.text()).toBeTruthy();current=await snapshot();
   const saved = await request.patch(

@@ -75,14 +75,12 @@ const sampleTitles: Record<GraphNodeKind, string> = {
   scene: "Station Arrival",
   shot: "Platform wide",
   motionTake: "Reveal source",
-  motion: "Product reveal",
   previs: "Camera blocking",
   take: "Rain on platform",
   asset: "Courier jacket",
   treatment: "Quiet dread · Editorial Grain",
   sound: "Platform hum",
   effect: "Departure board",
-  vfx: "Departure board FX",
   workingCut: "The Long Way Cut",
   export: "Master Deliverables",
 };
@@ -197,19 +195,6 @@ const samplePreviews: Record<
       </div>
     ),
   },
-  motion: {
-    body: (
-      <MotionPreview
-        isComposition={true}
-        prompt="Multi-layer kinetic title sequence with camera displacement"
-      />
-    ),
-    footer: (
-      <div className="text-[10px] font-mono text-text-muted">
-        Web Codecs Compositor
-      </div>
-    ),
-  },
   take: {
     body: (
       <VideoTakePreview
@@ -265,19 +250,6 @@ const samplePreviews: Record<
     footer: (
       <div className="text-[10px] font-mono text-text-muted">
         GLSL Post-Processing
-      </div>
-    ),
-  },
-  vfx: {
-    body: (
-      <PromptTextPreview
-        text="Volumetric atmospheric haze with particle condensation on camera lens element."
-        label="VFX Pass"
-      />
-    ),
-    footer: (
-      <div className="text-[10px] font-mono text-text-muted">
-        ComfyUI Depth Haze
       </div>
     ),
   },
@@ -453,23 +425,6 @@ export const HoverActions: Story = {
       </div>
     );
   },
-};
-
-export const MotionPaper: Story = {
-  args: {
-    kind: "motion",
-    title: "Product reveal",
-    summary: "2 code takes · Complete composition",
-  },
-  globals: { theme: "light" },
-};
-export const MotionFilmLab: Story = {
-  args: {
-    kind: "motion",
-    title: "Product reveal",
-    summary: "2 code takes · Complete composition",
-  },
-  globals: { theme: "dark" },
 };
 
 import type { NodeStatus } from "./nodeStatus";

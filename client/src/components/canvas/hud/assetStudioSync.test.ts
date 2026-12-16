@@ -5,7 +5,7 @@ import type { FilmProject, VersionNode } from '../../../types';
 
 describe('Project Asset Library & DAG separation', () => {
   it('keeps DAG production nodes free of asset ports', () => {
-    for (const stage of ['story', 'script', 'scene', 'shot', 'previs.threejs', 'vfx']) {
+    for (const stage of ['story', 'script', 'scene', 'shot', 'previs.threejs']) {
       expect(getDefaultPortsForType(stage).inputPorts.in_asset).toBeUndefined();
     }
   });

@@ -96,7 +96,7 @@ export function activeCutLayers(project: FilmProject) {
 const columns: Record<string, number> = {
   ideation: 120, treatment: 120, story: 520, script: 920, scene: 1320,
   previs: 1720, assets: 1720, shot: 2120, footage: 2520, motion: 2920, voice: 1320, voice_take: 1720, sound: 2920,
-  vfx: 3320, assembly: 3720,
+  assembly: 3720,
 };
 
 export function cardHeight(node: { stage: string; height?: number; shotList?: unknown[] }): number {

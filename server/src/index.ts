@@ -50,7 +50,7 @@ import { evaluateProjectReadiness } from './domain/readiness.js';
 import { SHOT_TYPES, HAZE_LEVELS } from './domain/creativePlan.js';
 import { evaluateVideoDelivery } from './domain/timelineSummary.js';
 import { availableVideoSource, classifyTimelineSource, hasVideoMedia, videoSourceDuration } from './domain/videoSources.js';
-import { validateRenderedVideoSource } from './services/renderedVideoSource.js';
+import { validateTimelineSource } from './services/renderedVideoSource.js';
 import { promptReferences } from './services/promptReferences.js';
 import { linkMatchingSceneAssets, resolveNodeAssets } from './domain/assets.js';
 import { syncDownstreamAssetStaleness } from './services/assetStaleness.js';
@@ -65,7 +65,7 @@ import { generationBudget, generationFailure, skillGenerationTask } from './serv
 import { effectiveShotAspectRatio } from './domain/aspectRatio.js';
 import { attachSkillResult } from './services/skillAttachment.js';
 import {prepareTimeline,renderTimeline,timelinePreviewUrl,exportTimelineSources,shutdownTimelineRuntime} from './services/timelineRuntime.js';
-import {emptyTimeline,timelineScenes,timelineFrames,replaceTimelineScenes,secondsToFrames,framesToSeconds,layerFrames} from './domain/timeline.js';
+import {timelineScenes,timelineFrames,replaceTimelineScenes,secondsToFrames,framesToSeconds,layerFrames} from './domain/timeline.js';
 import { motionIdentity } from './services/motionAssembly.js';
 import { defaultMotionComposition, motionCompositionSchema } from './domain/motionComposition.js';
 import { motionNode, motionRoot, motionDescription, importMotionSource, updateMotionSource, writeMotionSource } from './services/motionSources.js';
@@ -78,11 +78,11 @@ import { createMonitoringServices } from './observability/monitoringServices.js'
 import { validateGeneratedMotion, currentMotionJob, motionPreviewUrl, cancelMotionJob, startMotionJob, prepareMotion, renderMotion, shutdownMotionRuntime } from './services/motionRuntime.js';
 import { resolveShotPrevisSeed } from './services/motionPrevisSeed.js';
 import { buildMotionGenerationPrompt } from './skills/motion/threejsKnowledge.js';
-import { variantFamily, variantLabel, initializeVariantIdentity } from './domain/variantFamilies.js';
+import { initializeVariantIdentity } from './domain/variantFamilies.js';
 import { activateNodeVariant, rememberVariantContext } from './services/nodeVariants.js';
 import { materializeAssemblyLayer } from './services/assemblyDelivery.js';
 import { openFilmTimeline } from './services/filmTimeline.js';
-import { applyAssemblySources, createAssemblyNode, syncAssemblyUsage, textSourceSchema } from './services/assembly.js';
+import { applyAssemblySources, createAssemblyNode, textSourceSchema } from './services/assembly.js';
 import { assemblyWarnings } from './services/workingCutSequence.js';
 import { previewProjectHistory, restoreProjectHistory } from './services/projectHistoryActions.js';
 import { listProjectHistory, currentHistoryEntryId } from './services/projectHistory.js';
@@ -106,11 +106,10 @@ import {
   startPrevisBatchJob,
 } from './services/previsBatch.js';
 import { applyGraphDeletion, previewGraphDeletion, trashGraphDeletionMedia } from './services/graphDeletion.js';
-import { createWorkingCutVariant, workingCutSchema } from './services/workingCutSequence.js';
+import { workingCutSchema } from './services/workingCutSequence.js';
 import { managedComfyStatus, runManagedComfy, shutdownManagedComfy, stopManagedComfy } from './services/managedComfy.js';
 import { connectComfyProvider, getAIProviders } from './services/aiProviders.js';
 import { getProviderPreferences, patchProviderPreferences, providerPreferencePatch, requireProviderAccess } from './services/providerPreferences.js';
-import { HyperFramesRunner } from './runners/hyperframesRunner.js';
 import { getMediaJob, mediaGenerationPlan, resolveNodeCreativePlan, inspectMediaJob, listMediaJobs, requestJobCancellation, latestMediaJob, listWorkflows, saveWorkflow, startMediaJob, workflowSchema } from './services/comfyWorkflows.js';
 import { onJobChange } from './services/jobEvents.js';
 import { cancelProjectJob, listProjectJobs } from './services/projectJobs.js';
@@ -119,7 +118,7 @@ import { rehearsalCameraDefaults, rehearsalDuration } from './domain/shotRehears
 import { mergeAndNormalizePlans, shotPlanSchema, shotViewpointSubject } from './domain/storyboard.js';
 import { sceneSettingFacts } from './domain/sceneSetting.js';
 import { lightRigSchema, sceneNodeArtifactsSchema } from './domain/scene.js';
-import { activeCutLayers, captureShotTreatment, markTreatmentChanges, effectiveTreatment, placeDirectorChild, placeDirectorNode, resolveVideoSequence, sceneShotSchema } from './services/directorSequence.js';
+import { activeCutLayers, captureShotTreatment, markTreatmentChanges, effectiveTreatment, placeDirectorChild, resolveVideoSequence, sceneShotSchema } from './services/directorSequence.js';
 import { applyNodePositions, nodePositionsBodySchema, projectPatchBodySchema } from './services/projectPatch.js';
 import { getDefaultPortsForType } from './services/graphEngine.js';
 import { ComfyClient } from './services/comfyClient.js';
@@ -153,7 +152,6 @@ import {
   CREATIVE_SKILLS_CATALOG,
   enrichPromptWithCreativeSkills,
   spotEarshotAudioPlan,
-  generateCookMontageRecipe,
 } from './skills/index.js';
 import { ProjectService, projectEvents, FilmProject, type PrevisShot } from './services/projectService.js';
 import { ProjectRegistry, GlobalStylePreset } from './services/projectRegistry.js';
@@ -387,7 +385,7 @@ const genesisConfigSchema = z.object({
   look: z.string().optional(),
   moodOptions: z.array(z.object({ title: z.string().max(500), description: z.string().max(4000) })).max(40).optional(),
   lookOptions: z.array(z.object({ title: z.string().max(500), description: z.string().max(4000) })).max(40).optional(),
-  modelEngine: z.enum(['antigravity-cli', 'codex-cli', 'claude-cli', 'ollama', 'external', 'hyperframes']).optional(),
+  modelEngine: z.enum(['antigravity-cli', 'codex-cli', 'claude-cli', 'ollama', 'external']).optional(),
   mood: z.string().optional(),
   customMood: z.string().optional(),
   tone: z.string().optional(),
@@ -1107,11 +1105,9 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
   if (!requestedPosition.success) return reply.code(400).send({ success: false, error: 'Invalid node position.' });
   const nodeId = nodeData.id || `node_${nodeData.stage || 'node'}_${nanoid(6)}`;
   const stage = nodeData.stage || 'script';
-  if (!['ideation','treatment','story','script','scene','previs','shot','motion','footage','vfx','assembly','export'].includes(stage))
+  // The timeline is a workspace, not a node: it is opened with the project (POST /film-timeline).
+  if (!['ideation','treatment','story','script','scene','previs','shot','footage','export'].includes(stage))
     return reply.code(400).send({ error: 'Unknown production stage.' });
-  if (stage === 'assembly' && Object.values(project.timelines).some((timeline) => timeline.kind === 'video')) {
-    return reply.code(409).send({ error: 'This project already has a film timeline.' });
-  }
   if (stage === 'scene') {
     return reply.code(400).send({ success: false, error: 'Scene nodes are created automatically from Script scenes.' });
   }
@@ -1125,14 +1121,11 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
     return reply.code(400).send({ success: false, error: 'Add a scene before planning a shot.' });
   }
   const expectedParents: Record<string, string[]> = {
-    story: ['ideation'], previs: ['scene'], shot: ['previs', 'scene'], footage: ['shot'], script: ['story'], motion: ['footage'], assembly: ['footage', 'vfx'], export: ['assembly', 'motion'],
+    story: ['ideation'], previs: ['scene'], shot: ['previs', 'scene'], footage: ['shot'], script: ['story'], export: ['assembly'],
   };
   const validParents = expectedParents[stage];
-  if (stage !== 'assembly' && validParents && (['motion', 'export'].includes(stage) ? owner && !validParents.includes(owner.stage) : (!owner || !validParents.includes(owner.stage)))) {
+  if (validParents && (stage === 'export' ? owner && !validParents.includes(owner.stage) : (!owner || !validParents.includes(owner.stage)))) {
     return reply.code(400).send({ success: false, error: `Add a ${stage} from ${validParents.join(' or ')}.` });
-  }
-  if (stage === 'motion' && owner && owner.type !== 'source.motion') {
-    return reply.code(400).send({ success: false, error: 'Compose Motion from a code take.' });
   }
   // A take is AI video or imported by default; `source: 'code'` makes it a code composition (Remotion, Three.js).
   const codeTake = stage === 'footage' && nodeData.source === 'code';
@@ -1172,16 +1165,16 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
   }
   const newNode = {
     id: nodeId,
-    parentId: ['assembly', 'motion', 'treatment'].includes(stage) ? null : nodeData.parentId || null,
-    sceneId: ['ideation', 'treatment', 'story', 'assets', 'assembly', 'motion'].includes(stage) || (stage === 'script' && owner?.stage === 'story') ? undefined : sceneId || owner?.sceneId,
-    shotId: ['assembly', 'motion', 'treatment'].includes(stage) ? undefined : owner?.stage === 'shot' ? owner.id : owner?.shotId,
+    parentId: stage === 'treatment' ? null : nodeData.parentId || null,
+    sceneId: ['ideation', 'treatment', 'story', 'assets'].includes(stage) || (stage === 'script' && owner?.stage === 'story') ? undefined : sceneId || owner?.sceneId,
+    shotId: stage === 'treatment' ? undefined : owner?.stage === 'shot' ? owner.id : owner?.shotId,
     stage,
     ...(stage === 'treatment' ? { treatment: nodeData.treatment && typeof nodeData.treatment === 'object' ? treatmentFieldsSchema.parse(nodeData.treatment) : {} } : {}),
     plannedDurationSec: typeof nodeData.plannedDurationSec === 'number' && nodeData.plannedDurationSec > 0
       ? nodeData.plannedDurationSec
       : owner?.plannedDurationSec,
     ...(stage === 'footage' && owner ? { generatedAgainst: generatedAgainst(owner), sourceRehearsal: structuredClone(owner.sourceRehearsal), shotContextOverrides: structuredClone(owner.shotContextOverrides) } : nodeData.shotContextOverrides && typeof nodeData.shotContextOverrides === 'object' ? { shotContextOverrides: nodeData.shotContextOverrides } : {}),
-    ...(stage === 'treatment' ? { type: 'treatment' } : stage === 'assembly' ? { type: 'editor.video' } : codeTake ? { type: 'source.motion' } : stage === 'motion' ? { type: 'editor.motion' } : stage === 'export' ? { type: 'sink.export' } : {}),
+    ...(stage === 'treatment' ? { type: 'treatment' } : codeTake ? { type: 'source.motion' } : stage === 'export' ? { type: 'sink.export' } : {}),
     ...getDefaultPortsForType(codeTake ? 'source.motion' : stage),
     versionLabel: nodeData.versionLabel || 'v1.0',
     title: nodeData.title || `New ${stage.charAt(0).toUpperCase() + stage.slice(1)}`,
@@ -1192,27 +1185,13 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
     artifacts: codeTake ? { metadata: { motion: defaultMotionComposition(owner?.plannedDurationSec ?? 5, project.fps, project.aspectRatio) } } : nodeData.artifacts || {},
     metadata: {
       createdAt: new Date().toISOString(),
-      status: stage === 'motion' || codeTake ? 'ready' : 'idle',
+      status: codeTake ? 'ready' : 'idle',
       ...nodeData.metadata,
     },
   };
 
   project.nodes[nodeId] = newNode as any;
   initializeVariantIdentity(project.nodes, nodeId);
-  if(stage==='motion'||stage==='assembly'){
-    const config=defaultMotionComposition(1,project.fps,project.aspectRatio);
-    const doc=emptyTimeline(stage==='motion'?'motion':'video',config.fps,config.width,config.height);project.timelines[nodeId]=doc;
-    if(stage==='assembly')project.activeWorkingCutId??=nodeId;
-    project.edges ??= {};
-    if(stage==='motion'&&owner?.type==='source.motion'){
-      doc.sequence.push({id:nanoid(12),sourceId:owner.id,shotId:owner.shotId,sceneId:owner.sceneId,sourceStartSec:0,frames:Math.max(1,secondsToFrames(owner.artifacts.metadata!.motion.durationSec,doc.fps)),volume:1});
-    }
-    if(stage==='assembly'&&owner?.stage==='footage'){
-      const durationSec = Number(owner.artifacts?.metadata?.durationSec) || owner.plannedDurationSec || 4.0;
-      doc.sequence.push({id:nanoid(12),sourceId:owner.id,shotId:owner.shotId,sceneId:owner.sceneId,sourceStartSec:0,frames:Math.max(1,secondsToFrames(durationSec,doc.fps)),volume:1});
-    }
-    // saveProject derives source usage edges from the timeline sequence.
-  }
   if (stage === 'export' && owner) {
     project.edges ??= {};
     const edgeId = `edge_${nanoid(8)}`;
@@ -1267,28 +1246,7 @@ server.post('/api/projects/:id/film-timeline', async (req, reply) => {
   return { project: await ProjectService.mutateProject(project.projectRoot, openFilmTimeline, { historyLabel: 'Opened film timeline' }) };
 });
 
-server.post('/api/projects/:id/timelines', async (req, reply) => {
-  const { id } = req.params as { id: string };
-  const { title, sourceId, start, revision } = z.object({
-    title: z.string().trim().min(1).max(200), sourceId: z.string(), start: z.enum(['copy', 'empty']),
-    revision: z.number().int().nonnegative(),
-  }).strict().parse(req.body);
-  const { project } = await resolveProjectRoot(id);
-  const source = project?.timelines[sourceId];
-  if (!project || !source) return reply.code(404).send({ success: false, error: 'Video not found.' });
-  if (revision !== (project.revision ?? 0)) return reply.code(409).send({ success: false, error: 'Project changed. Reload before creating a cut.' });
-  if (source.kind === 'video') return reply.code(409).send({ error: 'This project has one film timeline.' });
-  const original = project.nodes[sourceId];
-  const cutId = 'node_' + nanoid(12);
-  project.nodes[cutId] = {
-    ...original, id: cutId, title, versionOfId: sourceId, variantFamilyId: original.variantFamilyId ?? sourceId, variantLabel: variantLabel(variantFamily(project.nodes, sourceId).length),
-    position: { x: original.position?.x ?? 120, y: Math.max(...Object.values(project.nodes).filter(n => n.type === original.type && n.parentId === original.parentId).map(n => n.position?.y ?? 120)) + 300 },
-    metadata: { createdAt: new Date().toISOString(), status: 'ready' },
-  };
-  project.timelines[cutId] = createWorkingCutVariant(source, start);
-  await ProjectService.saveProject(project);
-  return { success: true, project };
-});
+
 
 server.patch('/api/projects/:id/timelines/:cutId', async (req, reply) => {
   const { id, cutId } = req.params as { id: string; cutId: string };
@@ -1300,11 +1258,10 @@ server.patch('/api/projects/:id/timelines/:cutId', async (req, reply) => {
   if (!project || !current) return reply.code(404).send({ success: false, error: 'Video not found.' });
   if (revision !== (project.revision ?? 0)) return reply.code(409).send({ success: false, error: 'Project changed. Reload before editing the cut.' });
   if(document){
-    if(document.kind!==current.kind)return reply.code(400).send({error:"An editor cannot change timeline kind."});
-    if(document.kind==='video') {
+    {
       const prior = new Set([...current.sequence.map(c=>`${c.id}:${c.sourceId}`), ...current.layers.map(l=>`${l.id}:${l.nodeId}`)]);
       for(const [placementId, sourceId] of [...document.sequence.map(c=>[c.id,c.sourceId]), ...document.layers.map(l=>[l.id,l.nodeId])]) {
-        if(sourceId && !prior.has(`${placementId}:${sourceId}`) && project.nodes[sourceId]) await validateRenderedVideoSource(project,project.nodes[sourceId]);
+        if(sourceId && !prior.has(`${placementId}:${sourceId}`) && project.nodes[sourceId]) await validateTimelineSource(project,project.nodes[sourceId]);
       }
     }
     applyAssemblySources(project,cutId,document,sources??[]);
@@ -1355,10 +1312,10 @@ server.post('/api/projects/:id/timelines/:cutId/place-source',async(req,reply)=>
      metadata: { createdAt: new Date().toISOString(), status: 'ready' },
    };
  }
- if(doc.kind==='video')await validateRenderedVideoSource(project,source);
- const duration=doc.kind==='motion'&&source.type==='source.motion'?source.artifacts.metadata?.motion?.durationSec:videoSourceDuration(source)??5;
+ await validateTimelineSource(project,source);
+ const duration=videoSourceDuration(source)??5;
  if(input.kind==='main'){
-  if(doc.kind==='motion'?source.type!=='source.motion':!availableVideoSource(source))return reply.code(400).send({error:'Choose a source compatible with this editor.'});
+  if(!availableVideoSource(source))return reply.code(400).send({error:'Choose a source compatible with this editor.'});
   doc.sequence=doc.sequence.filter(c=>c.shotId||c.sourceId||c.sceneId!==source.sceneId);
   const frames = Math.max(1,secondsToFrames(duration,doc.fps));
   const aligned = alignedSourceStart(source, frames, doc.fps, duration);
@@ -1756,12 +1713,7 @@ server.get('/api/projects/:id/previs-batch', async (req, reply) => {
   return { success: true, job: getActivePrevisBatchJob(project.id, nodeId) ?? null };
 });
 
-server.post('/api/projects/:id/nodes/:nodeId/use-in-motion',async(req,reply)=>{
- const {id,nodeId}=req.params as {id:string;nodeId:string};const input=z.object({revision:z.number().int(),motionId:z.string()}).strict().parse(req.body);const {project}=await resolveProjectRoot(id);
- if(!project)return reply.code(404).send({error:'Project not found.'});if(input.revision!==project.revision)return reply.code(409).send({error:'Project changed. Reload before connecting.'});
- const take=motionNode(project,nodeId),doc=project.timelines[input.motionId];if(doc?.kind!=='motion')return reply.code(400).send({error:'Connect a Motion Take to Motion.'});
- doc.sequence.push({id:nanoid(12),sourceId:take.id,shotId:take.shotId,sceneId:take.sceneId,sourceStartSec:0,frames:Math.max(1,secondsToFrames(take.artifacts.metadata!.motion.durationSec,doc.fps)),volume:1});await ProjectService.saveProject(project,undefined,{historyLabel:'Added Motion Take'});return{project};
-});
+
 
 server.get('/api/projects/:id/nodes/:nodeId/motion', async req => {
   const { id, nodeId } = req.params as { id: string; nodeId: string };
@@ -1897,11 +1849,11 @@ server.post('/api/projects/:id/nodes/:nodeId/use-in-video', async (req, reply) =
   const shot = candidateShot?.stage === 'shot' ? candidateShot : undefined;
   const kind = classifyTimelineSource(source);
   const standaloneVideo = source && !shot && hasVideoMedia(source);
-  if (doc?.kind !== 'video' || !source || source.videoTakeArchived || !availableVideoSource(source) ||
+  if (!doc || !source || source.videoTakeArchived || !availableVideoSource(source) ||
       (kind !== 'real_take' && kind !== 'motion' && kind !== 'still' && !standaloneVideo)) {
-    return reply.code(422).send({ error: 'Choose a Video Take or a current rendered Motion source.' });
+    return reply.code(422).send({ error: 'Choose a video take or a code take with its source.' });
   }
-  await validateRenderedVideoSource(project,source);
+  await validateTimelineSource(project,source);
   const duration = videoSourceDuration(source) ?? shot?.plannedDurationSec ?? 5;
   const frames = Math.max(1, secondsToFrames(duration, doc.fps));
   const slot = shot && doc.sequence.find(clip => clip.shotId === shot.id && clip.id.startsWith('film_'));
@@ -1922,58 +1874,7 @@ server.post('/api/projects/:id/nodes/:nodeId/use-in-video', async (req, reply) =
   return { project };
 });
 
-server.post('/api/projects/:id/nodes/:nodeId/render-overlay', async (req, reply) => {
-  const { id, nodeId } = req.params as { id: string; nodeId: string };
-  const { composition } = z.object({ composition: z.string().trim().min(1).max(1000) }).strict().parse(req.body);
-  const { project, projectRoot } = await resolveProjectRoot(id);
-  const original = project?.nodes[nodeId];
-  if (!project || original?.stage !== 'vfx') {
-    return reply.code(404).send({ success: false, error: 'Create an effects node before rendering a composition.' });
-  }
-  const root = await fs.realpath(projectRoot);
-  const compositionRoot = await fs.realpath(containedPath(root, 'compositions'));
-  containedPath(root, compositionRoot);
-  const input = await fs.realpath(containedPath(compositionRoot, composition));
-  containedPath(compositionRoot, input);
-  const outputDirectory = containedPath(root, 'assets/overlays');
-  await fs.mkdir(outputDirectory, { recursive: true });
-  containedPath(root, await fs.realpath(outputDirectory));
-  const alternateId = 'node_' + nanoid(8);
-  const relative = `assets/overlays/${alternateId}.mp4`;
-  const output = containedPath(root, relative);
-  const controller = new AbortController();
-  const cancel = () => { if (!reply.raw.writableEnded) controller.abort(); };
-  reply.raw.on('close', cancel);
-  try {
-    await HyperFramesRunner.renderComposition(input, output, { signal: controller.signal, outputFormat: 'mp4' });
-    const info = await probeMedia(output);
-    if (!info.hasVideo || !Number.isFinite(info.duration) || info.duration <= 0) throw new Error('The renderer produced no playable video.');
-    const fresh = await ProjectService.loadProject(projectRoot);
-    if (!fresh.nodes[nodeId]) return reply.code(409).send({ success: false, error: 'The initiating effects node was removed.' });
-    const alternate: FilmProject['nodes'][string] = {
-      id: alternateId,
-      stage: 'vfx',
-      parentId: original.parentId,
-      versionOfId: original.id,
-      title: original.title + ' · Render',
-      sceneId: original.sceneId,
-      shotId: original.shotId,
-      position: placeDirectorNode(fresh, 'vfx', fresh.nodes[nodeId].position),
-      modelEngine: 'hyperframes',
-      versionLabel: 'Overlay',
-      prompt: original.prompt,
-      artifacts: { mediaUrl: relative, metadata: { composition, durationSec: info.duration, renderer: 'hyperframes' } },
-      metadata: { createdAt: new Date().toISOString(), status: 'ready' },
-    };
-    fresh.nodes[alternate.id] = alternate;
-    initializeVariantIdentity(fresh.nodes, alternate.id);
-    await ProjectService.saveProject(fresh);
-    await recordGenerationSafely(projectRoot, { path: relative, kind: 'overlay', nodeId: alternate.id, provider: 'hyperframes' });
-    return { success: true, project: fresh, node: alternate };
-  } finally {
-    reply.raw.off('close', cancel);
-  }
-});
+
 
 server.get('/api/projects/:id/comfy/workflows', async (req, reply) => {
   const { id } = req.params as { id: string };
@@ -2593,33 +2494,6 @@ server.post('/api/skills/earshot/audio-cues', async (req) => {
   };
 });
 
-server.post('/api/skills/cook/montage-recipe', async (req) => {
-  const body = (req.body as {
-    projectName?: string;
-    durationSec?: number;
-    bpm?: number;
-    targetBpm?: number;
-    shots?: Array<{ id?: string; durationSec?: number }>;
-  }) || {};
-  const durationSec =
-    body.durationSec ??
-    (Array.isArray(body.shots) ? body.shots.reduce((sum, s) => sum + (Number(s.durationSec) || 0), 0) : 0) ??
-    30;
-  const recipe = generateCookMontageRecipe(
-    body.projectName || 'Video',
-    durationSec || 30,
-    body.bpm ?? body.targetBpm ?? 120
-  );
-  return {
-    success: true,
-    recipe,
-    montageRecipe: {
-      ...recipe,
-      cutInstructions: recipe.cuts,
-    },
-  };
-});
-
 // ==========================================
 // 5. DAG Version Tree Branching & Active Cut
 // ==========================================
@@ -2923,11 +2797,10 @@ server.post('/api/projects/:id/timelines/:cutId/import', { bodyLimit: 512 * 1024
   if (!cut.lanes.some(l => l.id === lane.id)) cut.lanes.push(lane);
   const layer = { id: 'layer_' + nanoid(10), nodeId, kind, laneId: lane.id, offsetSec: 0, durationSec: Math.min(media.duration,placement?framesToSeconds(placement.frames,cut.fps):media.duration) };
   if(query.as==='clip'){
-    if(cut.kind!=='video'||kind==='sound')return reply.code(400).send({error:'Only Video accepts imported main media clips.'});
+    if(kind==='sound')return reply.code(400).send({error:'Only Video accepts imported main media clips.'});
     if(placement){placement.sourceId=nodeId;placement.sourceStartSec=0;if (!media.image) placement.frames=Math.max(1,Math.min(placement.frames,secondsToFrames(media.duration,cut.fps)));}
     else cut.sequence.push({id:nanoid(12),sourceId:nodeId,sourceStartSec:0,frames:Math.max(1,secondsToFrames(media.duration,cut.fps)),volume:1});
   }else cut.layers.push(layerFrames(cut,layer,placement?.id));
-  syncAssemblyUsage(project);
   await ProjectService.saveProject(project, undefined, { historyLabel: 'Imported assembly asset', historyDetail: query.filename });
   return { success: true, project, node };
 });

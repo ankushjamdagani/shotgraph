@@ -9,7 +9,6 @@ export const ASSET_BINDABLE_STAGES = new Set([
   'scene',
   'shot',
   'previs',
-  'vfx',
   'footage',
 ]);
 
@@ -319,7 +318,7 @@ function findOwnershipAncestor(
  * - scene: Story + Script + Scene direct bindings (cascades to Shot, Take, Previs).
  * - previs: inherited scene assets plus local bindings and exclusions.
  * - shot: inherits the production chain through Previs, plus direct bindings and exclusions.
- * - footage (AI, imported or code takes) / vfx: inherits the source Shot plus direct bindings and exclusions.
+ * - footage (AI, imported or code takes): inherits the source Shot plus direct bindings and exclusions.
  */
 export function resolveNodeAssets(project: AssetProjectLike, nodeId: string): ResolvedAssetEntry[] {
   const node = project.nodes[nodeId];
@@ -340,7 +339,7 @@ export function resolveNodeAssets(project: AssetProjectLike, nodeId: string): Re
     if (storyNode) layers.push({ node: storyNode, source: 'inherited' });
     if (scriptNode) layers.push({ node: scriptNode, source: 'inherited' });
     layers.push({ node, source: 'direct' });
-  } else if (['shot', 'previs', 'footage', 'vfx'].includes(node.stage)) {
+  } else if (['shot', 'previs', 'footage'].includes(node.stage)) {
     const inheritedFrom = node.stage === 'previs' ? findOwnershipAncestor(project, node, 'scene')
       : node.stage === 'shot' ? findOwnershipAncestor(project, node, 'previs')
         ?? findOwnershipAncestor(project, node, 'scene')

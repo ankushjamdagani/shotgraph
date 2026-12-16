@@ -46,7 +46,6 @@ const BINDABLE_STAGES = new Set([
   'scene',
   'shot',
   'previs',
-  'vfx',
   'footage',
 ]);
 

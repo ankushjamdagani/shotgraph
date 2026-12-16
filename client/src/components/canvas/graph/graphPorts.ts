@@ -1,4 +1,3 @@
-import { availableVideoSource } from '../../../../../server/src/domain/videoSources';
 import type { Edge } from '@xyflow/react';
 import type { FilmProject, TypedPortDefinition, VersionNode } from '../../../types';
 import { arePortsCompatible, getDefaultPortsForType, wouldCreateCycle } from '../../../utils/graphTopology';
@@ -20,14 +19,9 @@ function allowsReference(source: VersionNode, target: VersionNode, output: Typed
     return true;
   }
   if (!arePortsCompatible(output, input)) return false;
-  return (source.type === 'source.motion' && target.type === 'editor.motion' && output.type === 'code_spec' && input.id === 'in_code')
-    || (output.type === 'style' && input.id === 'in_style')
-    || (output.type==='audio'&&input.type==='audio')
-    || ((target.type==='editor.video'||target.type==='editor.motion')&&source.type==='assembly.text'&&input.id==='in_text')
-    || ((target.type==='editor.video'||target.type==='editor.motion')&&source.type==='assembly.overlay'&&input.type==='media')
-    || (output.type === 'media' && target.type === 'editor.video' && availableVideoSource(source))
-    || (output.type === 'media' && target.stage === 'vfx' && input.type === 'media')
-    || (target.stage === 'export' && (source.stage === 'assembly' || source.stage === 'motion'));
+  // The timeline is a workspace, not a node: takes and layers reach it by placement, never by a graph edge.
+  return (output.type === 'style' && input.id === 'in_style')
+    || (output.type === 'audio' && input.type === 'audio');
 }
 
 export function isGraphConnectionValid(project: FilmProject, connection: Pick<Edge, 'source' | 'target' | 'sourceHandle' | 'targetHandle'>) {

@@ -1,4 +1,4 @@
-import { classifyTimelineSource, hasVideoMedia, isRealTakeForShot } from './videoSources.js';
+import { classifyTimelineSource, hasCodeSource, hasVideoMedia, isTakeForShot } from './videoSources.js';
 import { timelineFrames, framesToSeconds, type TimelineDocument } from './timeline.js';
 interface SummaryNode { id: string; title: string; stage: string; type?: string; parentId: string | null; isStale?: boolean; shotId?: string; videoTakeArchived?: boolean; filmTimelineSource?: { placeholder: boolean }; artifacts: { mediaUrl?: string; metadata?: Record<string, any> } }
 interface SummaryProject { nodes: Record<string, SummaryNode>; timelines: Record<string, TimelineDocument>; activeWorkingCutId?: string }
@@ -7,13 +7,14 @@ export function timelineSummary(project: SummaryProject, id: string) {
   if (!doc) return undefined;
   const rows = doc.sequence.map(clip => {
     const source = project.nodes[clip.sourceId ?? ''];
-    const attached = doc.kind === 'motion' ? !!source?.artifacts.metadata?.motionSourceRoot : !!source?.artifacts.mediaUrl;
+    // A code take plays its composition natively, so its source is what makes it playable.
+    const attached = source?.type === 'source.motion' ? !!source.artifacts.metadata?.motionSourceRoot : !!source?.artifacts.mediaUrl;
     return { id: clip.id, title: project.nodes[clip.shotId ?? '']?.title ?? source?.title ?? 'Unassigned placement',
       source: source?.title ?? 'Choose a Take', durationSec: framesToSeconds(clip.frames, doc.fps), attached,
       // A newer source waiting in filmAlternatives (a redrawn keyframe) is the editor's "Update available": outdated too.
       stale: !!source?.isStale || !!doc.filmAlternatives?.[clip.id] };
   });
-  return { kind: doc.kind, width: doc.width, height: doc.height, fps: doc.fps, durationSec: framesToSeconds(timelineFrames(doc), doc.fps),
+  return { width: doc.width, height: doc.height, fps: doc.fps, durationSec: framesToSeconds(timelineFrames(doc), doc.fps),
     rows, layerCount: doc.layers.length, missingCount: rows.filter(row => !row.attached).length, staleCount: rows.filter(row => row.stale).length };
 }
 export type TimelineSummary = NonNullable<ReturnType<typeof timelineSummary>>;
@@ -22,7 +23,7 @@ export type VideoDeliveryIntent = 'offline_edit' | 'master_conform';
 export function evaluateVideoDelivery(project: SummaryProject, doc: TimelineDocument | undefined, intent: VideoDeliveryIntent) {
   const warnings: string[] = [];
   const blocked = (code: string, message: string) => ({ blocker: { code, message }, warnings });
-  if (!doc || doc.kind !== 'video') return blocked('NO_VIDEO', 'Create a Video editor and add your Shots or rendered media before exporting.');
+  if (!doc) return blocked('NO_VIDEO', 'Open the timeline and add your Shots before exporting.');
   if (!doc.sequence.length) return blocked('NO_PLACEMENTS', 'Add Shots or rendered media to the Video timeline before exporting.');
 
   const unassigned = doc.sequence.filter(clip => !clip.sourceId);
@@ -36,10 +37,11 @@ export function evaluateVideoDelivery(project: SummaryProject, doc: TimelineDocu
     const kind = classifyTimelineSource(source);
     const title = project.nodes[clip.shotId ?? '']?.title ?? source?.title ?? 'an unassigned placement';
     const still = kind === 'still';
-    const playable = source && !source.videoTakeArchived && (still || hasVideoMedia(source));
+    // A code take renders natively during export.
+    const playable = source && !source.videoTakeArchived && (still || hasVideoMedia(source) || kind === 'motion' && hasCodeSource(source));
     if (!playable) missing.push(title);
     else if (still) stills.push(title);
-    if (still || (clip.shotId && !isRealTakeForShot(source, clip.shotId))) needsTake.push(title);
+    if (still || (clip.shotId && !isTakeForShot(source, clip.shotId))) needsTake.push(title);
   }
   if (intent === 'master_conform' && needsTake.length) {
     return blocked('REAL_TAKE_REQUIRED', `Master export requires a real video Take for ${[...new Set(needsTake)].join(', ')}. Replace the selected sources in the Video timeline.`);

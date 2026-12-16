@@ -189,7 +189,7 @@ describe('Phase 5 entry points', () => {
   it('keeps rehearsal approval and reports no duration drift when the timeline is trimmed', async () => {
     const { previs, shot } = await setupRehearsal('timeline-trim');
     const project = shot.project as FilmProject;
-    const doc = emptyTimeline('video', project.fps, 320, 240);
+    const doc = emptyTimeline(project.fps, 320, 240);
     doc.sequence.push({ id: 'trimmed', shotId: shot.node.id, frames: 8, sourceStartSec: 0.5, volume: 1 });
     project.activeWorkingCutId = 'trim-test';
     project.timelines['trim-test'] = doc;
@@ -199,7 +199,7 @@ describe('Phase 5 entry points', () => {
 
   it('exports a master conform when every placed Shot has an imported video Take', async () => {
     const { request, shot } = await setupRehearsal('master-conform');
-    await request('POST', '/nodes', { stage: 'assembly', title: 'Video' });
+    await request('POST', '/film-timeline');
     const take = await request('POST', '/nodes', { stage: 'footage', parentId: shot.node.id, title: 'Imported Take' });
     const fixture = path.join(root, 'take.mp4');
     await promisify(execFile)('ffmpeg', [
@@ -232,7 +232,7 @@ describe('Phase 5 entry points', () => {
 
   it('exports a still-only DaVinci bundle offline and refuses master conform', async () => {
     const { project } = await setup('offline');
-    const doc = project.timelines[project.activeWorkingCutId!] ?? emptyTimeline('video', project.fps, 320, 240);
+    const doc = project.timelines[project.activeWorkingCutId!] ?? emptyTimeline(project.fps, 320, 240);
     const cutId = project.activeWorkingCutId ?? 'editor';
     project.nodes[cutId] ??= {
       id: cutId, type: 'editor.video', stage: 'assembly', parentId: null, title: 'Video',

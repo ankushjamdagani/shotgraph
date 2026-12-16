@@ -49,3 +49,6 @@ server/.studio/
 
 # Audit evidence is session-local; durable findings become e2e tests
 audits/
+
+# graphify knowledge graph (local, regenerated)
+graphify-out/
