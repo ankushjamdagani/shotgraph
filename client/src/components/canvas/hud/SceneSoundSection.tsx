@@ -385,7 +385,7 @@ function SoundItemEditor({
 
   const handlePlaceInTimeline = async () => {
     if (!activeVideoCut) {
-      toast.warning('Create a Video timeline before placing audio.');
+      toast.warning('Open the timeline before placing audio.');
       return;
     }
     setBusy('place');

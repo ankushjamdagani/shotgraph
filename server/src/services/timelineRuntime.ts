@@ -23,7 +23,8 @@ import { motionIdentity } from './motionAssembly.js';
 import { motionRoot, importMotionSource } from './motionSources.js';
 import { rationalFrameRate } from '../domain/timebase.js';
 import { MediaRunner } from '../runners/mediaRunner.js';
-import { timelineSchema, timelineFrames, framesToSeconds, clipStarts, timelineIssues, type TimelineDocument, type TimelineSource } from '../domain/timeline.js';
+import { timelineSchema, timelineFrames, framesToSeconds, clipStarts, timelineIssues, type TimelineDocument, type TimelineSource, type DeliveryProfile } from '../domain/timeline.js';
+import { recordExport } from './exportHistory.js';
 import type { MotionJob } from '../domain/motionComposition.js';
 import { recordOutput, setAttrs, withSpan } from '../observability/trace.js';
 interface Prepared {
@@ -272,15 +273,16 @@ async function renderAudio(project: FilmProject, doc: TimelineDocument, output: 
         await Promise.all(temporary.map(file => fs.rm(file, { force: true })));
     }
 }
-export async function renderTimeline(project: FilmProject, nodeId: string, job: MotionJob, signal: AbortSignal) {
+export async function renderTimeline(project: FilmProject, nodeId: string, job: MotionJob, signal: AbortSignal,
+    options: { profile?: DeliveryProfile; intent?: 'offline_edit' | 'master_conform' } = {}) {
     const doc = timelineSchema.parse(project.timelines[nodeId]), issues = [...timelineIssues(doc), ...assemblyWarnings(project, doc).map(i => i.message)];
     if (issues.length)
         throw new Error(issues[0]);
     if (!timelineFrames(doc))
         throw new Error('Add content before exporting.');
-    const deliveryProfile = doc.deliveryProfile ?? 'h264_review';
+    const deliveryProfile = options.profile ?? doc.deliveryProfile ?? 'h264_review';
     const delivery = doc.sequence.length > 0
-        ? evaluateVideoDelivery(project, doc, deliveryProfile === 'prores_422_hq' ? 'master_conform' : 'offline_edit')
+        ? evaluateVideoDelivery(project, doc, options.intent ?? (deliveryProfile === 'prores_422_hq' ? 'master_conform' : 'offline_edit'))
         : undefined;
     if (delivery?.blocker) throw new Error(delivery.blocker.message);
     const signature = await contentIdentity(project, nodeId), ready = await prepareTimeline(project, nodeId, job, signal), folder = containedPath(project.projectRoot, 'assets/exports');
@@ -357,6 +359,7 @@ export async function renderTimeline(project: FilmProject, nodeId: string, job: 
         node.artifacts = { ...node.artifacts, mediaUrl, metadata: { ...node.artifacts.metadata, video: measured.video ? { ...measured.video, mediaUrl } : undefined, durationSec: measured.duration, renderContentIdentity: signature, renderInputIdentity: motionIdentity(fresh, node), output: { width: doc.width, height: doc.height, fps: doc.fps, rationalFps: rationalFrameRate(doc.fps).ffmpegRate, deliveryProfile, colorSpace }, ...(audioSummary ? { audioMastering: audioSummary } : {}) } };
         node.isStale = false;
         delete node.staleReason;
+        await recordExport(fresh, { format: 'video', detail: isProResMaster ? 'ProRes 422 HQ' : 'MP4 H.264', cutId: nodeId, path: mediaUrl, warnings: delivery?.warnings ?? [] });
         await ProjectService.saveProject(fresh, undefined, { historyLabel: `Exported Video ${isProResMaster ? 'ProRes MOV' : 'MP4'}` });
         const { video, durationSec, renderContentIdentity, renderInputIdentity, output: outputSettings, audioMastering } = node.artifacts.metadata!;
         await recordGenerationSafely(fresh.projectRoot, { path: mediaUrl, kind: 'export', nodeId, provider: deliveryProfile, restore: { video, durationSec, renderContentIdentity, renderInputIdentity, output: outputSettings, audioMastering } });

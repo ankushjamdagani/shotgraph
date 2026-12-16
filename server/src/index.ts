@@ -60,6 +60,9 @@ import { resolveActiveSoundTake } from './domain/audio.js';
 import { registerSoundRoutes } from './routes/soundRoutes.js';
 import { registerTimelineTimingRoutes } from './routes/timelineTimingRoutes.js';
 import { registerTimelineMusicRoutes } from './routes/timelineMusicRoutes.js';
+import { registerExportRoutes } from './routes/exportRoutes.js';
+import { recordExport } from './services/exportHistory.js';
+import { deliveryProfileSchema } from './domain/timeline.js';
 import { registerTimelineAngleRoutes } from './routes/timelineAngleRoutes.js';
 import { registerStoryboardRoutes } from './routes/storyboardRoutes.js';
 import { generationBudget, generationFailure, skillGenerationTask } from './services/generationPolicy.js';
@@ -1305,9 +1308,9 @@ server.get('/api/projects/:id/timelines/:cutId/status',async(req,reply)=>{
 });
 server.post('/api/projects/:id/timelines/:cutId/:action',async(req,reply)=>{
  const {id,cutId,action}=req.params as {id:string;cutId:string;action:string};if(!['prepare','export','source-export'].includes(action))return reply.code(404).send({error:'Unknown timeline operation.'});
- const {revision}=z.object({revision:z.number().int()}).strict().parse(req.body);const {project}=await resolveProjectRoot(id);if(!project?.timelines[cutId])return reply.code(404).send({error:'Timeline not found.'});if(action !== 'prepare' && project.revision!==revision)return reply.code(409).send({error:'Project changed. Reload before continuing.'});
- if(action==='source-export')return{folder:await exportTimelineSources(project,cutId)};
- const job=startMotionJob(project,cutId,action==='prepare'?'prepare':'render',async(job,signal)=>{if(action==='prepare')await prepareTimeline(project,cutId,job,signal);else await renderTimeline(project,cutId,job,signal);});return{job};
+ const {revision,profile,intent}=z.object({revision:z.number().int(),profile:deliveryProfileSchema.optional(),intent:z.enum(['offline_edit','master_conform']).optional()}).strict().parse(req.body);const {project}=await resolveProjectRoot(id);if(!project?.timelines[cutId])return reply.code(404).send({error:'Timeline not found.'});if(action !== 'prepare' && project.revision!==revision)return reply.code(409).send({error:'Project changed. Reload before continuing.'});
+ if(action==='source-export'){const folder=await exportTimelineSources(project,cutId);await recordExport(project,{format:'source',detail:'Source package',cutId,path:folder,warnings:[]});await ProjectService.saveProject(project,undefined,{historyLabel:'Exported source package'});return{folder};}
+ const job=startMotionJob(project,cutId,action==='prepare'?'prepare':'render',async(job,signal)=>{if(action==='prepare')await prepareTimeline(project,cutId,job,signal);else await renderTimeline(project,cutId,job,signal,{profile,intent});});return{job};
 });
 server.delete('/api/projects/:id/timelines/:cutId/job',async req=>{const {id,cutId}=req.params as {id:string;cutId:string};cancelMotionJob(id,cutId);return{success:true};});
 server.post('/api/projects/:id/timelines/:cutId/place-source',async(req,reply)=>{
@@ -2868,8 +2871,9 @@ server.post('/api/projects/:id/nodes/:nodeId/media', { bodyLimit: 512 * 1024 * 1
 });
 
 server.post('/api/export/davinci', async (req, reply) => {
-  const { projectId, fps: requestedFps, revision, allowStale, bundleIntent: requestedBundleIntent } = z.object({
+  const { projectId, cutId: requestedCutId, fps: requestedFps, revision, allowStale, bundleIntent: requestedBundleIntent } = z.object({
     projectId: z.string().min(1),
+    cutId: z.string().min(1).optional(),
     fps: z.number().optional(),
     revision: z.number().optional(),
     allowStale: z.boolean().optional(),
@@ -2879,7 +2883,8 @@ server.post('/api/export/davinci', async (req, reply) => {
   if (!project) return reply.code(404).send({success:false,error:'Project not found'});
   if (revision !== undefined && revision !== (project.revision || 0)) return reply.code(409).send({success:false,error:'Project changed. Reload before export.'});
   const bundleIntent = requestedBundleIntent ?? 'offline_edit';
-  const deliveryCut = project.timelines[project.activeWorkingCutId ?? ''];
+  const deliveryCutId = requestedCutId ?? project.activeWorkingCutId ?? '';
+  const deliveryCut = project.timelines[deliveryCutId];
   const delivery = evaluateVideoDelivery(project, deliveryCut, bundleIntent);
   if (delivery.blocker) return reply.code(422).send({ success: false, error: delivery.blocker.message, code: delivery.blocker.code, action: 'open_video' });
   if (deliveryCut) {
@@ -2917,7 +2922,7 @@ server.post('/api/export/davinci', async (req, reply) => {
   // current rendered master when transitions or non-normal blend modes are present, alongside timeline.json.
   const hasBlendLayers = !!deliveryCut?.layers.some(l => l.blendMode && l.blendMode !== 'normal');
   const baked = !!deliveryCut?.sequence.some(c=>c.transition);
-  const deliveryNode=project.nodes[project.activeWorkingCutId??''];
+  const deliveryNode=project.nodes[deliveryCutId];
   if(baked && (!deliveryNode?.artifacts.mediaUrl || deliveryNode.isStale))return reply.code(422).send({error:'Export the current Video MP4 before handing off transitions to DaVinci.'});
   const sequence = baked ? [] : resolveVideoSequence(project);
   if(baked){const duration=framesToSeconds(timelineFrames(deliveryCut),deliveryCut.fps);await add(deliveryNode.artifacts.mediaUrl,'Composited Video (transitions baked)','V1_footage',duration);currentTime=duration;}
@@ -2950,7 +2955,7 @@ server.post('/api/export/davinci', async (req, reply) => {
   }
   currentTime = totalDuration;
   if ((!sequence.length && !baked) || missing.length) {
-    return reply.code(422).send({ success: false, error: missing.join('; ') || 'Add Shots or rendered media to the Video timeline before exporting.' });
+    return reply.code(422).send({ success: false, error: missing.join('; ') || 'Add Shots or rendered media to the timeline before exporting.' });
   }
   const result:any=await SkillRegistry.execute('skill-fcpxml-builder',{projectName:project.name,totalDurationSec:currentTime,fps,width,height,clips},{projectRoot});
   const rate = rationalFrameRate(fps);
@@ -3001,6 +3006,10 @@ server.post('/api/export/davinci', async (req, reply) => {
     await fs.writeFile(path.join(staging,'manifest.json'),JSON.stringify({projectId,revision:project.revision||0,fps:rate.fps,width,height,deliveryIntent,clips},null,2));
     await fs.rename(staging,bundleDir);
   } catch(error) { await fs.rm(staging,{recursive:true,force:true});throw error; }
+  if (deliveryCut) {
+    await recordExport(project,{format:'davinci',detail:`FCPXML · ${bundleIntent==='master_conform'?'master conform':'offline edit'}`,cutId:deliveryCutId,path:bundleDir,warnings:delivery.warnings});
+    await ProjectService.saveProject(project,undefined,{historyLabel:'Exported DaVinci bundle'});
+  }
   return {success:true,bundlePath:bundleDir,totalDurationSec:currentTime,clipCount:clips.length,instructions:result.instructions,deliveryIntent,warnings:delivery.warnings};
 });
 
@@ -3252,6 +3261,7 @@ registerVoiceRoutes(server, { voiceService, resolveProjectRoot });
 registerSoundRoutes(server, { resolveProjectRoot });
 registerTimelineTimingRoutes(server, resolveProjectRoot);
 registerTimelineMusicRoutes(server, resolveProjectRoot);
+registerExportRoutes(server, resolveProjectRoot);
 registerTimelineAngleRoutes(server, resolveProjectRoot);
 registerGenerationRoutes(server, { resolveProjectRoot });
 // Flush queued spans before Langfuse stops so they are not dropped.

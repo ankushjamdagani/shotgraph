@@ -23,6 +23,7 @@ import {
 import { wouldCreateCycle } from './graphEngine.js';
 import { variantRoot } from '../domain/variantFamilies.js';
 import type { FilmProject } from './projectService.js';
+import { exportRecordSchema } from '../domain/exportRecord.js';
 const record = z.record(z.any());
 const aiActionModelsSchema = z.object(
     Object.fromEntries(AI_ACTION_IDS.map((id) => [id, z.string().min(1).optional()])) as Record<AiActionId, z.ZodOptional<z.ZodString>>,
@@ -40,6 +41,7 @@ export const projectSchema = z.object({
     continuityLedger: continuityLedgerSchema.optional(),
     schemaVersion: z.literal(CURRENT_PROJECT_SCHEMA_VERSION), edges: record, timelines: workingCutSequenceSchema,
     assets: z.record(projectAssetSchema).optional(),
+    exportHistory: z.array(exportRecordSchema).optional(),
     nodes: z.record(z.object({ id: z.string(), title: z.string(), stage: z.enum(['ideation', 'treatment', 'story', 'script', 'scene', 'shot', 'previs', 'footage', 'sound', 'assembly', 'export']), parentId: z.string().nullable().optional(), continuitySnapshot: shotContinuitySnapshotSchema.optional(), artifacts: record, metadata: z.object({ createdAt: z.string(), status: z.enum(['idle', 'generating', 'ready', 'error']) }).passthrough() }).passthrough()),
 }).passthrough();
 export function validateProject(project: FilmProject) {

@@ -266,6 +266,8 @@ export interface FilmProject {
   variantSceneStates?: Record<string, Record<string, { sceneId: string; shots: SceneShot[] }>>;
   /** The cut version last open for each Script; Story and Script variants keep their own cuts. */
   scriptCuts?: Record<string, string>;
+  /** Past exports, newest first (Export popover history). */
+  exportHistory?: import('../domain/exportRecord.js').ExportRecord[];
   variantShotStates?: Record<string, Record<string, SceneShot>>;
   timelines: Record<string, WorkingCut>;
   assets?: Record<string, ProjectAsset>;

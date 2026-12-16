@@ -1,6 +1,4 @@
-import { timelineFrames, framesToSeconds } from '../../server/src/domain/timeline';
 import { evaluateProjectReadiness } from '../../server/src/domain/readiness';
-import { apiJson } from './services/api';
 import { updateWorkingCut } from './components/canvas/workingCuts';
 import { ProjectHistoryPanel } from './components/project/ProjectHistoryPanel';
 import { SaveProjectAsDialog } from './components/project/SaveProjectAsDialog';
@@ -33,6 +31,7 @@ import {
   navigateToProject,
 } from './utils/routes';
 import { SpatialDirectorCanvas } from './components/canvas/SpatialDirectorCanvas.js';
+import { ExportPopover } from './components/export/ExportPopover';
 import { ProductionAssemblyWorkspace } from './components/timeline/ProductionAssemblyWorkspace';
 
 import { CommandPalette } from './components/palette/CommandPalette.js';
@@ -42,9 +41,6 @@ import { StudioTheme, ThemeToggle } from './components/ui-ux/ThemeCustomizer.js'
 import { StudioErrorBoundary } from './components/common/StudioErrorBoundary.js';
 
 // Lazy-loaded on-demand modals (Vercel rule: bundle-dynamic-imports)
-const DaVinciExportModal = lazy(() =>
-  import('./components/export/DaVinciExportModal.js').then((m) => ({ default: m.DaVinciExportModal }))
-);
 const MediaTrimmerModal = lazy(() =>
   import('./components/trimmer/MediaTrimmerModal.js').then((m) => ({ default: m.MediaTrimmerModal }))
 );
@@ -57,7 +53,6 @@ const ProjectSettingsModal = lazy(() =>
   import('./components/project/ProjectSettingsModal.js').then((m) => ({ default: m.ProjectSettingsModal }))
 );
 import {
-  Film,
   Command as CmdIcon,
   Video,
   LayoutGrid,
@@ -168,7 +163,7 @@ function App() {
   const [galleryRequest, setGalleryRequest] = useState<{ nodeId?: string } | null>(null);
   useEffect(() => onOpenGenerationsGallery((options) => setGalleryRequest(options)), []);
   useEffect(() => { const open = () => setIsProjectSettingsOpen(true); window.addEventListener('studio:open-settings', open); return () => window.removeEventListener('studio:open-settings', open); }, []);
-  const [isDaVinciExportOpen, setIsDaVinciExportOpen] = useState(false);
+  const [isExportOpen, setIsExportOpen] = useState(false);
   const [isReadinessOpen, setIsReadinessOpen] = useState(false);
   const [workspaceFocus, setWorkspaceFocus] = useState<WorkspaceFocusMode>('all');
   const [isCmdPaletteOpen, setIsCmdPaletteOpen] = useState(false);
@@ -352,7 +347,7 @@ function App() {
       }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'e') {
         e.preventDefault();
-        setIsDaVinciExportOpen((prev) => !prev);
+        setIsExportOpen((prev) => !prev);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -429,7 +424,7 @@ function App() {
   useEffect(() => {
     setSaveAsOpen(false);setHistoryOpen(false);
     setTrimmerData(null);setIsProjectSettingsOpen(false);
-    setIsDaVinciExportOpen(false);setIsCmdPaletteOpen(false);setIsDeleteModalOpen(false);setGalleryRequest(null);
+    setIsExportOpen(false);setIsCmdPaletteOpen(false);setIsDeleteModalOpen(false);setGalleryRequest(null);
   }, [project?.id]);
   const updateProject = useCallback((updated: FilmProject) => setProject(prev => prev?.id === updated.id && (prev?.revision||0) > (updated.revision||0) ? prev : updated), []);
 
@@ -570,8 +565,6 @@ function App() {
       void editor.save(async () => {}).then(saved => { if (saved) setSelectedNodeId(id); }).catch(() => {});
     } else setSelectedNodeId(id);
   };
-  const exportTimeline = project.timelines[project.activeWorkingCutId ?? ''];
-  const totalDuration = exportTimeline ? framesToSeconds(timelineFrames(exportTimeline), exportTimeline.fps) : 0;
   return (
     <ProjectEditingContext.Provider value={editor}>
     <div inert={historyBusy || undefined} className={`flex flex-col h-screen w-screen bg-app text-text-primary overflow-hidden theme-${theme}`}>
@@ -612,7 +605,7 @@ function App() {
             onSelectProject={(newProj) => handleSelectProject(newProj)}
             onSaveAs={() => setSaveAsOpen(true)}
             onOpenProjectSettings={() => setIsProjectSettingsOpen(true)}
-            onOpenDaVinciExport={() => setIsDaVinciExportOpen(true)}
+            onOpenDaVinciExport={() => setIsExportOpen(true)}
             onOpenProjectsHub={() => void requestNavigation(handleExitToProjects)}
             onDeleteProject={() => setIsDeleteModalOpen(true)}
             onOpenNewProject={() => {
@@ -677,14 +670,7 @@ function App() {
             <span>Settings</span>
           </button>
 
-          <button
-            onClick={() => setIsDaVinciExportOpen(true)}
-            className="flex items-center gap-1.5 px-2.5 h-7 rounded text-xs font-bold bg-accent-primary text-app hover:opacity-90 shadow-xs transition active:scale-[0.98]"
-            title="Export DaVinci (⌘E)"
-          >
-            <Film className="w-3.5 h-3.5" />
-            <span>Export</span>
-          </button>
+          <ExportPopover project={project} open={isExportOpen} onOpenChange={setIsExportOpen} onUpdateProject={updateProject} />
 
           <button
             onClick={() => setIsCmdPaletteOpen(true)}
@@ -701,7 +687,7 @@ function App() {
       <ProjectReview key={project.id} project={project}/>
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
       <main className="studio-main relative flex min-w-0 flex-1 flex-col overflow-hidden">
-        <ProductionAssemblyWorkspace key={project.id} project={project} onUpdateProject={updateProject} onSelectNode={selectEditorNode} selectedNodeId={selectedNodeId} timelineRequest={timelineRequest} onInspectSource={(nodeId, beatId) => setTimelineSource({ nodeId, beatId })} safeAreas={safeAreas} onToggleSafeAreas={() => setSafeAreas((enabled) => !enabled)} onOpenDaVinciExport={() => setIsDaVinciExportOpen(true)}>
+        <ProductionAssemblyWorkspace key={project.id} project={project} onUpdateProject={updateProject} onSelectNode={selectEditorNode} selectedNodeId={selectedNodeId} timelineRequest={timelineRequest} onInspectSource={(nodeId, beatId) => setTimelineSource({ nodeId, beatId })} safeAreas={safeAreas} onToggleSafeAreas={() => setSafeAreas((enabled) => !enabled)} onOpenDaVinciExport={() => setIsExportOpen(true)}>
           <SpatialDirectorCanvas
             key={`${project.id}:${historyEpoch}`}
             historyHost={canvasHistoryHost}
@@ -722,7 +708,7 @@ function App() {
             projectJobs={projectJobs}
             onUpdateProject={updateProject}
             onMediaDrop={handleMediaDrop}
-            onOpenDaVinciExport={() => setIsDaVinciExportOpen(true)}
+            onOpenDaVinciExport={() => setIsExportOpen(true)}
             onOpenProjectSettings={() => setIsProjectSettingsOpen(true)}
           />
         </ProductionAssemblyWorkspace>
@@ -777,29 +763,6 @@ function App() {
           />
         )}
 
-        {/* DaVinci Multi-Track Export Modal */}
-        {isDaVinciExportOpen && (
-          <DaVinciExportModal
-            isOpen={isDaVinciExportOpen}
-            onClose={() => setIsDaVinciExportOpen(false)}
-            projectId={project.id}
-            projectFps={project.fps}
-            revision={project.revision}
-            projectName={project.name}
-            totalDurationSec={totalDuration}
-            onOpenVideo={() => { void (async () => {
-              if (!await editor.save(async () => {})) return;
-              const current = projectRef.current;
-              if (!current) return;
-              let id: string | undefined = current.activeWorkingCutId ?? Object.keys(current.timelines)[0];
-              if (!id) {
-                const result = await apiJson<{project: FilmProject}>(`/api/projects/${current.id}/film-timeline`, { method: 'POST' });
-                updateProject(result.project); id = result.project.activeWorkingCutId ?? undefined;
-              }
-              if (id) selectEditorNode(id); setIsDaVinciExportOpen(false);
-            })().catch(error => toast.error(error.message)); }}
-          />
-        )}
 
         {/* Media Trimmer Modal */}
         {trimmerData && (
@@ -833,7 +796,7 @@ function App() {
         isOpen={isCmdPaletteOpen}
         onClose={() => setIsCmdPaletteOpen(false)}
         onOpenProjectSettings={() => setIsProjectSettingsOpen(true)}
-        onOpenDaVinciExport={() => setIsDaVinciExportOpen(true)}
+        onOpenDaVinciExport={() => setIsExportOpen(true)}
         onOpenGenerations={() => setGalleryRequest({})}
         onBranchSelected={() => selectedNodeId && handleBranchNode(selectedNodeId)}
         onSelectModel={async (engine) => {

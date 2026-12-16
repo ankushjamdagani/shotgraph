@@ -24,10 +24,10 @@ export function evaluateVideoDelivery(project: SummaryProject, doc: TimelineDocu
   const warnings: string[] = [];
   const blocked = (code: string, message: string) => ({ blocker: { code, message }, warnings });
   if (!doc) return blocked('NO_VIDEO', 'Open the timeline and add your Shots before exporting.');
-  if (!doc.sequence.length) return blocked('NO_PLACEMENTS', 'Add Shots or rendered media to the Video timeline before exporting.');
+  if (!doc.sequence.length) return blocked('NO_PLACEMENTS', 'Add Shots or rendered media to the timeline before exporting.');
 
   const unassigned = doc.sequence.filter(clip => !clip.sourceId);
-  if (unassigned.length) return blocked('NO_SELECTED_TAKE', `Choose a Take for ${unassigned.map(clip => project.nodes[clip.shotId ?? '']?.title ?? 'an unassigned placement').join(', ')} in the Video timeline before exporting.`);
+  if (unassigned.length) return blocked('NO_SELECTED_TAKE', `Choose a Take for ${unassigned.map(clip => project.nodes[clip.shotId ?? '']?.title ?? 'an unassigned placement').join(', ')} in the timeline before exporting.`);
 
   const missing: string[] = [];
   const stills: string[] = [];
@@ -48,7 +48,7 @@ export function evaluateVideoDelivery(project: SummaryProject, doc: TimelineDocu
     if (still || slate || (clip.shotId && !isTakeForShot(source, clip.shotId))) needsTake.push(title);
   }
   if (intent === 'master_conform' && needsTake.length) {
-    return blocked('REAL_TAKE_REQUIRED', `Master export requires a real video Take for ${[...new Set(needsTake)].join(', ')}. Replace the selected sources in the Video timeline.`);
+    return blocked('REAL_TAKE_REQUIRED', `Master export requires a real video Take for ${[...new Set(needsTake)].join(', ')}. Replace the selected sources in the timeline.`);
   }
   if (missing.length) {
     return blocked('NO_MEDIA', `Choose a Take or add playable media for ${[...new Set(missing)].join(', ')} before exporting.`);

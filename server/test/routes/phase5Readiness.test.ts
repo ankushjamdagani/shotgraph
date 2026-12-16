@@ -264,11 +264,14 @@ describe('Phase 5 entry points', () => {
     expect(master.statusCode, master.body).toBe(422);
     expect(master.json()).toMatchObject({ code: 'REAL_TAKE_REQUIRED', error: expect.stringContaining('Opening storyboard') });
 
-    doc.deliveryProfile = 'prores_422_hq';
-    await ProjectService.saveProject(project);
+    // The DaVinci export recorded itself in the project's export history, so continue from the saved project.
+    const fresh = await ProjectService.loadProject(project.projectRoot, { trackOpened: false });
+    expect(fresh.exportHistory?.map((entry) => entry.detail)).toEqual(['FCPXML · offline edit']);
+    fresh.timelines[cutId].deliveryProfile = 'prores_422_hq';
+    await ProjectService.saveProject(fresh);
     const route = `/api/projects/${project.id}/timelines/${cutId}`;
     const render = await app.inject({
-      method: 'POST', url: `${route}/export`, headers, payload: { revision: project.revision },
+      method: 'POST', url: `${route}/export`, headers, payload: { revision: fresh.revision },
     });
     expect(render.statusCode, render.body).toBe(200);
     await expect.poll(async () => {
