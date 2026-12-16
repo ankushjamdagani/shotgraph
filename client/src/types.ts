@@ -65,7 +65,7 @@ const WORKSPACE_FOCUS_STAGES: Record<Exclude<WorkspaceFocusMode, 'all'>, Readonl
     'previs',
     'footage',
   ]),
-  edit: new Set<ProductionStage>(['footage', 'sound', 'assembly', 'export']),
+  edit: new Set<ProductionStage>(['footage', 'sound', 'assembly']),
 };
 
 export function isStageInWorkspaceFocus(stage: ProductionStage | undefined, focus: WorkspaceFocusMode): boolean {
@@ -85,8 +85,7 @@ export type ProductionStage =
   | 'shot'        // 5. Storyboard framing, lens, camera motion & rich prompt
   | 'footage'     // 6. Concrete rendered MP4 video takes & audio stems
   | 'sound'       // Generic audio source (source.audio)
-  | 'assembly'   // Video
-  | 'export';     // 8. Multi-format distribution master & delivery bundle
+  | 'assembly'   // Video;     // 8. Multi-format distribution master & delivery bundle
 
 export type PortType =
   | 'story'         // Screenplay, dialogue, prompts, negative guards

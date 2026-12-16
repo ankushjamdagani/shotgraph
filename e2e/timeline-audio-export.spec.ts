@@ -22,7 +22,8 @@ test('MP4 audio stays unfaded at zero and preserves explicitly configured fades'
  };
  const flat=await render(),middle=flat(.45,.55);
  expect(middle).toBeGreaterThan(.04);expect(flat(.02,.12)/middle).toBeGreaterThan(.9);expect(flat(.02,.12)/middle).toBeLessThan(1.1);expect(flat(.88,.98)/middle).toBeGreaterThan(.9);
- const document=(await state()).timelines[id];document.layers[0].fadeInFrames=3;document.layers[0].fadeOutFrames=3;await save(document);
+ const document=(await state()).timelines[id];// Timelines follow the project FPS, so fades are set as 0.3 s of the document's frames.
+ const fade=Math.round(.3*document.fps);document.layers[0].fadeInFrames=fade;document.layers[0].fadeOutFrames=fade;await save(document);
  const faded=await render();expect(faded(.02,.12)).toBeLessThan(faded(.45,.55)*.5);expect(faded(.88,.98)).toBeLessThan(faded(.45,.55)*.5);
 });
 
@@ -97,6 +98,10 @@ test('generated voice take node exports cleanly with and without fades', async (
       data: { revision: (await state()).revision, sourceId: script.id, itemId: 'dlg1', takeId, kind: 'layer' },
     });
     expect(placed.ok(), await placed.text()).toBeTruthy();
+    // The cut renders at the project's size and FPS; trim its stand-in shot to the 1 s take so renders stay quick.
+    const trimmed = (await state()).timelines[cutId];
+    trimmed.sequence = trimmed.sequence.map((clip: any) => ({ ...clip, frames: Math.min(clip.frames, Math.round(trimmed.fps)) }));
+    await saveCut(trimmed);
 
     const renderRms = async () => {
       const r = await request.post(base + '/timelines/' + cutId + '/export', { data: { revision: (await state()).revision } });
@@ -124,8 +129,9 @@ test('generated voice take node exports cleanly with and without fades', async (
     expect(flat(0.88, 0.98) / mid).toBeGreaterThan(0.9);
 
     const doc = (await state()).timelines[cutId];
-    doc.layers[0].fadeInFrames = 3;
-    doc.layers[0].fadeOutFrames = 3;
+    // Timelines follow the project FPS, so fades are set as 0.3 s of the document's frames.
+    doc.layers[0].fadeInFrames = Math.round(0.3 * doc.fps);
+    doc.layers[0].fadeOutFrames = Math.round(0.3 * doc.fps);
     await saveCut(doc);
     const faded = await renderRms();
     expect(faded(0.02, 0.12)).toBeLessThan(faded(0.45, 0.55) * 0.5);

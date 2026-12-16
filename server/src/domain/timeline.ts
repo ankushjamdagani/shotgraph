@@ -195,3 +195,38 @@ export interface TimelineSource {
     color?: string;
     align?: string;
 }
+
+/** Output size of a timeline for a project aspect ratio (the same sizes code takes use). */
+export function outputSize(aspectRatio: string): { width: number; height: number } {
+  const [width, height] = aspectRatio === '9:16' ? [720, 1280] : aspectRatio === '1:1' ? [720, 720] : aspectRatio === '2.39:1' ? [1280, 536] : [1280, 720];
+  return { width, height };
+}
+
+/**
+ * Timelines render at the project's FPS and aspect ratio (Project settings own them). A changed FPS retimes every
+ * frame count through seconds, so cuts keep their timing; source trims are already in seconds. Returns whether the
+ * document changed.
+ */
+export function conformTimelineOutput(doc: TimelineDocument, fps: number, aspectRatio: string): boolean {
+  const { width, height } = outputSize(aspectRatio);
+  let changed = doc.width !== width || doc.height !== height;
+  doc.width = width;
+  doc.height = height;
+  if (doc.fps !== fps) {
+    const from = doc.fps, at = (frames: number) => secondsToFrames(framesToSeconds(frames, from), fps);
+    for (const clip of doc.sequence) {
+      clip.frames = Math.max(1, at(clip.frames));
+      if (clip.transition) clip.transition.frames = Math.max(1, at(clip.transition.frames));
+    }
+    for (const layer of doc.layers) {
+      layer.startFrame = at(layer.startFrame);
+      layer.frames = Math.max(1, at(layer.frames));
+      layer.fadeInFrames = at(layer.fadeInFrames);
+      layer.fadeOutFrames = Math.min(at(layer.fadeOutFrames), layer.frames - layer.fadeInFrames);
+      if (layer.fadeInFrames > layer.frames) { layer.fadeInFrames = layer.frames; layer.fadeOutFrames = 0; }
+    }
+    doc.fps = fps;
+    changed = true;
+  }
+  return changed;
+}

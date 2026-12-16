@@ -82,7 +82,6 @@ const sampleTitles: Record<GraphNodeKind, string> = {
   sound: "Platform hum",
   effect: "Departure board",
   workingCut: "The Long Way Cut",
-  export: "Master Deliverables",
 };
 
 const samplePreviews: Record<
@@ -263,19 +262,6 @@ const samplePreviews: Record<
     footer: (
       <div className="text-[10px] font-mono text-text-muted">
         Master Sequence · Active Cut
-      </div>
-    ),
-  },
-  export: {
-    body: (
-      <PromptTextPreview
-        text="Multi-destination deliverable bundle: ProRes 422 HQ, YouTube MP4, 9:16 vertical crop, DaVinci Resolve FCPXML."
-        label="Delivery Package"
-      />
-    ),
-    footer: (
-      <div className="text-[10px] font-mono text-text-muted">
-        Master Conformed · 4 Packages
       </div>
     ),
   },

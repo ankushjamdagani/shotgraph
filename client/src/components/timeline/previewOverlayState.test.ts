@@ -2,12 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { resolvePreviewOverlayState } from './TimelinePreviewSurface';
 
 describe('TimelinePreviewSurface overlay states', () => {
-  it('shows idle Prepare preview state when no url and not preparing', () => {
+  it('shows an idle message without a button when there is nothing to play', () => {
     const state = resolvePreviewOverlayState({ url: undefined, ready: false, preparing: false, canRetry: true });
     expect(state.kind).toBe('idle');
     if (state.kind === 'idle') {
-      expect(state.message).toContain('prepare the timeline preview');
-      expect(state.canRetry).toBe(true);
+      expect(state.message).toContain('Nothing to play yet');
+      expect(state.canRetry).toBe(false);
     }
   });
 

@@ -6,7 +6,7 @@ export const PREVIEW_HANDSHAKE_TIMEOUT_MS = 15_000;
 
 export type PreviewOverlayState =
   | { kind: 'ready' }
-  | { kind: 'idle'; message: string; canRetry: boolean }
+  | { kind: 'idle'; message: string; canRetry: false }
   | { kind: 'preparing'; message: string; canRetry: false }
   | { kind: 'error'; message: string; canRetry: boolean }
   | { kind: 'timeout'; message: string; canRetry: boolean };
@@ -34,9 +34,10 @@ export function resolvePreviewOverlayState(input: {
   }
   if (!input.url) {
     return {
+      // The preview prepares itself once a shot has media; there is nothing to start by hand.
       kind: 'idle',
-      message: 'Add sources and prepare the timeline preview.',
-      canRetry: Boolean(input.canRetry),
+      message: 'Nothing to play yet. The preview starts once a shot has a picture or sound.',
+      canRetry: false,
     };
   }
   return { kind: 'ready' };
@@ -186,7 +187,7 @@ export function TimelinePreviewSurface({
                 onClick={handleRetry}
                 className="rounded border border-white/25 bg-white/10 px-3 py-1 text-xs font-medium text-white hover:bg-white/20"
               >
-                {overlay.kind === 'idle' ? 'Prepare preview' : 'Retry'}
+                Retry
               </button>
             )}
           </div>

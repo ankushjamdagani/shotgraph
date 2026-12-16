@@ -23,7 +23,7 @@ import { motionIdentity } from './motionAssembly.js';
 import { motionRoot, importMotionSource } from './motionSources.js';
 import { rationalFrameRate } from '../domain/timebase.js';
 import { MediaRunner } from '../runners/mediaRunner.js';
-import { timelineSchema, timelineFrames, framesToSeconds, clipStarts, timelineIssues, type TimelineDocument, type TimelineSource, type DeliveryProfile } from '../domain/timeline.js';
+import { timelineSchema, timelineFrames, framesToSeconds, clipStarts, timelineIssues, type TimelineDocument, type TimelineSource, type DeliveryProfile, type TimelineColorSpace } from '../domain/timeline.js';
 import { recordExport } from './exportHistory.js';
 import type { MotionJob } from '../domain/motionComposition.js';
 import { recordOutput, setAttrs, withSpan } from '../observability/trace.js';
@@ -274,7 +274,7 @@ async function renderAudio(project: FilmProject, doc: TimelineDocument, output: 
     }
 }
 export async function renderTimeline(project: FilmProject, nodeId: string, job: MotionJob, signal: AbortSignal,
-    options: { profile?: DeliveryProfile; intent?: 'offline_edit' | 'master_conform' } = {}) {
+    options: { profile?: DeliveryProfile; intent?: 'offline_edit' | 'master_conform'; colorSpace?: TimelineColorSpace } = {}) {
     const doc = timelineSchema.parse(project.timelines[nodeId]), issues = [...timelineIssues(doc), ...assemblyWarnings(project, doc).map(i => i.message)];
     if (issues.length)
         throw new Error(issues[0]);
@@ -287,7 +287,7 @@ export async function renderTimeline(project: FilmProject, nodeId: string, job: 
     if (delivery?.blocker) throw new Error(delivery.blocker.message);
     const signature = await contentIdentity(project, nodeId), ready = await prepareTimeline(project, nodeId, job, signal), folder = containedPath(project.projectRoot, 'assets/exports');
     await fs.mkdir(folder, { recursive: true });
-    const colorSpace = doc.colorSpace ?? 'rec709';
+    const colorSpace = options.colorSpace ?? doc.colorSpace ?? 'rec709';
     const isProResMaster = deliveryProfile === 'prores_422_hq';
     const container: 'mp4' | 'mov' = isProResMaster ? 'mov' : 'mp4';
     const output = path.join(folder, `${randomUUID()}.${container}`);

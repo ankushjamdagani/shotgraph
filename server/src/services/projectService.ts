@@ -1,3 +1,4 @@
+import { conformTimelineOutput } from '../domain/timeline.js';
 import { mergeAndNormalizePlans } from '../domain/storyboard.js';
 import { resolvePlan, scenePrevis } from '../domain/shotPlan.js';
 import { CAMERA_PRESETS } from '../domain/cameraPackage.js';
@@ -56,8 +57,7 @@ export type ProductionStage =
   | 'shot'        // 5. Storyboard framing, lens, camera motion & rich prompt
   | 'footage'     // 6. Concrete rendered MP4 video takes & audio stems
   | 'sound'       // Generic audio source (source.audio)
-  | 'assembly'    // Timeline record and its text/overlay sources; none of them are graph nodes
-  | 'export';     // 8. Multi-format distribution master & delivery bundle
+  | 'assembly';   // Timeline record and its text/overlay sources; none of them are graph nodes
 
 export interface RehearsalSnapshot {
   id: string;
@@ -876,6 +876,8 @@ export class ProjectService {
     afterPersist?: () => Promise<void>,
     options: { beforePersist?: (existing: FilmProject) => Promise<void>; historyLabel?: string; historyDetail?: string; restoredFromId?: string } = {},
   ): Promise<FilmProject> {
+    // Project settings own output FPS and size: every timeline follows them.
+    for (const doc of Object.values(project.timelines ?? {})) conformTimelineOutput(doc, project.fps, project.aspectRatio);
     const projectJsonPath = path.join(project.projectRoot, '.studio', 'project.json');
     deriveAssetReferenceText(project);
     followScriptSceneNames(project);

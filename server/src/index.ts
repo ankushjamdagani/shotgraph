@@ -62,7 +62,7 @@ import { registerTimelineTimingRoutes } from './routes/timelineTimingRoutes.js';
 import { registerTimelineMusicRoutes } from './routes/timelineMusicRoutes.js';
 import { registerExportRoutes } from './routes/exportRoutes.js';
 import { recordExport } from './services/exportHistory.js';
-import { deliveryProfileSchema } from './domain/timeline.js';
+import { deliveryProfileSchema, timelineColorSpaceSchema } from './domain/timeline.js';
 import { registerTimelineAngleRoutes } from './routes/timelineAngleRoutes.js';
 import { registerStoryboardRoutes } from './routes/storyboardRoutes.js';
 import { generationBudget, generationFailure, skillGenerationTask } from './services/generationPolicy.js';
@@ -1296,9 +1296,9 @@ server.get('/api/projects/:id/timelines/:cutId/status',async(req,reply)=>{
 });
 server.post('/api/projects/:id/timelines/:cutId/:action',async(req,reply)=>{
  const {id,cutId,action}=req.params as {id:string;cutId:string;action:string};if(!['prepare','export','source-export'].includes(action))return reply.code(404).send({error:'Unknown timeline operation.'});
- const {revision,profile,intent}=z.object({revision:z.number().int(),profile:deliveryProfileSchema.optional(),intent:z.enum(['offline_edit','master_conform']).optional()}).strict().parse(req.body);const {project}=await resolveProjectRoot(id);if(!project?.timelines[cutId])return reply.code(404).send({error:'Timeline not found.'});if(action !== 'prepare' && project.revision!==revision)return reply.code(409).send({error:'Project changed. Reload before continuing.'});
+ const {revision,profile,intent,colorSpace}=z.object({revision:z.number().int(),profile:deliveryProfileSchema.optional(),intent:z.enum(['offline_edit','master_conform']).optional(),colorSpace:timelineColorSpaceSchema.optional()}).strict().parse(req.body);const {project}=await resolveProjectRoot(id);if(!project?.timelines[cutId])return reply.code(404).send({error:'Timeline not found.'});if(action !== 'prepare' && project.revision!==revision)return reply.code(409).send({error:'Project changed. Reload before continuing.'});
  if(action==='source-export'){const folder=await exportTimelineSources(project,cutId);await recordExport(project,{format:'source',detail:'Source package',cutId,path:folder,warnings:[]});await ProjectService.saveProject(project,undefined,{historyLabel:'Exported source package'});return{folder};}
- const job=startMotionJob(project,cutId,action==='prepare'?'prepare':'render',async(job,signal)=>{if(action==='prepare')await prepareTimeline(project,cutId,job,signal);else await renderTimeline(project,cutId,job,signal,{profile,intent});});return{job};
+ const job=startMotionJob(project,cutId,action==='prepare'?'prepare':'render',async(job,signal)=>{if(action==='prepare')await prepareTimeline(project,cutId,job,signal);else await renderTimeline(project,cutId,job,signal,{profile,intent,colorSpace});});return{job};
 });
 server.delete('/api/projects/:id/timelines/:cutId/job',async req=>{const {id,cutId}=req.params as {id:string;cutId:string};cancelMotionJob(id,cutId);return{success:true};});
 server.post('/api/projects/:id/timelines/:cutId/place-source',async(req,reply)=>{
@@ -2859,9 +2859,10 @@ server.post('/api/projects/:id/nodes/:nodeId/media', { bodyLimit: 512 * 1024 * 1
 });
 
 server.post('/api/export/davinci', async (req, reply) => {
-  const { projectId, cutId: requestedCutId, fps: requestedFps, revision, allowStale, bundleIntent: requestedBundleIntent } = z.object({
+  const { projectId, cutId: requestedCutId, fps: requestedFps, revision, allowStale, bundleIntent: requestedBundleIntent, colorSpace: requestedColorSpace } = z.object({
     projectId: z.string().min(1),
     cutId: z.string().min(1).optional(),
+    colorSpace: timelineColorSpaceSchema.optional(),
     fps: z.number().optional(),
     revision: z.number().optional(),
     allowStale: z.boolean().optional(),
@@ -2948,7 +2949,7 @@ server.post('/api/export/davinci', async (req, reply) => {
   const result:any=await SkillRegistry.execute('skill-fcpxml-builder',{projectName:project.name,totalDurationSec:currentTime,fps,width,height,clips},{projectRoot});
   const rate = rationalFrameRate(fps);
   const deliveryProfile = deliveryCut?.deliveryProfile ?? 'h264_review';
-  const colorSpace = deliveryCut?.colorSpace ?? 'rec709';
+  const colorSpace = requestedColorSpace ?? deliveryCut?.colorSpace ?? 'rec709';
   const retainedOriginalsCount = sequence.filter(({ take }) => Boolean(take?.artifacts?.metadata?.sourceFile)).length;
   const deliveryIntent = {
     bundleIntent,

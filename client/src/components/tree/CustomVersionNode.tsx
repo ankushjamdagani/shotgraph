@@ -717,7 +717,6 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
       "previs",
       "footage",
       "assembly",
-      "export",
       "assets",
       "treatment",
       "voice",

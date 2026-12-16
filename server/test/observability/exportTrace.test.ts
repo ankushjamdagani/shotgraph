@@ -123,6 +123,8 @@ async function setupExportProject() {
     artifacts: {},
     metadata: { createdAt: new Date().toISOString(), status: 'idle' },
   };
+  // Timelines render at the project's FPS.
+  project.fps = 24;
   const doc = emptyTimeline(24);
   doc.deliveryProfile = 'prores_422_hq';
   doc.colorSpace = 'rec709';

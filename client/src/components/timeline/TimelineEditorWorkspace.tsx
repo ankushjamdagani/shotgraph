@@ -4,7 +4,6 @@ import { preferredDialogueTake } from '../../../../server/src/domain/voiceContra
 import { availableVideoSource, videoSourceDuration } from '../../../../server/src/domain/videoSources';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { frameRate, framesToSeconds, timelineIssues, timelineFrames, emptyTimeline, type DeliveryProfile, type TimelineColorSpace, type TimelineDocument } from '../../../../server/src/domain/timeline';
-import { SUPPORTED_PROJECT_FPS, normalizeProjectFps } from '../../../../server/src/domain/timebase';
 import type { MotionJob } from '../../../../server/src/domain/motionComposition';
 import type { FilmProject, VersionNode } from '../../types';
 import { apiJson, projectRevision } from '../../services/api';
@@ -12,7 +11,6 @@ import { toast } from '../../services/toastService';
 import { useProjectEditor } from '../../services/projectEditing';
 import { useHudDraft } from '../canvas/graph/HudDraftContext';
 import { Button } from '../ui/button';
-import { Input } from '../ui/input';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '../ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { resolveActiveSoundTake } from '../../../../server/src/domain/audio';
@@ -57,7 +55,7 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
         colorSpace: base?.colorSpace ?? 'rec709',
     }));
     const [epoch, setEpoch] = useState(0), [editing, setEditing] = useState(false), [busy, setBusy] = useState(false), [preview, setPreview] = useState(initialStatus?.previewUrl), [mediaKey, setMediaKey] = useState<string>(), [job, setJob] = useState<MotionJob | undefined>(initialStatus?.job);
-    const [picker, setPicker] = useState<'audio' | 'overlay'>(), [settingsOpen, setSettingsOpen] = useState(false);
+    const [picker, setPicker] = useState<'audio' | 'overlay'>();
     const [readyPreview, setReadyPreview] = useState<string>();
     const [musicOpen, setMusicOpen] = useState(false);
     const assetPictures = Object.values(project.assets ?? {}).flatMap((asset) => asset.variants
@@ -351,7 +349,6 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
         }));
         setSourceUpdateId(undefined);
     };
-    const configControls = <Button size="sm" variant="quiet" disabled={!node} onClick={() => setSettingsOpen(true)}>Output settings</Button>;
     return <div className="flex size-full min-h-0 flex-col bg-app" data-testid="timeline-editor-workspace">
   {node && job?.status === 'running' && <div role="status" className="flex h-10 min-w-0 shrink-0 items-center gap-3 border-b border-subtle px-3 py-1 text-xs text-text-muted"><span className="truncate">{job?.message??'Timeline'}</span>{job?.status === 'running' && <><progress aria-label="Export progress" value={job.progress} max="1" className="w-32"/><Button size="sm" variant="quiet" onClick={() => void apiJson(route + '/job', { method: 'DELETE' }).catch(() => { })}>Cancel</Button></>}</div>}
   <AssemblyWorkspace key={node?.id} documentScope={String(epoch)} layoutId={project.id} canEdit={!!node && !busy && !(job?.status === 'running' && job.action === 'render')} initial={view} document={view}
@@ -436,7 +433,6 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
           <Button size="sm" disabled={busy || !valid} onClick={() => void writeTiming()}>Write timing to shot list ({timing.changed.length})</Button>}
         {node && timing.ambiguous.length > 0 &&
           <span className="text-xs">Multiple placements skipped · {timing.ambiguous.map(row => row.planId).join(', ')}</span>}
-        {node && configControls}
         {openingError && <Button size="sm" onClick={() => { setOpeningError(false); setOpenAttempt((attempt) => attempt + 1); }}>Retry opening timeline</Button>}
     </>} addOptions={<><DropdownMenuItem onSelect={() => setMusicOpen(true)}>Add music…</DropdownMenuItem>{editorSources(project).map(n => <DropdownMenuItem key={n.id} onSelect={() => addMain(n.id)}>Add {adapter.sourceLabel}: {n.title}</DropdownMenuItem>)}{project.scenes.map(scene => <DropdownMenuItem key={scene.id} onSelect={() => { const shots = Object.values(project.nodes).filter(n => n.stage === 'shot' && n.sceneId === scene.id); setView(v => ({ ...v, shots: [...v.shots, ...(shots.length ? shots.map(n => ({ id: crypto.randomUUID(), nodeId: n.id, sceneId: scene.id, scene: scene.name, name: n.title, duration: n.plannedDurationSec ?? scene.targetDurationSec, take: 'Choose take', volume: 100 })) : [{ id: crypto.randomUUID(), sceneId: scene.id, scene: scene.name, name: scene.name, duration: scene.targetDurationSec, take: 'Add a shot', placeholder: true }])] })); }}>Add scene: {scene.name}</DropdownMenuItem>)}</>}>{children}</AssemblyWorkspace>
   {node && <MusicLibraryDialog open={musicOpen} onOpenChange={setMusicOpen} disabled={busy} useLabel="Add to timeline" onUse={async (musicTrackId) => {
@@ -457,8 +453,6 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
       </Button>
     </DialogContent>
   </Dialog>
-  <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}><DialogContent><DialogTitle>Timeline output settings</DialogTitle><DialogDescription>Timing is stored in output frames. Source trims retain their original source time.</DialogDescription><div className="grid grid-cols-3 gap-3">{(['width', 'height'] as const).map(key => <label key={key} className="grid gap-1 text-sm">{{ width: 'Width', height: 'Height' }[key]}<Input aria-label={`Output ${key}`} type="number" value={settings[key]} onChange={e => setSettings(s => ({ ...s, [key]: Number(e.target.value) }))}/></label>)}<label className="grid gap-1 text-sm">FPS<Select value={String(normalizeProjectFps(settings.fps))} onValueChange={v => setSettings(s => ({ ...s, fps: Number(v) }))}><SelectTrigger aria-label="Output fps"><SelectValue /></SelectTrigger><SelectContent>{SUPPORTED_PROJECT_FPS.map(rate => <SelectItem key={rate} value={String(rate)}>{rate === 23.976 ? '23.976 (24000/1001)' : rate === 29.97 ? '29.97 (30000/1001)' : rate === 59.94 ? '59.94 (60000/1001)' : `${rate} fps`}</SelectItem>)}</SelectContent></Select></label></div><div className="grid grid-cols-2 gap-3"><label className="grid gap-1 text-sm">Delivery profile<Select value={settings.deliveryProfile} onValueChange={v => setSettings(s => ({ ...s, deliveryProfile: v as DeliveryProfile }))}><SelectTrigger aria-label="Delivery profile"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="h264_review">H.264 Review (MP4 8-bit 4:2:0)</SelectItem><SelectItem value="prores_422_hq">ProRes 422 HQ Master (MOV 10-bit 4:2:2)</SelectItem></SelectContent></Select></label><label className="grid gap-1 text-sm">Color space<Select value={settings.colorSpace} onValueChange={v => setSettings(s => ({ ...s, colorSpace: v as TimelineColorSpace }))}><SelectTrigger aria-label="Output color space"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="rec709">Rec.709</SelectItem><SelectItem value="srgb">sRGB</SelectItem><SelectItem value="rec2020">Rec.2020</SelectItem></SelectContent></Select></label></div><Button disabled={!valid} onClick={() => { void save().then(saved => { if (saved)
-        setSettingsOpen(false); }); }}>Save output settings</Button></DialogContent></Dialog>
   <Dialog open={!!picker} onOpenChange={open => { if (!open)
         setPicker(undefined); }}><DialogContent><DialogTitle>Place {picker === 'audio' ? 'audio' : 'visual layer'}</DialogTitle><DialogDescription>Source content stays reusable. Placement timing and transforms belong to this timeline.</DialogDescription><div className="max-h-80 space-y-2 overflow-y-auto">{picker === 'audio' && editorialTakes.map(({ sourceId, title, itemId, takeId }) =>
         <Button key={`${sourceId}:${itemId}`} variant="secondary" className="h-auto min-h-8 w-full justify-start whitespace-normal text-left"

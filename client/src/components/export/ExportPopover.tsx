@@ -44,6 +44,7 @@ export function ExportPopover({ project, open, onOpenChange, onUpdateProject }: 
   const [cutId, setCutId] = useState(activeCut);
   const [format, setFormat] = useState<Format>('video');
   const [codec, setCodec] = useState<'h264_review' | 'prores_422_hq'>('h264_review');
+  const [colorSpace, setColorSpace] = useState<'rec709' | 'srgb' | 'rec2020'>('rec709');
   const [allowStandIns, setAllowStandIns] = useState(true);
   const [status, setStatus] = useState<Status>();
   const [job, setJob] = useState<Job>();
@@ -91,14 +92,14 @@ export function ExportPopover({ project, open, onOpenChange, onUpdateProject }: 
       const json = { method: 'POST', headers: { 'Content-Type': 'application/json' }, errorToast: false } as const;
       if (format === 'video') {
         const result = await apiJson<{ job: Job }>(`/api/projects/${project.id}/timelines/${cut}/export`, {
-          ...json, body: JSON.stringify({ revision, profile: codec, intent }) });
+          ...json, body: JSON.stringify({ revision, profile: codec, intent, colorSpace }) });
         setJob(result.job);
       } else if (format === 'source') {
         await apiJson(`/api/projects/${project.id}/timelines/${cut}/source-export`, { ...json, body: JSON.stringify({ revision }) });
         toast.success('Source package ready.');
         onUpdateProject(await apiJson<FilmProject>(`/api/projects/${project.id}`));
       } else {
-        await apiJson('/api/export/davinci', { ...json, body: JSON.stringify({ projectId: project.id, cutId: cut, revision, bundleIntent: intent }) });
+        await apiJson('/api/export/davinci', { ...json, body: JSON.stringify({ projectId: project.id, cutId: cut, revision, bundleIntent: intent, colorSpace }) });
         toast.success('DaVinci bundle ready.');
         onUpdateProject(await apiJson<FilmProject>(`/api/projects/${project.id}`));
       }
@@ -158,10 +159,23 @@ export function ExportPopover({ project, open, onOpenChange, onUpdateProject }: 
                     </Select>
                   </label>
                 )}
+                {format !== 'source' && (
+                  <label className="flex items-center justify-between gap-3">
+                    <span className="text-text-muted">Color space</span>
+                    <Select value={colorSpace} onValueChange={(value) => setColorSpace(value as typeof colorSpace)}>
+                      <SelectTrigger aria-label="Output color space" className="h-7 w-[170px] text-xs"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="rec709">Rec.709</SelectItem>
+                        <SelectItem value="srgb">sRGB</SelectItem>
+                        <SelectItem value="rec2020">Rec.2020</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </label>
+                )}
                 {status?.output && (
                   <div className="flex items-center justify-between gap-3">
                     <span className="text-text-muted">Output</span>
-                    <span className="tabular-nums">{status.output.width}×{status.output.height} · {status.output.fps} fps</span>
+                    <span className="tabular-nums" title="Change the aspect ratio and FPS in Settings">{status.output.width}×{status.output.height} · {status.output.fps} fps</span>
                   </div>
                 )}
                 {format !== 'source' && (

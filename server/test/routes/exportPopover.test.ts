@@ -55,7 +55,7 @@ it('the Export popover reads readiness per intent and keeps a history that turns
   expect(reveal.statusCode, reveal.body).toBe(200);
 
   const changed = await ProjectService.loadProject(project.projectRoot, { trackOpened: false });
-  changed.timelines[cutId].width = 640;
+  changed.timelines[cutId].colorSpace = 'rec2020';
   await ProjectService.saveProject(changed);
   result = await status();
   expect(result.history[0].stale).toBe(true);

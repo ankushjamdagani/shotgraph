@@ -1705,7 +1705,7 @@ function SpatialDirectorCanvasInner({
           projectId: project.id,
           projectAspectRatio: project.aspectRatio,
           effectiveAspectRatio: effectiveShotAspectRatio(node.shotContextOverrides?.aspectRatio ?? project.nodes[node.shotId ?? '']?.shotContextOverrides?.aspectRatio, project.aspectRatio),
-          timelineSummary: timelineSummary(project, node.stage === 'export' ? node.parentId ?? Object.values(project.edges ?? {}).find(edge => edge.targetNodeId === node.id)?.sourceNodeId ?? '' : node.id),
+          timelineSummary: timelineSummary(project, node.id),
           isActiveCut,
           isSelected:
             selectedNodeId === node.id ||
