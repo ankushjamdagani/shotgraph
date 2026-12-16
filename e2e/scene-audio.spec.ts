@@ -78,93 +78,42 @@ test('Script has a Draft Read and scene audio opens separate Voice and Sound edi
     await button.press('Enter');
   };
 
-  await open(script);
-  await page.getByRole('button', { name: 'Draft Read', exact: true }).click();
-  await expect(page.getByText('Read complete')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Cast Read', exact: true })).toBeDisabled();
-  await page.getByRole('region', { name: 'Selected node inspector' }).getByRole('button', { name: 'Close panel' }).click();
-
-  await open(scene);
   const inspector = page.getByRole('region', { name: 'Selected node inspector' });
-  await inspector.getByRole('button', { name: 'Open in Script', exact: true }).click();
-  await expect(inspector.getByText('Keep Mara in the room.')).toBeVisible();
-  await inspector.getByRole('button', { name: 'Back to Scene', exact: true }).click();
-  await expect(inspector.getByRole('button', { name: 'Open in Script', exact: true })).toBeVisible();
-  await expect(inspector.getByRole('button', { name: 'Audio', exact: true })).toHaveCount(0);
-  await inspector.getByRole('button', { name: 'Close panel' }).click();
   const addSceneChild = async (name: string) => {
     await page.locator(`.react-flow__node[data-id="${scene.id}"]`).getByRole('button', { name: 'Add child node' }).press('Enter');
     await page.getByRole('menuitem', { name, exact: true }).click();
   };
-  await addSceneChild('Add Voice');
-  const voice = page.getByTestId('voice-floating-hud');
-  await expect(voice.getByText('Wait here.', { exact: true }).filter({ visible: true })).toBeVisible();
-  await expect(page.getByTestId('voice-node-preview').getByRole('img', { name: 'Missing take' })).toBeAttached();
-  const delivery = voice.getByRole('textbox', { name: 'Delivery override' });
-  await delivery.fill('Softly');
-  await voice.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await expect(delivery).toHaveValue('');
-  await delivery.fill('Firmly');
-  await voice.getByRole('button', { name: 'Apply', exact: true }).click();
-  await expect(voice.getByRole('button', { name: 'Apply', exact: true })).toBeDisabled();
-  await expect(delivery).toHaveValue('Firmly');
-  await voice.getByRole('button', { name: 'Generate take', exact: true }).click();
-  await expect(voice.getByText('Scene Dialogue · 1/1 lines ready')).toBeVisible();
-  const playback = voice.locator('footer[aria-label="Voice playback"]');
-  await expect(playback.getByRole('checkbox', { name: 'Include action narration' })).toBeVisible();
-  await playback.getByRole('button', { name: 'Play', exact: true }).click();
-  await expect(voice.getByText('Read complete')).toBeVisible();
+  await open(script);
+  // The panel shows one scene at a time; Mara's line is in the second scene.
+  await inspector.getByRole('button', { name: 'Next scene' }).click();
+  const row = page.locator('[data-dialogue-voice-row="line"]');
+  await expect(row).toBeVisible();
+  await expect(row.getByRole('img', { name: 'Missing take' })).toBeVisible();
+  const noteInput = row.getByRole('textbox', { name: 'Delivery note' });
+  await noteInput.fill('Firmly');
+  await noteInput.press('Enter');
+  await row.getByRole('button', { name: 'Generate', exact: true }).click();
+  await expect(row.getByRole('button', { name: '1 take', exact: true })).toBeVisible({ timeout: 10000 });
+  await expect(row.getByRole('img', { name: 'Take ready' })).toBeVisible();
+  await inspector.getByRole('button', { name: 'Read', exact: true }).click();
   await inspector.getByRole('button', { name: 'Close panel' }).click();
-
-  const voiceCard = page.getByTestId('voice-node-preview');
-  await expect(voiceCard.getByRole('img', { name: 'Take ready' })).toBeVisible();
-  const voiceCardFooter = page.locator('footer').getByRole('group', { name: 'Voice playback' });
-  const progress = voiceCardFooter.getByRole('progressbar', { name: 'Scene playback progress' });
-  await expect(progress).toHaveAttribute('aria-valuenow', '0');
-  await expect(voiceCardFooter.getByRole('button', { name: 'Play one line', exact: true })).toHaveCount(0);
-  await voiceCardFooter.getByRole('button', { name: 'Play scene', exact: true }).press('Enter');
-  await expect(voiceCardFooter.getByRole('button', { name: 'Stop playback', exact: true })).toBeVisible();
-  await expect(progress).not.toHaveAttribute('aria-valuenow', '0');
-  await voiceCardFooter.getByRole('button', { name: 'Stop playback', exact: true }).press('Enter');
 
   const timeline = page.getByRole('region', { name: 'Assembly timeline' });
   const placedLine = timeline.getByRole('button', { name: 'Mara · Wait here.', exact: true });
   await expect(placedLine).toBeVisible();
   await placedLine.click();
   await timeline.getByRole('button', { name: 'Open source node', exact: true }).click();
-  await expect(voice.locator('[data-voice-beat="line"]')).toBeFocused();
+  await expect(page.locator('[data-screenplay-beat="line"]')).toBeFocused();
   await inspector.getByRole('button', { name: 'Close panel' }).click();
 
-  await open(script);
-  await page.getByRole('region', { name: 'Selected node inspector' }).getByRole('button', { name: 'Cast Read', exact: true }).click();
-  await expect(page.getByText('INT. HALL - NIGHT · Voice unprepared')).toBeVisible();
-  await expect(page.getByText('Read complete')).toBeVisible();
-  await page.getByRole('region', { name: 'Selected node inspector' }).getByRole('button', { name: 'Close panel' }).click();
-
-  const withVoice = await (await request.get(`/api/projects/${project.id}`)).json();
-  const sceneVoice = Object.values(withVoice.nodes as Record<string, typeof scene>).find((entry) => entry.stage === 'voice');
-  expect(sceneVoice).toBeDefined();
-  await open(sceneVoice!);
-  await expect(voice.getByRole('region', { name: 'Scene context' })).toHaveCount(0);
-  const editInScript = voice.getByRole('button', { name: 'Edit in Script', exact: true });
-  await editInScript.scrollIntoViewIfNeeded();
-  const voiceScroll = voice.locator('[data-inspector-scroll]');
-  const scrollBefore = await voiceScroll.evaluate((body) => body.scrollTop);
-  await editInScript.click();
-  const dialogue = inspector.getByTitle('Spoken dialogue line');
-  await expect(dialogue).toHaveValue('Wait here.');
-  await dialogue.fill('Wait outside.');
-  await inspector.getByRole('button', { name: 'Back to Voice', exact: true }).click();
-  await expect(voice.getByText('Wait outside.', { exact: true })).toBeVisible();
-  expect(await voiceScroll.evaluate((body) => body.scrollTop)).toBeCloseTo(scrollBefore, 0);
-  await expect(voice.getByRole('img', { name: 'Out of date' })).toBeVisible();
+  // Scene header and Sound editors are reworked in Phase 5.
+  await open(scene);
+  await inspector.getByRole('button', { name: 'Open in Script', exact: true }).click();
+  await expect(inspector.getByText('Keep Mara in the room.')).toBeVisible();
+  await inspector.getByRole('button', { name: 'Back to Scene', exact: true }).click();
+  await expect(inspector.getByRole('button', { name: 'Open in Script', exact: true })).toBeVisible();
+  await expect(inspector.getByRole('button', { name: 'Audio', exact: true })).toHaveCount(0);
   await inspector.getByRole('button', { name: 'Close panel' }).click();
-  await expect(voiceCard.getByRole('img', { name: 'Out of date' })).toBeVisible();
-  await voiceCard.getByRole('button', { name: 'Open Mara: Wait outside. (outdated)', exact: true }).press('Enter');
-  await expect(voice.locator('[data-voice-beat="line"]')).toBeFocused();
-  await inspector.getByRole('button', { name: 'Close panel' }).click();
-  await expect(placedLine).toBeVisible();
-
   await open(scene);
   await inspector.getByRole('button', { name: 'Close panel' }).click();
   await addSceneChild('Add Sound');
@@ -278,9 +227,4 @@ test('Script has a Draft Read and scene audio opens separate Voice and Sound edi
   });
   expect(unbind.ok(), await unbind.text()).toBeTruthy();
   await page.reload();
-  const voiceNode = Object.values(latest.nodes).find((node: any) => node.voiceController?.source.sceneNodeId === scene.id) as any;
-  await open(voiceNode);
-  await expect(voice.getByText('The linked screenplay scene is unavailable.')).toBeVisible();
-  await expect(voice.getByRole('button', { name: 'Open Scene', exact: true })).toBeEnabled();
-
 });

@@ -121,7 +121,14 @@ describe('lineageWithGeneration (GET /api/projects/:id/lineage/:nodeId)', () => 
     delete project.nodes.story.artifacts.metadata!.traceHistory[0].lineage;
     expect(await lineageWithGeneration(project, 'story', query({ output: 'node:story' }))).toMatchObject({ atGeneration: null, atGenerationMissing: 'not_recorded' });
     expect(await lineageWithGeneration(project, 'idea', query({ output: 'node:idea' }))).toMatchObject({ atGeneration: null, atGenerationMissing: 'not_recorded' });
-    project.nodes.scene_1.voiceController = { lines: [{ takes: [{ id: 'vt_1', traceId: T_NEW }] }] } as any;
-    expect(await lineageWithGeneration(project, 'scene_1', query({ output: 'voiceTake:vt_1' }))).toMatchObject({ atGeneration: null, atGenerationMissing: 'not_recorded' });
+    project.nodes.script = {
+      ...project.nodes.story,
+      id: 'script',
+      stage: 'script',
+      artifacts: {
+        scenes: [{ id: 'sc_1', setting: 'INT', locationId: 'loc', timeOfDay: 'DAY', slugline: 'INT. LOC - DAY', objective: '', elements: [{ id: 'el_1', kind: 'dialogue', speakerId: 'c1', speaker: 'A', line: 'Hi', channel: 'on_screen', voice: { takes: [{ id: 'vt_1', traceId: T_NEW }] } }] }],
+      },
+    } as any;
+    expect(await lineageWithGeneration(project, 'script', query({ output: 'voiceTake:vt_1' }))).toMatchObject({ atGeneration: null, atGenerationMissing: 'not_recorded' });
   });
 });

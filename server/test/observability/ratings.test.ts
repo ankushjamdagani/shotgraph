@@ -126,7 +126,7 @@ describe('output ratings', () => {
       ...projA.nodes.node_story_01,
       id: 'voice_legacy',
       type: 'source.voice',
-      stage: 'voice_take',
+      stage: 'voice_take' as any,
       artifacts: { metadata: { traceHistory: [{ traceId: traceA, action: 'voice.generate', at: new Date().toISOString(), kind: 'generated' }], lastTraceId: traceA } },
     };
     await expect(
@@ -215,35 +215,43 @@ describe('output ratings', () => {
       artifacts: { mediaUrl: 'assets/t1.mp4', metadata: {} },
     };
     stampTrace(project.nodes.take_1, takeTrace, { action: 'shot.generate' });
-    project.nodes.voice_ctrl = {
+    project.nodes.script_1 = {
       ...project.nodes.node_story_01,
-      id: 'voice_ctrl',
-      type: 'gen.voice',
-      stage: 'voice',
-      voiceController: {
-        schemaVersion: 2,
-        source: { mode: 'manual', text: 'Hello' },
-        settings: { providerId: 'gemini', modelId: 'm', voiceId: 'Kore', language: 'en-US', deliveryPreset: 'neutral', directionText: '' },
-        lines: [{
-          id: 'line_1',
-          elementId: 'el_1',
-          order: 0,
-          kind: 'dialogue',
-          text: 'Hello',
-          takes: [{
-            id: 'vtake_1',
-            label: 'Take 1',
-            audioUrl: 'assets/v1.wav',
-            durationSec: 1.2,
-            sampleRate: 24000,
-            channels: 1,
-            waveform: [],
-            contentHash: 'h',
-            transcriptSnapshot: 'Hello',
-            inputFingerprint: 'fp',
-            settingsSnapshot: { providerId: 'gemini', modelId: 'm', voiceId: 'Kore', language: 'en-US', deliveryPreset: 'neutral', directionText: '' },
-            traceId: voiceTrace,
-            createdAt: new Date().toISOString(),
+      id: 'script_1',
+      type: 'story.master_script',
+      stage: 'script',
+      artifacts: {
+        scenes: [{
+          id: 'sc_1',
+          setting: 'INT',
+          locationId: 'loc_1',
+          timeOfDay: 'DAY',
+          slugline: 'INT. ROOM - DAY',
+          objective: '',
+          elements: [{
+            id: 'el_1',
+            kind: 'dialogue',
+            speakerId: 'char_1',
+            speaker: 'Mara',
+            line: 'Hello',
+            channel: 'on_screen',
+            voice: {
+              takes: [{
+                id: 'vtake_1',
+                label: 'Take 1',
+                audioUrl: 'assets/v1.wav',
+                durationSec: 1.2,
+                sampleRate: 24000,
+                channels: 1,
+                waveform: [],
+                contentHash: 'h',
+                transcriptSnapshot: 'Hello',
+                inputFingerprint: 'fp',
+                settingsSnapshot: { providerId: 'gemini', modelId: 'm', voiceId: 'Kore', language: 'en-US', deliveryPreset: 'neutral', directionText: '' },
+                traceId: voiceTrace,
+                createdAt: new Date().toISOString(),
+              }],
+            },
           }],
         }],
       },

@@ -102,7 +102,6 @@ import {
   getActiveLineageNodeIds,
 } from "../../utils/graphTopology.js";
 import { IdeaFloatingHud } from "./hud/IdeaFloatingHud.js";
-import { VoiceFloatingHud } from "./hud/VoiceFloatingHud.js";
 import { SoundFloatingHud } from "./hud/SoundFloatingHud.js";
 import { StoryFloatingHud } from "./hud/StoryFloatingHud";
 import { AssetPanel } from "../assets/AssetPanel.js";
@@ -780,27 +779,6 @@ function SpatialDirectorCanvasInner({
           }),
         );
 
-      if (nodeStage === "voice") {
-        if (!parentId || project.nodes[parentId]?.stage !== "scene") {
-          toast.error("Open a Scene to create Voice.");
-          return;
-        }
-        const result = await apiJson<{ node: VersionNode; project: FilmProject }>(
-          `/api/projects/${project.id}/voice-nodes/scene`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              revision: projectRevision(project.id) || project.revision || 0,
-              sceneNodeId: parentId,
-            }),
-          },
-        );
-        onUpdateProject(result.project);
-        openHud(result.node.id);
-        return;
-      }
-
       if (nodeStage === "sound") {
         const parentNode = parentId ? project.nodes[parentId] : undefined;
         const result = await apiJson<{ node: VersionNode; project: FilmProject }>(
@@ -1201,8 +1179,6 @@ function SpatialDirectorCanvasInner({
       motion_take: 7,
       motion: 8,
       footage: 7,
-      voice: 3,
-      voice_take: 4,
       sound: 7,
       vfx: 8,
       assembly: 9,
@@ -1558,7 +1534,6 @@ function SpatialDirectorCanvasInner({
     targetId?: string;
     asset?: { sourceId: string; shotId: string };
     direction?: { sourceId: string; targetId: string };
-    voiceSource?: { sourceId: string; voiceId: string; fallbackText: string };
   }>();
   const [edgeError, setEdgeError] = useState("");
   const [relationBusy, setRelationBusy] = useState(false);
@@ -1972,7 +1947,6 @@ function SpatialDirectorCanvasInner({
           onSelectVersion: activateVariant,
           onSelect: onSelectNode,
           onToggleHud: handleOpenInPanel,
-          onOpenVoice: node.stage === "voice" ? openHud : undefined,
           onBranch: (id: string) => void startNodeVariant(id),
           onDelete: (id: string) =>
             void reviewDeletion([id]).catch(() => {}),
@@ -2375,14 +2349,9 @@ function SpatialDirectorCanvasInner({
           </Button>
         </div>
       );
-    if (node.type === "gen.voice")
-      return <VoiceFloatingHud key={node.id} {...commonProps}
-        focusBeatId={focusedVoiceBeat?.nodeId === node.id ? focusedVoiceBeat.beatId : undefined} />;
     if (
-      node.type === "source.voice" ||
       node.type === "source.audio" ||
-      node.stage === "sound" ||
-      node.stage === "voice_take"
+      node.stage === "sound"
     )
       return <SoundFloatingHud key={node.id} {...commonProps}
         focusItemId={focusedVoiceBeat?.nodeId === node.id ? focusedVoiceBeat.beatId : undefined} />;
@@ -2570,7 +2539,15 @@ function SpatialDirectorCanvasInner({
     setNodes,
   ]);
 
-  const screenplayTarget = screenplayVisit?.target.scriptNodeId === activeHudId ? screenplayVisit?.target : undefined;
+  // A timeline dialogue clip opens its Script on the line's scene; Scene/Sound visits carry their own target.
+  const timelineScriptTarget = useMemo<ScreenplayTarget | undefined>(() => {
+    if (!activeHudId || focusedVoiceBeat?.nodeId !== activeHudId) return undefined;
+    const script = project.nodes[activeHudId];
+    if (script?.stage !== 'script') return undefined;
+    const scene = script.artifacts?.scenes?.find((item) => item.elements?.some((element) => element.id === focusedVoiceBeat.beatId));
+    return scene ? { scriptNodeId: script.id, sceneId: scene.id, beatId: focusedVoiceBeat.beatId } : undefined;
+  }, [activeHudId, focusedVoiceBeat, project.nodes]);
+  const screenplayTarget = screenplayVisit?.target.scriptNodeId === activeHudId ? screenplayVisit?.target : timelineScriptTarget;
 
   return (
     <div className="relative w-full h-full bg-app overflow-hidden select-none flex flex-col">
@@ -3061,44 +3038,6 @@ function SpatialDirectorCanvasInner({
               Remove reference
             </Button>
           )}
-          {edgeInfo?.voiceSource && (
-            <Button
-              variant="secondary"
-              disabled={relationBusy}
-              onClick={async () => {
-                const info = edgeInfo.voiceSource;
-                if (!info) return;
-                setRelationBusy(true);
-                setEdgeError("");
-                try {
-                  const res = await apiJson<{ project: FilmProject }>(
-                    `/api/projects/${project.id}/voice-nodes/${info.voiceId}`,
-                    {
-                      method: "PATCH",
-                      headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({
-                        revision:
-                          projectRevision(project.id) || project.revision || 0,
-                        source: { mode: "manual", text: info.fallbackText },
-                      }),
-                    },
-                  );
-                  onUpdateProject(res.project);
-                  setEdgeInfo(undefined);
-                } catch (err) {
-                  setEdgeError(
-                    err instanceof Error
-                      ? err.message
-                      : "Could not disconnect Script source.",
-                  );
-                } finally {
-                  setRelationBusy(false);
-                }
-              }}
-            >
-              Disconnect Script (switch to manual)
-            </Button>
-          )}
           {edgeError && (
             <p role="alert" className="text-danger">
               {edgeError}
@@ -3493,16 +3432,6 @@ function SpatialDirectorCanvasInner({
               )
                 ? { sourceId: source.id, targetId: target.id }
                 : undefined,
-              voiceSource:
-                source.stage === "script" &&
-                target.type === "gen.voice" &&
-                project.edges?.[edge.id]?.targetPortId === "in_story"
-                  ? {
-                      sourceId: source.id,
-                      voiceId: target.id,
-                      fallbackText: source.prompt || "",
-                    }
-                  : undefined,
             });
           }}
           onPaneContextMenu={(event) => {
@@ -3873,7 +3802,7 @@ function SpatialDirectorCanvasInner({
                   screenplayVisit &&
                   project.nodes[screenplayVisit.originId]
                     ? {
-                        label: `Back to ${screenplayVisit.originStage === 'voice' ? 'Voice' : screenplayVisit.originStage === 'sound' ? 'Sound' : 'Scene'}`,
+                        label: `Back to ${screenplayVisit.originStage === 'sound' ? 'Sound' : 'Scene'}`,
                         go: returnFromScreenplay,
                       }
                     : undefined,

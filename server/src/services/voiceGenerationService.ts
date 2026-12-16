@@ -1,30 +1,36 @@
-import { castScratchVoice } from './sceneVoice.js';
-import { resolveLineVoiceSettings, type VoiceLineCue, type VoiceSettings } from '../domain/voiceContracts.js';
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
+import { constants as fsConstants } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { nanoid } from 'nanoid';
 import {
-  VOICE_CONTROLLER_NODE_TYPE,
-  VOICE_TAKE_NODE_TYPE,
+  MAX_DIALOGUE_VOICE_TAKES,
   type VoiceError,
   type VoiceJob,
   type VoiceJobMode,
-  type VoiceTake,
+  type VoiceSettings,
+  type VoiceTakeRecord,
   compileVoiceDirection,
+  computeDialogueLineFingerprint,
   computeVoiceInputFingerprint,
-  extractPreviewExcerpt,
-  listControllerTakes,
-  resolveVoiceControllerTranscript,
-  voiceControllerSchema,
+  isVoiceTakeStale,
+  preferredDialogueTake,
+  resolveDialogueLineVoiceSettings,
   voiceJobSchema,
-  voiceTakeSchema,
 } from '../domain/voice.js';
-import { atomicWrite, containedPath, serialized } from './fileSafety.js';
-import { recordGenerationSafely } from './generationLedger.js';
-import { getDefaultPortsForType } from './graphEngine.js';
+import type { ScriptDialogueBeat, ScreenplayScene } from '../domain/screenplay.js';
+import { atomicWrite, containedPath, moveToTrash } from './fileSafety.js';
+import {
+  isMediaLedgerEntry,
+  normalizeProjectPath,
+  readLedger,
+  recordGenerationSafely,
+  tombstoneGenerations,
+} from './generationLedger.js';
+import { emitJobChange } from './jobEvents.js';
+import { collectMediaReferences, hardReferences } from './mediaReferences.js';
 import { computeAudioWaveform, probeMedia } from './mediaService.js';
-import { ProjectService, type FilmProject, type VersionNode } from './projectService.js';
+import { ProjectService, type FilmProject } from './projectService.js';
 import {
   VoicePipelineError,
   normalizeAndWriteVoiceAudio,
@@ -36,7 +42,7 @@ import {
   defaultVoiceTimeoutMs,
 } from './voiceProviders.js';
 import { redactProviderSecrets } from './geminiVoiceProvider.js';
-import { syncVoiceControllerStaleness } from './voiceRelationships.js';
+import { DEFAULT_VOICE_SETTINGS } from './voiceRelationships.js';
 import { stampTrace } from '../observability/lineage.js';
 import { ATTR, currentTraceId, recordError, recordEvent, recordOutput, setAttrs, withSpan } from '../observability/trace.js';
 
@@ -54,14 +60,173 @@ interface CachedVoiceMediaEntry {
   traceId?: string;
 }
 
-const PREVIEW_TTL_MS = 24 * 60 * 60 * 1000;
-const MAX_PREVIEW_FILES = 25;
+export type TableReadPlaylistItem =
+  | {
+      kind: 'dialogue';
+      sceneId: string;
+      elementId: string;
+      speaker: string;
+      line: string;
+      takeId?: string;
+      audioUrl?: string;
+      durationSec?: number;
+    }
+  | {
+      kind: 'action';
+      sceneId: string;
+      elementId: string;
+      pauseSec: number;
+    }
+  | {
+      kind: 'silence';
+      sceneId: string;
+      elementId: string;
+      pauseSec: number;
+    };
+
+const MANAGED_TAKES_PREFIX = 'assets/voice/takes/';
+
+// Shared job registry for Activity chip (`projectJobs.ts`)
+const voiceJobsByProject = new Map<string, Map<string, VoiceJob>>();
+const activeVoiceWorkers = new Map<string, { controller: AbortController; promise: Promise<void> }>();
+const activeReadByScript = new Map<string, string>();
+
+function trackVoiceJob(job: VoiceJob): void {
+  let map = voiceJobsByProject.get(job.projectId);
+  if (!map) {
+    map = new Map();
+    voiceJobsByProject.set(job.projectId, map);
+  }
+  map.set(job.id, job);
+  emitJobChange(job.projectId);
+}
+
+export function listVoiceJobs(projectId: string): VoiceJob[] {
+  const map = voiceJobsByProject.get(projectId);
+  return map ? Array.from(map.values()) : [];
+}
+
+export function cancelVoiceJob(projectId: string, jobId: string): VoiceJob | undefined {
+  const map = voiceJobsByProject.get(projectId);
+  const job = map?.get(jobId);
+  if (!job || (job.status !== 'queued' && job.status !== 'running')) return undefined;
+  const worker = activeVoiceWorkers.get(jobId);
+  worker?.controller.abort();
+  const cancelled: VoiceJob = {
+    ...job,
+    status: 'cancelled',
+    updatedAt: new Date().toISOString(),
+  };
+  map!.set(jobId, cancelled);
+  emitJobChange(projectId);
+  return cancelled;
+}
+
+export async function isReadableManagedTakeFile(
+  projectRoot: string,
+  relPath: string | undefined,
+): Promise<boolean> {
+  if (!relPath) return false;
+  const normalized = normalizeProjectPath(relPath);
+  if (
+    !normalized.startsWith(MANAGED_TAKES_PREFIX) ||
+    !normalized.endsWith('.wav') ||
+    normalized.includes('..') ||
+    normalized.includes('\\')
+  ) {
+    return false;
+  }
+  try {
+    const takesRootAbs = await fs.realpath(containedPath(projectRoot, MANAGED_TAKES_PREFIX));
+    const candidateAbs = containedPath(projectRoot, normalized);
+    const stat = await fs.lstat(candidateAbs);
+    if (!stat.isFile() || stat.isSymbolicLink()) return false;
+    const realAbs = await fs.realpath(candidateAbs);
+    if (!realAbs.startsWith(takesRootAbs + path.sep)) return false;
+    await fs.access(realAbs, fsConstants.R_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function trashManagedVoiceTakeFile(
+  projectRoot: string,
+  project: FilmProject,
+  relPath: string | undefined,
+): Promise<boolean> {
+  if (!relPath) return false;
+  const normalized = normalizeProjectPath(relPath);
+  if (
+    !normalized.startsWith(MANAGED_TAKES_PREFIX) ||
+    !normalized.endsWith('.wav') ||
+    normalized.includes('..') ||
+    normalized.includes('\\')
+  ) {
+    return false;
+  }
+  const refs = collectMediaReferences(project);
+  if (hardReferences(refs, normalized).length > 0) return false;
+
+  try {
+    const takesRootAbs = await fs.realpath(containedPath(projectRoot, MANAGED_TAKES_PREFIX));
+    const candidateAbs = containedPath(projectRoot, normalized);
+    const stat = await fs.lstat(candidateAbs);
+    if (!stat.isFile() || stat.isSymbolicLink()) return false;
+    const realAbs = await fs.realpath(candidateAbs);
+    if (!realAbs.startsWith(takesRootAbs + path.sep)) return false;
+
+    await moveToTrash(realAbs);
+    const ledger = await readLedger(projectRoot);
+    await tombstoneGenerations(
+      projectRoot,
+      ledger
+        .filter((entry) => isMediaLedgerEntry(entry) && entry.path === normalized)
+        .map((entry) => entry.id),
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function parseVoiceActionModelId(raw?: string): { providerId: string; modelId: string } | undefined {
+  if (!raw?.startsWith('voice:')) return undefined;
+  const rest = raw.slice('voice:'.length);
+  const slash = rest.indexOf('/');
+  if (slash <= 0) return undefined;
+  return { providerId: rest.slice(0, slash), modelId: rest.slice(slash + 1) };
+}
+
+function findDialogueBeat(
+  project: FilmProject,
+  scriptId: string,
+  elementId: string,
+  sceneId?: string,
+): { script: NonNullable<FilmProject['nodes'][string]>; scene: ScreenplayScene; beat: ScriptDialogueBeat } {
+  const script = project.nodes[scriptId];
+  if (!script || script.stage !== 'script') {
+    throw Object.assign(new Error('Script node not found.'), { statusCode: 404 });
+  }
+  const matches: Array<{ scene: ScreenplayScene; beat: ScriptDialogueBeat }> = [];
+  for (const scene of (script.artifacts?.scenes ?? []) as ScreenplayScene[]) {
+    if (sceneId && scene.id !== sceneId) continue;
+    for (const el of scene.elements ?? []) {
+      if (el.id === elementId && el.kind === 'dialogue') {
+        matches.push({ scene, beat: el });
+      }
+    }
+  }
+  if (matches.length === 0) {
+    throw Object.assign(new Error('Dialogue line not found.'), { statusCode: 404 });
+  }
+  if (matches.length > 1) {
+    throw Object.assign(new Error(`Duplicate dialogue element id "${elementId}".`), { statusCode: 409 });
+  }
+  return { script, scene: matches[0].scene, beat: matches[0].beat };
+}
 
 export class VoiceGenerationService {
-  private readonly activeWorkers = new Map<
-    string,
-    { controller: AbortController; promise: Promise<void> }
-  >();
   private readonly inflightCache = new Map<string, Promise<CachedVoiceMediaEntry>>();
 
   constructor(
@@ -74,38 +239,68 @@ export class VoiceGenerationService {
   }
 
   async sceneDefaults(fallback: VoiceSettings): Promise<VoiceSettings> {
-    if (process.platform !== 'darwin' || !this.registry.has('system') || !this.registry.has(fallback.providerId) ||
-        (await this.registry.get(fallback.providerId).availability()).status === 'ready') return fallback;
+    if (
+      process.platform !== 'darwin' ||
+      !this.registry.has('system') ||
+      !this.registry.has(fallback.providerId) ||
+      (await this.registry.get(fallback.providerId).availability()).status === 'ready'
+    ) {
+      return fallback;
+    }
     const scratch = this.registry.get('system');
     if ((await scratch.availability()).status !== 'ready') return fallback;
     const voices = await scratch.listVoices(scratch.defaultModelId);
-    const voice = voices.find(entry => entry.languages?.includes(fallback.language)) ?? voices[0];
-    return voice ? { ...fallback, providerId: scratch.id, modelId: scratch.defaultModelId, voiceId: voice.id } : fallback;
+    const voice = voices.find((entry) => entry.languages?.includes(fallback.language)) ?? voices[0];
+    return voice
+      ? { ...fallback, providerId: scratch.id, modelId: scratch.defaultModelId, voiceId: voice.id }
+      : fallback;
   }
 
-  async lineSettings(project: FilmProject, voiceId: string, line: VoiceLineCue, fallback: VoiceSettings) {
-    const settings = resolveLineVoiceSettings(fallback, line, project.assets);
-    if (settings.providerId !== 'system' || line.scratchVoiceId || line.settingsOverride?.voiceId) return settings;
-    const voices = await this.registry.listVoices('system', settings.modelId);
-    const fresh = await ProjectService.mutateProject(project.projectRoot, current => {
-      const controller = current.nodes[voiceId]?.voiceController;
-      const target = controller?.lines?.find(entry => entry.id === line.id);
-      if (!controller || !target || target.characterName !== line.characterName ||
-          target.characterAssetId !== line.characterAssetId ||
-          resolveLineVoiceSettings(controller.settings, target, current.assets).providerId !== 'system') {
-        throw new VoicePipelineError('ATTACHMENT_CONFLICT', 'Dialogue casting changed. Try again.', 409);
+  async resolveProjectVoiceDefaults(
+    project: FilmProject,
+    override?: { providerId?: string; modelId?: string },
+  ): Promise<VoiceSettings> {
+    const actionModel = parseVoiceActionModelId(project.aiActionModels?.['voice.generate']);
+    const base: VoiceSettings = {
+      ...DEFAULT_VOICE_SETTINGS,
+      ...(actionModel ?? {}),
+      ...(override?.providerId ? { providerId: override.providerId } : {}),
+      ...(override?.modelId ? { modelId: override.modelId } : {}),
+    };
+    if (override?.providerId || actionModel?.providerId) {
+      if (this.registry.has(base.providerId)) {
+        const provider = this.registry.get(base.providerId);
+        if (!override?.modelId && !actionModel?.modelId) {
+          base.modelId = provider.defaultModelId;
+        }
+        const voices = await provider.listVoices(base.modelId).catch(() => []);
+        if (voices.length > 0 && !voices.some((v) => v.id === base.voiceId)) {
+          base.voiceId = voices[0].id;
+        }
       }
-      return castScratchVoice(current, target, voices.map(voice => voice.id));
-    }, { historyLabel: 'Cast scratch voice' });
-    const controller = fresh.nodes[voiceId].voiceController!;
-    return resolveLineVoiceSettings(controller.settings, controller.lines!.find(entry => entry.id === line.id)!, fresh.assets);
+      return base;
+    }
+    const resolved = await this.sceneDefaults(base);
+    if (this.registry.has(resolved.providerId)) {
+      const provider = this.registry.get(resolved.providerId);
+      if (
+        !override?.modelId &&
+        !actionModel?.modelId &&
+        !provider.models.some((m) => m.id === resolved.modelId)
+      ) {
+        resolved.modelId = provider.defaultModelId;
+      }
+    }
+    return resolved;
   }
 
   async synthesizeInlineTake(input: {
     projectRoot: string;
     transcript: string;
-    settings: import('../domain/voice.js').VoiceSettings;
+    settings: VoiceSettings;
     targetRelPath: string;
+    speakerId?: string;
+    deliveryNote?: string;
   }): Promise<{
     scratch?: true;
     audioUrl: string;
@@ -132,6 +327,8 @@ export class VoiceGenerationService {
       compiledDirection,
       adapterVersion: provider.adapterVersion,
       mode: 'full',
+      ...(input.speakerId !== undefined ? { speakerId: input.speakerId } : {}),
+      ...(input.deliveryNote !== undefined ? { deliveryNote: input.deliveryNote } : {}),
     });
 
     const controller = new AbortController();
@@ -236,15 +433,6 @@ export class VoiceGenerationService {
     return containedPath(projectRoot, '.studio/voice-cache');
   }
 
-  private previewDir(projectRoot: string): string {
-    return containedPath(projectRoot, '.studio/voice-preview');
-  }
-
-  private requestKeyFile(projectRoot: string, voiceNodeId: string, requestId: string): string {
-    const hash = createHash('sha256').update(`${voiceNodeId}\0${requestId}`).digest('hex');
-    return path.join(this.jobsDir(projectRoot), `req_${hash}.json`);
-  }
-
   private jobFile(projectRoot: string, jobId: string): string {
     if (!/^[A-Za-z0-9_-]+$/.test(jobId)) {
       throw Object.assign(new Error('Invalid voice job identifier.'), { statusCode: 400 });
@@ -257,10 +445,11 @@ export class VoiceGenerationService {
     const dir = this.jobsDir(projectRoot);
     await fs.mkdir(dir, { recursive: true });
     await atomicWrite(this.jobFile(projectRoot, valid.id), JSON.stringify(valid, null, 2));
+    trackVoiceJob(valid);
     return valid;
   }
 
-  async getJob(project: FilmProject, voiceNodeId: string, jobId: string): Promise<VoiceJob> {
+  async getJob(project: FilmProject, scriptId: string, jobId: string): Promise<VoiceJob> {
     let raw: string;
     try {
       raw = await fs.readFile(this.jobFile(project.projectRoot, jobId), 'utf8');
@@ -272,17 +461,13 @@ export class VoiceGenerationService {
     }
 
     const job = voiceJobSchema.parse(JSON.parse(raw));
-    if (job.projectId !== project.id || job.voiceNodeId !== voiceNodeId) {
-      throw Object.assign(new Error('Voice generation job not found for this node.'), {
+    if (job.projectId !== project.id || job.scriptId !== scriptId) {
+      throw Object.assign(new Error('Voice generation job not found for this script.'), {
         statusCode: 404,
       });
     }
 
-    // Reconcile unfinished jobs after server restart when no live worker owns the job.
-    if (
-      (job.status === 'queued' || job.status === 'running') &&
-      !this.activeWorkers.has(job.id)
-    ) {
+    if ((job.status === 'queued' || job.status === 'running') && !activeVoiceWorkers.has(job.id)) {
       const interrupted: VoiceJob = {
         ...job,
         status: 'interrupted',
@@ -298,54 +483,6 @@ export class VoiceGenerationService {
     }
 
     return job;
-  }
-
-  async getLatestJob(project: FilmProject, voiceNodeId: string): Promise<VoiceJob | null> {
-    const dir = this.jobsDir(project.projectRoot);
-    let entries: string[];
-    try {
-      entries = await fs.readdir(dir);
-    } catch (error: any) {
-      if (error?.code === 'ENOENT') return null;
-      throw error;
-    }
-
-    let latest: VoiceJob | null = null;
-    for (const file of entries) {
-      if (!file.startsWith('vjob_') || !file.endsWith('.json')) continue;
-      try {
-        const raw = await fs.readFile(path.join(dir, file), 'utf8');
-        const parsed = voiceJobSchema.parse(JSON.parse(raw));
-        if (parsed.projectId !== project.id || parsed.voiceNodeId !== voiceNodeId) continue;
-        if (!latest || parsed.createdAt > latest.createdAt) {
-          latest = parsed;
-        }
-      } catch {
-        // Ignore partial or unrelated job files
-      }
-    }
-
-    if (!latest) return null;
-    return this.getJob(project, voiceNodeId, latest.id);
-  }
-
-  private async findExistingJobForRequest(
-    project: FilmProject,
-    voiceNodeId: string,
-    requestId: string,
-  ): Promise<VoiceJob | undefined> {
-    try {
-      const raw = await fs.readFile(
-        this.requestKeyFile(project.projectRoot, voiceNodeId, requestId),
-        'utf8',
-      );
-      const { jobId } = JSON.parse(raw) as { jobId?: string };
-      if (!jobId) return undefined;
-      return await this.getJob(project, voiceNodeId, jobId);
-    } catch (error: any) {
-      if (error?.code === 'ENOENT') return undefined;
-      return undefined;
-    }
   }
 
   private async validateCachedMedia(
@@ -376,56 +513,6 @@ export class VoiceGenerationService {
     }
   }
 
-  private async prunePreviewCache(projectRoot: string): Promise<void> {
-    const dir = this.previewDir(projectRoot);
-    let entries: string[];
-    try {
-      entries = await fs.readdir(dir);
-    } catch {
-      return;
-    }
-    const now = Date.now();
-    const files: Array<{ name: string; mtimeMs: number }> = [];
-    for (const name of entries) {
-      if (!name.endsWith('.wav')) continue;
-      const full = path.join(dir, name);
-      try {
-        const stat = await fs.stat(full);
-        if (now - stat.mtimeMs > PREVIEW_TTL_MS) {
-          await fs.rm(full, { force: true });
-        } else {
-          files.push({ name, mtimeMs: stat.mtimeMs });
-        }
-      } catch {
-        // Ignore transient cleanup failure
-      }
-    }
-    if (files.length > MAX_PREVIEW_FILES) {
-      files.sort((a, b) => a.mtimeMs - b.mtimeMs);
-      for (const stale of files.slice(0, files.length - MAX_PREVIEW_FILES)) {
-        await fs.rm(path.join(dir, stale.name), { force: true }).catch(() => {});
-      }
-    }
-  }
-
-  private mapProviderError(error: unknown, providerId: string): VoiceError {
-    if (error instanceof VoicePipelineError) {
-      return {
-        code: error.code,
-        message: redactProviderSecrets(error.message),
-        providerId,
-        retryable: error.retryable,
-      };
-    }
-    const rawMsg = error instanceof Error ? error.message : 'Voice synthesis failed.';
-    return {
-      code: 'PROVIDER_FAILURE',
-      message: redactProviderSecrets(rawMsg),
-      providerId,
-      retryable: false,
-    };
-  }
-
   private async generateOrReuseMedia(input: {
     projectRoot: string;
     provider: VoiceProvider;
@@ -441,29 +528,23 @@ export class VoiceGenerationService {
     nodeId?: string;
   }): Promise<{ entry: CachedVoiceMediaEntry; cached: boolean }> {
     if (!input.fresh) {
-      const hit = await this.validateCachedMedia(input.projectRoot, input.inputFingerprint);
-      if (hit) {
-        recordEvent('cache.hit', { key: input.inputFingerprint, sourceTraceId: hit.traceId });
-        return { entry: hit, cached: true };
+      const existing = await this.validateCachedMedia(input.projectRoot, input.inputFingerprint);
+      if (existing) {
+        recordEvent('voice.cache_hit', { provider: input.provider.id, mode: input.mode });
+        return { entry: existing, cached: true };
       }
     }
 
-    const cacheKey = `${input.projectRoot}:${input.inputFingerprint}:${input.fresh ? randomUUID() : 'shared'}`;
-    const existingInflight = !input.fresh ? this.inflightCache.get(cacheKey) : undefined;
+    const inflightKey = `${input.projectRoot}:${input.inputFingerprint}:${input.fresh ? 'fresh' : 'cached'}`;
+    const existingInflight = this.inflightCache.get(inflightKey);
     if (existingInflight) {
-      recordEvent('cache.shared', { key: input.inputFingerprint });
-      return { entry: await existingInflight, cached: true };
+      const entry = await existingInflight;
+      return { entry, cached: true };
     }
 
-    recordEvent('cache.miss', { key: input.inputFingerprint, fresh: input.fresh });
-    const task = (async (): Promise<CachedVoiceMediaEntry> => {
-      const suffix = randomBytes(6).toString('hex');
-      const targetRelPath =
-        input.mode === 'preview'
-          ? `.studio/voice-preview/${input.inputFingerprint}${suffix}.wav`
-          : `assets/voice/cache/${input.inputFingerprint}-${suffix}.wav`;
-
-      const { synth, normalized, traceId } = await this.synthesizeAndNormalize({
+    const runPromise = (async (): Promise<CachedVoiceMediaEntry> => {
+      const targetRelPath = `.studio/voice-cache/${input.inputFingerprint}.wav`;
+      const { normalized, traceId } = await this.synthesizeAndNormalize({
         projectRoot: input.projectRoot,
         provider: input.provider,
         transcript: input.transcript,
@@ -477,7 +558,6 @@ export class VoiceGenerationService {
       });
 
       const waveform = await computeAudioWaveform(normalized.audioAbsPath).catch(() => []);
-
       const entry: CachedVoiceMediaEntry = {
         inputFingerprint: input.inputFingerprint,
         mode: input.mode,
@@ -486,468 +566,636 @@ export class VoiceGenerationService {
         durationSec: normalized.durationSec,
         sampleRate: normalized.sampleRate,
         channels: normalized.channels,
-        adapterVersion: synth.adapterVersion,
+        adapterVersion: input.provider.adapterVersion,
         waveform,
         createdAt: new Date().toISOString(),
         ...(traceId ? { traceId } : {}),
       };
-
-      const cacheFolder = this.cacheDir(input.projectRoot);
-      await fs.mkdir(cacheFolder, { recursive: true });
+      const metaDir = this.cacheDir(input.projectRoot);
+      await fs.mkdir(metaDir, { recursive: true });
       await atomicWrite(
-        path.join(cacheFolder, `${input.inputFingerprint}.json`),
+        path.join(metaDir, `${input.inputFingerprint}.json`),
         JSON.stringify(entry, null, 2),
       );
-
-      if (input.mode === 'preview') {
-        await this.prunePreviewCache(input.projectRoot);
-      } else {
-        await recordGenerationSafely(input.projectRoot, {
-          path: normalized.audioRelPath,
-          kind: 'voiceCache',
-          ...(input.nodeId ? { nodeId: input.nodeId } : {}),
-          traceId,
-          provider: input.provider.id,
-        });
-      }
-
       return entry;
     })();
 
-    if (!input.fresh) {
-      this.inflightCache.set(cacheKey, task);
-    }
+    this.inflightCache.set(inflightKey, runPromise);
     try {
-      const entry = await task;
+      const entry = await runPromise;
       return { entry, cached: false };
     } finally {
-      this.inflightCache.delete(cacheKey);
+      this.inflightCache.delete(inflightKey);
     }
   }
 
-  /**
-   * Starts (or idempotently returns) an asynchronous Voice generation job.
-   * Performs provider synthesis outside the project-write critical section and
-   * safely attaches full takes inside `ProjectService.mutateProject`.
-   */
-  async startGeneration(
-    project: FilmProject,
-    voiceNodeId: string,
-    input: {
-      revision: number;
-      requestId: string;
-      mode: VoiceJobMode;
-      fresh?: boolean;
+  private normalizeVoiceError(error: unknown, providerId: string): VoiceError {
+    if (error instanceof VoicePipelineError) {
+      return {
+        code: error.code,
+        message: redactProviderSecrets(error.message),
+        providerId,
+        retryable: error.code === 'TIMEOUT' || error.code === 'PROVIDER_FAILURE',
+      };
+    }
+    if ((error as any)?.name === 'AbortError') {
+      return {
+        code: 'INTERRUPTED',
+        message: 'Voice generation was cancelled.',
+        providerId,
+        retryable: true,
+      };
+    }
+    return {
+      code: 'PROVIDER_FAILURE',
+      message: redactProviderSecrets(
+        error instanceof Error ? error.message : 'Voice generation failed.',
+      ),
+      providerId,
+      retryable: true,
+    };
+  }
+
+  private async synthesizeBeatTake(input: {
+    project: FilmProject;
+    scriptId: string;
+    beat: ScriptDialogueBeat;
+    settings: VoiceSettings;
+    fresh: boolean;
+    signal: AbortSignal;
+    label?: string;
+  }): Promise<{ take: VoiceTakeRecord; cached: boolean }> {
+    const { provider, compiledDirection } = await this.registry.validateSettings(input.settings);
+    const transcript = input.beat.line.trim();
+    if (!transcript) {
+      throw new VoicePipelineError('EMPTY_TRANSCRIPT', 'Dialogue line has no text to synthesize.', 400);
+    }
+    if (transcript.length > provider.capabilities.maxInputChars) {
+      throw new VoicePipelineError(
+        'INVALID_INPUT',
+        `Dialogue exceeds ${provider.capabilities.maxInputChars} characters for ${provider.label}.`,
+        400,
+      );
+    }
+    const availability = await provider.availability();
+    if (availability.status !== 'ready') {
+      throw new VoicePipelineError(
+        availability.status === 'missing_credentials' ? 'MISSING_CREDENTIALS' : 'PROVIDER_FAILURE',
+        availability.reason ?? `${provider.label} is not available.`,
+        503,
+      );
+    }
+
+    const inputFingerprint = computeDialogueLineFingerprint({
+      beat: input.beat,
+      settings: input.settings,
+      supportsDirection: provider.capabilities.direction,
+      adapterVersion: provider.adapterVersion,
+    });
+
+    const { entry, cached } = await this.generateOrReuseMedia({
+      projectRoot: input.project.projectRoot,
+      provider,
+      mode: 'full',
+      fresh: input.fresh,
+      transcript,
+      compiledDirection,
+      modelId: input.settings.modelId,
+      voiceId: input.settings.voiceId,
+      language: input.settings.language,
+      inputFingerprint,
+      signal: input.signal,
+      nodeId: input.scriptId,
+    });
+
+    const takeId = `vt_${nanoid(8)}`;
+    const takeRelPath = `${MANAGED_TAKES_PREFIX}${takeId}.wav`;
+    const takeAbsPath = containedPath(input.project.projectRoot, takeRelPath);
+    await fs.mkdir(path.dirname(takeAbsPath), { recursive: true });
+    await fs.copyFile(containedPath(input.project.projectRoot, entry.audioRelPath), takeAbsPath);
+
+    const deliveryNote =
+      input.beat.voice?.deliveryNote !== undefined
+        ? input.beat.voice.deliveryNote.trim()
+        : input.beat.delivery?.trim() ?? '';
+
+    const existingCount = input.beat.voice?.takes.length ?? 0;
+    const take: VoiceTakeRecord = {
+      id: takeId,
+      label: provider.id === 'system' ? 'Scratch' : input.label ?? `Take ${existingCount + 1}`,
+      ...(provider.id === 'system' ? { scratch: true as const } : {}),
+      audioUrl: takeRelPath,
+      durationSec: entry.durationSec,
+      sampleRate: entry.sampleRate,
+      channels: entry.channels,
+      waveform: entry.waveform,
+      contentHash: entry.contentHash,
+      transcriptSnapshot: transcript,
+      inputFingerprint,
+      settingsSnapshot: input.settings,
+      speakerSnapshot: input.beat.speaker,
+      characterAssetIdSnapshot: input.beat.speakerId,
+      ...(deliveryNote ? { deliveryNoteSnapshot: deliveryNote } : {}),
+      ...(entry.traceId ? { traceId: entry.traceId } : {}),
+      createdAt: new Date().toISOString(),
+    };
+
+    return { take, cached };
+  }
+
+  private async attachTakeToLine(
+    projectRoot: string,
+    scriptId: string,
+    elementId: string,
+    take: VoiceTakeRecord,
+    expected: {
+      sceneId?: string;
+      transcript: string;
+      speakerId: string;
+      inputFingerprint: string;
+      supportsDirection: boolean;
+      adapterVersion: string;
+      defaults: VoiceSettings;
+      originalPreferredTakeId?: string;
+      signal?: AbortSignal;
+      skipIfFreshPreferredExists?: boolean;
     },
-  ): Promise<{ job: VoiceJob; revision: number }> {
-    const lockKey = `voice-req:${project.projectRoot}:${voiceNodeId}:${input.requestId}`;
-    return serialized(lockKey, async () => {
-      const currentRevision = project.revision ?? 0;
+    options: { jobId?: string; makePreferredIfStaleOrEmpty?: boolean } = {},
+  ): Promise<{ project: FilmProject; usedTake: VoiceTakeRecord; attached: boolean }> {
+    const evictedPaths: string[] = [];
+    let usedTake = take;
+    let attached = false;
 
-      const controllerNode = project.nodes[voiceNodeId];
-      if (
-        !controllerNode ||
-        controllerNode.type !== VOICE_CONTROLLER_NODE_TYPE ||
-        controllerNode.stage !== 'voice' ||
-        controllerNode.parentId !== null ||
-        !controllerNode.voiceController
-      ) {
-        throw Object.assign(new Error('Voice controller not found.'), { statusCode: 404 });
-      }
+    const updated = await ProjectService.mutateProject(
+      projectRoot,
+      async (fresh) => {
+        if (expected.signal?.aborted) {
+          throw new VoicePipelineError('INTERRUPTED', 'Voice generation was cancelled.', 499);
+        }
+        const { script, beat } = findDialogueBeat(fresh, scriptId, elementId, expected.sceneId);
+        const freshSettings = resolveDialogueLineVoiceSettings(expected.defaults, beat, fresh.assets);
+        const freshFingerprint = computeDialogueLineFingerprint({
+          beat,
+          settings: freshSettings,
+          supportsDirection: expected.supportsDirection,
+          adapterVersion: expected.adapterVersion,
+        });
 
-      const controller = voiceControllerSchema.parse(controllerNode.voiceController);
-      const existing = await this.findExistingJobForRequest(project, voiceNodeId, input.requestId);
-      if (existing) {
-        if (existing.mode !== input.mode || existing.fresh !== Boolean(input.fresh)) {
-          throw Object.assign(
-            new Error(
-              `Request ID "${input.requestId}" was already used with a different generation mode or fresh setting.`,
-            ),
-            { statusCode: 409 },
+        if (
+          beat.line.trim() !== expected.transcript ||
+          beat.speakerId !== expected.speakerId ||
+          freshFingerprint !== expected.inputFingerprint
+        ) {
+          throw new VoicePipelineError(
+            'ATTACHMENT_CONFLICT',
+            'Dialogue inputs changed while generating. Try again.',
+            409,
           );
         }
 
-        // Validate payload compatibility if the controller still resolves cleanly.
-        const resolvedReplaySource = resolveVoiceControllerTranscript(controller, project.nodes);
-        if (!resolvedReplaySource.brokenSource && resolvedReplaySource.transcript) {
-          const { provider: replayProvider, compiledDirection: replayDirection } =
-            await this.registry.validateSettings(controller.settings);
-          const replayText =
-            input.mode === 'preview'
-              ? extractPreviewExcerpt(
-                  resolvedReplaySource.transcript,
-                  replayProvider.capabilities.previewMaxChars,
-                )
-              : resolvedReplaySource.transcript;
-          const replayFingerprint = computeVoiceInputFingerprint({
-            transcript: replayText,
-            providerId: replayProvider.id,
-            modelId: controller.settings.modelId,
-            voiceId: controller.settings.voiceId,
-            language: controller.settings.language,
-            compiledDirection: replayDirection,
-            adapterVersion: replayProvider.adapterVersion,
-            mode: input.mode,
-          });
-          if (replayFingerprint !== existing.inputFingerprint) {
-            throw Object.assign(
-              new Error(
-                `Request ID "${input.requestId}" conflicts with modified Voice settings or dialogue.`,
-              ),
-              { statusCode: 409 },
-            );
+        if (expected.skipIfFreshPreferredExists) {
+          const freshPref = preferredDialogueTake(beat);
+          if (
+            freshPref &&
+            !isVoiceTakeStale(freshPref, freshFingerprint) &&
+            (await isReadableManagedTakeFile(projectRoot, freshPref.audioUrl))
+          ) {
+            usedTake = freshPref;
+            attached = false;
+            return;
           }
         }
 
-        return { job: existing, revision: currentRevision };
-      }
+        const voice = beat.voice ?? { takes: [] };
+        voice.takes.push(take);
+        if (!voice.preferredTakeId) {
+          voice.preferredTakeId = take.id;
+        } else if (
+          options.makePreferredIfStaleOrEmpty &&
+          voice.preferredTakeId === expected.originalPreferredTakeId
+        ) {
+          voice.preferredTakeId = take.id;
+        }
 
-      if (input.revision !== currentRevision) {
-        throw Object.assign(
-          new Error('Project changed before generation started. Reload and retry.'),
-          { statusCode: 409 },
-        );
-      }
-
-      const { provider, compiledDirection } = await this.registry.validateSettings(
-        controller.settings,
-      );
-
-      if (input.mode === 'preview' && !provider.capabilities.preview) {
-        throw new VoicePipelineError(
-          'UNSUPPORTED_CONTROL',
-          `Provider "${provider.id}" does not support audio previews.`,
-          400,
-        );
-      }
-
-      const resolvedSource = resolveVoiceControllerTranscript(controller, project.nodes);
-      if (resolvedSource.brokenSource) {
-        throw Object.assign(new Error(resolvedSource.reason ?? 'Linked Script is missing.'), {
-          statusCode: 409,
-        });
-      }
-      if (!resolvedSource.transcript) {
-        throw new VoicePipelineError(
-          'EMPTY_TRANSCRIPT',
-          'Enter spoken dialogue in the linked Script or manual text before generating voice.',
-          400,
-        );
-      }
-
-      if (input.mode === 'full' && resolvedSource.transcript.length > provider.capabilities.maxInputChars) {
-        throw new VoicePipelineError(
-          'INVALID_INPUT',
-          `Dialogue exceeds ${provider.capabilities.maxInputChars} characters for ${provider.label}.`,
-          400,
-        );
-      }
-
-      const effectiveText =
-        input.mode === 'preview'
-          ? extractPreviewExcerpt(resolvedSource.transcript, provider.capabilities.previewMaxChars)
-          : resolvedSource.transcript;
-
-      const inputFingerprint = computeVoiceInputFingerprint({
-        transcript: effectiveText,
-        providerId: provider.id,
-        modelId: controller.settings.modelId,
-        voiceId: controller.settings.voiceId,
-        language: controller.settings.language,
-        compiledDirection,
-        adapterVersion: provider.adapterVersion,
-        mode: input.mode,
-      });
-
-      const availability = await provider.availability();
-      if (availability.status !== 'ready') {
-        throw new VoicePipelineError(
-          availability.status === 'missing_credentials'
-            ? 'MISSING_CREDENTIALS'
-            : 'PROVIDER_FAILURE',
-          availability.reason ?? `${provider.label} is not available.`,
-          503,
-        );
-      }
-
-      const jobId = `vjob_${nanoid(12)}`;
-      const now = new Date().toISOString();
-      const initialJob = voiceJobSchema.parse({
-        id: jobId,
-        projectId: project.id,
-        voiceNodeId,
-        requestId: input.requestId,
-        mode: input.mode,
-        fresh: Boolean(input.fresh),
-        status: 'queued',
-        inputFingerprint,
-        transcriptExcerpt: effectiveText.slice(0, 280),
-        providerId: provider.id,
-        modelId: controller.settings.modelId,
-        voiceId: controller.settings.voiceId,
-        createdAt: now,
-        updatedAt: now,
-      });
-
-      const abortController = new AbortController();
-      const startedAt = Date.now();
-      let releaseWorker!: () => void;
-      let startAborted = false;
-      const workerGate = new Promise<void>((resolve) => {
-        releaseWorker = resolve;
-      });
-
-      const worker = (async () => {
-        await workerGate;
-        if (startAborted) return;
-        await withSpan(
-          'voice.job',
-          'job',
-          { [ATTR.nodeId]: voiceNodeId, 'studio.job.id': jobId, 'studio.voice.mode': input.mode },
-          async (jobSpan) => {
-            try {
-              await this.saveJob(project.projectRoot, {
-                ...initialJob,
-                status: 'running',
-                updatedAt: new Date().toISOString(),
-              });
-
-              const { entry, cached } = await this.generateOrReuseMedia({
-                projectRoot: project.projectRoot,
-                provider,
-                mode: input.mode,
-                fresh: Boolean(input.fresh),
-                transcript: effectiveText,
-                compiledDirection,
-                modelId: controller.settings.modelId,
-                voiceId: controller.settings.voiceId,
-                language: controller.settings.language,
-                inputFingerprint,
-                signal: abortController.signal,
-                nodeId: voiceNodeId,
-              });
-
-              if (input.mode === 'preview') {
-                await this.saveJob(project.projectRoot, {
-                  ...initialJob,
-                  status: 'complete',
-                  updatedAt: new Date().toISOString(),
-                  elapsedMs: Date.now() - startedAt,
-                  cached,
-                  previewUrl: entry.audioRelPath,
-                  durationSec: entry.durationSec,
-                });
-                return;
-              }
-
-              // Full take attachment: copy immutable take file so each take owns its bytes independently,
-              // then inspect latest persisted project inside the write lock without overwriting concurrent edits.
-              const takeNodeId = `node_voicetake_${nanoid(8)}`;
-              const takeRelPath = `assets/voice/takes/${takeNodeId}.wav`;
-              const takeAbsPath = containedPath(project.projectRoot, takeRelPath);
-              await fs.mkdir(path.dirname(takeAbsPath), { recursive: true });
-              await fs.copyFile(containedPath(project.projectRoot, entry.audioRelPath), takeAbsPath);
-
-              let attachmentConflictReason: string | undefined;
-              await ProjectService.mutateProject(
-                project.projectRoot,
-                async (freshProject) => {
-                  const freshControllerNode = freshProject.nodes[voiceNodeId];
-                  if (
-                    !freshControllerNode ||
-                    freshControllerNode.type !== VOICE_CONTROLLER_NODE_TYPE ||
-                    !freshControllerNode.voiceController
-                  ) {
-                    attachmentConflictReason =
-                      'Voice controller was removed while generating. Audio remains cached.';
-                    return;
-                  }
-
-                  const freshCtrl = freshControllerNode.voiceController;
-                  const freshResolved = resolveVoiceControllerTranscript(
-                    freshCtrl,
-                    freshProject.nodes,
-                  );
-                  if (freshResolved.brokenSource || !freshResolved.transcript) {
-                    attachmentConflictReason =
-                      'Linked Script changed or was removed while generating. Audio remains cached.';
-                    return;
-                  }
-                  const freshCompiled = compileVoiceDirection(
-                    freshCtrl.settings,
-                    provider.capabilities.direction,
-                  );
-                  const freshFingerprint = computeVoiceInputFingerprint({
-                    transcript: freshResolved.transcript,
-                    providerId: freshCtrl.settings.providerId,
-                    modelId: freshCtrl.settings.modelId,
-                    voiceId: freshCtrl.settings.voiceId,
-                    language: freshCtrl.settings.language,
-                    compiledDirection: freshCompiled,
-                    adapterVersion: provider.adapterVersion,
-                    mode: 'full',
-                  });
-
-                  if (freshFingerprint !== inputFingerprint) {
-                    attachmentConflictReason =
-                      'Voice settings or Script dialogue changed while generating. Existing work was preserved and completed audio remains cached.';
-                    return;
-                  }
-
-                  const existingTakes = listControllerTakes(freshProject.nodes, voiceNodeId);
-                  const takeIndex = existingTakes.length + 1;
-                  const takeData: VoiceTake = voiceTakeSchema.parse({
-                    ...(provider.id === 'system' ? { scratch: true } : {}),
-                    controllerId: voiceNodeId,
-                    requestId: input.requestId,
-                    providerId: provider.id,
-                    modelId: freshCtrl.settings.modelId,
-                    voiceId: freshCtrl.settings.voiceId,
-                    effectiveSettings: freshCtrl.settings,
-                    transcriptSnapshot: freshResolved.transcript,
-                    inputFingerprint,
-                    adapterVersion: entry.adapterVersion,
-                    durationSec: entry.durationSec,
-                    sampleRate: entry.sampleRate,
-                    channels: entry.channels,
-                    contentHash: entry.contentHash,
-                    ...(entry.traceId ? { traceId: entry.traceId } : {}),
-                    createdAt: new Date().toISOString(),
-                  });
-
-                  const ports = getDefaultPortsForType(VOICE_TAKE_NODE_TYPE);
-                  const takeNode: VersionNode = {
-                    id: takeNodeId,
-                    type: VOICE_TAKE_NODE_TYPE,
-                    stage: 'voice_take',
-                    parentId: voiceNodeId,
-                    versionLabel: `Take ${takeIndex}`,
-                    title: provider.id === 'system' ? 'Scratch' : `${freshControllerNode.title} · Take ${takeIndex}`,
-                    modelEngine: 'external',
-                    prompt: '',
-                    position: {
-                      x: (freshControllerNode.position?.x ?? 1320) + 380,
-                      y: (freshControllerNode.position?.y ?? 120) + existingTakes.length * 160,
-                    },
-                    inputPorts: ports.inputPorts,
-                    outputPorts: ports.outputPorts,
-                    voiceTake: takeData,
-                    artifacts: {
-                      audioUrl: takeRelPath,
-                      metadata: {
-                        durationSec: entry.durationSec,
-                        sampleRate: entry.sampleRate,
-                        channels: entry.channels,
-                        waveform: entry.waveform,
-                      },
-                    },
-                    metadata: {
-                      createdAt: takeData.createdAt,
-                      status: 'ready',
-                    },
-                  };
-                  stampTrace(takeNode, entry.traceId, { action: 'voice.generate' });
-
-                  freshProject.nodes[takeNodeId] = takeNode;
-                  const nextSelected = freshCtrl.selectedTakeId ?? takeNodeId;
-                  freshControllerNode.voiceController = voiceControllerSchema.parse({
-                    ...freshCtrl,
-                    selectedTakeId: nextSelected,
-                    latestJobId: jobId,
-                  });
-                  freshControllerNode.metadata = {
-                    ...freshControllerNode.metadata,
-                    status: 'ready',
-                  };
-                  syncVoiceControllerStaleness(
-                    freshProject,
-                    voiceNodeId,
-                    provider.capabilities.direction,
-                  );
-                },
-                {
-                  historyLabel: 'Generated voice take',
-                  historyDetail: `${controller.settings.voiceId} (${controller.settings.deliveryPreset})`,
-                },
-              ).catch(async (err) => {
-                await fs.rm(takeAbsPath, { force: true }).catch(() => {});
-                throw err;
-              });
-
-              if (attachmentConflictReason) {
-                await fs.rm(takeAbsPath, { force: true }).catch(() => {});
-                await this.saveJob(project.projectRoot, {
-                  ...initialJob,
-                  status: 'conflict',
-                  updatedAt: new Date().toISOString(),
-                  elapsedMs: Date.now() - startedAt,
-                  cached,
-                  error: {
-                    code: 'ATTACHMENT_CONFLICT',
-                    message: attachmentConflictReason,
-                    providerId: provider.id,
-                    retryable: true,
-                  },
-                });
-                return;
-              }
-              await recordGenerationSafely(project.projectRoot, {
-                path: takeRelPath,
-                kind: 'voiceTake',
-                nodeId: voiceNodeId,
-                ref: { takeId: takeNodeId },
-                traceId: entry.traceId,
-                provider: provider.id,
-              });
-
-              await this.saveJob(project.projectRoot, {
-                ...initialJob,
-                status: 'complete',
-                updatedAt: new Date().toISOString(),
-                elapsedMs: Date.now() - startedAt,
-                cached,
-                takeNodeId,
-                durationSec: entry.durationSec,
-              });
-            } catch (error) {
-              recordError(error, jobSpan);
-              const mapped = this.mapProviderError(error, provider.id);
-              await this.saveJob(project.projectRoot, {
-                ...initialJob,
-                status: mapped.code === 'INTERRUPTED' ? 'interrupted' : 'failed',
-                updatedAt: new Date().toISOString(),
-                elapsedMs: Date.now() - startedAt,
-                error: mapped,
-              }).catch(() => {});
-            } finally {
-              this.activeWorkers.delete(jobId);
-            }
-          },
-        );
-      })();
-
-      this.activeWorkers.set(jobId, { controller: abortController, promise: worker });
-      try {
-        await this.saveJob(project.projectRoot, initialJob);
-        await fs.mkdir(this.jobsDir(project.projectRoot), { recursive: true });
-        await atomicWrite(
-          this.requestKeyFile(project.projectRoot, voiceNodeId, input.requestId),
-          JSON.stringify({ jobId }),
-        );
-      } catch (err) {
-        startAborted = true;
-        releaseWorker();
-        this.activeWorkers.delete(jobId);
-        throw err;
-      }
-      releaseWorker();
-      return { job: initialJob, revision: currentRevision };
+        while (voice.takes.length > MAX_DIALOGUE_VOICE_TAKES) {
+          const idx = voice.takes.findIndex((t) => t.id !== voice.preferredTakeId);
+          if (idx < 0) break;
+          const [evicted] = voice.takes.splice(idx, 1);
+          if (evicted?.audioUrl) evictedPaths.push(evicted.audioUrl);
+        }
+        if (options.jobId) voice.latestJobId = options.jobId;
+        beat.voice = voice;
+        script.metadata.status = 'ready';
+        stampTrace(script, take.traceId, { action: 'voice.line.generate' });
+        attached = true;
+      },
+      { historyLabel: 'Generated voice take' },
+    ).catch(async (error) => {
+      await moveToTrash(containedPath(projectRoot, take.audioUrl)).catch(() => {});
+      throw error;
     });
+
+    if (!attached) {
+      await moveToTrash(containedPath(projectRoot, take.audioUrl)).catch(() => {});
+      return { project: updated, usedTake, attached: false };
+    }
+
+    for (const relPath of evictedPaths) {
+      await trashManagedVoiceTakeFile(projectRoot, updated, relPath);
+    }
+
+    await recordGenerationSafely(projectRoot, {
+      path: take.audioUrl,
+      kind: 'voiceTake',
+      nodeId: scriptId,
+      ref: { scriptId, elementId, takeId: take.id },
+      traceId: take.traceId,
+      provider: take.settingsSnapshot.providerId,
+    });
+
+    return { project: updated, usedTake, attached: true };
   }
 
-  async waitForJob(project: FilmProject, voiceNodeId: string, jobId: string): Promise<VoiceJob> {
-    const active = this.activeWorkers.get(jobId);
-    if (active) await active.promise;
-    return this.getJob(project, voiceNodeId, jobId);
+  async startLineVoiceGeneration(
+    project: FilmProject,
+    scriptId: string,
+    elementId: string,
+    input: {
+      revision: number;
+      requestId?: string;
+      fresh?: boolean;
+      providerId?: string;
+      modelId?: string;
+      label?: string;
+    },
+  ): Promise<{ job: VoiceJob; revision: number }> {
+    const readKey = `${project.id}:${scriptId}`;
+    if (activeReadByScript.has(readKey)) {
+      throw Object.assign(new Error('A table read is currently running for this Script.'), {
+        statusCode: 409,
+      });
+    }
+
+    const currentRevision = project.revision ?? 0;
+    if (input.revision !== currentRevision) {
+      throw Object.assign(new Error('Project changed before generation started. Reload and retry.'), {
+        statusCode: 409,
+      });
+    }
+
+    const { scene, beat } = findDialogueBeat(project, scriptId, elementId);
+    const defaults = await this.resolveProjectVoiceDefaults(project, {
+      providerId: input.providerId,
+      modelId: input.modelId,
+    });
+    const settings = resolveDialogueLineVoiceSettings(defaults, beat, project.assets);
+    const { provider } = await this.registry.validateSettings(settings);
+    const availability = await provider.availability();
+    if (availability.status !== 'ready') {
+      throw new VoicePipelineError(
+        availability.status === 'missing_credentials' ? 'MISSING_CREDENTIALS' : 'PROVIDER_FAILURE',
+        availability.reason ?? `${provider.label} is not available.`,
+        503,
+      );
+    }
+
+    const inputFingerprint = computeDialogueLineFingerprint({
+      beat,
+      settings,
+      supportsDirection: provider.capabilities.direction,
+      adapterVersion: provider.adapterVersion,
+    });
+
+    const jobId = `vjob_${nanoid(12)}`;
+    const now = new Date().toISOString();
+    const initialJob = voiceJobSchema.parse({
+      id: jobId,
+      projectId: project.id,
+      scriptId,
+      elementId,
+      sceneId: scene.id,
+      kind: 'line',
+      requestId: input.requestId ?? `req_${nanoid(8)}`,
+      mode: 'full',
+      fresh: Boolean(input.fresh),
+      status: 'queued',
+      inputFingerprint,
+      transcriptExcerpt: beat.line.trim().slice(0, 280),
+      providerId: provider.id,
+      modelId: settings.modelId,
+      voiceId: settings.voiceId,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    const abortController = new AbortController();
+    const startedAt = Date.now();
+    let releaseWorker!: () => void;
+    const workerGate = new Promise<void>((resolve) => {
+      releaseWorker = resolve;
+    });
+
+    const worker = (async () => {
+      await workerGate;
+      await withSpan(
+        'voice.job',
+        'job',
+        { [ATTR.nodeId]: scriptId, 'studio.job.id': jobId, 'studio.voice.elementId': elementId },
+        async (jobSpan) => {
+          try {
+            await this.saveJob(project.projectRoot, {
+              ...initialJob,
+              status: 'running',
+              updatedAt: new Date().toISOString(),
+            });
+
+            const { take, cached } = await this.synthesizeBeatTake({
+              project,
+              scriptId,
+              beat,
+              settings,
+              fresh: Boolean(input.fresh),
+              signal: abortController.signal,
+              label: input.label,
+            });
+
+            await this.attachTakeToLine(
+              project.projectRoot,
+              scriptId,
+              elementId,
+              take,
+              {
+                sceneId: scene.id,
+                transcript: beat.line.trim(),
+                speakerId: beat.speakerId,
+                inputFingerprint,
+                supportsDirection: provider.capabilities.direction,
+                adapterVersion: provider.adapterVersion,
+                defaults,
+                signal: abortController.signal,
+              },
+              { jobId },
+            );
+
+            await this.saveJob(project.projectRoot, {
+              ...initialJob,
+              status: 'complete',
+              updatedAt: new Date().toISOString(),
+              elapsedMs: Date.now() - startedAt,
+              cached,
+              takeId: take.id,
+              durationSec: take.durationSec,
+            });
+          } catch (error) {
+            recordError(error, jobSpan);
+            const normalized = this.normalizeVoiceError(error, provider.id);
+            const status =
+              normalized.code === 'ATTACHMENT_CONFLICT'
+                ? 'conflict'
+                : normalized.code === 'INTERRUPTED'
+                  ? 'cancelled'
+                  : 'failed';
+            await this.saveJob(project.projectRoot, {
+              ...initialJob,
+              status,
+              updatedAt: new Date().toISOString(),
+              elapsedMs: Date.now() - startedAt,
+              error: normalized,
+            });
+          } finally {
+            activeVoiceWorkers.delete(jobId);
+          }
+        },
+      );
+    })();
+
+    activeVoiceWorkers.set(jobId, { controller: abortController, promise: worker });
+    await this.saveJob(project.projectRoot, initialJob);
+    releaseWorker();
+
+    return { job: initialJob, revision: currentRevision };
+  }
+
+  async runReadJob(
+    project: FilmProject,
+    scriptId: string,
+    input: {
+      revision: number;
+      sceneId?: string;
+      providerId?: string;
+      modelId?: string;
+    },
+    externalSignal?: AbortSignal,
+  ): Promise<{ job: VoiceJob; playlist: TableReadPlaylistItem[]; project: FilmProject }> {
+    const readKey = `${project.id}:${scriptId}`;
+    if (activeReadByScript.has(readKey)) {
+      throw Object.assign(new Error('A table read is already running for this Script.'), {
+        statusCode: 409,
+      });
+    }
+
+    const currentRevision = project.revision ?? 0;
+    if (input.revision !== currentRevision) {
+      throw Object.assign(new Error('Project changed before table read started. Reload and retry.'), {
+        statusCode: 409,
+      });
+    }
+
+    const script = project.nodes[scriptId];
+    if (!script || script.stage !== 'script') {
+      throw Object.assign(new Error('Script node not found.'), { statusCode: 404 });
+    }
+    const allScenes = (script.artifacts?.scenes ?? []) as ScreenplayScene[];
+    const targetScenes = input.sceneId
+      ? allScenes.filter((s) => s.id === input.sceneId)
+      : allScenes;
+    if (input.sceneId && targetScenes.length === 0) {
+      throw Object.assign(new Error('Scene not found in Script.'), { statusCode: 404 });
+    }
+
+    const defaults = await this.resolveProjectVoiceDefaults(project, {
+      providerId: input.providerId,
+      modelId: input.modelId,
+    });
+
+    const jobId = `vjob_${nanoid(12)}`;
+    const now = new Date().toISOString();
+    const initialJob = voiceJobSchema.parse({
+      id: jobId,
+      projectId: project.id,
+      scriptId,
+      ...(input.sceneId ? { sceneId: input.sceneId } : {}),
+      kind: 'read',
+      requestId: `read_${nanoid(8)}`,
+      mode: 'full',
+      fresh: false,
+      status: 'running',
+      transcriptExcerpt: `Table read (${targetScenes.length} scene${targetScenes.length === 1 ? '' : 's'})`,
+      providerId: defaults.providerId,
+      modelId: defaults.modelId,
+      voiceId: defaults.voiceId,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    const abortController = new AbortController();
+    const onExternalAbort = () => abortController.abort();
+    if (externalSignal) {
+      if (externalSignal.aborted) abortController.abort();
+      else externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+
+    activeReadByScript.set(readKey, jobId);
+    const startedAt = Date.now();
+    await this.saveJob(project.projectRoot, initialJob);
+
+    const runPromise = withSpan(
+      'voice.read',
+      'job',
+      { [ATTR.nodeId]: scriptId, 'studio.job.id': jobId },
+      async (jobSpan) => {
+        try {
+          let latestProject = project;
+          const playlist: TableReadPlaylistItem[] = [];
+
+          for (const targetScene of targetScenes) {
+            for (const targetElement of targetScene.elements ?? []) {
+              if (abortController.signal.aborted) {
+                throw new VoicePipelineError('INTERRUPTED', 'Table read cancelled.', 499);
+              }
+              if (targetElement.kind === 'action') {
+                playlist.push({
+                  kind: 'action',
+                  sceneId: targetScene.id,
+                  elementId: targetElement.id,
+                  pauseSec: 0.6,
+                });
+                continue;
+              }
+              if (targetElement.kind === 'silence') {
+                playlist.push({
+                  kind: 'silence',
+                  sceneId: targetScene.id,
+                  elementId: targetElement.id,
+                  pauseSec: 1.5,
+                });
+                continue;
+              }
+              if (targetElement.kind !== 'dialogue') continue;
+
+              // Reload current line state before checking freshness or synthesizing
+              latestProject = await ProjectService.loadProject(project.projectRoot, {
+                trackOpened: false,
+              });
+              const { beat: currentBeat } = findDialogueBeat(
+                latestProject,
+                scriptId,
+                targetElement.id,
+                targetScene.id,
+              );
+
+              const settings = resolveDialogueLineVoiceSettings(
+                defaults,
+                currentBeat,
+                latestProject.assets,
+              );
+              const provider = this.registry.get(settings.providerId);
+              const fingerprint = computeDialogueLineFingerprint({
+                beat: currentBeat,
+                settings,
+                supportsDirection: provider.capabilities.direction,
+                adapterVersion: provider.adapterVersion,
+              });
+              const preferred = preferredDialogueTake(currentBeat);
+              let activeTake =
+                preferred &&
+                !isVoiceTakeStale(preferred, fingerprint) &&
+                (await isReadableManagedTakeFile(latestProject.projectRoot, preferred.audioUrl))
+                  ? preferred
+                  : undefined;
+
+              if (!activeTake) {
+                const { take } = await this.synthesizeBeatTake({
+                  project: latestProject,
+                  scriptId,
+                  beat: currentBeat,
+                  settings,
+                  fresh: false,
+                  signal: abortController.signal,
+                });
+                const attachRes = await this.attachTakeToLine(
+                  latestProject.projectRoot,
+                  scriptId,
+                  currentBeat.id,
+                  take,
+                  {
+                    sceneId: targetScene.id,
+                    transcript: currentBeat.line.trim(),
+                    speakerId: currentBeat.speakerId,
+                    inputFingerprint: fingerprint,
+                    supportsDirection: provider.capabilities.direction,
+                    adapterVersion: provider.adapterVersion,
+                    defaults,
+                    originalPreferredTakeId: currentBeat.voice?.preferredTakeId,
+                    signal: abortController.signal,
+                    skipIfFreshPreferredExists: true,
+                  },
+                  { jobId, makePreferredIfStaleOrEmpty: true },
+                );
+                latestProject = attachRes.project;
+                activeTake = attachRes.usedTake;
+              }
+
+              playlist.push({
+                kind: 'dialogue',
+                sceneId: targetScene.id,
+                elementId: currentBeat.id,
+                speaker: currentBeat.speaker,
+                line: currentBeat.line,
+                takeId: activeTake.id,
+                audioUrl: activeTake.audioUrl,
+                durationSec: activeTake.durationSec,
+              });
+            }
+          }
+
+          const doneJob = await this.saveJob(latestProject.projectRoot, {
+            ...initialJob,
+            status: 'complete',
+            updatedAt: new Date().toISOString(),
+            elapsedMs: Date.now() - startedAt,
+          });
+          return { job: doneJob, playlist, project: latestProject };
+        } catch (error) {
+          recordError(error, jobSpan);
+          const normalized = this.normalizeVoiceError(error, defaults.providerId);
+          await this.saveJob(project.projectRoot, {
+            ...initialJob,
+            status: normalized.code === 'INTERRUPTED' ? 'cancelled' : 'failed',
+            updatedAt: new Date().toISOString(),
+            elapsedMs: Date.now() - startedAt,
+            error: normalized,
+          });
+          throw error;
+        } finally {
+          if (externalSignal) externalSignal.removeEventListener('abort', onExternalAbort);
+          activeReadByScript.delete(readKey);
+          activeVoiceWorkers.delete(jobId);
+        }
+      },
+    );
+
+    activeVoiceWorkers.set(jobId, {
+      controller: abortController,
+      promise: runPromise.then(() => undefined, () => undefined),
+    });
+
+    return runPromise;
+  }
+
+  async waitForAllWorkers(): Promise<void> {
+    await Promise.allSettled(
+      Array.from(activeVoiceWorkers.values()).map((entry) => entry.promise),
+    );
   }
 }

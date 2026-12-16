@@ -1,8 +1,11 @@
 import { createHash } from 'node:crypto';
 import {
   VOICE_CANONICAL_AUDIO_FORMAT,
+  compileVoiceDirection,
+  type DialogueBeatLike,
   type VoiceJobMode,
-  type VoiceTake,
+  type VoiceSettings,
+  type VoiceTakeRecord,
 } from './voiceContracts.js';
 
 export * from './voiceContracts.js';
@@ -21,6 +24,8 @@ export function computeVoiceInputFingerprint(input: {
   adapterVersion: string;
   normalizationVersion?: string;
   mode?: VoiceJobMode;
+  speakerId?: string;
+  deliveryNote?: string;
 }): string {
   const payload = {
     transcript: input.transcript.trim(),
@@ -33,14 +38,40 @@ export function computeVoiceInputFingerprint(input: {
     normalizationVersion:
       input.normalizationVersion ?? VOICE_CANONICAL_AUDIO_FORMAT.normalizationVersion,
     mode: input.mode ?? 'full',
+    ...(input.speakerId !== undefined ? { speakerId: input.speakerId } : {}),
+    ...(input.deliveryNote !== undefined ? { deliveryNote: input.deliveryNote.trim() } : {}),
   };
   return createHash('sha256').update(JSON.stringify(payload)).digest('hex');
 }
 
+export function computeDialogueLineFingerprint(input: {
+  beat: Pick<DialogueBeatLike, 'line' | 'speakerId' | 'delivery' | 'voice'>;
+  settings: VoiceSettings;
+  supportsDirection: boolean;
+  adapterVersion: string;
+}): string {
+  const deliveryNote =
+    input.beat.voice?.deliveryNote !== undefined
+      ? input.beat.voice.deliveryNote.trim()
+      : input.beat.delivery?.trim() ?? '';
+  return computeVoiceInputFingerprint({
+    transcript: input.beat.line,
+    providerId: input.settings.providerId,
+    modelId: input.settings.modelId,
+    voiceId: input.settings.voiceId,
+    language: input.settings.language,
+    compiledDirection: compileVoiceDirection(input.settings, input.supportsDirection),
+    adapterVersion: input.adapterVersion,
+    mode: 'full',
+    speakerId: input.beat.speakerId,
+    deliveryNote,
+  });
+}
+
 export function isVoiceTakeStale(
-  take: VoiceTake,
+  take: Pick<VoiceTakeRecord, 'inputFingerprint'> | undefined,
   currentFingerprint: string | undefined,
 ): boolean {
-  if (!currentFingerprint) return true;
+  if (!take || !currentFingerprint) return true;
   return take.inputFingerprint !== currentFingerprint;
 }

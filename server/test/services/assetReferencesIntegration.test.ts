@@ -5,13 +5,12 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { bindScreenplayAssets } from '../../src/domain/assetReferences.js';
 import { buildProjectAsset } from '../../src/domain/assets.js';
-import { isCurrentLineTake } from '../../src/domain/voiceContracts.js';
+import { computeDialogueLineFingerprint, isVoiceTakeStale } from '../../src/domain/voice.js';
 import { registerAssetRoutes } from '../../src/routes/assetRoutes.js';
 import { createRuntimeImageRegistry } from '../../src/services/imageProviders.js';
 import { readProjectFormat } from '../../src/services/projectFormat.js';
 import { ProjectService } from '../../src/services/projectService.js';
 import { validateProject } from '../../src/services/projectValidation.js';
-import { buildSceneVoiceLines } from '../../src/services/sceneVoice.js';
 
 const tempDirs: string[] = [];
 
@@ -121,34 +120,7 @@ describe('asset references persistence, validation, and delete guard', () => {
     await app.close();
   });
 
-  it('preserves voice castOverride across resaves until the script speaker changes', async () => {
-    const { project, script } = await initWithScriptScene();
-    const sceneNode = Object.values(project.nodes).find((n) => n.stage === 'scene')!;
-    sceneNode.artifacts.scriptSceneId = 'sc_1';
-    const scriptSpeakerId = (script.artifacts.scenes![0].elements[0] as any).speakerId;
-
-    const overrideChar = buildProjectAsset({ name: 'Override Actor', category: 'character' });
-    const thirdChar = buildProjectAsset({ name: 'Third Actor', category: 'character' });
-    project.assets![overrideChar.id] = overrideChar;
-    project.assets![thirdChar.id] = thirdChar;
-
-    const initial = buildSceneVoiceLines(project, sceneNode, []);
-    const line = initial.lines[0] as any;
-    expect(line.characterAssetId).toBe(scriptSpeakerId);
-    line.characterAssetId = overrideChar.id;
-    line.castOverride = true;
-
-    const afterResave = buildSceneVoiceLines(project, sceneNode, [line]);
-    expect((afterResave.lines[0] as any).castOverride).toBe(true);
-    expect((afterResave.lines[0] as any).characterAssetId).toBe(overrideChar.id);
-
-    (script.artifacts.scenes![0].elements[0] as any).speakerId = thirdChar.id;
-    const afterSpeakerChange = buildSceneVoiceLines(project, sceneNode, afterResave.lines);
-    expect((afterSpeakerChange.lines[0] as any).castOverride).toBeUndefined();
-    expect((afterSpeakerChange.lines[0] as any).characterAssetId).toBe(thirdChar.id);
-  });
-
-  it('keeps voice take current when character is renamed (compares characterAssetIdSnapshot)', () => {
+  it('marks voice take stale when speakerId changes', () => {
     const settings = {
       providerId: 'gemini' as const,
       modelId: 'tts-1',
@@ -157,32 +129,22 @@ describe('asset references persistence, validation, and delete guard', () => {
       deliveryPreset: 'neutral' as const,
       directionText: '',
     };
-    const line: any = {
-      id: 'vl_1',
-      elementId: 'b_1',
-      order: 0,
-      kind: 'dialogue',
-      characterName: 'Captain Mara',
-      characterAssetId: 'char_mara',
-      text: 'Hello.',
-      takes: [
-        {
-          id: 'take_1',
-          audioUrl: 'voice/t1.wav',
-          durationSec: 1.2,
-          transcriptSnapshot: 'Hello.',
-          speakerSnapshot: 'Mara',
-          characterAssetIdSnapshot: 'char_mara',
-          settingsSnapshot: settings,
-          createdAt: '2026-01-01T00:00:00.000Z',
-        },
-      ],
-      selectedTakeId: 'take_1',
-    };
-    expect(isCurrentLineTake(line, settings)).toBe(true);
+    const fp = computeDialogueLineFingerprint({
+      beat: { line: 'Hello.', speakerId: 'char_mara' },
+      settings,
+      supportsDirection: true,
+      adapterVersion: '1',
+    });
+    const take = { inputFingerprint: fp };
+    expect(isVoiceTakeStale(take, fp)).toBe(false);
 
-    const noIdTake = { ...line.takes[0], characterAssetIdSnapshot: undefined };
-    expect(isCurrentLineTake(line, settings, noIdTake)).toBe(false);
+    const changedSpeakerFp = computeDialogueLineFingerprint({
+      beat: { line: 'Hello.', speakerId: 'char_other' },
+      settings,
+      supportsDirection: true,
+      adapterVersion: '1',
+    });
+    expect(isVoiceTakeStale(take, changedSpeakerFp)).toBe(true);
   });
 
   it('rejects old schemaVersion 5 projects with explicit SCHEMA_UNSUPPORTED error', async () => {

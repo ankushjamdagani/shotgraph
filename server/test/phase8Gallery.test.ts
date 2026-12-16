@@ -34,7 +34,7 @@ describe('Phase 8 gallery failed attempts & asset owner resolution', () => {
       id: 'proj_gal',
       name: 'Gallery Test',
       projectRoot: root,
-      schemaVersion: 8,
+      schemaVersion: 9,
       styleMarkdown: '',
       styleTokens: {},
       revision: 1,

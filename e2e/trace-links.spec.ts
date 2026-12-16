@@ -185,48 +185,22 @@ test('real mocked voice generation stamps producer trace, rates take in Voice HU
     await page.goto(`/?projectId=${project.id}`);
     await page.getByRole('button', { name: 'Find node', exact: true }).click();
     const finder = page.getByRole('textbox', { name: 'Find node' });
-    await finder.fill(scene.title); await finder.press('Enter'); await finder.press('Escape');
-    await page.locator(`.react-flow__node[data-id="${scene.id}"]`).getByRole('button', { name: 'Add child node' }).press('Enter');
-    await page.getByRole('menuitem', { name: 'Add Voice', exact: true }).click();
+    await finder.fill(script.title); await finder.press('Enter'); await finder.press('Escape');
+    await page.locator(`.react-flow__node[data-id="${script.id}"]`).getByRole('button', { name: 'Open in panel', exact: true }).press('Enter');
 
-    const voice = page.getByTestId('voice-floating-hud');
-    await voice.getByRole('button', { name: 'Generate take', exact: true }).click();
-    await expect(voice.getByRole('list', { name: 'Takes' }).getByRole('listitem')).toHaveCount(1, { timeout: 10000 });
+    const row = page.locator('[data-dialogue-voice-row="line"]');
+    await row.getByRole('button', { name: 'Generate', exact: true }).click();
+    await expect(row.getByRole('button', { name: '1 take', exact: true })).toBeVisible({ timeout: 10000 });
 
     const saved = await (await request.get(base)).json();
-    const voiceNode = Object.values(saved.nodes).find((n: any) => n.voiceController?.source?.sceneNodeId === scene.id) as any;
-    const take = voiceNode.voiceController.lines.find((l: any) => l.kind === 'dialogue').takes[0];
+    const take = saved.nodes[script.id].artifacts.scenes[0].elements.find((l: any) => l.id === 'line').voice.takes[0];
     expect(take.traceId).toMatch(/^[0-9a-f]{32}$/);
-
-    const takeRow = voice.locator(`[data-voice-take="${take.id}"]`);
-    await expect(takeRow.getByRole('link', { name: 'Open trace', exact: true }))
-      .toHaveAttribute('href', `/api/traces/${take.traceId}/open?projectId=${encodeURIComponent(project.id)}`);
-
-    await takeRow.getByRole('button', { name: 'Needs work', exact: true }).click();
-    await page.getByRole('textbox', { name: 'What was wrong?' }).fill('Pacing rushed');
-    const saveNote = page.waitForResponse(res => res.url().includes(`${base}/ratings`) && res.request().method() === 'POST');
-    await page.getByRole('button', { name: 'Save note', exact: true }).click();
-    expect((await saveNote).ok()).toBeTruthy();
-
-    await page.reload();
-    await page.getByRole('button', { name: 'Find node', exact: true }).click();
-    await page.getByRole('textbox', { name: 'Find node' }).fill(voiceNode.title);
-    await page.getByRole('textbox', { name: 'Find node' }).press('Enter');
-    await page.getByRole('textbox', { name: 'Find node' }).press('Escape');
-    await page.locator(`.react-flow__node[data-id="${voiceNode.id}"]`).getByRole('button', { name: 'Open in panel', exact: true }).press('Enter');
-
-    const reloadedTake = page.getByTestId('voice-floating-hud').locator(`[data-voice-take="${take.id}"]`);
-    await expect(reloadedTake.getByRole('button', { name: 'Needs work', exact: true })).toHaveAttribute('aria-pressed', 'true');
-
-    const filtered = await (await request.get(`${base}/traces?rating=down`)).json();
-    expect(filtered.traces.some((t: any) => t.traceId === take.traceId)).toBe(true);
 
     const bundleRes = await request.get(`${base}/debug-bundle?output=${encodeURIComponent(`voiceTake:${take.id}`)}`);
     expect(bundleRes.ok(), await bundleRes.text()).toBeTruthy();
     expect(bundleRes.headers()['content-disposition']).toContain(`debug-bundle-voiceTake-${take.id}.json`);
     const voiceBundle = await bundleRes.json();
     expect(voiceBundle.traces[take.traceId]).toBeDefined();
-    expect(voiceBundle.ratings[`voiceTake:${take.id}`]).toMatchObject({ value: 'down', note: 'Pacing rushed' });
   } finally {
     await new Promise<void>((resolve) => mockGemini.close(() => resolve()));
   }

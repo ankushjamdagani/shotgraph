@@ -4,10 +4,11 @@ import {
   type AssetProjectLike,
   type ProjectAsset,
 } from './assets.js';
-import type {
-  SceneSetting,
-  ScreenplayScene,
-  ScriptBeat,
+import {
+  ensureUniqueScreenplayElementIds,
+  type SceneSetting,
+  type ScreenplayScene,
+  type ScriptBeat,
 } from './screenplay.js';
 
 export interface ParsedSlugline {
@@ -26,6 +27,16 @@ export interface AssetReferenceUse {
 export interface AmbiguousAssetReference {
   kind: 'character' | 'location';
   name: string;
+}
+
+export interface StoryCastMatch {
+  proposalName: string;
+  candidates: Array<{ assetId: string; name: string }>;
+}
+
+export interface StoryCastChoice {
+  proposalName: string;
+  assetId: string;
 }
 
 export interface BindScreenplayAssetsResult {
@@ -176,6 +187,15 @@ export function bindScreenplayAssets(
   const storyNode = findStoryAncestor(project, scriptNode);
   const storyId = storyNode?.id;
   const storyFolder = storyNode ? (storyNode.title || 'Story').trim() || 'Story' : undefined;
+  const storyCastByName = new Map<string, ProjectAsset>();
+  for (const proposal of ((storyNode as any)?.artifacts?.characters ?? []) as Array<{ name?: string; assetId?: string }>) {
+    if (!proposal?.assetId || !proposal?.name) continue;
+    const asset = project.assets[proposal.assetId];
+    if (asset?.category === 'character') {
+      storyCastByName.set(proposal.name.trim().toLowerCase(), asset);
+      storyCastByName.set(asset.name.trim().toLowerCase(), asset);
+    }
+  }
 
   const locationCache = new Map<string, ProjectAsset>();
   const characterCache = new Map<string, ProjectAsset>();
@@ -234,7 +254,7 @@ export function bindScreenplayAssets(
       if (!characterAsset) {
         const speakerName = (typeof beat.speaker === 'string' ? beat.speaker.trim() : '') || 'Character';
         const charKey = speakerName.toLowerCase();
-        characterAsset = characterCache.get(charKey);
+        characterAsset = storyCastByName.get(charKey) ?? characterCache.get(charKey);
         if (!characterAsset) {
           const characters = asAssetList(project.assets).filter((a) => a.category === 'character');
           const match = resolveAssetByName(characters, speakerName, storyId);
@@ -277,7 +297,7 @@ export function bindScreenplayAssets(
     return boundScene;
   });
 
-  return { scenes: boundScenes, ambiguous };
+  return { scenes: ensureUniqueScreenplayElementIds(boundScenes), ambiguous };
 }
 
 export function formatAmbiguousAssetError(ambiguous: readonly AmbiguousAssetReference[]): string {
@@ -322,4 +342,167 @@ export function assetReferenceUses(
     }
   }
   return uses;
+}
+
+function formatProposalDescription(role?: string, description?: string): string {
+  const cleanRole = role?.trim() ?? '';
+  const cleanDesc = description?.trim() ?? '';
+  if (cleanRole && cleanDesc) return `${cleanRole}: ${cleanDesc}`;
+  return cleanRole || cleanDesc;
+}
+
+export function resolveStoryCastProposals(
+  project: AssetProjectLike,
+  storyNode: (AssetNodeLike & { artifacts?: { characters?: Array<{ name: string; role?: string; description?: string; assetId?: string }> } }) | undefined,
+): { castMatches: StoryCastMatch[]; createdCount: number } {
+  if (!storyNode || storyNode.stage !== 'story') {
+    return { castMatches: [], createdCount: 0 };
+  }
+  const proposals = storyNode.artifacts?.characters;
+  if (!Array.isArray(proposals) || proposals.length === 0) {
+    return { castMatches: [], createdCount: 0 };
+  }
+
+  project.assets = project.assets ?? {};
+  const folder = (storyNode.title || 'Story').trim() || 'Story';
+  const characterAssets = asAssetList(project.assets).filter((a) => a.category === 'character');
+  const castMatches: StoryCastMatch[] = [];
+  const seenProposals = new Set<string>();
+  let createdCount = 0;
+
+  for (const proposal of proposals) {
+    if (!proposal || typeof proposal.name !== 'string') continue;
+    const cleanName = proposal.name.trim();
+    if (!cleanName) continue;
+    if (proposal.assetId && project.assets[proposal.assetId]?.category === 'character') {
+      continue;
+    }
+
+    const key = cleanName.toLowerCase();
+    const candidates = characterAssets.filter((a) => a.name.trim().toLowerCase() === key);
+    if (candidates.length >= 1) {
+      if (!seenProposals.has(key)) {
+        seenProposals.add(key);
+        castMatches.push({
+          proposalName: cleanName,
+          candidates: candidates.map((a) => ({ assetId: a.id, name: a.name })),
+        });
+      }
+      continue;
+    }
+
+    const created = buildProjectAsset({
+      name: cleanName,
+      category: 'character',
+      coreDescription: formatProposalDescription(proposal.role, proposal.description),
+      storyId: storyNode.id,
+      folder,
+    });
+    project.assets[created.id] = created;
+    characterAssets.push(created);
+    proposal.assetId = created.id;
+    createdCount += 1;
+  }
+
+  return { castMatches, createdCount };
+}
+
+export function applyStoryCastChoices(
+  project: AssetProjectLike,
+  storyNode: AssetNodeLike & { artifacts?: { characters?: Array<{ name: string; role?: string; description?: string; assetId?: string }> } },
+  choices: readonly StoryCastChoice[],
+): { createdCount: number; linkedCount: number } {
+  project.assets = project.assets ?? {};
+  const proposals = Array.isArray(storyNode.artifacts?.characters) ? storyNode.artifacts!.characters : [];
+  const folder = (storyNode.title || 'Story').trim() || 'Story';
+  const characterAssets = asAssetList(project.assets).filter((a) => a.category === 'character');
+
+  // Collect unresolved proposals grouped by normalized name
+  const unresolvedByKey = new Map<string, Array<{ name: string; role?: string; description?: string; assetId?: string }>>();
+  for (const p of proposals) {
+    if (!p || typeof p.name !== 'string') continue;
+    const cleanName = p.name.trim();
+    if (!cleanName) continue;
+    if (p.assetId && project.assets[p.assetId]?.category === 'character') continue;
+    const key = cleanName.toLowerCase();
+    const list = unresolvedByKey.get(key) ?? [];
+    list.push(p);
+    unresolvedByKey.set(key, list);
+  }
+
+  const seenChoiceKeys = new Set<string>();
+  type CastProposalList = Array<{ name: string; role?: string; description?: string; assetId?: string }>;
+  const resolvedActions: Array<
+    | { kind: 'new'; cleanName: string; matching: CastProposalList }
+    | { kind: 'link'; candidate: ProjectAsset; matching: CastProposalList }
+  > = [];
+
+  for (const choice of choices) {
+    const cleanName = choice.proposalName.trim();
+    if (!cleanName) {
+      throw Object.assign(new Error('Cast choice proposalName cannot be empty.'), { statusCode: 400 });
+    }
+    const key = cleanName.toLowerCase();
+    if (seenChoiceKeys.has(key)) {
+      throw Object.assign(new Error(`Duplicate cast choice for "${cleanName}".`), { statusCode: 400 });
+    }
+    seenChoiceKeys.add(key);
+
+    const matching = unresolvedByKey.get(key);
+    if (!matching || matching.length === 0) {
+      throw Object.assign(new Error(`No unresolved cast proposal named "${cleanName}".`), { statusCode: 400 });
+    }
+
+    const candidates = characterAssets.filter((a) => a.name.trim().toLowerCase() === key);
+    if (choice.assetId === 'new') {
+      resolvedActions.push({ kind: 'new', cleanName, matching });
+    } else {
+      const candidate = candidates.find((a) => a.id === choice.assetId);
+      if (!candidate) {
+        throw Object.assign(
+          new Error(`Asset "${choice.assetId}" is not a valid candidate for "${cleanName}".`),
+          { statusCode: 400 },
+        );
+      }
+      resolvedActions.push({ kind: 'link', candidate, matching });
+    }
+  }
+
+  for (const [key, list] of unresolvedByKey.entries()) {
+    const hasCandidates = characterAssets.some((a) => a.name.trim().toLowerCase() === key);
+    if (hasCandidates && !seenChoiceKeys.has(key)) {
+      throw Object.assign(
+        new Error(`Missing cast resolution choice for "${list[0].name.trim()}".`),
+        { statusCode: 400 },
+      );
+    }
+  }
+
+  let createdCount = 0;
+  let linkedCount = 0;
+  for (const action of resolvedActions) {
+    if (action.kind === 'new') {
+      const sample = action.matching[0];
+      const created = buildProjectAsset({
+        name: action.cleanName,
+        category: 'character',
+        coreDescription: formatProposalDescription(sample?.role, sample?.description),
+        storyId: storyNode.id,
+        folder,
+      });
+      project.assets[created.id] = created;
+      for (const proposal of action.matching) {
+        proposal.assetId = created.id;
+      }
+      createdCount += 1;
+    } else {
+      for (const proposal of action.matching) {
+        proposal.assetId = action.candidate.id;
+        proposal.name = action.candidate.name;
+      }
+      linkedCount += 1;
+    }
+  }
+
+  return { createdCount, linkedCount };
 }

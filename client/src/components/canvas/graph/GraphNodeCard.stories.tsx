@@ -80,8 +80,6 @@ const sampleTitles: Record<GraphNodeKind, string> = {
   take: "Rain on platform",
   asset: "Courier jacket",
   treatment: "Quiet dread · Editorial Grain",
-  voice: "Narrator — Opening Beat",
-  voiceTake: "Take 1 · Kore",
   sound: "Platform hum",
   effect: "Departure board",
   vfx: "Departure board FX",
@@ -242,28 +240,6 @@ const samplePreviews: Record<
     ),
     footer: (
       <div className="text-[10px] font-mono text-text-muted">Direction DNA</div>
-    ),
-  },
-  voice: {
-    body: (
-      <PromptTextPreview
-        text="Every frame remembers what the city tried to forget."
-        label="Voice Performance"
-      />
-    ),
-    footer: (
-      <div className="text-[10px] font-mono text-text-muted">Gemini · Kore</div>
-    ),
-  },
-  voiceTake: {
-    body: (
-      <PromptTextPreview
-        text="Take 1 · 3.4s WAV"
-        label="Voice Take"
-      />
-    ),
-    footer: (
-      <div className="text-[10px] font-mono text-text-muted">Immutable Audio</div>
     ),
   },
   sound: {

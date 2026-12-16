@@ -196,7 +196,7 @@ async function renderAudio(project: FilmProject, doc: TimelineDocument, output: 
         doc.sequence.forEach((c, index) => {
             if (c.sourceId && audioFiles.has(c.sourceId)) {
                 const node = project.nodes[c.sourceId];
-                const isDialogue = node?.type === 'source.voice' || node?.stage === 'footage';
+                const isDialogue = node?.editorialAudio?.kind === 'dialogue' || node?.filmTimelineSource?.kind === 'dialogue' || node?.stage === 'footage';
                 entries.push({ id: c.sourceId, isDialogue, start: framesToSeconds(starts[index], doc.fps), duration: framesToSeconds(c.frames, doc.fps), source: c.sourceStartSec, volume: c.volume, fadeIn: framesToSeconds(index > 0 ? doc.sequence[index - 1].transition?.frames ?? 0 : 0, doc.fps), fadeOut: framesToSeconds(c.transition?.frames ?? 0, doc.fps) });
             }
         });
@@ -208,7 +208,7 @@ async function renderAudio(project: FilmProject, doc: TimelineDocument, output: 
             const frames = Math.max(0, Math.min(l.frames, available));
             if (frames) {
                 const node = project.nodes[l.nodeId];
-                const isDialogue = node?.type === 'source.voice' || node?.stage === 'voice_take';
+                const isDialogue = node?.editorialAudio?.kind === 'dialogue' || node?.filmTimelineSource?.kind === 'dialogue';
                 entries.push({ id: l.nodeId, isDialogue, start: framesToSeconds(start, doc.fps), duration: framesToSeconds(frames, doc.fps), source: l.sourceStartSec, volume: l.volume * lane.volume, fadeIn: framesToSeconds(l.fadeInFrames, doc.fps), fadeOut: framesToSeconds(l.fadeOutFrames, doc.fps) });
             }
         }

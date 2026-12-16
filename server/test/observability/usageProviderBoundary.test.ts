@@ -7,9 +7,9 @@ import { ATTR, withSpan } from '../../src/observability/trace.js';
 import { readUsage } from '../../src/observability/usageLedger.js';
 import { GeminiImageProvider, HeadlessCliImageProvider, ImageProviderRegistry, resolveModelForProvider } from '../../src/services/imageProviders.js';
 import { ProjectService } from '../../src/services/projectService.js';
+import { bindScreenplayAssets } from '../../src/domain/assetReferences.js';
 import { VoiceGenerationService } from '../../src/services/voiceGenerationService.js';
 import { VoiceProviderRegistry, createDeterministicTestVoiceProvider } from '../../src/services/voiceProviders.js';
-import { createOrOpenVoiceController } from '../../src/services/voiceRelationships.js';
 
 /** Drives the real providers and the real local sink; asserts what lands in `.studio/usage.jsonl`. */
 let tracing: ReturnType<typeof initTracing>;
@@ -37,13 +37,15 @@ async function voiceSetup() {
   const root = await tmpRoot('usage-voice-');
   const project = await ProjectService.initProject(root, 'Usage Voice', { initGit: false, basePresetId: 'naturalist_doc' });
   const scriptId = Object.values(project.nodes).find(n => n.stage === 'script')!.id;
-  project.nodes[scriptId].prompt = 'First complete sentence. Second sentence follows.';
-  const { node } = createOrOpenVoiceController(project, {
-    scriptNodeId: scriptId,
-    settings: { providerId: 'test-voice', modelId: 'test-tts-v1', voiceId: 'Kore', language: 'en-US', deliveryPreset: 'neutral', directionText: '' },
-  });
+  const script = project.nodes[scriptId];
+  script.artifacts.scenes = bindScreenplayAssets(project, script, [{
+    id: 'sc_1',
+    slugline: 'INT. ROOM - DAY',
+    objective: 'Talk',
+    elements: [{ id: 'el_1', kind: 'dialogue', speaker: 'Mara', line: 'First complete sentence. Second sentence follows.', channel: 'on_screen' }],
+  }]).scenes;
   await ProjectService.saveProject(project);
-  return { root, project: await ProjectService.loadProject(root), voiceId: node.id };
+  return { root, project: await ProjectService.loadProject(root), scriptId, elementId: 'el_1' };
 }
 
 const pcmResult = () => ({
@@ -113,18 +115,20 @@ describe('usage rows at the provider boundary', () => {
   });
 
   it('records one voice row for a fresh generation, none for a cache hit', async () => {
-    const { root, project, voiceId } = await voiceSetup();
+    const { root, project, scriptId, elementId } = await voiceSetup();
     let calls = 0;
     const service = new VoiceGenerationService(new VoiceProviderRegistry([
       createDeterministicTestVoiceProvider({ handler: async () => { calls += 1; return pcmResult(); } }),
     ]));
 
     await withSpan('request', 'request', { [ATTR.projectRoot]: root }, async () => {
-      const first = await service.startGeneration(project, voiceId, { revision: project.revision ?? 0, requestId: 'r1', mode: 'full', fresh: false });
-      expect((await service.waitForJob(project, voiceId, first.job.id)).cached).toBe(false);
+      const first = await service.startLineVoiceGeneration(project, scriptId, elementId, { revision: project.revision ?? 0, requestId: 'r1', fresh: false, providerId: 'test-voice', modelId: 'test-tts-v1' });
+      await service.waitForAllWorkers();
+      expect((await service.getJob(project, scriptId, first.job.id)).cached).toBe(false);
       const reloaded = await ProjectService.loadProject(root);
-      const second = await service.startGeneration(reloaded, voiceId, { revision: reloaded.revision ?? 0, requestId: 'r2', mode: 'full', fresh: false });
-      expect((await service.waitForJob(reloaded, voiceId, second.job.id)).cached).toBe(true);
+      const second = await service.startLineVoiceGeneration(reloaded, scriptId, elementId, { revision: reloaded.revision ?? 0, requestId: 'r2', fresh: false, providerId: 'test-voice', modelId: 'test-tts-v1' });
+      await service.waitForAllWorkers();
+      expect((await service.getJob(reloaded, scriptId, second.job.id)).cached).toBe(true);
     });
     await tracing.flush();
 
@@ -135,7 +139,7 @@ describe('usage rows at the provider boundary', () => {
   });
 
   it('records one voice row for two concurrent identical requests that share one in-flight generation', async () => {
-    const { root, project, voiceId } = await voiceSetup();
+    const { root, project, scriptId, elementId } = await voiceSetup();
     let calls = 0;
     const service = new VoiceGenerationService(new VoiceProviderRegistry([
       createDeterministicTestVoiceProvider({ synthesizeDelayMs: 100, handler: async () => { calls += 1; return pcmResult(); } }),
@@ -143,8 +147,9 @@ describe('usage rows at the provider boundary', () => {
     const shared: string[] = [];
     await withSpan('request', 'request', { [ATTR.projectRoot]: root }, async () => {
       const [a, b] = await Promise.all(['r1', 'r2'].map(requestId =>
-        service.startGeneration(project, voiceId, { revision: project.revision ?? 0, requestId, mode: 'full', fresh: false })));
-      const [ja, jb] = await Promise.all([service.waitForJob(project, voiceId, a.job.id), service.waitForJob(project, voiceId, b.job.id)]);
+        service.startLineVoiceGeneration(project, scriptId, elementId, { revision: project.revision ?? 0, requestId, fresh: false, providerId: 'test-voice', modelId: 'test-tts-v1' })));
+      await service.waitForAllWorkers();
+      const [ja, jb] = await Promise.all([service.getJob(project, scriptId, a.job.id), service.getJob(project, scriptId, b.job.id)]);
       shared.push(String(ja.cached), String(jb.cached));
     });
     await tracing.flush();

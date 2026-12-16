@@ -1,4 +1,6 @@
+import { nanoid } from 'nanoid';
 import { z } from 'zod';
+import { dialogueVoiceSchema } from './voiceContracts.js';
 
 export const PROJECT_MODES = [
   'narrative_film',
@@ -66,8 +68,10 @@ export const scriptDialogueBeatSchema = z
     line: z.string().trim().min(1).max(4000),
     delivery: z.string().trim().max(300).optional(),
     channel: z.enum(DIALOGUE_CHANNELS).optional().default('on_screen'),
+    voice: dialogueVoiceSchema.optional(),
   })
   .strict();
+export type ScriptDialogueBeat = z.infer<typeof scriptDialogueBeatSchema>;
 
 export const scriptSilenceBeatSchema = z
   .object({
@@ -108,7 +112,42 @@ export const screenplaySceneSchema = z
   .strict();
 export type ScreenplayScene = z.infer<typeof screenplaySceneSchema>;
 
-export const screenplayScenesSchema = z.array(screenplaySceneSchema).min(1);
+export const screenplayScenesSchema = z
+  .array(screenplaySceneSchema)
+  .min(1)
+  .superRefine((scenes, ctx) => {
+    const seen = new Set<string>();
+    for (const scene of scenes) {
+      for (const el of scene.elements) {
+        if (seen.has(el.id)) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: `Duplicate screenplay element id "${el.id}".`,
+          });
+        }
+        seen.add(el.id);
+      }
+    }
+  });
+
+export function ensureUniqueScreenplayElementIds<
+  T extends { elements: ReadonlyArray<{ id: string }> },
+>(scenes: readonly T[]): T[] {
+  const seen = new Set<string>();
+  return scenes.map((scene) => ({
+    ...scene,
+    elements: scene.elements.map((el) => {
+      let id = el.id;
+      if (!id || seen.has(id)) {
+        do {
+          id = `b_${nanoid(6)}`;
+        } while (seen.has(id));
+      }
+      seen.add(id);
+      return id === el.id ? el : { ...el, id };
+    }),
+  }));
+}
 
 /**
  * LLM-facing schemas use free-text `speaker` and `slugline`; `bindScreenplayAssets`

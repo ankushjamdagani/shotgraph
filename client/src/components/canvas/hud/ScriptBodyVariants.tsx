@@ -25,6 +25,8 @@ import {
   SelectValue,
 } from '../../ui/select';
 import { AssetCombobox } from './AssetCombobox';
+import { DialogueVoiceRow } from './DialogueVoiceRow';
+import type { AiActionState } from '../../ai/useAiAction';
 
 interface BeatEditorProps {
   beat: ScriptBeat;
@@ -390,6 +392,16 @@ export interface ScriptPaperProps {
   onRemoveBeat: (sceneIdx: number, beatIdx: number) => void;
   onRefineInstruction: (instruction: string) => Promise<boolean>;
   refining?: boolean;
+  voiceAction?: AiActionState;
+  generatingVoiceBeatId?: string | null;
+  playingVoiceTakeId?: string | null;
+  activeReadBeatId?: string;
+  onGenerateVoice?: (elementId: string, isRegenerate: boolean) => void | Promise<void>;
+  onPlayVoiceTake?: (takeId: string, audioUrl: string) => void;
+  onStopVoicePlayback?: () => void;
+  onPreferVoiceTake?: (elementId: string, takeId: string) => void;
+  onDeleteVoiceTake?: (elementId: string, takeId: string) => void;
+  onDeliveryNoteCommit?: (elementId: string, deliveryNote: string) => Promise<void> | void;
 }
 
 const SceneHeaderInlineEditor: React.FC<{
@@ -576,6 +588,16 @@ export const ScriptPaperVariant: React.FC<ScriptPaperProps> = ({
   onRemoveBeat,
   onRefineInstruction,
   refining = false,
+  voiceAction,
+  generatingVoiceBeatId,
+  playingVoiceTakeId,
+  activeReadBeatId,
+  onGenerateVoice,
+  onPlayVoiceTake,
+  onStopVoicePlayback,
+  onPreferVoiceTake,
+  onDeleteVoiceTake,
+  onDeliveryNoteCommit,
 }) => {
   const [beatSnapshot, setBeatSnapshot] = useState<ScriptBeat | null>(() => scenes[sceneIdx]?.elements.find((beat) => beat.id === editingBeatId) ?? null);
   const [editingSceneId, setEditingSceneId] = useState<string | null>(null);
@@ -840,41 +862,59 @@ export const ScriptPaperVariant: React.FC<ScriptPaperProps> = ({
                       refining={refining}
                     />
                   ) : (
-                    <button
-                      type="button"
-                      onClick={() => startEditBeat(beat)}
-                      className="w-full text-left rounded-md border border-transparent px-1.5 py-1 hover:bg-canvas/70 transition block"
-                      title="Click to edit"
-                    >
-                      {beat.kind === 'action' && (
-                        <p className="text-[11.5px] leading-relaxed text-text-primary">
-                          {beat.description || <span className="text-text-muted italic">Empty action…</span>}
-                        </p>
-                      )}
-                      {beat.kind === 'dialogue' && (
-                        <div className="mx-auto max-w-[82%] space-y-0.5 py-0.5">
-                          <p className="text-[11px] font-bold uppercase tracking-wider text-text-primary text-center">
-                            {speakerHeading(beat, assets)}
-                          </p>
-                          {beat.delivery && (
-                            <p className="text-[10px] text-text-muted text-center">({beat.delivery})</p>
-                          )}
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => startEditBeat(beat)}
+                        className="w-full text-left rounded-md border border-transparent px-1.5 py-1 hover:bg-canvas/70 transition block"
+                        title="Click to edit"
+                      >
+                        {beat.kind === 'action' && (
                           <p className="text-[11.5px] leading-relaxed text-text-primary">
-                            {beat.line || <span className="text-text-muted italic">Empty line…</span>}
+                            {beat.description || <span className="text-text-muted italic">Empty action…</span>}
                           </p>
-                        </div>
+                        )}
+                        {beat.kind === 'dialogue' && (
+                          <div className="mx-auto max-w-[82%] space-y-0.5 py-0.5">
+                            <p className="text-[11px] font-bold uppercase tracking-wider text-text-primary text-center">
+                              {speakerHeading(beat, assets)}
+                            </p>
+                            {beat.delivery && (
+                              <p className="text-[10px] text-text-muted text-center">({beat.delivery})</p>
+                            )}
+                            <p className="text-[11.5px] leading-relaxed text-text-primary">
+                              {beat.line || <span className="text-text-muted italic">Empty line…</span>}
+                            </p>
+                          </div>
+                        )}
+                        {beat.kind === 'silence' && (
+                          <p className="text-[11px] italic text-text-muted text-center py-0.5">
+                            — {beat.beatNote || 'Silence…'} —
+                          </p>
+                        )}
+                        {beat.kind === 'cue' && (
+                          <p className="text-[10.5px] uppercase tracking-wider text-text-muted text-right">
+                            [{beat.cueType}: {beat.description || 'Cue…'}]
+                          </p>
+                        )}
+                      </button>
+                      {beat.kind === 'dialogue' && (
+                        <DialogueVoiceRow
+                          beat={beat}
+                          assets={assets}
+                          voiceAction={voiceAction}
+                          generating={generatingVoiceBeatId === beat.id}
+                          playingTakeId={playingVoiceTakeId}
+                          activeRead={activeReadBeatId === beat.id}
+                          onGenerate={onGenerateVoice}
+                          onPlayTake={onPlayVoiceTake}
+                          onStopPlayback={onStopVoicePlayback}
+                          onPreferTake={onPreferVoiceTake}
+                          onDeleteTake={onDeleteVoiceTake}
+                          onDeliveryNoteCommit={onDeliveryNoteCommit}
+                        />
                       )}
-                      {beat.kind === 'silence' && (
-                        <p className="text-[11px] italic text-text-muted text-center py-0.5">
-                          — {beat.beatNote || 'Silence…'} —
-                        </p>
-                      )}
-                      {beat.kind === 'cue' && (
-                        <p className="text-[10.5px] uppercase tracking-wider text-text-muted text-right">
-                          [{beat.cueType}: {beat.description || 'Cue…'}]
-                        </p>
-                      )}
-                    </button>
+                    </>
                   )}
                 </div>
               </div>

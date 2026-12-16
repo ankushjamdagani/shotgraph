@@ -1,142 +1,193 @@
-import { activeChildren, voiceForScreenplayScene } from '../../../utils/screenplayScenes';
 import { useEffect, useRef, useState } from 'react';
-import type { ScreenplayScene } from '../../../../../server/src/domain/screenplay';
-import { isCurrentLineTake, resolveLineVoiceSettings, selectedLineTake } from '../../../../../server/src/domain/voiceContracts';
-import type { FilmProject, VersionNode } from '../../../types';
-import { apiJson } from '../../../services/api';
+import { Loader2, Play, Square } from 'lucide-react';
+import type { TableReadPlaylistItem } from '../../../../../server/src/services/voiceGenerationService';
+import { apiJson, projectRevision } from '../../../services/api';
 import { playClip, startAudition, waitForPause } from '../../../services/audioAudition';
+import { toast } from '../../../services/toastService';
+import type { FilmProject } from '../../../types';
+import { parseVoiceModelId, type AiActionState } from '../../ai/useAiAction';
 import { Button } from '../../ui/button';
+
+export type TableReadStep =
+  | { kind: 'dialogue'; elementId: string; audioUrl: string; gapAfterSec: number }
+  | { kind: 'pause'; elementId: string; pauseSec: number };
+
+export function buildTableReadSteps(
+  playlist: readonly TableReadPlaylistItem[],
+): TableReadStep[] {
+  const steps: TableReadStep[] = [];
+  for (const item of playlist) {
+    if (item.kind === 'dialogue' && item.audioUrl) {
+      steps.push({
+        kind: 'dialogue',
+        elementId: item.elementId,
+        audioUrl: item.audioUrl,
+        gapAfterSec: 0.4,
+      });
+    } else if (item.kind === 'action' || item.kind === 'silence') {
+      steps.push({
+        kind: 'pause',
+        elementId: item.elementId,
+        pauseSec: item.pauseSec,
+      });
+    }
+  }
+  return steps;
+}
 
 interface Props {
   project: FilmProject;
-  scenes: ScreenplayScene[];
   scriptId: string;
-  castScenes?: ScreenplayScene[];
-  voice?: VersionNode;
+  sceneId?: string;
+  scenesCount?: number;
+  disabled?: boolean;
+  voiceAction?: AiActionState;
+  onUpdateProject: (updated: FilmProject) => void;
+  onActiveLineChange?: (elementId: string | undefined) => void;
 }
 
-function speak(text: string, voice: SpeechSynthesisVoice, signal: AbortSignal) {
-  return new Promise<void>((resolve, reject) => {
-    if (signal.aborted) return resolve();
-    const line = new SpeechSynthesisUtterance(text);
-    line.voice = voice;
-    const finish = (error?: Error) => {
-      signal.removeEventListener('abort', stop);
-      if (error) reject(error);
-      else resolve();
-    };
-    const stop = () => { window.speechSynthesis.cancel(); finish(); };
-    line.onend = () => finish();
-    line.onerror = () => finish(signal.aborted ? undefined : new Error('Device speech playback failed.'));
-    signal.addEventListener('abort', stop, { once: true });
-    window.speechSynthesis.speak(line);
-  });
-}
-
-export function TableReadControls({ project, scenes, castScenes = scenes, scriptId, voice }: Props) {
-  const [readActions, setReadActions] = useState(false);
-  const [mode, setMode] = useState<'draft' | 'cast'>();
-  const [status, setStatus] = useState('');
-  const [gaps, setGaps] = useState<string[]>([]);
+export function TableReadControls({
+  project,
+  scriptId,
+  sceneId,
+  scenesCount = 1,
+  disabled,
+  voiceAction,
+  onUpdateProject,
+  onActiveLineChange,
+}: Props) {
+  const [phase, setPhase] = useState<'idle' | 'generating' | 'playing'>('idle');
   const current = useRef<AbortController | undefined>(undefined);
+
   useEffect(() => () => current.current?.abort(), []);
 
-  const sceneVoice = (scene: ScreenplayScene) => {
-    if (voice) return voice.voiceController;
-    const owner = activeChildren(project, scriptId, 'scene').find((node) => node.artifacts.scriptSceneId === scene.id);
-    return voiceForScreenplayScene(project, owner?.id, scene.id)?.voiceController;
+  const refreshAuthoritativeProject = async () => {
+    try {
+      const fresh = await apiJson<FilmProject>(`/api/projects/${project.id}`, {
+        errorToast: false,
+      });
+      if (fresh?.id === project.id) onUpdateProject(fresh);
+    } catch {
+      // Ignore refresh failure if project is unavailable
+    }
   };
 
-  const hasPlayableTake = castScenes.some((scene) => {
-    const controller = sceneVoice(scene);
-    return controller?.lines?.some((line) => line.kind === 'dialogue' &&
-      isCurrentLineTake(line, resolveLineVoiceSettings(controller.settings, line, project.assets)));
-  });
-
-  const play = async (next: 'draft' | 'cast') => {
-    const voices = next === 'draft' ? window.speechSynthesis?.getVoices() ?? [] : [];
-    if (next === 'draft' && voices.length === 0) {
-      setStatus('Draft Read is unavailable. This device has no speech voices available.');
-      return;
+  const handleStop = () => {
+    const wasGenerating = phase === 'generating';
+    current.current?.abort();
+    onActiveLineChange?.(undefined);
+    setPhase('idle');
+    if (wasGenerating) {
+      void refreshAuthoritativeProject();
     }
+  };
+
+  const handleRead = async (wholeScript = false) => {
+    if (phase !== 'idle' || disabled) return;
     const run = startAudition();
     current.current = run;
-    setMode(next);
-    setGaps([]);
-    const assignments = new Map<string, SpeechSynthesisVoice>();
-    const media = (url: string) => `/api/projects/${project.id}/media/${url}`;
+    setPhase('generating');
+
     try {
-      for (const scene of (next === 'cast' ? castScenes : scenes)) {
-        const controller = sceneVoice(scene);
-        if (next === 'cast' && !controller && scene.elements.some((element) => element.kind === 'dialogue')) {
-          setGaps((previous) => [...previous, `${scene.slugline} · Voice unprepared`]);
-        }
-        for (const element of scene.elements) {
-          if (run.signal.aborted) return;
-          const line = controller?.lines?.find((entry) => entry.elementId === element.id);
-          if (element.kind === 'silence') {
-            await waitForPause(line?.pauseSec ?? 1.5, run.signal);
-          } else if (element.kind === 'dialogue') {
-            setStatus(`${scene.slugline} · ${element.speaker}`);
-            if (next === 'draft') {
-              const key = element.speakerId;
-              if (!assignments.has(key)) assignments.set(key, voices[assignments.size % voices.length]);
-              await speak(element.line, assignments.get(key)!, run.signal);
-            } else if (controller) {
-              const take = line && selectedLineTake(line);
-              if (line && controller && take && isCurrentLineTake(line, resolveLineVoiceSettings(controller.settings, line, project.assets), take)) {
-                await playClip(media(take.audioUrl), run.signal);
-              } else {
-                setGaps((previous) => [...previous, `${scene.slugline} · ${element.speaker}: ${take ? 'Outdated' : 'Missing'} · ${element.line}`]);
-              }
-            }
-            await waitForPause(line?.pauseSec ?? 0.35, run.signal);
-          } else if (readActions && element.kind === 'action' && element.description.trim()) {
-            setStatus(`${scene.slugline} · Action`);
-            if (next === 'draft') await speak(element.description, voices.at(-1)!, run.signal);
-            else {
-              try {
-                const result = await apiJson<{ audioUrl: string }>(`/api/projects/${project.id}/voice/rehearsal`, {
-                  method: 'POST', errorToast: false, headers: { 'Content-Type': 'application/json' }, signal: run.signal,
-                  body: JSON.stringify({ scriptId, sceneId: scene.id, elementId: element.id }),
-                });
-                await playClip(media(result.audioUrl), run.signal);
-              } catch {
-                if (!run.signal.aborted) setGaps((previous) => [...previous, `${scene.slugline} · Action reader unavailable`]);
-              }
-            }
-          }
+      const voiceModel = parseVoiceModelId(voiceAction?.model?.id);
+      const res = await apiJson<{
+        playlist: TableReadPlaylistItem[];
+        project: FilmProject;
+      }>(`/api/projects/${project.id}/scripts/${scriptId}/read`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: run.signal,
+        body: JSON.stringify({
+          revision: projectRevision(project.id) || project.revision || 0,
+          ...(!wholeScript && sceneId ? { sceneId } : {}),
+          ...(voiceModel ?? {}),
+        }),
+      });
+      if (run.signal.aborted) {
+        await refreshAuthoritativeProject();
+        return;
+      }
+      onUpdateProject(res.project);
+
+      const steps = buildTableReadSteps(res.playlist ?? []);
+      if (steps.length === 0) {
+        setPhase('idle');
+        return;
+      }
+
+      setPhase('playing');
+      for (const step of steps) {
+        if (run.signal.aborted) break;
+        if (step.kind === 'dialogue') {
+          onActiveLineChange?.(step.elementId);
+          const mediaUrl = `/api/projects/${project.id}/media/${step.audioUrl
+            .split('/')
+            .map(encodeURIComponent)
+            .join('/')}`;
+          await playClip(mediaUrl, run.signal);
+          if (run.signal.aborted) break;
+          await waitForPause(step.gapAfterSec, run.signal);
+        } else {
+          await waitForPause(step.pauseSec, run.signal);
         }
       }
-      if (!run.signal.aborted) setStatus('Read complete');
     } catch (error) {
-      if (!run.signal.aborted) setStatus(error instanceof Error ? error.message : 'Playback failed.');
+      await refreshAuthoritativeProject();
+      if (!run.signal.aborted) {
+        toast.error(error instanceof Error ? error.message : 'Table read failed.');
+      }
     } finally {
       if (current.current === run) {
-        setMode(undefined);
-        if (run.signal.aborted) setStatus('Read stopped');
+        onActiveLineChange?.(undefined);
+        setPhase('idle');
       }
     }
   };
 
+  if (phase !== 'idle') {
+    return (
+      <Button
+        type="button"
+        size="sm"
+        variant="secondary"
+        onClick={handleStop}
+        title={phase === 'generating' ? 'Stop preparing read' : 'Stop table read'}
+      >
+        {phase === 'generating' ? (
+          <Loader2 className="size-3 animate-spin" />
+        ) : (
+          <Square className="size-3" />
+        )}
+        <span>Stop</span>
+      </Button>
+    );
+  }
+
   return (
-    <div className="space-y-2">
-      <div className="flex flex-wrap items-center gap-2">
-        {mode ? <Button size="sm" onClick={() => current.current?.abort()}>{voice ? 'Stop playback' : mode === 'draft' ? 'Stop Draft Read' : 'Stop Cast Read'}</Button> : <>
-          {!voice && <Button size="sm" variant="secondary" disabled={!scenes.length}
-            onClick={() => void play('draft')}>Draft Read</Button>}
-          <Button size="sm" variant="secondary" disabled={voice ? !hasPlayableTake : !castScenes.some((scene) => sceneVoice(scene)?.lines?.some((line) => line.takes.length))}
-            onClick={() => void play('cast')}>{voice ? 'Play' : 'Cast Read'}</Button>
-        </>}
-        <label className="flex items-center gap-1 text-xs">
-          <input type="checkbox" checked={readActions} disabled={!!mode} onChange={(event) => setReadActions(event.target.checked)} />
-          {voice ? 'Include action narration' : 'Read action'}
-        </label>
-      </div>
-      {status && <p role="status" className="text-xs text-text-muted">{status}</p>}
-      {gaps.length > 0 && <ul className="max-h-24 overflow-auto text-xs text-text-muted">
-        {gaps.map((gap, index) => <li key={index}>{gap}</li>)}
-      </ul>}
+    <div className="flex items-center gap-1">
+      <Button
+        type="button"
+        size="sm"
+        variant="secondary"
+        disabled={disabled}
+        onClick={() => void handleRead(false)}
+        title={sceneId ? 'Generate missing lines and read current scene' : 'Generate missing lines and read script'}
+      >
+        <Play className="size-3" />
+        <span>Read</span>
+      </Button>
+      {scenesCount > 1 && (
+        <Button
+          type="button"
+          size="sm"
+          variant="quiet"
+          disabled={disabled}
+          onClick={() => void handleRead(true)}
+          title="Generate missing lines and read entire script"
+        >
+          <span>All</span>
+        </Button>
+      )}
     </div>
   );
 }

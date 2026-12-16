@@ -48,7 +48,7 @@ async function createTempProject(mutate?: (project: FilmProject) => void): Promi
     targetDurationSec: 15,
     aspectRatio: '16:9',
     fps: 24,
-    schemaVersion: 8,
+    schemaVersion: 9,
     revision: 0,
     scenes: [{ id: 'scene_prod_1', name: 'Scene 1', order: 1, targetDurationSec: 15, scriptId: 'node_script' }],
     timelines: {},

@@ -8,11 +8,10 @@ import Fastify from 'fastify';
 import { dialogueFit, fitDuration } from '../../src/domain/dialogueFit.js';
 import { evaluateProjectReadiness } from '../../src/domain/readiness.js';
 import { panelPreview, timingPlan } from '../../src/domain/panelTiming.js';
-import { voiceSettingsSchema, resolveLineVoiceSettings, type VoiceLineCue } from '../../src/domain/voiceContracts.js';
+import { voiceSettingsSchema } from '../../src/domain/voiceContracts.js';
 import { openFilmTimeline, populateFilmTimeline, switchAngle } from '../../src/services/filmTimeline.js';
 import { ProjectService, type FilmProject } from '../../src/services/projectService.js';
 import { registerTimelineTimingRoutes } from '../../src/routes/timelineTimingRoutes.js';
-import { castScratchVoice } from '../../src/services/sceneVoice.js';
 import { SystemVoiceProvider, parseSystemVoices } from '../../src/services/systemVoiceProvider.js';
 
 function fixture() {
@@ -127,26 +126,11 @@ describe('sound-first animatic', () => {
     } finally { save.mockRestore(); await app.close(); }
   });
 
-  it('persists least-used casting, checks take currency and parses multiword names', () => {
-    const { project, panel } = fixture();
-    const settings = voiceSettingsSchema.parse({ providerId: 'system', modelId: 'say', voiceId: 'X' });
-    const line = { elementId: 'a', characterName: 'A', kind: 'dialogue', takes: [], text: 'One' } as unknown as VoiceLineCue;
-    const other = { ...line, characterName: 'B', scratchVoiceId: 'X', elementId: 'b' };
-    Object.assign(project.nodes, { voice: { voiceController: { source: { mode: 'linked-scene', sceneNodeId: 'scene', scriptSceneId: 's' }, settings, lines: [line, other] } } });
-    castScratchVoice(project, line, ['X', 'Y']);
-    expect(line.scratchVoiceId).toBe('Y');
-    expect(castScratchVoice(project, line, ['X'])).toBe(false);
-    panel.beatIds = ['a'];
-    const snapshot = resolveLineVoiceSettings(settings, line);
-    Object.assign(line, { selectedTakeId: 't', takes: [{ id: 't', settingsSnapshot: snapshot, transcriptSnapshot: 'One', speakerSnapshot: 'A', durationSec: 2 }] });
-    expect(dialogueFit(project, 'scene')[0]).toMatchObject({ source: 'take', needSec: 2 });
-    line.scratchVoiceId = 'X';
-    expect(dialogueFit(project, 'scene')).toEqual([]);
+  it('parses multiword system voice names', () => {
     expect(parseSystemVoices('Aman (India)  en_IN  # hello')[0].id).toBe('Aman (India)');
   });
 
-  it('uses scratch when the default is unavailable and reuses the first locked casting', async () => {
-    const { project } = fixture();
+  it('uses scratch when the default is unavailable', async () => {
     const fallback = createDeterministicTestVoiceProvider({ id: 'cloud' });
     const system = createDeterministicTestVoiceProvider({ id: 'system' });
     fallback.availability = async () => ({ status: 'missing_credentials' });
@@ -155,21 +139,6 @@ describe('sound-first animatic', () => {
     const defaults = voiceSettingsSchema.parse({ providerId: 'cloud', modelId: 'cloud', voiceId: 'default' });
     const chosen = await service.sceneDefaults(defaults);
     expect(chosen.providerId).toBe(process.platform === 'darwin' ? 'system' : 'cloud');
-    const settings = { ...defaults, providerId: 'system', modelId: system.defaultModelId };
-    const lines: VoiceLineCue[] = ['Sam', 'Lee', 'Sam'].map((characterName, order) => ({
-      id: String(order), elementId: String(order), kind: 'dialogue', characterName, takes: [], order,
-    }));
-    Object.assign(project.nodes, { voice: { voiceController: { settings, lines } } });
-    const mutate = vi.spyOn(ProjectService, 'mutateProject').mockImplementation(async (_, update) => {
-      await update(project);
-      return project;
-    });
-    try {
-      for (const line of lines) await service.lineSettings(project, 'voice', line, settings);
-      expect(lines.map(line => line.scratchVoiceId)).toEqual(['A', 'B', 'A']);
-      expect((await service.lineSettings(project, 'voice', lines[1], settings)).voiceId).toBe('B');
-      expect(mutate).toHaveBeenCalledTimes(3);
-    } finally { mutate.mockRestore(); }
   });
 
   it('produces PCM WAV with an installed system voice when available', async () => {

@@ -24,7 +24,6 @@ test('generations gallery: voice takes grouped under their scene, status-bar siz
     const base = `/api/projects/${project.id}`;
     const script = Object.values(project.nodes).find((node: any) => node.stage === 'script') as any;
     const scene = Object.values(project.nodes).find((node: any) => node.stage === 'scene') as any;
-    const sceneName = project.scenes.find((item: any) => item.id === scene.sceneId)?.name;
     const maraId = (await (await request.post(`${base}/assets`, { data: { name: 'Mara', category: 'character' } })).json()).asset.id;
     const roomRes = await (await request.post(`${base}/assets`, { data: { name: 'ROOM', category: 'environment' } })).json();
     const scriptPatch = await request.patch(`${base}/nodes/${script.id}`, {
@@ -40,16 +39,22 @@ test('generations gallery: voice takes grouped under their scene, status-bar siz
       data: { artifacts: { ...scene.artifacts, scriptSceneId: 'room' } },
     });
     expect(binding.ok(), await binding.text()).toBeTruthy();
-    const opened = await request.post(`${base}/voice-nodes/scene`, { data: { sceneNodeId: scene.id } });
-    expect(opened.ok(), await opened.text()).toBeTruthy();
-    const voice = (await opened.json()).node;
-    const lineId = voice.voiceController.lines[0].id;
+    // Binding a Scene to a script scene names it after the slugline.
+    const sceneName = (await binding.json()).project.scenes.find((item: any) => item.id === scene.sceneId)?.name;
+    expect(sceneName).toBe('INT. ROOM - DAY');
+    const scriptRev = async () => (await (await request.get(base)).json()).revision;
 
     // Generate before the page loads: API writes behind an open page put it in "changed elsewhere", which blocks writes by design.
     const sizeBefore = (await (await request.get(`${base}/storage`)).json()).storage.total;
     for (let i = 0; i < 2; i += 1) {
-      const generated = await request.post(`${base}/voice-nodes/${voice.id}/lines/${lineId}/generate`, { data: {} });
-      expect(generated.ok(), await generated.text()).toBeTruthy();
+      const started = await request.post(`${base}/scripts/${script.id}/lines/line/voice`, {
+        data: { revision: await scriptRev(), fresh: true },
+      });
+      expect(started.ok(), await started.text()).toBeTruthy();
+      const jobId = (await started.json()).job.id;
+      await expect
+        .poll(async () => (await (await request.get(`${base}/scripts/${script.id}/voice-jobs/${jobId}`)).json()).job.status, { timeout: 15000 })
+        .toBe('complete');
     }
     const sizeAfter = (await (await request.get(`${base}/storage`)).json()).storage.total;
     expect(sizeAfter).toBeGreaterThan(sizeBefore);
@@ -78,8 +83,8 @@ test('generations gallery: voice takes grouped under their scene, status-bar siz
     expect(used.status(), await used.text()).toBe(200);
     await expect(cards.first()).toContainText('Current');
     const saved = await (await request.get(base)).json();
-    const line = saved.nodes[voice.id].voiceController.lines[0];
-    expect(line.selectedTakeId).toBe(line.takes[1].id);
+    const line = saved.nodes[script.id].artifacts.scenes[0].elements[0];
+    expect(line.voice.preferredTakeId).toBe(line.voice.takes[1].id);
 
     await page.keyboard.press('Escape');
     await expect(gallery).toBeHidden();

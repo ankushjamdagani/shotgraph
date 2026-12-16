@@ -62,7 +62,7 @@ async function createApp() {
     return response.json().generations as Array<Record<string, any>>;
   };
   const revision = async () => (await ProjectService.loadProject(root, { trackOpened: false })).revision ?? 0;
-  return { server, root, base, scene, list, revision };
+  return { server, root, base, scene, script, voiceService, list, revision };
 }
 
 async function generateFrame(root: string, index: number) {
@@ -150,16 +150,23 @@ describe('generations gallery', () => {
     expect((await panel()).frame).toMatchObject({ id: first.id, lineage: lineage(1) });
   });
 
-  it('lists voice takes under the scene, repoints the selected take and only deletes takes nothing references', async () => {
-    const { server, root, base, scene, list, revision } = await createApp();
-    const opened = await server.inject({ method: 'POST', url: `${base}/voice-nodes/scene`, payload: { sceneNodeId: scene.id } });
-    expect(opened.statusCode, opened.body).toBe(200);
-    const voice = opened.json().node;
-    const lineId = voice.voiceController.lines[0].id;
+  it('lists voice takes under the script, repoints the preferred take and only deletes takes nothing references', async () => {
+    const { server, root, base, script, voiceService, list, revision } = await createApp();
     const before = (await server.inject({ method: 'GET', url: `${base}/storage` })).json().storage;
-    const generate = () => server.inject({ method: 'POST', url: `${base}/voice-nodes/${voice.id}/lines/${lineId}/generate` });
-    const first = (await generate()).json().take;
-    const second = (await generate()).json().take;
+    const generate = async () => {
+      const res = await server.inject({
+        method: 'POST',
+        url: `${base}/scripts/${script.id}/lines/line/voice`,
+        payload: { revision: await revision(), fresh: true },
+      });
+      expect(res.statusCode, res.body).toBe(200);
+      await voiceService.waitForAllWorkers();
+      const loaded = await ProjectService.loadProject(root, { trackOpened: false });
+      const beat = loaded.nodes[script.id].artifacts.scenes![0].elements[0] as any;
+      return beat.voice.takes.at(-1);
+    };
+    const first = await generate();
+    const second = await generate();
 
     const after = (await server.inject({ method: 'GET', url: `${base}/storage` })).json().storage;
     expect(after.generated.byKind.voiceTake).toBeGreaterThan(before.generated.byKind.voiceTake ?? 0);
@@ -169,23 +176,24 @@ describe('generations gallery', () => {
     expect(rows.map(row => row.ref.takeId).sort()).toEqual([first.id, second.id].sort());
     const firstRow = rows.find(row => row.ref.takeId === first.id)!;
     const secondRow = rows.find(row => row.ref.takeId === second.id)!;
-    expect(firstRow).toMatchObject({ current: true, owner: { nodeId: voice.id, sceneId: scene.sceneId }, ref: { lineId } });
+    expect(firstRow).toMatchObject({ current: true, owner: { nodeId: script.id }, ref: { scriptId: script.id, elementId: 'line' } });
     expect(secondRow).toMatchObject({ current: false, canUse: true });
 
     const used = await server.inject({ method: 'POST', url: `${base}/generations/use`, payload: { id: secondRow.id, revision: await revision() } });
     expect(used.statusCode, used.body).toBe(200);
-    expect(used.json().project.nodes[voice.id].voiceController.lines[0].selectedTakeId).toBe(second.id);
+    expect(used.json().project.nodes[script.id].artifacts.scenes[0].elements[0].voice.preferredTakeId).toBe(second.id);
 
     // The take record still references the file, so the gallery refuses to delete it.
     const refused = await server.inject({ method: 'DELETE', url: `${base}/generations`, payload: { ids: [firstRow.id] } });
     expect(refused.statusCode).toBe(409);
-    const removed = await server.inject({ method: 'DELETE', url: `${base}/voice-nodes/${voice.id}/lines/${lineId}/takes/${first.id}` });
+    const removed = await server.inject({
+      method: 'DELETE',
+      url: `${base}/scripts/${script.id}/lines/line/voice/takes/${first.id}`,
+      payload: { revision: await revision() },
+    });
     expect(removed.statusCode, removed.body).toBe(200);
     rows = await list();
-    expect(rows.find(row => row.id === firstRow.id)).toMatchObject({ inUse: [], current: false, canUse: false });
-    const deleted = await server.inject({ method: 'DELETE', url: `${base}/generations`, payload: { ids: [firstRow.id] } });
-    expect(deleted.statusCode, deleted.body).toBe(200);
-    expect((await list()).some(row => row.id === firstRow.id)).toBe(false);
+    expect(rows.some(row => row.id === firstRow.id)).toBe(false);
     await expect(fs.access(path.join(root, first.audioUrl))).rejects.toThrow();
   });
 

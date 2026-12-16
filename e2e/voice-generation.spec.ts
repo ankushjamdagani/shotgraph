@@ -52,41 +52,38 @@ test('scene Voice: two takes per line, a concurrent edit mid-generation survives
     await expect(page.getByRole('toolbar', { name: 'Canvas tools' })).toBeVisible({ timeout: 15000 });
     await page.getByRole('button', { name: 'Find node', exact: true }).click();
     const finder = page.getByRole('textbox', { name: 'Find node' });
-    await finder.fill(scene.title);
+    await finder.fill(script.title);
     await finder.press('Enter');
     await finder.press('Escape');
-    await page.locator(`.react-flow__node[data-id="${scene.id}"]`).getByRole('button', { name: 'Add child node' }).press('Enter');
-    await page.getByRole('menuitem', { name: 'Add Voice', exact: true }).click();
+    await page.locator(`.react-flow__node[data-id="${script.id}"]`).getByRole('button', { name: 'Open in panel', exact: true }).press('Enter');
 
-    const voice = page.getByTestId('voice-floating-hud');
-    await expect(voice.getByText('First complete sentence.', { exact: true })).toBeVisible();
-    await voice.getByRole('button', { name: 'Generate take', exact: true }).click();
-    await expect(voice.getByText('Scene Dialogue · 1/1 lines ready')).toBeVisible({ timeout: 10000 });
-    const takes = voice.getByRole('list', { name: 'Takes' }).getByRole('listitem');
-    await expect(takes).toHaveCount(1);
+    const row = page.locator('[data-dialogue-voice-row="line"]');
+    await expect(row).toBeVisible();
+    await row.getByRole('button', { name: 'Generate', exact: true }).click();
+    await expect(row.getByRole('button', { name: '1 take', exact: true })).toBeVisible({ timeout: 10000 });
 
     // Second take, with an unrelated project edit landing while it generates.
-    const generating = page.waitForRequest((r) => r.url().includes('/lines/') && r.url().endsWith('/generate'));
-    await voice.getByRole('button', { name: 'New take', exact: true }).click();
+    const generating = page.waitForRequest((r) => r.url().includes('/lines/') && r.url().endsWith('/voice'));
+    await row.getByRole('button', { name: 'Regenerate', exact: true }).click();
     await generating;
     await expect.poll(() => synthCount).toBe(2);
     const latest = await (await request.get(base)).json();
     const rename = await request.patch(base, { data: { revision: latest.revision, name: 'Concurrent Voice Edit Film' } });
     expect(rename.ok(), await rename.text()).toBeTruthy();
-    await expect(takes).toHaveCount(2, { timeout: 10000 });
+    await expect(row.getByRole('button', { name: '2 takes', exact: true })).toBeVisible({ timeout: 10000 });
     expect((await (await request.get(base)).json()).name).toBe('Concurrent Voice Edit Film');
 
-    // A new take never replaces the chosen one; choosing Take 2 is explicit and persists on Apply.
-    await expect(takes.first()).toContainText('Selected');
-    await voice.getByRole('button', { name: 'Select Take 2', exact: true }).click();
-    await voice.getByRole('button', { name: 'Apply', exact: true }).click();
-    await expect(voice.getByRole('button', { name: 'Apply', exact: true })).toBeDisabled();
-    await expect(takes.nth(1)).toContainText('Selected');
+    // A new take never replaces the preferred one; preferring Take 2 is explicit.
+    await row.getByRole('button', { name: '2 takes', exact: true }).click();
+    const takes = row.getByRole('list', { name: 'Voice takes' }).getByRole('listitem');
+    await expect(takes).toHaveCount(2);
+    await expect(takes.first().getByRole('button', { name: 'Prefer Take 1', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await takes.nth(1).getByRole('button', { name: 'Prefer Take 2', exact: true }).click();
+    await expect(takes.nth(1).getByRole('button', { name: 'Prefer Take 2', exact: true })).toHaveAttribute('aria-pressed', 'true');
     const saved = await (await request.get(base)).json();
-    const voiceNode = Object.values(saved.nodes).find((node: any) => node.voiceController?.source?.sceneNodeId === scene.id) as any;
-    const line = voiceNode.voiceController.lines.find((entry: any) => entry.kind === 'dialogue');
-    expect(line.takes).toHaveLength(2);
-    expect(line.takes.find((take: any) => take.id === line.selectedTakeId)?.label).toBe('Take 2');
+    const line = saved.nodes[script.id].artifacts.scenes[0].elements.find((entry: any) => entry.id === 'line');
+    expect(line.voice.takes).toHaveLength(2);
+    expect(line.voice.takes.find((take: any) => take.id === line.voice.preferredTakeId)?.label).toBe('Take 2');
     expect(saved.name).toBe('Concurrent Voice Edit Film');
   } finally {
     await new Promise<void>((resolve) => mockGemini.close(() => resolve()));

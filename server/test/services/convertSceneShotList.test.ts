@@ -78,7 +78,7 @@ function fixture() {
       createdAt: now, updatedAt: now,
     },
   };
-  return { schemaVersion: 8, id: 'film', projectRoot: '/tmp/fixture', name: 'Fixture', targetDurationSec: 10, fps: 24,
+  return { schemaVersion: 9, id: 'film', projectRoot: '/tmp/fixture', name: 'Fixture', targetDurationSec: 10, fps: 24,
     aspectRatio: '16:9', activeScriptId: 'script', activeWorkingCutId: 'cut', nodes, assets,
     scenes: [{ id: 'prod', name: 'Hall', order: 1, targetDurationSec: 10, scriptId: 'script' }],
     timelines: { cut: doc }, variantChoices: { cut: { a: 'b' }, other: { a: 'a' } },

@@ -25,6 +25,8 @@ const generationRefSchema = z.object({
   which: z.enum(['start', 'end']).optional(),
   takeId: z.string().optional(),
   lineId: z.string().optional(),
+  scriptId: z.string().optional(),
+  elementId: z.string().optional(),
   assetId: z.string().optional(),
   variantId: z.string().optional(),
   nodeId: z.string().optional(),

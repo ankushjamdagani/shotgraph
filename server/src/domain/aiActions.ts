@@ -15,6 +15,7 @@ export const AI_ACTIONS = {
   'keyframe.generate': 'Image',
   'treatment.styleFrames': 'Image',
   'take.generate': 'Video',
+  'voice.generate': 'Voice',
 } as const satisfies Record<string, AiOutputMedia>;
 
 export type AiActionId = keyof typeof AI_ACTIONS;

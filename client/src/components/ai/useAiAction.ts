@@ -107,6 +107,14 @@ export function parseVideoWorkflowId(modelId?: string): string | undefined {
   return modelId.slice('workflow:'.length);
 }
 
+export function parseVoiceModelId(modelId?: string): { providerId: string; modelId: string } | undefined {
+  if (!modelId?.startsWith('voice:')) return undefined;
+  const rest = modelId.slice('voice:'.length);
+  const slash = rest.indexOf('/');
+  if (slash <= 0) return undefined;
+  return { providerId: rest.slice(0, slash), modelId: rest.slice(slash + 1) };
+}
+
 export function resolveAiActionState(params: {
   catalog?: AiModelCatalog;
   failed: boolean;

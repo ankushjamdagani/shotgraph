@@ -190,3 +190,7 @@ In the Treatment panel, **Moodboard** uses a square thumbnail grid (`object-cove
 
 The live card uses the linked storyboard reference with camera, duration and approval status on a quiet surface. Selecting the card opens its 3D view. The inspector defaults to Board, with paired reference and camera frames and a way to restore camera and timing from the panel. Camera owns playback and framing. Blocking distinguishes the shared scene layout from shot-specific start and end marks. Detail level switches between Blocking, Staging and Look for each Previs variant while preserving its camera, timing and marks. The card shows the saved detail level. Storyboard suggestions include recognizable proxies, named framing targets and timed action marks. Blocking previews the generated camera angle and side. Timeline placement renders the approved plan. Assets and Export stay in their own tabs.
 
+## Voice takes
+
+Voice generation lives on Script dialogue lines rather than separate Voice or Voice Take nodes. Each dialogue line shows a compact voice row with its status marker (`Take ready`, `Missing take`, `Stale`, or `Choose a current take`), a play button for the preferred take, a collapsible version strip (★ preferred, play, delete), a one-line delivery note field, and an `AiActionButton` (`voice.generate`) for Generate/Regenerate. The Script panel header provides **Read**, which generates missing or stale takes in script order and plays a client-side table read with 0.4 s gaps and active-line highlighting.
+

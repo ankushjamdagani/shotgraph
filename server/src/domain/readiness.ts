@@ -219,19 +219,6 @@ export function evaluateProjectReadiness(project: FilmProject, approvalStatus?: 
     }
   }
 
-  // Voice controllers without selected takes
-  for (const node of nodes) {
-    if (node.type === 'gen.voice' && !node.voiceController?.selectedTakeId) {
-      items.push({
-        id: `voice-no-take:${node.id}`,
-        severity: 'warning',
-        category: 'audio',
-        nodeId: node.id,
-        message: `Voice controller "${node.title}" has no generated Voice Take selected.`,
-      });
-    }
-  }
-
   // Timeline blockers
   if (!activeCut || activeCut.sequence.length === 0) {
     items.push({

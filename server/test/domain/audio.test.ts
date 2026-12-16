@@ -5,7 +5,7 @@ import {
   getDefaultAudioSpec,
   resolveActiveSoundTake,
 } from '../../src/domain/audio.js';
-import { voiceControllerSchema } from '../../src/domain/voiceContracts.js';
+import { dialogueVoiceSchema } from '../../src/domain/voiceContracts.js';
 
 describe('audio & voice revamped domain schemas', () => {
   it('provides role-based defaults for ambience, sfx, and music', () => {
@@ -50,7 +50,7 @@ describe('audio & voice revamped domain schemas', () => {
     expect(resolveActiveSoundTake(spec)?.id).toBe('st_1');
   });
 
-  it('validates Character voiceProfile and Scene-linked VoiceController with inline takes', () => {
+  it('validates Character voiceProfile and dialogueVoiceSchema on dialogue lines', () => {
     const profile = assetVoiceProfileSchema.parse({
       settings: {
         providerId: 'gemini',
@@ -65,29 +65,27 @@ describe('audio & voice revamped domain schemas', () => {
     });
     expect(profile.settings.voiceId).toBe('Kore');
 
-    const controller = voiceControllerSchema.parse({
-      schemaVersion: 2,
-      source: {
-        mode: 'linked-scene',
-        sceneNodeId: 'node_scene_1',
-        scriptNodeId: 'node_script_1',
-        scriptSceneId: 'sc_1',
-      },
-      settings: profile.settings,
-      lines: [
+    const voice = dialogueVoiceSchema.parse({
+      preferredTakeId: 'vt_1',
+      deliveryNote: 'Whispered',
+      takes: [
         {
-          id: 'vl_1',
-          elementId: 'el_1',
-          order: 0,
-          kind: 'dialogue',
-          characterName: 'MAYA',
-          characterAssetId: 'asset_maya',
-          text: 'Did you hear that?',
-          takes: [],
+          id: 'vt_1',
+          label: 'Take 1',
+          audioUrl: 'assets/voice/takes/vt_1.wav',
+          durationSec: 1.5,
+          sampleRate: 24000,
+          channels: 1,
+          waveform: [],
+          contentHash: 'hash_1',
+          transcriptSnapshot: 'Did you hear that?',
+          inputFingerprint: 'fp_1',
+          settingsSnapshot: profile.settings,
+          createdAt: '2026-11-28T00:00:00Z',
         },
       ],
     });
-    expect(controller.schemaVersion).toBe(2);
-    expect(controller.lines).toHaveLength(1);
+    expect(voice.preferredTakeId).toBe('vt_1');
+    expect(voice.takes).toHaveLength(1);
   });
 });

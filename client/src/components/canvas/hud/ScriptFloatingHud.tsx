@@ -10,17 +10,21 @@ import {
   Plus,
 } from 'lucide-react';
 import { AiActionButton } from '../../ai/AiActionButton';
-import { textModelEngine, useAiAction } from '../../ai/useAiAction';
+import { parseVoiceModelId, textModelEngine, useAiAction } from '../../ai/useAiAction';
 import {
   compileScriptNarration,
   type ScreenplayScene,
   type ScriptBeat,
 } from '../../../../../server/src/domain/screenplay';
-import { apiFetch } from '../../../services/api';
+import type { StoryCastMatch } from '../../../../../server/src/domain/assetReferences';
+import { apiFetch, apiJson, projectRevision } from '../../../services/api';
+import { playClip, startAudition } from '../../../services/audioAudition';
 import { useProjectEditor } from '../../../services/projectEditing';
 import { toast } from '../../../services/toastService.js';
 import { useAppliedDrafts, useSkillGeneration } from '../../../services/useSkillGeneration';
 import type { FilmProject, VersionNode } from '../../../types.js';
+import { Button } from '../../ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../../ui/dialog';
 import { GenerationFeedback } from '../../ui/generation-feedback';
 import { useHudDraft } from '../graph/HudDraftContext';
 import { RefineBar } from './RefineBar';
@@ -151,6 +155,20 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
   const [copied, setCopied] = useState(false);
   const [justApplied, setJustApplied] = useState(false);
   const [pendingAssetCreates, setPendingAssetCreates] = useState(0);
+  const [generatingVoiceBeatId, setGeneratingVoiceBeatId] = useState<string | null>(null);
+  const [playingVoiceTakeId, setPlayingVoiceTakeId] = useState<string | null>(null);
+  const [activeReadBeatId, setActiveReadBeatId] = useState<string | undefined>(undefined);
+  const voiceAuditionRef = useRef<AbortController | undefined>(undefined);
+  const [pendingCastResolve, setPendingCastResolve] = useState<{
+    storyId: string;
+    matches: StoryCastMatch[];
+    scenes: ScreenplayScene[];
+    draftId?: string;
+  } | null>(null);
+  const [castChoices, setCastChoices] = useState<Record<string, string>>({});
+  const [resolvingCast, setResolvingCast] = useState(false);
+
+  useEffect(() => () => voiceAuditionRef.current?.abort(), []);
 
   const previousSource = useRef({ nodeId: node.id, scenes: JSON.stringify(initialScenes) });
   useEffect(() => {
@@ -200,6 +218,13 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
   }, [project.assets]);
 
   const safeSceneIdx = Math.min(sceneIdx, Math.max(0, scenes.length - 1));
+  // A new navigation target (timeline clip, Scene link) moves the open Script to that scene.
+  useEffect(() => {
+    if (!target?.sceneId) return;
+    const idx = scenes.findIndex((scene) => scene.id === target.sceneId);
+    if (idx >= 0) setSceneIdx(idx);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only react to a new target, not to scene edits
+  }, [target]);
 
   const focusedBeatId = scenes[safeSceneIdx]?.id === target?.sceneId ? target?.beatId : undefined;
   useLayoutEffect(() => {
@@ -211,6 +236,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
 
   const writeAction = useAiAction(project, 'script.write', onUpdateProject);
   const refineAction = useAiAction(project, 'script.refine', onUpdateProject);
+  const voiceAction = useAiAction(project, 'voice.generate', onUpdateProject);
   const writeEngine = textModelEngine(writeAction.model?.id);
   const refineEngine = textModelEngine(refineAction.model?.id);
   const generation = useSkillGeneration(writeEngine ?? refineEngine ?? 'antigravity-cli', 'script');
@@ -335,6 +361,8 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
       project?: FilmProject;
       cached?: boolean;
       draftId?: string;
+      castMatches?: StoryCastMatch[];
+      storyId?: string;
     }>({
       skillId: 'skill-screenplay-writer',
       projectId: project.id,
@@ -367,10 +395,178 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
       },
     });
     if (result?.result?.scenes) {
-      drafts.set(result.draftId);
       if (result.project) onUpdateProject(result.project);
+      if (result.castMatches?.length && result.storyId) {
+        setCastChoices({});
+        setPendingCastResolve({
+          storyId: result.storyId,
+          matches: result.castMatches,
+          scenes: result.result.scenes,
+          draftId: result.draftId,
+        });
+        return;
+      }
+      drafts.set(result.draftId);
       setScenes(result.result.scenes);
       toast.success(result.cached ? 'Reused saved screenplay' : 'Screenplay drafted');
+    }
+  };
+
+  const handleResolveCast = async () => {
+    if (!pendingCastResolve || resolvingCast) return;
+    setResolvingCast(true);
+    try {
+      const choices = pendingCastResolve.matches.map((match) => ({
+        proposalName: match.proposalName,
+        assetId: castChoices[match.proposalName] || 'new',
+      }));
+      const res = await apiJson<{
+        project: FilmProject;
+        boundScenes?: ScreenplayScene[];
+      }>(`/api/projects/${project.id}/stories/${pendingCastResolve.storyId}/cast/resolve`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          revision: projectRevision(project.id) || project.revision || 0,
+          choices,
+          scriptId: node.id,
+          scenes: pendingCastResolve.scenes,
+        }),
+      });
+      onUpdateProject(res.project);
+      drafts.set(pendingCastResolve.draftId);
+      setScenes(res.boundScenes ?? pendingCastResolve.scenes);
+      setPendingCastResolve(null);
+      toast.success('Screenplay drafted');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Failed to resolve cast');
+    } finally {
+      setResolvingCast(false);
+    }
+  };
+
+  const handleGenerateVoice = async (elementId: string, isRegenerate = false) => {
+    if (generatingVoiceBeatId) return;
+    if (isDirty) {
+      const saved = await handleSave();
+      if (!saved) return;
+    }
+    setGeneratingVoiceBeatId(elementId);
+    try {
+      const voiceModel = parseVoiceModelId(voiceAction.model?.id);
+      const started = await apiJson<{ job: { id: string } }>(
+        `/api/projects/${project.id}/scripts/${node.id}/lines/${elementId}/voice`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            revision: projectRevision(project.id) || project.revision || 0,
+            ...(isRegenerate ? { fresh: true } : {}),
+            ...(voiceModel ?? {}),
+          }),
+        },
+      );
+      let attempts = 0;
+      while (attempts < 120) {
+        attempts += 1;
+        const status = await apiJson<{
+          job: { status: string; error?: { message?: string } };
+          project: FilmProject;
+        }>(`/api/projects/${project.id}/scripts/${node.id}/voice-jobs/${started.job.id}`);
+        if (status.job.status === 'complete') {
+          onUpdateProject(status.project);
+          toast.success('Generated voice take');
+          return;
+        }
+        if (status.job.status === 'failed' || status.job.status === 'conflict' || status.job.status === 'cancelled' || status.job.status === 'interrupted') {
+          toast.error(status.job.error?.message || 'Voice generation failed');
+          return;
+        }
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      toast.error('Voice generation timed out.');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Voice generation failed');
+    } finally {
+      setGeneratingVoiceBeatId(null);
+    }
+  };
+
+  const handlePlayVoiceTake = async (takeId: string, audioUrl: string) => {
+    const run = startAudition();
+    voiceAuditionRef.current = run;
+    setPlayingVoiceTakeId(takeId);
+    try {
+      await playClip(
+        `/api/projects/${project.id}/media/${audioUrl.split('/').map(encodeURIComponent).join('/')}`,
+        run.signal,
+      );
+    } catch {
+      if (!run.signal.aborted) toast.error('Could not play voice take.');
+    } finally {
+      if (voiceAuditionRef.current === run) setPlayingVoiceTakeId(null);
+    }
+  };
+
+  const handleStopVoicePlayback = () => {
+    voiceAuditionRef.current?.abort();
+    setPlayingVoiceTakeId(null);
+  };
+
+  const handlePreferVoiceTake = async (elementId: string, preferredTakeId: string) => {
+    try {
+      const res = await apiJson<{ project: FilmProject }>(
+        `/api/projects/${project.id}/scripts/${node.id}/lines/${elementId}/voice`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            revision: projectRevision(project.id) || project.revision || 0,
+            preferredTakeId,
+          }),
+        },
+      );
+      onUpdateProject(res.project);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Failed to prefer take');
+    }
+  };
+
+  const handleDeliveryNoteCommit = async (elementId: string, deliveryNote: string) => {
+    try {
+      const res = await apiJson<{ project: FilmProject }>(
+        `/api/projects/${project.id}/scripts/${node.id}/lines/${elementId}/voice`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            revision: projectRevision(project.id) || project.revision || 0,
+            deliveryNote: deliveryNote || null,
+          }),
+        },
+      );
+      onUpdateProject(res.project);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Failed to save delivery note');
+    }
+  };
+
+  const handleDeleteVoiceTake = async (elementId: string, takeId: string) => {
+    try {
+      const res = await apiJson<{ project: FilmProject }>(
+        `/api/projects/${project.id}/scripts/${node.id}/lines/${elementId}/voice/takes/${takeId}`,
+        {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            revision: projectRevision(project.id) || project.revision || 0,
+          }),
+        },
+      );
+      onUpdateProject(res.project);
+      toast.success('Deleted voice take');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Failed to delete take');
     }
   };
 
@@ -510,7 +706,19 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
             </div>
             <span className="text-xs font-semibold text-text-primary truncate">Script</span>
           </div>
-          <div className="flex items-center gap-1 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
+            {scenes.length > 0 && (
+              <TableReadControls
+                project={project}
+                scriptId={node.id}
+                sceneId={scenes[safeSceneIdx]?.id}
+                scenesCount={scenes.length}
+                disabled={isDirty || generating || !!generatingVoiceBeatId}
+                voiceAction={voiceAction}
+                onUpdateProject={onUpdateProject}
+                onActiveLineChange={setActiveReadBeatId}
+              />
+            )}
             <button
               type="button"
               onClick={handleCopy}
@@ -643,6 +851,16 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
                 onRemoveBeat={removeBeat}
                 onRefineInstruction={handleRefineScript}
                 refining={generating}
+                voiceAction={voiceAction}
+                generatingVoiceBeatId={generatingVoiceBeatId}
+                playingVoiceTakeId={playingVoiceTakeId}
+                activeReadBeatId={activeReadBeatId}
+                onGenerateVoice={(id, isRegenerate) => handleGenerateVoice(id, isRegenerate)}
+                onPlayVoiceTake={(takeId, audioUrl) => void handlePlayVoiceTake(takeId, audioUrl)}
+                onStopVoicePlayback={handleStopVoicePlayback}
+                onPreferVoiceTake={(elementId, takeId) => void handlePreferVoiceTake(elementId, takeId)}
+                onDeleteVoiceTake={(elementId, takeId) => void handleDeleteVoiceTake(elementId, takeId)}
+                onDeliveryNoteCommit={(elementId, note) => handleDeliveryNoteCommit(elementId, note)}
               />
             )}
           </>
@@ -714,9 +932,7 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
       )}
 
       {/* Sticky Footer */}
-      <div className="shrink-0 flex items-center justify-between gap-2 bg-surface px-4 py-2.5 border-t border-subtle">
-        <TableReadControls project={project} scenes={scenes} castScenes={node.artifacts.scenes ?? []} scriptId={node.id} />
-
+      <div className="shrink-0 flex items-center justify-end gap-2 bg-surface px-4 py-2.5 border-t border-subtle">
         <div className="flex items-center gap-1.5">
           {isDirty ? (
             <>
@@ -744,6 +960,84 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
           )}
         </div>
       </div>
+
+      <Dialog
+        open={Boolean(pendingCastResolve)}
+        onOpenChange={(open) => {
+          if (!open && !resolvingCast) setPendingCastResolve(null);
+        }}
+      >
+        <DialogContent>
+          <DialogTitle>Match Story Cast to Assets</DialogTitle>
+          <DialogDescription>
+            Some cast proposals match existing character Assets. Choose whether to reuse an existing character or create a new one.
+          </DialogDescription>
+          {pendingCastResolve && (
+            <div className="space-y-3 py-2">
+              {pendingCastResolve.matches.map((match) => {
+                const chosen = castChoices[match.proposalName];
+                return (
+                  <div key={match.proposalName} className="rounded-lg border border-subtle bg-card p-3 space-y-2">
+                    <div className="text-xs font-medium text-text-primary">
+                      {match.proposalName}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {match.candidates.map((cand) => (
+                        <Button
+                          key={cand.assetId}
+                          type="button"
+                          size="sm"
+                          variant={chosen === cand.assetId ? 'primary' : 'secondary'}
+                          disabled={resolvingCast}
+                          onClick={() =>
+                            setCastChoices((prev) => ({ ...prev, [match.proposalName]: cand.assetId }))
+                          }
+                        >
+                          Use {cand.name}
+                        </Button>
+                      ))}
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={chosen === 'new' ? 'primary' : 'secondary'}
+                        disabled={resolvingCast}
+                        onClick={() =>
+                          setCastChoices((prev) => ({ ...prev, [match.proposalName]: 'new' }))
+                        }
+                      >
+                        Create new
+                      </Button>
+                    </div>
+                  </div>
+                );
+              })}
+              <div className="flex justify-end gap-2 pt-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  disabled={resolvingCast}
+                  onClick={() => setPendingCastResolve(null)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="primary"
+                  disabled={
+                    resolvingCast ||
+                    pendingCastResolve.matches.some((m) => !castChoices[m.proposalName])
+                  }
+                  onClick={() => void handleResolveCast()}
+                >
+                  {resolvingCast ? 'Resolving…' : 'Confirm & bind'}
+                </Button>
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };

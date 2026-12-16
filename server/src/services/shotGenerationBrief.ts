@@ -1,7 +1,6 @@
 import { resolvePlan } from '../domain/shotPlan.js';
 import { currentGenerationRehearsal, resolveGenerationAssets } from './rehearsalContext.js';
 import { effectiveTreatment } from './directorSequence.js';
-import { resolveLineVoiceSettings } from '../domain/voiceContracts.js';
 import type { FilmProject } from './projectService.js';
 
 export function shotGenerationBrief(project: FilmProject, shotId: string) {
@@ -11,10 +10,6 @@ export function shotGenerationBrief(project: FilmProject, shotId: string) {
   const script = project.nodes[scene?.parentId ?? ''];
   const story = project.nodes[script?.parentId ?? ''];
   const screenplay = script?.artifacts.scenes?.find(item => item.id === scene?.artifacts.scriptSceneId);
-  const voice = Object.values(project.nodes).find(node => {
-    const source = node.voiceController?.source;
-    return source?.mode === 'linked-scene' && source.sceneNodeId === scene?.id;
-  });
   const approved = shot.sourceRehearsal?.context;
   const assets = resolveGenerationAssets(project, shot).map(asset => ({
     id: asset.id, name: asset.name, variantId: asset.variantId, variant: asset.variantLabel,
@@ -33,11 +28,10 @@ export function shotGenerationBrief(project: FilmProject, shotId: string) {
     durationSec: shot.sourceRehearsal?.durationSec ?? shot.plannedDurationSec,
     assets,
     performance: (screenplay?.elements ?? []).flatMap(beat => {
-      const line = voice?.voiceController?.lines?.find(entry => entry.elementId === beat.id);
       switch (beat.kind) {
         case 'action': return [{ id: beat.id, kind: beat.kind as string, text: beat.description, detail: undefined }];
-        case 'dialogue': return [{ id: beat.id, kind: beat.kind as string, text: `${beat.speaker} · ${beat.line}`, detail: [line && voice?.voiceController ? resolveLineVoiceSettings(voice.voiceController.settings, line, project.assets).directionText : undefined, line?.parenthetical || beat.delivery].filter(Boolean).join(' · ') || undefined }];
-        case 'silence': return [{ id: beat.id, kind: beat.kind as string, text: beat.beatNote, detail: line?.pauseSec === undefined ? undefined : `${line.pauseSec}s` }];
+        case 'dialogue': return [{ id: beat.id, kind: beat.kind as string, text: `${beat.speaker} · ${beat.line}`, detail: [beat.voice?.deliveryNote, beat.delivery].filter(Boolean).join(' · ') || undefined }];
+        case 'silence': return [{ id: beat.id, kind: beat.kind as string, text: beat.beatNote, detail: undefined }];
         case 'cue': return [{ id: beat.id, kind: beat.cueType as string, text: beat.description, detail: undefined }];
         default: return [];
       }

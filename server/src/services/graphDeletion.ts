@@ -1,11 +1,9 @@
 import { resolvePlan } from '../domain/shotPlan.js';
 import { posix } from 'node:path';
 import { realpath } from 'node:fs/promises';
-import { VOICE_CONTROLLER_NODE_TYPE, VOICE_TAKE_NODE_TYPE } from '../domain/voice.js';
 import { syncDownstreamAssetStaleness } from './assetStaleness.js';
 import type { FilmProject, VersionNode } from './projectService.js';
 import { containedPath, moveToTrash } from './fileSafety.js';
-import { syncVoiceControllerStaleness } from './voiceRelationships.js';
 import { removeDeletedCutReferences } from './workingCutSequence.js';
 
 const mediaPaths = (node: VersionNode) => [
@@ -42,21 +40,9 @@ export function previewGraphDeletion(project: FilmProject, roots: readonly strin
     else eligible.push(file);
   }
   const cuts=Object.entries(project.timelines).filter(([id,doc])=>removed.has(id)||doc.sequence.some(c=>removed.has(c.shotId??'')||removed.has(c.sourceId??'')||sceneIds.has(c.sceneId??''))||doc.layers.some(l=>removed.has(l.nodeId))).map(([id])=>project.nodes[id]?.title??id);
-  const protectedVoiceTake = nodes.find(
-    (node) =>
-      removed.has(node.id) &&
-      node.type === VOICE_TAKE_NODE_TYPE &&
-      Object.values(project.timelines).some(
-        (doc) =>
-          doc.layers.some((layer) => layer.nodeId === node.id) ||
-          doc.sequence.some((clip) => clip.sourceId === node.id),
-      ),
-  );
   const protectedVideoTake = nodes.find(node => removed.has(node.id) && node.stage === 'footage' && node.shotId && node.artifacts.mediaUrl);
   const blocker = protectedVideoTake
     ? `“${protectedVideoTake.title}” has saved media. Archive the take to keep timeline and history references available.`
-    : protectedVoiceTake
-    ? `"${protectedVoiceTake.title}" is placed in a timeline. Remove or replace that placement before deleting it.`
     : undefined;
   return {
     nodes: nodes.filter(node => removed.has(node.id)).map(({ id, title }) => ({ id, title })),
@@ -112,20 +98,8 @@ export function applyGraphDeletion(project: FilmProject, impact: ReturnType<type
       panel.linkedPrevisId = clean(panel.linkedPrevisId) ?? replacements.get(panel.linkedPrevisId ?? '');
       panel.linkedShotId = clean(panel.linkedShotId);
     }
-    if (
-      node.type === VOICE_CONTROLLER_NODE_TYPE &&
-      node.voiceController?.selectedTakeId &&
-      removed.has(node.voiceController.selectedTakeId)
-    ) {
-      node.voiceController = { ...node.voiceController, selectedTakeId: undefined };
-    }
   }
   project.edges = Object.fromEntries(Object.entries(project.edges ?? {}).filter(([, edge]) => !removed.has(edge.sourceNodeId) && !removed.has(edge.targetNodeId)));
-  for (const node of Object.values(project.nodes)) {
-    if (node.type === VOICE_CONTROLLER_NODE_TYPE) {
-      syncVoiceControllerStaleness(project, node.id);
-    }
-  }
   syncDownstreamAssetStaleness(project);
 }
 

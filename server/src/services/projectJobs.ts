@@ -3,9 +3,10 @@ import { cancelStoryboardJob, listStoryboardJobs } from '../routes/storyboardRou
 import { getMediaJob, listMediaJobs, requestJobCancellation, type MediaJob } from './comfyWorkflows.js';
 import { cancelMotionJobById, listMotionJobs } from './motionRuntime.js';
 import { cancelPrevisBatchJob, listPrevisBatchJobs } from './previsBatch.js';
+import { cancelVoiceJob, listVoiceJobs } from './voiceGenerationService.js';
 import type { FilmProject } from './projectService.js';
 
-export type JobRegistryKind = 'plan' | 'asset' | 'comfy' | 'motion' | 'previs-batch';
+export type JobRegistryKind = 'plan' | 'asset' | 'comfy' | 'motion' | 'previs-batch' | 'voice';
 
 export interface NormalizedProjectJob {
   id: string;
@@ -149,6 +150,30 @@ export async function listProjectJobs(
     });
   }
 
+  for (const job of listVoiceJobs(project.id)) {
+    const mapped =
+      job.status === 'queued'
+        ? { status: 'waiting' as const, phase: 'queued' as const, canCancel: true }
+        : job.status === 'running'
+          ? { status: 'waiting' as const, phase: 'running' as const, canCancel: true }
+          : job.status === 'complete'
+            ? { status: 'complete' as const, canCancel: false }
+            : job.status === 'cancelled'
+              ? { status: 'cancelled' as const, canCancel: false }
+              : { status: 'failed' as const, canCancel: false };
+    normalized.push({
+      id: job.id,
+      jobId: job.id,
+      registry: 'voice',
+      nodeId: job.scriptId,
+      ...mapped,
+      startedAt: parseTs(job.createdAt, now),
+      updatedAt: parseTs(job.updatedAt, parseTs(job.createdAt, now)),
+      ...(job.error ? { error: job.error.message } : {}),
+      title: job.kind === 'read' ? 'Table read' : `Voice: ${job.transcriptExcerpt.slice(0, 40)}`,
+    });
+  }
+
   const recordedComfy = await listMediaJobs(project);
   const comfyJobs = options.refreshComfy === false
     ? recordedComfy
@@ -239,6 +264,20 @@ export async function cancelProjectJob(
       updatedAt: parseTs(previs.updatedAt, Date.now()),
       ...(previs.error ? { error: previs.error } : {}),
       ...(previs.traceId ? { traceId: previs.traceId } : {}),
+    };
+  }
+
+  const voice = cancelVoiceJob(project.id, jobId);
+  if (voice) {
+    return {
+      id: voice.id,
+      jobId: voice.id,
+      registry: 'voice',
+      nodeId: voice.scriptId,
+      status: 'cancelled',
+      canCancel: false,
+      startedAt: parseTs(voice.createdAt, Date.now()),
+      updatedAt: parseTs(voice.updatedAt, Date.now()),
     };
   }
 

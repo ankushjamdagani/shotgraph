@@ -9,7 +9,6 @@ import { isFailedAttemptEntry, pathBytes, readLedger, tombstoneGenerations, type
 import { collectMediaReferences, hardReferences, type MediaRef } from './mediaReferences.js';
 import { ProjectService, type FilmProject, type VersionNode } from './projectService.js';
 import { invalidateProjectStorage, inferGeneration, walkProjectFiles } from './projectStorage.js';
-import { selectVoiceTake } from './voiceRelationships.js';
 
 /** Gallery rows: ledger entries joined with file state, references, owner node and rating, plus unrecorded files. */
 
@@ -62,10 +61,15 @@ function soundTakes(node: VersionNode) {
   ].flatMap(({ spec }) => spec.takes.map(take => ({ spec, take })));
 }
 
-function lineTake(node: VersionNode | undefined, takeId?: string) {
-  for (const line of node?.voiceController?.lines ?? []) {
-    const take = line.takes.find(item => item.id === takeId);
-    if (take) return { line, take };
+function lineTake(node: VersionNode | undefined, takeId?: string, elementId?: string) {
+  if (node?.stage !== 'script' || !Array.isArray(node.artifacts?.scenes)) return undefined;
+  for (const scene of node.artifacts.scenes) {
+    for (const beat of scene.elements ?? []) {
+      if (beat.kind !== 'dialogue' || !beat.voice) continue;
+      if (elementId && beat.id !== elementId) continue;
+      const take = beat.voice.takes.find((item) => item.id === takeId);
+      if (take) return { beat, take };
+    }
   }
   return undefined;
 }
@@ -97,13 +101,11 @@ function pointerState(project: FilmProject, entry: Pick<GenerationRow, 'kind' | 
       return { current: usable && shot?.preferredVideoTakeId === takeId, canUse: usable };
     }
     case 'voiceTake': {
-      if (entry.ref?.lineId) {
-        const found = lineTake(node, takeId);
-        return { current: Boolean(found && found.line.selectedTakeId === takeId), canUse: Boolean(found && found.take.audioUrl === entry.path) };
-      }
-      const take = takeId ? project.nodes[takeId] : undefined;
-      const usable = Boolean(take && take.parentId === entry.nodeId && take.artifacts.audioUrl === entry.path);
-      return { current: usable && node?.voiceController?.selectedTakeId === takeId, canUse: usable };
+      const found = lineTake(node, takeId, entry.ref?.elementId);
+      return {
+        current: Boolean(found && found.beat.voice?.preferredTakeId === takeId),
+        canUse: Boolean(found && found.take.audioUrl === entry.path),
+      };
     }
     case 'soundTake': {
       const found = node ? soundTakes(node).find(item => item.take.id === takeId) : undefined;
@@ -115,12 +117,23 @@ function pointerState(project: FilmProject, entry: Pick<GenerationRow, 'kind' | 
 }
 
 /** Rating target for kinds whose output has its own rating identity (see `RATING_OUTPUT_KINDS`). */
-function ratingOutput(project: FilmProject, entry: { kind: GenerationKind; nodeId?: string; ref?: GenerationRef }): Pick<RatedOutput, 'kind' | 'id'> | undefined {
+function ratingOutput(
+  project: FilmProject,
+  entry: { kind: GenerationKind; nodeId?: string; ref?: GenerationRef },
+): Pick<RatedOutput, 'kind' | 'id' | 'scriptId' | 'elementId'> | undefined {
   const takeId = entry.ref?.takeId;
   switch (entry.kind) {
     case 'frame': return entry.ref?.frameId ? { kind: 'frame', id: entry.ref.frameId } : undefined;
     case 'shotVideo': return takeId ? { kind: 'take', id: takeId } : undefined;
-    case 'voiceTake': return takeId ? (entry.ref?.lineId ? { kind: 'voiceTake', id: takeId } : { kind: 'node', id: takeId }) : undefined;
+    case 'voiceTake':
+      return takeId
+        ? {
+            kind: 'voiceTake',
+            id: takeId,
+            ...(entry.ref?.scriptId ? { scriptId: entry.ref.scriptId } : {}),
+            ...(entry.ref?.elementId ? { elementId: entry.ref.elementId } : {}),
+          }
+        : undefined;
     case 'soundTake': return takeId ? { kind: 'soundTake', id: takeId } : undefined;
     // Overlay and Foley renders each create their own node, so the node rating is the output's rating.
     case 'overlay':
@@ -133,10 +146,25 @@ function owner(project: FilmProject, nodeId: string | undefined, refs: MediaRef[
   const id = nodeId && project.nodes[nodeId] ? nodeId : refs.find(ref => ref.nodeId && project.nodes[ref.nodeId])?.nodeId;
   const node = id ? project.nodes[id] : undefined;
   if (node) {
-    const scene = project.scenes.find(item => item.id === node.sceneId);
+    let resolvedSceneId = node.sceneId;
+    if (!resolvedSceneId && node.stage === 'script' && genRef?.elementId && Array.isArray(node.artifacts?.scenes)) {
+      const scriptScene = node.artifacts.scenes.find((s) =>
+        (s.elements ?? []).some((el) => el.id === genRef.elementId),
+      );
+      if (scriptScene) {
+        const sceneNode = Object.values(project.nodes).find(
+          (n) =>
+            n.stage === 'scene' &&
+            n.parentId === node.id &&
+            n.artifacts?.scriptSceneId === scriptScene.id,
+        );
+        resolvedSceneId = sceneNode?.sceneId;
+      }
+    }
+    const scene = project.scenes.find(item => item.id === resolvedSceneId);
     return {
       nodeId: node.id, kind: 'node', title: node.title, stage: node.stage,
-      ...(node.sceneId ? { sceneId: node.sceneId } : {}),
+      ...(resolvedSceneId ? { sceneId: resolvedSceneId } : {}),
       ...(scene ? { sceneName: scene.name, sceneOrder: scene.order } : {}),
     };
   }
@@ -178,7 +206,10 @@ export async function listGenerations(project: FilmProject): Promise<GenerationR
     let rating: GenerationRow['rating'];
     if (target) {
       try {
-        const resolved = resolveProjectOutput(project, target.kind, target.id);
+        const resolved = resolveProjectOutput(project, target.kind, target.id, undefined, {
+          scriptId: target.scriptId,
+          elementId: target.elementId,
+        });
         const traceId = entry.traceId && resolved.hasTrace(entry.traceId) ? entry.traceId : resolved.traceId;
         if (traceId) rating = { output: { ...target, traceId }, ...(ratings.ratings[outputRatingKey(target)] ? { value: ratings.ratings[outputRatingKey(target)]!.value } : {}) };
       } catch { /* The output record was removed; the file is shown without a rating. */ }
@@ -271,14 +302,13 @@ function applyUse(project: FilmProject, entry: GenerationEntry): VersionNode {
       return shot;
     }
     case 'voiceTake': {
-      if (entry.ref?.lineId) {
-        const found = lineTake(node, takeId);
-        if (!found || found.take.audioUrl !== entry.path) throw httpError(422, 'This voice take was removed from its line.');
-        found.line.selectedTakeId = found.take.id;
-        return node;
-      }
-      if (!takeId) throw httpError(422, 'This voice take cannot be selected.');
-      selectVoiceTake(project, node.id, takeId);
+      const found = lineTake(node, takeId, entry.ref?.elementId);
+      if (!found || found.take.audioUrl !== entry.path) throw httpError(422, 'This voice take was removed from its line.');
+      found.beat.voice = {
+        ...found.beat.voice,
+        takes: found.beat.voice?.takes ?? [],
+        preferredTakeId: found.take.id,
+      };
       return node;
     }
     case 'soundTake': {

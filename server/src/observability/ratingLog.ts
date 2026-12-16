@@ -18,6 +18,8 @@ export const ratedOutputSchema = z
     kind: z.enum(RATING_OUTPUT_KINDS),
     id: z.string().trim().min(1).max(200),
     traceId: z.string().regex(TRACE_ID_PATTERN),
+    scriptId: z.string().trim().min(1).optional(),
+    elementId: z.string().trim().min(1).optional(),
   })
   .strict();
 export type RatedOutput = z.infer<typeof ratedOutputSchema>;
@@ -44,7 +46,12 @@ export const ratingRecordSchema = z
   .strict();
 export type RatingRecord = z.infer<typeof ratingRecordSchema>;
 
-export function outputRatingKey(output: Pick<RatedOutput, 'kind' | 'id'>): string {
+export function outputRatingKey(
+  output: Pick<RatedOutput, 'kind' | 'id' | 'scriptId' | 'elementId'>,
+): string {
+  if (output.kind === 'voiceTake' && output.scriptId && output.elementId) {
+    return `${output.kind}:${output.scriptId}:${output.elementId}:${output.id}`;
+  }
   return `${output.kind}:${output.id}`;
 }
 

@@ -3,9 +3,7 @@ import { previsRenderConfigFor } from '../../utils/three/previsRenderConfigFor';
 import { DEFAULT_PREVIS_DETAIL } from '../../../../server/src/domain/previsDetail';
 import { planForPrevis } from '../../../../server/src/domain/variantFamilies';
 import { rehearsalPanelAspectRatio, rehearsalPanelIntent, type RehearsalMove } from '../../../../server/src/domain/rehearsalIntent';
-import { variantLabel as defaultVariantLabel } from "../../../../server/src/domain/variantFamilies";
 import { SoundItemList } from '../canvas/graph/SoundItemList';
-import { VoiceNodePreview } from '../canvas/graph/VoiceNodePreview';
 import { TimelineNodeSummary } from '../canvas/graph/TimelineNodeSummary';
 import type { FilmProject } from '../../types.js';
 import type { TimelineSummary } from '../../../../server/src/domain/timelineSummary';
@@ -874,7 +872,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
     hasVariants && Boolean(data.variantStatus?.includes("Active"));
   const variantLabel =
     node.variantLabel ??
-    (data.variantStatus ? data.variantStatus.split(" · ")[0] : node.stage === "voice" ? defaultVariantLabel(0) : "Variant");
+    (data.variantStatus ? data.variantStatus.split(" · ")[0] : "Variant");
 
   const isModernNode =
     [
@@ -1097,12 +1095,12 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
       stage={node.stage}
       type={node.type}
       title={node.title}
-      sceneCode={node.stage === "voice" ? undefined : sceneCode}
-      sceneLabel={["scene", "voice"].includes(node.stage) || !node.sceneId ? undefined
+      sceneCode={sceneCode}
+      sceneLabel={node.stage === "scene" || !node.sceneId ? undefined
         : data.project?.scenes?.find(scene => scene.id === node.sceneId)?.name}
       versionLabel={variantLabel}
-      hasVariants={hasVariants || node.stage === "voice"}
-      isActiveVariant={isActiveVariant || (node.stage === "voice" && !hasVariants)}
+      hasVariants={hasVariants}
+      isActiveVariant={isActiveVariant}
       onActivateVariant={
         onSelectVersion ? () => onSelectVersion(node.id) : undefined
       }
@@ -1382,10 +1380,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
       }
     />
   );
-  return node.stage === "voice" && data.project ? (
-    <VoiceNodePreview node={node} project={data.project} renderCard={renderCard}
-      openVoice={data.onOpenVoice ? (beatId) => data.onOpenVoice?.(node.id, beatId) : undefined} />
-  ) : renderCard();
+  return renderCard();
 
 };
 
@@ -1414,11 +1409,6 @@ export const CustomVersionNode = React.memo(
       prev.data.isHudOpen === next.data.isHudOpen &&
       prev.data.isDimmed === next.data.isDimmed &&
       prev.data.node.artifacts === next.data.node.artifacts &&
-      (next.data.node.stage !== 'voice' || (
-        prev.data.node.voiceController === next.data.node.voiceController &&
-        prev.data.project?.nodes === next.data.project?.nodes &&
-        prev.data.onOpenVoice === next.data.onOpenVoice
-      )) &&
       prev.data.status?.state === next.data.status?.state &&
       prev.data.status?.label === next.data.status?.label &&
       prev.data.status?.detail === next.data.status?.detail &&

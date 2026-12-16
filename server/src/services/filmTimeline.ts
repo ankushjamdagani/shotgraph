@@ -4,7 +4,7 @@ import { resolveActiveSoundTake } from '../domain/audio.js';
 import { createHash } from 'node:crypto';
 import { clipStarts, emptyTimeline, framesToSeconds, layerFrames, secondsToFrames, type TimelineClip } from '../domain/timeline.js';
 import { defaultMotionComposition } from '../domain/motionComposition.js';
-import { isCurrentLineTake, resolveLineVoiceSettings, selectedLineTake } from '../domain/voiceContracts.js';
+import { preferredDialogueTake } from '../domain/voiceContracts.js';
 import { angleOptions, inCut, type ShotPlan } from '../domain/storyboard.js';
 import { classifyTimelineSource, isRealTakeForShot, videoSourceDuration } from '../domain/videoSources.js';
 import type { FilmProject, VersionNode } from './projectService.js';
@@ -145,7 +145,7 @@ export function collectOrphanFilmPictures(project: FilmProject) {
 export function populateFilmTimeline(project: FilmProject) {
   const doc = project.timelines[project.activeWorkingCutId ?? ''];
   if (doc?.kind !== 'video' || !doc.filmSources) return;
-  const script = project.nodes[doc.filmScriptId ?? project.activeScriptId ?? '']
+  const script = project.nodes[project.activeScriptId ?? doc.filmScriptId ?? '']
     ?? Object.values(project.nodes).find((node) => node.stage === 'script' && !node.versionOfId);
   const scenes = script?.stage === 'script' ? script.artifacts.scenes ?? [] : [];
   if (!script || script.stage !== 'script') return;
@@ -155,9 +155,23 @@ export function populateFilmTimeline(project: FilmProject) {
   const alternatives: Record<string, string> = {};
   const frameLength = (seconds: number) => Math.max(1, secondsToFrames(seconds, doc.fps));
   const defaultDuration = Math.max(1, project.targetDurationSec / Math.max(1, scenes.length));
-  const firstScript = doc.filmScriptId ?? script.id;
-  if (firstScript !== script.id) return;
-  doc.filmScriptId = firstScript;
+  if (doc.filmScriptId && doc.filmScriptId !== script.id) {
+    const oldScriptId = doc.filmScriptId;
+    doc.layers = doc.layers.filter((layer) => {
+      const src = project.nodes[layer.nodeId];
+      const belongsToOld =
+        seen.has(layer.id) ||
+        src?.filmTimelineSource?.ownerId === oldScriptId;
+      if (belongsToOld && src?.filmTimelineSource?.ownerId !== script.id) {
+        seen.delete(layer.id);
+        edited.delete(layer.id);
+        return false;
+      }
+      return true;
+    });
+    doc.filmEdited = [...edited];
+  }
+  doc.filmScriptId = script.id;
   const projections = scenes.map(screenplay => {
     const scene = sceneNodes.find((node) => node.artifacts.scriptSceneId === screenplay.id);
     const sceneId = scene?.sceneId ?? screenplay.id;
@@ -283,14 +297,8 @@ export function populateFilmTimeline(project: FilmProject) {
     if (sceneIndex < 0) continue;
     let cursor = framesToSeconds(starts[sceneIndex], doc.fps);
     const offsets = new Map<string, number>();
-    const voice = scene && Object.values(project.nodes).find((node) => {
-      const source = node.voiceController?.source;
-      return source?.mode === 'linked-scene' && source.sceneNodeId === scene.id && source.scriptSceneId === screenplay.id;
-    });
-    const controller = voice?.voiceController;
     for (const beat of screenplay.elements) {
-      const line = controller?.lines?.find((entry) => entry.elementId === beat.id);
-      if (beat.kind === 'silence') cursor += line?.pauseSec ?? SILENCE_DEFAULT_SEC;
+      if (beat.kind === 'silence') cursor += SILENCE_DEFAULT_SEC;
       if (beat.kind !== 'dialogue' && !(beat.kind === 'cue' && ['sound', 'music'].includes(beat.cueType))) continue;
       const panel = panelForBeat(beat, selected.map(entry => entry.panel));
       const index = panel ? doc.sequence.findIndex(clip => clip.panelOrigin?.ownerId === scene?.id &&
@@ -302,11 +310,9 @@ export function populateFilmTimeline(project: FilmProject) {
       const layer = doc.layers.find(entry => entry.id === key);
       let candidate: Candidate;
       if (beat.kind === 'dialogue') {
-        const selected = line && selectedLineTake(line);
-        const take = line && controller && selected &&
-          isCurrentLineTake(line, resolveLineVoiceSettings(controller.settings, line, project.assets), selected) ? selected : undefined;
+        const take = preferredDialogueTake(beat);
         candidate = {
-          key, origin: { ownerId: voice?.id ?? script.id, itemId: beat.id, kind, placeholder: !take },
+          key, origin: { ownerId: script.id, itemId: beat.id, kind, placeholder: !take },
           title: `${beat.speaker} · ${beat.line.slice(0, 80)}`, duration: lineLengthSec(beat, take), file: take?.audioUrl,
         };
       } else {
@@ -345,7 +351,7 @@ export function populateFilmTimeline(project: FilmProject) {
       }
       seen.add(key);
       if (kind === 'dialogue') {
-        const pause = line?.pauseSec ?? DIALOGUE_TRAILING_PAUSE_SEC;
+        const pause = DIALOGUE_TRAILING_PAUSE_SEC;
         if (panel) offsets.set(panel.id, (offsets.get(panel.id) ?? 0) + seconds + pause);
         const end = layer && !followsBeat ? framesToSeconds(layer.startFrame + layer.frames, doc.fps) : start + seconds;
         cursor = Math.max(cursor, end + pause);

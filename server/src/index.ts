@@ -29,13 +29,20 @@ import {
   compileScriptAction,
   compileScriptDialogue,
   DIALOGUE_CHANNELS,
+  ensureUniqueScreenplayElementIds,
   projectIntentSchema,
   sceneSettingSchema,
   scriptActionBeatSchema,
   scriptCueBeatSchema,
   scriptSilenceBeatSchema,
 } from './domain/screenplay.js';
-import { bindScreenplayAssets, formatAmbiguousAssetError, formatSlugline } from './domain/assetReferences.js';
+import {
+  applyStoryCastChoices,
+  bindScreenplayAssets,
+  formatAmbiguousAssetError,
+  formatSlugline,
+  resolveStoryCastProposals,
+} from './domain/assetReferences.js';
 import { ideaFieldsSchema } from './domain/idea.js';
 import { storyStructureSchema } from './domain/story.js';
 import { shotContinuitySnapshotSchema } from './domain/continuity.js';
@@ -50,7 +57,6 @@ import { syncDownstreamAssetStaleness } from './services/assetStaleness.js';
 import { createRuntimeImageRegistry } from './services/imageProviders.js';
 import { registerAssetRoutes } from './routes/assetRoutes.js';
 import { resolveActiveSoundTake } from './domain/audio.js';
-import { isCurrentLineTake, resolveLineVoiceSettings, selectedLineTake } from './domain/voiceContracts.js';
 import { registerSoundRoutes } from './routes/soundRoutes.js';
 import { registerTimelineTimingRoutes } from './routes/timelineTimingRoutes.js';
 import { registerTimelineAngleRoutes } from './routes/timelineAngleRoutes.js';
@@ -150,17 +156,15 @@ import {
 import { ProjectService, projectEvents, FilmProject } from './services/projectService.js';
 import { ProjectRegistry, GlobalStylePreset } from './services/projectRegistry.js';
 import {
-  VOICE_CONTROLLER_NODE_TYPE,
+  preferredDialogueTake,
   resolvePlaceableAudioNode,
-  resolveSelectedVoiceTake,
 } from './domain/voice.js';
 import { assertTreatmentPatchStage, registerTreatmentRoutes } from './routes/treatmentRoutes.js';
 import { registerVoiceRoutes } from './routes/voiceRoutes.js';
 import { VoiceGenerationService } from './services/voiceGenerationService.js';
 import { createRuntimeVoiceRegistry } from './services/voiceProviders.js';
 import { ElevenLabsVoiceProvider } from './services/elevenLabsVoiceProvider.js';
-import { createSoundSourceNode, syncVoiceControllerStaleness } from './services/voiceRelationships.js';
-import { resolveScriptSpokenDialogue } from './domain/voice.js';
+import { createSoundSourceNode } from './services/voiceRelationships.js';
 import { refreshActiveStoryStyle } from './services/styleRefresh.js';
 import { computeStyleHash, deriveTreatment, presetForTreatment } from './domain/styleTreatment.js';
 import { BlenderBridge } from './bridges/blenderBridge.js';
@@ -1042,36 +1046,8 @@ server.patch('/api/projects/:id', async (req, reply) => {
   if (!project) return reply.code(404).send({ success: false, error: 'Project not found' });
   if (updates.revision !== undefined && updates.revision !== (project.revision || 0)) return reply.code(409).send({success:false,error:'Project changed. Reload before saving.'});
   rememberVariantContext(project);
-  const previousEdges = project.edges ?? {};
   const { activeStoryId: selectedStory, activeScriptId: selectedScript, ...remainingUpdates } = updates;
   Object.assign(project, remainingUpdates);
-  if (updates.edges) {
-    // Reconcile explicit in_story edge removals on gen.voice controllers cleanly
-    for (const node of Object.values(project.nodes)) {
-      if (
-        node.type === VOICE_CONTROLLER_NODE_TYPE &&
-        node.voiceController?.source.mode === 'linked-script'
-      ) {
-        const scriptId = node.voiceController.source.scriptNodeId;
-        const hadEdge = Object.values(previousEdges).some(
-          (e) => e.targetNodeId === node.id && e.targetPortId === 'in_story' && e.sourceNodeId === scriptId,
-        );
-        const hasEdge = Object.values(project.edges ?? {}).some(
-          (e) => e.targetNodeId === node.id && e.targetPortId === 'in_story' && e.sourceNodeId === scriptId,
-        );
-        if (hadEdge && !hasEdge && project.nodes[scriptId]?.stage === 'script') {
-          node.voiceController = {
-            ...node.voiceController,
-            source: {
-              mode: 'manual',
-              text: resolveScriptSpokenDialogue(project.nodes[scriptId]).transcript,
-            },
-          };
-          syncVoiceControllerStaleness(project, node.id);
-        }
-      }
-    }
-  }
   if (selectedStory) {
     if (project.nodes[selectedStory]?.stage !== 'story') return reply.code(400).send({ success: false, error: 'Select an existing Story.' });
     activateNodeVariant(project, selectedStory);
@@ -1414,31 +1390,29 @@ server.post('/api/projects/:id/timelines/:cutId/place-source',async(req,reply)=>
  let editorialKind: 'dialogue' | 'sound' | undefined;
  if (input.itemId) {
    if (input.kind !== 'layer') return reply.code(400).send({ error: 'Audio belongs in a sound lane.' });
-   const controller = rawSource.voiceController;
-   const line = controller?.lines?.find((entry) => entry.elementId === input.itemId && entry.kind === 'dialogue');
+   const dialogueBeat = rawSource.stage === 'script'
+     ? (rawSource.artifacts?.scenes ?? [])
+         .flatMap((s) => s.elements ?? [])
+         .find((el) => el.id === input.itemId && el.kind === 'dialogue')
+     : undefined;
    const cue = rawSource.soundItems?.find((entry) => entry.id === input.itemId);
-   const selectedVoice = line && selectedLineTake(line);
-   const take = controller && line && selectedVoice
-     && isCurrentLineTake(line, resolveLineVoiceSettings(controller.settings, line, project.assets), selectedVoice)
-       ? selectedVoice : resolveActiveSoundTake(cue?.spec);
+   const preferredVoice = dialogueBeat?.kind === 'dialogue' ? preferredDialogueTake(dialogueBeat) : undefined;
+   const take = preferredVoice ?? resolveActiveSoundTake(cue?.spec);
    if (!take || take.id !== input.takeId) return reply.code(422).send({ error: 'Select a current take before placing this item.' });
-   editorialKind = line ? 'dialogue' : 'sound';
+   editorialKind = dialogueBeat ? 'dialogue' : 'sound';
    const reference = { ownerId: rawSource.id, itemId: input.itemId, takeId: take.id, kind: editorialKind };
    const existing = Object.values(project.nodes).find((node) => node.editorialAudio?.ownerId === reference.ownerId
      && node.editorialAudio.itemId === reference.itemId && node.editorialAudio.takeId === reference.takeId);
    source = existing ?? {
      id: `node_${nanoid(12)}`, type: 'source.audio', stage: 'sound', parentId: null,
      sceneId: rawSource.sceneId, versionLabel: 'v1', modelEngine: 'external', prompt: '',
-     title: line ? `${line.characterName ?? 'Dialogue'} · ${line.text?.slice(0, 80) || take.label}` : `${cue?.title ?? rawSource.title} · ${take.label}`,
+     title: dialogueBeat?.kind === 'dialogue'
+       ? `${dialogueBeat.speaker} · ${dialogueBeat.line.slice(0, 80) || take.label}`
+       : `${cue?.title ?? rawSource.title} · ${take.label}`,
      editorialAudio: reference,
      artifacts: { audioUrl: take.audioUrl, metadata: { durationSec: take.durationSec } },
      metadata: { createdAt: new Date().toISOString(), status: 'ready' },
    };
- } else if(rawSource.type===VOICE_CONTROLLER_NODE_TYPE){
-  if(input.kind==='main')return reply.code(400).send({error:'Voice nodes belong in sound lanes, not the main video track.'});
-  const selected=resolveSelectedVoiceTake(project.nodes,rawSource.id);
-  if(!selected)return reply.code(422).send({error:'Generate and select a voice take before placing it on the timeline.'});
-  source=selected;
  }
  if(doc.kind==='video')await validateRenderedVideoSource(project,source);
  const duration=doc.kind==='motion'&&source.type==='source.motion'?source.artifacts.metadata?.motion?.durationSec:videoSourceDuration(source)??5;
@@ -2440,23 +2414,41 @@ server.post('/api/skills/execute', async (req, reply) => {
     if (generated.cached) recordEvent('skill.cached_result', { skillId });
     const draftId = currentTraceId();
     let unboundProject: FilmProject | undefined;
+    let castMatches: ReturnType<typeof resolveStoryCastProposals>['castMatches'] = [];
+    let resolvedStoryId: string | undefined;
     if (
       target?.stage === 'script' &&
-      request.autoAttach === false &&
       Array.isArray((result as any)?.scenes)
     ) {
-      const beforeAssetCount = Object.keys(project.assets ?? {}).length;
-      const bound = bindScreenplayAssets(project, target, (result as any).scenes);
-      if (bound.ambiguous.length > 0) {
-        throw Object.assign(new Error(formatAmbiguousAssetError(bound.ambiguous)), { statusCode: 409 });
+      let storyNode = project.nodes[target.parentId ?? ''];
+      const visited = new Set<string>([target.id]);
+      while (storyNode && storyNode.stage !== 'story' && !visited.has(storyNode.id)) {
+        visited.add(storyNode.id);
+        storyNode = project.nodes[storyNode.parentId ?? ''];
       }
-      (result as any).scenes = bound.scenes;
-      if (Object.keys(project.assets ?? {}).length > beforeAssetCount) {
-        await ProjectService.saveProject(project);
-        unboundProject = project;
+      if (storyNode?.stage === 'story') {
+        resolvedStoryId = storyNode.id;
+        const castRes = resolveStoryCastProposals(project, storyNode);
+        castMatches = castRes.castMatches;
+        if (castRes.createdCount > 0) {
+          await ProjectService.saveProject(project);
+          unboundProject = project;
+        }
+      }
+      if (castMatches.length === 0 && request.autoAttach === false) {
+        const beforeAssetCount = Object.keys(project.assets ?? {}).length;
+        const bound = bindScreenplayAssets(project, target, (result as any).scenes);
+        if (bound.ambiguous.length > 0) {
+          throw Object.assign(new Error(formatAmbiguousAssetError(bound.ambiguous)), { statusCode: 409 });
+        }
+        (result as any).scenes = bound.scenes;
+        if (Object.keys(project.assets ?? {}).length > beforeAssetCount) {
+          await ProjectService.saveProject(project);
+          unboundProject = project;
+        }
       }
     }
-    const attachment = targetNodeId && request.autoAttach !== false
+    const attachment = targetNodeId && request.autoAttach !== false && castMatches.length === 0
       ? await attachSkillResult(project, targetNodeId, result, { skillId, lineage: generated.lineage })
       : undefined;
 
@@ -2467,6 +2459,7 @@ server.post('/api/skills/execute', async (req, reply) => {
     }
     return {
       success: true, result, cached: generated.cached, ...(draftId ? { draftId } : {}), diagnostics: { requestId, provider: modelEngine, timeoutMs, elapsedMs: Date.now() - startedAt },
+      ...(castMatches.length > 0 ? { castMatches, storyId: resolvedStoryId } : {}),
       attachment: attachment && {
         status: attachment.status,
         message: attachment.status === 'conflict' || attachment.status === 'unsupported' ? attachment.message : undefined,
@@ -2479,6 +2472,75 @@ server.post('/api/skills/execute', async (req, reply) => {
 
     reply.status(err.statusCode || 500);
     return { success: false, error: failure.message, diagnostics: { ...failure, requestId, timeoutMs } };
+  }
+});
+
+server.post('/api/projects/:id/stories/:storyId/cast/resolve', async (req, reply) => {
+  const { id, storyId } = req.params as { id: string; storyId: string };
+  const body = z
+    .object({
+      revision: z.number().int().nonnegative(),
+      choices: z
+        .array(
+          z
+            .object({
+              proposalName: z.string().trim().min(1),
+              assetId: z.string().trim().min(1),
+            })
+            .strict(),
+        )
+        .min(1),
+      scriptId: z.string().min(1).optional(),
+      scenes: z.array(z.any()).optional(),
+    })
+    .strict()
+    .parse(req.body ?? {});
+
+  const { project } = await resolveProjectRoot(id);
+  if (!project) return reply.code(404).send({ success: false, error: 'Project not found.' });
+  const storyNode = project.nodes[storyId];
+  if (!storyNode || storyNode.stage !== 'story') {
+    return reply.code(404).send({ success: false, error: 'Story node not found.' });
+  }
+  if (body.revision !== (project.revision ?? 0)) {
+    return reply.code(409).send({
+      success: false,
+      error: 'Project changed. Reload before resolving cast.',
+    });
+  }
+
+  try {
+    applyStoryCastChoices(project, storyNode, body.choices);
+    let boundScenes: unknown;
+    if (body.scriptId && Array.isArray(body.scenes)) {
+      const scriptNode = project.nodes[body.scriptId];
+      if (!scriptNode || scriptNode.stage !== 'script') {
+        return reply.code(404).send({ success: false, error: 'Script node not found.' });
+      }
+      const bound = bindScreenplayAssets(project, scriptNode, body.scenes);
+      if (bound.ambiguous.length > 0) {
+        return reply.code(409).send({ success: false, error: formatAmbiguousAssetError(bound.ambiguous) });
+      }
+      boundScenes = bound.scenes;
+    }
+
+    await ProjectService.saveProject(project, undefined, {
+      historyLabel: 'Resolved story cast',
+      historyDetail: storyNode.title,
+    });
+
+    return {
+      success: true,
+      project,
+      story: project.nodes[storyId],
+      ...(boundScenes ? { boundScenes } : {}),
+    };
+  } catch (error: any) {
+    const statusCode = typeof error?.statusCode === 'number' ? error.statusCode : 500;
+    return reply.code(statusCode).send({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to resolve story cast.',
+    });
   }
 });
 
@@ -2787,6 +2849,7 @@ server.patch('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
       line: z.string().trim().min(1).max(4000),
       delivery: z.string().trim().max(300).optional(),
       channel: z.enum(DIALOGUE_CHANNELS).optional().default('on_screen'),
+      voice: z.unknown().optional(),
     }).strict();
     const clientSceneSchema = z.object({
       id: z.string().min(1),
@@ -2820,6 +2883,12 @@ server.patch('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
         });
       }
       const elements = [];
+      const existingBeatsById = new Map<string, { kind: string; voice?: unknown }>();
+      for (const existingScene of (existing.artifacts?.scenes as Array<{ elements?: Array<{ id: string; kind: string; voice?: unknown }> }> | undefined) ?? []) {
+        for (const existingBeat of existingScene.elements ?? []) {
+          existingBeatsById.set(existingBeat.id, existingBeat);
+        }
+      }
       for (const beat of scene.elements) {
         if (beat.kind !== 'dialogue') {
           elements.push(beat);
@@ -2832,7 +2901,14 @@ server.patch('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
             error: `Unknown or invalid speaker asset "${beat.speakerId}" in scene "${scene.id}".`,
           });
         }
-        elements.push({ ...beat, speaker: speakerAsset.name });
+        const existingBeat = existingBeatsById.get(beat.id);
+        const persistedVoice = existingBeat?.kind === 'dialogue' ? existingBeat.voice : undefined;
+        const { voice: _ignoredClientVoice, ...beatWithoutVoice } = beat;
+        elements.push({
+          ...beatWithoutVoice,
+          speaker: speakerAsset.name,
+          ...(persistedVoice ? { voice: persistedVoice } : {}),
+        });
       }
       normalizedScenes.push({
         ...scene,
@@ -2840,7 +2916,7 @@ server.patch('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
         elements,
       });
     }
-    nodePatch.artifacts = { ...nodePatch.artifacts, scenes: normalizedScenes };
+    nodePatch.artifacts = { ...nodePatch.artifacts, scenes: ensureUniqueScreenplayElementIds(normalizedScenes) };
   }
   if (existing?.stage === 'scene' && nodePatch.assetBindings === undefined) {
     const nextArtifacts = nodePatch.artifacts ?? existing.artifacts;

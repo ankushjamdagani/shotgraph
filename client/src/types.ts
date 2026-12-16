@@ -1,9 +1,7 @@
 import type { TimelineDocument } from '../../server/src/domain/timeline';
 import type {
-  VoiceController,
-  VoiceLineCue,
+  DialogueVoice,
   VoiceSettings,
-  VoiceTake,
   VoiceTakeRecord,
 } from '../../server/src/domain/voiceContracts';
 import type {
@@ -53,8 +51,7 @@ export type {
   SoundRole,
   SoundTakeOrigin,
   SoundTakeRecord,
-  VoiceController,
-  VoiceLineCue,
+  DialogueVoice,
   VoiceSettings,
   VoiceTakeRecord,
 };
@@ -69,10 +66,8 @@ const WORKSPACE_FOCUS_STAGES: Record<Exclude<WorkspaceFocusMode, 'all'>, Readonl
     'footage',
     'motion',
     'motion_take',
-    'voice',
-    'voice_take',
   ]),
-  edit: new Set<ProductionStage>(['footage', 'motion', 'motion_take', 'voice_take', 'sound', 'vfx', 'assembly', 'export']),
+  edit: new Set<ProductionStage>(['footage', 'motion', 'motion_take', 'sound', 'vfx', 'assembly', 'export']),
 };
 
 export function isStageInWorkspaceFocus(stage: ProductionStage | undefined, focus: WorkspaceFocusMode): boolean {
@@ -93,8 +88,6 @@ export type ProductionStage =
   | 'script'      // 3. Master dialogue & scene breakdown
   | 'shot'        // 5. Storyboard framing, lens, camera motion & rich prompt
   | 'footage'     // 6. Concrete rendered MP4 video takes & audio stems
-  | 'voice'       // Voice performance controller (gen.voice)
-  | 'voice_take'  // Immutable generated speech take (source.voice)
   | 'sound'       // Generic audio source (source.audio)
   | 'vfx'         // 7. Alpha channel motion graphics, kinetic text & visual effects (Track V2)
   | 'assembly'   // Video
@@ -213,8 +206,6 @@ export interface UniversalGraphNode<TData = any, TArtifacts = any> {
     durationSec?: number;
     blendMode?: 'normal' | 'screen' | 'multiply' | 'additive';
   };
-  voiceController?: VoiceController;
-  voiceTake?: VoiceTake;
   filmTimelineSource?: import('../../server/src/services/filmTimeline').FilmTimelineSource;
   editorialAudio?: import('../../server/src/services/projectService').VersionNode['editorialAudio'];
   audioSpec?: AudioSpec;

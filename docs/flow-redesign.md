@@ -204,21 +204,20 @@ Phase 1 lands in slices: **1a** side panel ✅, **1b** Activity tray ✅, **1c**
 
 Phase 3 lands in slices: **3a** Treatment node, Story link, Scene look shift, Mood/Look/direction removed ✅; **3b** moodboard and style frames wired into generation ✅.
 
-Phase 4 lands in slices: **4a** Idea fields and Sharpen, Story fields, "idea changed" staleness, wizard creates nodes only and adds Idea branches ✅; **4b** Story cast proposals → Assets merge, voice takes on dialogue lines and Read, Voice/Voice Take nodes removed; **4c** Script scenes create Scene nodes 1:1.
+Phase 4 lands in slices: **4a** Idea fields and Sharpen, Story fields, "idea changed" staleness, wizard creates nodes only and adds Idea branches ✅; **4b** Story cast proposals → Assets merge, voice takes on dialogue lines and Read, Voice/Voice Take nodes removed ✅; **4c** Script scenes create Scene nodes 1:1.
 
 Known e2e failures that predate the redesign (they also fail at the commit before Phase 0). Each is rewritten or deleted by the phase that reworks its flow:
 
 | Test | Owner phase |
 |---|---|
 | `canvas-graph` › creates a Script from the Story edge and drags the card body (Script part passes since 4a; fails at "Add storyboard") | 5 |
-| `scene-audio` › Draft Read and separate Voice and Sound editors | 4–5 (Voice/Sound nodes removed) |
+| `scene-audio` › Script voice lines, Read and timeline pass since 4b; fails at the Scene "Open in Script" step and Sound editors | 5 |
 | `working-cut-variants` › keeps one film timeline across playback and reload | 8 (Video node removed) |
 | `comfy-generation` › creates an image, reuses it for a video take, and recovers a queued job | 7 |
 | `previs-handoff` › Previs HUD renders a saved rehearsal; storyboard panel owns one rehearsal; each panel has its own Previs family (3 tests) | 6 |
 | `scifi-audit-fixes` › Scene creation from the Script card keeps canonical duration | 4 |
 | `storyboard-frame` › Storyboard batches HUD edits and accepts a frame through upload | 5 |
 | `project-saving` › global Save includes a note while its text editor still has focus | not owned; fix separately |
-| `generations-gallery` › voice takes grouped under their scene, Use this and in-use delete guard | 4 (voice takes move to dialogue lines) |
 | `trace-links` › trace link, Shot take trace, Idea draft traceHistory, mocked voice trace, Generations popover ratings (5 tests) | not owned; fix separately |
 
 After phase 9, update `PRODUCT.md` and `README.md` to match.

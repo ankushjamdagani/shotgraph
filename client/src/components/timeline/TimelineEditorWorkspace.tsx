@@ -1,6 +1,6 @@
 import { angleOptions } from '../../../../server/src/domain/storyboard';
 import { panelPreview, timingPlan } from '../../../../server/src/domain/panelTiming';
-import { isCurrentLineTake, resolveLineVoiceSettings, resolveSelectedVoiceTake, selectedLineTake } from '../../../../server/src/domain/voiceContracts';
+import { preferredDialogueTake } from '../../../../server/src/domain/voiceContracts';
 import { availableVideoSource, videoSourceDuration } from '../../../../server/src/domain/videoSources';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { frameRate, framesToSeconds, timelineIssues, timelineFrames, emptyTimeline, type DeliveryProfile, type TimelineColorSpace, type TimelineDocument } from '../../../../server/src/domain/timeline';
@@ -235,23 +235,32 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
     };
     const audioPlaceables = Object.values(project.nodes).filter((n) => {
         if (n.editorialAudio || n.filmTimelineSource) return false;
-        if (n.type === 'gen.voice') return Boolean(resolveSelectedVoiceTake(project.nodes, n.id)?.artifacts.audioUrl);
         return n.stage !== 'script' && !n.type?.startsWith('editor.') && Boolean(n.artifacts.audioUrl);
     });
-    const editorialTakes = Object.values(project.nodes).flatMap((source) => {
-        const controller = source.voiceController;
-        const dialogue = controller?.lines?.flatMap((line) => {
-            const take = selectedLineTake(line);
-            if (line.kind !== 'dialogue' || !take || !isCurrentLineTake(line, resolveLineVoiceSettings(controller.settings, line, project.assets), take)) return [];
-            return [{ itemId: line.elementId, takeId: take.id, sourceId: source.id,
-                title: `${line.characterName ?? 'Dialogue'} · ${line.text ?? take.label}` }];
-        }) ?? [];
-        const sounds = source.soundItems?.flatMap((cue) => {
+    const activeScript = (project.activeScriptId ? project.nodes[project.activeScriptId] : undefined)
+        ?? Object.values(project.nodes).find((n) => n.stage === 'script');
+    const scriptDialogueTakes = activeScript?.stage === 'script'
+        ? (activeScript.artifacts?.scenes ?? []).flatMap((scene) =>
+            (scene.elements ?? []).flatMap((beat) => {
+                if (beat.kind !== 'dialogue') return [];
+                const take = preferredDialogueTake(beat);
+                if (!take) return [];
+                return [{
+                    itemId: beat.id,
+                    takeId: take.id,
+                    sourceId: activeScript.id,
+                    title: `${beat.speaker} · ${beat.line}`,
+                }];
+            }),
+        )
+        : [];
+    const soundCueTakes = Object.values(project.nodes).flatMap((source) =>
+        source.soundItems?.flatMap((cue) => {
             const take = resolveActiveSoundTake(cue.spec);
             return take ? [{ itemId: cue.id, takeId: take.id, sourceId: source.id, title: `${cue.title} · ${take.label}` }] : [];
-        }) ?? [];
-        return [...dialogue, ...sounds];
-    });
+        }) ?? [],
+    );
+    const editorialTakes = [...scriptDialogueTakes, ...soundCueTakes];
     const addMain = (sourceId: string) => { const n = project.nodes[sourceId], shot = project.nodes[n.shotId ?? ''], scene = project.scenes.find(s => s.id === n.sceneId); setView(old => ({ ...old, shots: [...old.shots.filter(s => !s.placeholder || s.sceneId !== n.sceneId), { id: crypto.randomUUID(), nodeId: n.shotId, sceneId: n.sceneId, takeId: n.id, scene: scene?.name ?? 'Imported media', name: shot?.title ?? n.title, duration: adapter.duration(n) ?? 5, take: n.title, trimStart: 0, sourceDuration: adapter.duration(n), volume: 100 }] })); };
     const importFile = async (file: File, placementId?: string) => {
         if (!node || !await flush())
@@ -360,11 +369,11 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
         const source = project.nodes[id]?.editorialAudio;
         const owner = source && project.nodes[source.ownerId];
         const itemExists = source?.kind === 'dialogue'
-            ? owner?.voiceController?.lines?.some((line) => line.elementId === source.itemId)
+            ? owner?.artifacts?.scenes?.some((s) => s.elements?.some((el) => el.id === source.itemId && el.kind === 'dialogue'))
             : owner?.soundItems?.some((cue) => cue.id === source?.itemId);
         if (source && itemExists) onInspectSource(source.ownerId, source.itemId);
         else onInspectSource(id);
-    } : undefined} onImport={importFile} onPickSource={setPicker} audioOptions={audioPlaceables.filter(n => n.type !== 'gen.voice').map(n => ({ id: n.id, title: n.title, duration: n.voiceTake?.durationSec ?? videoSourceDuration(n) }))} onReplaceAudio={replaceAudio} request={request} takeOptions={shot => editorSources(project, adapter, shot.nodeId).map(n => ({ id: n.id, title: n.title, duration: adapter.duration(n) }))} renderPreview={(assembly, time, playing, pause, screening) => {
+    } : undefined} onImport={importFile} onPickSource={setPicker} audioOptions={audioPlaceables.map(n => ({ id: n.id, title: n.title, duration: videoSourceDuration(n) }))} onReplaceAudio={replaceAudio} request={request} takeOptions={shot => editorSources(project, adapter, shot.nodeId).map(n => ({ id: n.id, title: n.title, duration: adapter.duration(n) }))} renderPreview={(assembly, time, playing, pause, screening) => {
         if (!node) return <p className="max-w-60 px-3 text-center text-sm text-text-muted">
             {openingError ? 'Timeline could not be opened.' : 'Opening timeline…'}
         </p>;
@@ -429,7 +438,7 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
   <Dialog open={!!picker} onOpenChange={open => { if (!open)
         setPicker(undefined); }}><DialogContent><DialogTitle>Place {picker === 'audio' ? 'audio' : 'visual layer'}</DialogTitle><DialogDescription>Source content stays reusable. Placement timing and transforms belong to this timeline.</DialogDescription><div className="max-h-80 space-y-2 overflow-y-auto">{picker === 'audio' && editorialTakes.map(({ sourceId, title, itemId, takeId }) =>
         <Button key={`${sourceId}:${itemId}`} variant="secondary" className="h-auto min-h-8 w-full justify-start whitespace-normal text-left"
-            onClick={() => void place(sourceId, 'layer', { itemId, takeId })}>{title}</Button>)}{(picker === 'audio' ? audioPlaceables : Object.values(project.nodes).filter(n => !n.videoTakeArchived && (!!(n.artifacts.mediaUrl || n.artifacts.alphaOverlayUrl) || adapter.kind === 'motion' && n.type === 'source.motion')).filter(n => adapter.kind === 'video' ? availableVideoSource(n) : !n.type?.startsWith('editor.'))).map(n => <Button key={n.id} variant="secondary" className="w-full justify-start" onClick={() => void place(n.id, 'layer')}>{n.type === 'gen.voice' ? `${n.title} (selected take)` : n.title}</Button>)}</div></DialogContent></Dialog>
+            onClick={() => void place(sourceId, 'layer', { itemId, takeId })}>{title}</Button>)}{(picker === 'audio' ? audioPlaceables : Object.values(project.nodes).filter(n => !n.videoTakeArchived && (!!(n.artifacts.mediaUrl || n.artifacts.alphaOverlayUrl) || adapter.kind === 'motion' && n.type === 'source.motion')).filter(n => adapter.kind === 'video' ? availableVideoSource(n) : !n.type?.startsWith('editor.'))).map(n => <Button key={n.id} variant="secondary" className="w-full justify-start" onClick={() => void place(n.id, 'layer')}>{n.title}</Button>)}</div></DialogContent></Dialog>
   <Dialog open={variantOpen} onOpenChange={setVariantOpen}><DialogContent><DialogTitle>Create {adapter.label} Variant</DialogTitle><DialogDescription>The current selection stays active.</DialogDescription><Input aria-label="Variant name" value={variantTitle} onChange={e => setVariantTitle(e.target.value)}/><div className="flex gap-2">{(['copy', 'empty'] as const).map(start => <Button key={start} disabled={!variantTitle.trim() || running} variant={start === 'copy' ? 'primary' : 'secondary'} onClick={() => { void (async () => { if (!node || !await flush())
         return; try {
         const result = await apiJson<{

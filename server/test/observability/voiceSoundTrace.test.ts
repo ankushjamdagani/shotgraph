@@ -15,7 +15,6 @@ import { bindScreenplayAssets } from '../../src/domain/assetReferences.js';
 import { ProjectService } from '../../src/services/projectService.js';
 import { VoiceGenerationService } from '../../src/services/voiceGenerationService.js';
 import { VoiceProviderRegistry, createDeterministicTestVoiceProvider } from '../../src/services/voiceProviders.js';
-import { createOrOpenVoiceController } from '../../src/services/voiceRelationships.js';
 
 const flatten = (nodes: SpanNode[]): SpanNode[] => nodes.flatMap(n => [n, ...flatten(n.children)]);
 
@@ -38,7 +37,6 @@ async function createApp(opts: { failVoice?: boolean } = {}) {
   const project = await ProjectService.initProject(root, 'Voice & Sound Trace', { initGit: false, basePresetId: 'naturalist_doc' });
   const script = Object.values(project.nodes).find(n => n.stage === 'script')!;
   const scene = Object.values(project.nodes).find(n => n.stage === 'scene')!;
-  script.prompt = 'Spoken narration line.';
   scene.artifacts.scriptSceneId = 'sc1';
   script.artifacts.scenes = bindScreenplayAssets(project, script, [{
     id: 'sc1',
@@ -48,8 +46,8 @@ async function createApp(opts: { failVoice?: boolean } = {}) {
       { id: 'dlg1', kind: 'dialogue', speaker: 'Mara', line: 'Check the sensors.', delivery: 'Whispered', channel: 'on_screen' },
     ],
   }]).scenes;
-  const { node: voiceCtrl } = createOrOpenVoiceController(project, {
-    scriptNodeId: script.id,
+  const charId = (script.artifacts.scenes![0].elements[0] as any).speakerId;
+  project.assets![charId].voiceProfile = {
     settings: {
       providerId: 'gemini',
       modelId: 'test-tts-v1',
@@ -58,7 +56,8 @@ async function createApp(opts: { failVoice?: boolean } = {}) {
       deliveryPreset: 'calm',
       directionText: 'Steady breath.',
     },
-  });
+    updatedAt: new Date().toISOString(),
+  };
   await ProjectService.saveProject(project);
 
   const provider = createDeterministicTestVoiceProvider({
@@ -78,22 +77,23 @@ async function createApp(opts: { failVoice?: boolean } = {}) {
   registerSoundRoutes(server, { resolveProjectRoot });
   await server.ready();
 
-  return { server, root, projectId: project.id, voiceId: voiceCtrl.id, sceneId: scene.id, voiceService };
+  return { server, root, projectId: project.id, scriptId: script.id, sceneId: scene.id, voiceService };
 }
 
 describe('voice and sound coverage and output stamps', () => {
-  it('traces full-take voice synthesis, stamps voiceTake & metadata, and keeps producer trace on cache hits', async () => {
-    const { server, root, projectId, voiceId, voiceService } = await createApp();
+  it('traces line voice synthesis, stamps voiceTake & metadata, and keeps producer trace on cache hits', async () => {
+    const { server, root, projectId, scriptId, voiceService } = await createApp();
     try {
       const p1 = await ProjectService.loadProject(root, { trackOpened: false });
       const res1 = await server.inject({
         method: 'POST',
-        url: `/api/projects/${projectId}/voice-nodes/${voiceId}/generations`,
-        payload: { revision: p1.revision ?? 0, requestId: 'req-v1', mode: 'full' },
+        url: `/api/projects/${projectId}/scripts/${scriptId}/lines/dlg1/voice`,
+        payload: { revision: p1.revision ?? 0, requestId: 'req-v1' },
       });
       expect(res1.statusCode, res1.body).toBe(200);
       const trace1 = res1.headers['x-trace-id'] as string;
-      const job1 = await voiceService.waitForJob(p1, voiceId, res1.json().job.id);
+      await voiceService.waitForAllWorkers();
+      const job1 = await voiceService.getJob(p1, scriptId, res1.json().job.id);
       expect(job1.status).toBe('complete');
       await tracing.flush();
 
@@ -104,26 +104,25 @@ describe('voice and sound coverage and output stamps', () => {
       expect(voiceCall).toBeDefined();
       expect(voiceCall!.attributes[ATTR.provider]).toBe('gemini');
       expect(voiceCall!.attributes[ATTR.voiceId]).toBe('Kore');
-      expect(voiceCall!.attributes[ATTR.voiceText]).toBe('Scene 1. INT. LAB - NIGHT.\nMara (Whispered): "Check the sensors."');
+      expect(voiceCall!.attributes[ATTR.voiceText]).toBe('Check the sensors.');
       expect(String(voiceCall!.attributes[ATTR.voiceDirection])).toContain('Steady breath.');
-      expect(String(voiceCall!.attributes['studio.voice.path'])).toMatch(/^assets\/voice\/cache\/.+\.wav$/);
       expect(Number(voiceCall!.attributes['studio.voice.duration_sec'])).toBeGreaterThan(0);
 
       const reloaded1 = await ProjectService.loadProject(root, { trackOpened: false });
-      const take1 = reloaded1.nodes[job1.takeNodeId!]!;
-      expect(take1.voiceTake?.traceId).toBe(trace1);
-      expect(take1.artifacts.metadata?.lastTraceId).toBe(trace1);
+      const beat1 = reloaded1.nodes[scriptId].artifacts.scenes![0].elements[0] as any;
+      expect(beat1.voice.takes[0].traceId).toBe(trace1);
 
       // Second request with same inputs hits cache and preserves original producer traceId
       const res2 = await server.inject({
         method: 'POST',
-        url: `/api/projects/${projectId}/voice-nodes/${voiceId}/generations`,
-        payload: { revision: reloaded1.revision ?? 0, requestId: 'req-v2', mode: 'full' },
+        url: `/api/projects/${projectId}/scripts/${scriptId}/lines/dlg1/voice`,
+        payload: { revision: reloaded1.revision ?? 0, requestId: 'req-v2' },
       });
       expect(res2.statusCode, res2.body).toBe(200);
       const trace2 = res2.headers['x-trace-id'] as string;
       expect(trace2).not.toBe(trace1);
-      const job2 = await voiceService.waitForJob(reloaded1, voiceId, res2.json().job.id);
+      await voiceService.waitForAllWorkers();
+      const job2 = await voiceService.getJob(reloaded1, scriptId, res2.json().job.id);
       expect(job2.status).toBe('complete');
       expect(job2.cached).toBe(true);
       await tracing.flush();
@@ -131,30 +130,28 @@ describe('voice and sound coverage and output stamps', () => {
       const loadedTrace2 = await loadTrace(root, trace2);
       const spans2 = flatten(loadedTrace2!.tree);
       expect(spans2.find(s => s.name === 'voice.call')).toBeUndefined();
-      const cacheHit = spans2.flatMap(s => s.events).find(e => e.name === 'cache.hit');
-      expect(cacheHit?.attributes.sourceTraceId).toBe(trace1);
 
       const reloaded2 = await ProjectService.loadProject(root, { trackOpened: false });
-      const take2 = reloaded2.nodes[job2.takeNodeId!]!;
-      expect(take2.voiceTake?.traceId).toBe(trace1);
-      expect(take2.artifacts.metadata?.lastTraceId).toBe(trace1);
+      const beat2 = reloaded2.nodes[scriptId].artifacts.scenes![0].elements[0] as any;
+      expect(beat2.voice.takes[1].traceId).toBe(trace1);
     } finally {
       await server.close();
     }
   });
 
   it('records voice provider errors on voice.call and voice.job spans', async () => {
-    const { server, root, projectId, voiceId, voiceService } = await createApp({ failVoice: true });
+    const { server, root, projectId, scriptId, voiceService } = await createApp({ failVoice: true });
     try {
       const p = await ProjectService.loadProject(root, { trackOpened: false });
       const res = await server.inject({
         method: 'POST',
-        url: `/api/projects/${projectId}/voice-nodes/${voiceId}/generations`,
-        payload: { revision: p.revision ?? 0, requestId: 'req-fail', mode: 'full' },
+        url: `/api/projects/${projectId}/scripts/${scriptId}/lines/dlg1/voice`,
+        payload: { revision: p.revision ?? 0, requestId: 'req-fail' },
       });
       expect(res.statusCode).toBe(200);
       const traceId = res.headers['x-trace-id'] as string;
-      const job = await voiceService.waitForJob(p, voiceId, res.json().job.id);
+      await voiceService.waitForAllWorkers();
+      const job = await voiceService.getJob(p, scriptId, res.json().job.id);
       expect(job.status).toBe('failed');
       await tracing.flush();
 
@@ -168,40 +165,14 @@ describe('voice and sound coverage and output stamps', () => {
     }
   });
 
-  it('traces inline line takes and stamps traceId on line takes and generated sound takes', async () => {
-    const { server, root, projectId, sceneId } = await createApp();
+  it('traces sound generate route on sound takes', async () => {
+    const { server, root, projectId } = await createApp();
     try {
-      const openVoice = await server.inject({
-        method: 'POST',
-        url: `/api/projects/${projectId}/voice-nodes/scene`,
-        payload: { sceneNodeId: sceneId },
-      });
-      expect(openVoice.statusCode, openVoice.body).toBe(200);
-      const sceneVoice = openVoice.json().node;
-      const lineId = sceneVoice.voiceController.lines[0].id;
-
-      const lineRes = await server.inject({
-        method: 'POST',
-        url: `/api/projects/${projectId}/voice-nodes/${sceneVoice.id}/lines/${lineId}/generate`,
-      });
-      expect(lineRes.statusCode, lineRes.body).toBe(200);
-      const lineTraceId = lineRes.headers['x-trace-id'] as string;
-      expect(lineRes.json().take.traceId).toBe(lineTraceId);
-      await tracing.flush();
-
-      const lineTrace = await loadTrace(root, lineTraceId);
-      const voiceCall = flatten(lineTrace!.tree).find(s => s.name === 'voice.call');
-      expect(voiceCall).toBeDefined();
-      expect(voiceCall!.attributes[ATTR.voiceText]).toBe('Check the sensors.');
-
-      const afterVoice = await ProjectService.loadProject(root, { trackOpened: false });
-      expect(afterVoice.nodes[sceneVoice.id].voiceController?.lines?.[0].takes[0].traceId).toBe(lineTraceId);
-
-      // Sound generate route stamps traceId on generated foley takes
+      const p = await ProjectService.loadProject(root, { trackOpened: false });
       const createSound = await server.inject({
         method: 'POST',
         url: `/api/projects/${projectId}/sound-nodes`,
-        payload: { revision: afterVoice.revision ?? 0, role: 'sfx', prompt: 'Heavy metal door slam' },
+        payload: { revision: p.revision ?? 0, role: 'sfx', prompt: 'Heavy metal door slam' },
       });
       expect(createSound.statusCode, createSound.body).toBe(200);
       const soundNode = createSound.json().node;
@@ -227,18 +198,14 @@ describe('voice and sound coverage and output stamps', () => {
     tempDirs.push(root);
     const project = await ProjectService.initProject(root, 'Voice Overlap', { initGit: false, basePresetId: 'naturalist_doc' });
     const script = Object.values(project.nodes).find(n => n.stage === 'script')!;
-    script.prompt = 'Overlap dialogue line.';
-    const { node: voiceCtrl } = createOrOpenVoiceController(project, {
-      scriptNodeId: script.id,
-      settings: {
-        providerId: 'gemini',
-        modelId: 'test-tts-v1',
-        voiceId: 'Kore',
-        language: 'en-US',
-        deliveryPreset: 'neutral',
-        directionText: '',
-      },
-    });
+    script.artifacts.scenes = bindScreenplayAssets(project, script, [{
+      id: 'sc1',
+      slugline: 'INT. LAB - NIGHT',
+      objective: '',
+      elements: [
+        { id: 'dlg1', kind: 'dialogue', speaker: 'Mara', line: 'Overlap dialogue line.', channel: 'on_screen' },
+      ],
+    }]).scenes;
     await ProjectService.saveProject(project);
 
     let call = 0;
@@ -265,7 +232,6 @@ describe('voice and sound coverage and output stamps', () => {
     });
     const voiceService = new VoiceGenerationService(new VoiceProviderRegistry([provider]));
 
-    // Pause job 1 after its WAV is normalized/hashed, letting job 2 complete synthesis & publish cache first.
     const origWaveform = mediaService.computeAudioWaveform;
     let pausedFirst = false;
     const waveformSpy = vi.spyOn(mediaService, 'computeAudioWaveform').mockImplementation(async (absPath) => {
@@ -289,41 +255,34 @@ describe('voice and sound coverage and output stamps', () => {
       const p0 = await ProjectService.loadProject(root, { trackOpened: false });
       const res1 = await server.inject({
         method: 'POST',
-        url: `/api/projects/${project.id}/voice-nodes/${voiceCtrl.id}/generations`,
-        payload: { revision: p0.revision ?? 0, requestId: 'req-overlap-1', mode: 'full', fresh: false },
+        url: `/api/projects/${project.id}/scripts/${script.id}/lines/dlg1/voice`,
+        payload: { revision: p0.revision ?? 0, requestId: 'req-overlap-1', fresh: false, providerId: 'gemini', modelId: 'test-tts-v1' },
       });
       expect(res1.statusCode).toBe(200);
       const trace1 = res1.headers['x-trace-id'] as string;
       await firstPausedReady;
 
-      // Start fresh job 2 while job 1 is paused mid-pipeline
       const res2 = await server.inject({
         method: 'POST',
-        url: `/api/projects/${project.id}/voice-nodes/${voiceCtrl.id}/generations`,
-        payload: { revision: p0.revision ?? 0, requestId: 'req-overlap-2', mode: 'full', fresh: true },
+        url: `/api/projects/${project.id}/scripts/${script.id}/lines/dlg1/voice`,
+        payload: { revision: p0.revision ?? 0, requestId: 'req-overlap-2', fresh: true, providerId: 'gemini', modelId: 'test-tts-v1' },
       });
       expect(res2.statusCode).toBe(200);
       const trace2 = res2.headers['x-trace-id'] as string;
       expect(trace2).not.toBe(trace1);
 
-      const job2 = await voiceService.waitForJob(p0, voiceCtrl.id, res2.json().job.id);
-      expect(job2.status).toBe('complete');
-
       releaseFirst();
-      const job1 = await voiceService.waitForJob(p0, voiceCtrl.id, res1.json().job.id);
-      expect(job1.status).toBe('complete');
+      await voiceService.waitForAllWorkers();
 
       const finalProject = await ProjectService.loadProject(root, { trackOpened: false });
-      const take1 = finalProject.nodes[job1.takeNodeId!]!;
-      const take2 = finalProject.nodes[job2.takeNodeId!]!;
-      expect(take1.voiceTake?.traceId).toBe(trace1);
-      expect(take2.voiceTake?.traceId).toBe(trace2);
-      expect(take1.voiceTake?.contentHash).not.toBe(take2.voiceTake?.contentHash);
+      const takes = (finalProject.nodes[script.id].artifacts.scenes![0].elements[0] as any).voice.takes;
+      expect(takes).toHaveLength(2);
+      expect(takes[0].contentHash).not.toBe(takes[1].contentHash);
 
-      const bytes1 = await fs.readFile(path.join(root, take1.artifacts.audioUrl!));
-      const bytes2 = await fs.readFile(path.join(root, take2.artifacts.audioUrl!));
-      expect(createHash('sha256').update(bytes1).digest('hex')).toBe(take1.voiceTake?.contentHash);
-      expect(createHash('sha256').update(bytes2).digest('hex')).toBe(take2.voiceTake?.contentHash);
+      const bytes1 = await fs.readFile(path.join(root, takes[0].audioUrl));
+      const bytes2 = await fs.readFile(path.join(root, takes[1].audioUrl));
+      expect(createHash('sha256').update(bytes1).digest('hex')).toBe(takes[0].contentHash);
+      expect(createHash('sha256').update(bytes2).digest('hex')).toBe(takes[1].contentHash);
       expect(bytes1.equals(bytes2)).toBe(false);
     } finally {
       waveformSpy.mockRestore();

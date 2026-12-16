@@ -4,10 +4,6 @@ import { CAMERA_PRESETS } from '../domain/cameraPackage.js';
 import { IDEA_FIELD_LABELS, type IdeaFields } from '../domain/idea.js';
 import { storyStructureSchema, type StoryStructure } from '../domain/story.js';
 import { boundSceneTitle } from '../domain/scene.js';
-import {
-  VOICE_CONTROLLER_NODE_TYPE,
-  VOICE_TAKE_NODE_TYPE,
-} from '../domain/voice.js';
 import { type AssetBinding, type InputAssetSnapshot, type ProjectAsset } from '../domain/assets.js';
 import { deriveAssetReferenceText } from '../domain/assetReferences.js';
 import { syncDownstreamAssetStaleness } from './assetStaleness.js';
@@ -31,8 +27,6 @@ import { promisify } from 'util';
 import { nanoid } from 'nanoid';
 import { ProjectRegistry } from './projectRegistry.js';
 import { CURRENT_PROJECT_SCHEMA_VERSION, readProjectFormat } from './projectFormat.js';
-import { refreshSceneVoiceLines } from './sceneVoice.js';
-import { syncVoiceControllerStaleness } from './voiceRelationships.js';
 import { GraphEdge, TypedPortDefinition, getDefaultPortsForType, getActiveLineageNodeIds } from './graphEngine.js';
 import { arrangeGraphNodes } from '../domain/arrangeGraphNodes.js';
 import type { AspectRatio } from '../domain/aspectRatio.js';
@@ -63,8 +57,6 @@ export type ProductionStage =
   | 'script'      // 3. Master dialogue & scene breakdown
   | 'shot'        // 5. Storyboard framing, lens, camera motion & rich prompt
   | 'footage'     // 6. Concrete rendered MP4 video takes & audio stems
-  | 'voice'       // Voice performance controller (gen.voice)
-  | 'voice_take'  // Immutable generated speech take (source.voice)
   | 'sound'       // Generic audio source (source.audio)
   | 'vfx'         // 7. Alpha channel motion graphics, kinetic text & visual effects (Track V2)
   | 'assembly'   // Video
@@ -171,8 +163,6 @@ export interface VersionNode {
     synthesizedPrompt: string;
     status: 'prompt_copied' | 'asset_imported';
   };
-  voiceController?: import('../domain/voice.js').VoiceController;
-  voiceTake?: import('../domain/voice.js').VoiceTake;
   filmTimelineSource?: FilmTimelineSource;
   editorialAudio?: { ownerId: string; itemId: string; takeId: string; kind: 'dialogue' | 'sound' };
   audioSpec?: import('../domain/audio.js').AudioSpec;
@@ -752,11 +742,11 @@ export class ProjectService {
     const stageRanks: Record<string, number> = {
       ideation: 0, story: 1, treatment: 1, script: 2, scene: 3, assets: 3,
       previs: 4, shot: 5, motion_take: 6, motion: 7,
-      footage: 6, voice: 3, voice_take: 4, sound: 7, vfx: 8, assembly: 9, render: 10,
+      footage: 6, sound: 7, vfx: 8, assembly: 9, render: 10,
     };
     const stageWidths: Record<string, number> = {
       ideation: 320, story: 320, script: 320, assets: 300, treatment: 280,
-      voice: 320, voice_take: 296, sound: 280,
+      sound: 280,
     };
     const initialPositions = arrangeGraphNodes(
       Object.values(project.nodes).map((node, index) => ({
@@ -847,7 +837,6 @@ export class ProjectService {
     const projectJsonPath = path.join(project.projectRoot, '.studio', 'project.json');
     deriveAssetReferenceText(project);
     syncMotionUsage(project);
-    refreshSceneVoiceLines(project);
     populateFilmTimeline(project);
     collectOrphanFilmPictures(project);
     syncAssemblyUsage(project);
@@ -992,7 +981,6 @@ export class ProjectService {
 
     if (parent.stage === 'ideation') throw Object.assign(new Error('A project has one Idea. Edit the existing Idea.'), { statusCode: 400 });
     if (parent.type === 'editor.video') throw Object.assign(new Error('This project has one film timeline.'), { statusCode: 400 });
-    if (parent.type === VOICE_TAKE_NODE_TYPE) throw Object.assign(new Error('Voice takes are immutable. Generate another take from the Voice controller.'), { statusCode: 400 });
     if (parent.stage === 'shot') throw Object.assign(new Error('Edit the existing Previs or Shot for this shot plan.'), { statusCode: 409 });
     const resolved = parent.stage === 'previs' ? resolvePlan(project.nodes, parent.id) : undefined;
     const panel = resolved?.plan;
@@ -1109,16 +1097,6 @@ export class ProjectService {
     if (target.stage === 'script' && project.scenes.some((scene) => scene.scriptId === nodeId)) {
       throw Object.assign(new Error('Remove the scenes in this branch before deleting its script.'), { statusCode: 409 });
     }
-    if (
-      target.type === VOICE_TAKE_NODE_TYPE &&
-      Object.values(project.timelines).some(
-        (doc) =>
-          doc.layers.some((layer) => layer.nodeId === nodeId) ||
-          doc.sequence.some((clip) => clip.sourceId === nodeId),
-      )
-    ) {
-      throw Object.assign(new Error(`"${target.title}" is placed in a timeline. Remove or replace that placement before deleting it.`), { statusCode: 409 });
-    }
     if (project.activeScriptId === nodeId) project.activeScriptId = fallbackActiveScript(project, new Set([nodeId]));
     removeDeletedCutReferences(project, nodeId);
 
@@ -1167,14 +1145,6 @@ export class ProjectService {
     project.activePathNodeIds=undefined;
     delete project.nodes[nodeId];
     markTreatmentChanges(project, beforeTreatment);
-    for (const node of Object.values(project.nodes)) {
-      if (
-        node.type === VOICE_CONTROLLER_NODE_TYPE &&
-        node.voiceController?.selectedTakeId === nodeId
-      ) {
-        node.voiceController = { ...node.voiceController, selectedTakeId: undefined };
-      }
-    }
     await this.saveProject(project);
     return project;
   }
@@ -1261,18 +1231,6 @@ export class ProjectService {
           [nodeId]: patch.continuitySnapshot,
         },
       };
-    }
-
-    if (planChanged && current.stage === 'script') {
-      for (const node of Object.values(project.nodes)) {
-        if (
-          node.type === 'gen.voice' &&
-          node.voiceController?.source.mode === 'linked-script' &&
-          node.voiceController.source.scriptNodeId === nodeId
-        ) {
-          syncVoiceControllerStaleness(project, node.id);
-        }
-      }
     }
 
     if (current.stage === 'scene') {

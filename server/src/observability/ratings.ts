@@ -83,8 +83,9 @@ export function resolveProjectOutput(
   kind: RatingOutputKind,
   id: string,
   traceId?: string,
+  scope?: { scriptId?: string; elementId?: string },
 ): ResolvedProjectOutput {
-  const resolved = resolveOutputRecord(project, kind, id, traceId);
+  const resolved = resolveOutputRecord(project, kind, id, traceId, scope);
   if (traceId !== undefined && !resolved.hasTrace(traceId)) {
     throw mismatchError(`Trace ${traceId} is not a generation of ${kind} "${id}".`);
   }
@@ -108,6 +109,7 @@ function resolveOutputRecord(
   kind: RatingOutputKind,
   id: string,
   traceId: string | undefined,
+  scope?: { scriptId?: string; elementId?: string },
 ): ResolvedProjectOutput {
   const nodes = Object.values(project.nodes);
   if (kind === 'node') {
@@ -147,16 +149,25 @@ function resolveOutputRecord(
     throw notFoundError(`Frame "${id}" was not found in this project.`);
   }
   if (kind === 'voiceTake') {
-    for (const node of nodes) {
-      const records = node.voiceController?.lines?.flatMap((line) => line.takes) ?? [];
-      const match = records.find((take) => take.id === id);
-      if (!match) continue;
-      return {
-        nodeId: node.id,
-        traceId: match.traceId,
-        validTraceIds: match.traceId ? [match.traceId] : [],
-        hasTrace: (candidate) => match.traceId === candidate,
-      };
+    const candidateScripts = scope?.scriptId
+      ? (project.nodes[scope.scriptId] ? [project.nodes[scope.scriptId]] : [])
+      : nodes;
+    for (const node of candidateScripts) {
+      if (node.stage !== 'script' || !Array.isArray(node.artifacts?.scenes)) continue;
+      for (const scene of node.artifacts.scenes) {
+        for (const beat of scene.elements ?? []) {
+          if (beat.kind !== 'dialogue' || !beat.voice) continue;
+          if (scope?.elementId && beat.id !== scope.elementId) continue;
+          const match = beat.voice.takes.find((take) => take.id === id);
+          if (!match) continue;
+          return {
+            nodeId: node.id,
+            traceId: match.traceId,
+            validTraceIds: match.traceId ? [match.traceId] : [],
+            hasTrace: (candidate) => match.traceId === candidate,
+          };
+        }
+      }
     }
     throw notFoundError(`Voice take "${id}" was not found in this project.`);
   }
@@ -179,7 +190,10 @@ function resolveOutputRecord(
 
 /** Validate that `output` belongs to `project` and its stamped producer trace matches `output.traceId`. */
 export function validateOutputInProject(project: FilmProject, output: RatedOutput): void {
-  const resolved = resolveProjectOutput(project, output.kind, output.id);
+  const resolved = resolveProjectOutput(project, output.kind, output.id, undefined, {
+    scriptId: output.scriptId,
+    elementId: output.elementId,
+  });
   if (!resolved.hasTrace(output.traceId)) {
     const kindLabel = output.kind === 'take' ? 'take' : output.kind === 'voiceTake' ? 'voice take' : output.kind === 'soundTake' ? 'sound take' : output.kind === 'frame' ? 'frame' : 'node';
     throw mismatchError(`Trace ${output.traceId} is not stamped on ${kindLabel} "${output.id}".`);

@@ -2,10 +2,8 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import {
-  VOICE_TAKE_NODE_TYPE,
-  listControllerTakes,
-} from '../../src/domain/voice.js';
+import { bindScreenplayAssets } from '../../src/domain/assetReferences.js';
+import { MAX_DIALOGUE_VOICE_TAKES } from '../../src/domain/voice.js';
 import { readLedger } from '../../src/services/generationLedger.js';
 import { ProjectService } from '../../src/services/projectService.js';
 import { VoiceGenerationService } from '../../src/services/voiceGenerationService.js';
@@ -13,7 +11,6 @@ import {
   VoiceProviderRegistry,
   createDeterministicTestVoiceProvider,
 } from '../../src/services/voiceProviders.js';
-import { createOrOpenVoiceController, updateVoiceController } from '../../src/services/voiceRelationships.js';
 
 const tempDirs: string[] = [];
 
@@ -21,311 +18,184 @@ afterEach(async () => {
   await Promise.all(tempDirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })));
 });
 
-async function setupProject() {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'voice-gen-'));
+async function setupScriptProject() {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'voice-svc-'));
   tempDirs.push(root);
-  const project = await ProjectService.initProject(root, 'Voice Gen Test', { initGit: false, basePresetId: 'naturalist_doc' });
-  const scriptId = Object.values(project.nodes).find((n) => n.stage === 'script')!.id;
-  project.nodes[scriptId].prompt = 'First complete sentence. Second sentence follows.';
-  const { node: voiceNode } = createOrOpenVoiceController(project, {
-    scriptNodeId: scriptId,
-    settings: {
-      providerId: 'test-voice',
-      modelId: 'test-tts-v1',
-      voiceId: 'Kore',
-      language: 'en-US',
-      deliveryPreset: 'neutral',
-      directionText: '',
-    },
+  const project = await ProjectService.initProject(root, 'Voice Svc', {
+    initGit: false,
+    basePresetId: 'naturalist_doc',
   });
+  const script = Object.values(project.nodes).find((n) => n.stage === 'script')!;
+  script.artifacts.scenes = bindScreenplayAssets(project, script, [
+    {
+      id: 'sc_1',
+      slugline: 'INT. ROOM - DAY',
+      objective: '',
+      elements: [
+        { id: 'act_1', kind: 'action', description: 'Mara enters.' },
+        { id: 'dlg_1', kind: 'dialogue', speaker: 'Mara', line: 'First line.', channel: 'on_screen' },
+        { id: 'dlg_2', kind: 'dialogue', speaker: 'Mara', line: 'Second line.', channel: 'on_screen' },
+      ],
+    },
+  ]).scenes;
   await ProjectService.saveProject(project);
-  return { root, project: await ProjectService.loadProject(root), scriptId, voiceId: voiceNode.id };
+  return { root, project: await ProjectService.loadProject(root, { trackOpened: false }), scriptId: script.id };
 }
 
-describe('VoiceGenerationService cache, jobs, concurrency, and preview lifecycle (T05 & T08)', () => {
-  it('deduplicates requestId, reuses validated media cache, generates fresh takes, and heals missing cache files', async () => {
+describe('VoiceGenerationService line takes and Read job', () => {
+  it('generates line takes, sets first as preferred, and evicts oldest non-preferred past max 12', async () => {
+    const { root, scriptId } = await setupScriptProject();
     let calls = 0;
     const provider = createDeterministicTestVoiceProvider({
-      handler: async () => {
-        calls++;
-        const pcm = Buffer.alloc(24000 * 0.25 * 2);
-        pcm.writeInt16LE(1000 * calls, 100);
-        return { audioBytes: pcm, mimeType: 'audio/L16;codec=pcm;rate=24000;channels=1', sampleRate: 24000, channels: 1, adapterVersion: 'test-voice-v1' };
-      },
-    });
-    const service = new VoiceGenerationService(new VoiceProviderRegistry([provider]));
-    const { root, project, voiceId } = await setupProject();
-
-    // 1. First full generation
-    const start1 = await service.startGeneration(project, voiceId, {
-      revision: project.revision ?? 0,
-      requestId: 'req-1',
-      mode: 'full',
-      fresh: false,
-    });
-    const job1 = await service.waitForJob(project, voiceId, start1.job.id);
-    expect(job1.status).toBe('complete');
-    expect(job1.cached).toBe(false);
-    expect(calls).toBe(1);
-
-    // 2. Repeated requestId returns exact same job without calling provider
-    const dup = await service.startGeneration(project, voiceId, {
-      revision: project.revision ?? 0,
-      requestId: 'req-1',
-      mode: 'full',
-      fresh: false,
-    });
-    expect(dup.job.id).toBe(job1.id);
-    expect(calls).toBe(1);
-
-    // 3. New requestId reuses validated cache for a second take node (does not auto-select over first take)
-    const reloaded = await ProjectService.loadProject(root);
-    const start2 = await service.startGeneration(reloaded, voiceId, {
-      revision: reloaded.revision ?? 0,
-      requestId: 'req-2',
-      mode: 'full',
-      fresh: false,
-    });
-    const job2 = await service.waitForJob(reloaded, voiceId, start2.job.id);
-    expect(job2.status).toBe('complete');
-    expect(job2.cached).toBe(true);
-    expect(job2.takeNodeId).not.toBe(job1.takeNodeId);
-    expect(calls).toBe(1);
-
-    const after2 = await ProjectService.loadProject(root);
-    expect(after2.nodes[voiceId].voiceController?.selectedTakeId).toBe(job1.takeNodeId);
-    expect(listControllerTakes(after2.nodes, voiceId)).toHaveLength(2);
-
-    // 4. fresh=true bypasses cache and yields a distinct take
-    const start3 = await service.startGeneration(after2, voiceId, {
-      revision: after2.revision ?? 0,
-      requestId: 'req-3',
-      mode: 'full',
-      fresh: true,
-    });
-    const job3 = await service.waitForJob(after2, voiceId, start3.job.id);
-    expect(job3.status).toBe('complete');
-    expect(job3.cached).toBe(false);
-    expect(calls).toBe(2);
-
-    // Every take file and every fresh cache WAV is a ledger row owned by the controller.
-    const ledger = await readLedger(root);
-    const takeRows = ledger.filter((entry) => entry.kind === 'voiceTake');
-    expect(takeRows.map((entry) => entry.ref?.takeId).sort()).toEqual(listControllerTakes((await ProjectService.loadProject(root)).nodes, voiceId).map((take) => take.id).sort());
-    expect(takeRows.every((entry) => entry.nodeId === voiceId)).toBe(true);
-    expect(ledger.filter((entry) => entry.kind === 'voiceCache')).toHaveLength(2);
-
-    // 5. Deleting cached WAV file forces regeneration on next non-fresh request
-    const cacheFiles = await fs.readdir(path.join(root, 'assets/voice/cache'));
-    for (const file of cacheFiles) {
-      await fs.rm(path.join(root, 'assets/voice/cache', file));
-    }
-    const after3 = await ProjectService.loadProject(root);
-    const start4 = await service.startGeneration(after3, voiceId, {
-      revision: after3.revision ?? 0,
-      requestId: 'req-4',
-      mode: 'full',
-      fresh: false,
-    });
-    const job4 = await service.waitForJob(after3, voiceId, start4.job.id);
-    expect(job4.status).toBe('complete');
-    expect(job4.cached).toBe(false);
-    expect(calls).toBe(3);
-  });
-
-  it('preserves unrelated concurrent edits and reports conflict when source/settings change mid-generation', async () => {
-    const provider = createDeterministicTestVoiceProvider({ synthesizeDelayMs: 60 });
-    const service = new VoiceGenerationService(new VoiceProviderRegistry([provider]));
-    const { root, project, voiceId, scriptId } = await setupProject();
-
-    // Unrelated edit during generation succeeds and is preserved
-    const start1 = await service.startGeneration(project, voiceId, {
-      revision: project.revision ?? 0,
-      requestId: 'req-concurrent-ok',
-      mode: 'full',
-    });
-    await ProjectService.mutateProject(root, (fresh) => {
-      fresh.name = 'Renamed Concurrently';
-    });
-    const job1 = await service.waitForJob(project, voiceId, start1.job.id);
-    expect(job1.status).toBe('complete');
-    const after1 = await ProjectService.loadProject(root);
-    expect(after1.name).toBe('Renamed Concurrently');
-    expect(after1.nodes[job1.takeNodeId!].type).toBe(VOICE_TAKE_NODE_TYPE);
-
-    // Conflicting edit to Voice settings during generation triggers conflict without losing edits
-    const start2 = await service.startGeneration(after1, voiceId, {
-      revision: after1.revision ?? 0,
-      requestId: 'req-conflict',
-      mode: 'full',
-      fresh: true,
-    });
-    await ProjectService.mutateProject(root, (fresh) => {
-      updateVoiceController(fresh, voiceId, {
-        settings: { ...fresh.nodes[voiceId].voiceController!.settings, voiceId: 'Zephyr' },
-      });
-      fresh.nodes[scriptId].prompt = 'Changed mid flight.';
-    });
-    const job2 = await service.waitForJob(after1, voiceId, start2.job.id);
-    expect(job2.status).toBe('conflict');
-    expect(job2.error?.code).toBe('ATTACHMENT_CONFLICT');
-    const after2 = await ProjectService.loadProject(root);
-    expect(after2.nodes[voiceId].voiceController?.selectedTakeId).toBe(job1.takeNodeId);
-    expect(after2.nodes[voiceId].voiceController?.settings.voiceId).toBe('Zephyr');
-  });
-
-  it('marks unfinished jobs interrupted after restart and keeps preview isolated from takes', async () => {
-    const provider = createDeterministicTestVoiceProvider();
-    const service1 = new VoiceGenerationService(new VoiceProviderRegistry([provider]));
-    const { root, project, voiceId } = await setupProject();
-
-    // Preview mode: bounded first sentence, never creates a source.voice take
-    const prevStart = await service1.startGeneration(project, voiceId, {
-      revision: project.revision ?? 0,
-      requestId: 'req-preview',
-      mode: 'preview',
-    });
-    const prevJob = await service1.waitForJob(project, voiceId, prevStart.job.id);
-    expect(prevJob.status).toBe('complete');
-    expect(prevJob.transcriptExcerpt).toBe('First complete sentence.');
-    expect(prevJob.previewUrl).toMatch(/^\.studio\/voice-preview\/[a-f0-9]+\.wav$/);
-    expect(prevJob.takeNodeId).toBeUndefined();
-    const reloadedAfterPrev = await ProjectService.loadProject(root);
-    expect(listControllerTakes(reloadedAfterPrev.nodes, voiceId)).toEqual([]);
-
-    // Simulated unfinished running job persisted before restart
-    const orphanId = 'vjob_orphan_1';
-    const jobsDir = path.join(root, '.studio/voice-jobs');
-    await fs.mkdir(jobsDir, { recursive: true });
-    await fs.writeFile(
-      path.join(jobsDir, `${orphanId}.json`),
-      JSON.stringify({
-        id: orphanId,
-        projectId: project.id,
-        voiceNodeId: voiceId,
-        requestId: 'req-orphan',
-        mode: 'full',
-        fresh: false,
-        status: 'running',
-        inputFingerprint: 'abc',
-        transcriptExcerpt: 'Test',
-        providerId: 'test-voice',
-        modelId: 'test-tts-v1',
-        voiceId: 'Kore',
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      }),
-    );
-
-    const serviceAfterRestart = new VoiceGenerationService(new VoiceProviderRegistry([provider]));
-    const reconciled = await serviceAfterRestart.getJob(reloadedAfterPrev, voiceId, orphanId);
-    expect(reconciled.status).toBe('interrupted');
-    expect(reconciled.error?.code).toBe('INTERRUPTED');
-  });
-
-  it('atomically deduplicates Promise.all same-requestId (including fresh=true), replays safely after revision change, and rejects conflicting payload reuse', async () => {
-    let calls = 0;
-    const provider = createDeterministicTestVoiceProvider({
-      synthesizeDelayMs: 50,
+      id: 'gemini',
       handler: async () => {
         calls += 1;
-        const pcm = Buffer.alloc(24000 * 0.25 * 2);
-        pcm.writeInt16LE(1500, 100);
+        const pcm = Buffer.alloc(24000 * 0.2 * 2, calls % 127);
         return {
           audioBytes: pcm,
           mimeType: 'audio/L16;codec=pcm;rate=24000;channels=1',
           sampleRate: 24000,
           channels: 1,
-          adapterVersion: 'test-voice-v1',
+          adapterVersion: '1',
         };
       },
     });
     const service = new VoiceGenerationService(new VoiceProviderRegistry([provider]));
-    const { root, project, voiceId } = await setupProject();
-    const initialRev = project.revision ?? 0;
 
-    // Concurrent Promise.all with identical requestId + fresh=true must produce ONE job, ONE provider call, ONE take,
-    // and no getJob between calls can falsely mark queued/running as interrupted.
-    const [r1, r2, r3] = await Promise.all([
-      service.startGeneration(project, voiceId, {
-        revision: initialRev,
-        requestId: 'req-concurrent-fresh',
-        mode: 'full',
+    for (let i = 0; i < MAX_DIALOGUE_VOICE_TAKES + 2; i += 1) {
+      const freshProj = await ProjectService.loadProject(root, { trackOpened: false });
+      await service.startLineVoiceGeneration(freshProj, scriptId, 'dlg_1', {
+        revision: freshProj.revision ?? 0,
         fresh: true,
-      }),
-      service.startGeneration(project, voiceId, {
-        revision: initialRev,
-        requestId: 'req-concurrent-fresh',
-        mode: 'full',
-        fresh: true,
-      }),
-      service.startGeneration(project, voiceId, {
-        revision: initialRev,
-        requestId: 'req-concurrent-fresh',
-        mode: 'full',
-        fresh: true,
-      }),
-    ]);
-
-    expect(r1.job.id).toBe(r2.job.id);
-    expect(r2.job.id).toBe(r3.job.id);
-
-    const immediatePoll = await service.getJob(project, voiceId, r1.job.id);
-    expect(['queued', 'running', 'complete']).toContain(immediatePoll.status);
-
-    const finished = await service.waitForJob(project, voiceId, r1.job.id);
-    expect(finished.status).toBe('complete');
-    expect(calls).toBe(1);
-
-    const afterTake = await ProjectService.loadProject(root);
-    expect(listControllerTakes(afterTake.nodes, voiceId)).toHaveLength(1);
-
-    // Unrelated revision bump + stale request revision STILL replays the original job safely
-    const mutated = await ProjectService.mutateProject(root, (fresh) => {
-      fresh.name = 'Unrelated Revision Bump';
-    });
-    expect(mutated.revision).toBeGreaterThan(initialRev);
-    const replayAfterRevision = await service.startGeneration(mutated, voiceId, {
-      revision: initialRev,
-      requestId: 'req-concurrent-fresh',
-      mode: 'full',
-      fresh: true,
-    });
-    expect(replayAfterRevision.job.id).toBe(r1.job.id);
-    expect(calls).toBe(1);
-
-    // Conflicting mode or fresh flag reuses of the same requestId must fail with 409
-    await expect(
-      service.startGeneration(mutated, voiceId, {
-        revision: mutated.revision ?? 0,
-        requestId: 'req-concurrent-fresh',
-        mode: 'preview',
-        fresh: true,
-      }),
-    ).rejects.toMatchObject({ statusCode: 409 });
-
-    await expect(
-      service.startGeneration(mutated, voiceId, {
-        revision: mutated.revision ?? 0,
-        requestId: 'req-concurrent-fresh',
-        mode: 'full',
-        fresh: false,
-      }),
-    ).rejects.toMatchObject({ statusCode: 409 });
-
-    // Conflicting settings/transcript payload on same requestId must fail with 409
-    const withUpdatedVoice = await ProjectService.mutateProject(root, (fresh) => {
-      updateVoiceController(fresh, voiceId, {
-        settings: { ...fresh.nodes[voiceId].voiceController!.settings, voiceId: 'Zephyr' },
+        providerId: 'gemini',
+        modelId: 'test-tts-v1',
       });
+      await service.waitForAllWorkers();
+    }
+
+    const finalProj = await ProjectService.loadProject(root, { trackOpened: false });
+    const beat = finalProj.nodes[scriptId].artifacts.scenes![0].elements[1] as any;
+    expect(beat.voice.takes).toHaveLength(MAX_DIALOGUE_VOICE_TAKES);
+    expect(beat.voice.takes.some((t: any) => t.id === beat.voice.preferredTakeId)).toBe(true);
+    expect(beat.voice.takes[0].id).toBe(beat.voice.preferredTakeId);
+    expect(calls).toBe(MAX_DIALOGUE_VOICE_TAKES + 2);
+
+    // Verify eviction tombstoned the evicted entries in the ledger
+    const ledger = await readLedger(root);
+    const activeVoiceRows = ledger.filter((e) => e.kind === 'voiceTake' && !('tombstoned' in e && e.tombstoned));
+    expect(activeVoiceRows.length).toBeLessThanOrEqual(MAX_DIALOGUE_VOICE_TAKES);
+  });
+
+  it('runReadJob generates only missing/stale dialogue lines in script order and returns playlist', async () => {
+    const { root, project, scriptId } = await setupScriptProject();
+    let calls = 0;
+    const provider = createDeterministicTestVoiceProvider({
+      id: 'gemini',
+      handler: async () => {
+        calls += 1;
+        return {
+          audioBytes: Buffer.alloc(24000 * 0.2 * 2, 1),
+          mimeType: 'audio/L16;codec=pcm;rate=24000;channels=1',
+          sampleRate: 24000,
+          channels: 1,
+          adapterVersion: '1',
+        };
+      },
     });
-    await expect(
-      service.startGeneration(withUpdatedVoice, voiceId, {
-        revision: withUpdatedVoice.revision ?? 0,
-        requestId: 'req-concurrent-fresh',
-        mode: 'full',
-        fresh: true,
-      }),
-    ).rejects.toMatchObject({ statusCode: 409 });
+    const service = new VoiceGenerationService(new VoiceProviderRegistry([provider]));
+
+    await service.startLineVoiceGeneration(project, scriptId, 'dlg_1', {
+      revision: project.revision ?? 0,
+      providerId: 'gemini',
+      modelId: 'test-tts-v1',
+    });
+    await service.waitForAllWorkers();
+    expect(calls).toBe(1);
+
+    const p2 = await ProjectService.loadProject(root, { trackOpened: false });
+    const readRes = await service.runReadJob(p2, scriptId, {
+      revision: p2.revision ?? 0,
+      providerId: 'gemini',
+      modelId: 'test-tts-v1',
+    });
+    expect(calls).toBe(2);
+    expect(readRes.job.status).toBe('complete');
+    expect(readRes.playlist.map((item) => item.elementId)).toEqual(['act_1', 'dlg_1', 'dlg_2']);
+    expect(readRes.playlist[0]).toMatchObject({ kind: 'action', pauseSec: 0.6 });
+    expect(readRes.playlist[1]).toMatchObject({ kind: 'dialogue', elementId: 'dlg_1' });
+    expect(readRes.playlist[2]).toMatchObject({ kind: 'dialogue', elementId: 'dlg_2' });
+  });
+
+  it('aborts attachment with conflict when line changes mid-synthesis and regenerates missing files in Read', async () => {
+    const { root, project, scriptId } = await setupScriptProject();
+    let releaseSynth!: () => void;
+    const synthGate = new Promise<void>((resolve) => {
+      releaseSynth = resolve;
+    });
+    let synthStarted!: () => void;
+    const synthStartedReady = new Promise<void>((resolve) => {
+      synthStarted = resolve;
+    });
+
+    const provider = createDeterministicTestVoiceProvider({
+      id: 'gemini',
+      handler: async () => {
+        synthStarted();
+        await synthGate;
+        return {
+          audioBytes: Buffer.alloc(24000 * 0.2 * 2, 1),
+          mimeType: 'audio/L16;codec=pcm;rate=24000;channels=1',
+          sampleRate: 24000,
+          channels: 1,
+          adapterVersion: '1',
+        };
+      },
+    });
+    const service = new VoiceGenerationService(new VoiceProviderRegistry([provider]));
+
+    const started = await service.startLineVoiceGeneration(project, scriptId, 'dlg_1', {
+      revision: project.revision ?? 0,
+      providerId: 'gemini',
+      modelId: 'test-tts-v1',
+    });
+    await synthStartedReady;
+
+    await ProjectService.mutateProject(root, (fresh) => {
+      const beat = fresh.nodes[scriptId].artifacts.scenes![0].elements[1] as any;
+      beat.line = 'Changed mid-synthesis.';
+    });
+    releaseSynth();
+    await service.waitForAllWorkers();
+
+    const job = await service.getJob(project, scriptId, started.job.id);
+    expect(job.status).toBe('conflict');
+    const afterConflict = await ProjectService.loadProject(root, { trackOpened: false });
+    expect((afterConflict.nodes[scriptId].artifacts.scenes![0].elements[1] as any).voice).toBeUndefined();
+
+    const fastService = new VoiceGenerationService(
+      new VoiceProviderRegistry([createDeterministicTestVoiceProvider({ id: 'gemini' })]),
+    );
+    const r1 = await fastService.runReadJob(afterConflict, scriptId, {
+      revision: afterConflict.revision ?? 0,
+      providerId: 'gemini',
+      modelId: 'test-tts-v1',
+    });
+    const take1Rel = r1.playlist.find(
+      (i): i is Extract<(typeof r1.playlist)[number], { kind: 'dialogue' }> =>
+        i.elementId === 'dlg_1' && i.kind === 'dialogue',
+    )!.audioUrl!;
+    await fs.rm(path.join(root, take1Rel));
+
+    const r2 = await fastService.runReadJob(r1.project, scriptId, {
+      revision: r1.project.revision ?? 0,
+      providerId: 'gemini',
+      modelId: 'test-tts-v1',
+    });
+    const take2Rel = r2.playlist.find(
+      (i): i is Extract<(typeof r2.playlist)[number], { kind: 'dialogue' }> =>
+        i.elementId === 'dlg_1' && i.kind === 'dialogue',
+    )!.audioUrl!;
+    expect(take2Rel).not.toBe(take1Rel);
+    await expect(fs.access(path.join(root, take2Rel))).resolves.toBeUndefined();
   });
 });

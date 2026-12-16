@@ -54,24 +54,46 @@ test('generated voice take node exports cleanly with and without fades', async (
     };
     await saveCut(emptyTimeline('video', 10, 16, 16));
 
-    const createdVoice = await request.post(base + '/voice-nodes', {
-      data: { revision: (await state()).revision, manualText: 'Voice take fixture line.' },
+    const script = Object.values((await state()).nodes as Record<string, any>).find((n: any) => n.stage === 'script');
+    const charAssetRes = await request.post(base + '/assets', {
+      data: { revision: (await state()).revision, name: 'Mara', category: 'character' },
     });
-    expect(createdVoice.ok(), await createdVoice.text()).toBeTruthy();
-    const voiceId = (await createdVoice.json()).node.id;
+    const locAssetRes = await request.post(base + '/assets', {
+      data: { revision: (await state()).revision, name: 'Room', category: 'environment' },
+    });
+    const charId = (await charAssetRes.json()).asset.id;
+    const locId = (await locAssetRes.json()).asset.id;
+    const patchScript = await request.patch(base + `/nodes/${script.id}`, {
+      headers: { 'x-project-revision': String((await state()).revision) },
+      data: {
+        artifacts: {
+          scenes: [{
+            id: 'sc1',
+            setting: 'INT',
+            locationId: locId,
+            timeOfDay: 'DAY',
+            slugline: 'INT. ROOM - DAY',
+            objective: '',
+            elements: [{ id: 'dlg1', kind: 'dialogue', speakerId: charId, speaker: 'Mara', line: 'Voice take fixture line.', channel: 'on_screen' }],
+          }],
+        },
+      },
+    });
+    expect(patchScript.ok(), await patchScript.text()).toBeTruthy();
 
-    const gen = await request.post(base + `/voice-nodes/${voiceId}/generations`, {
-      data: { revision: (await state()).revision, requestId: 'e2e-take-fixture', mode: 'full' },
+    const gen = await request.post(base + `/scripts/${script.id}/lines/dlg1/voice`, {
+      data: { revision: (await state()).revision, requestId: 'e2e-take-fixture' },
     });
     expect(gen.ok(), await gen.text()).toBeTruthy();
     const jobId = (await gen.json()).job.id;
 
     await expect
-      .poll(async () => (await (await request.get(base + `/voice-nodes/${voiceId}/generations/${jobId}`)).json()).job.status, { timeout: 15000 })
+      .poll(async () => (await (await request.get(base + `/scripts/${script.id}/voice-jobs/${jobId}`)).json()).job.status, { timeout: 15000 })
       .toBe('complete');
 
+    const takeId = (await state()).nodes[script.id].artifacts.scenes[0].elements[0].voice.preferredTakeId;
     const placed = await request.post(base + `/timelines/${cutId}/place-source`, {
-      data: { revision: (await state()).revision, sourceId: voiceId, kind: 'layer' },
+      data: { revision: (await state()).revision, sourceId: script.id, itemId: 'dlg1', takeId, kind: 'layer' },
     });
     expect(placed.ok(), await placed.text()).toBeTruthy();
 

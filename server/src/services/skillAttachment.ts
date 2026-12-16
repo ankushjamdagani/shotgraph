@@ -1,7 +1,7 @@
 import { scriptVisualAction } from '../domain/scriptText.js';
 import { stampTrace } from '../observability/lineage.js';
 import type { LineageRef } from '../observability/lineageSnapshot.js';
-import { linkMatchingSceneAssets, syncStoryCharacterAssets } from '../domain/assets.js';
+import { linkMatchingSceneAssets } from '../domain/assets.js';
 import { bindScreenplayAssets, formatAmbiguousAssetError } from '../domain/assetReferences.js';
 import { mergeAndNormalizePlans, type ShotPlan } from '../domain/storyboard.js';
 import { isDeepStrictEqual } from 'node:util';
@@ -59,7 +59,7 @@ export async function attachSkillResult(original: FilmProject, targetId: string,
         const filteredChars = result.characters.filter(
           (c: any) => c && typeof c.name === 'string' && c.name.trim(),
         );
-        node.artifacts.characters = syncStoryCharacterAssets(latest, node, filteredChars);
+        node.artifacts.characters = filteredChars;
       }
       attached = true;
     }

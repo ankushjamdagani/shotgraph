@@ -10,7 +10,7 @@ import { useHudDraft } from '../graph/HudDraftContext';
 import { apiFetch, apiJson } from '../../../services/api';
 import React, { useEffect, useState } from 'react';
 import { VersionNode, FilmProject } from '../../../types.js';
-import { AlertTriangle, BookOpen, Copy, Check, X, Sparkles, Loader2, ExternalLink, Plus } from 'lucide-react';
+import { AlertTriangle, BookOpen, Copy, Check, X, Sparkles, Loader2, ExternalLink, Plus, Trash2 } from 'lucide-react';
 import { toast } from '../../../services/toastService.js';
 import { Button } from '../../ui';
 import { cn } from '../../ui/cn';
@@ -582,6 +582,113 @@ export const StoryFloatingHud: React.FC<StoryFloatingHudProps> = ({
                 placeholder="Concrete climax & resolution beat..."
                 className="w-full p-2 rounded-lg bg-card border border-subtle text-xs text-text-primary placeholder:text-text-muted focus:border-text-primary focus:outline-none resize-none transition"
               />
+            </div>
+
+            {/* Cast proposals */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className={fieldLabelClass}>Cast</span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  disabled={isGenerating}
+                  onClick={() =>
+                    setCharacters((prev) => [...prev, { name: '', role: '', description: '' }])
+                  }
+                >
+                  <Plus className="size-3" />
+                  Add character
+                </Button>
+              </div>
+              {characters.length === 0 ? (
+                <p className="text-xs text-text-muted">
+                  No cast proposals yet. Add characters here or refine the story.
+                </p>
+              ) : (
+                <ul className="space-y-2" aria-label="Cast proposals">
+                  {characters.map((char, index) => {
+                    const linkedAsset = char.assetId ? project.assets?.[char.assetId] : undefined;
+                    return (
+                      <li
+                        key={char.assetId ?? `proposal-${index}`}
+                        className="rounded-lg border border-subtle bg-card p-2 space-y-1.5"
+                      >
+                        <div className="flex items-center gap-1.5">
+                          {linkedAsset ? (
+                            <button
+                              type="button"
+                              onClick={() => onOpenAsset?.(linkedAsset.id)}
+                              className="inline-flex items-center rounded-md border border-subtle bg-surface px-2 py-1 text-xs font-medium text-text-primary hover:border-text-primary transition"
+                              title={`Linked character asset: ${linkedAsset.name}`}
+                            >
+                              {linkedAsset.name}
+                            </button>
+                          ) : (
+                            <input
+                              type="text"
+                              aria-label="Character name"
+                              disabled={isGenerating}
+                              value={char.name}
+                              onChange={(e) =>
+                                setCharacters((prev) =>
+                                  prev.map((item, i) =>
+                                    i === index ? { ...item, name: e.target.value } : item,
+                                  ),
+                                )
+                              }
+                              placeholder="Name"
+                              className="min-w-0 flex-1 px-2 py-1 rounded-md bg-surface border border-subtle text-xs text-text-primary placeholder:text-text-muted focus:border-text-primary focus:outline-none"
+                            />
+                          )}
+                          <input
+                            type="text"
+                            aria-label="Character role"
+                            disabled={isGenerating}
+                            value={char.role}
+                            onChange={(e) =>
+                              setCharacters((prev) =>
+                                prev.map((item, i) =>
+                                  i === index ? { ...item, role: e.target.value } : item,
+                                ),
+                              )
+                            }
+                            placeholder="Role"
+                            className="min-w-0 flex-1 px-2 py-1 rounded-md bg-surface border border-subtle text-xs text-text-primary placeholder:text-text-muted focus:border-text-primary focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            aria-label="Remove character"
+                            disabled={isGenerating}
+                            onClick={() =>
+                              setCharacters((prev) => prev.filter((_, i) => i !== index))
+                            }
+                            className="p-1 rounded-md text-text-muted hover:text-red-400 hover:bg-surface transition disabled:opacity-50"
+                            title="Remove character"
+                          >
+                            <Trash2 className="size-3.5" />
+                          </button>
+                        </div>
+                        <input
+                          type="text"
+                          aria-label="Character description"
+                          disabled={isGenerating}
+                          value={char.description ?? ''}
+                          onChange={(e) =>
+                            setCharacters((prev) =>
+                              prev.map((item, i) =>
+                                i === index ? { ...item, description: e.target.value } : item,
+                              ),
+                            )
+                          }
+                          placeholder="One-line description..."
+                          className="w-full px-2 py-1 rounded-md bg-surface border border-subtle text-xs text-text-primary placeholder:text-text-muted focus:border-text-primary focus:outline-none"
+                        />
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
             </div>
 
             <div className="flex items-center justify-between gap-2 rounded-lg border border-subtle bg-card px-3 py-2">

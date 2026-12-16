@@ -8,7 +8,7 @@ import type { GraphPort } from './GraphNodePorts';
 export function declaredPorts(node: VersionNode) {
   const defaults = getDefaultPortsForType(node.type || node.stage);
   const ports = { ...defaults.outputPorts, ...node.outputPorts };
-  const isSceneAudio = node.voiceController?.source.mode === 'linked-scene' || !!node.soundItems;
+  const isSceneAudio = !!node.soundItems;
   if (isSceneAudio) delete ports.out_audio;
   const inputs = { ...defaults.inputPorts, ...node.inputPorts };
   return {
