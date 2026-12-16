@@ -10,7 +10,7 @@ function pcmSineBase64(freqHz: number, durationSec = 0.4, sampleRate = 24000): s
   return pcm.toString('base64');
 }
 
-test.fixme('a node HUD links to the trace of its last generation', async ({ page, request, project }) => {
+test('a node HUD links to the trace of its last generation', async ({ page, request, project }) => {
   const traceId = 'ab'.repeat(16);
   const idea = Object.values(project.nodes as Record<string, any>).find(node => node.stage === 'ideation')!;
   const patched = await request.patch(`/api/projects/${project.id}/nodes/${idea.id}`, {
@@ -29,13 +29,13 @@ test.fixme('a node HUD links to the trace of its last generation', async ({ page
   const inspector = page.getByRole('region', { name: 'Selected node inspector' });
   await inspector.getByRole('button', { name: 'Generations (1)', exact: true }).click();
   const link = page.getByLabel('Generations').getByRole('link', { name: 'Open trace', exact: true });
-  await expect(link).toHaveAttribute('href', `/api/traces/${traceId}/open?projectId=${encodeURIComponent(project.id)}`);
+  await expect(link).toHaveAttribute('href', `/api/traces/${traceId}/view?projectId=${encodeURIComponent(project.id)}`);
   await expect(link).toHaveAttribute('target', '_blank');
   const res = await request.get(`/api/traces/${traceId}/open?projectId=${project.id}`, { maxRedirects: 0 });
   expect([302, 404]).toContain(res.status());
 });
 
-test.fixme('the Shot HUD links the selected take to the trace that generated it', async ({ page, request, project }) => {
+test('the Shot HUD links the selected take to the trace that generated it', async ({ page, request, project }) => {
   const traceId = 'cd'.repeat(16);
   const shot = project.nodes.node_shot_01;
   const take = project.nodes.node_footage_01;
@@ -47,13 +47,12 @@ test.fixme('the Shot HUD links the selected take to the trace that generated it'
   await page.goto('/?projectId=' + project.id);
   await page.locator(`.react-flow__node[data-id="${shot.id}"]`).getByRole('button', { name: 'Open in panel', exact: true }).press('Enter');
   const inspector = page.getByRole('region', { name: 'Selected node inspector' });
-  await inspector.getByRole('tab', { name: /^Takes \(/ }).click();
   await inspector.getByRole('list', { name: 'Video takes' }).getByRole('button').first().click();
   await expect(inspector.getByRole('link', { name: 'Open take trace' }))
-    .toHaveAttribute('href', `/api/traces/${traceId}/open?projectId=${encodeURIComponent(project.id)}`);
+    .toHaveAttribute('href', `/api/traces/${traceId}/view?projectId=${encodeURIComponent(project.id)}`);
 });
 
-test.fixme('applying a generated Idea draft records traceHistory, syncs footer & popover votes, and restores focus on Escape', async ({ page, request, project }) => {
+test('applying a generated Idea draft records traceHistory, syncs footer & popover votes, and restores focus on Escape', async ({ page, request, project }) => {
   const questionDraftId = 'de'.repeat(16);
   const draftId = 'ef'.repeat(16);
   const idea = Object.values(project.nodes as Record<string, any>).find(node => node.stage === 'ideation')!;
@@ -94,9 +93,11 @@ test.fixme('applying a generated Idea draft records traceHistory, syncs footer &
   await card.getByRole('button', { name: 'Open in panel', exact: true }).click();
 
   const hud = page.getByRole('region', { name: 'Selected node inspector' });
-  await hud.getByPlaceholder("Describe your raw film idea, character, or 'what if'...").fill('Birthday watch apology.');
+  await hud.getByRole('textbox', { name: 'Pitch', exact: true }).fill('Birthday watch apology.');
   await hud.getByRole('button', { name: 'Sharpen Idea', exact: true }).click();
   await expect(hud).toContainText(sharpenedIdea.logLine);
+  // Sharpen proposes field updates; accept them before applying.
+  await hud.getByRole('button', { name: 'Accept all', exact: true }).click();
 
   const patchPromise = page.waitForResponse(
     res => res.url().includes(`/api/projects/${project.id}/nodes/${idea.id}`) && res.request().method() === 'PATCH',
@@ -114,10 +115,13 @@ test.fixme('applying a generated Idea draft records traceHistory, syncs footer &
   expect(saved.artifacts.metadata?.traceHistory?.some((e: any) => e.traceId === questionDraftId)).toBe(false);
 
   // Open Generations (1) and vote from the HUD footer; both footer and open popover row update together before reload.
+  // The Sharpen toast sits over the panel footer; close it.
+  await page.locator('[data-sonner-toast]').filter({ hasText: 'Review sharpened proposals' }).locator('[data-close-button]').click();
+  await expect(page.locator('[data-sonner-toast]')).toHaveCount(0);
   await hud.getByRole('button', { name: 'Generations (1)', exact: true }).click();
   const popover = page.getByLabel('Generations', { exact: true });
   await expect(popover.getByRole('link', { name: 'Open trace', exact: true }))
-    .toHaveAttribute('href', `/api/traces/${draftId}/open?projectId=${encodeURIComponent(project.id)}`);
+    .toHaveAttribute('href', `/api/traces/${draftId}/view?projectId=${encodeURIComponent(project.id)}`);
 
   // Clicking the footer is a click outside the popover, which closes it; reopen to see the row reflect the vote.
   await hud.getByRole('button', { name: 'Good result', exact: true }).click();
@@ -148,7 +152,7 @@ test.fixme('applying a generated Idea draft records traceHistory, syncs footer &
   const chunks: Buffer[] = [];
   for await (const chunk of stream) chunks.push(Buffer.from(chunk));
   const downloadedBundle = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-  expect(downloadedBundle.note).toBe('Lineage reflects the current graph, not the graph at the time the output was made.');
+  expect(downloadedBundle.note).toContain('`lineage` reflects the current graph.');
   expect(downloadedBundle.output).toMatchObject({ kind: 'node', id: idea.id, traceId: draftId });
 });
 
@@ -200,7 +204,7 @@ test('real mocked voice generation stamps producer trace, rates take in Voice HU
   }
 });
 
-test.fixme('Generations popover lists generated and manual-edit rows with ratings for generated entries', async ({ page, request, project }) => {
+test('Generations popover lists generated and manual-edit rows with ratings for generated entries', async ({ page, request, project }) => {
   const genTraceId = '34'.repeat(16);
   const idea = Object.values(project.nodes as Record<string, any>).find(node => node.stage === 'ideation')!;
   const step1 = await request.patch(`/api/projects/${project.id}/nodes/${idea.id}`, {
@@ -233,5 +237,5 @@ test.fixme('Generations popover lists generated and manual-edit rows with rating
   await expect(items.nth(1)).toContainText('Generated');
   await expect(items.nth(1).getByRole('button', { name: 'Good result', exact: true })).toBeVisible();
   await expect(items.nth(1).getByRole('link', { name: 'Open trace', exact: true }))
-    .toHaveAttribute('href', `/api/traces/${genTraceId}/open?projectId=${encodeURIComponent(project.id)}`);
+    .toHaveAttribute('href', `/api/traces/${genTraceId}/view?projectId=${encodeURIComponent(project.id)}`);
 });

@@ -76,7 +76,7 @@ test('closing discards the creation draft and reopening starts fresh', async ({p
   await openMood(page);
   await page.getByRole('button',{name:'Close create project'}).click();
   await expect(page).toHaveURL('/');
-  expect(await page.evaluate(()=>localStorage.getItem('shotgraph_create_project_draft_v1'))).toBeNull();
+  expect(await page.evaluate(()=>localStorage.getItem('shotgraph_create_project_draft_v1:v8'))).toBeNull();
   await page.getByRole('button',{name:'New Project',exact:true}).first().click();
   await expect(page.getByRole('heading',{name:'Start with an idea.'})).toBeVisible();
   await expect(page.getByLabel('Project title',{exact:true})).toHaveCount(0);
@@ -85,7 +85,7 @@ test('closing discards the creation draft and reopening starts fresh', async ({p
   await page.getByPlaceholder(/A story, a scene, a character/).fill('Escape this draft');
   await page.keyboard.press('Escape');
   await expect(page).toHaveURL('/');
-  expect(await page.evaluate(()=>localStorage.getItem('shotgraph_create_project_draft_v1'))).toBeNull();
+  expect(await page.evaluate(()=>localStorage.getItem('shotgraph_create_project_draft_v1:v8'))).toBeNull();
   await page.goto('/projects/new');
   await expect(page.getByLabel('Project title',{exact:true})).toHaveCount(0);
 });
@@ -117,7 +117,7 @@ test('reload reconnects pending directions and preserves a successful response',
 });
 
 
-test.fixme('failed story generation preserves the brief and allows manual continuation', async ({ page }, testInfo) => {
+test('failed story generation preserves the brief and allows manual continuation', async ({ page }, testInfo) => {
   const brief = "Wife's birthday. Friends of 10 years and wife of 2 years";
   const story = 'Ten years of friendship become two years of marriage, celebrated on her birthday.';
   let calls = 0;
@@ -145,7 +145,7 @@ test.fixme('failed story generation preserves the brief and allows manual contin
   await page.getByLabel('Your story direction', { exact: true }).fill(story);
   await page.getByRole('button', { name: 'Use my direction', exact: true }).click();
   await expect(page.getByRole('article', { name: 'Selected story' })).toContainText(story);
-  const draft = await page.evaluate(() => JSON.parse(localStorage.getItem('shotgraph_create_project_draft_v1')!));
+  const draft = await page.evaluate(() => JSON.parse(localStorage.getItem('shotgraph_create_project_draft_v1:v8')!));
   expect(draft.prompt).toBe(brief);
   expect(draft.customVariations[0].story).toBe(story);
   await page.getByRole('button', { name: 'Continue', exact: true }).click();

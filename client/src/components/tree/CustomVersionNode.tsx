@@ -4,11 +4,9 @@ import { DEFAULT_PREVIS_DETAIL } from '../../../../server/src/domain/previsDetai
 import { inCut } from '../../../../server/src/domain/storyboard';
 import { rehearsalPanelAspectRatio, rehearsalPanelIntent, type RehearsalMove } from '../../../../server/src/domain/rehearsalIntent';
 import type { FilmProject } from '../../types.js';
-import { motionTakeInfo } from '../../../../server/src/domain/motionTakeInfo';
-import { takeMediaInfo } from '../../../../server/src/domain/mediaInfo';
 import { rehearsalCameraDefaults, rehearsalDuration } from '../../../../server/src/domain/shotRehearsal';
 import { usableShotTakes, type NodeStatus } from '../canvas/graph/nodeStatus.js';
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo } from "react";
 import { NodeResizeControl, ResizeControlVariant } from "@xyflow/react";
 import {
   Check,
@@ -22,8 +20,6 @@ import {
   Pause,
   Play,
   Plus,
-  Sparkles,
-  Star,
   Trash2,
 } from "lucide-react";
 import { cn } from "../ui/cn.js";
@@ -143,53 +139,6 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
   >("viewfinder");
   const [isPrevisPlaying, setIsPrevisPlaying] = useState(false);
 
-  const [isTakePlaying, setIsTakePlaying] = useState(false);
-  const [takeElapsedSec, setTakeElapsedSec] = useState(0);
-
-  useEffect(() => {
-    if (!isTakePlaying) return;
-    const duration =
-      node.artifacts?.metadata?.durationSec || node.plannedDurationSec || 4.0;
-    const intervalMs = 50;
-    const interval = setInterval(() => {
-      setTakeElapsedSec((prev) => {
-        const next = prev + intervalMs / 1000;
-        return next >= duration ? 0 : next;
-      });
-    }, intervalMs);
-    return () => clearInterval(interval);
-  }, [
-    isTakePlaying,
-    node.artifacts?.metadata?.durationSec,
-    node.plannedDurationSec,
-  ]);
-
-  const [isMotionPlaying, setIsMotionPlaying] = useState(false);
-  const [motionElapsedSec, setMotionElapsedSec] = useState(0);
-
-  useEffect(() => {
-    if (!isMotionPlaying) return;
-    const duration =
-      node.artifacts?.metadata?.durationSec ||
-      (node.artifacts?.metadata as any)?.motion?.durationSec ||
-      node.plannedDurationSec ||
-      3.0;
-    const intervalMs = 50;
-    const interval = setInterval(() => {
-      setMotionElapsedSec((prev) => {
-        const next = prev + intervalMs / 1000;
-        return next >= duration ? 0 : next;
-      });
-    }, intervalMs);
-    return () => clearInterval(interval);
-  }, [
-    isMotionPlaying,
-    node.artifacts?.metadata?.durationSec,
-    node.artifacts?.metadata,
-    node.plannedDurationSec,
-  ]);
-
-
   const [isDragOver, setIsDragOver] = useState(false);
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(node.title);
@@ -246,111 +195,6 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
               ))}
             </div>
           )}
-        </div>
-      );
-    }
-
-    // 2. Code take: Remotion TSX Procedural Easing Viewport (Emerald #10b981)
-    if (node.type === "source.motion") {
-      const composition = motionTakeInfo(node.artifacts.metadata);
-      const rendered = takeMediaInfo(node.artifacts);
-      const duration = composition.durationSec ?? 3;
-      const progress0to1 = Math.min(1, motionElapsedSec / (duration || 1));
-      const springValue = isMotionPlaying
-        ? Math.sin(progress0to1 * Math.PI * 4) * Math.exp(-progress0to1 * 3)
-        : 0;
-      const bounceOffset = Math.round(springValue * 18);
-
-      return (
-        <div className="space-y-2.5">
-          {/* Remotion TSX Visual Canvas Viewport */}
-          <div className="relative overflow-hidden rounded-lg border border-emerald-500/30 bg-black/80">
-            <div className="relative h-32 w-full overflow-hidden bg-gradient-to-tr from-emerald-950/70 via-zinc-950 to-zinc-900 flex flex-col justify-between p-2.5 select-none">
-              {/* Scrub ribbon */}
-              {isMotionPlaying && (
-                <div className="absolute top-0 inset-x-0 h-1 bg-black/60 z-20 overflow-hidden">
-                  <div
-                    className="h-full bg-gradient-to-r from-emerald-400 via-teal-300 to-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.8)] transition-all duration-75"
-                    style={{ width: `${progress0to1 * 100}%` }}
-                  />
-                </div>
-              )}
-
-              {/* Header Telemetry */}
-              <div className="flex items-center justify-between z-10 text-[8.5px] font-mono">
-                <span className="rounded bg-black/80 backdrop-blur-md px-2 py-0.5 border border-emerald-400/40 text-emerald-300 font-bold flex items-center gap-1">
-                  <span
-                    className={cn(
-                      "size-1.5 rounded-full",
-                      isMotionPlaying
-                        ? "bg-emerald-400 animate-pulse"
-                        : "bg-emerald-500",
-                    )}
-                  />
-                  <span>{composition.runtimeLabel}</span>
-                </span>
-                <span className="rounded bg-black/80 backdrop-blur-md px-1.5 py-0.5 border border-white/10 text-zinc-300">
-                  {composition.settingsLabel}
-                </span>
-              </div>
-
-              {/* Interactive Spring Motion Visual Preview */}
-              <div className="my-auto flex flex-col items-center justify-center text-center px-2 z-10">
-                <div
-                  className="rounded-lg border border-emerald-400/60 bg-black/75 px-3 py-1.5 backdrop-blur-md shadow-[0_0_12px_rgba(16,185,129,0.25)] transition-transform duration-75"
-                  style={{
-                    transform: `translateY(${bounceOffset}px) scale(${1 + springValue * 0.1})`,
-                  }}
-                >
-                  <div className="flex items-center gap-1.5 font-mono text-[8.5px] text-emerald-300">
-                    <Sparkles className="size-2.5 text-emerald-400 animate-spin" />
-                    <span className="font-bold">Placeholder preview</span>
-                  </div>
-                  <div className="text-[10px] font-extrabold text-white tracking-wide truncate max-w-[200px] mt-0.5">
-                    Open Motion editor to preview source
-                  </div>
-                </div>
-              </div>
-
-              {/* Viewport Footer Telemetry */}
-              <div className="flex items-center justify-between z-10 text-[8px] font-mono text-zinc-400">
-                <span className="bg-black/80 px-1.5 py-0.5 rounded border border-white/10">
-                  {composition.sourceLabel}
-                </span>
-                <span className="bg-black/80 px-1.5 py-0.5 rounded border border-emerald-500/30 text-emerald-300 font-bold">
-                  {composition.dimensionsLabel}
-                </span>
-              </div>
-            </div>
-
-            {/* Tape Deck Scrubber Ribbon */}
-            <div className="border-t border-white/10 bg-black/90 px-2 py-1.5 space-y-1">
-              <div className="relative h-3 w-full bg-zinc-900 rounded overflow-hidden flex items-center px-1">
-                <div className="absolute inset-0 flex justify-between items-center px-2 pointer-events-none opacity-25">
-                  {Array.from({ length: 12 }).map((_, i) => (
-                    <div key={i} className="h-1.5 w-px bg-emerald-400" />
-                  ))}
-                </div>
-                <div
-                  className="absolute left-0 top-0 bottom-0 bg-emerald-500/30 transition-all duration-75"
-                  style={{ width: `${progress0to1 * 100}%` }}
-                />
-                <div
-                  className="absolute top-0 bottom-0 w-1 bg-emerald-400 shadow-[0_0_8px_rgba(16,185,129,0.8)] transition-all duration-75 z-10"
-                  style={{ left: `${progress0to1 * 100}%` }}
-                />
-              </div>
-
-              <div className="flex items-center justify-between font-mono text-[8px] text-zinc-500">
-                <span>00:00.0</span>
-                <span className="text-emerald-400/80 font-bold">Placeholder animation</span>
-                <span>{composition.durationSec ? `${composition.durationSec}s configured` : 'Duration unknown'}</span>
-              </div>
-            </div>
-          </div>
-          <p className="text-[10px] text-text-muted">
-            {rendered.hasSource ? `${node.isStale ? 'Previous render' : 'Rendered file'}: ${rendered.formatLabel} · ${rendered.fpsLabel} · ${rendered.durationLabel}` : 'Not rendered'}
-          </p>
         </div>
       );
     }
@@ -444,141 +288,6 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
             <span>{panel ? `${panel.label || 'Shot 1'} · ${lens} · ${moveType.replaceAll("_", " ")} · ${duration.toFixed(1)}s` : 'No shot plans yet'}</span>
             <span>{plans.length > 0 ? `${approvedCount}/${plans.length} approved` : <span className="capitalize">{node.previsDetailLevel ?? DEFAULT_PREVIS_DETAIL}</span>}</span>
           </div>
-        </div>
-      );
-    }
-
-    // 8. Footage / Video Take (Pin 9 Viewport, Pin 3 Scrubber Ribbon, Pins 6 & 12 Stacked Decks)
-    if (node.stage === "footage") {
-      const media = takeMediaInfo(node.artifacts);
-      const duration = media.durationSec ?? 0;
-      const fps = media.fps;
-      const totalFrames = fps ? Math.round(duration * fps) : undefined;
-      const progress0to1 = Math.min(1, takeElapsedSec / (duration || 1));
-      const currentFrame = Math.round(progress0to1 * (totalFrames ?? 0));
-      const hasMedia = Boolean(node.artifacts?.mediaUrl);
-      const mediaSrc =
-        hasMedia && data.projectId
-          ? `/api/projects/${data.projectId}/media/${node.artifacts!.mediaUrl!.replace(/^\//, "")}`
-          : null;
-
-      return (
-        <div className="space-y-2.5">
-          {/* Edge-to-Edge Video Monitor Hero Viewport (Pin 9) */}
-          <div className="relative w-full aspect-video rounded-xl overflow-hidden bg-zinc-950 border border-rose-500/30 group/viewport shadow-inner">
-            <div className="absolute inset-0 bg-gradient-to-tr from-rose-950/80 via-zinc-950 to-zinc-900 flex items-center justify-center overflow-hidden">
-              {mediaSrc ? (
-                <video
-                  src={mediaSrc}
-                  className="size-full object-cover"
-                  playsInline
-                  loop
-                  muted
-                />
-              ) : (
-                <img
-                  src="/look-previews/cyber-noir.jpg"
-                  alt={node.title}
-                  className={cn(
-                    "size-full object-cover opacity-60 transition-transform duration-500",
-                    isTakePlaying && "scale-105",
-                  )}
-                  onError={(e) => {
-                    (e.target as HTMLElement).style.display = "none";
-                  }}
-                />
-              )}
-              <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/40" />
-            </div>
-
-            {/* Play/Pause Trigger Overlay */}
-            <div
-              onClick={(e) => {
-                e.stopPropagation();
-                setIsTakePlaying((p) => !p);
-              }}
-              className="absolute inset-0 flex items-center justify-center cursor-pointer z-20 group/play"
-            >
-              <div
-                className={cn(
-                  "size-11 rounded-full border flex items-center justify-center transition shadow-2xl backdrop-blur-md",
-                  isTakePlaying
-                    ? "bg-rose-500/20 border-rose-400/50 text-white opacity-0 hover:opacity-100"
-                    : "bg-black/60 border-rose-400/70 text-rose-300 group-hover/play:scale-110",
-                )}
-              >
-                {isTakePlaying ? (
-                  <Pause className="size-4" />
-                ) : (
-                  <Play className="size-4 fill-current ml-0.5" />
-                )}
-              </div>
-            </div>
-
-            {/* Top Telemetry Overlay */}
-            <div className="absolute top-2.5 inset-x-3 flex items-center justify-between z-20 font-mono text-[9px]">
-              <div className="flex items-center gap-1.5 bg-black/75 backdrop-blur-md px-2 py-0.5 rounded-full border border-rose-400/40 text-rose-300">
-                <span
-                  className={cn(
-                    "size-1.5 rounded-full",
-                    isTakePlaying ? "bg-red-500 animate-pulse" : "bg-rose-400",
-                  )}
-                />
-                <span className="font-bold">{media.formatLabel}</span>
-                <span className="text-zinc-500">·</span>
-                <span>{media.fpsLabel}</span>
-              </div>
-
-              <div className="bg-black/75 backdrop-blur-md px-2 py-0.5 rounded-full border border-white/10 text-zinc-300 font-bold">
-                {media.durationSec ? `${takeElapsedSec.toFixed(1)}s / ${media.durationLabel}` : media.durationLabel}
-              </div>
-            </div>
-
-            {/* Bottom Format & Aspect Ratio Tag */}
-            <div className="absolute bottom-2.5 inset-x-3 flex items-center justify-between z-20 font-mono text-[8.5px]">
-              <span className="bg-black/75 backdrop-blur-md px-2 py-0.5 rounded-full border border-white/10 text-zinc-400">
-                {media.aspectLabel}
-              </span>
-
-              <span className="bg-rose-950/80 backdrop-blur-md px-2 py-0.5 rounded-full border border-rose-400/40 text-rose-300 font-bold">
-                {totalFrames ? `FRAME ${currentFrame}/${totalFrames}` : 'Frames unknown'}
-              </span>
-            </div>
-          </div>
-
-          {/* Tape Deck Scrubber Ribbon (Pin 3) */}
-          <div className="space-y-1">
-            <div className="relative h-4 w-full bg-black/80 rounded-md border border-white/10 overflow-hidden flex items-center px-1">
-              <div className="absolute inset-0 flex justify-between items-center px-2 pointer-events-none opacity-30">
-                {Array.from({ length: 16 }).map((_, i) => (
-                  <div key={i} className="h-2 w-px bg-rose-400" />
-                ))}
-              </div>
-              <div
-                className="absolute left-0 top-0 bottom-0 bg-rose-500/30 transition-all duration-75"
-                style={{ width: `${progress0to1 * 100}%` }}
-              />
-              <div
-                className="absolute top-0 bottom-0 w-1 bg-rose-400 shadow-[0_0_8px_rgba(244,63,94,0.8)] transition-all duration-75 z-10"
-                style={{ left: `${progress0to1 * 100}%` }}
-              />
-            </div>
-
-            <div className="flex items-center justify-between font-mono text-[8.5px] text-zinc-500 px-0.5">
-              <span>00:00.0</span>
-              <span className="text-zinc-400">
-                {node.modelName || node.modelEngine}
-              </span>
-              <span>{media.durationLabel}</span>
-            </div>
-          </div>
-
-          {/* Prompt Snippet Preview */}
-          {node.prompt && (
-            <p className="text-[10.5px] text-zinc-400 line-clamp-2 leading-relaxed">
-              {node.prompt}
-            </p>
-          )}
         </div>
       );
     }
@@ -688,10 +397,6 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
     data.onFocusShot,
     isPrevisPlaying,
     previsViewMode,
-    isTakePlaying,
-    takeElapsedSec,
-    isMotionPlaying,
-    motionElapsedSec,
   ]);
 
   const hasVariants = Boolean(data.hasVariants);
@@ -754,46 +459,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
           },
         ]
       : []),
-    ...(node.stage === "footage"
-      ? [
-          {
-            label: isTakePlaying ? "Pause Video" : "Play Video",
-            icon: isTakePlaying ? Pause : Play,
-            run: () => setIsTakePlaying((prev) => !prev),
-          },
-          ...(onUseTake
-            ? [
-                {
-                  label: "Make Hero Cut",
-                  icon: Star,
-                  run: onUseTake,
-                },
-              ]
-            : []),
-        ]
-      : []),
-    ...(node.type === "source.motion"
-      ? [
-          {
-            label: isMotionPlaying ? "Pause placeholder" : "Play placeholder",
-            icon: isMotionPlaying ? Pause : Play,
-            run: () => setIsMotionPlaying((prev) => !prev),
-          },
-        ]
-      : []),
-    ...(onChooseTake && node.stage !== "footage"
-      ? [{ label: "Choose take", icon: Film, run: onChooseTake }]
-      : []),
-    ...(onReuseTake && node.stage !== "footage"
-      ? [
-          {
-            label: "Reuse take",
-            icon: Layers,
-            run: onReuseTake,
-          },
-        ]
-      : []),
-    ...(onUseTake && node.stage !== "footage"
+    ...(onUseTake
       ? [{ label: "Use in cut", icon: Check, run: onUseTake }]
       : []),
   ];
@@ -985,11 +651,6 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
                         "hover:border-emerald-400/40 hover:text-emerald-200",
                       node.stage === "scene" &&
                         "hover:border-purple-400/40 hover:text-purple-200",
-                      node.stage === "assembly" && "hover:border-amber-400/50 hover:text-amber-200",
-                      (node.type === "source.motion") &&
-                        (isMotionPlaying
-                          ? "border-emerald-400/80 bg-emerald-500/25 text-emerald-200 shadow-[0_0_8px_rgba(16,185,129,0.3)] animate-pulse"
-                          : "hover:border-emerald-400/40 hover:text-emerald-200"),
                     )}
                   >
                     <Icon className="size-3" />

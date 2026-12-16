@@ -92,12 +92,12 @@ test('a failed move leaves the current item selected and allows retry', async ({
   await expect(target).toBeEnabled();
 });
 
-test.fixme('moving back preserves the latest open editor draft before applying the selected item', async ({ page, project, request, scratch }) => {
+test('moving back preserves the latest open editor draft before applying the selected item', async ({ page, project, request, scratch }) => {
   const base = '/api/projects/' + project.id;
   const opened = await openedProject(request, project.id);
   const first = await (await request.post(base + '/save', { data: { revision: opened.revision } })).json();
   await request.patch(base, { data: { name: 'A later direction', revision: opened.revision } });
-  const idea = Object.values(project.nodes as Record<string, { id: string; title: string; stage: string; prompt: string }>).find(node => node.stage === 'ideation')!;
+  const idea = Object.values(project.nodes as Record<string, { id: string; title: string; stage: string; artifacts: { pitch?: string } }>).find(node => node.stage === 'ideation')!;
   await page.goto('/?projectId=' + project.id);
   await page.getByRole('button', { name: 'Find node', exact: true }).click();
   const find = page.getByRole('textbox', { name: 'Find node' });
@@ -105,15 +105,15 @@ test.fixme('moving back preserves the latest open editor draft before applying t
   const card = page.locator('.react-flow__node[data-id="' + idea.id + '"]');
   await card.hover(); await card.getByRole('button', { name: 'Open in panel', exact: true }).click();
   // An unapplied draft: the history move must flush it into the safety snapshot before restoring.
-  await page.getByRole('region', { name: 'Selected node inspector' }).locator('textarea').first().fill('Preserve this draft before restoring.');
-  expect((await (await request.get(base)).json()).nodes[idea.id].prompt).toBe(idea.prompt);
+  await page.getByRole('region', { name: 'Selected node inspector' }).getByRole('textbox', { name: 'Pitch', exact: true }).fill('Preserve this draft before restoring.');
+  expect((await (await request.get(base)).json()).nodes[idea.id].artifacts.pitch).toBe(idea.artifacts.pitch);
   await page.getByRole('contentinfo', { name: 'Project status' }).getByRole('button', { name: 'History', exact: true }).click();
   const history = page.getByRole('dialog', { name: 'Project history' });
   const original = history.locator(`[data-history-id="${first.savePoint.id}"]`);
   await original.click();
   await expect(original).toHaveAttribute('aria-current', 'step');
   const restored = await (await request.get(base)).json();
-  expect(restored.nodes[idea.id].prompt).toBe(idea.prompt);
+  expect(restored.nodes[idea.id].artifacts.pitch).toBe(idea.artifacts.pitch);
   const { entries } = await (await request.get(base + '/history')).json();
   // The flushed draft is the revision just before the restore; the safety save marks it manual.
   const safety = entries.find((entry: { revision: number; kind: string }) => entry.revision === restored.revision - 1 && entry.kind === 'manual');
@@ -121,5 +121,5 @@ test.fixme('moving back preserves the latest open editor draft before applying t
   const fs = await import('node:fs/promises');
   const path = await import('node:path');
   const snapshot = JSON.parse(await fs.readFile(path.join(scratch, '.studio/history', safety.id + '.json'), 'utf8'));
-  expect(snapshot.nodes[idea.id].prompt).toBe('Preserve this draft before restoring.');
+  expect(snapshot.nodes[idea.id].artifacts.pitch).toBe('Preserve this draft before restoring.');
 });

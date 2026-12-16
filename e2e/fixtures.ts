@@ -86,7 +86,9 @@ export const test = base.extend<{
         await request.dispose();
         await bootstrap.dispose();
     },
-    scratch: async ({}, use) => { const root = path.join(process.cwd(), '.tmp-e2e', 'projects', randomUUID()); await fs.mkdir(root, { recursive: true }); await use(root); await fs.rm(root, { recursive: true, force: true }); },
+    scratch: async ({}, use) => { const root = path.join(process.cwd(), '.tmp-e2e', 'projects', randomUUID()); await fs.mkdir(root, { recursive: true }); await use(root);
+      // The server may still be writing trace runs into the project when the test ends; retry until it settles.
+      await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); },
     project: async ({ request, scratch }, use) => {
         const response = await request.post('/api/projects/create', { data: { basePresetId: 'naturalist_doc', name: 'Regression film', path: scratch, emptyDAG: false } });
         expect(response.ok(), await response.text()).toBeTruthy();

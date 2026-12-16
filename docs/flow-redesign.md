@@ -240,6 +240,6 @@ Known e2e failures that predate the redesign (they also fail at the commit befor
 | Not-owned failures are quarantined with `test.fixme` and listed in `e2e/known-failures.txt` (since 9a); diff runs with `scripts/e2e-diff.mjs` | — |
 | `project-saving` › global Save includes a note while its text editor still has focus | not owned; fix separately |
 | `trace-links` › trace link, Shot take trace, Idea draft traceHistory, mocked voice trace, Generations popover ratings (5 tests) | not owned; fix separately |
-| Also failing at 23ffcac (7b), not yet triaged: `client-monitoring`, `create-project-selection` (3), `genesis-wizard` (2), `idea-generation` (2), `integrity` › mobile review flow, `project-history-actions` › moving back preserves the open editor draft, `project-saving` › global Save includes an open Idea inspector | not owned; fix separately |
+| Pre-existing e2e failures (quarantined at 9a) | ✅ All fixed after Phase 9: the tests followed old UI (Idea pitch field and Sharpen proposals, wizard draft key and single Story, Shot panel without tabs, scene sluglines, trace links to the local `/view` page). The suite is fully green with nothing quarantined. |
 
 After phase 9, update `PRODUCT.md` and `README.md` to match.

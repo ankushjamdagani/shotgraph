@@ -47,11 +47,11 @@ test('settings trap focus, close with Escape, and persist model commands', async
     await page.getByText('Switch to Local Ollama', { exact: true }).click();
     await expect.poll(async () => (await (await request.get(`/api/projects/${project.id}`)).json()).nodes[Object.keys(project.nodes)[0]].modelEngine).toBe('ollama');
 });
-test.fixme('mobile has a reachable review flow', async ({ page, project }) => {
+test('mobile has a reachable review flow', async ({ page, project }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`/?projectId=${project.id}`);
     await expect(page.getByText('Review your active cut here.', { exact: false })).toBeVisible();
-    await expect(page.getByRole('button', { name: /1. Scene 1/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^1\. / })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 });
 test('real media import, frame-aligned export, and portable bundle', async ({ page, request, project, scratch }, info) => {

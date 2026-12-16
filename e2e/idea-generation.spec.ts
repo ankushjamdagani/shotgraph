@@ -14,10 +14,10 @@ async function openIdea(page: any, project: any) {
   const card = page.locator(`.react-flow__node[data-id="${node.id}"]`);
   await card.hover();
   await card.getByRole('button', { name: 'Open in panel', exact: true }).click();
-  return { node, hud: page.getByRole('region', { name: 'Selected node inspector' }), pitch: page.getByPlaceholder("Describe your raw film idea, character, or 'what if'...") };
+  return { node, hud: page.getByRole('region', { name: 'Selected node inspector' }), pitch: page.getByRole('region', { name: 'Selected node inspector' }).getByRole('textbox', { name: 'Pitch', exact: true }) };
 }
 
-test.fixme('Sharpen Idea sends the current pitch, returns a reviewable draft and saves only on Apply', async ({ page, request, project }) => {
+test('Sharpen Idea sends the current pitch, returns a reviewable draft and saves only on Apply', async ({ page, request, project }) => {
   const calls: any[] = [];
   await page.route('**/api/skills/execute', async route => {
     const body = route.request().postDataJSON(); calls.push(body);
@@ -31,12 +31,15 @@ test.fixme('Sharpen Idea sends the current pitch, returns a reviewable draft and
   expect(synthesis).toMatchObject({ skillId: 'skill-idea-sharpen', targetNodeId: node.id, autoAttach: false, input: { rawIdea: "Wife's birthday. Friends of 10 years and wife of 2 years" } });
   const read = async () => (await (await request.get(`/api/projects/${project.id}`)).json()).nodes[node.id];
   expect((await read()).artifacts.logLine).not.toBe(idea.logLine);
+  // Sharpen proposes field updates; accepting them edits the draft, and Apply saves it.
+  await hud.getByRole('button', { name: 'Accept all', exact: true }).click();
+  expect((await read()).artifacts.logLine).not.toBe(idea.logLine);
   await hud.getByRole('button', { name: 'Apply', exact: true }).click();
   await expect.poll(async () => (await read()).artifacts.logLine).toBe(idea.logLine);
-  expect((await read()).prompt).toBe("Wife's birthday. Friends of 10 years and wife of 2 years");
+  expect((await read()).artifacts.pitch).toBe("Wife's birthday. Friends of 10 years and wife of 2 years");
 });
 
-test.fixme('Cancel discards a pending Sharpen result and keeps the saved Idea', async ({ page, request, project }) => {
+test('Cancel discards a pending Sharpen result and keeps the saved Idea', async ({ page, request, project }) => {
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
   await page.route('**/api/skills/execute', async route => {

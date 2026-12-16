@@ -74,7 +74,7 @@ test('revision conflicts preserve local edits and block an explicit Save overwri
   expect((await (await request.get('/api/projects/' + project.id)).json()).name).toBe(project.name);
 });
 
-test.fixme('global Save includes an open Idea inspector', async ({ page, project, request }) => {
+test('global Save includes an open Idea inspector', async ({ page, project, request }) => {
   const idea = Object.values(project.nodes as Record<string, { id: string; title: string; stage: string }>).find(node => node.stage === 'ideation')!;
   await page.goto('/?projectId=' + project.id);
   await page.getByRole('button', { name: 'Find node', exact: true }).click();
@@ -85,9 +85,9 @@ test.fixme('global Save includes an open Idea inspector', async ({ page, project
   await card.hover();
   await card.getByRole('button', { name: 'Open in panel', exact: true }).click();
   const inspector = page.getByRole('region', { name: 'Selected node inspector' });
-  await inspector.locator('textarea').first().fill('An editor saves an unfinished film.');
+  await inspector.getByRole('textbox', { name: 'Pitch', exact: true }).fill('An editor saves an unfinished film.');
   await page.keyboard.press(saveShortcut);
-  await expect.poll(async () => (await (await request.get('/api/projects/' + project.id)).json()).nodes[idea.id].prompt)
+  await expect.poll(async () => (await (await request.get('/api/projects/' + project.id)).json()).nodes[idea.id].artifacts.pitch)
     .toBe('An editor saves an unfinished film.');
   await expect(page.getByRole('status').filter({ hasText: 'All changes saved' })).toBeAttached();
 });
@@ -108,13 +108,13 @@ test('footer status fits laptop widths in both themes', async ({ page, project }
   expect(box!.x + box!.width).toBeLessThanOrEqual(1280);
 });
 
-test.fixme('global Save includes a note while its text editor still has focus', async ({ page, project, request }) => {
+test('global Save includes a note while its text editor still has focus', async ({ page, project, request }) => {
   await page.goto('/?projectId=' + project.id);
   const pane = page.locator('.react-flow__pane');
   await page.getByRole('button', { name: 'Add note', exact: true }).dragTo(pane, { targetPosition: { x: 300, y: 120 } });
   const note = page.locator('.react-flow__node-stickyNote').first();
   await expect(note).toBeVisible();
-  await note.dblclick({ position: { x: 100, y: 95 } });
+  await note.dblclick();
   const field = page.getByRole('textbox', { name: 'Director note' });
   await field.fill('Keep the opening quiet.');
   await page.keyboard.press(saveShortcut);

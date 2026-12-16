@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures';
 
-test.fixme('creation keeps exactly one story through look, review and submission, and closes without hook errors', async ({ page }) => {
+test('creation keeps exactly one story through look, review and submission, and closes without hook errors', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.route('**/api/ai/test-connection', route => route.fulfill({ json: { success: true, engine: 'antigravity-cli' } }));
@@ -45,7 +45,7 @@ test.fixme('creation keeps exactly one story through look, review and submission
   expect(payload.aspectRatio).toBe('1:1');
   expect(payload.targetDurationSec).toBe(60);
   expect(payload.genesisConfig.customSpecs).toBe('Keep all dialogue in French.');
-  expect(payload.genesisConfig.branches.map((branch: { title: string }) => branch.title)).toEqual(['Third story', 'First story', 'Second story']);
+  expect(payload.genesisConfig.branches.map((branch: { title: string }) => branch.title)).toEqual(['Third story']);
   expect(payload.genesisConfig.branches[0].title).toBe('Third story');
   expect(payload.genesisConfig.branches[0].story).toContain('chance encounter');
   expect(payload.genesisConfig.branches[0]).not.toHaveProperty('beats');
@@ -75,11 +75,11 @@ test('approved creation defaults retain input and report a duplicate folder in a
 });
 
 
-test.fixme('a manually edited review title survives changing stories and reloading', async ({ page }) => {
+test('a manually edited review title survives changing stories and reloading', async ({ page }) => {
   await page.addInitScript(() => {
     if (sessionStorage.getItem('review-title-seeded')) return;
     sessionStorage.setItem('review-title-seeded', 'true');
-    localStorage.setItem('shotgraph_create_project_draft_v1', JSON.stringify({
+    localStorage.setItem('shotgraph_create_project_draft_v1:v8', JSON.stringify({
       currentStep: 7, furthestStep: 7, selectedCards: [1], titleEdited: false,
       initialVariations: [1, 2].map(id => ({ id, title: `Story ${id}`, story: 'An unexpected encounter.', beats: [] })),
     }));
