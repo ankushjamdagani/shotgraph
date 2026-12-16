@@ -12,6 +12,7 @@ function pcmSineBase64(freqHz: number, durationSec = 0.5, sampleRate = 24000): s
 
 test('scene Voice: two takes per line, a concurrent edit mid-generation survives, and the chosen take persists', async ({
   page,
+  ports,
   project,
   request,
 }) => {
@@ -27,7 +28,7 @@ test('scene Voice: two takes per line, a concurrent edit mid-generation survives
       inlineData: { mimeType: 'audio/L16;codec=pcm;rate=24000', data: pcmSineBase64(synthCount === 1 ? 330 : 520) },
     }] } }] }));
   });
-  await new Promise<void>((resolve) => mockGemini.listen(3199, '127.0.0.1', resolve));
+  await new Promise<void>((resolve) => mockGemini.listen(ports.voice, '127.0.0.1', resolve));
   try {
     const base = `/api/projects/${project.id}`;
     const script = Object.values(project.nodes).find((node: any) => node.stage === 'script') as any;

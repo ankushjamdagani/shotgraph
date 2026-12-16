@@ -26,7 +26,7 @@ test('MP4 audio stays unfaded at zero and preserves explicitly configured fades'
  const faded=await render();expect(faded(.02,.12)).toBeLessThan(faded(.45,.55)*.5);expect(faded(.88,.98)).toBeLessThan(faded(.45,.55)*.5);
 });
 
-test('generated voice take node exports cleanly with and without fades', async ({ request, project, scratch }) => {
+test('generated voice take node exports cleanly with and without fades', async ({ request, project, scratch, ports }) => {
   test.setTimeout(90000);
   const { createServer } = await import('node:http');
   const samples24k = Math.floor(24000 * 1.0);
@@ -42,7 +42,7 @@ test('generated voice take node exports cleanly with and without fades', async (
       }),
     );
   });
-  await new Promise<void>((resolve) => mockGemini.listen(3199, '127.0.0.1', resolve));
+  await new Promise<void>((resolve) => mockGemini.listen(ports.voice, '127.0.0.1', resolve));
 
   try {
     const base = '/api/projects/' + project.id;

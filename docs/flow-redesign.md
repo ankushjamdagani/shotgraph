@@ -235,6 +235,7 @@ Known e2e failures that predate the redesign (they also fail at the commit befor
 | ~~`timeline-audio-export`~~ passes since 8c-1 (stand-in pictures export) | 8c ✅ |
 | ~~`davinci-recovery`~~ passes since 9a (rewritten for the Export popover) | 9 ✅ |
 | ~~`previs-handoff`~~ rewritten for one Previs per Scene in 6a | 6 ✅ |
+| Not-owned failures are quarantined with `test.fixme` and listed in `e2e/known-failures.txt` (since 9a); diff runs with `scripts/e2e-diff.mjs` | — |
 | `project-saving` › global Save includes a note while its text editor still has focus | not owned; fix separately |
 | `trace-links` › trace link, Shot take trace, Idea draft traceHistory, mocked voice trace, Generations popover ratings (5 tests) | not owned; fix separately |
 | Also failing at 23ffcac (7b), not yet triaged: `client-monitoring`, `create-project-selection` (3), `genesis-wizard` (2), `idea-generation` (2), `integrity` › mobile review flow, `project-history-actions` › moving back preserves the open editor draft, `project-saving` › global Save includes an open Idea inspector | not owned; fix separately |

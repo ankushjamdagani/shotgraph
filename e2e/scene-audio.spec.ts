@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import { test as base, expect, replaceScriptScenes } from './fixtures';
 
 const test = base.extend<{ mockVoice: void }>({
-  mockVoice: [async ({}, use) => {
+  mockVoice: [async ({ ports }, use) => {
     const mock = createServer((_request, response) => {
       response.setHeader('content-type', 'application/json');
       response.end(JSON.stringify({
@@ -13,7 +13,7 @@ const test = base.extend<{ mockVoice: void }>({
     });
     await new Promise<void>((resolve, reject) => {
       mock.once('error', reject);
-      mock.listen(3199, '127.0.0.1', resolve);
+      mock.listen(ports.voice, '127.0.0.1', resolve);
     });
     try {
       await use();

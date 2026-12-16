@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { test, expect, createShotFromPanel, PNG_1X1 } from './fixtures';
 
-test('creates an image, reuses it for a video take, and recovers a queued job', async ({ request, scratch, page }) => {
+test('creates an image, reuses it for a video take, and recovers a queued job', async ({ request, scratch, page, ports }) => {
   const pngPath = join(scratch, 'reference.png');
   const mp4Path = join(scratch, 'video.mp4');
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=blue:s=160x90:d=1', '-frames:v', '1', '-threads', '1', pngPath]);
@@ -60,7 +60,7 @@ test('creates an image, reuses it for a video take, and recovers a queued job', 
 
   await new Promise<void>((resolve, reject) => {
     provider.once('error', reject);
-    provider.listen(3198, '127.0.0.1', resolve);
+    provider.listen(ports.comfy, '127.0.0.1', resolve);
   });
   let projectId: string | undefined;
   try {
@@ -68,7 +68,7 @@ test('creates an image, reuses it for a video take, and recovers a queued job', 
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     await page.getByRole('menuitem', { name: 'AI Providers' }).click();
     const providers = page.getByRole('dialog', { name: 'AI Providers' });
-    await expect(providers.getByLabel('Local server URL')).toHaveValue('http://127.0.0.1:3198');
+    await expect(providers.getByLabel('Local server URL')).toHaveValue(`http://127.0.0.1:${ports.comfy}`);
     await providers.getByRole('button', { name: 'Check connection' }).click();
     await expect(providers.getByRole('list', { name: 'ComfyUI setup progress' }).locator('[aria-current=step]')).toContainText('Workflows');
     await providers.getByRole('button', { name: 'Close dialog' }).click();

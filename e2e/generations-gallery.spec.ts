@@ -8,7 +8,7 @@ function pcmSineBase64(freqHz: number, durationSec = 0.5, sampleRate = 24000): s
   return pcm.toString('base64');
 }
 
-test('generations gallery: voice takes grouped under their scene, status-bar size, Use this and in-use delete guard', async ({ page, project, request }) => {
+test('generations gallery: voice takes grouped under their scene, status-bar size, Use this and in-use delete guard', async ({ page, project, request, ports }) => {
   test.setTimeout(90000);
   let synthCount = 0;
   const mockGemini = createServer(async (req, res) => {
@@ -19,7 +19,7 @@ test('generations gallery: voice takes grouped under their scene, status-bar siz
       inlineData: { mimeType: 'audio/L16;codec=pcm;rate=24000', data: pcmSineBase64(300 + synthCount * 100) },
     }] } }] }));
   });
-  await new Promise<void>((resolve) => mockGemini.listen(3199, '127.0.0.1', resolve));
+  await new Promise<void>((resolve) => mockGemini.listen(ports.voice, '127.0.0.1', resolve));
   try {
     const base = `/api/projects/${project.id}`;
     const script = Object.values(project.nodes).find((node: any) => node.stage === 'script') as any;

@@ -42,9 +42,13 @@ export default defineConfig(({ command, mode }) => ({
   define: {
     __STUDIO_RELEASE__: JSON.stringify(studioRelease),
   },
+  // Parallel e2e workers each run a Vite server; separate dependency caches keep them from racing.
+  ...(process.env.STUDIO_VITE_CACHE_DIR ? { cacheDir: process.env.STUDIO_VITE_CACHE_DIR } : {}),
   server: {
     host: '127.0.0.1',
     port: Number(process.env.STUDIO_CLIENT_PORT || 3000),
+    // Under e2e the worker's port is fixed: a silent fallback port would point tests at the wrong server.
+    strictPort: process.env.STUDIO_E2E === '1',
     proxy: {
       '/api': process.env.STUDIO_API_URL || 'http://127.0.0.1:3030',
       '/media': process.env.STUDIO_API_URL || 'http://127.0.0.1:3030',

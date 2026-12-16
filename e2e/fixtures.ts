@@ -3,10 +3,81 @@ import { test as base, expect, type APIRequestContext } from '@playwright/test';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { createWriteStream } from 'node:fs';
+
+/**
+ * Each Playwright worker runs its own API server and Vite client with its own STUDIO_HOME, so spec files run in
+ * parallel without sharing ports, registries or provider settings. Worker 0 keeps the historical ports; worker N adds
+ * 1000 × N. Mock providers a spec starts (ComfyUI, the voice/Gemini mock) listen on `ports.comfy` / `ports.voice`.
+ */
+export type WorkerPorts = { api: number; client: number; comfy: number; voice: number };
+
+async function waitFor(url: string, child: ChildProcess, log: string, timeoutMs = 60_000) {
+    const started = Date.now();
+    while (Date.now() - started < timeoutMs) {
+        if (child.exitCode !== null) throw new Error(`Server exited (${child.exitCode}) before ${url} answered; see ${log}`);
+        try { if ((await fetch(url)).status < 500) return; } catch { /* not up yet */ }
+        await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    throw new Error(`${url} did not answer within ${timeoutMs / 1000}s; see ${log}`);
+}
+
+function launch(command: string, args: string[], env: Record<string, string>, log: string) {
+    const out = createWriteStream(log);
+    // Own process group, so teardown also stops the grandchildren npm and Vite start.
+    const child = spawn(command, args, { cwd: process.cwd(), env: { ...process.env, ...env }, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    child.stdout?.pipe(out);
+    child.stderr?.pipe(out);
+    return child;
+}
+
+function stop(child: ChildProcess) {
+    if (child.pid && child.exitCode === null) {
+        try { process.kill(-child.pid, 'SIGTERM'); } catch { /* already gone */ }
+    }
+}
+
 export const test = base.extend<{
     project: any;
     scratch: string;
+}, {
+    ports: WorkerPorts;
+    workerServers: void;
 }>({
+    ports: [async ({}, use, workerInfo) => {
+        const offset = 1000 * workerInfo.parallelIndex;
+        await use({ api: 3131 + offset, client: 3100 + offset, comfy: 3198 + offset, voice: 3199 + offset });
+    }, { scope: 'worker' }],
+    workerServers: [async ({ ports }, use, workerInfo) => {
+        const root = path.join(process.cwd(), '.tmp-e2e', `worker-${workerInfo.parallelIndex}`);
+        await fs.rm(path.join(root, 'registry'), { recursive: true, force: true });
+        await fs.mkdir(path.join(root, 'registry'), { recursive: true });
+        const clientUrl = `http://127.0.0.1:${ports.client}`, apiUrl = `http://127.0.0.1:${ports.api}`;
+        const serverLog = path.join(root, 'server.log'), clientLog = path.join(root, 'client.log');
+        const server = launch('node', ['--import', 'tsx', 'server/src/index.ts'], {
+            PORT: String(ports.api), STUDIO_HOME: path.join(root, 'registry'), STUDIO_ORIGINS: clientUrl,
+            STUDIO_COMFYUI_URL: `http://127.0.0.1:${ports.comfy}`,
+            STUDIO_VOICE_E2E_MOCK: '1', STUDIO_VOICE_E2E_MOCK_URL: `http://127.0.0.1:${ports.voice}`,
+            STUDIO_REVEAL_DISABLED: '1',
+        }, serverLog);
+        const client = launch('npm', ['--workspace=client', 'run', 'dev'], {
+            STUDIO_CLIENT_PORT: String(ports.client), STUDIO_API_URL: apiUrl, STUDIO_E2E: '1',
+            STUDIO_VITE_CACHE_DIR: path.join(root, 'vite-cache'),
+            // GlitchTip requests are intercepted by page.route in client-monitoring; the host is never contacted.
+            VITE_GLITCHTIP_DSN: 'http://e2ekey@127.0.0.1:3197/1',
+            // Override client/.env.local so e2e asserts the default (bodies off).
+            VITE_GLITCHTIP_FULL_PAYLOADS: 'false',
+        }, clientLog);
+        try {
+            await Promise.all([waitFor(`${apiUrl}/api/health`, server, serverLog), waitFor(clientUrl, client, clientLog)]);
+            await use();
+        } finally {
+            stop(client);
+            stop(server);
+        }
+    }, { scope: 'worker', auto: true }],
+    baseURL: async ({ ports }, use) => { await use(`http://127.0.0.1:${ports.client}`); },
     request: async ({ playwright, baseURL }, use) => {
         const bootstrap = await playwright.request.newContext({ baseURL });
         const { token } = await (await bootstrap.get('/api/session')).json();
