@@ -116,6 +116,8 @@ import { cancelProjectJob, listProjectJobs } from './services/projectJobs.js';
 import { treatmentFieldsSchema } from './domain/treatment.js';
 import { rehearsalCameraDefaults, rehearsalDuration } from './domain/shotRehearsal.js';
 import { mergeAndNormalizePlans, shotPlanSchema, shotViewpointSubject } from './domain/storyboard.js';
+import { sceneSettingFacts } from './domain/sceneSetting.js';
+import { sceneNodeArtifactsSchema } from './domain/scene.js';
 import { activeCutLayers, captureShotTreatment, markTreatmentChanges, effectiveTreatment, placeDirectorChild, placeDirectorNode, resolveVideoSequence, sceneShotSchema } from './services/directorSequence.js';
 import { applyNodePositions, nodePositionsBodySchema, projectPatchBodySchema } from './services/projectPatch.js';
 import { getDefaultPortsForType } from './services/graphEngine.js';
@@ -2310,7 +2312,8 @@ server.post('/api/skills/execute', async (req, reply) => {
     /** Where the client took each input field from: `{ "sceneObjective": { nodeId, path } }`. Trace-only. */
     contextSources: z.record(z.object({ nodeId: z.string().optional(), stage: z.string().optional(), path: z.string() }).passthrough()).optional(),
   }).parse(req.body);
-  const { skillId, input, targetNodeId, projectId } = request;
+  const { skillId, targetNodeId, projectId } = request;
+  let input = request.input;
   setAttrs({ 'studio.skill.id': skillId, [ATTR.nodeId]: targetNodeId, [ATTR.contextSources]: request.contextSources, 'studio.skill.auto_attach': request.autoAttach !== false });
 
   const { projectRoot, project } = await resolveProjectRoot(projectId);
@@ -2324,6 +2327,13 @@ server.post('/api/skills/execute', async (req, reply) => {
     return reply.code(404).send({ success: false, error: 'Node not found' });
   }
   if (skillId === 'shotListPlanner' && target?.stage !== 'scene') return reply.code(400).send({ error: 'Choose a scene to plan shots.' });
+  if (skillId === 'shotListPlanner' && target && input && typeof input === 'object') {
+    // The Setting is read from the project, not the client: location and time from the Script, the rest from the Scene.
+    const { lightRig: _rig, ...setting } = sceneSettingFacts(project, target.id);
+    const sceneInput = (input as { scene?: Record<string, unknown> }).scene ?? {};
+    const notes = target.artifacts?.sceneNotes?.trim();
+    input = { ...input, scene: { ...sceneInput, setting, ...(notes ? { notes } : {}) } };
+  }
   const nodeEngine = languageEngine.safeParse(target?.modelEngine);
   const modelEngine = request.modelEngine ?? (nodeEngine.success ? nodeEngine.data : await defaultLanguageEngine());
   const explicitModel = request.modelEngine
@@ -2731,6 +2741,17 @@ server.patch('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
       error: 'Scene binding to a script scene is managed automatically.',
     });
   }
+  if (existing?.stage === 'scene' && nodePatch.artifacts) {
+    const { environment, continuity, sceneNotes, blocking } = nodePatch.artifacts;
+    const parsed = sceneNodeArtifactsSchema.safeParse(Object.fromEntries(
+      Object.entries({ environment, continuity, sceneNotes, blocking }).filter(([, value]) => value !== undefined),
+    ));
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      return reply.code(400).send({ error: `Scene ${issue?.path.join('.') || 'artifacts'}: ${issue?.message ?? 'invalid'}` });
+    }
+    nodePatch.artifacts = { ...nodePatch.artifacts, ...parsed.data };
+  }
   const stageError = assertTreatmentPatchStage(existing, nodePatch);
   if (stageError) {
     return reply.code(stageError.statusCode).send({ error: stageError.error });
@@ -2877,9 +2898,7 @@ server.patch('/api/projects/:id/nodes/:nodeId', async (req, reply) => {
     const nextArtifacts = nodePatch.artifacts ?? existing.artifacts;
     const stagingUpdated =
       nodePatch.artifacts?.environment !== undefined ||
-      nodePatch.artifacts?.blocking !== undefined ||
-      nodePatch.artifacts?.continuity !== undefined ||
-      nodePatch.artifacts?.suggestedAssets !== undefined;
+      nodePatch.artifacts?.continuity !== undefined;
     if (stagingUpdated) {
       const previewNode = {
         ...existing,

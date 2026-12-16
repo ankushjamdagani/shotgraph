@@ -29,7 +29,7 @@ function makeProject(projectRoot: string): FilmProject {
       idea: { ...base, id: 'idea', stage: 'ideation', parentId: null, title: 'Idea', artifacts: { metadata: { lastTraceId: 'f'.repeat(32), lastSkillId: 'skill-idea-sharpen' } } },
       sb_1: {
         ...base, id: 'sb_1', stage: 'scene', parentId: 'idea', sceneId: 'prod_1', title: 'Scene',
-        artifacts: { environment: { locationLook: 'Rain alley', timeAndWeather: 'Night', lightingSetup: 'Neon rim' } },
+        artifacts: { environment: { weather: 'Rain', practicals: ['Neon sign'] } },
         shotList: [{ id: 'p1', action: 'Mara enters.', shotSize: 'MCU', lens: '50mm', movement: 'Push-In', notes: '', duration: 4 }],
       },
     },
@@ -115,7 +115,7 @@ describe('storyboard frame request trace (end to end through Fastify)', () => {
     expect(stage.children.map(child => child.name)).toEqual(['prompt.assemble storyboard-frame', 'image.call fake', 'persist storyboard-frame']);
     const prompt = spans.find(span => span.name === 'prompt.assemble storyboard-frame')!;
     const sections = prompt.attributes[ATTR.promptSections] as any[];
-    expect(sections.find(section => section.key === 'lighting').source).toMatchObject({ stage: 'scene', nodeId: 'sb_1' });
+    expect(sections.find(section => section.key === 'practicals').source).toMatchObject({ stage: 'scene', nodeId: 'sb_1' });
     const image = spans.find(span => span.name === 'image.call fake')!;
     expect(image.attributes[ATTR.prompt]).toBe(prompt.attributes[ATTR.prompt]);
     expect(image.kind).toBe('image');

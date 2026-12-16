@@ -214,7 +214,7 @@ test('an approved rehearsal supplies the shot format, continuity, cast and movin
           context: {
             panel: { id: 'p1', look: 'Camera left', travel: 'runs right', lookTarget: 'door', transition: 'Match Cut' },
             scene: {
-              environment: { lightingSetup: 'Sodium practicals' },
+              environment: { practicals: 'Sodium practicals' },
               continuity: { enteringState: 'Mara carries the brass key' },
             },
             assets: [{ id: 'mara', name: 'Mara', coreDescription: 'Blue jacket' }],

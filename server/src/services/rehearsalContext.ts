@@ -50,7 +50,6 @@ export function resolveRehearsalContext(project: FilmProject, board: VersionNode
       title: screenplay?.slugline ?? scene?.title,
       objective: screenplay?.objective,
       environment: sceneContext.environment,
-      blocking: sceneContext.blocking,
       continuity: sceneContext.continuity,
       // The shared scene stage at approval: a later stage edit makes rehearsals with their own blocking stale too.
       stage: scene?.previsBlocking ?? null,

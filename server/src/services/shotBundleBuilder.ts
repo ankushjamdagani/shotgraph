@@ -273,8 +273,8 @@ const treatment = (project.styleTokens?.imageTreatment as { renderStyle?: string
     ]).replace(/\s+/g, ' ') + '.'),
     camera: cameraSentence(spec, camera, aperture),
     environment: stripCoordinates(sentenceJoin([
-      ...(environment?.locationLook ? [] : environmentAssets.map(asset => [asset.name, asset.coreDescription].filter(Boolean).join(': '))),
-      environment?.locationLook, environment?.timeAndWeather, environment?.lightingSetup,
+      ...(environment?.location ? [] : environmentAssets.map(asset => [asset.name, asset.coreDescription].filter(Boolean).join(': '))),
+      environment?.location, environment?.timeAndWeather, environment?.practicals && `Practical lights in the set: ${environment.practicals}`,
       lightRig && `Light rig: ${describeLightRig(lightRig, rehearsal ? rehearsalCameraYawDeg(rehearsal) : undefined)}`,
     ])),
     style: stripCoordinates([direction.look, direction.mood && `mood: ${direction.mood}`, direction.tone && `tone: ${direction.tone}`, treatment && !normalized(direction.look).includes(normalized(treatment)) && `${treatment.replace(/_/g, ' ')} rendering`].filter(Boolean).join('; ')),

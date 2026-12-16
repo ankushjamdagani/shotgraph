@@ -2,6 +2,7 @@ import { bindPlanChild } from './shotCreation.js';
 import { resolvePlan } from '../domain/shotPlan.js';
 import { effectiveOptics } from '../domain/previs/camera.js';
 import { inCut, shotViewpointSubject } from '../domain/storyboard.js';
+import { sceneSettingFacts } from '../domain/sceneSetting.js';
 import { isDeepStrictEqual } from 'node:util';
 import { nanoid } from 'nanoid';
 import { z } from 'zod';
@@ -257,7 +258,7 @@ export async function generatePrevisLayout(options: {
       'Give movers marks [{label,position}] starting with their entry. Set lookAt to another exact name for gaze. Set axis a and b to the two principal names at least 0.5 m apart on XZ when applicable.',
       JSON.stringify({
         scope: 'scene', title: node.title, staging: node.prompt, text: node.artifacts.textContent,
-        environment: node.artifacts.environment, blocking: node.artifacts.blocking, continuity: node.artifacts.continuity,
+        setting: sceneSettingFacts(project, nodeId), continuity: node.artifacts.continuity,
         script, cast: project.nodes[project.activeStoryId ?? '']?.artifacts.characters,
         assets: resolveNodeAssets(project, nodeId).map(({ asset, variant }) => ({
           name: asset.name, description: asset.coreDescription, variant: variant.promptDelta,
@@ -358,7 +359,6 @@ export async function generatePrevisLayout(options: {
     scene: {
       title: scene.title,
       environment: scene.environment,
-      blocking: scene.blocking,
       axis: sceneLayout?.axis,
       continuity: scene.continuity,
     },
@@ -614,7 +614,6 @@ function previsPanelBasis(
     scene: scene
       ? {
           environment: scene.artifacts?.environment,
-          blocking: scene.artifacts?.blocking,
           continuity: scene.artifacts?.continuity,
           previsBlocking: scene.previsBlocking,
         }

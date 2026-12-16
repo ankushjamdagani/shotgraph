@@ -2,7 +2,6 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { ProjectAsset } from '../src/domain/assets.js';
 import { ProjectService, type FilmProject } from '../src/services/projectService.js';
 import { attachSkillResult } from '../src/services/skillAttachment.js';
 
@@ -11,30 +10,6 @@ const tempRoots: string[] = [];
 afterEach(async () => {
   await Promise.all(tempRoots.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })));
 });
-
-function makeAsset(id: string, name: string, category: ProjectAsset['category'] = 'prop'): ProjectAsset {
-  const now = '2026-01-01T00:00:00.000Z';
-  return {
-    id,
-    schemaVersion: 1,
-    name,
-    category,
-    coreDescription: `${name} description`,
-    modelEngine: 'antigravity-cli',
-    defaultVariantId: `${id}_v1`,
-    variants: [
-      {
-        id: `${id}_v1`,
-        label: 'Default',
-        angle: 'portrait',
-        generation: { providerId: 'comfyui' },
-        createdAt: now,
-      },
-    ],
-    createdAt: now,
-    updatedAt: now,
-  };
-}
 
 async function createTempProject(mutate?: (project: FilmProject) => void): Promise<FilmProject> {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sg-attach-'));
@@ -211,41 +186,5 @@ describe('attachSkillResult', () => {
     const reloaded = await ProjectService.loadProject(project.projectRoot, { trackOpened: false });
     expect(reloaded.nodes.node_scene.metadata.status).toBe('idle');
     expect(reloaded.revision).toBe(project.revision);
-  });
-
-  it('persists staging suggestedAssets (filtering existing names) and links matching unbound library assets', async () => {
-    const project = await createTempProject((draft) => {
-      draft.assets = {
-        ...draft.assets,
-        a_maya: makeAsset('a_maya', 'Maya', 'character'),
-        a_vault: makeAsset('a_vault', 'Vault', 'environment'),
-      };
-    });
-
-    const outcome = await attachSkillResult(
-      project,
-      'node_scene',
-      {
-        environment: {
-          locationLook: 'Dim archive room',
-          timeAndWeather: 'Night',
-          lightingSetup: 'Cool practicals',
-        },
-        suggestedAssets: [
-          { name: 'Maya', category: 'character', description: 'Already in library' },
-          { name: 'Brass Key', category: 'prop', description: 'Ornate antique key' },
-        ],
-      },
-      { skillId: 'skill-scene-staging' },
-    );
-
-    expect(outcome.status).toBe('attached');
-    if (outcome.status !== 'attached') return;
-    const sceneNode = outcome.project.nodes.node_scene;
-    expect(sceneNode.artifacts.suggestedAssets).toEqual([
-      { name: 'Brass Key', category: 'prop', description: 'Ornate antique key' },
-    ]);
-    expect(sceneNode.assetBindings).toEqual(expect.arrayContaining([{ assetId: 'a_maya' }, { assetId: 'a_vault' }]));
-    expect(sceneNode.metadata.status).toBe('ready');
   });
 });

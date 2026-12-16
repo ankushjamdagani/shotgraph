@@ -1,20 +1,13 @@
-import { SceneStage } from './BlockingEditor';
-import { describeTreatment, effectiveTreatment } from '../../../../../server/src/domain/treatment';
-import { LookShiftSection } from './LookShiftSection';
 import { findSceneScript, useScreenplayNavigation } from './ScreenplayNavigation';
-import { useMemo, useRef, useState } from 'react';
+import { LookShiftSection } from './LookShiftSection';
+import { ChipListEditor } from './ChipListEditor';
+import { useMemo, useState } from 'react';
 import { StoryboardMenuContext } from './StoryboardGenerationSettings';
 import { AiActionButton } from '../../ai/AiActionButton';
-import { textModelEngine, useAiAction } from '../../ai/useAiAction';
 import { ShotListStrip } from './shotList/ShotListStrip';
 import { ShotPlanEditor } from './shotList/ShotPlanEditor';
 import { useShotListController } from './shotList/useShotListController';
-import type {
-  LightRig,
-  SceneBlocking,
-  SceneContinuity,
-  SceneEnvironment,
-} from '../../../../../server/src/domain/scene';
+import type { SceneContinuity, SceneEnvironment } from '../../../../../server/src/domain/scene';
 import type { ScreenplayScene } from '../../../../../server/src/domain/screenplay';
 import type {
   FilmProject,
@@ -24,12 +17,10 @@ import type {
 } from '../../../types';
 import { apiFetch } from '../../../services/api';
 import { toast } from '../../../services/toastService';
-import { useAppliedDrafts, useSkillGeneration } from '../../../services/useSkillGeneration';
 import { useHudDraft } from '../graph/HudDraftContext';
 import type { TimelineRequest } from '../workingCuts';
 import { GenerationFeedback } from '../../ui/generation-feedback';
 import { cn } from '../../ui/cn';
-import { RefineBar } from './RefineBar';
 import { Button } from '../../ui/button';
 import { NodeAssetsTab } from '../../assets/NodeAssetsTab';
 import {
@@ -38,62 +29,51 @@ import {
   Check,
   Clapperboard,
   Copy,
-  FileText,
   Loader2,
-  Sparkles,
   X,
 } from 'lucide-react';
 
-type SceneTab = 'shots' | 'staging' | 'stage' | 'assets';
+type SceneTab = 'shots' | 'setting' | 'continuity' | 'direction' | 'assets';
+const SCENE_TABS: ReadonlyArray<{ id: SceneTab; label: string }> = [
+  { id: 'shots', label: 'Shots' },
+  { id: 'setting', label: 'Setting' },
+  { id: 'continuity', label: 'Continuity' },
+  { id: 'direction', label: 'Direction' },
+  { id: 'assets', label: 'Assets' },
+];
 
-type SceneRefineField =
-  | 'all'
-  | 'locationLook'
-  | 'timeAndWeather'
-  | 'lightingSetup'
-  | 'spatialLayout'
-  | 'directionNote'
-  | 'enteringState'
-  | 'exitingState';
-
-type SuggestedSceneAsset = {
-  name: string;
-  category: 'character' | 'prop' | 'environment' | 'product';
-  description: string;
-  reason?: string;
-};
-
-type SingleSceneField = Exclude<SceneRefineField, 'all'>;
-
-const EMPTY_ENV: SceneEnvironment = {
-  locationLook: '',
-  timeAndWeather: '',
-  lightingSetup: '',
-};
-
-const EMPTY_BLOCKING: SceneBlocking = {
-  spatialLayout: '',
-  directionNote: '',
-};
-
-const EMPTY_CONTINUITY: SceneContinuity = {
-  enteringState: '',
-  exitingState: '',
-};
-
-const fieldLabelClass = 'block text-[10px] font-mono uppercase tracking-wider text-text-muted';
+const fieldLabelClass = 'mb-1 block text-[11px] font-medium text-text-secondary';
 const inputClass =
   'w-full px-2.5 py-1.5 rounded-lg bg-canvas border border-subtle text-xs text-text-primary placeholder:text-text-muted focus:border-text-primary focus:outline-none transition';
 
-function hasAnyText(obj: Record<string, unknown>): boolean {
-  return Object.values(obj).some((v) => typeof v === 'string' && v.trim().length > 0);
+type SceneDraft = {
+  weather: string;
+  practicals: string[];
+  continuity: SceneContinuity;
+  sceneNotes: string;
+  targetDurationSec: number;
+  lookShift: Partial<TreatmentFields>;
+};
+
+function savedDraft(node: VersionNode, scene?: ProductionScene): SceneDraft {
+  return {
+    weather: node.artifacts?.environment?.weather ?? '',
+    practicals: node.artifacts?.environment?.practicals ?? [],
+    continuity: { enteringState: '', exitingState: '', ...(node.artifacts?.continuity ?? {}) },
+    sceneNotes: node.artifacts?.sceneNotes ?? '',
+    targetDurationSec: node.plannedDurationSec ?? scene?.targetDurationSec ?? 15,
+    lookShift: node.lookShift ?? {},
+  };
 }
 
-const DEFAULT_LIGHT_RIG: LightRig = {
-  sun: { azimuthDeg: 45, elevationDeg: 35 },
-  key: { source: 'window', colorK: 5600, hardness: 'soft' },
-  keyToFill: 4,
-};
+/** The Scene node bound to the Script scene before this one: its "Leaves with" is what this scene enters with. */
+function previousSceneNode(project: FilmProject, script: VersionNode | undefined, scriptScenes: ScreenplayScene[], index: number) {
+  if (!script || index <= 0) return undefined;
+  const previousId = scriptScenes[index - 1]?.id;
+  return Object.values(project.nodes).find(
+    (candidate) => candidate.stage === 'scene' && candidate.parentId === script.id && !candidate.orphaned && candidate.artifacts?.scriptSceneId === previousId,
+  );
+}
 
 export function SceneFloatingHud({
   scene,
@@ -120,158 +100,75 @@ export function SceneFloatingHud({
 }) {
   const navigation = useScreenplayNavigation();
   const parentScript = findSceneScript(project, node);
-  const savedScriptSceneId = node?.artifacts.scriptSceneId;
-
   const scriptScenes: ScreenplayScene[] = useMemo(
     () => (Array.isArray(parentScript?.artifacts?.scenes) ? parentScript.artifacts.scenes : []),
     [parentScript?.artifacts?.scenes],
   );
-
   // Bound by the server when the Script scene is created; edited only in the Script.
-  const scriptSceneId = savedScriptSceneId ?? '';
-  const [environment, setEnvironment] = useState<SceneEnvironment>(() => ({
-    ...EMPTY_ENV,
-    ...(node?.artifacts?.environment ?? {}),
-    ...(!node?.artifacts?.environment && (node?.prompt || node?.artifacts?.textContent)
-      ? { locationLook: node?.prompt || node?.artifacts?.textContent || '' }
-      : {}),
-  }));
-  const [blocking, setBlocking] = useState<SceneBlocking>(() => ({
-    ...EMPTY_BLOCKING,
-    ...(node?.artifacts?.blocking ?? {}),
-  }));
-  const [continuity, setContinuity] = useState<SceneContinuity>(() => ({
-    ...EMPTY_CONTINUITY,
-    ...(node?.artifacts?.continuity ?? {}),
-  }));
-  const [targetDurationSec, setTargetDurationSec] = useState<number>(
-    node?.plannedDurationSec ?? scene?.targetDurationSec ?? 15,
-  );
-  const [lookShift, setLookShift] = useState<Partial<TreatmentFields>>(node?.lookShift ?? {});
-  const [practicalsDraft, setPracticalsDraft] = useState(() =>
-    (node?.artifacts?.environment?.lightRig?.practicals ?? []).join(', '),
-  );
+  const scriptSceneId = node.artifacts.scriptSceneId ?? '';
+  const linkedSceneIdx = scriptScenes.findIndex((s) => s.id === scriptSceneId);
+  const linkedScriptScene = linkedSceneIdx >= 0 ? scriptScenes[linkedSceneIdx] : undefined;
+  const location = linkedScriptScene?.locationId ? project.assets?.[linkedScriptScene.locationId] : undefined;
+  const previousScene = previousSceneNode(project, parentScript, scriptScenes, linkedSceneIdx);
+  const carriedIn = previousScene?.artifacts?.continuity?.exitingState?.trim() ?? '';
+
+  const saved = useMemo(() => savedDraft(node, scene), [node, scene]);
+  const [draft, setDraft] = useState<SceneDraft>(saved);
+  const patchDraft = (patch: Partial<SceneDraft>) => setDraft((prev) => ({ ...prev, ...patch }));
+  const patchContinuity = (patch: Partial<SceneContinuity>) =>
+    setDraft((prev) => ({ ...prev, continuity: { ...prev.continuity, ...patch } }));
 
   const [activeTab, setActiveTab] = useState<SceneTab>(() => {
     const tab = navigation?.restore?.tab;
-    return tab === 'staging' || tab === 'stage' || tab === 'assets' ? tab : 'shots';
+    return SCENE_TABS.some((item) => item.id === tab) ? (tab as SceneTab) : 'shots';
   });
   const [activeMenu, setActiveMenu] = useState<string | null>(null);
-  const [refinePrompt, setRefinePrompt] = useState('');
-  const [activeRefineField, setActiveRefineField] = useState<SingleSceneField | null>(null);
-  const [fieldRefinePrompt, setFieldRefinePrompt] = useState('');
   const [copied, setCopied] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
-  // Suggestions from a staging run while their own PATCH is in flight. Apply's save can go out before it comes back,
-  // and saving the node's older artifacts then erased them.
-  const latestSuggestions = useRef<{ nodeId: string; items: SuggestedSceneAsset[] } | undefined>(undefined);
   const [justApplied, setJustApplied] = useState(false);
-  const [showManualFields, setShowManualFields] = useState(false);
 
-  const linkedSceneIdx = useMemo(
-    () => scriptScenes.findIndex((s) => s.id === scriptSceneId),
-    [scriptScenes, scriptSceneId],
-  );
-  const linkedScriptScene = linkedSceneIdx >= 0 ? scriptScenes[linkedSceneIdx] : undefined;
-
-  const sceneAction = useAiAction(project, 'scene.refine', onUpdateProject);
-  const activeEngine = textModelEngine(sceneAction.model?.id);
-  const generation = useSkillGeneration(activeEngine ?? 'antigravity-cli', 'script');
-  const drafts = useAppliedDrafts();
-  const isGenerating = generation.running;
-
-  const currentSignature = useMemo(
-    () =>
-      JSON.stringify({
-        environment,
-        blocking,
-        continuity,
-        targetDurationSec,
-        lookShift,
-      }),
-    [environment, blocking, continuity, targetDurationSec, lookShift],
-  );
-
-  const savedSignature = useMemo(
-    () =>
-      JSON.stringify({
-        environment: {
-          ...EMPTY_ENV,
-          ...(node?.artifacts?.environment ?? {}),
-          ...(!node?.artifacts?.environment && (node?.prompt || node?.artifacts?.textContent)
-            ? { locationLook: node?.prompt || node?.artifacts?.textContent || '' }
-            : {}),
-        },
-        blocking: { ...EMPTY_BLOCKING, ...(node?.artifacts?.blocking ?? {}) },
-        continuity: { ...EMPTY_CONTINUITY, ...(node?.artifacts?.continuity ?? {}) },
-        targetDurationSec: node?.plannedDurationSec ?? scene?.targetDurationSec ?? 15,
-        lookShift: node?.lookShift ?? {},
-      }),
-    [node, scene?.targetDurationSec],
-  );
-
-  const isDirty = currentSignature !== savedSignature;
+  const isDirty = JSON.stringify(draft) !== JSON.stringify(saved);
+  const isLookShiftDirty = JSON.stringify(saved.lookShift) !== JSON.stringify(draft.lookShift);
 
   const save = async () => {
-    if (!node) return true;
     setIsSaving(true);
     try {
-      const appliedDrafts = drafts.list();
+      const environment: SceneEnvironment = {
+        ...(node.artifacts?.environment?.lightRig ? { lightRig: node.artifacts.environment.lightRig } : {}),
+        weather: draft.weather.trim(),
+        practicals: draft.practicals,
+      };
       const res = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          plannedDurationSec: targetDurationSec,
-          lookShift,
+          plannedDurationSec: draft.targetDurationSec,
+          lookShift: draft.lookShift,
           artifacts: {
             ...node.artifacts,
-            ...(latestSuggestions.current?.nodeId === node.id ? { suggestedAssets: latestSuggestions.current.items } : {}),
             environment,
-            blocking,
-            continuity,
+            continuity: draft.continuity,
+            sceneNotes: draft.sceneNotes.trim(),
           },
-          ...(appliedDrafts.length ? { appliedDrafts } : {}),
         }),
       });
       const data = await res.json();
       if (res.ok && data.project) {
-        drafts.clear();
         onUpdateProject(data.project);
         setJustApplied(true);
         setTimeout(() => setJustApplied(false), 2000);
         return true;
       }
-      toast.error(data.error || 'Failed to save scene staging');
+      toast.error(data.error || 'Could not save the scene.');
       return false;
     } catch (err) {
       console.error('Failed to save scene:', err);
-      toast.error('Failed to save scene changes');
+      toast.error('Could not save the scene.');
       return false;
     } finally {
       setIsSaving(false);
     }
   };
-
-  const handleCancel = () => {
-    drafts.clear();
-    setEnvironment({
-      ...EMPTY_ENV,
-      ...(node?.artifacts?.environment ?? {}),
-      ...(!node?.artifacts?.environment && (node?.prompt || node?.artifacts?.textContent)
-        ? { locationLook: node?.prompt || node?.artifacts?.textContent || '' }
-        : {}),
-    });
-    setBlocking({ ...EMPTY_BLOCKING, ...(node?.artifacts?.blocking ?? {}) });
-    setContinuity({ ...EMPTY_CONTINUITY, ...(node?.artifacts?.continuity ?? {}) });
-    setTargetDurationSec(node?.plannedDurationSec ?? scene?.targetDurationSec ?? 15);
-    setLookShift(node?.lookShift ?? {});
-    setPracticalsDraft((node?.artifacts?.environment?.lightRig?.practicals ?? []).join(', '));
-  };
-
-  const isLookShiftDirty = useMemo(
-    () => JSON.stringify(node?.lookShift ?? {}) !== JSON.stringify(lookShift),
-    [node?.lookShift, lookShift],
-  );
 
   const shotList = useShotListController({
     project,
@@ -279,8 +176,8 @@ export function SceneFloatingHud({
     parentScript,
     linkedScriptScene,
     productionSceneName: scene?.name,
-    targetDurationSec,
-    lookShiftDraft: lookShift,
+    targetDurationSec: draft.targetDurationSec,
+    lookShiftDraft: draft.lookShift,
     isLookShiftDirty,
     focusPlanId,
     onUpdateProject,
@@ -295,219 +192,35 @@ export function SceneFloatingHud({
     return true;
   };
   const handleCancelAll = () => {
-    handleCancel();
+    setDraft(saved);
     shotList.draft.cancelShotList();
     shotList.generation.stop();
   };
 
   useHudDraft(isCombinedDirty, saveAll, { reviewOnClose: true });
 
-  const hasStaging =
-    hasAnyText(environment) || Boolean(environment.lightRig) || hasAnyText(blocking) || hasAnyText(continuity);
-
-  const runSceneStaging = async (targetField: SceneRefineField, instruction?: string) => {
-    if (!node) return;
-    if (!sceneAction.ready || !activeEngine) {
-      toast.error(sceneAction.unavailableReason || 'Choose a model first.');
-      return;
-    }
-
-    const trimmedInstruction = instruction?.trim();
-    const stagingDirection = node ? describeTreatment(effectiveTreatment(project, { ...node, lookShift })) : '';
-    const res = await generation.run<{
-      result: {
-        environment?: SceneEnvironment;
-        blocking?: SceneBlocking;
-        continuity?: SceneContinuity;
-        plannedDurationSec?: number;
-        suggestedAssets?: SuggestedSceneAsset[];
-      };
-      project?: FilmProject;
-      draftId?: string;
-    }>({
-      skillId: 'skill-scene-staging',
-      projectId: project.id,
-      targetNodeId: node.id,
-      autoAttach: false,
-      modelEngine: activeEngine,
-      modelName: sceneAction.model?.modelName,
-      input: {
-        ...(linkedScriptScene
-          ? {
-              scriptScene: {
-                id: linkedScriptScene.id,
-                slugline: linkedScriptScene.slugline,
-                objective: linkedScriptScene.objective,
-                elements: linkedScriptScene.elements,
-              },
-            }
-          : {}),
-        environment,
-        blocking,
-        continuity,
-        plannedDurationSec: targetDurationSec,
-        ...(stagingDirection ? { direction: stagingDirection } : {}),
-        ...(targetField === 'all'
-          ? {
-              existingAssetNames: Object.values(project.assets ?? {}).map((a) => a.name),
-            }
-          : {}),
-        targetField,
-        ...(trimmedInstruction ? { instruction: trimmedInstruction } : {}),
-      },
-      // Trace-only: which node/field each input came from.
-      contextSources: {
-        scriptScene: { stage: 'script', nodeId: parentScript?.id, path: `artifacts.scenes[${linkedScriptScene?.id ?? 'none'}]` },
-        environment: { stage: 'scene', nodeId: node.id, path: 'draft.environment' },
-        blocking: { stage: 'scene', nodeId: node.id, path: 'draft.blocking' },
-        continuity: { stage: 'scene', nodeId: node.id, path: 'draft.continuity' },
-        plannedDurationSec: { stage: 'scene', nodeId: node.id, path: 'draft.plannedDurationSec' },
-        direction: { stage: 'treatment', nodeId: node.id, path: 'effectiveTreatment(scene + draft lookShift)' },
-        existingAssetNames: { stage: 'asset', path: 'project.assets[*].name' },
-        ...(trimmedInstruction ? { instruction: { stage: 'user', path: 'refine instruction' } } : {}),
-      },
-    });
-
-    if (res?.result) {
-      if (targetField === 'all') drafts.set(res.draftId);
-      else drafts.add(res.draftId);
-      if (res.project) onUpdateProject(res.project);
-      if (res.result.environment) {
-        setEnvironment(res.result.environment);
-        setPracticalsDraft((res.result.environment.lightRig?.practicals ?? []).join(', '));
-      }
-      if (res.result.blocking) setBlocking(res.result.blocking);
-      if (res.result.continuity) setContinuity(res.result.continuity);
-      if (Array.isArray(res.result.suggestedAssets)) {
-        const latestProject = res.project ?? project;
-        const existingNames = new Set(
-          Object.values(latestProject.assets ?? {}).map((a) => a.name.trim().toLowerCase()),
-        );
-        const filteredSuggestions = res.result.suggestedAssets.filter(
-          (item) => item?.name && !existingNames.has(item.name.trim().toLowerCase()),
-        );
-        latestSuggestions.current = { nodeId: node.id, items: filteredSuggestions };
-        try {
-          const patchRes = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}`, {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              artifacts: {
-                ...(latestProject.nodes[node.id]?.artifacts ?? node.artifacts),
-                suggestedAssets: filteredSuggestions,
-              },
-              ...(res.draftId ? { appliedDrafts: [res.draftId] } : {}),
-            }),
-          });
-          const patchData = await patchRes.json();
-          if (patchRes.ok && patchData.project) {
-            onUpdateProject(patchData.project);
-          }
-        } catch {
-          // Non-fatal: staging draft is still preserved
-        } finally {
-          // From here the node holds them, and a later dismissal must not be undone by a save.
-          latestSuggestions.current = undefined;
-        }
-      }
-      if (typeof res.result.plannedDurationSec === 'number' && res.result.plannedDurationSec > 0) {
-        setTargetDurationSec(res.result.plannedDurationSec);
-      }
-      if (targetField === 'all') {
-        setRefinePrompt('');
-      } else {
-        setActiveRefineField(null);
-        setFieldRefinePrompt('');
-      }
-      toast.success(
-        targetField === 'all'
-          ? hasStaging
-            ? 'Refined scene staging'
-            : 'Generated scene staging'
-          : `Refined ${targetField}`,
-      );
-    }
-  };
-
   const handleCopyBrief = () => {
-    const slugline = linkedScriptScene?.slugline || node?.title || scene?.name || 'SCENE';
+    const slugline = linkedScriptScene?.slugline || node.title || scene?.name || 'SCENE';
     const sections = [
-      `SCENE: ${slugline} (${targetDurationSec}s)`,
+      `SCENE: ${slugline} (${draft.targetDurationSec}s)`,
       linkedScriptScene?.objective && `OBJECTIVE: ${linkedScriptScene.objective}`,
-      environment.locationLook && `LOCATION LOOK: ${environment.locationLook}`,
-      environment.timeAndWeather && `TIME & WEATHER: ${environment.timeAndWeather}`,
-      environment.lightingSetup && `LIGHTING: ${environment.lightingSetup}`,
-      blocking.spatialLayout && `BLOCKING: ${blocking.spatialLayout}`,
-      blocking.directionNote && `DIRECTION NOTE: ${blocking.directionNote}`,
-      continuity.enteringState && `ENTERING: ${continuity.enteringState}`,
-      continuity.exitingState && `EXITING: ${continuity.exitingState}`,
+      location && `LOCATION: ${[location.name, location.coreDescription].filter(Boolean).join(' — ')}`,
+      linkedScriptScene?.timeOfDay && `TIME OF DAY: ${linkedScriptScene.timeOfDay}`,
+      draft.weather && `WEATHER: ${draft.weather}`,
+      draft.practicals.length > 0 && `PRACTICALS: ${draft.practicals.join(', ')}`,
+      draft.continuity.enteringState && `ENTERS WITH: ${draft.continuity.enteringState}`,
+      draft.continuity.exitingState && `LEAVES WITH: ${draft.continuity.exitingState}`,
+      draft.sceneNotes && `NOTES: ${draft.sceneNotes}`,
     ].filter(Boolean);
     navigator.clipboard.writeText(sections.join('\n\n'));
     setCopied(true);
-    toast.success('Scene staging brief copied');
+    toast.success('Scene brief copied');
     setTimeout(() => setCopied(false), 2000);
-  };
-
-  const renderFieldHeader = (field: SingleSceneField, label: string) => {
-    const isOpen = activeRefineField === field;
-    return (
-      <div className="mb-1 space-y-1.5">
-        <div className="flex items-center justify-between gap-2">
-          <span className={fieldLabelClass}>{label}</span>
-          <button
-            type="button"
-            disabled={isGenerating}
-            onClick={() => {
-              setActiveRefineField(isOpen ? null : field);
-              setFieldRefinePrompt('');
-            }}
-            className={cn(
-              'p-1 rounded-md transition disabled:opacity-50',
-              isOpen
-                ? 'bg-card text-text-primary border border-subtle'
-                : 'text-text-muted hover:text-text-primary hover:bg-card',
-            )}
-            title={`Refine ${label}`}
-          >
-            <Sparkles className="size-3" />
-          </button>
-        </div>
-        {isOpen && (
-          <div className="relative flex items-center">
-            <input
-              type="text"
-              autoFocus
-              disabled={isGenerating}
-              value={fieldRefinePrompt}
-              onChange={(e) => setFieldRefinePrompt(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !isGenerating) {
-                  e.preventDefault();
-                  void runSceneStaging(field, fieldRefinePrompt);
-                } else if (e.key === 'Escape') {
-                  setActiveRefineField(null);
-                  setFieldRefinePrompt('');
-                }
-              }}
-              placeholder={`Refine ${label.toLowerCase()}… (Enter)`}
-              className="w-full h-7 pl-2.5 pr-14 rounded-lg bg-canvas border border-subtle text-[11px] text-text-primary placeholder:text-text-muted focus:border-text-primary focus:outline-none"
-            />
-            <button
-              type="button"
-              disabled={isGenerating}
-              onClick={() => void runSceneStaging(field, fieldRefinePrompt)}
-              className="absolute right-1 h-5 px-2 rounded bg-surface hover:bg-card border border-subtle text-[10px] font-mono text-text-primary disabled:opacity-50"
-            >
-              {isGenerating ? <Loader2 className="size-2.5 animate-spin" /> : 'Apply'}
-            </button>
-          </div>
-        )}
-      </div>
-    );
   };
 
   const sceneIndexLabel =
     linkedSceneIdx >= 0 ? `${linkedSceneIdx + 1}/${scriptScenes.length}` : undefined;
+  const targetDurationSec = draft.targetDurationSec;
 
   return (
     <StoryboardMenuContext.Provider value={{ active: activeMenu, setActive: setActiveMenu }}>
@@ -529,7 +242,7 @@ export function SceneFloatingHud({
               type="button"
               onClick={handleCopyBrief}
               className="p-1 rounded-md text-text-muted hover:text-text-primary hover:bg-card transition"
-              title="Copy scene staging brief"
+              title="Copy scene brief"
             >
               {copied ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
             </button>
@@ -555,6 +268,20 @@ export function SceneFloatingHud({
           {linkedScriptScene?.objective && (
             <p className="text-[11px] leading-relaxed text-text-muted">{linkedScriptScene.objective}</p>
           )}
+          <label className="flex items-center gap-1.5 pt-0.5 text-[11px] text-text-muted">
+            Target length
+            <input
+              type="number"
+              min={1}
+              max={3600}
+              step={0.5}
+              aria-label="Target duration seconds"
+              value={targetDurationSec}
+              onChange={(e) => patchDraft({ targetDurationSec: Math.max(1, Number(e.target.value) || 15) })}
+              className="h-6 w-14 rounded-md border border-subtle bg-canvas px-1.5 text-right font-mono text-[11px] text-text-primary focus:border-text-primary focus:outline-none"
+            />
+            s
+          </label>
         </div>
 
         {node.orphaned && (
@@ -620,16 +347,13 @@ export function SceneFloatingHud({
           />
         )}
 
-        <div className="grid grid-cols-4">
-          {([
-            { id: 'shots', label: 'Shots' },
-            { id: 'staging', label: 'Staging' },
-            { id: 'stage', label: 'Stage' },
-            { id: 'assets', label: 'Assets' },
-          ] as const).map((tab) => (
+        <div role="tablist" aria-label="Scene sections" className="grid grid-cols-5">
+          {SCENE_TABS.map((tab) => (
             <button
               key={tab.id}
               type="button"
+              role="tab"
+              aria-selected={activeTab === tab.id}
               onClick={() => setActiveTab(tab.id)}
               className={`py-2 text-xs font-medium border-b-2 -mb-px transition ${
                 activeTab === tab.id
@@ -645,10 +369,6 @@ export function SceneFloatingHud({
 
       {/* Scrollable Body */}
       <div data-inspector-scroll className="flex-1 overflow-y-auto px-4 py-3 space-y-3.5">
-        {hasStaging && generation.error && (
-          <GenerationFeedback {...generation} onStop={generation.stop} />
-        )}
-
         {activeTab === 'shots' && node ? (
           <ShotPlanEditor
             project={project}
@@ -697,506 +417,117 @@ export function SceneFloatingHud({
             isDirty={isCombinedDirty}
             isSaving={isSaving || shotList.draft.isSaving}
           />
-        ) : activeTab === 'staging' ? (
-          <>
-            <div className="rounded-xl border border-subtle bg-card p-3">
-              <div className="flex items-center justify-between gap-2">
-                <span className="flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-text-muted">
-                  <FileText className="size-3" />
-                  <span>Scene length</span>
-                </span>
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[10px] font-mono text-text-muted">Target</span>
-                  <input
-                    type="number"
-                    min={1}
-                    max={3600}
-                    step={0.5}
-                    aria-label="Target duration seconds"
-                    value={targetDurationSec}
-                    onChange={(e) => setTargetDurationSec(Math.max(1, Number(e.target.value) || 15))}
-                    className="w-14 h-6 rounded-md bg-canvas border border-subtle px-1.5 text-right font-mono text-[11px] text-text-primary focus:border-text-primary focus:outline-none"
-                  />
-                  <span className="text-[10px] font-mono text-text-muted">s</span>
-                </div>
-              </div>
+        ) : activeTab === 'setting' ? (
+          <div className="space-y-4">
+            <dl className="grid grid-cols-[auto_1fr] items-baseline gap-x-4 gap-y-2.5 rounded-xl border border-subtle bg-card px-3 py-2.5">
+              <dt className="text-[11px] text-text-muted">Location</dt>
+              <dd className="min-w-0 text-xs">
+                {location ? (
+                  <button
+                    type="button"
+                    onClick={() => onOpenAsset?.(location.id)}
+                    disabled={!onOpenAsset}
+                    className="max-w-full truncate text-left font-medium text-text-primary hover:underline disabled:no-underline"
+                    title={location.coreDescription || location.name}
+                  >
+                    {location.name}
+                  </button>
+                ) : (
+                  <span className="text-text-muted">Not set</span>
+                )}
+                {location?.coreDescription && (
+                  <p className="mt-0.5 line-clamp-2 text-[11px] leading-relaxed text-text-muted">{location.coreDescription}</p>
+                )}
+              </dd>
+              <dt className="text-[11px] text-text-muted">Time of day</dt>
+              <dd className="text-xs font-medium">{linkedScriptScene?.timeOfDay || <span className="font-normal text-text-muted">Not set</span>}</dd>
+            </dl>
+            <p className="-mt-2 text-[11px] text-text-muted">Location and time of day come from the Script scene.</p>
 
+            <label className="block">
+              <span className={fieldLabelClass}>Weather</span>
+              <input
+                type="text"
+                aria-label="Weather"
+                value={draft.weather}
+                onChange={(e) => patchDraft({ weather: e.target.value })}
+                placeholder="Steady drizzle, wet asphalt"
+                className={inputClass}
+              />
+            </label>
+
+            <div>
+              <span className={fieldLabelClass}>Practical lights in the set</span>
+              <ChipListEditor
+                value={draft.practicals}
+                onChange={(practicals) => patchDraft({ practicals })}
+                placeholder="Desk lamp, neon sign…"
+                inputLabel="Add practical light"
+              />
             </div>
-
-            {(() => {
-              const existingNames = new Set(
-                Object.values(project.assets ?? {}).map((a) => a.name.trim().toLowerCase()),
-              );
-              const pendingSuggestions = (
-                Array.isArray(node?.artifacts?.suggestedAssets)
-                  ? (node.artifacts.suggestedAssets as SuggestedSceneAsset[])
-                  : []
-              ).filter(
-                (item) => item?.name && !existingNames.has(item.name.trim().toLowerCase()),
-              );
-              if (pendingSuggestions.length === 0) return null;
-              return (
+          </div>
+        ) : activeTab === 'continuity' ? (
+          <div className="space-y-4">
+            <label className="block">
+              <span className={fieldLabelClass}>Enters with</span>
+              <textarea
+                rows={2}
+                aria-label="Enters with"
+                value={draft.continuity.enteringState}
+                onChange={(e) => patchContinuity({ enteringState: e.target.value })}
+                placeholder={carriedIn || 'Wardrobe, props carried in, physical condition'}
+                className={cn(inputClass, 'resize-none leading-relaxed')}
+              />
+            </label>
+            {carriedIn && draft.continuity.enteringState.trim() !== carriedIn && (
+              <div className="-mt-2 flex items-start justify-between gap-3 text-[11px] text-text-muted">
+                <span className="min-w-0">
+                  Previous scene leaves with: <span className="text-text-secondary">{carriedIn}</span>
+                </span>
                 <button
                   type="button"
-                  onClick={() => setActiveTab('assets')}
-                  className="w-full flex items-center justify-between gap-2 rounded-xl border border-purple-500/30 bg-purple-950/20 hover:bg-purple-950/35 px-3 py-2 text-left transition"
+                  onClick={() => patchContinuity({ enteringState: carriedIn })}
+                  className="shrink-0 font-medium text-text-primary hover:underline"
                 >
-                  <span className="flex items-center gap-2 text-xs text-purple-200">
-                    <Sparkles className="size-3.5 text-purple-300 shrink-0" />
-                    <span>
-                      {pendingSuggestions.length} new asset
-                      {pendingSuggestions.length === 1 ? '' : 's'} suggested for this scene
-                    </span>
-                  </span>
-                  <span className="text-[11px] font-mono text-purple-300 shrink-0">
-                    View in Assets →
-                  </span>
+                  Use
                 </button>
-              );
-            })()}
-
-            {!hasStaging && !showManualFields && (
-              <div className="rounded-xl border border-dashed border-subtle bg-canvas/40 px-4 py-5 text-center space-y-2.5">
-                {isGenerating ? (
-                  <>
-                    <div className="mx-auto flex size-8 items-center justify-center rounded-lg bg-card border border-subtle text-text-primary">
-                      <Loader2 className="size-4 animate-spin" />
-                    </div>
-                    <div role="status" className="space-y-0.5">
-                      <p className="text-xs font-medium text-text-primary">Staging scene…</p>
-                      <p className="text-[11px] font-mono text-text-muted">
-                        {generation.elapsedSec}s elapsed
-                        {generation.timeoutMs ? ` · ${Math.round(generation.timeoutMs / 1000)}s budget` : ''}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={generation.stop}
-                      className="h-7 px-3 rounded-lg bg-card hover:bg-surface border border-subtle text-[11px] font-mono text-text-muted hover:text-text-primary inline-flex items-center transition"
-                    >
-                      Stop waiting
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <p className="text-xs font-medium text-text-primary">No staging breakdown yet</p>
-                    <p className="text-[11px] text-text-muted">
-                      Generate physical world, lighting, blocking, and continuity from your Script scene.
-                    </p>
-                    {generation.error && (
-                      <p role="alert" className="text-[11px] text-red-400">
-                        {generation.error}
-                      </p>
-                    )}
-                    <div className="flex items-center justify-center gap-2 pt-0.5">
-                      <AiActionButton
-                        action={sceneAction}
-                        label={generation.error ? 'Retry' : 'Generate'}
-                        busy={isGenerating}
-                        size="sm"
-                        onClick={() => void runSceneStaging('all')}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowManualFields(true)}
-                        className="h-7 px-2.5 rounded-lg text-[11px] font-mono text-text-muted hover:text-text-primary transition"
-                      >
-                        Fill manually
-                      </button>
-                    </div>
-                  </>
-                )}
               </div>
             )}
-
-            {(hasStaging || showManualFields) && (
-              <>
-                {/* Environment & Lighting */}
-                <div className="space-y-2.5">
-              <div>
-                {renderFieldHeader('locationLook', 'Location Look')}
-                <textarea
-                  rows={2}
-                  value={environment.locationLook}
-                  onChange={(e) =>
-                    setEnvironment((prev) => ({ ...prev, locationLook: e.target.value }))
-                  }
-                  placeholder="Architectural details, textures, key set dressing…"
-                  className={cn(inputClass, 'resize-none leading-relaxed')}
-                />
-              </div>
-
-              <div>
-                {renderFieldHeader('timeAndWeather', 'Time & Weather')}
-                <input
-                  type="text"
-                  value={environment.timeAndWeather}
-                  onChange={(e) =>
-                    setEnvironment((prev) => ({ ...prev, timeAndWeather: e.target.value }))
-                  }
-                  placeholder="e.g. Dusk, steady drizzle, wet asphalt"
-                  className={inputClass}
-                />
-              </div>
-
-              <div>
-                {renderFieldHeader('lightingSetup', 'Lighting Setup')}
-                <textarea
-                  rows={2}
-                  value={environment.lightingSetup}
-                  onChange={(e) =>
-                    setEnvironment((prev) => ({ ...prev, lightingSetup: e.target.value }))
-                  }
-                  placeholder="Key/fill motivation, practicals, contrast & color temp…"
-                  className={cn(inputClass, 'resize-none leading-relaxed')}
-                />
-
-                {/* Structured Lighting Rig */}
-                <div className="mt-2 rounded-lg border border-subtle bg-canvas/50 p-2.5 space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10px] font-mono uppercase tracking-wider text-text-muted">
-                      Light Rig
-                    </span>
-                    {environment.lightRig ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPracticalsDraft('');
-                          setEnvironment((prev) => {
-                            const { lightRig: _removed, ...rest } = prev;
-                            return rest;
-                          });
-                        }}
-                        className="text-[10px] font-mono text-text-muted hover:text-text-primary transition"
-                      >
-                        Clear
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setEnvironment((prev) => ({
-                            ...prev,
-                            lightRig: { ...DEFAULT_LIGHT_RIG, key: { ...DEFAULT_LIGHT_RIG.key }, sun: { ...DEFAULT_LIGHT_RIG.sun! } },
-                          }))
-                        }
-                        className="text-[10px] font-mono text-text-muted hover:text-text-primary transition"
-                      >
-                        + Add rig
-                      </button>
-                    )}
-                  </div>
-
-                  {environment.lightRig && (
-                    <div className="space-y-2">
-                      <div className="grid grid-cols-3 gap-1.5">
-                        <div className="col-span-2">
-                          <label className="block text-[10px] font-mono text-text-muted mb-0.5">
-                            Key Source
-                          </label>
-                          <input
-                            type="text"
-                            aria-label="Key source"
-                            value={environment.lightRig.key.source}
-                            onChange={(e) =>
-                              setEnvironment((prev) =>
-                                prev.lightRig
-                                  ? {
-                                      ...prev,
-                                      lightRig: {
-                                        ...prev.lightRig,
-                                        key: { ...prev.lightRig.key, source: e.target.value },
-                                      },
-                                    }
-                                  : prev,
-                              )
-                            }
-                            placeholder="window, sun, oil lamp…"
-                            className={inputClass}
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[10px] font-mono text-text-muted mb-0.5">
-                            Hardness
-                          </label>
-                          <select
-                            aria-label="Key hardness"
-                            value={environment.lightRig.key.hardness}
-                            onChange={(e) =>
-                              setEnvironment((prev) =>
-                                prev.lightRig
-                                  ? {
-                                      ...prev,
-                                      lightRig: {
-                                        ...prev.lightRig,
-                                        key: {
-                                          ...prev.lightRig.key,
-                                          hardness: e.target.value === 'hard' ? 'hard' : 'soft',
-                                        },
-                                      },
-                                    }
-                                  : prev,
-                              )
-                            }
-                            className="w-full h-[30px] rounded-lg bg-canvas border border-subtle px-2 text-xs text-text-primary focus:border-text-primary focus:outline-none"
-                          >
-                            <option value="soft">Soft</option>
-                            <option value="hard">Hard</option>
-                          </select>
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-1.5">
-                        <div>
-                          <label className="block text-[10px] font-mono text-text-muted mb-0.5">
-                            Color (K)
-                          </label>
-                          <input
-                            type="number"
-                            aria-label="Key color temperature"
-                            min={1500}
-                            max={12000}
-                            step={100}
-                            value={environment.lightRig.key.colorK ?? ''}
-                            onChange={(e) => {
-                              const raw = e.target.value.trim();
-                              const parsed = raw === '' ? undefined : Math.min(12000, Math.max(1500, Number(raw) || 5600));
-                              setEnvironment((prev) => {
-                                if (!prev.lightRig) return prev;
-                                const { colorK: _old, ...restKey } = prev.lightRig.key;
-                                return {
-                                  ...prev,
-                                  lightRig: {
-                                    ...prev.lightRig,
-                                    key: parsed !== undefined ? { ...restKey, colorK: parsed } : restKey,
-                                  },
-                                };
-                              });
-                            }}
-                            placeholder="5600"
-                            className={inputClass}
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[10px] font-mono text-text-muted mb-0.5">
-                            Key : Fill
-                          </label>
-                          <input
-                            type="number"
-                            aria-label="Key to fill ratio"
-                            min={1}
-                            max={32}
-                            step={0.5}
-                            value={environment.lightRig.keyToFill}
-                            onChange={(e) => {
-                              const val = Math.min(32, Math.max(1, Number(e.target.value) || 4));
-                              setEnvironment((prev) =>
-                                prev.lightRig
-                                  ? { ...prev, lightRig: { ...prev.lightRig, keyToFill: val } }
-                                  : prev,
-                              );
-                            }}
-                            className={inputClass}
-                          />
-                        </div>
-                      </div>
-
-                      <div className="space-y-1.5">
-                        <label className="inline-flex items-center gap-1.5 text-[11px] text-text-muted cursor-pointer">
-                          <input
-                            type="checkbox"
-                            aria-label="No sun"
-                            checked={!environment.lightRig.sun}
-                            onChange={(e) => {
-                              const noSun = e.target.checked;
-                              setEnvironment((prev) => {
-                                if (!prev.lightRig) return prev;
-                                if (noSun) {
-                                  const { sun: _removed, ...restRig } = prev.lightRig;
-                                  return { ...prev, lightRig: restRig };
-                                }
-                                return {
-                                  ...prev,
-                                  lightRig: {
-                                    ...prev.lightRig,
-                                    sun: { azimuthDeg: 45, elevationDeg: 35 },
-                                  },
-                                };
-                              });
-                            }}
-                            className="rounded border-subtle bg-canvas"
-                          />
-                          <span>No sun</span>
-                        </label>
-
-                        {environment.lightRig.sun && (
-                          <div className="grid grid-cols-2 gap-1.5">
-                            <div>
-                              <label className="block text-[10px] font-mono text-text-muted mb-0.5">
-                                Sun Azimuth (°)
-                              </label>
-                              <input
-                                type="number"
-                                aria-label="Sun azimuth degrees"
-                                min={-180}
-                                max={360}
-                                step={5}
-                                value={environment.lightRig.sun.azimuthDeg}
-                                onChange={(e) => {
-                                  const az = Math.min(360, Math.max(-180, Number(e.target.value) || 0));
-                                  setEnvironment((prev) =>
-                                    prev.lightRig?.sun
-                                      ? {
-                                          ...prev,
-                                          lightRig: {
-                                            ...prev.lightRig,
-                                            sun: { ...prev.lightRig.sun, azimuthDeg: az },
-                                          },
-                                        }
-                                      : prev,
-                                  );
-                                }}
-                                className={inputClass}
-                              />
-                            </div>
-                            <div>
-                              <label className="block text-[10px] font-mono text-text-muted mb-0.5">
-                                Sun Elevation (°)
-                              </label>
-                              <input
-                                type="number"
-                                aria-label="Sun elevation degrees"
-                                min={-10}
-                                max={90}
-                                step={5}
-                                value={environment.lightRig.sun.elevationDeg}
-                                onChange={(e) => {
-                                  const el = Math.min(90, Math.max(-10, Number(e.target.value) || 0));
-                                  setEnvironment((prev) =>
-                                    prev.lightRig?.sun
-                                      ? {
-                                          ...prev,
-                                          lightRig: {
-                                            ...prev.lightRig,
-                                            sun: { ...prev.lightRig.sun, elevationDeg: el },
-                                          },
-                                        }
-                                      : prev,
-                                  );
-                                }}
-                                className={inputClass}
-                              />
-                            </div>
-                          </div>
-                        )}
-                      </div>
-
-                      <div>
-                        <label className="block text-[10px] font-mono text-text-muted mb-0.5">
-                          Practicals (comma-separated)
-                        </label>
-                        <input
-                          type="text"
-                          aria-label="Practical lights"
-                          value={practicalsDraft}
-                          onChange={(e) => {
-                            const raw = e.target.value;
-                            setPracticalsDraft(raw);
-                            const items = raw
-                              .split(',')
-                              .map((s) => s.trim())
-                              .filter(Boolean);
-                            setEnvironment((prev) => {
-                              if (!prev.lightRig) return prev;
-                              const { practicals: _old, ...restRig } = prev.lightRig;
-                              return {
-                                ...prev,
-                                lightRig: items.length > 0 ? { ...restRig, practicals: items } : restRig,
-                              };
-                            });
-                          }}
-                          placeholder="oil lamp, desk lamp…"
-                          className={inputClass}
-                        />
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* Blocking & Camera Axis */}
-            <div className="pt-2 border-t border-subtle space-y-2.5">
-              <div>
-                {renderFieldHeader('spatialLayout', 'Spatial Blocking')}
-                <textarea
-                  rows={2}
-                  value={blocking.spatialLayout}
-                  onChange={(e) =>
-                    setBlocking((prev) => ({ ...prev, spatialLayout: e.target.value }))
-                  }
-                  placeholder="Where characters and key props sit/move in the space…"
-                  className={cn(inputClass, 'resize-none leading-relaxed')}
-                />
-              </div>
-
-              <div>
-                {renderFieldHeader('directionNote', 'Direction note')}
-                <input
-                  type="text"
-                  value={blocking.directionNote}
-                  onChange={(e) =>
-                    setBlocking((prev) => ({ ...prev, directionNote: e.target.value }))
-                  }
-                  placeholder="Camera axis and screen-direction convention…"
-                  className={inputClass}
-                />
-              </div>
-            </div>
-
-            {/* Continuity */}
-            <div className="pt-2 border-t border-subtle space-y-2.5">
-              <div>
-                {renderFieldHeader('enteringState', 'Continuity · Entering')}
-                <input
-                  type="text"
-                  value={continuity.enteringState}
-                  onChange={(e) =>
-                    setContinuity((prev) => ({ ...prev, enteringState: e.target.value }))
-                  }
-                  placeholder="Wardrobe, physical condition, props carried in…"
-                  className={inputClass}
-                />
-              </div>
-
-              <div>
-                {renderFieldHeader('exitingState', 'Continuity · Exiting')}
-                <input
-                  type="text"
-                  value={continuity.exitingState}
-                  onChange={(e) =>
-                    setContinuity((prev) => ({ ...prev, exitingState: e.target.value }))
-                  }
-                  placeholder="State changes by the end of the scene…"
-                  className={inputClass}
-                />
-              </div>
-            </div>
-              </>
-            )}
-            {node && (
-              <LookShiftSection
-                project={project}
-                sceneNode={node}
-                lookShift={lookShift}
-                onChangeLookShift={setLookShift}
-                onUpdateProject={onUpdateProject}
+            <label className="block">
+              <span className={fieldLabelClass}>Leaves with</span>
+              <textarea
+                rows={2}
+                aria-label="Leaves with"
+                value={draft.continuity.exitingState}
+                onChange={(e) => patchContinuity({ exitingState: e.target.value })}
+                placeholder="What changed by the end of the scene"
+                className={cn(inputClass, 'resize-none leading-relaxed')}
               />
-            )}
-          </>
+            </label>
+          </div>
+        ) : activeTab === 'direction' ? (
+          <div className="space-y-4">
+            <LookShiftSection
+              project={project}
+              sceneNode={node}
+              lookShift={draft.lookShift}
+              onChangeLookShift={(lookShift) => patchDraft({ lookShift })}
+              onUpdateProject={onUpdateProject}
+            />
+            <label className="block">
+              <span className={fieldLabelClass}>Scene notes</span>
+              <textarea
+                rows={4}
+                aria-label="Scene notes"
+                value={draft.sceneNotes}
+                onChange={(e) => patchDraft({ sceneNotes: e.target.value })}
+                placeholder="What this scene must feel like, what to protect, what to avoid"
+                className={cn(inputClass, 'resize-y leading-relaxed')}
+              />
+            </label>
+          </div>
         ) : null}
 
-        {node && <SceneStage key={node.id} node={node} project={project} onUpdateProject={onUpdateProject} visible={activeTab === 'stage'} />}
         {activeTab === 'assets' && node && (
           <NodeAssetsTab
             node={node}
@@ -1303,24 +634,6 @@ export function SceneFloatingHud({
         </div>
       )}
 
-      {/* Refine Bar (Staging tab when staging exists) */}
-      {node && activeTab === 'staging' && hasStaging && (
-        <div className="shrink-0 px-4 py-2 border-t border-subtle bg-surface">
-          <RefineBar
-            mode="refine"
-            prompt={refinePrompt}
-            onPromptChange={setRefinePrompt}
-            placeholder="Refine world, lighting, blocking, or continuity…"
-            onSubmit={() => void runSceneStaging('all', refinePrompt)}
-            running={isGenerating}
-            disabled={!refinePrompt.trim()}
-            submitLabel="Refine"
-            runningLabel={generation.elapsedSec > 0 ? `${generation.elapsedSec}s…` : 'Refining…'}
-            aiAction={sceneAction}
-          />
-        </div>
-      )}
-
       {/* Sticky Footer */}
       {node && (
         <div className="shrink-0 flex items-center justify-between gap-2 bg-surface px-4 py-2.5 border-t border-subtle">
@@ -1352,3 +665,4 @@ export function SceneFloatingHud({
     </StoryboardMenuContext.Provider>
   );
 }
+

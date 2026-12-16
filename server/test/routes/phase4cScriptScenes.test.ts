@@ -290,7 +290,7 @@ describe('Phase 4c: Script scenes own Scene nodes 1:1', () => {
     const project = await sampleProject();
     const original = scriptScenes(project);
     await patchScript(project, [...original, newScene('sc_staged', 'x')]);
-    nodeFor(project, 'sc_staged').artifacts.environment = { locationLook: 'Sodium lamps, wet asphalt', timeAndWeather: '', lightingSetup: '' };
+    nodeFor(project, 'sc_staged').artifacts.environment = { weather: 'Drizzle on wet asphalt', practicals: [] };
     await expect(patchScript(project, original)).rejects.toMatchObject({
       statusCode: 409, needsDecision: [expect.objectContaining({ scriptSceneId: 'sc_staged', shotCount: 0 })],
     });

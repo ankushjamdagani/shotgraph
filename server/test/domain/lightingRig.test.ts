@@ -5,14 +5,12 @@ import { describeLightRig, kelvinToRgb, previsRenderConfig } from '../../src/dom
 describe('sceneEnvironmentSchema.lightRig', () => {
   it('accepts valid lightRig and rejects out-of-range or unknown fields', () => {
     const valid = sceneEnvironmentSchema.parse({
-      locationLook: 'Stone kitchen',
-      timeAndWeather: 'Late afternoon',
-      lightingSetup: 'Warm window key',
+      weather: 'Late afternoon haze',
+      practicals: ['Oil lamp'],
       lightRig: {
         sun: { azimuthDeg: 45, elevationDeg: 40 },
         key: { source: 'window', colorK: 3200, hardness: 'hard' },
         keyToFill: 4,
-        practicals: ['oil lamp'],
       },
     });
     expect(valid.lightRig?.key.source).toBe('window');
@@ -58,7 +56,6 @@ describe('describeLightRig', () => {
     sun: { azimuthDeg: 45, elevationDeg: 45 },
     key: { source: 'window', colorK: 3200, hardness: 'hard' },
     keyToFill: 4,
-    practicals: ['oil lamp'],
   };
 
   it('produces scene-relative compass wording when cameraYawDeg is omitted', () => {
@@ -67,7 +64,6 @@ describe('describeLightRig', () => {
     expect(desc).toContain('from the window');
     expect(desc).toContain('from the north-east, high');
     expect(desc).toContain('4:1 key-to-fill');
-    expect(desc).toContain('practicals: oil lamp');
   });
 
   it('produces camera-relative wording and flips left/right and front/back on reverse angle (yaw + 180)', () => {

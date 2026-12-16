@@ -407,8 +407,7 @@ export function SceneNodePreview({
   slugline,
   sceneIndexLabel,
   objective,
-  locationLook,
-  lightingSetup,
+  weather,
   durationSec,
   shots = [],
   onFocusShot,
@@ -416,8 +415,7 @@ export function SceneNodePreview({
   slugline: string;
   sceneIndexLabel?: string;
   objective?: string;
-  locationLook?: string;
-  lightingSetup?: string;
+  weather?: string;
   durationSec?: number;
   shots?: readonly {
     id: string;
@@ -429,7 +427,7 @@ export function SceneNodePreview({
   }[];
   onFocusShot?: (id: string) => void;
 }) {
-  const summary = locationLook?.trim() || objective?.trim();
+  const summary = objective?.trim();
   const visibleShots = shots.slice(0, 4);
   const extraCount = Math.max(0, shots.length - visibleShots.length);
 
@@ -453,12 +451,12 @@ export function SceneNodePreview({
           </p>
         ) : (
           <p className="text-[10.5px] text-zinc-500 font-sans italic">
-            Stage world, lighting &amp; blocking…
+            No objective yet
           </p>
         )}
-        {lightingSetup?.trim() && (
+        {weather?.trim() && (
           <p className="text-[10px] text-zinc-400 font-sans truncate">
-            {lightingSetup.trim()}
+            {weather.trim()}
           </p>
         )}
       </div>

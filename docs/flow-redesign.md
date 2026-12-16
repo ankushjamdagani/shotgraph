@@ -206,6 +206,8 @@ Phase 3 lands in slices: **3a** Treatment node, Story link, Scene look shift, Mo
 
 Phase 4 lands in slices: **4a** Idea fields and Sharpen, Story fields, "idea changed" staleness, wizard creates nodes only and adds Idea branches ✅; **4b** Story cast proposals → Assets merge, voice takes on dialogue lines and Read, Voice/Voice Take nodes removed ✅; **4c** Script scenes create Scene nodes 1:1 ✅.
 
+Phase 5 lands in slices: **5a** shot list rows name one shot type ✅; **5b** Scene sections Shots / Setting / Continuity / Direction, staging text and Stage tab removed, light rig edited in Previs (Lighting tab) ✅; **5c** SFX cues with takes on the Scene, Sound node removed.
+
 Known e2e failures that predate the redesign (they also fail at the commit before Phase 0). Each is rewritten or deleted by the phase that reworks its flow:
 
 | Test | Owner phase |
@@ -213,7 +215,6 @@ Known e2e failures that predate the redesign (they also fail at the commit befor
 | `working-cut-variants` › keeps one film timeline across playback and reload (fails at the inspector closing on a Video card) | 8 (Video node removed) |
 | `comfy-generation` › creates an image, reuses it for a video take, and recovers a queued job (fails at the Shot workspace tab count) | 7 |
 | `previs-handoff` › Previs HUD renders a saved rehearsal; storyboard panel owns one rehearsal; each panel has its own Previs family (3 tests) | 6 |
-| `storyboard-frame` › Storyboard batches HUD edits and accepts a frame through upload | 5 |
 | `project-saving` › global Save includes a note while its text editor still has focus | not owned; fix separately |
 | `trace-links` › trace link, Shot take trace, Idea draft traceHistory, mocked voice trace, Generations popover ratings (5 tests) | not owned; fix separately |
 

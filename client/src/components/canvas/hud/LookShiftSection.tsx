@@ -19,7 +19,7 @@ import {
   Switch,
 } from '../../ui';
 import { cn } from '../../ui/cn';
-import { AvoidChipsEditor } from './AvoidChipsEditor';
+import { ChipListEditor } from './ChipListEditor';
 
 type TreatmentFieldKey = keyof TreatmentFields;
 
@@ -299,7 +299,7 @@ export function LookShiftSection({
             />
           </div>
         ) : key === 'negativeGuards' ? (
-          <AvoidChipsEditor
+          <ChipListEditor
             value={Array.isArray(val) ? val : []}
             onChange={(next) => handleEditorChange('negativeGuards', next)}
           />

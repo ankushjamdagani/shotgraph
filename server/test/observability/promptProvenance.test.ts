@@ -28,8 +28,7 @@ function makeProject() {
       title: 'Scene',
       lookShift: { look: 'teal noir, wet streets' },
       artifacts: {
-        environment: { locationLook: 'Rain alley', timeAndWeather: 'Night', lightingSetup: 'Sodium key' },
-        blocking: { spatialLayout: 'Mara left', directionNote: 'Camera left' },
+        environment: { weather: 'Rain', practicals: ['Sodium lamp'] },
         continuity: { enteringState: 'Coat soaked', exitingState: 'Coat torn' },
       },
     }),
@@ -74,7 +73,7 @@ describe('storyboard frame prompt sections', () => {
     const { project, sb } = makeProject();
     const result = buildStoryboardFramePrompt({ project, node: sb, panel: panel(), style: 'cinematic_frame', supportedAspectRatios: ['16:9'] });
     const byKey = Object.fromEntries(result.sections.map(section => [section.key, section]));
-    expect(byKey.lighting.source).toMatchObject({ stage: 'scene', nodeId: 'scene', path: 'artifacts.environment.lightingSetup' });
+    expect(byKey.practicals.source).toMatchObject({ stage: 'scene', nodeId: 'scene', path: 'artifacts.environment.practicals' });
     expect(byKey.action.source).toMatchObject({ stage: 'scene', nodeId: 'scene', path: 'shotList[pnl-1].action' });
     expect(byKey.look.source).toMatchObject({ stage: 'treatment', nodeId: 'scene' });
     expect(byKey.look.source.via).toContain('look:scene_shift@scene');
@@ -88,7 +87,7 @@ describe('storyboard frame prompt sections', () => {
     const beat = result.sections.find(section => section.key === 'action')!;
     expect(beat.truncated).toBe('partial');
     expect(result.prompt.slice(beat.offset, beat.offset! + beat.length!)).toBe(beat.text.slice(0, beat.length));
-    expect(result.sections.filter(section => section.truncated === 'dropped').map(section => section.key)).toContain('location');
+    expect(result.sections.filter(section => section.truncated === 'dropped').map(section => section.key)).toContain('practicals');
     expect(result.prompt.endsWith(result.sections.at(-1)!.text)).toBe(true);
   });
 });

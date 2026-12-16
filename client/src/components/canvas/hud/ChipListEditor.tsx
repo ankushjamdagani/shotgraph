@@ -3,16 +3,19 @@ import { Plus, X } from 'lucide-react';
 import { Button, Input } from '../../ui';
 import { cn } from '../../ui/cn';
 
-export function AvoidChipsEditor({
+export function ChipListEditor({
   value,
   onChange,
   suggestions,
   placeholder = 'Add item to avoid…',
+  inputLabel,
 }: {
   value: string[];
   onChange: (next: string[]) => void;
   suggestions?: readonly string[];
   placeholder?: string;
+  /** Accessible name of the text field; the placeholder is used when omitted. */
+  inputLabel?: string;
 }) {
   const [input, setInput] = useState('');
 
@@ -67,6 +70,7 @@ export function AvoidChipsEditor({
           maxLength={300}
           className="h-8 text-xs"
           value={input}
+          aria-label={inputLabel ?? placeholder}
           placeholder={placeholder}
           onChange={(e) => setInput(e.target.value)}
           onBlur={() => {

@@ -1,4 +1,5 @@
 import { CAMERA_LABELS, type CameraBody } from '../../../../../server/src/domain/cameraPackage';
+import { LightRigEditor } from './LightRigEditor';
 import { effectiveOptics } from '../../../../../server/src/domain/previs/camera';
 import { cameraReport, cameraReportText } from '../../../../../server/src/domain/cameraReport';
 import { BoardProposal } from './BoardProposal';
@@ -478,7 +479,7 @@ export function PrevisFloatingHud({
         )}
       </header>
       <Tabs.List aria-label="Previs workspace" className="flex shrink-0 flex-wrap border-b border-subtle px-3">
-        {([['plan', 'Plan'], ['spline', 'Camera'], ['stage', 'Blocking'], ['assets', 'Assets'], ['export', 'Export']] as const).map(([id, label]) => (
+        {([['plan', 'Plan'], ['spline', 'Camera'], ['stage', 'Blocking'], ['lighting', 'Lighting'], ['assets', 'Assets'], ['export', 'Export']] as const).map(([id, label]) => (
           <Tabs.Trigger key={id} value={id} className="border-b-2 border-transparent px-3 py-2 text-xs text-text-secondary hover:text-text-primary data-[state=active]:border-current data-[state=active]:font-semibold data-[state=active]:text-text-primary">
             {label}
           </Tabs.Trigger>
@@ -676,6 +677,9 @@ export function PrevisFloatingHud({
           </div>
         )}
 
+        {tab === 'lighting' && scene?.stage === 'scene' && (
+          <LightRigEditor key={scene.id} project={project} sceneNode={scene} onUpdateProject={onUpdateProject} />
+        )}
         {tab === 'export' && (
           <>
             {/* Blender Python Camera Script Export */}

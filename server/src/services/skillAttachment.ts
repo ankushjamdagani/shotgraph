@@ -1,7 +1,6 @@
 import { scriptVisualAction } from '../domain/scriptText.js';
 import { stampTrace } from '../observability/lineage.js';
 import type { LineageRef } from '../observability/lineageSnapshot.js';
-import { linkMatchingSceneAssets } from '../domain/assets.js';
 import { bindScreenplayAssets, formatAmbiguousAssetError } from '../domain/assetReferences.js';
 import { mergeAndNormalizePlans, type ShotPlan } from '../domain/storyboard.js';
 import { isDeepStrictEqual } from 'node:util';
@@ -80,38 +79,6 @@ export async function attachSkillResult(original: FilmProject, targetId: string,
         result.panels as ShotPlan[],
       );
       node.sketchSelections = Object.fromEntries(node.shotList.flatMap(p => p.frame ? [[p.id, p.frame.id]] : []));
-      attached = true;
-    }
-    if (
-      node.stage === 'scene' &&
-      (result?.environment ||
-        result?.blocking ||
-        result?.continuity ||
-        result?.plannedDurationSec ||
-        Array.isArray(result?.suggestedAssets))
-    ) {
-      if (result.environment) node.artifacts.environment = result.environment;
-      if (result.blocking) node.artifacts.blocking = result.blocking;
-      if (result.continuity) node.artifacts.continuity = result.continuity;
-      if (typeof result.plannedDurationSec === 'number' && result.plannedDurationSec > 0) {
-        node.plannedDurationSec = result.plannedDurationSec;
-        // The scene record owns the duration; saving re-derives the node copy from it.
-        const scene = latest.scenes.find(item => item.id === node.sceneId);
-        if (scene) scene.targetDurationSec = result.plannedDurationSec;
-      }
-      if (Array.isArray(result.suggestedAssets)) {
-        const existingNames = new Set(
-          Object.values(latest.assets ?? {}).map((a) => a.name.trim().toLowerCase()),
-        );
-        node.artifacts.suggestedAssets = result.suggestedAssets.filter(
-          (item: any) =>
-            item &&
-            typeof item.name === 'string' &&
-            item.name.trim() &&
-            !existingNames.has(item.name.trim().toLowerCase()),
-        );
-      }
-      linkMatchingSceneAssets(latest, node.id);
       attached = true;
     }
     if (result?.fullSpokenScript) {

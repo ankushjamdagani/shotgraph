@@ -81,12 +81,7 @@ function makeProject(): FilmProject {
     prompt: '',
     assetBindings: [{ assetId: 'asset_hero' }],
     artifacts: {
-      environment: {
-        locationLook: 'Rain-soaked alley',
-        timeAndWeather: 'Night',
-        lightingSetup: 'Neon rim',
-      },
-      blocking: { spatialLayout: 'Mara left', directionNote: 'Camera-left of Mara' },
+      environment: { weather: 'Rain', practicals: ['Neon sign'] },
       continuity: { enteringState: 'Soaked coat', exitingState: 'Torn sleeve' },
     },
     metadata: { createdAt: '2026-11-29T00:00:00.000Z', status: 'idle' },
@@ -366,13 +361,13 @@ describe('storyboard frame routes', () => {
     expect(await status()).toEqual({});
     const original = project.nodes.sb_1!.shotList![0]!.frame!;
     expect(original.style).toBe('cinematic_frame');
-    project.nodes.sb_1!.artifacts.environment!.lightingSetup = 'Soft daylight';
+    project.nodes.sb_1!.artifacts.environment!.practicals = ['Desk lamp'];
     expect(await status()).toMatchObject({ p1: original.id });
     const second = await generate();
     expect(second.statusCode).toBe(202);
     await waitForJob(second.json().job.id);
     const refreshed = project.nodes.sb_1!.shotList![0]!.frame!;
-    expect(refreshed.prompt).toContain('Soft daylight');
+    expect(refreshed.prompt).toContain('Desk lamp');
     expect(refreshed.id).not.toBe(original.id);
     expect(refreshed.mediaUrl).toBe(original.mediaUrl);
     expect(await status()).toEqual({});

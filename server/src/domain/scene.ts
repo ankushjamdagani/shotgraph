@@ -22,28 +22,22 @@ export const lightRigSchema = z
     sun: lightSunSchema.optional(),
     key: lightKeySchema,
     keyToFill: z.number().min(1).max(32),
-    practicals: z.array(z.string().trim().min(1).max(120)).max(20).optional(),
   })
   .strict();
 export type LightRig = z.infer<typeof lightRigSchema>;
 
+/**
+ * The Scene's Setting beyond what the Script names (location and time of day): weather and the practical lights
+ * in the set. The light rig is edited in Previs; it is stored here because one rig lights the whole scene.
+ */
 export const sceneEnvironmentSchema = z
   .object({
-    locationLook: z.string().trim().max(2000).default(''),
-    timeAndWeather: z.string().trim().max(500).default(''),
-    lightingSetup: z.string().trim().max(1500).default(''),
+    weather: z.string().trim().max(300).default(''),
+    practicals: z.array(z.string().trim().min(1).max(120)).max(20).default([]),
     lightRig: lightRigSchema.optional(),
   })
   .strict();
 export type SceneEnvironment = z.infer<typeof sceneEnvironmentSchema>;
-
-export const sceneBlockingSchema = z
-  .object({
-    spatialLayout: z.string().trim().max(2000).default(''),
-    directionNote: z.string().trim().max(1000).default(''),
-  })
-  .strict();
-export type SceneBlocking = z.infer<typeof sceneBlockingSchema>;
 
 export const sceneContinuitySchema = z
   .object({
@@ -53,16 +47,15 @@ export const sceneContinuitySchema = z
   .strict();
 export type SceneContinuity = z.infer<typeof sceneContinuitySchema>;
 
-export const sceneStagingSchema = z
+/** The Scene node's own artifacts. Checked on every node PATCH; the retired staging text is refused. */
+export const sceneNodeArtifactsSchema = z
   .object({
     scriptSceneId: z.string().trim().min(1).optional(),
     environment: sceneEnvironmentSchema.optional(),
-    blocking: sceneBlockingSchema.optional(),
     continuity: sceneContinuitySchema.optional(),
-    plannedDurationSec: z.number().positive().max(3600).optional(),
+    sceneNotes: z.string().trim().max(3000).optional(),
   })
   .strict();
-export type SceneStaging = z.infer<typeof sceneStagingSchema>;
 
 export function boundSceneTitle(title: string | undefined, slugline?: string, titleSource?: 'user' | 'script') {
   if (titleSource === 'user' && title?.trim()) return { title, titleSource };

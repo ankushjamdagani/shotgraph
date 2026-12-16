@@ -455,19 +455,6 @@ export function useShotListController({
     setPlannerIssueDismissed(false);
 
     const sceneArtifacts = scene.artifacts;
-    const sceneEnv = sceneArtifacts?.environment
-      ? {
-          locationLook: String(sceneArtifacts.environment.locationLook ?? ''),
-          timeAndWeather: String(sceneArtifacts.environment.timeAndWeather ?? ''),
-          lightingSetup: String(sceneArtifacts.environment.lightingSetup ?? ''),
-        }
-      : undefined;
-    const sceneBlocking = sceneArtifacts?.blocking
-      ? {
-          spatialLayout: String(sceneArtifacts.blocking.spatialLayout ?? ''),
-          directionNote: String(sceneArtifacts.blocking.directionNote ?? ''),
-        }
-      : undefined;
     const sceneContinuity = sceneArtifacts?.continuity
       ? {
           enteringState: String(sceneArtifacts.continuity.enteringState ?? ''),
@@ -507,8 +494,7 @@ export function useShotListController({
         'scene.objective': linkedScriptScene
           ? { stage: 'script', nodeId: parentScript?.id, path: `artifacts.scenes[${linkedScriptScene.id}].objective` }
           : { stage: 'scene', nodeId: scene.id, path: 'prompt' },
-        'scene.environment': { stage: 'scene', nodeId: scene.id, path: 'artifacts.environment' },
-        'scene.blocking': { stage: 'scene', nodeId: scene.id, path: 'artifacts.blocking' },
+        'scene.setting': { stage: 'scene', nodeId: scene.id, path: 'sceneSettingFacts(scene): Script location and time, Scene weather and practicals' },
         'scene.continuity': { stage: 'scene', nodeId: scene.id, path: 'artifacts.continuity' },
         direction: { stage: 'treatment', nodeId: scene.id, path: 'effectiveTreatment(scene) + filmCameraApproach(idea)' },
         assets: {
@@ -522,8 +508,6 @@ export function useShotListController({
           slugline: linkedScriptScene?.slugline || scene.title || productionSceneName,
           objective: (linkedScriptScene?.objective || scene.prompt || '').slice(0, 1000),
           targetDurationSec,
-          ...(sceneEnv ? { environment: sceneEnv } : {}),
-          ...(sceneBlocking ? { blocking: sceneBlocking } : {}),
           ...(sceneContinuity ? { continuity: sceneContinuity } : {}),
           ...(linkedScriptScene
             ? {

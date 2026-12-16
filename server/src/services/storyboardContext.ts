@@ -2,17 +2,14 @@ import type { FilmProject, VersionNode } from './projectService.js';
 import { effectiveTreatment } from '../domain/treatment.js';
 import { resolveNodeAssets, type ResolvedAssetEntry } from '../domain/assets.js';
 import { storyboardAspectRatio } from '../domain/aspectRatio.js';
+import { sceneSettingFacts, timeAndWeatherText } from '../domain/sceneSetting.js';
 
+/** Prompt-ready Setting of the Scene, derived by `sceneSettingFacts`. */
 export interface StoryboardSceneEnvironment {
-  locationLook?: string;
+  location?: string;
   timeAndWeather?: string;
-  lightingSetup?: string;
+  practicals?: string;
   lightRig?: import('../domain/scene.js').LightRig;
-}
-
-export interface StoryboardSceneBlocking {
-  spatialLayout?: string;
-  directionNote?: string;
 }
 
 export interface StoryboardSceneContinuity {
@@ -23,7 +20,6 @@ export interface StoryboardSceneContinuity {
 export interface StoryboardSceneContext {
   sceneNode?: VersionNode;
   environment?: StoryboardSceneEnvironment;
-  blocking?: StoryboardSceneBlocking;
   continuity?: StoryboardSceneContinuity;
   direction: ReturnType<typeof effectiveTreatment>;
   /** Effective asset pool: scene ancestry (Story → Script → Scene) − exclusions. */
@@ -52,8 +48,13 @@ export function resolveStoryboardContext(
 ): StoryboardSceneContext {
   const sceneNode = resolveStoryboardSceneNode(project, node);
   const artifacts = (sceneNode?.artifacts ?? {}) as Record<string, unknown>;
-  const environment = artifacts.environment as StoryboardSceneEnvironment | undefined;
-  const blocking = artifacts.blocking as StoryboardSceneBlocking | undefined;
+  const facts = sceneNode ? sceneSettingFacts(project, sceneNode.id) : undefined;
+  const environment: StoryboardSceneEnvironment | undefined = facts && {
+    location: facts.location,
+    timeAndWeather: timeAndWeatherText(facts),
+    practicals: facts.practicals.join(', ') || undefined,
+    lightRig: facts.lightRig,
+  };
   const continuity = artifacts.continuity as StoryboardSceneContinuity | undefined;
 
   const requestedRatio = storyboardAspectRatio(node.artifacts?.metadata?.aspectRatio, project.aspectRatio);
@@ -61,7 +62,6 @@ export function resolveStoryboardContext(
   return {
     ...(sceneNode ? { sceneNode } : {}),
     ...(environment ? { environment } : {}),
-    ...(blocking ? { blocking } : {}),
     ...(continuity ? { continuity } : {}),
     direction: effectiveTreatment(project, node),
     assets: resolveNodeAssets(project, node.id),

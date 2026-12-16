@@ -159,11 +159,9 @@ export function resolveNodeCreativePlan(project: FilmProject, nodeId: string, pr
   const shotConcept = [
     promptOverride?.trim() || target.prompt || target.title,
     brief?.scene?.objective && `Scene objective: ${brief.scene.objective}`,
-    sceneContext?.environment?.locationLook && `Setting: ${sceneContext.environment.locationLook}`,
+    sceneContext?.environment?.location && `Setting: ${sceneContext.environment.location}`,
     sceneContext?.environment?.timeAndWeather && `Time and weather: ${sceneContext.environment.timeAndWeather}`,
-    sceneContext?.environment?.lightingSetup && `Scene light: ${sceneContext.environment.lightingSetup}`,
-    sceneContext?.blocking?.spatialLayout && `Spatial layout: ${sceneContext.blocking.spatialLayout}`,
-    sceneContext?.blocking?.directionNote && `Screen direction: ${sceneContext.blocking.directionNote}`,
+    sceneContext?.environment?.practicals && `Practical lights in the set: ${sceneContext.environment.practicals}`,
     movingStandIns.length ? `Movement across the shot: ${movingStandIns.join('; ')}.` : '',
     directionText.length ? `Performance, in order: ${directionText.join(' / ')}` : '',
     ...sortActionMarks(rehearsal?.actionMarks ?? []).map(formatActionMarkPromptLine),

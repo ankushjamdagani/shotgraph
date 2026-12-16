@@ -82,12 +82,12 @@ describe('buildShotBundle', () => {
     const project = shotProject();
     const shot = project.nodes.shot_1 as unknown as { sourceRehearsal: { context: { assets: unknown[]; scene: { environment: Record<string, string> } } } };
     shot.sourceRehearsal.context.assets.push({ id: 'asset_alley', name: 'Alley', coreDescription: 'Wet cobbles and neon', variantId: 'v1', variantLabel: 'Default' });
-    shot.sourceRehearsal.context.scene.environment.locationLook = 'Rain-soaked alley.';
+    shot.sourceRehearsal.context.scene.environment.location = 'Rain-soaked alley.';
     (project.assets as Record<string, unknown>).asset_alley = { ...(project.assets as Record<string, Record<string, unknown>>).asset_mara, id: 'asset_alley', name: 'Alley', category: 'environment' };
     const { sections } = buildShotBundle(project, 'shot_1').bundle!.text;
     expect(sections.subject).toContain('Mara');
     expect(sections.subject).not.toContain('Alley');
-    expect(sections.environment).toBe('Rain-soaked alley. Night. Sodium practicals');
+    expect(sections.environment).toBe('Rain-soaked alley. Night. Practical lights in the set: Sodium lamps');
   });
 
   it('keeps simultaneous beat sentences as prose and states screen direction once, without carried props', () => {

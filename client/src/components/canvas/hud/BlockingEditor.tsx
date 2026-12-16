@@ -1,11 +1,5 @@
 import { useState } from 'react';
-import { resolveLookAt, sceneStageSchema, type PrevisLayout, type PrevisObject } from '../../../../../server/src/services/previsLayout';
-import { apiFetch } from '../../../services/api';
-import { toast } from '../../../services/toastService';
-import { useAppliedDrafts } from '../../../services/useSkillGeneration';
-import type { FilmProject, VersionNode } from '../../../types';
-import { useHudDraft } from '../graph/HudDraftContext';
-import { PrevisViewport3D } from '../graph/PrevisViewport3D';
+import { resolveLookAt, type PrevisLayout, type PrevisObject } from '../../../../../server/src/services/previsLayout';
 
 // A drag from the viewport and a numeric edit must update both ends of a gaze link identically.
 export function updateGaze(before: PrevisLayout | undefined, next: PrevisLayout) {
@@ -216,60 +210,4 @@ export function BlockingEditor({ blocking, blockingScope, plannedDuration, onCha
       <button type="button" disabled={blocking.objects.length >= 40} onClick={() => setBlocking({ ...blocking, objects: [...blocking.objects, { name: `Stand-in ${blocking.objects.length + 1}`, kind: 'actor', shape: 'box', color: '#94a3b8', position: [0, 0.9, 0], size: [0.5, 1.8, 0.4] }] })}>Add stand-in</button>
     </div>
   </div>;
-}
-
-export function SceneStage({ project, node, onUpdateProject, visible }: {
-  project: FilmProject; node: VersionNode; onUpdateProject: (project: FilmProject) => void; visible: boolean;
-}) {
-  const [draft, setDraft] = useState<{ layout: PrevisLayout; revision: number; base: PrevisLayout | null }>();
-  const [busy, setBusy] = useState(false);
-  const drafts = useAppliedDrafts();
-  const layout = draft?.layout ?? node.previsBlocking ?? { objects: [] };
-  const edit = (next: PrevisLayout) => setDraft({
-    ...(draft ?? { revision: project.revision ?? 0, base: node.previsBlocking ?? null }), layout: next,
-  });
-  const request = async (save: boolean) => {
-    if (busy || (save && !draft)) return false;
-    setBusy(true);
-    try {
-      const path = save ? 'previs-blocking' : 'scene-stage/suggest';
-      const response = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}/${path}`, {
-        method: save ? 'PUT' : 'POST',
-        ...(save && draft ? { headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ blocking: draft.layout, revision: draft.revision, base: draft.base,
-            ...(drafts.list().length ? { appliedDrafts: drafts.list() } : {}) }) } : {}),
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || 'Could not update the stage.');
-      if (save) {
-        drafts.clear();
-        setDraft(undefined);
-        onUpdateProject(result.project);
-        toast.success('Stage saved');
-      } else {
-        drafts.set(result.draftId ?? result.traceId);
-        edit(result.layout);
-      }
-      return true;
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not update the stage.');
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  };
-  const validation = sceneStageSchema.safeParse(layout);
-  useHudDraft(Boolean(draft), () => request(true), { reviewOnClose: true, valid: validation.success });
-  if (!visible) return null;
-  return <fieldset disabled={busy} className="space-y-3 text-xs">
-    <div className="flex gap-3">
-      <button type="button" onClick={() => void request(false)}>Suggest stage</button>
-      <button type="button" disabled={!draft || !validation.success} onClick={() => void request(true)}
-        className="rounded border border-subtle px-2 py-1 disabled:opacity-50">Save stage</button>
-      {draft && <button type="button" onClick={() => { drafts.clear(); setDraft(undefined); }}>Cancel</button>}
-    </div>
-    {!validation.success && <p role="alert">{validation.error.issues[0].message}</p>}
-    <PrevisViewport3D blocking={layout} viewMode="god_view" isPlaying={false} onBlockingChange={busy ? undefined : next => edit(updateGaze(layout, next))} />
-    <BlockingEditor blockingScope="scene" blocking={layout} plannedDuration={1} onChange={edit} />
-  </fieldset>;
 }

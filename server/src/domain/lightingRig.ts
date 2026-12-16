@@ -148,13 +148,6 @@ export function describeLightRig(rig: LightRig, cameraYawDeg?: number): string {
   const ratio = Number(clamp(rig.keyToFill, 1, 32).toFixed(1));
   parts.push(`${ratio}:1 key-to-fill`);
 
-  if (rig.practicals && rig.practicals.length > 0) {
-    const cleanPracticals = rig.practicals.map((p) => p.trim()).filter(Boolean);
-    if (cleanPracticals.length > 0) {
-      parts.push(`practicals: ${cleanPracticals.join(', ')}`);
-    }
-  }
-
   return parts.join('; ');
 }
 

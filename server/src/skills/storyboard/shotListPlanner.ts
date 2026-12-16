@@ -3,11 +3,7 @@ import { scriptBeatSchema } from '../../domain/screenplay.js';
 import { z } from 'zod';
 import type { SkillDefinition } from '../core/types.js';
 import { runModelJson } from '../../runners/modelRunner.js';
-import {
-  sceneBlockingSchema,
-  sceneContinuitySchema,
-  sceneEnvironmentSchema,
-} from '../../domain/scene.js';
+import { sceneContinuitySchema } from '../../domain/scene.js';
 import { isSupportedProjectFps, rationalFrameRate } from '../../domain/timebase.js';
 import { addAngle, COVERAGE_ROLES, SHOT_TYPES, validateCoverage, shotPlanSchema, type ShotPlan } from '../../domain/storyboard.js';
 
@@ -17,9 +13,15 @@ export const shotListPlannerInput = z.object({
       slugline: z.string().max(240).default(''),
       objective: z.string().max(1000).default(''),
       targetDurationSec: z.number().positive().max(3600).optional(),
-      environment: sceneEnvironmentSchema.optional(),
-      blocking: sceneBlockingSchema.optional(),
+      setting: z.object({
+        location: z.string().max(2200).optional(),
+        timeOfDay: z.string().max(60).optional(),
+        weather: z.string().max(300).optional(),
+        practicals: z.array(z.string().max(120)).max(20).optional(),
+      }).optional(),
       continuity: sceneContinuitySchema.optional(),
+      /** The director's Scene notes: intent to protect when choosing coverage. */
+      notes: z.string().max(3000).optional(),
       elements: z.array(scriptBeatSchema).optional(),
       scriptDialogue: z.string().max(4000).optional(),
       scriptAction: z.string().max(4000).optional(),
@@ -263,7 +265,7 @@ export const shotListPlanner: SkillDefinition<
           ? 'Refine the existing Shot plans according to the director instruction. Keep the same panel IDs, beatIds and order. Do not add or remove panels.'
           : `Break this Scene into ${plannedPanelCount(input)} sequential Shot plans for a ${input.aspectRatio} animatic.`
       }\n` +
-        `Respect the Scene's spatialLayout, directionNote (180-degree line), lightingSetup, continuity, scriptDialogue/scriptAction, Direction, and bound Assets.\n` +
+        `Respect the Scene's setting (location, time of day, weather, practicals), continuity, Scene notes, scriptDialogue/scriptAction, Direction, and bound Assets.\n` +
         `Let cut lengths follow the beats. Hold establishing shots and emotional beats long enough to read, and snap through action when the beat calls for it.\n` +
         `Choose a positive whole frame count for each panel. Report duration in seconds as frames / ${exactFps}, with at least 9 decimal places for non-terminating values.\n` +
         (targetFrames === undefined ? '' : `The panel frame counts must sum to exactly ${targetFrames} frames. Count only ungrouped panels and coverageDefault angles. Keep existing coverage fields.\n`) +

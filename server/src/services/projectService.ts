@@ -187,14 +187,8 @@ export interface VersionNode {
     scenes?: import('../domain/screenplay.js').ScreenplayScene[];
     scriptSceneId?: string;
     environment?: import('../domain/scene.js').SceneEnvironment;
-    blocking?: import('../domain/scene.js').SceneBlocking;
     continuity?: import('../domain/scene.js').SceneContinuity;
-    suggestedAssets?: Array<{
-      name: string;
-      category: 'character' | 'prop' | 'environment' | 'product';
-      description: string;
-      reason?: string;
-    }>;
+    sceneNotes?: string;
     metadata?: Record<string, any>;
   };
   metadata: {

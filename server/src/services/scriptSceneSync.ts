@@ -116,7 +116,7 @@ function inspectSceneContent(
     shotNodes.some((s) => (s.keyframes?.takes?.length ?? 0) > 0);
   const hasStaging =
     hasAuthoredValue(sceneNode.artifacts?.environment) ||
-    hasAuthoredValue(sceneNode.artifacts?.blocking) ||
+    hasAuthoredValue(sceneNode.artifacts?.sceneNotes) ||
     hasAuthoredValue(sceneNode.artifacts?.continuity) ||
     hasAuthoredValue(sceneNode.lookShift) ||
     hasAuthoredValue(sceneNode.previsBlocking) ||

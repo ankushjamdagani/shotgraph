@@ -1,0 +1,152 @@
+import { useState } from 'react';
+import { Check, Loader2 } from 'lucide-react';
+import type { LightRig } from '../../../../../server/src/domain/scene';
+import type { FilmProject, VersionNode } from '../../../types';
+import { apiFetch } from '../../../services/api';
+import { toast } from '../../../services/toastService';
+
+const DEFAULT_LIGHT_RIG: LightRig = {
+  sun: { azimuthDeg: 45, elevationDeg: 35 },
+  key: { source: 'window', colorK: 5600, hardness: 'soft' },
+  keyToFill: 4,
+};
+
+const labelClass = 'mb-1 block text-[11px] text-text-muted';
+const inputClass =
+  'h-8 w-full rounded-lg border border-subtle bg-canvas px-2.5 text-xs text-text-primary placeholder:text-text-muted focus:border-text-primary focus:outline-none';
+
+const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
+
+/**
+ * The Scene's light rig: one rig lights every shot of the scene, so it is saved on the Scene node even though it
+ * is edited from Previs. Practical lights are listed in the Scene's Setting, not here.
+ */
+export function LightRigEditor({ project, sceneNode, onUpdateProject }: {
+  project: FilmProject;
+  sceneNode: VersionNode;
+  onUpdateProject: (project: FilmProject) => void;
+}) {
+  const saved = sceneNode.artifacts?.environment?.lightRig;
+  const [draft, setDraft] = useState<LightRig | undefined | null>(null);
+  const [saving, setSaving] = useState(false);
+  const rig = draft === null ? saved : draft;
+  const dirty = draft !== null && JSON.stringify(draft) !== JSON.stringify(saved);
+  const patch = (next: Partial<LightRig>) => rig && setDraft({ ...rig, ...next });
+  const patchKey = (next: Partial<LightRig['key']>) => rig && setDraft({ ...rig, key: { ...rig.key, ...next } });
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      const { lightRig: _old, weather = '', practicals = [] } = sceneNode.artifacts?.environment ?? {};
+      const response = await apiFetch(`/api/projects/${project.id}/nodes/${sceneNode.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          artifacts: { ...sceneNode.artifacts, environment: { weather, practicals, ...(rig ? { lightRig: rig } : {}) } },
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok || !result.project) throw new Error(result.error || 'Could not save the light rig.');
+      onUpdateProject(result.project);
+      setDraft(null);
+      toast.success('Light rig saved');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not save the light rig.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <section aria-label="Light rig" className="space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <div>
+          <h4 className="text-xs font-semibold">Light rig</h4>
+          <p className="text-[11px] text-text-muted">Lights every shot in this scene. Practicals are listed in the Scene's Setting.</p>
+        </div>
+        {rig ? (
+          <button type="button" onClick={() => setDraft(undefined)} className="text-[11px] text-text-muted hover:text-text-primary">
+            Remove rig
+          </button>
+        ) : (
+          <button type="button" onClick={() => setDraft(structuredClone(DEFAULT_LIGHT_RIG))}
+            className="rounded-lg border border-subtle px-2.5 py-1 text-[11px] hover:bg-card">
+            Add rig
+          </button>
+        )}
+      </div>
+
+      {rig && (
+        <div className="grid grid-cols-2 gap-2.5">
+          <label className="col-span-2">
+            <span className={labelClass}>Key source</span>
+            <input aria-label="Key source" value={rig.key.source} placeholder="window, sun, oil lamp…"
+              onChange={(e) => patchKey({ source: e.target.value })} className={inputClass} />
+          </label>
+          <label>
+            <span className={labelClass}>Hardness</span>
+            <select aria-label="Key hardness" value={rig.key.hardness}
+              onChange={(e) => patchKey({ hardness: e.target.value === 'hard' ? 'hard' : 'soft' })} className={inputClass}>
+              <option value="soft">Soft</option>
+              <option value="hard">Hard</option>
+            </select>
+          </label>
+          <label>
+            <span className={labelClass}>Colour (K)</span>
+            <input type="number" aria-label="Key color temperature" min={1500} max={12000} step={100} placeholder="5600"
+              value={rig.key.colorK ?? ''}
+              onChange={(e) => {
+                const raw = e.target.value.trim();
+                const { colorK: _old, ...key } = rig.key;
+                setDraft({ ...rig, key: raw === '' ? key : { ...key, colorK: clamp(Number(raw) || 5600, 1500, 12000) } });
+              }}
+              className={inputClass} />
+          </label>
+          <label>
+            <span className={labelClass}>Key : fill</span>
+            <input type="number" aria-label="Key to fill ratio" min={1} max={32} step={0.5} value={rig.keyToFill}
+              onChange={(e) => patch({ keyToFill: clamp(Number(e.target.value) || 4, 1, 32) })} className={inputClass} />
+          </label>
+          <label className="flex h-8 items-center gap-2 self-end text-[11px] text-text-muted">
+            <input type="checkbox" aria-label="No sun" checked={!rig.sun}
+              onChange={(e) => {
+                const { sun: _old, ...rest } = rig;
+                setDraft(e.target.checked ? rest : { ...rest, sun: { azimuthDeg: 45, elevationDeg: 35 } });
+              }} />
+            No sun
+          </label>
+          {rig.sun && (
+            <>
+              <label>
+                <span className={labelClass}>Sun azimuth (°)</span>
+                <input type="number" aria-label="Sun azimuth degrees" min={-180} max={360} step={5} value={rig.sun.azimuthDeg}
+                  onChange={(e) => patch({ sun: { ...rig.sun!, azimuthDeg: clamp(Number(e.target.value) || 0, -180, 360) } })}
+                  className={inputClass} />
+              </label>
+              <label>
+                <span className={labelClass}>Sun elevation (°)</span>
+                <input type="number" aria-label="Sun elevation degrees" min={-10} max={90} step={5} value={rig.sun.elevationDeg}
+                  onChange={(e) => patch({ sun: { ...rig.sun!, elevationDeg: clamp(Number(e.target.value) || 0, -10, 90) } })}
+                  className={inputClass} />
+              </label>
+            </>
+          )}
+        </div>
+      )}
+
+      {dirty && (
+        <div className="flex justify-end gap-1.5">
+          <button type="button" disabled={saving} onClick={() => setDraft(null)}
+            className="h-7 rounded-lg border border-subtle px-2.5 text-[11px] text-text-muted hover:text-text-primary disabled:opacity-40">
+            Cancel
+          </button>
+          <button type="button" disabled={saving} onClick={() => void save()}
+            className="inline-flex h-7 items-center gap-1 rounded-lg bg-text-primary px-2.5 text-[11px] font-medium text-surface disabled:opacity-40">
+            {saving ? <Loader2 className="size-3 animate-spin" /> : <Check className="size-3" />}
+            Save rig
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}

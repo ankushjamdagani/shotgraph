@@ -162,8 +162,7 @@ export interface AssetNodeLike {
   artifacts?: {
     scriptSceneId?: string;
     scenes?: AssetScriptSceneLike[];
-    environment?: { locationLook?: string; timeAndWeather?: string; lightingSetup?: string };
-    blocking?: { spatialLayout?: string; directionNote?: string };
+    environment?: { weather?: string; practicals?: string[] };
     continuity?: { enteringState?: string; exitingState?: string };
   };
   isStale?: boolean;
@@ -511,8 +510,7 @@ export function linkMatchingSceneAssets(
   }
   pushText(sceneNode.title);
   pushText(sceneNode.prompt);
-  pushText(sceneNode.artifacts?.environment?.locationLook);
-  pushText(sceneNode.artifacts?.blocking?.spatialLayout);
+  for (const practical of sceneNode.artifacts?.environment?.practicals ?? []) pushText(practical);
   pushText(sceneNode.artifacts?.continuity?.enteringState);
   pushText(sceneNode.artifacts?.continuity?.exitingState);
 

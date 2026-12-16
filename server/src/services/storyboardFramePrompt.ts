@@ -318,7 +318,6 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
   );
 
   const environment = context.environment;
-  const blocking = context.blocking;
   const continuity = context.continuity;
   const directionTrace = effectiveTreatmentTrace(project, directionNode);
   const direction = directionTrace.treatment;
@@ -385,22 +384,14 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
     { key: 'pov_rule', text: isPointOfViewPanel(keyframe ? { ...panel, label: undefined } : panel) ? POV_RULE : '', source: { stage: 'system', path: 'POV_RULE', nodeId: node.id, note: 'POV viewpoint' } },
     { key: 'action', text: panel.action ? `Action beat: ${panel.action}.` : '', source: fromPanel('action') },
     { key: 'notes', text: panel.notes ? `Composition & lighting notes: ${panel.notes}.` : '', source: fromPanel('notes') },
-    { key: 'location', text: environment?.locationLook ? `Location: ${environment.locationLook}.` : '', source: fromScene('environment.locationLook') },
-    { key: 'time_weather', text: environment?.timeAndWeather ? `Time & weather: ${environment.timeAndWeather}.` : '', source: fromScene('environment.timeAndWeather') },
-    { key: 'lighting', text: environment?.lightingSetup ? `Lighting: ${environment.lightingSetup}.` : '', source: fromScene('environment.lightingSetup') },
+    { key: 'location', text: environment?.location ? `Location: ${environment.location}.` : '', source: { ...fromScene('artifacts.scriptSceneId'), note: 'Script scene location Asset' } },
+    { key: 'time_weather', text: environment?.timeAndWeather ? `Time & weather: ${environment.timeAndWeather}.` : '', source: { ...fromScene('environment.weather'), note: 'Script time of day + Scene weather' } },
+    { key: 'practicals', text: environment?.practicals ? `Practical lights in the set: ${environment.practicals}.` : '', source: fromScene('environment.practicals') },
     {
       key: 'light_rig',
       text: environment?.lightRig ? `Light rig: ${describeLightRig(environment.lightRig, composition ? rehearsalCameraYawDeg(project.nodes[panel.linkedShotId ?? '']?.sourceRehearsal) : undefined)}.` : '',
       source: { ...fromScene('environment.lightRig'), note: composition ? 'camera-relative to the approved rehearsal camera' : 'scene-relative' },
     },
-    {
-      key: 'scene_geography',
-      text: blocking?.spatialLayout
-        ? `Scene geography (covers the whole scene, for orientation only; draw just this panel's action beat, not events from other moments of the scene): ${blocking.spatialLayout}.`
-        : '',
-      source: fromScene('blocking.spatialLayout'),
-    },
-    { key: 'camera_axis', text: blocking?.directionNote ? `Camera axis / 180-degree line: ${blocking.directionNote}.` : '', source: fromScene('blocking.directionNote') },
     { key: 'entering_state', text: opensScene && continuity?.enteringState ? `Continuity entering state: ${continuity.enteringState}.` : '', source: { ...fromScene('continuity.enteringState'), note: 'opening panel only' } },
     { key: 'exiting_state', text: closesScene && continuity?.exitingState ? `Continuity exiting state: ${continuity.exitingState}.` : '', source: { ...fromScene('continuity.exitingState'), note: 'closing panel only' } },
     { key: 'look', text: direction.look ? `Visual look: ${direction.look}.` : '', source: fromDirection('look') },

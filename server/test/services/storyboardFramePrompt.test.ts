@@ -46,7 +46,7 @@ function makeProject(): { project: FilmProject; node: VersionNode } {
   const scene = {
     id: 'scene_1',
     stage: 'scene',
-    parentId: null,
+    parentId: 'script_1',
     sceneId: 'prod_scene_1',
     title: 'Alley confrontation',
     versionLabel: 'v1',
@@ -54,15 +54,8 @@ function makeProject(): { project: FilmProject; node: VersionNode } {
     prompt: '',
     assetBindings: [{ assetId: 'asset_hero' }, { assetId: 'asset_alley' }],
     artifacts: {
-      environment: {
-        locationLook: 'Rain-soaked alley behind the precinct',
-        timeAndWeather: 'Night, heavy rain',
-        lightingSetup: 'Hard sodium key, neon rim',
-      },
-      blocking: {
-        spatialLayout: 'Mara screen-left, exit sign deep frame',
-        directionNote: 'Stay camera-left of Mara',
-      },
+      scriptSceneId: 'ss_1',
+      environment: { weather: 'heavy rain', practicals: ['Sodium lamp', 'Neon sign'] },
       continuity: {
         enteringState: 'Coat already soaked',
         exitingState: 'Coat torn at the sleeve',
@@ -87,7 +80,10 @@ function makeProject(): { project: FilmProject; node: VersionNode } {
     scenes: [],
     edges: {},
     timelines: {},
-    nodes: { sb_1: node },
+    nodes: {
+      sb_1: node,
+      script_1: { id: 'script_1', stage: 'script', parentId: null, artifacts: { scenes: [{ id: 'ss_1', locationId: 'asset_alley', timeOfDay: 'NIGHT' }] } },
+    },
   } as unknown as FilmProject;
 
   return { project, node: node as unknown as VersionNode };
@@ -108,7 +104,7 @@ function makePanel(overrides: Partial<ShotPlan> = {}): ShotPlan {
 }
 
 describe('buildStoryboardFramePrompt', () => {
-  it('combines panel, scene environment, blocking, continuity, direction and assets', () => {
+  it('combines panel, scene setting, continuity, direction and assets', () => {
     const { project, node } = makeProject();
     const result = buildStoryboardFramePrompt({
       project,
@@ -122,9 +118,9 @@ describe('buildStoryboardFramePrompt', () => {
     expect(result.prompt).toContain('(Travel runs left) (Look target door) (Look L -> R)');
     expect(result.prompt).toContain('Framing: MCU · 50mm · Push-In');
     expect(result.prompt).toContain('Action beat: Mara steps into the rain');
-    expect(result.prompt).toContain('Location: Rain-soaked alley behind the precinct');
-    expect(result.prompt).toContain('draw just this panel\'s action beat, not events from other moments of the scene): Mara screen-left');
-    expect(result.prompt).toContain('Camera axis / 180-degree line: Stay camera-left of Mara');
+    expect(result.prompt).toContain('Location: Alley — Narrow neon alley with wet asphalt.');
+    expect(result.prompt).toContain('Time & weather: NIGHT, heavy rain.');
+    expect(result.prompt).toContain('Practical lights in the set: Sodium lamp, Neon sign.');
     expect(result.prompt).toContain('Continuity entering state: Coat already soaked');
     expect(result.prompt).toContain('Mara');
     expect(result.prompt).toContain('Weathered detective');
@@ -190,7 +186,8 @@ describe('buildStoryboardFramePrompt', () => {
       'assets/library/asset_hero/ref.png',
     ]);
     expect(result.prompt).toContain('Subjects/Assets in frame: Mara');
-    expect(result.prompt).not.toContain('Narrow neon alley');
+    // The alley still names the Location (from the Script scene), but is not cast as a subject.
+    expect(result.prompt).not.toMatch(/Subjects\/Assets in frame:[^\n]*Alley/);
   });
 
   it('keeps one reference slot for the previous frame when the cast fills them all, without changing the hash', () => {

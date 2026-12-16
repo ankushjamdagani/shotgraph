@@ -263,14 +263,8 @@ export interface VersionNode extends UniversalGraphNode {
     scenes?: import('../../server/src/domain/screenplay').ScreenplayScene[];
     scriptSceneId?: string;
     environment?: import('../../server/src/domain/scene').SceneEnvironment;
-    blocking?: import('../../server/src/domain/scene').SceneBlocking;
     continuity?: import('../../server/src/domain/scene').SceneContinuity;
-    suggestedAssets?: Array<{
-      name: string;
-      category: 'character' | 'prop' | 'environment' | 'product';
-      description: string;
-      reason?: string;
-    }>;
+    sceneNotes?: string;
     metadata?: Record<string, any>;
   };
   metadata: NodeMetadata;

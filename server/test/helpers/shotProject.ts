@@ -29,7 +29,7 @@ export function shotProject(options: { approvedKeyframe?: boolean; withReference
     frames: { startUrl: 'assets/rehearsal/previs_1/start.png', endUrl: 'assets/rehearsal/previs_1/end.png', capturedAt: '2026-01-01T00:00:00Z' },
     context: {
       panel: { id: 'panel_1', action: 'Mara crosses the doorway and stops at the brass key.', look: 'R->L' },
-      scene: { environment: { locationLook: 'Rain-soaked alley', timeAndWeather: 'Night', lightingSetup: 'Sodium practicals' } },
+      scene: { environment: { location: 'Rain-soaked alley', timeAndWeather: 'Night', practicals: 'Sodium lamps' } },
       assets: [{ id: 'asset_mara', name: 'Mara', coreDescription: 'Detective in a blue jacket', variantId: 'v1', variantLabel: 'Default', mediaUrl: withReference ? 'assets/library/mara.png' : undefined }],
     },
   };

@@ -26,7 +26,7 @@ import {
 import { cn } from '../../ui/cn';
 import { useHudDraft } from '../graph/HudDraftContext';
 import { jobForNode } from '../graph/nodeStatus';
-import { AvoidChipsEditor } from './AvoidChipsEditor';
+import { ChipListEditor } from './ChipListEditor';
 import {
   LIGHTING_SUGGESTIONS,
   NEGATIVE_GUARD_SUGGESTIONS,
@@ -640,7 +640,7 @@ export function TreatmentFloatingHud({
 
           <div className="space-y-2 pt-1">
             <span className={fieldLabelClass}>Avoid</span>
-            <AvoidChipsEditor
+            <ChipListEditor
               value={guards}
               onChange={(next) =>
                 setDraft((prev) => ({
