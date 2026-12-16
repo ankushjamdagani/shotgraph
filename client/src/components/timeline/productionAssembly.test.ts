@@ -3,6 +3,7 @@ import {emptyTimeline,layerFrames,timelineIssues,frameRate} from '../../../../se
 import { describe, expect, it } from 'vitest';
 import type { FilmProject, WorkingCut } from '../../types';
 import {
+  forcePictureLayer,
   readAssembly,
   writeAssembly,
   splitAssembly,
@@ -149,4 +150,31 @@ it('previews schematics without saving media and carries panel origin through a 
   expect(saved.sequence.map(clip => clip.panelOrigin)).toEqual([origin, origin]);
   expect(JSON.stringify(saved)).not.toContain('data:image');
   expect(p.nodes.picture.artifacts.mediaUrl).toBeUndefined();
+});
+
+it('forcing a picture layer shows that layer on every placement, or a card naming what is missing', () => {
+  const doc = emptyTimeline(24, 320, 180);
+  doc.sequence = [
+    { id: 'a', sceneId: 's', shotId: 'shot', panelOrigin: { ownerId: 'scene', itemId: 'p1' }, sourceId: 'take', sourceStartSec: 0.5, frames: 24, volume: 1 },
+    { id: 'b', sceneId: 's', panelOrigin: { ownerId: 'scene', itemId: 'p2' }, sourceStartSec: 0, frames: 24, volume: 1 },
+  ];
+  const project = { id: 'demo', scenes: [], timelines: {}, nodes: {
+    scene: { id: 'scene', stage: 'scene', title: 'Scene', parentId: null, artifacts: {}, shotList: [
+      { id: 'p1', label: 'Wide', linkedShotId: 'shot', frame: { mediaUrl: 'assets/sketch.png' } },
+      { id: 'p2', label: 'Close' },
+    ] },
+    shot: { id: 'shot', stage: 'shot', title: 'Wide', parentId: 'scene', preferredVideoTakeId: 'take', artifacts: {} },
+    take: { id: 'take', stage: 'footage', title: 'Take 1', parentId: 'shot', artifacts: { mediaUrl: 'assets/take.mp4' } },
+  } } as unknown as FilmProject;
+  const keyed = (file: string) => 'media:' + file;
+  const sketches = forcePictureLayer(project, doc, 'sketch', keyed);
+  expect(sketches.document.sequence.map(clip => clip.sourceId)).toEqual(['layer:sketch:a', 'layer:sketch:b']);
+  expect(sketches.sources).toEqual([
+    { id: 'layer:sketch:a', kind: 'image', url: 'media:assets/sketch.png' },
+    { id: 'layer:sketch:b', kind: 'pending', text: 'Close · No sketch yet' },
+  ]);
+  const takes = forcePictureLayer(project, doc, 'take', keyed);
+  expect(takes.sources[0]).toEqual({ id: 'layer:take:a', kind: 'video', url: 'media:assets/take.mp4' });
+  expect(takes.document.sequence[0].sourceStartSec).toBe(0.5);
+  expect(doc.sequence[0].sourceId).toBe('take');
 });

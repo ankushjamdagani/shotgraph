@@ -20,7 +20,8 @@ import { DropdownMenuItem } from '../ui/dropdown-menu';
 import { AssemblyWorkspace } from './AssemblyWorkspace';
 import { CutVersionMenu } from './CutVersionMenu';
 import { TimelinePreviewSurface } from './TimelinePreviewSurface';
-import { readAssembly, writeAssembly, emptyAssembly, mediaUrl, previewVideoSources, type AssemblyDocument } from './productionAssembly';
+import { readAssembly, writeAssembly, emptyAssembly, mediaUrl, previewVideoSources, forcePictureLayer, type AssemblyDocument } from './productionAssembly';
+import { pictureLayers, type PictureLayer } from '../../../../server/src/domain/planPicture';
 import { timelineSources, editorSources } from './editorAdapters';
 import type { TimelineRequest } from '../canvas/workingCuts';
 export function TimelineEditorWorkspace({ project, node, children, onUpdateProject, onSelectNode, selectedNodeId, request, safeAreas, onToggleSafeAreas, onOpenDaVinciExport, onInspectSource, initialStatus }: {
@@ -58,6 +59,8 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
     const [epoch, setEpoch] = useState(0), [editing, setEditing] = useState(false), [busy, setBusy] = useState(false), [preview, setPreview] = useState(initialStatus?.previewUrl), [mediaKey, setMediaKey] = useState<string>(), [job, setJob] = useState<MotionJob | undefined>(initialStatus?.job);
     const [picker, setPicker] = useState<'audio' | 'overlay'>(), [settingsOpen, setSettingsOpen] = useState(false);
     const [readyPreview, setReadyPreview] = useState<string>();
+    // Viewing only: force one picture layer across the cut (timed storyboard, animatic, keyframes, takes).
+    const [pictureLayer, setPictureLayer] = useState<PictureLayer | 'best'>('best');
     const latest = useRef(project);
     latest.current = project;
     const activeSave = useRef<Promise<boolean> | undefined>(undefined);
@@ -381,6 +384,9 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
         live = writeAssembly(project, { ...(base ?? document), ...settings }, assembly).cut;
     }
     catch { /* Keep the last valid frame while a field is being edited. */ }
+    const keyed = (file: string) => { const url = new URL(mediaUrl(project.id, file), window.location.origin); url.searchParams.set('key', mediaKey ?? ''); return url.href; };
+    const forced = pictureLayer !== 'best' && mediaKey ? forcePictureLayer(project, live, pictureLayer, keyed) : undefined;
+    if (forced) live = forced.document;
     if (screening.muted) live = { ...live,
         sequence: live.sequence.map((clip) => ({ ...clip, volume: 0 })),
         layers: live.layers.map((layer) => ({ ...layer, volume: 0 })),
@@ -402,10 +408,17 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
         preparedKey.current = '';
         void run('prepare');
       }}
-      sources={[...(mediaKey ? previewVideoSources(project, assembly, window.location.origin, mediaKey) : []), ...assembly.items.filter(i => i.kind === 'text').map(i => ({ id: i.nodeId ?? i.id, kind: 'text' as const, text: i.text, font: i.font, size: i.size, color: i.color, align: i.align }))]}
+      sources={[...(forced?.sources ?? []), ...(mediaKey ? previewVideoSources(project, assembly, window.location.origin, mediaKey) : []), ...assembly.items.filter(i => i.kind === 'text').map(i => ({ id: i.nodeId ?? i.id, kind: 'text' as const, text: i.text, font: i.font, size: i.size, color: i.color, align: i.align }))]}
       safeAreas={screening.guides}
     />; }} toolbar={<>
         {node && base?.filmSources && <CutVersionMenu project={project} cutId={node.id} flush={flush} onUpdateProject={onUpdateProject} />}
+        {node && <Select value={pictureLayer} onValueChange={(value) => setPictureLayer(value as PictureLayer | 'best')}>
+          <SelectTrigger aria-label="Picture layer" className="h-7 w-auto gap-1.5 border-0 bg-transparent px-2 text-xs"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="best">Best available</SelectItem>
+            {pictureLayers.map((layer) => <SelectItem key={layer} value={layer}>{{ sketch: 'Sketches', previs: 'Previs', keyframe: 'Keyframes', take: 'Takes' }[layer]} only</SelectItem>)}
+          </SelectContent>
+        </Select>}
         {node && <span className="text-xs tabular-nums text-text-muted">
           Target {project.targetDurationSec}s · Timeline {framesToSeconds(timelineFrames(document), document.fps).toFixed(1)}s
         </span>}

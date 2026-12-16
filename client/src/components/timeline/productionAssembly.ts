@@ -1,4 +1,5 @@
 import { panelPreview } from '../../../../server/src/domain/panelTiming';
+import { layerPicture, type PictureLayer } from '../../../../server/src/domain/planPicture';
 import { videoSourceDuration } from '../../../../server/src/domain/videoSources';
 import type { FilmProject, WorkingCut } from '../../types';
 import { framesToSeconds, secondsToFrames, timelineSchema, type TimelineDocument, type TimelineSource } from '../../../../server/src/domain/timeline';
@@ -37,6 +38,25 @@ export function previewVideoSources(project: FilmProject, view: AssemblyDocument
             width: node.artifacts.metadata?.video?.width, height: node.artifacts.metadata?.video?.height }];
     });
     return [...picture, ...audio];
+}
+/**
+ * Forces one picture layer on every placement for viewing (a timed storyboard, an animatic, keyframes or takes).
+ * Placements without that layer show a card naming what is missing. The cut itself is unchanged.
+ */
+export function forcePictureLayer(project: FilmProject, doc: TimelineDocument, layer: PictureLayer, keyed: (file: string) => string) {
+    const sources: TimelineSource[] = [];
+    const sequence = doc.sequence.map((clip) => {
+        const owner = project.nodes[clip.panelOrigin?.ownerId ?? ''];
+        const plan = owner?.shotList?.find((entry) => entry.id === (clip.angle ?? clip.panelOrigin?.itemId));
+        const picture = owner && plan ? layerPicture(project.nodes, owner, plan, layer) : undefined;
+        const id = `layer:${layer}:${clip.id}`;
+        const title = project.nodes[clip.shotId ?? '']?.title ?? plan?.label ?? project.nodes[clip.sourceId ?? '']?.title ?? 'Shot';
+        const video = !!picture?.video && !/\.(png|jpe?g|webp)$/i.test(picture.file);
+        sources.push(picture ? { id, kind: video ? 'video' : 'image', url: keyed(picture.file) } : { id, kind: 'pending', text: `${title} · No ${layer} yet` });
+        const sameMedia = video && project.nodes[clip.sourceId ?? '']?.artifacts.mediaUrl === picture?.file;
+        return { ...clip, sourceId: id, sourceStartSec: sameMedia ? clip.sourceStartSec : 0 };
+    });
+    return { document: { ...doc, sequence }, sources };
 }
 export function readAssembly(project: FilmProject, doc: WorkingCut): AssemblyDocument {
     const view = structuredClone(emptyAssembly), seconds = (f: number) => framesToSeconds(f, doc.fps);
