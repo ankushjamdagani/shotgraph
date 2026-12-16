@@ -91,7 +91,7 @@ export function ShotListProposal({ plans, saving, onAccept, onCancel }: {
     <strong>Proposed shot list</strong>
     <ol className="list-decimal space-y-2 pl-4">
       {plans.map(plan => <li key={plan.id}>
-        <strong>{[plan.label, plan.coverage, plan.shotSize, plan.lens, plan.movement, (plan.duration ?? 4) + ' s'].filter(Boolean).join(' · ')}</strong>
+        <strong>{[plan.label, plan.coverage, plan.shotType, (plan.duration ?? 4) + ' s'].filter(Boolean).join(' · ')}</strong>
         <p>{plan.action}</p><p className="text-text-muted">{plan.notes}</p>
       </li>)}
     </ol>

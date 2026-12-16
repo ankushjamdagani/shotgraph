@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
 import { planPrevisCamera, previsHoldsScreenDirection } from '../../src/domain/previs/camera.js';
 import { describeStandInMotion } from '../../src/domain/previs/motionWords.js';
-import { shotSpecFromPanel } from '../../src/domain/shotSpec.js';
+import { parseShotSize, shotSpecFromPanel } from '../../src/domain/shotSpec.js';
 import {
   completePrevisCamera, constrainPrevisToSpec, correctCreatureKinds, normalizeGeneratedPrevis, pickKeySubject, previsLayoutSchema, validatePrevisAgainstSpec,
   type PrevisLayout,
@@ -25,7 +25,12 @@ function insertLayout(): PrevisLayout {
   });
 }
 
-const spec = (fields: Parameters<typeof shotSpecFromPanel>[0]) => shotSpecFromPanel({ action: '', notes: '', ...fields });
+// Previs layouts still honour every spec size (EWS included), so the helper sets the spec size directly.
+const spec = ({ shotSize, ...fields }: Parameters<typeof shotSpecFromPanel>[0] & { shotSize?: string }) => {
+  const base = shotSpecFromPanel({ action: '', notes: '', ...fields });
+  const size = parseShotSize(shotSize);
+  return size ? { ...base, shotSize: size } : base;
+};
 
 describe('previs constrained by the panel spec', () => {
   it('constrains an insert to its one key subject, named in the beat', () => {

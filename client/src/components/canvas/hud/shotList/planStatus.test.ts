@@ -9,7 +9,7 @@ function makePlan(overrides: Partial<ShotPlan> = {}): ShotPlan {
     id: 'plan-1',
     action: 'Mara crosses to the window.',
     notes: '',
-    shotSize: 'MS',
+    shotType: 'MS',
     ...overrides,
   };
 }
@@ -43,7 +43,7 @@ function makeStatus(overrides: Partial<KeyframesStatusResponse> = {}): Keyframes
 describe('planStatus', () => {
   it('derives draft and ready spec states', () => {
     expect(planStatus(makePlan({ action: '' })).spec).toBe('draft');
-    expect(planStatus(makePlan({ shotSize: '' })).spec).toBe('draft');
+    expect(planStatus(makePlan({ shotType: undefined })).spec).toBe('draft');
     expect(planStatus(makePlan()).spec).toBe('ready');
   });
 

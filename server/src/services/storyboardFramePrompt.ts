@@ -109,8 +109,9 @@ const STYLE_NEGATIVES: Partial<Record<StoryboardFrameStyle, string>> = {
 const POV_RULE =
   'Point-of-view shot: draw exactly what the character sees through its own eyes, from its eye height. The character itself is not in frame (at most a beak, hand or wingtip at the frame edge), and only what lies in its line of sight appears; places from the scene geography behind it stay out of frame.';
 
-function isPointOfViewPanel(panel: { viewpoint?: string; shotSize?: string | null; movement?: string | null; label?: string | null }): boolean {
-  return panel.viewpoint ? panel.viewpoint === 'pov' : [panel.shotSize, panel.movement, panel.label].some((value) => /\bPOV\b|point[- ]of[- ]view/i.test(value ?? ''));
+/** The shot type decides: a title or move that mentions POV does not make a panel a point-of-view shot. */
+function isPointOfViewPanel(panel: { shotType?: string }): boolean {
+  return panel.shotType === 'POV';
 }
 
 function ratioValue(ratio: string): number | undefined {

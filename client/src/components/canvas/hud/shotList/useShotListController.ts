@@ -255,9 +255,7 @@ export function useShotListController({
     const planSnapshot = {
       label: savedInput.label ?? null,
       action: savedInput.action,
-      viewpoint: savedInput.viewpoint ?? null,
-      viewpointSubject: savedInput.viewpointSubject ?? null,
-      shotSize: savedInput.shotSize ?? null,
+      shotType: savedInput.shotType ?? null,
       lens: savedInput.lens ?? null,
       movement: savedInput.movement ?? null,
       travel: savedInput.travel ?? null,

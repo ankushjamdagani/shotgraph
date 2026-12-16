@@ -1,6 +1,6 @@
 import { shotApprovalState } from './frameFreshness.js';
 import { resolvePlan } from '../domain/shotPlan.js';
-import { viewpointWords } from '../domain/storyboard.js';
+import { shotViewpointSubject, viewpointWords } from '../domain/storyboard.js';
 import { cameraReport, cameraReportText } from '../domain/cameraReport.js';
 // Builds the provider-neutral ShotBundle for a Shot node from the project graph, and stores it by content hash.
 import { createHash } from 'node:crypto';
@@ -99,7 +99,7 @@ function cameraSentence(spec: ShotSpec, move: ShotBundle['motion']['camera'], ap
     : [INTENSITY_WORDS[move.intensity ?? 'moderate'], MOVE_WORDS[move.move], move.direction ? DIRECTION_WORDS[move.direction] : '']
       .filter(Boolean).join(' ');
   const base = [
-    viewpointWords(spec),
+    viewpointWords({ shotType: spec.viewpoint === 'ots' ? 'OTS' : spec.viewpoint === 'pov' ? 'POV' : undefined }, spec.viewpointSubject),
     spec.projection === 'fisheye' ? 'fisheye lens, strong barrel distortion' : undefined,
     spec.shotSize ? SIZE_WORDS[spec.shotSize] : undefined,
     spec.lensMm ? `${spec.lensMm}mm lens` : undefined,
@@ -130,7 +130,8 @@ export function buildShotBundle(project: FilmProject, shotId: string, options: B
 
   const rehearsal = shot.sourceRehearsal;
   const previs = found.previs;
-  const spec = shotSpecFromPanel(panel, { lens: rehearsal?.camera.lensFocalLength, aperture: rehearsal?.camera.aperture });
+  const spec = shotSpecFromPanel(panel, { lens: rehearsal?.camera.lensFocalLength, aperture: rehearsal?.camera.aperture,
+    viewpointSubject: shotViewpointSubject(project.assets, panel) });
   const aperture = rehearsal?.camera.aperture ?? specAperture(spec) ?? defaultApertureForLens(spec.lensMm);
   const scene = board;
   const sceneId = shot.sceneId ?? scene?.sceneId;

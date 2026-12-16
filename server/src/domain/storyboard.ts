@@ -4,12 +4,36 @@ import { lineageRefSchema } from './lineageRef.js';
 
 export const COVERAGE_ROLES = ['master', 'two_shot', 'single', 'ots', 'reaction', 'insert', 'pov'] as const;
 export type CoverageRole = typeof COVERAGE_ROLES[number];
-const coverageSizes: Record<CoverageRole, StoryboardShotSize> = {
-  master: 'WS', two_shot: 'MS', single: 'MCU', ots: 'MS', reaction: 'CU', insert: 'Insert', pov: 'MS',
-};
 
 export const SHOT_SIZES = ['EWS', 'WS', 'MS', 'MCU', 'CU', 'ECU', 'Insert'] as const;
 export type StoryboardShotSize = typeof SHOT_SIZES[number];
+
+/** What a shot-list row names: framing and viewpoint in one value. */
+export const SHOT_TYPES = ['WS', 'MS', 'MCU', 'CU', 'ECU', 'OTS', 'POV', 'Insert', 'Two-shot'] as const;
+export type ShotType = typeof SHOT_TYPES[number];
+export type ShotViewpoint = 'standard' | 'pov' | 'ots';
+
+/** The camera size and viewpoint a shot type implies (OTS, POV and two-shots frame at medium). */
+export function shotFraming(shotType: ShotType | undefined): { shotSize?: StoryboardShotSize; viewpoint: ShotViewpoint } {
+  if (shotType === 'OTS') return { shotSize: 'MS', viewpoint: 'ots' };
+  if (shotType === 'POV') return { shotSize: 'MS', viewpoint: 'pov' };
+  if (shotType === 'Two-shot') return { shotSize: 'MS', viewpoint: 'standard' };
+  return { shotSize: shotType, viewpoint: 'standard' };
+}
+
+/** Whose shoulder or eyes an OTS/POV shot uses: the first shot subject, by its Asset name. */
+export function shotViewpointSubject(
+  assets: Record<string, { name: string }> | undefined,
+  panel: Pick<ShotPlan, 'shotType' | 'subjectAssetIds'>,
+): string | undefined {
+  if (panel.shotType !== 'OTS' && panel.shotType !== 'POV') return undefined;
+  const first = panel.subjectAssetIds?.[0];
+  return first ? assets?.[first]?.name : undefined;
+}
+
+const coverageShotTypes: Record<CoverageRole, ShotType> = {
+  master: 'WS', two_shot: 'Two-shot', single: 'MCU', ots: 'OTS', reaction: 'CU', insert: 'Insert', pov: 'POV',
+};
 
 export const PANEL_TRANSITIONS = ['Cut', 'Match Cut', 'J-Cut', 'L-Cut', 'Dissolve', 'Whip Pan'] as const;
 export type StoryboardTransition = typeof PANEL_TRANSITIONS[number];
@@ -102,9 +126,7 @@ export const shotPlanSchema = z
     label: z.string().trim().max(160).optional(),
     aspectRatio: z.string().trim().min(1).max(40).optional(),
     action: z.string().max(2000).default(''),
-    viewpoint: z.enum(['standard', 'pov', 'ots']).optional(),
-    viewpointSubject: z.string().trim().max(160).optional(),
-    shotSize: z.string().trim().max(40).optional(),
+    shotType: z.enum(SHOT_TYPES).optional(),
     lens: z.string().trim().max(60).optional(),
     movement: z.string().trim().max(80).optional(),
     transition: z.string().trim().max(40).optional(),
@@ -156,8 +178,7 @@ export function addAngle(panels: ShotPlan[], source: ShotPlan, coverage: Coverag
   const alternate: ShotPlan = {
     id, coverageGroupId, coverage, action: source.action, beatIds: source.beatIds,
     duration: source.duration, aspectRatio: source.aspectRatio,
-    ...(coverage === 'pov' || coverage === 'ots' ? { viewpoint: coverage } : {}),
-    shotSize: coverage === 'pov' ? undefined : coverageSizes[coverage], notes: '', label: coverage.replace('_', ' '),
+    shotType: coverageShotTypes[coverage], notes: '', label: coverage.replace('_', ' '),
   };
   return panels.flatMap(panel => panel.id !== source.id ? [panel] : [
     panel.coverageGroupId ? panel : { ...panel, coverageGroupId, coverageDefault: true as const }, alternate,
@@ -241,7 +262,7 @@ export function shotPlanSignature(
     ShotPlan,
     | 'coverage'
     | 'action'
-    | 'viewpoint' | 'viewpointSubject' | 'shotSize'
+    | 'shotType'
     | 'lens'
     | 'movement'
     | 'look' | 'lookTarget' | 'travel'
@@ -256,8 +277,7 @@ export function shotPlanSignature(
   const payload = JSON.stringify({
     coverage: panel.coverage,
     action: panel.action ?? '',
-    viewpoint: panel.viewpoint, viewpointSubject: panel.viewpointSubject,
-    shotSize: panel.shotSize ?? '',
+    shotType: panel.shotType ?? '',
     lens: panel.lens ?? '',
     movement: panel.movement ?? '',
     look: panel.look ?? '',
@@ -280,7 +300,7 @@ export function shotPlanSignature(
  * are user assets and are never considered stale.
  */
 export function isStoryboardFrameStale(
-  panel: Pick<ShotPlan, 'frame' | 'coverage' | 'action' | 'viewpoint' | 'viewpointSubject' | 'shotSize' | 'lens' | 'movement' | 'look' | 'lookTarget' | 'travel' | 'notes' | 'reference' | 'referenceAssetId' | 'referenceVariantId' | 'subjectAssetIds'>,
+  panel: Pick<ShotPlan, 'frame' | 'coverage' | 'action' | 'shotType' | 'lens' | 'movement' | 'look' | 'lookTarget' | 'travel' | 'notes' | 'reference' | 'referenceAssetId' | 'referenceVariantId' | 'subjectAssetIds'>,
   options: ShotPlanSignatureOptions = {},
 ): boolean {
   return isFrameStale(panel, panel.frame, options);
@@ -308,14 +328,15 @@ export function parseViewpoint(text?: string | null) {
   if (/\b(pov|point[ _-]?of[ _-]?view)\b/i.test(text ?? '')) return 'pov';
 }
 
-export function viewpointWords(panel: Pick<ShotPlan, 'viewpoint' | 'viewpointSubject' | 'shotSize'>) {
-  const view = panel.viewpoint ?? parseViewpoint(panel.shotSize);
-  if (view === 'pov') return panel.viewpointSubject ? `point of view of ${panel.viewpointSubject}` : 'point-of-view shot';
-  if (view === 'ots') return panel.viewpointSubject ? `over ${panel.viewpointSubject}’s shoulder` : 'over-the-shoulder shot';
+/** Prompt words for a shot type's viewpoint; `subject` names whose shoulder or eyes (the first shot subject). */
+export function viewpointWords(panel: Pick<ShotPlan, 'shotType'>, subject?: string) {
+  if (panel.shotType === 'POV') return subject ? `point of view of ${subject}` : 'point-of-view shot';
+  if (panel.shotType === 'OTS') return subject ? `over ${subject}’s shoulder` : 'over-the-shoulder shot';
+  if (panel.shotType === 'Two-shot') return 'two-shot';
 }
 
-export function formatStoryboardCamera(panel: Pick<ShotPlan, 'coverage' | 'viewpoint' | 'viewpointSubject' | 'shotSize' | 'lens' | 'movement'>): string {
-  const parts = [panel.coverage?.replace('_', ' '), viewpointWords(panel), panel.shotSize, panel.lens, lensProjection(panel.lens) === 'fisheye' ? 'fisheye lens, strong barrel distortion' : '', panel.movement]
+export function formatStoryboardCamera(panel: Pick<ShotPlan, 'coverage' | 'shotType' | 'lens' | 'movement'>): string {
+  const parts = [panel.coverage?.replace('_', ' '), viewpointWords(panel), shotFraming(panel.shotType).shotSize, panel.lens, lensProjection(panel.lens) === 'fisheye' ? 'fisheye lens, strong barrel distortion' : '', panel.movement]
     .map((part) => part?.trim())
     .filter(Boolean);
   return parts.length > 0 ? parts.join(' · ') : 'WS · 24mm · Static';

@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
-  canSkipPrevis, defaultApertureForLens, parseLook, parseLensMm, parseShotSize, renderSchematicSvg, shotSpecFromPanel,
+  canSkipPrevis, defaultApertureForLens, parseLook, parseLensMm, parseShotSize, parseShotType, renderSchematicSvg, shotSpecFromPanel,
   sideForLook, specAperture, shotSpecSchema,
 } from '../../src/domain/shotSpec.js';
+import type { ShotType } from '../../src/domain/storyboard.js';
 
-const panel = { action: 'She turns.', notes: '', shotSize: 'Medium Close-Up', lens: '85mm f/1.4', movement: 'Slow push in', look: 'R→L', duration: 2.5, transition: 'Match Cut' };
+const panel = { action: 'She turns.', notes: '', shotType: 'MCU' as const, lens: '85mm f/1.4', movement: 'Slow push in', look: 'R→L', duration: 2.5, transition: 'Match Cut' };
 
 describe('panel spec', () => {
   it('normalises free text into the typed spec', () => {
@@ -16,11 +17,11 @@ describe('panel spec', () => {
   it('understands the usual shot size, look and lens spellings', () => {
     expect(['extreme wide', 'wide', 'Medium', 'CU', 'extreme close-up', 'OTS MS', 'POV', 'Insert', 'macro detail'].map(parseShotSize))
       .toEqual(['EWS', 'WS', 'MS', 'CU', 'ECU', 'MS', undefined, 'Insert', 'Insert']);
-    // Viewpoint is separate from size: OTS and POV are where the camera stands, not how much it frames.
-    expect(shotSpecFromPanel({ ...panel, shotSize: 'OTS MS' })).toMatchObject({ viewpoint: 'ots', shotSize: 'MS', unparsed: [] });
-    const pov = shotSpecFromPanel({ ...panel, shotSize: 'POV' });
-    expect(pov).toMatchObject({ viewpoint: 'pov', unparsed: [] });
-    expect(pov.shotSize).toBeUndefined();
+    expect(['over the shoulder', 'POV', 'two shot', 'Medium Close-Up', 'extreme wide', 'OTS', 'nonsense'].map((text) => parseShotType(text)))
+      .toEqual(['OTS', 'POV', 'Two-shot', 'MCU', 'WS', 'OTS', undefined]);
+    // A shot type names framing and viewpoint at once: OTS and POV stand the camera at a shoulder or eyes, framed medium.
+    expect(shotSpecFromPanel({ ...panel, shotType: 'OTS' }, { viewpointSubject: 'Mara' })).toMatchObject({ viewpoint: 'ots', viewpointSubject: 'Mara', shotSize: 'MS', unparsed: [] });
+    expect(shotSpecFromPanel({ ...panel, shotType: 'POV' })).toMatchObject({ viewpoint: 'pov', shotSize: 'MS', unparsed: [] });
     expect(['L->R', 'left to right', 'looks screen right', 'R->L', 'looking left', 'to camera', 'up', 'down', 'sideways'].map(parseLook))
       .toEqual(['L->R', 'L->R', 'L->R', 'R->L', 'R->L', 'to_camera', 'up', 'down', undefined]);
     expect(parseLensMm('35mm Prime')).toBe(35);
@@ -28,25 +29,25 @@ describe('panel spec', () => {
   });
 
   it('reports fields it could not understand instead of guessing', () => {
-    expect(shotSpecFromPanel({ ...panel, shotSize: 'Fancy', look: 'sideways', lens: 'wide' }).unparsed).toEqual(['shotSize', 'lens', 'look']);
+    expect(shotSpecFromPanel({ ...panel, look: 'sideways', lens: 'wide' }).unparsed).toEqual(['lens', 'look']);
   });
 
   it('picks a lens-appropriate aperture when the panel names none', () => {
     expect([10, 24, 35, 50, 85, 135, undefined].map(mm => defaultApertureForLens(mm))).toEqual(['f/5.6', 'f/5.6', 'f/2.8', 'f/2.8', 'f/2', 'f/2', 'f/2.8']);
-    expect(specAperture(shotSpecFromPanel({ lens: '10mm', shotSize: 'EWS' }))).toBe('f/5.6');
+    expect(specAperture(shotSpecFromPanel({ lens: '10mm', shotType: 'WS' }))).toBe('f/5.6');
     expect(specAperture(shotSpecFromPanel({ lens: '50mm f/1.8' }))).toBe('f/1.8');
   });
 
   it('lets a Previs card fill what the panel leaves empty, never the other way round', () => {
-    expect(shotSpecFromPanel({ shotSize: 'CU' }, { lens: '50mm' }).lensMm).toBe(50);
+    expect(shotSpecFromPanel({ shotType: 'CU' }, { lens: '50mm' }).lensMm).toBe(50);
     expect(shotSpecFromPanel({ lens: '85mm' }, { lens: '24mm' }).lensMm).toBe(85);
   });
 
   it('skips previs only for static inserts and ECUs', () => {
-    expect(canSkipPrevis(shotSpecFromPanel({ shotSize: 'Insert', movement: 'static' }))).toBe(true);
-    expect(canSkipPrevis(shotSpecFromPanel({ shotSize: 'ECU', movement: 'Static' }))).toBe(true);
-    expect(canSkipPrevis(shotSpecFromPanel({ shotSize: 'ECU', movement: 'push in' }))).toBe(false);
-    expect(canSkipPrevis(shotSpecFromPanel({ shotSize: 'MS', movement: 'static' }))).toBe(false);
+    expect(canSkipPrevis(shotSpecFromPanel({ shotType: 'Insert', movement: 'static' }))).toBe(true);
+    expect(canSkipPrevis(shotSpecFromPanel({ shotType: 'ECU', movement: 'Static' }))).toBe(true);
+    expect(canSkipPrevis(shotSpecFromPanel({ shotType: 'ECU', movement: 'push in' }))).toBe(false);
+    expect(canSkipPrevis(shotSpecFromPanel({ shotType: 'MS', movement: 'static' }))).toBe(false);
   });
 
   it('keeps a side that already satisfies the look and corrects one that does not', () => {
@@ -85,7 +86,7 @@ describe('schematic', () => {
   });
 
   it('scales silhouettes by shot size: ECU fills the frame with a head, WS keeps figures small', () => {
-    const heights = (size: string) => figureHeights(renderSchematicSvg(shotSpecFromPanel({ shotSize: size }), '16:9', subjects));
+    const heights = (size: string) => figureHeights(renderSchematicSvg(shotSpecFromPanel({ shotType: size as ShotType }), '16:9', subjects));
     const [wide] = heights('WS');
     const [medium] = heights('MS');
     const [close] = heights('CU');
@@ -95,16 +96,16 @@ describe('schematic', () => {
     expect(medium).toBeLessThan(close!);
     expect(close).toBeLessThan(extreme!);
     expect(extreme).toBeGreaterThanOrEqual(8);
-    const radius = (size: string) => Number(renderSchematicSvg(shotSpecFromPanel({ shotSize: size }), '16:9', subjects).match(/data-head-radius="([\d.]+)"/)![1]);
+    const radius = (size: string) => Number(renderSchematicSvg(shotSpecFromPanel({ shotType: size as ShotType }), '16:9', subjects).match(/data-head-radius="([\d.]+)"/)![1]);
     // ECU head radius exceeds half the frame height (360 / 2): the head fills the frame.
     expect(radius('ECU')).toBeGreaterThan(180);
     expect(radius('WS')).toBeLessThan(20);
   });
 
   it('draws exactly one subject for an Insert or ECU and many for a wide shot', () => {
-    expect(count(renderSchematicSvg(shotSpecFromPanel({ shotSize: 'Insert' }), '16:9', subjects), 'subject')).toBe(1);
-    expect(count(renderSchematicSvg(shotSpecFromPanel({ shotSize: 'ECU' }), '16:9', subjects), 'subject')).toBe(1);
-    expect(count(renderSchematicSvg(shotSpecFromPanel({ shotSize: 'WS' }), '16:9', subjects), 'subject')).toBe(3);
+    expect(count(renderSchematicSvg(shotSpecFromPanel({ shotType: 'Insert' }), '16:9', subjects), 'subject')).toBe(1);
+    expect(count(renderSchematicSvg(shotSpecFromPanel({ shotType: 'ECU' }), '16:9', subjects), 'subject')).toBe(1);
+    expect(count(renderSchematicSvg(shotSpecFromPanel({ shotType: 'WS' }), '16:9', subjects), 'subject')).toBe(3);
   });
 
   it('shows the camera move, the look and the duration', () => {
@@ -113,11 +114,11 @@ describe('schematic', () => {
     expect(svg).toContain('data-role="look" data-direction="R->L"');
     expect(svg).toMatch(/data-role="duration"[^>]*>2\.5s</);
     expect(renderSchematicSvg(shotSpecFromPanel({ movement: 'whip pan' }), '16:9', subjects)).toContain('data-move="whip_pan"');
-    expect(renderSchematicSvg(shotSpecFromPanel({ shotSize: 'MS' }), '16:9', subjects)).not.toContain('data-role="look"');
+    expect(renderSchematicSvg(shotSpecFromPanel({ shotType: 'MS' }), '16:9', subjects)).not.toContain('data-role="look"');
   });
 
   it('escapes subject names', () => {
-    const svg = renderSchematicSvg(shotSpecFromPanel({ shotSize: 'MS' }), '16:9', [{ name: '<script>"x"&' }]);
+    const svg = renderSchematicSvg(shotSpecFromPanel({ shotType: 'MS' }), '16:9', [{ name: '<script>"x"&' }]);
     expect(svg).not.toContain('<script>');
     expect(svg).toContain('&lt;script&gt;');
   });

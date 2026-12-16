@@ -282,7 +282,7 @@ describe('Phase 5 entry points', () => {
     const { request, project, sceneId } = await setup('screen-direction');
     const scene = project.nodes[sceneId];
     // A 16:9 panel in this 9:16 project: the server frames the panel's own aspect, as this test plans it.
-    const panel = { id: 'walk', action: 'Mara walks across the hall.', notes: '', duration: 2, aspectRatio: '16:9', shotSize: 'MS', lens: '35mm', movement: 'Static', travel: 'L -> R', look: 'R->L' };
+    const panel = { id: 'walk', action: 'Mara walks across the hall.', notes: '', duration: 2, aspectRatio: '16:9', shotType: 'MS', lens: '35mm', movement: 'Static', travel: 'L -> R', look: 'R->L' };
     const board = { node: { id: scene.id } };
     await request('PATCH', `/nodes/${board.node.id}`, { shotList: [panel] });
     const layout = {

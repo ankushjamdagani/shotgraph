@@ -40,7 +40,7 @@ describe('shotListPlanner', () => {
 
   it('formats storyboard camera metadata cleanly', () => {
     expect(
-      formatStoryboardCamera({ shotSize: 'CU', lens: '85mm', movement: 'Push-In' }),
+      formatStoryboardCamera({ shotType: 'CU', lens: '85mm', movement: 'Push-In' }),
     ).toBe('CU · 85mm · Push-In');
     expect(formatStoryboardCamera({})).toBe('WS · 24mm · Static');
   });
@@ -50,7 +50,7 @@ describe('shotListPlanner', () => {
       id: 'pnl-1',
       label: 'Panel 01',
       action: 'Hero enters station',
-      shotSize: 'WS',
+      shotType: 'WS',
       lens: '24mm',
       movement: 'Crane',
       transition: 'J-Cut',
@@ -77,7 +77,7 @@ describe('shotListPlanner', () => {
         {
           id: 'pnl-1',
           label: 'Panel 01: Tighter Intro',
-          shotSize: 'MCU',
+          shotType: 'MCU',
           lens: '50mm',
           movement: 'Push-In',
           action: 'Kael pauses at the flooded turnstile.',
@@ -129,7 +129,7 @@ describe('shotListPlanner', () => {
     expect(mockRunModelJson.mock.calls[0][0]).not.toContain('previs_abc');
     expect(result.panels[0]).toMatchObject({
       id: 'pnl-1',
-      shotSize: 'MCU',
+      shotType: 'MCU',
       beatIds: ['b3'],
       lens: '50mm',
       movement: 'Push-In',
@@ -143,8 +143,8 @@ describe('shotListPlanner', () => {
     });
     expect(result.panels[1]).toMatchObject({
       id: 'pnl-2',
-      label: 'Panel 02',
-      shotSize: 'WS',
+      label: 'Drone spotlight sweeps across frame',
+      shotType: 'WS',
       lens: '35mm',
       movement: 'Static',
       transition: 'Cut',
@@ -239,8 +239,8 @@ describe('coverage drafts', () => {
     mockRunModelJson.mockResolvedValueOnce({ panels: [proposal, { ...proposal, coverage: 'reaction' }] });
     const { panels } = await shotListPlanner.execute(input, context);
     expect(panels[0]).toMatchObject({ ...source, coverageDefault: true, coverageGroupId: 'a' });
-    expect(panels[1]).toMatchObject({ ...proposal, action: 'Turn', beatIds: ['b'], duration: 2, shotSize: 'MS', viewpoint: 'ots' });
-    expect(panels[2].shotSize).toBe('CU');
+    expect(panels[1]).toMatchObject({ ...proposal, action: 'Turn', beatIds: ['b'], duration: 2, shotType: 'OTS' });
+    expect(panels[2].shotType).toBe('CU');
     expect(new Set(panels.map(panel => panel.id)).size).toBe(3);
     mockRunModelJson.mockResolvedValueOnce({ panels: Array(4).fill(proposal) });
     await expect(shotListPlanner.execute(input, context)).rejects.toThrow();

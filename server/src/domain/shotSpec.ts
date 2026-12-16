@@ -1,9 +1,8 @@
-import { parseViewpoint } from './storyboard.js';
 import { lensProjection } from './cameraPackage.js';
 // Panel spec: the typed, normalised form of a shot plan's camera intent, plus the pure schematic drawn from it.
 // Pure and dependency-free (the client imports this file): no node APIs, no AI.
 import { z } from 'zod';
-import { SHOT_SIZES, type StoryboardShotSize, type ShotPlan } from './storyboard.js';
+import { SHOT_SIZES, SHOT_TYPES, shotFraming, type ShotType, type StoryboardShotSize, type ShotPlan } from './storyboard.js';
 import { parseRehearsalMove } from './rehearsalIntent.js';
 
 export const SPEC_SHOT_SIZES = SHOT_SIZES;
@@ -62,6 +61,21 @@ export function parseShotSize(value: string | undefined | null): SpecShotSize | 
   const key = value?.toLowerCase().replace(/^(?:\s*)(ots|pov|over[ _-]?the[ _-]?shoulder|point[ _-]?of[ _-]?view)\b[\s,:-]*/, '').trim();
   if (!key) return undefined;
   return sizePatterns.find(([pattern]) => pattern.test(key))?.[1];
+}
+
+/** A shot type from loose film terms ("over the shoulder", "two shot", "medium close-up", "EWS"). */
+export function parseShotType(...texts: (string | undefined | null)[]): ShotType | undefined {
+  const exact = texts.find((text) => (SHOT_TYPES as readonly string[]).includes(text?.trim() ?? '')) as ShotType | undefined;
+  if (exact) return exact;
+  const text = texts.filter(Boolean).join(' ');
+  if (/\b(ots|over[ _-]?the[ _-]?shoulder)\b/i.test(text)) return 'OTS';
+  if (/\b(pov|point[ _-]?of[ _-]?view)\b/i.test(text)) return 'POV';
+  if (/\btwo[ _-]?shot\b/i.test(text)) return 'Two-shot';
+  for (const value of texts) {
+    const size = parseShotSize(value);
+    if (size) return size === 'EWS' ? 'WS' : size;
+  }
+  return undefined;
 }
 
 export function parseLensMm(value: string | undefined | null): number | undefined {
@@ -140,7 +154,7 @@ function specMove(movement: string | undefined | null): SpecMove {
   return move === 'drone_dive' ? 'crane' : move;
 }
 
-type PanelSpecInput = Pick<ShotPlan, 'action' | 'notes' | 'viewpoint' | 'viewpointSubject' | 'shotSize' | 'lens' | 'movement' | 'look' | 'lookTarget' | 'travel' | 'duration' | 'transition'>;
+type PanelSpecInput = Pick<ShotPlan, 'action' | 'notes' | 'shotType' | 'lens' | 'movement' | 'look' | 'lookTarget' | 'travel' | 'duration' | 'transition'>;
 
 /**
  * Normalises a panel into a ShotSpec. `fallback` fills fields the panel leaves empty (a Previs card's own lens or
@@ -148,12 +162,10 @@ type PanelSpecInput = Pick<ShotPlan, 'action' | 'notes' | 'viewpoint' | 'viewpoi
  */
 export function shotSpecFromPanel(
   panel: Partial<PanelSpecInput>,
-  fallback: { lens?: string; aperture?: string } = {},
+  fallback: { lens?: string; aperture?: string; viewpointSubject?: string } = {},
 ): ShotSpec {
   const unparsed: string[] = [];
-  const shotSize = parseShotSize(panel.shotSize);
-  const viewpoint = panel.viewpoint ?? parseViewpoint(panel.shotSize);
-  if (panel.shotSize?.trim() && !shotSize && !parseViewpoint(panel.shotSize)) unparsed.push('shotSize');
+  const { shotSize, viewpoint } = shotFraming(panel.shotType);
   const lensText = panel.lens?.trim() || fallback.lens;
   const lensMm = parseLensMm(lensText);
   if (panel.lens?.trim() && lensMm === undefined && lensProjection(lensText) !== 'fisheye') unparsed.push('lens');
@@ -166,7 +178,8 @@ export function shotSpecFromPanel(
   const aperture = parseAperture(panel.lens, panel.notes) ?? parseAperture(fallback.aperture, fallback.lens);
   return {
     projection: lensProjection(lensText),
-    viewpoint, viewpointSubject: panel.viewpointSubject,
+    viewpoint,
+    ...(fallback.viewpointSubject ? { viewpointSubject: fallback.viewpointSubject } : {}),
     ...(shotSize ? { shotSize } : {}),
     ...(lensMm !== undefined ? { lensMm } : {}),
     ...(aperture ? { aperture } : {}),

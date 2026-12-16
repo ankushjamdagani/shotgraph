@@ -222,7 +222,7 @@ describe('story style isolation and keyframe monochrome', () => {
     project.styleTokens = { imageTreatment: { renderStyle: 'photographic', monochrome: false } };
     const scene2 = project.nodes.node_scene_2;
     scene2.shotList = [
-      { id: 'pnl_2', action: 'Flashback run', notes: '', shotSize: 'MCU', lens: '35mm', duration: 3, linkedShotId: 'node_shot_2a' },
+      { id: 'pnl_2', action: 'Flashback run', notes: '', shotType: 'MCU', lens: '35mm', duration: 3, linkedShotId: 'node_shot_2a' },
     ];
 
     const bwPrompt = buildStoryboardFramePrompt({

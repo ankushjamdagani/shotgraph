@@ -1,6 +1,6 @@
 import { computeStyleHash } from './styleTreatment.js';
 import { canonicalAspectRatio, storyboardAspectRatio } from './aspectRatio.js';
-import { isStoryboardFrameStale, shotPlanSignature, type ShotPlan } from './storyboard.js';
+import { isStoryboardFrameStale, shotFraming, shotPlanSignature, type ShotPlan } from './storyboard.js';
 
 export const REHEARSAL_MOVES = [
   'static', 'push_in', 'pull_out', 'pan', 'tilt', 'tracking', 'crane', 'handheld', 'orbit', 'dolly_zoom',
@@ -41,7 +41,7 @@ const shotTypes: Record<string, string> = {
 
 export function storyboardRehearsalCamera(panel: ShotPlan) {
   return {
-    shotType: shotTypes[panel.shotSize?.toUpperCase() ?? ''] ?? 'medium_shot',
+    shotType: shotTypes[shotFraming(panel.shotType).shotSize?.toUpperCase() ?? ''] ?? 'medium_shot',
     cameraMovement: parseRehearsalMove(panel.movement),
     ...(panel.lens ? { lensFocalLength: panel.lens } : {}),
   };
@@ -65,7 +65,7 @@ export function rehearsalPanelIntent(
     id: panel.id,
     durationSec: panel.duration,
     signature: JSON.stringify([shotPlanSignature(panel, { aspectRatio }), panel.duration, panel.transition]),
-    viewpoint: panel.viewpoint, viewpointSubject: panel.viewpointSubject,
+    viewpoint: shotFraming(panel.shotType).viewpoint,
     action: panel.action,
     composition: panel.notes,
     look: panel.look,

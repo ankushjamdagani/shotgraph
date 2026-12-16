@@ -11,7 +11,7 @@ function panel(overrides: Partial<ShotPlan> = {}): ShotPlan {
   return {
     id: 'pnl-1',
     action: 'Mara steps into the rain.',
-    shotSize: 'CU',
+    shotType: 'CU',
     lens: '50mm',
     movement: 'Push-In',
     look: 'L -> R',

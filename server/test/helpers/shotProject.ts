@@ -41,7 +41,7 @@ export function shotProject(options: { approvedKeyframe?: boolean; withReference
   const board = node('board_1', 'scene', {
     parentId: null, sceneId: 'scene_a',
     shotList: [{
-      id: 'panel_1', action: 'Mara crosses the doorway and stops at the brass key.', notes: '', shotSize: 'CU', lens: '85mm',
+      id: 'panel_1', action: 'Mara crosses the doorway and stops at the brass key.', notes: '', shotType: 'CU', lens: '85mm',
       movement: 'Push-In', look: 'R->L', duration: 2, linkedPrevisId: 'previs_1', linkedShotId: 'shot_1',
     }],
   });

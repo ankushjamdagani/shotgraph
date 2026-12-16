@@ -19,9 +19,7 @@ export function normalizePlanPayload(plan: ShotPlan): ShotPlan {
   if (plan.coverageDefault) next.coverageDefault = true;
   if (plan.aspectRatio) next.aspectRatio = plan.aspectRatio;
   if (plan.label?.trim()) next.label = plan.label.trim();
-  if (plan.viewpoint) next.viewpoint = plan.viewpoint;
-  if (plan.viewpointSubject?.trim()) next.viewpointSubject = plan.viewpointSubject.trim();
-  if (plan.shotSize?.trim()) next.shotSize = plan.shotSize.trim();
+  if (plan.shotType) next.shotType = plan.shotType;
   if (plan.lens?.trim()) next.lens = plan.lens.trim();
   if (plan.movement?.trim()) next.movement = plan.movement.trim();
   if (plan.transition?.trim()) next.transition = plan.transition.trim();
@@ -239,20 +237,15 @@ export function useShotListDraft({
   };
 
   const addPlan = (gap: PlanGap) => {
-    const nextIdx = plans.length + 1;
+    // Camera lens and move belong to Previs; a new row starts with only what the shot list names.
     const newPlan: ShotPlan = {
       id: crypto.randomUUID(),
       aspectRatio: gap.ratio === aspectRatio ? undefined : gap.ratio,
-      label: `Plan ${String(nextIdx).padStart(2, '0')}`,
+      label: 'Shot',
       action: '',
-      shotSize: 'MS',
-      lens: '35mm',
-      movement: 'Push-In',
-      transition: 'Cut',
-      look: '',
+      shotType: 'MS',
       notes: '',
       duration: 3.5,
-      reference: '',
     };
     insertPlan(gap, newPlan);
   };

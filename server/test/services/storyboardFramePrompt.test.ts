@@ -97,7 +97,7 @@ function makePanel(overrides: Partial<ShotPlan> = {}): ShotPlan {
   return {
     id: 'pnl-1',
     action: 'Mara steps into the rain and looks up.',
-    shotSize: 'MCU',
+    shotType: 'MCU',
     lens: '50mm',
     movement: 'Push-In',
     look: 'L -> R',
@@ -151,8 +151,8 @@ describe('buildStoryboardFramePrompt', () => {
     const { project, node } = makeProject();
     const build = (panel: ShotPlan) =>
       buildStoryboardFramePrompt({ project, node, panel, style: 'storyboard_sketch', supportedAspectRatios: ['16:9'] }).prompt;
-    expect(build(makePanel({ shotSize: 'POV', movement: 'Tilt' }))).toContain('Point-of-view shot: draw exactly what the character sees');
-    expect(build(makePanel({ shotSize: 'MS', label: 'Panel 02: Talon Dodge POV' }))).toContain('Point-of-view shot');
+    expect(build(makePanel({ shotType: 'POV', movement: 'Tilt' }))).toContain('Point-of-view shot: draw exactly what the character sees');
+    expect(build(makePanel({ shotType: 'MS', label: 'Talon Dodge POV' }))).not.toContain('Point-of-view shot: draw');
     expect(build(makePanel())).not.toContain('Point-of-view shot');
     expect(build(makePanel({ label: 'Panel 03: Povray test' }))).not.toContain('Point-of-view shot');
   });

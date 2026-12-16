@@ -43,7 +43,7 @@ function makeProject() {
 }
 
 const panel = (overrides: Partial<ShotPlan> = {}): ShotPlan => ({
-  id: 'pnl-1', action: 'Mara looks up.', shotSize: 'MCU', lens: '50mm', movement: 'Static', notes: 'Rim light', duration: 3, ...overrides,
+  id: 'pnl-1', action: 'Mara looks up.', shotType: 'MCU', lens: '50mm', movement: 'Static', notes: 'Rim light', duration: 3, ...overrides,
 });
 
 describe('effectiveTreatmentTrace', () => {

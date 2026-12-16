@@ -130,7 +130,7 @@ export function ShotListStrip({
       '',
       ...cutPlans.map(
         (p, i) =>
-          `[${i + 1}] ${p.label || `Plan ${i + 1}`} (${(p.duration ?? 4.0).toFixed(1)}s) · ${[p.viewpoint, p.viewpointSubject, p.shotSize, p.lens, p.movement].filter(Boolean).join(' · ')}${p.transition ? ` · ${p.transition}` : ''}\nACTION: ${p.action}${p.look ? `\nLOOK: ${p.look}` : ''}${p.lookTarget ? `\nLOOK TARGET: ${p.lookTarget}` : ''}${p.travel ? `\nTRAVEL: ${p.travel}` : ''}${p.notes ? `\nNOTES: ${p.notes}` : ''}\n`,
+          `[${i + 1}] ${p.label || `Plan ${i + 1}`} (${(p.duration ?? 4.0).toFixed(1)}s) · ${p.shotType ?? ''}${p.transition ? ` · ${p.transition}` : ''}\nACTION: ${p.action}${p.look ? `\nLOOK: ${p.look}` : ''}${p.lookTarget ? `\nLOOK TARGET: ${p.lookTarget}` : ''}${p.travel ? `\nTRAVEL: ${p.travel}` : ''}${p.notes ? `\nNOTES: ${p.notes}` : ''}\n`,
       ),
     ];
     try {
@@ -319,9 +319,8 @@ export function ShotListStrip({
                             plan.id,
                             plan.aspectRatio ?? aspectRatio,
                             [
-                              plan.viewpoint,
-                              plan.viewpointSubject,
-                              plan.shotSize,
+                              plan.shotType,
+                              plan.subjectAssetIds?.join(','),
                               plan.lens,
                               plan.movement,
                               plan.look,

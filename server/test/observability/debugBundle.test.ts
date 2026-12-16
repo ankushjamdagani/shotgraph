@@ -280,7 +280,7 @@ describe('buildDebugBundle', () => {
       const sb = Object.values(project.nodes).find((n) => n.stage === 'scene')!;
       project.nodes.node_story_01.artifacts.textContent = 'STORY_CREATIVE_TEXT ' + 'y'.repeat(filler);
       project.nodes.node_treatment_01.treatment = { look: 'LOOK_CREATIVE_TEXT' };
-      sb.shotList = [{ id: 'panel_1', action: 'PANEL_BEAT_TEXT', notes: 'PANEL_NOTES_TEXT', shotSize: 'MCU' }] as any;
+      sb.shotList = [{ id: 'panel_1', action: 'PANEL_BEAT_TEXT', notes: 'PANEL_NOTES_TEXT', shotType: 'MCU' }] as any;
       const ref = await capture(project, sb.id, 'panel_1');
       let frameTrace = '';
       await context.with(withScope({ projectId: project.id, projectRoot: root, action: 'storyboard.frame.generate' }), () =>
@@ -298,7 +298,7 @@ describe('buildDebugBundle', () => {
       const { project, sb, ref } = await frameProject();
       const { bundle } = await buildDebugBundle(project, 'frame:frame_1', { env: {} });
       expect(bundle.lineageAtGeneration?.ref).toEqual(ref);
-      expect(bundle.lineageAtGeneration?.snapshot.panel).toMatchObject({ action: 'PANEL_BEAT_TEXT', shotSize: 'MCU' });
+      expect(bundle.lineageAtGeneration?.snapshot.panel).toMatchObject({ action: 'PANEL_BEAT_TEXT', shotType: 'MCU' });
       expect(bundle.missing.some((entry) => 'kind' in entry)).toBe(false);
       expect(JSON.stringify(bundle.lineageAtGeneration)).toContain('STORY_CREATIVE_TEXT');
 
@@ -310,7 +310,7 @@ describe('buildDebugBundle', () => {
       expect(atGen.ref).toEqual(ref);
       expect(atGen.snapshot.targetNodeId).toBe(sb.id);
       expect(atGen.snapshot.planId).toBe('panel_1');
-      expect(atGen.snapshot.panel?.shotSize).toBe('MCU');
+      expect(atGen.snapshot.panel?.shotType).toBe('MCU');
       expect(atGen.snapshot.panel?.action).toMatch(SHA);
       const story = atGen.snapshot.chain.find((node) => node.nodeId === 'node_story_01')!;
       expect(story.stage).toBe('story');

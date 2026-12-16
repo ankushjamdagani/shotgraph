@@ -1,5 +1,4 @@
-import { parseViewpoint } from '../../domain/storyboard.js';
-import { parseShotSize } from '../../domain/shotSpec.js';
+import { parseShotType } from '../../domain/shotSpec.js';
 import { scriptBeatSchema } from '../../domain/screenplay.js';
 import { z } from 'zod';
 import type { SkillDefinition } from '../core/types.js';
@@ -10,7 +9,7 @@ import {
   sceneEnvironmentSchema,
 } from '../../domain/scene.js';
 import { isSupportedProjectFps, rationalFrameRate } from '../../domain/timebase.js';
-import { addAngle, COVERAGE_ROLES, validateCoverage, shotPlanSchema, type ShotPlan } from '../../domain/storyboard.js';
+import { addAngle, COVERAGE_ROLES, SHOT_TYPES, validateCoverage, shotPlanSchema, type ShotPlan } from '../../domain/storyboard.js';
 
 export const shotListPlannerInput = z.object({
   scene: z
@@ -96,7 +95,7 @@ function normalizePanels(
       label:
         typeof raw.label === 'string' && raw.label.trim()
           ? raw.label.trim().slice(0, 160)
-          : `Panel ${String(idx + 1).padStart(2, '0')}`,
+          : plannedShotTitle(raw.action),
       action:
         typeof raw.action === 'string'
           ? raw.action.trim().slice(0, 2000)
@@ -169,31 +168,30 @@ export function plannedPanelCount(input: Pick<z.infer<typeof shotListPlannerInpu
 
 // A coverage proposal keeps its role's framing (reaction is a CU, ots an MS) unless it names its own.
 function coverageFraming(panel: ShotPlan, proposal: Record<string, unknown>): ShotPlan {
-  const framing = plannerFraming(proposal);
-  const named = typeof proposal.shotSize === 'string' && Boolean(parseShotSize(proposal.shotSize));
-  return {
-    ...panel, ...proposal,
-    viewpoint: framing.viewpoint ?? panel.viewpoint,
-    viewpointSubject: framing.viewpointSubject ?? panel.viewpointSubject,
-    shotSize: named ? framing.shotSize : panel.shotSize,
-  } as ShotPlan;
+  const { shotType: _named, ...rest } = proposal;
+  return { ...panel, ...rest, shotType: namedShotType(proposal) ?? panel.shotType } as ShotPlan;
+}
+
+/** The shot type a model named, read from `shotType` or older free-text framing fields. */
+function namedShotType(raw: Record<string, unknown>) {
+  const text = (value: unknown) => (typeof value === 'string' ? value : undefined);
+  return parseShotType(text(raw.shotType), text(raw.shotSize), text(raw.viewpoint));
 }
 
 function plannerFraming(raw: Record<string, unknown>) {
-  const text = typeof raw.shotSize === 'string' ? raw.shotSize : '';
-  const viewpoint: ShotPlan['viewpoint'] = raw.viewpoint === 'standard' || raw.viewpoint === 'ots' || raw.viewpoint === 'pov'
-    ? raw.viewpoint : parseViewpoint(text) ?? parseViewpoint(String(raw.coverage ?? ''));
-  return {
-    viewpoint,
-    viewpointSubject: typeof raw.viewpointSubject === 'string' ? raw.viewpointSubject.trim().slice(0, 160) : undefined,
-    shotSize: parseShotSize(text) ?? (viewpoint === 'pov' ? undefined : viewpoint === 'ots' ? 'MS' : 'WS'),
-  };
+  return { shotType: namedShotType(raw) ?? parseShotType(String(raw.coverage ?? '')) ?? 'WS' };
+}
+
+/** A row title from the shot's action: its first words, no number prefix. */
+function plannedShotTitle(action: unknown) {
+  const words = typeof action === 'string' ? action.trim().split(/\s+/).filter(Boolean).slice(0, 6) : [];
+  return words.length ? words.join(' ').replace(/[.,;:]+$/, '') : 'Shot';
 }
 
 function panelForPlanning(panel: ShotPlan | undefined) {
   if (!panel) return undefined;
-  const { id, label, aspectRatio, action, viewpoint, viewpointSubject, shotSize, lens, movement, transition, look, lookTarget, travel, beatIds, notes, duration } = panel;
-  return { coverage: panel.coverage, coverageGroupId: panel.coverageGroupId, coverageDefault: panel.coverageDefault, id, label, aspectRatio, action, viewpoint, viewpointSubject, shotSize, lens, movement, transition, look, lookTarget, travel, beatIds, notes, duration };
+  const { id, label, action, shotType, subjectAssetIds, lens, movement, transition, look, lookTarget, travel, beatIds, notes, duration } = panel;
+  return { coverage: panel.coverage, coverageGroupId: panel.coverageGroupId, coverageDefault: panel.coverageDefault, id, label, action, shotType, subjectAssetIds, lens, movement, transition, look, lookTarget, travel, beatIds, notes, duration };
 }
 
 export const shotListPlanner: SkillDefinition<
@@ -216,14 +214,14 @@ export const shotListPlanner: SkillDefinition<
       const group = source.coverageGroupId ?? source.id;
       const raw = await runModelJson<unknown>(
         `Propose one to three distinct alternate angles for this beat. Preserve staging, screen direction and action. ` +
-        `Return only JSON {"panels":[{"coverageGroupId":${JSON.stringify(group)},"coverage":"reaction","shotSize":"CU","lens":"85mm","notes":"framing"}]}. ` +
-        `Use roles ${COVERAGE_ROLES.join(', ')}. Name the wearer or foreground shoulder in viewpointSubject for pov or ots. Return only new angles. ` +
+        `Return only JSON {"panels":[{"coverageGroupId":${JSON.stringify(group)},"coverage":"reaction","shotType":"CU","lens":"85mm","notes":"framing"}]}. ` +
+        `Use roles ${COVERAGE_ROLES.join(', ')} and shot types ${SHOT_TYPES.join(', ')}. Return only new angles. ` +
         JSON.stringify({ ...input, currentPanels: refiningPanels.map(panelForPlanning) }),
         context.modelEngine, { ...context, cwd: context.projectRoot, model: context.modelName },
       );
       const proposals = z.object({ panels: z.array(shotPlanSchema.pick({
-        coverageGroupId: true, shotSize: true, viewpoint: true, viewpointSubject: true, lens: true, movement: true, notes: true, label: true,
-      }).extend({ coverageGroupId: z.literal(group), coverage: z.enum(COVERAGE_ROLES) }).strip()).min(1).max(3) }).parse(raw);
+        coverageGroupId: true, lens: true, movement: true, notes: true, label: true,
+      }).extend({ coverageGroupId: z.literal(group), coverage: z.enum(COVERAGE_ROLES), shotType: z.string().optional() }).strip()).min(1).max(3) }).parse(raw);
       let panels = refiningPanels;
       for (const proposal of proposals.panels.reverse()) {
         const id = crypto.randomUUID();
@@ -269,7 +267,7 @@ export const shotListPlanner: SkillDefinition<
         `Let cut lengths follow the beats. Hold establishing shots and emotional beats long enough to read, and snap through action when the beat calls for it.\n` +
         `Choose a positive whole frame count for each panel. Report duration in seconds as frames / ${exactFps}, with at least 9 decimal places for non-terminating values.\n` +
         (targetFrames === undefined ? '' : `The panel frame counts must sum to exactly ${targetFrames} frames. Count only ungrouped panels and coverageDefault angles. Keep existing coverage fields.\n`) +
-        `Use concise film terminology: shotSize (EWS|WS|MS|MCU|CU|ECU|Insert), viewpoint (standard|pov|ots), viewpointSubject (name the POV wearer or foreground shoulder for ots), lens (e.g. 24mm, 35mm, 50mm, 85mm), movement (Static|Push-In|Pull-Out|Pan|Tilt|Dolly|Tracking|Crane|Handheld|Orbit|Dolly Zoom|Whip Pan|Crash Zoom|Drone Dive|Chase), transition (Cut|Match Cut|J-Cut|L-Cut|Dissolve|Whip Pan|Smash Cut), look (gaze), lookTarget (who or what), travel (motion, independent of gaze, e.g. running screen-right while looking back screen-left). Use "still" when the lead is stationary. Set beatIds to the scene.elements IDs covered by each panel in screenplay order. Never invent IDs.\n` +
+        `Use concise film terminology: shotType (${SHOT_TYPES.join('|')}; for OTS and POV list the shoulder or wearer first in subjectAssetIds), lens (e.g. 24mm, 35mm, 50mm, 85mm), movement (Static|Push-In|Pull-Out|Pan|Tilt|Dolly|Tracking|Crane|Handheld|Orbit|Dolly Zoom|Whip Pan|Crash Zoom|Drone Dive|Chase), transition (Cut|Match Cut|J-Cut|L-Cut|Dissolve|Whip Pan|Smash Cut), look (gaze), lookTarget (who or what), travel (motion, independent of gaze, e.g. running screen-right while looking back screen-left). Use "still" when the lead is stationary. Set beatIds to the scene.elements IDs covered by each panel in screenplay order. Never invent IDs.\n` +
         `For action and chase sequences, cut like an action director: vary shot size every panel, mix wide geography shots with bumper, hood, wheel, under-car, side-mount and interior car rigs, low angles, dutch angles, drone dives, whip pans and crash zooms. Keep screen direction consistent for each vehicle. Name the camera rig or angle in notes (e.g. "front bumper cam aimed at the truck", "dutch 20 degrees", "under-car cam", "heavy shake on impact").\n` +
         `When the Direction names a film camera approach (head-mounted or body POV cams, a creature's-eye view, bird's-eye or aerial coverage, a single rig), treat it as the film's signature coverage: build most panels around it, put the exact rig in notes (e.g. "head-mounted sparrow POV cam", "bird's-eye overhead looking straight down"), and use other angles only where geography or a reveal needs them.\n` +
         `For animals and other non-human subjects use their real scale and speed (a house sparrow is about 15 cm long and flies 8 to 12 m/s), and stage coverage at their eye level, on their back or head, or from above.\n` +
@@ -281,8 +279,8 @@ export const shotListPlanner: SkillDefinition<
         `  "panels": [\n` +
         `    {\n` +
         `      "id": "pnl-1",\n` +
-        `      "label": "Panel 01: Establishing",\n` +
-        `      "shotSize": "WS",\n` +
+        `      "label": "Establishing",\n` +
+        `      "shotType": "WS",\n` +
         `      "lens": "24mm",\n` +
         `      "movement": "Static",\n` +
         `      "duration": ${Math.round(4 * exactFps) / exactFps},\n` +

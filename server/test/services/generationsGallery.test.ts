@@ -48,7 +48,7 @@ async function createApp() {
     elements: [{ id: 'line', kind: 'dialogue', speaker: 'Mara', line: 'Wait here.', channel: 'on_screen' }],
   }]).scenes;
   syncFixtureScriptScenes(project, script.id);
-  scene.shotList!.unshift({ id: 'p1', action: 'Mara enters.', shotSize: 'MCU', lens: '50mm', movement: 'Static', notes: '' });
+  scene.shotList!.unshift({ id: 'p1', action: 'Mara enters.', shotType: 'MCU', lens: '50mm', movement: 'Static', notes: '' });
   await ProjectService.saveProject(project);
 
   const server = Fastify();

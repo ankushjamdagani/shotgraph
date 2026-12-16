@@ -288,11 +288,11 @@ describe('previsBatch', () => {
   it('skips a static Insert or ECU panel (its keyframe needs no rehearsal) and constrains the others to their spec', async () => {
     const project = await createSceneProject(3);
     const panels = project.nodes.node_scene!.shotList!;
-    panels[0]!.shotSize = 'Insert';
+    panels[0]!.shotType = 'Insert';
     panels[0]!.movement = 'Static';
-    panels[1]!.shotSize = 'Insert';
+    panels[1]!.shotType = 'Insert';
     panels[1]!.movement = 'Push-In';
-    panels[2]!.shotSize = 'ECU';
+    panels[2]!.shotType = 'ECU';
     panels[2]!.movement = 'Static';
     panels[2]!.action = 'Hero_pnl-3 blinks';
     await ProjectService.saveProject(project);

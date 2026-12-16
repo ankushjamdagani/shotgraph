@@ -27,10 +27,10 @@ import {
   COVERAGE_ROLES,
   inCut,
   makeDefault,
-  PANEL_TRANSITIONS,
-  SHOT_SIZES,
+  SHOT_TYPES,
   type CoverageRole,
   type ShotPlan,
+  type ShotType,
 } from '../../../../../../server/src/domain/storyboard';
 import type { FilmProject, VersionNode } from '../../../../types';
 import { resolveClientNodeAssets } from '../../../../utils/resolveClientAssets';
@@ -64,29 +64,18 @@ const menuOptions = (values: readonly string[]) => values.map((id) => ({ id, lab
 const inputClass =
   'w-full px-2.5 py-1.5 rounded-lg bg-canvas border border-subtle text-xs text-text-primary placeholder:text-text-muted focus:border-text-primary focus:outline-none transition';
 
-const FRAMING_LABELS: Record<(typeof SHOT_SIZES)[number], string> = {
-  EWS: 'Extreme wide shot',
+/** Shot types as the crew says them; the row stores the short code. */
+export const SHOT_TYPE_LABELS: Record<ShotType, string> = {
   WS: 'Wide shot',
   MS: 'Medium shot',
   MCU: 'Medium close-up',
   CU: 'Close-up',
   ECU: 'Extreme close-up',
+  OTS: 'Over the shoulder',
+  POV: 'Point of view',
   Insert: 'Insert',
+  'Two-shot': 'Two-shot',
 };
-const LENS_OPTIONS = ['8mm fisheye', '18mm', '24mm', '35mm', '50mm', '85mm', '135mm'];
-const MOVEMENT_OPTIONS = [
-  'Static',
-  'Push-In',
-  'Pull-Out',
-  'Pan',
-  'Tilt',
-  'Dolly',
-  'Tracking',
-  'Crane',
-  'Handheld',
-  'Orbit',
-  'Dolly Zoom',
-];
 
 interface ReferenceAsset {
   id: string;
@@ -349,7 +338,7 @@ export function ShotPlanEditor({
           <strong>Suggested coverage · {suggestion.source.label || suggestion.source.action}</strong>
           {suggestion.angles.map((angle) => (
             <p key={angle.id}>
-              {angle.coverage} · {angle.shotSize} {angle.lens} · {angle.notes}
+              {angle.coverage} · {angle.shotType ? SHOT_TYPE_LABELS[angle.shotType] : 'Shot'} · {angle.notes}
             </p>
           ))}
           <div className="flex items-center gap-2">
@@ -389,9 +378,8 @@ export function ShotPlanEditor({
                 plan.id,
                 plan.aspectRatio ?? aspectRatio,
                 [
-                  plan.viewpoint,
-                  plan.viewpointSubject,
-                  plan.shotSize,
+                  plan.shotType,
+                  plan.subjectAssetIds?.join(','),
                   plan.lens,
                   plan.movement,
                   plan.look,
@@ -751,8 +739,8 @@ export function ShotPlanEditor({
               <Tabs.Root defaultValue="shot">
                 <Tabs.List aria-label="Plan details" className="flex flex-wrap gap-x-4 border-b border-subtle">
                   {[
-                    ['shot', 'Shot & continuity'],
-                    ['subjects', 'Subjects & reference'],
+                    ['shot', 'Shot'],
+                    ['subjects', 'Subjects'],
                   ].map(([value, label]) => (
                     <Tabs.Trigger
                       key={value}
@@ -764,124 +752,39 @@ export function ShotPlanEditor({
                   ))}
                 </Tabs.List>
 
-                <Tabs.Content value="shot" className="space-y-4 pt-3">
-                  <div className="grid grid-cols-2 items-start gap-3">
-                    <label className="block min-w-0 space-y-1 text-xs text-text-muted">
-                      <span>Action in frame</span>
-                      <textarea
-                        value={plan.action}
-                        onChange={(event) => onPatchPlan(plan.id, { action: event.target.value })}
-                        rows={3}
-                        className={cn(inputClass, 'resize-y')}
-                        placeholder="Describe the action the audience should see…"
-                      />
-                    </label>
-                    <label className="block min-w-0 space-y-1 text-xs text-text-muted">
-                      <span>Composition &amp; lighting</span>
-                      <textarea
-                        value={plan.notes ?? ''}
-                        onChange={(event) => onPatchPlan(plan.id, { notes: event.target.value })}
-                        rows={3}
-                        className={cn(inputClass, 'resize-y')}
-                        placeholder="Lighting, depth of field, continuity…"
-                      />
-                    </label>
+                <Tabs.Content value="shot" className="space-y-3 pt-3">
+                  <div className="max-w-56 space-y-1">
+                    <p className="text-xs text-text-muted">Shot type</p>
+                    <StoryboardFieldMenu
+                      label="Shot type"
+                      value={plan.shotType ?? 'WS'}
+                      options={SHOT_TYPES.map((id) => ({ id, label: SHOT_TYPE_LABELS[id] }))}
+                      onChange={(shotType) => onPatchPlan(plan.id, { shotType: shotType as ShotType })}
+                    />
                   </div>
-
-                  <section className="space-y-2 border-t border-subtle pt-3">
-                    <h3 className="flex items-center gap-1.5 text-xs font-semibold">
-                      <Camera aria-hidden className="size-3.5" />
-                      Camera direction
-                    </h3>
-                    <div className="grid grid-cols-[1.4fr_.85fr_1fr] gap-2">
-                      <div className="min-w-0 space-y-1">
-                        <p className="mb-1 text-xs text-text-muted">Framing</p>
-                        <StoryboardFieldMenu
-                          label="Viewpoint"
-                          value={plan.viewpoint ?? 'standard'}
-                          options={[
-                            { id: 'standard', label: 'Standard' },
-                            { id: 'pov', label: 'Point of view' },
-                            { id: 'ots', label: 'Over the shoulder' },
-                          ]}
-                          onChange={(value) =>
-                            onPatchPlan(plan.id, {
-                              viewpoint: value as ShotPlan['viewpoint'],
-                              viewpointSubject: value === 'standard' ? undefined : plan.viewpointSubject,
-                            })
-                          }
-                        />
-                        <StoryboardFieldMenu
-                          label="Framing"
-                          value={plan.shotSize ?? 'WS'}
-                          options={SHOT_SIZES.map((id) => ({ id, label: FRAMING_LABELS[id] }))}
-                          onChange={(shotSize) => onPatchPlan(plan.id, { shotSize })}
-                        />
-                      </div>
-
-                      <div className="min-w-0">
-                        <p className="mb-1 text-xs text-text-muted">Lens</p>
-                        <StoryboardFieldMenu
-                          label="Lens"
-                          value={plan.lens || 'unspecified'}
-                          options={[
-                            { id: 'unspecified', label: 'Unspecified' },
-                            ...menuOptions([...new Set([...LENS_OPTIONS, ...(plan.lens ? [plan.lens] : [])])]),
-                          ]}
-                          onChange={(lens) => onPatchPlan(plan.id, { lens: lens === 'unspecified' ? undefined : lens })}
-                        />
-                      </div>
-
-                      <div className="min-w-0">
-                        <p className="mb-1 text-xs text-text-muted">Movement</p>
-                        <StoryboardFieldMenu
-                          label="Movement"
-                          value={plan.movement || 'unspecified'}
-                          options={[
-                            { id: 'unspecified', label: 'Unspecified' },
-                            ...menuOptions([
-                              ...new Set([...MOVEMENT_OPTIONS, ...(plan.movement ? [plan.movement] : [])]),
-                            ]),
-                          ]}
-                          onChange={(movement) =>
-                            onPatchPlan(plan.id, { movement: movement === 'unspecified' ? undefined : movement })
-                          }
-                        />
-                      </div>
-                    </div>
-                  </section>
-
-                  <div className="space-y-3 border-t border-subtle pt-3">
-                    <p className="text-xs text-text-muted">covers: {plan.beatIds?.join(', ') || '—'}</p>
-                    {(
-                      [
-                        ['look', 'Look', 'Looks screen-left'],
-                        ['viewpointSubject', 'Viewpoint subject', 'Wearer or shoulder'],
-                        ['lookTarget', 'Look target', 'The door'],
-                        ['travel', 'Travel', 'Runs screen-right, or still'],
-                      ] as const
-                    ).map(([field, label, placeholder]) => (
-                      <label key={field} className="block space-y-1 text-xs text-text-muted">
-                        <span>{label}</span>
-                        <input
-                          value={plan[field] ?? ''}
-                          maxLength={field === 'lookTarget' ? 160 : 80}
-                          onChange={(event) => onPatchPlan(plan.id, { [field]: event.target.value })}
-                          className={inputClass}
-                          placeholder={placeholder}
-                        />
-                      </label>
-                    ))}
-                    <div className="space-y-1">
-                      <p className="text-xs text-text-muted">Audio Cut</p>
-                      <StoryboardFieldMenu
-                        label="Audio Cut"
-                        value={plan.transition || 'Cut'}
-                        options={menuOptions([...new Set([...PANEL_TRANSITIONS, ...(plan.transition ? [plan.transition] : [])])])}
-                        onChange={(transition) => onPatchPlan(plan.id, { transition })}
-                      />
-                    </div>
-                  </div>
+                  <label className="block min-w-0 space-y-1 text-xs text-text-muted">
+                    <span>What we see</span>
+                    <textarea
+                      value={plan.action}
+                      onChange={(event) => onPatchPlan(plan.id, { action: event.target.value })}
+                      rows={3}
+                      className={cn(inputClass, 'resize-y')}
+                      placeholder="The action the audience sees in this shot…"
+                    />
+                  </label>
+                  <label className="block min-w-0 space-y-1 text-xs text-text-muted">
+                    <span>Shot notes</span>
+                    <textarea
+                      value={plan.notes ?? ''}
+                      onChange={(event) => onPatchPlan(plan.id, { notes: event.target.value })}
+                      rows={2}
+                      className={cn(inputClass, 'resize-y')}
+                      placeholder="Anything the crew should know: a prop, a reveal, a performance note…"
+                    />
+                  </label>
+                  {plan.beatIds?.length ? (
+                    <p className="text-xs text-text-muted">Covers script lines: {plan.beatIds.join(', ')}</p>
+                  ) : null}
                 </Tabs.Content>
 
                 <Tabs.Content value="subjects" className="pt-3">

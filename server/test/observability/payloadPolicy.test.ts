@@ -173,7 +173,7 @@ describe('payload policy (hashes mode)', () => {
     try {
       const project = await ProjectService.initProject(root, 'Fallback Policy', { initGit: false, basePresetId: 'naturalist_doc' });
       const sb = Object.values(project.nodes).find(n => n.stage === 'scene')!;
-      sb.shotList = [...sb.shotList!, { id: 'p1', action: 'Rain falls.', shotSize: 'MCU', lens: '50mm', movement: 'Static', notes: '', duration: 3 }];
+      sb.shotList = [...sb.shotList!, { id: 'p1', action: 'Rain falls.', shotType: 'MCU', lens: '50mm', movement: 'Static', notes: '', duration: 3 }];
       await ProjectService.saveProject(project);
 
       const failingGemini = {

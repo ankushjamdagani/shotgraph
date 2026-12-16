@@ -32,7 +32,7 @@ describe('timeline dialogue clips from script dialogue lines', () => {
     if (scene.shotList?.[0]) {
       scene.shotList[0].beatIds = ['dlg_1'];
     } else {
-      scene.shotList = [{ id: 'p_1', action: 'Mara speaks.', notes: '', shotSize: 'MCU', duration: 3, beatIds: ['dlg_1'] }];
+      scene.shotList = [{ id: 'p_1', action: 'Mara speaks.', notes: '', shotType: 'MCU', duration: 3, beatIds: ['dlg_1'] }];
     }
     script.artifacts.scenes = bindScreenplayAssets(project, script, [
       {

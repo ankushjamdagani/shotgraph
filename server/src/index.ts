@@ -115,7 +115,7 @@ import { onJobChange } from './services/jobEvents.js';
 import { cancelProjectJob, listProjectJobs } from './services/projectJobs.js';
 import { treatmentFieldsSchema } from './domain/treatment.js';
 import { rehearsalCameraDefaults, rehearsalDuration } from './domain/shotRehearsal.js';
-import { mergeAndNormalizePlans, shotPlanSchema } from './domain/storyboard.js';
+import { mergeAndNormalizePlans, shotPlanSchema, shotViewpointSubject } from './domain/storyboard.js';
 import { activeCutLayers, captureShotTreatment, markTreatmentChanges, effectiveTreatment, placeDirectorChild, placeDirectorNode, resolveVideoSequence, sceneShotSchema } from './services/directorSequence.js';
 import { applyNodePositions, nodePositionsBodySchema, projectPatchBodySchema } from './services/projectPatch.js';
 import { getDefaultPortsForType } from './services/graphEngine.js';
@@ -1578,7 +1578,8 @@ server.post('/api/projects/:id/nodes/:nodeId/approve-rehearsal', async (req, rep
   }
   const offset = z.tuple([z.number().finite().min(-10).max(10), z.number().finite().min(-10).max(10), z.number().finite().min(-10).max(10)]);
   // The panel spec is the source of truth: a previs that cannot honour it is not approved, and the reasons go back.
-  const spec = shotSpecFromPanel(panel, { lens: node.shotContextOverrides?.lensFocalLength, aperture: node.shotContextOverrides?.aperture });
+  const spec = shotSpecFromPanel(panel, { lens: node.shotContextOverrides?.lensFocalLength, aperture: node.shotContextOverrides?.aperture,
+    viewpointSubject: shotViewpointSubject(project.assets, panel) });
   const cameraDefaults = rehearsalCameraDefaults(panel, node.shotContextOverrides);
   const camera = z.object({
     cameraBody: cameraBodySchema.optional(),

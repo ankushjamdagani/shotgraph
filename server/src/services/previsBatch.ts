@@ -1,7 +1,7 @@
 import { bindPlanChild } from './shotCreation.js';
 import { resolvePlan } from '../domain/shotPlan.js';
 import { effectiveOptics } from '../domain/previs/camera.js';
-import { inCut } from '../domain/storyboard.js';
+import { inCut, shotViewpointSubject } from '../domain/storyboard.js';
 import { isDeepStrictEqual } from 'node:util';
 import { nanoid } from 'nanoid';
 import { z } from 'zod';
@@ -331,6 +331,7 @@ export async function generatePrevisLayout(options: {
   const spec = shotSpecFromPanel(panel, {
     lens: node.shotContextOverrides?.lensFocalLength,
     aperture: node.shotContextOverrides?.aperture,
+    viewpointSubject: shotViewpointSubject(project.assets, panel),
   });
   const directionInput = {
     // Binding: the camera is post-processed onto these and approval is blocked when the layout disagrees.
@@ -579,7 +580,7 @@ function previsPanelBasis(
     panel: {
       id: panel.id,
       action: panel.action,
-      shotSize: panel.shotSize, viewpoint: panel.viewpoint, viewpointSubject: panel.viewpointSubject,
+      shotType: panel.shotType,
       lens: panel.lens,
       movement: panel.movement,
       look: panel.look,

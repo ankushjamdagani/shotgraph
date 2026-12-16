@@ -84,7 +84,7 @@ export const LINEAGE_KEEP_KEYS: ReadonlySet<string> = new Set([
   // graph structure, direction sources and trace summary metadata
   'stage', 'field', 'via', 'skillId', 'traceAt', 'name', 'span', 'code', 'status', 'start', 'file',
   // panel enums
-  'aspectRatio', 'shotSize', 'lens', 'transition',
+  'aspectRatio', 'shotType', 'lens', 'transition',
 ]);
 /** Keys whose object or array values are lineage structure: walked, so their own keys decide what is kept. */
 const LINEAGE_CONTAINER_KEYS = new Set([

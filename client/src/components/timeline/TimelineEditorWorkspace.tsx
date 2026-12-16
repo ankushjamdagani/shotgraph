@@ -353,7 +353,7 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
           {options.length > 0 && <Select disabled={running} value={clip?.angle ?? ''} onValueChange={id => void chooseAngle(placementId, id)}>
             <SelectTrigger aria-label={`Angles (${options.length})`}>Angles ({options.length})</SelectTrigger>
             <SelectContent>{options.map(panel => <SelectItem key={panel.id} value={panel.id}>
-              {panel.label || panel.coverage || panel.id} · {panel.shotSize}{panel.coverageDefault ? ' (default)' : ''}
+              {panel.label || panel.coverage || panel.id} · {panel.shotType ?? 'Shot'}{panel.coverageDefault ? ' (default)' : ''}
             </SelectItem>)}</SelectContent>
           </Select>}
           {base?.filmAlternatives?.[placementId] && <Button size="sm" variant="secondary"

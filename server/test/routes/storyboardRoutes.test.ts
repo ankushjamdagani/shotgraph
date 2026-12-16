@@ -99,7 +99,7 @@ function makeProject(): FilmProject {
       {
         id: 'p1',
         action: 'Mara enters.',
-        shotSize: 'MCU',
+        shotType: 'MCU',
         lens: '50mm',
         movement: 'Push-In',
         notes: '',
@@ -109,7 +109,7 @@ function makeProject(): FilmProject {
       {
         id: 'p2',
         action: 'She looks up.',
-        shotSize: 'CU',
+        shotType: 'CU',
         lens: '85mm',
         movement: 'Static',
         notes: '',

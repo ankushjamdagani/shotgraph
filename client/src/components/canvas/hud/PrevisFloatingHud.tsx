@@ -13,7 +13,7 @@ import { currentGenerationRehearsal } from '../../../../../server/src/services/r
 import { Tabs } from 'radix-ui';
 import { DEFAULT_PREVIS_DETAIL, PREVIS_DETAIL_LEVELS, type PrevisDetailLevel } from '../../../../../server/src/domain/previsDetail';
 import { REHEARSAL_MOVES, rehearsalPanelAspectRatio, rehearsalPanelIntent, storyboardRehearsalCamera } from '../../../../../server/src/domain/rehearsalIntent';
-import { formatStoryboardCamera } from '../../../../../server/src/domain/storyboard';
+import { formatStoryboardCamera, shotViewpointSubject } from '../../../../../server/src/domain/storyboard';
 import { lookMeaning, travelMeaning, shotSpecFromPanel, specAperture } from '../../../../../server/src/domain/shotSpec';
 import type { PrevisSpecIssue } from '../../../../../server/src/services/previsLayout';
 import { approveRehearsalWithFrames, SpecMismatchError } from '../../../services/rehearsalApproval';
@@ -445,7 +445,8 @@ export function PrevisFloatingHud({
     setBlockingRevision(project.revision ?? 0);
     setBlockingBase((scope === 'shot' ? node.previsBlocking : scene?.previsBlocking) ?? null);
   };
-  const panelSpec = panel ? shotSpecFromPanel(panel, { lens: initialOverrides.lensFocalLength, aperture: initialOverrides.aperture }) : undefined;
+  const panelSpec = panel ? shotSpecFromPanel(panel, { lens: initialOverrides.lensFocalLength, aperture: initialOverrides.aperture,
+    viewpointSubject: shotViewpointSubject(project.assets, panel) }) : undefined;
   const specRows: [string, string][] = panelSpec ? [
     ['Shot size', panelSpec.shotSize ?? 'Not set'],
     ['Lens', panelSpec.lensMm ? `${panelSpec.lensMm}mm · ${specAperture(panelSpec)}` : 'Not set'],

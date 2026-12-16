@@ -8,7 +8,7 @@ export function planDuration(plans: ShotPlan[]) {
 }
 
 export function planStatus(plan: ShotPlan, shot?: VersionNode, rehearsal?: 'approved' | 'stale', status?: KeyframesStatusResponse) {
-  const spec = !plan.shotSize?.trim() || !plan.action.trim() ? 'draft'
+  const spec = !plan.shotType || !plan.action.trim() ? 'draft'
     : !shotPlanSchema.safeParse(plan).success || shotSpecFromPanel(plan).unparsed.length ? 'invalid' : 'ready';
   const kind = status?.rehearsal.kind;
   const previs = rehearsal ?? (kind === 'outdated' || kind === 'update_available' ? 'stale'
