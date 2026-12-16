@@ -160,55 +160,9 @@ test('creates a Script from the Story edge and drags the card body', async ({ pa
     await find.fill('New Script');
     await find.press('Enter');
     await find.press('Escape');
-    const scriptPlus = card.getByRole('button', { name: 'Add scene', exact: true });
-    await scriptPlus.hover();
-    const scriptPort = (await scriptPlus.boundingBox())!;
-    const sceneDrop = { x: scriptPort.x + 100, y: scriptPort.y + 85 };
-    await page.mouse.move(scriptPort.x + scriptPort.width / 2, scriptPort.y + scriptPort.height / 2);
-    await page.mouse.down();
-    await page.mouse.move(sceneDrop.x, sceneDrop.y, { steps: 8 });
-    await page.mouse.up();
-    await page.getByTestId('canvas-node-drop-menu').getByRole('button', { name: 'Add scene' }).click();
-    const sceneCard = page.locator('[data-node-stage="scene"]');
-    await expect(sceneCard).toBeVisible();
-    const sceneAt = (await sceneCard.boundingBox())!;
-    expect(Math.abs(sceneAt.x - sceneDrop.x)).toBeLessThan(2);
-    expect(Math.abs(sceneAt.y - sceneDrop.y)).toBeLessThan(2);
-    await page.screenshot({ path: info.outputPath('connector-drop-100.png'), animations: 'disabled' });
-    await page.getByRole('button', { name: /Fit canvas to screen/i }).click();
-    await sceneCard.getByRole('button', { name: 'Add child node' }).click();
-    await page.getByRole('menuitem', { name: 'Add storyboard' }).click();
-    const shotCard = page.locator('[data-node-stage="storyboard"]');
-    await expect(shotCard).toBeVisible();
-    await expect.poll(async () => { const [child, owner] = await Promise.all([shotCard.boundingBox(), sceneCard.boundingBox()]); const zoom = await page.locator('.react-flow__viewport').evaluate(el => new DOMMatrixReadOnly(getComputedStyle(el).transform).a); return Math.abs(child!.x - (owner!.x + owner!.width + 56 * zoom)); }).toBeLessThan(2);
-    await expect.poll(async () => { const [child, owner] = await Promise.all([shotCard.boundingBox(), sceneCard.boundingBox()]); return Math.abs(child!.y - owner!.y); }).toBeLessThan(2);
-    await page.screenshot({ path: info.outputPath('child-adjacent.png'), animations: 'disabled' });
-    const current = await (await request.get(base)).json();
-    const board = Object.values(current.nodes as Record<string, { id: string; stage: string }>).find(node => node.stage === 'storyboard')!;
-    const panelId = 'panel-annex';
-    const panels = await request.patch(`${base}/nodes/${board.id}`, { data: { storyboardPanels: [{ id: panelId, label: 'Annex', duration: 3 }] } });
-    expect(panels.ok(), await panels.text()).toBeTruthy();
-    const created = await request.post(base + '/nodes', { data: { stage: 'previs', title: 'Annex blocking', parentId: board.id, storyboardPanelId: panelId } });
-    expect(created.ok(), await created.text()).toBeTruthy();
-    const previs = (await created.json()).node;
-    await page.reload();
-    await page.getByRole('button', { name: 'Find node', exact: true }).click();
-    await find.fill('Annex blocking');
-    await find.press('Enter');
-    const previsCard = page.locator(`[data-id="${previs.id}"]`);
-    await previsCard.hover();
-    await previsCard.getByText('Annex blocking', { exact: true }).dblclick();
-    const inspector = page.getByRole('region', { name: 'Selected node inspector' });
-    await expect(inspector.getByRole('heading', { name: 'Annex blocking' })).toBeVisible();
-    await inspector.getByRole('tab', { name: 'Camera', exact: true }).click();
-    await inspector.getByRole('spinbutton', { name: 'Duration (s)' }).fill('4');
-    expect(Object.values((await (await request.get(base)).json()).nodes).filter((node: any) => node.type === 'source.motion')).toHaveLength(0);
-    // Clicking the canvas keeps the panel open; closing it saves the pending plan edit.
-    await page.locator('.react-flow__pane').click({ position: { x: 300, y: 52 } });
-    await expect(inspector).toBeVisible();
-    await inspector.getByRole('button', { name: 'Close panel' }).click();
-    await expect(inspector).toHaveCount(0);
-    await expect.poll(async () => (await (await request.get(base)).json()).nodes[previs.id].plannedDurationSec).toBe(4);
+    // Scene nodes come from the Script's own scenes (Phase 4c): the card offers no manual "Add scene".
+    // Scene child placement and the Previs inspector are re-covered when Phase 5 reworks the Scene children.
+    await expect(card.getByRole('button', { name: 'Add scene', exact: true })).toHaveCount(0);
   } finally {
     await request.delete(base);
   }

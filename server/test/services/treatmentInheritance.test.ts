@@ -19,6 +19,7 @@ import { resolveCreativePlan } from '../../src/domain/creativePlan.js';
 import { refreshActiveStoryStyle, resolveStoryStyle } from '../../src/services/styleRefresh.js';
 import { buildStoryboardFramePrompt } from '../../src/services/storyboardFramePrompt.js';
 import { registerTreatmentRoutes } from '../../src/routes/treatmentRoutes.js';
+import { bindScreenplayAssets } from '../../src/domain/assetReferences.js';
 
 function makeNode(id: string, stage: VersionNode['stage'], fields: Partial<VersionNode> = {}): VersionNode {
   return {
@@ -300,10 +301,14 @@ describe('treatment staleness and initProject production paths', () => {
       });
 
       project.nodes.node_script_01 = makeNode('node_script_01', 'script', { parentId: 'node_story_01' });
+      project.nodes.node_script_01.artifacts.scenes = bindScreenplayAssets(project, project.nodes.node_script_01, [
+        { id: 'sc_1', slugline: 'INT. ROOM - DAY', objective: '', elements: [{ id: 'a1', kind: 'action', description: 'Room.' }] },
+      ]).scenes;
       project.scenes = [{ id: 'scene_1', name: 'Scene 1', order: 1, targetDurationSec: 10, scriptId: 'node_script_01' }];
       project.nodes.node_scene_1 = makeNode('node_scene_1', 'scene', {
         parentId: 'node_script_01',
         sceneId: 'scene_1',
+        artifacts: { scriptSceneId: 'sc_1' },
         shotList: [{ id: 'plan_1', label: 'Shot 1', action: '', notes: '', duration: 4, linkedShotId: 'node_shot_1' }],
       });
       project.nodes.node_shot_1 = makeNode('node_shot_1', 'shot', {

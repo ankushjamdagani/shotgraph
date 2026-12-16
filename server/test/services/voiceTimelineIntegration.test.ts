@@ -10,6 +10,7 @@ import {
   VoiceProviderRegistry,
   createDeterministicTestVoiceProvider,
 } from '../../src/services/voiceProviders.js';
+import { syncFixtureScriptScenes } from '../helpers/scriptScenes.js';
 
 const tempDirs: string[] = [];
 
@@ -43,6 +44,7 @@ describe('timeline dialogue clips from script dialogue lines', () => {
         ],
       },
     ]).scenes;
+    syncFixtureScriptScenes(project, script.id);
     await ProjectService.saveProject(project);
 
     const service = new VoiceGenerationService(
@@ -93,6 +95,7 @@ describe('timeline dialogue clips from script dialogue lines', () => {
         ],
       },
     ];
+    syncFixtureScriptScenes(project, script2.id);
     p2.activeScriptId = script2.id;
     populateFilmTimeline(p2);
     expect(cut.filmScriptId).toBe(script2.id);

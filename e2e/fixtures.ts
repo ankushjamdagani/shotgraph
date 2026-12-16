@@ -33,19 +33,21 @@ export const test = base.extend<{
 });
 export { expect };
 
+/** Plan a shot on a Scene and create its Shot from an approved Previs rehearsal. */
 export async function createShotFromPanel(request: APIRequestContext, base: string, sceneId: string, title: string) {
     const create = async (data: object) => {
         const response = await request.post(`${base}/nodes`, { data });
         expect(response.ok(), await response.text()).toBeTruthy();
         return (await response.json()).node;
     };
-    const board = await create({ stage: 'storyboard', parentId: sceneId, title: `${title} board` });
-    const panelId = randomUUID();
-    const saved = await request.patch(`${base}/nodes/${board.id}`, {
-        data: { storyboardPanels: [{ id: panelId, label: title, duration: 4 }] },
+    // The Scene owns its shot list: append a plan, rehearse it in Previs, approve, then create the Shot.
+    const scene = (await (await request.get(base)).json()).nodes[sceneId];
+    const planId = randomUUID();
+    const saved = await request.patch(`${base}/nodes/${sceneId}`, {
+        data: { shotList: [...(scene.shotList ?? []), { id: planId, label: title, action: '', notes: '', duration: 4 }] },
     });
     expect(saved.ok(), await saved.text()).toBeTruthy();
-    const previs = await create({ stage: 'previs', parentId: board.id, storyboardPanelId: panelId, plannedDurationSec: 4 });
+    const previs = await create({ stage: 'previs', parentId: sceneId, planId, plannedDurationSec: 4 });
     const approved = await request.post(`${base}/nodes/${previs.id}/approve-rehearsal`);
     expect(approved.ok(), await approved.text()).toBeTruthy();
     return create({ stage: 'shot', parentId: previs.id });
@@ -68,3 +70,45 @@ export async function createBoundAsset(request: APIRequestContext, base: string,
 
 /** 1×1 PNG for reference-image fixtures. */
 export const PNG_1X1 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+
+/**
+ * Replace a Script's scenes. Script scenes own their Scene nodes: a new scene id creates a Scene node, and a
+ * sample scene left out is deleted with its shots. Reuse a Scene node's `artifacts.scriptSceneId` to keep it.
+ */
+/**
+ * Appends Script scenes (one action line each) and returns their auto-created Scene nodes, keyed by script scene id.
+ * Scene nodes exist only as children of Script scenes, so tests that need a Scene write it in the Script.
+ */
+export async function writeScriptScenes(request: APIRequestContext, api: string, scriptId: string, scenes: { id: string; name: string }[]) {
+    let project = await (await request.get(api)).json();
+    let location = Object.values(project.assets ?? {}).find((asset: any) => asset.category === 'environment') as { id: string } | undefined;
+    if (!location) {
+        const created = await request.post(`${api}/assets`, { data: { name: 'Test Location', category: 'environment' } });
+        if (!created.ok()) throw new Error(await created.text());
+        location = (await created.json()).asset;
+        project = await (await request.get(api)).json();
+    }
+    const script = project.nodes[scriptId];
+    const added = scenes.map((scene) => ({
+        id: scene.id, setting: 'EXT', locationId: location!.id, timeOfDay: 'DAY', objective: scene.name,
+        elements: [{ id: `${scene.id}_action`, kind: 'action', description: scene.name }],
+    }));
+    const saved = await request.patch(`${api}/nodes/${scriptId}`, {
+        data: { artifacts: { ...script.artifacts, scenes: [...(script.artifacts?.scenes ?? []), ...added] } },
+    });
+    if (!saved.ok()) throw new Error(await saved.text());
+    const latest = (await saved.json()).project;
+    return Object.fromEntries(scenes.map((scene) => [scene.id, Object.values(latest.nodes).find((node: any) =>
+        node.stage === 'scene' && node.parentId === scriptId && node.artifacts?.scriptSceneId === scene.id)])) as Record<string, any>;
+}
+
+export async function replaceScriptScenes(request: APIRequestContext, project: any, script: any, scenes: { id: string }[], revision?: number) {
+    const kept = new Set(scenes.map((scene) => scene.id));
+    const removedScenes = Object.fromEntries(
+        (script.artifacts.scenes ?? []).filter((scene: { id: string }) => !kept.has(scene.id)).map((scene: { id: string }) => [scene.id, 'delete']),
+    );
+    return request.patch(`/api/projects/${project.id}/nodes/${script.id}`, {
+        ...(revision !== undefined ? { headers: { 'x-project-revision': String(revision) } } : {}),
+        data: { artifacts: { ...script.artifacts, scenes }, removedScenes },
+    });
+}

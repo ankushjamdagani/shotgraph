@@ -193,7 +193,7 @@ Each phase ships on its own, leaves the app working, and removes what it replace
 | **1** | **Shell** ✅ | Right side panel replaces floating HUDs (existing panels move in as they are). Slim header. Activity tray (replaces jobs modal + Generations gallery). Status model and one badge + next action per card. Shared AI split-button component and per-action model memory. | 0 |
 | **2** | **Assets as single entities** ✅ | Characters and Locations as Assets referenced by id. Voice on character. Speaker autocomplete. | 1 |
 | **3** | **Treatment** ✅ | Merge Mood + Look into Treatment. Moodboard, style frames (lookdev), references wired into image/video generation. Scene look-shift delta. Remove Mood/Look nodes and every direction field from Story, Script and Scene. | 1, 2 |
-| **4** | **Idea, Story, Script** | Idea fields + Sharpen assist. Wizard creates nodes only. Story fields. Script = writing only. Per-line voice takes + Read. Auto 1:1 Script scene → Scene node. Remove Voice and Voice Take nodes. | 2, 3 |
+| **4** | **Idea, Story, Script** ✅ | Idea fields + Sharpen assist. Wizard creates nodes only. Story fields. Script = writing only. Per-line voice takes + Read. Auto 1:1 Script scene → Scene node. Remove Voice and Voice Take nodes. | 2, 3 |
 | **5** | **Scene + shot list** | Scene sections (Shots, Setting, Continuity, Sound, Direction). Shot list row fields and shot types. SFX cues with takes. Remove Sound node and Stage/Staging tabs. | 4 |
 | **6** | **Previs per scene** | One Previs per Scene: set, blocking, cameras per shot from shot type, lighting rig, per-shot approval, Shot node created on approval, shot-type label sync. Full-screen Previs workspace. Remove per-shot Previs. | 5 |
 | **7** | **Shot** | One-flow Shot panel. Prompt + "What the model receives". Code as a take source. Remove Motion Take. | 6 |
@@ -204,18 +204,15 @@ Phase 1 lands in slices: **1a** side panel ✅, **1b** Activity tray ✅, **1c**
 
 Phase 3 lands in slices: **3a** Treatment node, Story link, Scene look shift, Mood/Look/direction removed ✅; **3b** moodboard and style frames wired into generation ✅.
 
-Phase 4 lands in slices: **4a** Idea fields and Sharpen, Story fields, "idea changed" staleness, wizard creates nodes only and adds Idea branches ✅; **4b** Story cast proposals → Assets merge, voice takes on dialogue lines and Read, Voice/Voice Take nodes removed ✅; **4c** Script scenes create Scene nodes 1:1.
+Phase 4 lands in slices: **4a** Idea fields and Sharpen, Story fields, "idea changed" staleness, wizard creates nodes only and adds Idea branches ✅; **4b** Story cast proposals → Assets merge, voice takes on dialogue lines and Read, Voice/Voice Take nodes removed ✅; **4c** Script scenes create Scene nodes 1:1 ✅.
 
 Known e2e failures that predate the redesign (they also fail at the commit before Phase 0). Each is rewritten or deleted by the phase that reworks its flow:
 
 | Test | Owner phase |
 |---|---|
-| `canvas-graph` › creates a Script from the Story edge and drags the card body (Script part passes since 4a; fails at "Add storyboard") | 5 |
-| `scene-audio` › Script voice lines, Read and timeline pass since 4b; fails at the Scene "Open in Script" step and Sound editors | 5 |
-| `working-cut-variants` › keeps one film timeline across playback and reload | 8 (Video node removed) |
-| `comfy-generation` › creates an image, reuses it for a video take, and recovers a queued job | 7 |
+| `working-cut-variants` › keeps one film timeline across playback and reload (fails at the inspector closing on a Video card) | 8 (Video node removed) |
+| `comfy-generation` › creates an image, reuses it for a video take, and recovers a queued job (fails at the Shot workspace tab count) | 7 |
 | `previs-handoff` › Previs HUD renders a saved rehearsal; storyboard panel owns one rehearsal; each panel has its own Previs family (3 tests) | 6 |
-| `scifi-audit-fixes` › Scene creation from the Script card keeps canonical duration | 4 |
 | `storyboard-frame` › Storyboard batches HUD edits and accepts a frame through upload | 5 |
 | `project-saving` › global Save includes a note while its text editor still has focus | not owned; fix separately |
 | `trace-links` › trace link, Shot take trace, Idea draft traceHistory, mocked voice trace, Generations popover ratings (5 tests) | not owned; fix separately |

@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { test, expect } from './fixtures';
+import { test, expect, replaceScriptScenes } from './fixtures';
 
 function pcmSineBase64(freqHz: number, durationSec = 0.5, sampleRate = 24000): string {
   const samples = Math.floor(sampleRate * durationSec);
@@ -26,21 +26,15 @@ test('generations gallery: voice takes grouped under their scene, status-bar siz
     const scene = Object.values(project.nodes).find((node: any) => node.stage === 'scene') as any;
     const maraId = (await (await request.post(`${base}/assets`, { data: { name: 'Mara', category: 'character' } })).json()).asset.id;
     const roomRes = await (await request.post(`${base}/assets`, { data: { name: 'ROOM', category: 'environment' } })).json();
-    const scriptPatch = await request.patch(`${base}/nodes/${script.id}`, {
-      headers: { 'x-project-revision': String(roomRes.project.revision) },
-      data: { artifacts: { ...script.artifacts, scenes: [{
-        id: 'room', setting: 'INT', locationId: roomRes.asset.id, timeOfDay: 'DAY', slugline: 'INT. ROOM - DAY', objective: '',
+    // The sample Scene keeps its shots by owning the only script scene.
+    const roomSceneId = scene.artifacts.scriptSceneId;
+    const scriptPatch = await replaceScriptScenes(request, project, script, [{
+        id: roomSceneId, setting: 'INT', locationId: roomRes.asset.id, timeOfDay: 'DAY', slugline: 'INT. ROOM - DAY', objective: '',
         elements: [{ id: 'line', kind: 'dialogue', speakerId: maraId, speaker: 'Mara', line: 'Keep every take.', channel: 'on_screen' }],
-      }] } },
-    });
+      }], roomRes.project.revision);
     expect(scriptPatch.ok(), await scriptPatch.text()).toBeTruthy();
-    const binding = await request.patch(`${base}/nodes/${scene.id}`, {
-      headers: { 'x-project-revision': String((await scriptPatch.json()).project.revision) },
-      data: { artifacts: { ...scene.artifacts, scriptSceneId: 'room' } },
-    });
-    expect(binding.ok(), await binding.text()).toBeTruthy();
-    // Binding a Scene to a script scene names it after the slugline.
-    const sceneName = (await binding.json()).project.scenes.find((item: any) => item.id === scene.sceneId)?.name;
+    // A Scene is named after its script scene's slugline.
+    const sceneName = (await scriptPatch.json()).project.scenes.find((item: any) => item.id === scene.sceneId)?.name;
     expect(sceneName).toBe('INT. ROOM - DAY');
     const scriptRev = async () => (await (await request.get(base)).json()).revision;
 

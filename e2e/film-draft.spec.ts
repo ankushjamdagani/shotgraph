@@ -27,7 +27,9 @@ test('one film timeline grows from screenplay placeholders and shares the previe
   await patchNode(script.id, { artifacts: { ...script.artifacts, scenes: [{
     id: 'preview-room', setting: 'INT', locationId: previewRoomId, timeOfDay: 'DAY', slugline: 'INT. PREVIEW ROOM - DAY', objective: '',
     elements: [{ id: 'line', kind: 'dialogue', speakerId: maraId, speaker: 'Mara', line: 'Let us check the cut.', channel: 'on_screen' }],
-  }, { id: 'hall', setting: 'INT', locationId: hallId, timeOfDay: 'NIGHT', slugline: 'INT. HALL - NIGHT', objective: '', elements: [{ id: 'hall-action', kind: 'action', description: 'Hallway.' }] }] } });
+  }, { id: 'hall', setting: 'INT', locationId: hallId, timeOfDay: 'NIGHT', slugline: 'INT. HALL - NIGHT', objective: '', elements: [{ id: 'hall-action', kind: 'action', description: 'Hallway.' }] }] },
+    // The sample scenes and their shots go; each new script scene gets its own Scene node.
+    removedScenes: Object.fromEntries(script.artifacts.scenes.map((item: { id: string }) => [item.id, 'delete'])) });
 
   await page.goto(`/?projectId=${project.id}`);
   const preview = page.getByRole('region', { name: 'Assembly preview' });
@@ -45,17 +47,12 @@ test('one film timeline grows from screenplay placeholders and shares the previe
   const time = await ruler.inputValue();
   await expect(preview.getByRole('slider', { name: 'Timeline playhead' })).toHaveValue(time);
 
-  const sceneResponse = await request.post(`${base}/nodes`, { data: {
-    stage: 'scene', parentId: script.id, title: 'Preview room', artifacts: { scriptSceneId: 'preview-room' },
-  } });
-  expect(sceneResponse.ok(), await sceneResponse.text()).toBeTruthy();
-  const { node: scene } = await sceneResponse.json();
-  const boardResponse = await request.post(`${base}/nodes`, { data: { stage: 'storyboard', parentId: scene.id, title: 'Room board' } });
-  expect(boardResponse.ok(), await boardResponse.text()).toBeTruthy();
-  const { node: board } = await boardResponse.json();
-  await patchNode(board.id, { storyboardPanels: [
-    { id: 'panel-a', label: 'Wide', beat: 'Establish room', duration: 1 },
-    { id: 'panel-b', label: 'Close', beat: 'Hold on Mara', duration: 2 },
+  const scene = Object.values((await read()).nodes).find((node: any) =>
+    node.stage === 'scene' && node.artifacts.scriptSceneId === 'preview-room') as any;
+  expect(scene).toBeTruthy();
+  await patchNode(scene.id, { shotList: [
+    { id: 'panel-a', label: 'Wide', action: 'Establish room', notes: '', duration: 1 },
+    { id: 'panel-b', label: 'Close', action: 'Hold on Mara', notes: '', duration: 2 },
   ] });
 
   await expect(timeline.getByRole('group', { name: 'Shot markers' }).getByRole('button')).toHaveCount(3);
@@ -71,7 +68,7 @@ test('one film timeline grows from screenplay placeholders and shares the previe
 
 test('screenplay revisions retire only untouched projections and preserve editorial deletes', async ({ request, project }) => {
   const base = `/api/projects/${project.id}`;
-  const script = Object.values(project.nodes).find((node: any) => node.stage === 'script') as { id: string };
+  const script = Object.values(project.nodes).find((node: any) => node.stage === 'script') as { id: string; artifacts: { scenes: { id: string }[] } };
   const send = async (path: string, data: object, method: 'POST' | 'PATCH' = 'PATCH') => {
     const response = method === 'POST' ? await request.post(base + path, { data }) : await request.patch(base + path, { data });
     expect(response.ok(), await response.text()).toBeTruthy();
@@ -89,7 +86,8 @@ test('screenplay revisions retire only untouched projections and preserve editor
       ...Array.from({ length: lines }, (_, n) => ({ id: `${id}-line-${n}`, kind: 'dialogue', speakerId: eliId, speaker: 'Eli', line: 'This is home.' })),
     ],
   });
-  await send(`/nodes/${script.id}`, { artifacts: { scenes: [scene('gate', 3), scene('street'), scene('porch')] } });
+  await send(`/nodes/${script.id}`, { artifacts: { scenes: [scene('gate', 3), scene('street'), scene('porch')] },
+    removedScenes: Object.fromEntries(script.artifacts.scenes.map((item) => [item.id, 'delete'])) });
   let state = await send('/film-timeline', {}, 'POST');
   const cutId = state.activeWorkingCutId;
   const cut = state.timelines[cutId];
@@ -103,7 +101,8 @@ test('screenplay revisions retire only untouched projections and preserve editor
   const revised = state.timelines[cutId];
   expect(revised.sequence.map((clip: any) => clip.id)).toEqual([gate.id, cut.sequence[2].id]);
   expect(revised.sequence[0].frames).toBe(24);
-  expect(revised.sequence[1].frames).toBe(Math.round(state.targetDurationSec / 2 * cut.fps));
+  // A Scene keeps its own length when another scene is removed: lengths are set once, at creation.
+  expect(revised.sequence[1].frames).toBe(Math.round(state.targetDurationSec / 3 * cut.fps));
   expect(revised.layers.map((layer: any) => layer.id)).toEqual([adjusted.id]);
   expect(revised.filmSources).not.toContain(street.id);
   state = await send(`/nodes/${script.id}`, { artifacts: { scenes: [scene('gate', 3), scene('porch')] } });

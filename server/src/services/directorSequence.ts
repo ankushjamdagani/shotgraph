@@ -1,6 +1,4 @@
 import {layerSeconds,framesToSeconds} from '../domain/timeline.js';
-import { importMotionSource, motionRoot } from './motionSources.js';
-import { nanoid } from 'nanoid';
 import { z } from 'zod';
 import { effectiveStyleFrames, effectiveTreatment } from '../domain/treatment.js';
 export { effectiveTreatment } from '../domain/treatment.js';
@@ -128,48 +126,4 @@ export function placeDirectorNode(project: FilmProject, stage: string, preferred
 export function placeDirectorChild(project: FilmProject, stage: string, parent?: VersionNode) {
   const origin = parent?.position;
   return placeDirectorNode(project, stage, origin && { x: origin.x + (parent?.width ?? 320) + 56, y: origin.y });
-}
-
-export async function copyScriptScenes(project: FilmProject, original: VersionNode, branch: VersionNode) {
-  const originals = project.scenes.filter((scene) => scene.scriptId === original.id);
-  const sceneIds = new Map(originals.map((scene) => [scene.id, 'scene_' + nanoid(8)]));
-  const owned = Object.values(project.nodes).filter((node) => node.sceneId && sceneIds.has(node.sceneId));
-  const nodeIds = new Map(owned.map((node) => [node.id, 'node_' + nanoid(8)]));
-  const remap = (id?: string | null) => id === original.id ? branch.id : id ? nodeIds.get(id) ?? id : id;
-  for (const node of owned) {
-    const copy = structuredClone(node);
-    copy.id = nodeIds.get(node.id)!;
-    copy.sceneId = sceneIds.get(node.sceneId!);
-    copy.parentId = remap(node.parentId) ?? null;
-    copy.versionOfId = remap(node.versionOfId) ?? undefined;
-    copy.variantFamilyId = remap(node.variantFamilyId) ?? undefined;
-    copy.shotId = remap(node.shotId) ?? undefined;
-    copy.preferredVideoTakeId = remap(node.preferredVideoTakeId) ?? undefined;
-    for (const panel of copy.shotList ?? []) {
-      panel.linkedPrevisId = remap(panel.linkedPrevisId) ?? undefined;
-      panel.linkedShotId = remap(panel.linkedShotId) ?? undefined;
-    }
-    if (node.type === 'source.motion' && node.artifacts.metadata?.motionSourceRoot) copy.artifacts.metadata!.motionSourceRoot = await importMotionSource(project, motionRoot(project, node), node.artifacts.metadata.motion);
-    const position = node.position && original.position && branch.position
-      ? { x: node.position.x + branch.position.x - original.position.x, y: node.position.y + branch.position.y - original.position.y }
-      : node.position;
-    copy.position = placeDirectorNode(project, copy.stage, position);
-    project.nodes[copy.id] = copy;
-  }
-  for (const edge of Object.values(project.edges ?? {})) {
-    if (!nodeIds.has(edge.targetNodeId)) continue;
-    const id = 'edge_' + nanoid(8);
-    project.edges![id] = {
-      ...edge, id, sourceNodeId: remap(edge.sourceNodeId)!, targetNodeId: remap(edge.targetNodeId)!,
-    };
-  }
-  for (const scene of originals) {
-    const id = sceneIds.get(scene.id)!;
-    project.scenes.push({
-      ...scene,
-      id,
-      scriptId: branch.id,
-
-    });
-  }
 }

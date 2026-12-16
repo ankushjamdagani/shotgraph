@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { test, expect } from './fixtures';
+import { test, expect, replaceScriptScenes } from './fixtures';
 
 function pcmSineBase64(freqHz: number, durationSec = 0.5, sampleRate = 24000): string {
   const samples = Math.floor(sampleRate * durationSec);
@@ -34,19 +34,13 @@ test('scene Voice: two takes per line, a concurrent edit mid-generation survives
     const scene = Object.values(project.nodes).find((node: any) => node.stage === 'scene') as any;
     const maraId = (await (await request.post(`${base}/assets`, { data: { name: 'Mara', category: 'character' } })).json()).asset.id;
     const roomRes = await (await request.post(`${base}/assets`, { data: { name: 'ROOM', category: 'environment' } })).json();
-    const scriptPatch = await request.patch(`${base}/nodes/${script.id}`, {
-      headers: { 'x-project-revision': String(roomRes.project.revision) },
-      data: { artifacts: { ...script.artifacts, scenes: [{
-        id: 'room', setting: 'INT', locationId: roomRes.asset.id, timeOfDay: 'DAY', slugline: 'INT. ROOM - DAY', objective: '',
+    // The sample Scene keeps its shots by owning the only script scene.
+    const roomSceneId = scene.artifacts.scriptSceneId;
+    const scriptPatch = await replaceScriptScenes(request, project, script, [{
+        id: roomSceneId, setting: 'INT', locationId: roomRes.asset.id, timeOfDay: 'DAY', slugline: 'INT. ROOM - DAY', objective: '',
         elements: [{ id: 'line', kind: 'dialogue', speakerId: maraId, speaker: 'Mara', line: 'First complete sentence.', channel: 'on_screen' }],
-      }] } },
-    });
+      }], roomRes.project.revision);
     expect(scriptPatch.ok(), await scriptPatch.text()).toBeTruthy();
-    const binding = await request.patch(`${base}/nodes/${scene.id}`, {
-      headers: { 'x-project-revision': String((await scriptPatch.json()).project.revision) },
-      data: { artifacts: { ...scene.artifacts, scriptSceneId: 'room' } },
-    });
-    expect(binding.ok(), await binding.text()).toBeTruthy();
 
     await page.goto(`/?projectId=${project.id}`);
     await expect(page.getByRole('toolbar', { name: 'Canvas tools' })).toBeVisible({ timeout: 15000 });

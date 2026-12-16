@@ -10,6 +10,16 @@ const mediaPaths = (node: VersionNode) => [
   node.artifacts.mediaUrl, node.artifacts.audioUrl, node.artifacts.alphaOverlayUrl,
 ].filter((file): file is string => !!file).map(file => posix.normalize(file));
 
+/** A Scene whose Script scene still exists and that no surviving Scene variant would keep bound. */
+function isLastBoundScene(project: FilmProject, node: VersionNode, removed: ReadonlySet<string>) {
+  const scriptSceneId = node.artifacts?.scriptSceneId;
+  if (node.stage !== 'scene' || node.orphaned || !scriptSceneId || !node.parentId || removed.has(node.parentId)) return false;
+  const script = project.nodes[node.parentId];
+  if (!script?.artifacts?.scenes?.some(scene => scene.id === scriptSceneId)) return false;
+  return !Object.values(project.nodes).some(other => other.stage === 'scene' && !removed.has(other.id) && !other.orphaned
+    && other.parentId === node.parentId && other.artifacts?.scriptSceneId === scriptSceneId);
+}
+
 export function previewGraphDeletion(project: FilmProject, roots: readonly string[]) {
   const removed = new Set(roots.filter(id => !!project.nodes[id]));
   const nodes = Object.values(project.nodes);
@@ -41,9 +51,12 @@ export function previewGraphDeletion(project: FilmProject, roots: readonly strin
   }
   const cuts=Object.entries(project.timelines).filter(([id,doc])=>removed.has(id)||doc.sequence.some(c=>removed.has(c.shotId??'')||removed.has(c.sourceId??'')||sceneIds.has(c.sceneId??''))||doc.layers.some(l=>removed.has(l.nodeId))).map(([id])=>project.nodes[id]?.title??id);
   const protectedVideoTake = nodes.find(node => removed.has(node.id) && node.stage === 'footage' && node.shotId && node.artifacts.mediaUrl);
+  const scriptOwnedScene = nodes.find(node => removed.has(node.id) && isLastBoundScene(project, node, removed));
   const blocker = protectedVideoTake
     ? `“${protectedVideoTake.title}” has saved media. Archive the take to keep timeline and history references available.`
-    : undefined;
+    : scriptOwnedScene
+      ? `“${scriptOwnedScene.title}” belongs to its Script. Remove the scene in the Script to delete it.`
+      : undefined;
   return {
     nodes: nodes.filter(node => removed.has(node.id)).map(({ id, title }) => ({ id, title })),
     sceneIds: [...sceneIds], cuts, eligible, retained,

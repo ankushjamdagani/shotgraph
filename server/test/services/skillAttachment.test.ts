@@ -120,9 +120,16 @@ describe('generation result attachment', () => {
         ],
       },
     ];
-    expect(await attachSkillResult(original, 'node_scene_01_v1', { scenes })).toMatchObject({ status: 'attached' });
+    // Replacing scenes whose Scene nodes have shots needs the user's decision, which only the Script panel asks for.
+    await expect(attachSkillResult(original, 'node_scene_01_v1', { scenes })).rejects.toMatchObject({ statusCode: 409 });
+    expect((await ProjectService.loadProject(root)).nodes.node_scene_01_v1.artifacts.scenes).not.toHaveLength(1);
+    // A Script variant's Scene nodes have no work yet, so its scenes are replaced and re-synced.
+    const variant = await ProjectService.branchVersionNode(await ProjectService.loadProject(root), 'node_scene_01_v1', '', '');
+    expect(await attachSkillResult(await ProjectService.loadProject(root), variant.id, { scenes })).toMatchObject({ status: 'attached' });
     const reloaded = await ProjectService.loadProject(root);
-    const savedScenes = reloaded.nodes.node_scene_01_v1.artifacts.scenes!;
+    const savedScenes = reloaded.nodes[variant.id].artifacts.scenes!;
+    expect(Object.values(reloaded.nodes).filter((node) => node.stage === 'scene' && node.parentId === variant.id)
+      .map((node) => node.artifacts.scriptSceneId)).toEqual(['sc_1']);
     expect(savedScenes).toHaveLength(1);
     expect(savedScenes[0]).toMatchObject({
       id: 'sc_1',

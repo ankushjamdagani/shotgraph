@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures';
+import { test, expect, replaceScriptScenes } from './fixtures';
 
 test('a drafted screenplay is reviewable, saves on Apply and survives reopening', async ({ page, request, project }) => {
   const script = project.nodes.node_scene_01_v1;
@@ -14,6 +14,8 @@ test('a drafted screenplay is reviewable, saves on Apply and survives reopening'
       { id: 'b2', kind: 'dialogue', speakerId, speaker: 'ARJUN', line: 'Ten years as friends. Two years married. Happy birthday.', channel: 'on_screen' },
     ],
   }];
+  // Start from an empty screenplay: the sample Script ships with placeholder scenes.
+  expect((await replaceScriptScenes(request, project, script, [])).ok()).toBeTruthy();
   await request.patch(`${base}/nodes/node_story_01`, { data: { prompt: "Wife's birthday. Friends of ten years and wife of two years." } });
   let captured: any;
   // Model output is controlled; drafting, applying and reloading are real.

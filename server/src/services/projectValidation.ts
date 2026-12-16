@@ -21,6 +21,7 @@ import {
   styleFrameSchema,
 } from '../domain/treatment.js';
 import { wouldCreateCycle } from './graphEngine.js';
+import { variantRoot } from '../domain/variantFamilies.js';
 import type { FilmProject } from './projectService.js';
 const record = z.record(z.any());
 const aiActionModelsSchema = z.object(
@@ -123,6 +124,7 @@ export function validateProject(project: FilmProject) {
         }
     }
     const occupiedPlans = new Set<string>();
+    const seenScriptSceneIds = new Map<string, Map<string, string>>();
     for (const node of Object.values(project.nodes)) {
         if (node.keyframes && (node.stage !== 'shot' || !shotKeyframesSchema.safeParse(node.keyframes).success))
             error('Keyframes must belong to a Shot and identify the end of each take.');
@@ -149,6 +151,36 @@ export function validateProject(project: FilmProject) {
         }
         if (node.stage === 'scene' && node.parentId && project.nodes[node.parentId].stage !== 'script')
             error('A scene belongs to a script.');
+        if (node.stage === 'scene' && !node.orphaned && node.parentId) {
+            const parent = project.nodes[node.parentId];
+            if (parent?.stage === 'script') {
+                const scriptScenes = Array.isArray(parent.artifacts?.scenes) ? parent.artifacts.scenes : [];
+                const scriptSceneId = node.artifacts?.scriptSceneId;
+                if (typeof scriptSceneId !== 'string' || !scriptScenes.some((s: any) => s.id === scriptSceneId)) {
+                    error('Every non-orphan Scene node under a Script must reference a scene in that Script.');
+                } else {
+                    // Variants of one Scene share its script scene; separate Scenes may not.
+                    let seen = seenScriptSceneIds.get(parent.id);
+                    if (!seen) {
+                        seen = new Map<string, string>();
+                        seenScriptSceneIds.set(parent.id, seen);
+                    }
+                    const family = variantRoot(project.nodes, node.id);
+                    const owner = seen.get(scriptSceneId);
+                    if (owner !== undefined && owner !== family) {
+                        error('No two Scene nodes under a Script may share a scriptSceneId.');
+                    }
+                    seen.set(scriptSceneId, family);
+                }
+            }
+        }
+        if (node.stage === 'script' && Array.isArray(node.artifacts?.scenes)) {
+            for (const scene of node.artifacts.scenes as { id: string }[]) {
+                const owned = Object.values(project.nodes).some(other => other.stage === 'scene' && other.parentId === node.id
+                    && !other.orphaned && other.artifacts?.scriptSceneId === scene.id);
+                if (!owned) error('Every Script scene has a Scene node.');
+            }
+        }
         if (node.stage !== 'scene' && (node.shotList || node.sketchSelections)) error('Only scenes own plans.');
         if (node.stage === 'previs') {
             const resolved = resolvePlan(project.nodes, node.id);

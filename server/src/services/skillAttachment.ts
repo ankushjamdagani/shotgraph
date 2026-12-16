@@ -6,6 +6,7 @@ import { bindScreenplayAssets, formatAmbiguousAssetError } from '../domain/asset
 import { mergeAndNormalizePlans, type ShotPlan } from '../domain/storyboard.js';
 import { isDeepStrictEqual } from 'node:util';
 import { ProjectService, propagateIdeaStaleness, type FilmProject } from './projectService.js';
+import { syncScriptScenes } from './scriptSceneSync.js';
 
 // Presentation edits and other nodes do not invalidate a target's generated output.
 function attachmentBasis(project: FilmProject, targetId: string) {
@@ -64,11 +65,13 @@ export async function attachSkillResult(original: FilmProject, targetId: string,
       attached = true;
     }
     if (Array.isArray(result?.scenes) && node.stage === 'script') {
+      const previousScenes = structuredClone(node.artifacts.scenes);
       const bound = bindScreenplayAssets(latest, node, result.scenes);
       if (bound.ambiguous.length > 0) {
         throw Object.assign(new Error(formatAmbiguousAssetError(bound.ambiguous)), { statusCode: 409 });
       }
       node.artifacts.scenes = bound.scenes;
+      syncScriptScenes(latest, node.id, { previousScenes });
       attached = true;
     }
     if (node.stage === 'scene' && Array.isArray(result?.panels)) {

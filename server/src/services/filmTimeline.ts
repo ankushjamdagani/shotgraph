@@ -172,6 +172,19 @@ export function populateFilmTimeline(project: FilmProject) {
     doc.filmEdited = [...edited];
   }
   doc.filmScriptId = script.id;
+  // The film plays the active Script's scenes only: clips of another Script's scenes, or of orphaned
+  // (deleted) scenes, leave the timeline with the layers attached to them, edited or not.
+  const activeSceneIds = new Set([
+    ...project.scenes.filter((s) => s.scriptId === script.id).map((s) => s.id),
+    ...scenes.map((screenplay) => screenplay.id),
+  ]);
+  const dropped = new Set(doc.sequence.filter((clip) => clip.sceneId && !activeSceneIds.has(clip.sceneId)).map((clip) => clip.id));
+  if (dropped.size) {
+    doc.sequence = doc.sequence.filter((clip) => !dropped.has(clip.id));
+    doc.layers = doc.layers.filter((layer) => !layer.attachmentId || !dropped.has(layer.attachmentId));
+    for (const id of dropped) { seen.delete(id); edited.delete(id); }
+    doc.filmEdited = [...edited];
+  }
   const projections = scenes.map(screenplay => {
     const scene = sceneNodes.find((node) => node.artifacts.scriptSceneId === screenplay.id);
     const sceneId = scene?.sceneId ?? screenplay.id;
@@ -272,6 +285,18 @@ export function populateFilmTimeline(project: FilmProject) {
     }
 
   }
+
+  // Auto-assembled clips follow ProductionScene order (the active Script's scene order). Edited and manually
+  // placed clips keep their slots; the auto-assembled clips are re-sorted among their own slots.
+  const sceneOrder = new Map(
+    project.scenes.filter((s) => s.scriptId === script.id).map((s) => [s.id, s.order]),
+  );
+  const movable = doc.sequence
+    .map((clip, index) => ({ clip, index }))
+    .filter(({ clip }) => clip.sceneId !== undefined && sceneOrder.has(clip.sceneId) && seen.has(clip.id) && !edited.has(clip.id));
+  const sorted = [...movable].sort((a, b) =>
+    sceneOrder.get(a.clip.sceneId!)! - sceneOrder.get(b.clip.sceneId!)! || a.index - b.index);
+  movable.forEach(({ index }, slot) => { doc.sequence[index] = sorted[slot].clip; });
 
   // Split and duplicated placements retain their own angle and update offer.
   for (const clip of doc.sequence) {

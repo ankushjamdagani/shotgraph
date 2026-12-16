@@ -200,6 +200,15 @@ export function nodeStatus(project: FilmProject, node: VersionNode, job?: Projec
     };
   }
 
+  if (node.stage === 'scene' && node.orphaned) {
+    return {
+      state: 'stale',
+      label: 'Orphan',
+      detail: node.staleReason || 'Script scene deleted',
+      next: { label: 'Delete or re-link…', nodeId: node.id },
+    };
+  }
+
   if (node.isStale) {
     return {
       state: 'stale',

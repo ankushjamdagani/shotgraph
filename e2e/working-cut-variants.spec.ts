@@ -2,7 +2,7 @@ import {timelineScenes,replaceTimelineScenes} from '../server/src/domain/timelin
 import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { createShotFromPanel, expect, test } from './fixtures';
+import { createShotFromPanel, expect, test, writeScriptScenes } from './fixtures';
 
 test('keeps one film timeline across playback and reload', async ({ request, page, scratch }, info) => {
   page.setDefaultTimeout(9000);
@@ -26,7 +26,7 @@ test('keeps one film timeline across playback and reload', async ({ request, pag
 
   try {
     const script = await node('script', 'node_story_01', 'Original script');
-    const scene = await node('scene', script.id, 'Station Arrival');
+    const scene = (await writeScriptScenes(request, base, script.id, [{ id: 'sc_station', name: 'Station Arrival' }])).sc_station;
     const shot = await createShotFromPanel(request, base, scene.id, 'Platform wide');
     const take = await node('footage', shot.id, 'Platform take');
     const rawVideo = join(scratch, 'platform.mp4');
@@ -98,7 +98,7 @@ test('keeps one film timeline across playback and reload', async ({ request, pag
     const delivery = await request.post('/api/export/davinci', { data: { projectId: project.id } });
     expect(delivery.status()).toBe(422);
     expect((await delivery.json()).error).toContain('Platform wide');
-    const destination = await node('scene', script.id, 'Rooftop');
+    const destination = (await writeScriptScenes(request, base, script.id, [{ id: 'sc_rooftop', name: 'Rooftop' }])).sc_rooftop;
     const destinationShot = await createShotFromPanel(request, base, destination.id, 'Rooftop take owner');
     const beforeReuse = await snapshot();
     const reused = await request.post(base + '/nodes/' + take.id + '/reuse-take', { data: { shotId: destinationShot.id, revision: beforeReuse.revision } });

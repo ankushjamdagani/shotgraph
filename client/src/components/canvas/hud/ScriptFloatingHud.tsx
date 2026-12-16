@@ -17,7 +17,8 @@ import {
   type ScriptBeat,
 } from '../../../../../server/src/domain/screenplay';
 import type { StoryCastMatch } from '../../../../../server/src/domain/assetReferences';
-import { apiFetch, apiJson, projectRevision } from '../../../services/api';
+import { apiFetch, apiJson, decisionRequired, projectRevision } from '../../../services/api';
+import { SceneRemovalDialog, type SceneRemovalCandidate, type SceneRemovalDecision } from './SceneRemovalDialog';
 import { playClip, startAudition } from '../../../services/audioAudition';
 import { useProjectEditor } from '../../../services/projectEditing';
 import { toast } from '../../../services/toastService.js';
@@ -167,6 +168,8 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
   } | null>(null);
   const [castChoices, setCastChoices] = useState<Record<string, string>>({});
   const [resolvingCast, setResolvingCast] = useState(false);
+  const [removalCandidates, setRemovalCandidates] = useState<SceneRemovalCandidate[] | null>(null);
+  const [savingRemoval, setSavingRemoval] = useState(false);
 
   useEffect(() => () => voiceAuditionRef.current?.abort(), []);
 
@@ -250,7 +253,10 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
     [scenes, initialScenes],
   );
 
-  const handleSave = async (): Promise<boolean> => {
+  // The project revision the removal decisions were made against: a confirm re-sends it, so a project that
+  // changed since the dialog opened is rejected instead of applying decisions to scenes the user did not see.
+  const decisionRevision = useRef<number | undefined>(undefined);
+  const handleSave = async (removedScenes?: Record<string, SceneRemovalDecision>): Promise<boolean> => {
     if (pendingAssetCreates > 0) return false;
     for (let idx = 0; idx < scenes.length; idx += 1) {
       const scene = scenes[idx];
@@ -281,14 +287,19 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
       const appliedDrafts = drafts.list();
       const res = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(removedScenes && decisionRevision.current !== undefined ? { 'x-project-revision': String(decisionRevision.current) } : {}),
+        },
         body: JSON.stringify({
           artifacts: {
             ...node.artifacts,
             scenes: cleanedScenes,
           },
           ...(appliedDrafts.length ? { appliedDrafts } : {}),
+          ...(removedScenes ? { removedScenes } : {}),
         }),
+        errorToast: false,
       });
       const data = await res.json();
       if (data.success && data.node) {
@@ -301,13 +312,29 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
       }
       toast.error(data.error || 'Failed to save script');
     } catch (err: any) {
+      // Removing scenes that already have shots or previs needs a per-scene decision first.
+      const needsDecision = decisionRequired<SceneRemovalCandidate>(err);
+      if (needsDecision) {
+        decisionRevision.current = projectRevision(project.id) || project.revision || 0;
+        setRemovalCandidates(needsDecision);
+        return false;
+      }
       console.error('Failed to update script:', err);
-      toast.error('Failed to save script');
+      toast.error(err instanceof Error && err.message ? err.message : 'Failed to save script');
     }
     return false;
   };
 
-  useHudDraft(isDirty, handleSave);
+  const handleConfirmRemoval = async (removedScenes: Record<string, SceneRemovalDecision>) => {
+    setSavingRemoval(true);
+    try {
+      if (await handleSave(removedScenes)) setRemovalCandidates(null);
+    } finally {
+      setSavingRemoval(false);
+    }
+  };
+
+  useHudDraft(isDirty, () => handleSave());
 
   const handleCancel = () => {
     drafts.clear();
@@ -1038,6 +1065,12 @@ export const ScriptFloatingHud: React.FC<ScriptFloatingHudProps> = ({
           )}
         </DialogContent>
       </Dialog>
+      <SceneRemovalDialog
+        candidates={removalCandidates}
+        busy={savingRemoval}
+        onCancel={() => setRemovalCandidates(null)}
+        onConfirm={(removedScenes) => void handleConfirmRemoval(removedScenes)}
+      />
     </div>
   );
 };

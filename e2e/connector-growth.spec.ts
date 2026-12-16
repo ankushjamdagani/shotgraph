@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures';
+import { test, expect, writeScriptScenes } from './fixtures';
 
 test('clicking and dragging the + creates children without warnings, including multiple child types', async ({ page, request, scratch }) => {
   const created = await request.post('/api/projects/create', { data: {
@@ -15,7 +15,7 @@ test('clicking and dragging the + creates children without warnings, including m
     return (await response.json()).node;
   };
   const script = await add('script', 'node_story_01', 'Script');
-  const scene = await add('scene', script.id, 'Scene');
+  const scene = (await writeScriptScenes(request, base, script.id, [{ id: 'sc_scene', name: 'Scene' }])).sc_scene;
   const failures: string[] = [];
   page.on('response', response => { if (response.url().includes('/api/') && !response.ok()) failures.push(response.url() + ' ' + response.status()); });
   await page.goto('/?projectId=' + project.id);
@@ -37,11 +37,11 @@ test('clicking and dragging the + creates children without warnings, including m
   const sceneCard = page.locator(`[data-id="${scene.id}"]`);
   const plus = sceneCard.getByRole('button', { name: 'Add child node', exact: true });
   await plus.click();
-  await expect(page.getByRole('menuitem', { name: 'Add storyboard', exact: true })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Add Sound', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(plus).toBeFocused();
   await plus.press('ArrowDown');
-  await expect(page.getByRole('menuitem', { name: 'Add storyboard', exact: true })).toBeFocused();
+  await expect(page.getByRole('menuitem', { name: 'Add Previs', exact: true })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(plus).toBeFocused();
   const bounds = (await plus.boundingBox())!;
@@ -53,19 +53,18 @@ test('clicking and dragging the + creates children without warnings, including m
   await page.mouse.up();
   const picker = page.getByTestId('canvas-node-drop-menu');
   await expect(picker).toBeVisible();
-  await expect(page.getByRole('menuitem', { name: 'Add storyboard', exact: true })).toHaveCount(0);
-  await picker.getByRole('button', { name: 'Add storyboard', exact: true }).click();
-  const shot = page.locator('[data-node-stage="storyboard"]');
-  await expect(shot).toHaveCount(1);
+  await expect(page.getByRole('menuitem', { name: 'Add Sound', exact: true })).toHaveCount(0);
+  await picker.getByRole('button', { name: 'Add Sound', exact: true }).click();
+  await expect(page.locator('[data-node-stage="sound"]')).toHaveCount(1);
   const saved = await (await request.get(base)).json();
-  const savedBoard = Object.values(saved.nodes as Record<string, any>).find(n => n.stage === 'storyboard');
-  expect(savedBoard.parentId).toBe(scene.id);
-  expect(savedBoard.sceneId).toBe(scene.sceneId);
+  const savedBoard = Object.values(saved.nodes as Record<string, any>).find(n => n.stage === 'sound');
+  // Sound is a project-level source; the Scene reaches it through an edge.
+  expect(Object.values(saved.edges ?? {}).some((edge: any) => edge.sourceNodeId === scene.id && edge.targetNodeId === savedBoard.id)).toBe(true);
   await expect(page.locator('[data-sonner-toast][data-type="error"], [data-sonner-toast][data-type="warning"]')).toHaveCount(0);
   expect(failures).toEqual([]);
   // A used connector must still grow children after its existing wire is selected.
   await findNode('Scene');
-  const wire = page.locator(`.react-flow__edge[data-id="e-${scene.id}-${savedBoard.id}"] .react-flow__edge-interaction`);
+  const wire = page.locator(`.react-flow__edge[aria-label="Edge from ${scene.id} to ${savedBoard.id}"] .react-flow__edge-interaction`);
   await wire.click({ force: true });
   await page.keyboard.press('Escape');
   const used = (await plus.boundingBox())!;
@@ -75,11 +74,13 @@ test('clicking and dragging the + creates children without warnings, including m
   await page.mouse.up();
   await expect(picker).toBeVisible();
   await picker.getByRole('button', { name: 'Add Sound', exact: true }).click();
+  // A Scene has one Sound: picking it again opens the existing one.
   await expect(page.locator('[data-node-stage="sound"]')).toHaveCount(1);
+  await expect(page.getByRole('region', { name: 'Selected node inspector' })).toContainText('Scene Sound');
   await expect(page.locator('[data-sonner-toast][data-type="error"], [data-sonner-toast][data-type="warning"]')).toHaveCount(0);
   expect(failures).toEqual([]);
   await page.reload();
-  await expect(page.locator('[data-node-stage="storyboard"]')).toHaveCount(1);
+  await expect(page.locator('[data-node-stage="sound"]')).toHaveCount(1);
 });
 
 

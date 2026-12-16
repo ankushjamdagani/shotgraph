@@ -7,11 +7,9 @@ export const rootGraphTypes = [
 export const graphChildren: Record<string, { stage: string; label: string }[]> = {
   ideation: [{ stage: 'story', label: 'Develop story' }],
   story: [{ stage: 'script', label: 'Add script' }],
-  script: [{ stage: 'scene', label: 'Add scene' }],
   scene: [
     { stage: 'previs', label: 'Add Previs' },
     { stage: 'shot', label: 'Add Shot' },
-    { stage: 'voice', label: 'Add Voice' },
     { stage: 'sound', label: 'Add Sound' },
   ],
   previs: [{ stage: 'shot', label: 'Add Shot' }],

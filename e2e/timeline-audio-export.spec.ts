@@ -77,6 +77,7 @@ test('generated voice take node exports cleanly with and without fades', async (
             elements: [{ id: 'dlg1', kind: 'dialogue', speakerId: charId, speaker: 'Mara', line: 'Voice take fixture line.', channel: 'on_screen' }],
           }],
         },
+        removedScenes: Object.fromEntries((script.artifacts.scenes ?? []).map((item: { id: string }) => [item.id, 'delete'])),
       },
     });
     expect(patchScript.ok(), await patchScript.text()).toBeTruthy();

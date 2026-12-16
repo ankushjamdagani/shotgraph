@@ -3,7 +3,6 @@ import { resolvePlan } from '../domain/shotPlan.js';
 import { CAMERA_PRESETS } from '../domain/cameraPackage.js';
 import { IDEA_FIELD_LABELS, type IdeaFields } from '../domain/idea.js';
 import { storyStructureSchema, type StoryStructure } from '../domain/story.js';
-import { boundSceneTitle } from '../domain/scene.js';
 import { type AssetBinding, type InputAssetSnapshot, type ProjectAsset } from '../domain/assets.js';
 import { deriveAssetReferenceText } from '../domain/assetReferences.js';
 import { syncDownstreamAssetStaleness } from './assetStaleness.js';
@@ -15,7 +14,7 @@ import { isMediaLedgerEntry, normalizeProjectPath, readLedger, tombstoneGenerati
 import { variantFamily, variantRoot, variantLabel } from '../domain/variantFamilies.js';
 import { recordProjectHistory, readProjectHistorySnapshot, describeProjectChange, describeProjectChangeDetail } from './projectHistory.js';
 import { removeDeletedCutReferences, type WorkingCut } from './workingCutSequence.js';
-import { captureShotTreatment, copyScriptScenes, markTreatmentChanges, placeDirectorChild } from './directorSequence.js';
+import { captureShotTreatment, markTreatmentChanges, placeDirectorChild } from './directorSequence.js';
 import { validateProject } from './projectValidation.js';
 import { EventEmitter } from 'node:events';
 export const projectEvents = new EventEmitter();
@@ -43,6 +42,7 @@ import type { TreatmentFields } from '../domain/treatment.js';
 import { deriveTreatment, treatmentText } from '../domain/styleTreatment.js';
 import { ATTR, recordInput, recordOutput, withSpan } from '../observability/trace.js';
 import { applyGraphDeletion, previewGraphDeletion, fallbackActiveScript, trashGraphDeletionMedia } from './graphDeletion.js';
+import { followScriptSceneNames, syncScriptScenes } from './scriptSceneSync.js';
 
 const execAsync = promisify(exec);
 
@@ -133,6 +133,7 @@ export interface VersionNode {
   width?: number; // Custom resized width in px (default 320)
   colorTag?: 'default' | 'white' | 'blue' | 'purple' | 'emerald' | 'amber';
   isPinned?: boolean;
+  orphaned?: boolean;
   isStale?: boolean;
   staleReason?: string;
   shotContextOverrides?: {
@@ -610,11 +611,34 @@ export class ProjectService {
         treatment: options?.basePresetId ? { basePresetId: options.basePresetId } : {},
         position: { x: 120, y: 400 },
       });
-      add('node_scene_01_v1', 'script', 'node_story_01', 'Screenplay', { position: { x: 920, y: 120 } });
+      // One sample location; each scene its own time of day, so sluglines (derived on save) stay distinct.
+      const sampleTimes = ['DAY', 'DUSK', 'NIGHT', 'DAWN'];
+      const sampleSlugline = (index: number) => `INT. STUDIO SET - ${sampleTimes[index % sampleTimes.length]}`;
+      add('node_scene_01_v1', 'script', 'node_story_01', 'Screenplay', {
+        position: { x: 920, y: 120 },
+        artifacts: {
+          scenes: scenes.map((scene, index) => ({
+            id: `sc_${scene.id}`,
+            setting: 'INT' as const,
+            locationId: 'loc_sample',
+            timeOfDay: sampleTimes[index % sampleTimes.length],
+            slugline: sampleSlugline(index),
+            objective: scene.name,
+            elements: [
+              { id: `act_${scene.id}`, kind: 'action' as const, description: scene.name },
+            ],
+          })),
+        },
+      });
       finalScenes = scenes.map((scene, index) => {
         const sceneNodeId = 'node_scene_' + (index + 1);
         const shotId = index === 0 ? 'node_shot_01' : 'node_shot_' + (index + 1);
-        add(sceneNodeId, 'scene', 'node_scene_01_v1', scene.name, { sceneId: scene.id, position: { x: 1320, y: 120 + index * 310 } });
+        add(sceneNodeId, 'scene', 'node_scene_01_v1', sampleSlugline(index), {
+          sceneId: scene.id,
+          titleSource: 'script',
+          artifacts: { scriptSceneId: `sc_${scene.id}` },
+          position: { x: 1320, y: 120 + index * 310 },
+        });
         const planId = nanoid(12);
         const previsId = `node_previs_${index + 1}`;
         const durationSec = scene.targetDurationSec || 4;
@@ -625,7 +649,7 @@ export class ProjectService {
           artifacts: { metadata: { planId } }, plannedDurationSec: durationSec, approvedRehearsal: rehearsal, position: { x: 2120, y: 120 + index * 310 } });
         add(shotId, 'shot', previsId, 'Shot ' + (index + 1), { sceneId: scene.id, plannedDurationSec: durationSec,
           artifacts: { metadata: { planId } }, sourceRehearsal: structuredClone(rehearsal), position: { x: 2520, y: 120 + index * 310 } });
-        return { ...scene, scriptId: 'node_scene_01_v1' };
+        return { ...scene, name: sampleSlugline(index), order: index, scriptId: 'node_scene_01_v1' };
       });
       add('node_footage_01', 'footage', 'node_shot_01', 'Take 1', { sceneId: scenes[0].id, shotId: 'node_shot_01', position: { x: 2120, y: 120 } });
       add('node_vfx_01', 'vfx', null, 'Effect', { position: { x: 2520, y: 450 } });
@@ -701,6 +725,22 @@ export class ProjectService {
       scenes: finalScenes,
       activeStoryId: initialNodes.node_story_01?.id,
       schemaVersion: CURRENT_PROJECT_SCHEMA_VERSION, edges: {}, timelines: {},
+      ...(initialNodes.node_scene_01_v1 ? {
+        assets: {
+          loc_sample: {
+            id: 'loc_sample',
+            schemaVersion: 1,
+            name: 'Studio Set',
+            category: 'environment',
+            coreDescription: 'Default studio environment',
+            modelEngine: 'external',
+            defaultVariantId: 'var_loc_sample',
+            variants: [{ id: 'var_loc_sample', label: 'Default', angle: 'wide_plate', generation: { providerId: 'external' }, createdAt: new Date().toISOString() }],
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          },
+        },
+      } : {}),
       nodes: initialNodes,
       basePresetId,
       styleOverrides,
@@ -836,6 +876,7 @@ export class ProjectService {
   ): Promise<FilmProject> {
     const projectJsonPath = path.join(project.projectRoot, '.studio', 'project.json');
     deriveAssetReferenceText(project);
+    followScriptSceneNames(project);
     syncMotionUsage(project);
     populateFilmTimeline(project);
     collectOrphanFilmPictures(project);
@@ -972,7 +1013,6 @@ export class ProjectService {
     _versionLabel: string,
     prompt: string,
     modelEngine?: VersionNode['modelEngine'],
-    scriptStart: 'full' | 'script' = 'full'
   ): Promise<VersionNode> {
     const parent = project.nodes[parentNodeId];
     if (!parent) {
@@ -1044,7 +1084,7 @@ export class ProjectService {
       const scene = project.scenes.find(item => item.id === parent.sceneId);
       if (scene) {
         newNode.sceneId = 'scene_' + nanoid(8);
-        project.scenes.push({ ...scene, id: newNode.sceneId, name: newNode.title, order: project.scenes.length + 1 });
+        project.scenes.push({ ...scene, id: newNode.sceneId, name: newNode.title });
       }
     }
     project.nodes[newNodeId] = newNode;
@@ -1055,10 +1095,8 @@ export class ProjectService {
       const input=newNode.inputPorts?.[edge.targetPortId];
       if(output && input && output.type===input.type){const id=`edge_${nanoid(8)}`;project.edges[id]={...edge,id,targetNodeId:newNodeId};}
     }
-    if (parent.stage === 'script') {
-      if (scriptStart === 'full') await copyScriptScenes(project, parent, newNode);
-
-    }
+    // A Script variant owns a fresh Scene set for its screenplay; shots stay with the original.
+    if (parent.stage === 'script') syncScriptScenes(project, newNode.id);
     await this.saveProject(project);
 
     return newNode;
@@ -1155,7 +1193,8 @@ export class ProjectService {
   static async updateNode(
     project: FilmProject,
     nodeId: string,
-    patch: Partial<VersionNode>
+    patch: Partial<VersionNode>,
+    options?: { removedScenes?: Record<string, 'delete' | 'keep'> },
   ): Promise<VersionNode> {
     if (!project.nodes[nodeId]) {
       throw new Error(`Node "${nodeId}" not found in project.`);
@@ -1166,12 +1205,14 @@ export class ProjectService {
         ? captureShotTreatment(project)
         : undefined;
     const current = project.nodes[nodeId];
-    const planChanged = (current.stage === 'shot' || current.stage === 'script') && (
+    const previousScriptScenes =
+      current.stage === 'script' && patch.artifacts?.scenes !== undefined
+        ? structuredClone(current.artifacts.scenes)
+        : undefined;
+    const planChanged = current.stage === 'shot' && (
       (patch.prompt !== undefined && patch.prompt !== current.prompt) ||
       (patch.shotPerformanceBeatIds !== undefined && JSON.stringify(patch.shotPerformanceBeatIds) !== JSON.stringify(current.shotPerformanceBeatIds)) ||
       (patch.artifacts?.textContent !== undefined && patch.artifacts.textContent !== current.artifacts.textContent) ||
-      (patch.artifacts?.scenes !== undefined &&
-        JSON.stringify(patch.artifacts.scenes) !== JSON.stringify(current.artifacts.scenes)) ||
       (patch.plannedDurationSec !== undefined && patch.plannedDurationSec !== current.plannedDurationSec) ||
       (patch.shotContextOverrides !== undefined &&
         JSON.stringify(patch.shotContextOverrides) !== JSON.stringify(current.shotContextOverrides)) ||
@@ -1179,12 +1220,10 @@ export class ProjectService {
         JSON.stringify(patch.continuitySnapshot) !== JSON.stringify(current.continuitySnapshot))
     );
     if (planChanged) {
-      const affectedScenes = new Set(project.scenes.filter((scene) => scene.scriptId === nodeId).map((scene) => scene.id));
       for (const item of Object.values(project.nodes)) {
-        const changed = current.stage === 'shot' ? item.shotId === nodeId : item.sceneId && affectedScenes.has(item.sceneId);
-        if (!changed) continue;
+        if (item.shotId !== nodeId) continue;
         item.isStale = true;
-        item.staleReason = current.stage === 'shot' ? 'The shot plan changed.' : 'The script changed.';
+        item.staleReason = 'The shot plan changed.';
       }
     }
 
@@ -1237,15 +1276,18 @@ export class ProjectService {
       const updated = project.nodes[nodeId];
       const scene = project.scenes.find(item => item.id === current.sceneId);
       if (patch.title !== undefined && patch.title !== current.title) updated.titleSource = 'user';
-      if (patch.artifacts?.scriptSceneId !== undefined) {
-        const script = project.nodes[updated.parentId ?? ''];
-        const binding = script?.artifacts.scenes?.find(item => item.id === updated.artifacts.scriptSceneId);
-        if (binding) Object.assign(updated, boundSceneTitle(updated.title, binding.slugline, updated.titleSource));
-      }
       if (scene) {
         scene.name = updated.title;
         if (patch.plannedDurationSec !== undefined) scene.targetDurationSec = patch.plannedDurationSec;
       }
+    }
+
+    // Throws before saving when a removed scene needs the user's decision; the caller's project copy is discarded.
+    if (current.stage === 'script' && patch.artifacts?.scenes !== undefined) {
+      syncScriptScenes(project, nodeId, {
+        previousScenes: previousScriptScenes,
+        removedScenes: options?.removedScenes,
+      });
     }
 
     await this.saveProject(project);

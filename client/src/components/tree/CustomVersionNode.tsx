@@ -919,15 +919,6 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
           },
         ]
       : []),
-    ...(node.stage === "script" && onAutoAddNextStage
-      ? [
-          {
-            label: "Scene",
-            icon: Plus,
-            run: () => onAutoAddNextStage(node.id, "scene"),
-          },
-        ]
-      : []),
     ...(node.stage === "previs"
       ? [
           {

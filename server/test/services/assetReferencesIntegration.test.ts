@@ -11,6 +11,7 @@ import { createRuntimeImageRegistry } from '../../src/services/imageProviders.js
 import { readProjectFormat } from '../../src/services/projectFormat.js';
 import { ProjectService } from '../../src/services/projectService.js';
 import { validateProject } from '../../src/services/projectValidation.js';
+import { syncFixtureScriptScenes } from '../helpers/scriptScenes.js';
 
 const tempDirs: string[] = [];
 
@@ -34,6 +35,7 @@ async function initWithScriptScene() {
       elements: [{ id: 'b_1', kind: 'dialogue', speaker: 'Mara', line: 'Hello.', channel: 'on_screen' }],
     },
   ]).scenes;
+  syncFixtureScriptScenes(project, script.id);
   await ProjectService.saveProject(project);
   return { root, project, script };
 }
@@ -180,6 +182,7 @@ describe('asset references persistence, validation, and delete guard', () => {
         ],
       },
     ];
+    syncFixtureScriptScenes(project, script.id);
 
     await ProjectService.saveProject(project);
     const reloaded = await ProjectService.loadProject(root, { trackOpened: false });

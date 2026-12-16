@@ -11,6 +11,7 @@ import {
   VoiceProviderRegistry,
   createDeterministicTestVoiceProvider,
 } from '../../src/services/voiceProviders.js';
+import { syncFixtureScriptScenes } from '../helpers/scriptScenes.js';
 
 const tempDirs: string[] = [];
 
@@ -37,6 +38,7 @@ async function setupServer() {
       ],
     },
   ]).scenes;
+  syncFixtureScriptScenes(project, script.id);
   await ProjectService.saveProject(project);
 
   const registry = new VoiceProviderRegistry([

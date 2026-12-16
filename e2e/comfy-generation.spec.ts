@@ -98,11 +98,9 @@ test('creates an image, reuses it for a video take, and recovers a queued job', 
       }],
     } } });
     expect(screenplay.ok(), await screenplay.text()).toBeTruthy();
-    const sceneResponse = await request.post(`${api}/nodes`, {
-      data: { stage: 'scene', title: 'Bridge', parentId: script.id, artifacts: { scriptSceneId: 'bridge' } },
-    });
-    expect(sceneResponse.ok(), await sceneResponse.text()).toBeTruthy();
-    const { node: sceneNode } = await sceneResponse.json();
+    const sceneNode = Object.values((await screenplay.json()).project.nodes).find((node: any) =>
+      node.stage === 'scene' && node.artifacts.scriptSceneId === 'bridge') as any;
+    expect(sceneNode).toBeTruthy();
     const shot = await createShotFromPanel(request, api, sceneNode.id, 'Cross the bridge');
     const configure = async (kind: 'image' | 'video', useReference = kind === 'video') => {
       const configuration = {

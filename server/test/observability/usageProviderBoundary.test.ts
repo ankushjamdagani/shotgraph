@@ -10,6 +10,7 @@ import { ProjectService } from '../../src/services/projectService.js';
 import { bindScreenplayAssets } from '../../src/domain/assetReferences.js';
 import { VoiceGenerationService } from '../../src/services/voiceGenerationService.js';
 import { VoiceProviderRegistry, createDeterministicTestVoiceProvider } from '../../src/services/voiceProviders.js';
+import { syncFixtureScriptScenes } from '../helpers/scriptScenes.js';
 
 /** Drives the real providers and the real local sink; asserts what lands in `.studio/usage.jsonl`. */
 let tracing: ReturnType<typeof initTracing>;
@@ -44,6 +45,7 @@ async function voiceSetup() {
     objective: 'Talk',
     elements: [{ id: 'el_1', kind: 'dialogue', speaker: 'Mara', line: 'First complete sentence. Second sentence follows.', channel: 'on_screen' }],
   }]).scenes;
+  syncFixtureScriptScenes(project, script.id);
   await ProjectService.saveProject(project);
   return { root, project: await ProjectService.loadProject(root), scriptId, elementId: 'el_1' };
 }

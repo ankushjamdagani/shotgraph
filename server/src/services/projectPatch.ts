@@ -3,7 +3,6 @@ import { z } from 'zod';
 import { continuityLedgerSchema } from '../domain/continuity.js';
 import { projectIntentSchema } from '../domain/screenplay.js';
 import { SUPPORTED_PROJECT_FPS } from '../domain/timebase.js';
-import { productionSceneSchema } from './directorSequence.js';
 import type { FilmProject } from './projectService.js';
 
 export const nodePositionsBodySchema = z.object({
@@ -22,7 +21,6 @@ export const projectPatchBodySchema = z.object({
   }).optional(),
   projectIntent: projectIntentSchema.optional(),
   continuityLedger: continuityLedgerSchema.optional(),
-  scenes: z.array(productionSceneSchema).optional(),
   activeScriptId: z.string().optional(),
   activeStoryId: z.string().optional(),
   edges: z.record(z.any()).optional(),

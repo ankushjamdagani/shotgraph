@@ -1,6 +1,5 @@
 import { canvasFitMinZoom, defaultCanvasMinZoom } from "./graph/fitZoom";
 import { createPanelPrevis } from "../../services/createPanelPrevis";
-import { createAllScenes } from "../../services/createAllScenes";
 import { ScreenplayNavigationContext, type InspectorPosition, type ScreenplayTarget } from './hud/ScreenplayNavigation';
 import { timelineSummary } from '../../../../server/src/domain/timelineSummary';
 import { effectiveShotAspectRatio } from '../../../../server/src/domain/aspectRatio';
@@ -24,7 +23,7 @@ import { IconButton } from "../ui/button";
 import { AiActionButton } from "../ai/AiActionButton";
 import { textModelEngine, useAiAction } from "../ai/useAiAction";
 import { Tooltip } from "../ui/tooltip";
-import { Loader2, Search, Undo2, Redo2 } from "lucide-react";
+import { Search, Undo2, Redo2 } from "lucide-react";
 import { DraggableGraphMinimap } from "./graph/DraggableGraphMinimap";
 import { graphPorts, isGraphConnectionValid } from "./graph/graphPorts";
 import { TimelinePreview } from "../timeline/TimelinePreview";
@@ -567,7 +566,6 @@ function SpatialDirectorCanvasInner({
     flowX: number;
     flowY: number;
   } | null>(null);
-  const [addingAllScenes, setAddingAllScenes] = useState(false);
 
   /** The card's "Open in panel" action: opens the node even when the panel is pinned. */
   const handleOpenInPanel = useCallback(
@@ -948,22 +946,6 @@ function SpatialDirectorCanvasInner({
       toast.error(error instanceof Error ? error.message : 'Could not create Previs for this shot plan.');
     }
   }, [onUpdateProject, openHud]);
-
-  const handleAddAllScenes = useCallback(async (scriptNodeId: string) => {
-    const scriptNode = projectRef.current.nodes[scriptNodeId];
-    if (!scriptNode || addingAllScenes) return;
-    setAddingAllScenes(true);
-    try {
-      const { created } = await createAllScenes(projectRef.current, scriptNode, onUpdateProject);
-      if (created > 0) toast.success(`Added ${created} scene${created === 1 ? "" : "s"}`);
-      else toast.info("All script scenes already have Scene nodes.");
-      setGrowthPicker(null);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not add all scenes.");
-    } finally {
-      setAddingAllScenes(false);
-    }
-  }, [addingAllScenes, onUpdateProject]);
 
   // Handle auto-adding next stage node
   const handleAutoAddNextStage = useCallback(
@@ -2404,6 +2386,7 @@ function SpatialDirectorCanvasInner({
             }
             onAutoAddNextStage={handleAutoAddNextStage}
             onTimelineRequest={onTimelineRequest}
+            onRequestDelete={(id: string) => void reviewDeletion([id])}
           />
         );
       }
@@ -3674,7 +3657,6 @@ function SpatialDirectorCanvasInner({
                     key={option.stage}
                     variant="quiet"
                     className="w-full justify-start"
-                    disabled={addingAllScenes}
                     onClick={() => {
                       const point = {
                         x: growthPicker.flowX,
@@ -3697,17 +3679,6 @@ function SpatialDirectorCanvasInner({
                     {option.label}
                   </Button>
                 ))}
-                {project.nodes[growthPicker.sourceNodeId]?.stage === "script" && (
-                  <Button
-                    variant="quiet"
-                    className="w-full justify-start"
-                    disabled={addingAllScenes}
-                    onClick={() => void handleAddAllScenes(growthPicker.sourceNodeId)}
-                  >
-                    {addingAllScenes && <Loader2 className="mr-1.5 size-3.5 animate-spin" />}
-                    Add all scenes
-                  </Button>
-                )}
               </>
             )}
           </div>

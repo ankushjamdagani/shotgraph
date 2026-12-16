@@ -1,5 +1,5 @@
 import {timelineScenes,replaceTimelineScenes} from '../server/src/domain/timeline';
-import { createShotFromPanel, test, expect } from './fixtures';
+import { createShotFromPanel, test, expect, writeScriptScenes } from './fixtures';
 
 test('node families retain independent branches and show only the selected upstream choice', async ({
   page,
@@ -61,7 +61,6 @@ test('node families retain independent branches and show only the selected upstr
     expect(r.ok(), await r.text()).toBeTruthy();
     return (await r.json()).project;
   };
-  expect(p.nodes.node_story_02.versionOfId).toBe('node_story_01');
   expect(
     (
       await request.post(base + '/nodes', {
@@ -88,7 +87,7 @@ test('node families retain independent branches and show only the selected upstr
     ).status(),
   ).toBe(400);
   const script = await node('script', 'node_story_01', 'Script');
-  const scene = await node('scene', script.id, 'Scene 01');
+  const scene = (await writeScriptScenes(request, base, script.id, [{ id: 'sc_01', name: 'Scene 01' }])).sc_01;
   const shot = await createShotFromPanel(request, base, scene.id, 'Shot 01');
   const take = await node('footage', shot.id, 'Take A');
   const editor=await node('assembly','','Video');
@@ -136,8 +135,11 @@ test('node families retain independent branches and show only the selected upstr
   expect(
     timelineScenes(current.timelines[cutId])[0].shots[0].videoTakeId,
   ).toBe(take.id);
-  current = await activate('node_story_02');
-  expect(current.activeStoryId).toBe('node_story_02');
+  // The wizard creates the first Story; the second is a variant of it.
+  const secondStory = await branch('node_story_01');
+  expect(secondStory.versionOfId).toBe('node_story_01');
+  current = await activate(secondStory.id);
+  expect(current.activeStoryId).toBe(secondStory.id);
   expect(current.activeScriptId).toBeUndefined();
   current = await activate('node_story_01');
   expect(current.activeScriptId).toBe(script.id);

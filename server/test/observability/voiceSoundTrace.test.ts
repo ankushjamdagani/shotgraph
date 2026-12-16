@@ -15,6 +15,7 @@ import { bindScreenplayAssets } from '../../src/domain/assetReferences.js';
 import { ProjectService } from '../../src/services/projectService.js';
 import { VoiceGenerationService } from '../../src/services/voiceGenerationService.js';
 import { VoiceProviderRegistry, createDeterministicTestVoiceProvider } from '../../src/services/voiceProviders.js';
+import { syncFixtureScriptScenes } from '../helpers/scriptScenes.js';
 
 const flatten = (nodes: SpanNode[]): SpanNode[] => nodes.flatMap(n => [n, ...flatten(n.children)]);
 
@@ -46,6 +47,7 @@ async function createApp(opts: { failVoice?: boolean } = {}) {
       { id: 'dlg1', kind: 'dialogue', speaker: 'Mara', line: 'Check the sensors.', delivery: 'Whispered', channel: 'on_screen' },
     ],
   }]).scenes;
+  syncFixtureScriptScenes(project, script.id);
   const charId = (script.artifacts.scenes![0].elements[0] as any).speakerId;
   project.assets![charId].voiceProfile = {
     settings: {
@@ -206,6 +208,7 @@ describe('voice and sound coverage and output stamps', () => {
         { id: 'dlg1', kind: 'dialogue', speaker: 'Mara', line: 'Overlap dialogue line.', channel: 'on_screen' },
       ],
     }]).scenes;
+    syncFixtureScriptScenes(project, script.id);
     await ProjectService.saveProject(project);
 
     let call = 0;

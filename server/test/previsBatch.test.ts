@@ -56,7 +56,7 @@ async function createSceneProject(panelCount = 2): Promise<FilmProject> {
     targetDurationSec: 15,
     aspectRatio: '16:9',
     fps: 24,
-    schemaVersion: 9,
+    schemaVersion: 10,
     revision: 0,
     scenes: [{ id: 'scene_1', name: 'Scene 1', order: 1, targetDurationSec: 15 }],
     timelines: {},

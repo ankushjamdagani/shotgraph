@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { test as base, expect } from './fixtures';
+import { test as base, expect, replaceScriptScenes } from './fixtures';
 
 const test = base.extend<{ mockVoice: void }>({
   mockVoice: [async ({}, use) => {
@@ -31,28 +31,21 @@ test('Script has a Draft Read and scene audio opens separate Voice and Sound edi
   const hallId = (await (await request.post(`/api/projects/${project.id}/assets`, { data: { name: 'HALL', category: 'environment' } })).json()).asset.id;
   const roomRes = await (await request.post(`/api/projects/${project.id}/assets`, { data: { name: 'ROOM', category: 'environment' } })).json();
   const roomId = roomRes.asset.id;
-  const scriptPatch = await request.patch(`/api/projects/${project.id}/nodes/${script.id}`, {
-    headers: { 'x-project-revision': String(roomRes.project.revision) },
-    data: { artifacts: { ...script.artifacts, scenes: [{
+  // The sample Scene keeps its shots by owning the "room" script scene.
+  const roomSceneId = scene.artifacts.scriptSceneId;
+  const scriptPatch = await replaceScriptScenes(request, project, script, [{
       id: 'hall', setting: 'INT', locationId: hallId, timeOfDay: 'NIGHT', slugline: 'INT. HALL - NIGHT', objective: '',
       elements: [{ id: 'hall-line', kind: 'dialogue', speakerId: maraId, speaker: 'Mara', line: 'Who is there?', channel: 'on_screen' }],
     }, {
-      id: 'room', setting: 'INT', locationId: roomId, timeOfDay: 'DAY', slugline: 'INT. ROOM - DAY', objective: 'Keep Mara in the room.',
+      id: roomSceneId, setting: 'INT', locationId: roomId, timeOfDay: 'DAY', slugline: 'INT. ROOM - DAY', objective: 'Keep Mara in the room.',
       elements: [
         { id: 'action', kind: 'action', description: 'Mara pauses at the door.' },
         { id: 'line', kind: 'dialogue', speakerId: maraId, speaker: 'Mara', line: 'Wait here.', channel: 'on_screen' },
         { id: 'door', kind: 'cue', cueType: 'sound', description: 'Door slam' },
         { id: 'title', kind: 'cue', cueType: 'title', description: 'Opening title' },
       ],
-    }] } },
-  });
+    }], roomRes.project.revision);
   expect(scriptPatch.ok(), await scriptPatch.text()).toBeTruthy();
-  const { project: withScript } = await scriptPatch.json();
-  const binding = await request.patch(`/api/projects/${project.id}/nodes/${scene.id}`, {
-    headers: { 'x-project-revision': String(withScript.revision) },
-    data: { artifacts: { ...scene.artifacts, scriptSceneId: 'room' } },
-  });
-  expect(binding.ok(), await binding.text()).toBeTruthy();
 
   await page.addInitScript(() => {
     Object.defineProperty(window, 'SpeechSynthesisUtterance', { value: class {
@@ -106,12 +99,12 @@ test('Script has a Draft Read and scene audio opens separate Voice and Sound edi
   await expect(page.locator('[data-screenplay-beat="line"]')).toBeFocused();
   await inspector.getByRole('button', { name: 'Close panel' }).click();
 
-  // Scene header and Sound editors are reworked in Phase 5.
+  // The Scene header links to its Script scene; Sound editors are reworked in Phase 5.
   await open(scene);
-  await inspector.getByRole('button', { name: 'Open in Script', exact: true }).click();
+  await inspector.getByRole('button', { name: 'Edit in Script', exact: true }).click();
   await expect(inspector.getByText('Keep Mara in the room.')).toBeVisible();
   await inspector.getByRole('button', { name: 'Back to Scene', exact: true }).click();
-  await expect(inspector.getByRole('button', { name: 'Open in Script', exact: true })).toBeVisible();
+  await expect(inspector.getByRole('button', { name: 'Edit in Script', exact: true })).toBeVisible();
   await expect(inspector.getByRole('button', { name: 'Audio', exact: true })).toHaveCount(0);
   await inspector.getByRole('button', { name: 'Close panel' }).click();
   await open(scene);
@@ -221,10 +214,10 @@ test('Script has a Draft Read and scene audio opens separate Voice and Sound edi
   const placed = cut.layers.map((layer: { nodeId: string }) => latest.nodes[layer.nodeId]).filter((node: any) => node.artifacts.audioUrl);
   expect(placed.map((node: any) => node.filmTimelineSource?.kind ?? node.editorialAudio?.kind)).toEqual(['dialogue', 'sound']);
   for (const node of placed) expect((await request.get(`/api/projects/${project.id}/media/${node.artifacts.audioUrl}`)).ok()).toBeTruthy();
+  // Scene binding belongs to the Script: a manual rebind is refused.
   const unbind = await request.patch(`/api/projects/${project.id}/nodes/${scene.id}`, {
     headers: { 'x-project-revision': String(latest.revision) },
     data: { artifacts: { ...latest.nodes[scene.id].artifacts, scriptSceneId: 'missing' } },
   });
-  expect(unbind.ok(), await unbind.text()).toBeTruthy();
-  await page.reload();
+  expect(unbind.status(), await unbind.text()).toBe(400);
 });

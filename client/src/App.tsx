@@ -463,13 +463,11 @@ function App() {
     }
   };
 
-  const [scriptToBranch, setScriptToBranch] = useState<string>();
-  const handleBranchNode = async (parentNodeId: string, scriptStart?: 'full' | 'script') => {
+  const handleBranchNode = async (parentNodeId: string) => {
     if (!project) return;
     const parent = project.nodes[parentNodeId];
     if (!parent || parent.stage === 'ideation') return;
     if (!await projectSaveState(project.id).save(async () => {})) return;
-    if (parent.stage === 'script' && !scriptStart) { setScriptToBranch(parentNodeId); return; }
     const versionLabel = `v${Object.keys(project.nodes).length + 1}.0 Alternate`;
 
     try {
@@ -478,7 +476,6 @@ function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           parentNodeId,
-          scriptStart,
           versionLabel,
           prompt: `Iterate on: ${parent.prompt}`,
           modelEngine: parent.modelEngine,
@@ -488,7 +485,6 @@ function App() {
       const data = await res.json();
       if (data.success) {
         setProject(data.project);
-        setScriptToBranch(undefined);
       } else toast.error(data.error || 'Could not create variant');
     } catch (err: any) {
       toast.error(`Branching failed: ${err.message}`);
@@ -743,16 +739,6 @@ function App() {
       {saveAsOpen && <SaveProjectAsDialog project={project} saveProject={saveProject} onClose={() => setSaveAsOpen(false)}
         onSaved={copy => { setSaveAsOpen(false); handleSelectProject(copy); }} />}
 
-      <Dialog open={!!scriptToBranch} onOpenChange={open => { if (!open) setScriptToBranch(undefined); }}>
-        <DialogContent>
-          <DialogTitle>Create Script variant</DialogTitle>
-          <DialogDescription>Choose whether to copy the existing scene and cut placements along with the screenplay.</DialogDescription>
-          <div className="flex flex-wrap gap-2">
-            <Button onClick={() => scriptToBranch && void handleBranchNode(scriptToBranch, 'full')}>Copy whole branch</Button>
-            <Button variant="secondary" onClick={() => scriptToBranch && void handleBranchNode(scriptToBranch, 'script')}>Copy screenplay only</Button>
-          </div>
-        </DialogContent>
-      </Dialog>
 
       {/* Lazy Suspense Boundary for On-Demand Modals */}
       <Suspense fallback={null}>

@@ -21,7 +21,11 @@ it('returns a scene draft without saving and accepts only an unchanged blocking 
       initGit: false, basePresetId: 'naturalist_doc',
     });
     const script = Object.values(project.nodes).find(node => node.stage === 'script')!;
-    project.nodes.stage = { ...script, stage: 'scene', id: 'stage', parentId: script.id, modelEngine: 'codex-cli' };
+    // Scene nodes belong to a Script scene: give "stage" its own.
+    script.artifacts.scenes = [...script.artifacts.scenes!, {
+      ...script.artifacts.scenes![0], id: 'sc_stage', elements: [{ id: 'act_stage', kind: 'action', description: 'Stage.' }],
+    }];
+    project.nodes.stage = { ...script, stage: 'scene', id: 'stage', parentId: script.id, modelEngine: 'codex-cli', artifacts: { scriptSceneId: 'sc_stage' } };
     await ProjectService.saveProject(project);
     const url = `/api/projects/${project.id}/nodes/stage`;
     const first = { name: 'A', shape: 'box', color: '#abcdef', size: [1, 2, 1], position: [0, 1, 0] };

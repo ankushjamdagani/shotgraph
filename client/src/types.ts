@@ -173,6 +173,7 @@ export interface UniversalGraphNode<TData = any, TArtifacts = any> {
   inputAssetSnapshots?: InputAssetSnapshot[];
   colorTag?: 'default' | 'white' | 'blue' | 'purple' | 'emerald' | 'amber';
   isPinned?: boolean;
+  orphaned?: boolean;
   isStale?: boolean;
   staleReason?: string;
   shotContextOverrides?: {

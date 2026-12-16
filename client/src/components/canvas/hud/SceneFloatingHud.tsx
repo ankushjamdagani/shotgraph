@@ -30,12 +30,12 @@ import type { TimelineRequest } from '../workingCuts';
 import { GenerationFeedback } from '../../ui/generation-feedback';
 import { cn } from '../../ui/cn';
 import { RefineBar } from './RefineBar';
+import { Button } from '../../ui/button';
 import { NodeAssetsTab } from '../../assets/NodeAssetsTab';
 import {
   AlertCircle,
+  AlertTriangle,
   Check,
-  ChevronLeft,
-  ChevronRight,
   Clapperboard,
   Copy,
   FileText,
@@ -102,6 +102,7 @@ export function SceneFloatingHud({
   onUpdateProject,
   onOpenAsset,
   onFocusNode,
+  onRequestDelete,
   focusPlanId,
 }: {
   scene?: ProductionScene;
@@ -113,6 +114,8 @@ export function SceneFloatingHud({
   onTimelineRequest?: (req: TimelineRequest) => void;
   onOpenAsset?: (assetId: string) => void;
   onFocusNode?: (nodeId: string, tab?: string) => void;
+  /** Opens the graph deletion review for this node. */
+  onRequestDelete?: (nodeId: string) => void;
   focusPlanId?: string;
 }) {
   const navigation = useScreenplayNavigation();
@@ -124,29 +127,8 @@ export function SceneFloatingHud({
     [parentScript?.artifacts?.scenes],
   );
 
-  const boundSceneIdsByOtherNodes = useMemo(() => {
-    const set = new Set<string>();
-    for (const n of Object.values(project.nodes)) {
-      if (n.stage !== 'scene' || n.id === node?.id || !n.artifacts?.scriptSceneId) continue;
-      if (parentScript && n.parentId && n.parentId !== parentScript.id) continue;
-      const familyId = n.variantFamilyId;
-      const selectedId =
-        familyId && parentScript?.id ? project.variantChoices?.[parentScript.id]?.[familyId] : undefined;
-      const isActive = selectedId ? n.id === selectedId : !n.versionOfId;
-      if (isActive) set.add(n.artifacts.scriptSceneId);
-    }
-    return set;
-  }, [project.nodes, project.variantChoices, node?.id, parentScript]);
-
-  const defaultScriptSceneId = useMemo(
-    () =>
-      node?.artifacts?.scriptSceneId ??
-      scriptScenes.find((s) => !boundSceneIdsByOtherNodes.has(s.id))?.id ??
-      '',
-    [node?.artifacts?.scriptSceneId, scriptScenes, boundSceneIdsByOtherNodes],
-  );
-
-  const [scriptSceneId, setScriptSceneId] = useState<string>(defaultScriptSceneId);
+  // Bound by the server when the Script scene is created; edited only in the Script.
+  const scriptSceneId = savedScriptSceneId ?? '';
   const [environment, setEnvironment] = useState<SceneEnvironment>(() => ({
     ...EMPTY_ENV,
     ...(node?.artifacts?.environment ?? {}),
@@ -192,14 +174,6 @@ export function SceneFloatingHud({
   );
   const linkedScriptScene = linkedSceneIdx >= 0 ? scriptScenes[linkedSceneIdx] : undefined;
 
-  const availableScenes = useMemo(
-    () => scriptScenes.filter((s) => s.id === scriptSceneId || !boundSceneIdsByOtherNodes.has(s.id)),
-    [scriptScenes, scriptSceneId, boundSceneIdsByOtherNodes],
-  );
-  const availableIdx = availableScenes.findIndex((s) => s.id === scriptSceneId);
-  const canPrevScene = availableIdx > 0;
-  const canNextScene = availableIdx >= 0 && availableIdx < availableScenes.length - 1;
-
   const sceneAction = useAiAction(project, 'scene.refine', onUpdateProject);
   const activeEngine = textModelEngine(sceneAction.model?.id);
   const generation = useSkillGeneration(activeEngine ?? 'antigravity-cli', 'script');
@@ -209,20 +183,18 @@ export function SceneFloatingHud({
   const currentSignature = useMemo(
     () =>
       JSON.stringify({
-        scriptSceneId,
         environment,
         blocking,
         continuity,
         targetDurationSec,
         lookShift,
       }),
-    [scriptSceneId, environment, blocking, continuity, targetDurationSec, lookShift],
+    [environment, blocking, continuity, targetDurationSec, lookShift],
   );
 
   const savedSignature = useMemo(
     () =>
       JSON.stringify({
-        scriptSceneId: node?.artifacts?.scriptSceneId ?? '',
         environment: {
           ...EMPTY_ENV,
           ...(node?.artifacts?.environment ?? {}),
@@ -254,7 +226,6 @@ export function SceneFloatingHud({
           artifacts: {
             ...node.artifacts,
             ...(latestSuggestions.current?.nodeId === node.id ? { suggestedAssets: latestSuggestions.current.items } : {}),
-            ...(scriptSceneId ? { scriptSceneId } : {}),
             environment,
             blocking,
             continuity,
@@ -283,7 +254,6 @@ export function SceneFloatingHud({
 
   const handleCancel = () => {
     drafts.clear();
-    setScriptSceneId(node?.artifacts?.scriptSceneId ?? '');
     setEnvironment({
       ...EMPTY_ENV,
       ...(node?.artifacts?.environment ?? {}),
@@ -566,6 +536,46 @@ export function SceneFloatingHud({
           </div>
         </div>
 
+        <div className="space-y-1 px-4 py-2.5 border-b border-subtle">
+          <div className="flex items-start justify-between gap-2">
+            <p className="min-w-0 font-mono text-xs text-text-primary">
+              {sceneIndexLabel && <span className="mr-1.5 text-text-muted">{sceneIndexLabel}</span>}
+              {linkedScriptScene?.slugline || node.title}
+            </p>
+            {navigation && parentScript && linkedScriptScene && (
+              <button
+                type="button"
+                className="shrink-0 text-xs font-medium text-text-primary hover:underline"
+                onClick={() => navigation.openScript({ scriptNodeId: parentScript.id, sceneId: linkedScriptScene.id }, { tab: activeTab })}
+              >
+                Edit in Script
+              </button>
+            )}
+          </div>
+          {linkedScriptScene?.objective && (
+            <p className="text-[11px] leading-relaxed text-text-muted">{linkedScriptScene.objective}</p>
+          )}
+        </div>
+
+        {node.orphaned && (
+          <div role="status" className="mx-4 my-2.5 space-y-2 rounded-xl border border-amber-500/35 bg-amber-500/10 p-3">
+            <div className="flex items-start gap-2">
+              <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-400" />
+              <div className="min-w-0 text-xs text-text-primary">
+                <p className="font-medium">Orphan scene</p>
+                <p className="text-[11px] text-text-muted">
+                  Its Script scene was deleted. It is not on the timeline. Keep it for reference or delete it with its shots.
+                </p>
+              </div>
+            </div>
+            {onRequestDelete && (
+              <Button type="button" size="sm" variant="secondary" onClick={() => onRequestDelete(node.id)}>
+                Delete scene
+              </Button>
+            )}
+          </div>
+        )}
+
         {node && (
           <ShotListStrip
             project={project}
@@ -689,12 +699,11 @@ export function SceneFloatingHud({
           />
         ) : activeTab === 'staging' ? (
           <>
-            {/* Linked Script Scene Card */}
-            <div className="rounded-xl border border-subtle bg-card p-3 space-y-2">
+            <div className="rounded-xl border border-subtle bg-card p-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-text-muted">
                   <FileText className="size-3" />
-                  <span>Script Scene{sceneIndexLabel ? ` · ${sceneIndexLabel}` : ''}</span>
+                  <span>Scene length</span>
                 </span>
                 <div className="flex items-center gap-1.5">
                   <span className="text-[10px] font-mono text-text-muted">Target</span>
@@ -712,56 +721,6 @@ export function SceneFloatingHud({
                 </div>
               </div>
 
-              {scriptScenes.length > 0 ? (
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    disabled={!canPrevScene}
-                    onClick={() => {
-                      const prev = availableScenes[availableIdx - 1];
-                      if (prev) setScriptSceneId(prev.id);
-                    }}
-                    className="size-7 shrink-0 flex items-center justify-center rounded-lg bg-canvas border border-subtle text-text-muted hover:text-text-primary disabled:opacity-30 transition"
-                    title="Previous unbound script scene"
-                  >
-                    <ChevronLeft className="size-3.5" />
-                  </button>
-                  <div className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-canvas border border-subtle font-mono text-xs text-text-primary truncate">
-                    {linkedScriptScene?.slugline || 'Select scene'}
-                  </div>
-                  <button
-                    type="button"
-                    disabled={!canNextScene}
-                    onClick={() => {
-                      const next = availableScenes[availableIdx + 1];
-                      if (next) setScriptSceneId(next.id);
-                    }}
-                    className="size-7 shrink-0 flex items-center justify-center rounded-lg bg-canvas border border-subtle text-text-muted hover:text-text-primary disabled:opacity-30 transition"
-                    title="Next unbound script scene"
-                  >
-                    <ChevronRight className="size-3.5" />
-                  </button>
-                </div>
-              ) : (
-                <p className="text-[11px] text-text-muted">
-                  No scenes drafted in parent Script yet. You can still stage this scene manually.
-                </p>
-              )}
-
-              {navigation && parentScript && savedScriptSceneId && linkedScriptScene?.id === savedScriptSceneId && (
-                <button type="button" className="text-xs font-medium text-text-primary hover:underline"
-                  onClick={() => navigation.openScript({ scriptNodeId: parentScript.id, sceneId: savedScriptSceneId }, { tab: activeTab })}>
-                  Open in Script
-                </button>
-              )}
-              {linkedScriptScene?.objective && (
-                <p className="text-xs text-text-muted leading-relaxed">
-                  <span className="font-mono text-[10px] uppercase tracking-wider text-text-muted/80 mr-1.5">
-                    Objective:
-                  </span>
-                  <span className="text-text-primary">{linkedScriptScene.objective}</span>
-                </p>
-              )}
             </div>
 
             {(() => {

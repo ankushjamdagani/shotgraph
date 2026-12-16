@@ -21,7 +21,9 @@
       "command(npx vitest run)",
       "command(git diff)",
       "command(git show)",
-      "command(git status)"
+      "command(git status)",
+      "command(npm --workspace=server test)",
+      "command(npm --workspace=client test)"
     ]
   }
 }

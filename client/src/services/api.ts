@@ -28,7 +28,15 @@ export class ApiError extends Error {
         readonly diagnostics?: unknown,
         readonly traceId?: string,
         readonly hasJsonBody = false,
+        readonly body?: unknown,
     ) { super(message); }
+}
+
+/** A 409 that asks the user to decide (e.g. Script scene removal), not a revision conflict. */
+export function decisionRequired<T = unknown>(error: unknown): T[] | undefined {
+    if (!(error instanceof ApiError) || error.status !== 409) return undefined;
+    const needsDecision = (error.body as { needsDecision?: unknown } | undefined)?.needsDecision;
+    return Array.isArray(needsDecision) ? needsDecision as T[] : undefined;
 }
 
 /** Trace id of a response: server header first, then the body. Open it under `<project>/.studio/runs` or Langfuse. */
@@ -127,7 +135,7 @@ export async function apiFetch(input: string, init: ApiRequestInit = {}): Promis
             if (traceId) lastTrace = traceId;
             if (!response.ok || data?.success === false) {
                 const message = data?.error || `Request failed (${response.status})`;
-                throw new ApiError(message, response.status, data?.diagnostics, traceId, data !== null);
+                throw new ApiError(message, response.status, data?.diagnostics, traceId, data !== null, data ?? undefined);
             }
             const project = data?.project || (data?.id && data?.nodes ? data : null);
             if (project) {
@@ -152,6 +160,8 @@ export async function apiFetch(input: string, init: ApiRequestInit = {}): Promis
                 responseBody: responseData,
             });
             const message = error instanceof Error ? error.message : 'Changes could not be saved';
+            // Nothing was saved and the caller asks the user; the project is not in conflict.
+            if (decisionRequired(error)) throw error;
             if (state) {
                 const retryable = !(error instanceof ApiError) || error.status >= 500;
                 const retry = retryable && (method === 'PATCH' || /^\/api\/projects\/[^/]+\/save$/.test(url)) && sentRevision !== null

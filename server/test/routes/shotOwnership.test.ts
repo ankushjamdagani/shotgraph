@@ -18,6 +18,11 @@ function checkOwnership(saved: FilmProject, id: string) {
   duplicate.nodes.second = { ...duplicate.nodes.node_shot_01, id: 'second' };
   expect(() => validateProject(duplicate)).toThrow(/only one Shot/);
   const tree = structuredClone(saved);
+  // A Scene its Script still owns cannot be deleted from the graph; orphan it first (its script scene removed).
+  expect(previewGraphDeletion(tree, ['node_scene_1']).blocker).toMatch(/belongs to its Script/);
+  const scene = tree.nodes.node_scene_1, script = tree.nodes[scene.parentId!];
+  script.artifacts.scenes = script.artifacts.scenes!.filter(item => item.id !== scene.artifacts.scriptSceneId);
+  delete scene.artifacts.scriptSceneId; scene.orphaned = true;
   applyGraphDeletion(tree, previewGraphDeletion(tree, ['node_scene_1']));
   expect(tree.nodes[id]).toBeUndefined();
   expect(tree.nodes.node_previs_1).toBeUndefined();

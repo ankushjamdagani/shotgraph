@@ -29,6 +29,7 @@ import { VoiceGenerationService } from '../../src/services/voiceGenerationServic
 import { VoiceProviderRegistry, createDeterministicTestVoiceProvider } from '../../src/services/voiceProviders.js';
 import { persistAssetImage } from '../../src/services/imageMediaPipeline.js';
 import type { StoryboardFrame } from '../../src/domain/storyboard.js';
+import { syncFixtureScriptScenes } from '../helpers/scriptScenes.js';
 
 const PNG_1X1 = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 const TRACE = (n: number) => n.toString(16).padStart(32, '0');
@@ -46,6 +47,7 @@ async function createApp() {
     id: 'room', slugline: 'INT. ROOM - DAY', objective: '',
     elements: [{ id: 'line', kind: 'dialogue', speaker: 'Mara', line: 'Wait here.', channel: 'on_screen' }],
   }]).scenes;
+  syncFixtureScriptScenes(project, script.id);
   scene.shotList!.unshift({ id: 'p1', action: 'Mara enters.', shotSize: 'MCU', lens: '50mm', movement: 'Static', notes: '' });
   await ProjectService.saveProject(project);
 

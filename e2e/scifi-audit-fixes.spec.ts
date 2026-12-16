@@ -1,4 +1,4 @@
-import { test, expect, createShotFromPanel } from './fixtures';
+import { test, expect, replaceScriptScenes } from './fixtures';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
@@ -39,6 +39,7 @@ test('Story failure preserves the selected draft and retry uses the dedicated ar
 test('Script failure preserves text and displays configured budget diagnostics', async ({ page, request, project }) => {
   await request.patch(`/api/projects/${project.id}/nodes/node_story_01`, { data: { prompt: 'A kid and his dog run down a sci-fi street.' } });
   await request.patch(`/api/projects/${project.id}/nodes/node_scene_01_v1`, { data: { modelEngine: 'antigravity-cli' } });
+  expect((await replaceScriptScenes(request, project, project.nodes.node_scene_01_v1, [])).ok()).toBeTruthy();
   await page.route('**/api/skills/execute', route => route.fulfill({ status: 504, json: { success: false, error: 'Script exceeded its configured budget.', diagnostics: { code: 'TIMEOUT', requestId: 'script-timeout', timeoutMs: 300000 } } }));
   await page.goto('/?projectId=' + project.id);
   const script = project.nodes.node_scene_01_v1; await openHud(page, script.id, script.title);
@@ -52,17 +53,30 @@ test('Script failure preserves text and displays configured budget diagnostics',
   await expect(hud.getByRole('button', { name: 'Retry Draft from Story', exact: true })).toBeEnabled();
 });
 
-test('Scene creation from the Script card keeps canonical duration and explicit Shot plans', async ({ page, request, project }) => {
+test('A scene added in the Script creates its Scene node with canonical duration and keeps explicit Shot plans', async ({ page, request, project }) => {
   const base = `/api/projects/${project.id}`, script = project.nodes.node_scene_01_v1;
+  const scenes = [...script.artifacts.scenes, {
+    ...script.artifacts.scenes[0], id: 'sc_run', objective: 'Outrun the patrol drone.',
+    elements: [{ id: 'act_run', kind: 'action', description: 'A kid and his dog run down a sci-fi street.' }],
+  }];
+  const added = await request.patch(`${base}/nodes/${script.id}`, { data: { artifacts: { ...script.artifacts, scenes } } });
+  expect(added.ok(), await added.text()).toBeTruthy();
+  const data = (await added.json()).project;
+  const scene = Object.values(data.nodes).find((n: any) => n.stage === 'scene' && n.artifacts.scriptSceneId === 'sc_run') as any;
+  expect(scene?.parentId).toBe(script.id);
+  // The canonical estimate splits the film runtime across Script scenes; the scene record agrees with the node.
+  expect(scene.plannedDurationSec).toBeCloseTo(data.targetDurationSec / scenes.length);
+  expect(scene.plannedDurationSec).toBe(data.scenes.find((s: any) => s.id === scene.sceneId).targetDurationSec);
+
   await page.goto('/?projectId=' + project.id);
-  await page.getByRole('button', { name: 'Find node', exact: true }).click(); const find = page.getByRole('textbox', { name: 'Find node' }); await find.fill(script.title); await find.press('Enter'); await find.press('Escape');
-  const created = page.waitForResponse(r => r.url().endsWith('/nodes') && r.request().method() === 'POST');
-  await page.locator(`.react-flow__node[data-id="${script.id}"]`).getByRole('button', { name: 'Add scene', exact: true }).click();
-  const data = await (await created).json(), scene = data.node;
-  // The scene record owns the duration; the node copy agrees with it.
-  expect(scene.plannedDurationSec).toBe(data.project.scenes.find((s: any) => s.id === scene.sceneId).targetDurationSec);
-  await expect(page.getByRole('region', { name: 'Selected node inspector' })).toHaveCount(0);
-  const shot = await createShotFromPanel(request, base, scene.id, 'Kid and dog run');
+  await expect(page.locator(`.react-flow__node[data-id="${scene.id}"]`)).toBeAttached();
+  await expect(page.locator(`.react-flow__node[data-id="${script.id}"]`).getByRole('button', { name: 'Add scene', exact: true })).toHaveCount(0);
+
+  const planned = await request.patch(`${base}/nodes/${scene.id}`, { data: { shotList: [{ id: 'plan_run', label: 'Kid and dog run', action: '', notes: '', duration: 4 }] } });
+  expect(planned.ok(), await planned.text()).toBeTruthy();
+  const shotResponse = await request.post(`${base}/nodes`, { data: { stage: 'shot', parentId: scene.id, planId: 'plan_run' } });
+  expect(shotResponse.ok(), await shotResponse.text()).toBeTruthy();
+  const shot = (await shotResponse.json()).node;
   expect(shot.sceneId).toBe(scene.sceneId); expect(shot.plannedDurationSec).toBe(4);
   const changed = await request.patch(`${base}/nodes/${scene.id}`, { data: { plannedDurationSec: 12 } });
   const saved = (await changed.json()).project; expect(saved.scenes.find((s: any) => s.id === scene.sceneId).targetDurationSec).toBe(12);
@@ -79,8 +93,11 @@ test('Add real rendered Motion updates Video immediately and retains undo withou
   await request.post(`${base}/nodes/${node.id}/motion/import`, { data: { revision: (await state()).revision, sourcePath: source, composition: { runtime: 'web', entry: 'index.html', durationSec: 1, fps: 10, width: 160, height: 90, parameters: {} } } });
   await request.post(`${base}/nodes/${node.id}/motion/render`, { data: { revision: (await state()).revision } });
   await expect.poll(async () => (await (await request.get(`${base}/nodes/${node.id}/motion`)).json()).job.status, { timeout: 60000 }).toBe('complete');
+  // Assemble the sample film first, so clearing the timeline leaves tombstones instead of an unassembled film.
+  expect((await request.post(`${base}/film-timeline`)).ok()).toBeTruthy();
   const current = await state(), videoId = current.activeWorkingCutId;
-  await request.patch(`${base}/timelines/${videoId}`, { data: { revision: current.revision, document: { ...current.timelines[videoId], sequence: [], layers: [] } } });
+  const cleared = await request.patch(`${base}/timelines/${videoId}`, { data: { revision: current.revision, document: { ...current.timelines[videoId], sequence: [], layers: [] } } });
+  expect(cleared.ok(), await cleared.text()).toBeTruthy();
   await page.goto('/?projectId=' + project.id);
   await page.getByRole('button', { name: 'DaVinci handoff', exact: true }).click(); await expect(page.getByRole('dialog')).toContainText('0.0s');
   await page.getByRole('dialog').getByRole('button', { name: 'Close export', exact: true }).first().click();

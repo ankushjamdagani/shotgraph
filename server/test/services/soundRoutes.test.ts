@@ -6,6 +6,7 @@ import { expect, it } from 'vitest';
 import { registerSoundRoutes } from '../../src/routes/soundRoutes.js';
 import { bindScreenplayAssets } from '../../src/domain/assetReferences.js';
 import { ProjectService } from '../../src/services/projectService.js';
+import { syncFixtureScriptScenes } from '../helpers/scriptScenes.js';
 
 function stereoWav() {
   const rate = 48000;
@@ -41,6 +42,7 @@ it('creates and reopens one Sound node connected to the exact Scene', async () =
         { id: 'title', kind: 'cue', cueType: 'title', description: 'Opening title' },
       ],
     }]).scenes;
+    syncFixtureScriptScenes(project, script.id);
     await ProjectService.saveProject(project);
     registerSoundRoutes(server, {
       resolveProjectRoot: async () => ({

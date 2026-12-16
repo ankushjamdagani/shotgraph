@@ -13,6 +13,7 @@ import { emptyTimeline } from '../../src/domain/timeline.js';
 import { currentGenerationRehearsal } from '../../src/services/rehearsalContext.js';
 import { bindScreenplayAssets } from '../../src/domain/assetReferences.js';
 import { ProjectService, type FilmProject } from '../../src/services/projectService.js';
+import { syncFixtureScriptScenes } from '../helpers/scriptScenes.js';
 
 let app: typeof import('../../src/index.js').default;
 let root: string;
@@ -48,9 +49,12 @@ async function setup(name: string) {
     { id: 'hall', slugline: 'INT. HALL - DAY', objective: '', elements: [{ id: 'a1', kind: 'action', description: 'Hall.' }] },
     { id: 'roof', slugline: 'EXT. ROOF - NIGHT', objective: '', elements: [{ id: 'a2', kind: 'action', description: 'Roof.' }] },
   ]).scenes;
+  syncFixtureScriptScenes(project, script.id);
   await ProjectService.saveProject(project);
-  const made = await request('POST', '/nodes', { stage: 'scene', parentId: script.id, title: 'New Scene' });
-  return { request, project: made.project as FilmProject, sceneId: made.node.id as string };
+  // The Script owns its Scene nodes: "hall" got one when the scenes were saved.
+  const saved = await ProjectService.loadProject(project.projectRoot);
+  const scene = Object.values(saved.nodes).find(node => node.stage === 'scene' && node.artifacts.scriptSceneId === 'hall')!;
+  return { request, project: saved, sceneId: scene.id, scriptId: script.id };
 }
 
 async function setupRehearsal(name: string) {
@@ -66,18 +70,22 @@ async function setupRehearsal(name: string) {
 }
 
 describe('Phase 5 entry points', () => {
-  it('uses screenplay sluglines for generic Scene titles and retains explicit renames on rebinding', async () => {
-    const { request, project, sceneId } = await setup('scene-titles');
+  it('uses screenplay sluglines for Scene titles and retains explicit renames when the slugline changes', async () => {
+    const { request, project, sceneId, scriptId } = await setup('scene-titles');
     const productionId = project.nodes[sceneId].sceneId;
     expect(project.nodes[sceneId]).toMatchObject({ title: 'INT. HALL - DAY', titleSource: 'script' });
     expect(project.scenes.find(scene => scene.id === productionId)?.name).toBe('INT. HALL - DAY');
 
-    const rebound = await request('PATCH', `/nodes/${sceneId}`, { artifacts: { scriptSceneId: 'roof' } });
-    expect(rebound.node.title).toBe('EXT. ROOF - NIGHT');
+    const rebind = await app.inject({ method: 'PATCH', url: `/api/projects/${project.id}/nodes/${sceneId}`, headers, payload: { artifacts: { scriptSceneId: 'roof' } } });
+    expect(rebind.statusCode, rebind.body).toBe(400);
+
     await request('PATCH', `/nodes/${sceneId}`, { title: 'The lookout' });
-    const renamed = await request('PATCH', `/nodes/${sceneId}`, { artifacts: { scriptSceneId: 'hall' } });
-    expect(renamed.node).toMatchObject({ title: 'The lookout', titleSource: 'user' });
-    expect(renamed.project.scenes.find((scene: { id: string }) => scene.id === productionId)?.name).toBe('The lookout');
+    const latest = await ProjectService.loadProject(project.projectRoot);
+    const scenes = structuredClone(latest.nodes[scriptId].artifacts.scenes!);
+    scenes[0] = { ...scenes[0], timeOfDay: 'NIGHT' };
+    const edited = await request('PATCH', `/nodes/${scriptId}`, { artifacts: { ...latest.nodes[scriptId].artifacts, scenes } });
+    expect(edited.project.nodes[sceneId]).toMatchObject({ title: 'The lookout', titleSource: 'user' });
+    expect(edited.project.scenes.find((scene: { id: string }) => scene.id === productionId)?.name).toBe('The lookout');
   });
 
   it('refreshes persisted style on Story and Script activation and respects user overrides', async () => {

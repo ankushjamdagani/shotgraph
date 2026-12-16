@@ -112,12 +112,17 @@ export const screenplaySceneSchema = z
   .strict();
 export type ScreenplayScene = z.infer<typeof screenplaySceneSchema>;
 
+/** A Script's scenes. Empty is allowed: every scene can be removed. Scene and element ids are unique. */
 export const screenplayScenesSchema = z
   .array(screenplaySceneSchema)
-  .min(1)
   .superRefine((scenes, ctx) => {
     const seen = new Set<string>();
+    const sceneIds = new Set<string>();
     for (const scene of scenes) {
+      if (sceneIds.has(scene.id)) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Duplicate screenplay scene id "${scene.id}".` });
+      }
+      sceneIds.add(scene.id);
       for (const el of scene.elements) {
         if (seen.has(el.id)) {
           ctx.addIssue({

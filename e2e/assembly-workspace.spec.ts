@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { APIRequestContext } from '@playwright/test';
-import { test, expect, createShotFromPanel } from './fixtures';
+import { test, expect, createShotFromPanel, writeScriptScenes } from './fixtures';
 
 async function setupAssembly(request: APIRequestContext, scratch: string) {
   const created = await request.post('/api/projects/create', {
@@ -37,7 +37,7 @@ async function setupAssembly(request: APIRequestContext, scratch: string) {
       (n: any) => n.stage === 'story',
     ) as any) || (await add('story', root.id, 'Assembly story'));
   const script = await add('script', story.id, 'Assembly script');
-  const scene = await add('scene', script.id, 'Station');
+  const scene = (await writeScriptScenes(request, base, script.id, [{ id: 'sc_station', name: 'Station' }])).sc_station;
   const shot = await createShotFromPanel(request, base, scene.id, 'Platform');
   const take = await add('footage', shot.id, 'Platform take');
   const raw = join(scratch, 'platform.mp4');
