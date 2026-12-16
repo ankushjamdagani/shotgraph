@@ -51,7 +51,6 @@ export type ProductionStage =
   | 'story'
   | 'scene'
   | 'motion'
-  | 'motion_take'
   | 'previs'
   | 'ideation'    // 1. Premise, hooks, angles
   | 'treatment'   // 2. Mood, pacing, look, avoid list
@@ -790,7 +789,7 @@ export class ProjectService {
     }
     const stageRanks: Record<string, number> = {
       ideation: 0, story: 1, treatment: 1, script: 2, scene: 3, assets: 3,
-      previs: 4, shot: 5, motion_take: 6, motion: 7,
+      previs: 4, shot: 5, motion: 7,
       footage: 6, sound: 7, vfx: 8, assembly: 9, render: 10,
     };
     const stageWidths: Record<string, number> = {

@@ -119,7 +119,7 @@ describe('platform and motion prompt provenance', () => {
     const built = buildMotionGenerationPrompt({ planning: { shot: { title: 'A' } }, motionDirection: 'a 3D flock', hasPrevisBlocking: true, owners: { motionNodeId: 'm1', shotId: 's1' } });
     expect(built.sections.map(section => section.text).join('')).toBe(built.prompt);
     for (const section of built.sections) expect(built.prompt.slice(section.offset!, section.offset! + section.length!)).toBe(section.text);
-    expect(built.sections.find(section => section.key === 'motionDirection')?.source).toMatchObject({ stage: 'motion_take', nodeId: 'm1' });
+    expect(built.sections.find(section => section.key === 'motionDirection')?.source).toMatchObject({ stage: 'footage', nodeId: 'm1' });
   });
 
   it('marks sections missing from a prompt as dropped', () => {

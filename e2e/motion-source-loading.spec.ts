@@ -1,11 +1,11 @@
-import { test, expect } from './fixtures';
+import { test, expect, openCodeTake } from './fixtures';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
 test('source loading protects drafts, ignores superseded reads and recovers missing files', async ({ page, request, project, scratch }) => {
   test.setTimeout(90000);
   const base = `/api/projects/${project.id}`;
-  const created = await request.post(base + '/nodes', { data: { stage: 'motion_take', parentId: 'node_shot_01', title: 'Slow source editor' } });
+  const created = await request.post(base + '/nodes', { data: { stage: 'footage', source: 'code', parentId: 'node_shot_01', title: 'Slow source editor' } });
   const { node, project: initial } = await created.json();
   const input = path.join(scratch, 'source-input'); await fs.mkdir(input);
   await fs.writeFile(path.join(input, 'index.html'), '<html><body>Original scene</body></html>');
@@ -18,9 +18,7 @@ test('source loading protects drafts, ignores superseded reads and recovers miss
   const { project: saved } = await imported.json();
   let sourceRoot = path.join(scratch, saved.nodes[node.id].artifacts.metadata.motionSourceRoot);
   await page.goto('/?projectId=' + project.id);
-  await page.getByRole('button', { name: 'Find node', exact: true }).click();
-  const find = page.getByRole('textbox', { name: 'Find node' }); await find.fill(node.title); await find.press('Enter'); await find.press('Escape');
-  await page.locator(`.react-flow__node[data-id="${node.id}"]`).click();
+  await openCodeTake(page, 'node_shot_01', node.title);
   await page.getByText('Source project', { exact: true }).click();
   const connection = await page.context().newCDPSession(page);
   await connection.send('Network.enable');

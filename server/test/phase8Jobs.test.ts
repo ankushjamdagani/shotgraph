@@ -38,7 +38,7 @@ function makeProject(projectRoot: string, id = 'proj_p8'): FilmProject {
       } as any,
       motion1: {
         id: 'motion1',
-        stage: 'motion_take',
+        stage: 'footage',
         type: 'source.motion',
         title: 'Motion 1',
         position: { x: 0, y: 0 },
@@ -88,7 +88,7 @@ describe('Phase 8 unified jobs', () => {
     const project = makeProject(root);
     await fs.mkdir(path.join(root, '.studio'), { recursive: true });
     await fs.writeFile(path.join(root, '.studio', 'project.json'), JSON.stringify({ ...project, nodes: { sb1: project.nodes.sb1 } }, null, 2));
-    // Motion jobs run in memory only; a valid on-disk Motion Take needs a full shot and composition fixture.
+    // Motion jobs run in memory only; a valid on-disk code take needs a full shot and composition fixture.
     // The asset job only needs to stay in flight; skill output is irrelevant to cancel routing.
     vi.spyOn(SkillRegistry, 'execute').mockImplementation(() => new Promise(() => {}));
 

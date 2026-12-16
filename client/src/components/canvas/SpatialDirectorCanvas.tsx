@@ -162,7 +162,6 @@ const STAGE_DEFAULT_X: Record<string, number> = {
   shot: 1320,
   previs: 1140,
   footage: 1500,
-  motion_take: 1500,
   motion: 1900,
   vfx: 1860,
   assembly: 2220,
@@ -791,9 +790,7 @@ function SpatialDirectorCanvasInner({
             ? "New Video"
             : stage === "motion"
               ? "New Motion"
-              : stage === "motion_take"
-                ? "New Motion Take"
-                : stage === "script"
+              : stage === "script"
                   ? "New Script"
                   : stage === "shot"
                     ? "New Shot Optics"
@@ -814,7 +811,6 @@ function SpatialDirectorCanvasInner({
         ...(stage === "treatment" ? { type: "treatment" } : {}),
         ...(nodeStage === "export" ? { type: "sink.export" } : {}),
         ...(nodeStage === "motion" ? { type: "editor.motion" } : {}),
-        ...(nodeStage === "motion_take" ? { type: "source.motion" } : {}),
         ...(nodeStage === "sound" ? { type: "source.audio" } : {}),
         versionLabel: "v1.0",
         title,
@@ -1141,7 +1137,6 @@ function SpatialDirectorCanvasInner({
       assets: 3,
       previs: 5,
       shot: 6,
-      motion_take: 7,
       motion: 8,
       footage: 7,
       sound: 7,
@@ -2319,12 +2314,11 @@ function SpatialDirectorCanvasInner({
       node.stage === "sound"
     )
       return <AudioSourceHud key={node.id} node={node} project={project} />;
-    if (node.type === "source.motion" || node.type === "editor.motion")
+    if (node.type === "editor.motion")
       return (
         <MotionFloatingHud
           key={node.id}
           {...commonProps}
-          onOpenEditor={() => { onSelectNode(node.id); commonProps.onClose(); }}
           onAutoAddNextStage={handleAutoAddNextStage}
         />
       );
@@ -2404,7 +2398,7 @@ function SpatialDirectorCanvasInner({
           />
         );
       case 'shot':
-        return <ShotFloatingHud key={node.id} {...commonProps} onApplyTake={applyTake} onOpenPrevis={(id, planId) => openHud(id, planId, () => onSelectNode(id))} onFocusNode={jumpToNode} initialTab={focusHudTab?.nodeId === node.id ? (focusHudTab.tab as ShotHudTab) : undefined} tabRequestId={focusHudTab?.nodeId === node.id ? focusHudTab.seq : undefined} focusTakeId={focusedVoiceBeat?.nodeId === node.id ? focusedVoiceBeat.beatId : undefined} />;
+        return <ShotFloatingHud key={node.id} {...commonProps} onApplyTake={applyTake} onOpenPrevis={(id, planId) => openHud(id, planId, () => onSelectNode(id))} onFocusNode={jumpToNode} onOpenCodeTake={(id) => { onSelectNode(id); commonProps.onClose(); }} initialTab={focusHudTab?.nodeId === node.id ? (focusHudTab.tab as ShotHudTab) : undefined} tabRequestId={focusHudTab?.nodeId === node.id ? focusHudTab.seq : undefined} focusTakeId={focusedVoiceBeat?.nodeId === node.id ? focusedVoiceBeat.beatId : undefined} />;
       case 'previs':
         return <PrevisFloatingHud key={node.id} {...commonProps} initialTab={focusHudTab?.nodeId === node.id ? focusHudTab.tab : undefined} tabRequestId={focusHudTab?.nodeId === node.id ? focusHudTab.seq : undefined} layout={expandedHudId === node.id ? 'workspace' : 'panel'} focusPlanId={focusedVoiceBeat?.nodeId === node.id ? focusedVoiceBeat.beatId : undefined} onCreateVariant={() => void startNodeVariant(node.id)} onFocusNode={(id: string, tab?: string) => openHud(id, undefined, () => onSelectNode(id), tab)} />;
       case "vfx":
@@ -2415,13 +2409,11 @@ function SpatialDirectorCanvasInner({
             onAutoAddNextStage={handleAutoAddNextStage}
           />
         );
-      case "motion_take":
       case "motion":
         return (
           <MotionFloatingHud
             key={node.id}
             {...commonProps}
-            onOpenEditor={() => { onSelectNode(node.id); commonProps.onClose(); }}
             onAutoAddNextStage={handleAutoAddNextStage}
           />
         );

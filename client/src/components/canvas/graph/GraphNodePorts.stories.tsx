@@ -7,7 +7,7 @@ import { getDefaultPortsForType } from '../../../utils/graphTopology';
 const cases = [
   ['Idea','ideation'],['Treatment','treatment'],['Story','story'],['Script','script'],
   ['Scene','scene'],['Shot','shot'],['Previs','previs'],
-  ['Video Take','gen.video_take'],['Motion Take','source.motion'],['Motion','editor.motion'],['Video','editor.video'],
+  ['Video Take','gen.video_take'],['Code take','source.motion'],['Motion','editor.motion'],['Video','editor.video'],
   ['Sound','source.audio'],['VFX','vfx'],['Titles','assembly.text'],
 ];
 type PortNode = Node<{title:string;kind:string},'ports'>;

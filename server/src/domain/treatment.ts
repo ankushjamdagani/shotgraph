@@ -110,7 +110,7 @@ export function resolveHierarchyChain(project: FilmProject, target: VersionNode)
       cursor = project.nodes[cursor.parentId];
       continue;
     }
-    if ((cursor.stage === 'footage' || cursor.stage === 'motion_take') && cursor.shotId && project.nodes[cursor.shotId]) {
+    if (cursor.stage === 'footage' && cursor.shotId && project.nodes[cursor.shotId]) {
       cursor = project.nodes[cursor.shotId];
       continue;
     }

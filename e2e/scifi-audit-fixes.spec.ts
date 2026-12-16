@@ -1,4 +1,4 @@
-import { test, expect, replaceScriptScenes } from './fixtures';
+import { test, expect, replaceScriptScenes, openCodeTake } from './fixtures';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
@@ -87,7 +87,7 @@ test('A scene added in the Script creates its Scene node with canonical duration
 test('Add real rendered Motion updates Video immediately and retains undo without reload', async ({ page, request, project, scratch }, info) => {
   test.setTimeout(120000);
   const base = `/api/projects/${project.id}`, state = async () => (await (await request.get(base)).json());
-  const created = await request.post(base + '/nodes', { data: { stage: 'motion_take', parentId: 'node_shot_01', title: 'Sci-fi rendered Motion' } });
+  const created = await request.post(base + '/nodes', { data: { stage: 'footage', source: 'code', parentId: 'node_shot_01', title: 'Sci-fi rendered Motion' } });
   const node = (await created.json()).node, source = path.join(scratch, 'native-source'); await fs.mkdir(source);
   await fs.writeFile(path.join(source, 'index.html'), '<html><body style="margin:0;background:red"><script>window.render=t=>document.body.dataset.time=t</script></body></html>');
   await request.post(`${base}/nodes/${node.id}/motion/import`, { data: { revision: (await state()).revision, sourcePath: source, composition: { runtime: 'web', entry: 'index.html', durationSec: 1, fps: 10, width: 160, height: 90, parameters: {} } } });
@@ -121,7 +121,7 @@ test('Add real rendered Motion updates Video immediately and retains undo withou
 
 test('Motion actions wait for the generation completion revision refresh', async ({ page, request, project }) => {
   const base = `/api/projects/${project.id}`;
-  const created = await request.post(base + '/nodes', { data: { stage: 'motion_take', parentId: 'node_shot_01', title: 'Revision-gated Motion' } });
+  const created = await request.post(base + '/nodes', { data: { stage: 'footage', source: 'code', parentId: 'node_shot_01', title: 'Revision-gated Motion' } });
   const { node, project: saved } = await created.json();
   let generating = false, completed = false, release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
@@ -138,8 +138,7 @@ test('Motion actions wait for the generation completion revision refresh', async
     else await route.continue();
   });
   await page.goto('/?projectId=' + project.id);
-  await page.getByRole('button', { name: 'Find node', exact: true }).click(); const find = page.getByRole('textbox', { name: 'Find node' }); await find.fill(node.title); await find.press('Enter'); await find.press('Escape');
-  await page.locator(`.react-flow__node[data-id="${node.id}"]`).click();
+  await openCodeTake(page, 'node_shot_01', node.title);
   await page.getByRole('button', { name: 'Generate from Shot', exact: true }).click();
   await expect.poll(() => completed).toBe(true);
   await expect(page.getByRole('button', { name: 'Generate from Shot', exact: true })).toBeDisabled();

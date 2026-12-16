@@ -46,7 +46,7 @@ export const graphNodeTypes = {
   scene: { label: "Scene", width: 336, icon: Clapperboard },
   shot: { label: "Shot", width: 336, icon: Camera },
   previs: { label: "Previs", width: 336, icon: Box },
-  motionTake: { label: "Motion Take", width: 336, icon: Clapperboard },
+  motionTake: { label: "Code take", width: 336, icon: Clapperboard },
   motion: { label: "Motion", width: 336, icon: Layers },
   take: { label: "Video Take", width: 336, icon: Film },
   asset: { label: "Asset", width: 300, icon: Image },
@@ -85,7 +85,6 @@ export function resolveNodeKind(
       return "shot";
     case "previs":
       return "previs";
-    case "motion_take":
     case "motionTake":
       return "motionTake";
     case "motion":
@@ -271,7 +270,7 @@ export function GraphNodeCard({
   const isTakeNode = resolvedKind === "take" || stage === "footage";
   const isVfxNode = resolvedKind === "vfx" || stage === "vfx";
   const isAssemblyNode = resolvedKind === "workingCut" || stage === "assembly";
-  const isMotionTakeNode = resolvedKind === "motionTake" || stage === "motion_take" || type === "source.motion";
+  const isMotionTakeNode = resolvedKind === "motionTake" || type === "source.motion";
   const isMotionNode = resolvedKind === "motion" || stage === "motion" || type === "editor.motion";
   const isExportNode = resolvedKind === "export" || stage === "export" || type === "sink.export";
   const isAssetNode = resolvedKind === "asset" || stage === "assets";
@@ -549,7 +548,7 @@ export function GraphNodeCard({
               ) : (
                 <Volume2 className="size-3" />
               )}
-              <span>{isIdeaNode ? "Idea" : isStoryNode ? "Story" : isScriptNode ? "Script" : isSceneNode ? "Scene" : isShotNode ? "Shot" : isPrevisNode ? "Previs" : isTakeNode ? "Footage" : isVfxNode ? "VFX" : isAssemblyNode ? "Video" : isMotionTakeNode ? "Motion Take" : isMotionNode ? "Motion" : isExportNode ? "Export" : isAssetNode ? "Asset" : isDirectionNode ? "Direction" : "Sound"}</span>
+              <span>{isIdeaNode ? "Idea" : isStoryNode ? "Story" : isScriptNode ? "Script" : isSceneNode ? "Scene" : isShotNode ? "Shot" : isPrevisNode ? "Previs" : isTakeNode ? "Footage" : isVfxNode ? "VFX" : isAssemblyNode ? "Video" : isMotionTakeNode ? "Code take" : isMotionNode ? "Motion" : isExportNode ? "Export" : isAssetNode ? "Asset" : isDirectionNode ? "Direction" : "Sound"}</span>
             </span>
             {hasVariants && (
               <GraphNodeVariantBadge
@@ -650,7 +649,7 @@ export function GraphNodeCard({
               <button
                 type="button"
                 onClick={() => {
-                  const nodeTypeName = isIdeaNode ? "Idea" : isStoryNode ? "Story" : isScriptNode ? "Script" : isSceneNode ? "Scene" : isShotNode ? "Shot" : isPrevisNode ? "Previs" : isTakeNode ? "Footage" : isVfxNode ? "VFX" : isAssemblyNode ? "Video" : isMotionTakeNode ? "Motion Take" : isMotionNode ? "Motion" : isExportNode ? "Export" : isAssetNode ? "Asset" : isDirectionNode ? "Direction" : "node";
+                  const nodeTypeName = isIdeaNode ? "Idea" : isStoryNode ? "Story" : isScriptNode ? "Script" : isSceneNode ? "Scene" : isShotNode ? "Shot" : isPrevisNode ? "Previs" : isTakeNode ? "Footage" : isVfxNode ? "VFX" : isAssemblyNode ? "Video" : isMotionTakeNode ? "Code take" : isMotionNode ? "Motion" : isExportNode ? "Export" : isAssetNode ? "Asset" : isDirectionNode ? "Direction" : "node";
                   if (confirm(`Delete this ${nodeTypeName} node?`)) onDelete();
                 }}
                 className="flex size-6 items-center justify-center rounded-md border border-white/10 bg-white/5 text-zinc-400 hover:border-red-500/40 hover:bg-red-500/20 hover:text-red-300 transition active:scale-95"

@@ -459,7 +459,7 @@ export const MotionPaper: Story = {
   args: {
     kind: "motion",
     title: "Product reveal",
-    summary: "2 Motion Takes · Complete composition",
+    summary: "2 code takes · Complete composition",
   },
   globals: { theme: "light" },
 };
@@ -467,7 +467,7 @@ export const MotionFilmLab: Story = {
   args: {
     kind: "motion",
     title: "Product reveal",
-    summary: "2 Motion Takes · Complete composition",
+    summary: "2 code takes · Complete composition",
   },
   globals: { theme: "dark" },
 };

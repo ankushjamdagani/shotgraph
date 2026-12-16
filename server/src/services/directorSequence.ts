@@ -68,7 +68,7 @@ function shotTreatmentSignature(project: FilmProject, shot: VersionNode): string
 
 export function markTreatmentChanges(project: FilmProject, before: Record<string, string>) {
   for (const take of Object.values(project.nodes)) {
-    if ((take.stage !== 'footage' && take.stage !== 'motion_take') || !take.shotId || !project.nodes[take.shotId]) continue;
+    if (take.stage !== 'footage' || !take.shotId || !project.nodes[take.shotId]) continue;
     const current = shotTreatmentSignature(project, project.nodes[take.shotId]);
     if (before[take.shotId] !== undefined && before[take.shotId] !== current &&
         (take.artifacts.metadata?.comfyPromptId || take.type === 'source.motion')) {
@@ -95,7 +95,7 @@ export function activeCutLayers(project: FilmProject) {
 
 const columns: Record<string, number> = {
   ideation: 120, treatment: 120, story: 520, script: 920, scene: 1320,
-  previs: 1720, assets: 1720, shot: 2120, footage: 2520, motion_take: 2520, motion: 2920, voice: 1320, voice_take: 1720, sound: 2920,
+  previs: 1720, assets: 1720, shot: 2120, footage: 2520, motion: 2920, voice: 1320, voice_take: 1720, sound: 2920,
   vfx: 3320, assembly: 3720,
 };
 

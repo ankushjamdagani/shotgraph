@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures';
+import { test, expect, openCodeTake } from './fixtures';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
@@ -8,9 +8,9 @@ test('Motion inspects a whole web scene, renders on the same node and feeds Vide
   const state = async () => (await request.get(base)).json();
   const source = path.join(scratch, 'input'); await fs.mkdir(source);
   await fs.writeFile(path.join(source, 'index.html'), '<!doctype html><html><head></head><body style="margin:0"><div id="label"></div><script>window.render=t=>{document.body.style.background=t<0.5?"red":"blue";document.querySelector("#label").textContent="Scene "+t.toFixed(2)};</script><script type="module">import * as THREE from "three";const scene=new THREE.Scene();const camera=new THREE.PerspectiveCamera(45,innerWidth/innerHeight,.1,100);camera.position.z=4;const renderer=new THREE.WebGLRenderer({alpha:true});renderer.setSize(innerWidth,innerHeight-20);document.body.appendChild(renderer.domElement);const cube=new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshNormalMaterial());scene.add(cube);const draw=window.render;window.render=t=>{draw(t);cube.rotation.y=t;renderer.render(scene,camera)};</script></body></html>');
-  const created = await request.post(base + '/nodes', { data: { stage: 'motion_take', parentId: 'node_shot_01', title: 'Whole motion' } });
+  const created = await request.post(base + '/nodes', { data: { stage: 'footage', source: 'code', parentId: 'node_shot_01', title: 'Whole motion' } });
   expect(created.ok(), await created.text()).toBeTruthy(); const { node } = await created.json();
-  expect((await request.post(base + '/nodes', { data: { stage: 'motion_take' } })).status()).toBe(400);
+  expect((await request.post(base + '/nodes', { data: { stage: 'footage', source: 'code' } })).status()).toBe(400);
   const composition = { runtime: 'web', entry: 'index.html', durationSec: 1, fps: 10, width: 160, height: 90, parameters: {} };
   const imported = await request.post(base + `/nodes/${node.id}/motion/import`, { data: { revision: (await state()).revision, sourcePath: source, composition } });
   expect(imported.ok(), await imported.text()).toBeTruthy();
@@ -21,9 +21,7 @@ test('Motion inspects a whole web scene, renders on the same node and feeds Vide
   };
   await action('prepare');
   await page.goto('/?projectId=' + project.id);
-  await page.getByRole('button', { name: 'Find node', exact: true }).click();
-  const search = page.getByRole('textbox', { name: 'Find node' }); await search.fill('Whole motion'); await search.press('Enter');
-  await page.locator(`.react-flow__node[data-id="${node.id}"]`).click();
+  await openCodeTake(page, 'node_shot_01', 'Whole motion');
   const workspace = page.getByTestId('motion-workspace'); await expect(workspace).toBeVisible();
   await workspace.getByRole('combobox', { name: 'Motion model' }).click();
   await page.getByRole('option', { name: 'Claude CLI', exact: true }).click();
@@ -56,7 +54,7 @@ test('Remotion composition source previews and renders without creating a Take',
   const base = '/api/projects/' + project.id, state = async () => (await request.get(base)).json();
   const root = path.join(scratch, 'remotion-input'); await fs.mkdir(root);
   await fs.writeFile(path.join(root, 'Scene.tsx'), 'import React from "react";import {AbsoluteFill,useCurrentFrame} from "remotion";export const Scene=()=>{const f=useCurrentFrame();return <AbsoluteFill style={{background:f<2?"red":"blue",color:"white"}}>Frame {f}</AbsoluteFill>};');
-  const created = await request.post(base + '/nodes', { data: { stage: 'motion_take', parentId: 'node_shot_01', title: 'Remotion scene' } }); const { node } = await created.json();
+  const created = await request.post(base + '/nodes', { data: { stage: 'footage', source: 'code', parentId: 'node_shot_01', title: 'Remotion scene' } }); const { node } = await created.json();
   const imported = await request.post(base + `/nodes/${node.id}/motion/import`, { data: { revision: (await state()).revision, sourcePath: root, composition: { runtime: 'remotion', entry: 'Scene.tsx', exportName: 'Scene', durationSec: 0.4, fps: 10, width: 160, height: 90, parameters: {} } } }); expect(imported.ok(), await imported.text()).toBeTruthy();
   const count = Object.keys((await state()).nodes).length;
   for (const action of ['prepare', 'render']) {
@@ -84,7 +82,7 @@ test('shared Motion timeline preserves native sources, transitions, audio, Varia
  test.setTimeout(180000);
  const {execFileSync}=await import('node:child_process');
  const base='/api/projects/'+project.id,state=async()=> (await request.get(base)).json();
- const create=async(stage:string,title:string,parentId?:string)=>{const r=await request.post(base+'/nodes',{data:{stage,title,parentId}});expect(r.ok(),await r.text()).toBeTruthy();return(await r.json()).node;};
+ const create=async(stage:string,title:string,parentId?:string)=>{const r=await request.post(base+'/nodes',{data:{stage,title,parentId,...(stage==='footage'?{source:'code'}:{})}});expect(r.ok(),await r.text()).toBeTruthy();return(await r.json()).node;};
  const web=path.join(scratch,'native-web');await fs.mkdir(web);
  await fs.writeFile(path.join(web,'index.html'),'<html><body style="margin:0;background:transparent"><div id="shape" style="position:absolute;inset:20%;background:red"></div><script>window.render=t=>document.querySelector("#shape").dataset.time=t.toFixed(2)</script></body></html>');
  execFileSync('ffmpeg',['-v','error','-f','lavfi','-i','sine=frequency=440:duration=1',path.join(web,'tone.wav')]);
@@ -94,7 +92,7 @@ test('shared Motion timeline preserves native sources, transitions, audio, Varia
  for(const [title,shotId,sourcePath,composition]of [
   ['Native red','node_shot_01',web,{runtime:'web',entry:'index.html',audioFile:'tone.wav'}],
   ['Native blue','node_shot_2',remotion,{runtime:'remotion',entry:'Scene.tsx',exportName:'Scene'}],
- ]as const){const n=await create('motion_take',title,shotId);takes.push(n);const r=await request.post(base+`/nodes/${n.id}/motion/import`,{data:{revision:(await state()).revision,sourcePath,composition:{...composition,durationSec:1,fps:10,width:160,height:90,parameters:{}}}});expect(r.ok(),await r.text()).toBeTruthy();}
+ ]as const){const n=await create('footage',title,shotId);takes.push(n);const r=await request.post(base+`/nodes/${n.id}/motion/import`,{data:{revision:(await state()).revision,sourcePath,composition:{...composition,durationSec:1,fps:10,width:160,height:90,parameters:{}}}});expect(r.ok(),await r.text()).toBeTruthy();}
  const motion=await create('motion','Complete Motion');let current=await state();
  const document={...current.timelines[motion.id],fps:10,width:160,height:90,sequence:takes.map((n,i)=>({id:'clip'+i,sourceId:n.id,shotId:n.shotId,sceneId:n.sceneId,sourceStartSec:0,frames:6,volume:.5,...(!i?{transition:{kind:'dissolve',frames:2}}:{})}))};
  const save=await request.patch(base+`/timelines/${motion.id}`,{data:{revision:current.revision,document}});expect(save.ok(),await save.text()).toBeTruthy();

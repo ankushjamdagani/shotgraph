@@ -37,7 +37,7 @@ test('checks later generated frames without attaching invalid source or changing
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'generated-motion-validation-')));
   try {
     const project = await ProjectService.initProject(root, 'Validation', { initGit: false, basePresetId: 'naturalist_doc' });
-    project.nodes.motion = { id: 'motion', type: 'source.motion', stage: 'motion_take', parentId: 'node_shot_01', shotId: 'node_shot_01', sceneId: project.nodes.node_shot_01.sceneId, title: 'Motion', prompt: '', versionLabel: 'Variant A', modelEngine: 'external', ...getDefaultPortsForType('motion_take'), artifacts: { mediaUrl: 'assets/previous.mp4' }, metadata: { createdAt: '', status: 'ready' } };
+    project.nodes.motion = { id: 'motion', type: 'source.motion', stage: 'footage', parentId: 'node_shot_01', shotId: 'node_shot_01', sceneId: project.nodes.node_shot_01.sceneId, title: 'Motion', prompt: '', versionLabel: 'Variant A', modelEngine: 'external', ...getDefaultPortsForType('source.motion'), artifacts: { mediaUrl: 'assets/previous.mp4' }, metadata: { createdAt: '', status: 'ready' } };
     const before = structuredClone(project.nodes.motion), composition = { ...defaultMotionComposition(2, 4), width: 160, height: 90 };
     const job = { id: 'test', nodeId: 'motion', action: 'generate', status: 'running', progress: 0, message: '' } as const;
     await expect(validateGeneratedMotion(project, 'motion', composition, { 'index.html': '<html><body style="margin:0"><div data-shotgraph-root style="width:160px;height:90px"></div><script>window.render=t=>{if(t>0)document.createElement("canvas").getContext("2d").lineTo(1)}</script></body></html>' }, { ...job }, new AbortController().signal)).rejects.toMatchObject({ code: 'SOURCE_INVALID' });
@@ -53,7 +53,7 @@ test('validates vendored three.js compositions for non-blank frames and determin
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'generated-threejs-validation-')));
   try {
     const project = await ProjectService.initProject(root, 'ThreeValidation', { initGit: false, basePresetId: 'naturalist_doc' });
-    project.nodes.motion = { id: 'motion', type: 'source.motion', stage: 'motion_take', parentId: 'node_shot_01', shotId: 'node_shot_01', sceneId: project.nodes.node_shot_01.sceneId, title: 'Motion 3D', prompt: '', versionLabel: 'Variant A', modelEngine: 'external', ...getDefaultPortsForType('motion_take'), artifacts: {}, metadata: { createdAt: '', status: 'ready' } };
+    project.nodes.motion = { id: 'motion', type: 'source.motion', stage: 'footage', parentId: 'node_shot_01', shotId: 'node_shot_01', sceneId: project.nodes.node_shot_01.sceneId, title: 'Motion 3D', prompt: '', versionLabel: 'Variant A', modelEngine: 'external', ...getDefaultPortsForType('source.motion'), artifacts: {}, metadata: { createdAt: '', status: 'ready' } };
     const composition = { ...defaultMotionComposition(2, 4), width: 160, height: 90 };
     const job = { id: 'test-3d', nodeId: 'motion', action: 'generate', status: 'running', progress: 0, message: '' } as const;
 

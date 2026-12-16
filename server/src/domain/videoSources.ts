@@ -10,7 +10,9 @@ interface Source {
 }
 export function isMotionVideoSource(source: Source) { return source.type === 'source.motion' || source.type === 'editor.motion'; }
 export function supportsVideoSource(source: Source) {
-  return source.stage === 'footage' || source.type === 'assembly.overlay' && !!source.artifacts.mediaUrl || isMotionVideoSource(source) && !!source.artifacts.mediaUrl;
+  // A code take is footage too, but only its render can play.
+  if (isMotionVideoSource(source)) return !!source.artifacts.mediaUrl;
+  return source.stage === 'footage' || source.type === 'assembly.overlay' && !!source.artifacts.mediaUrl;
 }
 export function availableVideoSource(source: Source) { return supportsVideoSource(source) && (!isMotionVideoSource(source) || !source.isStale); }
 export function videoSourceDuration(source: Source) {

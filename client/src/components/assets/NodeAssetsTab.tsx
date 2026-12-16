@@ -48,7 +48,6 @@ const BINDABLE_STAGES = new Set([
   'previs',
   'vfx',
   'footage',
-  'motion_take',
 ]);
 
 export const NodeAssetsTab: React.FC<NodeAssetsTabProps> = ({

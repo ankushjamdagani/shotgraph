@@ -25,12 +25,12 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 export const DisconnectedPaper: Story = { globals: { theme: 'light' } };
 export const DisconnectedFilmLab: Story = { globals: { theme: 'dark' } };
-const motion = { ...node, id: 'take', stage: 'motion_take' as const, type: 'source.motion', title: 'Product reveal' };
-export const MotionTakePaper: Story = {
+const motion = { ...node, id: 'motion', stage: 'motion' as const, type: 'editor.motion', title: 'Product reveal' };
+export const MotionCompositionPaper: Story = {
   globals: { theme: 'light' },
-  render: () => <MotionFloatingHud node={motion} project={project} onUpdateProject={() => {}} onOpenEditor={() => {}} onAutoAddNextStage={() => {}} />,
+  render: () => <MotionFloatingHud node={motion} project={project} onUpdateProject={() => {}} onAutoAddNextStage={() => {}} />,
 };
-export const MotionTakeFilmLab: Story = { ...MotionTakePaper, globals: { theme: 'dark' } };
+export const MotionCompositionFilmLab: Story = { ...MotionCompositionPaper, globals: { theme: 'dark' } };
 
 const video = { ...node, id: 'video', stage: 'assembly' as const, type: 'editor.video', title: 'Birthday Video' };
 const videoProject: FilmProject = { ...project, nodes: { ...project.nodes, video }, activeWorkingCutId: video.id,

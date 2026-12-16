@@ -109,3 +109,17 @@ export async function replaceScriptScenes(request: APIRequestContext, project: a
         data: { artifacts: { ...script.artifacts, scenes }, removedScenes },
     });
 }
+
+/** Opens a Shot's panel and selects one of its takes in Takes. */
+export async function openShotTake(page: import('@playwright/test').Page, shotId: string, takeTitle: string) {
+  await page.locator(`.react-flow__node[data-id="${shotId}"]`).getByRole('button', { name: 'Open in panel', exact: true }).press('Enter');
+  const takes = page.getByRole('region', { name: 'Selected node inspector' }).getByRole('region', { name: 'Takes', exact: true });
+  await takes.getByRole('button', { name: new RegExp(`^${takeTitle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`) }).click();
+  return takes;
+}
+
+/** Opens a code take's composition in the Motion editor: Shot panel → Takes → Edit composition. */
+export async function openCodeTake(page: import('@playwright/test').Page, shotId: string, takeTitle: string) {
+  const takes = await openShotTake(page, shotId, takeTitle);
+  await takes.getByRole('button', { name: 'Edit composition', exact: true }).click();
+}

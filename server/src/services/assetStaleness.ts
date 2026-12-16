@@ -75,7 +75,7 @@ export function detectAssetStaleness(
 }
 
 export function syncDownstreamAssetStaleness(project: AssetProjectLike): void {
-  const renderStages = new Set(['footage', 'motion_take', 'previs', 'scene', 'shot', 'vfx']);
+  const renderStages = new Set(['footage', 'previs', 'scene', 'shot', 'vfx']);
   const currentStyleHash = computeStyleHash(project.styleTokens);
   const storyboardStyleReason = 'Project style changed since this storyboard was generated.';
   for (const node of Object.values(project.nodes)) {

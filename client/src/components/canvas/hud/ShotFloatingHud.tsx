@@ -3,6 +3,8 @@ import { Camera, Crosshair } from 'lucide-react';
 import { alignedSourceStart } from '../../../../../server/src/domain/generationTiming';
 import { resolvePlan } from '../../../../../server/src/domain/shotPlan';
 import { shotRehearsalState } from '../../../../../server/src/services/shotRehearsalState';
+import { motionTakeInfo } from '../../../../../server/src/domain/motionTakeInfo';
+import { takeMediaInfo } from '../../../../../server/src/domain/mediaInfo';
 import type { FilmProject, VersionNode } from '../../../types';
 import { apiFetch } from '../../../services/api';
 import { toast } from '../../../services/toastService';
@@ -30,6 +32,8 @@ export interface ShotFloatingHudProps {
   onOpenPrevis?: (id: string, planId?: string) => void;
   /** Jump to the node a bundle field came from. */
   onFocusNode?: (id: string) => void;
+  /** Open a code take's composition in the Motion editor. */
+  onOpenCodeTake?: (id: string) => void;
 }
 
 export function ShotFloatingHud({
@@ -43,9 +47,10 @@ export function ShotFloatingHud({
   onMediaDrop,
   onOpenPrevis,
   onFocusNode,
+  onOpenCodeTake,
 }: ShotFloatingHudProps) {
   const [focus, setFocus] = useState<{ section: string; seq: number }>();
-  const [source, setSource] = useState<'ai' | 'import'>('ai');
+  const [source, setSource] = useState<'ai' | 'code' | 'import'>('ai');
   const [editingBrief, setEditingBrief] = useState(false);
   const [takeId, setTakeId] = useState<string | undefined>(focusTakeId);
   useEffect(() => {
@@ -60,8 +65,9 @@ export function ShotFloatingHud({
   const [shortenTakeId, setShortenTakeId] = useState<string>();
   const cut = project.timelines?.[project.activeWorkingCutId ?? ''];
   const placements = cut?.sequence.filter(clip => clip.shotId === node.id) ?? [];
-  // The take goes where this shot first appears in the cut; the timeline assembles itself in Phase 8.
-  const placement = placements[0];
+  // A shot placed more than once must name the clip a take replaces; never the first one silently.
+  const [placementId, setPlacementId] = useState('');
+  const placement = placements.length === 1 ? placements[0] : placements.find(clip => clip.id === placementId);
   const [showArchived, setShowArchived] = useState(false);
   const [takeBusy, setTakeBusy] = useState(false);
   const [placing, setPlacing] = useState(false);
@@ -96,13 +102,14 @@ export function ShotFloatingHud({
   const rehearsalState = shotRehearsalState(project, node);
   const needsRehearsal = rehearsalState.kind !== 'adopted';
   const needsShortening = Boolean(placement && usableFrames < placement.frames);
-  const updateTakes = async (operation: 'add' | 'prefer' | 'archive' | 'pull', id?: string, previsId?: string) => {
+  const updateTakes = async (operation: 'add' | 'code' | 'prefer' | 'archive' | 'pull', id?: string, previsId?: string) => {
     setTakeBusy(true);
     try {
       const root = `/api/projects/${project.id}/nodes`;
-      const url = operation === 'add' ? root : operation === 'archive' ? `${root}/${id}/archive-video-take`
+      const url = operation === 'add' || operation === 'code' ? root : operation === 'archive' ? `${root}/${id}/archive-video-take`
         : `${root}/${node.id}/${operation === 'pull' ? 'pull-rehearsal' : 'prefer-video-take'}`;
       const input = operation === 'add' ? { stage: 'footage', parentId: node.id, title: `Take ${takes.length + 1}` }
+        : operation === 'code' ? { stage: 'footage', parentId: node.id, source: 'code', title: `Code take ${takes.filter(take => take.type === 'source.motion').length + 1}` }
         : operation === 'archive' ? { archived: !currentTake?.videoTakeArchived }
         : operation === 'pull' ? { rehearsalId: id, ...(previsId ? { previsId } : {}) } : { takeId: id };
       const response = await apiFetch(url, {
@@ -113,6 +120,7 @@ export function ShotFloatingHud({
       if (!response.ok) throw new Error(result.error || 'Could not update the take.');
       onUpdateProject(result.project);
       if (operation === 'add') setTakeId(result.node.id);
+      if (operation === 'code') { setTakeId(result.node.id); onOpenCodeTake?.(result.node.id); }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Could not update the take.');
     } finally {
@@ -222,7 +230,7 @@ export function ShotFloatingHud({
         </ShotSection>
         <ShotSection id="generate" title="Generate" focus={focus}>
           <div role="radiogroup" aria-label="Take source" className="inline-flex rounded-md border border-subtle p-0.5 text-xs">
-            {([['ai', 'AI video'], ['import', 'Import']] as const).map(([id, label]) => (
+            {([['ai', 'AI video'], ['code', 'Code'], ['import', 'Import']] as const).map(([id, label]) => (
               <button key={id} type="button" role="radio" aria-checked={source === id} onClick={() => setSource(id)}
                 className={`rounded px-2.5 py-1 ${source === id ? 'bg-card font-medium text-text-primary' : 'text-text-secondary hover:text-text-primary'}`}>{label}</button>
             ))}
@@ -231,7 +239,12 @@ export function ShotFloatingHud({
             {needsRehearsal && <p className="text-xs text-text-secondary">Approve this shot&apos;s rehearsal in the Previs before generating.</p>}
             <ComfyGenerationPanel node={node} project={project} onUpdateProject={onUpdateProject}
               embedded expanded blocked={needsRehearsal || editingBrief} />
-          </> : (
+          </> : source === 'code' ? (
+            <div className="space-y-2 text-xs">
+              <p className="text-text-secondary">Build the take as a composition (Remotion or Three.js) and render it frame by frame.</p>
+              <Button size="sm" variant="secondary" disabled={takeBusy} onClick={() => void updateTakes('code')}>New code take</Button>
+            </div>
+          ) : (
             <div className="space-y-2 text-xs">
               <p className="text-text-secondary">Bring in a take shot or rendered elsewhere.</p>
               <Button size="sm" variant="secondary" disabled={takeBusy || !onMediaDrop} onClick={() => void updateTakes('add')}>Import take</Button>
@@ -249,7 +262,7 @@ export function ShotFloatingHud({
                 <li className="shrink-0" key={take.id}>
                   <Button size="sm" variant="secondary" aria-pressed={currentTake?.id === take.id}
                     onClick={() => { setTakeId(take.id); setShortenTakeId(undefined); }}>
-                    {take.title}{take.videoTakeArchived ? ' · Archived' : node.preferredVideoTakeId === take.id ? ' · Preferred' : ''}
+                    {take.title}{take.type === 'source.motion' ? ' · Code' : ''}{take.videoTakeArchived ? ' · Archived' : node.preferredVideoTakeId === take.id ? ' · Preferred' : ''}
                   </Button>
                 </li>
               ))}
@@ -320,8 +333,9 @@ export function ShotFloatingHud({
               )}
             </div>
           )}
+          {currentTake?.type === 'source.motion' && <CodeTakeInfo take={currentTake} />}
           {currentTake && <TakeChecks metadata={currentTake.artifacts.metadata} />}
-          {currentTake && !currentTake.artifacts.mediaUrl && onMediaDrop && (
+          {currentTake && currentTake.type !== 'source.motion' && !currentTake.artifacts.mediaUrl && onMediaDrop && (
             <label className="block text-xs font-medium">
               Video file for {currentTake.title}
               <Input type="file" accept="video/*" disabled={currentTake.videoTakeArchived} onChange={event => {
@@ -332,6 +346,11 @@ export function ShotFloatingHud({
           )}
           {currentTake && <div className="flex flex-wrap items-center gap-2">
             {currentTake.artifacts.mediaUrl && <>
+              {onApplyTake && placements.length > 1 && <select aria-label="Timeline placement" value={placementId}
+                onChange={event => { setPlacementId(event.target.value); setShortenTakeId(undefined); }} className="rounded border border-subtle bg-surface px-2 py-1 text-xs">
+                <option value="">Choose placement</option>
+                {placements.map(clip => <option key={clip.id} value={clip.id}>Clip {cut!.sequence.indexOf(clip) + 1}</option>)}
+              </select>}
               {onApplyTake && <Button size="sm" loading={placing} disabled={!cut || isPlaced || currentTake.videoTakeArchived ||
                 (placements.length > 0 && (!placement || usableFrames < 1))} onClick={() => void applyTake()}>
                 {isPlaced ? 'In timeline' : confirmingShorten ? 'Shorten clip and use take' : needsRealign ? 'Re-align in timeline' : placements.length ? 'Use in timeline' : 'Add to timeline'}
@@ -340,6 +359,8 @@ export function ShotFloatingHud({
               {!currentTake.videoTakeArchived && node.preferredVideoTakeId !== currentTake.id &&
                 <Button size="sm" variant="quiet" disabled={takeBusy} onClick={() => void updateTakes('prefer', currentTake.id)}>Prefer take</Button>}
             </>}
+            {currentTake.type === 'source.motion' && onOpenCodeTake &&
+              <Button size="sm" variant="secondary" onClick={() => onOpenCodeTake(currentTake.id)}>Edit composition</Button>}
             <Button size="sm" variant="quiet" disabled={takeBusy} onClick={() => void updateTakes('archive', currentTake.id)}>
               {currentTake.videoTakeArchived ? 'Restore take' : 'Archive take'}
             </Button>
@@ -386,6 +407,18 @@ function ShotSection({ id, title, focus, children }: {
       <h3 className="text-xs font-semibold uppercase tracking-wide text-text-muted">{title}</h3>
       {children}
     </section>
+  );
+}
+
+/** What a code take is set up as and whether it has been rendered. */
+function CodeTakeInfo({ take }: { take: VersionNode }) {
+  const info = motionTakeInfo(take.artifacts.metadata);
+  const rendered = takeMediaInfo(take.artifacts);
+  return (
+    <p data-testid="code-take-info" className="flex flex-wrap gap-x-2 text-xs text-text-muted">
+      <span>{info.runtimeLabel}</span><span>{info.settingsLabel}</span><span>{info.dimensionsLabel}</span><span>{info.sourceLabel}</span>
+      <span>{rendered.hasSource ? `${take.isStale ? 'Previous render' : 'Rendered file'}: ${rendered.formatLabel} · ${rendered.fpsLabel} · ${rendered.durationLabel}` : 'Not rendered'}</span>
+    </p>
   );
 }
 

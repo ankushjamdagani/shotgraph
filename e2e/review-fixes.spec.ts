@@ -1,11 +1,11 @@
-import { test, expect, createBoundAsset } from './fixtures';
+import { test, expect, createBoundAsset, openCodeTake } from './fixtures';
 import type { APIRequestContext, Page } from '@playwright/test';
 import fs from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 
-async function add(request: APIRequestContext, projectId: string, stage: string, parentId: string, title: string) {
-  const response = await request.post(`/api/projects/${projectId}/nodes`, { data: { stage, parentId, title } });
+async function add(request: APIRequestContext, projectId: string, stage: string, parentId: string, title: string, extra: Record<string, unknown> = {}) {
+  const response = await request.post(`/api/projects/${projectId}/nodes`, { data: { stage, parentId, title, ...extra } });
   expect(response.ok(), await response.text()).toBeTruthy();
   return response.json();
 }
@@ -39,7 +39,7 @@ test('asset library edits save consecutively and reach a bound Shot prompt', asy
 });
 
 test('Video and Motion exports survive saving and reloading with declared ports', async ({ request, project }) => {
-  const motionTake = (await add(request, project.id, 'motion_take', 'node_shot_01', 'Motion Take')).node;
+  const motionTake = (await add(request, project.id, 'footage', 'node_shot_01', 'Code take', { source: 'code' })).node;
   const motion = (await add(request, project.id, 'motion', motionTake.id, 'Motion')).node;
   for (const parent of [motion, project.nodes[project.activeWorkingCutId]]) {
     const result = await add(request, project.id, 'export', parent.id, 'Delivery');
@@ -54,7 +54,7 @@ test('Video and Motion exports survive saving and reloading with declared ports'
 test('Shot HUD imports a Video Take owned by its Shot', async ({ page, project }) => {
   await page.goto('/?projectId=' + project.id);
   const hud = await inspect(page, project.nodes.node_shot_01.title, 'node_shot_01');
-  await hud.getByRole('tab', { name: /^Takes \(/ }).click();
+  await hud.getByRole('radiogroup', { name: 'Take source' }).getByRole('radio', { name: 'Import' }).click();
   const created = page.waitForResponse(r => r.url().endsWith(`/api/projects/${project.id}/nodes`) && r.request().method() === 'POST');
   await hud.getByRole('button', { name: 'Import take', exact: true }).click();
   const response = await created;
@@ -64,7 +64,7 @@ test('Shot HUD imports a Video Take owned by its Shot', async ({ page, project }
 });
 
 test('Motion source editor persists settings and source code', async ({ page, request, project, scratch }) => {
-  const { node } = await add(request, project.id, 'motion_take', 'node_shot_01', 'Editable Motion');
+  const { node } = await add(request, project.id, 'footage', 'node_shot_01', 'Editable Motion', { source: 'code' });
   const source = path.join(scratch, 'input'); await fs.mkdir(source);
   await fs.writeFile(path.join(source, 'index.html'), '<html>Original motion</html>');
   const base = `/api/projects/${project.id}`;
@@ -72,8 +72,7 @@ test('Motion source editor persists settings and source code', async ({ page, re
   const imported = await request.post(`${base}/nodes/${node.id}/motion/import`, { data: { revision: current.revision, sourcePath: source, composition: { runtime: 'web', entry: 'index.html', exportName: 'default', compositionId: 'Main', durationSec: 3, fps: 30, width: 160, height: 90, parameters: {} } } });
   expect(imported.ok(), await imported.text()).toBeTruthy();
   await page.goto('/?projectId=' + project.id);
-  const hud = await inspect(page, node.title, node.id);
-  await hud.getByRole('button', { name: 'Open Motion source editor' }).click();
+  await openCodeTake(page, 'node_shot_01', node.title);
   const workspace = page.getByTestId('motion-workspace');
   await workspace.getByLabel('Duration (seconds)', { exact: true }).fill('4');
   await workspace.getByRole('textbox', { name: 'Composition parameters' }).fill('{"mass":0.8,"stiffness":240,"damping":20}');
@@ -89,8 +88,7 @@ test('Motion source editor persists settings and source code', async ({ page, re
   const saved = await (await request.get(base)).json();
   expect(saved.nodes[node.id].artifacts.metadata.motion.parameters).toEqual({ mass: 0.8, stiffness: 240, damping: 20 });
   await page.reload();
-  await inspect(page, node.title, node.id);
-  await page.getByRole('button', { name: 'Open Motion source editor' }).click();
+  await openCodeTake(page, 'node_shot_01', node.title);
   await expect(page.getByTestId('motion-workspace').getByLabel('Duration (seconds)', { exact: true })).toHaveValue('4');
 });
 
@@ -135,12 +133,13 @@ test('a Take cannot silently replace the first of repeated Shot placements', asy
   expect(update.ok(), await update.text()).toBeTruthy();
   await page.goto('/?projectId=' + project.id);
   const hud = await inspect(page, project.nodes.node_shot_01.title, 'node_shot_01');
-  await hud.getByRole('tab', { name: /^Takes \(/ }).click();
   await hud.getByRole('button', { name: new RegExp(`^${take.title}`) }).click();
   const use = hud.getByRole('button', { name: 'Use in timeline', exact: true });
   await expect(use).toBeDisabled();
   await hud.getByRole('combobox', { name: 'Timeline placement' }).selectOption({ label: 'Clip 2' });
   await use.click();
-  await expect.poll(async () => (await (await request.get(base)).json()).timelines[cutId].sequence.map((clip: { sourceId?: string }) => clip.sourceId))
+  // Only this shot's two clips matter here; the film timeline may also hold placeholder clips for other scenes.
+  await expect.poll(async () => (await (await request.get(base)).json()).timelines[cutId].sequence
+    .filter((clip: { shotId?: string }) => clip.shotId === 'node_shot_01').map((clip: { sourceId?: string }) => clip.sourceId))
     .toEqual([undefined, take.id]);
 });

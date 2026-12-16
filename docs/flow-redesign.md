@@ -196,7 +196,7 @@ Each phase ships on its own, leaves the app working, and removes what it replace
 | **4** | **Idea, Story, Script** ✅ | Idea fields + Sharpen assist. Wizard creates nodes only. Story fields. Script = writing only. Per-line voice takes + Read. Auto 1:1 Script scene → Scene node. Remove Voice and Voice Take nodes. | 2, 3 |
 | **5** | **Scene + shot list** ✅ | Scene sections (Shots, Setting, Continuity, Sound, Direction). Shot list row fields and shot types. SFX cues with takes. Remove Sound node and Stage/Staging tabs. | 4 |
 | **6** | **Previs per scene** ✅ | One Previs per Scene: set, blocking, cameras per shot from shot type, lighting rig, per-shot approval, Shot node created on approval, shot-type label sync. Full-screen Previs workspace. Remove per-shot Previs. | 5 |
-| **7** | **Shot** | One-flow Shot panel. Prompt + "What the model receives". Code as a take source. Remove Motion Take. | 6 |
+| **7** | **Shot** ✅ | One-flow Shot panel. Prompt + "What the model receives". Code as a take source. Remove Motion Take. | 6 |
 | **8** | **Timeline** | Project-level auto-assembled timeline with overrides, best-available picture, layer toggle, cut versions, music/titles/overlays, dialogue and SFX placement. Bottom dock + full-screen Edit. Remove Video, Motion and VFX nodes. | 7 |
 | **9** | **Export** | Header popover, 3 formats, readiness, history. Blender hidden. Remove the Export node and the other export entry points. | 8 |
 
@@ -208,7 +208,7 @@ Phase 4 lands in slices: **4a** Idea fields and Sharpen, Story fields, "idea cha
 
 Phase 5 lands in slices: **5a** shot list rows name one shot type ✅; **5b** Scene sections Shots / Setting / Continuity / Direction, staging text and Stage tab removed, light rig edited in Previs (Lighting tab) ✅; **5c** SFX cues with takes in the Scene's Sound section, Sound node removed ✅. Placed takes still become internal `stage: 'sound'` timeline sources until Phase 8.
 
-Phase 7 lands in slices: **7a** one-flow Shot panel ✅ (header with shot type, duration and rehearsal status; Keyframes → Prompt → Generate → Takes, no tabs; the prompt follows the shot plan's action until edited, marked Auto/Edited with "Use plan action"; "What the model receives" folds under it; Generate picks AI video or Import; video generation refuses an outdated or not-yet-pulled rehearsal on the server, not only in the UI); **7b** Code as a take source, Motion Take removed.
+Phase 7 lands in slices: **7a** one-flow Shot panel ✅ (header with shot type, duration and rehearsal status; Keyframes → Prompt → Generate → Takes, no tabs; the prompt follows the shot plan's action until edited, marked Auto/Edited with "Use plan action"; "What the model receives" folds under it; Generate picks AI video or Import; "Choose placement" stays while a shot can sit in the cut more than once (Phase 8 makes it one placement per shot); video generation refuses an outdated or not-yet-pulled rehearsal on the server, not only in the UI); **7b** Code as a take source, Motion Take removed ✅ (a code take is a Shot's `footage` take with `type: 'source.motion'`, created with `source: 'code'`; it lives in the Shot's Takes with its runtime, settings, size, source and render state, and "Edit composition" opens it in the Motion editor; it plays in a timeline only once rendered and fresh).
 
 Phase 6 lands in slices:
 - **6a** One Previs node per Scene. It is created with its Scene (1:1, like 4c) and holds the scene's set/stage (`previsBlocking`, moved from the Scene), the light rig (moved from Scene `artifacts.environment.lightRig`), the detail level, and `previsShots[planId]`: per-shot camera overrides, optional shot blocking (moving stand-ins), action marks, duration and `approvedRehearsal`. Approving a shot (`POST /nodes/:previsId/shots/:planId/approve`) creates its Shot node on first approval (parent = the Previs, `artifacts.metadata.planId`). Plans lose `linkedPrevisId`; per-plan Previs nodes, "Create Shot", "Use this rehearsal in Shot" and the previs Assets/Export tabs are removed. The Previs panel gains a shot selector; Lighting moves fully here. ✅ A Scene variant gets its own Previs seeded with the set and rig; a Previs variant copies set, rig and cameras without approvals. 
@@ -221,6 +221,8 @@ Known e2e failures that predate the redesign (they also fail at the commit befor
 |---|---|
 | `working-cut-variants` › keeps one film timeline across playback and reload (fails at the inspector closing on a Video card) | 8 (Video node removed) |
 | ~~`comfy-generation`~~ passes since 7a (Shot flow without tabs; the spec approves keyframes before video) | 7 ✅ |
+| `motion-output` › shared Motion timeline … direct MP4 export (fails finding the Motion node on the canvas) | 8 (Motion node removed) |
+| `rendered-motion-video` › rendered Motion Takes and masters place into Video … (fails at the sequence check: the film timeline also holds scene placeholder clips) | 8 |
 | `video-connections` › a rendered take joins the film timeline and is previewed (fails at "Add to timeline": the shot is already placed, so the button reads "Use in timeline") | 8 |
 | ~~`previs-handoff`~~ rewritten for one Previs per Scene in 6a | 6 ✅ |
 | `project-saving` › global Save includes a note while its text editor still has focus | not owned; fix separately |

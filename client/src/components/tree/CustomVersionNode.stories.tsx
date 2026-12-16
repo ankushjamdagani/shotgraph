@@ -50,7 +50,7 @@ export const TakeMeasuredFormat: Story = { args: { data: { ...takeData, node: {
 
 const motionData = {
   ...meta.args.data,
-  node: { ...meta.args.data.node, stage: 'motion_take' as const, type: 'source.motion', title: 'Motion Take', prompt: '', artifacts: { metadata: { motion: { runtime: 'web', entry: 'index.html', durationSec: 5, fps: 30, width: 720, height: 1280 } } } },
+  node: { ...meta.args.data.node, stage: 'footage' as const, type: 'source.motion', title: 'Code take', prompt: '', artifacts: { metadata: { motion: { runtime: 'web', entry: 'index.html', durationSec: 5, fps: 30, width: 720, height: 1280 } } } },
 };
 export const MotionWithoutSource: Story = { args: { data: motionData }, globals: { theme: 'light' } };
 export const MotionWithoutSourceDark: Story = { args: { data: motionData }, globals: { theme: 'dark' } };

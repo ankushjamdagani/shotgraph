@@ -65,9 +65,8 @@ const WORKSPACE_FOCUS_STAGES: Record<Exclude<WorkspaceFocusMode, 'all'>, Readonl
     'previs',
     'footage',
     'motion',
-    'motion_take',
   ]),
-  edit: new Set<ProductionStage>(['footage', 'motion', 'motion_take', 'sound', 'vfx', 'assembly', 'export']),
+  edit: new Set<ProductionStage>(['footage', 'motion', 'sound', 'vfx', 'assembly', 'export']),
 };
 
 export function isStageInWorkspaceFocus(stage: ProductionStage | undefined, focus: WorkspaceFocusMode): boolean {
@@ -81,7 +80,6 @@ export type ProductionStage =
   | 'story'
   | 'scene'
   | 'motion'
-  | 'motion_take'
   | 'previs'
   | 'ideation'    // 1. Premise, hooks, angles
   | 'treatment'   // 2. Mood, pacing, look, avoid list

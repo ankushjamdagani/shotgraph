@@ -10,7 +10,7 @@ export function motionNode(project: FilmProject, id: string) {
   const node = project.nodes[id];
   if (node?.type !== 'source.motion') throw Object.assign(new Error('Motion node not found.'), { statusCode: 404 });
   const shot = project.nodes[node.shotId ?? ''];
-  if (node.stage !== 'motion_take' || shot?.stage !== 'shot' || node.parentId !== shot.id || node.sceneId !== shot.sceneId) throw Object.assign(new Error('Motion Take must belong to its planned Shot.'), { statusCode: 422 });
+  if (node.stage !== 'footage' || shot?.stage !== 'shot' || node.parentId !== shot.id || node.sceneId !== shot.sceneId) throw Object.assign(new Error('A code take must belong to its Shot.'), { statusCode: 422 });
   return node;
 }
 export function motionRoot(project: FilmProject, node: VersionNode) {

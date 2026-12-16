@@ -276,8 +276,8 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
       );
     }
 
-    // 2. Motion Take: Remotion TSX Procedural Easing Viewport (Emerald #10b981)
-    if (node.stage === "motion_take" || node.type === "source.motion") {
+    // 2. Code take: Remotion TSX Procedural Easing Viewport (Emerald #10b981)
+    if (node.type === "source.motion") {
       const composition = motionTakeInfo(node.artifacts.metadata);
       const rendered = takeMediaInfo(node.artifacts);
       const duration = composition.durationSec ?? 3;
@@ -888,7 +888,6 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
       "footage",
       "vfx",
       "assembly",
-      "motion_take",
       "motion",
       "export",
       "assets",
@@ -1011,7 +1010,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
             : []),
         ]
       : []),
-    ...(node.stage === "motion_take" || node.type === "source.motion"
+    ...(node.type === "source.motion"
       ? [
           {
             label: isMotionPlaying ? "Pause placeholder" : "Play placeholder",
@@ -1276,7 +1275,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
                         (isVfxPlaying
                           ? "border-cyan-400/80 bg-cyan-500/25 text-cyan-200 shadow-[0_0_8px_rgba(34,211,238,0.3)] animate-pulse"
                           : "hover:border-cyan-400/40 hover:text-cyan-200"),
-                      (node.stage === "motion_take" || node.type === "source.motion") &&
+                      (node.type === "source.motion") &&
                         (isMotionPlaying
                           ? "border-emerald-400/80 bg-emerald-500/25 text-emerald-200 shadow-[0_0_8px_rgba(16,185,129,0.3)] animate-pulse"
                           : "hover:border-emerald-400/40 hover:text-emerald-200"),

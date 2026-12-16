@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures';
+import { test, expect, openShotTake } from './fixtures';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
@@ -7,20 +7,18 @@ for (const runtime of ['web', 'remotion']) {
     test.setTimeout(120000);
     const base = `/api/projects/${project.id}`;
     const state = async () => (await (await request.get(base)).json());
-    const created = await request.post(base + '/nodes', { data: { stage: 'motion_take', parentId: 'node_shot_01', title: `${runtime} format test` } });
+    const created = await request.post(base + '/nodes', { data: { stage: 'footage', source: 'code', parentId: 'node_shot_01', title: `${runtime} format test` } });
     expect(created.ok(), await created.text()).toBeTruthy();
     const { node } = await created.json();
-    const card = page.locator(`.react-flow__node[data-id="${node.id}"]`);
+    // A code take lives in its Shot's Takes, which shows what it is set up as.
+    const card = page.getByTestId('code-take-info');
     const focus = async () => {
       await page.goto('/?projectId=' + project.id);
-      await page.getByRole('button', { name: 'Find node', exact: true }).click();
-      const find = page.getByRole('textbox', { name: 'Find node' });
-      await find.fill(node.title); await find.press('Enter'); await find.press('Escape');
+      await openShotTake(page, 'node_shot_01', node.title);
     };
     await focus();
     await expect(card).toContainText('Configured: Web');
     await expect(card).toContainText('No source imported');
-    await expect(card).toContainText('Placeholder preview');
     await expect(card).toContainText('Not rendered');
     await expect(card).not.toContainText('60 FPS');
     const source = path.join(scratch, runtime); await fs.mkdir(source);

@@ -67,7 +67,7 @@ export function graphPorts(project: FilmProject, edges: Edge[]) {
     const declared = [...inputs, ...outputs];
     const { input, output } = connected(node.id);
     const canGrow = graphChildren[node.stage]?.length;
-    const growth = canGrow ? outputs.find(port => port.type === 'story' || node.stage === 'motion_take' && port.type === 'code_spec') : undefined;
+    const growth = canGrow ? outputs.find(port => port.type === 'story' || node.type === 'source.motion' && port.type === 'code_spec') : undefined;
     for (const port of declared) {
       const usedHere = (port.direction === 'input' ? input : output).has(port.id);
       const connectable = port === growth || definitions.some(({ node: other, inputs, outputs }) => {

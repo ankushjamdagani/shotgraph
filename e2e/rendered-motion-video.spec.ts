@@ -12,7 +12,7 @@ async function waitJob(request: any, url: string) {
 test('rendered Motion Takes and masters place into Video, reload, preview and export', async ({ page, request, project, scratch }) => {
   test.setTimeout(180000);
   const base = `/api/projects/${project.id}`, state = async () => (await (await request.get(base)).json());
-  const created = await request.post(base + '/nodes', { data: { stage: 'motion_take', parentId: 'node_shot_01', title: 'Birthday rendered source' } });
+  const created = await request.post(base + '/nodes', { data: { stage: 'footage', source: 'code', parentId: 'node_shot_01', title: 'Birthday rendered source' } });
   const { node } = await created.json();
   const source = path.join(scratch, 'birthday-source'); await fs.mkdir(source);
   await fs.writeFile(path.join(source, 'index.html'), '<html><body style="margin:0;background:red"><script>window.render=t=>document.body.dataset.time=String(t)</script></body></html>');

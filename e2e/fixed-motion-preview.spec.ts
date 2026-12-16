@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures';
+import { test, expect, openCodeTake } from './fixtures';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
@@ -12,7 +12,7 @@ async function waitJob(request: any, url: string) {
 test('fixed Motion preview keeps composition pixels at multiple dock sizes', async ({ page, request, project, scratch }) => {
   test.setTimeout(120000);
   const base = `/api/projects/${project.id}`;
-  const created = await request.post(base + '/nodes', { data: { stage: 'motion_take', parentId: 'node_shot_01', title: 'Pixel viewport' } });
+  const created = await request.post(base + '/nodes', { data: { stage: 'footage', source: 'code', parentId: 'node_shot_01', title: 'Pixel viewport' } });
   const { node, project: first } = await created.json();
   const source = path.join(scratch, 'fixed-source'); await fs.mkdir(source);
   await fs.writeFile(path.join(source, 'index.html'), '<html><style>body{margin:0}#metrics{position:absolute;left:60px;top:100px;font-size:8vw}@media(max-width:500px){#metrics{font-size:10px}}</style><body><div id="metrics"></div><script>window.render=t=>document.querySelector("#metrics").textContent=innerWidth+"x"+innerHeight</script></body></html>');
@@ -22,9 +22,7 @@ test('fixed Motion preview keeps composition pixels at multiple dock sizes', asy
   const prepared = await request.post(`${base}/nodes/${node.id}/motion/prepare`, { data: { revision: current.revision } }); expect(prepared.ok()).toBeTruthy();
   await waitJob(request, `${base}/nodes/${node.id}/motion`);
   await page.goto('/?projectId=' + project.id);
-  await page.getByRole('button', { name: 'Find node', exact: true }).click();
-  const find = page.getByRole('textbox', { name: 'Find node' }); await find.fill(node.title); await find.press('Enter'); await find.press('Escape');
-  await page.locator(`.react-flow__node[data-id="${node.id}"]`).click();
+  await openCodeTake(page, 'node_shot_01', node.title);
   const frame = page.frameLocator('iframe[title="Motion composition preview"]');
   for (const width of [1720, 1366, 1100]) {
     await page.setViewportSize({ width, height: 900 });

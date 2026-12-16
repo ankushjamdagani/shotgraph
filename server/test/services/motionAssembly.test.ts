@@ -17,7 +17,7 @@ async function setup() {
   const project = await ProjectService.initProject(root,'Composition',{ initGit: false, basePresetId: 'naturalist_doc' });
   for (const [id,shotId] of [['takeA','node_shot_01'],['takeB','node_shot_2']]) {
     const shot = project.nodes[shotId];
-    project.nodes[id] = {id,type:'source.motion',stage:'motion_take',parentId:shot.id,shotId:shot.id,sceneId:shot.sceneId,title:id,prompt:'',versionLabel:'Variant A',modelEngine:'external', ...getDefaultPortsForType('source.motion'),artifacts:{metadata:{motion:defaultMotionComposition(3)}},metadata:{createdAt:'',status:'ready'}};
+    project.nodes[id] = {id,type:'source.motion',stage:'footage',parentId:shot.id,shotId:shot.id,sceneId:shot.sceneId,title:id,prompt:'',versionLabel:'Variant A',modelEngine:'external', ...getDefaultPortsForType('source.motion'),artifacts:{metadata:{motion:defaultMotionComposition(3)}},metadata:{createdAt:'',status:'ready'}};
   }
   project.nodes.motion = { id:'motion',type:'editor.motion',stage:'motion',parentId:null,title:'Whole film',prompt:'',versionLabel:'Variant A',modelEngine:'external',...getDefaultPortsForType('editor.motion'),artifacts:{metadata:{}},metadata:{createdAt:'',status:'ready'}};
   project.timelines.motion=emptyTimeline('motion',30);

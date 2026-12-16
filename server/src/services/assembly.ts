@@ -132,8 +132,8 @@ export function syncAssemblyUsage(project:FilmProject){
    const source=project.nodes[sourceId];if(!source || source.filmTimelineSource)continue;
    const code=doc.kind==='motion'&&source.type==='source.motion';const sound=!!source.artifacts.audioUrl&&!source.artifacts.mediaUrl;const text=source.type==='assembly.text';
    const portId=code?'out_code':sound?'out_audio':text?'out_text':'out_media';const type=code?'code_spec':sound?'audio':text?'story':'media';const input=code?'in_code':sound?'in_audio':text?'in_text':'in_media';
-   source.outputPorts={...source.outputPorts,[portId]:{id:portId,name:code?'Editable Motion Take':'Timeline content',type,schemaUri:'urn:vs:timeline-source:v1',direction:'output',allowMultiple:true}};
-   editor.inputPorts={...editor.inputPorts,[input]:{id:input,name:code?'Motion Takes':'Timeline content',type,schemaUri:'urn:vs:timeline-source:v1',direction:'input',allowMultiple:true}};
+   source.outputPorts={...source.outputPorts,[portId]:{id:portId,name:code?'Editable code take':'Timeline content',type,schemaUri:'urn:vs:timeline-source:v1',direction:'output',allowMultiple:true}};
+   editor.inputPorts={...editor.inputPorts,[input]:{id:input,name:code?'Code takes':'Timeline content',type,schemaUri:'urn:vs:timeline-source:v1',direction:'input',allowMultiple:true}};
    const id=`assembly_usage:${sourceId}:${editorId}`;project.edges[id]={id,sourceNodeId:sourceId,sourcePortId:portId,targetNodeId:editorId,targetPortId:input,type:'primary'};
   }
  }

@@ -27,7 +27,7 @@ export function validateWorkingCutSequence(project: FilmProject, timelines: Reco
                 continue;
             const compatible = doc.kind === 'motion' ? source?.type === 'source.motion' : !!source && supportsVideoSource(source);
             if (!source || !compatible || (source?.type === 'assembly.overlay' && !source.artifacts.mediaUrl))
-                issues.push({ cutId, nodeId: clip.sourceId, message: `Choose a compatible ${doc.kind === 'motion' ? 'Motion Take' : 'video source'}.` });
+                issues.push({ cutId, nodeId: clip.sourceId, message: `Choose a compatible ${doc.kind === 'motion' ? 'code take' : 'video source'}.` });
             if (source?.shotId && (source.shotId !== clip.shotId || source.sceneId !== clip.sceneId))
                 issues.push({ cutId, nodeId: source.id, message: 'Choose a Take owned by this Shot.' });
             const duration = doc.kind === 'motion' ? source?.artifacts.metadata?.motion?.durationSec : source ? videoSourceDuration(source) : undefined;

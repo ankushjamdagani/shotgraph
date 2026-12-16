@@ -53,7 +53,7 @@ export function resolveClientNodeAssets(
   const excluded = new Set(node.excludedAssetIds ?? []);
   const all = new Map<string, ClientResolvedAsset>();
 
-  if (['footage', 'motion_take', 'previs', 'vfx'].includes(node.stage)) {
+  if (['footage', 'previs', 'vfx'].includes(node.stage)) {
     const shot = (node.shotId ? project.nodes[node.shotId] : undefined) ?? findAncestor(project, node, 'shot');
     if (shot) {
       const parentResolved = resolveClientNodeAssets(project, shot.id);

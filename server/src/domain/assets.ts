@@ -11,7 +11,6 @@ export const ASSET_BINDABLE_STAGES = new Set([
   'previs',
   'vfx',
   'footage',
-  'motion_take',
 ]);
 
 export const assetCategorySchema = z.enum(['character', 'prop', 'environment', 'product']);
@@ -317,10 +316,10 @@ function findOwnershipAncestor(
  * Resolves the effective assets and active variant for any production node:
  * - story: direct bindings on Story.
  * - script: parent Story bindings + Script direct bindings.
- * - scene: Story + Script + Scene direct bindings (cascades to Shot, Take, Motion Take, Previs).
+ * - scene: Story + Script + Scene direct bindings (cascades to Shot, Take, Previs).
  * - previs: inherited scene assets plus local bindings and exclusions.
  * - shot: inherits the production chain through Previs, plus direct bindings and exclusions.
- * - footage / motion_take / vfx: inherits the source Shot plus direct bindings and exclusions.
+ * - footage (AI, imported or code takes) / vfx: inherits the source Shot plus direct bindings and exclusions.
  */
 export function resolveNodeAssets(project: AssetProjectLike, nodeId: string): ResolvedAssetEntry[] {
   const node = project.nodes[nodeId];
@@ -341,7 +340,7 @@ export function resolveNodeAssets(project: AssetProjectLike, nodeId: string): Re
     if (storyNode) layers.push({ node: storyNode, source: 'inherited' });
     if (scriptNode) layers.push({ node: scriptNode, source: 'inherited' });
     layers.push({ node, source: 'direct' });
-  } else if (['shot', 'previs', 'footage', 'motion_take', 'vfx'].includes(node.stage)) {
+  } else if (['shot', 'previs', 'footage', 'vfx'].includes(node.stage)) {
     const inheritedFrom = node.stage === 'previs' ? findOwnershipAncestor(project, node, 'scene')
       : node.stage === 'shot' ? findOwnershipAncestor(project, node, 'previs')
         ?? findOwnershipAncestor(project, node, 'scene')

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { motionTakeInfo } from '../../src/domain/motionTakeInfo.js';
 import { defaultMotionComposition } from '../../src/domain/motionComposition.js';
 
-describe('Motion Take configured information', () => {
+describe('Code take configured information', () => {
   it('does not invent a runtime or frame rate for missing settings', () => {
     expect(motionTakeInfo()).toMatchObject({ runtimeLabel: 'Runtime unknown', settingsLabel: 'Settings unknown', sourceLabel: 'No source imported', durationSec: undefined });
   });

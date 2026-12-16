@@ -44,7 +44,7 @@ describe('timeline source truth', () => {
     expect(classifyTimelineSource({ ...video, artifacts: { mediaUrl: 'audio.wav' } })).toBe('missing');
     expect(classifyTimelineSource(still)).toBe('still');
     expect(classifyTimelineSource({ ...still, artifacts: {}, filmTimelineSource: { ...still.filmTimelineSource!, placeholder: true } })).toBe('placeholder');
-    expect(classifyTimelineSource(node('motion', 'motion_take', { type: 'source.motion' }))).toBe('motion');
+    expect(classifyTimelineSource(node('motion', 'footage', { type: 'source.motion' }))).toBe('motion');
     expect(classifyTimelineSource(undefined)).toBe('missing');
   });
 

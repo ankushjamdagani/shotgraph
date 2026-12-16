@@ -1107,7 +1107,7 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
   if (!requestedPosition.success) return reply.code(400).send({ success: false, error: 'Invalid node position.' });
   const nodeId = nodeData.id || `node_${nodeData.stage || 'node'}_${nanoid(6)}`;
   const stage = nodeData.stage || 'script';
-  if (!['ideation','treatment','story','script','scene','previs','shot','motion','motion_take','footage','vfx','assembly','export'].includes(stage))
+  if (!['ideation','treatment','story','script','scene','previs','shot','motion','footage','vfx','assembly','export'].includes(stage))
     return reply.code(400).send({ error: 'Unknown production stage.' });
   if (stage === 'assembly' && Object.values(project.timelines).some((timeline) => timeline.kind === 'video')) {
     return reply.code(409).send({ error: 'This project already has a film timeline.' });
@@ -1125,12 +1125,17 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
     return reply.code(400).send({ success: false, error: 'Add a scene before planning a shot.' });
   }
   const expectedParents: Record<string, string[]> = {
-    story: ['ideation'], previs: ['scene'], shot: ['previs', 'scene'], footage: ['shot'], motion_take: ['shot'], script: ['story'], motion: ['motion_take'], assembly: ['footage', 'vfx'], export: ['assembly', 'motion'],
+    story: ['ideation'], previs: ['scene'], shot: ['previs', 'scene'], footage: ['shot'], script: ['story'], motion: ['footage'], assembly: ['footage', 'vfx'], export: ['assembly', 'motion'],
   };
   const validParents = expectedParents[stage];
   if (stage !== 'assembly' && validParents && (['motion', 'export'].includes(stage) ? owner && !validParents.includes(owner.stage) : (!owner || !validParents.includes(owner.stage)))) {
     return reply.code(400).send({ success: false, error: `Add a ${stage} from ${validParents.join(' or ')}.` });
   }
+  if (stage === 'motion' && owner && owner.type !== 'source.motion') {
+    return reply.code(400).send({ success: false, error: 'Compose Motion from a code take.' });
+  }
+  // A take is AI video or imported by default; `source: 'code'` makes it a code composition (Remotion, Three.js).
+  const codeTake = stage === 'footage' && nodeData.source === 'code';
   if (stage === 'previs') {
     // One Previs per Scene: asking for it returns the Scene's Previs, adding the named shot plan to it.
     const plan = typeof nodeData.planId === 'string' ? owner.shotList?.find(entry => entry.id === nodeData.planId) : undefined;
@@ -1176,18 +1181,18 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
       ? nodeData.plannedDurationSec
       : owner?.plannedDurationSec,
     ...(stage === 'footage' && owner ? { generatedAgainst: generatedAgainst(owner), sourceRehearsal: structuredClone(owner.sourceRehearsal), shotContextOverrides: structuredClone(owner.shotContextOverrides) } : nodeData.shotContextOverrides && typeof nodeData.shotContextOverrides === 'object' ? { shotContextOverrides: nodeData.shotContextOverrides } : {}),
-    ...(stage === 'treatment' ? { type: 'treatment' } : stage === 'assembly' ? { type: 'editor.video' } : stage === 'motion_take' ? { type: 'source.motion' } : stage === 'motion' ? { type: 'editor.motion' } : stage === 'export' ? { type: 'sink.export' } : {}),
-    ...getDefaultPortsForType(stage),
+    ...(stage === 'treatment' ? { type: 'treatment' } : stage === 'assembly' ? { type: 'editor.video' } : codeTake ? { type: 'source.motion' } : stage === 'motion' ? { type: 'editor.motion' } : stage === 'export' ? { type: 'sink.export' } : {}),
+    ...getDefaultPortsForType(codeTake ? 'source.motion' : stage),
     versionLabel: nodeData.versionLabel || 'v1.0',
     title: nodeData.title || `New ${stage.charAt(0).toUpperCase() + stage.slice(1)}`,
     modelEngine: nodeData.modelEngine || 'antigravity-cli',
     modelName: typeof nodeData.modelName === 'string' ? nodeData.modelName : undefined,
     prompt: (stage === 'footage' ? owner.prompt : nodeData.prompt) || '',
     position: requestedPosition.data ?? placeDirectorChild(project, stage, owner),
-    artifacts: stage==='motion_take'?{metadata:{motion:defaultMotionComposition(owner?.plannedDurationSec??5,project.fps,project.aspectRatio)}} : nodeData.artifacts || {},
+    artifacts: codeTake ? { metadata: { motion: defaultMotionComposition(owner?.plannedDurationSec ?? 5, project.fps, project.aspectRatio) } } : nodeData.artifacts || {},
     metadata: {
       createdAt: new Date().toISOString(),
-      status: ['motion', 'motion_take'].includes(stage) ? 'ready' : 'idle',
+      status: stage === 'motion' || codeTake ? 'ready' : 'idle',
       ...nodeData.metadata,
     },
   };

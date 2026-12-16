@@ -106,7 +106,6 @@ const BINDABLE_STAGES = new Set([
   'previs',
   'vfx',
   'footage',
-  'motion_take',
 ]);
 
 function normalizeFolderPath(raw?: string | null): string {
