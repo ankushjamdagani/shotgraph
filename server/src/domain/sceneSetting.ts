@@ -1,21 +1,30 @@
 import type { LightRig, SceneEnvironment } from './scene.js';
+import { scenePrevis } from './shotPlan.js';
 
 /** The minimum a project and Scene node must carry to read a Scene's Setting. */
 interface SettingProjectLike {
   nodes: Record<string, {
+    id: string;
+    stage: string;
     parentId?: string | null;
+    versionOfId?: string;
+    lightRig?: LightRig;
     artifacts?: {
       scenes?: Array<{ id: string; locationId?: string; timeOfDay?: string }>;
       scriptSceneId?: string;
       environment?: Partial<SceneEnvironment>;
     };
   } | undefined>;
+  variantChoices?: Record<string, Record<string, string>>;
+  activeWorkingCutId?: string;
+  activeScriptId?: string;
   assets?: Record<string, { name: string; coreDescription?: string }>;
 }
 
 /**
  * Everything a prompt or planner needs about where and when a Scene happens. Location and time of day come from
- * the Script scene (the location is its environment Asset); weather, practicals and the light rig from the Scene.
+ * the Script scene (the location is its environment Asset); weather and practicals from the Scene; the light rig
+ * from the Scene's Previs.
  */
 export interface SceneSettingFacts {
   location?: string;
@@ -31,13 +40,16 @@ export function sceneSettingFacts(project: SettingProjectLike, sceneNodeId: stri
   const scriptScene = script?.artifacts?.scenes?.find((scene) => scene.id === sceneNode?.artifacts?.scriptSceneId);
   const asset = scriptScene?.locationId ? project.assets?.[scriptScene.locationId] : undefined;
   const environment = sceneNode?.artifacts?.environment;
+  // The light rig lives on the Scene's Previs.
+  const nodes = Object.fromEntries(Object.entries(project.nodes).filter((entry): entry is [string, NonNullable<typeof entry[1]>] => Boolean(entry[1])));
+  const previs = scenePrevis(nodes, sceneNodeId, project.variantChoices?.[project.activeWorkingCutId ?? project.activeScriptId ?? 'project']);
   const text = (value?: string) => value?.trim() || undefined;
   return {
     location: asset ? [asset.name, text(asset.coreDescription)].filter(Boolean).join(' — ') : undefined,
     timeOfDay: text(scriptScene?.timeOfDay),
     weather: text(environment?.weather),
     practicals: (environment?.practicals ?? []).map((item) => item.trim()).filter(Boolean),
-    ...(environment?.lightRig ? { lightRig: environment.lightRig } : {}),
+    ...(previs?.lightRig ? { lightRig: previs.lightRig } : {}),
   };
 }
 

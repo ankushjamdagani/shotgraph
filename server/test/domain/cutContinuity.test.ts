@@ -99,8 +99,9 @@ it('measures only generation-current rehearsals, including scene context', () =>
   const board = project.nodes.board_1, previs = project.nodes.previs_1;
   const panel = board.shotList![0];
   board.shotList!.push(b);
-  previs.shotContextOverrides = previs.approvedRehearsal!.camera;
-  previs.approvedRehearsal!.context = resolveRehearsalContext(project, board, panel, '16:9', previs);
+  const shot = previs.previsShots!.panel_1;
+  shot.camera = shot.approvedRehearsal!.camera;
+  shot.approvedRehearsal!.context = resolveRehearsalContext(project, board, panel, '16:9', previs);
   expect(boardCuts(project, board)[0].facts[0].source).toBe('rehearsal');
   board.title = 'Changed';
   expect(boardCuts(project, board)[0].facts[0].source).toBe('panel');

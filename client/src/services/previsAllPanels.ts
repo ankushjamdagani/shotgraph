@@ -1,4 +1,3 @@
-import type { ShotPlan } from '../../../server/src/domain/storyboard';
 import type { FilmProject, VersionNode } from '../types';
 import { apiJson, projectRevision } from './api';
 
@@ -121,7 +120,6 @@ export async function previsAllPanels(
     aspectRatio?: string;
     concurrency?: number;
     signal?: AbortSignal;
-    previsFor?: (project: FilmProject, panel: ShotPlan) => VersionNode | undefined;
     onProject: (project: FilmProject) => void;
     onProgress: (progress: PrevisBatchProgress) => void;
   },

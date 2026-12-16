@@ -8,6 +8,7 @@ import { getDefaultPortsForType } from './graphEngine.js';
 import { initializeVariantIdentity } from '../domain/variantFamilies.js';
 import { captureShotTreatment, markTreatmentChanges, placeDirectorChild } from './directorSequence.js';
 import { applyGraphDeletion, previewGraphDeletion } from './graphDeletion.js';
+import { ensureScenePrevis } from './scenePrevisNode.js';
 
 export interface SyncScriptScenesOptions {
   previousScenes?: ScreenplayScene[];
@@ -87,8 +88,10 @@ function hasAuthoredValue(value: unknown): boolean {
 
 function inspectSceneContent(project: FilmProject, sceneNode: VersionNode) {
   const allNodes = Object.values(project.nodes);
+  // The Scene's Previs exists from the start; it counts once something is set, lit or rehearsed in it.
   const previsNodes = allNodes.filter(
-    (n) => n.stage === 'previs' && (n.parentId === sceneNode.id || (sceneNode.sceneId && n.sceneId === sceneNode.sceneId)),
+    (n) => n.stage === 'previs' && (n.parentId === sceneNode.id || (sceneNode.sceneId && n.sceneId === sceneNode.sceneId)) &&
+      (hasAuthoredValue(n.previsBlocking) || hasAuthoredValue(n.previsShots) || hasAuthoredValue(n.lightRig)),
   );
   const shotNodes = allNodes.filter(
     (n) => n.stage === 'shot' && (n.parentId === sceneNode.id || (sceneNode.sceneId && n.sceneId === sceneNode.sceneId)),
@@ -106,7 +109,6 @@ function inspectSceneContent(project: FilmProject, sceneNode: VersionNode) {
     hasAuthoredValue(sceneNode.artifacts?.sceneNotes) ||
     hasAuthoredValue(sceneNode.artifacts?.continuity) ||
     hasAuthoredValue(sceneNode.lookShift) ||
-    hasAuthoredValue(sceneNode.previsBlocking) ||
     sceneNode.titleSource === 'user';
   const hasContent =
     hasStaging ||
@@ -296,6 +298,8 @@ export function syncScriptScenes(
       project.nodes[nodeId] = newNode;
       initializeVariantIdentity(project.nodes, nodeId);
       linkMatchingSceneAssets(project, nodeId, scriptScene);
+      // Every Scene has its Previs: the set, lighting and one camera per shot.
+      ensureScenePrevis(project, newNode, { modelEngine: newNode.modelEngine, modelName: newNode.modelName });
       project.scenes.push({
         id: sceneId,
         name,

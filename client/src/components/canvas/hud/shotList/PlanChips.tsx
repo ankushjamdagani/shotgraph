@@ -36,8 +36,8 @@ export function PlanChips({ project, plan, previs, status, onSpec, onPrevis, onF
   onSpec: () => void; onPrevis: () => void; onFrames: () => void;
 }) {
   const shot = project.nodes[plan.linkedShotId ?? ''];
-  const rehearsal = previs?.approvedRehearsal
-    ? currentGenerationRehearsal(project, previs) ? 'approved' : 'stale' : undefined;
+  const rehearsal = previs?.previsShots?.[plan.id]?.approvedRehearsal
+    ? currentGenerationRehearsal(project, previs, plan.id) ? 'approved' : 'stale' : undefined;
   const states = planStatus(plan, shot, rehearsal, status);
   return <div className="grid gap-0.5 text-[10px] leading-4">
     {([['Spec', states.spec, onSpec], ['Previs', states.previs, onPrevis], ['Frames', states.frames, onFrames]] as const)

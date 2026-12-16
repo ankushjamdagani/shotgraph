@@ -1,4 +1,3 @@
-import { resolvePlan } from '../domain/shotPlan.js';
 import { posix } from 'node:path';
 import { realpath } from 'node:fs/promises';
 import { syncDownstreamAssetStaleness } from './assetStaleness.js';
@@ -93,14 +92,6 @@ export function applyGraphDeletion(project: FilmProject, impact: ReturnType<type
   project.activeSinkNodeId = clean(project.activeSinkNodeId) ?? project.activeWorkingCutId;
   project.activePathNodeIds = undefined;
   project.scenes = project.scenes.filter(scene => !removedScenes.has(scene.id));
-  const replacements = new Map<string, string>();
-  for (const candidate of Object.values(project.nodes)) {
-    if (candidate.stage !== 'previs' || removed.has(candidate.id)) continue;
-    const panel = resolvePlan(project.nodes, candidate.id)?.plan;
-    if (panel?.linkedPrevisId && removed.has(panel.linkedPrevisId) && !replacements.has(panel.linkedPrevisId)) {
-      replacements.set(panel.linkedPrevisId, candidate.id);
-    }
-  }
   for (const node of Object.values(project.nodes)) {
     if (removed.has(node.id)) {
       delete project.nodes[node.id];
@@ -108,7 +99,6 @@ export function applyGraphDeletion(project: FilmProject, impact: ReturnType<type
     }
     node.versionOfId = clean(node.versionOfId);
     for (const panel of node.shotList ?? []) {
-      panel.linkedPrevisId = clean(panel.linkedPrevisId) ?? replacements.get(panel.linkedPrevisId ?? '');
       panel.linkedShotId = clean(panel.linkedShotId);
     }
   }

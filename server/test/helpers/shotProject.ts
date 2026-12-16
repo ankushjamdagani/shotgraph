@@ -42,12 +42,12 @@ export function shotProject(options: { approvedKeyframe?: boolean; withReference
     parentId: null, sceneId: 'scene_a',
     shotList: [{
       id: 'panel_1', action: 'Mara crosses the doorway and stops at the brass key.', notes: '', shotType: 'CU', lens: '85mm',
-      movement: 'Push-In', look: 'R->L', duration: 2, linkedPrevisId: 'previs_1', linkedShotId: 'shot_1',
+      movement: 'Push-In', look: 'R->L', duration: 2, linkedShotId: 'shot_1',
     }],
   });
   const previs = node('previs_1', 'previs', {
-    parentId: 'board_1', sceneId: 'scene_a', type: 'previs.threejs', plannedDurationSec: 2,
-    approvedRehearsal: rehearsal as never, previsBlocking: structuredClone(layout) as never,
+    parentId: 'board_1', sceneId: 'scene_a', type: 'previs.threejs',
+    previsShots: { panel_1: { plannedDurationSec: 2, approvedRehearsal: rehearsal as never, blocking: structuredClone(layout) as never } },
   });
   const shot = node('shot_1', 'shot', {
     parentId: 'previs_1', sceneId: 'scene_a', title: 'Doorway', plannedDurationSec: 2,

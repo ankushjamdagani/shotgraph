@@ -95,7 +95,6 @@ export function useShotListDraft({
           frame: sketchSelections[plan.id] ? plan.frame : saved.frame,
           frameTakes: saved.frameTakes,
           frameError: saved.frameError,
-          linkedPrevisId: saved.linkedPrevisId,
           linkedShotId: saved.linkedShotId,
         };
       }),
@@ -201,7 +200,6 @@ export function useShotListDraft({
       coverageDefault: undefined,
       id: `pnl-${Date.now()}`,
       label: `${source.label || `Plan ${String(index + 1).padStart(2, '0')}`} (Copy)`,
-      linkedPrevisId: undefined,
       linkedShotId: undefined,
       frame: undefined,
       frameTakes: undefined,

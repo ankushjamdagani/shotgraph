@@ -28,7 +28,7 @@ export interface ShotFloatingHudProps {
   onApplyTake?: (node: VersionNode, placementId?: string, shorten?: boolean) => Promise<void>;
   onMediaDrop?: (nodeId: string, file: File) => void;
   onOpenAsset?: (assetId: string) => void;
-  onOpenPrevis?: (id: string) => void;
+  onOpenPrevis?: (id: string, planId?: string) => void;
   /** Jump to the node a bundle field came from. */
   onFocusNode?: (id: string) => void;
 }
@@ -93,7 +93,7 @@ export function ShotFloatingHud({
   const usableFrames = placement && cut && Number.isFinite(duration)
     ? Math.floor((duration - effectiveSourceStartSec) * cut.fps + 0.001) : placement?.frames ?? 0;
   const resolvedPlan = resolvePlan(project.nodes, node.id);
-  const previs = resolvedPlan?.previs ?? (resolvedPlan?.plan.linkedPrevisId ? project.nodes[resolvedPlan.plan.linkedPrevisId] : undefined);
+  const previs = resolvedPlan?.previs;
   const rehearsalState = shotRehearsalState(project, node);
   const needsRehearsal = rehearsalState.kind !== 'adopted';
   const needsShortening = Boolean(placement && usableFrames < placement.frames);
@@ -225,7 +225,7 @@ export function ShotFloatingHud({
                 </Button>
               )
               : previs && onOpenPrevis && (
-                <Button size="sm" variant="quiet" onClick={() => onOpenPrevis(previs.id)}>Open Previs</Button>
+                <Button size="sm" variant="quiet" onClick={() => onOpenPrevis(previs.id, resolvedPlan?.plan.id)}>Open Previs</Button>
               )}
           </div>
           <ShotGenerationReview project={project} node={node} onUpdateProject={onUpdateProject} onEditing={setEditingBrief} />

@@ -94,9 +94,9 @@ function StageMap({ layout, change }: { layout: PrevisLayout; change: (layout: P
 }
 
 export function BlockingEditor({ blocking, blockingScope, plannedDuration, onChange }: {
-  blocking: PrevisLayout; blockingScope: 'shot' | 'scene'; plannedDuration: number; onChange: (next: PrevisLayout) => void;
+  blocking: PrevisLayout; blockingScope: 'shot' | 'set'; plannedDuration: number; onChange: (next: PrevisLayout) => void;
 }) {
-  const scene = blockingScope === 'scene';
+  const scene = blockingScope === 'set';
   const setBlocking = (next: PrevisLayout) => onChange(updateGaze(blocking, next));
   const patch = (index: number, values: Partial<PrevisObject>) =>
     setBlocking({ ...blocking, objects: blocking.objects.map((item, i) => i === index ? { ...item, ...values } : item) });

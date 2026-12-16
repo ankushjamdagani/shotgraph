@@ -100,7 +100,6 @@ async function createTempProject(mutate?: (project: FilmProject) => void): Promi
             label: 'Panel 01',
             action: 'Old beat',
             notes: '',
-            linkedPrevisId: 'node_previs_1',
             frame: {
               id: 'sbf_1',
               mediaUrl: 'assets/storyboard/node_scene/pnl-1/abc.png',
@@ -133,7 +132,7 @@ async function createTempProject(mutate?: (project: FilmProject) => void): Promi
 }
 
 describe('attachSkillResult', () => {
-  it('merges storyboard planner panels and preserves existing frames and linkedPrevisId', async () => {
+  it('merges storyboard planner panels and preserves existing frames', async () => {
     const project = await createTempProject();
 
     const outcome = await attachSkillResult(
@@ -155,21 +154,7 @@ describe('attachSkillResult', () => {
     expect(panels[0].action).toBe('Updated beat');
     expect(panels[0].frame?.id).toBe('sbf_1');
     expect(panels[0].frameTakes).toHaveLength(1);
-    expect(panels[0].linkedPrevisId).toBe('node_previs_1');
     expect(outcome.project.nodes.node_scene.metadata.status).toBe('ready');
-  });
-
-  it('refuses to remove a panel linked to Previs', async () => {
-    const project = await createTempProject();
-
-    await expect(
-      attachSkillResult(
-        project,
-        'node_scene',
-        { panels: [{ id: 'pnl-2', label: 'Panel 02', action: 'Replacement', notes: '' }] },
-        { skillId: 'shotListPlanner' },
-      ),
-    ).rejects.toThrow('Remove the linked Previs before deleting its shot plan.');
   });
 
   it('returns unsupported and does not mark the node ready when output cannot be attached', async () => {

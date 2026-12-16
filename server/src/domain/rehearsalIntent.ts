@@ -52,6 +52,14 @@ export function rehearsalPanelAspectRatio(panel: ShotPlan | undefined, boardRati
     canonicalAspectRatio(projectRatio) ?? '16:9';
 }
 
+/** The camera and duration a shot starts with in its Scene's Previs, before anyone edits them. */
+export function seedPrevisShot(panel: ShotPlan, boardRatio: unknown, projectRatio: unknown) {
+  return {
+    camera: { ...storyboardRehearsalCamera(panel), aspectRatio: rehearsalPanelAspectRatio(panel, boardRatio, projectRatio) },
+    plannedDurationSec: panel.duration ?? 4,
+  };
+}
+
 export function rehearsalPanelIntent(
   panel: ShotPlan,
   aspectRatio: string,

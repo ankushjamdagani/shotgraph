@@ -63,9 +63,9 @@ async function setupRehearsal(name: string) {
   const board = { node: { id: sceneId } };
   await request('PATCH', `/nodes/${board.node.id}`, { shotList: [panel] });
   const previs = await request('POST', '/nodes', { stage: 'previs', parentId: board.node.id, planId: panel.id });
-  const approvalRoute = `/nodes/${previs.node.id}/approve-rehearsal`;
+  const approvalRoute = `/nodes/${previs.node.id}/shots/${panel.id}/approve`;
   await request('POST', approvalRoute);
-  const shot = await request('POST', '/nodes', { stage: 'shot', parentId: previs.node.id });
+  const shot = await request('POST', '/nodes', { stage: 'shot', parentId: previs.node.id, planId: panel.id });
   return { request, panel, board, previs, approvalRoute, shot };
 }
 
@@ -168,10 +168,10 @@ describe('Phase 5 entry points', () => {
       severity: 'warning', nodeId: shot.node.id,
       message: expect.stringContaining('Shot plan 3s, Previs draft 2s, Approved rehearsal 2s'),
     });
-    expect(currentGenerationRehearsal(edited, edited.nodes[previs.node.id])).toBeUndefined();
+    expect(currentGenerationRehearsal(edited, edited.nodes[previs.node.id], 'panel')).toBeUndefined();
     const { project: reapproved } = await request('POST', approvalRoute);
-    expect(reapproved.nodes[previs.node.id].plannedDurationSec).toBe(3);
-    expect(currentGenerationRehearsal(reapproved, reapproved.nodes[previs.node.id])?.durationSec).toBe(3);
+    expect(reapproved.nodes[previs.node.id].previsShots!.panel.plannedDurationSec).toBe(3);
+    expect(currentGenerationRehearsal(reapproved, reapproved.nodes[previs.node.id], 'panel')?.durationSec).toBe(3);
     expect(evaluateProjectReadiness(reapproved).items.find(item => item.category === 'duration')?.message)
       .toContain('Shot rehearsal snapshot 2s');
   });
@@ -183,7 +183,7 @@ describe('Phase 5 entry points', () => {
     });
     expect(evaluateProjectReadiness(project).items.find(item => item.category === 'duration'))
       .toMatchObject({ severity: 'warning', nodeId: shot.node.id });
-    expect(currentGenerationRehearsal(project, project.nodes[previs.node.id])).toBeUndefined();
+    expect(currentGenerationRehearsal(project, project.nodes[previs.node.id], 'panel')).toBeUndefined();
   });
 
   it('keeps rehearsal approval and reports no duration drift when the timeline is trimmed', async () => {
@@ -194,7 +194,7 @@ describe('Phase 5 entry points', () => {
     project.activeWorkingCutId = 'trim-test';
     project.timelines['trim-test'] = doc;
     expect(evaluateProjectReadiness(project).items.filter(item => item.category === 'duration')).toEqual([]);
-    expect(currentGenerationRehearsal(project, project.nodes[previs.node.id])?.durationSec).toBe(2);
+    expect(currentGenerationRehearsal(project, project.nodes[previs.node.id], 'panel')?.durationSec).toBe(2);
   });
 
   it('exports a master conform when every placed Shot has an imported video Take', async () => {
@@ -291,9 +291,9 @@ describe('Phase 5 entry points', () => {
     };
     const previs = await request('POST', '/nodes', { stage: 'previs', parentId: board.node.id, planId: panel.id });
     const withLayout = previs.project as FilmProject;
-    withLayout.nodes[previs.node.id]!.previsBlocking = layout as never;
+    withLayout.nodes[previs.node.id]!.previsShots![panel.id].blocking = layout as never;
     await ProjectService.saveProject(withLayout);
-    const route = `/api/projects/${project.id}/nodes/${previs.node.id}/approve-rehearsal`;
+    const route = `/api/projects/${project.id}/nodes/${previs.node.id}/shots/${panel.id}/approve`;
     const accepted = await app.inject({ method: 'POST', url: route, headers });
     expect(accepted.statusCode).toBe(200);
     expect(accepted.json().warnings).toMatchObject([{ severity: 'warn', code: 'look_direction' }]);
@@ -303,7 +303,8 @@ describe('Phase 5 entry points', () => {
     const offsets: [number, number, number][] = [[0, 0, -10], [0, 0, 10], [-10, 0, 0], [10, 0, 0], [-10, 0, -10], [10, 0, 10], [10, 0, -10], [-10, 0, 10]];
     const crossing = offsets.find(offset => (plannedScreenTravel(parsed, planPrevisCamera(parsed, 'static', 2, '35mm', 16 / 9, undefined, offset)) ?? 1) < 0);
     expect(crossing, 'some framing offset crosses the line').toBeDefined();
-    await request('PATCH', `/nodes/${previs.node.id}`, { shotContextOverrides: { cameraMovement: 'static', lensFocalLength: '35mm', cameraOffset: crossing } });
+    const { revision } = (await ProjectService.loadProject(withLayout.projectRoot));
+    await request('PATCH', `/nodes/${previs.node.id}/shots/${panel.id}`, { revision: revision ?? 0, camera: { cameraMovement: 'static', lensFocalLength: '35mm', cameraOffset: crossing } });
     const refused = await app.inject({ method: 'POST', url: route, headers });
     expect(refused.statusCode, refused.body).toBe(422);
     expect(refused.json().issues.map((issue: { code: string }) => issue.code)).toContain('screen_direction');

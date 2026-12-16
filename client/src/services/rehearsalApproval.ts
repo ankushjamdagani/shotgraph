@@ -15,29 +15,31 @@ export interface ApproveInput {
   apiFetch: ApiFetchLike;
   projectId: string;
   previsId: string;
+  /** The shot plan whose rehearsal is approved. */
+  planId: string;
   /** Renders the approved rehearsal's start (t = 0) and end (t = duration) frames. Called only after approval succeeds. */
   capture: (project: FilmProject) => Promise<CapturedFrames>;
 }
 
 const json = { 'Content-Type': 'application/json' };
 
-/** Approve, capture, upload. Returns the project with `approvedRehearsal.frames` set. */
-export async function approveRehearsalWithFrames({ apiFetch, projectId, previsId, capture }: ApproveInput): Promise<FilmProject> {
-  const approve = await apiFetch(`/api/projects/${projectId}/nodes/${previsId}/approve-rehearsal`, { method: 'POST', errorToast: false });
+/** Approve (creating or updating the shot's Shot), capture, upload. Returns the project with the frames set, and the Shot id. */
+export async function approveRehearsalWithFrames({ apiFetch, projectId, previsId, planId, capture }: ApproveInput): Promise<{ project: FilmProject; shotId: string }> {
+  const approve = await apiFetch(`/api/projects/${projectId}/nodes/${previsId}/shots/${encodeURIComponent(planId)}/approve`, { method: 'POST', errorToast: false });
   const approved = await approve.json();
   if (!approve.ok) {
     const reasons: string[] = Array.isArray(approved.reasons) ? approved.reasons : [];
     if (reasons.length) throw new SpecMismatchError(approved.error || 'The previs does not match the shot plan spec.', reasons, approved.issues ?? []);
     throw new Error(approved.error || 'Could not approve the rehearsal.');
   }
-  const rehearsal = (approved.project as FilmProject).nodes[previsId]?.approvedRehearsal;
+  const rehearsal = (approved.project as FilmProject).nodes[previsId]?.previsShots?.[planId]?.approvedRehearsal;
   if (!rehearsal) throw new Error('The approved rehearsal is missing.');
   const frames = await capture(approved.project);
-  const upload = await apiFetch(`/api/projects/${projectId}/nodes/${previsId}/rehearsal-frames`, {
+  const upload = await apiFetch(`/api/projects/${projectId}/nodes/${previsId}/shots/${encodeURIComponent(planId)}/rehearsal-frames`, {
     method: 'POST', errorToast: false, headers: json,
     body: JSON.stringify({ rehearsalId: rehearsal.id, ...frames }),
   });
   const uploaded = await upload.json();
   if (!upload.ok) throw new Error(uploaded.error || 'The rehearsal was approved but its frames could not be saved.');
-  return uploaded.project;
+  return { project: uploaded.project, shotId: approved.shotId };
 }

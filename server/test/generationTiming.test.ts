@@ -319,7 +319,7 @@ describe('actionMarks freshness', () => {
           modelEngine: 'external',
           prompt: '',
           shotList: [
-            { id: 'panel_1', label: 'P1', action: 'Walk', notes: '', duration: 2, linkedPrevisId: 'previs' },
+            { id: 'panel_1', label: 'P1', action: 'Walk', notes: '', duration: 2 },
           ],
           artifacts: {},
           metadata: { createdAt: '', status: 'ready' },
@@ -332,6 +332,7 @@ describe('actionMarks freshness', () => {
           versionLabel: 'v1',
           modelEngine: 'external',
           prompt: '',
+          previsShots: { panel_1: {
           plannedDurationSec: 2,
           actionMarks: [{ id: 'm1', label: 'Step', atSec: 1.2 }],
           approvedRehearsal: {
@@ -342,13 +343,14 @@ describe('actionMarks freshness', () => {
             camera: { cameraMovement: 'static', lensFocalLength: '35mm Prime', aperture: 'f/2.8', cameraOffset: [0, 0, 0], targetOffset: [0, 0, 0] },
             actionMarks: [{ id: 'm1', label: 'Step', atSec: 0.8 }],
           },
+          } },
           artifacts: {},
           metadata: { createdAt: '', status: 'ready' },
         },
       },
     } as unknown as FilmProject;
 
-    expect(currentApprovedRehearsal(project, project.nodes.previs)).toBeUndefined();
+    expect(currentApprovedRehearsal(project, project.nodes.previs, 'panel_1')).toBeUndefined();
   });
 });
 

@@ -229,15 +229,17 @@ test('creates an image, reuses it for a video take, and recovers a queued job', 
     await expect(hud.getByRole('tabpanel', { name: 'Takes (1)' }).locator('video')).toBeVisible();
     await expect(hud.getByRole('button', { name: 'In timeline', exact: true })).toBeDisabled();
 
-    const changedPrevis = await request.patch(`${api}/nodes/${shot.parentId}`, {
-      data: { plannedDurationSec: shot.sourceRehearsal.durationSec + 1 },
+    const planId = shot.artifacts.metadata.planId;
+    const beforeRetime = await (await request.get(api)).json();
+    const changedPrevis = await request.patch(`${api}/nodes/${shot.parentId}/shots/${planId}`, {
+      data: { revision: beforeRetime.revision, plannedDurationSec: shot.sourceRehearsal.durationSec + 1 },
     });
     expect(changedPrevis.ok(), await changedPrevis.text()).toBeTruthy();
     const stalePrevis = await request.post(`${api}/shot-video/comfyui/review`, { data: videoRequest });
     expect(stalePrevis.status()).toBe(409);
-    const approved = await request.post(`${api}/nodes/${shot.parentId}/approve-rehearsal`);
+    const approved = await request.post(`${api}/nodes/${shot.parentId}/shots/${planId}/approve`);
     expect(approved.ok(), await approved.text()).toBeTruthy();
-    const newRehearsal = (await approved.json()).project.nodes[shot.parentId].approvedRehearsal;
+    const newRehearsal = (await approved.json()).project.nodes[shot.parentId].previsShots[planId].approvedRehearsal;
     const unlinked = await request.post(`${api}/shot-video/comfyui/review`, { data: videoRequest });
     expect(unlinked.status()).toBe(409);
     const linked = await request.post(`${api}/nodes/${shot.id}/pull-rehearsal`, { data: { rehearsalId: newRehearsal.id } });

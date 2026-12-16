@@ -11,8 +11,8 @@ function fixture() {
   const board = project.nodes.board_1;
   const panel = board.shotList![0];
   const previs = project.nodes.previs_1;
-  const approved = previs.approvedRehearsal!;
-  previs.shotContextOverrides = { ...approved.camera };
+  const approved = previs.previsShots!.panel_1.approvedRehearsal!;
+  previs.previsShots!.panel_1.camera = { ...approved.camera };
   approved.context = resolveRehearsalContext(project, board, panel, '16:9', previs);
   function generate(which: 'start' | 'end'): StoryboardFrame {
     const composition = resolveShotComposition(project, project.nodes.shot_1, which);

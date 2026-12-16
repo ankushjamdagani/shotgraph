@@ -40,18 +40,19 @@ function approveRehearsal(project: FilmProject) {
   const board = project.nodes.board_1!;
   const panel = board.shotList![0]!;
   const previs = project.nodes.previs_1!;
+  const shot = previs.previsShots!.panel_1;
   const ratio = rehearsalPanelAspectRatio(panel, board.artifacts.metadata?.aspectRatio, project.aspectRatio);
-  const defaults = rehearsalCameraDefaults(panel, previs.shotContextOverrides);
-  previs.shotContextOverrides = { cameraMovement: 'push_in', lensFocalLength: '85mm' };
+  const defaults = rehearsalCameraDefaults(panel, shot.camera);
+  shot.camera = { cameraMovement: 'push_in', lensFocalLength: '85mm' };
   panel.frame = undefined;
   panel.frameTakes = [];
   project.nodes.shot_1.keyframes = undefined;
-  previs.approvedRehearsal = {
+  shot.approvedRehearsal = {
     id: 'rehearsal_1', durationSec: 2, aspectRatio: ratio, fps: project.fps,
-    camera: { cameraMovement: 'push_in', lensFocalLength: '85mm', aperture: rehearsalCameraDefaults(panel, previs.shotContextOverrides).aperture ?? defaults.aperture },
+    camera: { cameraMovement: 'push_in', lensFocalLength: '85mm', aperture: rehearsalCameraDefaults(panel, shot.camera).aperture ?? defaults.aperture },
     context: resolveRehearsalContext(project, board, panel, ratio, previs),
     detailLevel: DEFAULT_PREVIS_DETAIL,
-    blocking: structuredClone(previs.previsBlocking),
+    blocking: structuredClone(shot.blocking),
     frames: { startUrl: 'assets/rehearsal/previs_1/start.png', endUrl: 'assets/rehearsal/previs_1/end.png', capturedAt: '2026-01-01T00:00:00Z' },
   };
 }
@@ -105,7 +106,7 @@ describe('keyframes', () => {
   }
 
   it('the fixture rehearsal counts as current', () => {
-    expect(currentApprovedRehearsal(project, project.nodes.previs_1)?.id).toBe('rehearsal_1');
+    expect(currentApprovedRehearsal(project, project.nodes.previs_1, 'panel_1')?.id).toBe('rehearsal_1');
   });
 
   it('draws a keyframe over the previs start frame: first reference, explicit instruction, recorded on the take', async () => {
@@ -123,7 +124,7 @@ describe('keyframes', () => {
       compositionSource: { kind: 'previs', rehearsalId: 'rehearsal_1', previsNodeId: 'previs_1', frameUrl: 'assets/rehearsal/previs_1/start.png', which: 'start' },
     });
     // Generating the keyframe does not un-approve the rehearsal it came from.
-    expect(currentApprovedRehearsal(project, project.nodes.previs_1)?.id).toBe('rehearsal_1');
+    expect(currentApprovedRehearsal(project, project.nodes.previs_1, 'panel_1')?.id).toBe('rehearsal_1');
   });
 
   it('draws a keyframe in the film look even when the board style is a sketch', async () => {

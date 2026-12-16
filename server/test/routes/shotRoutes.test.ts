@@ -37,7 +37,7 @@ describe('shot routes', () => {
   });
 
   describe('POST rehearsal-frames', () => {
-    const post = (payload: unknown, previs = 'previs_1') => app.inject({ method: 'POST', url: `/api/projects/project_1/nodes/${previs}/rehearsal-frames`, payload: payload as object });
+    const post = (payload: unknown, previs = 'previs_1') => app.inject({ method: 'POST', url: `/api/projects/project_1/nodes/${previs}/shots/panel_1/rehearsal-frames`, payload: payload as object });
 
     it('stores the start and end PNGs under project media and records them on the approved rehearsal', async () => {
       const response = await post({ rehearsalId: 'rehearsal_1', startBase64: `data:image/png;base64,${PNG_1X1}`, endBase64: PNG_1X1 });
@@ -46,7 +46,7 @@ describe('shot routes', () => {
       expect(frames.startUrl).toMatch(/^assets\/rehearsal\/previs_1\/rehearsal_1-start-[0-9a-f]{12}\.png$/);
       expect(frames.endUrl).toMatch(/^assets\/rehearsal\/previs_1\/rehearsal_1-end-[0-9a-f]{12}\.png$/);
       await expect(fs.readFile(path.join(root, frames.startUrl))).resolves.toEqual(Buffer.from(PNG_1X1, 'base64'));
-      expect(project.nodes.previs_1.approvedRehearsal?.frames).toMatchObject({ startUrl: frames.startUrl, endUrl: frames.endUrl });
+      expect(project.nodes.previs_1.previsShots!.panel_1.approvedRehearsal?.frames).toMatchObject({ startUrl: frames.startUrl, endUrl: frames.endUrl });
     });
 
     it('uses the start frame for both ends when no end frame is sent', async () => {

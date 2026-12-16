@@ -1,3 +1,4 @@
+import { resolvePlan } from '../../../../../server/src/domain/shotPlan';
 import { currentGenerationRehearsal } from '../../../../../server/src/services/rehearsalContext';
 import type { FilmProject, VersionNode } from '../../../types';
 import { describeJob, isActiveProjectJob, type ProjectJob } from '../../activity/projectJobs';
@@ -118,8 +119,11 @@ export function nodeStatus(project: FilmProject, node: VersionNode, job?: Projec
   }
 
   if (node.stage === 'previs') {
-    const approved = Boolean(currentGenerationRehearsal(project, node));
-    if (node.isStale || (node.approvedRehearsal && !approved)) {
+    // One Previs holds every shot of its Scene: it is approved when every shot plan has a current rehearsal.
+    const plans = project.nodes[node.parentId ?? '']?.shotList ?? [];
+    const approvedIds = Object.entries(node.previsShots ?? {}).filter(([, shot]) => shot.approvedRehearsal).map(([planId]) => planId);
+    const current = approvedIds.filter(planId => currentGenerationRehearsal(project, node, planId));
+    if (node.isStale || current.length < approvedIds.length) {
       return {
         state: 'stale',
         label: 'Stale',
@@ -127,19 +131,21 @@ export function nodeStatus(project: FilmProject, node: VersionNode, job?: Projec
         next: { label: 'Review changes', nodeId: node.id, tab: 'spline' },
       };
     }
-    if (approved) {
+    if (plans.length > 0 && plans.every(plan => current.includes(plan.id))) {
       return { state: 'approved', label: 'Approved' };
     }
     return {
       state: 'draft',
       label: 'Draft',
+      ...(plans.length > 0 ? { detail: `${current.length} of ${plans.length} shots approved` } : {}),
       next: { label: 'Approve rehearsal', nodeId: node.id, tab: 'spline' },
     };
   }
 
   if (node.stage === 'shot') {
-    const previs = node.parentId ? project.nodes[node.parentId] : undefined;
-    const rehearsal = currentGenerationRehearsal(project, previs);
+    const resolved = resolvePlan(project.nodes, node.id);
+    const previs = resolved?.previs;
+    const rehearsal = currentGenerationRehearsal(project, previs, resolved?.plan.id);
     const ready = Boolean(rehearsal && rehearsal.id === node.sourceRehearsal?.id);
     if (!ready) {
       return {

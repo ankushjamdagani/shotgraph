@@ -1,5 +1,5 @@
-import { bindPlanChild } from './shotCreation.js';
-import { resolvePlan } from '../domain/shotPlan.js';
+import { planById, scenePrevis } from '../domain/shotPlan.js';
+import { rehearsalDuration } from '../domain/shotRehearsal.js';
 import { effectiveOptics } from '../domain/previs/camera.js';
 import { inCut, shotViewpointSubject } from '../domain/storyboard.js';
 import { sceneSettingFacts } from '../domain/sceneSetting.js';
@@ -10,14 +10,8 @@ import { resolveNodeAssets } from '../domain/assets.js';
 import { effectiveTreatmentTrace, filmCameraApproach } from '../domain/treatment.js';
 import { DEFAULT_PREVIS_DETAIL, type PrevisDetailLevel } from '../domain/previsDetail.js';
 import { locateSections, type PromptSource } from '../domain/promptProvenance.js';
-import {
-  rehearsalPanelAspectRatio,
-  rehearsalPanelIntent,
-  storyboardRehearsalCamera,
-} from '../domain/rehearsalIntent.js';
-import type { ShotPlan } from '../domain/storyboard.js';
+import { rehearsalPanelAspectRatio } from '../domain/rehearsalIntent.js';
 import { canSkipPrevis, lookMeaning, travelMeaning, shotSpecFromPanel, specAperture } from '../domain/shotSpec.js';
-import { initializeVariantIdentity, selectedPanelPrevis } from '../domain/variantFamilies.js';
 import { generateDraftWithLineage } from '../observability/draftLineage.js';
 import {
   applyNodeSaveAttribution,
@@ -35,10 +29,9 @@ import {
 } from '../observability/trace.js';
 import { runModelJson } from '../runners/modelRunner.js';
 import { resolveOllamaModel } from '../runners/ollamaRunner.js';
-import { effectiveTreatment, placeDirectorChild } from './directorSequence.js';
+import { effectiveTreatment } from './directorSequence.js';
 import type { GenerationCache } from './generationCache.js';
 import { generationBudget } from './generationPolicy.js';
-import { getDefaultPortsForType } from './graphEngine.js';
 import { emitJobChange } from './jobEvents.js';
 import {
   completePrevisCamera,
@@ -48,7 +41,9 @@ import {
   type PrevisLayout,
 } from './previsLayout.js';
 import { ProjectService, type FilmProject, type VersionNode } from './projectService.js';
-import { rehearsalAction, resolveRehearsalContext } from './rehearsalContext.js';
+import { ensurePrevisShot, ensureScenePrevis } from './scenePrevisNode.js';
+export { ensurePrevisShot, ensureScenePrevis };
+import { resolveRehearsalContext } from './rehearsalContext.js';
 
 const languageEngine = z.enum(['antigravity-cli', 'codex-cli', 'claude-cli', 'ollama']);
 
@@ -79,6 +74,7 @@ export type PrevisLayoutGenerator = (options: {
   project: FilmProject;
   projectRoot: string;
   nodeId: string;
+  planId?: string;
   detailLevel?: PrevisDetailLevel;
 }) => Promise<{ layout: PrevisLayout; traceId?: string; draftId?: string }>;
 
@@ -90,101 +86,24 @@ function nowIso(): string {
   return new Date().toISOString();
 }
 
-export function createOrReusePanelPrevis(
-  project: FilmProject,
-  board: VersionNode,
-  panel: ShotPlan,
-  options: {
-    id?: string;
-    position?: { x: number; y: number };
-    aspectRatio?: string;
-    modelEngine?: string;
-    modelName?: string;
-    versionLabel?: string;
-    title?: string;
-    plannedDurationSec?: number;
-    shotContextOverrides?: Record<string, unknown>;
-    metadata?: Record<string, unknown>;
-  } = {},
-): { node: VersionNode; created: boolean } {
-  const existing = panel.linkedPrevisId ? project.nodes[panel.linkedPrevisId] : undefined;
-  if (existing?.stage === 'previs' && existing.parentId === board.id) {
-    return { node: existing, created: false };
-  }
-
-  const nodeId = options.id || `node_previs_${nanoid(6)}`;
-  const panelRatio = rehearsalPanelAspectRatio(
-    panel,
-    (options.shotContextOverrides?.aspectRatio as string | undefined) ??
-      options.aspectRatio ??
-      board.artifacts?.metadata?.aspectRatio,
-    project.aspectRatio,
-  );
-  const panelIntent = rehearsalPanelIntent(panel, panelRatio, {
-    boardRatio: board.artifacts.metadata?.aspectRatio, projectRatio: project.aspectRatio, styleTokens: project.styleTokens,
-  });
-  const panelCamera = {
-    ...(options.shotContextOverrides ?? {}),
-    ...(options.aspectRatio ? { aspectRatio: options.aspectRatio } : {}),
-    ...storyboardRehearsalCamera(panel),
-    aspectRatio: panelRatio,
-  };
-  const panelIndex = board.shotList?.findIndex((item) => item.id === panel.id) ?? 0;
-
-  const newNode: VersionNode = {
-    id: nodeId,
-    parentId: board.id,
-    sceneId: board.sceneId,
-    stage: 'previs',
-    type: 'previs.threejs',
-    ...getDefaultPortsForType('previs.threejs'),
-    plannedDurationSec:
-      panel.duration ??
-      (typeof options.plannedDurationSec === 'number' && options.plannedDurationSec > 0
-        ? options.plannedDurationSec
-        : 4),
-    shotContextOverrides: panelCamera,
-    versionLabel: options.versionLabel || 'v1.0',
-    title: options.title || panel.label || `Panel ${panelIndex + 1}`,
-    modelEngine: (options.modelEngine || 'antigravity-cli') as VersionNode['modelEngine'],
-    modelName: options.modelName,
-    prompt: rehearsalAction(panelIntent),
-    position: options.position ?? placeDirectorChild(project, 'previs', board),
-    artifacts: {
-      metadata: {
-        planId: panel.id,
-        ...(panelIntent.referenceUrl ? { referenceUrl: panelIntent.referenceUrl } : {}),
-      },
-    },
-    metadata: {
-      createdAt: nowIso(),
-      status: 'idle',
-      ...(options.metadata ?? {}),
-    },
-  };
-
-  panel.linkedPrevisId = nodeId;
-  project.nodes[nodeId] = newNode;
-  initializeVariantIdentity(project.nodes, nodeId);
-  bindPlanChild(project, nodeId, board.id);
-  return { node: project.nodes[nodeId], created: true };
-}
-
+/** Saves the Previs set, or with `planId` that shot's own blocking. */
 export function applyPrevisBlocking(
   project: FilmProject,
   nodeId: string,
   options: {
     blocking: PrevisLayout;
+    planId?: string;
     appliedDrafts?: ResolvedDraftAttribution[];
     requestTraceId?: string;
   },
 ): VersionNode {
   const node = project.nodes[nodeId];
-  if (!node || (node.stage !== 'scene' && node.stage !== 'previs')) {
-    throw Object.assign(new Error('Scene or Previs not found.'), { statusCode: 404 });
-  }
-  const changesContent = !isDeepStrictEqual(node.previsBlocking ?? null, options.blocking);
-  node.previsBlocking = options.blocking;
+  if (node?.stage !== 'previs') throw Object.assign(new Error('Previs not found.'), { statusCode: 404 });
+  const shot = options.planId ? node.previsShots?.[options.planId] : undefined;
+  if (options.planId && !shot) throw Object.assign(new Error('This shot is not in the Previs.'), { statusCode: 404 });
+  const changesContent = !isDeepStrictEqual((shot ? shot.blocking : node.previsBlocking) ?? null, options.blocking);
+  if (shot) shot.blocking = options.blocking;
+  else node.previsBlocking = options.blocking;
   applyNodeSaveAttribution(node, {
     appliedDrafts: options.appliedDrafts,
     changesContent,
@@ -239,18 +158,22 @@ export function seedGeneratedShot(raw: unknown, seeds: PrevisObject[], previous:
 export async function generatePrevisLayout(options: {
   project: FilmProject;
   projectRoot: string;
+  /** The Scene's Previs. */
   nodeId: string;
+  /** The shot to block. Without it the layout is the Previs set (static stand-ins and marks). */
+  planId?: string;
   detailLevel?: PrevisDetailLevel;
-  scope?: 'scene' | 'shot';
   generationCache: GenerationCache;
 }): Promise<{ layout: PrevisLayout; traceId?: string; draftId?: string }> {
   const { project, projectRoot, nodeId, generationCache } = options;
-  const node = project.nodes[nodeId];
-  if (options.scope === 'scene') {
+  const previsNode = project.nodes[nodeId];
+  if (previsNode?.stage !== 'previs') throw Object.assign(new Error('Previs node not found.'), { statusCode: 404 });
+  if (!options.planId) {
+    const node = project.nodes[previsNode.parentId ?? ''];
     if (node?.stage !== 'scene') throw Object.assign(new Error('Scene not found.'), { statusCode: 404 });
-    const engine = languageEngine.safeParse(node.modelEngine);
-    if (!engine.success) throw Object.assign(new Error('Choose a model on the Scene card.'), { statusCode: 400 });
-    const model = engine.data === 'ollama' ? await resolveOllamaModel(node.modelName) : node.modelName;
+    const engine = languageEngine.safeParse(previsNode.modelEngine);
+    if (!engine.success) throw Object.assign(new Error('Choose a model on the Previs card.'), { statusCode: 400 });
+    const model = engine.data === 'ollama' ? await resolveOllamaModel(previsNode.modelName) : previsNode.modelName;
     const script = project.nodes[node.parentId ?? '']?.artifacts.scenes?.find(scene => scene.id === node.artifacts.scriptSceneId);
     const prompt = [
       'Plan a shared scene stage. Return JSON only, {objects, axis?:{a,b}}. No camera, endPosition, motion or path.',
@@ -258,9 +181,9 @@ export async function generatePrevisLayout(options: {
       'Give movers marks [{label,position}] starting with their entry. Set lookAt to another exact name for gaze. Set axis a and b to the two principal names at least 0.5 m apart on XZ when applicable.',
       JSON.stringify({
         scope: 'scene', title: node.title, staging: node.prompt, text: node.artifacts.textContent,
-        setting: sceneSettingFacts(project, nodeId), continuity: node.artifacts.continuity,
+        setting: sceneSettingFacts(project, node.id), continuity: node.artifacts.continuity,
         script, cast: project.nodes[project.activeStoryId ?? '']?.artifacts.characters,
-        assets: resolveNodeAssets(project, nodeId).map(({ asset, variant }) => ({
+        assets: resolveNodeAssets(project, node.id).map(({ asset, variant }) => ({
           name: asset.name, description: asset.coreDescription, variant: variant.promptDelta,
         })),
       }),
@@ -276,19 +199,24 @@ export async function generatePrevisLayout(options: {
     const traceId = currentTraceId();
     return { layout: sceneStageSchema.parse(result.value), traceId, draftId: traceId };
   }
-  if (!node || (node.stage !== 'previs' && node.type !== 'previs.threejs')) {
-    throw Object.assign(new Error('Previs node not found.'), { statusCode: 404 });
-  }
-  const engine = languageEngine.safeParse(node.modelEngine);
+  const engine = languageEngine.safeParse(previsNode.modelEngine);
   if (!engine.success) {
     throw Object.assign(new Error('Choose a model on the Previs card.'), { statusCode: 400 });
   }
-  const { planOwner: board, plan: panel } = resolvePlan(project.nodes, node.id) ?? {};
+  const { planOwner: board, plan: panel } = planById(project.nodes, nodeId, options.planId) ?? {};
   if (!board || !panel) {
-    throw Object.assign(new Error('Link a shot plan before suggesting blocking.'), {
+    throw Object.assign(new Error('Choose a saved shot plan before suggesting blocking.'), {
       statusCode: 422,
     });
   }
+  // The shot's camera, duration and own blocking; the set and model settings come from the Previs.
+  const shotRecord = previsNode.previsShots?.[panel.id] ?? {};
+  const node = {
+    ...previsNode,
+    shotContextOverrides: shotRecord.camera,
+    plannedDurationSec: rehearsalDuration(panel, shotRecord),
+    previsBlocking: shotRecord.blocking,
+  };
 
   const aspectRatio = rehearsalPanelAspectRatio(
     panel,
@@ -301,17 +229,16 @@ export async function generatePrevisLayout(options: {
     board,
     panel,
     aspectRatio,
-    node,
+    previsNode,
   );
   const detailLevel = options.detailLevel ?? node.previsDetailLevel ?? DEFAULT_PREVIS_DETAIL;
-  const sceneLayout = board?.previsBlocking;
+  const sceneLayout = previsNode.previsBlocking;
   const panels = board.shotList ?? [];
   const earlier = panels.slice(0, Math.max(0, panels.findIndex(item => item.id === panel.id)))
     .filter(item => inCut(item) && (!panel.coverageGroupId || item.coverageGroupId !== panel.coverageGroupId)).reverse();
-  const choices = project.variantChoices?.[project.activeWorkingCutId ?? project.activeScriptId ?? 'project'];
   const previous = previsContinuityObjects(earlier.map(item => {
-    const rehearsal = selectedPanelPrevis(project.nodes, item, choices);
-    return rehearsal?.previsBlocking ?? rehearsal?.approvedRehearsal?.blocking;
+    const shot = previsNode.previsShots?.[item.id];
+    return shot?.blocking ?? shot?.approvedRehearsal?.blocking;
   }));
   const sceneMarks = stageSeeds(sceneLayout, node.previsBlocking, previous);
   const continuity = previsContinuityObjects([{ objects: previous }, sceneLayout]);
@@ -395,14 +322,10 @@ export async function generatePrevisLayout(options: {
           panelIntent: intent,
           scene,
           subjects,
-          sceneMarksFrom: node.previsBlocking
-            ? nodeId
-            : sceneLayout
-              ? board.id
-              : undefined,
+          sceneMarksFrom: node.previsBlocking ? `previsShots.${panel.id}.blocking` : sceneLayout ? 'previsBlocking' : undefined,
           continuityFromPanels: earlier
-            .filter((item) => item.id !== panel.id && item.linkedPrevisId)
-            .map((item) => ({ planId: item.id, previsId: item.linkedPrevisId })),
+            .filter((item) => item.id !== panel.id && previsNode.previsShots?.[item.id])
+            .map((item) => ({ planId: item.id, previsId: nodeId })),
           direction: effectiveTreatmentTrace(project, node),
           detailLevel,
         },
@@ -445,9 +368,9 @@ export async function generatePrevisLayout(options: {
     camera: {
       stage: 'previs',
       nodeId,
-      path: 'shotContextOverrides + aspectRatio(panel/board/project)',
+      path: `previsShots.${panel.id}.camera + aspectRatio(panel/board/project)`,
     },
-    durationSec: { stage: 'previs', nodeId, path: 'plannedDurationSec' },
+    durationSec: { stage: 'previs', nodeId, path: `previsShots.${panel.id}.plannedDurationSec` },
     scene: {
       stage: 'scene',
       nodeId: board.id ?? undefined,
@@ -466,9 +389,9 @@ export async function generatePrevisLayout(options: {
       assetIds: assets.map((asset) => asset.id).filter(Boolean) as string[],
     },
     sceneMarks: {
-      stage: node.previsBlocking ? 'previs' : 'scene',
-      nodeId: node.previsBlocking ? nodeId : board.id ?? undefined,
-      path: 'previsBlocking.objects',
+      stage: 'previs',
+      nodeId,
+      path: node.previsBlocking ? `previsShots.${panel.id}.blocking.objects` : 'previsBlocking.objects',
     },
     continuity: {
       stage: 'previs',
@@ -576,6 +499,7 @@ function previsPanelBasis(
     return undefined;
   }
   const scene = board;
+  const shot = previs.previsShots?.[planId];
   return {
     panel: {
       id: panel.id,
@@ -593,19 +517,19 @@ function previsPanelBasis(
       referenceAssetId: panel.referenceAssetId,
       referenceVariantId: panel.referenceVariantId,
       subjectAssetIds: panel.subjectAssetIds,
-      linkedPrevisId: panel.linkedPrevisId,
     },
-    ...effectiveOptics(project.camera, previs.shotContextOverrides?.cameraBody,
-      rehearsalPanelAspectRatio(panel, previs.shotContextOverrides?.aspectRatio ?? board.artifacts.metadata?.aspectRatio, project.aspectRatio),
-      panel.lens?.trim() || previs.shotContextOverrides?.lensFocalLength),
+    ...effectiveOptics(project.camera, shot?.camera?.cameraBody,
+      rehearsalPanelAspectRatio(panel, shot?.camera?.aspectRatio ?? board.artifacts.metadata?.aspectRatio, project.aspectRatio),
+      panel.lens?.trim() || shot?.camera?.lensFocalLength),
     previs: {
       id: previs.id,
       parentId: previs.parentId,
       modelEngine: previs.modelEngine,
       modelName: previs.modelName,
       previsDetailLevel: previs.previsDetailLevel,
-      shotContextOverrides: previs.shotContextOverrides,
-      plannedDurationSec: previs.plannedDurationSec,
+      camera: shot?.camera,
+      plannedDurationSec: shot?.plannedDurationSec,
+      previsBlocking: previs.previsBlocking,
     },
     owner: {
       id: board.id,
@@ -615,7 +539,6 @@ function previsPanelBasis(
       ? {
           environment: scene.artifacts?.environment,
           continuity: scene.artifacts?.continuity,
-          previsBlocking: scene.previsBlocking,
         }
       : undefined,
   };
@@ -671,14 +594,12 @@ async function runPrevisBatchJob(
                     skipReason = 'panel.removed';
                     return false;
                   }
-                  const existing = freshPanel.linkedPrevisId
-                    ? fresh.nodes[freshPanel.linkedPrevisId]
-                    : undefined;
-                  if (existing?.stage === 'previs' && existing.parentId === freshBoard.id) {
+                  const choices = fresh.variantChoices?.[fresh.activeWorkingCutId ?? fresh.activeScriptId ?? 'project'];
+                  const existing = scenePrevis(fresh.nodes, freshBoard.id, choices);
+                  const record = existing?.previsShots?.[freshPanel.id];
+                  if (existing && record) {
                     previsId = existing.id;
-                    if (existing.previsBlocking && !options.overwrite) {
-                      skipReason = 'already.has_blocking';
-                    }
+                    if (record.blocking && !options.overwrite) skipReason = 'already.has_blocking';
                     return false;
                   }
                   // A static Insert or ECU needs no rehearsal: its keyframe comes straight from the spec and assets.
@@ -686,12 +607,11 @@ async function runPrevisBatchJob(
                     skipReason = 'spec.skips_previs';
                     return false;
                   }
-                  const created = createOrReusePanelPrevis(fresh, freshBoard, freshPanel, {
-                    aspectRatio: options.aspectRatio,
-                  });
-                  previsId = created.node.id;
+                  const previs = ensureScenePrevis(fresh, freshBoard).node;
+                  ensurePrevisShot(fresh, previs, freshBoard, freshPanel, { aspectRatio: options.aspectRatio });
+                  previsId = previs.id;
                 },
-                { historyLabel: 'Created panel Previs' },
+                { historyLabel: 'Added shot to Previs' },
               );
 
               if (previsId) panelState.previsId = previsId;
@@ -721,6 +641,7 @@ async function runPrevisBatchJob(
                 project: linkedProject,
                 projectRoot: options.projectRoot,
                 nodeId: previsId,
+                planId: panelState.planId,
                 detailLevel: options.detailLevel,
               });
               const draftId = generated.draftId ?? generated.traceId;
@@ -746,11 +667,12 @@ async function runPrevisBatchJob(
                     commitOutcome = 'panel.removed';
                     return false;
                   }
+                  const freshRecord = freshPrevis?.previsShots?.[freshPanel.id];
                   if (
                     !freshPrevis ||
                     freshPrevis.stage !== 'previs' ||
                     freshPrevis.parentId !== freshBoard.id ||
-                    freshPanel.linkedPrevisId !== previsId
+                    !freshRecord
                   ) {
                     commitOutcome = 'panel.changed';
                     return false;
@@ -765,12 +687,13 @@ async function runPrevisBatchJob(
                     commitOutcome = 'panel.changed';
                     return false;
                   }
-                  if (freshPrevis.previsBlocking && !options.overwrite) {
+                  if (freshRecord.blocking && !options.overwrite) {
                     commitOutcome = 'already.has_blocking';
                     return false;
                   }
                   applyPrevisBlocking(fresh, previsId!, {
                     blocking: generated.layout,
+                    planId: freshPanel.id,
                     appliedDrafts: resolvedDrafts,
                     requestTraceId: generated.traceId ?? currentTraceId(),
                   });
@@ -839,11 +762,11 @@ export function startPrevisBatchJob(options: {
     nodeId: options.nodeId,
     status: 'queued',
     panels: requestedIds.map((planId) => {
-      const saved = savedPanels.find((p) => p.id === planId);
+      const previs = scenePrevis(options.project.nodes, board.id);
       return {
         planId,
         status: 'queued',
-        ...(saved?.linkedPrevisId ? { previsId: saved.linkedPrevisId } : {}),
+        ...(previs?.previsShots?.[planId] ? { previsId: previs.id } : {}),
       };
     }),
     traceId: currentTraceId(),

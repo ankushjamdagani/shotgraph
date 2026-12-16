@@ -251,7 +251,10 @@ describe('Phase 4c: Script scenes own Scene nodes 1:1', () => {
     expect(variantScenes).toHaveLength(scriptScenes(project).length);
     for (const node of variantScenes) {
       expect(node.shotList).toEqual([]);
-      expect(Object.values(project.nodes).some((n) => n.parentId === node.id)).toBe(false);
+      // Only the Scene's own fresh Previs, with nothing set or rehearsed.
+      expect(Object.values(project.nodes).filter((n) => n.parentId === node.id)).toEqual([
+        expect.objectContaining({ stage: 'previs', previsShots: {} }),
+      ]);
       expect(project.scenes.find((s) => s.id === node.sceneId)?.scriptId).toBe(variant.id);
     }
     expect(sceneNodesOf(project).map((n) => n.id).sort()).toEqual(originalNodes);

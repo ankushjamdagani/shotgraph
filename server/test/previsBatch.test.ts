@@ -102,11 +102,10 @@ describe('previsBatch', () => {
     await waitForPrevisBatchJob(job.id);
   });
 
-  it('runs panels sequentially, creates/links Previs nodes, and marks panels done', async () => {
+  it("runs panels sequentially into the Scene's one Previs and marks panels done", async () => {
     const project = await createSceneProject(2);
     const order: string[] = [];
-    const generateLayout = vi.fn(async ({ project: proj, nodeId }) => {
-      const planId = proj.nodes[nodeId].artifacts.metadata?.planId;
+    const generateLayout = vi.fn(async ({ planId }) => {
       order.push(planId);
       return { layout: sampleLayout(`Hero_${planId}`), traceId: 'a'.repeat(32) };
     });
@@ -120,13 +119,15 @@ describe('previsBatch', () => {
     const finalJob = await waitForPrevisBatchJob(job.id);
 
     expect(order).toEqual(['pnl-1', 'pnl-2']);
+    // One Previs per Scene holds both shots.
+    expect(new Set(finalJob?.panels.map(panel => panel.previsId)).size).toBe(1);
     expect(finalJob?.status).toBe('complete');
     expect(finalJob?.panels.map((p) => p.status)).toEqual(['done', 'done']);
 
     const reloaded = await ProjectService.loadProject(project.projectRoot, { trackOpened: false });
     for (const panelState of finalJob?.panels ?? []) {
       expect(panelState.previsId).toBeTruthy();
-      expect(reloaded.nodes[panelState.previsId!]?.previsBlocking?.objects[0]?.name).toBe(
+      expect(reloaded.nodes[panelState.previsId!]?.previsShots?.[panelState.planId]?.blocking?.objects[0]?.name).toBe(
         `Hero_${panelState.planId}`,
       );
     }
@@ -157,13 +158,12 @@ describe('previsBatch', () => {
     });
     const reloaded = await ProjectService.loadProject(project.projectRoot, { trackOpened: false });
     const previsId = finalJob?.panels[0].previsId!;
-    expect(reloaded.nodes[previsId]?.previsBlocking).toBeUndefined();
+    expect(reloaded.nodes[previsId]?.previsShots?.['pnl-1']?.blocking).toBeUndefined();
   });
 
   it('skips a panel removed mid-run with panel.removed', async () => {
     const project = await createSceneProject(2);
-    const generateLayout = vi.fn(async ({ project: proj, nodeId }) => {
-      const planId = proj.nodes[nodeId].artifacts.metadata?.planId;
+    const generateLayout = vi.fn(async ({ planId }) => {
       if (planId === 'pnl-1') {
         await ProjectService.mutateProject(project.projectRoot, (fresh) => {
           fresh.nodes.node_scene.shotList = fresh.nodes.node_scene.shotList!.filter(
@@ -235,14 +235,13 @@ describe('previsBatch', () => {
     expect(finalOverwrite?.panels[0]).toMatchObject({ planId: 'pnl-1', status: 'done' });
     const afterOverwrite = await ProjectService.loadProject(project.projectRoot, { trackOpened: false });
     const previs1 = afterOverwrite.nodes[finalOverwrite?.panels[0].previsId!];
-    expect(previs1.previsBlocking?.objects[0]?.name).toBe('Overwritten');
+    expect(previs1.previsShots?.['pnl-1']?.blocking?.objects[0]?.name).toBe('Overwritten');
   });
 
-  it('reuses completed links when retrying a partial batch', async () => {
+  it("reuses the Scene's Previs when retrying a partial batch", async () => {
     const project = await createSceneProject(2);
     let failSecond = true;
-    const generateLayout = vi.fn(async ({ project: proj, nodeId }) => {
-      const planId = proj.nodes[nodeId].artifacts.metadata?.planId;
+    const generateLayout = vi.fn(async ({ planId }) => {
       if (planId === 'pnl-2' && failSecond) {
         throw new Error('Model timeout');
       }
@@ -296,8 +295,7 @@ describe('previsBatch', () => {
     panels[2]!.movement = 'Static';
     panels[2]!.action = 'Hero_pnl-3 blinks';
     await ProjectService.saveProject(project);
-    const generateLayout = vi.fn(async ({ project: proj, nodeId }) => {
-      const planId = proj.nodes[nodeId].artifacts.metadata?.planId;
+    const generateLayout = vi.fn(async ({ planId }) => {
       return { layout: sampleLayout(`Hero_${planId}`) };
     });
     const job = startPrevisBatchJob({

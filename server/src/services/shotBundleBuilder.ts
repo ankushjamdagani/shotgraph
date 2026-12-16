@@ -24,7 +24,6 @@ import { describeLightRig } from '../domain/lightingRig.js';
 import {
   formatActionMarkPromptLine, planGenerationTiming, resolveGeneratedActionMarks, resolveProjectHandles,
 } from '../domain/generationTiming.js';
-import type { LightRig } from '../domain/scene.js';
 import { selectedShotPerformance, shotGenerationBrief } from './shotGenerationBrief.js';
 import { negativeStyleConflicts } from '../domain/styleConflicts.js';
 
@@ -130,6 +129,7 @@ export function buildShotBundle(project: FilmProject, shotId: string, options: B
 
   const rehearsal = shot.sourceRehearsal;
   const previs = found.previs;
+  const previsShot = found.previsShot;
   const spec = shotSpecFromPanel(panel, { lens: rehearsal?.camera.lensFocalLength, aperture: rehearsal?.camera.aperture,
     viewpointSubject: shotViewpointSubject(project.assets, panel) });
   const aperture = rehearsal?.camera.aperture ?? specAperture(spec) ?? defaultApertureForLens(spec.lensMm);
@@ -149,7 +149,7 @@ export function buildShotBundle(project: FilmProject, shotId: string, options: B
   for (const frame of [keyframes.start, keyframes.end]) {
     if (!frame) continue;
     const composition = frame.compositionSource;
-    const currentRehearsalId = previs?.approvedRehearsal?.id;
+    const currentRehearsalId = previsShot?.approvedRehearsal?.id;
     const label = frame === keyframes.start ? 'start' : 'end';
     if (!composition) warnings.push(`The approved ${label} keyframe was not drawn over a previs render, so its composition is not tied to the rehearsal.`);
     else if (currentRehearsalId && composition.rehearsalId !== currentRehearsalId)
@@ -214,7 +214,7 @@ export function buildShotBundle(project: FilmProject, shotId: string, options: B
   warnings.push(...planned.warnings);
   const trim = options.trim ?? planned.trim;
   const effectiveHeadSec = options.trim ? options.trim.inSec : planned.headSec;
-  const rawActionMarks = rehearsal?.actionMarks ?? previs?.actionMarks;
+  const rawActionMarks = rehearsal?.actionMarks ?? previsShot?.actionMarks;
   const actionMarks = resolveGeneratedActionMarks(rawActionMarks, effectiveHeadSec);
   const lead = rehearsalMotion(rehearsal);
   const leadWords = lead[0]?.words;
@@ -240,7 +240,7 @@ export function buildShotBundle(project: FilmProject, shotId: string, options: B
   provenance['motion.cutDurationSec'] = { nodeId: shot.id, stage: 'shot', path: rehearsal ? 'sourceRehearsal.durationSec' : 'plannedDurationSec' };
   provenance['motion.trim'] = { nodeId: shot.id, stage: 'shot', path: options.trim ? 'request.trim' : 'handles + cutDurationSec' };
   provenance['motion.handles'] = { stage: 'project', path: 'handles' };
-  if (actionMarks.length) provenance['motion.actionMarks'] = { nodeId: previs?.id, stage: 'previs', path: 'actionMarks' };
+  if (actionMarks.length) provenance['motion.actionMarks'] = { nodeId: previs?.id, stage: 'previs', path: `previsShots.${panel.id}.actionMarks` };
   const aspectRatio = canonicalAspectRatio(rehearsal?.aspectRatio) ?? canonicalAspectRatio(panel.aspectRatio)
     ?? canonicalAspectRatio(project.aspectRatio) ?? '16:9';
   provenance['motion.aspectRatio'] = { nodeId: shot.id, stage: 'shot', path: 'sourceRehearsal.aspectRatio' };
@@ -261,7 +261,7 @@ const treatment = (project.styleTokens?.imageTreatment as { renderStyle?: string
     parts.map(part => part?.trim().replace(/[.;\s]+$/, '')).filter(Boolean).join('. ');
   const environment = rehearsal?.context?.scene.environment;
   // A shot drawn straight from its keyframe has no rehearsal: describe the live scene's rig, scene-relative.
-  const lightRig = environment?.lightRig ?? (scene?.artifacts.environment as { lightRig?: LightRig } | undefined)?.lightRig;
+  const lightRig = environment?.lightRig ?? previs?.lightRig;
     const sections: ShotBundle['text']['sections'] = {
     subject: stripCoordinates(subjectAssets.map(asset => [asset.name, [asset.coreDescription, asset.variantDescription].filter(Boolean).join(', ')].filter(Boolean).join(': ')).join('; ')),
     action: stripCoordinates(sentenceJoin([

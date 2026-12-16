@@ -18,15 +18,15 @@ const inputClass =
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
 /**
- * The Scene's light rig: one rig lights every shot of the scene, so it is saved on the Scene node even though it
- * is edited from Previs. Practical lights are listed in the Scene's Setting, not here.
+ * The Scene's light rig, saved on its Previs: one rig lights every shot of the scene. Practical lights are listed
+ * in the Scene's Setting, not here.
  */
-export function LightRigEditor({ project, sceneNode, onUpdateProject }: {
+export function LightRigEditor({ project, previsNode, onUpdateProject }: {
   project: FilmProject;
-  sceneNode: VersionNode;
+  previsNode: VersionNode;
   onUpdateProject: (project: FilmProject) => void;
 }) {
-  const saved = sceneNode.artifacts?.environment?.lightRig;
+  const saved = previsNode.lightRig;
   const [draft, setDraft] = useState<LightRig | undefined | null>(null);
   const [saving, setSaving] = useState(false);
   const rig = draft === null ? saved : draft;
@@ -37,13 +37,10 @@ export function LightRigEditor({ project, sceneNode, onUpdateProject }: {
   const save = async () => {
     setSaving(true);
     try {
-      const { lightRig: _old, weather = '', practicals = [] } = sceneNode.artifacts?.environment ?? {};
-      const response = await apiFetch(`/api/projects/${project.id}/nodes/${sceneNode.id}`, {
+      const response = await apiFetch(`/api/projects/${project.id}/nodes/${previsNode.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          artifacts: { ...sceneNode.artifacts, environment: { weather, practicals, ...(rig ? { lightRig: rig } : {}) } },
-        }),
+        body: JSON.stringify({ lightRig: rig ?? null }),
       });
       const result = await response.json();
       if (!response.ok || !result.project) throw new Error(result.error || 'Could not save the light rig.');

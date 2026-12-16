@@ -157,7 +157,6 @@ export const shotPlanSchema = z
     frameTakes: z.array(sketchSchema).optional(),
     frameError: z.string().max(2000).optional(),
     endFrame: z.enum(['none', 'wanted']).optional(),
-    linkedPrevisId: z.string().trim().min(1).optional(),
     linkedShotId: z.string().trim().min(1).optional(),
   })
   .strict();
@@ -350,7 +349,7 @@ export function mergeAndNormalizePlans(
 ): ShotPlan[] {
   if (branch) {
     return validateCoverage(structuredClone(incomingPanels)).map(panel => ({
-      ...panel, linkedPrevisId: undefined, linkedShotId: undefined,
+      ...panel, linkedShotId: undefined,
     }));
   }
   const savedPanels = new Map(existingPanels.map(panel => [panel.id, panel]));
@@ -360,9 +359,6 @@ export function mergeAndNormalizePlans(
   }
   if (existingPanels.some(panel => panel.linkedShotId && !retained.has(panel.id))) {
     throw Object.assign(new Error('Remove the linked Shot before deleting its shot plan.'), { statusCode: 409 });
-  }
-  if (existingPanels.some(panel => panel.linkedPrevisId && !retained.has(panel.id))) {
-    throw Object.assign(new Error('Remove the linked Previs before deleting its shot plan.'), { statusCode: 409 });
   }
   return validateCoverage(incomingPanels, existingPanels).map(panel => {
     const saved = savedPanels.get(panel.id);
@@ -376,7 +372,6 @@ export function mergeAndNormalizePlans(
       frame: selected ?? saved?.frame,
       frameTakes: saved?.frameTakes,
       frameError: saved?.frameError,
-      linkedPrevisId: saved?.linkedPrevisId,
       linkedShotId: saved?.linkedShotId,
     };
   });

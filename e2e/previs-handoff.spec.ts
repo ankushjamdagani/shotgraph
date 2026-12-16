@@ -2,65 +2,55 @@ import { variantFamily } from '../server/src/domain/variantFamilies';
 import { execFileSync } from 'node:child_process';
 import { test, expect } from './fixtures';
 
-test('a storyboard panel owns one rehearsal and a Shot copies the approved revision', async ({ request, project }) => {
+test('one Previs per Scene holds each shot’s camera, and approving a shot creates its Shot', async ({ request, project }) => {
   const root = `/api/projects/${project.id}`;
-  const scene = Object.values(project.nodes).find((entry: any) => entry.stage === 'scene') as { id: string };
+  const scene = project.nodes.node_scene_1;
+  const previsId = 'node_previs_1';
   const add = (data: object) => request.post(`${root}/nodes`, { data });
-  const boardResponse = await add({ stage: 'storyboard', parentId: scene.id, title: 'Rehearsal board' });
-  expect(boardResponse.ok(), await boardResponse.text()).toBeTruthy();
-  const { node: board } = await boardResponse.json();
-  const panels = [{ id: 'handoff-panel', label: 'Opening wide', beat: 'Mara steps into the shaft of light.', notes: 'Keep the door in the foreground.', duration: 4,
-    shotSize: 'WS', lens: '24mm', movement: 'Pan', eyeline: 'L to R', dialogueCue: 'SFX: Footsteps', aspectRatio: '4:3' }];
-  const saved = await request.patch(`${root}/nodes/${board.id}`, { data: { storyboardPanels: panels } });
+  const plan = { id: 'handoff-plan', label: 'Opening wide', action: 'Mara steps into the shaft of light.', notes: 'Keep the door in the foreground.',
+    shotType: 'WS', lens: '24mm', movement: 'Pan', look: 'L->R', aspectRatio: '4:3' };
+  const saved = await request.patch(`${root}/nodes/${scene.id}`, { data: { shotList: [...scene.shotList, plan] } });
   expect(saved.ok(), await saved.text()).toBeTruthy();
 
-  expect((await add({ stage: 'shot', parentId: board.id })).status()).toBe(400);
-  const createPrevis = () => add({ stage: 'previs', parentId: board.id, storyboardPanelId: panels[0].id, plannedDurationSec: 4 });
-  const previsResponse = await createPrevis();
-  expect(previsResponse.ok(), await previsResponse.text()).toBeTruthy();
-  const { node: previs, project: withPrevis } = await previsResponse.json();
-  expect(previs.shotContextOverrides).toMatchObject({
-    aspectRatio: '4:3', cameraMovement: 'pan', shotType: 'wide_establishing', lensFocalLength: '24mm',
-  });
-  expect((await (await createPrevis()).json()).node.id).toBe(previs.id);
-  const createShot = () => add({ stage: 'shot', parentId: previs.id });
-  expect((await createShot()).status()).toBe(422);
+  // Asking for a Previs returns the Scene's one Previs, with a record for the plan seeded from it.
+  const opened = await add({ stage: 'previs', parentId: scene.id, planId: plan.id });
+  expect(opened.ok(), await opened.text()).toBeTruthy();
+  const { node: previs, project: withRecord } = await opened.json();
+  expect(previs.id).toBe(previsId);
+  expect(Object.values(withRecord.nodes).filter((node: any) => node.stage === 'previs' && node.parentId === scene.id)).toHaveLength(1);
+  expect(previs.previsShots[plan.id].camera).toMatchObject({ aspectRatio: '4:3', cameraMovement: 'pan', lensFocalLength: '24mm' });
+  expect((await add({ stage: 'shot', parentId: previsId })).status()).toBe(422);
 
-  const blocking = { objects: [{ name: 'Actor', shape: 'box', color: '#94a3b8', position: [0, 1, 0], size: [1, 2, 1] }] };
-  const staged = await request.put(`${root}/nodes/${scene.id}/previs-blocking`, { data: { blocking, revision: withPrevis.revision } });
+  // The set is shared; a shot may block on top of it.
+  const set = { objects: [{ name: 'Actor', shape: 'box', color: '#94a3b8', position: [0, 1, 0], size: [1, 2, 1] }] };
+  const staged = await request.put(`${root}/nodes/${previsId}/previs-blocking`, { data: { blocking: set, revision: withRecord.revision } });
   expect(staged.ok(), await staged.text()).toBeTruthy();
-  const approve = () => request.post(`${root}/nodes/${previs.id}/approve-rehearsal`);
+  const approve = () => request.post(`${root}/nodes/${previsId}/shots/${plan.id}/approve`);
   const approval = await approve();
   expect(approval.ok(), await approval.text()).toBeTruthy();
-  const first = (await approval.json()).project.nodes[previs.id].approvedRehearsal;
-  expect(first.blocking).toEqual(blocking);
-  expect(first.aspectRatio).toBe('4:3');
-  expect(first.context.panel).toMatchObject({ beat: panels[0].beat, dialogueCue: 'SFX: Footsteps', eyeline: 'L to R' });
-  expect(first.action).toContain('Keep the door in the foreground.');
-  const revisedPanel = { ...panels[0], beat: 'Mara stops at the threshold.', linkedPrevisId: previs.id };
-  expect((await request.patch(`${root}/nodes/${board.id}`, { data: { storyboardPanels: [revisedPanel] } })).ok()).toBeTruthy();
-  expect((await createShot()).status()).toBe(422);
-  expect((await request.patch(`${root}/nodes/${board.id}`, { data: { storyboardPanels: [{ ...panels[0], linkedPrevisId: previs.id }] } })).ok()).toBeTruthy();
+  const { project: approved, shotId } = await approval.json();
+  const first = approved.nodes[previsId].previsShots[plan.id].approvedRehearsal;
+  expect(first).toMatchObject({ blocking: set, aspectRatio: '4:3' });
+  expect(first.context.panel).toMatchObject({ action: plan.action });
+  expect(approved.nodes[shotId]).toMatchObject({ parentId: previsId, sourceRehearsal: first });
+  expect(approved.nodes[scene.id].shotList.find((entry: any) => entry.id === plan.id).linkedShotId).toBe(shotId);
 
-  const shotResponse = await createShot();
-  expect(shotResponse.ok(), await shotResponse.text()).toBeTruthy();
-  const { node: shot, project: withShot } = await shotResponse.json();
-  expect(shot.sourceRehearsal).toEqual(first);
-  expect(withShot.nodes[board.id].storyboardPanels[0].linkedShotId).toBe(shot.id);
-  expect((await (await createShot()).json()).node.id).toBe(shot.id);
-  const shotBlocking = { objects: [{ ...blocking.objects[0], endPosition: [1.5, 1, 0] }] };
-  const shotMarks = await request.put(`${root}/nodes/${previs.id}/previs-blocking`, { data: { blocking: shotBlocking, revision: withShot.revision } });
-  expect(shotMarks.ok(), await shotMarks.text()).toBeTruthy();
-  const newMarks = (await shotMarks.json()).project;
-  expect(newMarks.nodes[scene.id].previsBlocking).toEqual(blocking);
-  const edited = await request.patch(`${root}/nodes/${previs.id}`, { data: { plannedDurationSec: 5 } });
-  expect(edited.ok(), await edited.text()).toBeTruthy();
-  const revised = (await (await approve()).json()).project;
-  expect(revised.nodes[previs.id].approvedRehearsal.durationSec).toBe(5);
-  expect(revised.nodes[previs.id].approvedRehearsal.blocking).toEqual(shotBlocking);
-  expect(revised.nodes[shot.id].sourceRehearsal).toEqual(first);
-  const removedPanel = await request.patch(`${root}/nodes/${board.id}`, { data: { storyboardPanels: [] } });
-  expect(removedPanel.status()).toBe(409);
+  const shotBlocking = { objects: [{ ...set.objects[0], endPosition: [1.5, 1, 0] }] };
+  const marked = await request.put(`${root}/nodes/${previsId}/previs-blocking`, { data: { blocking: shotBlocking, planId: plan.id, revision: approved.revision } });
+  expect(marked.ok(), await marked.text()).toBeTruthy();
+  const afterMarks = (await marked.json()).project;
+  expect(afterMarks.nodes[previsId].previsBlocking).toEqual(set);
+  expect(afterMarks.nodes[previsId].previsShots[plan.id].blocking).toEqual(shotBlocking);
+  const timed = await request.patch(`${root}/nodes/${previsId}/shots/${plan.id}`, { data: { revision: afterMarks.revision, plannedDurationSec: 5 } });
+  expect(timed.ok(), await timed.text()).toBeTruthy();
+  const revisedResponse = await approve();
+  const revised = (await revisedResponse.json()).project;
+  expect(revised.nodes[previsId].previsShots[plan.id].approvedRehearsal).toMatchObject({ durationSec: 5, blocking: shotBlocking });
+  // The Shot keeps the revision its keyframes were drawn over until it is updated from the new one.
+  expect(revised.nodes[shotId].sourceRehearsal).toEqual(first);
+
+  // Removing a plan with a Shot is refused; the shot's Previs record goes with a removed plan.
+  expect((await request.patch(`${root}/nodes/${scene.id}`, { data: { shotList: [] } })).status()).toBe(409);
 });
 
 test('rendered video takes stay inside Shot and preference does not edit the timeline', async ({ page, request, project }) => {
@@ -89,178 +79,88 @@ test('rendered video takes stay inside Shot and preference does not edit the tim
   await expect(page.locator(`.react-flow__node[data-id="${take.id}"]`)).toHaveCount(0);
 });
 
-test('placing an approved rehearsal preserves the clip trim and pins its revision', async ({ request, project }) => {
+test('the Previs panel switches shots and approves the one shown', async ({ page, request, project }) => {
   const root = `/api/projects/${project.id}`;
-  const shot = project.nodes.node_shot_01;
-  const previs = project.nodes[shot.parentId];
-  const cutId = project.activeWorkingCutId;
-  const cut = project.timelines[cutId];
-  const clip = { id: 'rehearsal-placement', shotId: shot.id, sceneId: shot.sceneId, sourceStartSec: 0.5, frames: 24, volume: 0.75 };
-  const edited = await request.patch(`${root}/timelines/${cutId}`, {
-    data: { revision: project.revision, document: { ...cut, sequence: [clip] } },
-  });
-  expect(edited.ok(), await edited.text()).toBeTruthy();
-  const before = (await edited.json()).project;
-  const duration = previs.approvedRehearsal.durationSec;
-  const bytes = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', `color=c=gray:s=160x90:r=24:d=${duration}`,
-    '-c:v', 'libx264', '-movflags', 'frag_keyframe+empty_moov', '-f', 'mp4', 'pipe:1']);
-  const baked = await request.post(`${root}/nodes/${previs.id}/place-rehearsal?placementId=${clip.id}&rehearsalId=${previs.approvedRehearsal.id}&revision=${before.revision}`, {
-    headers: { 'Content-Type': 'application/octet-stream' }, data: bytes,
-  });
-  expect(baked.ok(), await baked.text()).toBeTruthy();
-  const { project: after } = await baked.json();
-  const placed = after.timelines[cutId].sequence[0];
-  expect(placed).toMatchObject(clip);
-  expect(after.nodes[placed.sourceId].sourceRehearsal).toEqual(previs.approvedRehearsal);
-  expect(after.timelines[cutId].layers).toEqual(before.timelines[cutId].layers);
-});
+  const scene = project.nodes.node_scene_1;
+  const previsId = 'node_previs_1';
+  const second = { id: 'second-plan', label: 'Key insert', action: 'The key turns.', notes: '', duration: 1, shotType: 'MS', lens: '50mm' };
+  const saved = await request.patch(`${root}/nodes/${scene.id}`, { data: { shotList: [...scene.shotList, second] } });
+  expect(saved.ok(), await saved.text()).toBeTruthy();
 
-test('Previs HUD renders a saved rehearsal into its timeline clip', async ({ page, request, project }) => {
-  const root = `/api/projects/${project.id}`;
-  const shot = project.nodes.node_shot_01;
-  const previs = project.nodes[shot.parentId];
-  const cutId = project.activeWorkingCutId;
-  const clip = { id: 'rehearsal-from-hud', shotId: shot.id, sceneId: shot.sceneId, sourceStartSec: 0, frames: 12, volume: 1 };
-  const trimmed = await request.patch(`${root}/nodes/${previs.id}`, { data: { plannedDurationSec: 1 } });
-  expect(trimmed.ok(), await trimmed.text()).toBeTruthy();
-  const { project: draft } = await trimmed.json();
-  const blocking = {
-    camera: { subjects: ['Coupe'], angle: 'high', side: 'rear', follow: true },
-    objects: [{
-      name: 'Performer', kind: 'actor', material: 'fabric', shape: 'box', color: '#94a3b8',
-      position: [0, 0.9, 0], endPosition: [0.6, 0.9, 0], size: [0.5, 1.8, 0.4],
-    }, {
-      name: 'Coupe', kind: 'vehicle', shape: 'box', color: '#b32c28',
-      position: [-1, 0.7, 0], size: [1.8, 1.4, 4.4],
-      motion: [{ at: 0, position: [-1, 0.7, 0] }, { at: 0.6, position: [-1, 0.7, 3] }],
-    }],
-  };
-  const staged = await request.put(`${root}/nodes/${previs.id}/previs-blocking`, {
-    data: { blocking, revision: draft.revision },
-  });
-  expect(staged.ok(), await staged.text()).toBeTruthy();
-  const approval = await request.post(`${root}/nodes/${previs.id}/approve-rehearsal`);
-  expect(approval.ok(), await approval.text()).toBeTruthy();
-  const approved = (await approval.json()).project;
-  const edited = await request.patch(`${root}/timelines/${cutId}`, {
-    data: { revision: approved.revision, document: { ...approved.timelines[cutId], sequence: [clip] } },
-  });
-  expect(edited.ok(), await edited.text()).toBeTruthy();
   await page.goto(`/?projectId=${project.id}`);
-  await page.locator(`.react-flow__node[data-id="${previs.id}"]`).getByRole('button', { name: 'Open in panel', exact: true }).press('Enter');
+  await page.locator(`.react-flow__node[data-id="${previsId}"]`).getByRole('button', { name: 'Open in panel', exact: true }).press('Enter');
   const inspector = page.getByRole('region', { name: 'Selected node inspector' });
-  await expect(inspector.getByText('Storyboard reference', { exact: true })).toBeVisible();
+  const shots = inspector.getByTestId('previs-shots');
+  await expect(shots.getByRole('button')).toHaveCount(scene.shotList.length + 1);
+  for (const tab of ['Assets', 'Export']) await expect(inspector.getByRole('tab', { name: tab, exact: true })).toHaveCount(0);
+  await expect(inspector.getByRole('button', { name: 'Use in timeline' })).toHaveCount(0);
+  await shots.getByRole('button', { name: /Key insert/ }).click();
+  await expect(shots.getByRole('button', { name: /Key insert/, pressed: true })).toBeVisible();
+
+  await inspector.getByRole('tab', { name: 'Blocking', exact: true }).click();
+  await expect(inspector.getByRole('button', { name: 'Edit set' })).toBeVisible();
+  await inspector.getByRole('button', { name: 'Edit shot blocking' }).click();
+  await inspector.getByRole('button', { name: 'Add stand-in' }).click();
+  // Unsaved blocking locks the shot picker.
+  await expect(shots.getByRole('button', { name: /Key insert/ })).toBeEnabled();
+  await expect(shots.getByRole('button').first()).toBeDisabled();
+  await inspector.getByRole('button', { name: 'Cancel', exact: true }).click();
+
   await inspector.getByRole('tab', { name: 'Camera', exact: true }).click();
   await expect(inspector.getByRole('combobox', { name: 'Movement', exact: true })).toBeVisible();
-  await inspector.getByRole('tab', { name: 'Blocking', exact: true }).click();
-  await expect(inspector.getByRole('button', { name: 'Edit scene blocking' })).toBeVisible();
-  await inspector.getByRole('button', { name: 'Edit shot blocking' }).click();
-  await expect(inspector.getByRole('combobox', { name: 'Camera angle' })).toBeVisible();
-  await expect(inspector.getByRole('group', { name: 'Action mark 2 (m)' }).getByLabel('Time (s)')).toHaveValue('0.6');
-  await inspector.getByRole('button', { name: 'Add stand-in' }).click();
-  await inspector.getByRole('button', { name: 'Add end mark' }).click();
-  await expect(inspector.getByRole('group', { name: 'End mark (m)' })).toHaveCount(2);
-  await inspector.getByRole('button', { name: 'Cancel', exact: true }).click();
-  const detailLevel = inspector.getByRole('combobox', { name: 'Detail level', exact: true });
-  await detailLevel.click();
-  await page.getByRole('option', { name: 'Look', exact: true }).click();
-  const newApproval = page.waitForResponse(response => response.url().endsWith('/approve-rehearsal'));
-  await inspector.getByRole('button', { name: 'Approve new revision' }).click();
-  const response = await newApproval;
+  const approval = page.waitForResponse(response => response.url().endsWith(`/nodes/${previsId}/shots/${second.id}/approve`));
+  await inspector.getByRole('button', { name: 'Approve · create Shot' }).click();
+  const response = await approval;
   expect(response.ok(), await response.text()).toBeTruthy();
-  const { project: revised } = await response.json();
-  const rehearsal = revised.nodes[previs.id].approvedRehearsal;
-  expect(rehearsal).toMatchObject({ detailLevel: 'look', blocking, durationSec: 1 });
-  await expect(page.getByText('Rehearsal approved', { exact: true })).toBeVisible();
-  await inspector.getByRole('button', { name: 'Use in timeline' }).click();
-  await expect.poll(async () => {
-    const current = await (await request.get(root)).json();
-    const placed = current.timelines[cutId].sequence.find((entry: { id: string }) => entry.id === clip.id);
-    return current.nodes[placed?.sourceId]?.sourceRehearsal?.id;
-  }, { timeout: 12000 }).toBe(rehearsal.id);
+  const { shotId } = await response.json();
+  await expect(page.getByText('Rehearsal approved · Shot created', { exact: true })).toBeVisible();
+  await expect(shots.getByRole('button', { name: /Key insert.*Approved/ })).toBeVisible();
+  await expect.poll(async () => (await (await request.get(root)).json()).nodes[previsId].previsShots[second.id].approvedRehearsal?.frames?.startUrl)
+    .toMatch(/^assets\/rehearsal\//);
+  await expect(inspector.getByRole('button', { name: 'Open Shot' })).toBeVisible();
+  expect(shotId).toBeTruthy();
+  // The panel starts a new shot from the server's seed, so the editor's autosave has nothing to overwrite.
+  await page.waitForTimeout(3000);
+  const settled = (await (await request.get(root)).json()).nodes[previsId].previsShots[second.id];
+  expect(settled.camera.shotType).toBe('medium_shot');
+  await expect(shots.getByRole('button', { name: /Key insert.*Approved/ })).toBeVisible();
 });
 
-test('each panel has its own Previs family and an approved alternative can take over the same Shot', async ({ page, request, project }) => {
+test('a Previs variant re-rehearses the Scene and an approved alternative can take over the same Shot', async ({ page, request, project }) => {
   const root = `/api/projects/${project.id}`;
-  const scene = Object.values(project.nodes).find((entry: any) => entry.stage === 'scene') as { id: string };
-  const add = async (data: object) => {
-    const response = await request.post(`${root}/nodes`, { data });
-    expect(response.ok(), await response.text()).toBeTruthy();
-    return (await response.json()).node;
-  };
-  const board = await add({ stage: 'storyboard', parentId: scene.id, title: 'Two-shot board' });
-  const panels = [
-    { id: 'wide', label: 'Opening wide', beat: 'Mara enters.' },
-    { id: 'insert', label: 'Key insert', beat: 'The key turns.' },
-  ];
-  expect((await request.patch(`${root}/nodes/${board.id}`, { data: { storyboardPanels: panels } })).ok()).toBeTruthy();
-  const wide = await add({ stage: 'previs', parentId: board.id, storyboardPanelId: 'wide' });
-  const insert = await add({ stage: 'previs', parentId: board.id, storyboardPanelId: 'insert' });
-  const approve = async (id: string) => {
-    const response = await request.post(`${root}/nodes/${id}/approve-rehearsal`);
-    expect(response.ok(), await response.text()).toBeTruthy();
-    return (await response.json()).project.nodes[id].approvedRehearsal;
-  };
-  const setDetail = (id: string, previsDetailLevel: string) =>
-    request.patch(`${root}/nodes/${id}`, { data: { previsDetailLevel } });
-  const staged = await setDetail(wide.id, 'staging');
-  expect(staged.ok(), await staged.text()).toBeTruthy();
-  const original = await approve(wide.id);
-  expect(original.detailLevel).toBe('staging');
-  const shot = await add({ stage: 'shot', parentId: wide.id });
+  const scene = project.nodes.node_scene_1;
+  const planId = scene.shotList[0].id;
+  const previsId = 'node_previs_1';
+  const shot = project.nodes[scene.shotList[0].linkedShotId];
+  const original = project.nodes[previsId].previsShots[planId].approvedRehearsal;
+  expect(shot.sourceRehearsal.id).toBe(original.id);
 
   await page.goto(`/?projectId=${project.id}`);
-  const card = page.locator(`.react-flow__node[data-id="${wide.id}"]`);
-  await card.getByRole('button', { name: 'Open in panel', exact: true }).press('Enter');
+  await page.locator(`.react-flow__node[data-id="${previsId}"]`).getByRole('button', { name: 'Open in panel', exact: true }).press('Enter');
   const inspector = page.getByRole('region', { name: 'Selected node inspector' });
   const branchResponse = page.waitForResponse(response => response.url().endsWith('/api/tree/branch'));
   await inspector.getByRole('button', { name: 'Create variant', exact: true }).click();
   const branched = await branchResponse;
   expect(branched.ok(), await branched.text()).toBeTruthy();
   const { node: variant, project: afterBranch } = await branched.json();
-  expect(variantFamily(afterBranch.nodes, wide.id).map(node => node.id)).toEqual([wide.id, variant.id]);
-  expect(variantFamily(afterBranch.nodes, insert.id).map(node => node.id)).toEqual([insert.id]);
-  expect(variant.approvedRehearsal).toBeUndefined();
-  expect(variant.previsDetailLevel).toBe('staging');
+  expect(variantFamily(afterBranch.nodes, previsId).map(node => node.id)).toEqual([previsId, variant.id]);
+  // The variant copies the set, light and cameras, but approves nothing yet.
+  expect(variant.previsBlocking).toEqual(afterBranch.nodes[previsId].previsBlocking);
+  expect(variant.previsShots[planId].approvedRehearsal).toBeUndefined();
   expect(afterBranch.nodes[shot.id].sourceRehearsal).toEqual(original);
-  expect(afterBranch.nodes[board.id].storyboardPanels.map((item: any) => item.linkedPrevisId)).toEqual([wide.id, insert.id]);
 
-  const wire = (id: string) => page.locator(`.react-flow__edge[data-id="e-${board.id}-${id}"]`);
-  await expect(wire(wide.id)).toHaveCount(1);
-  await expect(wire(insert.id)).toHaveCount(1);
-  await expect(wire(variant.id)).toHaveCount(0);
-
-  const variantStaging = await approve(variant.id);
-  const otherPanel = await approve(insert.id);
-  expect(otherPanel.detailLevel).toBe('blocking');
-  const pull = (previsId: string, rehearsalId: string) =>
-    request.post(`${root}/nodes/${shot.id}/pull-rehearsal`, { data: { previsId, rehearsalId } });
-  expect((await pull(insert.id, otherPanel.id)).status()).toBe(409);
-  expect((await setDetail(variant.id, 'invalid')).ok()).toBeFalsy();
-  const detailed = await setDetail(variant.id, 'look');
-  expect(detailed.ok(), await detailed.text()).toBeTruthy();
-  expect((await pull(variant.id, variantStaging.id)).status()).toBe(409);
-  const alternative = await approve(variant.id);
-  expect(alternative).toMatchObject({
-    detailLevel: 'look',
-    camera: variantStaging.camera,
-    durationSec: variantStaging.durationSec,
-  });
-  expect((await add({ stage: 'shot', parentId: variant.id })).id).toBe(shot.id);
-  const switched = await pull(variant.id, alternative.id);
+  const setDetail = await request.patch(`${root}/nodes/${variant.id}`, { data: { previsDetailLevel: 'look' } });
+  expect(setDetail.ok(), await setDetail.text()).toBeTruthy();
+  const approved = await request.post(`${root}/nodes/${variant.id}/shots/${planId}/approve`);
+  expect(approved.ok(), await approved.text()).toBeTruthy();
+  const { project: withAlternative, shotId } = await approved.json();
+  expect(shotId).toBe(shot.id);
+  const alternative = withAlternative.nodes[variant.id].previsShots[planId].approvedRehearsal;
+  expect(alternative).toMatchObject({ detailLevel: 'look' });
+  const switched = await request.post(`${root}/nodes/${shot.id}/pull-rehearsal`, { data: { previsId: variant.id, rehearsalId: alternative.id } });
   expect(switched.ok(), await switched.text()).toBeTruthy();
   const afterSwitch = (await switched.json()).project;
   expect(afterSwitch.nodes[shot.id]).toMatchObject({ parentId: variant.id, sourceRehearsal: alternative });
-  expect(afterSwitch.nodes[wide.id].approvedRehearsal).toEqual(original);
-  expect(afterSwitch.nodes[wide.id].previsDetailLevel).toBe('staging');
+  expect(afterSwitch.nodes[previsId].previsShots[planId].approvedRehearsal).toEqual(original);
   expect(afterSwitch.timelines).toEqual(afterBranch.timelines);
-  const activated = await request.post(`${root}/nodes/${variant.id}/activate-variant`, {
-    data: { revision: afterSwitch.revision },
-  });
-  expect(activated.ok(), await activated.text()).toBeTruthy();
-  await page.reload();
-  await expect(wire(wide.id)).toHaveCount(0);
-  await expect(wire(insert.id)).toHaveCount(1);
-  await expect(wire(variant.id)).toHaveCount(1);
-
 });

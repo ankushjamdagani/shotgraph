@@ -29,11 +29,11 @@ it('keeps links through renames and clears dangling references on removal', () =
   expect(removed.objects[0].lookAt).toBeUndefined();
 });
 
-it('shares the editor with separate scene and timed shot controls', () => {
-  const render = (blockingScope: 'scene' | 'shot') => renderToStaticMarkup(createElement(BlockingEditor, {
+it('shares the editor with separate set and timed shot controls', () => {
+  const render = (blockingScope: 'set' | 'shot') => renderToStaticMarkup(createElement(BlockingEditor, {
     blocking: layout, blockingScope, plannedDuration: 2, onChange: vi.fn(),
   }));
-  const scene = render('scene');
+  const scene = render('set');
   for (const text of ['Top-down stage', 'Look at', 'Axis A', 'Axis B', 'Add mark', 'Remove mark', 'Entry']) expect(scene).toContain(text);
   expect(scene).not.toContain('Add end mark');
   expect(render('shot')).toContain('Add end mark');

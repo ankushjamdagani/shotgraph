@@ -922,9 +922,9 @@ function SpatialDirectorCanvasInner({
     try {
       const result = await createPanelPrevis(projectRef.current, scene, panel, point);
       onUpdateProject(result.project);
-      openHud(result.node.id);
+      openHud(result.node.id, planId);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not create Previs for this shot plan.');
+      toast.error(error instanceof Error ? error.message : 'Could not open Previs for this shot plan.');
     }
   }, [onUpdateProject, openHud]);
 
@@ -2356,7 +2356,7 @@ function SpatialDirectorCanvasInner({
         return (
           <SceneFloatingHud
             key={node.id}
-            onFocusNode={(id: string, tab?: string) => openHud(id, undefined, () => onSelectNode(id), tab)}
+            onFocusNode={(id: string, tab?: string, planId?: string) => openHud(id, planId, () => onSelectNode(id), tab)}
             focusPlanId={focusedVoiceBeat?.nodeId === node.id ? focusedVoiceBeat.beatId : undefined}
             {...commonProps}
             scene={scene}
@@ -2402,9 +2402,9 @@ function SpatialDirectorCanvasInner({
           />
         );
       case 'shot':
-        return <ShotFloatingHud key={node.id} {...commonProps} onApplyTake={applyTake} onOpenPrevis={id => openHud(id, undefined, () => onSelectNode(id))} onFocusNode={jumpToNode} initialTab={focusHudTab?.nodeId === node.id ? (focusHudTab.tab as ShotHudTab) : undefined} tabRequestId={focusHudTab?.nodeId === node.id ? focusHudTab.seq : undefined} focusTakeId={focusedVoiceBeat?.nodeId === node.id ? focusedVoiceBeat.beatId : undefined} />;
+        return <ShotFloatingHud key={node.id} {...commonProps} onApplyTake={applyTake} onOpenPrevis={(id, planId) => openHud(id, planId, () => onSelectNode(id))} onFocusNode={jumpToNode} initialTab={focusHudTab?.nodeId === node.id ? (focusHudTab.tab as ShotHudTab) : undefined} tabRequestId={focusHudTab?.nodeId === node.id ? focusHudTab.seq : undefined} focusTakeId={focusedVoiceBeat?.nodeId === node.id ? focusedVoiceBeat.beatId : undefined} />;
       case 'previs':
-        return <PrevisFloatingHud key={node.id} {...commonProps} initialTab={focusHudTab?.nodeId === node.id ? focusHudTab.tab : undefined} tabRequestId={focusHudTab?.nodeId === node.id ? focusHudTab.seq : undefined} onCreateVariant={() => void startNodeVariant(node.id)} onFocusNode={(id: string, tab?: string) => openHud(id, undefined, () => onSelectNode(id), tab)} onAutoAddNextStage={handleAutoAddNextStage} />;
+        return <PrevisFloatingHud key={node.id} {...commonProps} initialTab={focusHudTab?.nodeId === node.id ? focusHudTab.tab : undefined} tabRequestId={focusHudTab?.nodeId === node.id ? focusHudTab.seq : undefined} focusPlanId={focusedVoiceBeat?.nodeId === node.id ? focusedVoiceBeat.beatId : undefined} onCreateVariant={() => void startNodeVariant(node.id)} onFocusNode={(id: string, tab?: string) => openHud(id, undefined, () => onSelectNode(id), tab)} />;
       case "vfx":
         return (
           <VfxFloatingHud

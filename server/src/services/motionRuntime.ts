@@ -437,7 +437,7 @@ function planningSignature(project: FilmProject, nodeId: string) {
       duration: current.plannedDurationSec,
       context: current.shotContextOverrides,
       shotList: current.shotList,
-      blocking: current.sourceRehearsal?.blocking ?? current.approvedRehearsal?.blocking ?? current.previsBlocking,
+      blocking: current.sourceRehearsal?.blocking ?? current.previsBlocking,
     });
     current = project.nodes[current.parentId ?? ''];
   }

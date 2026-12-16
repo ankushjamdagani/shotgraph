@@ -1,4 +1,4 @@
-import { resolvePlan } from './shotPlan.js';
+import { planById, resolvePlan } from './shotPlan.js';
 import { inCut } from './storyboard.js';
 import { dialogueFit, fitMessage } from './dialogueFit.js';
 import { boardCuts } from './cutContinuity.js';
@@ -149,30 +149,32 @@ export function evaluateProjectReadiness(project: FilmProject, approvalStatus?: 
   }
 
   const durationsByPrevis = new Map<string, { label: string; duration: number | undefined }[]>();
-  for (const previs of nodes.filter(node => node.stage === 'previs')) {
-    const { planOwner: board, plan: panel } = resolvePlan(project.nodes, previs.id) ?? {};
+  const previsShotKey = (previsId: string, planId: string) => `${previsId}:${planId}`;
+  for (const [previs, planId, previsShot] of nodes.filter(node => node.stage === 'previs')
+    .flatMap(node => Object.entries(node.previsShots ?? {}).map(([id, shot]) => [node, id, shot] as const))) {
+    const { planOwner: board, plan: panel } = planById(project.nodes, previs.id, planId) ?? {};
     if (!panel || !inCut(panel)) continue;
-    const ratio = rehearsalPanelAspectRatio(panel, previs.shotContextOverrides?.aspectRatio ?? board?.artifacts.metadata?.aspectRatio, project.aspectRatio);
+    const ratio = rehearsalPanelAspectRatio(panel, previsShot.camera?.aspectRatio ?? board?.artifacts.metadata?.aspectRatio, project.aspectRatio);
     const intent = rehearsalPanelIntent(panel, ratio, {
       boardRatio: board?.artifacts.metadata?.aspectRatio, projectRatio: project.aspectRatio, styleTokens: project.styleTokens,
     });
-    const approvedIntent = previs.approvedRehearsal?.context?.panel;
-    durationsByPrevis.set(previs.id, [
+    const approvedIntent = previsShot.approvedRehearsal?.context?.panel;
+    durationsByPrevis.set(previsShotKey(previs.id, planId), [
       { label: 'Shot plan', duration: intent.durationSec },
       ...(approvedIntent && approvedIntent.signature !== intent.signature &&
-        !sameRehearsalDuration(approvedIntent.durationSec, previs.approvedRehearsal?.durationSec)
+        !sameRehearsalDuration(approvedIntent.durationSec, previsShot.approvedRehearsal?.durationSec)
         ? [{ label: 'Shot plan at approval', duration: approvedIntent.durationSec }]
         : []),
-      { label: 'Previs draft', duration: previs.plannedDurationSec },
-      { label: 'Approved rehearsal', duration: previs.approvedRehearsal?.durationSec },
+      { label: 'Previs draft', duration: previsShot.plannedDurationSec },
+      { label: 'Approved rehearsal', duration: previsShot.approvedRehearsal?.durationSec },
     ]);
   }
 
-  function reportDurationDrift(nodeId: string, values: { label: string; duration: number | undefined }[]) {
+  function reportDurationDrift(nodeId: string, values: { label: string; duration: number | undefined }[], id = nodeId) {
     const known = values.filter((value): value is { label: string; duration: number } => value.duration !== undefined);
     if (known.every(value => sameRehearsalDuration(value.duration, known[0]?.duration))) return;
     items.push({
-      id: `duration-drift:${nodeId}`,
+      id: `duration-drift:${id}`,
       severity: 'warning',
       category: 'duration',
       nodeId,
@@ -191,18 +193,18 @@ export function evaluateProjectReadiness(project: FilmProject, approvalStatus?: 
       ]);
       continue;
     }
-    const previsId = resolved?.previs?.id ?? '';
-    const durations = durationsByPrevis.get(previsId);
+    const key = resolved?.previs ? previsShotKey(resolved.previs.id, resolved.plan.id) : '';
+    const durations = durationsByPrevis.get(key);
     if (!durations) continue;
-    linkedPrevis.add(previsId);
+    linkedPrevis.add(key);
     reportDurationDrift(shot.id, [
       ...durations,
       { label: 'Shot plan', duration: shot.plannedDurationSec },
       { label: 'Shot rehearsal snapshot', duration: shot.sourceRehearsal?.durationSec },
     ]);
   }
-  for (const [previsId, durations] of durationsByPrevis) {
-    if (!linkedPrevis.has(previsId)) reportDurationDrift(previsId, durations);
+  for (const [key, durations] of durationsByPrevis) {
+    if (!linkedPrevis.has(key)) reportDurationDrift(key.split(':')[0], durations, key);
   }
 
   // Stale takes

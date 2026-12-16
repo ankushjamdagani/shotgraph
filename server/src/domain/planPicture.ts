@@ -1,6 +1,7 @@
 import { approvedKeyframes } from './shotBundleReadiness.js';
 import { renderSchematicSvg, shotSpecFromPanel } from './shotSpec.js';
 import type { ShotKeyframes, ShotPlan } from './storyboard.js';
+import { scenePrevis, type PlanNode } from './shotPlan.js';
 
 export type PlanPicture =
   | { kind: 'frame'; file: string }
@@ -9,14 +10,14 @@ export type PlanPicture =
   | { kind: 'schematic'; url: string };
 
 export function planPreviewPicture(
-  nodes: Record<string, { keyframes?: ShotKeyframes; approvedRehearsal?: { frames?: { startUrl?: string } } }>,
-  owner: { artifacts: { metadata?: { aspectRatio?: string } } },
+  nodes: Record<string, PlanNode & { keyframes?: ShotKeyframes; previsShots?: Record<string, { approvedRehearsal?: { frames?: { startUrl?: string } } }> }>,
+  owner: { id: string; artifacts: { metadata?: { aspectRatio?: string } } },
   plan: ShotPlan,
   projectAspectRatio?: string,
 ): PlanPicture {
   const approved = approvedKeyframes(nodes[plan.linkedShotId ?? ''])?.start.mediaUrl;
   if (approved) return { kind: 'frame', file: approved };
-  const still = nodes[plan.linkedPrevisId ?? '']?.approvedRehearsal?.frames?.startUrl;
+  const still = scenePrevis(nodes, owner.id)?.previsShots?.[plan.id]?.approvedRehearsal?.frames?.startUrl;
   if (still) return { kind: 'previs', file: still };
   const file = plan.frame?.mediaUrl;
   if (file != null) return { kind: 'frame', file };

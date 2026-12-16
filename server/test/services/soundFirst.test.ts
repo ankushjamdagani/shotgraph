@@ -99,8 +99,8 @@ describe('sound-first animatic', () => {
     const { project, doc, panel } = fixture();
     const clip = doc.sequence[1];
     expect(panelPreview(project, clip.sourceId!)?.url).toMatch(/^data:image/);
-    panel.linkedPrevisId = 'previs';
-    Object.assign(project.nodes, { previs: { approvedRehearsal: { frames: { startUrl: 'start.png' } } } });
+    const scene = Object.values(project.nodes).find(node => node.shotList?.includes(panel))!;
+    Object.assign(project.nodes, { previs: { id: 'previs', stage: 'previs', parentId: scene.id, artifacts: {}, previsShots: { [panel.id]: { approvedRehearsal: { frames: { startUrl: 'start.png' } } } } } });
     expect(panelPreview(project, clip.sourceId!)).toEqual({ file: 'start.png' });
     clip.sourceId = 'replacement';
     clip.frames = 40;

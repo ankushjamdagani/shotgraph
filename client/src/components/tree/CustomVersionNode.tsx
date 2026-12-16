@@ -1,14 +1,14 @@
 import { effectiveOptics } from '../../../../server/src/domain/previs/camera';
 import { previsRenderConfigFor } from '../../utils/three/previsRenderConfigFor';
 import { DEFAULT_PREVIS_DETAIL } from '../../../../server/src/domain/previsDetail';
-import { planForPrevis } from '../../../../server/src/domain/variantFamilies';
+import { inCut } from '../../../../server/src/domain/storyboard';
 import { rehearsalPanelAspectRatio, rehearsalPanelIntent, type RehearsalMove } from '../../../../server/src/domain/rehearsalIntent';
 import { TimelineNodeSummary } from '../canvas/graph/TimelineNodeSummary';
 import type { FilmProject } from '../../types.js';
 import type { TimelineSummary } from '../../../../server/src/domain/timelineSummary';
 import { motionTakeInfo } from '../../../../server/src/domain/motionTakeInfo';
 import { takeMediaInfo } from '../../../../server/src/domain/mediaInfo';
-import { rehearsalCameraDefaults } from '../../../../server/src/domain/shotRehearsal';
+import { rehearsalCameraDefaults, rehearsalDuration } from '../../../../server/src/domain/shotRehearsal';
 import { usableShotTakes, type NodeStatus } from '../canvas/graph/nodeStatus.js';
 import React, { useState, useMemo, useEffect } from "react";
 import { NodeResizeControl, ResizeControlVariant } from "@xyflow/react";
@@ -428,18 +428,21 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
 
     // 7. Stage 7 Previs 3D Staging Viewport
     if (node.stage === "previs") {
-      const overrides = node.shotContextOverrides || {};
-      const moveType = (overrides.cameraMovement || "static") as RehearsalMove;
+      // One Previs per Scene: the card shows its first shot in the cut, and how many shots are approved.
       const board = data.project?.nodes[node.parentId ?? ""];
-      const scene = data.project?.nodes[board?.parentId ?? ""];
-      const panel = data.project && planForPrevis(data.project.nodes, node);
+      const plans = board?.shotList ?? [];
+      const panel = plans.find(inCut) ?? plans[0];
+      const record = panel ? node.previsShots?.[panel.id] : undefined;
+      const approvedCount = plans.filter(plan => node.previsShots?.[plan.id]?.approvedRehearsal).length;
+      const overrides = record?.camera || {};
+      const moveType = (overrides.cameraMovement || "static") as RehearsalMove;
       const ratio = rehearsalPanelAspectRatio(panel, overrides.aspectRatio ?? board?.artifacts.metadata?.aspectRatio, data.projectAspectRatio);
       const reference = resolveMediaPreviewSrc(data.projectId, panel && rehearsalPanelIntent(panel, ratio, {
         boardRatio: board?.artifacts.metadata?.aspectRatio,
         projectRatio: data.projectAspectRatio,
         styleTokens: data.project?.styleTokens,
       }).referenceUrl);
-      const duration = node.plannedDurationSec || 3.5;
+      const duration = (panel && rehearsalDuration(panel, record)) || 3.5;
       const cameraDefaults = rehearsalCameraDefaults(panel || undefined, overrides);
       const lens = overrides.lensFocalLength || cameraDefaults.lens || "35mm Prime";
       const aperture = overrides.aperture || cameraDefaults.aperture || "f/2.8";
@@ -448,7 +451,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
         <div className="space-y-2.5">
           {isPrevisPlaying || (isSelected && !isHudOpen) ? <PrevisViewport3D
             renderConfig={previsRenderConfigFor(data.project, node)}
-            blocking={node.previsBlocking ?? scene?.previsBlocking}
+            blocking={record?.blocking ?? node.previsBlocking}
             detailLevel={node.previsDetailLevel}
             cameraOffset={overrides.cameraOffset}
             targetOffset={overrides.targetOffset}
@@ -467,8 +470,8 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
             <p className="rounded-md border border-dashed border-subtle px-3 py-4 text-xs text-text-muted">No keyframe</p>
           )}
           <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs text-text-secondary">
-            <span>{lens} · {moveType.replaceAll("_", " ")} · {duration.toFixed(1)}s</span>
-            <span className="capitalize">{node.previsDetailLevel ?? DEFAULT_PREVIS_DETAIL}</span>
+            <span>{panel ? `${panel.label || 'Shot 1'} · ${lens} · ${moveType.replaceAll("_", " ")} · ${duration.toFixed(1)}s` : 'No shot plans yet'}</span>
+            <span>{plans.length > 0 ? `${approvedCount}/${plans.length} approved` : <span className="capitalize">{node.previsDetailLevel ?? DEFAULT_PREVIS_DETAIL}</span>}</span>
           </div>
         </div>
       );
@@ -839,7 +842,9 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
     node.excludedAssetIds,
     node.shotContextOverrides,
     node.preferredVideoTakeId,
-    node.approvedRehearsal,
+    node.previsShots,
+    node.previsBlocking,
+    node.lightRig,
     node.previsDetailLevel,
     isSelected,
     isHudOpen,

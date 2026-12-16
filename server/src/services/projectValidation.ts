@@ -183,11 +183,11 @@ export function validateProject(project: FilmProject) {
         }
         if (node.stage !== 'scene' && (node.shotList || node.sketchSelections)) error('Only scenes own plans.');
         if (node.stage === 'previs') {
-            const resolved = resolvePlan(project.nodes, node.id);
-            if (!resolved?.plan.linkedPrevisId || resolved.planOwner.id !== node.parentId ||
-                (node.artifacts.metadata?.planId !== undefined && node.artifacts.metadata.planId !== resolved.plan.id) ||
-                (node.sceneId && node.sceneId !== resolved.planOwner.sceneId))
-                error('Previs must belong to a scene plan.');
+            const scene = project.nodes[node.parentId ?? ''];
+            if (scene?.stage !== 'scene' || (node.sceneId && node.sceneId !== scene.sceneId)) error('Previs must belong to a Scene.');
+            const plans = new Set(scene?.shotList?.map(plan => plan.id));
+            if (Object.keys(node.previsShots ?? {}).some(planId => !plans.has(planId)))
+                error('Previs shots must belong to the Scene\'s shot plans.');
         }
         if (node.stage === 'shot') {
             const resolved = resolvePlan(project.nodes, node.id);
@@ -205,13 +205,12 @@ export function validateProject(project: FilmProject) {
         for (const panel of node.shotList ?? []) {
             if (ids.has(panel.id)) error('Shot plan IDs must be unique within a scene.');
             ids.add(panel.id);
-            for (const [stage, id] of [['shot', panel.linkedShotId], ['previs', panel.linkedPrevisId]] as const) {
-                if (id === undefined) continue;
-                const linked = project.nodes[id];
-                const resolved = resolvePlan(project.nodes, id);
-                if (linked?.stage !== stage || resolved?.planOwner !== node || resolved.plan !== panel ||
+            if (panel.linkedShotId !== undefined) {
+                const linked = project.nodes[panel.linkedShotId];
+                const resolved = resolvePlan(project.nodes, panel.linkedShotId);
+                if (linked?.stage !== 'shot' || resolved?.planOwner !== node || resolved.plan !== panel ||
                     (linked.artifacts.metadata?.planId !== undefined && linked.artifacts.metadata.planId !== panel.id))
-                    error(`The linked ${stage === 'shot' ? 'Shot' : 'Previs'} must belong to its shot plan.`);
+                    error('The linked Shot must belong to its shot plan.');
             }
         }
     }

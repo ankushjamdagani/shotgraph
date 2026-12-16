@@ -208,13 +208,18 @@ Phase 4 lands in slices: **4a** Idea fields and Sharpen, Story fields, "idea cha
 
 Phase 5 lands in slices: **5a** shot list rows name one shot type ✅; **5b** Scene sections Shots / Setting / Continuity / Direction, staging text and Stage tab removed, light rig edited in Previs (Lighting tab) ✅; **5c** SFX cues with takes in the Scene's Sound section, Sound node removed ✅. Placed takes still become internal `stage: 'sound'` timeline sources until Phase 8.
 
+Phase 6 lands in slices:
+- **6a** One Previs node per Scene. It is created with its Scene (1:1, like 4c) and holds the scene's set/stage (`previsBlocking`, moved from the Scene), the light rig (moved from Scene `artifacts.environment.lightRig`), the detail level, and `previsShots[planId]`: per-shot camera overrides, optional shot blocking (moving stand-ins), action marks, duration and `approvedRehearsal`. Approving a shot (`POST /nodes/:previsId/shots/:planId/approve`) creates its Shot node on first approval (parent = the Previs, `artifacts.metadata.planId`). Plans lose `linkedPrevisId`; per-plan Previs nodes, "Create Shot", "Use this rehearsal in Shot" and the previs Assets/Export tabs are removed. The Previs panel gains a shot selector; Lighting moves fully here. ✅ A Scene variant gets its own Previs seeded with the set and rig; a Previs variant copies set, rig and cameras without approvals. The shot plan's duration still wins over the Previs duration field (revisit in 6c with shot-type sync).
+- **6b** Full-screen Previs workspace: viewport with a scrub bar across the whole scene and shot ranges; Set, Blocking, Cameras (one per shot), Lighting sections; per-shot approval.
+- **6c** Blocking or lighting changes mark approved shots Stale (they keep their capture); a camera framing change updates the shot list's shot type; prompt lighting text derived from rig + style only.
+
 Known e2e failures that predate the redesign (they also fail at the commit before Phase 0). Each is rewritten or deleted by the phase that reworks its flow:
 
 | Test | Owner phase |
 |---|---|
 | `working-cut-variants` › keeps one film timeline across playback and reload (fails at the inspector closing on a Video card) | 8 (Video node removed) |
 | `comfy-generation` › creates an image, reuses it for a video take, and recovers a queued job (fails at the Shot workspace tab count) | 7 |
-| `previs-handoff` › Previs HUD renders a saved rehearsal; storyboard panel owns one rehearsal; each panel has its own Previs family (3 tests) | 6 |
+| ~~`previs-handoff`~~ rewritten for one Previs per Scene in 6a | 6 ✅ |
 | `project-saving` › global Save includes a note while its text editor still has focus | not owned; fix separately |
 | `trace-links` › trace link, Shot take trace, Idea draft traceHistory, mocked voice trace, Generations popover ratings (5 tests) | not owned; fix separately |
 

@@ -53,8 +53,10 @@ it('suggests a draft from scene and script context without writing the node', as
     prompt: 'At the lamp', parentId: 'script', artifacts: { scriptSceneId: 's' } };
   project.nodes.script = { ...project.nodes.board_1, artifacts: { scenes: [{ id: 's', elements: [{ kind: 'action', description: 'Enter quietly' }] }] } } as never;
   vi.mocked(runModelJson).mockResolvedValueOnce(stage);
+  project.nodes.previs_1.parentId = 'scene_1';
+  project.nodes.previs_1.modelEngine = 'codex-cli';
   const before = structuredClone(project);
-  const draft = await generatePrevisLayout({ project, projectRoot: project.projectRoot, nodeId: 'scene_1', scope: 'scene', generationCache: {} as never });
+  const draft = await generatePrevisLayout({ project, projectRoot: project.projectRoot, nodeId: 'previs_1', generationCache: {} as never });
   expect(draft.layout.axis).toEqual(stage.axis);
   expect(vi.mocked(runModelJson).mock.calls[0][0]).toContain('Enter quietly');
   expect(vi.mocked(runModelJson).mock.calls[0][0]).toContain('At the lamp');
@@ -64,18 +66,18 @@ it('suggests a draft from scene and script context without writing the node', as
 it('invalidates inherited approvals for axis, marks and gaze edits', () => {
   const project = shotProject();
   const node = project.nodes.previs_1;
-  const approved = node.approvedRehearsal!;
-  node.shotContextOverrides = approved.camera;
+  const shot = node.previsShots!.panel_1;
+  const approved = shot.approvedRehearsal!;
+  shot.camera = approved.camera;
   approved.context = undefined;
   approved.referenceUrl = project.nodes.board_1.shotList![0].frame?.mediaUrl;
-  node.previsBlocking = undefined;
+  shot.blocking = undefined;
   approved.blocking = stage;
-  const scene = project.nodes.board_1;
-  scene.previsBlocking = structuredClone(stage);
-  expect(currentApprovedRehearsal(project, node)).toBe(approved);
+  node.previsBlocking = structuredClone(stage);
+  expect(currentApprovedRehearsal(project, node, 'panel_1')).toBe(approved);
   for (const change of [{ axis: undefined }, { objects: [{ ...a, marks: [] }, b] }, { objects: [{ ...a, lookAt: undefined }, b] }]) {
-    scene.previsBlocking = { ...stage, ...change };
-    expect(currentApprovedRehearsal(project, node)).toBeUndefined();
+    node.previsBlocking = { ...stage, ...change };
+    expect(currentApprovedRehearsal(project, node, 'panel_1')).toBeUndefined();
   }
 });
 
@@ -97,13 +99,13 @@ it('includes stage links in the shot prompt, retains an offscreen target and ign
   const project = shotProject();
   const node = project.nodes.previs_1;
   node.modelEngine = 'codex-cli';
-  node.previsBlocking = undefined;
+  node.previsShots!.panel_1.blocking = undefined;
+  node.previsBlocking = stage;
   const board = project.nodes.board_1;
-  board.previsBlocking = stage;
-  project.nodes.future = { ...node, id: 'future', previsBlocking: { objects: [{ ...a, position: [99, 1, 0] }] } };
-  board.shotList!.push({ id: 'next', action: '', notes: '', linkedPrevisId: 'future' });
+  board.shotList!.push({ id: 'next', action: '', notes: '' });
+  node.previsShots!.next = { blocking: { objects: [{ ...a, position: [99, 1, 0] }] } };
   vi.mocked(runModelJson).mockResolvedValueOnce({ objects: [{ ...a, lookAt: undefined, marks: undefined }], camera });
-  const draft = await generatePrevisLayout({ project, projectRoot: project.projectRoot, nodeId: node.id, generationCache: {} as never });
+  const draft = await generatePrevisLayout({ project, projectRoot: project.projectRoot, nodeId: node.id, planId: 'panel_1', generationCache: {} as never });
   const prompt = vi.mocked(runModelJson).mock.calls.at(-1)![0];
   const input = JSON.parse(prompt.split('\n').at(-1)!);
   expect(input.scene.axis).toEqual(stage.axis);
@@ -117,12 +119,13 @@ it('compares the captured shared stage even with independent shot blocking', asy
   const project = shotProject();
   const node = project.nodes.previs_1;
   const board = project.nodes.board_1;
-  board.previsBlocking = structuredClone(stage);
-  const approved = node.approvedRehearsal!;
-  node.shotContextOverrides = approved.camera;
+  node.previsBlocking = structuredClone(stage);
+  const shot = node.previsShots!.panel_1;
+  const approved = shot.approvedRehearsal!;
+  shot.camera = approved.camera;
   approved.context = resolveRehearsalContext(project, board, board.shotList![0], '16:9', node);
   Object.assign(approved.context.scene, { stage });
-  expect(currentApprovedRehearsal(project, node)).toBe(approved);
-  board.previsBlocking!.axis = undefined;
-  expect(currentApprovedRehearsal(project, node)).toBeUndefined();
+  expect(currentApprovedRehearsal(project, node, 'panel_1')).toBe(approved);
+  node.previsBlocking!.axis = undefined;
+  expect(currentApprovedRehearsal(project, node, 'panel_1')).toBeUndefined();
 });

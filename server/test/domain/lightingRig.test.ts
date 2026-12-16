@@ -1,37 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { sceneEnvironmentSchema, type LightRig } from '../../src/domain/scene.js';
+import { lightRigSchema, sceneEnvironmentSchema, type LightRig } from '../../src/domain/scene.js';
 import { describeLightRig, kelvinToRgb, previsRenderConfig } from '../../src/domain/lightingRig.js';
 
-describe('sceneEnvironmentSchema.lightRig', () => {
-  it('accepts valid lightRig and rejects out-of-range or unknown fields', () => {
-    const valid = sceneEnvironmentSchema.parse({
-      weather: 'Late afternoon haze',
-      practicals: ['Oil lamp'],
-      lightRig: {
-        sun: { azimuthDeg: 45, elevationDeg: 40 },
-        key: { source: 'window', colorK: 3200, hardness: 'hard' },
-        keyToFill: 4,
-      },
+describe('lightRigSchema', () => {
+  it('accepts a valid rig and rejects out-of-range or unknown fields', () => {
+    const valid = lightRigSchema.parse({
+      sun: { azimuthDeg: 45, elevationDeg: 40 },
+      key: { source: 'window', colorK: 3200, hardness: 'hard' },
+      keyToFill: 4,
     });
-    expect(valid.lightRig?.key.source).toBe('window');
+    expect(valid.key.source).toBe('window');
+    expect(() => lightRigSchema.parse({ key: { source: 'sun', colorK: 900, hardness: 'hard' }, keyToFill: 4 })).toThrow();
+    expect(() => lightRigSchema.parse({ key: { source: 'sun', hardness: 'hard', extra: true }, keyToFill: 4 })).toThrow();
+  });
 
-    expect(() =>
-      sceneEnvironmentSchema.parse({
-        lightRig: {
-          key: { source: 'sun', colorK: 900, hardness: 'hard' },
-          keyToFill: 4,
-        },
-      }),
-    ).toThrow();
-
-    expect(() =>
-      sceneEnvironmentSchema.parse({
-        lightRig: {
-          key: { source: 'sun', hardness: 'hard', extra: true },
-          keyToFill: 4,
-        },
-      }),
-    ).toThrow();
+  it('is not part of the Scene environment: the rig lives on the Previs', () => {
+    expect(() => sceneEnvironmentSchema.parse({ lightRig: { key: { source: 'sun', hardness: 'hard' }, keyToFill: 4 } })).toThrow();
   });
 });
 

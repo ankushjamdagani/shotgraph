@@ -33,24 +33,21 @@ export const test = base.extend<{
 });
 export { expect };
 
-/** Plan a shot on a Scene and create its Shot from an approved Previs rehearsal. */
+/** Plan a shot on a Scene, rehearse it in the Scene's Previs and approve it, which creates its Shot. */
 export async function createShotFromPanel(request: APIRequestContext, base: string, sceneId: string, title: string) {
-    const create = async (data: object) => {
-        const response = await request.post(`${base}/nodes`, { data });
-        expect(response.ok(), await response.text()).toBeTruthy();
-        return (await response.json()).node;
-    };
-    // The Scene owns its shot list: append a plan, rehearse it in Previs, approve, then create the Shot.
     const scene = (await (await request.get(base)).json()).nodes[sceneId];
     const planId = randomUUID();
     const saved = await request.patch(`${base}/nodes/${sceneId}`, {
         data: { shotList: [...(scene.shotList ?? []), { id: planId, label: title, action: '', notes: '', duration: 4 }] },
     });
     expect(saved.ok(), await saved.text()).toBeTruthy();
-    const previs = await create({ stage: 'previs', parentId: sceneId, planId, plannedDurationSec: 4 });
-    const approved = await request.post(`${base}/nodes/${previs.id}/approve-rehearsal`);
+    const opened = await request.post(`${base}/nodes`, { data: { stage: 'previs', parentId: sceneId, planId } });
+    expect(opened.ok(), await opened.text()).toBeTruthy();
+    const previs = (await opened.json()).node;
+    const approved = await request.post(`${base}/nodes/${previs.id}/shots/${planId}/approve`);
     expect(approved.ok(), await approved.text()).toBeTruthy();
-    return create({ stage: 'shot', parentId: previs.id });
+    const { project, shotId } = await approved.json();
+    return project.nodes[shotId];
 }
 
 /** Create a library asset (optionally with an imported image on its default variant) and bind it to a node. */

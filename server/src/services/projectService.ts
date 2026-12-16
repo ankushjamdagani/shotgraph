@@ -1,5 +1,5 @@
 import { mergeAndNormalizePlans } from '../domain/storyboard.js';
-import { resolvePlan } from '../domain/shotPlan.js';
+import { resolvePlan, scenePrevis } from '../domain/shotPlan.js';
 import { CAMERA_PRESETS } from '../domain/cameraPackage.js';
 import { IDEA_FIELD_LABELS, type IdeaFields } from '../domain/idea.js';
 import { storyStructureSchema, type StoryStructure } from '../domain/story.js';
@@ -14,7 +14,7 @@ import { isMediaLedgerEntry, normalizeProjectPath, readLedger, tombstoneGenerati
 import { variantFamily, variantRoot, variantLabel } from '../domain/variantFamilies.js';
 import { recordProjectHistory, readProjectHistorySnapshot, describeProjectChange, describeProjectChangeDetail } from './projectHistory.js';
 import { removeDeletedCutReferences, type WorkingCut } from './workingCutSequence.js';
-import { captureShotTreatment, markTreatmentChanges, placeDirectorChild } from './directorSequence.js';
+import { captureShotTreatment, markTreatmentChanges } from './directorSequence.js';
 import { validateProject } from './projectValidation.js';
 import { EventEmitter } from 'node:events';
 export const projectEvents = new EventEmitter();
@@ -43,6 +43,7 @@ import { deriveTreatment, treatmentText } from '../domain/styleTreatment.js';
 import { ATTR, recordInput, recordOutput, withSpan } from '../observability/trace.js';
 import { applyGraphDeletion, previewGraphDeletion, fallbackActiveScript, trashGraphDeletionMedia } from './graphDeletion.js';
 import { followScriptSceneNames, syncScriptScenes } from './scriptSceneSync.js';
+import { ensureScenePrevis } from './scenePrevisNode.js';
 
 const execAsync = promisify(exec);
 
@@ -85,6 +86,17 @@ export interface RehearsalFrames {
   capturedAt: string;
 }
 
+/** One shot's camera and rehearsal inside a Scene's Previs, keyed by shot plan id. */
+export interface PrevisShot {
+  /** Shot blocking: moving stand-ins and the camera layout. Without it the shot uses the Previs set. */
+  blocking?: import('./previsLayout.js').PrevisLayout;
+  /** Camera move, lens, offsets and other rehearsal camera settings. */
+  camera?: VersionNode['shotContextOverrides'];
+  plannedDurationSec?: number;
+  actionMarks?: ActionMark[];
+  approvedRehearsal?: RehearsalSnapshot;
+}
+
 export interface VersionNode {
   id: string;
   type?: string;
@@ -101,9 +113,13 @@ export interface VersionNode {
   styleFrames?: import('../domain/treatment.js').StyleFrame[];
   parentId: string | null;
   sceneId?: string; // Optional: populated for scene, shot, footage, vfx nodes
+  /** Previs: the scene's set (static stand-ins and marks), shared by every shot. */
   previsBlocking?: import('./previsLayout.js').PrevisLayout;
   previsDetailLevel?: import('../domain/previsDetail.js').PrevisDetailLevel;
-  approvedRehearsal?: RehearsalSnapshot;
+  /** Previs: per-shot cameras and rehearsals, keyed by shot plan id. */
+  previsShots?: Record<string, PrevisShot>;
+  /** Previs: the scene's light rig. */
+  lightRig?: import('../domain/scene.js').LightRig;
   keyframes?: import('../domain/storyboard.js').ShotKeyframes;
   generatedAgainst?: { startFrameId: string; endFrameId?: string; rehearsalId?: string };
   sourceRehearsal?: RehearsalSnapshot;
@@ -636,10 +652,10 @@ export class ProjectService {
         const previsId = `node_previs_${index + 1}`;
         const durationSec = scene.targetDurationSec || 4;
         const rehearsal: RehearsalSnapshot = { id: nanoid(12), durationSec, aspectRatio, fps, camera: { cameraMovement: 'static' } };
-        initialNodes[sceneNodeId].shotList = [{ id: planId, label: 'Shot 1', action: '', notes: '', duration: durationSec, linkedPrevisId: previsId, linkedShotId: shotId }];
+        initialNodes[sceneNodeId].shotList = [{ id: planId, label: 'Shot 1', action: '', notes: '', duration: durationSec, linkedShotId: shotId }];
         initialNodes[sceneNodeId].sketchSelections = {};
         add(previsId, 'previs', sceneNodeId, `Previs ${index + 1}`, { type: 'previs.threejs', sceneId: scene.id,
-          artifacts: { metadata: { planId } }, plannedDurationSec: durationSec, approvedRehearsal: rehearsal, position: { x: 2120, y: 120 + index * 310 } });
+          artifacts: {}, previsShots: { [planId]: { plannedDurationSec: durationSec, approvedRehearsal: rehearsal } }, position: { x: 2120, y: 120 + index * 310 } });
         add(shotId, 'shot', previsId, 'Shot ' + (index + 1), { sceneId: scene.id, plannedDurationSec: durationSec,
           artifacts: { metadata: { planId } }, sourceRehearsal: structuredClone(rehearsal), position: { x: 2520, y: 120 + index * 310 } });
         return { ...scene, name: sampleSlugline(index), order: index, scriptId: 'node_scene_01_v1' };
@@ -1015,11 +1031,6 @@ export class ProjectService {
     if (parent.stage === 'ideation') throw Object.assign(new Error('A project has one Idea. Edit the existing Idea.'), { statusCode: 400 });
     if (parent.type === 'editor.video') throw Object.assign(new Error('This project has one film timeline.'), { statusCode: 400 });
     if (parent.stage === 'shot') throw Object.assign(new Error('Edit the existing Previs or Shot for this shot plan.'), { statusCode: 409 });
-    const resolved = parent.stage === 'previs' ? resolvePlan(project.nodes, parent.id) : undefined;
-    const panel = resolved?.plan;
-    if (parent.stage === 'previs' && !panel) {
-      throw Object.assign(new Error('Link the Previs to a shot plan before branching.'), { statusCode: 409 });
-    }
     const family = variantFamily(project.nodes, parent.id);
     let index = family.length;
     while (family.some(n => n.variantLabel === variantLabel(index))) index++;
@@ -1053,17 +1064,17 @@ export class ProjectService {
       },
     };
 
-    if (panel) {
-      newNode.approvedRehearsal = undefined;
+    if (parent.stage === 'previs') {
+      // A Previs variant keeps the set, rig and cameras; every shot must be approved again in it.
       newNode.prompt = parent.prompt;
       newNode.previsBlocking = structuredClone(parent.previsBlocking);
-      newNode.artifacts.metadata = { ...newNode.artifacts.metadata, planId: panel.id };
-      newNode.position = placeDirectorChild(project, 'previs', resolved.planOwner);
+      newNode.lightRig = structuredClone(parent.lightRig);
+      newNode.previsShots = Object.fromEntries(Object.entries(parent.previsShots ?? {})
+        .map(([planId, { approvedRehearsal: _approved, ...shot }]) => [planId, structuredClone(shot)]));
     }
 
     if (parent.stage === 'scene') {
       newNode.sketchSelections = { ...parent.sketchSelections };
-      newNode.previsBlocking = structuredClone(parent.previsBlocking);
       newNode.lookShift = structuredClone(parent.lookShift);
       newNode.shotList = parent.shotList && mergeAndNormalizePlans([], parent.shotList, { branch: true });
     }
@@ -1081,6 +1092,13 @@ export class ProjectService {
       }
     }
     project.nodes[newNodeId] = newNode;
+    if (parent.stage === 'scene') {
+      // A Scene variant gets its own Previs, starting from the original's set and light.
+      const source = scenePrevis(project.nodes, parent.id);
+      const { node: previs } = ensureScenePrevis(project, newNode, { modelEngine: source?.modelEngine ?? newNode.modelEngine, modelName: source?.modelName });
+      if (source?.previsBlocking) previs.previsBlocking = structuredClone(source.previsBlocking);
+      if (source?.lightRig) previs.lightRig = structuredClone(source.lightRig);
+    }
     if(project.timelines[parentNodeId])project.timelines[newNodeId]=structuredClone(project.timelines[parentNodeId]);
     // A version alternative inherits the parent's upstream dependencies, not a cyclic peer link.
     if(project.edges) for(const edge of Object.values(project.edges).filter(edge=>edge.targetNodeId===parentNodeId && !edge.id.startsWith('assembly_usage:'))) {
@@ -1158,9 +1176,6 @@ export class ProjectService {
 
     const plan = resolvePlan(project.nodes, nodeId)?.plan;
     if (plan?.linkedShotId === nodeId) delete plan.linkedShotId;
-    if (plan?.linkedPrevisId === nodeId) {
-      plan.linkedPrevisId = variantFamily(project.nodes, nodeId).find(node => node.id !== nodeId)?.id;
-    }
 
     // Re-link children to parent
     for (const node of Object.values(project.nodes)) {

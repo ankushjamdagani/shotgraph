@@ -88,7 +88,7 @@ test('Scene panel edits Setting, Continuity, Direction and its shot list; Previs
   await (await chooser).setFiles({ name: 'frame.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
   await expect.poll(async () => (await latest()).nodes[scene.id].shotList[0].frame?.mediaUrl).toBeTruthy();
 
-  // The light rig is edited from Previs and saved on the Scene, next to its Setting.
+  // The light rig belongs to the Scene's Previs; the Scene's Setting keeps weather and practicals.
   const previs = Object.values((await latest()).nodes).find((node: any) => node.stage === 'previs' && node.parentId === scene.id) as any;
   await page.getByRole('button', { name: 'Find node', exact: true }).click();
   await finder.fill(previs.title);
@@ -101,10 +101,7 @@ test('Scene panel edits Setting, Continuity, Direction and its shot list; Previs
   await inspector.getByRole('combobox', { name: 'Key hardness' }).selectOption('hard');
   await inspector.getByRole('button', { name: 'Save rig', exact: true }).click();
   await expect(inspector.getByRole('button', { name: 'Save rig', exact: true })).toHaveCount(0);
-  const lit = (await latest()).nodes[scene.id].artifacts.environment;
-  expect(lit).toMatchObject({
-    weather: 'Light rain on the skylight',
-    practicals: ['Desk lamp'],
-    lightRig: { key: { source: 'skylight', hardness: 'hard' }, keyToFill: 4 },
-  });
+  const lit = await latest();
+  expect(lit.nodes[previs.id].lightRig).toMatchObject({ key: { source: 'skylight', hardness: 'hard' }, keyToFill: 4 });
+  expect(lit.nodes[scene.id].artifacts.environment).toEqual({ weather: 'Light rain on the skylight', practicals: ['Desk lamp'] });
 });

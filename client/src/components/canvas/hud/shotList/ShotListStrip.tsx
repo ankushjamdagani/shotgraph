@@ -119,7 +119,7 @@ export function ShotListStrip({
   );
 
   const plansNeedingPrevis = useMemo(
-    () => (scene.shotList ?? []).filter(inCut).filter((plan) => !previsFor(plan)?.previsBlocking).length,
+    () => (scene.shotList ?? []).filter(inCut).filter((plan) => !previsFor(plan)?.previsShots?.[plan.id]?.blocking).length,
     [scene.shotList, previsFor],
   );
 

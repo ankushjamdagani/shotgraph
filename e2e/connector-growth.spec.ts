@@ -16,7 +16,7 @@ test('clicking and dragging the + creates children without warnings, including m
   };
   const script = await add('script', 'node_story_01', 'Script');
   const scene = (await writeScriptScenes(request, base, script.id, [{ id: 'sc_scene', name: 'Scene' }])).sc_scene;
-  // Previs grows from a shot plan, so the Scene needs one.
+  // The Scene's Previs exists with the Scene; the drop menu opens it on a shot plan.
   const planned = await request.patch(`${base}/nodes/${scene.id}`, {
     data: { shotList: [{ id: 'plan_open', label: 'Opening', action: '', notes: '', duration: 4 }] },
   });
@@ -40,17 +40,10 @@ test('clicking and dragging the + creates children without warnings, including m
   };
   await findNode('Scene');
   const sceneCard = page.locator(`[data-id="${scene.id}"]`);
-  const plus = sceneCard.getByRole('button', { name: 'Add child node', exact: true });
-  await plus.click();
-  await expect(page.getByRole('menuitem', { name: 'Add Shot', exact: true })).toBeVisible();
-  // Sound lives on the Scene, not in a child node.
-  await expect(page.getByRole('menuitem', { name: 'Add Sound', exact: true })).toHaveCount(0);
-  await page.keyboard.press('Escape');
-  await expect(plus).toBeFocused();
-  await plus.press('ArrowDown');
-  await expect(page.getByRole('menuitem', { name: 'Add Previs', exact: true })).toBeFocused();
-  await page.keyboard.press('Escape');
-  await expect(plus).toBeFocused();
+  // A Scene grows one kind of child, so its + names it. Sound lives on the Scene and its Previs is made with it.
+  const plus = sceneCard.getByRole('button', { name: 'Add Shot', exact: true });
+  await expect(plus).toBeVisible();
+  await expect(sceneCard.getByRole('button', { name: 'Add child node', exact: true })).toHaveCount(0);
   const bounds = (await plus.boundingBox())!;
   const pane = (await page.locator('.react-flow__pane').boundingBox())!;
   const drop = { x: Math.min(bounds.x + 160, pane.x + pane.width - 200), y: Math.min(bounds.y + 120, pane.y + pane.height - 140) };
@@ -63,10 +56,12 @@ test('clicking and dragging the + creates children without warnings, including m
   const previsBefore = await page.locator('[data-node-stage="previs"]').count();
   await expect(page.getByRole('menuitem', { name: 'Add Previs', exact: true })).toHaveCount(0);
   await picker.getByRole('button', { name: 'Previs · Opening', exact: true }).click();
-  await expect(page.locator('[data-node-stage="previs"]')).toHaveCount(previsBefore + 1);
+  // Opens the Scene's Previs on that shot; no new node.
+  await expect(page.getByTestId('previs-shots').getByRole('button', { name: /Opening/, pressed: true })).toBeVisible();
+  await expect(page.locator('[data-node-stage="previs"]')).toHaveCount(previsBefore);
   const saved = await (await request.get(base)).json();
-  const savedBoard = Object.values(saved.nodes as Record<string, any>).find(n => n.stage === 'previs' && n.parentId === scene.id
-    && !Object.values(project.nodes as Record<string, any>).some(old => old.id === n.id));
+  const savedBoard = Object.values(saved.nodes as Record<string, any>).find(n => n.stage === 'previs' && n.parentId === scene.id);
+  expect(savedBoard.previsShots.plan_open).toBeTruthy();
   await expect(page.locator('[data-sonner-toast][data-type="error"], [data-sonner-toast][data-type="warning"]')).toHaveCount(0);
   expect(failures).toEqual([]);
   // A used connector must still grow children after its existing wire is selected.
@@ -85,7 +80,7 @@ test('clicking and dragging the + creates children without warnings, including m
   await expect(page.locator('[data-sonner-toast][data-type="error"], [data-sonner-toast][data-type="warning"]')).toHaveCount(0);
   expect(failures).toEqual([]);
   await page.reload();
-  await expect(page.locator('[data-node-stage="previs"]')).toHaveCount(previsBefore + 1);
+  await expect(page.locator('[data-node-stage="previs"]')).toHaveCount(previsBefore);
 });
 
 

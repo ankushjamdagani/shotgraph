@@ -3,7 +3,7 @@ import { effectiveTreatment, describeTreatment, filmCameraApproach } from '../..
 import { compileScriptAction, compileScriptDialogue, type ScreenplayScene } from '../../../../../../server/src/domain/screenplay';
 import { coverageStacks, inCut, isStoryboardFrameStale, type ShotPlan, type StoryboardFrameStyle } from '../../../../../../server/src/domain/storyboard';
 import { computeStyleHash } from '../../../../../../server/src/domain/styleTreatment';
-import { selectedPanelPrevis } from '../../../../../../server/src/domain/variantFamilies';
+import { scenePrevis } from '../../../../../../server/src/domain/shotPlan';
 import type { FilmProject, TreatmentFields, VersionNode } from '../../../../types';
 import { apiFetch } from '../../../../services/api';
 import { createPanelPrevis } from '../../../../services/createPanelPrevis';
@@ -49,7 +49,7 @@ export function useShotListController({
   isLookShiftDirty: boolean;
   focusPlanId?: string;
   onUpdateProject: (project: FilmProject) => void;
-  onFocusNode?: (nodeId: string, tab?: string) => void;
+  onFocusNode?: (nodeId: string, tab?: string, planId?: string) => void;
   onOpenShotsTab: () => void;
 }) {
   const [selectedPlanId, setSelectedPlanId] = useState<string | null>(
@@ -177,12 +177,11 @@ export function useShotListController({
     Boolean(plan.frame && staleFrames[plan.id] === plan.frame.id) ||
     isStoryboardFrameStale(plan, { aspectRatio: plan.aspectRatio ?? draft.aspectRatio, styleHash });
 
-  const previsFor = (plan: ShotPlan) =>
-    selectedPanelPrevis(
-      project.nodes,
-      plan,
-      project.variantChoices?.[project.activeWorkingCutId ?? project.activeScriptId ?? 'project'],
-    );
+  // The Scene's selected Previs, when it is rehearsing this plan.
+  const previsFor = (plan: ShotPlan) => {
+    const previs = scenePrevis(project.nodes, scene.id, project.variantChoices?.[project.activeWorkingCutId ?? project.activeScriptId ?? 'project']);
+    return previs?.previsShots?.[plan.id] ? previs : undefined;
+  };
 
   const pollPanelFrameJob = async (planId: string, jobId: string): Promise<'complete' | 'failed' | undefined> => {
     for (let attempt = 0; attempt < 240; attempt += 1) {
@@ -342,7 +341,7 @@ export function useShotListController({
   const handleCreatePrevis = async (plan: ShotPlan) => {
     const existing = previsFor(plan);
     if (existing) {
-      onFocusNode?.(existing.id);
+      onFocusNode?.(existing.id, undefined, plan.id);
       return;
     }
     if (draft.isDirty || !scene.shotList?.some((saved) => saved.id === plan.id)) {
@@ -358,7 +357,7 @@ export function useShotListController({
     try {
       const result = await createPanelPrevis(project, scene, plan, undefined, draft.aspectRatio);
       if (result.project) onUpdateProject(result.project);
-      onFocusNode?.(result.node.id);
+      onFocusNode?.(result.node.id, undefined, plan.id);
     } catch (err) {
       showPanelIssue(plan.id, err instanceof Error ? err.message : 'Could not create Previs for this plan.');
     } finally {
@@ -416,12 +415,6 @@ export function useShotListController({
     try {
       await previsAllPanels(project, scene, {
         aspectRatio: draft.aspectRatio,
-        previsFor: (current, plan) =>
-          selectedPanelPrevis(
-            current.nodes,
-            plan,
-            current.variantChoices?.[current.activeWorkingCutId ?? current.activeScriptId ?? 'project'],
-          ),
         onProject: onUpdateProject,
         onProgress: (progress) => {
           setPrevisBatch((previous) => ({ ...previous, [progress.planId]: progress }));

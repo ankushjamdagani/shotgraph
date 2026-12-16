@@ -1,5 +1,6 @@
 import { nanoid } from 'nanoid';
-import { selectedPanelPrevis, initializeVariantIdentity } from '../domain/variantFamilies.js';
+import { initializeVariantIdentity } from '../domain/variantFamilies.js';
+import { scenePrevis } from '../domain/shotPlan.js';
 import { rehearsalPanelAspectRatio, rehearsalPanelIntent, storyboardRehearsalCamera } from '../domain/rehearsalIntent.js';
 import type { ShotPlan } from '../domain/storyboard.js';
 import { currentGenerationRehearsal } from './rehearsalContext.js';
@@ -27,8 +28,8 @@ export function createShot(project: FilmProject, board: VersionNode, sourcePanel
   const existing = project.nodes[sourcePanel.linkedShotId ?? ''];
   if (existing?.stage === 'shot') return existing;
   const choices = project.variantChoices?.[project.activeWorkingCutId ?? project.activeScriptId ?? 'project'];
-  const candidate = options.owner ?? selectedPanelPrevis(project.nodes, sourcePanel, choices);
-  const rehearsal = candidate?.stage === 'previs' ? currentGenerationRehearsal(project, candidate) : undefined;
+  const candidate = options.owner ?? scenePrevis(project.nodes, board.id, choices);
+  const rehearsal = candidate?.stage === 'previs' ? currentGenerationRehearsal(project, candidate, sourcePanel.id) : undefined;
   const owner = candidate && rehearsal ? candidate : board;
   const nodeId = options.id ?? 'shot_' + nanoid(12);
   const aspectRatio = rehearsalPanelAspectRatio(sourcePanel, options.shotContextOverrides?.aspectRatio ?? board.artifacts.metadata?.aspectRatio, project.aspectRatio);

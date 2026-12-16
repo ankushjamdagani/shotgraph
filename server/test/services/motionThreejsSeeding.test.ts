@@ -134,13 +134,14 @@ describe('previs seeding for motion', () => {
       const project = await ProjectService.initProject(root, 'Seed Present', { initGit: false, basePresetId: 'naturalist_doc' });
       const previs = project.nodes.node_previs_1;
       const shot = project.nodes.node_shot_01;
-      previs.approvedRehearsal = {
-        ...previs.approvedRehearsal!,
+      const record = Object.values(previs.previsShots!)[0];
+      record.approvedRehearsal = {
+        ...record.approvedRehearsal!,
         durationSec: 4,
         camera: { cameraMovement: 'tracking', lensFocalLength: '50mm Prime', aspectRatio: '16:9' },
         blocking: structuredClone(sampleBlocking),
       };
-      shot.sourceRehearsal = structuredClone(previs.approvedRehearsal);
+      shot.sourceRehearsal = structuredClone(record.approvedRehearsal);
 
       const seed = resolveShotPrevisSeed(project, shot, 4);
       expect(seed).toBeDefined();
@@ -154,13 +155,13 @@ describe('previs seeding for motion', () => {
       expect(seed!.cameraKeyframes[seed!.cameraKeyframes.length - 1].timeSec).toBe(4);
 
       // Falls back to parent previs approvedRehearsal/previsBlocking when shot.sourceRehearsal.blocking is absent
-      shot.sourceRehearsal.blocking = undefined;
+      shot.sourceRehearsal!.blocking = undefined;
       const fromPrevisApproved = resolveShotPrevisSeed(project, shot, 4);
       expect(fromPrevisApproved?.objects).toHaveLength(2);
       expect(fromPrevisApproved?.cameraPlan).toEqual(sampleBlocking.camera);
 
-      previs.approvedRehearsal.blocking = undefined;
-      previs.previsBlocking = structuredClone(sampleBlocking);
+      record.approvedRehearsal.blocking = undefined;
+      record.blocking = structuredClone(sampleBlocking);
       const fromLiveBlocking = resolveShotPrevisSeed(project, shot, 4);
       expect(fromLiveBlocking?.objects).toHaveLength(2);
     } finally {

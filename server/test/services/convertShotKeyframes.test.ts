@@ -17,7 +17,7 @@ it('previews, backs up and converts mixed history once without moving media', as
     const panel = board.shotList![0];
     delete panel.linkedShotId;
     delete project.nodes.shot_1;
-    project.nodes.previs_1.approvedRehearsal!.referenceUrl = key.mediaUrl;
+    project.nodes.previs_1.previsShots!.panel_1.approvedRehearsal!.referenceUrl = key.mediaUrl;
     Object.assign(panel, { frame: key, frameTakes: [sketch, { ...key, which: undefined }, end], endFrame: end,
       keyframeApproval: { startFrameId: 's', endFrameId: 'e', approvedAt: 'today' } });
     board.shotList!.push({ id: 'plain', notes: '', action: '' });
@@ -43,7 +43,7 @@ it('previews, backs up and converts mixed history once without moving media', as
     expect(mixed.frameTakes).toEqual([sketch]);
     expect(mixed).not.toHaveProperty('keyframeApproval');
     expect(mixed).not.toHaveProperty('endFrame');
-    expect(nodes.previs_1.approvedRehearsal.referenceUrl).toBe(key.mediaUrl);
+    expect(nodes.previs_1.previsShots!.panel_1.approvedRehearsal.referenceUrl).toBe(key.mediaUrl);
     const keys = nodes[mixed.linkedShotId].keyframes;
     expect(JSON.parse((await readFile(ledger, 'utf8')).trim().split('\n').at(-1)!)).toMatchObject({
       nodeId: mixed.linkedShotId, ref: { which: 'start', frameId: key.id },

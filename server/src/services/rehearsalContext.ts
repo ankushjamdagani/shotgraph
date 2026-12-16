@@ -30,6 +30,7 @@ export function resolveGenerationAssets(project: FilmProject, node: VersionNode)
 }
 
 export function resolveRehearsalContext(project: FilmProject, board: VersionNode, panel: ShotPlan, aspectRatio: string, previs?: VersionNode) {
+  const camera = previs?.previsShots?.[panel.id]?.camera;
   const sceneContext = resolveStoryboardContext(project, board);
   const scene = sceneContext.sceneNode;
   const script = project.nodes[scene?.parentId ?? ''];
@@ -41,18 +42,20 @@ export function resolveRehearsalContext(project: FilmProject, board: VersionNode
     if (entry.viaNodeId === previs?.id) subjects.set(entry.asset.id, entry);
   }
   return {
-    ...effectiveOptics(project.camera, previs?.shotContextOverrides?.cameraBody, aspectRatio,
-      panel.lens?.trim() || previs?.shotContextOverrides?.lensFocalLength),
+    ...effectiveOptics(project.camera, camera?.cameraBody, aspectRatio, panel.lens?.trim() || camera?.lensFocalLength),
     panel: rehearsalPanelIntent(panel, aspectRatio, {
       boardRatio: board.artifacts.metadata?.aspectRatio, projectRatio: project.aspectRatio, styleTokens: project.styleTokens,
     }),
     scene: {
       title: screenplay?.slugline ?? scene?.title,
       objective: screenplay?.objective,
-      environment: sceneContext.environment,
+      // This Previs's own light (a Previs variant may relight the scene).
+      environment: previs
+        ? (({ lightRig: _sceneRig, ...rest }) => ({ ...rest, ...(previs.lightRig ? { lightRig: previs.lightRig } : {}) }))(sceneContext.environment ?? {})
+        : sceneContext.environment,
       continuity: sceneContext.continuity,
-      // The shared scene stage at approval: a later stage edit makes rehearsals with their own blocking stale too.
-      stage: scene?.previsBlocking ?? null,
+      // The shared set at approval: a later set edit makes rehearsals with their own blocking stale too.
+      stage: previs?.previsBlocking ?? null,
     },
     assets: [...subjects.values()].map(describeRehearsalAsset),
   };
@@ -62,8 +65,8 @@ export function rehearsalAction(panel: ReturnType<typeof rehearsalPanelIntent>) 
   return [panel.action, panel.composition && `Composition: ${panel.composition}`].filter(Boolean).join('\n');
 }
 
-export function currentGenerationRehearsal(project: FilmProject, previs: VersionNode | undefined) {
-  const approved = currentApprovedRehearsal(project, previs);
+export function currentGenerationRehearsal(project: FilmProject, previs: VersionNode | undefined, planId: string | undefined) {
+  const approved = currentApprovedRehearsal(project, previs, planId);
   if (!approved?.context) return approved;
   const board = project.nodes[previs?.parentId ?? ''];
   const panel = board?.shotList?.find(item => item.id === approved.context?.panel.id);

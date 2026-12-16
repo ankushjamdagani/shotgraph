@@ -139,12 +139,15 @@ export interface UniversalGraphNode<TData = any, TArtifacts = any> {
   stageOrder?: number;
   sceneId?: string;
   plannedDurationSec?: number;
-  /** Previs: cut-relative action marks. Take: the same marks with their generated-time position. */
+  /** Take: cut-relative action marks with their generated-time position. */
   actionMarks?: (import('../../server/src/domain/generationTiming').ActionMark & { atGeneratedSec?: number })[];
   actionAlignment?: import('../../server/src/domain/generationTiming').ActionAlignment;
   previsDetailLevel?: import('../../server/src/domain/previsDetail').PrevisDetailLevel;
   previsBlocking?: import('../../server/src/services/previsLayout').PrevisLayout;
-  approvedRehearsal?: import('../../server/src/services/projectService').RehearsalSnapshot;
+  /** Previs: one record per shot plan of its Scene (camera, duration, own blocking, marks, approved rehearsal). */
+  previsShots?: Record<string, import('../../server/src/services/projectService').PrevisShot>;
+  /** Previs: the Scene's lighting. */
+  lightRig?: import('../../server/src/domain/scene').LightRig;
   preferredVideoTakeId?: string;
   shotPerformanceBeatIds?: string[];
   videoTakeArchived?: boolean;

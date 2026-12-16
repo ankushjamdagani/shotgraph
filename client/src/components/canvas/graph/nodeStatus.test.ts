@@ -35,7 +35,7 @@ function makeProject(nodes: Record<string, VersionNode>): FilmProject {
   };
 }
 
-function makeRehearsal(id = 'reh_1'): NonNullable<VersionNode['approvedRehearsal']> {
+function makeRehearsal(id = 'reh_1'): NonNullable<NonNullable<VersionNode['previsShots']>[string]['approvedRehearsal']> {
   return {
     id,
     durationSec: 4,
@@ -119,7 +119,6 @@ describe('nodeStatus', () => {
           id: 'panel_1',
           title: 'Wide',
           duration: 4,
-          linkedPrevisId: 'previs_1',
         } as unknown as NonNullable<VersionNode['shotList']>[number],
       ],
     });
@@ -142,6 +141,7 @@ describe('nodeStatus', () => {
     expect(nodeStatus(makeProject({ scene_1: scene, previs_1: draftPrevis }), draftPrevis)).toEqual({
       state: 'draft',
       label: 'Draft',
+      detail: '0 of 1 shots approved',
       next: { label: 'Approve rehearsal', nodeId: 'previs_1', tab: 'spline' },
     });
 
@@ -150,18 +150,20 @@ describe('nodeStatus', () => {
       stage: 'previs',
       parentId: 'scene_1',
       sceneId: 'scene_1',
-      plannedDurationSec: 4,
-      previsBlocking: rehearsal.blocking,
-      approvedRehearsal: {
-        ...rehearsal,
-        context: {
-          ...context,
-          scene: {
-            ...context.scene,
-            title: 'Old Title',
+      previsShots: { panel_1: {
+        plannedDurationSec: 4,
+        blocking: rehearsal.blocking,
+        approvedRehearsal: {
+          ...rehearsal,
+          context: {
+            ...context,
+            scene: {
+              ...context.scene,
+              title: 'Old Title',
+            },
           },
         },
-      },
+      } },
     });
     expect(nodeStatus(makeProject({ scene_1: scene, previs_1: stalePrevis }), stalePrevis)).toEqual({
       state: 'stale',
@@ -174,9 +176,7 @@ describe('nodeStatus', () => {
       stage: 'previs',
       parentId: 'scene_1',
       sceneId: 'scene_1',
-      plannedDurationSec: 4,
-      previsBlocking: rehearsal.blocking,
-      approvedRehearsal: { ...rehearsal, context },
+      previsShots: { panel_1: { plannedDurationSec: 4, blocking: rehearsal.blocking, approvedRehearsal: { ...rehearsal, context } } },
     });
     expect(nodeStatus(makeProject({ scene_1: scene, previs_1: approvedPrevis }), approvedPrevis)).toEqual({
       state: 'approved',
@@ -195,7 +195,6 @@ describe('nodeStatus', () => {
           id: 'panel_1',
           title: 'Wide',
           duration: 4,
-          linkedPrevisId: 'previs_1',
         } as unknown as NonNullable<VersionNode['shotList']>[number],
       ],
     });
@@ -204,9 +203,7 @@ describe('nodeStatus', () => {
       stage: 'previs',
       parentId: 'scene_1',
       sceneId: 'scene_1',
-      plannedDurationSec: 4,
-      previsBlocking: rehearsal.blocking,
-      approvedRehearsal: rehearsal,
+      previsShots: { panel_1: { plannedDurationSec: 4, blocking: rehearsal.blocking, approvedRehearsal: rehearsal } },
     });
 
     // 1. Not ready -> stale targeting previs
@@ -214,6 +211,7 @@ describe('nodeStatus', () => {
       id: 'shot_1',
       stage: 'shot',
       parentId: 'previs_1',
+      artifacts: { metadata: { planId: 'panel_1' } },
       sceneId: 'scene_1',
     });
     expect(nodeStatus(makeProject({ scene_1: scene, previs_1: previs, shot_1: unreadyShot }), unreadyShot)).toEqual({
@@ -227,6 +225,7 @@ describe('nodeStatus', () => {
       id: 'shot_1',
       stage: 'shot',
       parentId: 'previs_1',
+      artifacts: { metadata: { planId: 'panel_1' } },
       sceneId: 'scene_1',
       sourceRehearsal: rehearsal,
     });
@@ -248,6 +247,7 @@ describe('nodeStatus', () => {
       id: 'shot_1',
       stage: 'shot',
       parentId: 'previs_1',
+      artifacts: { metadata: { planId: 'panel_1' } },
       sceneId: 'scene_1',
       sourceRehearsal: rehearsal,
       keyframes: { takes: [frame], selection: { startFrameId: 'kf_1' } },
@@ -263,6 +263,7 @@ describe('nodeStatus', () => {
       id: 'shot_1',
       stage: 'shot',
       parentId: 'previs_1',
+      artifacts: { metadata: { planId: 'panel_1' } },
       sceneId: 'scene_1',
       sourceRehearsal: rehearsal,
       keyframes: {
@@ -331,7 +332,7 @@ describe('nodeStatus', () => {
       .toBe('Approve frames');
 
     // 8. Rendered takes count even without keyframes; the take index matches the per-node scan.
-    const legacyShot = makeNode({ id: 'shot_1', stage: 'shot', parentId: 'previs_1', sceneId: 'scene_1', sourceRehearsal: rehearsal });
+    const legacyShot = makeNode({ id: 'shot_1', stage: 'shot', parentId: 'previs_1', sceneId: 'scene_1', artifacts: { metadata: { planId: 'panel_1' } }, sourceRehearsal: rehearsal });
     const project8 = makeProject({ scene_1: scene, previs_1: previs, shot_1: legacyShot, take_1: take1 });
     const index = indexShotTakes(project8);
     expect(index.get('shot_1')?.map((take) => take.id)).toEqual(['take_1']);

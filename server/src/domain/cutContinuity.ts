@@ -5,7 +5,7 @@ import { currentGenerationRehearsal, rehearsalCameraFrames } from '../services/r
 import { plannedDirections, resolvePrevisCameraSubjects } from './previs/camera.js';
 import { isStillTravel, shotSpecFromPanel, type SpecLook, type SpecTravel } from './shotSpec.js';
 import type { ShotPlan } from './storyboard.js';
-import { selectedPanelPrevis } from './variantFamilies.js';
+import { scenePrevis } from './shotPlan.js';
 
 type Break = NonNullable<ShotPlan['continuityBreaks']>[number];
 export interface ScreenFacts {
@@ -117,15 +117,15 @@ export function boardCuts(project: FilmProject, board: VersionNode, plan = rehea
   if (panels.length < 2) return [];
   const choices = project.variantChoices?.[project.activeWorkingCutId ?? project.activeScriptId ?? 'project'];
   const cast = Object.values(project.assets ?? {}).filter(asset => asset.category === 'character');
+  const previs = scenePrevis(project.nodes, board.id, choices);
   const endpoints = panels.map(panel => {
-    const previs = selectedPanelPrevis(project.nodes, panel, choices);
-    const rehearsal = currentGenerationRehearsal(project, previs);
+    const rehearsal = currentGenerationRehearsal(project, previs, panel.id);
     const selected = panel.subjectAssetIds?.[0];
     // Without explicit casting only infer a lead when the action names exactly one character.
     const beat = ` ${previsSubjectKey(panel.action)} `;
     const named = selected ? [] : cast.filter(asset => beat.includes(` ${previsSubjectKey(asset.name)} `));
     const name = selected ? project.assets?.[selected]?.name : named.length === 1 ? named[0].name : undefined;
-    return { ...screenFactsForPanel(panel, rehearsal, name, plan, board?.previsBlocking), frames: rehearsal?.frames };
+    return { ...screenFactsForPanel(panel, rehearsal, name, plan, previs?.previsBlocking), frames: rehearsal?.frames };
   });
   return panels.slice(1).map((panel, i) => {
     const facts = [endpoints[i].outgoing, endpoints[i + 1].incoming];

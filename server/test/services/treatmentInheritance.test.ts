@@ -484,7 +484,6 @@ describe('effectiveStyleFrames and generation wiring', () => {
               notes: '',
               duration: 4,
               subjectAssetIds: ['char_1', 'char_2', 'char_3'],
-              linkedPrevisId: 'node_previs_1',
               linkedShotId: 'node_shot_1',
               frame: { id: 'sk_1', mediaUrl: 'assets/sketches/sk_1.png', createdAt: '2026-12-01T00:00:00Z', source: 'generated', style: 'storyboard_sketch' },
             },
@@ -501,14 +500,14 @@ describe('effectiveStyleFrames and generation wiring', () => {
         node_previs_1: makeNode('node_previs_1', 'previs', {
           parentId: 'node_scene_1',
           sceneId: 'scene_1',
-          approvedRehearsal: {
+          previsShots: { 'pnl-1': { approvedRehearsal: {
             id: 'reh_1',
             aspectRatio: '16:9',
             fps: 24,
             durationSec: 4,
             camera: { lensFocalLength: '35mm', aperture: 'f/2.8', cameraMovement: 'static' },
             frames: { startUrl: 'assets/previs/reh_1_start.png', endUrl: 'assets/previs/reh_1_start.png', capturedAt: '2026-12-01T00:00:00Z' },
-          },
+          } } },
         }),
         node_shot_1: makeNode('node_shot_1', 'shot', {
           parentId: 'node_previs_1',

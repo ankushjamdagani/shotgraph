@@ -49,13 +49,14 @@ const BOUND_FIELDS = COMFY_BINDINGS as readonly ComfyBinding[];
 
 export function registerShotRoutes(server: FastifyInstance, deps: ShotRouteDeps): void {
   // The client captures the previs start and end frames at approval; they become the keyframe composition guide.
-  server.post('/api/projects/:id/nodes/:previsId/rehearsal-frames', { bodyLimit: 34 * 1024 * 1024 }, async (req, reply) => {
-    const { id, previsId } = req.params as { id: string; previsId: string };
+  server.post('/api/projects/:id/nodes/:previsId/shots/:planId/rehearsal-frames', { bodyLimit: 34 * 1024 * 1024 }, async (req, reply) => {
+    const { id, previsId, planId } = req.params as { id: string; previsId: string; planId: string };
     const body = framesBodySchema.parse(req.body ?? {});
     const { project, projectRoot } = await deps.resolveProjectRoot(id);
     const previs = project?.nodes[previsId];
     if (!project || previs?.stage !== 'previs') return reply.code(404).send({ success: false, error: 'Previs not found.' });
-    if (!previs.approvedRehearsal || previs.approvedRehearsal.id !== body.rehearsalId) {
+    const approved = previs.previsShots?.[planId]?.approvedRehearsal;
+    if (!approved || approved.id !== body.rehearsalId) {
       return reply.code(409).send({ success: false, error: 'Approve the rehearsal first, then send its frames. The approved rehearsal changed or is missing.' });
     }
     const start = decodePng(body.startBase64, 'start');
@@ -64,11 +65,11 @@ export function registerShotRoutes(server: FastifyInstance, deps: ShotRouteDeps)
     const endUrl = end ? await writeFrame(projectRoot, previsId, body.rehearsalId, 'end', end) : startUrl;
     const frames: RehearsalFrames = { startUrl, endUrl, capturedAt: new Date().toISOString() };
     const updated = await ProjectService.mutateProject(projectRoot, fresh => {
-      const node = fresh.nodes[previsId];
-      if (node?.approvedRehearsal?.id !== body.rehearsalId) return false;
-      node.approvedRehearsal.frames = frames;
+      const rehearsal = fresh.nodes[previsId]?.previsShots?.[planId]?.approvedRehearsal;
+      if (rehearsal?.id !== body.rehearsalId) return false;
+      rehearsal.frames = frames;
     }, { historyLabel: 'Captured rehearsal frames' });
-    if (updated.nodes[previsId]?.approvedRehearsal?.frames?.startUrl !== startUrl) {
+    if (updated.nodes[previsId]?.previsShots?.[planId]?.approvedRehearsal?.frames?.startUrl !== startUrl) {
       return reply.code(409).send({ success: false, error: 'The approved rehearsal changed while its frames were uploading.' });
     }
     return { success: true, frames, project: updated };

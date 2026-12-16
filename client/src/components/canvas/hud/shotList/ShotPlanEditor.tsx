@@ -442,7 +442,7 @@ export function ShotPlanEditor({
                       ? 'border-subtle bg-canvas text-text-primary hover:bg-surface'
                       : 'border-subtle bg-surface text-text-primary hover:bg-canvas',
                   )}
-                  title={selectedPrevis ? `Open ${selectedPrevis.title}` : 'Create Previs from this plan'}
+                  title={selectedPrevis ? 'Open this shot in the Scene\'s Previs' : 'Rehearse this shot in the Scene\'s Previs'}
                 >
                   {spawningPlanId === plan.id ? (
                     <Loader2 className="size-3 animate-spin" />
@@ -452,7 +452,7 @@ export function ShotPlanEditor({
                     <Camera className="size-3" />
                   )}
                   <span className="max-w-28 truncate">
-                    {selectedPrevis ? `Open ${selectedPrevis.title}` : 'Create Previs'}
+                    {selectedPrevis ? 'Open in Previs' : 'Rehearse in Previs'}
                   </span>
                 </button>
 

@@ -152,7 +152,7 @@ describe('buildShotBundle', () => {
 
   it('warns when the keyframe was drawn over an older rehearsal', () => {
     const project = shotProject();
-    project.nodes.previs_1.approvedRehearsal!.id = 'rehearsal_2';
+    project.nodes.previs_1.previsShots!.panel_1.approvedRehearsal!.id = 'rehearsal_2';
     expect(buildShotBundle(project, 'shot_1').warnings.join(' ')).toMatch(/older rehearsal/);
   });
 });

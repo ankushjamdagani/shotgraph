@@ -95,7 +95,7 @@ export function SceneFloatingHud({
   onAutoAddNextStage?: (nodeId: string, nextStage: string) => void;
   onTimelineRequest?: (req: TimelineRequest) => void;
   onOpenAsset?: (assetId: string) => void;
-  onFocusNode?: (nodeId: string, tab?: string) => void;
+  onFocusNode?: (nodeId: string, tab?: string, planId?: string) => void;
   /** Opens the graph deletion review for this node. */
   onRequestDelete?: (nodeId: string) => void;
   focusPlanId?: string;
@@ -140,7 +140,6 @@ export function SceneFloatingHud({
     setIsSaving(true);
     try {
       const environment: SceneEnvironment = {
-        ...(node.artifacts?.environment?.lightRig ? { lightRig: node.artifacts.environment.lightRig } : {}),
         weather: draft.weather.trim(),
         practicals: draft.practicals,
       };

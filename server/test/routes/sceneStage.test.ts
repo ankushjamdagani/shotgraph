@@ -26,21 +26,23 @@ it('returns a scene draft without saving and accepts only an unchanged blocking 
       ...script.artifacts.scenes![0], id: 'sc_stage', elements: [{ id: 'act_stage', kind: 'action', description: 'Stage.' }],
     }];
     project.nodes.stage = { ...script, stage: 'scene', id: 'stage', parentId: script.id, modelEngine: 'codex-cli', artifacts: { scriptSceneId: 'sc_stage' } };
+    // The Previs holds the Scene's set.
+    project.nodes.set = { ...project.nodes.stage, stage: 'previs', type: 'previs.threejs', id: 'set', parentId: 'stage', artifacts: {}, previsShots: {} };
     await ProjectService.saveProject(project);
-    const url = `/api/projects/${project.id}/nodes/stage`;
+    const url = `/api/projects/${project.id}/nodes/set`;
     const first = { name: 'A', shape: 'box', color: '#abcdef', size: [1, 2, 1], position: [0, 1, 0] };
     const stage = { objects: [{ ...first, lookAt: 'B' }, { ...first, name: 'B', position: [1, 1, 0] }], axis: { a: 'A', b: 'B' } };
     vi.mocked(runModelJson).mockResolvedValueOnce(stage);
-    const response = await app.inject({ method: 'POST', url: url + '/scene-stage/suggest', headers });
+    const response = await app.inject({ method: 'POST', url: url + '/set/suggest', headers });
     expect(response.statusCode, response.body).toBe(200);
     expect(response.json().layout.objects[0].facingDeg).toBe(90);
-    expect((await ProjectService.loadProject(project.projectRoot)).nodes.stage.previsBlocking).toBeUndefined();
+    expect((await ProjectService.loadProject(project.projectRoot)).nodes.set.previsBlocking).toBeUndefined();
     const save = (blocking: unknown, base: unknown) => app.inject({ method: 'PUT', url: url + '/previs-blocking',
       headers, payload: { blocking, base, revision: 0 } });
     expect((await save({ objects: [{ ...first, endPosition: first.position }] }, null)).statusCode).toBe(422);
     const saved = await save(stage, null);
     expect(saved.statusCode, saved.body).toBe(200);
-    expect(saved.json().project.nodes.stage.previsBlocking.objects[0].facingDeg).toBe(90);
+    expect(saved.json().project.nodes.set.previsBlocking.objects[0].facingDeg).toBe(90);
     expect((await save({ objects: [] }, null)).statusCode).toBe(409);
     expect((await save({ objects: [] }, response.json().layout)).statusCode).toBe(200);
   } finally {

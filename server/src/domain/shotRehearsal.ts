@@ -1,11 +1,11 @@
-import { resolvePlan } from './shotPlan.js';
+import { planById } from './shotPlan.js';
 import { effectiveOptics } from './previs/camera.js';
 import { DEFAULT_PREVIS_DETAIL } from './previsDetail.js';
 import { invalidActionMarks, sortActionMarks, type ActionMark } from './generationTiming.js';
 import { rehearsalPanelAspectRatio, rehearsalPanelIntent } from './rehearsalIntent.js';
 import type { ShotPlan } from './storyboard.js';
 import { defaultApertureForLens, parseLensMm, shotSpecFromPanel, specAperture } from './shotSpec.js';
-import type { FilmProject, VersionNode } from '../services/projectService.js';
+import type { FilmProject, PrevisShot, VersionNode } from '../services/projectService.js';
 
 /** Panel-spec defaults for camera fields the Previs card leaves empty. */
 export interface RehearsalCameraDefaults { lens?: string; aperture?: string }
@@ -34,8 +34,8 @@ function cameraPlan(camera: VersionNode['shotContextOverrides'], defaults: Rehea
   };
 }
 
-export function rehearsalDuration(panel: ShotPlan | undefined, previs: VersionNode) {
-  return panel?.duration ?? previs.plannedDurationSec;
+export function rehearsalDuration(panel: ShotPlan | undefined, shot: PrevisShot | undefined) {
+  return panel?.duration ?? shot?.plannedDurationSec;
 }
 
 export function sameRehearsalDuration(left: number | undefined, right: number | undefined): boolean {
@@ -57,23 +57,25 @@ export function actionMarksFreshnessReasons(
   return reasons;
 }
 
-export function currentApprovedRehearsal(project: FilmProject, previs: VersionNode | undefined) {
-  if (previs?.stage !== 'previs' || !previs.approvedRehearsal) return undefined;
-  const approved = previs.approvedRehearsal;
+/** The shot's approved rehearsal inside a Previs, while nothing it was approved against has changed. */
+export function currentApprovedRehearsal(project: FilmProject, previs: VersionNode | undefined, planId: string | undefined) {
+  const shot = planId ? previs?.previsShots?.[planId] : undefined;
+  if (previs?.stage !== 'previs' || !planId || !shot?.approvedRehearsal) return undefined;
+  const approved = shot.approvedRehearsal;
   if ((previs.previsDetailLevel ?? DEFAULT_PREVIS_DETAIL) !== (approved.detailLevel ?? DEFAULT_PREVIS_DETAIL)) return undefined;
-  const { planOwner: board, plan: panel, scene } = resolvePlan(project.nodes, previs.id) ?? {};
-  if (!board || !panel || !sameRehearsalDuration(previs.plannedDurationSec, approved.durationSec) ||
-      !sameRehearsalDuration(rehearsalDuration(panel, previs), approved.durationSec)) return undefined;
+  const { planOwner: board, plan: panel } = planById(project.nodes, previs.id, planId) ?? {};
+  if (!board || !panel || !sameRehearsalDuration(shot.plannedDurationSec, approved.durationSec) ||
+      !sameRehearsalDuration(rehearsalDuration(panel, shot), approved.durationSec)) return undefined;
   if (approved.context) {
     if (project.fps !== approved.fps) return undefined;
-    // Shot blocking replaces the inherited layout. Its approval still depends on the shared stage.
+    // Shot blocking replaces the set. Its approval still depends on the shared set.
     const capturedScene = approved.context.scene;
     if (capturedScene && 'stage' in capturedScene &&
-        JSON.stringify(capturedScene.stage) !== JSON.stringify(scene?.previsBlocking ?? null)) return undefined;
-    const ratio = rehearsalPanelAspectRatio(panel, previs.shotContextOverrides?.aspectRatio ?? board.artifacts.metadata?.aspectRatio, project.aspectRatio);
+        JSON.stringify(capturedScene.stage) !== JSON.stringify(previs.previsBlocking ?? null)) return undefined;
+    const ratio = rehearsalPanelAspectRatio(panel, shot.camera?.aspectRatio ?? board.artifacts.metadata?.aspectRatio, project.aspectRatio);
     if (ratio !== approved.aspectRatio) return undefined;
-    const optics = effectiveOptics(project.camera, previs.shotContextOverrides?.cameraBody, ratio,
-      panel.lens?.trim() || previs.shotContextOverrides?.lensFocalLength);
+    const optics = effectiveOptics(project.camera, shot.camera?.cameraBody, ratio,
+      panel.lens?.trim() || shot.camera?.lensFocalLength);
     if (optics.projection !== approved.context.projection ||
         JSON.stringify(optics.gate) !== JSON.stringify(approved.context.gate)) return undefined;
     const current = rehearsalPanelIntent(panel, ratio, {
@@ -81,11 +83,11 @@ export function currentApprovedRehearsal(project: FilmProject, previs: VersionNo
     });
     if (JSON.stringify(current) !== JSON.stringify(approved.context.panel)) return undefined;
   } else if (panel.frame?.mediaUrl !== approved.referenceUrl) return undefined;
-  if (JSON.stringify(cameraPlan(previs.shotContextOverrides, rehearsalCameraDefaults(panel, previs.shotContextOverrides))) !== JSON.stringify(cameraPlan(approved.camera))) return undefined;
-  const blocking = previs.previsBlocking ?? scene?.previsBlocking;
+  if (JSON.stringify(cameraPlan(shot.camera, rehearsalCameraDefaults(panel, shot.camera))) !== JSON.stringify(cameraPlan(approved.camera))) return undefined;
+  const blocking = shot.blocking ?? previs.previsBlocking;
   if (JSON.stringify(blocking?.objects ?? []) !== JSON.stringify(approved.blocking?.objects ?? [])) return undefined;
   if (JSON.stringify(blocking?.axis) !== JSON.stringify(approved.blocking?.axis)) return undefined;
   if (JSON.stringify(blocking?.camera) !== JSON.stringify(approved.blocking?.camera)) return undefined;
-  if (actionMarksFreshnessReasons(previs.actionMarks, approved.actionMarks, approved.durationSec).length > 0) return undefined;
+  if (actionMarksFreshnessReasons(shot.actionMarks, approved.actionMarks, approved.durationSec).length > 0) return undefined;
   return approved;
 }

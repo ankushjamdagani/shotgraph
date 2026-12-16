@@ -22,7 +22,7 @@ export function shotGenerationBrief(project: FilmProject, shotId: string) {
     story: story && { id: story.id, title: story.title, payoff: story.artifacts.payoff },
     scene: approved ? { id: scene?.id, title: approved.scene.title, objective: approved.scene.objective } : scene && { id: scene.id, title: screenplay?.slugline ?? scene.title, objective: screenplay?.objective },
     plan: panel && { id: panel.id, label: panel.label, reference: shot.sourceRehearsal?.referenceUrl },
-    rehearsal: shot.sourceRehearsal && { id: shot.sourceRehearsal.id, current: shot.sourceRehearsal.id === currentGenerationRehearsal(project, previs)?.id, blockingCount: shot.sourceRehearsal.blocking?.objects.length ?? 0 },
+    rehearsal: shot.sourceRehearsal && { id: shot.sourceRehearsal.id, current: shot.sourceRehearsal.id === currentGenerationRehearsal(project, previs, panel?.id)?.id, blockingCount: shot.sourceRehearsal.blocking?.objects.length ?? 0 },
     camera: shot.sourceRehearsal?.camera ?? shot.shotContextOverrides,
     direction: effectiveTreatment(project, shot),
     durationSec: shot.sourceRehearsal?.durationSec ?? shot.plannedDurationSec,
