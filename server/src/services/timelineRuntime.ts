@@ -192,6 +192,7 @@ async function renderAudio(project: FilmProject, doc: TimelineDocument, output: 
             volume: number;
             fadeIn: number;
             fadeOut: number;
+            loop?: boolean;
         }[] = [];
         doc.sequence.forEach((c, index) => {
             if (c.sourceId && audioFiles.has(c.sourceId)) {
@@ -209,7 +210,7 @@ async function renderAudio(project: FilmProject, doc: TimelineDocument, output: 
             if (frames) {
                 const node = project.nodes[l.nodeId];
                 const isDialogue = node?.editorialAudio?.kind === 'dialogue' || node?.filmTimelineSource?.kind === 'dialogue';
-                entries.push({ id: l.nodeId, isDialogue, start: framesToSeconds(start, doc.fps), duration: framesToSeconds(frames, doc.fps), source: l.sourceStartSec, volume: l.volume * lane.volume, fadeIn: framesToSeconds(l.fadeInFrames, doc.fps), fadeOut: framesToSeconds(l.fadeOutFrames, doc.fps) });
+                entries.push({ id: l.nodeId, isDialogue, start: framesToSeconds(start, doc.fps), duration: framesToSeconds(frames, doc.fps), source: l.sourceStartSec, volume: l.volume * lane.volume, fadeIn: framesToSeconds(l.fadeInFrames, doc.fps), fadeOut: framesToSeconds(l.fadeOutFrames, doc.fps), loop: !!l.loop });
             }
         }
         if (!entries.length)
@@ -229,7 +230,7 @@ async function renderAudio(project: FilmProject, doc: TimelineDocument, output: 
 
         const audio = output + '.wav', args = ['-v', 'error', '-y'];
         for (const e of entries)
-            args.push('-i', audioFiles.get(e.id)!);
+            args.push(...(e.loop ? ['-stream_loop', '-1'] : []), '-i', audioFiles.get(e.id)!);
         const filters = entries.map((e, i) => {
             // In FFmpeg, d=0 falls back to a sample-count fade rather than disabling it.
             const fadeIn = e.fadeIn > 0 ? `,afade=t=in:st=0:d=${e.fadeIn}` : '';

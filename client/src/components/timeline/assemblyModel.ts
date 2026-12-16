@@ -44,6 +44,8 @@ export interface AssemblyItem {
   volume: number;
   fade: number;
   blendMode?: 'normal' | 'screen' | 'multiply' | 'additive';
+  /** Repeats the source to fill the item (music beds). */
+  loop?: boolean;
   source?: string;
   mediaType?: string;
 }

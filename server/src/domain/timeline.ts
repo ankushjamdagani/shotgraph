@@ -22,6 +22,8 @@ export const timelineLayerSchema = z.object({
     x: z.number().finite().min(0).max(100).default(50), y: z.number().finite().min(0).max(100).default(50), scale: z.number().finite().min(.1).max(4).default(1), opacity: z.number().min(0).max(1).default(1), volume: z.number().min(0).max(1).default(1),
     fadeInFrames: z.number().int().nonnegative().default(0), fadeOutFrames: z.number().int().nonnegative().default(0),
     blendMode: blendModeSchema.optional(),
+    /** Repeats the source to fill the layer (music beds). */
+    loop: z.boolean().optional(),
 }).strict();
 export const timelineSchema = z.object({
     version: z.literal(1), fps: z.number().finite().min(1).max(120), width: z.number().int().min(16).max(4096), height: z.number().int().min(16).max(4096),

@@ -129,8 +129,11 @@ addEventListener('message', event => {
     }
 });
 function nativeSend(r: Resource, type: string, extra: object = {}) { r.iframe?.contentWindow?.postMessage({ channel: 'shotgraph-motion', type, ...extra }, '*'); }
-async function seekMedia(media: HTMLMediaElement, time: number, playing: boolean, gain: number, capture: boolean) {
+async function seekMedia(media: HTMLMediaElement, time: number, playing: boolean, gain: number, capture: boolean, loop = false) {
     media.volume = Math.max(0, Math.min(1, gain));
+    media.loop = loop;
+    // A looping layer repeats its source: the wanted position wraps around the media length.
+    if (loop && Number.isFinite(media.duration) && media.duration > 0) time %= media.duration;
     const target = Math.max(0, Math.min(time, Number.isFinite(media.duration) ? Math.max(0, media.duration - .00001) : time));
     if (Math.abs(media.currentTime - target) > (capture ? .00001 : .08))
         await timeout(new Promise<void>((resolve, reject) => { const done = () => { media.removeEventListener('seeked', done); resolve(); }; media.addEventListener('seeked', done, { once: true }); try {
@@ -146,7 +149,7 @@ async function seekMedia(media: HTMLMediaElement, time: number, playing: boolean
     else
         media.pause();
 }
-async function draw(r: Resource, time: number, playing: boolean, gain: number, capture: boolean) {
+async function draw(r: Resource, time: number, playing: boolean, gain: number, capture: boolean, loop = false) {
     await r.ready;
     if (r.iframe) {
         nativeSend(r, 'volume', { volume: gain });
@@ -155,9 +158,9 @@ async function draw(r: Resource, time: number, playing: boolean, gain: number, c
         nativeSend(r, playing ? 'play' : 'pause');
     }
     if (r.media)
-        await seekMedia(r.media, time, playing, r.audio ? 0 : gain, capture);
+        await seekMedia(r.media, time, playing, r.audio ? 0 : gain, capture, loop);
     if (r.audio)
-        await seekMedia(r.audio, time, playing, gain, capture);
+        await seekMedia(r.audio, time, playing, gain, capture, loop);
 }
 function position(r: Resource, x: number, y: number, scale: number, opacity: number, z: number, text: boolean) {
     const w = r.wrapper;
@@ -209,7 +212,7 @@ async function render(frame: number, playing = false, capture = false) {
         used.add(key);
         position(r, layer.x, layer.y, layer.scale, layer.opacity, 1000 + layer.z, r.source.kind === 'text');
         r.wrapper.style.mixBlendMode = cssBlendMode((layer as { blendMode?: string }).blendMode);
-        work.push(draw(r, layer.time, playing, layer.gain, capture));
+        work.push(draw(r, layer.time, playing, layer.gain, capture, !!(layer as { loop?: boolean }).loop));
     }
     for (const [key, r] of resources)
         if (!used.has(key)) {

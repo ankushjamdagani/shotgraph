@@ -59,6 +59,7 @@ import { registerAssetRoutes } from './routes/assetRoutes.js';
 import { resolveActiveSoundTake } from './domain/audio.js';
 import { registerSoundRoutes } from './routes/soundRoutes.js';
 import { registerTimelineTimingRoutes } from './routes/timelineTimingRoutes.js';
+import { registerTimelineMusicRoutes } from './routes/timelineMusicRoutes.js';
 import { registerTimelineAngleRoutes } from './routes/timelineAngleRoutes.js';
 import { registerStoryboardRoutes } from './routes/storyboardRoutes.js';
 import { generationBudget, generationFailure, skillGenerationTask } from './services/generationPolicy.js';
@@ -3250,6 +3251,7 @@ const voiceService = new VoiceGenerationService(createRuntimeVoiceRegistry());
 registerVoiceRoutes(server, { voiceService, resolveProjectRoot });
 registerSoundRoutes(server, { resolveProjectRoot });
 registerTimelineTimingRoutes(server, resolveProjectRoot);
+registerTimelineMusicRoutes(server, resolveProjectRoot);
 registerTimelineAngleRoutes(server, resolveProjectRoot);
 registerGenerationRoutes(server, { resolveProjectRoot });
 // Flush queued spans before Langfuse stops so they are not dropped.

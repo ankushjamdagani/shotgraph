@@ -20,8 +20,17 @@ const mimeByExtension: Record<string, string> = {
   flac: 'audio/flac', aac: 'audio/aac', webm: 'audio/webm',
 };
 
-export function MusicLibraryDialog({ disabled, onUse }: { disabled: boolean; onUse: (trackId: string) => Promise<void> }) {
-  const [open, setOpen] = useState(false);
+export function MusicLibraryDialog({ disabled, onUse, open: openProp, onOpenChange, useLabel = 'Use in project' }: {
+  disabled: boolean;
+  onUse: (trackId: string) => Promise<void>;
+  /** When given, the caller opens the dialog (from a menu) and no trigger button is drawn. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  useLabel?: string;
+}) {
+  const [openState, setOpenState] = useState(false);
+  const open = openProp ?? openState;
+  const setOpen = (next: boolean) => { onOpenChange?.(next); if (openProp === undefined) setOpenState(next); };
   const [tracks, setTracks] = useState<Track[]>([]);
   const [selectedId, setSelectedId] = useState('');
   const [query, setQuery] = useState('');
@@ -108,7 +117,7 @@ export function MusicLibraryDialog({ disabled, onUse }: { disabled: boolean; onU
       if (!next) resetUpload();
       setOpen(next);
     }}>
-      <DialogTrigger asChild><Button size="sm" variant="secondary" disabled={disabled}><AudioLines />Music library</Button></DialogTrigger>
+      {openProp === undefined && <DialogTrigger asChild><Button size="sm" variant="secondary" disabled={disabled}><AudioLines />Music library</Button></DialogTrigger>}
       <DialogContent className="max-w-xl">
         <DialogTitle>Music library</DialogTitle>
         <DialogDescription>Keep a copy of tracks you can use, then add them to any project.</DialogDescription>
@@ -155,7 +164,7 @@ export function MusicLibraryDialog({ disabled, onUse }: { disabled: boolean; onU
               {selected.sourceUrl && <a href={selected.sourceUrl} target="_blank" rel="noreferrer" className="text-xs underline">Track source</a>}
             </div>}
             <div className="flex justify-end border-t border-subtle pt-3">
-              <Button disabled={!selected || !!busy} loading={busy === 'attach'} onClick={() => void attach()}>Use in project</Button>
+              <Button disabled={!selected || !!busy} loading={busy === 'attach'} onClick={() => void attach()}>{useLabel}</Button>
             </div>
           </div>
         )}

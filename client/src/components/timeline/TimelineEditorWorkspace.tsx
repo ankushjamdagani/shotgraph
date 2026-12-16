@@ -19,6 +19,7 @@ import { resolveActiveSoundTake } from '../../../../server/src/domain/audio';
 import { DropdownMenuItem } from '../ui/dropdown-menu';
 import { AssemblyWorkspace } from './AssemblyWorkspace';
 import { CutVersionMenu } from './CutVersionMenu';
+import { MusicLibraryDialog } from '../canvas/hud/MusicLibraryDialog';
 import { TimelinePreviewSurface } from './TimelinePreviewSurface';
 import { readAssembly, writeAssembly, emptyAssembly, mediaUrl, previewVideoSources, forcePictureLayer, type AssemblyDocument } from './productionAssembly';
 import { pictureLayers, type PictureLayer } from '../../../../server/src/domain/planPicture';
@@ -59,6 +60,16 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
     const [epoch, setEpoch] = useState(0), [editing, setEditing] = useState(false), [busy, setBusy] = useState(false), [preview, setPreview] = useState(initialStatus?.previewUrl), [mediaKey, setMediaKey] = useState<string>(), [job, setJob] = useState<MotionJob | undefined>(initialStatus?.job);
     const [picker, setPicker] = useState<'audio' | 'overlay'>(), [settingsOpen, setSettingsOpen] = useState(false);
     const [readyPreview, setReadyPreview] = useState<string>();
+    const [musicOpen, setMusicOpen] = useState(false);
+    const assetPictures = Object.values(project.assets ?? {}).flatMap((asset) => asset.variants
+        .filter((variant) => variant.media?.mediaUrl).map((variant) => ({ asset, variant })));
+    const placeAsset = async (assetId: string, variantId: string) => {
+        if (!(await flush())) return;
+        const result = await apiJson<{ project: FilmProject }>(route + '/asset-overlay', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ revision: projectRevision(project.id) || latest.current.revision || 0, assetId, variantId }) });
+        onUpdateProject(result.project);
+        setPicker(undefined);
+    };
     // Viewing only: force one picture layer across the cut (timed storyboard, animatic, keyframes, takes).
     const [pictureLayer, setPictureLayer] = useState<PictureLayer | 'best'>('best');
     const latest = useRef(project);
@@ -430,7 +441,13 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
         {node?.artifacts.mediaUrl && <a download href={mediaUrl(project.id, node.artifacts.mediaUrl)} className="text-xs underline underline-offset-4">Download last export{node.isStale ? ' (out of date)' : ''}</a>}
         {node && onOpenDaVinciExport && <Button size="sm" variant="quiet" onClick={() => void flush().then(saved => { if (saved) onOpenDaVinciExport(); })}>DaVinci handoff</Button>}
         {openingError && <Button size="sm" onClick={() => { setOpeningError(false); setOpenAttempt((attempt) => attempt + 1); }}>Retry opening timeline</Button>}
-    </>} addOptions={<>{editorSources(project).map(n => <DropdownMenuItem key={n.id} onSelect={() => addMain(n.id)}>Add {adapter.sourceLabel}: {n.title}</DropdownMenuItem>)}{project.scenes.map(scene => <DropdownMenuItem key={scene.id} onSelect={() => { const shots = Object.values(project.nodes).filter(n => n.stage === 'shot' && n.sceneId === scene.id); setView(v => ({ ...v, shots: [...v.shots, ...(shots.length ? shots.map(n => ({ id: crypto.randomUUID(), nodeId: n.id, sceneId: scene.id, scene: scene.name, name: n.title, duration: n.plannedDurationSec ?? scene.targetDurationSec, take: 'Choose take', volume: 100 })) : [{ id: crypto.randomUUID(), sceneId: scene.id, scene: scene.name, name: scene.name, duration: scene.targetDurationSec, take: 'Add a shot', placeholder: true }])] })); }}>Add scene: {scene.name}</DropdownMenuItem>)}</>}>{children}</AssemblyWorkspace>
+    </>} addOptions={<><DropdownMenuItem onSelect={() => setMusicOpen(true)}>Add music…</DropdownMenuItem>{editorSources(project).map(n => <DropdownMenuItem key={n.id} onSelect={() => addMain(n.id)}>Add {adapter.sourceLabel}: {n.title}</DropdownMenuItem>)}{project.scenes.map(scene => <DropdownMenuItem key={scene.id} onSelect={() => { const shots = Object.values(project.nodes).filter(n => n.stage === 'shot' && n.sceneId === scene.id); setView(v => ({ ...v, shots: [...v.shots, ...(shots.length ? shots.map(n => ({ id: crypto.randomUUID(), nodeId: n.id, sceneId: scene.id, scene: scene.name, name: n.title, duration: n.plannedDurationSec ?? scene.targetDurationSec, take: 'Choose take', volume: 100 })) : [{ id: crypto.randomUUID(), sceneId: scene.id, scene: scene.name, name: scene.name, duration: scene.targetDurationSec, take: 'Add a shot', placeholder: true }])] })); }}>Add scene: {scene.name}</DropdownMenuItem>)}</>}>{children}</AssemblyWorkspace>
+  {node && <MusicLibraryDialog open={musicOpen} onOpenChange={setMusicOpen} disabled={busy} useLabel="Add to timeline" onUse={async (musicTrackId) => {
+    if (!(await flush())) return;
+    const result = await apiJson<{ project: FilmProject }>(route + '/music', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ revision: projectRevision(project.id) || latest.current.revision || 0, musicTrackId }) });
+    onUpdateProject(result.project);
+  }} />}
   <Dialog open={!!sourceUpdateId} onOpenChange={(open) => { if (!open) setSourceUpdateId(undefined); }}>
     <DialogContent>
       <DialogTitle>Update clip source</DialogTitle>
@@ -448,6 +465,14 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
   <Dialog open={!!picker} onOpenChange={open => { if (!open)
         setPicker(undefined); }}><DialogContent><DialogTitle>Place {picker === 'audio' ? 'audio' : 'visual layer'}</DialogTitle><DialogDescription>Source content stays reusable. Placement timing and transforms belong to this timeline.</DialogDescription><div className="max-h-80 space-y-2 overflow-y-auto">{picker === 'audio' && editorialTakes.map(({ sourceId, title, itemId, takeId }) =>
         <Button key={`${sourceId}:${itemId}`} variant="secondary" className="h-auto min-h-8 w-full justify-start whitespace-normal text-left"
-            onClick={() => void place(sourceId, 'layer', { itemId, takeId })}>{title}</Button>)}{(picker === 'audio' ? audioPlaceables : Object.values(project.nodes).filter(n => !n.videoTakeArchived && (!!(n.artifacts.mediaUrl || n.artifacts.alphaOverlayUrl) || n.type === 'source.motion')).filter(n => availableVideoSource(n))).map(n => <Button key={n.id} variant="secondary" className="w-full justify-start" onClick={() => void place(n.id, 'layer')}>{n.title}</Button>)}</div></DialogContent></Dialog>
+            onClick={() => void place(sourceId, 'layer', { itemId, takeId })}>{title}</Button>)}{(picker === 'audio' ? audioPlaceables : Object.values(project.nodes).filter(n => !n.videoTakeArchived && (!!(n.artifacts.mediaUrl || n.artifacts.alphaOverlayUrl) || n.type === 'source.motion')).filter(n => availableVideoSource(n))).map(n => <Button key={n.id} variant="secondary" className="w-full justify-start" onClick={() => void place(n.id, 'layer')}>{n.title}</Button>)}
+        {picker === 'overlay' && assetPictures.length > 0 && <>
+          <p className="pt-2 text-xs font-medium text-text-muted">Assets</p>
+          {assetPictures.map(({ asset, variant }) => <Button key={`${asset.id}:${variant.id}`} variant="secondary" className="h-auto min-h-10 w-full justify-start gap-3"
+              onClick={() => void placeAsset(asset.id, variant.id)}>
+            <img src={mediaUrl(project.id, variant.media!.mediaUrl)} alt="" className="size-8 rounded-sm object-contain" />
+            {asset.name} · {variant.label}
+          </Button>)}
+        </>}</div></DialogContent></Dialog>
  </div>;
 }

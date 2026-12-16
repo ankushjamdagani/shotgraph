@@ -17,6 +17,8 @@ import {
   GripVertical,
   Layers,
   Maximize,
+  Maximize2,
+  Minimize2,
   SkipBack,
   SkipForward,
   Repeat,
@@ -207,6 +209,9 @@ export function AssemblyWorkspace({
 }: WorkspaceProps) {
   const layoutKey = layoutId ? `${layoutId}:${kind}` : kind;
   const [layout, setLayout] = useState(() => readLayout(layoutKey));
+  /** Full-screen Edit: the canvas steps aside and the preview and timeline take the whole window. */
+  const [fullEdit, setFullEdit] = useState(false);
+  const sideUsed = !layout.hidden && (['left', 'right'] as const).some(dock => layout.preview === dock || layout.timeline === dock);
   const [dragPanel, setDragPanel] = useState<Panel>();
   const [highlight, setHighlight] = useState('');
   const movePanel = (name: Panel, target: DropTarget) => {
@@ -1976,6 +1981,13 @@ export function AssemblyWorkspace({
                               0,
                               selectedItem.duration / 2,
                             )}
+                            {selectedItem.kind === 'audio' && (
+                              <label className="flex items-center gap-2 text-xs">
+                                <input type="checkbox" checked={!!selectedItem.loop}
+                                  onChange={(event) => patch(event.target.checked ? { loop: true, sourceDuration: undefined } : { loop: undefined })} />
+                                Loop to fill the clip
+                              </label>
+                            )}
                           </>
                         )}
                       </div>
@@ -2056,7 +2068,8 @@ export function AssemblyWorkspace({
         }}
       />
     );
-    const resizeHandle = !layout.hidden && !collapsed && handle(side ? 'width' : 'height', dock);
+    const grow = fullEdit && !collapsed && (side || !sideUsed);
+    const resizeHandle = !layout.hidden && !collapsed && !grow && handle(side ? 'width' : 'height', dock);
     return (
       <>
         {(dock === 'right' || dock === 'bottom') && resizeHandle}
@@ -2071,9 +2084,9 @@ export function AssemblyWorkspace({
           </div>
         )}
         <div data-panel-dock={dock}
-          className={layout.hidden || (side && collapsed) ? 'hidden' :
+          className={layout.hidden || (side && collapsed) ? 'hidden' : grow ? `flex min-h-0 min-w-0 flex-1 overflow-hidden ${horizontal ? '' : 'flex-col'}` :
             `flex min-h-0 min-w-0 shrink-0 overflow-hidden ${side ? opposing ? 'max-w-[42%]' : 'max-w-[65%]' : opposing ? 'max-h-[42%]' : 'max-h-[65%]'} ${horizontal ? '' : 'flex-col'}`}
-          style={side ? { width: layout.sizes[dock] } : { height: collapsed ? 40 : layout.sizes[dock] }}>
+          style={grow ? undefined : side ? { width: layout.sizes[dock] } : { height: collapsed ? 40 : layout.sizes[dock] }}>
           {tabbed ? (
             <Tabs.Root value={layout.activeTab} onValueChange={value => setLayout(old => ({ ...old, activeTab: value as Panel }))}
               className="flex min-h-0 min-w-0 flex-1 flex-col bg-surface">
@@ -2127,7 +2140,12 @@ export function AssemblyWorkspace({
   };
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden text-text-primary"
+      data-full-edit={fullEdit || undefined}
       onKeyDown={event => {
+        if (event.key === 'Escape' && fullEdit && !(event.target as HTMLElement).closest('[role=dialog],[role=menu],input,textarea')) {
+          setFullEdit(false);
+          return;
+        }
         if (!canEdit || !selected || selected !== selectedShot?.id || event.metaKey || event.ctrlKey || event.altKey ||
             (event.target as HTMLElement).closest('input,textarea,select,[contenteditable=true]')) return;
         const shortcut = trimShortcut(event, fps);
@@ -2165,18 +2183,23 @@ export function AssemblyWorkspace({
           </>
         )}
         <div className="ml-auto flex items-center gap-1">
-          <IconButton size="icon-sm" aria-expanded={!layout.hidden}
+          <IconButton size="icon-sm" aria-pressed={fullEdit}
+            label={fullEdit ? 'Exit full-screen edit' : 'Full-screen edit'}
+            onClick={() => { setFullEdit(value => !value); setLayout(old => old.hidden ? { ...old, hidden: false } : old); }}>
+            {fullEdit ? <Minimize2 /> : <Maximize2 />}
+          </IconButton>
+          {!fullEdit && <IconButton size="icon-sm" aria-expanded={!layout.hidden}
             label={layout.hidden ? 'Restore editing panels' : 'Collapse editing panels'}
             onClick={() => { if (!layout.hidden) setPlaying(false); setLayout(old => ({ ...old, hidden: !old.hidden })); }}>
             {layout.hidden ? <ChevronDown /> : <ChevronUp />}
-          </IconButton>
+          </IconButton>}
         </div>
       </div>
       <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
         {renderDock('top')}
-        <div className="relative flex min-h-0 flex-1">
+        <div className={fullEdit && !sideUsed ? 'hidden' : 'relative flex min-h-0 flex-1'}>
           {renderDock('left')}
-          <div className="relative min-h-0 min-w-0 flex-1">
+          <div className={fullEdit ? 'hidden' : 'relative min-h-0 min-w-0 flex-1'}>
             {children || <div className="flex h-full items-center justify-center bg-app text-sm text-text-muted">Your scene canvas</div>}
           </div>
           {renderDock('right')}

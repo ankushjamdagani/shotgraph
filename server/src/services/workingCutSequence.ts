@@ -42,7 +42,7 @@ export function validateWorkingCutSequence(project: FilmProject, timelines: Reco
             if (!supported)
                 issues.push({ cutId, nodeId: layer.nodeId, message: 'Layers require compatible source content.' });
             const duration = source ? videoSourceDuration(source) : undefined;
-            if (layer.kind !== 'text' && typeof duration === 'number' && layer.sourceStartSec + framesToSeconds(layer.frames, doc.fps) > duration + 1 / doc.fps + .00001)
+            if (layer.kind !== 'text' && !layer.loop && typeof duration === 'number' && layer.sourceStartSec + framesToSeconds(layer.frames, doc.fps) > duration + 1 / doc.fps + .00001)
                 issues.push({ cutId, nodeId: layer.nodeId, message: 'Layer trim exceeds its source duration.' });
         }
     }
