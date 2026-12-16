@@ -25,7 +25,7 @@ import { readAssembly, writeAssembly, emptyAssembly, mediaUrl, previewVideoSourc
 import { pictureLayers, type PictureLayer } from '../../../../server/src/domain/planPicture';
 import { timelineSources, editorSources } from './editorAdapters';
 import type { TimelineRequest } from '../canvas/workingCuts';
-export function TimelineEditorWorkspace({ project, node, children, onUpdateProject, onSelectNode, selectedNodeId, request, safeAreas, onToggleSafeAreas, onOpenDaVinciExport, onInspectSource, initialStatus }: {
+export function TimelineEditorWorkspace({ project, node, children, onUpdateProject, onSelectNode, selectedNodeId, request, safeAreas, onToggleSafeAreas, onInspectSource, initialStatus }: {
     project: FilmProject;
     node?: VersionNode;
     children: ReactNode;
@@ -35,7 +35,6 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
     request?: TimelineRequest;
     safeAreas?: boolean;
     onToggleSafeAreas?: () => void;
-    onOpenDaVinciExport?: () => void;
     onInspectSource?: (id: string, beatId?: string) => void;
     initialStatus?: {
         previewUrl?: string;
@@ -352,7 +351,7 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
         }));
         setSourceUpdateId(undefined);
     };
-    const configControls = <><Button size="sm" variant="quiet" disabled={!node} onClick={() => setSettingsOpen(true)}>Output settings</Button><Button size="sm" variant="secondary" disabled={!node || running || !valid} onClick={() => void run('prepare')}>Prepare preview</Button><Button size="sm" disabled={!node || running || !valid || !timelineFrames(document)} onClick={() => void run('export')}>{settings.deliveryProfile === 'prores_422_hq' ? 'Export ProRes MOV' : 'Export MP4'}</Button><Button size="sm" variant="quiet" disabled={!node || running} onClick={() => void run('source-export')}>Export sources</Button></>;
+    const configControls = <Button size="sm" variant="quiet" disabled={!node} onClick={() => setSettingsOpen(true)}>Output settings</Button>;
     return <div className="flex size-full min-h-0 flex-col bg-app" data-testid="timeline-editor-workspace">
   {node && job?.status === 'running' && <div role="status" className="flex h-10 min-w-0 shrink-0 items-center gap-3 border-b border-subtle px-3 py-1 text-xs text-text-muted"><span className="truncate">{job?.message??'Timeline'}</span>{job?.status === 'running' && <><progress aria-label="Export progress" value={job.progress} max="1" className="w-32"/><Button size="sm" variant="quiet" onClick={() => void apiJson(route + '/job', { method: 'DELETE' }).catch(() => { })}>Cancel</Button></>}</div>}
   <AssemblyWorkspace key={node?.id} documentScope={String(epoch)} layoutId={project.id} canEdit={!!node && !busy && !(job?.status === 'running' && job.action === 'render')} initial={view} document={view}
@@ -438,8 +437,6 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
         {node && timing.ambiguous.length > 0 &&
           <span className="text-xs">Multiple placements skipped · {timing.ambiguous.map(row => row.planId).join(', ')}</span>}
         {node && configControls}
-        {node?.artifacts.mediaUrl && <a download href={mediaUrl(project.id, node.artifacts.mediaUrl)} className="text-xs underline underline-offset-4">Download last export{node.isStale ? ' (out of date)' : ''}</a>}
-        {node && onOpenDaVinciExport && <Button size="sm" variant="quiet" onClick={() => void flush().then(saved => { if (saved) onOpenDaVinciExport(); })}>DaVinci handoff</Button>}
         {openingError && <Button size="sm" onClick={() => { setOpeningError(false); setOpenAttempt((attempt) => attempt + 1); }}>Retry opening timeline</Button>}
     </>} addOptions={<><DropdownMenuItem onSelect={() => setMusicOpen(true)}>Add music…</DropdownMenuItem>{editorSources(project).map(n => <DropdownMenuItem key={n.id} onSelect={() => addMain(n.id)}>Add {adapter.sourceLabel}: {n.title}</DropdownMenuItem>)}{project.scenes.map(scene => <DropdownMenuItem key={scene.id} onSelect={() => { const shots = Object.values(project.nodes).filter(n => n.stage === 'shot' && n.sceneId === scene.id); setView(v => ({ ...v, shots: [...v.shots, ...(shots.length ? shots.map(n => ({ id: crypto.randomUUID(), nodeId: n.id, sceneId: scene.id, scene: scene.name, name: n.title, duration: n.plannedDurationSec ?? scene.targetDurationSec, take: 'Choose take', volume: 100 })) : [{ id: crypto.randomUUID(), sceneId: scene.id, scene: scene.name, name: scene.name, duration: scene.targetDurationSec, take: 'Add a shot', placeholder: true }])] })); }}>Add scene: {scene.name}</DropdownMenuItem>)}</>}>{children}</AssemblyWorkspace>
   {node && <MusicLibraryDialog open={musicOpen} onOpenChange={setMusicOpen} disabled={busy} useLabel="Add to timeline" onUse={async (musicTrackId) => {

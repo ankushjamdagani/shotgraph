@@ -3,6 +3,13 @@ const shortcut = process.platform === 'darwin' ? 'Meta+s' : 'Control+s';
 
 test('moves save status into a thin footer and exposes an updating durable history list', async ({ page, project, request }, info) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
+  // The footer reads the health of the local monitoring stacks; report them up so the test does not depend on
+  // GlitchTip/Langfuse running on this machine (their probe also times out under parallel load).
+  await page.route('**/api/monitoring', async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    await route.fulfill({ response, json: { ...body, services: body.services.map((service: object) => ({ ...service, health: 'up' })) } });
+  });
   await page.goto('/?projectId=' + project.id);
   const header = page.locator('header.studio-header');
   await expect(header.getByRole('button', { name: 'Save project', exact: true })).toHaveCount(0);

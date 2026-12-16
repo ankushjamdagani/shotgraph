@@ -605,7 +605,7 @@ function App() {
             onSelectProject={(newProj) => handleSelectProject(newProj)}
             onSaveAs={() => setSaveAsOpen(true)}
             onOpenProjectSettings={() => setIsProjectSettingsOpen(true)}
-            onOpenDaVinciExport={() => setIsExportOpen(true)}
+            onOpenExport={() => setIsExportOpen(true)}
             onOpenProjectsHub={() => void requestNavigation(handleExitToProjects)}
             onDeleteProject={() => setIsDeleteModalOpen(true)}
             onOpenNewProject={() => {
@@ -687,7 +687,7 @@ function App() {
       <ProjectReview key={project.id} project={project}/>
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
       <main className="studio-main relative flex min-w-0 flex-1 flex-col overflow-hidden">
-        <ProductionAssemblyWorkspace key={project.id} project={project} onUpdateProject={updateProject} onSelectNode={selectEditorNode} selectedNodeId={selectedNodeId} timelineRequest={timelineRequest} onInspectSource={(nodeId, beatId) => setTimelineSource({ nodeId, beatId })} safeAreas={safeAreas} onToggleSafeAreas={() => setSafeAreas((enabled) => !enabled)} onOpenDaVinciExport={() => setIsExportOpen(true)}>
+        <ProductionAssemblyWorkspace key={project.id} project={project} onUpdateProject={updateProject} onSelectNode={selectEditorNode} selectedNodeId={selectedNodeId} timelineRequest={timelineRequest} onInspectSource={(nodeId, beatId) => setTimelineSource({ nodeId, beatId })} safeAreas={safeAreas} onToggleSafeAreas={() => setSafeAreas((enabled) => !enabled)}>
           <SpatialDirectorCanvas
             key={`${project.id}:${historyEpoch}`}
             historyHost={canvasHistoryHost}
@@ -708,7 +708,7 @@ function App() {
             projectJobs={projectJobs}
             onUpdateProject={updateProject}
             onMediaDrop={handleMediaDrop}
-            onOpenDaVinciExport={() => setIsExportOpen(true)}
+           
             onOpenProjectSettings={() => setIsProjectSettingsOpen(true)}
           />
         </ProductionAssemblyWorkspace>
@@ -796,7 +796,7 @@ function App() {
         isOpen={isCmdPaletteOpen}
         onClose={() => setIsCmdPaletteOpen(false)}
         onOpenProjectSettings={() => setIsProjectSettingsOpen(true)}
-        onOpenDaVinciExport={() => setIsExportOpen(true)}
+        onOpenExport={() => setIsExportOpen(true)}
         onOpenGenerations={() => setGalleryRequest({})}
         onBranchSelected={() => selectedNodeId && handleBranchNode(selectedNodeId)}
         onSelectModel={async (engine) => {

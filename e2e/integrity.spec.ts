@@ -16,13 +16,18 @@ test('unknown IDs do not initialize projects and stale settings are rejected', a
 });
 test('export failure stays an error and sends the visible project', async ({ page, project }) => {
     await page.goto(`/?projectId=${project.id}`);
-    await page.getByRole('button', { name: 'DaVinci handoff', exact:true }).click();
+    // Readiness passes here, so the export reaches the server and its failure is what the user sees.
+    await page.route('**/export-status*', (route) => route.fulfill({ json: { success: true, cutId: project.activeWorkingCutId,
+        readiness: { offline: { warnings: [] }, master: { warnings: [] } }, history: [] } }));
+    await page.getByRole('button', { name: 'Export', exact: true }).click();
+    const popover = page.getByRole('dialog', { name: 'Export' });
+    await popover.getByRole('radio', { name: 'DaVinci Resolve' }).click();
     let body: any;
     await page.route('**/api/export/davinci', async (route) => { body = route.request().postDataJSON(); await route.fulfill({ status: 422, json: { success: false, error: 'Missing footage regression' } }); });
-    await page.getByRole('button', { name: 'Export DaVinci Bundle' }).click();
-    await expect(page.getByRole('dialog').getByRole('alert')).toContainText('Missing footage regression');
-    expect(body.projectId).toBe(project.id);
-    await expect(page.getByText('Export Complete!')).toHaveCount(0);
+    await popover.getByRole('button', { name: 'Export for DaVinci' }).click();
+    await expect(page.locator('[data-sonner-toast][data-type=error]')).toContainText('Missing footage regression');
+    expect(body).toMatchObject({ projectId: project.id, cutId: project.activeWorkingCutId });
+    await expect(popover.getByRole('list', { name: 'Export history' })).toHaveCount(0);
 });
 test('settings trap focus, close with Escape, and persist model commands', async ({ page, project, request }) => {
     await page.goto(`/?projectId=${project.id}`);

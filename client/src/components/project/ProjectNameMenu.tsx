@@ -25,7 +25,7 @@ interface ProjectNameMenuProps {
   onUpdateProject: (updated: FilmProject) => void;
   onSelectProject: (newProject: FilmProject) => void;
   onOpenProjectSettings: () => void;
-  onOpenDaVinciExport: () => void;
+  onOpenExport: () => void;
   onOpenProjectsHub: () => void;
   onDeleteProject: () => void;
   onOpenNewProject?: () => void;
@@ -37,7 +37,7 @@ export const ProjectNameMenu: React.FC<ProjectNameMenuProps> = ({
   onUpdateProject,
   onSelectProject,
   onOpenProjectSettings,
-  onOpenDaVinciExport,
+  onOpenExport,
   onOpenProjectsHub,
   onDeleteProject,
   onOpenNewProject,
@@ -294,17 +294,17 @@ export const ProjectNameMenu: React.FC<ProjectNameMenuProps> = ({
             <Save aria-hidden="true" className="size-3.5 text-text-muted" /><span>Save as…</span>
           </button>
 
-          {/* Action 3: Export DaVinci Bundle */}
+          {/* Action 3: Export */}
           <button
             onClick={() => {
               setIsOpen(false);
-              onOpenDaVinciExport();
+              onOpenExport();
             }}
             className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-sm text-xs font-medium text-text-primary hover:bg-subtle transition-colors group text-left"
           >
             <div className="flex items-center gap-2">
               <Film className="w-3.5 h-3.5 text-text-muted group-hover:text-text-primary transition-colors" />
-              <span>Export DaVinci</span>
+              <span>Export…</span>
             </div>
             <span className="text-[10px] font-mono text-text-muted">⌘E</span>
           </button>

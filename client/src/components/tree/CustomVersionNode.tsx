@@ -17,7 +17,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Compass,
-  Download,
   Edit2,
   Eye,
   Film,
@@ -31,7 +30,6 @@ import {
 } from "lucide-react";
 import { cn } from "../ui/cn.js";
 import { resolveMediaPreviewSrc } from "../../utils/storyboardPreview";
-import { toast } from "../../services/toastService.js";
 import { VersionNode } from "../../types.js";
 import {
   GraphNodeActions,
@@ -107,7 +105,6 @@ interface CustomVersionNodeProps {
     onFocusShot?: (id: string) => void;
     versions?: readonly GraphVersion[];
     onSelectVersion?: (versionId: string) => void;
-    onOpenDaVinciExport?: () => void;
     project?: FilmProject;
     isAssetHighlighted?: boolean;
     onOpenAsset?: (assetId: string) => void;
@@ -134,7 +131,6 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
     onResyncStale,
     onResize,
     onAutoAddNextStage,
-    onOpenDaVinciExport,
     sceneCode,
     versions,
     onSelectVersion,
@@ -361,8 +357,6 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
         </div>
       );
     }
-
-    if (node.stage === 'export' || node.type === 'sink.export') return <TimelineNodeSummary summary={data.timelineSummary} delivery />;
 
     // 4. Script Screenplay Card
     if (node.stage === "script") {
@@ -731,7 +725,6 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
     ].includes(node.stage) ||
     [
       "source.motion",
-      "sink.export",
       "treatment",
     ].includes(node.type || "");
 
@@ -798,33 +791,6 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
             : []),
         ]
       : []),
-        ...(node.stage === "assembly"
-      ? [
-          {
-            label: "Open Video timeline",
-            icon: Play,
-            run: () => onSelect(node.id),
-          },
-          ...(onOpenDaVinciExport
-            ? [
-                {
-                  label: "DaVinci FCPXML",
-                  icon: Download,
-                  run: onOpenDaVinciExport,
-                },
-              ]
-            : []),
-          ...(onAutoAddNextStage
-            ? [
-                {
-                  label: "Export Master",
-                  icon: Star,
-                  run: () => onAutoAddNextStage(node.id, "export"),
-                },
-              ]
-            : []),
-        ]
-      : []),
     ...(node.type === "source.motion"
       ? [
           {
@@ -841,26 +807,6 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
                 },
               ]
             : []),
-        ]
-      : []),
-        ...(node.stage === "export" || node.type === "sink.export"
-      ? [
-          ...(onOpenDaVinciExport
-            ? [
-                {
-                  label: "DaVinci FCPXML",
-                  icon: Download,
-                  run: onOpenDaVinciExport,
-                },
-              ]
-            : []),
-          {
-            label: "Package Master",
-            icon: Star,
-            run: () => {
-              toast.success("Packaging Master Deliverable Bundle...");
-            },
-          },
         ]
       : []),
     ...(onChooseTake && node.stage !== "footage"
@@ -1072,8 +1018,6 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
                         (isMotionPlaying
                           ? "border-emerald-400/80 bg-emerald-500/25 text-emerald-200 shadow-[0_0_8px_rgba(16,185,129,0.3)] animate-pulse"
                           : "hover:border-emerald-400/40 hover:text-emerald-200"),
-                      (node.stage === "export" || node.type === "sink.export") &&
-                        "hover:border-violet-400/40 hover:text-violet-200",
                     )}
                   >
                     <Icon className="size-3" />

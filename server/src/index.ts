@@ -1110,7 +1110,7 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
   const nodeId = nodeData.id || `node_${nodeData.stage || 'node'}_${nanoid(6)}`;
   const stage = nodeData.stage || 'script';
   // The timeline is a workspace, not a node: it is opened with the project (POST /film-timeline).
-  if (!['ideation','treatment','story','script','scene','previs','shot','footage','export'].includes(stage))
+  if (!['ideation','treatment','story','script','scene','previs','shot','footage'].includes(stage))
     return reply.code(400).send({ error: 'Unknown production stage.' });
   if (stage === 'scene') {
     return reply.code(400).send({ success: false, error: 'Scene nodes are created automatically from Script scenes.' });
@@ -1128,7 +1128,7 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
     story: ['ideation'], previs: ['scene'], shot: ['previs', 'scene'], footage: ['shot'], script: ['story'], export: ['assembly'],
   };
   const validParents = expectedParents[stage];
-  if (validParents && (stage === 'export' ? owner && !validParents.includes(owner.stage) : (!owner || !validParents.includes(owner.stage)))) {
+  if (validParents && (!owner || !validParents.includes(owner.stage))) {
     return reply.code(400).send({ success: false, error: `Add a ${stage} from ${validParents.join(' or ')}.` });
   }
   // A take is AI video or imported by default; `source: 'code'` makes it a code composition (Remotion, Three.js).
@@ -1178,7 +1178,7 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
       ? nodeData.plannedDurationSec
       : owner?.plannedDurationSec,
     ...(stage === 'footage' && owner ? { generatedAgainst: generatedAgainst(owner), sourceRehearsal: structuredClone(owner.sourceRehearsal), shotContextOverrides: structuredClone(owner.shotContextOverrides) } : nodeData.shotContextOverrides && typeof nodeData.shotContextOverrides === 'object' ? { shotContextOverrides: nodeData.shotContextOverrides } : {}),
-    ...(stage === 'treatment' ? { type: 'treatment' } : codeTake ? { type: 'source.motion' } : stage === 'export' ? { type: 'sink.export' } : {}),
+    ...(stage === 'treatment' ? { type: 'treatment' } : codeTake ? { type: 'source.motion' } : {}),
     ...getDefaultPortsForType(codeTake ? 'source.motion' : stage),
     versionLabel: nodeData.versionLabel || 'v1.0',
     title: nodeData.title || `New ${stage.charAt(0).toUpperCase() + stage.slice(1)}`,
@@ -1196,18 +1196,6 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
 
   project.nodes[nodeId] = newNode as any;
   initializeVariantIdentity(project.nodes, nodeId);
-  if (stage === 'export' && owner) {
-    project.edges ??= {};
-    const edgeId = `edge_${nanoid(8)}`;
-    project.edges[edgeId] = {
-      id: edgeId,
-      sourceNodeId: owner.id,
-      targetNodeId: nodeId,
-      sourcePortId: owner.stage === 'assembly' ? 'out_timeline' : 'out_bundle',
-      targetPortId: owner.stage === 'assembly' ? 'in_timeline' : 'in_code',
-      type: 'primary',
-    };
-  }
   const previousStoryId = project.activeStoryId;
   if (stage === 'story' && !project.activeStoryId) project.activeStoryId = nodeId;
   if (stage === 'script' && owner?.stage === 'story') {

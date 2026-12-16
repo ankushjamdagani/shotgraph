@@ -87,7 +87,8 @@ export function ExportPopover({ project, open, onOpenChange, onUpdateProject }: 
       if (editor && !(await editor.save(async () => {}))) throw new Error('Save pending edits before exporting.');
       const revision = projectRevision(project.id) || project.revision || 0;
       const intent = allowStandIns ? 'offline_edit' : 'master_conform';
-      const json = { method: 'POST', headers: { 'Content-Type': 'application/json' } } as const;
+      // The catch below reports failures once; apiJson's own toast is turned off.
+      const json = { method: 'POST', headers: { 'Content-Type': 'application/json' }, errorToast: false } as const;
       if (format === 'video') {
         const result = await apiJson<{ job: Job }>(`/api/projects/${project.id}/timelines/${cut}/export`, {
           ...json, body: JSON.stringify({ revision, profile: codec, intent }) });

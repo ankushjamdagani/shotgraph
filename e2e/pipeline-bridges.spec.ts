@@ -1,20 +1,19 @@
 import { test, expect } from './fixtures';
 
 test.describe('External Production Tool Bridges (DaVinci & Blender)', () => {
-  test('opens DaVinci Resolve modal and verifies FCPXML export UI', async ({ page, project }) => {
+  test('the header Export is the only export entry: three formats, no export buttons in the timeline', async ({ page, project }) => {
     await page.goto(`/?projectId=${project.id}`);
-
-    // Find and click Export DaVinci button in the bottom dock
-    const davinciBtn = page.getByRole('button', { name: 'DaVinci handoff', exact:true }).first();
-    await expect(davinciBtn).toBeVisible({ timeout: 15000 });
-    await davinciBtn.click();
-
-    // Verify DaVinci Modal appears
-    await expect(page.getByText(/DaVinci Resolve Multi-Track Export Bundle/i).first()).toBeVisible({ timeout: 5000 });
-    await expect(page.getByText(/FCPXML/i).first()).toBeVisible();
-
-    // Close modal with Escape
+    await expect(page.getByTestId('timeline-editor-workspace')).toBeVisible({ timeout: 15000 });
+    for (const name of ['Export MP4', 'Export sources', 'DaVinci handoff']) {
+      await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0);
+    }
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+e' : 'Control+e');
+    const popover = page.getByRole('dialog', { name: 'Export' });
+    for (const name of ['Video file', 'DaVinci Resolve', 'Source package']) await expect(popover.getByRole('radio', { name })).toBeVisible();
+    await popover.getByRole('radio', { name: 'DaVinci Resolve' }).click();
+    await expect(popover).toContainText('FCPXML');
     await page.keyboard.press('Escape');
+    await expect(popover).toHaveCount(0);
   });
 
   test('generates Blender scene assembly python script via API bridge', async ({ request, project }) => {

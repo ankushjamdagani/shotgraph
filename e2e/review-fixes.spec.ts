@@ -38,15 +38,10 @@ test('asset library edits save consecutively and reach a bound Shot prompt', asy
   expect(JSON.stringify(await synthesis.json())).toContain('Lead presenter in a green jacket');
 });
 
-test('a timeline Export survives saving and reloading with declared ports', async ({ request, project }) => {
-  for (const parent of [project.nodes[project.activeWorkingCutId]]) {
-    const result = await add(request, project.id, 'export', parent.id, 'Delivery');
-    const edge = Object.values(result.project.edges).find((e: any) => e.targetNodeId === result.node.id) as any;
-    expect(result.node.inputPorts[edge.targetPortId].type).toBe(result.project.nodes[parent.id].outputPorts[edge.sourcePortId].type);
-    const reloaded = await request.get(`/api/projects/${project.id}`);
-    expect(reloaded.ok(), await reloaded.text()).toBeTruthy();
-    expect((await reloaded.json()).nodes[result.node.id].stage).toBe('export');
-  }
+test('Export is a project action, not a node: creating an Export node is refused', async ({ request, project }) => {
+  const response = await request.post(`/api/projects/${project.id}/nodes`, { data: { stage: 'export', parentId: project.activeWorkingCutId, title: 'Delivery' } });
+  expect(response.status()).toBe(400);
+  expect(await response.text()).toContain('Unknown production stage');
 });
 
 test('Shot HUD imports a Video Take owned by its Shot', async ({ page, project }) => {
@@ -91,18 +86,19 @@ test('Motion source editor persists settings and source code', async ({ page, re
 });
 
 test('Export writes an actual source folder', async ({ page, request, project }) => {
-  const video = project.nodes[project.activeWorkingCutId];
-  const { node: delivery } = await add(request, project.id, 'export', video.id, 'Review Delivery');
   await page.goto('/?projectId=' + project.id);
-  const hud = await inspect(page, delivery.title, delivery.id);
-  const exporting = page.waitForResponse(r => r.url().endsWith(`/timelines/${video.id}/source-export`));
-  await hud.getByRole('button', { name: 'Export source folder' }).click();
+  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  const popover = page.getByRole('dialog', { name: 'Export' });
+  await popover.getByRole('radio', { name: 'Source package' }).click();
+  const exporting = page.waitForResponse(r => r.url().endsWith(`/timelines/${project.activeWorkingCutId}/source-export`));
+  await popover.getByRole('button', { name: 'Export source package' }).click();
   const exported = await exporting;
   expect(exported.ok(), await exported.text()).toBeTruthy();
   const { folder } = await exported.json();
-  await expect(hud).toContainText(folder);
   expect((await fs.readdir(folder)).length).toBeGreaterThan(0);
-  await expect(hud.getByRole('button', { name: 'Copy Cloud Review Link' })).toHaveCount(0);
+  await expect(popover.getByRole('list', { name: 'Export history' })).toContainText('Source package');
+  const saved = await (await request.get(`/api/projects/${project.id}`)).json();
+  expect(saved.exportHistory[0]).toMatchObject({ format: 'source', cutId: project.activeWorkingCutId });
 });
 
 test('a Shot’s ★ take plays in every one of its placements', async ({ page, request, project, scratch }) => {

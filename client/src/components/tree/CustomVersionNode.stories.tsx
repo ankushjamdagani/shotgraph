@@ -65,4 +65,3 @@ const videoData = { ...meta.args.data, timelineSummary: actualTimeline,
   node: { ...meta.args.data.node, stage: 'assembly' as const, type: 'editor.video', title: 'Birthday Video' } };
 export const VideoWithMissingMedia: Story = { args: { data: videoData }, globals: { theme: 'light' } };
 export const VideoWithMissingMediaDark: Story = { args: { data: videoData }, globals: { theme: 'dark' } };
-export const DeliveryTimelineSettings: Story = { args: { data: { ...videoData, node: { ...videoData.node, stage: 'export', type: 'sink.export', title: 'Birthday delivery' } } } };

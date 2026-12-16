@@ -8,7 +8,7 @@ interface CommandPaletteProps {
   onClose: () => void;
   onSaveProject?: () => void;
   onOpenProjectSettings?: () => void;
-  onOpenDaVinciExport: () => void;
+  onOpenExport: () => void;
   onOpenGenerations?: () => void;
   onBranchSelected: () => void;
   onSelectModel: (engine: any) => void;
@@ -20,7 +20,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   onClose,
   onSaveProject,
   onOpenProjectSettings,
-  onOpenDaVinciExport,
+  onOpenExport,
   onOpenGenerations,
   onBranchSelected,
   onSelectModel,
@@ -96,13 +96,13 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
               <Command.Item
                 onSelect={() => {
-                  onOpenDaVinciExport();
+                  onOpenExport();
                   onClose();
                 }}
                 className="flex items-center gap-2 p-2 rounded-lg text-text-primary hover:bg-card hover:text-accent-primary cursor-pointer transition"
               >
                 <Film className="w-4 h-4 text-accent-primary" />
-                <span>Export DaVinci Resolve Multi-Track Bundle</span>
+                <span>Export…</span>
               </Command.Item>
 
               <Command.Item

@@ -24,7 +24,7 @@ Four mechanisms together, which neighbouring AI video tools do not truthfully sh
 
 1. **Branching node graph.** Every creative stage is a node with typed ports. Variant families keep alternatives side by side. Choosing a variant switches only the relevant branch, cut, placement or reference. Cycles and incompatible connections are rejected.
 2. **Local-first, keys optional.** The project is a folder the user owns, holding state, source footage, derived media, history and exports. Text generation runs on installed headless CLIs or Ollama, and image and voice can run on local runtimes. Hosted providers are opt-in.
-3. **Real finishing handoff.** Exports produce FCPXML v1.10 and EDL with copied media for DaVinci Resolve, and a Python scene-assembly bundle for Blender. Shotgraph does not try to replace the finishing tool.
+3. **Real finishing handoff.** Exports produce a rendered video file, or FCPXML v1.10 and EDL with copied media for DaVinci Resolve, or a source package. (A Blender scene-assembly export exists in code and is hidden until video is complete.) Shotgraph does not try to replace the finishing tool.
 4. **Rehearse before spend.** Storyboard panels feed a Three.js previs whose *approved rehearsal* is the required input to a Shot. Camera, blocking and timing are checked before any expensive take is generated.
 
 ## Operating Context
@@ -43,17 +43,12 @@ Four mechanisms together, which neighbouring AI video tools do not truthfully sh
   - Generations gallery
   - Asset library and Asset Studio
   - media trimmer
-  - Assembly and Motion workspaces with a timeline preview
+  - the project timeline in a bottom dock (full-screen Edit), with cut versions and a picture-layer toggle
+  - the header **Export** popover: video file (MP4/ProRes), DaVinci Resolve bundle or source package, with readiness and history
 - **Node graph (user-facing names):**
-  - Roots: **Idea**, **Mood & Tone**, **Visual Look**, **Effect**. These are the add-menu labels; node cards show *Mood* and *VFX / Motion*.
-  - Idea → **Story** → **Script** → **Scene**.
-  - Scene → **Storyboard**, **Voice**, **Sound**.
-  - Storyboard → **Previs**. **Create Shot** in the Previs HUD makes a Shot from the approved rehearsal.
-  - Shot → video **Takes** (generated or imported through **Add Take** in the Shot HUD) and **Motion Take**.
-  - Voice → immutable **Voice Takes** (`source.voice`).
-  - Motion Take → **Motion** composition.
-  - Takes and Effects → **Video** (assembly) → **Export**; Motion → Export. Video and Motion also accept audio (Voice, Voice Take, Sound), **Titles** (`assembly.text`) and **Overlays** (`assembly.overlay`).
-- **Ownership:** Scenes own Shots, and Shots own Takes. Video assembles selected takes, audio stems and titles. Motion Takes are editable Remotion or web/Three.js source projects with rendered output.
+  - Idea → **Treatment** → **Story** → **Script** → **Scene** → **Previs** (one per Scene) → **Shot** (one per approved camera). A Treatment (mood, look, style frames) attaches to a Story and can shift the look of a Scene.
+  - Dialogue and sound cues are written in the Script; their takes live on the Scene. Video takes (generated, imported or code) live on the Shot, which marks one ★ take.
+- **Ownership:** Scenes own Shots, and Shots own Takes. The timeline is project-level, not a node: it auto-assembles the active Script's scenes and shots, plays each Shot's best picture (★ take, keyframe, previs, sketch, then a slate), places dialogue and SFX takes under their shots, and adds music from the library, titles and Asset overlays as layers. User edits are overrides. Each Script keeps its own cut versions.
 - **Settings:** AI Providers dialog with per-output (Text / Image / Video) defaults and model access, the Ollama model tag, ComfyUI endpoint and workflows, and local media runtimes. Project settings have General, Typography and Providers tabs. General covers name, aspect ratio, target duration, FPS, project mode, genre and language.
 
 ## Capabilities and Constraints

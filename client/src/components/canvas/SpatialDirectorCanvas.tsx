@@ -101,7 +101,6 @@ import { AssetPanel } from "../assets/AssetPanel.js";
 import { ScriptFloatingHud } from "./hud/ScriptFloatingHud.js";
 import { ShotFloatingHud, type ShotHudTab } from "./hud/ShotFloatingHud.js";
 import { PrevisFloatingHud } from "./hud/PrevisFloatingHud.js";
-import { ExportFloatingHud } from "./hud/ExportFloatingHud.js";
 import {
   Sparkles,
   Sliders,
@@ -134,7 +133,6 @@ interface SpatialDirectorCanvasProps {
   projectJobs?: ProjectJob[];
   onUpdateProject: (updated: FilmProject) => void;
   onMediaDrop: (nodeId: string, file: File) => void;
-  onOpenDaVinciExport?: () => void;
   historyHost?: HTMLElement | null;
   onOpenProjectSettings?: () => void;
 }
@@ -220,7 +218,6 @@ function SpatialDirectorCanvasInner({
   projectJobs = [],
   onUpdateProject,
   onMediaDrop,
-  onOpenDaVinciExport,
   onOpenProjectSettings,
   historyHost,
 }: SpatialDirectorCanvasProps) {
@@ -773,9 +770,7 @@ function SpatialDirectorCanvasInner({
         story?.title ??
         (stage === "treatment"
           ? "Treatment"
-          : stage === "export"
-            ? "New Deliverable Master"
-              : stage === "script"
+          : stage === "script"
                   ? "New Script"
                   : stage === "shot"
                     ? "New Shot Optics"
@@ -794,7 +789,6 @@ function SpatialDirectorCanvasInner({
         shotId: parent?.stage === "shot" ? parent.id : parent?.shotId,
         stage: nodeStage as VersionNode["stage"],
         ...(stage === "treatment" ? { type: "treatment" } : {}),
-        ...(nodeStage === "export" ? { type: "sink.export" } : {}),
         ...(nodeStage === "sound" ? { type: "source.audio" } : {}),
         versionLabel: "v1.0",
         title,
@@ -1780,7 +1774,6 @@ function SpatialDirectorCanvasInner({
             };
           })(),
           onFocusShot: jumpToNode,
-          onOpenDaVinciExport,
           shotRows: node.stage === "scene" ? Object.values(project.nodes)
             .filter(shot => shot.stage === 'shot' && shot.sceneId === node.sceneId)
             .flatMap<{ id: string; placementId?: string; title: string; duration: number; placed: boolean; covered: boolean; outdated: boolean }>(shot => {
@@ -2163,14 +2156,6 @@ function SpatialDirectorCanvasInner({
       node.stage === "sound"
     )
       return <AudioSourceHud key={node.id} node={node} project={project} />;
-    if (node.type === "sink.export")
-      return (
-        <ExportFloatingHud
-          key={node.id}
-          {...commonProps}
-          onOpenDaVinciExport={onOpenDaVinciExport}
-        />
-      );
     // The timeline and its text/overlay sources live in the timeline workspace, not the inspector.
     if (node.stage === "assembly") return null;
     switch (node.stage) {
@@ -2236,14 +2221,6 @@ function SpatialDirectorCanvasInner({
       case 'previs':
         return <PrevisFloatingHud key={node.id} {...commonProps} initialTab={focusHudTab?.nodeId === node.id ? focusHudTab.tab : undefined} tabRequestId={focusHudTab?.nodeId === node.id ? focusHudTab.seq : undefined} layout={expandedHudId === node.id ? 'workspace' : 'panel'} focusPlanId={focusedVoiceBeat?.nodeId === node.id ? focusedVoiceBeat.beatId : undefined} onCreateVariant={() => void startNodeVariant(node.id)} onFocusNode={(id: string, tab?: string) => openHud(id, undefined, () => onSelectNode(id), tab)} />;
 
-      case "export":
-        return (
-          <ExportFloatingHud
-            key={node.id}
-            {...commonProps}
-            onOpenDaVinciExport={onOpenDaVinciExport}
-          />
-        );
       default:
         return <IdeaFloatingHud key={node.id} {...commonProps} />;
     }

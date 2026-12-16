@@ -44,13 +44,14 @@ test('Readiness checks, 23.976 export choice, timeline blend mode and delivery p
   expect(saved.colorSpace).toBe('rec709');
   expect(saved.layers.find((l: { id: string }) => l.id === 'blend_test_layer')?.blendMode).toBe('additive');
 
-  // 3. The DaVinci export offers 23.976 fps and the Master Conform handoff.
+  // 3. The command palette opens the Export popover; DaVinci offers the master conform handoff (stand-ins off).
   await page.keyboard.press(process.platform === 'darwin' ? 'Meta+k' : 'Control+k');
-  await page.getByRole('option', { name: /DaVinci/i }).first().click();
-  const exportDialog = page.getByLabel('Export project');
-  await exportDialog.getByRole('button', { name: '23.976 fps' }).click();
-  await exportDialog.getByRole('button', { name: /Master Conform/i }).click();
-  await exportDialog.getByRole('button', { name: 'Close export', exact: true }).first().click();
+  await page.getByRole('option', { name: 'Export…' }).click();
+  const exportDialog = page.getByRole('dialog', { name: 'Export' });
+  await exportDialog.getByRole('radio', { name: 'DaVinci Resolve' }).click();
+  await exportDialog.getByRole('switch', { name: 'Allow stand-in pictures' }).click();
+  await expect(exportDialog.getByRole('switch', { name: 'Allow stand-in pictures' })).toHaveAttribute('aria-checked', 'false');
+  await page.keyboard.press('Escape');
   await expect(exportDialog).toHaveCount(0);
 
   // 4. Workspace focus modes switch and report which is active.
