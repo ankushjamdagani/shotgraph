@@ -40,16 +40,28 @@ test('a scene owns its shots and Script variants preserve the independent Video'
       });
       expect(imported.ok(), await imported.text()).toBeTruthy();
     }
-    const foley = await add('sound', first, 'Bridge creak');
+    // Sound cues live on the Scene; placing a take makes the timeline's audio source.
+    const sound = `${api}/nodes/${sceneNode.id}/sound`;
+    const creak = await request.post(`${sound}/items`, { data: { title: 'Bridge creak' } });
+    expect(creak.ok(), await creak.text()).toBeTruthy();
+    const { itemId } = await creak.json();
     const audio = join(scratch, 'sound.wav');
-    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=2', audio]);
-    const importedAudio = await request.post(`${api}/nodes/${foley}/media?filename=sound.wav&start=0&duration=2`, {
-      headers: { 'Content-Type': 'application/octet-stream' }, data: await readFile(audio),
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=2', '-ac', '1', '-ar', '48000', audio]);
+    const importedAudio = await request.post(`${sound}/import?itemId=${itemId}`, {
+      data: { revision: (await creak.json()).project.revision, base64: (await readFile(audio)).toString('base64'), mimeType: 'audio/wav' },
     });
     expect(importedAudio.ok(), await importedAudio.text()).toBeTruthy();
     const videoNode = await add('assembly', '', 'Crossing Video');
+    const placedSound = await request.post(`${api}/timelines/${videoNode}/place-source`, { data: {
+      revision: (await (await request.get(api)).json()).revision, sourceId: sceneNode.id, kind: 'layer', itemId, takeId: (await importedAudio.json()).take.id,
+    } });
+    expect(placedSound.ok(), await placedSound.text()).toBeTruthy();
+    const foley = (Object.values((await placedSound.json()).project.nodes) as any[]).find((node) => node.editorialAudio?.itemId === itemId).id as string;
     const beforeVideo = await (await request.get(api)).json();
-    const placedScene = await request.patch(`${api}/timelines/${videoNode}`, { data: { revision: beforeVideo.revision, document: replaceTimelineScenes(structuredClone(beforeVideo.timelines[videoNode]),[{sceneId:bridge,shots:[]}]) } });
+    // The creak rides on the wide shot below, not as a free cut layer.
+    const cutDoc = replaceTimelineScenes(structuredClone(beforeVideo.timelines[videoNode]),[{sceneId:bridge,shots:[]}]);
+    cutDoc.layers = cutDoc.layers.filter((layer: { nodeId: string }) => layer.nodeId !== foley);
+    const placedScene = await request.patch(`${api}/timelines/${videoNode}`, { data: { revision: beforeVideo.revision, document: cutDoc } });
     expect(placedScene.ok(), await placedScene.text()).toBeTruthy();
     const snapshot = await (await request.get(api)).json();
     const shots = [
@@ -103,7 +115,7 @@ test('a scene owns its shots and Script variants preserve the independent Video'
     const bundle = await resolve.json();
     const cut = await readFile(join(bundle.bundlePath, 'timeline.fcpxml'), 'utf8');
     expect(cut).toContain('name="Close-up" lane="1" offset="0/30s" start="0/30s" duration="60/30s"');
-    expect(cut).toContain('name="Bridge creak" lane="-3" offset="68/30s"');
+    expect(cut).toContain('name="Bridge creak · Imported 1" lane="-4" offset="68/30s"');
     expect(cut).toContain('name="Wide shot" lane="1" offset="60/30s" start="15/30s" duration="105/30s"');
 
     await page.goto(`/?projectId=${project.id}`);

@@ -166,7 +166,6 @@ export interface VersionNode {
   };
   filmTimelineSource?: FilmTimelineSource;
   editorialAudio?: { ownerId: string; itemId: string; takeId: string; kind: 'dialogue' | 'sound' };
-  audioSpec?: import('../domain/audio.js').AudioSpec;
   soundItems?: import('../domain/audio.js').SoundItem[];
   artifacts: {
     textContent?: string;

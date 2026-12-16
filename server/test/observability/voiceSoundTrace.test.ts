@@ -168,28 +168,27 @@ describe('voice and sound coverage and output stamps', () => {
   });
 
   it('traces sound generate route on sound takes', async () => {
-    const { server, root, projectId } = await createApp();
+    const { server, root, projectId, sceneId } = await createApp();
     try {
-      const p = await ProjectService.loadProject(root, { trackOpened: false });
-      const createSound = await server.inject({
+      const added = await server.inject({
         method: 'POST',
-        url: `/api/projects/${projectId}/sound-nodes`,
-        payload: { revision: p.revision ?? 0, role: 'sfx', prompt: 'Heavy metal door slam' },
+        url: `/api/projects/${projectId}/nodes/${sceneId}/sound/items`,
+        payload: { title: 'Door slam', role: 'sfx' },
       });
-      expect(createSound.statusCode, createSound.body).toBe(200);
-      const soundNode = createSound.json().node;
+      expect(added.statusCode, added.body).toBe(200);
+      const { itemId } = added.json();
 
       const genSound = await server.inject({
         method: 'POST',
-        url: `/api/projects/${projectId}/sound-nodes/${soundNode.id}/generate`,
-        payload: { revision: createSound.json().project.revision, prompt: 'Heavy metal door slam', durationSec: 1 },
+        url: `/api/projects/${projectId}/nodes/${sceneId}/sound/generate?itemId=${itemId}`,
+        payload: { revision: added.json().project.revision, prompt: 'Heavy metal door slam', durationSec: 1 },
       });
       expect(genSound.statusCode, genSound.body).toBe(200);
       const soundTraceId = genSound.headers['x-trace-id'] as string;
       expect(genSound.json().take.traceId).toBe(soundTraceId);
 
       const afterSound = await ProjectService.loadProject(root, { trackOpened: false });
-      expect(afterSound.nodes[soundNode.id].audioSpec?.takes[0].traceId).toBe(soundTraceId);
+      expect(afterSound.nodes[sceneId].soundItems?.[0].spec.takes[0].traceId).toBe(soundTraceId);
     } finally {
       await server.close();
     }

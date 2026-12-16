@@ -259,8 +259,8 @@ describe('output ratings', () => {
     project.nodes.sound_1 = {
       ...project.nodes.node_story_01,
       id: 'sound_1',
-      stage: 'sound',
-      audioSpec: {
+      stage: 'scene',
+      soundItems: [{ id: 'si_1', title: 'Door', spec: {
         role: 'sfx',
         takes: [{
           id: 'stake_1',
@@ -279,7 +279,7 @@ describe('output ratings', () => {
         gainDb: 0,
         fadeInSec: 0,
         fadeOutSec: 0,
-      },
+      } }],
     };
 
     stampTrace(project.nodes.node_idea_01, producer1, { action: 'skill.skill-idea-sharpen' });

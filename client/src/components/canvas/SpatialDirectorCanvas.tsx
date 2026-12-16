@@ -101,7 +101,7 @@ import {
   getActiveLineageNodeIds,
 } from "../../utils/graphTopology.js";
 import { IdeaFloatingHud } from "./hud/IdeaFloatingHud.js";
-import { SoundFloatingHud } from "./hud/SoundFloatingHud.js";
+import { AudioSourceHud } from "./hud/AudioSourceHud.js";
 import { StoryFloatingHud } from "./hud/StoryFloatingHud";
 import { AssetPanel } from "../assets/AssetPanel.js";
 import { ScriptFloatingHud } from "./hud/ScriptFloatingHud.js";
@@ -776,25 +776,6 @@ function SpatialDirectorCanvasInner({
             y: window.innerHeight / 2,
           }),
         );
-
-      if (nodeStage === "sound") {
-        const parentNode = parentId ? project.nodes[parentId] : undefined;
-        const result = await apiJson<{ node: VersionNode; project: FilmProject }>(
-          `/api/projects/${project.id}/sound-nodes`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              revision: projectRevision(project.id) || project.revision || 0,
-              ...(parentNode?.stage === "scene" ? { sceneNodeId: parentId } : {}),
-              position: center,
-            }),
-          },
-        );
-        onUpdateProject(result.project);
-        openHud(result.node.id);
-        return;
-      }
 
       const parent = parentId ? project.nodes[parentId] : undefined;
       const newId = `node_${stage}_${Math.random().toString(36).slice(2, 7)}`;
@@ -2335,8 +2316,7 @@ function SpatialDirectorCanvasInner({
       node.type === "source.audio" ||
       node.stage === "sound"
     )
-      return <SoundFloatingHud key={node.id} {...commonProps}
-        focusItemId={focusedVoiceBeat?.nodeId === node.id ? focusedVoiceBeat.beatId : undefined} />;
+      return <AudioSourceHud key={node.id} node={node} project={project} />;
     if (node.type === "source.motion" || node.type === "editor.motion")
       return (
         <MotionFloatingHud
@@ -3632,7 +3612,9 @@ function SpatialDirectorCanvasInner({
           >
             {project.nodes[growthPicker.sourceNodeId]?.stage === "scene" && (
               <div className="max-h-56 overflow-auto">
-                <p className="px-2 py-1 text-xs text-text-muted">Choose a shot plan</p>
+                <p className="px-2 py-1 text-xs text-text-muted">
+                  {project.nodes[growthPicker.sourceNodeId].shotList?.length ? "Choose a shot plan" : "Add a shot plan in the Scene's Shots first."}
+                </p>
                 {project.nodes[growthPicker.sourceNodeId].shotList?.map((panel, index) => (
                   <div key={panel.id} className="flex"><Button variant="quiet" className="w-full justify-start" onClick={() => {
                     void addPanelPrevis(growthPicker.sourceNodeId, panel.id, { x: growthPicker.flowX, y: growthPicker.flowY });
@@ -3773,7 +3755,7 @@ function SpatialDirectorCanvasInner({
                   screenplayVisit &&
                   project.nodes[screenplayVisit.originId]
                     ? {
-                        label: `Back to ${screenplayVisit.originStage === 'sound' ? 'Sound' : 'Scene'}`,
+                        label: 'Back to Scene',
                         go: returnFromScreenplay,
                       }
                     : undefined,

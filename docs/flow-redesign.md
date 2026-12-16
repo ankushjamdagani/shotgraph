@@ -194,7 +194,7 @@ Each phase ships on its own, leaves the app working, and removes what it replace
 | **2** | **Assets as single entities** ✅ | Characters and Locations as Assets referenced by id. Voice on character. Speaker autocomplete. | 1 |
 | **3** | **Treatment** ✅ | Merge Mood + Look into Treatment. Moodboard, style frames (lookdev), references wired into image/video generation. Scene look-shift delta. Remove Mood/Look nodes and every direction field from Story, Script and Scene. | 1, 2 |
 | **4** | **Idea, Story, Script** ✅ | Idea fields + Sharpen assist. Wizard creates nodes only. Story fields. Script = writing only. Per-line voice takes + Read. Auto 1:1 Script scene → Scene node. Remove Voice and Voice Take nodes. | 2, 3 |
-| **5** | **Scene + shot list** | Scene sections (Shots, Setting, Continuity, Sound, Direction). Shot list row fields and shot types. SFX cues with takes. Remove Sound node and Stage/Staging tabs. | 4 |
+| **5** | **Scene + shot list** ✅ | Scene sections (Shots, Setting, Continuity, Sound, Direction). Shot list row fields and shot types. SFX cues with takes. Remove Sound node and Stage/Staging tabs. | 4 |
 | **6** | **Previs per scene** | One Previs per Scene: set, blocking, cameras per shot from shot type, lighting rig, per-shot approval, Shot node created on approval, shot-type label sync. Full-screen Previs workspace. Remove per-shot Previs. | 5 |
 | **7** | **Shot** | One-flow Shot panel. Prompt + "What the model receives". Code as a take source. Remove Motion Take. | 6 |
 | **8** | **Timeline** | Project-level auto-assembled timeline with overrides, best-available picture, layer toggle, cut versions, music/titles/overlays, dialogue and SFX placement. Bottom dock + full-screen Edit. Remove Video, Motion and VFX nodes. | 7 |
@@ -206,7 +206,7 @@ Phase 3 lands in slices: **3a** Treatment node, Story link, Scene look shift, Mo
 
 Phase 4 lands in slices: **4a** Idea fields and Sharpen, Story fields, "idea changed" staleness, wizard creates nodes only and adds Idea branches ✅; **4b** Story cast proposals → Assets merge, voice takes on dialogue lines and Read, Voice/Voice Take nodes removed ✅; **4c** Script scenes create Scene nodes 1:1 ✅.
 
-Phase 5 lands in slices: **5a** shot list rows name one shot type ✅; **5b** Scene sections Shots / Setting / Continuity / Direction, staging text and Stage tab removed, light rig edited in Previs (Lighting tab) ✅; **5c** SFX cues with takes on the Scene, Sound node removed.
+Phase 5 lands in slices: **5a** shot list rows name one shot type ✅; **5b** Scene sections Shots / Setting / Continuity / Direction, staging text and Stage tab removed, light rig edited in Previs (Lighting tab) ✅; **5c** SFX cues with takes in the Scene's Sound section, Sound node removed ✅. Placed takes still become internal `stage: 'sound'` timeline sources until Phase 8.
 
 Known e2e failures that predate the redesign (they also fail at the commit before Phase 0). Each is rewritten or deleted by the phase that reworks its flow:
 

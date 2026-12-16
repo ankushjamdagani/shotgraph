@@ -56,7 +56,6 @@ const httpError = (statusCode: number, message: string, extra: Record<string, un
 
 function soundTakes(node: VersionNode) {
   return [
-    ...(node.audioSpec ? [{ spec: node.audioSpec }] : []),
     ...(node.soundItems ?? []).map(item => ({ spec: item.spec })),
   ].flatMap(({ spec }) => spec.takes.map(take => ({ spec, take })));
 }

@@ -173,7 +173,6 @@ function resolveOutputRecord(
   }
   for (const node of nodes) {
     const records = [
-      ...(node.audioSpec?.takes ?? []),
       ...(node.soundItems?.flatMap((item) => item.spec.takes) ?? []),
     ];
     const match = records.find((take) => take.id === id);

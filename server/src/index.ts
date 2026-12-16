@@ -109,7 +109,6 @@ import { managedComfyStatus, runManagedComfy, shutdownManagedComfy, stopManagedC
 import { connectComfyProvider, getAIProviders } from './services/aiProviders.js';
 import { getProviderPreferences, patchProviderPreferences, providerPreferencePatch, requireProviderAccess } from './services/providerPreferences.js';
 import { HyperFramesRunner } from './runners/hyperframesRunner.js';
-import { MediaRunner } from './runners/mediaRunner.js';
 import { getMediaJob, mediaGenerationPlan, resolveNodeCreativePlan, inspectMediaJob, listMediaJobs, requestJobCancellation, latestMediaJob, listWorkflows, saveWorkflow, startMediaJob, workflowSchema } from './services/comfyWorkflows.js';
 import { onJobChange } from './services/jobEvents.js';
 import { cancelProjectJob, listProjectJobs } from './services/projectJobs.js';
@@ -165,7 +164,6 @@ import { registerVoiceRoutes } from './routes/voiceRoutes.js';
 import { VoiceGenerationService } from './services/voiceGenerationService.js';
 import { createRuntimeVoiceRegistry } from './services/voiceProviders.js';
 import { ElevenLabsVoiceProvider } from './services/elevenLabsVoiceProvider.js';
-import { createSoundSourceNode } from './services/voiceRelationships.js';
 import { refreshActiveStoryStyle } from './services/styleRefresh.js';
 import { computeStyleHash, deriveTreatment, presetForTreatment } from './domain/styleTreatment.js';
 import { BlenderBridge } from './bridges/blenderBridge.js';
@@ -1107,7 +1105,7 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
   if (!requestedPosition.success) return reply.code(400).send({ success: false, error: 'Invalid node position.' });
   const nodeId = nodeData.id || `node_${nodeData.stage || 'node'}_${nanoid(6)}`;
   const stage = nodeData.stage || 'script';
-  if (!['ideation','treatment','story','script','scene','previs','shot','motion','motion_take','footage','sound','vfx','assembly','export'].includes(stage))
+  if (!['ideation','treatment','story','script','scene','previs','shot','motion','motion_take','footage','vfx','assembly','export'].includes(stage))
     return reply.code(400).send({ error: 'Unknown production stage.' });
   if (stage === 'assembly' && Object.values(project.timelines).some((timeline) => timeline.kind === 'video')) {
     return reply.code(409).send({ error: 'This project already has a film timeline.' });
@@ -1117,15 +1115,6 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
   }
   if (stage === 'script' && Array.isArray(nodeData.artifacts?.scenes) && nodeData.artifacts.scenes.length > 0) {
     return reply.code(400).send({ success: false, error: 'Create the Script, then write its scenes.' });
-  }
-  if (stage === 'sound') {
-    const soundNode = createSoundSourceNode(project, {
-      id: nodeData.id,
-      title: nodeData.title,
-      position: requestedPosition.data,
-    });
-    await ProjectService.saveProject(project);
-    return { success: true, node: soundNode, project };
   }
   const owner = project.nodes[nodeData.parentId];
   const sceneId = owner?.sceneId ?? nodeData.sceneId;
@@ -2544,85 +2533,6 @@ server.post('/api/skills/earshot/audio-cues', async (req) => {
     success: true,
     cues: audioPlan.cues,
     audioPlan,
-  };
-});
-
-server.post('/api/projects/:id/skills/earshot/synthesize', async (req, reply) => {
-  const { id } = req.params as { id: string };
-  const body = z
-    .object({
-      revision: z.number().int().nonnegative().optional(),
-      scriptNodeId: z.string().trim().min(1).optional(),
-      sceneDescription: z.string().trim().min(1).max(4000),
-      dialogueText: z.string().max(8000).optional(),
-      durationSec: z.number().positive().max(120).optional(),
-      genre: z.string().max(120).optional(),
-      silence: z.boolean().optional(),
-      title: z.string().trim().min(1).max(200).optional(),
-    })
-    .strict()
-    .parse(req.body ?? {});
-
-  const { project } = await resolveProjectRoot(id);
-  if (!project) {
-    reply.status(404);
-    return { success: false, error: 'Project not found' };
-  }
-  if (body.revision !== undefined && body.revision !== (project.revision ?? 0)) {
-    reply.status(409);
-    return { success: false, error: 'Project changed. Reload before synthesizing Foley audio.' };
-  }
-
-  const durationSec = body.durationSec ?? 5;
-  const spotted = spotEarshotAudioPlan({
-    sceneDescription: body.sceneDescription,
-    dialogueText: body.dialogueText,
-    durationSec,
-    genre: body.genre,
-    silence: body.silence,
-  });
-
-  const relPath = `assets/audio/foley_${nanoid(8)}.wav`;
-  const absPath = containedPath(project.projectRoot, relPath);
-  await MediaRunner.synthesizeProceduralFoleyStem(spotted.cues, durationSec, absPath, {
-    silencePresent: spotted.silencePresent,
-  });
-
-  const scriptNode = body.scriptNodeId ? project.nodes[body.scriptNodeId] : undefined;
-  const soundNode = createSoundSourceNode(project, {
-    title: body.title ?? (scriptNode ? `${scriptNode.title} · Procedural Foley` : 'Earshot Procedural Foley'),
-    position: scriptNode
-      ? { x: (scriptNode.position?.x ?? 0) + 340, y: (scriptNode.position?.y ?? 0) + 180 }
-      : undefined,
-  });
-  delete soundNode.audioSpec;
-  const synthesizedPlan = {
-    ...spotted,
-    sourceStatus: 'synthesized_procedural' as const,
-    disclaimer: 'Procedurally synthesized FFmpeg room-tone & Foley cue stem (.wav). Replace with custom recorded Foley if desired.',
-  };
-  soundNode.artifacts = {
-    ...soundNode.artifacts,
-    audioUrl: relPath,
-    metadata: {
-      ...(soundNode.artifacts?.metadata ?? {}),
-      durationSec,
-      sourceStatus: 'synthesized_procedural',
-      foleyPlan: synthesizedPlan,
-      scriptNodeId: scriptNode?.id,
-    },
-  };
-
-  await ProjectService.saveProject(project, undefined, {
-    historyLabel: 'Synthesized procedural Foley stem',
-    historyDetail: soundNode.title,
-  });
-  await recordGenerationSafely(project.projectRoot, { path: relPath, kind: 'foley', nodeId: soundNode.id, provider: 'earshot-foley' });
-  return {
-    success: true,
-    node: project.nodes[soundNode.id] ?? soundNode,
-    audioPlan: synthesizedPlan,
-    project,
   };
 });
 

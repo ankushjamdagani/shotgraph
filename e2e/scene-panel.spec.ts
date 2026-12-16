@@ -35,7 +35,7 @@ test('Scene panel edits Setting, Continuity, Direction and its shot list; Previs
 
   const inspector = page.getByRole('region', { name: 'Selected node inspector' });
   const sections = inspector.getByRole('tablist', { name: 'Scene sections' });
-  await expect(sections.getByRole('tab')).toHaveText(['Shots', 'Setting', 'Continuity', 'Direction', 'Assets']);
+  await expect(sections.getByRole('tab')).toHaveText(['Shots', 'Setting', 'Continuity', 'Sound', 'Direction', 'Assets']);
   const apply = inspector.getByRole('button', { name: 'Apply', exact: true });
 
   // Setting: location and time of day come from the Script scene.

@@ -85,12 +85,7 @@ function hasAuthoredValue(value: unknown): boolean {
   return false;
 }
 
-function inspectSceneContent(
-  project: FilmProject,
-  scriptId: string,
-  sceneNode: VersionNode,
-) {
-  const scriptSceneId = sceneNode.artifacts?.scriptSceneId;
+function inspectSceneContent(project: FilmProject, sceneNode: VersionNode) {
   const allNodes = Object.values(project.nodes);
   const previsNodes = allNodes.filter(
     (n) => n.stage === 'previs' && (n.parentId === sceneNode.id || (sceneNode.sceneId && n.sceneId === sceneNode.sceneId)),
@@ -101,15 +96,7 @@ function inspectSceneContent(
   const footageNodes = allNodes.filter(
     (n) => n.stage === 'footage' && sceneNode.sceneId && n.sceneId === sceneNode.sceneId,
   );
-  const soundNodes = allNodes.filter(
-    (n) => n.stage === 'sound' && (n.parentId === sceneNode.id || (sceneNode.sceneId && n.sceneId === sceneNode.sceneId)),
-  );
-  const hasSoundCue = Boolean(
-    scriptSceneId &&
-      allNodes.some((n) =>
-        n.soundItems?.some((item) => item.cue?.scriptNodeId === scriptId && item.cue?.scriptSceneId === scriptSceneId),
-      ),
-  );
+  const hasSound = (sceneNode.soundItems?.length ?? 0) > 0;
   const planCount = sceneNode.shotList?.length ?? 0;
   const hasKeyframesOrSketches =
     Boolean(sceneNode.sketchSelections && Object.keys(sceneNode.sketchSelections).length > 0) ||
@@ -126,8 +113,7 @@ function inspectSceneContent(
     previsNodes.length > 0 ||
     shotNodes.length > 0 ||
     footageNodes.length > 0 ||
-    soundNodes.length > 0 ||
-    hasSoundCue ||
+    hasSound ||
     planCount > 0 ||
     hasKeyframesOrSketches;
 
@@ -174,7 +160,7 @@ export function syncScriptScenes(
   const keepAsOrphanNodes: VersionNode[] = [];
   const needsDecision: SceneDeletionCandidate[] = [];
   for (const [scriptSceneId, nodes] of removedGroups) {
-    const content = nodes.map((node) => inspectSceneContent(project, scriptId, node));
+    const content = nodes.map((node) => inspectSceneContent(project, node));
     if (!content.some((item) => item.hasContent)) {
       deleteNodeIds.push(...nodes.map((node) => node.id));
       continue;

@@ -45,7 +45,6 @@ export const audioSpecSchema = z
     fadeOutSec: z.number().finite().min(0).max(30).default(0),
     trimStartSec: z.number().finite().min(0).optional(),
     trimEndSec: z.number().finite().min(0).optional(),
-    sceneNodeId: z.string().min(1).optional(),
   })
   .strict();
 export type AudioSpec = z.infer<typeof audioSpecSchema>;
@@ -91,7 +90,7 @@ export const soundItemSchema = z.object({
     description: z.string(),
     type: z.enum(['sound', 'music']),
   }).optional(),
-  spec: audioSpecSchema.omit({ sceneNodeId: true }),
+  spec: audioSpecSchema,
 }).strict();
 
 export type SoundItem = z.infer<typeof soundItemSchema>;

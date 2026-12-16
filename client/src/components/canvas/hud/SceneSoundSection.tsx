@@ -13,7 +13,6 @@ import {
   Sparkles,
   Trash2,
   Upload,
-  Volume2,
 } from 'lucide-react';
 import { apiJson, projectRevision } from '../../../services/api';
 import { getDefaultAudioSpec, resolveActiveSoundTake, SOUND_IMPORT_MAX_BYTES, type SoundItem } from '../../../../../server/src/domain/audio';
@@ -25,7 +24,8 @@ import { Button, IconButton } from '../../ui/button';
 import { cn } from '../../ui/cn';
 import { useHudDraft } from '../graph/HudDraftContext';
 
-export interface SoundFloatingHudProps {
+export interface SceneSoundSectionProps {
+  /** The Scene that owns the sound items. */
   node: VersionNode;
   project: FilmProject;
   onUpdateProject: (updated: FilmProject) => void;
@@ -44,7 +44,8 @@ type SoundDraft = Partial<Pick<AudioSpec, 'role' | 'prompt' | 'loop' | 'gainDb' 
   trimEndSec?: string;
 };
 
-export function SoundFloatingHud(props: SoundFloatingHudProps) {
+/** The Scene's Sound section: SFX, ambience and music cues listed from the Script, plus manual ones, each with takes. */
+export function SceneSoundSection(props: SceneSoundSectionProps) {
   const { node, project, onUpdateProject } = props;
   const navigation = useScreenplayNavigation();
   const [selected, setSelected] = useState(props.focusItemId ?? navigation?.restore?.soundItemId);
@@ -71,7 +72,7 @@ export function SoundFloatingHud(props: SoundFloatingHudProps) {
           trimEndSec: trimEndSec === undefined ? undefined : trimEndSec === '' ? null : Number(trimEndSec),
         },
       }));
-      const result = await apiJson<{ project: FilmProject }>(`/api/projects/${project.id}/sound-nodes/${node.id}/settings`, {
+      const result = await apiJson<{ project: FilmProject }>(`/api/projects/${project.id}/nodes/${node.id}/sound/settings`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         errorToast: false,
@@ -107,9 +108,8 @@ export function SoundFloatingHud(props: SoundFloatingHudProps) {
       else delete updated[draftKey];
       return updated;
     })} />;
-  const scene = project.nodes[node.audioSpec?.sceneNodeId ?? ''];
-  const script = findSceneScript(project, scene);
-  const scriptScene = script?.artifacts.scenes?.find((entry) => entry.id === scene?.artifacts.scriptSceneId);
+  const script = findSceneScript(project, node);
+  const scriptScene = script?.artifacts.scenes?.find((entry) => entry.id === node.artifacts.scriptSceneId);
   const linkedCueIds = new Set(node.soundItems?.flatMap(({ cue }) =>
     cue && cue.scriptNodeId === script?.id && cue.scriptSceneId === scriptScene?.id ? [cue.elementId] : []));
   const cues = scriptScene?.elements.flatMap((entry) =>
@@ -120,7 +120,7 @@ export function SoundFloatingHud(props: SoundFloatingHudProps) {
     setAdding(true);
     try {
       const result = await apiJson<{ project: FilmProject; itemId: string }>(
-        `/api/projects/${project.id}/sound-nodes/${node.id}/items`,
+        `/api/projects/${project.id}/nodes/${node.id}/sound/items`,
         {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(cueId ? { cueId } : { title: title.trim() }),
@@ -155,23 +155,13 @@ export function SoundFloatingHud(props: SoundFloatingHudProps) {
     return reference?.ownerId === node.id ? [reference.itemId] : [];
   }));
 
-  if (!node.soundItems && node.artifacts.audioUrl && !node.audioSpec) {
-    return <AudioSourcePreview {...props} audioUrl={node.artifacts.audioUrl} />;
-  }
-
   const { scriptNodeId, sceneId, beat } = source;
   const scriptLink = navigation && scriptNodeId && sceneId ? (
     <IconButton size="icon-sm" variant="quiet" label={beat ? 'View cue in Script' : 'View source scene in Script'}
-      onClick={() => navigation.openScript({ scriptNodeId, sceneId, beatId: beat?.id }, { soundItemId: item?.id })}>
+      onClick={() => navigation.openScript({ scriptNodeId, sceneId, beatId: beat?.id }, { tab: 'sound', soundItemId: item?.id })}>
       <BookOpen />
     </IconButton>
   ) : undefined;
-  if (!node.soundItems) {
-    return <SoundHudFrame node={node} footer={footer}>
-      {renderEditor()}
-    </SoundHudFrame>;
-  }
-
   const cueRows = cues.length > 0 ? <>
     <li className="px-2 pt-1 text-xs font-semibold text-text-muted">Add from Script</li>
     {cues.map((cue) => (
@@ -185,7 +175,7 @@ export function SoundFloatingHud(props: SoundFloatingHudProps) {
     ))}
   </> : undefined;
 
-  return <SoundHudFrame node={node} footer={footer} top={
+  return <SoundSectionFrame footer={draftCount > 0 ? footer : undefined} top={
     <form className="flex items-center gap-2" onSubmit={(event) => {
       event.preventDefault();
       if (title.trim() && !disabled) void add();
@@ -195,7 +185,7 @@ export function SoundFloatingHud(props: SoundFloatingHudProps) {
       <Button size="sm" variant="primary" disabled={disabled || !title.trim()} type="submit">Add sound</Button>
     </form>
   }>
-    <SoundItemList projectId={project.id} items={node.soundItems} selectedId={item?.id}
+    <SoundItemList projectId={project.id} items={node.soundItems ?? []} selectedId={item?.id}
       disabled={disabled} onSelect={(id) => setSelected(item?.id === id ? undefined : id)}
       leadingRows={cueRows}
       cueStatus={(entry) => {
@@ -208,67 +198,30 @@ export function SoundFloatingHud(props: SoundFloatingHudProps) {
       }}
       expandedContent={item && renderEditor(scriptLink)}
     />
-  </SoundHudFrame>;
+  </SoundSectionFrame>;
 }
 
-function SoundHudFrame({ node, children, top, footer }: Pick<SoundFloatingHudProps, 'node'> & {
+function SoundSectionFrame({ children, top, footer }: {
   children: React.ReactNode;
   top?: React.ReactNode;
-  footer: React.ReactNode;
+  footer?: React.ReactNode;
 }) {
-  return <div data-testid="sound-floating-hud"
-    className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-surface text-text-primary">
-    <header className="flex shrink-0 items-center gap-2 border-b border-subtle px-4 py-3">
-      <span className="flex size-7 shrink-0 items-center justify-center rounded-md border border-subtle bg-card">
-        <Volume2 className="size-3.5" aria-hidden="true" />
-      </span>
-      <h2 className="min-w-0 flex-1 truncate text-sm font-medium">{node.title}</h2>
-    </header>
-    {top && <div role="region" aria-label="Add a sound" className="shrink-0 border-b border-subtle px-3 py-2.5">{top}</div>}
-    <div data-inspector-scroll className="min-h-0 flex-1 overflow-y-auto px-3 py-3">{children}</div>
-    <footer aria-label="Sound changes" className="shrink-0 border-t border-subtle bg-surface px-3 py-2.5">{footer}</footer>
-  </div>;
-}
-
-function AudioSourcePreview({ node, project, audioUrl }: SoundFloatingHudProps & { audioUrl: string }) {
-  const [playing, setPlaying] = useState(false);
-  const audition = useRef<AbortController | undefined>(undefined);
-  useEffect(() => () => audition.current?.abort(), []);
-  const play = async () => {
-    if (playing) {
-      audition.current?.abort();
-      return;
-    }
-    const run = startAudition();
-    audition.current = run;
-    setPlaying(true);
-    try {
-      await playClip(`/api/projects/${project.id}/media/${audioUrl}`, run.signal);
-    } catch {
-      if (!run.signal.aborted) toast.error('Could not play this audio source.');
-    } finally {
-      if (audition.current === run) setPlaying(false);
-    }
-  };
-  return <section className="flex h-full min-h-0 w-full flex-col space-y-3 bg-surface p-4">
-    <div className="flex items-center justify-between gap-2">
-      <p className="text-sm font-medium">{node.title}</p>
-    </div>
-    <div>
-      <Button size="sm" variant="secondary" onClick={() => void play()}>{playing ? 'Stop audition' : 'Audition audio'}</Button>
-    </div>
+  return <section aria-label="Scene sound" data-testid="scene-sound" className="space-y-3">
+    {top && <div role="region" aria-label="Add a sound">{top}</div>}
+    {children}
+    {footer && <footer aria-label="Sound changes" className="sticky bottom-0 border-t border-subtle bg-surface pt-2.5">{footer}</footer>}
   </section>;
 }
 
 function SoundItemEditor({
   node, project, onUpdateProject, item, scriptLink, onLockChange, draft = {}, onDraftChange, disabled,
-}: SoundFloatingHudProps & { item?: SoundItem; scriptLink?: React.ReactNode; onLockChange?: (locked: boolean) => void; draft?: SoundDraft; onDraftChange: (draft: SoundDraft) => void; disabled: boolean }) {
-  const endpoint = `/api/projects/${project.id}/sound-nodes/${node.id}`;
+}: SceneSoundSectionProps & { item?: SoundItem; scriptLink?: React.ReactNode; onLockChange?: (locked: boolean) => void; draft?: SoundDraft; onDraftChange: (draft: SoundDraft) => void; disabled: boolean }) {
+  const endpoint = `/api/projects/${project.id}/nodes/${node.id}/sound`;
   const itemQuery = item ? `?itemId=${encodeURIComponent(item.id)}` : '';
   const [playing, setPlaying] = useState<{ takeId: string; mixed: boolean }>();
   const audition = useRef<AbortController | undefined>(undefined);
   useEffect(() => () => audition.current?.abort(), []);
-  const spec = item?.spec ?? node.audioSpec ?? getDefaultAudioSpec();
+  const spec = item?.spec ?? getDefaultAudioSpec();
   const baseline = {
     role: spec.role, prompt: spec.prompt ?? '', loop: spec.loop, gainDb: spec.gainDb,
     fadeInSec: spec.fadeInSec ?? 0, fadeOutSec: spec.fadeOutSec ?? 0,
@@ -451,7 +404,7 @@ function SoundItemEditor({
         },
       );
       onUpdateProject(res.project);
-      toast.success(`Placed ${node.title} in ${activeVideoCut.title}`);
+      toast.success(`Placed ${item?.title ?? node.title} in ${activeVideoCut.title}`);
     } catch { /* The API client reports failed placements. */ }
     finally { setBusy(null); }
   };

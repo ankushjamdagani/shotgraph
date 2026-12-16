@@ -47,7 +47,7 @@ export function validateProject(project: FilmProject) {
     validateDirectorSequence(project);
     for (const node of Object.values(project.nodes)) {
         if (node.soundItems) {
-            if (node.stage !== 'sound') throw Object.assign(new Error('Sound items require a Sound node.'), { statusCode: 400 });
+            if (node.stage !== 'scene') throw Object.assign(new Error('Sound items belong to a Scene.'), { statusCode: 400 });
             const ids = new Set<string>();
             for (const item of node.soundItems) {
                 soundItemSchema.parse(item);

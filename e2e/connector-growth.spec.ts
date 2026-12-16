@@ -16,6 +16,11 @@ test('clicking and dragging the + creates children without warnings, including m
   };
   const script = await add('script', 'node_story_01', 'Script');
   const scene = (await writeScriptScenes(request, base, script.id, [{ id: 'sc_scene', name: 'Scene' }])).sc_scene;
+  // Previs grows from a shot plan, so the Scene needs one.
+  const planned = await request.patch(`${base}/nodes/${scene.id}`, {
+    data: { shotList: [{ id: 'plan_open', label: 'Opening', action: '', notes: '', duration: 4 }] },
+  });
+  expect(planned.ok(), await planned.text()).toBeTruthy();
   const failures: string[] = [];
   page.on('response', response => { if (response.url().includes('/api/') && !response.ok()) failures.push(response.url() + ' ' + response.status()); });
   await page.goto('/?projectId=' + project.id);
@@ -37,7 +42,9 @@ test('clicking and dragging the + creates children without warnings, including m
   const sceneCard = page.locator(`[data-id="${scene.id}"]`);
   const plus = sceneCard.getByRole('button', { name: 'Add child node', exact: true });
   await plus.click();
-  await expect(page.getByRole('menuitem', { name: 'Add Sound', exact: true })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Add Shot', exact: true })).toBeVisible();
+  // Sound lives on the Scene, not in a child node.
+  await expect(page.getByRole('menuitem', { name: 'Add Sound', exact: true })).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(plus).toBeFocused();
   await plus.press('ArrowDown');
@@ -53,13 +60,13 @@ test('clicking and dragging the + creates children without warnings, including m
   await page.mouse.up();
   const picker = page.getByTestId('canvas-node-drop-menu');
   await expect(picker).toBeVisible();
-  await expect(page.getByRole('menuitem', { name: 'Add Sound', exact: true })).toHaveCount(0);
-  await picker.getByRole('button', { name: 'Add Sound', exact: true }).click();
-  await expect(page.locator('[data-node-stage="sound"]')).toHaveCount(1);
+  const previsBefore = await page.locator('[data-node-stage="previs"]').count();
+  await expect(page.getByRole('menuitem', { name: 'Add Previs', exact: true })).toHaveCount(0);
+  await picker.getByRole('button', { name: 'Previs · Opening', exact: true }).click();
+  await expect(page.locator('[data-node-stage="previs"]')).toHaveCount(previsBefore + 1);
   const saved = await (await request.get(base)).json();
-  const savedBoard = Object.values(saved.nodes as Record<string, any>).find(n => n.stage === 'sound');
-  // Sound is a project-level source; the Scene reaches it through an edge.
-  expect(Object.values(saved.edges ?? {}).some((edge: any) => edge.sourceNodeId === scene.id && edge.targetNodeId === savedBoard.id)).toBe(true);
+  const savedBoard = Object.values(saved.nodes as Record<string, any>).find(n => n.stage === 'previs' && n.parentId === scene.id
+    && !Object.values(project.nodes as Record<string, any>).some(old => old.id === n.id));
   await expect(page.locator('[data-sonner-toast][data-type="error"], [data-sonner-toast][data-type="warning"]')).toHaveCount(0);
   expect(failures).toEqual([]);
   // A used connector must still grow children after its existing wire is selected.
@@ -73,14 +80,12 @@ test('clicking and dragging the + creates children without warnings, including m
   await page.mouse.move(used.x + 120, used.y - 120, { steps: 15 });
   await page.mouse.up();
   await expect(picker).toBeVisible();
-  await picker.getByRole('button', { name: 'Add Sound', exact: true }).click();
-  // A Scene has one Sound: picking it again opens the existing one.
-  await expect(page.locator('[data-node-stage="sound"]')).toHaveCount(1);
-  await expect(page.getByRole('region', { name: 'Selected node inspector' })).toContainText('Scene Sound');
+  await expect(picker.getByRole('button', { name: 'Previs · Opening', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
   await expect(page.locator('[data-sonner-toast][data-type="error"], [data-sonner-toast][data-type="warning"]')).toHaveCount(0);
   expect(failures).toEqual([]);
   await page.reload();
-  await expect(page.locator('[data-node-stage="sound"]')).toHaveCount(1);
+  await expect(page.locator('[data-node-stage="previs"]')).toHaveCount(previsBefore + 1);
 });
 
 

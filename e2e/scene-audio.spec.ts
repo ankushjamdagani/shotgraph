@@ -23,7 +23,7 @@ const test = base.extend<{ mockVoice: void }>({
   }, { auto: true }],
 });
 
-test('Script has a Draft Read and scene audio opens separate Voice and Sound editors', async ({ page, request, project }) => {
+test('Script has a Draft Read and the Scene Sound section lists cues with takes', async ({ page, request, project }) => {
   test.setTimeout(75000);
   const script = Object.values(project.nodes).find((node: any) => node.stage === 'script') as any;
   const scene = Object.values(project.nodes).find((node: any) => node.stage === 'scene') as any;
@@ -72,10 +72,6 @@ test('Script has a Draft Read and scene audio opens separate Voice and Sound edi
   };
 
   const inspector = page.getByRole('region', { name: 'Selected node inspector' });
-  const addSceneChild = async (name: string) => {
-    await page.locator(`.react-flow__node[data-id="${scene.id}"]`).getByRole('button', { name: 'Add child node' }).press('Enter');
-    await page.getByRole('menuitem', { name, exact: true }).click();
-  };
   await open(script);
   // The panel shows one scene at a time; Mara's line is in the second scene.
   await inspector.getByRole('button', { name: 'Next scene' }).click();
@@ -108,9 +104,9 @@ test('Script has a Draft Read and scene audio opens separate Voice and Sound edi
   await expect(inspector.getByRole('button', { name: 'Audio', exact: true })).toHaveCount(0);
   await inspector.getByRole('button', { name: 'Close panel' }).click();
   await open(scene);
-  await inspector.getByRole('button', { name: 'Close panel' }).click();
-  await addSceneChild('Add Sound');
-  const sound = page.getByTestId('sound-floating-hud');
+  // Sound cues live in the Scene's Sound section; there is no Sound node.
+  await inspector.getByRole('tablist', { name: 'Scene sections' }).getByRole('tab', { name: 'Sound' }).click();
+  const sound = page.getByTestId('scene-sound');
   await expect(sound.getByText('Add from Script', { exact: true })).toBeVisible();
   await expect(sound.getByText('Door slam', { exact: true })).toBeVisible();
   await expect(sound.getByText('Opening title')).toHaveCount(0);
@@ -176,7 +172,8 @@ test('Script has a Draft Read and scene audio opens separate Voice and Sound edi
   await door.click();
   await expect(sound.getByText('2 sounds with unsaved changes')).toBeVisible();
   await sound.getByRole('button', { name: 'Apply', exact: true }).click();
-  await expect(sound.getByRole('button', { name: 'Apply', exact: true })).toBeDisabled();
+  // With nothing left to apply, the Sound footer goes away.
+  await expect(sound.getByRole('button', { name: 'Apply', exact: true })).toHaveCount(0);
   await door.click();
   await expect(doorGain).toHaveValue('-1');
   await rain.click();
@@ -194,7 +191,7 @@ test('Script has a Draft Read and scene audio opens separate Voice and Sound edi
   await expect(cue).toBeFocused();
   await cue.getByTitle('Click to edit').click();
   await cue.getByTitle('Delete block').click();
-  await inspector.getByRole('button', { name: 'Back to Sound', exact: true }).click();
+  await inspector.getByRole('button', { name: 'Back to Scene', exact: true }).click();
   await expect(sound.getByRole('button', { name: 'Door slam', exact: true })).toContainText('Cue removed');
   await expect(sound.getByRole('button', { name: 'View source scene in Script', exact: true })).toBeVisible();
 

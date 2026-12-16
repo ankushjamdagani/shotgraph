@@ -1,7 +1,8 @@
 import { findSceneScript, useScreenplayNavigation } from './ScreenplayNavigation';
 import { LookShiftSection } from './LookShiftSection';
 import { ChipListEditor } from './ChipListEditor';
-import { useMemo, useState } from 'react';
+import { SceneSoundSection } from './SceneSoundSection';
+import { useEffect, useMemo, useState } from 'react';
 import { StoryboardMenuContext } from './StoryboardGenerationSettings';
 import { AiActionButton } from '../../ai/AiActionButton';
 import { ShotListStrip } from './shotList/ShotListStrip';
@@ -33,11 +34,12 @@ import {
   X,
 } from 'lucide-react';
 
-type SceneTab = 'shots' | 'setting' | 'continuity' | 'direction' | 'assets';
+type SceneTab = 'shots' | 'setting' | 'continuity' | 'sound' | 'direction' | 'assets';
 const SCENE_TABS: ReadonlyArray<{ id: SceneTab; label: string }> = [
   { id: 'shots', label: 'Shots' },
   { id: 'setting', label: 'Setting' },
   { id: 'continuity', label: 'Continuity' },
+  { id: 'sound', label: 'Sound' },
   { id: 'direction', label: 'Direction' },
   { id: 'assets', label: 'Assets' },
 ];
@@ -118,10 +120,14 @@ export function SceneFloatingHud({
   const patchContinuity = (patch: Partial<SceneContinuity>) =>
     setDraft((prev) => ({ ...prev, continuity: { ...prev.continuity, ...patch } }));
 
+  // The timeline focuses a Scene by a shot plan id or by one of its sound items.
+  const focusSoundItemId = node.soundItems?.some((item) => item.id === focusPlanId) ? focusPlanId : undefined;
   const [activeTab, setActiveTab] = useState<SceneTab>(() => {
+    if (focusSoundItemId) return 'sound';
     const tab = navigation?.restore?.tab;
     return SCENE_TABS.some((item) => item.id === tab) ? (tab as SceneTab) : 'shots';
   });
+  useEffect(() => { if (focusSoundItemId) setActiveTab('sound'); }, [focusSoundItemId]);
   const [activeMenu, setActiveMenu] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -179,7 +185,7 @@ export function SceneFloatingHud({
     targetDurationSec: draft.targetDurationSec,
     lookShiftDraft: draft.lookShift,
     isLookShiftDirty,
-    focusPlanId,
+    focusPlanId: focusSoundItemId ? undefined : focusPlanId,
     onUpdateProject,
     onFocusNode,
     onOpenShotsTab: () => setActiveTab('shots'),
@@ -347,7 +353,7 @@ export function SceneFloatingHud({
           />
         )}
 
-        <div role="tablist" aria-label="Scene sections" className="grid grid-cols-5">
+        <div role="tablist" aria-label="Scene sections" className="flex overflow-x-auto px-2">
           {SCENE_TABS.map((tab) => (
             <button
               key={tab.id}
@@ -355,7 +361,7 @@ export function SceneFloatingHud({
               role="tab"
               aria-selected={activeTab === tab.id}
               onClick={() => setActiveTab(tab.id)}
-              className={`py-2 text-xs font-medium border-b-2 -mb-px transition ${
+              className={`shrink-0 px-2.5 py-2 text-xs font-medium border-b-2 -mb-px transition ${
                 activeTab === tab.id
                   ? 'border-text-primary text-text-primary'
                   : 'border-transparent text-text-muted hover:text-text-primary'
@@ -505,6 +511,8 @@ export function SceneFloatingHud({
               />
             </label>
           </div>
+        ) : activeTab === 'sound' ? (
+          <SceneSoundSection node={node} project={project} onUpdateProject={onUpdateProject} focusItemId={focusSoundItemId} />
         ) : activeTab === 'direction' ? (
           <div className="space-y-4">
             <LookShiftSection

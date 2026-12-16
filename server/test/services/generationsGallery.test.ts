@@ -201,14 +201,11 @@ describe('generations gallery', () => {
 
   it('records sound takes and asset images, restores an older render with its signatures and lists unrecorded files', async () => {
     const { server, root, base, scene, list, revision } = await createApp();
-    const created = await server.inject({ method: 'POST', url: `${base}/sound-nodes`, payload: { sceneNodeId: scene.id, revision: await revision() } });
-    expect(created.statusCode, created.body).toBe(200);
-    const sound = created.json().node;
-    const item = await server.inject({ method: 'POST', url: `${base}/sound-nodes/${sound.id}/items`, payload: { title: 'Door' } });
+    const item = await server.inject({ method: 'POST', url: `${base}/nodes/${scene.id}/sound/items`, payload: { title: 'Door' } });
     expect(item.statusCode, item.body).toBe(200);
-    const foley = await server.inject({ method: 'POST', url: `${base}/sound-nodes/${sound.id}/generate?itemId=${item.json().itemId}`, payload: { prompt: 'Door slam', durationSec: 1, revision: await revision() } });
+    const foley = await server.inject({ method: 'POST', url: `${base}/nodes/${scene.id}/sound/generate?itemId=${item.json().itemId}`, payload: { prompt: 'Door slam', durationSec: 1, revision: await revision() } });
     expect(foley.statusCode, foley.body).toBe(200);
-    expect((await readLedger(root)).find(entry => entry.kind === 'soundTake')).toMatchObject({ nodeId: sound.id, provider: 'earshot-foley', ref: { takeId: foley.json().take.id } });
+    expect((await readLedger(root)).find(entry => entry.kind === 'soundTake')).toMatchObject({ nodeId: scene.id, provider: 'earshot-foley', ref: { takeId: foley.json().take.id } });
     await persistAssetImage({ projectRoot: root, assetId: 'asset_1', variantId: 'var_1', bytes: PNG_1X1, source: 'generated', providerId: 'test-images' });
     expect((await readLedger(root)).find(entry => entry.kind === 'image')).toMatchObject({ ref: { assetId: 'asset_1', variantId: 'var_1' }, provider: 'test-images' });
 

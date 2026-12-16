@@ -3,7 +3,6 @@ import { previsRenderConfigFor } from '../../utils/three/previsRenderConfigFor';
 import { DEFAULT_PREVIS_DETAIL } from '../../../../server/src/domain/previsDetail';
 import { planForPrevis } from '../../../../server/src/domain/variantFamilies';
 import { rehearsalPanelAspectRatio, rehearsalPanelIntent, type RehearsalMove } from '../../../../server/src/domain/rehearsalIntent';
-import { SoundItemList } from '../canvas/graph/SoundItemList';
 import { TimelineNodeSummary } from '../canvas/graph/TimelineNodeSummary';
 import type { FilmProject } from '../../types.js';
 import type { TimelineSummary } from '../../../../server/src/domain/timelineSummary';
@@ -1219,9 +1218,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
       }
       body={
         <>
-          {voiceBody ?? (node.stage === "sound" && node.soundItems && data.project ? (
-            <SoundItemList projectId={data.project.id} items={node.soundItems} />
-          ) : stagePreview)}
+          {voiceBody ?? stagePreview}
           {data.project &&
             ["story", "script", "scene", "previs", "vfx"].includes(
               node.stage,

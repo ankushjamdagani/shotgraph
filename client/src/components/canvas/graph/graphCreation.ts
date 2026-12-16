@@ -10,7 +10,6 @@ export const graphChildren: Record<string, { stage: string; label: string }[]> =
   scene: [
     { stage: 'previs', label: 'Add Previs' },
     { stage: 'shot', label: 'Add Shot' },
-    { stage: 'sound', label: 'Add Sound' },
   ],
   previs: [{ stage: 'shot', label: 'Add Shot' }],
   motion_take: [{ stage: 'motion', label: 'Compose Motion' }],

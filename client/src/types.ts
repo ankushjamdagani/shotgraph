@@ -209,7 +209,6 @@ export interface UniversalGraphNode<TData = any, TArtifacts = any> {
   };
   filmTimelineSource?: import('../../server/src/services/filmTimeline').FilmTimelineSource;
   editorialAudio?: import('../../server/src/services/projectService').VersionNode['editorialAudio'];
-  audioSpec?: AudioSpec;
   soundItems?: import('../../server/src/domain/audio').SoundItem[];
   metadata?: NodeMetadata;
 }
