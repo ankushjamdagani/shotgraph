@@ -6,6 +6,7 @@ import { executeProcess } from '../runners/base.js';
 import { containedPath } from './fileSafety.js';
 import type { FilmProject, ShotLayer } from './projectService.js';
 import type { WorkingCut } from './workingCutSequence.js';
+import { panelPreview } from '../domain/panelTiming.js';
 export const assemblyDimensions: Record<
   FilmProject['aspectRatio'],
   [number, number]
@@ -51,6 +52,27 @@ export function titleSvg(
   const y = (height * (layer.y ?? 50)) / 100 - (lines.length - 1) * size * 0.6;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><g fill="${/^#[a-f\d]{6}$/i.test(style.color) ? style.color : '#ffffff'}" opacity="${layer.opacity ?? 1}" font-family="${style.font === 'serif' ? 'serif' : style.font === 'monospace' ? 'monospace' : 'sans-serif'}" font-size="${size}" text-anchor="${align}" dominant-baseline="central">${lines.map((line, i) => `<text x="${x}" y="${y + i * size * 1.2}">${xml(line)}</text>`).join('')}</g></svg>`;
 }
+/**
+ * A placement with no picture yet hands off its best available stand-in as a still: the previs capture or
+ * shot schematic of its shot plan, or else a slate card naming it. Returns a project-relative image path.
+ */
+export async function materializeSlate(project: FilmProject, sourceId: string, width: number, height: number) {
+  const source = project.nodes[sourceId];
+  const preview = panelPreview(project, sourceId);
+  if (preview?.file) return preview.file;
+  const svg = preview?.url
+    ? decodeURIComponent(preview.url.slice(preview.url.indexOf(',') + 1))
+    : `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="100%" height="100%" fill="#16181b"/>`
+      + `<g fill="#e8e6e1" font-family="sans-serif" text-anchor="middle" dominant-baseline="central">`
+      + `<text x="${width / 2}" y="${height / 2}" font-size="${Math.round(height / 18)}">${xml(source?.title ?? 'Shot')}</text>`
+      + `<text x="${width / 2}" y="${height / 2 + height / 12}" font-size="${Math.round(height / 36)}" opacity=".6">Picture not made yet</text></g></svg>`;
+  const relative = `.studio/assembly-cache/slate-${createHash('sha256').update(JSON.stringify([svg, width, height])).digest('hex').slice(0, 24)}.png`;
+  const file = containedPath(project.projectRoot, relative);
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  await fs.writeFile(file, new Resvg(svg, { fitTo: { mode: 'width', value: width }, font: { loadSystemFonts: true } }).render().asPng());
+  return relative;
+}
+
 export async function materializeAssemblyLayer(
   project: FilmProject,
   cut: WorkingCut | undefined,

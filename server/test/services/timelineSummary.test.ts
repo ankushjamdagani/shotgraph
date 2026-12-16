@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { emptyTimeline } from '../../src/domain/timeline.js';
-import { timelineSummary, videoDeliveryIssue } from '../../src/domain/timelineSummary.js';
+import { evaluateVideoDelivery, timelineSummary, videoDeliveryIssue } from '../../src/domain/timelineSummary.js';
 it('reports actual placements and separates missing Video, placements, Takes and media', () => {
   const project: any = { nodes: { scene: { id: 'scene', stage: 'scene', title: 'Existing scene', parentId: null, artifacts: {} } }, timelines: {} };
   expect(videoDeliveryIssue(project)?.code).toBe('NO_VIDEO');
@@ -27,4 +27,15 @@ it('counts a placement with a newer source waiting as outdated', () => {
   expect(timelineSummary(project, 'video')?.staleCount).toBe(0);
   project.timelines.video.filmAlternatives = { clip: 'new' };
   expect(timelineSummary(project, 'video')).toMatchObject({ staleCount: 1, rows: [{ stale: true }] });
+});
+
+it('a placement without a picture exports a stand-in for review but blocks a master', () => {
+  const project: any = { nodes: { slate: { id: 'slate', stage: 'footage', title: 'INT. ROOM - DAY', parentId: null, artifacts: {},
+    filmTimelineSource: { ownerId: 'script', itemId: 'sc1', kind: 'scene', placeholder: true } } }, timelines: {}, activeWorkingCutId: 'video' };
+  project.timelines.video = emptyTimeline(24, 320, 240);
+  project.timelines.video.sequence.push({ id: 'clip', frames: 48, sourceStartSec: 0, volume: 1, sourceId: 'slate' });
+  const review = evaluateVideoDelivery(project, project.timelines.video, 'offline_edit');
+  expect(review.blocker).toBeUndefined();
+  expect(review.warnings).toEqual(['Offline export uses stand-in pictures for INT. ROOM - DAY.']);
+  expect(evaluateVideoDelivery(project, project.timelines.video, 'master_conform').blocker?.code).toBe('REAL_TAKE_REQUIRED');
 });

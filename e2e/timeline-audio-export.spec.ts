@@ -105,7 +105,7 @@ test('generated voice take node exports cleanly with and without fades', async (
       const status = await (await request.get(base + '/timelines/' + cutId + '/status')).json();
       expect(status.job.status, JSON.stringify(status.job)).toBe('complete');
       const output = path.join(scratch, (await state()).nodes[cutId].artifacts.mediaUrl);
-      const samples = execFileSync('ffmpeg', ['-v', 'error', '-i', output, '-vn', '-ac', '1', '-ar', '48000', '-f', 'f32le', 'pipe:1']);
+      const samples = execFileSync('ffmpeg', ['-v', 'error', '-i', output, '-vn', '-ac', '1', '-ar', '48000', '-f', 'f32le', 'pipe:1'], { maxBuffer: 256 * 1024 * 1024 });
       return (start: number, end: number) => {
         let sum = 0;
         let count = 0;

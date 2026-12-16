@@ -80,7 +80,7 @@ import { resolveShotPrevisSeed } from './services/motionPrevisSeed.js';
 import { buildMotionGenerationPrompt } from './skills/motion/threejsKnowledge.js';
 import { initializeVariantIdentity } from './domain/variantFamilies.js';
 import { activateNodeVariant, rememberVariantContext } from './services/nodeVariants.js';
-import { materializeAssemblyLayer } from './services/assemblyDelivery.js';
+import { materializeAssemblyLayer, materializeSlate } from './services/assemblyDelivery.js';
 import { createCutVersion, deleteCutVersion, openFilmTimeline } from './services/filmTimeline.js';
 import { applyAssemblySources, createAssemblyNode, textSourceSchema } from './services/assembly.js';
 import { assemblyWarnings } from './services/workingCutSequence.js';
@@ -2907,6 +2907,8 @@ server.post('/api/export/davinci', async (req, reply) => {
       if (prepared) await add(prepared.relative, project.nodes[layer.nodeId]?.title ?? 'Layer', layer.kind === 'sound' ? 'A2_sfx' : 'V2_overlay', layer.durationSec, undefined, 0, layer.offsetSec, prepared.lane, undefined, layer.blendMode ? { blendMode: layer.blendMode } : undefined);
     } catch (error) { missing.push(error instanceof Error ? error.message : 'Assembly layer could not be prepared.'); }
   };
+  const dimensions:Record<string,[number,number]>={'9:16':[1080,1920],'16:9':[1920,1080],'1:1':[1080,1080],'2.39:1':[1920,804],'4:3':[1440,1080]};
+  const [width,height]=deliveryCut?[deliveryCut.width,deliveryCut.height]:dimensions[project.aspectRatio] || dimensions['16:9'];
   // Resolve cannot reconstruct the browser compositor's blend modes or transitions. Hand off a
   // current rendered master when transitions or non-normal blend modes are present, alongside timeline.json.
   const hasBlendLayers = !!deliveryCut?.layers.some(l => l.blendMode && l.blendMode !== 'normal');
@@ -2921,8 +2923,9 @@ server.post('/api/export/davinci', async (req, reply) => {
     }
     const seqMeta = take?.artifacts?.metadata;
     const sourceKind = classifyTimelineSource(take);
-    await add(take?.artifacts.mediaUrl, title, 'V1_footage', durationSec, undefined, trimStartSec, 0, 1, take?.artifacts.audioUrl ? 0 : deliveryCut?.sequence[index]?.volume??1, {
-      ...(sourceKind === 'still' ? { still: true } : {}),
+    const slate = sourceKind === 'placeholder' && take ? await materializeSlate(project, take.id, width, height) : undefined;
+    await add(slate ?? take?.artifacts.mediaUrl, title, 'V1_footage', durationSec, undefined, trimStartSec, 0, 1, take?.artifacts.audioUrl ? 0 : deliveryCut?.sequence[index]?.volume??1, {
+      ...(sourceKind === 'still' || slate ? { still: true } : {}),
       ...(seqMeta?.sourceTimecode ? { sourceTimecode: seqMeta.sourceTimecode } : {}),
       ...(seqMeta?.reelName ? { reelName: seqMeta.reelName } : {}),
     });
@@ -2945,8 +2948,6 @@ server.post('/api/export/davinci', async (req, reply) => {
   if ((!sequence.length && !baked) || missing.length) {
     return reply.code(422).send({ success: false, error: missing.join('; ') || 'Add Shots or rendered media to the Video timeline before exporting.' });
   }
-  const dimensions:Record<string,[number,number]>={'9:16':[1080,1920],'16:9':[1920,1080],'1:1':[1080,1080],'2.39:1':[1920,804],'4:3':[1440,1080]};
-  const [width,height]=deliveryCut?[deliveryCut.width,deliveryCut.height]:dimensions[project.aspectRatio] || dimensions['16:9'];
   const result:any=await SkillRegistry.execute('skill-fcpxml-builder',{projectName:project.name,totalDurationSec:currentTime,fps,width,height,clips},{projectRoot});
   const rate = rationalFrameRate(fps);
   const deliveryProfile = deliveryCut?.deliveryProfile ?? 'h264_review';

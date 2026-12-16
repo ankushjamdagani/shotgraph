@@ -31,17 +31,21 @@ export function evaluateVideoDelivery(project: SummaryProject, doc: TimelineDocu
 
   const missing: string[] = [];
   const stills: string[] = [];
+  const slates: string[] = [];
   const needsTake: string[] = [];
   for (const clip of doc.sequence) {
     const source = project.nodes[clip.sourceId ?? ''];
     const kind = classifyTimelineSource(source);
     const title = project.nodes[clip.shotId ?? '']?.title ?? source?.title ?? 'an unassigned placement';
     const still = kind === 'still';
+    // Without a picture yet a placement plays its best stand-in (previs, schematic or slate card) as a still.
+    const slate = kind === 'placeholder';
     // A code take renders natively during export.
-    const playable = source && !source.videoTakeArchived && (still || hasVideoMedia(source) || kind === 'motion' && hasCodeSource(source));
+    const playable = source && !source.videoTakeArchived && (still || slate || hasVideoMedia(source) || kind === 'motion' && hasCodeSource(source));
     if (!playable) missing.push(title);
     else if (still) stills.push(title);
-    if (still || (clip.shotId && !isTakeForShot(source, clip.shotId))) needsTake.push(title);
+    else if (slate) slates.push(title);
+    if (still || slate || (clip.shotId && !isTakeForShot(source, clip.shotId))) needsTake.push(title);
   }
   if (intent === 'master_conform' && needsTake.length) {
     return blocked('REAL_TAKE_REQUIRED', `Master export requires a real video Take for ${[...new Set(needsTake)].join(', ')}. Replace the selected sources in the Video timeline.`);
@@ -50,6 +54,7 @@ export function evaluateVideoDelivery(project: SummaryProject, doc: TimelineDocu
     return blocked('NO_MEDIA', `Choose a Take or add playable media for ${[...new Set(missing)].join(', ')} before exporting.`);
   }
   if (stills.length) warnings.push(`Offline export uses still images for ${[...new Set(stills)].join(', ')}.`);
+  if (slates.length) warnings.push(`Offline export uses stand-in pictures for ${[...new Set(slates)].join(', ')}.`);
   return { blocker: undefined, warnings };
 }
 
