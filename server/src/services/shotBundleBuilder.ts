@@ -282,7 +282,7 @@ const treatment = (project.styleTokens?.imageTreatment as { renderStyle?: string
   provenance['text.sections.subject'] = { stage: 'asset', path: 'resolveGenerationAssets(shot)', note: assets.map(asset => asset.id).join(',') };
   provenance['text.sections.action'] = provenance['motion.action']!;
   provenance['text.sections.camera'] = panelSource('shotSize,lens,movement,look,lookTarget,travel');
-  provenance['text.sections.environment'] = { nodeId: scene?.id, stage: 'scene', path: 'artifacts.environment' };
+  provenance['text.sections.environment'] = { nodeId: scene?.id, stage: 'scene', path: 'artifacts.environment', note: lightRig ? `light rig from Previs ${previs?.id ?? ''}`.trim() : undefined };
   provenance['text.sections.style'] = { stage: 'treatment', path: 'effectiveTreatment(shot)' };
   const negative = [...new Set(['text, watermark, subtitles, logo', ...(direction.negativeGuards ?? []),
     ...assets.map(asset => project.assets?.[asset.id]?.negativeGuards ?? '')].filter(Boolean))].join(', ');

@@ -87,7 +87,7 @@ import { assemblyWarnings } from './services/workingCutSequence.js';
 import { previewProjectHistory, restoreProjectHistory } from './services/projectHistoryActions.js';
 import { listProjectHistory, currentHistoryEntryId } from './services/projectHistory.js';
 import { saveProjectPoint } from './services/projectSavePoints.js';
-import { REHEARSAL_MOVES, rehearsalPanelAspectRatio } from './domain/rehearsalIntent.js';
+import { planShotTypeForCamera, REHEARSAL_MOVES, rehearsalPanelAspectRatio } from './domain/rehearsalIntent.js';
 import { currentGenerationRehearsal, rehearsalAction, resolveRehearsalContext } from './services/rehearsalContext.js';
 import { DEFAULT_PREVIS_DETAIL, PREVIS_DETAIL_LEVELS } from './domain/previsDetail.js';
 import { previsLayoutSchema, sceneStageSchema, validatePrevisAgainstSpec } from './services/previsLayout.js';
@@ -1548,8 +1548,16 @@ server.patch('/api/projects/:id/nodes/:previsId/shots/:planId', async (req, repl
   if (input.camera) {
     const { cameraBody, ...camera } = input.camera;
     shot.camera = { ...camera, ...(cameraBody ? { cameraBody } : {}) } as PrevisShot['camera'];
+    // Reframing the shot in Previs is reframing the plan: the shot list names what the camera does.
+    if (typeof camera.shotType === 'string') {
+      const shotType = planShotTypeForCamera(plan, camera.shotType);
+      if (shotType) plan.shotType = shotType;
+    }
   }
-  if (input.plannedDurationSec !== undefined) shot.plannedDurationSec = input.plannedDurationSec;
+  if (input.plannedDurationSec !== undefined) {
+    shot.plannedDurationSec = input.plannedDurationSec;
+    plan.duration = input.plannedDurationSec;
+  }
   if (input.actionMarks) shot.actionMarks = sortActionMarks(input.actionMarks);
   await ProjectService.saveProject(project, undefined, { historyLabel: 'Updated Previs camera' });
   return { success: true, project };

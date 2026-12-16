@@ -1,6 +1,6 @@
 import { computeStyleHash } from './styleTreatment.js';
 import { canonicalAspectRatio, storyboardAspectRatio } from './aspectRatio.js';
-import { isStoryboardFrameStale, shotFraming, shotPlanSignature, type ShotPlan } from './storyboard.js';
+import { isStoryboardFrameStale, shotFraming, shotPlanSignature, type ShotPlan, type ShotType } from './storyboard.js';
 
 export const REHEARSAL_MOVES = [
   'static', 'push_in', 'pull_out', 'pan', 'tilt', 'tracking', 'crane', 'handheld', 'orbit', 'dolly_zoom',
@@ -38,6 +38,23 @@ const shotTypes: Record<string, string> = {
   EWS: 'extreme_wide', WS: 'wide_establishing', MS: 'medium_shot', MCU: 'medium_close_up',
   CU: 'close_up', ECU: 'extreme_close_up', INSERT: 'macro_detail',
 };
+
+/** The rehearsal camera's shot sizes, widest first. */
+export const REHEARSAL_SHOT_TYPES = ['extreme_wide', 'wide_establishing', 'medium_shot', 'medium_close_up', 'close_up', 'extreme_close_up', 'macro_detail'] as const;
+
+const planShotTypes: Record<string, ShotType> = {
+  extreme_wide: 'WS', wide_establishing: 'WS', medium_shot: 'MS', medium_close_up: 'MCU',
+  close_up: 'CU', extreme_close_up: 'ECU', macro_detail: 'Insert',
+};
+
+/**
+ * The shot plan's type after its Previs camera is reframed to `cameraShotType`. A framing the plan already
+ * implies (an OTS, POV or two-shot rehearses as a medium shot) leaves it as it is.
+ */
+export function planShotTypeForCamera(plan: ShotPlan, cameraShotType: string): ShotType | undefined {
+  if (storyboardRehearsalCamera(plan).shotType === cameraShotType) return plan.shotType;
+  return planShotTypes[cameraShotType] ?? plan.shotType;
+}
 
 export function storyboardRehearsalCamera(panel: ShotPlan) {
   return {
