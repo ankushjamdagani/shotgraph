@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test, expect, createShotFromPanel, writeScriptScenes } from './fixtures';
 
-test('a scene owns its shots and Script variants preserve the independent Video', async ({ request, scratch, page }) => {
+test('a scene owns its shots and each Script variant keeps its own cut', async ({ request, scratch, page }) => {
   const created = await request.post('/api/projects/create', { data: {
     basePresetId: 'naturalist_doc',
     name: 'Crossing',
@@ -106,21 +106,29 @@ test('a scene owns its shots and Script variants preserve the independent Video'
     expect(Object.keys(branched.timelines)).toEqual([videoNode]);
     expect(timelineScenes(branched.timelines[videoNode])[0].shots).toMatchObject(shots);
     expect(branched.scenes.some((s: any) => s.scriptId === alternate.id)).toBeTruthy();
+    // The alternate Script opens its own cut version; the original Script's cut stays as edited.
     const selected = await request.patch(api, { data: { activeScriptId: alternate.id, revision: branched.revision } });
     expect(selected.ok(), await selected.text()).toBeTruthy();
-    expect((await selected.json()).project.activeWorkingCutId).toBe(videoNode);
+    const alternateProject = (await selected.json()).project;
+    expect(alternateProject.activeWorkingCutId).not.toBe(videoNode);
+    expect(alternateProject.timelines[alternateProject.activeWorkingCutId].filmScriptId).toBe(alternate.id);
+    expect(timelineScenes(alternateProject.timelines[videoNode])[0].shots).toMatchObject(shots);
+    const restored = await request.patch(api, { data: { activeScriptId: script, revision: alternateProject.revision } });
+    expect(restored.ok(), await restored.text()).toBeTruthy();
+    expect((await restored.json()).project.activeWorkingCutId).toBe(videoNode);
 
     const resolve = await request.post('/api/export/davinci', { data: { projectId: project.id } });
     expect(resolve.ok(), await resolve.text()).toBeTruthy();
     const bundle = await resolve.json();
     const cut = await readFile(join(bundle.bundlePath, 'timeline.fcpxml'), 'utf8');
     expect(cut).toContain('name="Close-up" lane="1" offset="0/30s" start="0/30s" duration="60/30s"');
-    expect(cut).toContain('name="Bridge creak · Imported 1" lane="-4" offset="68/30s"');
+    expect(cut).toContain('name="Bridge creak · Imported 1" lane="-5" offset="68/30s"');
     expect(cut).toContain('name="Wide shot" lane="1" offset="60/30s" start="15/30s" duration="105/30s"');
 
     await page.goto(`/?projectId=${project.id}`);
     await expect(page.getByRole('combobox', { name: 'Video script branch' })).toHaveCount(0);
-    await expect(page.locator('.react-flow__node').filter({ hasText: 'Crossing Video' })).toBeVisible();
+    await expect(page.locator('[data-node-stage="assembly"]')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Cut version: Cut 1', exact: true })).toBeVisible();
 
   } finally {
     await request.post(`${api}/remove`, { data: { moveToTrash: false } });

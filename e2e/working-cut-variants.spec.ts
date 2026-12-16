@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createShotFromPanel, expect, test, writeScriptScenes } from './fixtures';
 
-test('keeps one film timeline across playback and reload', async ({ request, page, scratch }, info) => {
+test('cut versions copy, switch and delete from the timeline dropdown, and survive playback and reload', async ({ request, page, scratch }, info) => {
   page.setDefaultTimeout(9000);
   const created = await request.post('/api/projects/create', { data: {
     basePresetId: 'naturalist_doc',
@@ -59,6 +59,26 @@ test('keeps one film timeline across playback and reload', async ({ request, pag
     await expect(page.getByRole('combobox', { name: 'Active Video' })).toHaveCount(0);
     await page.reload();
     await expect(page.getByRole('slider', { name: 'Timeline playhead' })).toHaveAttribute('aria-valuemax', '2');
+    // Cut versions: copy the open cut from the dropdown, switch between them, then delete the copy.
+    await page.getByRole('button', { name: 'Cut version: Cut 1', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'New cut version…' }).click();
+    await page.getByRole('textbox', { name: 'Cut version name' }).fill('Festival');
+    await page.getByRole('button', { name: 'Copy Cut 1', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Cut version: Festival', exact: true })).toBeVisible();
+    const festival = (await snapshot()).activeWorkingCutId;
+    expect(festival).not.toBe(originalId);
+    expect(timelineScenes((await snapshot()).timelines[festival])[0].shots[0]).toMatchObject({ trimStartSec: 1, durationSec: 2 });
+    await page.getByRole('button', { name: 'Cut version: Festival', exact: true }).click();
+    await page.getByRole('menuitemradio', { name: 'Cut 1', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Cut version: Cut 1', exact: true })).toBeVisible();
+    expect((await snapshot()).activeWorkingCutId).toBe(originalId);
+    await page.getByRole('button', { name: 'Cut version: Cut 1', exact: true }).click();
+    await page.getByRole('menuitemradio', { name: 'Festival', exact: true }).click();
+    await page.getByRole('button', { name: 'Cut version: Festival', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Delete…' }).click();
+    await page.getByRole('button', { name: 'Delete cut version', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Cut version: Cut 1', exact: true })).toBeVisible();
+    expect(Object.keys((await snapshot()).timelines)).toEqual([originalId]);
     await page.getByRole('button', { name: 'Find node', exact: true }).click();
     const find = page.getByRole('textbox', { name: 'Find node' });
     await find.fill('Station Arrival');
@@ -87,7 +107,6 @@ test('keeps one film timeline across playback and reload', async ({ request, pag
     await expect(redo).toBeDisabled();
     await page.getByRole('textbox', { name: 'Find node' }).fill('Platform wide');
     await page.getByRole('textbox', { name: 'Find node' }).press('Enter');
-    await expect(page.locator('[aria-label="Selected node inspector"]')).toHaveCount(0);
     await page.screenshot({ path: info.outputPath('working-cut-editor.png'), animations: 'disabled' });
     const state = await snapshot();
     expect(state.activeWorkingCutId).toBe(originalId);

@@ -1416,8 +1416,6 @@ function SpatialDirectorCanvasInner({
   const statusContext = useMemo(() => ({ takesByShot, shotApprovals }), [takesByShot, shotApprovals]);
   const [previewTakeId, setPreviewTakeId] = useState<string>();
   const [previewPlaying, setPreviewPlaying] = useState(false);
-  const [cutVariantSource, setCutVariantSource] = useState<string>();
-  const [cutVariantTitle, setCutVariantTitle] = useState("");
   const [chooseTakeFor, setChooseTakeFor] = useState<string>();
   const [reuseTake, setReuseTake] = useState<string>();
   const [edgeInfo, setEdgeInfo] = useState<{
@@ -1536,18 +1534,7 @@ function SpatialDirectorCanvasInner({
 
   const startNodeVariant = async (id: string) => {
     if (["ideation", "shot"].includes(project.nodes[id]?.stage ?? "")) return;
-    if (project.nodes[id]?.type !== "editor.video") {
-      onBranchNode(id);
-      return;
-    }
-    try {
-      if (projectEditor && !(await projectEditor.save(async () => {}))) return;
-      setCutVariantSource(id);
-      setCutVariantTitle("");
-      setEdgeError("");
-    } catch (error) {
-      toast.error((error as Error).message);
-    }
+    onBranchNode(id);
   };
 
   const [variantTarget, setVariantTarget] = useState<{
@@ -3016,69 +3003,6 @@ function SpatialDirectorCanvasInner({
               {previewPlaying ? "Pause" : "Play"}
             </Button>
           }
-        </DialogContent>
-      </Dialog>
-      <Dialog
-        open={!!cutVariantSource}
-        onOpenChange={(open) => {
-          if (!open && !relationBusy) setCutVariantSource(undefined);
-        }}
-      >
-        <DialogContent>
-          <DialogTitle>Create Video variant</DialogTitle>
-          <DialogDescription>
-            {project.nodes[cutVariantSource ?? ""]?.title}
-          </DialogDescription>
-          <label className="grid gap-1 text-sm">
-            Cut name
-            <Input
-              value={cutVariantTitle}
-              onChange={(event) => setCutVariantTitle(event.target.value)}
-            />
-          </label>
-          {edgeError && (
-            <p role="alert" className="text-danger">
-              {edgeError}
-            </p>
-          )}
-          <div className="flex gap-2">
-            {(["copy", "empty"] as const).map((start) => (
-              <Button
-                key={start}
-                variant={start === "copy" ? "primary" : "secondary"}
-                disabled={relationBusy || !cutVariantTitle.trim()}
-                onClick={async () => {
-                  setRelationBusy(true);
-                  try {
-                    const response = await apiFetch(
-                      `/api/projects/${project.id}/timelines`,
-                      {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        errorToast: false,
-                        body: JSON.stringify({
-                          sourceId: cutVariantSource,
-                          revision: project.revision ?? 0,
-                          start,
-                          title: cutVariantTitle.trim(),
-                        }),
-                      },
-                    );
-                    const data = await response.json();
-                    if (!response.ok) throw new Error(data.error);
-                    onUpdateProject(data.project);
-                    setCutVariantSource(undefined);
-                  } catch (error) {
-                    setEdgeError((error as Error).message);
-                  } finally {
-                    setRelationBusy(false);
-                  }
-                }}
-              >
-                {start === "copy" ? "Copy current cut" : "Start empty"}
-              </Button>
-            ))}
-          </div>
         </DialogContent>
       </Dialog>
       <Dialog

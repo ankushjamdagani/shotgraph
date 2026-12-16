@@ -3,7 +3,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { bindScreenplayAssets } from '../../src/domain/assetReferences.js';
-import { openFilmTimeline, populateFilmTimeline } from '../../src/services/filmTimeline.js';
+import { createCutVersion, deleteCutVersion, openFilmTimeline, populateFilmTimeline, scriptCutIds } from '../../src/services/filmTimeline.js';
 import { ProjectService } from '../../src/services/projectService.js';
 import { VoiceGenerationService } from '../../src/services/voiceGenerationService.js';
 import {
@@ -96,10 +96,16 @@ describe('timeline dialogue clips from script dialogue lines', () => {
       },
     ];
     syncFixtureScriptScenes(project, script2.id);
+    // Each Script keeps its own cut versions: switching opens Script B's cut and leaves Script A's alone.
+    const cutA = p2.activeWorkingCutId!;
     p2.activeScriptId = script2.id;
     populateFilmTimeline(p2);
-    expect(cut.filmScriptId).toBe(script2.id);
-    const bLayer = cut.layers.find((l) => l.laneId === 'editorial-dialogue');
+    expect(p2.activeWorkingCutId).not.toBe(cutA);
+    const cutB = p2.timelines[p2.activeWorkingCutId!];
+    expect(cutB.filmScriptId).toBe(script2.id);
+    expect(cut.filmScriptId).toBe(script.id);
+    expect(cut.layers.some((l) => p2.nodes[l.nodeId]?.filmTimelineSource?.itemId === 'dlg_1')).toBe(true);
+    const bLayer = cutB.layers.find((l) => l.laneId === 'editorial-dialogue');
     expect(bLayer).toBeDefined();
     expect(p2.nodes[bLayer!.nodeId]?.filmTimelineSource).toMatchObject({
       ownerId: script2.id,
@@ -107,5 +113,35 @@ describe('timeline dialogue clips from script dialogue lines', () => {
       kind: 'dialogue',
     });
     expect(audioNode?.artifacts.audioUrl).toMatch(/^assets\/voice\/takes\/vt_/);
+    p2.activeScriptId = script.id;
+    populateFilmTimeline(p2);
+    expect(p2.activeWorkingCutId).toBe(cutA);
+  });
+
+  it('cut versions copy or reassemble the open cut, stay with their Script and keep at least one', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cut-versions-'));
+    tempDirs.push(root);
+    const project = await ProjectService.initProject(root, 'Cut versions', { initGit: false, basePresetId: 'naturalist_doc' });
+    openFilmTimeline(project);
+    populateFilmTimeline(project);
+    const first = project.activeWorkingCutId!;
+    const firstDoc = project.timelines[first];
+    firstDoc.sequence[0].frames += 7;
+    const copy = createCutVersion(project, 'Festival', 'copy');
+    expect(project.activeWorkingCutId).toBe(copy);
+    expect(project.nodes[copy]).toMatchObject({ title: 'Festival', stage: 'assembly' });
+    expect(project.timelines[copy].sequence.map((c) => c.frames)).toEqual(firstDoc.sequence.map((c) => c.frames));
+    expect(project.timelines[copy].filmScriptId).toBe(firstDoc.filmScriptId);
+    const fresh = createCutVersion(project, 'Fresh', 'assembly');
+    populateFilmTimeline(project);
+    expect(project.timelines[fresh].sequence.length).toBe(firstDoc.sequence.length);
+    expect(project.timelines[fresh].sequence[0].frames).toBe(firstDoc.sequence[0].frames - 7);
+    expect(scriptCutIds(project, firstDoc.filmScriptId!)).toEqual([first, copy, fresh]);
+    deleteCutVersion(project, fresh);
+    expect(project.activeWorkingCutId).not.toBe(fresh);
+    expect(project.nodes[fresh]).toBeUndefined();
+    deleteCutVersion(project, copy);
+    expect(project.activeWorkingCutId).toBe(first);
+    expect(() => deleteCutVersion(project, first)).toThrow('at least one cut version');
   });
 });

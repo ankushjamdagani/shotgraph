@@ -264,6 +264,8 @@ export interface FilmProject {
   variantChoices?: Record<string, Record<string, string>>;
   aiActionModels?: Record<string, string>;
   variantSceneStates?: Record<string, Record<string, { sceneId: string; shots: SceneShot[] }>>;
+  /** The cut version last open for each Script; Story and Script variants keep their own cuts. */
+  scriptCuts?: Record<string, string>;
   variantShotStates?: Record<string, Record<string, SceneShot>>;
   timelines: Record<string, WorkingCut>;
   assets?: Record<string, ProjectAsset>;

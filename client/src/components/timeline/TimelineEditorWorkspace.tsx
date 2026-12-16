@@ -18,6 +18,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { resolveActiveSoundTake } from '../../../../server/src/domain/audio';
 import { DropdownMenuItem } from '../ui/dropdown-menu';
 import { AssemblyWorkspace } from './AssemblyWorkspace';
+import { CutVersionMenu } from './CutVersionMenu';
 import { TimelinePreviewSurface } from './TimelinePreviewSurface';
 import { readAssembly, writeAssembly, emptyAssembly, mediaUrl, previewVideoSources, type AssemblyDocument } from './productionAssembly';
 import { timelineSources, editorSources } from './editorAdapters';
@@ -404,6 +405,7 @@ export function TimelineEditorWorkspace({ project, node, children, onUpdateProje
       sources={[...(mediaKey ? previewVideoSources(project, assembly, window.location.origin, mediaKey) : []), ...assembly.items.filter(i => i.kind === 'text').map(i => ({ id: i.nodeId ?? i.id, kind: 'text' as const, text: i.text, font: i.font, size: i.size, color: i.color, align: i.align }))]}
       safeAreas={screening.guides}
     />; }} toolbar={<>
+        {node && base?.filmSources && <CutVersionMenu project={project} cutId={node.id} flush={flush} onUpdateProject={onUpdateProject} />}
         {node && <span className="text-xs tabular-nums text-text-muted">
           Target {project.targetDurationSec}s · Timeline {framesToSeconds(timelineFrames(document), document.fps).toFixed(1)}s
         </span>}

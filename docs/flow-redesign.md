@@ -212,7 +212,8 @@ Phase 7 lands in slices: **7a** one-flow Shot panel ✅ (header with shot type, 
 
 Phase 8 lands in slices:
 - **8a** Video, Motion and VFX nodes leave the graph ✅. The timeline is one project timeline (no `kind`), opened with `POST /film-timeline` and never a canvas card; its record stays an internal `editor.video` node, and its text/overlay sources are internal `assembly` nodes. Code takes render natively: the timeline plays and exports a code take straight from its composition source (no pre-render, no masters), so it is placeable once it has a source. Timeline usage edges, HyperFrames overlays, Motion timelines, Montage Rhythm and the Video/Motion/VFX/Working Cut panels are removed. This supersedes 7b's "plays only once rendered".
-- **8b** Cut versions dropdown. **8c** Best-available picture, layer toggle, one placement per shot. **8d** Music/titles/overlays layers, full-screen Edit.
+- **8b** Cut versions dropdown ✅. Each Script owns its cut versions (`filmScriptId`; `scriptCuts` remembers the last one open per Script). Switching the Active Script opens that Script's cut and leaves the other Script's cut as edited, instead of rewriting one shared timeline. The timeline toolbar's dropdown switches cuts and adds one (copy of the open cut, or a fresh assembly), renames and deletes (a Script keeps at least one). Routes: `POST /timelines`, `PATCH /timelines/:id {title}`, `DELETE /timelines/:id`.
+- **8c** Best-available picture, layer toggle, one placement per shot. **8d** Music/titles/overlays layers, full-screen Edit.
 
 Phase 6 lands in slices:
 - **6a** One Previs node per Scene. It is created with its Scene (1:1, like 4c) and holds the scene's set/stage (`previsBlocking`, moved from the Scene), the light rig (moved from Scene `artifacts.environment.lightRig`), the detail level, and `previsShots[planId]`: per-shot camera overrides, optional shot blocking (moving stand-ins), action marks, duration and `approvedRehearsal`. Approving a shot (`POST /nodes/:previsId/shots/:planId/approve`) creates its Shot node on first approval (parent = the Previs, `artifacts.metadata.planId`). Plans lose `linkedPrevisId`; per-plan Previs nodes, "Create Shot", "Use this rehearsal in Shot" and the previs Assets/Export tabs are removed. The Previs panel gains a shot selector; Lighting moves fully here. ✅ A Scene variant gets its own Previs seeded with the set and rig; a Previs variant copies set, rig and cameras without approvals. 
@@ -223,12 +224,13 @@ Known e2e failures that predate the redesign (they also fail at the commit befor
 
 | Test | Owner phase |
 |---|---|
-| `working-cut-variants` › keeps one film timeline across playback and reload (fails at the inspector closing on a Video card) | 8 (Video node removed) |
+| ~~`working-cut-variants`~~ rewritten around the cut versions dropdown | 8b ✅ |
 | ~~`comfy-generation`~~ passes since 7a (Shot flow without tabs; the spec approves keyframes before video) | 7 ✅ |
 | ~~`motion-output`~~ shared Motion timeline test deleted with Motion timelines | 8a ✅ |
 | ~~`rendered-motion-video`~~ rewritten: a code take plays natively in the timeline | 8a ✅ |
 | ~~`video-connections`~~ passes since 8a | 8a ✅ |
-| `director-sequence` › Script variants preserve the timeline, and `timeline-audio-export` › generated voice take exports (export refuses the new Script scenes' slate placeholders: `NO_MEDIA`) | 8c (slates are the last best-available picture) |
+| ~~`director-sequence`~~ passes since 8b (each Script variant keeps its own cut) | 8b ✅ |
+| `timeline-audio-export` › generated voice take exports (export refuses the new Script scene's slate placeholder: `NO_MEDIA`) | 8c (slates are the last best-available picture) |
 | ~~`previs-handoff`~~ rewritten for one Previs per Scene in 6a | 6 ✅ |
 | `project-saving` › global Save includes a note while its text editor still has focus | not owned; fix separately |
 | `trace-links` › trace link, Shot take trace, Idea draft traceHistory, mocked voice trace, Generations popover ratings (5 tests) | not owned; fix separately |

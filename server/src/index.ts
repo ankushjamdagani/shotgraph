@@ -81,7 +81,7 @@ import { buildMotionGenerationPrompt } from './skills/motion/threejsKnowledge.js
 import { initializeVariantIdentity } from './domain/variantFamilies.js';
 import { activateNodeVariant, rememberVariantContext } from './services/nodeVariants.js';
 import { materializeAssemblyLayer } from './services/assemblyDelivery.js';
-import { openFilmTimeline } from './services/filmTimeline.js';
+import { createCutVersion, deleteCutVersion, openFilmTimeline } from './services/filmTimeline.js';
 import { applyAssemblySources, createAssemblyNode, textSourceSchema } from './services/assembly.js';
 import { assemblyWarnings } from './services/workingCutSequence.js';
 import { previewProjectHistory, restoreProjectHistory } from './services/projectHistoryActions.js';
@@ -1248,10 +1248,37 @@ server.post('/api/projects/:id/film-timeline', async (req, reply) => {
 
 
 
+// Cut versions: a different edit of the active Script, picked from the timeline's dropdown.
+server.post('/api/projects/:id/timelines', async (req, reply) => {
+  const { id } = req.params as { id: string };
+  const { revision, title, start } = z.object({
+    revision: z.number().int().nonnegative(), title: z.string().trim().min(1).max(80), start: z.enum(['copy', 'assembly']),
+  }).strict().parse(req.body);
+  const { project } = await resolveProjectRoot(id);
+  if (!project) return reply.code(404).send({ success: false, error: 'Project not found.' });
+  if (revision !== (project.revision ?? 0)) return reply.code(409).send({ success: false, error: 'Project changed. Reload before adding a cut version.' });
+  const cutId = createCutVersion(project, title, start);
+  await ProjectService.saveProject(project, undefined, { historyLabel: `Added cut version ${title}` });
+  return { success: true, cutId, project };
+});
+
+server.delete('/api/projects/:id/timelines/:cutId', async (req, reply) => {
+  const { id, cutId } = req.params as { id: string; cutId: string };
+  const { revision } = z.object({ revision: z.coerce.number().int().nonnegative() }).parse(req.query);
+  const { project } = await resolveProjectRoot(id);
+  if (!project) return reply.code(404).send({ success: false, error: 'Project not found.' });
+  if (revision !== (project.revision ?? 0)) return reply.code(409).send({ success: false, error: 'Project changed. Reload before deleting the cut version.' });
+  const title = project.nodes[cutId]?.title ?? 'cut version';
+  deleteCutVersion(project, cutId);
+  await ProjectService.saveProject(project, undefined, { historyLabel: `Deleted cut version ${title}` });
+  return { success: true, project };
+});
+
 server.patch('/api/projects/:id/timelines/:cutId', async (req, reply) => {
   const { id, cutId } = req.params as { id: string; cutId: string };
-  const { revision, document, activate, sources } = z.object({
+  const { revision, document, activate, sources, title } = z.object({
     revision: z.number().int().nonnegative(), sources: z.array(textSourceSchema).optional(), document: workingCutSchema.optional(), activate: z.literal(true).optional(),
+    title: z.string().trim().min(1).max(80).optional(),
   }).strict().parse(req.body);
   const { project } = await resolveProjectRoot(id);
   const current = project?.timelines[cutId];
@@ -1266,8 +1293,9 @@ server.patch('/api/projects/:id/timelines/:cutId', async (req, reply) => {
     }
     applyAssemblySources(project,cutId,document,sources??[]);
   }
+  if (title) project.nodes[cutId].title = title;
   if (activate) activateNodeVariant(project, cutId);
-  await ProjectService.saveProject(project, undefined, { historyLabel: document ? 'Edited timeline' : 'Switched Video' });
+  await ProjectService.saveProject(project, undefined, { historyLabel: document ? 'Edited timeline' : title ? 'Renamed cut version' : 'Switched cut version' });
   return { success: true, project };
 });
 

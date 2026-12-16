@@ -344,6 +344,7 @@ export interface FilmProject {
   variantChoices?: Record<string, Record<string, string>>;
   aiActionModels?: Record<string, string>;
   variantSceneStates?: Record<string, Record<string, { sceneId: string; shots: SceneShot[] }>>;
+  scriptCuts?: Record<string, string>;
   variantShotStates?: Record<string, Record<string, SceneShot>>;
   timelines: Record<string, TimelineDocument>;
   assets?: Record<string, ProjectAsset>;
