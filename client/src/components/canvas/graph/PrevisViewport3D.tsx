@@ -39,6 +39,12 @@ export interface PrevisViewport3DProps {
   showScrubber?: boolean;
   onBlockingChange?: (layout: PrevisLayout) => void;
   onProgress?: (progress0to1: number, currentSec: number) => void;
+  /** Fill the parent at the frame's aspect ratio instead of a small fixed-width frame. */
+  fill?: boolean;
+  /** Set with a new `id` to move the playhead to `sec`. */
+  seek?: { sec: number; id: number };
+  /** Called once when playback reaches the end. With it set, playback stops there instead of looping. */
+  onEnded?: () => void;
 }
 
 export function PrevisViewport3D({
@@ -60,6 +66,9 @@ export function PrevisViewport3D({
   showScrubber = false,
   onProgress,
   onBlockingChange,
+  fill = false,
+  seek: seekRequest,
+  onEnded,
 }: PrevisViewport3DProps) {
   // Callers build the config per render; rebuild the stage only when its content changes.
   const renderConfigKey = renderConfigProp ? JSON.stringify(renderConfigProp) : '';
@@ -78,8 +87,8 @@ export function PrevisViewport3D({
   const canEditBlocking = Boolean(onBlockingChange);
   // The playhead lives in a ref so playback renders without a React re-render per frame.
   const timeRef = useRef(0);
-  const frameInputs = useRef({ viewMode, durationSec, onProgress, onBlockingChange });
-  frameInputs.current = { viewMode, durationSec, onProgress, onBlockingChange };
+  const frameInputs = useRef({ viewMode, durationSec, onProgress, onBlockingChange, onEnded });
+  frameInputs.current = { viewMode, durationSec, onProgress, onBlockingChange, onEnded };
 
   const aspectParts = aspectRatio.split(':').map(Number);
   const ratio = aspectParts[0] / aspectParts[1];
@@ -317,10 +326,19 @@ export function PrevisViewport3D({
     if (!renderer || !isPlaying) return;
     let last: number | undefined;
     renderer.setAnimationLoop((now: number) => {
-      const { durationSec: duration, onProgress: report } = frameInputs.current;
+      const { durationSec: duration, onProgress: report, onEnded: ended } = frameInputs.current;
       const dt = last === undefined ? 0 : (now - last) / 1000;
       last = now;
       const next = timeRef.current + dt;
+      if (next >= duration && ended) {
+        timeRef.current = duration;
+        renderFrame();
+        report?.(1, duration);
+        setCurrentSec(duration);
+        renderer.setAnimationLoop(null);
+        ended();
+        return;
+      }
       const bounded = next >= duration ? 0 : next;
       const shownBefore = Math.floor(timeRef.current * 10);
       timeRef.current = bounded;
@@ -331,9 +349,13 @@ export function PrevisViewport3D({
     return () => renderer.setAnimationLoop(null);
   }, [isPlaying, renderFrame]);
 
-  return (
-    <div className="space-y-2">
-      <div style={{ aspectRatio: viewAspect }} className="relative mx-auto w-full max-w-sm rounded-xl overflow-hidden bg-zinc-950 border border-amber-500/20 group/viewport shadow-inner">
+  useEffect(() => {
+    if (seekRequest) seek(Math.min(Math.max(seekRequest.sec, 0), frameInputs.current.durationSec));
+  }, [seekRequest, seek]);
+
+  const frame = (
+      <div style={fill ? { aspectRatio: viewAspect, width: `min(100cqw, calc(100cqh * ${viewAspect}))` } : { aspectRatio: viewAspect }}
+        className={`relative mx-auto overflow-hidden bg-zinc-950 group/viewport shadow-inner ${fill ? 'rounded-lg border border-subtle' : 'w-full max-w-sm rounded-xl border border-amber-500/20'}`}>
         <canvas
           ref={canvasRef}
           className="nodrag w-full h-full block cursor-crosshair"
@@ -388,6 +410,11 @@ export function PrevisViewport3D({
           </div>
         )}
       </div>
+  );
+  if (fill) return <div className="grid h-full min-h-0 w-full place-items-center" style={{ containerType: 'size' }}>{frame}</div>;
+  return (
+    <div className="space-y-2">
+      {frame}
       {showScrubber && <label className="flex items-center gap-3 text-xs tabular-nums text-text-secondary">
         <span className="sr-only">Rehearsal playhead</span>
         <span aria-hidden="true">{Math.min(currentSec, durationSec).toFixed(2)}s</span>

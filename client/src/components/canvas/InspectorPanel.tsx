@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef } from "react";
-import { ChevronRight, Pin, X } from "lucide-react";
+import { ChevronRight, Maximize2, Minimize2, Pin, X } from "lucide-react";
 import { IconButton } from "../ui/button";
 import { Tooltip } from "../ui/tooltip";
 import type { InspectorBreadcrumbItem } from "./inspectorBreadcrumb";
@@ -27,6 +27,9 @@ export interface InspectorPanelProps {
   children: React.ReactNode;
   footer?: React.ReactNode;
   inspectorRef?: React.RefObject<HTMLElement | null>;
+  /** Offered for nodes with a full-screen workspace (Previs). Expanded, the panel covers the window. */
+  expanded?: boolean;
+  onToggleExpanded?: () => void;
 }
 
 /**
@@ -50,6 +53,8 @@ export function InspectorPanel({
   children,
   footer,
   inspectorRef,
+  expanded = false,
+  onToggleExpanded,
 }: InspectorPanelProps) {
   const dragStateRef = useRef<{ startX: number; startWidth: number } | null>(null);
 
@@ -102,16 +107,35 @@ export function InspectorPanel({
   };
 
   const pinLabel = pinned ? "Unpin panel" : "Pin panel";
+  const expandLabel = expanded ? "Exit full screen" : "Open full screen";
+
+  useEffect(() => {
+    if (!expanded || !onToggleExpanded) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      // Escape inside a field or an open menu belongs to that control.
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      const target = event.target as HTMLElement | null;
+      if (target?.closest("input, textarea, select, [contenteditable='true'], [role='listbox'], [role='menu']")) return;
+      // First Escape leaves full screen; the canvas's own Escape (close the panel) waits for the next one.
+      event.preventDefault();
+      onToggleExpanded();
+    };
+    window.addEventListener("keydown", handleKeyDown, true);
+    return () => window.removeEventListener("keydown", handleKeyDown, true);
+  }, [expanded, onToggleExpanded]);
 
   return (
     <aside
       ref={inspectorRef}
       role="region"
       aria-label="Selected node inspector"
-      className="studio-inspector relative flex h-full shrink-0 flex-col border-l border-subtle bg-surface text-text-primary"
-      style={{ width }}
+      data-expanded={expanded || undefined}
+      className={expanded
+        ? "studio-inspector fixed inset-0 z-40 flex flex-col bg-surface text-text-primary"
+        : "studio-inspector relative flex h-full shrink-0 flex-col border-l border-subtle bg-surface text-text-primary"}
+      style={expanded ? undefined : { width }}
     >
-      <div
+      {!expanded && <div
         role="separator"
         aria-orientation="vertical"
         aria-label="Resize panel"
@@ -127,7 +151,7 @@ export function InspectorPanel({
           aria-hidden="true"
           className="mx-auto block h-full w-px bg-transparent transition-colors group-hover:bg-focus group-focus-visible:bg-focus"
         />
-      </div>
+      </div>}
 
       <header className="sticky top-0 z-10 flex shrink-0 items-center justify-between gap-2 border-b border-subtle bg-surface px-3 py-2">
         <nav
@@ -165,7 +189,14 @@ export function InspectorPanel({
         </nav>
 
         <div className="flex shrink-0 items-center gap-1">
-          <Tooltip label={pinLabel} side="bottom">
+          {onToggleExpanded && (
+            <Tooltip label={expanded ? `${expandLabel} (Esc)` : expandLabel} side="bottom">
+              <IconButton label={expandLabel} size="icon-sm" variant="quiet" aria-pressed={expanded} onClick={onToggleExpanded}>
+                {expanded ? <Minimize2 /> : <Maximize2 />}
+              </IconButton>
+            </Tooltip>
+          )}
+          {!expanded && <Tooltip label={pinLabel} side="bottom">
             <IconButton
               label={pinLabel}
               size="icon-sm"
@@ -175,7 +206,7 @@ export function InspectorPanel({
             >
               <Pin className={pinned ? "fill-current" : undefined} />
             </IconButton>
-          </Tooltip>
+          </Tooltip>}
           <Tooltip label="Close panel" side="bottom">
             <IconButton
               label="Close panel"

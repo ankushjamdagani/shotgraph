@@ -47,10 +47,14 @@ export interface PrevisFloatingHudProps {
   focusPlanId?: string;
   onCreateVariant?: () => void;
   onFocusNode?: (nodeId: string, tab?: string) => void;
+  /** `workspace`: the full-screen layout, a large viewport over the scene's shot strip beside the controls. */
+  layout?: 'panel' | 'workspace';
 }
 
+type ShotState = 'Approved' | 'Stale' | 'Draft' | 'Not started';
+
 /** Where a shot stands in this Previs, for the shot picker. */
-function previsShotState(project: FilmProject, previs: VersionNode, planId: string) {
+function previsShotState(project: FilmProject, previs: VersionNode, planId: string): ShotState {
   const record = previs.previsShots?.[planId];
   if (record?.approvedRehearsal) return currentGenerationRehearsal(project, previs, planId) ? 'Approved' : 'Stale';
   return record?.blocking || record?.camera ? 'Draft' : 'Not started';
@@ -73,6 +77,12 @@ export function PrevisFloatingHud(props: PrevisFloatingHudProps) {
     if (focusPlanId && plansRef.current.some(plan => plan.id === focusPlanId)) setPlanId(focusPlanId);
   }, [focusPlanId]);
   const activePlanId = plans.some(plan => plan.id === planId) ? planId : firstPlan;
+  // Where the next shot starts playing when the user jumps to it on the scene strip or plays through.
+  const [entry, setEntry] = useState<{ sec: number; play: boolean }>({ sec: 0, play: false });
+  const selectPlan = (id: string, next: { sec?: number; play?: boolean } = {}) => {
+    setEntry({ sec: next.sec ?? 0, play: next.play ?? false });
+    setPlanId(id);
+  };
   if (!scene || !activePlanId) {
     return (
       <div className="flex h-full min-h-0 w-full flex-col overflow-y-auto bg-surface p-4 text-xs text-text-primary">
@@ -81,7 +91,60 @@ export function PrevisFloatingHud(props: PrevisFloatingHudProps) {
       </div>
     );
   }
-  return <PrevisShotWorkspace key={activePlanId} {...props} scene={scene} plans={plans} planId={activePlanId} onSelectPlan={setPlanId} />;
+  return <PrevisShotWorkspace key={activePlanId} {...props} scene={scene} plans={plans} planId={activePlanId} onSelectPlan={selectPlan} entry={entry} />;
+}
+
+const stateMark: Record<ShotState, string> = {
+  Approved: 'bg-success', Stale: 'bg-warning', Draft: 'bg-text-muted', 'Not started': 'bg-transparent',
+};
+
+/**
+ * The scene as one strip: each shot a segment as long as its duration, with its state and the playhead.
+ * Clicking a segment picks that shot at that moment.
+ */
+function SceneStrip({ project, node, plans, planId, locked, playheadSec, onSelect, onSeek }: {
+  project: FilmProject; node: VersionNode; plans: ShotPlan[]; planId: string; locked: boolean; playheadSec: number;
+  onSelect: (planId: string, sec: number) => void; onSeek: (sec: number) => void;
+}) {
+  const durations = plans.map(plan => rehearsalDuration(plan, node.previsShots?.[plan.id]) ?? 4);
+  const total = durations.reduce((sum, value) => sum + value, 0);
+  const activeIndex = plans.findIndex(plan => plan.id === planId);
+  const sceneSec = durations.slice(0, activeIndex).reduce((sum, value) => sum + value, 0) + playheadSec;
+  return (
+    <nav aria-label="Shots in this Previs" data-testid="previs-shots" className="shrink-0 space-y-1.5 border-t border-subtle px-4 pb-3 pt-2">
+      <div className="flex items-baseline justify-between text-xs tabular-nums text-text-muted">
+        <span>Scene · {plans.length} {plans.length === 1 ? 'shot' : 'shots'}</span>
+        <span><span className="text-text-primary">{sceneSec.toFixed(1)}s</span> / {total.toFixed(1)}s</span>
+      </div>
+      <div className="flex gap-0.5">
+        {plans.map((plan, index) => {
+          const active = plan.id === planId;
+          const state = previsShotState(project, node, plan.id);
+          const duration = durations[index];
+          return (
+            <button key={plan.id} type="button" aria-pressed={active} disabled={locked && !active}
+              title={locked && !active ? 'Save or discard this shot\'s changes first' : `${plan.label || `Shot ${index + 1}`} · ${duration.toFixed(1)}s · ${state}`}
+              style={{ flexGrow: duration, flexBasis: 0 }}
+              onClick={event => {
+                const box = event.currentTarget.getBoundingClientRect();
+                const sec = box.width > 0 ? Math.min(Math.max((event.clientX - box.left) / box.width, 0), 1) * duration : 0;
+                if (active) onSeek(sec); else onSelect(plan.id, sec);
+              }}
+              className={`group relative min-w-10 overflow-hidden rounded-md border px-2 pb-2 pt-1.5 text-left text-xs transition-colors disabled:opacity-50 ${active ? 'border-text-primary bg-card text-text-primary' : 'border-subtle text-text-secondary hover:bg-card'}`}>
+              <span className="flex min-w-0 items-baseline gap-1.5">
+                <span className="tabular-nums text-text-muted">{String(index + 1).padStart(2, '0')}</span>
+                <span className="truncate">{plan.label || `Shot ${index + 1}`}</span>
+              </span>
+              <span className={`block truncate ${state === 'Stale' ? 'text-warning' : 'text-text-muted'}`}>{duration.toFixed(1)}s · {state}</span>
+              <span aria-hidden="true" className={`absolute inset-x-0 bottom-0 h-0.5 ${stateMark[state]}`} />
+              {active && <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-px bg-text-primary"
+                style={{ left: `${Math.min(playheadSec / duration, 1) * 100}%` }} />}
+            </button>
+          );
+        })}
+      </div>
+    </nav>
+  );
 }
 
 function ShotPicker({ project, node, plans, planId, locked, onSelect }: {
@@ -121,7 +184,14 @@ function PrevisShotWorkspace({
   plans,
   planId,
   onSelectPlan,
-}: PrevisFloatingHudProps & { scene: VersionNode; plans: ShotPlan[]; planId: string; onSelectPlan: (planId: string) => void }) {
+  entry,
+  layout = 'panel',
+}: PrevisFloatingHudProps & {
+  scene: VersionNode; plans: ShotPlan[]; planId: string;
+  onSelectPlan: (planId: string, entry?: { sec?: number; play?: boolean }) => void;
+  entry: { sec: number; play: boolean };
+}) {
+  const wide = layout === 'workspace';
   const panel = plans.find(plan => plan.id === planId)!;
   // A shot not yet opened in this Previs starts from the same seed the server stores for it.
   const record: PrevisShot = node.previsShots?.[planId] ?? seedPrevisShot(panel, scene.artifacts.metadata?.aspectRatio, project.aspectRatio);
@@ -137,7 +207,8 @@ function PrevisShotWorkspace({
   const savedMarks = useMemo(() => record?.actionMarks ?? [], [record?.actionMarks]);
   const [actionMarks, setActionMarks] = useState<ActionMark[]>(savedMarks);
   useEffect(() => setActionMarks(savedMarks), [savedMarks]);
-  const [playheadSec, setPlayheadSec] = useState(0);
+  const [playheadSec, setPlayheadSec] = useState(entry.sec);
+  const [seekRequest, setSeekRequest] = useState(() => entry.sec > 0 ? { sec: entry.sec, id: 1 } : undefined);
 
   const savedDetailLevel = node.previsDetailLevel ?? DEFAULT_PREVIS_DETAIL;
   const [detailLevel, setDetailLevel] = useState<PrevisDetailLevel>(savedDetailLevel);
@@ -173,7 +244,7 @@ function PrevisShotWorkspace({
     setBlocking({ ...blocking, camera: { ...blocking.camera, ...patch } });
   };
   const [savingBlocking, setSavingBlocking] = useState(false);
-  const [playing, setPlaying] = useState(false);
+  const [playing, setPlaying] = useState(entry.play);
   const blockingDrafts = useAppliedDrafts();
   const affectedPanels = plans.length;
   const saveBlocking = async (
@@ -386,23 +457,10 @@ function PrevisShotWorkspace({
     ['Editorial transition', intent?.transition],
   ];
 
-  return (
-    <Tabs.Root value={tab} onValueChange={setTab} className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-surface text-text-primary">
-      <header className="flex shrink-0 items-center gap-3 border-b border-subtle px-4 py-3">
-        <Box className="size-4 shrink-0 text-text-secondary" />
-        <div className="min-w-0 flex-1">
-          <div className="text-xs text-text-muted">Previs</div>
-          <h3 className="truncate text-sm font-semibold">{scene.title}</h3>
-        </div>
-        <span role="status" className="text-xs text-text-secondary">
-          {savingPlan ? 'Saving…' : dirty ? 'Unsaved changes' : planChanged ? 'Plan changed' : isSaved ? 'Saved' : isCurrent ? 'Approved' : approvedRehearsal ? 'Review changes' : 'Draft'}
-        </span>
-        {onCreateVariant && (
-          <button type="button" disabled={Boolean(blocking) || approving || savingPlan} onClick={onCreateVariant}
-            className="rounded border border-subtle px-2 py-1 text-xs disabled:opacity-50">Create variant</button>
-        )}
-      </header>
-      <ShotPicker project={project} node={node} plans={plans} planId={planId} locked={dirty || Boolean(blocking) || approving || savingPlan} onSelect={onSelectPlan} />
+  const locked = dirty || Boolean(blocking) || approving || savingPlan;
+  const nextPlan = plans[plans.findIndex(plan => plan.id === planId) + 1];
+  const controls = (
+    <>
       <Tabs.List aria-label="Previs workspace" className="flex shrink-0 flex-wrap border-b border-subtle px-3">
         {([['plan', 'Plan'], ['spline', 'Camera'], ['stage', 'Blocking'], ['lighting', 'Lighting']] as const).map(([id, label]) => (
           <Tabs.Trigger key={id} value={id} className="border-b-2 border-transparent px-3 py-2 text-xs text-text-secondary hover:text-text-primary data-[state=active]:border-current data-[state=active]:font-semibold data-[state=active]:text-text-primary">
@@ -413,18 +471,18 @@ function PrevisShotWorkspace({
       <Tabs.Content value={tab} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 text-xs">
         {tab === 'plan' && (
           <>
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className={`grid gap-3 ${wide ? '' : 'sm:grid-cols-2'}`}>
               <figure>
                 <figcaption className="mb-2 font-medium">Sketch reference</figcaption>
                 {referenceSrc ? <img src={referenceSrc} alt="Sketch reference for this shot" className="w-full rounded-lg border border-subtle bg-black object-contain" style={{ aspectRatio: aspectRatio.replace(':', '/') }} />
                   : <div className="grid min-h-24 place-items-center rounded-lg border border-dashed border-subtle text-text-muted">No current frame</div>}
               </figure>
-              <figure>
+              {!wide && <figure>
                 <figcaption className="mb-2 font-medium">Rehearsal camera</figcaption>
                 <PrevisViewport3D optics={optics} renderConfig={renderConfig} blocking={proposalBlocking} detailLevel={detailLevel} moveType={moveType as PrevisViewport3DProps['moveType']}
                   durationSec={Math.max(0.1, plannedDuration)} lensLabel={lens} shotType={shotType}
                   cameraOffset={cameraOffset} targetOffset={targetOffset} aspectRatio={aspectRatio} showOverlay={false} />
-              </figure>
+              </figure>}
             </div>
             {<BoardProposal key={panel.id} project={project} scene={scene} panel={panel} onUpdateProject={onUpdateProject}
               plan={{ id: node.id, durationSec: plannedDuration, fps: project.fps, aspectRatio, blocking: proposalBlocking,
@@ -472,13 +530,13 @@ function PrevisShotWorkspace({
               <p>{cameraReportText(report)}</p>
               <p>Gate {report.gate.widthMm.toFixed(2)} × {report.gate.heightMm.toFixed(2)} mm · Distance to lead ({report.lead}) {report.start.distanceM.toFixed(1)} → {report.end.distanceM.toFixed(1)} m</p>
             </section>}
-            <PrevisViewport3D optics={optics} renderConfig={renderConfig} blocking={blocking ?? effectiveBlocking} detailLevel={detailLevel}
+            {!wide && <PrevisViewport3D optics={optics} renderConfig={renderConfig} blocking={blocking ?? effectiveBlocking} detailLevel={detailLevel}
               moveType={moveType as PrevisViewport3DProps['moveType']} durationSec={Math.max(0.1, plannedDuration || 0.1)}
               cameraOffset={cameraOffset} targetOffset={targetOffset}
               aspectRatio={aspectRatio} isPlaying={tab === 'spline' && playing} lensLabel={lens} apertureLabel={aperture} shotType={shotType}
               viewMode={tab === 'stage' ? 'god_view' : 'viewfinder'}
               onBlockingChange={tab === 'stage' && !savingBlocking && !isGeneratingLayout ? changeStageBlocking : undefined} showScrubber
-              onProgress={(_, sec) => setPlayheadSec(Math.round(sec * (playing ? 10 : 100)) / (playing ? 10 : 100))} />
+              onProgress={(_, sec) => setPlayheadSec(Math.round(sec * (playing ? 10 : 100)) / (playing ? 10 : 100))} />}
             {tab === 'spline' && (
               <div className="grid gap-3">
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -527,7 +585,7 @@ function PrevisShotWorkspace({
             {tab === 'spline' && <ActionMarksEditor marks={actionMarks} durationSec={plannedDuration} playheadSec={playheadSec}
               disabled={savingPlan} onChange={setActionMarks} />}
             {tab === 'spline' && <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => setPlaying(value => !value)} className="rounded border border-subtle px-2 py-1">{playing ? 'Pause rehearsal' : 'Play rehearsal'}</button>
+              {!wide && <button type="button" onClick={() => setPlaying(value => !value)} className="rounded border border-subtle px-2 py-1">{playing ? 'Pause rehearsal' : 'Play rehearsal'}</button>}
               <button type="button" disabled={!dirty || savingPlan || Boolean(blocking)} onClick={() => void savePlan().catch(error => toast.error(error.message))} className="rounded border border-subtle px-2 py-1 disabled:opacity-50">Save camera</button>
             </div>}
           </div>
@@ -621,6 +679,64 @@ function PrevisShotWorkspace({
           {approving ? 'Approving and capturing frames…' : isCurrent && !dirty ? 'Approved · recapture frames' : approvedRehearsal ? 'Approve new revision' : shot ? 'Approve rehearsal' : 'Approve · create Shot'}
         </button>
       </div>
+    </>
+  );
+
+  return (
+    <Tabs.Root value={tab} onValueChange={setTab} className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-surface text-text-primary">
+      <header className="flex shrink-0 items-center gap-3 border-b border-subtle px-4 py-3">
+        <Box className="size-4 shrink-0 text-text-secondary" />
+        <div className="min-w-0 flex-1">
+          <div className="text-xs text-text-muted">Previs</div>
+          <h3 className="truncate text-sm font-semibold">{scene.title}</h3>
+        </div>
+        <span role="status" className="text-xs text-text-secondary">
+          {savingPlan ? 'Saving…' : dirty ? 'Unsaved changes' : planChanged ? 'Plan changed' : isSaved ? 'Saved' : isCurrent ? 'Approved' : approvedRehearsal ? 'Review changes' : 'Draft'}
+        </span>
+        {onCreateVariant && (
+          <button type="button" disabled={Boolean(blocking) || approving || savingPlan} onClick={onCreateVariant}
+            className="rounded border border-subtle px-2 py-1 text-xs disabled:opacity-50">Create variant</button>
+        )}
+      </header>
+      {wide ? (
+        <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_minmax(340px,26rem)]">
+          <section aria-label="Previs viewport" className="flex min-h-0 min-w-0 flex-col border-r border-subtle bg-canvas">
+            <div className="min-h-0 flex-1 p-4">
+              <PrevisViewport3D fill optics={optics} renderConfig={renderConfig}
+                blocking={tab === 'stage' ? blocking ?? effectiveBlocking : proposalBlocking} detailLevel={detailLevel}
+                moveType={moveType as PrevisViewport3DProps['moveType']} durationSec={Math.max(0.1, plannedDuration || 0.1)}
+                cameraOffset={cameraOffset} targetOffset={targetOffset} isPlaying={playing}
+                // The stage view looks at the whole set, not through the shot's frame.
+                aspectRatio={tab === 'stage' ? '16:9' : aspectRatio}
+                lensLabel={lens} apertureLabel={aperture} shotType={shotType} viewMode={tab === 'stage' ? 'god_view' : 'viewfinder'}
+                onBlockingChange={tab === 'stage' && !playing && !savingBlocking && !isGeneratingLayout ? changeStageBlocking : undefined}
+                seek={seekRequest}
+                onProgress={(_, sec) => setPlayheadSec(Math.round(sec * (playing ? 10 : 100)) / (playing ? 10 : 100))}
+                // Playback runs on through the scene: the next shot opens and keeps playing.
+                onEnded={() => { if (nextPlan && !locked) onSelectPlan(nextPlan.id, { play: true }); else setPlaying(false); }} />
+            </div>
+            <div className="flex shrink-0 items-center gap-3 px-4 pb-1 text-xs">
+              <button type="button" onClick={() => {
+                if (!playing && playheadSec >= plannedDuration - 0.05) setSeekRequest({ sec: 0, id: Date.now() });
+                setPlaying(value => !value);
+              }} className="rounded-md border border-subtle px-2.5 py-1 font-medium hover:bg-card">
+                {playing ? 'Pause' : 'Play scene from here'}
+              </button>
+              <span className="tabular-nums text-text-muted">{panel.label || 'This shot'} · {Math.min(playheadSec, plannedDuration).toFixed(1)}s / {plannedDuration.toFixed(1)}s</span>
+              <span className="ml-auto text-text-muted">{tab === 'stage' ? 'Stage view · drag stand-ins to block' : 'Camera view'}</span>
+            </div>
+            <SceneStrip project={project} node={node} plans={plans} planId={planId} locked={locked} playheadSec={playheadSec}
+              onSelect={(id, sec) => onSelectPlan(id, { sec })}
+              onSeek={sec => { setPlaying(false); setSeekRequest({ sec, id: Date.now() }); }} />
+          </section>
+          <div className="flex min-h-0 min-w-0 flex-col">{controls}</div>
+        </div>
+      ) : (
+        <>
+      <ShotPicker project={project} node={node} plans={plans} planId={planId} locked={locked} onSelect={onSelectPlan} />
+          {controls}
+        </>
+      )}
     </Tabs.Root>
   );
 }

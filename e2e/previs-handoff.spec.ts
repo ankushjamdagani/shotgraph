@@ -126,6 +126,38 @@ test('the Previs panel switches shots and approves the one shown', async ({ page
   await expect(shots.getByRole('button', { name: /Key insert.*Approved/ })).toBeVisible();
 });
 
+test('the Previs opens full screen with the scene as a strip of shots and plays through them', async ({ page, request, project }) => {
+  const root = `/api/projects/${project.id}`;
+  const scene = project.nodes.node_scene_1;
+  const previsId = 'node_previs_1';
+  const last = { id: 'closing-plan', label: 'Door closes', action: 'The door shuts.', notes: '', duration: 1, shotType: 'CU', lens: '50mm' };
+  const saved = await request.patch(`${root}/nodes/${scene.id}`, { data: { shotList: [...scene.shotList, last] } });
+  expect(saved.ok(), await saved.text()).toBeTruthy();
+
+  await page.goto(`/?projectId=${project.id}`);
+  await page.locator(`.react-flow__node[data-id="${previsId}"]`).getByRole('button', { name: 'Open in panel', exact: true }).press('Enter');
+  const inspector = page.getByRole('region', { name: 'Selected node inspector' });
+  await inspector.getByRole('button', { name: 'Open full screen' }).click();
+  await expect(inspector).toHaveAttribute('data-expanded', 'true');
+  const viewport = inspector.getByRole('region', { name: 'Previs viewport' });
+  const strip = viewport.getByTestId('previs-shots');
+  await expect(strip.getByRole('button')).toHaveCount(scene.shotList.length + 1);
+  await expect(strip).toContainText('Scene ·');
+
+  // The last shot plays to its end and playback stops there: there is no next shot.
+  await strip.getByRole('button', { name: /Door closes/ }).click();
+  await expect(strip.getByRole('button', { name: /Door closes/, pressed: true })).toBeVisible();
+  await viewport.getByRole('button', { name: 'Play scene from here' }).click();
+  await expect(viewport.getByRole('button', { name: 'Pause' })).toBeVisible();
+  await expect(viewport.getByRole('button', { name: 'Play scene from here' })).toBeVisible({ timeout: 5000 });
+  await expect(strip.getByRole('button', { name: /Door closes/, pressed: true })).toBeVisible();
+
+  // The first Escape leaves full screen and keeps the panel open.
+  await page.keyboard.press('Escape');
+  await expect(inspector).not.toHaveAttribute('data-expanded', 'true');
+  await expect(inspector.getByRole('button', { name: 'Open full screen' })).toBeVisible();
+});
+
 test('a Previs variant re-rehearses the Scene and an approved alternative can take over the same Shot', async ({ page, request, project }) => {
   const root = `/api/projects/${project.id}`;
   const scene = project.nodes.node_scene_1;

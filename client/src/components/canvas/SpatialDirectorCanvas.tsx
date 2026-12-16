@@ -290,6 +290,8 @@ function SpatialDirectorCanvasInner({
   // Active in-place inspector panel node ID
   const [activeHudId, setActiveHudId] = useState<string | null>(null);
   const [inspectorPinned, setInspectorPinned] = useState(false);
+  // The Previs opens as a full-screen workspace from its panel; any other node closes it.
+  const [expandedHudId, setExpandedHudId] = useState<string | null>(null);
   const [inspectorWidth, setInspectorWidth] = useState<number>(() => {
     try {
       const raw = window.localStorage.getItem("shotgraph.inspectorWidth");
@@ -2404,7 +2406,7 @@ function SpatialDirectorCanvasInner({
       case 'shot':
         return <ShotFloatingHud key={node.id} {...commonProps} onApplyTake={applyTake} onOpenPrevis={(id, planId) => openHud(id, planId, () => onSelectNode(id))} onFocusNode={jumpToNode} initialTab={focusHudTab?.nodeId === node.id ? (focusHudTab.tab as ShotHudTab) : undefined} tabRequestId={focusHudTab?.nodeId === node.id ? focusHudTab.seq : undefined} focusTakeId={focusedVoiceBeat?.nodeId === node.id ? focusedVoiceBeat.beatId : undefined} />;
       case 'previs':
-        return <PrevisFloatingHud key={node.id} {...commonProps} initialTab={focusHudTab?.nodeId === node.id ? focusHudTab.tab : undefined} tabRequestId={focusHudTab?.nodeId === node.id ? focusHudTab.seq : undefined} focusPlanId={focusedVoiceBeat?.nodeId === node.id ? focusedVoiceBeat.beatId : undefined} onCreateVariant={() => void startNodeVariant(node.id)} onFocusNode={(id: string, tab?: string) => openHud(id, undefined, () => onSelectNode(id), tab)} />;
+        return <PrevisFloatingHud key={node.id} {...commonProps} initialTab={focusHudTab?.nodeId === node.id ? focusHudTab.tab : undefined} tabRequestId={focusHudTab?.nodeId === node.id ? focusHudTab.seq : undefined} layout={expandedHudId === node.id ? 'workspace' : 'panel'} focusPlanId={focusedVoiceBeat?.nodeId === node.id ? focusedVoiceBeat.beatId : undefined} onCreateVariant={() => void startNodeVariant(node.id)} onFocusNode={(id: string, tab?: string) => openHud(id, undefined, () => onSelectNode(id), tab)} />;
       case "vfx":
         return (
           <VfxFloatingHud
@@ -3675,6 +3677,10 @@ function SpatialDirectorCanvasInner({
           onWidthChange={handleInspectorWidthChange}
           pinned={inspectorPinned}
           onTogglePin={() => setInspectorPinned((prev) => !prev)}
+          expanded={expandedHudId === activeHudId}
+          onToggleExpanded={project.nodes[activeHudId]?.stage === "previs"
+            ? () => setExpandedHudId((current) => (current === activeHudId ? null : activeHudId))
+            : undefined}
           onClose={() => guardHudClose(activeHudId, () => setActiveHudId(null))}
           breadcrumb={inspectorBreadcrumb(project, activeHudId)}
           onOpenAncestor={(id) => openHud(id, undefined, () => onSelectNode(id))}
