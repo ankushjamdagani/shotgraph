@@ -1882,13 +1882,16 @@ server.post('/api/projects/:id/nodes/:nodeId/use-in-video', async (req, reply) =
     return reply.code(422).send({ error: 'Choose a video take or a code take with its source.' });
   }
   await validateTimelineSource(project,source);
+  // A Shot's placements play its ★ take, so placing a take makes it the ★.
+  const preferredBefore = shot?.preferredVideoTakeId;
+  if (shot && kind !== 'still') shot.preferredVideoTakeId = source.id;
   const duration = videoSourceDuration(source) ?? shot?.plannedDurationSec ?? 5;
   const frames = Math.max(1, secondsToFrames(duration, doc.fps));
   const slot = shot && doc.sequence.find(clip => clip.shotId === shot.id && clip.id.startsWith('film_'));
   if (slot) {
     const aligned = alignedSourceStart(source, Math.min(slot.frames, frames), doc.fps, duration);
     const nextStart = source.actionAlignment ? aligned.sourceStartSec : slot.sourceStartSec;
-    if (slot.sourceId === source.id && slot.sourceStartSec === nextStart) return { project };
+    if (slot.sourceId === source.id && slot.sourceStartSec === nextStart && preferredBefore === shot.preferredVideoTakeId) return { project };
     slot.sourceId = source.id;
     slot.sourceStartSec = nextStart;
     slot.frames = Math.min(slot.frames, frames);

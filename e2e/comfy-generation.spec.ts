@@ -237,7 +237,7 @@ test('creates an image, reuses it for a video take, and recovers a queued job', 
 
     await page.locator(`.react-flow__node[data-id="${shot.id}"]`).getByRole('button', { name: 'Open in panel', exact: true }).press('Enter');
     await expect(hud.getByRole('region', { name: 'Takes', exact: true }).locator('video')).toBeVisible();
-    await expect(hud.getByRole('button', { name: 'In timeline', exact: true })).toBeDisabled();
+    await expect(hud.getByText('In timeline', { exact: true })).toBeVisible();
 
     const planId = shot.artifacts.metadata.planId;
     const beforeRetime = await (await request.get(api)).json();

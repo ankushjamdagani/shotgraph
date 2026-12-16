@@ -4,11 +4,6 @@ import { ScreenplayNavigationContext, type InspectorPosition, type ScreenplayTar
 import { timelineSummary } from '../../../../server/src/domain/timelineSummary';
 import { effectiveShotAspectRatio } from '../../../../server/src/domain/aspectRatio';
 import { availableVideoSource } from '../../../../server/src/domain/videoSources';
-import {
-  alignedSourceStart,
-  type ActionAlignment,
-  type GeneratedActionMark,
-} from '../../../../server/src/domain/generationTiming';
 import { ActiveTimelineContext } from "../timeline/activeTimeline";
 import { useContext } from "react";
 import {
@@ -47,7 +42,6 @@ import { GraphLayoutActions } from "./graph/GraphLayoutActions";
 import { Input } from "../ui/input";
 import {
   activeWorkingCutId,
-  updateWorkingCut,
   workingCutScenes,
   type TimelineRequest,
 } from "./workingCuts";
@@ -1439,97 +1433,33 @@ function SpatialDirectorCanvasInner({
   const projectRef = useRef(project);
   projectRef.current = project;
   const projectEditor = useProjectEditor();
-  const applyTake = async (take: VersionNode, placementId?: string, shorten = false) => {
+  // The Shot's ★ take is what its placements play (unless a placement was edited in the timeline).
+  const applyTake = async (take: VersionNode) => {
     if (projectEditor && !(await projectEditor.save(async () => {}))) return;
-    const current = await apiJson<FilmProject>(
-      `/api/projects/${projectRef.current.id}`,
+    const current = projectRef.current;
+    const saved = await apiJson<{ project: FilmProject }>(
+      `/api/projects/${current.id}/nodes/${take.shotId ?? take.parentId}/prefer-video-take`,
+      { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ takeId: take.id }) },
     );
-    projectRef.current = current;
-    const cutId = activeWorkingCutId(current);
-    const cut = current.timelines[cutId ?? ""];
-    const savedTake = current.nodes[take.id];
-    if (!savedTake?.artifacts.mediaUrl || savedTake.videoTakeArchived) {
-      toast.warning("Choose an available video take.");
-      return;
-    }
-    const placements = cut?.sequence.filter(clip => clip.shotId === take.shotId) ?? [];
-    if (cutId && cut && placements.length === 0 && !placementId) {
-      const saved = await apiJson<{ project: FilmProject }>(`/api/projects/${current.id}/nodes/${take.id}/use-in-video`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ videoId: cutId, revision: current.revision }),
-      });
-      onUpdateProject(saved.project);
-      return;
-    }
-    const placement = placementId ? placements.find(clip => clip.id === placementId) : placements.length === 1 ? placements[0] : undefined;
-    if (!cutId || !cut || !placement) {
-      toast.warning("Choose a timeline placement for this Shot.");
-      return;
-    }
-    const prior = placement.sourceId;
-    const duration = Number(savedTake.artifacts.metadata?.durationSec);
-    const takeWithMarks = savedTake as typeof savedTake & {
-      actionMarks?: GeneratedActionMark[];
-      actionAlignment?: ActionAlignment;
-    };
-    const alignment = takeWithMarks.actionAlignment
-      ? alignedSourceStart(
-          takeWithMarks,
-          placement.frames,
-          cut.fps,
-          Number.isFinite(duration) ? duration : placement.frames / cut.fps,
-        )
-      : undefined;
-    const nextSourceStartSec = alignment?.aligned ? alignment.sourceStartSec : placement.sourceStartSec;
-    const availableFrames = Number.isFinite(duration)
-      ? Math.floor((duration - nextSourceStartSec) * cut.fps + 0.001)
-      : placement.frames;
-    if (availableFrames < 1 || (availableFrames < placement.frames && !shorten)) {
-      toast.warning("This take is too short for the placement’s current trim.");
-      return;
-    }
-    const update = (
-      source: FilmProject["timelines"][string],
-      value: string | undefined,
-      frames: number,
-      sourceStartSec: number,
-    ) => ({
-      ...source,
-      sequence: source.sequence.map((clip) =>
-        clip.id === placement.id ? { ...clip, sourceId: value, sourceStartSec, frames } : clip,
-      ),
-    });
-    const replacementFrames = Math.min(availableFrames, placement.frames);
-    const saved = await updateWorkingCut(current, cutId, {
-      cut: update(cut, take.id, replacementFrames, nextSourceStartSec),
-    });
-    projectRef.current = saved;
-    onUpdateProject(saved);
+    projectRef.current = saved.project;
+    onUpdateProject(saved.project);
     setChooseTakeFor(undefined);
-    const alignmentNote = alignment?.aligned && alignment.residualSec !== 0
-      ? ` (clamped by ${Math.abs(alignment.residualSec).toFixed(2)}s)`
-      : "";
-    toast.success(`Take selected${alignmentNote}.`, undefined, 6000, {
-      label: "Undo",
-      onClick: async () => {
-        const latest = projectRef.current,
-          doc = latest.timelines[cutId];
-        const selected = doc?.sequence.find(clip => clip.id === placement.id);
-        if (
-          selected?.sourceId !== take.id ||
-          selected.frames !== replacementFrames ||
-          Math.abs(selected.sourceStartSec - nextSourceStartSec) > 1e-4
-        ) {
-          throw new Error("This placement changed after selection.");
-        }
-        onUpdateProject(
-          await updateWorkingCut(latest, cutId, {
-            cut: update(doc, prior, placement.frames, placement.sourceStartSec),
-          }),
-        );
-      },
-    });
+  };
+
+  const placeTake = async (take: VersionNode) => {
+    if (projectEditor && !(await projectEditor.save(async () => {}))) return;
+    const current = projectRef.current, videoId = activeWorkingCutId(current);
+    if (!videoId) return;
+    try {
+      const saved = await apiJson<{ project: FilmProject }>(`/api/projects/${current.id}/nodes/${take.id}/use-in-video`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ videoId, revision: projectRevision(current.id) || current.revision || 0 }),
+      });
+      projectRef.current = saved.project;
+      onUpdateProject(saved.project);
+    } catch (error) {
+      toast.error((error as Error).message);
+    }
   };
 
   const startNodeVariant = async (id: string) => {
@@ -2302,7 +2232,7 @@ function SpatialDirectorCanvasInner({
           />
         );
       case 'shot':
-        return <ShotFloatingHud key={node.id} {...commonProps} onApplyTake={applyTake} onOpenPrevis={(id, planId) => openHud(id, planId, () => onSelectNode(id))} onFocusNode={jumpToNode} onOpenCodeTake={(id) => { onSelectNode(id); commonProps.onClose(); }} initialTab={focusHudTab?.nodeId === node.id ? (focusHudTab.tab as ShotHudTab) : undefined} tabRequestId={focusHudTab?.nodeId === node.id ? focusHudTab.seq : undefined} focusTakeId={focusedVoiceBeat?.nodeId === node.id ? focusedVoiceBeat.beatId : undefined} />;
+        return <ShotFloatingHud key={node.id} {...commonProps} onPlaceTake={placeTake} onOpenPrevis={(id, planId) => openHud(id, planId, () => onSelectNode(id))} onFocusNode={jumpToNode} onOpenCodeTake={(id) => { onSelectNode(id); commonProps.onClose(); }} initialTab={focusHudTab?.nodeId === node.id ? (focusHudTab.tab as ShotHudTab) : undefined} tabRequestId={focusHudTab?.nodeId === node.id ? focusHudTab.seq : undefined} focusTakeId={focusedVoiceBeat?.nodeId === node.id ? focusedVoiceBeat.beatId : undefined} />;
       case 'previs':
         return <PrevisFloatingHud key={node.id} {...commonProps} initialTab={focusHudTab?.nodeId === node.id ? focusHudTab.tab : undefined} tabRequestId={focusHudTab?.nodeId === node.id ? focusHudTab.seq : undefined} layout={expandedHudId === node.id ? 'workspace' : 'panel'} focusPlanId={focusedVoiceBeat?.nodeId === node.id ? focusedVoiceBeat.beatId : undefined} onCreateVariant={() => void startNodeVariant(node.id)} onFocusNode={(id: string, tab?: string) => openHud(id, undefined, () => onSelectNode(id), tab)} />;
 
@@ -3014,8 +2944,7 @@ function SpatialDirectorCanvasInner({
         <DialogContent>
           <DialogTitle>Choose take</DialogTitle>
           <DialogDescription>
-            {project.nodes[activeWorkingCutId(project) ?? ""]?.title ??
-              "Active Video"}
+            The ★ take plays wherever this Shot sits in the timeline.
           </DialogDescription>
           <div className="grid gap-2">
             {Object.values(project.nodes)

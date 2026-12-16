@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { test, expect } from './fixtures';
 
-test('a rendered Shot take can be added to the film timeline and previewed', async ({ page, request, project }) => {
+test('the Shot’s ★ take plays in the film timeline and previews', async ({ page, request, project }) => {
   const base = `/api/projects/${project.id}`;
   const shot = project.nodes.node_shot_01;
   const take = project.nodes.node_footage_01;
@@ -17,7 +17,12 @@ test('a rendered Shot take can be added to the film timeline and previewed', asy
   await page.locator(`.react-flow__node[data-id="${shot.id}"]`).getByRole('button', { name: 'Open in panel', exact: true }).press('Enter');
   const hud = page.getByRole('region', { name: 'Selected node inspector' });
   await hud.getByRole('button', { name: new RegExp(`^${take.title}`) }).click();
+  // Preferring a take is what puts it in the timeline; the sample's only take may already be preferred.
+  const prefer = hud.getByRole('button', { name: 'Prefer take', exact: true });
+  if (await prefer.count()) await prefer.click();
+  // The fixture's timeline holds bare scene clips, so this Shot has no placement yet.
   await hud.getByRole('button', { name: 'Add to timeline', exact: true }).click();
+  await expect(hud.getByText('In timeline', { exact: true })).toBeVisible();
   const snapshot = async () => (await request.get(base)).json();
   await expect.poll(async () => (await snapshot()).timelines[videoId].sequence.some((clip: { sourceId?: string }) => clip.sourceId === take.id)).toBe(true);
   const timeline = (await snapshot()).timelines[videoId];

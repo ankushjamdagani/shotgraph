@@ -26,7 +26,6 @@ export interface ShotFloatingHudProps {
   /** Changes on every request to show `initialTab`, so a repeat request still switches. */
   tabRequestId?: number;
   focusTakeId?: string;
-  onApplyTake?: (node: VersionNode, placementId?: string, shorten?: boolean) => Promise<void>;
   onMediaDrop?: (nodeId: string, file: File) => void;
   onOpenAsset?: (assetId: string) => void;
   onOpenPrevis?: (id: string, planId?: string) => void;
@@ -34,13 +33,14 @@ export interface ShotFloatingHudProps {
   onFocusNode?: (id: string) => void;
   /** Open a code take's composition in the Motion editor. */
   onOpenCodeTake?: (id: string) => void;
+  /** Places a Shot that has no placement in the timeline, playing this take. */
+  onPlaceTake?: (take: VersionNode) => Promise<void>;
 }
 
 export function ShotFloatingHud({
   node,
   project,
   onUpdateProject,
-  onApplyTake,
   initialTab,
   tabRequestId,
   focusTakeId,
@@ -48,6 +48,7 @@ export function ShotFloatingHud({
   onOpenPrevis,
   onFocusNode,
   onOpenCodeTake,
+  onPlaceTake,
 }: ShotFloatingHudProps) {
   const [focus, setFocus] = useState<{ section: string; seq: number }>();
   const [source, setSource] = useState<'ai' | 'code' | 'import'>('ai');
@@ -62,15 +63,12 @@ export function ShotFloatingHud({
       setFocus({ section: sectionFor[initialTab], seq: tabRequestId ?? 0 });
     }
   }, [focusTakeId, initialTab, tabRequestId]);
-  const [shortenTakeId, setShortenTakeId] = useState<string>();
   const cut = project.timelines?.[project.activeWorkingCutId ?? ''];
   const placements = cut?.sequence.filter(clip => clip.shotId === node.id) ?? [];
-  // A shot placed more than once must name the clip a take replaces; never the first one silently.
-  const [placementId, setPlacementId] = useState('');
-  const placement = placements.length === 1 ? placements[0] : placements.find(clip => clip.id === placementId);
+  // Split pieces of the Shot share its ★ take; the first piece shows the alignment.
+  const placement = placements[0];
   const [showArchived, setShowArchived] = useState(false);
   const [takeBusy, setTakeBusy] = useState(false);
-  const [placing, setPlacing] = useState(false);
   const [aligning, setAligning] = useState(false);
   const [takePlayheadSec, setTakePlayheadSec] = useState(0);
   const [selectedMarkId, setSelectedMarkId] = useState('');
@@ -94,14 +92,10 @@ export function ShotFloatingHud({
   const alignmentResult = placement && cut && takeAlignment
     ? alignedSourceStart(currentTakeWithMarks, placement.frames, cut.fps, mediaDurationSec)
     : undefined;
-  const effectiveSourceStartSec = alignmentResult?.aligned ? alignmentResult.sourceStartSec : (placement?.sourceStartSec ?? 0);
-  const usableFrames = placement && cut && Number.isFinite(duration)
-    ? Math.floor((duration - effectiveSourceStartSec) * cut.fps + 0.001) : placement?.frames ?? 0;
   const resolvedPlan = resolvePlan(project.nodes, node.id);
   const previs = resolvedPlan?.previs;
   const rehearsalState = shotRehearsalState(project, node);
   const needsRehearsal = rehearsalState.kind !== 'adopted';
-  const needsShortening = Boolean(placement && usableFrames < placement.frames);
   const updateTakes = async (operation: 'add' | 'code' | 'prefer' | 'archive' | 'pull', id?: string, previsId?: string) => {
     setTakeBusy(true);
     try {
@@ -128,36 +122,9 @@ export function ShotFloatingHud({
     }
   };
 
-  const confirmingShorten = Boolean(currentTake && shortenTakeId === currentTake.id);
-  const applyTake = async () => {
-    if (!currentTake || !onApplyTake) return;
-    if (needsShortening && !confirmingShorten) {
-      setShortenTakeId(currentTake.id);
-      return;
-    }
-    setShortenTakeId(undefined);
-    setPlacing(true);
-    try {
-      await onApplyTake(currentTake, placement?.id, needsShortening);
-    } catch {
-      toast.error('Could not place this take.');
-    } finally {
-      setPlacing(false);
-    }
-  };
-  const isPlaced = Boolean(
-    placement &&
-    currentTake &&
-    placement.sourceId === currentTake.id &&
-    (!alignmentResult?.aligned || Math.abs(placement.sourceStartSec - alignmentResult.sourceStartSec) < 1e-4),
-  );
-  const needsRealign = Boolean(
-    placement &&
-    currentTake &&
-    placement.sourceId === currentTake.id &&
-    alignmentResult?.aligned &&
-    Math.abs(placement.sourceStartSec - alignmentResult.sourceStartSec) >= 1e-4,
-  );
+  // Where the ★ take stands in the timeline: playing, or offered as an update to an edited placement.
+  const inTimeline = !!currentTake && placements.some(clip => clip.sourceId === currentTake.id);
+  const offered = !!currentTake && placements.some(clip => cut?.filmAlternatives?.[clip.id] === currentTake.id);
 
   const alignAction = async () => {
     if (!currentTake || !selectedMarkId) return;
@@ -261,7 +228,7 @@ export function ShotFloatingHud({
               {visibleTakes.map(take => (
                 <li className="shrink-0" key={take.id}>
                   <Button size="sm" variant="secondary" aria-pressed={currentTake?.id === take.id}
-                    onClick={() => { setTakeId(take.id); setShortenTakeId(undefined); }}>
+                    onClick={() => setTakeId(take.id)}>
                     {take.title}{take.type === 'source.motion' ? ' · Code' : ''}{take.videoTakeArchived ? ' · Archived' : node.preferredVideoTakeId === take.id ? ' · Preferred' : ''}
                   </Button>
                 </li>
@@ -346,18 +313,12 @@ export function ShotFloatingHud({
           )}
           {currentTake && <div className="flex flex-wrap items-center gap-2">
             {currentTake.artifacts.mediaUrl && <>
-              {onApplyTake && placements.length > 1 && <select aria-label="Timeline placement" value={placementId}
-                onChange={event => { setPlacementId(event.target.value); setShortenTakeId(undefined); }} className="rounded border border-subtle bg-surface px-2 py-1 text-xs">
-                <option value="">Choose placement</option>
-                {placements.map(clip => <option key={clip.id} value={clip.id}>Clip {cut!.sequence.indexOf(clip) + 1}</option>)}
-              </select>}
-              {onApplyTake && <Button size="sm" loading={placing} disabled={!cut || isPlaced || currentTake.videoTakeArchived ||
-                (placements.length > 0 && (!placement || usableFrames < 1))} onClick={() => void applyTake()}>
-                {isPlaced ? 'In timeline' : confirmingShorten ? 'Shorten clip and use take' : needsRealign ? 'Re-align in timeline' : placements.length ? 'Use in timeline' : 'Add to timeline'}
-              </Button>}
-              {confirmingShorten && <Button size="sm" variant="quiet" onClick={() => setShortenTakeId(undefined)}>Cancel</Button>}
+              {inTimeline ? <span className="text-xs text-text-muted">In timeline</span>
+                : offered ? <span className="text-xs text-text-muted">Update offered in the timeline</span>
+                : cut && !placements.length && onPlaceTake && !currentTake.videoTakeArchived
+                  ? <Button size="sm" disabled={takeBusy} onClick={() => { setTakeBusy(true); void onPlaceTake(currentTake).finally(() => setTakeBusy(false)); }}>Add to timeline</Button> : null}
               {!currentTake.videoTakeArchived && node.preferredVideoTakeId !== currentTake.id &&
-                <Button size="sm" variant="quiet" disabled={takeBusy} onClick={() => void updateTakes('prefer', currentTake.id)}>Prefer take</Button>}
+                <Button size="sm" variant="secondary" disabled={takeBusy} onClick={() => void updateTakes('prefer', currentTake.id)}>Prefer take</Button>}
             </>}
             {currentTake.type === 'source.motion' && onOpenCodeTake &&
               <Button size="sm" variant="secondary" onClick={() => onOpenCodeTake(currentTake.id)}>Edit composition</Button>}

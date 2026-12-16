@@ -105,7 +105,7 @@ test('Export writes an actual source folder', async ({ page, request, project })
   await expect(hud.getByRole('button', { name: 'Copy Cloud Review Link' })).toHaveCount(0);
 });
 
-test('a Take cannot silently replace the first of repeated Shot placements', async ({ page, request, project, scratch }) => {
+test('a Shot’s ★ take plays in every one of its placements', async ({ page, request, project, scratch }) => {
   const { node: take } = await add(request, project.id, 'footage', 'node_shot_01', 'Repeated Shot Take');
   const base = `/api/projects/${project.id}`;
   const video = path.join(scratch, 'take.mp4');
@@ -123,12 +123,11 @@ test('a Take cannot silently replace the first of repeated Shot placements', asy
   await page.goto('/?projectId=' + project.id);
   const hud = await inspect(page, project.nodes.node_shot_01.title, 'node_shot_01');
   await hud.getByRole('button', { name: new RegExp(`^${take.title}`) }).click();
-  const use = hud.getByRole('button', { name: 'Use in timeline', exact: true });
-  await expect(use).toBeDisabled();
-  await hud.getByRole('combobox', { name: 'Timeline placement' }).selectOption({ label: 'Clip 2' });
-  await use.click();
+  await expect(hud.getByRole('combobox', { name: 'Timeline placement' })).toHaveCount(0);
+  await hud.getByRole('button', { name: 'Prefer take', exact: true }).click();
   // Only this shot's two clips matter here; the film timeline may also hold placeholder clips for other scenes.
   await expect.poll(async () => (await (await request.get(base)).json()).timelines[cutId].sequence
     .filter((clip: { shotId?: string }) => clip.shotId === 'node_shot_01').map((clip: { sourceId?: string }) => clip.sourceId))
-    .toEqual([undefined, take.id]);
+    .toEqual([take.id, take.id]);
+  await expect(hud.getByText('In timeline', { exact: true })).toBeVisible();
 });

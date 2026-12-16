@@ -9,6 +9,7 @@ import { angleOptions, inCut, type ShotPlan } from '../domain/storyboard.js';
 import { classifyTimelineSource, isTakeForShot, videoSourceDuration } from '../domain/videoSources.js';
 import type { FilmProject, VersionNode } from './projectService.js';
 import { getDefaultPortsForType } from './graphEngine.js';
+import { alignedSourceStart } from '../domain/generationTiming.js';
 
 export interface FilmTimelineSource {
   ownerId: string;
@@ -217,6 +218,45 @@ export function collectOrphanFilmPictures(project: FilmProject) {
   }
 }
 
+/**
+ * Best available picture: wherever a Shot is placed, the placement plays the Shot's ★ take. A placement the
+ * user edited keeps its source and is offered the ★ take as an update instead; so is one the take cannot cover.
+ * Clearing or archiving the ★ take returns an unedited placement to its stand-in picture.
+ */
+function followPreferredTakes(project: FilmProject, doc: TimelineDocument, edited: Set<string>, alternatives: Record<string, string>) {
+  for (const clip of doc.sequence) {
+    const shot = project.nodes[clip.shotId ?? ''];
+    if (shot?.stage !== 'shot') continue;
+    const take = project.nodes[shot.preferredVideoTakeId ?? ''];
+    const current = project.nodes[clip.sourceId ?? ''];
+    const onTake = !!current && !current.filmTimelineSource && (current.parentId === shot.id || current.shotId === shot.id);
+    if (!isTakeForShot(take, shot.id)) {
+      if (onTake && !edited.has(clip.id) && clip.panelOrigin) {
+        const board = project.nodes[clip.panelOrigin.ownerId];
+        const panels = board?.shotList ?? [];
+        const panel = panels.find((entry) => entry.id === (clip.angle ?? clip.panelOrigin!.itemId));
+        if (board && panel) {
+          bindPicture(project, clip, panelPicture(project, board, panel, clip.id, undefined, panels.indexOf(panel), framesToSeconds(clip.frames, doc.fps)));
+          clip.sourceStartSec = 0;
+        }
+      }
+      continue;
+    }
+    if (clip.sourceId === take.id) continue;
+    const duration = videoSourceDuration(take);
+    const start = alignedSourceStart(take, clip.frames, doc.fps, duration).sourceStartSec;
+    const covers = Number.isFinite(duration) && duration + 0.001 >= start + framesToSeconds(clip.frames, doc.fps);
+    if (!edited.has(clip.id) && covers && (!current || current.filmTimelineSource || onTake)) {
+      clip.sourceId = take.id;
+      clip.sourceStartSec = start;
+      clip.shotId = shot.id;
+      delete alternatives[clip.id];
+    } else {
+      alternatives[clip.id] = take.id;
+    }
+  }
+}
+
 /** Runs inside the project save lock, after screenplay dialogue has been refreshed. */
 export function populateFilmTimeline(project: FilmProject) {
   followActiveScript(project);
@@ -375,6 +415,8 @@ export function populateFilmTimeline(project: FilmProject) {
       alternatives[clip.id] = pinSource(project, picture);
     }
   }
+
+  followPreferredTakes(project, doc, edited, alternatives);
 
   const starts = clipStarts(doc);
   const sounds = Object.values(project.nodes).flatMap(owner => (owner.soundItems ?? []).map(item => ({ owner, item })));
