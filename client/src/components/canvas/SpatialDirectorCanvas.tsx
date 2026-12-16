@@ -1,7 +1,6 @@
 import { canvasFitMinZoom, defaultCanvasMinZoom } from "./graph/fitZoom";
 import { createPanelPrevis } from "../../services/createPanelPrevis";
 import { ScreenplayNavigationContext, type InspectorPosition, type ScreenplayTarget } from './hud/ScreenplayNavigation';
-import { timelineSummary } from '../../../../server/src/domain/timelineSummary';
 import { effectiveShotAspectRatio } from '../../../../server/src/domain/aspectRatio';
 import { availableVideoSource } from '../../../../server/src/domain/videoSources';
 import { ActiveTimelineContext } from "../timeline/activeTimeline";
@@ -1705,7 +1704,6 @@ function SpatialDirectorCanvasInner({
           projectId: project.id,
           projectAspectRatio: project.aspectRatio,
           effectiveAspectRatio: effectiveShotAspectRatio(node.shotContextOverrides?.aspectRatio ?? project.nodes[node.shotId ?? '']?.shotContextOverrides?.aspectRatio, project.aspectRatio),
-          timelineSummary: timelineSummary(project, node.id),
           isActiveCut,
           isSelected:
             selectedNodeId === node.id ||

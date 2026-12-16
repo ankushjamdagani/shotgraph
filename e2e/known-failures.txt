@@ -4,10 +4,8 @@
 # Recorded 2026-12-16 at Phase 9a (4 workers). Pre-existing since 23ffcac (Phase 7b) unless noted.
 client-monitoring.spec.ts › sends a scrubbed GlitchTip envelope on mocked 500 with studio.trace_id and never sends trace headers on GETs | not owned; fix separately
 create-project-selection.spec.ts › creation keeps exactly one story through look, review and submission, and closes without hook errors | not owned; fix separately
-create-project-selection.spec.ts › older drafts with multiple stories restore a single visual choice | not owned; fix separately
 create-project-selection.spec.ts › a manually edited review title survives changing stories and reloading | not owned; fix separately
 genesis-wizard.spec.ts › failed story generation preserves the brief and allows manual continuation | not owned; fix separately
-genesis-wizard.spec.ts › navigates to /projects/new, preserves state, supports one story and custom direction, and shows AI moods | not owned; fix separately
 idea-generation.spec.ts › Sharpen Idea sends the current pitch, returns a reviewable draft and saves only on Apply | not owned; fix separately
 idea-generation.spec.ts › Cancel discards a pending Sharpen result and keeps the saved Idea | not owned; fix separately
 integrity.spec.ts › mobile has a reachable review flow | not owned; fix separately

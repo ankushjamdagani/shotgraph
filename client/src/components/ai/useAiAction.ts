@@ -76,13 +76,6 @@ async function fetchCatalog(projectId: string, output: AiOutputMedia, force = fa
   return request;
 }
 
-export function clearAiCatalogCache() {
-  catalogCache.clear();
-  catalogErrors.clear();
-  inflightRequests.clear();
-  pendingChoices.clear();
-}
-
 export function textModelEngine(modelId?: string): ModelEngine | undefined {
   if (!modelId?.startsWith('engine:')) return undefined;
   return modelId.slice('engine:'.length) as ModelEngine;

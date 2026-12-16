@@ -3,9 +3,7 @@ import { previsRenderConfigFor } from '../../utils/three/previsRenderConfigFor';
 import { DEFAULT_PREVIS_DETAIL } from '../../../../server/src/domain/previsDetail';
 import { inCut } from '../../../../server/src/domain/storyboard';
 import { rehearsalPanelAspectRatio, rehearsalPanelIntent, type RehearsalMove } from '../../../../server/src/domain/rehearsalIntent';
-import { TimelineNodeSummary } from '../canvas/graph/TimelineNodeSummary';
 import type { FilmProject } from '../../types.js';
-import type { TimelineSummary } from '../../../../server/src/domain/timelineSummary';
 import { motionTakeInfo } from '../../../../server/src/domain/motionTakeInfo';
 import { takeMediaInfo } from '../../../../server/src/domain/mediaInfo';
 import { rehearsalCameraDefaults, rehearsalDuration } from '../../../../server/src/domain/shotRehearsal';
@@ -63,7 +61,6 @@ interface CustomVersionNodeProps {
     projectId: string;
     projectAspectRatio?: string;
     effectiveAspectRatio?: string;
-    timelineSummary?: TimelineSummary;
     isActiveCut: boolean;
     isSelected: boolean;
     isHudOpen?: boolean;
@@ -662,8 +659,6 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
       );
     }
 
-    if (node.stage === 'assembly' || node.type === 'editor.video') return <TimelineNodeSummary summary={data.timelineSummary} />;
-
     return null;
   }, [
     node.type,
@@ -687,7 +682,6 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
     data.project?.nodes,
     data.project?.styleTokens,
     data.effectiveAspectRatio,
-    data.timelineSummary,
     data.fps,
     data.shotRows,
     data.sceneDurationSec,
@@ -716,11 +710,8 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
       "shot",
       "previs",
       "footage",
-      "assembly",
       "assets",
       "treatment",
-      "voice",
-      "sound",
     ].includes(node.stage) ||
     [
       "source.motion",
@@ -779,15 +770,6 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
                 },
               ]
             : []),
-          ...(onAutoAddNextStage
-            ? [
-                {
-                  label: "Assemble Video",
-                  icon: Film,
-                  run: () => onAutoAddNextStage(node.id, "assembly"),
-                },
-              ]
-            : []),
         ]
       : []),
     ...(node.type === "source.motion"
@@ -797,15 +779,6 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
             icon: isMotionPlaying ? Pause : Play,
             run: () => setIsMotionPlaying((prev) => !prev),
           },
-          ...(onAutoAddNextStage
-            ? [
-                {
-                  label: "Compose Motion",
-                  icon: Layers,
-                  run: () => onAutoAddNextStage(node.id, "motion"),
-                },
-              ]
-            : []),
         ]
       : []),
     ...(onChooseTake && node.stage !== "footage"
@@ -1144,7 +1117,6 @@ export const CustomVersionNode = React.memo(
       prev.data.project?.styleTokens === next.data.project?.styleTokens &&
       prev.data.projectAspectRatio === next.data.projectAspectRatio &&
       prev.data.effectiveAspectRatio === next.data.effectiveAspectRatio &&
-      prev.data.timelineSummary === next.data.timelineSummary &&
       prev.data.sceneCode === next.data.sceneCode &&
       prev.data.sceneDurationSec === next.data.sceneDurationSec &&
       prev.data.shotRows === next.data.shotRows &&

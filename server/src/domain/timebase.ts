@@ -141,8 +141,3 @@ export function framesToTimecode(frameCount: number, fps: number): string {
   return [hh, mm, ss, ff].map((v) => String(v).padStart(2, '0')).join(':');
 }
 
-export function secondsToTimecode(seconds: number, fps: number): string {
-  const rate = rationalFrameRate(fps);
-  const frameCount = Math.round(Math.max(0, seconds) * (rate.denominator / rate.numerator));
-  return framesToTimecode(frameCount, fps);
-}

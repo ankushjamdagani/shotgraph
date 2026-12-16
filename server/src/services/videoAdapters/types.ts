@@ -6,7 +6,7 @@
 import type { ShotBundle } from '../../domain/shotBundle.js';
 import type { SpecMove } from '../../domain/shotSpec.js';
 import {
-  maxRuleDuration, minRuleDuration, pickRuleDuration, planGenerationTiming, resolveGeneratedActionMarks,
+  maxRuleDuration, pickRuleDuration, planGenerationTiming, resolveGeneratedActionMarks,
   type DurationRule, type GeneratedActionMark,
 } from '../../domain/generationTiming.js';
 
@@ -81,8 +81,6 @@ export function describeDurations(rule: DurationRule): string {
 
 /** Longest clip the adapter can produce. */
 export const maxDuration = maxRuleDuration;
-
-export const minDuration = minRuleDuration;
 
 const SECTION_ORDER = ['subject', 'action', 'camera', 'environment', 'style'] as const;
 /** Cut from the back first: style and environment go before the action and camera that the model must follow. */

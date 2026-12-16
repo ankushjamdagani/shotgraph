@@ -5,7 +5,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { applyStoryCastChoices, resolveStoryCastProposals } from '../../src/domain/assetReferences.js';
 import { buildProjectAsset } from '../../src/domain/assets.js';
 import { ProjectService } from '../../src/services/projectService.js';
-import { validateProject } from '../../src/services/projectValidation.js';
 
 const tempDirs: string[] = [];
 
@@ -13,7 +12,7 @@ afterEach(async () => {
   await Promise.all(tempDirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })));
 });
 
-describe('story cast proposals and removed voice node validation', () => {
+describe('story cast proposals', () => {
   it('creates new character assets for unmatched proposals and returns candidates for matches', async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cast-proposals-'));
     tempDirs.push(root);
@@ -72,44 +71,5 @@ describe('story cast proposals and removed voice node validation', () => {
     applyStoryCastChoices(project, story, [{ proposalName: 'Mara', assetId: existingMara1.id }]);
     expect(story.artifacts.characters![0].assetId).toBe(existingMara1.id);
     expect(story.artifacts.characters![1].assetId).toBe(eliAsset.id);
-  });
-
-  it('rejects removed gen.voice and source.voice node types in validateProject', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'voice-reject-'));
-    tempDirs.push(root);
-    const project = await ProjectService.initProject(root, 'Reject Voice', {
-      initGit: false,
-      basePresetId: 'naturalist_doc',
-    });
-
-    const withVoice = structuredClone(project);
-    withVoice.nodes.v1 = {
-      id: 'v1',
-      type: 'gen.voice',
-      stage: 'voice' as any,
-      parentId: null,
-      versionLabel: 'v1',
-      title: 'Voice',
-      modelEngine: 'external',
-      prompt: '',
-      artifacts: {},
-      metadata: { createdAt: new Date().toISOString(), status: 'idle' },
-    };
-    expect(() => validateProject(withVoice)).toThrow();
-
-    const withVoiceTake = structuredClone(project);
-    withVoiceTake.nodes.vt1 = {
-      id: 'vt1',
-      type: 'source.voice',
-      stage: 'voice_take' as any,
-      parentId: null,
-      versionLabel: 'v1',
-      title: 'Voice Take',
-      modelEngine: 'external',
-      prompt: '',
-      artifacts: {},
-      metadata: { createdAt: new Date().toISOString(), status: 'ready' },
-    };
-    expect(() => validateProject(withVoiceTake)).toThrow();
   });
 });

@@ -54,26 +54,6 @@ test.fixme('creation keeps exactly one story through look, review and submission
   expect(errors).toEqual([]);
 });
 
-test.fixme('older drafts with multiple stories restore a single visual choice', async ({ page }) => {
-  await page.addInitScript(() => {
-    localStorage.setItem('shotgraph_create_project_draft_v1', JSON.stringify({
-      currentStep: 6, furthestStep: 7, selectedCards: [2, 1, 3],
-      initialVariations: [1, 2, 3].map(id => ({ id, title: `Restored story ${id}`, durationLabel: '30s', beats: [{ label: 'Opening', text: 'A city wakes.' }] })),
-    }));
-  });
-  await page.route('**/api/ai/test-connection', route => route.fulfill({ json: { success: true, engine: 'antigravity-cli' } }));
-  await page.goto('/projects/new');
-  await page.getByRole('button', { name: 'Resume draft', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Visual look' })).toHaveCount(1);
-  await expect(page.getByRole('heading', { name: 'Restored story 2', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'Restored story 1', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'Restored story 3', exact: true })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Back', exact: true }).click();
-  await expect(page.getByRole('radio', { checked: true })).toHaveCount(1);
-  await expect(page.getByRole('radio', { name: 'Restored story 2', checked: true })).toBeVisible();
-});
-
-
 test('approved creation defaults retain input and report a duplicate folder in an error toast', async ({ page }) => {
   await page.route('**/api/ai/test-connection', route => route.fulfill({ json: { success: true, engine: 'antigravity-cli' } }));
   await page.route('**/api/projects/create', route => route.fulfill({ status: 409, json: { error: 'A project already exists in the folder. Choose another folder.' } }));

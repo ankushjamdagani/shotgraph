@@ -40,4 +40,3 @@ export const storyFieldsSchema = z.object({
   structure: storyStructureSchema.optional(),
   characters: z.array(storyCharacterSchema).optional(),
 });
-export type StoryFields = z.infer<typeof storyFieldsSchema>;

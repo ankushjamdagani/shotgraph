@@ -36,11 +36,7 @@ const coverageShotTypes: Record<CoverageRole, ShotType> = {
 };
 
 export const PANEL_TRANSITIONS = ['Cut', 'Match Cut', 'J-Cut', 'L-Cut', 'Dissolve', 'Whip Pan'] as const;
-export type StoryboardTransition = typeof PANEL_TRANSITIONS[number];
-
 export const STORYBOARD_FRAME_SOURCES = ['generated', 'imported'] as const;
-export type StoryboardFrameSource = typeof STORYBOARD_FRAME_SOURCES[number];
-
 export const FRAME_KINDS = ['storyboard', 'keyframe'] as const;
 export const KEYFRAME_ENDS = ['start', 'end'] as const;
 export type KeyframeEnd = typeof KEYFRAME_ENDS[number];
@@ -320,11 +316,6 @@ export function isFrameStale(
       styleHash: options.styleHash,
     })
   );
-}
-
-export function parseViewpoint(text?: string | null) {
-  if (/\b(ots|over[ _-]?the[ _-]?shoulder)\b/i.test(text ?? '')) return 'ots';
-  if (/\b(pov|point[ _-]?of[ _-]?view)\b/i.test(text ?? '')) return 'pov';
 }
 
 /** Prompt words for a shot type's viewpoint; `subject` names whose shoulder or eyes (the first shot subject). */

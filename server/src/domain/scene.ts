@@ -6,8 +6,6 @@ export const lightSunSchema = z
     elevationDeg: z.number().min(-10).max(90),
   })
   .strict();
-export type LightSun = z.infer<typeof lightSunSchema>;
-
 export const lightKeySchema = z
   .object({
     source: z.string().trim().min(1).max(120),
@@ -15,8 +13,6 @@ export const lightKeySchema = z
     hardness: z.enum(['hard', 'soft']),
   })
   .strict();
-export type LightKey = z.infer<typeof lightKeySchema>;
-
 export const lightRigSchema = z
   .object({
     sun: lightSunSchema.optional(),

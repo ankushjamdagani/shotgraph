@@ -1,4 +1,4 @@
-import { context, propagation, ROOT_CONTEXT, SpanKind, trace, type Span } from '@opentelemetry/api';
+import { context, ROOT_CONTEXT, SpanKind, trace, type Span } from '@opentelemetry/api';
 import { W3CTraceContextPropagator } from '@opentelemetry/core';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { redact, redactText } from './redact.js';
@@ -294,8 +294,3 @@ function finishRequestSpan(req: FastifyRequest, statusCode: number, elapsedMs?: 
   req.log.info({ traceId: span.spanContext().traceId, method: req.method, route: req.routeOptions?.url, status: statusCode, ms: elapsedMs === undefined ? undefined : Math.round(elapsedMs) }, 'request');
 }
 
-/** Outgoing context for code that calls back into HTTP (rare; kept for symmetry with incoming traceparent). */
-export function injectTraceHeaders(headers: Record<string, string> = {}) {
-  propagation.inject(context.active(), headers);
-  return headers;
-}

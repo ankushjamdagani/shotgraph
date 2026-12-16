@@ -6,8 +6,6 @@ export const continuityCheckStatusSchema = z.enum([
   'intentional_break',
   'issue',
 ]);
-export type ContinuityCheckStatus = z.infer<typeof continuityCheckStatusSchema>;
-
 export const characterContinuityStateSchema = z
   .object({
     assetId: z.string().trim().min(1).optional(),
@@ -20,8 +18,6 @@ export const characterContinuityStateSchema = z
     physicalState: z.string().trim().max(240).optional(),
   })
   .strict();
-export type CharacterContinuityState = z.infer<typeof characterContinuityStateSchema>;
-
 export const shotContinuitySnapshotSchema = z
   .object({
     shotId: z.string().min(1),

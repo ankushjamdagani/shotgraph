@@ -20,8 +20,6 @@ export const HookCandidateSchema = z.object({
   sfxCue: z.string(), // e.g. "punch_in_sound", "counter_click"
   retentionAngle: z.string(), // Why this stops the scroll
 });
-export type HookCandidate = z.infer<typeof HookCandidateSchema>;
-
 export const HookGeneratorOutputSchema = z.object({
   candidates: z.array(HookCandidateSchema),
   recommendationReason: z.string(),

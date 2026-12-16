@@ -104,10 +104,6 @@ export const voiceProviderAvailabilityStatusSchema = z.enum([
   'unsupported_platform',
   'unavailable',
 ]);
-export type VoiceProviderAvailabilityStatus = z.infer<
-  typeof voiceProviderAvailabilityStatusSchema
->;
-
 export const voiceProviderAvailabilitySchema = z
   .object({
     status: voiceProviderAvailabilityStatusSchema,
@@ -204,8 +200,6 @@ export const voiceJobStatusSchema = z.enum([
   'interrupted',
   'cancelled',
 ]);
-export type VoiceJobStatus = z.infer<typeof voiceJobStatusSchema>;
-
 export const voiceJobSchema = z
   .object({
     id: z.string().min(1),

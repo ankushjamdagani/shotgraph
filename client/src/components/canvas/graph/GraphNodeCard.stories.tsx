@@ -79,9 +79,6 @@ const sampleTitles: Record<GraphNodeKind, string> = {
   take: "Rain on platform",
   asset: "Courier jacket",
   treatment: "Quiet dread · Editorial Grain",
-  sound: "Platform hum",
-  effect: "Departure board",
-  workingCut: "The Long Way Cut",
 };
 
 const samplePreviews: Record<
@@ -224,45 +221,6 @@ const samplePreviews: Record<
     ),
     footer: (
       <div className="text-[10px] font-mono text-text-muted">Direction DNA</div>
-    ),
-  },
-  sound: {
-    body: (
-      <PromptTextPreview
-        text="Field recording of distant maglev braking mixed with muffled station announcement."
-        label="Audio Stem"
-      />
-    ),
-    footer: (
-      <div className="text-[10px] font-mono text-text-muted">
-        24-bit 48kHz WAV
-      </div>
-    ),
-  },
-  effect: {
-    body: (
-      <PromptTextPreview
-        text="CRT raster scanline displacement with chromatic aberration at screen edges."
-        label="Shader Pass"
-      />
-    ),
-    footer: (
-      <div className="text-[10px] font-mono text-text-muted">
-        GLSL Post-Processing
-      </div>
-    ),
-  },
-  workingCut: {
-    body: (
-      <PromptTextPreview
-        text="Current sequence assembly: 6 scenes, 14 shots, total runtime 48.5s."
-        label="Timeline Assembly"
-      />
-    ),
-    footer: (
-      <div className="text-[10px] font-mono text-text-muted">
-        Master Sequence · Active Cut
-      </div>
     ),
   },
 };

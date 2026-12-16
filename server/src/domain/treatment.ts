@@ -3,8 +3,6 @@ import type { FilmProject, VersionNode } from '../services/projectService.js';
 import { z } from 'zod';
 
 export const hazeAtmosphereSchema = z.enum(['none', 'subtle', 'volumetric', 'heavy']);
-export type HazeAtmosphere = z.infer<typeof hazeAtmosphereSchema>;
-
 export const treatmentFieldsSchema = z
   .object({
     // Mood & pacing

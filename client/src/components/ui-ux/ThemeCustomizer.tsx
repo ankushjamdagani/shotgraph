@@ -3,26 +3,6 @@ import { ThemeToggle } from './ThemeToggle.js';
 
 export type StudioTheme = 'film-lab-mono' | 'paper-ink';
 
-export const THEME_METADATA: Record<
-  StudioTheme,
-  { name: string; mode: 'dark' | 'light'; description: string; previewBg: string; accent: string }
-> = {
-  'film-lab-mono': {
-    name: 'Film Lab Mono',
-    mode: 'dark',
-    description: 'High-density pure black OLED with sharp typography',
-    previewBg: '#000000',
-    accent: '#FFFFFF',
-  },
-  'paper-ink': {
-    name: 'Paper & Ink',
-    mode: 'light',
-    description: 'Crisp white surfaces with charcoal text',
-    previewBg: '#FFFFFF',
-    accent: '#252525',
-  },
-};
-
 export { ThemeToggle };
 
 interface ThemeCustomizerProps {

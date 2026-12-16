@@ -15,17 +15,6 @@ export const PROJECT_MODES = [
 export const projectModeSchema = z.enum(PROJECT_MODES);
 export type ProjectMode = z.infer<typeof projectModeSchema>;
 
-export const PROJECT_MODE_LABELS: Record<ProjectMode, string> = {
-  narrative_film: 'Narrative film',
-  documentary: 'Documentary',
-  animation: 'Animation',
-  music_video: 'Music video',
-  commercial: 'Commercial / explainer',
-  motion_graphics: 'Motion graphics',
-  personal_tribute: 'Personal tribute',
-  experimental: 'Experimental / slow cinema',
-};
-
 export const projectIntentSchema = z
   .object({
     mode: projectModeSchema.default('narrative_film'),
@@ -175,8 +164,6 @@ export const llmScriptBeatSchema = z.discriminatedUnion('kind', [
   scriptSilenceBeatSchema,
   scriptCueBeatSchema,
 ]);
-export type LlmScriptBeat = z.infer<typeof llmScriptBeatSchema>;
-
 export const llmScreenplaySceneSchema = z
   .object({
     id: z.string().min(1),

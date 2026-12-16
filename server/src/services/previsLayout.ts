@@ -2,7 +2,7 @@ import { leadMoves } from '../domain/previs/camera.js';
 import { z } from 'zod';
 import {
   SPEC_LOOKS, SPEC_TRAVELS, LOOK_SIDES, lookMeaning, expectedFill, parseLensMm, sideForLook, singleSubjectSize, specAperture,
-  type PrevisSideName, type ShotSpec,
+  type ShotSpec,
 } from '../domain/shotSpec.js';
 
 const coordinate = z.number().finite().min(-600).max(600);
@@ -393,7 +393,6 @@ export interface PrevisSpecIssue {
   message: string;
 }
 
-const SIDE_NAMES = ['front', 'rear', 'left', 'right', 'front_three_quarter', 'rear_three_quarter'] as const;
 
 /**
  * The key subject of an Insert or ECU: the first layout object the panel text names (earliest mention wins). An Insert
@@ -598,9 +597,6 @@ export function validatePrevisAgainstSpec(
   }
   return issues;
 }
-
-/** Test-visible list so callers can iterate sides without re-declaring them. */
-export const PREVIS_SIDES: readonly PrevisSideName[] = SIDE_NAMES;
 
 const WALKING_ANIMAL = /\b(?:cat|kitten|tabby|tomcat|dog|puppy|hound|terrier|horse|pony|foal|fox|rabbit|hare|mouse|rat|squirrel|deer|cow|pig|goat|sheep|bear|wolf|lion|tiger|monkey|lizard|frog|toad|turtle|tortoise)s?\b/i;
 const FLYING_ANIMAL = /\b(?:bird|gull|seagull|sparrow|hawk|falcon|eagle|pigeon|dove|crow|raven|owl|parrot|duck|goose|swan|robin|finch|bat|butterfly|bee)s?\b/i;

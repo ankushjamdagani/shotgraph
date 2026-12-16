@@ -24,8 +24,6 @@ export const TimelineClipItemSchema = z.object({
   reelName: z.string().optional(),
   blendMode: z.enum(['normal', 'screen', 'multiply', 'additive']).optional(),
 });
-export type TimelineClipItem = z.infer<typeof TimelineClipItemSchema>;
-
 const fpsInputSchema = z
   .union([
     z.number().finite().positive(),

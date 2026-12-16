@@ -5,14 +5,6 @@ import { Trash2, CheckSquare, Square } from 'lucide-react';
 
 export type StickyColor = 'yellow' | 'cyan' | 'rose' | 'emerald';
 
-export interface StickyNoteData {
-  id: string;
-  text?: string;
-  color?: StickyColor;
-  onUpdateNote?: (id: string, text: string, color: StickyColor) => Promise<boolean>;
-  onDeleteNote?: (id: string) => void;
-}
-
 const COLOR_STYLES: Record<
   StickyColor,
   { container: string; dot: string; border: string; accent: string }

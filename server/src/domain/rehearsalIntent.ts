@@ -39,9 +39,6 @@ const shotTypes: Record<string, string> = {
   CU: 'close_up', ECU: 'extreme_close_up', INSERT: 'macro_detail',
 };
 
-/** The rehearsal camera's shot sizes, widest first. */
-export const REHEARSAL_SHOT_TYPES = ['extreme_wide', 'wide_establishing', 'medium_shot', 'medium_close_up', 'close_up', 'extreme_close_up', 'macro_detail'] as const;
-
 const planShotTypes: Record<string, ShotType> = {
   extreme_wide: 'WS', wide_establishing: 'WS', medium_shot: 'MS', medium_close_up: 'MCU',
   close_up: 'CU', extreme_close_up: 'ECU', macro_detail: 'Insert',

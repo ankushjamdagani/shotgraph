@@ -41,8 +41,6 @@ export const GEMINI_PAID_TIER_MODELS = [
   },
 ] as const;
 
-export const GEMINI_TTS_MODELS = [...GEMINI_FREE_TIER_MODELS, ...GEMINI_PAID_TIER_MODELS] as const;
-
 export function allowPaidGeminiModels(explicit?: boolean): boolean {
   return explicit ?? process.env.STUDIO_VOICE_ALLOW_PAID_MODELS === '1';
 }

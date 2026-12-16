@@ -1,8 +1,6 @@
 import { z } from 'zod';
 
 export const exportFormatSchema = z.enum(['video', 'davinci', 'source']);
-export type ExportFormat = z.infer<typeof exportFormatSchema>;
-
 export const exportRecordSchema = z.object({
   id: z.string().min(1),
   at: z.string().min(1),

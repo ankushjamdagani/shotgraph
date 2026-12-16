@@ -1125,7 +1125,7 @@ server.post('/api/projects/:id/nodes', async (req, reply) => {
     return reply.code(400).send({ success: false, error: 'Add a scene before planning a shot.' });
   }
   const expectedParents: Record<string, string[]> = {
-    story: ['ideation'], previs: ['scene'], shot: ['previs', 'scene'], footage: ['shot'], script: ['story'], export: ['assembly'],
+    story: ['ideation'], previs: ['scene'], shot: ['previs', 'scene'], footage: ['shot'], script: ['story'],
   };
   const validParents = expectedParents[stage];
   if (validParents && (!owner || !validParents.includes(owner.stage))) {
