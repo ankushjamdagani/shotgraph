@@ -5,7 +5,7 @@ import { Button, IconButton } from './button';
 import { cn } from './cn';
 import { formatHistoryTime } from '../project/historyTime';
 import { apiJson } from '../../services/api';
-import { langfuseTraceHref, traceHref } from '../../utils/traceHref';
+import { traceHref } from '../../utils/traceHref';
 import { openGenerationsGallery } from '../../services/generations';
 import {
   mergeGenerationRows,
@@ -45,12 +45,10 @@ export function TraceIdLine({ traceId, projectId }: { traceId: string; projectId
     <span>Trace <code className="font-mono">{traceId}</code></span>
     <Button size="sm" variant="quiet" onClick={() => void navigator.clipboard?.writeText(traceId)}>Copy</Button>
     <TraceLink traceId={traceId} projectId={projectId} />
-    <a href={langfuseTraceHref(traceId, projectId)} target="_blank" rel="noreferrer"
-      className="text-xs text-text-muted underline underline-offset-2 hover:text-text-primary">Open in Langfuse</a>
   </p>;
 }
 
-export { langfuseTraceHref, traceHref };
+export { traceHref };
 
 export function TraceLink({ traceId, projectId, label = 'Open trace' }: { traceId: unknown; projectId?: string; label?: string }) {
   if (typeof traceId !== 'string' || !TRACE_ID_RE.test(traceId)) return null;

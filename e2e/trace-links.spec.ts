@@ -29,7 +29,7 @@ test('a node HUD links to the trace of its last generation', async ({ page, requ
   const inspector = page.getByRole('region', { name: 'Selected node inspector' });
   await inspector.getByRole('button', { name: 'Generations (1)', exact: true }).click();
   const link = page.getByLabel('Generations').getByRole('link', { name: 'Open trace', exact: true });
-  await expect(link).toHaveAttribute('href', `/api/traces/${traceId}/view?projectId=${encodeURIComponent(project.id)}`);
+  await expect(link).toHaveAttribute('href', `/api/traces/${traceId}/open?projectId=${encodeURIComponent(project.id)}`);
   await expect(link).toHaveAttribute('target', '_blank');
   const res = await request.get(`/api/traces/${traceId}/open?projectId=${project.id}`, { maxRedirects: 0 });
   expect([302, 404]).toContain(res.status());
@@ -49,7 +49,7 @@ test('the Shot HUD links the selected take to the trace that generated it', asyn
   const inspector = page.getByRole('region', { name: 'Selected node inspector' });
   await inspector.getByRole('list', { name: 'Video takes' }).getByRole('button').first().click();
   await expect(inspector.getByRole('link', { name: 'Open take trace' }))
-    .toHaveAttribute('href', `/api/traces/${traceId}/view?projectId=${encodeURIComponent(project.id)}`);
+    .toHaveAttribute('href', `/api/traces/${traceId}/open?projectId=${encodeURIComponent(project.id)}`);
 });
 
 test('applying a generated Idea draft records traceHistory, syncs footer & popover votes, and restores focus on Escape', async ({ page, request, project }) => {
@@ -121,7 +121,7 @@ test('applying a generated Idea draft records traceHistory, syncs footer & popov
   await hud.getByRole('button', { name: 'Generations (1)', exact: true }).click();
   const popover = page.getByLabel('Generations', { exact: true });
   await expect(popover.getByRole('link', { name: 'Open trace', exact: true }))
-    .toHaveAttribute('href', `/api/traces/${draftId}/view?projectId=${encodeURIComponent(project.id)}`);
+    .toHaveAttribute('href', `/api/traces/${draftId}/open?projectId=${encodeURIComponent(project.id)}`);
 
   // Clicking the footer is a click outside the popover, which closes it; reopen to see the row reflect the vote.
   await hud.getByRole('button', { name: 'Good result', exact: true }).click();
@@ -237,5 +237,5 @@ test('Generations popover lists generated and manual-edit rows with ratings for 
   await expect(items.nth(1)).toContainText('Generated');
   await expect(items.nth(1).getByRole('button', { name: 'Good result', exact: true })).toBeVisible();
   await expect(items.nth(1).getByRole('link', { name: 'Open trace', exact: true }))
-    .toHaveAttribute('href', `/api/traces/${genTraceId}/view?projectId=${encodeURIComponent(project.id)}`);
+    .toHaveAttribute('href', `/api/traces/${genTraceId}/open?projectId=${encodeURIComponent(project.id)}`);
 });

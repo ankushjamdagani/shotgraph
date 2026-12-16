@@ -17,8 +17,7 @@ import { ATTR, bindProject, cancelledError, currentTraceId, recordError, recordE
 import { TRACE_ID_PATTERN } from './domain/traceId.js';
 import { appliedDraftsSchema, applyNodeSaveAttribution, resolveAppliedDraftEntries, stampTrace } from './observability/lineage.js';
 import { generateDraftWithLineage } from './observability/draftLineage.js';
-import { listTraces, loadTrace, readTraceBlob } from './observability/traceStore.js';
-import { renderTraceViewerHtml } from './observability/traceViewerHtml.js';
+import { listTraces, loadTrace } from './observability/traceStore.js';
 import { shotVideoProvider } from './services/shotVideoProviders.js';
 import { shotGenerationBrief } from './services/shotGenerationBrief.js';
 import { SUPPORTED_PROJECT_FPS, rationalFrameRate } from './domain/timebase.js';
@@ -920,37 +919,6 @@ server.get('/api/projects/:id/traces/:traceId', async (req, reply) => {
   if (!trace) return reply.code(404).send({ success: false, error: 'Trace not found. It may be older than the retention window.' });
   return { success: true, ...trace };
 });
-server.get('/api/traces/:traceId/view', async (req, reply) => {
-  const { traceId } = z.object({ traceId: z.string().regex(TRACE_ID_PATTERN) }).parse(req.params);
-  const { projectId } = z.object({ projectId: z.string().optional() }).parse(req.query);
-  const projectRoot = projectId ? (await resolveProjectRoot(projectId)).project?.projectRoot : undefined;
-  const trace = (projectRoot && await loadTrace(projectRoot, traceId, { inlineBlobs: false }))
-    || await loadTrace(undefined, traceId, { inlineBlobs: false });
-  if (!trace) {
-    return reply.code(404).type('text/html; charset=utf-8').send(
-      '<!doctype html><html><body><h1>Trace not found</h1><p>It may be older than the retention window.</p></body></html>',
-    );
-  }
-  const template = await langfuseTraceUrlTemplate();
-  const langfuseUrl = template ? template.replace('{traceId}', traceId) : null;
-  return reply.type('text/html; charset=utf-8').send(
-    renderTraceViewerHtml({ traceId, projectId, summary: trace.summary, tree: trace.tree, langfuseUrl }),
-  );
-});
-
-server.get('/api/traces/:traceId/blobs/:blobId', async (req, reply) => {
-  const { traceId, blobId } = z.object({
-    traceId: z.string().regex(TRACE_ID_PATTERN),
-    blobId: z.string().regex(/^[0-9a-f]{64}$/),
-  }).parse(req.params);
-  const { projectId } = z.object({ projectId: z.string().optional() }).parse(req.query);
-  const projectRoot = projectId ? (await resolveProjectRoot(projectId)).project?.projectRoot : undefined;
-  const blob = (projectRoot && await readTraceBlob(projectRoot, traceId, blobId))
-    || await readTraceBlob(undefined, traceId, blobId);
-  if (blob === undefined) return reply.code(404).send({ success: false, error: 'Trace blob not found.' });
-  return reply.type('text/plain; charset=utf-8').send(blob);
-});
-
 // "Open trace" links: Langfuse when configured and reachable, else the local trace JSON (project runs, then draft runs).
 server.get('/api/traces/:traceId/open', async (req, reply) => {
   const { traceId } = z.object({ traceId: z.string().regex(TRACE_ID_PATTERN) }).parse(req.params);

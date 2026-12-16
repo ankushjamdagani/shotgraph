@@ -4,12 +4,7 @@ export function currentProjectId(): string | undefined {
   return new URLSearchParams(window.location.search).get('projectId') || undefined;
 }
 
-/** Opens the local HTML trace viewer by default. */
+/** Opens the trace in Langfuse when configured, else the server falls back to the local trace JSON. */
 export function traceHref(traceId: string, projectId = currentProjectId()): string {
-  return `/api/traces/${traceId}/view${projectId ? `?projectId=${encodeURIComponent(projectId)}` : ''}`;
-}
-
-/** Opens the trace in Langfuse when configured, else falls back to the local trace JSON. */
-export function langfuseTraceHref(traceId: string, projectId = currentProjectId()): string {
   return `/api/traces/${traceId}/open${projectId ? `?projectId=${encodeURIComponent(projectId)}` : ''}`;
 }

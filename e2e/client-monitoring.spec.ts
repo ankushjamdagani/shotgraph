@@ -80,7 +80,7 @@ test('sends a scrubbed GlitchTip envelope on mocked 500 with studio.trace_id and
   expect(event.tags['studio.trace_id']).toBe(traceId);
   expect(event.contexts?.studio?.traceId).toBe(traceId);
   // Absolute, because the link is opened from GlitchTip rather than from the studio.
-  expect(event.contexts?.studio?.traceUrl).toBe(`${baseURL}/api/traces/${traceId}/view?projectId=${project.id}`);
+  expect(event.contexts?.studio?.traceUrl).toBe(`${baseURL}/api/traces/${traceId}/open?projectId=${project.id}`);
 
   expect(apiGetRequests.length).toBeGreaterThan(0);
   for (const req of apiGetRequests) {

@@ -176,31 +176,15 @@ export function summarize(spans: StoredSpan[], file: string): TraceSummary | und
 export async function loadTrace(
   projectRoot: string | undefined,
   traceId: string,
-  options: { includeShared?: boolean; inlineBlobs?: boolean } = {},
+  options: { includeShared?: boolean } = {},
 ) {
   const file = await findTraceFile(projectRoot, traceId, options);
   if (!file) return undefined;
   const { runs, projectRoot: root } = runsRootOfFile(projectRoot, file);
   const rawSpans = await readTraceSpans(runs, path.relative(runs, path.resolve(file)), { projectRoot: root });
-  const spans = options.inlineBlobs === false
-    ? rawSpans
-    : await inlineBlobs(rawSpans, runs, root ? { projectRoot: root } : { trustedRoot: true });
+  const spans = await inlineBlobs(rawSpans, runs, root ? { projectRoot: root } : { trustedRoot: true });
   const summary = summarize(spans, file);
   return summary ? { summary, tree: buildTree(spans) } : undefined;
-}
-
-export async function readTraceBlob(
-  projectRoot: string | undefined,
-  traceId: string,
-  blobId: string,
-  options: { includeShared?: boolean } = {},
-): Promise<string | undefined> {
-  if (!/^[0-9a-f]{64}$/.test(blobId)) return undefined;
-  const file = await findTraceFile(projectRoot, traceId, options);
-  if (!file) return undefined;
-  const { runs, projectRoot: root } = runsRootOfFile(projectRoot, file);
-  if (!await runsRootTrusted(runs, root)) return undefined;
-  return readContainedFile(runs, path.join('blobs', `${blobId}.txt`), { maxBytes: MAX_BLOB_BYTES });
 }
 
 export async function listTraces(projectRoot: string, filter: { nodeId?: string; planId?: string; limit?: number; status?: 'error'; includeCancelled?: boolean; rating?: RatingValue } = {}): Promise<TraceSummary[]> {
