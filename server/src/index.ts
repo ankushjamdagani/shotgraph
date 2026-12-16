@@ -3197,7 +3197,8 @@ server.post('/api/projects/:id/nodes/:nodeId/resolve-stale', async (req, reply) 
 server.patch('/api/projects/:id/nodes/:nodeId/shot-brief', async (req, reply) => {
   const { id, nodeId } = req.params as { id: string; nodeId: string };
   const { action, performanceBeatIds } = z.object({
-    action: z.string().trim().min(1).max(12000),
+    // An empty action returns the Shot to its shot plan's action.
+    action: z.string().trim().max(12000),
     performanceBeatIds: z.array(z.string().min(1)).max(100),
   }).strict().parse(req.body);
   const { project } = await resolveProjectRoot(id);
@@ -3208,7 +3209,7 @@ server.patch('/api/projects/:id/nodes/:nodeId/shot-brief', async (req, reply) =>
     return reply.code(422).send({ error: 'A selected beat is no longer on this scene. Review the screenplay.' });
   }
   const node = await ProjectService.updateNode(project, nodeId, {
-    prompt: action, shotPerformanceBeatIds: [...new Set(performanceBeatIds)],
+    prompt: action === brief.planAction ? '' : action, shotPerformanceBeatIds: [...new Set(performanceBeatIds)],
   });
   return { project, node, brief: shotGenerationBrief(project, nodeId) };
 });

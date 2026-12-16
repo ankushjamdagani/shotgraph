@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { test, expect, createShotFromPanel } from './fixtures';
+import { test, expect, createShotFromPanel, PNG_1X1 } from './fixtures';
 
 test('creates an image, reuses it for a video take, and recovers a queued job', async ({ request, scratch, page }) => {
   const pngPath = join(scratch, 'reference.png');
@@ -155,23 +155,34 @@ test('creates an image, reuses it for a video take, and recovers a queued job', 
     const shotCard = page.locator(`.react-flow__node[data-id="${shot.id}"]`);
     await shotCard.getByRole('button', { name: 'Open in panel', exact: true }).press('Enter');
     const hud = page.getByRole('region', { name: 'Selected node inspector' });
-    const shotTabs = hud.getByRole('tablist', { name: 'Shot workspace' });
-    await expect(shotTabs.getByRole('tab')).toHaveCount(2);
+    // One flow, no tabs: Keyframes, Prompt, Generate, Takes.
+    await expect(hud.getByRole('tablist')).toHaveCount(0);
+    for (const section of ['Keyframes', 'Prompt', 'Generate', 'Takes']) await expect(hud.getByRole('region', { name: section, exact: true })).toBeVisible();
     await expect(shotCard.getByRole('button', { name: 'Next: Generate keyframe' })).toBeVisible();
-    await hud.getByRole('button', { name: 'Generate Shot', exact: true }).click();
-    await expect(hud.getByText('Approved rehearsal linked', { exact: true })).toBeVisible();
+    await expect(hud.getByRole('status', { name: 'Rehearsal' })).toContainText('Rehearsal approved');
     await hud.getByRole('button', { name: 'Choose model for Review generation inputs' }).click();
     await page.getByRole('menuitem', { name: /Video fixture/ }).click();
     await expect.poll(async () => (await (await request.get(api)).json()).aiActionModels?.['take.generate']).toBe(`workflow:${videoWorkflow}`);
-    const brief = hud.getByRole('region', { name: 'Shot generation brief' });
-    await brief.getByRole('textbox', { name: 'Action in this shot' }).fill('Camera follows the lead across the bridge.');
-    await expect(hud.getByRole('button', { name: 'Review generation inputs' })).toBeDisabled();
-    await brief.getByText('Choose scene action, dialogue, pauses and cues').click();
+    const brief = hud.getByRole('group', { name: 'Shot prompt' });
+    await expect(brief.getByTestId('prompt-source')).toHaveText('Auto · from shot plan');
+    await brief.getByRole('textbox', { name: 'What happens in this shot' }).fill('Camera follows the lead across the bridge.');
+    await expect(brief.getByTestId('prompt-source')).toHaveText('Edited');
+    await expect(hud.getByRole('button', { name: 'Review generation inputs', exact: true })).toBeDisabled();
+    await brief.getByText(/Dialogue and cues timed into this shot/).click();
     await brief.getByRole('checkbox', { name: /We made it/ }).check();
     await brief.getByRole('checkbox', { name: /Hold for a breath/ }).check();
-    await brief.getByRole('button', { name: 'Save brief' }).click();
-    await expect(brief.getByRole('button', { name: 'Save brief' })).toHaveCount(0);
+    await brief.getByRole('button', { name: 'Save prompt' }).click();
+    await expect(brief.getByRole('button', { name: 'Save prompt' })).toHaveCount(0);
     expect((await (await request.get(api)).json()).nodes[shot.id].prompt).toBe('Camera follows the lead across the bridge.');
+    // Video generation needs approved keyframes: import a start frame and approve it.
+    const imported = await request.post(`${api}/nodes/${shot.id}/keyframes/import`, {
+      multipart: { which: 'start', file: { name: 'start.png', mimeType: 'image/png', buffer: Buffer.from(PNG_1X1, 'base64') } },
+    });
+    expect(imported.ok(), await imported.text()).toBeTruthy();
+    const approvedKeys = await request.post(`${api}/nodes/${shot.id}/keyframe-approval`, {
+      data: { approved: true, startFrameId: (await imported.json()).frame.id, acknowledgeStyleConflict: true },
+    });
+    expect(approvedKeys.ok(), await approvedKeys.text()).toBeTruthy();
     const input = { nodeId: shot.id, workflowId: videoWorkflow, prompt: 'Camera moves forward', reference: reference.artifacts.mediaUrl };
     const videoRequest = { nodeId: shot.id, modelId: videoWorkflow, prompt: input.prompt, reference: input.reference };
     const review = await request.post(`${api}/shot-video/comfyui/review`, { data: videoRequest });
@@ -225,8 +236,7 @@ test('creates an image, reuses it for a video take, and recovers a queued job', 
     await expect.poll(() => page.frameLocator('iframe[title="Timeline composition preview"]').locator('video').evaluate((element: HTMLVideoElement) => element.videoWidth)).toBe(160);
 
     await page.locator(`.react-flow__node[data-id="${shot.id}"]`).getByRole('button', { name: 'Open in panel', exact: true }).press('Enter');
-    await hud.getByRole('tab', { name: 'Takes (1)', exact: true }).click();
-    await expect(hud.getByRole('tabpanel', { name: 'Takes (1)' }).locator('video')).toBeVisible();
+    await expect(hud.getByRole('region', { name: 'Takes', exact: true }).locator('video')).toBeVisible();
     await expect(hud.getByRole('button', { name: 'In timeline', exact: true })).toBeDisabled();
 
     const planId = shot.artifacts.metadata.planId;
@@ -236,7 +246,7 @@ test('creates an image, reuses it for a video take, and recovers a queued job', 
     });
     expect(changedPrevis.ok(), await changedPrevis.text()).toBeTruthy();
     const stalePrevis = await request.post(`${api}/shot-video/comfyui/review`, { data: videoRequest });
-    expect(stalePrevis.status()).toBe(409);
+    expect(stalePrevis.status(), await stalePrevis.text()).toBe(409);
     const approved = await request.post(`${api}/nodes/${shot.parentId}/shots/${planId}/approve`);
     expect(approved.ok(), await approved.text()).toBeTruthy();
     const newRehearsal = (await approved.json()).project.nodes[shot.parentId].previsShots[planId].approvedRehearsal;
@@ -244,6 +254,13 @@ test('creates an image, reuses it for a video take, and recovers a queued job', 
     expect(unlinked.status()).toBe(409);
     const linked = await request.post(`${api}/nodes/${shot.id}/pull-rehearsal`, { data: { rehearsalId: newRehearsal.id } });
     expect(linked.ok(), await linked.text()).toBeTruthy();
+    // Keyframes were approved against the old rehearsal: they need approving again first.
+    const staleKeys = await request.post(`${api}/shot-video/comfyui/review`, { data: videoRequest });
+    expect(staleKeys.status(), await staleKeys.text()).toBe(409);
+    const reapproved = await request.post(`${api}/nodes/${shot.id}/keyframe-approval`, {
+      data: { approved: true, startFrameId: (await imported.json()).frame.id, acknowledgeStyleConflict: true },
+    });
+    expect(reapproved.ok(), await reapproved.text()).toBeTruthy();
     const freshReview = await request.post(`${api}/shot-video/comfyui/review`, { data: videoRequest });
     expect(freshReview.ok(), await freshReview.text()).toBeTruthy();
     expect((await freshReview.json()).review.reviewId).not.toBe(reviewId);

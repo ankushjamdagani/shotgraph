@@ -17,7 +17,8 @@ export function ShotGenerationReview({ project, node, onUpdateProject, onEditing
   const [draft, setDraft] = useState<{ action: string; performanceBeatIds: string[] }>();
   const [saving, setSaving] = useState(false);
   const fields = draft ?? { action: brief?.action ?? '', performanceBeatIds: brief?.selectedBeatIds ?? [] };
-  const valid = fields.action.trim().length > 0;
+  // Empty means "follow the shot plan's action" (the server clears the Shot's own text).
+  const valid = fields.action.trim().length > 0 || Boolean(brief?.planAction);
   const save = async () => {
     if (!draft || !valid) return false;
     setSaving(true);
@@ -33,7 +34,7 @@ export function ShotGenerationReview({ project, node, onUpdateProject, onEditing
       onUpdateProject(result.project);
       return true;
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'Could not save the Shot brief.');
+      setError(failure instanceof Error ? failure.message : 'Could not save the prompt.');
       return false;
     } finally {
       setSaving(false);
@@ -46,21 +47,27 @@ export function ShotGenerationReview({ project, node, onUpdateProject, onEditing
     setError('');
     void apiJson<{ brief: ShotGenerationBrief }>(`/api/projects/${project.id}/nodes/${node.id}/shot-brief`, { signal: controller.signal })
       .then(result => { if (!controller.signal.aborted) setBrief(result.brief); })
-      .catch(() => { if (!controller.signal.aborted) setError('Could not load the saved Shot brief.'); });
+      .catch(() => { if (!controller.signal.aborted) setError('Could not load the prompt.'); });
     return () => controller.abort();
   }, [project.id, project.revision, node.id]);
   if (error && !brief) return <p role="alert" className="text-xs text-danger">{error}</p>;
-  if (!brief) return <p role="status" className="text-xs text-text-muted">Loading saved Shot brief…</p>;
+  if (!brief) return <p role="status" className="text-xs text-text-muted">Loading the prompt…</p>;
   const { performance } = brief;
+  const edited = draft ? draft.action.trim() !== '' && draft.action.trim() !== brief.planAction : brief.actionSource === 'edited';
   return (
-    <section aria-label="Shot generation brief" className="space-y-2 rounded-lg border border-subtle p-3 text-xs">
-      <h3 className="font-semibold">Saved Shot brief</h3>
-      <label className="block">
-        Action in this shot
-        <Textarea value={fields.action} maxLength={12000} disabled={saving} onChange={event => setDraft({ ...fields, action: event.target.value })} />
-      </label>
+    <div aria-label="Shot prompt" role="group" className="space-y-2 text-xs">
+      <div className="flex items-center justify-between gap-2">
+        <label htmlFor={`${node.id}-prompt`} className="font-medium">What happens in this shot</label>
+        <span className="flex items-center gap-2">
+          <span data-testid="prompt-source" className={edited ? 'text-text-primary' : 'text-text-muted'}>{edited ? 'Edited' : 'Auto · from shot plan'}</span>
+          {edited && brief.planAction && <Button size="sm" variant="quiet" disabled={saving}
+            onClick={() => setDraft({ ...fields, action: brief.planAction })}>Use plan action</Button>}
+        </span>
+      </div>
+      <Textarea id={`${node.id}-prompt`} value={fields.action} maxLength={12000} disabled={saving} onChange={event => setDraft({ ...fields, action: event.target.value })} />
+      <p className="text-text-muted">Shot type, Treatment, continuity and dialogue timing are added to this when the take is generated.</p>
       {performance.length > 0 && <details>
-        <summary>Choose scene action, dialogue, pauses and cues</summary>
+        <summary className="cursor-pointer">Dialogue and cues timed into this shot ({fields.performanceBeatIds.length})</summary>
         <ul className="mt-1 space-y-1">
           {performance.map(beat => <li key={beat.id}>
             <label className="flex items-start gap-2">
@@ -76,10 +83,10 @@ export function ShotGenerationReview({ project, node, onUpdateProject, onEditing
       {fields.performanceBeatIds.some(id => !performance.some(beat => beat.id === id)) &&
         <Button size="sm" variant="secondary" onClick={() => setDraft({ ...fields, performanceBeatIds: fields.performanceBeatIds.filter(id => performance.some(beat => beat.id === id)) })}>Clear missing screenplay beats</Button>}
       {draft && <div className="flex gap-2">
-        <Button size="sm" disabled={!valid} loading={saving} onClick={() => void save()}>Save brief</Button>
+        <Button size="sm" disabled={!valid} loading={saving} onClick={() => void save()}>Save prompt</Button>
         <Button size="sm" variant="quiet" disabled={saving} onClick={() => { setDraft(undefined); setError(''); }}>Cancel</Button>
       </div>}
       {error && <p role="alert" className="text-danger">{error}</p>}
-    </section>
+    </div>
   );
 }

@@ -74,7 +74,6 @@ test('rendered video takes stay inside Shot and preference does not edit the tim
   const card = page.locator(`.react-flow__node[data-id="${shot.id}"]`);
   await card.getByRole('button', { name: 'Open in panel', exact: true }).press('Enter');
   const inspector = page.getByRole('region', { name: 'Selected node inspector' });
-  await inspector.getByRole('tab', { name: 'Takes (1)', exact: true }).click();
   await expect(inspector.getByRole('button', { name: 'Take 1 · Preferred' })).toBeVisible();
   await expect(page.locator(`.react-flow__node[data-id="${take.id}"]`)).toHaveCount(0);
 });

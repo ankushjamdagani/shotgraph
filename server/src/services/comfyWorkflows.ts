@@ -1,3 +1,4 @@
+import { shotRehearsalState } from './shotRehearsalState.js';
 import { shotApprovalState } from './frameFreshness.js';
 import { computeStyleHash } from '../domain/styleTreatment.js';
 import { getAIProviders } from './aiProviders.js';
@@ -297,6 +298,10 @@ async function prepareMediaJob(project: FilmProject, input: MediaJobInput) {
     throw new Error('Select a compatible workflow for this node.');
   }
   if (workflow.kind === 'video') {
+    // The Shot's camera comes from its approved rehearsal: a stale or newer rehearsal must be settled first.
+    const rehearsal = shotRehearsalState(project, target).kind;
+    if (rehearsal === 'outdated') throw Object.assign(new Error('The scene changed since this shot was rehearsed. Approve it again in the Previs.'), { statusCode: 409 });
+    if (rehearsal === 'update_available') throw Object.assign(new Error('A newer rehearsal is approved. Update the Shot from it first.'), { statusCode: 409 });
     if (shotApprovalState(project, target).status !== 'approved') {
       throw Object.assign(new Error('Approve current keyframes before generating video.'), { statusCode: 409 });
     }

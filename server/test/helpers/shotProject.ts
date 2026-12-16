@@ -1,5 +1,6 @@
 import { buildStoryboardFramePrompt, resolveShotComposition } from '../../src/services/storyboardFramePrompt.js';
 import type { FilmProject, VersionNode } from '../../src/services/projectService.js';
+import { resolveRehearsalContext } from '../../src/services/rehearsalContext.js';
 
 export const PNG_1X1 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
@@ -89,4 +90,23 @@ export function refreshFixtureFrames(project: FilmProject) {
       which: frame.which, rehearsalId: composition.rehearsalId, previsNodeId: composition.previsNodeId, frameUrl: composition.path, kind: 'previs',
     } });
   }
+}
+
+/**
+ * Makes the fixture's approved rehearsal current, as a real approval would: the Previs record carries the
+ * rehearsal's camera and the snapshot carries the scene context resolved now. Generation refuses a Shot whose
+ * rehearsal is outdated, so tests that generate start here.
+ */
+export function makeRehearsalCurrent(project: FilmProject) {
+  const shot = project.nodes.shot_1!;
+  const previs = project.nodes[shot.parentId!]!;
+  const scene = project.nodes[previs.parentId!]!;
+  const panel = scene.shotList!.find(plan => plan.id === 'panel_1')!;
+  const record = previs.previsShots!.panel_1!;
+  const approved = record.approvedRehearsal!;
+  record.camera = { ...approved.camera } as never;
+  approved.context = resolveRehearsalContext(project, scene, panel, approved.aspectRatio, previs);
+  approved.referenceUrl = approved.context.panel.referenceUrl;
+  shot.sourceRehearsal = structuredClone(approved);
+  return project;
 }

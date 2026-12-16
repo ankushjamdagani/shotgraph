@@ -1,4 +1,4 @@
-import { shotProject } from '../helpers/shotProject.js';
+import { makeRehearsalCurrent, shotProject } from '../helpers/shotProject.js';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -56,7 +56,7 @@ test('deduplicates submissions, recovers provider status and reuses the output',
 test('uses the approved Shot keyframe as a Shot workflow reference and allows an explicit override', async () => {
   const projectRoot = await mkdtemp(join(tmpdir(), 'shotgraph-comfy-board-'));
   const reference = 'assets/board.png';
-  const project = { ...shotProject(), projectRoot };
+  const project = makeRehearsalCurrent({ ...shotProject(), projectRoot });
   project.nodes.shot_1.keyframes!.takes[0].mediaUrl = reference;
   vi.stubGlobal('fetch', vi.fn(async () => Response.json({ Example: {} })));
   try {

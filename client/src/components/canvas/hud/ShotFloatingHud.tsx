@@ -1,6 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Camera, Crosshair } from 'lucide-react';
-import { Tabs } from 'radix-ui';
 import { alignedSourceStart } from '../../../../../server/src/domain/generationTiming';
 import { resolvePlan } from '../../../../../server/src/domain/shotPlan';
 import { shotRehearsalState } from '../../../../../server/src/services/shotRehearsalState';
@@ -45,24 +44,24 @@ export function ShotFloatingHud({
   onOpenPrevis,
   onFocusNode,
 }: ShotFloatingHudProps) {
-  const [tab, setTab] = useState<ShotHudTab>(focusTakeId ? 'takes' : initialTab ?? 'frames');
-  const [showControls, setShowControls] = useState(false);
+  const [focus, setFocus] = useState<{ section: string; seq: number }>();
+  const [source, setSource] = useState<'ai' | 'import'>('ai');
   const [editingBrief, setEditingBrief] = useState(false);
   const [takeId, setTakeId] = useState<string | undefined>(focusTakeId);
   useEffect(() => {
     if (focusTakeId) {
       setTakeId(focusTakeId);
-      setTab('takes');
+      setFocus({ section: 'takes', seq: tabRequestId ?? 0 });
       setShowArchived(true);
     } else if (initialTab) {
-      setTab(initialTab);
+      setFocus({ section: sectionFor[initialTab], seq: tabRequestId ?? 0 });
     }
   }, [focusTakeId, initialTab, tabRequestId]);
-  const [placementId, setPlacementId] = useState('');
   const [shortenTakeId, setShortenTakeId] = useState<string>();
   const cut = project.timelines?.[project.activeWorkingCutId ?? ''];
   const placements = cut?.sequence.filter(clip => clip.shotId === node.id) ?? [];
-  const placement = placements.length === 1 ? placements[0] : placements.find(clip => clip.id === placementId);
+  // The take goes where this shot first appears in the cut; the timeline assembles itself in Phase 8.
+  const placement = placements[0];
   const [showArchived, setShowArchived] = useState(false);
   const [takeBusy, setTakeBusy] = useState(false);
   const [placing, setPlacing] = useState(false);
@@ -174,71 +173,74 @@ export function ShotFloatingHud({
     }
   };
 
+  const plan = resolvedPlan?.plan;
+  const status = rehearsalStatus(rehearsalState.kind);
   return (
-    <section className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-surface text-text-primary">
-      <header className="flex shrink-0 items-center gap-3 border-b border-subtle px-4 py-3">
-        <Camera aria-hidden className="size-4 shrink-0 text-accent-primary" />
-        <div className="min-w-0 flex-1">
-          <span className="text-xs text-text-muted">Shot</span>
-          <h2 className="truncate text-sm font-semibold" title={node.title}>{node.title}</h2>
+    <section aria-label="Shot" className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-surface text-text-primary">
+      <header className="shrink-0 space-y-2 border-b border-subtle px-4 py-3">
+        <div className="flex items-center gap-3">
+          <Camera aria-hidden className="size-4 shrink-0 text-accent-primary" />
+          <div className="min-w-0 flex-1">
+            <span className="text-xs text-text-muted">Shot</span>
+            <h2 className="truncate text-sm font-semibold" title={node.title}>{node.title}</h2>
+          </div>
+          {plan && <span className="shrink-0 text-xs tabular-nums text-text-secondary">
+            {[plan.shotType, plan.duration !== undefined ? `${plan.duration}s` : undefined].filter(Boolean).join(' · ')}
+          </span>}
+        </div>
+        <div role="status" aria-label="Rehearsal" className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className={`inline-flex items-center gap-1.5 ${status.tone}`}>
+            <span aria-hidden className={`size-1.5 rounded-full ${status.dot}`} />{status.label}
+          </span>
+          {rehearsalState.kind === 'update_available'
+            ? <Button size="sm" variant="secondary" disabled={takeBusy}
+                onClick={() => void updateTakes('pull', rehearsalState.rehearsalId, rehearsalState.previsId)}>Update Shot from rehearsal</Button>
+            : previs && onOpenPrevis && rehearsalState.kind !== 'adopted' &&
+              <Button size="sm" variant="quiet" onClick={() => onOpenPrevis(previs.id, plan?.id)}>Open Previs</Button>}
         </div>
       </header>
-      <Tabs.Root value={tab} onValueChange={value => setTab(value === 'frames' || value === 'takes' || value === 'bundle' ? value : 'generate')}
-        className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        <Tabs.List aria-label="Shot workspace" className="flex shrink-0 gap-2 border-b border-subtle px-4">
-          <Tabs.Trigger value="frames" className="border-b-2 border-transparent px-1 py-2 text-xs text-text-muted data-[state=active]:border-focus data-[state=active]:text-text-primary">Frames</Tabs.Trigger>
-          <Tabs.Trigger value="generate" className="border-b-2 border-transparent px-1 py-2 text-xs text-text-muted data-[state=active]:border-focus data-[state=active]:text-text-primary">Generate</Tabs.Trigger>
-          <Tabs.Trigger value="bundle" className="border-b-2 border-transparent px-1 py-2 text-xs text-text-muted data-[state=active]:border-focus data-[state=active]:text-text-primary">Bundle</Tabs.Trigger>
-          <Tabs.Trigger value="takes" className="border-b-2 border-transparent px-1 py-2 text-xs text-text-muted data-[state=active]:border-focus data-[state=active]:text-text-primary">Takes ({takes.filter(take => !take.videoTakeArchived).length})</Tabs.Trigger>
-        </Tabs.List>
-        <Tabs.Content value="frames" className="min-h-0 overflow-y-auto p-4">
-          {tab === 'frames' && (
-            <ShotFramesPanel
-              project={project}
-              node={node}
-              onUpdateProject={onUpdateProject}
-              onUpdateRehearsal={
-                rehearsalState.kind === 'update_available'
-                  ? () => updateTakes('pull', rehearsalState.rehearsalId, rehearsalState.previsId)
-                  : undefined
-              }
-              updatingRehearsal={takeBusy}
-            />
-          )}
-        </Tabs.Content>
-        <Tabs.Content value="generate" forceMount className="min-h-0 space-y-3 overflow-y-auto p-4 data-[state=inactive]:hidden">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span>
-              {rehearsalState.kind === 'unrehearsed'
-                ? "Unrehearsed: composition is the model's guess."
-                : rehearsalState.kind === 'adopted'
-                  ? 'Approved rehearsal linked'
-                  : rehearsalState.kind === 'update_available'
-                    ? 'New rehearsal approved'
-                    : 'The scene changed since the rehearsal was approved. Approve it again in the Previs.'}
-            </span>
-            {rehearsalState.kind === 'update_available'
-              ? (
-                <Button size="sm" variant="secondary" disabled={takeBusy}
-                  onClick={() => void updateTakes('pull', rehearsalState.rehearsalId, rehearsalState.previsId)}>
-                  Update Shot from rehearsal
-                </Button>
-              )
-              : previs && onOpenPrevis && (
-                <Button size="sm" variant="quiet" onClick={() => onOpenPrevis(previs.id, resolvedPlan?.plan.id)}>Open Previs</Button>
-              )}
-          </div>
+      <div data-inspector-scroll className="min-h-0 flex-1 divide-y divide-subtle overflow-y-auto">
+        <ShotSection id="frames" title="Keyframes" focus={focus}>
+          <ShotFramesPanel
+            project={project}
+            node={node}
+            onUpdateProject={onUpdateProject}
+            onUpdateRehearsal={
+              rehearsalState.kind === 'update_available'
+                ? () => updateTakes('pull', rehearsalState.rehearsalId, rehearsalState.previsId)
+                : undefined
+            }
+            updatingRehearsal={takeBusy}
+          />
+        </ShotSection>
+        <ShotSection id="prompt" title="Prompt" focus={focus}>
           <ShotGenerationReview project={project} node={node} onUpdateProject={onUpdateProject} onEditing={setEditingBrief} />
-          {!showControls && <Button size="sm" disabled={needsRehearsal || editingBrief} onClick={() => setShowControls(true)}>Generate Shot</Button>}
-          <ComfyGenerationPanel node={node} project={project} onUpdateProject={onUpdateProject}
-            embedded expanded={showControls} blocked={needsRehearsal || editingBrief} />
-        </Tabs.Content>
-        <Tabs.Content value="bundle" className="min-h-0 overflow-y-auto p-4">
-          {tab === 'bundle' && <ShotBundlePanel project={project} node={node} onFocusNode={onFocusNode} />}
-        </Tabs.Content>
-        <Tabs.Content value="takes" className="min-h-0 space-y-3 overflow-y-auto p-4">
+          <details className="group text-xs" open={focus?.section === 'prompt' || undefined}>
+            <summary className="cursor-pointer select-none py-1 font-medium text-text-secondary hover:text-text-primary">What the model receives</summary>
+            <div className="pt-2"><ShotBundlePanel project={project} node={node} onFocusNode={onFocusNode} /></div>
+          </details>
+        </ShotSection>
+        <ShotSection id="generate" title="Generate" focus={focus}>
+          <div role="radiogroup" aria-label="Take source" className="inline-flex rounded-md border border-subtle p-0.5 text-xs">
+            {([['ai', 'AI video'], ['import', 'Import']] as const).map(([id, label]) => (
+              <button key={id} type="button" role="radio" aria-checked={source === id} onClick={() => setSource(id)}
+                className={`rounded px-2.5 py-1 ${source === id ? 'bg-card font-medium text-text-primary' : 'text-text-secondary hover:text-text-primary'}`}>{label}</button>
+            ))}
+          </div>
+          {source === 'ai' ? <>
+            {needsRehearsal && <p className="text-xs text-text-secondary">Approve this shot&apos;s rehearsal in the Previs before generating.</p>}
+            <ComfyGenerationPanel node={node} project={project} onUpdateProject={onUpdateProject}
+              embedded expanded blocked={needsRehearsal || editingBrief} />
+          </> : (
+            <div className="space-y-2 text-xs">
+              <p className="text-text-secondary">Bring in a take shot or rendered elsewhere.</p>
+              <Button size="sm" variant="secondary" disabled={takeBusy || !onMediaDrop} onClick={() => void updateTakes('add')}>Import take</Button>
+            </div>
+          )}
+        </ShotSection>
+        <ShotSection id="takes" title="Takes" focus={focus}>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <Button size="sm" variant="secondary" disabled={takeBusy || !onMediaDrop} onClick={() => void updateTakes('add')}>Import take</Button>
+            <span className="text-xs text-text-muted">{visibleTakes.length ? `${visibleTakes.length} ${visibleTakes.length === 1 ? 'take' : 'takes'}` : ''}</span>
             {takes.some(take => take.videoTakeArchived) && <Button size="sm" variant="quiet" onClick={() => setShowArchived(value => !value)}>{showArchived ? 'Hide archived' : 'Show archived'}</Button>}
           </div>
           {visibleTakes.length > 0 ? (
@@ -330,11 +332,6 @@ export function ShotFloatingHud({
           )}
           {currentTake && <div className="flex flex-wrap items-center gap-2">
             {currentTake.artifacts.mediaUrl && <>
-              {onApplyTake && placements.length > 1 && <select aria-label="Timeline placement" value={placementId}
-                onChange={event => { setPlacementId(event.target.value); setShortenTakeId(undefined); }} className="rounded border border-subtle bg-surface px-2 py-1 text-xs">
-                <option value="">Choose placement</option>
-                {placements.map(clip => <option key={clip.id} value={clip.id}>Clip {cut!.sequence.indexOf(clip) + 1}</option>)}
-              </select>}
               {onApplyTake && <Button size="sm" loading={placing} disabled={!cut || isPlaced || currentTake.videoTakeArchived ||
                 (placements.length > 0 && (!placement || usableFrames < 1))} onClick={() => void applyTake()}>
                 {isPlaced ? 'In timeline' : confirmingShorten ? 'Shorten clip and use take' : needsRealign ? 'Re-align in timeline' : placements.length ? 'Use in timeline' : 'Add to timeline'}
@@ -361,8 +358,33 @@ export function ShotFloatingHud({
               />
             </span>
           </div>}
-        </Tabs.Content>
-      </Tabs.Root>
+        </ShotSection>
+      </div>
+    </section>
+  );
+}
+
+const sectionFor: Record<ShotHudTab, string> = { frames: 'frames', generate: 'generate', bundle: 'prompt', takes: 'takes' };
+
+function rehearsalStatus(kind: ReturnType<typeof shotRehearsalState>['kind']) {
+  if (kind === 'adopted') return { label: 'Rehearsal approved', tone: 'text-text-secondary', dot: 'bg-success' };
+  if (kind === 'update_available') return { label: 'New rehearsal approved', tone: 'text-text-primary', dot: 'bg-focus' };
+  if (kind === 'unrehearsed') return { label: 'Not rehearsed: composition is the model\'s guess', tone: 'text-text-secondary', dot: 'bg-text-muted' };
+  return { label: 'Rehearsal stale: the scene changed since approval', tone: 'text-warning', dot: 'bg-warning' };
+}
+
+/** One step of the Shot's flow. Scrolls itself into view when a caller asks for it. */
+function ShotSection({ id, title, focus, children }: {
+  id: string; title: string; focus?: { section: string; seq: number }; children: ReactNode;
+}) {
+  const ref = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (focus?.section === id) ref.current?.scrollIntoView({ block: 'start' });
+  }, [focus, id]);
+  return (
+    <section ref={ref} aria-label={title} data-shot-section={id} className="space-y-3 px-4 py-4">
+      <h3 className="text-xs font-semibold uppercase tracking-wide text-text-muted">{title}</h3>
+      {children}
     </section>
   );
 }

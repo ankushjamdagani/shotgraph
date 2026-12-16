@@ -1,4 +1,5 @@
 import { planSignature } from '../../src/domain/shotBundleReadiness.js';
+import { resolveRehearsalContext } from '../../src/services/rehearsalContext.js';
 import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -215,7 +216,7 @@ describe('Departmental Fixes & Integration Verification (F06, F08, F12–F26)', 
         outputNodeId: 'save',
       });
 
-      const rehearsal = { id: 'approved', durationSec: 4, aspectRatio: '4:3', fps: 24, camera: { aperture: 'f/8' } };
+      const rehearsal: Record<string, unknown> = { id: 'approved', durationSec: 4, aspectRatio: '4:3', fps: 24, camera: { aperture: 'f/8' } };
       const project = {
         id: 'p1',
         name: 'Test',
@@ -228,9 +229,9 @@ describe('Departmental Fixes & Integration Verification (F06, F08, F12–F26)', 
         styleMarkdown: '',
         styleTokens: {},
         nodes: {
-          board: { id: 'board', stage: 'scene', artifacts: {}, shotList: [{ id: 'p', linkedShotId: 'shot_1', linkedPrevisId: 'previs' }] },
-          previs: { id: 'previs', stage: 'previs', parentId: 'board', plannedDurationSec: 4,
-            shotContextOverrides: rehearsal.camera, approvedRehearsal: rehearsal },
+          board: { id: 'board', stage: 'scene', artifacts: {}, shotList: [{ id: 'p', linkedShotId: 'shot_1', duration: 4 }] },
+          previs: { id: 'previs', stage: 'previs', parentId: 'board', artifacts: {},
+            previsShots: { p: { plannedDurationSec: 4, camera: rehearsal.camera, approvedRehearsal: rehearsal } } },
           shot_1: {
             id: 'shot_1',
             stage: 'shot',
@@ -242,11 +243,13 @@ describe('Departmental Fixes & Integration Verification (F06, F08, F12–F26)', 
             modelEngine: 'external',
             plannedDurationSec: 4,
             shotContextOverrides: { aperture: 'f/8', hazeAtmosphere: 'none' },
-            artifacts: {},
+            artifacts: { metadata: { planId: 'p' } },
             metadata: { createdAt: '', status: 'idle' },
           },
         },
       } as unknown as FilmProject;
+      // Approved against the scene as it stands, so the Shot's rehearsal is current.
+      rehearsal.context = resolveRehearsalContext(project, project.nodes.board, project.nodes.board.shotList![0], '4:3', project.nodes.previs);
 
       await mkdir(join(projectRoot, 'assets'), { recursive: true });
       await writeFile(join(projectRoot, 'assets', 'ref.png'), new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]));
@@ -255,7 +258,7 @@ describe('Departmental Fixes & Integration Verification (F06, F08, F12–F26)', 
       project.nodes.shot_1.keyframes = {
         takes: [{ id: 'ref', kind: 'keyframe', which: 'start', source: 'imported', mediaUrl: 'assets/ref.png', createdAt: 'today' }],
         selection: { startFrameId: 'ref' },
-        approval: { startFrameId: 'ref', approvedAt: 'today', rehearsalId: rehearsal.id, planSignature: planSignature(project, board, board.shotList![0]) },
+        approval: { startFrameId: 'ref', approvedAt: 'today', rehearsalId: rehearsal.id as string, planSignature: planSignature(project, board, board.shotList![0]) },
       };
       const saved = await saveWorkflow(project, wf);
       const cap = describeWorkflowCapabilities(saved, project, 'shot_1');
