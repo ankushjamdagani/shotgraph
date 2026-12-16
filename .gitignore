@@ -23,7 +23,8 @@ playwright-report/
 .env.local
 .env.*.local
 .agents/
-.claude/
+.claude/*
+!.claude/settings.json
 .hermes/
 skills-lock.json
 

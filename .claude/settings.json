@@ -1,0 +1,32 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(agy:*)",
+      "Bash(codex exec:*)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/Users/ankushjamdagani/.local/bin/rtk hook claude"
+          }
+        ]
+      }
+    ]
+  },
+  "extraKnownMarketplaces": {
+    "tokeneconomizer": {
+      "source": {
+        "source": "directory",
+        "path": "/Users/ankushjamdagani/.local/share/TokenEconomizer"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "tokeneconomizer@tokeneconomizer": true
+  }
+}
