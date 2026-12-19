@@ -12,6 +12,7 @@
       "command(wc)",
       "command(npx tsc)",
       "command(npm run check)",
+      "command(npm run test:e2e -- e2e/previs-handoff.spec.ts)",
       "command(npm run lint)",
       "command(npm test)",
       "command(npm install)",

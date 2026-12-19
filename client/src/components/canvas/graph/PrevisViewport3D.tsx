@@ -36,6 +36,9 @@ export interface PrevisViewport3DProps {
   cameraOffset?: [number, number, number];
   targetOffset?: [number, number, number];
   apertureLabel?: string;
+  onUnavailable?: (value:boolean)=>void;
+  selectedObject?: number;
+  onSelectObject?: (index: number) => void;
   showOverlay?: boolean;
   showScrubber?: boolean;
   transformMode?: 'translate' | 'rotate' | 'scale';
@@ -68,7 +71,7 @@ export function PrevisViewport3D({
   cameraOffset,
   targetOffset,
   apertureLabel = 'f/2.8',
-  showOverlay = true,
+  onUnavailable, selectedObject, onSelectObject, showOverlay = true,
   showScrubber = false,
   onProgress,
   onBlockingChange,
@@ -81,6 +84,8 @@ export function PrevisViewport3D({
   onEnded,
 }: PrevisViewport3DProps) {
   // Callers build the config per render; rebuild the stage only when its content changes.
+  const selectRef = useRef(onSelectObject);
+  selectRef.current = onSelectObject;
   const renderConfigKey = renderConfigProp ? JSON.stringify(renderConfigProp) : '';
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const renderConfig = useMemo(() => renderConfigProp, [renderConfigKey]);
@@ -107,6 +112,7 @@ export function PrevisViewport3D({
   const viewAspect = Number.isFinite(ratio) && ratio > 0 ? ratio : 16 / 9;
   const [currentSec, setCurrentSec] = useState(0);
   const [unavailable, setUnavailable] = useState(false);
+  useEffect(()=>onUnavailable?.(unavailable),[unavailable,onUnavailable]);
 
   const renderFrame = useCallback(() => {
     const camera = cameraRef.current, scene = sceneRef.current, renderer = rendererRef.current;
@@ -254,6 +260,8 @@ export function PrevisViewport3D({
       transform.attach(handle);
     }
     const roots = scene.children.filter(object => blocking?.objects.includes(object.userData.previsProxy));
+    const selected = roots.find(root => selectedObject !== undefined && root.userData.previsProxy === blocking?.objects[selectedObject]);
+    if (selected && !pathHandle) transform.attach(selected);
     const selectable = new Set(roots);
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
@@ -269,7 +277,7 @@ export function PrevisViewport3D({
       raycaster.setFromCamera(pointer, camera);
       let hit: THREE.Object3D | undefined = raycaster.intersectObjects(roots, true)[0]?.object;
       while (hit && !selectable.has(hit)) hit = hit.parent ?? undefined;
-      if (hit) transform.attach(hit);
+      if (hit) { transform.attach(hit); selectRef.current?.(blocking!.objects.indexOf(hit.userData.previsProxy)); }
       else transform.detach();
       renderFrame();
     };
@@ -350,7 +358,7 @@ export function PrevisViewport3D({
       transform.dispose();
       if (orbitRef.current === orbit) canvas.style.touchAction = 'none';
     };
-  }, [blocking, canEditBlocking, detailLevel, isPlaying, viewMode, renderFrame, transformMode, renderConfig, pathHandle]);
+  }, [selectedObject, blocking, canEditBlocking, detailLevel, isPlaying, viewMode, renderFrame, transformMode, renderConfig, pathHandle]);
 
   // The path is an editor overlay only. Project the pointer onto the stage floor.
   const stroke = useRef<THREE.Vector3[]>([]);
@@ -448,7 +456,7 @@ export function PrevisViewport3D({
         {showOverlay && (
           <div className="absolute inset-0 pointer-events-none p-2.5 flex flex-col justify-between font-mono text-[9px] select-none">
             {/* Top telemetry bar */}
-            <div className="flex items-center justify-between">
+            {!fill && <div className="flex items-center justify-between">
               <div className="flex items-center gap-1.5 whitespace-nowrap bg-black/70 backdrop-blur-md px-2 py-0.5 rounded-full border border-amber-400/30 text-amber-300">
                 <span className={`w-1.5 h-1.5 rounded-full ${isPlaying ? 'bg-red-500 animate-pulse' : 'bg-amber-400'}`} />
                 <span className="font-bold tracking-wider uppercase">
@@ -460,9 +468,9 @@ export function PrevisViewport3D({
               </div>
 
               <div className="bg-black/70 backdrop-blur-md px-2 py-0.5 rounded-full border border-white/10 text-zinc-300 font-bold">
-                {currentSec.toFixed(1)}s / {durationSec.toFixed(1)}s
+                {currentSec.toFixed(2)}s / {durationSec.toFixed(2)}s
               </div>
-            </div>
+            </div>}
 
             {/* Viewfinder crosshairs (in viewfinder mode) */}
             {viewMode === 'viewfinder' && (
@@ -479,7 +487,7 @@ export function PrevisViewport3D({
             )}
 
             {/* Bottom telemetry bar */}
-            <div className="flex items-center justify-between">
+            {!fill && <div className="flex items-center justify-between">
               <span className="bg-black/70 backdrop-blur-md px-2 py-0.5 rounded-full border border-white/10 text-zinc-400">
                 {aspectRatio}
               </span>
@@ -487,7 +495,7 @@ export function PrevisViewport3D({
               <span className="bg-amber-950/80 backdrop-blur-md px-2 py-0.5 rounded-full border border-amber-400/40 text-amber-300 font-bold tracking-wider uppercase">
                 {path ? 'Custom path' : moveType.replace('_', ' ')}
               </span>
-            </div>
+            </div>}
           </div>
         )}
       </div>

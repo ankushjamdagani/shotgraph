@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { useEffect, useRef, useState } from 'react';
 import { CatmullRomCurve3, Euler, PerspectiveCamera, Spherical, Vector3 } from 'three';
 import { Circle, Diamond, Square, Trash2, Undo2 } from 'lucide-react';
@@ -8,6 +9,11 @@ import { PrevisViewport3D, type PrevisViewport3DProps } from '../graph/PrevisVie
 
 type Key = CameraPathKey;
 type Props = {
+  unavailable: boolean;
+  inspector: HTMLElement | null;
+  tracks: React.ReactNode;
+  map?: React.ReactNode;
+
   lighting?: boolean;
   view: PrevisViewport3DProps;
   sec: number;
@@ -55,7 +61,7 @@ function move(key: Key, keys: Set<string>, dx = 0, dy = 0): Key {
   return { ...key, position: position.toArray(), target: aim.add(position).toArray() };
 }
 
-export function VirtualCamera({ lighting, view, sec, onSeek, onPath, recording, onRecording, onUndo }: Props) {
+export function VirtualCamera({ unavailable, inspector, tracks, map, lighting, view, sec, onSeek, onPath, recording, onRecording, onUndo }: Props) {
   const duration = view.durationSec ?? 4;
   const at = clamp(sec / duration);
   const path = view.path;
@@ -64,7 +70,7 @@ export function VirtualCamera({ lighting, view, sec, onSeek, onPath, recording, 
   const [track, setTrack] = useState('');
   const subject = view.blocking?.objects.find(o => o.name === track);
   const drawing = mode === 'draw' && stage && !view.isPlaying;
-  const disabled = Boolean(lighting || view.isPlaying || stage);
+  const disabled = Boolean(unavailable || lighting || view.isPlaying || stage);
   const screen = useRef<HTMLDivElement>(null);
   const pressed = useRef(new Set<string>());
   const suppressClick = useRef(false);
@@ -73,7 +79,7 @@ export function VirtualCamera({ lighting, view, sec, onSeek, onPath, recording, 
   const live = useRef<Key | undefined>(undefined);
   const take = useRef<Key[]>([]);
   const [preview, setPreview] = useState<Key>();
-  const [precision, setPrecision] = useState(false);
+
   const current = path?.keys.find(k => Math.abs(k.at - at) * duration < 0.001);
   const handle = stage && (mode === 'position' || mode === 'target') ? mode : undefined;
   const pose = () => live.current ?? current ?? sample(view, at);
@@ -134,8 +140,8 @@ export function VirtualCamera({ lighting, view, sec, onSeek, onPath, recording, 
   const active = preview ?? current;
   const previewPath: CameraPath | undefined = preview ? { easing: 'linear', keys: [preview] } : path;
   return <>
-    {!lighting && !view.isPlaying && <div className="flex shrink-0 flex-wrap items-center gap-1.5 px-3 pt-2 text-xs">
-      {stage ? <>
+    {!unavailable && !lighting && !view.isPlaying && <div className="flex shrink-0 flex-wrap items-center gap-1.5 px-3 pt-2 text-xs">
+      {stage && map ? null : stage ? <>
         {([['translate','Move'],['rotate','Rotate'],['scale','Scale'],['draw','Draw path']] as const).map(([id,label]) =>
           <button key={id} type="button" aria-pressed={mode === id} disabled={view.isPlaying}
             className={button + ' aria-pressed:border-amber-400 aria-pressed:text-amber-400'}
@@ -169,13 +175,9 @@ export function VirtualCamera({ lighting, view, sec, onSeek, onPath, recording, 
       {recording ? <button className={button} onClick={() => {
         show(); pressed.current.clear(); take.current = []; onRecording(false); onSeek(0);
       }}>Discard recording</button> : <>
-      <button className={button} disabled={disabled || recording} onClick={() => write(pose())}>
-        <Diamond className="size-3 text-amber-400" />{current ? 'Update key' : 'Add key'}
-      </button>
-      <button className={button} disabled={!current || disabled || recording} aria-label="Delete key" onClick={() => {
-        const keys = path!.keys.filter(k => k !== current);
-        onPath(keys.length ? { ...path!, keys } : undefined);
-      }}><Trash2 className="size-3.5" /></button>
+      {!current && <button className={button} disabled={disabled} onClick={() => write(pose())}>
+        <Diamond className="size-3 text-amber-400" />Add key
+      </button>}
       </>}</>}
       {!recording && onUndo && <button className={button} disabled={!onUndo || recording || view.isPlaying} onClick={onUndo} aria-label="Undo camera edit"><Undo2 className="size-3.5" /></button>}
       {!recording && path && <>
@@ -183,15 +185,15 @@ export function VirtualCamera({ lighting, view, sec, onSeek, onPath, recording, 
           value={path.easing} onChange={e => onPath({ ...path, easing: e.target.value as CameraPath['easing'] })}>
           <option value="linear">Linear</option><option value="smooth">Ease in/out</option>
         </select>
-        <button disabled={recording} className={button} onClick={() => { setMode('translate'); onPath(undefined); }}>Use preset</button>
+        <button disabled={recording} className={button} onClick={() => { setMode('translate'); onPath(undefined); }}>Restore {view.moveType?.replaceAll("_"," ")}</button>
       </>}
     </div>}
     <div className="relative min-h-0 flex-1 p-2">
-      <PrevisViewport3D {...view} path={previewPath} fill aspectRatio={stage ? '16:9' : view.aspectRatio}
+      {map ?? <PrevisViewport3D {...view} path={previewPath} fill aspectRatio={stage ? '16:9' : view.aspectRatio}
         pathHandle={handle ? current?.[handle] : undefined}
         onMoveHandle={point => { if (current && handle) write({ ...current, [handle]: point }); }}
         transformMode={mode === 'rotate' || mode === 'scale' ? mode : 'translate'} onDrawPath={drawing ? drawPath : undefined}
-        onBlockingChange={drawing || handle ? undefined : view.onBlockingChange} />
+        onBlockingChange={drawing || handle ? undefined : view.onBlockingChange} />}
       {!disabled && <div ref={screen} tabIndex={0} role="group" aria-label="Virtual camera"
         className="absolute inset-2 touch-none cursor-crosshair rounded-lg focus-visible:outline focus-visible:outline-amber-400/60"
         onKeyDown={e => {
@@ -218,20 +220,24 @@ export function VirtualCamera({ lighting, view, sec, onSeek, onPath, recording, 
           show(move(pose(), new Set(), e.clientX-x, e.clientY-y));
         }}
         onPointerUp={release} onPointerCancel={release} />}
-      {stage && <div className="pointer-events-none absolute bottom-4 right-4 h-[32%] w-[28%] max-w-56">
-        <PrevisViewport3D {...view} fill viewMode="viewfinder" onBlockingChange={undefined} onProgress={undefined}
+      {stage && !unavailable && <div className="pointer-events-none absolute bottom-4 right-4 h-[32%] w-[28%] max-w-56">
+        <PrevisViewport3D {...view} fill onUnavailable={undefined} viewMode="viewfinder" onBlockingChange={undefined} onProgress={undefined}
           onEnded={undefined} showOverlay={false} />
       </div>}
     </div>
     <div className="shrink-0 space-y-2 px-4 pb-2 text-xs">
-      {!lighting && !view.isPlaying && !recording && <div className="flex flex-wrap items-center justify-between gap-1 text-text-secondary">
-        <span>{handle ? 'Select a diamond and drag the 3D handles to adjust the key' : drawing ? 'Draw on the floor to replace the camera path · Switch to Camera to refine keys' : stage ? 'Orbit the set · Select a stand-in and drag its handles' : 'Drag to aim · WASD to fly · Q/E down/up · Shift for speed'}</span>
-        <button className="text-amber-400 disabled:text-text-muted" disabled={!current || disabled || recording}
-          aria-expanded={precision} onClick={() => setPrecision(!precision)}>Edit key</button>
+      {!unavailable && !lighting && !view.isPlaying && !recording && <div className="flex flex-wrap items-center justify-between gap-1 text-text-secondary">
+        <span>{map ? 'Drag a stand-in on the map' : handle ? 'Select a diamond and drag the 3D handles to adjust the key' : drawing ? 'Draw on the floor to replace the camera path · Switch to Camera to refine keys' : stage ? 'Orbit the set · Select a stand-in and drag its handles' : 'Drag or fly to set a key · WASD move · Q/E height · Shift fast'}</span>
       </div>}
-      {precision && active && current && !disabled && !recording && <div className="grid grid-cols-3 gap-1 lg:grid-cols-5">
+      {inspector && active && current && !disabled && !recording && createPortal(<section className="space-y-2 border-b border-subtle pb-3">
+        <div className="flex items-center justify-between"><strong>Camera key · absolute (m)</strong>      <button className={button} disabled={!current || disabled || recording} aria-label="Delete key" onClick={() => {
+        const keys = path!.keys.filter(k => k !== current);
+        onPath(keys.length ? { ...path!, keys } : undefined);
+      }}><Trash2 className="size-3.5" /></button>
+</div>
+        <div className="grid grid-cols-3 gap-2">
         {(['position','target'] as const).flatMap(field => active[field].map((value, i) =>
-          <label key={field+i} className="text-text-secondary">{field === 'position' ? 'Camera' : 'Aim'} {'XYZ'[i]}
+          <label key={field+i} className="order-last min-w-0 text-text-secondary">{field === 'position' ? 'Camera' : 'Aim'} {'XYZ'[i]}
             <input type="number" step="0.05" className="w-full rounded bg-card p-1" value={Number(value.toFixed(3))}
               onChange={e => {
                 if (!Number.isFinite(e.target.valueAsNumber)) return;
@@ -257,7 +263,8 @@ export function VirtualCamera({ lighting, view, sec, onSeek, onPath, recording, 
             if (e.target.valueAsNumber >= 1 && e.target.valueAsNumber <= 1000)
               write({ ...active, fov: verticalFov(e.target.valueAsNumber, view.optics!) });
           }} /></label>}
-      </div>}
+      </div></section>, inspector)}
+      {!recording && tracks}
       <div className="relative mx-1 h-8">
         <input type="range" aria-label="Camera playhead" min={0} max={duration} step="0.001" value={at*duration}
           disabled={recording} onChange={e => onSeek(e.target.valueAsNumber)} className="absolute bottom-0 w-full accent-amber-400" />

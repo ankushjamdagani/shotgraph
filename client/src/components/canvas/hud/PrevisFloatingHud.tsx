@@ -4,8 +4,8 @@ import { CAMERA_LABELS, type CameraBody } from '../../../../../server/src/domain
 import { LightRigEditor } from './LightRigEditor';
 import { effectiveOptics } from '../../../../../server/src/domain/previs/camera';
 import { cameraReport, cameraReportText } from '../../../../../server/src/domain/cameraReport';
-import { BoardProposal } from './BoardProposal';
-import { BlockingEditor, updateGaze } from './BlockingEditor';
+import { boardDifferences, BoardProposal } from './BoardProposal';
+import { StageMap, BlockingEditor, updateGaze } from './BlockingEditor';
 import { previsRenderConfigFor, projectShowTransform } from '../../../utils/three/previsRenderConfigFor';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select';
 import { resolveMediaPreviewSrc } from '../../../utils/storyboardPreview';
@@ -23,8 +23,8 @@ import type { PrevisLayout } from '../../../../../server/src/services/previsLayo
 import { PrevisViewport3D, type PrevisViewport3DProps } from '../graph/PrevisViewport3D';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useHudDraft } from '../graph/HudDraftContext';
-import { ActionMarksEditor } from './ActionMarksEditor';
-import type { ActionMark } from '../../../../../server/src/domain/generationTiming';
+import { markAtPlayhead, ActionMarksEditor } from './ActionMarksEditor';
+import { sortActionMarks, invalidActionMarks, type ActionMark } from '../../../../../server/src/domain/generationTiming';
 import { apiFetch } from '../../../services/api';
 import { useAppliedDrafts } from '../../../services/useSkillGeneration';
 import type { FilmProject, VersionNode } from '../../../types';
@@ -114,19 +114,24 @@ function SceneStrip({ project, node, plans, planId, locked, playheadSec, onSelec
   const durations = plans.map(plan => rehearsalDuration(plan, node.previsShots?.[plan.id]) ?? 4);
   const activeRef = useRef<HTMLButtonElement>(null);
   useEffect(() => { activeRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }, [planId]);
-  const total = durations.reduce((sum, value) => sum + value, 0);
+  const total = durations.reduce((sum, value,i) => sum + (inCut(plans[i])? value:0), 0);
   const activeIndex = plans.findIndex(plan => plan.id === planId);
-  const sceneSec = durations.slice(0, activeIndex).reduce((sum, value) => sum + value, 0) + playheadSec;
+  const sceneSec = durations.slice(0, activeIndex).reduce((sum, value,i) => sum + (inCut(plans[i]) ? value:0), 0) + playheadSec;
   return (
     <nav aria-label="Shots in this Previs" data-testid="previs-shots" className="shrink-0 space-y-1.5 border-t border-subtle px-4 pb-3 pt-2">
       <div className="flex items-baseline justify-between text-xs tabular-nums text-text-muted">
-        <span>Scene · {plans.length} {plans.length === 1 ? 'shot' : 'shots'}</span>
-        <span><span className="text-text-primary">{sceneSec.toFixed(2)}s</span> / {total.toFixed(2)}s</span>
+        <span>Scene · {plans.filter(inCut).length} in cut</span>
+        {plans.some(p=>!inCut(p)) && <select aria-label="Alternate angles" className="max-w-36 bg-card" disabled={locked} value={plans[activeIndex] && !inCut(plans[activeIndex]) ? planId : ''} onChange={e=>onSelect(e.target.value,0)}>
+          <option disabled value="">Alternate angles</option>
+          {plans.map((p,i)=>!inCut(p) && <option key={p.id} value={p.id}>{plans.findIndex(lead=>inCut(lead)&&lead.coverageGroupId===p.coverageGroupId)+1} · {p.label||i+1}</option>)}
+        </select>}
+        <span><span className="text-text-primary">{plans[activeIndex] && inCut(plans[activeIndex]) ? sceneSec.toFixed(2)+"s" : "Alternate"}</span> / {total.toFixed(2)}s</span>
       </div>
       <div className="flex gap-0.5 overflow-x-auto custom-scrollbar">
         {plans.map((plan, index) => {
           const active = plan.id === planId;
           const state = previsShotState(project, node, plan.id);
+          if (!active && !inCut(plan)) return null;
           const duration = durations[index];
           return (
             <button key={plan.id} type="button" aria-pressed={active} disabled={locked && !active}
@@ -255,6 +260,7 @@ function PrevisShotWorkspace({
   const effectiveBlocking = record?.blocking ?? node.previsBlocking;
   const framing = (blocking ?? effectiveBlocking)?.camera;
   const editFraming = (patch: Partial<NonNullable<PrevisLayout['camera']>>) => {
+    if (wide && framing && (blocking ?? effectiveBlocking)) {changeStageBlocking({...(blocking ?? effectiveBlocking)!, camera:{...framing,...patch}});return;}
     if (!blocking?.camera) return;
     setBlocking({ ...blocking, camera: { ...blocking.camera, ...patch } });
   };
@@ -330,6 +336,7 @@ function PrevisShotWorkspace({
   const dirty = shotDirty || detailLevel !== savedDetailLevel;
 
   const savePlan = async () => {
+    if (invalidActionMarks(actionMarks,plannedDuration).length) return false;
     if (!Number.isFinite(plannedDuration) || plannedDuration <= 0 || plannedDuration > 300) return false;
     setSaveError('');
     setSavingPlan(true);
@@ -383,7 +390,7 @@ function PrevisShotWorkspace({
 
   useHudDraft(dirty, savePlan, {
     signature: JSON.stringify({ detailLevel, plannedDuration, actionMarks, path, moveType, cameraBody, lens, aperture, cameraOffset, targetOffset, shotType }),
-    valid: Number.isFinite(plannedDuration) && plannedDuration > 0 && plannedDuration <= 300,
+    valid: !invalidActionMarks(actionMarks, plannedDuration).length && Number.isFinite(plannedDuration) && plannedDuration > 0 && plannedDuration <= 300,
   });
 
   const [approving, setApproving] = useState(false);
@@ -527,27 +534,70 @@ function PrevisShotWorkspace({
       ))}
     </Tabs.List>
   );
+  const snapshot = { id: node.id, durationSec: plannedDuration, fps: project.fps, aspectRatio, blocking: proposalBlocking,
+                camera: { path, cameraMovement: moveType, lensFocalLength: lens, cameraOffset, targetOffset, shotType } };
+  const differences = Object.keys(boardDifferences(panel, snapshot));
+  const [keyPanel,setKeyPanel] = useState<HTMLDivElement|null>(null);
+  const [actor,setActor] = useState(0);
+  const [top,setTop] = useState(false);
+  const [failed,setFailed] = useState(false);
+  const [retry,setRetry] = useState(0);
+  const [guides,setGuides] = useState(true);
+  const [beatId,setBeatId] = useState('');
+  const beat = invalidActionMarks(actionMarks,plannedDuration)[0] ?? actionMarks.find(m=>m.id===beatId);
+  const stageLayout = blocking ?? effectiveBlocking;
+  const selected = Math.max(0,Math.min(actor,(stageLayout?.objects.length ?? 1)-1));
+  const standIn = stageLayout?.objects[selected];
+  const points = standIn?.motion ?? (standIn?.endPosition ? [{at:0},{at:1}] : []);
+  const point = points.reduce((best,item,i)=>Math.abs(item.at*plannedDuration-playheadSec)<Math.abs(points[best].at*plannedDuration-playheadSec)?i:best,0);
+  const selectActor = (i:number) => {setActor(i); if (!blocking) editBlocking('shot');};
+  const tracks = <>
+    {tab === 'stage' && points.length>0 && <div className="relative mx-1 h-4 border-b border-subtle text-center text-text-muted">{standIn?.name}
+      {points.map((item,i)=><button key={i} aria-label={`Position ${i+1} at ${(item.at*plannedDuration).toFixed(2)}s`} aria-pressed={i===point}
+        className="absolute top-0 -translate-x-1/2 aria-pressed:text-amber-400" style={{left:item.at*100+'%'}} onClick={()=>{selectActor(selected);seekTo(item.at*plannedDuration);}}>●</button>)}
+    </div>}
+    {actionMarks.length>0 && <div className="relative mx-1 h-4 border-b border-subtle">
+      {actionMarks.map(m=><button key={m.id} title={m.label} aria-label={`Beat ${m.label} at ${m.atSec}s`} className="absolute -translate-x-1/2 text-sky-400"
+        style={{left:Math.min(1,m.atSec/(plannedDuration||1))*100+'%'}} onClick={()=>{setBeatId(m.id);seekTo(Math.min(plannedDuration,m.atSec));}}>⚑</button>)}
+    </div>}
+  </>;
+  const durationField = <label className="flex shrink-0 items-center gap-1" title="Duration also updates the scene plan"><span className="sr-only">Duration (s)</span>
+                    <input type="number" min="0.1" max="300" step="0.01" disabled={recording || playing} value={plannedDuration}
+                      onChange={event => {
+                        const duration = Number(event.target.value);
+                        setPlannedDuration(duration);
+                        seekTo(plannedDuration > 0 ? playheadSec * duration / plannedDuration : 0);
+                      }} className="w-16 rounded border border-subtle bg-canvas p-1" />
+                  s</label>;
   const controls = (
     <>
       {!wide && tools}
       <Tabs.Content value={tab} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 text-xs">
+        {wide && beat && !recording && <section className="space-y-2">
+          <div className="flex justify-between"><strong>Beat · {beat.atSec.toFixed(2)}s</strong>
+          <button onClick={()=>setActionMarks(actionMarks.filter(m=>m!==beat))}>Delete beat</button></div>
+          <input aria-label="Beat name" className="w-full rounded bg-card p-2" value={beat.label} onChange={e=>setActionMarks(actionMarks.map(m=>m===beat?{...m,label:e.target.value}:m))}/>
+          {beat.atSec>plannedDuration && <button className="text-amber-400" onClick={()=>setActionMarks(sortActionMarks(actionMarks.map(m=>m===beat?{...m,atSec:plannedDuration}:m)))}>Outside shot · Move to end</button>}
+        </section>}
+        {wide && tab==='spline' && <div className="empty:hidden" ref={setKeyPanel}/>}
         <details open={specBlocked || tool === 'plan' || undefined} className="space-y-3 border-b border-subtle pb-3">
-          <summary className="cursor-pointer font-medium">Shot brief · {panel.label || 'Untitled shot'}</summary>
+          <summary className="cursor-pointer font-medium">Shot brief{wide ? differences.length ? ' · '+differences.length+' differences' : '' : ' · '+panel.label}</summary>
 
+            {wide && intent?.action && <p>{intent.action}</p>}
             {referenceSrc && <figure>
               <figcaption className="mb-2 font-medium">Sketch reference</figcaption>
               <img src={referenceSrc} alt="Sketch reference for this shot" className="max-h-44 w-full rounded-md bg-black object-contain" />
             </figure>}
             {<BoardProposal key={panel.id} project={project} scene={scene} panel={panel} onUpdateProject={onUpdateProject}
-              plan={{ id: node.id, durationSec: plannedDuration, fps: project.fps, aspectRatio, blocking: proposalBlocking,
-                camera: { path, cameraMovement: moveType, lensFocalLength: lens, cameraOffset, targetOffset, shotType } }} />}
-            <section aria-label="Shot plan spec" className="space-y-1 rounded-lg border border-subtle p-2.5">
+              plan={snapshot} />}
+            {!wide && <section aria-label="Shot plan spec" className="space-y-1 rounded-lg border border-subtle p-2.5">
               <h4 className="font-medium">Scene shot plan</h4>
               <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
                 {specRows.map(([label, value]) => <div key={label} className="contents"><dt className="text-text-muted">{label}</dt><dd>{value}</dd></div>)}
               </dl>
               {panelSpec.unparsed.length > 0 && <p className="text-text-secondary">Could not read: {panelSpec.unparsed.join(', ')}. Fix these on the shot plan.</p>}
-            </section>
+            </section>}
+            {wide && panelSpec.unparsed.length>0 && <p>Check scene plan · {panelSpec.unparsed.join(", ")}</p>}
             {specFailure && specBlocked && (
               <div role="alert" className="space-y-1 rounded-lg border border-danger p-2.5 text-danger">
                 <p className="font-medium">Spec cannot be satisfied. Change the camera or blocking, or edit the shot plan.</p>
@@ -557,18 +607,21 @@ function PrevisShotWorkspace({
             {intent?.staleFrame && <p className="text-text-secondary">The generated scene frame is out of date. Refresh it in Shots to use it for this rehearsal.</p>}
             {planChanged && <p className="text-text-secondary">The shot plan changed after approval. Review the plan and approve a new revision.</p>}
             <div className="flex flex-wrap items-center justify-between gap-2 border-y border-subtle py-2">
-              <span className="text-text-secondary">{formatStoryboardCamera(panel)} · {aspectRatio} · {plannedDuration}s</span>
-              <button type="button" onClick={resetCameraFromPanel} className="rounded border border-subtle px-2 py-1">Use plan camera and timing</button>
+              <span className="text-text-secondary">{wide ? 'Reset camera, timing, path and offsets' : formatStoryboardCamera(panel)}</span>
+              <button type="button" onClick={resetCameraFromPanel} className="rounded border border-subtle px-2 py-1">{wide ? 'Restore from plan' : 'Use plan camera and timing'}</button>
             </div>
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2">
-              {panelFields.map(([label, value]) => value && <div key={label} className="contents">
+              {panelFields.filter(([label])=>!wide || label==="Composition").map(([label, value]) => value && <div key={label} className="contents">
                 <dt className="text-text-muted">{label}</dt><dd className="whitespace-pre-wrap">{value}</dd>
               </div>)}
             </dl>
         </details>
         {(tab === 'spline' || tab === 'stage') && (
           <div className="space-y-2">
-            {tab === 'spline' && <details className="space-y-2"><summary className="cursor-pointer text-text-secondary">Camera body and report</summary>
+            {tab === 'spline' && <details className="space-y-2"><summary className="cursor-pointer text-text-secondary">{wide ? 'Optics · '+aperture : 'Camera body and report'}</summary>
+              {wide && <label className="flex items-center justify-between">Aperture<select className="rounded bg-card p-1" value={aperture} onChange={e=>setAperture(e.target.value)}>
+                {[...new Set([aperture,'f/1.4','f/1.8','f/2','f/2.8','f/4.0','f/5.6','f/8.0','f/11'])].map(f=><option key={f}>{f}</option>)}
+              </select></label>}
             <label className="block space-y-1 text-xs">Camera body
               <Select value={cameraBody ?? 'project'} onValueChange={value => setCameraBody(value === 'project' ? undefined : value as CameraBody)}>
                 <SelectTrigger aria-label="Camera body"><SelectValue /></SelectTrigger>
@@ -596,19 +649,16 @@ function PrevisShotWorkspace({
             {tab === 'spline' && (
               <div className="grid gap-3">
                 <div className="grid grid-cols-2 gap-2">
-                  <label className="grid min-w-0 gap-1">Duration (s)
-                    <input type="number" min="0.1" max="300" step="0.1" value={plannedDuration}
-                      onChange={event => {
-                        const duration = Number(event.target.value);
-                        setPlannedDuration(duration);
-                        seekTo(plannedDuration > 0 ? playheadSec * duration / plannedDuration : 0);
-                      }} className="w-full min-w-0 rounded border border-subtle bg-canvas p-2" />
-                  </label>
+                  {!wide && durationField}
+                  {wide && !path && <label className="grid gap-1">Movement<select className="h-8 min-w-0 rounded border border-subtle bg-canvas px-1" value={moveType} onChange={e=>setMoveType(e.target.value)}>
+                    {Object.entries({Still:['static'],Direction:['push_in','pull_out','pan','tilt','crane'],Following:['tracking','orbit','chase'],Effects:['handheld','dolly_zoom','whip_pan','crash_zoom','drone_dive']}).map(([group,moves])=>
+                      <optgroup key={group} label={group}>{moves.map(m=><option key={m} value={m}>{m.replaceAll('_',' ')}</option>)}</optgroup>)}
+                  </select></label>}
                   {([
                     ['Lens', lens, setLens, lenses],
                     ['Aperture', aperture, setAperture, ['f/1.4', 'f/1.8', 'f/2', 'f/2.8', 'f/4.0', 'f/5.6', 'f/8.0', 'f/11']],
                     ['Movement', moveType, setMoveType, REHEARSAL_MOVES],
-                  ] as const).filter(([label]) => !path || label === 'Aperture').map(([label, value, update, options]) => (
+                  ] as const).filter(([label]) => label === 'Aperture' ? !wide : !path && (!wide || label!=='Movement')).map(([label, value, update, options]) => (
                     <div key={label} className="grid min-w-0 gap-1">
                       <span>{label}</span>
                       <Select value={value} onValueChange={update}>
@@ -622,9 +672,9 @@ function PrevisShotWorkspace({
                     </div>
                   ))}
                 </div>
-                {path ? <p className="text-text-secondary">Custom path · {path.keys.length} keys. {wide ? 'Select a diamond, then Edit key to adjust the camera.' : 'Open full screen to edit this move.'}</p> :
+                {path ? <p className="text-text-secondary">Custom path · {path.keys.length} keys. {wide ? 'Select a diamond for precision.' : 'Open full screen to edit this move.'}</p> :
                 <details className="space-y-2">
-                  <summary className="cursor-pointer text-text-secondary">Advanced offsets</summary>
+                  <summary className="cursor-pointer text-text-secondary">Relative offsets (m)</summary><button onClick={()=>{setCameraOffset([0,0,0]);setTargetOffset([0,0,0]);}}>Reset offsets</button>
                 {([
                   ['Camera offset', cameraOffset, setCameraOffset],
                   ['Aim offset', targetOffset, setTargetOffset],
@@ -646,7 +696,7 @@ function PrevisShotWorkspace({
                 </details>}
               </div>
             )}
-            {tab === 'spline' && <ActionMarksEditor marks={actionMarks} durationSec={plannedDuration} playheadSec={playheadSec}
+            {!wide && tab === 'spline' && <ActionMarksEditor marks={actionMarks} durationSec={plannedDuration} playheadSec={playheadSec}
               disabled={savingPlan} onChange={setActionMarks} />}
             {!wide && tab === 'spline' && <div className="flex flex-wrap gap-2">
               {!wide && <button type="button" onClick={() => setPlaying(value => !value)} className="rounded border border-subtle px-2 py-1">{playing ? 'Pause rehearsal' : 'Play rehearsal'}</button>}
@@ -655,6 +705,35 @@ function PrevisShotWorkspace({
           </div>
         )}
 
+            {framing && !path && (wide ? tab==="spline" : tab==="stage") && (
+              <div className="space-y-2 rounded-lg border border-subtle p-2.5">
+                <p className="text-text-secondary">
+                  Camera aims at {framing.subjects.join(', ')} · {framing.angle} angle
+                  {framing.anchor === 'tail_light' ? ' · Tail light' : ''}
+                  {framing.reveal ? ` · Reveal near ${(framing.reveal.at * plannedDuration).toFixed(2)}s` : ''}
+                </p>
+                {(blocking?.camera || wide) && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <Select value={framing.angle} onValueChange={(angle: NonNullable<PrevisLayout['camera']>['angle']) => editFraming({ angle })}>
+                      <SelectTrigger aria-label="Camera angle" className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        {(['overhead', 'high', 'eye', 'low'] as const).map(angle => (
+                          <SelectItem key={angle} value={angle}>{angle} angle</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <Select value={framing.side} onValueChange={(side: NonNullable<PrevisLayout['camera']>['side']) => editFraming({ side })}>
+                      <SelectTrigger aria-label="Camera side" className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        {(['front', 'rear', 'left', 'right', 'front_three_quarter', 'rear_three_quarter'] as const).map(side => (
+                          <SelectItem key={side} value={side}>{side.replace('_three_quarter', ' three-quarter')}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
+              </div>
+            )}
         {tab === 'stage' && (
           <div className="space-y-3">
             <details className="space-y-2"><summary className="cursor-pointer text-text-secondary">Stage detail</summary>
@@ -683,39 +762,10 @@ function PrevisShotWorkspace({
               </div>
               <p className="text-text-secondary">{sharedSet ? 'Changes apply to every shot using this set.' : 'Moves autosave to this shot only.'}</p>
             </div>}
-            {framing && (
-              <div className="space-y-2 rounded-lg border border-subtle p-2.5">
-                <p className="text-text-secondary">
-                  Camera aims at {framing.subjects.join(', ')} · {framing.angle} angle
-                  {framing.anchor === 'tail_light' ? ' · Tail light' : ''}
-                  {framing.reveal ? ` · Reveal near ${(framing.reveal.at * plannedDuration).toFixed(2)}s` : ''}
-                </p>
-                {blocking?.camera && (
-                  <div className="grid grid-cols-2 gap-2">
-                    <Select value={framing.angle} onValueChange={(angle: NonNullable<PrevisLayout['camera']>['angle']) => editFraming({ angle })}>
-                      <SelectTrigger aria-label="Camera angle" className="h-8 text-xs"><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        {(['overhead', 'high', 'eye', 'low'] as const).map(angle => (
-                          <SelectItem key={angle} value={angle}>{angle} angle</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    <Select value={framing.side} onValueChange={(side: NonNullable<PrevisLayout['camera']>['side']) => editFraming({ side })}>
-                      <SelectTrigger aria-label="Camera side" className="h-8 text-xs"><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        {(['front', 'rear', 'left', 'right', 'front_three_quarter', 'rear_three_quarter'] as const).map(side => (
-                          <SelectItem key={side} value={side}>{side.replace('_three_quarter', ' three-quarter')}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                )}
-              </div>
-            )}
             {blocking ? (
               <fieldset disabled={savingBlocking || isGeneratingLayout} className="min-w-0 space-y-3">
-                <BlockingEditor blocking={blocking} blockingScope={blockingScope} plannedDuration={plannedDuration} onChange={setBlocking} />
-                <div className="flex flex-wrap gap-2 text-xs">
+                <BlockingEditor selected={wide?selected:undefined} select={wide?setActor:undefined} point={wide?point:undefined} blocking={blocking} blockingScope={blockingScope} plannedDuration={plannedDuration} onChange={setBlocking} />
+                <div className="sticky bottom-0 flex flex-wrap gap-2 bg-surface py-2 text-xs">
                   <button type="button" onClick={() => void handleGenerate3DLayout()} disabled={isGeneratingLayout}>{isGeneratingLayout ? 'Suggesting…' : blockingScope === 'set' ? 'Suggest set' : 'Suggest from plan'}</button>
                   {(!wide || sharedSet || suggestion || blockingError) && <>
                     <button type="button" onClick={() => { blockingDrafts.clear(); setBlocking(undefined); setBlockingError(''); setSuggestion(false); }}>{wide ? 'Discard' : 'Cancel'}</button>
@@ -741,7 +791,7 @@ function PrevisShotWorkspace({
       </Tabs.Content>
 
       {wide && (blockingDirty || lightPreview !== null) && !savingBlocking && (sharedSet || lightPreview !== null || suggestion) &&
-        <p role="note" className="px-4 py-2 text-xs text-text-secondary">{lightPreview !== null ? 'Apply or cancel scene lighting to switch tools.' : 'Apply or discard this preview to continue.'}</p>}
+        <p role="note" className="px-4 py-2 text-xs text-text-secondary">{lightPreview !== null ? 'Apply or discard scene lighting to switch tools.' : 'Apply or discard this preview to continue.'}</p>}
       {isCurrent && !dirty && warnings.map(issue =>
         <p role="status" key={issue.code} className="px-4 py-2 text-xs text-amber-500">{issue.message}</p>)}
       {captureError && <p role="alert" className="p-2 text-xs text-danger">{captureError}</p>}
@@ -755,7 +805,7 @@ function PrevisShotWorkspace({
             Open Shot <ArrowRight className="size-3" />
           </button>
         )}
-        {(!wide || !complete || !shot) && <button type="button" onClick={() => void approve()} disabled={lightPreview !== null || pending || blockingDirty || specBlocked}
+        {(!wide || !complete || !shot) && <button type="button" onClick={() => void approve()} disabled={failed || lightPreview !== null || pending || blockingDirty || specBlocked}
           aria-describedby={specBlocked ? `${detailFieldId}-spec-blocked` : undefined}
           className="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-black disabled:opacity-50">
           {approving ? 'Approving and capturing frames…' : isCurrent && !dirty ? wide ? captureError ? 'Retry capture' : 'Capture frames' : 'Approved · recapture frames' : approvedRehearsal ? 'Approve new revision' : shot ? 'Approve rehearsal' : 'Approve · create Shot'}
@@ -767,12 +817,12 @@ function PrevisShotWorkspace({
   return (
     <Tabs.Root value={tab} onValueChange={value => {
       if (wide && !blockingDirty) { setBlocking(undefined); setBlockingScope('shot'); }
-      setTab(value);
+      setTop(false);setTab(value);
     }} className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-surface text-text-primary">
       <header className="flex shrink-0 items-center gap-3 border-b border-subtle px-4 py-3">
         <Box className="size-4 shrink-0 text-text-secondary" />
         <div className="min-w-0 flex-1">
-          <div className="text-xs text-text-muted">Previs</div>
+          <div className="truncate text-xs text-text-muted">{wide ? `Shot ${String(plans.indexOf(panel)+1).padStart(2,"0")} · ${scene.title}` : "Previs"}</div>
           <h3 className="truncate text-sm font-semibold">{wide ? panel.label || scene.title : scene.title}</h3>
         </div>
         {wide && tools}
@@ -782,8 +832,8 @@ function PrevisShotWorkspace({
         {wide && <details className="relative shrink-0">
           <summary aria-label="More shot actions" className="cursor-pointer list-none rounded px-2 py-1 hover:bg-card">•••</summary>
           <div className="absolute right-0 z-30 grid w-48 gap-1 rounded-md border border-subtle bg-surface p-2 text-left text-xs shadow-lg">
-            {onCreateVariant && <button disabled={locked || lightPreview !== null} className="p-2 text-left hover:bg-card" onClick={onCreateVariant}>Create variant</button>}
-            {complete && <button disabled={locked || lightPreview !== null} className="p-2 text-left hover:bg-card" onClick={e => { e.currentTarget.closest('details')?.removeAttribute('open'); void approve(); }}>Recapture frames</button>}
+            {onCreateVariant && <button disabled={locked || lightPreview !== null} className="p-2 text-left hover:bg-card" onClick={onCreateVariant}>Duplicate scene Previs</button>}
+            {complete && <button disabled={failed || locked || lightPreview !== null} className="p-2 text-left hover:bg-card" onClick={e => { e.currentTarget.closest('details')?.removeAttribute('open'); void approve(); }}>Recapture frames</button>}
             {shot && !complete && <button disabled={locked || lightPreview !== null} className="p-2 text-left hover:bg-card" onClick={() => onFocusNode?.(shot.id, 'frames')}>Open Shot</button>}
           </div>
         </details>}
@@ -795,10 +845,15 @@ function PrevisShotWorkspace({
       {wide ? (
         <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_clamp(285px,29vw,380px)]">
           <section aria-label="Previs viewport" className="flex min-h-0 min-w-0 flex-col border-r border-subtle bg-canvas">
-            <VirtualCamera lighting={tab === 'lighting'} sec={playheadSec} onPath={changePath} recording={recording} onRecording={setRecording}
+            {failed && <button className="p-2 text-xs text-amber-400" onClick={()=>{setFailed(false);setRetry(n=>n+1);}}>Enable WebGL, then retry 3D</button>}
+            <VirtualCamera key={retry} unavailable={failed} inspector={keyPanel} tracks={tracks}
+              map={top && tab==='stage' && stageLayout && !playing && !savingBlocking && !isGeneratingLayout ? <StageMap layout={stageLayout} select={selectActor} change={changeStageBlocking}/> : undefined}
+              lighting={tab === 'lighting'} sec={playheadSec} onPath={changePath} recording={recording} onRecording={setRecording}
               onSeek={seekTo}
               onUndo={history.length ? () => { setPath(history[history.length - 1]); setHistory(history.slice(0,-1)); } : undefined}
               view={{
+                onUnavailable:setFailed, selectedObject: tab==='stage' && blocking ? selected : undefined, onSelectObject:selectActor,
+                showOverlay: guides && tab !== 'stage',
                 path, optics, renderConfig, detailLevel, cameraOffset, targetOffset, shotType,
                 blocking: tab === 'stage' ? blocking ?? effectiveBlocking : proposalBlocking,
                 moveType: moveType as PrevisViewport3DProps['moveType'],
@@ -810,18 +865,26 @@ function PrevisShotWorkspace({
                 onProgress: (_, sec) => setPlayheadSec(playing ? Math.round(sec * 100) / 100 : sec),
                 onEnded: () => { if (playScene && nextPlan && !locked) onSelectPlan(nextPlan.id, { play: true }); else setPlaying(false); },
               }} />
-            <div className="flex shrink-0 items-center gap-3 px-4 pb-1 text-xs">
-              <button type="button" disabled={recording} onClick={() => {
+            <div className="flex shrink-0 flex-wrap items-center gap-2 px-4 pb-1 text-xs">
+              <button type="button" disabled={failed || recording} onClick={() => {
                 if (!playing && playheadSec >= plannedDuration - 0.05) seekTo(0);
                 setPlaying(value => !value);
               }} className="rounded-md border border-subtle px-2.5 py-1 font-medium hover:bg-card">
-                {playing ? 'Pause' : playScene && !locked ? 'Play scene from here' : 'Play shot'}
+                {playing ? 'Pause' : playScene && inCut(panel) && !locked ? 'Play scene from here' : 'Play shot'}
               </button>
               <select aria-label="Playback scope" className="rounded bg-card p-1" value={playScene ? 'scene' : 'shot'} onChange={e => setPlayScene(e.target.value === 'scene')}>
                 <option value="scene">Scene</option><option value="shot">Shot</option>
               </select>
-              <span className="min-w-0 truncate tabular-nums text-text-muted">{panel.label || 'This shot'} · {Math.min(playheadSec, plannedDuration).toFixed(2)}s / {plannedDuration.toFixed(2)}s</span>
-              <span className="ml-auto hidden text-text-muted lg:block">{path ? 'Drag keys to retime' : 'Preset · ' + moveType.replaceAll('_', ' ')}</span>
+              <span className="tabular-nums">{playheadSec.toFixed(2)}s</span>
+              {tab==='spline' && durationField}
+              {!recording && <>
+                {tab==='spline' && <button disabled={!plannedDuration} onClick={()=>{
+                  const marks=markAtPlayhead(actionMarks,plannedDuration,playheadSec);
+                  setBeatId(marks.find(m=>!actionMarks.includes(m))?.id ?? '');setActionMarks(marks);
+                }}>+ Beat</button>}
+                {tab==='stage' ? <button disabled={!stageLayout || playing} aria-pressed={top} onClick={()=>setTop(!top)}>{top?'3D stage':'Top down'}</button>
+                  : <button aria-pressed={guides} className="ml-auto aria-pressed:text-amber-400" onClick={()=>setGuides(!guides)}>Guides</button>}
+              </>}
             </div>
             <SceneStrip project={project} node={node} plans={plans} planId={planId} locked={locked} playheadSec={playheadSec}
               onSelect={(id, sec) => onSelectPlan(id, { sec })}

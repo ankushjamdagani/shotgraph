@@ -49,7 +49,7 @@ export function stageMapFrame(layout: PrevisLayout) {
   return { cx, cz, radius: Math.max(2, half * 1.2) };
 }
 
-function StageMap({ layout, change }: { layout: PrevisLayout; change: (layout: PrevisLayout) => void }) {
+export function StageMap({ layout, change, select }: { select?: (index: number) => void; layout: PrevisLayout; change: (layout: PrevisLayout) => void }) {
   const [drag, setDrag] = useState<{ index: number; frame: ReturnType<typeof stageMapFrame> }>();
   const frame = drag?.frame ?? stageMapFrame(layout);
   const { cx, cz, radius } = frame;
@@ -58,7 +58,7 @@ function StageMap({ layout, change }: { layout: PrevisLayout; change: (layout: P
   const b = layout.objects.find(item => item.name === layout.axis?.b)?.position;
   // Draw scenery first so people stay on top.
   const order = layout.objects.map((_, index) => index).sort((i, j) => Number(labelled[i]) - Number(labelled[j]));
-  return <svg aria-label="Top-down stage" viewBox="-150 -150 300 300" className="w-full h-64 touch-none rounded bg-canvas"
+  return <svg aria-label="Top-down stage" viewBox="-150 -150 300 300" className={select ? "h-full w-full touch-none" : "w-full h-64 touch-none rounded bg-canvas"}
     onPointerUp={() => setDrag(undefined)} onPointerCancel={() => setDrag(undefined)}
     onPointerMove={event => {
       const matrix = event.currentTarget.getScreenCTM();
@@ -81,7 +81,7 @@ function StageMap({ layout, change }: { layout: PrevisLayout; change: (layout: P
             onPointerDown={event => {
               event.stopPropagation();
               event.currentTarget.setPointerCapture(event.pointerId);
-              setDrag({ index, frame });
+              select?.(index); setDrag({ index, frame });
             }}>
             <title>{item.name}</title>
             <circle r={labelled[index] ? 9 : 4} fill={item.color} stroke={labelled[index] ? 'currentColor' : 'none'} />
@@ -93,9 +93,12 @@ function StageMap({ layout, change }: { layout: PrevisLayout; change: (layout: P
   </svg>;
 }
 
-export function BlockingEditor({ blocking, blockingScope, plannedDuration, onChange }: {
+export function BlockingEditor({ selected, select, point, blocking, blockingScope, plannedDuration, onChange }: {
+  selected?: number; select?: (i:number)=>void; point?: number;
   blocking: PrevisLayout; blockingScope: 'shot' | 'set'; plannedDuration: number; onChange: (next: PrevisLayout) => void;
 }) {
+  const [query,setQuery] = useState('');
+  const [removed, setRemoved] = useState<PrevisLayout>();
   const scene = blockingScope === 'set';
   const setBlocking = (next: PrevisLayout) => onChange(updateGaze(blocking, next));
   const patch = (index: number, values: Partial<PrevisObject>) =>
@@ -103,8 +106,16 @@ export function BlockingEditor({ blocking, blockingScope, plannedDuration, onCha
   const options = (exclude?: string) => blocking.objects.map((item, i) =>
     <option key={i} disabled={item.name === exclude} value={item.name}>{item.name}</option>);
   return <div className="space-y-2 text-xs">
-    {scene && <>
-      <StageMap layout={blocking} change={setBlocking} />
+    {select && <>
+      {blocking.objects.length > 6 && <input type="search" className="w-full rounded bg-card p-2" placeholder="Find a stand-in" value={query} onChange={e=>setQuery(e.target.value)} />}
+      <div className="max-h-32 overflow-y-auto">{blocking.objects.map((item,i)=> (blocking.objects.length <= 6 || item.name.toLowerCase().includes(query.toLowerCase())) &&
+        <button type="button" key={i} aria-pressed={selected===i} onClick={()=>select(i)} className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-card aria-pressed:bg-amber-500/10 aria-pressed:text-amber-400">
+          <span className="size-2 rounded-full" style={{background:item.color}}/>{item.name || 'Unnamed'}<span className="ml-auto text-text-muted">{item.kind}</span>
+        </button>)}</div>
+      {removed && <button onClick={()=>{setBlocking(removed);setRemoved(undefined);}}>Undo removal</button>}
+    </>}
+    {scene && !select && <StageMap layout={blocking} change={setBlocking} />}
+    {scene && blocking.objects.length >= 2 && <>
       <div className="grid grid-cols-2 gap-2">
         {(['a', 'b'] as const).map(key => <label key={key}>Axis {key.toUpperCase()}
           <select className="block w-full bg-surface p-1" value={blocking.axis?.[key] ?? ''}
@@ -115,19 +126,19 @@ export function BlockingEditor({ blocking, blockingScope, plannedDuration, onCha
         </label>)}
       </div>
     </>}
-    {blocking.objects.map((proxy, index) => (
+    {blocking.objects.map((proxy, index) => (selected === undefined || index === selected) && (
       <div key={index} className="space-y-2 rounded-lg border border-subtle bg-canvas p-2">
         <div className="flex items-center gap-2">
           <input aria-label={`Stand-in ${index + 1} name`} value={proxy.name} className="min-w-0 flex-1 bg-surface p-1 text-xs"
             onChange={event => setBlocking(renameSubject(blocking, index, event.target.value))} />
-          <button type="button" className="text-xs" onClick={() => setBlocking(renameSubject(blocking, index))}>Remove</button>
+          <button type="button" className="text-xs" onClick={() => {setRemoved(blocking); select?.(0); setBlocking(renameSubject(blocking, index));}}>Remove</button>
         </div>
-        <label className="flex items-center gap-2">Look at
+        {(!select || (proxy.kind === "actor" && blocking.objects.length > 1)) && <label className="flex items-center gap-2">Look at
           <select value={proxy.lookAt ?? ''} className="min-w-0 flex-1 bg-surface p-1"
             onChange={event => patch(index, { lookAt: event.target.value || undefined, facingDeg: undefined })}>
             <option value="">None</option>{options(proxy.name)}
           </select>
-        </label>
+        </label>}
         {scene && <>
           {proxy.marks?.map((mark, m) => <div key={m} className="grid grid-cols-5 gap-1">
             <input aria-label={`Mark ${m + 1} label`} value={mark.label} className="bg-surface"
@@ -145,10 +156,10 @@ export function BlockingEditor({ blocking, blockingScope, plannedDuration, onCha
             marks: [...(proxy.marks ?? []), { label: proxy.marks?.length ? `Mark ${proxy.marks.length + 1}` : 'Entry', position: proxy.position }],
           })}>Add mark</button>
         </>}
-        {proxy.motion?.map((mark, markIndex) => (
+        {proxy.motion?.map((mark, markIndex) => (point === undefined || point === markIndex) && (
           <fieldset key={markIndex} className="grid grid-cols-4 gap-2">
-            <legend className="text-text-secondary">Action mark {markIndex + 1} (m)</legend>
-            <label className="text-text-muted">Time (s)
+            <legend className="text-text-secondary">Position {markIndex + 1} (m)</legend>
+            {markIndex === 0 ? <span>0.00s</span> : <label className="text-text-muted">Time (s)
               <input type="number" step="0.01" min="0" max={plannedDuration} disabled={markIndex === 0}
                 value={Number((mark.at * plannedDuration).toFixed(2))}
                 className="w-full bg-surface p-1 text-text-primary"
@@ -159,7 +170,7 @@ export function BlockingEditor({ blocking, blockingScope, plannedDuration, onCha
                     ? { ...item, motion: proxy.motion!.map((frame, f) => f === markIndex ? { ...frame, at } : frame) }
                     : item) });
                 }} />
-            </label>
+            </label>}
             {(['X', 'Y', 'Z'] as const).map((axis, axisIndex) => (
               <label key={axis} className="text-text-muted">{axis}
                 <input type="number" step="0.1" min="-600" max="600" value={mark.position[axisIndex]}
@@ -202,12 +213,12 @@ export function BlockingEditor({ blocking, blockingScope, plannedDuration, onCha
           onClick={() => setBlocking({ ...blocking, objects: blocking.objects.map((item, i) => i === index
             ? { ...item, endPosition: item.endPosition ? undefined : [...item.position] }
             : item) })}>
-          {proxy.endPosition ? 'Remove end mark' : 'Add end mark'}
+          {proxy.endPosition ? 'Remove end mark' : select ? 'Add destination' : 'Add end mark'}
         </button>}
       </div>
     ))}
     <div className="flex flex-wrap gap-2 text-xs">
-      <button type="button" disabled={blocking.objects.length >= 40} onClick={() => setBlocking({ ...blocking, objects: [...blocking.objects, { name: `Stand-in ${blocking.objects.length + 1}`, kind: 'actor', shape: 'box', color: '#94a3b8', position: [0, 0.9, 0], size: [0.5, 1.8, 0.4] }] })}>Add stand-in</button>
+      <button type="button" disabled={blocking.objects.length >= 40} onClick={() => {setQuery(""); select?.(blocking.objects.length); setBlocking({ ...blocking, objects: [...blocking.objects, { name: `Stand-in ${blocking.objects.length + 1}`, kind: 'actor', shape: 'box', color: '#94a3b8', position: [0, 0.9, 0], size: [0.5, 1.8, 0.4] }] });}}>Add stand-in</button>
     </div>
   </div>;
 }

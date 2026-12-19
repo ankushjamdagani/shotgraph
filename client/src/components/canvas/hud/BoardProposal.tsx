@@ -80,7 +80,7 @@ export function BoardProposal({ project, scene, panel, plan, onUpdateProject }: 
       <span>{changes[key]}</span>
     </label>)}
     <button type="button" disabled={!checked.length} onClick={() => void apply()}
-      className="rounded border border-subtle px-2 py-1 disabled:opacity-50">Apply to scene</button>
+      className="rounded border border-subtle px-2 py-1 disabled:opacity-50">Update scene plan</button>
   </fieldset>;
 }
 

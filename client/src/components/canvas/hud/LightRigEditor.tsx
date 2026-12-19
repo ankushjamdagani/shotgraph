@@ -66,55 +66,40 @@ export function LightRigEditor({ project, previsNode, onUpdateProject, sharedDra
         </div>
         {rig ? (
           <button type="button" onClick={() => setDraft(undefined)} className="text-[11px] text-text-muted hover:text-text-primary">
-            Remove rig
+            {shotCount ? "Revert to default lighting" : "Remove rig"}
           </button>
         ) : (
           <button type="button" onClick={() => setDraft(structuredClone(DEFAULT_LIGHT_RIG))}
             className="rounded-lg border border-subtle px-2.5 py-1 text-[11px] hover:bg-card">
-            Add rig
+            {shotCount ? "Customize lighting" : "Add rig"}
           </button>
         )}
       </div>
 
       {rig && (
         <div className="grid grid-cols-2 gap-2.5">
-          <label className="col-span-2">
-            <span className={labelClass}>Key source</span>
-            <input aria-label="Key source" value={rig.key.source} placeholder="window, sun, oil lamp…"
-              onChange={(e) => patchKey({ source: e.target.value })} className={inputClass} />
-          </label>
           <label>
-            <span className={labelClass}>Hardness</span>
+            <span className={labelClass}>Shadow edges</span>
             <select aria-label="Key hardness" value={rig.key.hardness}
               onChange={(e) => patchKey({ hardness: e.target.value === 'hard' ? 'hard' : 'soft' })} className={inputClass}>
               <option value="soft">Soft</option>
               <option value="hard">Hard</option>
             </select>
           </label>
-          <label>
-            <span className={labelClass}>Colour (K)</span>
-            <input type="number" aria-label="Key color temperature" min={1500} max={12000} step={100} placeholder="5600"
-              value={rig.key.colorK ?? ''}
-              onChange={(e) => {
-                const raw = e.target.value.trim();
-                const { colorK: _old, ...key } = rig.key;
-                setDraft({ ...rig, key: raw === '' ? key : { ...key, colorK: clamp(Number(raw) || 5600, 1500, 12000) } });
-              }}
-              className={inputClass} />
-          </label>
-          <label>
-            <span className={labelClass}>Key : fill</span>
-            <input type="number" aria-label="Key to fill ratio" min={1} max={32} step={0.5} value={rig.keyToFill}
-              onChange={(e) => patch({ keyToFill: clamp(Number(e.target.value) || 4, 1, 32) })} className={inputClass} />
-          </label>
           <label className="flex h-8 items-center gap-2 self-end text-[11px] text-text-muted">
-            <input type="checkbox" aria-label="No sun" checked={!rig.sun}
+            <input type="checkbox" aria-label={shotCount?"Sun":"No sun"} checked={shotCount?!!rig.sun:!rig.sun}
               onChange={(e) => {
                 const { sun: _old, ...rest } = rig;
-                setDraft(e.target.checked ? rest : { ...rest, sun: { azimuthDeg: 45, elevationDeg: 35 } });
+                setDraft((shotCount?!e.target.checked:e.target.checked) ? rest : { ...rest, sun: { azimuthDeg: 45, elevationDeg: 35 } });
               }} />
-            No sun
+            {shotCount?"Sun":"No sun"}
           </label>
+          {shotCount && <>
+            <label className="col-span-2">Warm → Cool · {rig.key.colorK ?? 5600} K
+              <input className="w-full accent-amber-400" type="range" min="1500" max="12000" step="100" value={rig.key.colorK ?? 5600} onChange={e=>patchKey({colorK:e.target.valueAsNumber})}/></label>
+            <label className="col-span-2">Contrast · {rig.keyToFill} to 1
+              <input className="w-full accent-amber-400" type="range" min="1" max="32" step=".5" value={rig.keyToFill} onChange={e=>patch({keyToFill:e.target.valueAsNumber})}/></label>
+          </>}
           {rig.sun && (
             <div className="col-span-2">
               <div className="mb-1 text-xs text-text-secondary">Drag to aim the sun</div>
@@ -133,6 +118,30 @@ export function LightRigEditor({ project, previsNode, onUpdateProject, sharedDra
               </div>
             </div>
           )}
+          <details open={shotCount ? undefined : true} className="col-span-2">
+          <summary className="cursor-pointer py-2 text-text-secondary">Light settings</summary>
+          <div className="grid grid-cols-2 gap-2">
+          <label className="col-span-2">
+            <span className={labelClass}>Key source (direction notes)</span>
+            <input aria-label="Key source" value={rig.key.source} placeholder="window, sun, oil lamp…"
+              onChange={(e) => patchKey({ source: e.target.value })} className={inputClass} />
+          </label>
+          <label>
+            <span className={labelClass}>Colour (K)</span>
+            <input type="number" aria-label="Key color temperature" min={1500} max={12000} step={100} placeholder="5600"
+              value={rig.key.colorK ?? ''}
+              onChange={(e) => {
+                const raw = e.target.value.trim();
+                const { colorK: _old, ...key } = rig.key;
+                setDraft({ ...rig, key: raw === '' ? key : { ...key, colorK: clamp(Number(raw) || 5600, 1500, 12000) } });
+              }}
+              className={inputClass} />
+          </label>
+          <label>
+            <span className={labelClass}>Key : fill</span>
+            <input type="number" aria-label="Key to fill ratio" min={1} max={32} step={0.5} value={rig.keyToFill}
+              onChange={(e) => patch({ keyToFill: clamp(Number(e.target.value) || 4, 1, 32) })} className={inputClass} />
+          </label>
           {rig.sun && (
             <>
               <label>
@@ -149,6 +158,7 @@ export function LightRigEditor({ project, previsNode, onUpdateProject, sharedDra
               </label>
             </>
           )}
+          </div></details>
         </div>
       )}
 
@@ -156,7 +166,7 @@ export function LightRigEditor({ project, previsNode, onUpdateProject, sharedDra
         <div className="sticky bottom-0 flex justify-end gap-1.5 border-t border-subtle bg-surface py-2">
           <button type="button" disabled={saving} onClick={() => setDraft(null)}
             className="h-7 rounded-lg border border-subtle px-2.5 text-[11px] text-text-muted hover:text-text-primary disabled:opacity-40">
-            Cancel
+            {shotCount ? "Discard" : "Cancel"}
           </button>
           <button type="button" disabled={saving} onClick={() => void save()}
             className="inline-flex h-7 items-center gap-1 rounded-lg bg-text-primary px-2.5 text-[11px] font-medium text-surface disabled:opacity-40">
