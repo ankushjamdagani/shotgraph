@@ -392,7 +392,7 @@ export function ShotFramesPanel({
 
         {/* Previs still */}
         <div className="space-y-1">
-          <span className="text-[10px] font-mono uppercase tracking-wider text-text-muted">Previs</span>
+          <span className="text-[10px] font-mono uppercase tracking-wider text-text-muted">3D camera view</span>
           {previsSrc ? (
             <img
               src={previsSrc}
@@ -400,8 +400,8 @@ export function ShotFramesPanel({
               className="aspect-video w-full rounded border border-subtle bg-black object-contain"
             />
           ) : (
-            <div className="grid aspect-video w-full place-items-center rounded border border-dashed border-subtle bg-canvas text-[11px] text-text-muted">
-              No previs still
+            <div className="rounded px-2 py-1 text-center border border-dashed border-subtle bg-canvas text-[11px] text-text-muted">
+              {isEnd ? "No end view captured" : "No start view captured"}
             </div>
           )}
         </div>
@@ -460,6 +460,7 @@ export function ShotFramesPanel({
         {/* Actions: Generate/Regenerate + Import */}
         <div className="flex flex-wrap items-center gap-1.5">
           <AiActionButton
+            className="max-w-full [&_.truncate.font-normal]:hidden"
             action={isEnd ? endKeyframeAction : startKeyframeAction}
             label={workingTake ? 'Regenerate' : 'Generate'}
             busyLabel="Generating…"
@@ -605,7 +606,9 @@ export function ShotFramesPanel({
               : rehearsalKind === 'outdated'
                 ? 'The scene changed since the rehearsal was approved. Approve it again in the Previs.'
                 : rehearsalKind === 'adopted'
-                  ? 'Approved rehearsal linked'
+                  ? status?.composition?.start
+                    ? 'Approved rehearsal linked'
+                    : 'Rehearsal approved without a start view. In Previs, choose “Approved · recapture frames” to capture it.'
                   : statusError || 'Checking rehearsal status…'}
         </span>
         {rehearsalKind === 'update_available' && onUpdateRehearsal && (

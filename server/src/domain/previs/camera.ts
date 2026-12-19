@@ -823,3 +823,17 @@ export function plannedScreenTravel(layout: PrevisLayout, frames: CameraKeyframe
 export function plannedScreenLook(layout: PrevisLayout, frames: CameraKeyframe[] | undefined) {
   return plannedDirections(layout, frames)?.screenLook;
 }
+
+// Normalized time keeps a recorded move aligned when the scene editor retimes a shot.
+export type CameraPathKey = Omit<CameraKeyframe, 'timeSec'> & { at: number };
+export interface CameraPath {
+  keys: CameraPathKey[];
+  easing: 'linear' | 'smooth';
+}
+
+export function pathFrames(path: CameraPath, duration: number): CameraKeyframe[] {
+  const frames = path.keys.map(({ at, ...pose }) => ({ ...pose, timeSec: at * duration }));
+  if (frames[0].timeSec > 0) frames.unshift({ ...frames[0], timeSec: 0 });
+  if (frames[frames.length - 1].timeSec < duration) frames.push({ ...frames[frames.length - 1], timeSec: duration });
+  return frames;
+}

@@ -1,3 +1,4 @@
+import { pathFrames } from '../domain/previs/camera.js';
 import { currentApprovedRehearsal } from '../domain/shotRehearsal.js';
 import { resolveNodeAssets, type ResolvedAssetEntry } from '../domain/assets.js';
 import type { ShotPlan } from '../domain/storyboard.js';
@@ -78,6 +79,7 @@ export function currentGenerationRehearsal(project: FilmProject, previs: Version
 export function rehearsalCameraFrames(rehearsal: RehearsalSnapshot) {
   const { camera, blocking, durationSec, aspectRatio } = rehearsal;
   const [width, height] = aspectRatio.split(':').map(Number);
+  if (camera.path?.keys.length) return pathFrames(camera.path, durationSec);
   return blocking && planPrevisCamera(blocking, parseRehearsalMove(camera.cameraMovement),
     durationSec, camera.lensFocalLength, width && height ? width / height : 16 / 9,
     camera.shotType, camera.cameraOffset, camera.targetOffset, rehearsal.context);

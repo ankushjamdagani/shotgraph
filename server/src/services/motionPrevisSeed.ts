@@ -59,12 +59,12 @@ export function resolveShotPrevisSeed(
     previsShot?.blocking ??
     previsNode?.previsBlocking;
 
-  if (!blocking || (blocking.objects.length === 0 && !blocking.camera)) {
+  const camera = rehearsal?.camera ?? shot.shotContextOverrides;
+  if (!camera?.path?.keys.length && (!blocking || (blocking.objects.length === 0 && !blocking.camera))) {
     return undefined;
   }
 
   const durationSec = rehearsal?.durationSec ?? shot.plannedDurationSec ?? fallbackDurationSec ?? 4;
-  const camera = rehearsal?.camera ?? shot.shotContextOverrides;
   const aspect = numericAspectRatio(rehearsal?.aspectRatio ?? camera?.aspectRatio ?? project.aspectRatio);
   const trajectory = createRehearsalTrajectory(
     parseRehearsalMove(camera?.cameraMovement),
@@ -76,14 +76,15 @@ export function resolveShotPrevisSeed(
     blocking,
     aspect,
     rehearsal?.context ?? effectiveOptics(project.camera, camera?.cameraBody, aspect, camera?.lensFocalLength),
+    camera?.path,
   );
   const detailLevel = rehearsal?.detailLevel ?? previsNode?.previsDetailLevel;
 
   return {
     durationSec,
     ...(detailLevel ? { detailLevel } : {}),
-    objects: blocking.objects,
-    ...(blocking.camera ? { cameraPlan: blocking.camera } : {}),
+    objects: blocking?.objects ?? [],
+    ...(blocking?.camera ? { cameraPlan: blocking.camera } : {}),
     ...(camera ? { camera } : {}),
     cameraKeyframes: trajectory.keyframes.map(compactKeyframe),
   };

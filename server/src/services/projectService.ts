@@ -154,6 +154,7 @@ export interface VersionNode {
     cameraBody?: import('../domain/cameraPackage.js').CameraBody;
     aperture?: string;
     cameraMovement?: string;
+    path?: import("../domain/previs/camera.js").CameraPath;
     cameraOffset?: [number, number, number];
     targetOffset?: [number, number, number];
     motionSpeed?: 'slow_cinematic' | 'normal' | 'high_energy' | 'time_lapse';

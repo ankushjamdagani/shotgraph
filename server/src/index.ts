@@ -156,6 +156,7 @@ import {
   enrichPromptWithCreativeSkills,
   spotEarshotAudioPlan,
 } from './skills/index.js';
+import { pathFrames } from './domain/previs/camera.js';
 import { ProjectService, projectEvents, FilmProject, type PrevisShot } from './services/projectService.js';
 import { ProjectRegistry, GlobalStylePreset } from './services/projectRegistry.js';
 import {
@@ -1476,11 +1477,24 @@ server.post('/api/projects/:id/nodes/:previsId/set/suggest', async (req, reply) 
 });
 
 // A shot's camera, duration and action marks in the Previs. Changing them makes its approval stale.
+const pathPoint = z.tuple([z.number().finite(), z.number().finite(), z.number().finite()]);
+const cameraPathSchema = z.object({
+  easing: z.enum(['linear', 'smooth']),
+  keys: z.array(z.object({
+    at: z.number().min(0).max(1),
+    position: pathPoint,
+    target: pathPoint,
+    fov: z.number().positive().lt(180),
+    roll: z.number().finite().optional(),
+    near: z.number().positive().optional(),
+  })).min(1).max(4096).refine(keys => keys.every((key, i) => !i || key.at > keys[i - 1].at), 'Camera keys must be in increasing time order'),
+});
+
 server.patch('/api/projects/:id/nodes/:previsId/shots/:planId', async (req, reply) => {
   const { id, previsId, planId } = req.params as { id: string; previsId: string; planId: string };
   const input = z.object({
     revision: z.number().int().nonnegative(),
-    camera: z.object({ cameraBody: cameraBodySchema.nullish().transform(value => value ?? undefined) }).passthrough().optional(),
+    camera: z.object({ path: cameraPathSchema.optional(), cameraBody: cameraBodySchema.nullish().transform(value => value ?? undefined) }).passthrough().optional(),
     plannedDurationSec: z.number().finite().positive().max(300).optional(),
     actionMarks: z.array(actionMarkSchema).max(40).optional(),
   }).strict().parse(req.body);
@@ -1572,6 +1586,7 @@ server.post('/api/projects/:id/nodes/:nodeId/shots/:planId/approve', async (req,
   const camera = z.object({
     cameraBody: cameraBodySchema.optional(),
     cameraMovement: z.enum(REHEARSAL_MOVES),
+    path: cameraPathSchema.optional(),
     cameraOffset: offset.optional(),
     targetOffset: offset.optional(),
     lensFocalLength: z.string().optional(),
@@ -1583,7 +1598,7 @@ server.post('/api/projects/:id/nodes/:nodeId/shots/:planId/approve', async (req,
   const layout = shotRecord!.blocking ?? node.previsBlocking;
   const [ratioWidth, ratioHeight] = aspectRatio.split(':').map(Number);
   const aspect = ratioWidth && ratioHeight ? ratioWidth / ratioHeight : 16 / 9;
-  const plannedFrames = layout && planPrevisCamera(layout, camera.data.cameraMovement, durationSec, camera.data.lensFocalLength, aspect,
+  const plannedFrames = camera.data.path ? pathFrames(camera.data.path, durationSec) : layout && planPrevisCamera(layout, camera.data.cameraMovement, durationSec, camera.data.lensFocalLength, aspect,
     shotCamera?.shotType, camera.data.cameraOffset, camera.data.targetOffset,
     effectiveOptics(project.camera, camera.data.cameraBody, aspect, panel.lens?.trim() || camera.data.lensFocalLength));
   const specIssues = validatePrevisAgainstSpec(layout, spec, {

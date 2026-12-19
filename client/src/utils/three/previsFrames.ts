@@ -42,7 +42,7 @@ export function renderRehearsalStills(
     renderer.setSize(width, height, false);
     const camera = new THREE.PerspectiveCamera(42.5, width / height, 0.1, 2000);
     const { camera: shot, durationSec } = rehearsal;
-    const trajectory = createRehearsalTrajectory(shot.cameraMovement as TrajectoryMove, durationSec, shot.lensFocalLength, shot.cameraOffset, shot.targetOffset, shot.shotType, rehearsal.blocking, width / height, rehearsal.context);
+    const trajectory = createRehearsalTrajectory(shot.cameraMovement as TrajectoryMove, durationSec, shot.lensFocalLength, shot.cameraOffset, shot.targetOffset, shot.shotType, rehearsal.blocking, width / height, rehearsal.context, shot.path);
     post = createPrevisPost(renderer, scene, camera, shot.lensFocalLength, shot.aperture, rehearsal.context);
     const capture = (timeSec: number) => {
       const focus = trajectory.evaluate(timeSec, camera);
@@ -57,7 +57,7 @@ export function renderRehearsalStills(
       return renderer.domElement.toDataURL('image/png');
     };
     const startBase64 = capture(0);
-    const endBase64 = shot.cameraMovement === 'static' && !rehearsal.blocking?.objects.some(object => object.motion || object.endPosition)
+    const endBase64 = !shot.path && shot.cameraMovement === 'static' && !rehearsal.blocking?.objects.some(object => object.motion || object.endPosition)
       ? undefined : capture(durationSec);
     return { startBase64, ...(endBase64 ? { endBase64 } : {}) };
   } finally {

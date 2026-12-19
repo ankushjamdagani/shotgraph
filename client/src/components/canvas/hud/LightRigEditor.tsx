@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Check, Loader2 } from 'lucide-react';
 import type { LightRig } from '../../../../../server/src/domain/scene';
 import type { FilmProject, VersionNode } from '../../../types';
@@ -21,7 +21,8 @@ const clamp = (value: number, min: number, max: number) => Math.min(max, Math.ma
  * The Scene's light rig, saved on its Previs: one rig lights every shot of the scene. Practical lights are listed
  * in the Scene's Setting, not here.
  */
-export function LightRigEditor({ project, previsNode, onUpdateProject }: {
+export function LightRigEditor({ project, previsNode, onUpdateProject, onPreview }: {
+  onPreview?: (value: LightRig | null | undefined) => void;
   project: FilmProject;
   previsNode: VersionNode;
   onUpdateProject: (project: FilmProject) => void;
@@ -31,6 +32,10 @@ export function LightRigEditor({ project, previsNode, onUpdateProject }: {
   const [saving, setSaving] = useState(false);
   const rig = draft === null ? saved : draft;
   const dirty = draft !== null && JSON.stringify(draft) !== JSON.stringify(saved);
+  useEffect(() => {
+    onPreview?.(dirty ? draft : null);
+    return () => onPreview?.(null);
+  }, [onPreview, draft, dirty]);
   const patch = (next: Partial<LightRig>) => rig && setDraft({ ...rig, ...next });
   const patchKey = (next: Partial<LightRig['key']>) => rig && setDraft({ ...rig, key: { ...rig.key, ...next } });
 
@@ -112,6 +117,24 @@ export function LightRigEditor({ project, previsNode, onUpdateProject }: {
               }} />
             No sun
           </label>
+          {rig.sun && (
+            <div className="col-span-2">
+              <div className="mb-1 text-xs text-text-secondary">Drag to aim the sun</div>
+              <div className="relative h-24 cursor-crosshair touch-none overflow-hidden rounded-md border border-subtle bg-canvas"
+                onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); }}
+                onPointerMove={e => {
+                  if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+                  const box = e.currentTarget.getBoundingClientRect();
+                  patch({ sun: { azimuthDeg: Math.round(360*clamp((e.clientX-box.left)/box.width,0,1)),
+                    elevationDeg: Math.round(90-100*clamp((e.clientY-box.top)/box.height,0,1)) } });
+                }}>
+                <div className="absolute inset-x-0 top-[90%] border-t border-subtle" />
+                <div className="absolute inset-y-0 left-1/2 border-l border-subtle" />
+                <span className="absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-amber-400"
+                  style={{ left: ((rig.sun.azimuthDeg + 360) % 360)/3.6 + '%', top: (90-rig.sun.elevationDeg) + '%' }} />
+              </div>
+            </div>
+          )}
           {rig.sun && (
             <>
               <label>

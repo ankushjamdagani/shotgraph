@@ -39,11 +39,13 @@ export function PlanChips({ project, plan, previs, status, onSpec, onPrevis, onF
   const rehearsal = previs?.previsShots?.[plan.id]?.approvedRehearsal
     ? currentGenerationRehearsal(project, previs, plan.id) ? 'approved' : 'stale' : undefined;
   const states = planStatus(plan, shot, rehearsal, status);
-  return <div className="grid gap-0.5 text-[10px] leading-4">
+  return <div className="flex justify-between text-[10px] leading-4">
     {([['Spec', states.spec, onSpec], ['Previs', states.previs, onPrevis], ['Frames', states.frames, onFrames]] as const)
       .map(([name, state, onClick]) => <button type="button" key={name} onClick={onClick}
-        className="flex justify-between gap-1 rounded bg-card px-1 hover:underline">
-        {name}<span className={['stale','invalid','incomplete'].includes(state) ? 'text-amber-500' : 'text-text-muted'}>{state}</span>
+        title={name + ' · ' + state} aria-label={name + ' ' + state}
+        className="flex items-center gap-1 rounded px-0.5 py-1 text-text-secondary hover:bg-card hover:text-text-primary">
+        <span aria-hidden className={`size-1.5 rounded-full border ${['stale','invalid','incomplete'].includes(state) ? 'border-amber-400 bg-amber-400' : ['ready','approved'].includes(state) ? 'border-emerald-400 bg-emerald-400' : state === 'none' ? 'border-text-muted' : 'border-text-secondary bg-text-secondary'}`} />
+        {name}
       </button>)}
   </div>;
 }

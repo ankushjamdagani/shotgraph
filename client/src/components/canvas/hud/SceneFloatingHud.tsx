@@ -254,12 +254,23 @@ export function SceneFloatingHud({
           </div>
         </div>
 
-        <div className="space-y-1 px-4 py-2.5 border-b border-subtle">
-          <div className="flex items-start justify-between gap-2">
-            <p className="min-w-0 font-mono text-xs text-text-primary">
-              {sceneIndexLabel && <span className="mr-1.5 text-text-muted">{sceneIndexLabel}</span>}
-              {linkedScriptScene?.slugline || node.title}
-            </p>
+        <div className="space-y-1.5 border-b border-subtle px-4 py-3">
+          <div className="flex items-center justify-between gap-2 text-xs text-text-secondary">
+            <span className="font-mono tabular-nums">Scene {sceneIndexLabel}</span>
+            <label className="flex items-center gap-1.5 pt-0.5 text-[11px] text-text-muted">
+              Target
+              <input
+                type="number"
+                min={1}
+                max={3600}
+                step={0.5}
+                aria-label="Target duration seconds"
+                value={targetDurationSec}
+                onChange={(e) => patchDraft({ targetDurationSec: Math.max(1, Number(e.target.value) || 15) })}
+                className="h-6 w-14 rounded-md border border-subtle bg-canvas px-1.5 text-right font-mono text-[11px] text-text-primary focus:border-text-primary focus:outline-none"
+              />
+              s
+            </label>
             {navigation && parentScript && linkedScriptScene && (
               <button
                 type="button"
@@ -270,23 +281,11 @@ export function SceneFloatingHud({
               </button>
             )}
           </div>
+          <h3 className="text-sm font-semibold leading-5 text-text-primary">{linkedScriptScene?.slugline || node.title}</h3>
           {linkedScriptScene?.objective && (
-            <p className="text-[11px] leading-relaxed text-text-muted">{linkedScriptScene.objective}</p>
+            <p className="text-xs leading-5 text-text-secondary">{linkedScriptScene.objective}</p>
           )}
-          <label className="flex items-center gap-1.5 pt-0.5 text-[11px] text-text-muted">
-            Target length
-            <input
-              type="number"
-              min={1}
-              max={3600}
-              step={0.5}
-              aria-label="Target duration seconds"
-              value={targetDurationSec}
-              onChange={(e) => patchDraft({ targetDurationSec: Math.max(1, Number(e.target.value) || 15) })}
-              className="h-6 w-14 rounded-md border border-subtle bg-canvas px-1.5 text-right font-mono text-[11px] text-text-primary focus:border-text-primary focus:outline-none"
-            />
-            s
-          </label>
+
         </div>
 
         {node.orphaned && (

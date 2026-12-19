@@ -242,7 +242,7 @@ export function ShotListStrip({
     <div className="shrink-0 border-b border-subtle bg-surface px-4 py-2 space-y-1.5">
       <div className="flex items-center justify-between gap-2">
         <span className="text-[11px] font-mono tabular-nums text-text-muted">
-          plan {Math.round(totalDuration)} s / target {Math.round(targetDurationSec)} s
+          <strong className="font-sans text-xs text-text-primary">{cutPlans.length} {cutPlans.length === 1 ? "shot" : "shots"}</strong> · {Number(totalDuration.toFixed(2))}s / {targetDurationSec}s
         </span>
         <div className="flex items-center gap-1">
           {plans.length > 0 && (
@@ -352,7 +352,7 @@ export function ShotListStrip({
                               : undefined;
 
                       return (
-                        <div key={plan.id} className="flex w-[90px] shrink-0 snap-start flex-col gap-0.5">
+                        <div key={plan.id} className="flex w-[148px] shrink-0 snap-start flex-col gap-0.5">
                           <Tabs.Trigger
                             value={plan.id}
                             data-panel-id={plan.id}
@@ -366,13 +366,13 @@ export function ShotListStrip({
                             }}
                             className="group w-full rounded-md p-1 text-left text-text-muted hover:bg-card focus-visible:outline focus-visible:outline-focus data-[state=active]:bg-card data-[state=active]:text-text-primary"
                           >
-                            <span className="relative grid aspect-video w-full place-items-center overflow-hidden rounded-md border border-subtle bg-canvas text-text-muted group-data-[state=active]:border-text-primary">
+                            <span className="relative grid h-16 w-full place-items-center overflow-hidden rounded-md border border-subtle bg-canvas text-text-muted group-data-[state=active]:border-text-primary">
                               {shownFrame ? (
                                 <img
                                   src={shownFrame}
                                   alt=""
                                   loading="lazy"
-                                  className="size-full object-cover"
+                                  className="absolute inset-0 size-full object-cover"
                                   onError={() => onFrameError(shownFrame)}
                                 />
                               ) : (
@@ -381,6 +381,7 @@ export function ShotListStrip({
                               <span className="absolute left-1 top-1 rounded bg-surface/90 px-1 font-mono text-[10px] tabular-nums text-text-primary">
                                 {number}
                               </span>
+                              <span className="absolute bottom-1 right-1 rounded bg-surface/90 px-1 font-mono text-[10px] text-text-primary">{plan.duration ?? 4}s</span>
                               {(isKeyframe || isSketch) && (
                                 <span className="absolute bottom-1 left-1 rounded bg-surface/90 px-1 text-[9px] font-medium text-text-primary">
                                   {isKeyframe ? 'Keyframe' : 'Sketch'}
@@ -400,10 +401,7 @@ export function ShotListStrip({
                                 </span>
                               )}
                             </span>
-                            <span className="mt-1 block truncate px-0.5 text-xs font-medium">{planLabel}</span>
-                            <span className="block px-0.5 font-mono text-[10px] tabular-nums text-text-muted">
-                              {(plan.duration ?? 4).toFixed(1)}s
-                            </span>
+                            <span className="mt-1 line-clamp-2 h-8 px-0.5 text-xs font-medium leading-4 text-text-secondary group-data-[state=active]:text-text-primary">{planLabel}</span>
                           </Tabs.Trigger>
                           <PlanChips
                             project={project}

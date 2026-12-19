@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import type { RehearsalMove } from '../rehearsalIntent.js';
 import type { PrevisLayout } from '../../services/previsLayout.js';
-import { effectiveOptics, verticalFov, planPrevisCamera, type CameraKeyframe } from './camera.js';
+import { pathFrames, type CameraPath, effectiveOptics, verticalFov, planPrevisCamera, type CameraKeyframe } from './camera.js';
 
 export class CameraSplineTrajectory {
   keyframes: CameraKeyframe[];
@@ -213,7 +213,9 @@ export function createRehearsalTrajectory(
   blocking?: PrevisLayout,
   aspect = 16 / 9,
   optics = effectiveOptics(undefined, undefined, aspect, lensLabel),
+  path?: CameraPath,
 ) {
+  if (path?.keys.length) return new CameraSplineTrajectory(pathFrames(path, durationSec), durationSec, path.easing === "linear");
   const planned = blocking && planPrevisCamera(blocking, move ?? 'push_in', durationSec, lensLabel, aspect, shotType, cameraOffset, targetOffset, optics);
   if (planned) return new CameraSplineTrajectory(planned, durationSec, true);
   const trajectory = createDefaultTrajectory(move, durationSec);

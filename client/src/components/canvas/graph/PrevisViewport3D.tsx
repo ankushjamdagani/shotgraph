@@ -32,11 +32,16 @@ export interface PrevisViewport3DProps {
   optics?: CameraOptics;
   aspectRatio?: string;
   lensLabel?: string;
+  path?: import("../../../../../server/src/domain/previs/camera").CameraPath;
   cameraOffset?: [number, number, number];
   targetOffset?: [number, number, number];
   apertureLabel?: string;
   showOverlay?: boolean;
   showScrubber?: boolean;
+  transformMode?: 'translate' | 'rotate' | 'scale';
+  pathHandle?: [number, number, number];
+  onMoveHandle?: (point: [number, number, number]) => void;
+  onDrawPath?: (points: THREE.Vector3[]) => void;
   onBlockingChange?: (layout: PrevisLayout) => void;
   onProgress?: (progress0to1: number, currentSec: number) => void;
   /** Fill the parent at the frame's aspect ratio instead of a small fixed-width frame. */
@@ -59,6 +64,7 @@ export function PrevisViewport3D({
   optics,
   aspectRatio = '2.39:1',
   lensLabel = '35mm Prime',
+  path,
   cameraOffset,
   targetOffset,
   apertureLabel = 'f/2.8',
@@ -66,6 +72,10 @@ export function PrevisViewport3D({
   showScrubber = false,
   onProgress,
   onBlockingChange,
+  transformMode = 'translate',
+  onDrawPath,
+  pathHandle,
+  onMoveHandle,
   fill = false,
   seek: seekRequest,
   onEnded,
@@ -84,6 +94,8 @@ export function PrevisViewport3D({
   const transformHelperRef = useRef<THREE.Object3D | null>(null);
   const draggedRef = useRef<THREE.Object3D | undefined>(undefined);
   const postRef = useRef<ReturnType<typeof createPrevisPost>>(undefined);
+  const moveHandle = useRef(onMoveHandle);
+  moveHandle.current = onMoveHandle;
   const canEditBlocking = Boolean(onBlockingChange);
   // The playhead lives in a ref so playback renders without a React re-render per frame.
   const timeRef = useRef(0);
@@ -100,7 +112,7 @@ export function PrevisViewport3D({
     const camera = cameraRef.current, scene = sceneRef.current, renderer = rendererRef.current;
     if (!camera || !scene || !renderer) return;
     const { viewMode: mode, durationSec: duration } = frameInputs.current;
-    const sec = timeRef.current;
+    const sec = Math.min(duration, timeRef.current);
     let focus = 3;
     if (mode === 'viewfinder') {
       focus = trajectoryRef.current?.evaluate(sec, camera) ?? focus;
@@ -163,7 +175,7 @@ export function PrevisViewport3D({
   }, []);
 
   useEffect(() => {
-    const width = Math.max(1, Math.round(336 * Math.min(1, viewAspect)));
+    const width = Math.max(1, Math.round((fill ? 960 : 336) * Math.min(1, viewAspect)));
     const height = Math.max(1, Math.round(width / viewAspect));
     rendererRef.current?.setSize(width, height, false);
     postRef.current?.setSize(width, height);
@@ -171,7 +183,7 @@ export function PrevisViewport3D({
       cameraRef.current.aspect = width / height;
       cameraRef.current.updateProjectionMatrix();
     }
-  }, [viewAspect]);
+  }, [viewAspect, fill]);
 
   useEffect(() => {
     if (!rendererRef.current) return;
@@ -187,8 +199,8 @@ export function PrevisViewport3D({
   }, [blocking, detailLevel, renderConfig]);
 
   useEffect(() => {
-    trajectoryRef.current = createRehearsalTrajectory(moveType, durationSec, lensLabel, cameraOffset, targetOffset, shotType, blocking, viewAspect, optics);
-  }, [moveType, durationSec, lensLabel, cameraOffset, targetOffset, shotType, blocking, viewAspect, optics]);
+    trajectoryRef.current = createRehearsalTrajectory(moveType, durationSec, lensLabel, cameraOffset, targetOffset, shotType, blocking, viewAspect, optics, path);
+  }, [moveType, durationSec, lensLabel, cameraOffset, targetOffset, shotType, blocking, viewAspect, optics, path]);
 
   useEffect(() => {
     const renderer = rendererRef.current, scene = sceneRef.current, camera = cameraRef.current;
@@ -222,27 +234,36 @@ export function PrevisViewport3D({
 
   useEffect(() => {
     const orbit = orbitRef.current, scene = sceneRef.current, canvas = canvasRef.current;
-    if (!orbit || !scene || !canvas || !blocking || !canEditBlocking) return;
+    if (!orbit || !scene || !canvas || (!pathHandle && (!blocking || !canEditBlocking))) return;
     const camera = orbit.object as THREE.PerspectiveCamera;
     const transform = new TransformControls(camera, canvas);
-    transform.setMode('translate');
+    transform.setMode(transformMode);
+    if (transformMode === 'rotate') transform.showX = transform.showZ = false;
     transform.setSpace('world');
-    transform.showY = false;
+    transform.showY = Boolean(pathHandle) || transformMode !== 'translate';
     transform.showXY = false;
     transform.showYZ = false;
     const helper = transform.getHelper();
     scene.add(helper);
     transformHelperRef.current = helper;
 
-    const roots = scene.children.filter(object => blocking.objects.includes(object.userData.previsProxy));
+    const handle = new THREE.Object3D();
+    if (pathHandle) {
+      handle.position.set(...pathHandle);
+      scene.add(handle);
+      transform.attach(handle);
+    }
+    const roots = scene.children.filter(object => blocking?.objects.includes(object.userData.previsProxy));
     const selectable = new Set(roots);
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
     const start = new THREE.Vector2();
     const dragStart = new THREE.Vector3();
+    const startScale = new THREE.Vector3();
+    let startYaw = 0;
     const onPointerDown = (event: PointerEvent) => start.set(event.clientX, event.clientY);
     const onPointerUp = (event: PointerEvent) => {
-      if (event.button !== 0 || transform.dragging || start.distanceTo(pointer.set(event.clientX, event.clientY)) > 4) return;
+      if (pathHandle || event.button !== 0 || transform.dragging || start.distanceTo(pointer.set(event.clientX, event.clientY)) > 4) return;
       const rect = canvas.getBoundingClientRect();
       pointer.set(2 * (event.clientX - rect.left) / rect.width - 1, 1 - 2 * (event.clientY - rect.top) / rect.height);
       raycaster.setFromCamera(pointer, camera);
@@ -256,6 +277,8 @@ export function PrevisViewport3D({
       if (!transform.object) return;
       draggedRef.current = transform.object;
       dragStart.copy(transform.object.position);
+      startScale.copy(transform.object.scale);
+      startYaw = transform.object.rotation.y;
       orbit.enabled = false;
     };
     const onDragEnd = () => {
@@ -263,12 +286,26 @@ export function PrevisViewport3D({
       draggedRef.current = undefined;
       orbit.enabled = true;
       const change = frameInputs.current.onBlockingChange;
-      if (!object || !change || dragStart.equals(object.position)) return;
+      if (object === handle) {
+        if (!dragStart.equals(handle.position)) moveHandle.current?.(handle.position.toArray());
+        return;
+      }
+      if (!blocking || !object || !change || (dragStart.equals(object.position) && startScale.equals(object.scale) && startYaw === object.rotation.y)) return;
       const progress = timeRef.current / Math.max(0.01, frameInputs.current.durationSec);
       change({
         ...blocking,
         objects: blocking.objects.map(proxy => {
           if (proxy.name !== object.name || proxy !== object.userData.previsProxy) return proxy;
+          if (transformMode === 'scale') {
+            const ratio = object.scale.clone().divide(startScale).toArray();
+            return { ...proxy, size: proxy.size.map((n,i) => THREE.MathUtils.clamp(n * Math.abs(ratio[i]), 0.01, 600)) as typeof proxy.size };
+          }
+          if (transformMode === 'rotate') {
+            const facingDeg = THREE.MathUtils.radToDeg(object.rotation.y) % 360;
+            if (!proxy.motion) return { ...proxy, facingDeg };
+            const nearest = proxy.motion.reduce((a,b) => Math.abs(a.at-progress) <= Math.abs(b.at-progress) ? a : b);
+            return { ...proxy, motion: proxy.motion.map(m => m === nearest ? { ...m, facingDeg } : m) };
+          }
           // The dragged object sits at its interpolated pose for the playhead, so
           // apply the drag distance to the stored marks rather than its absolute position.
           const dx = object.position.x - dragStart.x, dz = object.position.z - dragStart.z;
@@ -299,6 +336,7 @@ export function PrevisViewport3D({
     transform.addEventListener('mouseUp', onDragEnd);
     transform.addEventListener('objectChange', renderFrame);
     return () => {
+      handle.removeFromParent();
       canvas.removeEventListener('pointerdown', onPointerDown, true);
       canvas.removeEventListener('pointerup', onPointerUp, true);
       canvas.removeEventListener('pointercancel', onPointerCancel);
@@ -312,12 +350,39 @@ export function PrevisViewport3D({
       transform.dispose();
       if (orbitRef.current === orbit) canvas.style.touchAction = 'none';
     };
-  }, [blocking, canEditBlocking, detailLevel, isPlaying, viewMode, renderFrame]);
+  }, [blocking, canEditBlocking, detailLevel, isPlaying, viewMode, renderFrame, transformMode, renderConfig, pathHandle]);
+
+  // The path is an editor overlay only. Project the pointer onto the stage floor.
+  const stroke = useRef<THREE.Vector3[]>([]);
+  const [trace, setTrace] = useState('');
+  const draw = (event: React.PointerEvent<HTMLDivElement>) => {
+    const camera = cameraRef.current;
+    if (!camera) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const x = event.clientX - rect.left, y = event.clientY - rect.top;
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2(2*x/rect.width-1, 1-2*y/rect.height), camera);
+    const point = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0,1,0),0), new THREE.Vector3());
+    if (!point || point.length() > 600 || (stroke.current.at(-1)?.distanceTo(point) ?? 1) < 0.04) return;
+    stroke.current.push(point);
+    setTrace(old => old + ' ' + x + ',' + y);
+  };
+  useEffect(() => {
+    const scene = sceneRef.current;
+    if (!scene || viewMode !== 'god_view' || !path?.keys.length) return;
+    const geometry = new THREE.BufferGeometry().setFromPoints(path.keys.map(key => new THREE.Vector3(...key.position)));
+    const material = new THREE.LineBasicMaterial({ color: 0xffb020, depthTest: false });
+    const line = new THREE.Line(geometry, material);
+    line.renderOrder = 100;
+    scene.add(line);
+    renderFrame();
+    return () => { line.removeFromParent(); geometry.dispose(); material.dispose(); };
+  }, [viewMode, path, blocking, detailLevel, renderConfig, renderFrame]);
 
   // Redraw the still frame whenever the scene, camera plan or view changes.
   useEffect(() => {
     renderFrame();
-  }, [renderFrame, viewMode, durationSec, moveType, lensLabel, cameraOffset, targetOffset, shotType, blocking, detailLevel, renderConfig, viewAspect, optics, apertureLabel, isPlaying, canEditBlocking]);
+  }, [renderFrame, viewMode, durationSec, moveType, lensLabel, cameraOffset, targetOffset, shotType, blocking, detailLevel, renderConfig, viewAspect, optics, apertureLabel, path, isPlaying, canEditBlocking, pathHandle, transformMode]);
 
   // Playback: advance the ref-held playhead inside the renderer's loop and only
   // push the HUD clock to React when its displayed tenth changes.
@@ -361,6 +426,22 @@ export function PrevisViewport3D({
           className="nodrag w-full h-full block cursor-crosshair"
         />
 
+        {onDrawPath && <div className="absolute inset-0 touch-none cursor-crosshair" aria-label="Draw camera path"
+          onPointerDown={e => {
+            e.currentTarget.setPointerCapture(e.pointerId);
+            stroke.current = [];
+            setTrace('');
+            draw(e);
+          }}
+          onPointerMove={e => { if (e.currentTarget.hasPointerCapture(e.pointerId)) draw(e); }}
+          onPointerCancel={() => setTrace('')}
+          onPointerUp={e => {
+            draw(e);
+            if (stroke.current.length > 1) onDrawPath(stroke.current);
+            setTrace('');
+          }}>
+          <svg className="pointer-events-none size-full"><polyline points={trace} fill="none" stroke="#ffb020" strokeWidth="3" /></svg>
+        </div>}
         {unavailable && <p role="status" className="absolute inset-0 grid place-items-center p-3 text-center text-xs text-zinc-300">3D viewport unavailable. Enable WebGL to view the rehearsal.</p>}
 
         {/* Optical Viewfinder or God View Telemetry Overlay */}
@@ -368,14 +449,14 @@ export function PrevisViewport3D({
           <div className="absolute inset-0 pointer-events-none p-2.5 flex flex-col justify-between font-mono text-[9px] select-none">
             {/* Top telemetry bar */}
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-1.5 bg-black/70 backdrop-blur-md px-2 py-0.5 rounded-full border border-amber-400/30 text-amber-300">
+              <div className="flex items-center gap-1.5 whitespace-nowrap bg-black/70 backdrop-blur-md px-2 py-0.5 rounded-full border border-amber-400/30 text-amber-300">
                 <span className={`w-1.5 h-1.5 rounded-full ${isPlaying ? 'bg-red-500 animate-pulse' : 'bg-amber-400'}`} />
                 <span className="font-bold tracking-wider uppercase">
                   {viewMode === 'viewfinder' ? 'Camera' : 'Stage'}
                 </span>
                 <span className="text-zinc-400">·</span>
-                <span className="text-zinc-300 font-bold">{lensLabel}</span>
-                <span className="text-amber-400/80">{apertureLabel}</span>
+                {viewAspect >= 1 && !path && <span className="text-zinc-300 font-bold">{lensLabel}</span>}
+                {viewAspect >= 1 && <span className="text-amber-400/80">{apertureLabel}</span>}
               </div>
 
               <div className="bg-black/70 backdrop-blur-md px-2 py-0.5 rounded-full border border-white/10 text-zinc-300 font-bold">
@@ -404,7 +485,7 @@ export function PrevisViewport3D({
               </span>
 
               <span className="bg-amber-950/80 backdrop-blur-md px-2 py-0.5 rounded-full border border-amber-400/40 text-amber-300 font-bold tracking-wider uppercase">
-                {moveType.replace('_', ' ')}
+                {path ? 'Custom path' : moveType.replace('_', ' ')}
               </span>
             </div>
           </div>

@@ -19,6 +19,7 @@ export function rehearsalCameraDefaults(panel: ShotPlan | undefined, overrides: 
 function cameraPlan(camera: VersionNode['shotContextOverrides'], defaults: RehearsalCameraDefaults = {}) {
   const lens = camera?.lensFocalLength ?? defaults.lens ?? '35mm Prime';
   return {
+    path: camera?.path,
     movement: camera?.cameraMovement ?? 'static',
     lens,
     // No hardcoded f-stop: the card's own, else the panel spec's, else what suits the lens.

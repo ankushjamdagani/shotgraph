@@ -19,7 +19,6 @@ import {
   Lightbulb,
   Loader2,
   Palette,
-  Sliders,
   Star,
   Trash2,
   Volume2,
@@ -318,6 +317,120 @@ export function GraphNodeCard({
     return "border-subtle hover:border-zinc-500/80";
   };
 
+  const cardTitle = (
+    <div className="min-w-0 flex-1">
+      {isEditingTitle ? (
+        <div
+          className="flex items-center gap-1.5"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <input
+            type="text"
+            maxLength={20}
+            value={titleDraft ?? ""}
+            style={{
+              width: `${Math.min(22, Math.max(6, (titleDraft ?? "").length + 2))}ch`,
+            }}
+            onChange={(e) => onChangeTitleDraft?.(e.target.value.slice(0, 20))}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") onCommitRename?.();
+              if (e.key === "Escape") onCancelRename?.();
+            }}
+            autoFocus
+            className={cn(
+              "nodrag min-w-0 max-w-full rounded border px-2 py-1 font-mono text-xs focus:outline-none",
+              isIdeaNode
+                ? "h-7 rounded-md border-amber-400/60 bg-black/90 font-sans text-zinc-100 focus:border-amber-400 focus:ring-1 focus:ring-amber-400/50"
+                : isStoryNode
+                  ? "h-7 rounded-md border-sky-400/60 bg-black/90 font-sans text-zinc-100 focus:border-sky-400 focus:ring-1 focus:ring-sky-400/50"
+                  : isScriptNode
+                    ? "h-7 rounded-md border-emerald-400/60 bg-black/90 font-sans text-zinc-100 focus:border-emerald-400 focus:ring-1 focus:ring-emerald-400/50"
+                    : isSceneNode
+                      ? "h-7 rounded-md border-purple-400/60 bg-black/90 font-sans text-zinc-100 focus:border-purple-400 focus:ring-1 focus:ring-purple-400/50"
+                      : isShotNode
+                          ? "h-7 rounded-md border-indigo-400/60 bg-black/90 font-sans text-zinc-100 focus:border-indigo-400 focus:ring-1 focus:ring-indigo-400/50"
+                          : "border-subtle bg-card text-text-primary focus:border-subtle",
+            )}
+          />
+          <button
+            type="button"
+            onClick={onCommitRename}
+            className={cn(
+              "nodrag flex shrink-0 cursor-pointer items-center justify-center transition active:scale-95",
+              isIdeaNode
+                ? "h-7 w-7 rounded-md bg-amber-400 text-black hover:bg-amber-300 shadow-xs"
+                : isStoryNode
+                  ? "h-7 w-7 rounded-md bg-sky-400 text-black hover:bg-sky-300 shadow-xs"
+                  : isScriptNode
+                    ? "h-7 w-7 rounded-md bg-emerald-400 text-black hover:bg-emerald-300 shadow-xs"
+                    : isSceneNode
+                      ? "h-7 w-7 rounded-md bg-purple-400 text-black hover:bg-purple-300 shadow-xs"
+                      : isShotNode
+                          ? "h-7 w-7 rounded-md bg-indigo-500 text-white hover:bg-indigo-400 shadow-xs"
+                          : "rounded bg-white p-1 text-black hover:bg-zinc-200",
+            )}
+            title="Save title"
+          >
+            <Check
+              className={isModernNode ? "size-3.5 stroke-[2.5]" : "size-3"}
+            />
+          </button>
+        </div>
+      ) : isModernNode ? (
+        <div className="group/title flex items-center justify-between gap-1.5">
+          <div className="flex items-center gap-1 min-w-0 flex-1">
+            <h3
+              onDoubleClick={onStartRename}
+              className={cn(
+                "min-w-0 truncate text-xs font-semibold tracking-tight text-zinc-100 transition cursor-text",
+                isIdeaNode
+                  ? "hover:text-amber-200"
+                  : isStoryNode
+                    ? "hover:text-sky-200"
+                    : isScriptNode
+                      ? "hover:text-emerald-200"
+                      : isSceneNode
+                        ? "hover:text-purple-200"
+                        : "hover:text-indigo-200",
+              )}
+              title={title}
+            >
+              {title}
+            </h3>
+            {onStartRename && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onStartRename();
+                }}
+                className="flex size-5 items-center justify-center rounded text-zinc-500 hover:text-zinc-200 hover:bg-white/10 transition shrink-0 opacity-0 group-hover/title:opacity-100 focus:opacity-100"
+                title="Rename title"
+              >
+                <Edit2 className="size-2.5" />
+              </button>
+            )}
+          </div>
+          {titleExtra}
+        </div>
+      ) : (
+        <div className="flex items-baseline justify-between gap-1.5">
+          <h3
+            className="min-w-0 truncate text-sm font-semibold tracking-tight text-text-primary"
+            title={title}
+          >
+            {title}
+          </h3>
+          {sceneCode && (
+            <span className="shrink-0 rounded-sm bg-hover px-1 font-mono text-[10px] text-text-muted">
+              {sceneCode}
+            </span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+
   return (
     <article
       aria-label={title}
@@ -387,7 +500,7 @@ export function GraphNodeCard({
       )}
 
       {/* FULL NODE ASCII ART BACKGROUND (IDEA, STORY, SCRIPT, SCENE DESIGN) */}
-      {isModernNode && (
+      {isModernNode && !isShotNode && !isPrevisNode && (
         <div
           className="absolute inset-0 overflow-hidden rounded-xl pointer-events-none -z-0 select-none"
           style={{
@@ -412,7 +525,7 @@ export function GraphNodeCard({
       {/* STAGE HEADER */}
       {isModernNode ? (
         <header className="relative z-10 flex items-center justify-between border-b border-white/[0.08] bg-black/40 backdrop-blur-xs px-3.5 py-2 rounded-t-xl">
-          <div className="flex items-center gap-2 min-w-0">
+          <div className="flex flex-1 items-center gap-2 min-w-0 pr-1">
             <span
               className={cn(
                 "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[9.5px] font-bold uppercase tracking-wider shadow-xs shrink-0",
@@ -464,6 +577,7 @@ export function GraphNodeCard({
               )}
               <span>{isIdeaNode ? "Idea" : isStoryNode ? "Story" : isScriptNode ? "Script" : isSceneNode ? "Scene" : isShotNode ? "Shot" : isPrevisNode ? "Previs" : isTakeNode ? "Footage" : isMotionTakeNode ? "Code take" : isAssetNode ? "Asset" : isDirectionNode ? "Direction" : "Sound"}</span>
             </span>
+            {cardTitle}
             {hasVariants && (
               <GraphNodeVariantBadge
                 inline
@@ -511,38 +625,6 @@ export function GraphNodeCard({
                 <GitBranch className="size-3" />
               </button>
             )}
-            {onEdit && (
-              <button
-                type="button"
-                onClick={onEdit}
-                className={cn(
-                  "flex size-6 items-center justify-center rounded-md border transition active:scale-95",
-                  isHudOpen
-                    ? isIdeaNode
-                      ? "border-amber-400/50 bg-amber-400/25 text-amber-300"
-                      : isStoryNode
-                        ? "border-sky-400/50 bg-sky-400/25 text-sky-300"
-                        : isScriptNode
-                          ? "border-emerald-400/50 bg-emerald-400/25 text-emerald-300"
-                          : isSceneNode
-                            ? "border-purple-400/50 bg-purple-400/25 text-purple-300"
-                            : isShotNode
-                                ? "border-indigo-400/50 bg-indigo-400/25 text-indigo-300"
-                                : isPrevisNode
-                                  ? "border-amber-400/50 bg-amber-400/25 text-amber-300"
-                                  : isTakeNode
-                                    ? "border-rose-400/50 bg-rose-400/25 text-rose-300"
-                                        : isMotionTakeNode
-                                          ? "border-emerald-400/50 bg-emerald-400/25 text-emerald-300"
-                                              : "border-white/30 bg-white/20 text-white"
-                    : "border-white/10 bg-white/5 text-zinc-400 hover:bg-white/15 hover:text-white",
-                )}
-                title="Open in panel"
-                aria-label="Open in panel"
-              >
-                <Sliders className="size-3" />
-              </button>
-            )}
             {onDelete && (
               <button
                 type="button"
@@ -561,11 +643,12 @@ export function GraphNodeCard({
         </header>
       ) : (
         <header className="flex items-center justify-between border-b border-subtle px-3 py-2 rounded-t-xl">
-          <div className="flex min-w-0 items-center gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
             <span className="flex min-w-0 items-center gap-1.5 text-xs text-text-muted shrink-0">
               <Icon aria-hidden="true" className="size-3.5 shrink-0" />
               <span className="truncate text-[11px] font-medium">{label}</span>
             </span>
+            {cardTitle}
             {hasVariants && (
               <GraphNodeVariantBadge
                 inline
@@ -578,7 +661,6 @@ export function GraphNodeCard({
               />
             )}
             <GraphNodeHeaderActions
-              onEdit={onEdit}
               colorTag={colorTag}
               onColorTag={onColorTag}
             />
@@ -603,6 +685,7 @@ export function GraphNodeCard({
       {status && (() => {
         const { className: badgeStyle, Icon: StatusIcon } =
           STATUS_BADGE_STYLES[status.state];
+        const StatusLabel = onEdit ? "button" : "span";
         const showAction =
           (status.state === "stale" &&
             (Boolean(onResyncStale) || Boolean(status.next && onOpenInPanel))) ||
@@ -615,11 +698,13 @@ export function GraphNodeCard({
             )}
           >
             <div className="flex min-w-0 items-center gap-2">
-              <span
+              <StatusLabel
+                {...(onEdit ? { type: "button" as const, onClick: onEdit, "aria-label": "Open in panel" } : {})}
                 title={status.detail || status.label}
                 className={cn(
                   "inline-flex h-5 shrink-0 items-center gap-1 rounded-md px-1.5 text-xs font-medium",
                   badgeStyle,
+                  onEdit && "nodrag cursor-pointer hover:brightness-125",
                 )}
               >
                 <StatusIcon
@@ -631,7 +716,7 @@ export function GraphNodeCard({
                   )}
                 />
                 <span>{status.label}</span>
-              </span>
+              </StatusLabel>
               {takeCount !== undefined && (
                 <span className="shrink-0 text-xs tabular-nums text-text-muted">
                   {takeCount} {takeCount === 1 ? "take" : "takes"}
@@ -677,124 +762,11 @@ export function GraphNodeCard({
 
       {/* NODE BODY CONTENT */}
       <div className={cn("p-3 space-y-2.5", isModernNode && "relative z-10")}>
-        {/* Title & Version Slug */}
-        <div>
-          {isEditingTitle ? (
-            <div
-              className="flex items-center gap-1.5"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <input
-                type="text"
-                maxLength={20}
-                value={titleDraft ?? ""}
-                style={{
-                  width: `${Math.min(22, Math.max(6, (titleDraft ?? "").length + 2))}ch`,
-                }}
-                onChange={(e) => onChangeTitleDraft?.(e.target.value.slice(0, 20))}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") onCommitRename?.();
-                  if (e.key === "Escape") onCancelRename?.();
-                }}
-                autoFocus
-                className={cn(
-                  "nodrag max-w-full rounded border px-2 py-1 font-mono text-xs focus:outline-none",
-                  isIdeaNode
-                    ? "h-7 rounded-md border-amber-400/60 bg-black/90 font-sans text-zinc-100 focus:border-amber-400 focus:ring-1 focus:ring-amber-400/50"
-                    : isStoryNode
-                      ? "h-7 rounded-md border-sky-400/60 bg-black/90 font-sans text-zinc-100 focus:border-sky-400 focus:ring-1 focus:ring-sky-400/50"
-                      : isScriptNode
-                        ? "h-7 rounded-md border-emerald-400/60 bg-black/90 font-sans text-zinc-100 focus:border-emerald-400 focus:ring-1 focus:ring-emerald-400/50"
-                        : isSceneNode
-                          ? "h-7 rounded-md border-purple-400/60 bg-black/90 font-sans text-zinc-100 focus:border-purple-400 focus:ring-1 focus:ring-purple-400/50"
-                          : isShotNode
-                              ? "h-7 rounded-md border-indigo-400/60 bg-black/90 font-sans text-zinc-100 focus:border-indigo-400 focus:ring-1 focus:ring-indigo-400/50"
-                              : "border-subtle bg-card text-text-primary focus:border-subtle",
-                )}
-              />
-              <button
-                type="button"
-                onClick={onCommitRename}
-                className={cn(
-                  "nodrag flex shrink-0 cursor-pointer items-center justify-center transition active:scale-95",
-                  isIdeaNode
-                    ? "h-7 w-7 rounded-md bg-amber-400 text-black hover:bg-amber-300 shadow-xs"
-                    : isStoryNode
-                      ? "h-7 w-7 rounded-md bg-sky-400 text-black hover:bg-sky-300 shadow-xs"
-                      : isScriptNode
-                        ? "h-7 w-7 rounded-md bg-emerald-400 text-black hover:bg-emerald-300 shadow-xs"
-                        : isSceneNode
-                          ? "h-7 w-7 rounded-md bg-purple-400 text-black hover:bg-purple-300 shadow-xs"
-                          : isShotNode
-                              ? "h-7 w-7 rounded-md bg-indigo-500 text-white hover:bg-indigo-400 shadow-xs"
-                              : "rounded bg-white p-1 text-black hover:bg-zinc-200",
-                )}
-                title="Save title"
-              >
-                <Check
-                  className={isModernNode ? "size-3.5 stroke-[2.5]" : "size-3"}
-                />
-              </button>
-            </div>
-          ) : isModernNode ? (
-            <div className="group/title flex items-center justify-between gap-1.5">
-              <div className="flex items-center gap-1 min-w-0 flex-1">
-                <h3
-                  onDoubleClick={onStartRename}
-                  className={cn(
-                    "min-w-0 truncate text-xs font-bold tracking-tight text-zinc-100 transition cursor-text",
-                    isIdeaNode
-                      ? "hover:text-amber-200"
-                      : isStoryNode
-                        ? "hover:text-sky-200"
-                        : isScriptNode
-                          ? "hover:text-emerald-200"
-                          : isSceneNode
-                            ? "hover:text-purple-200"
-                            : "hover:text-indigo-200",
-                  )}
-                  title="Double-click to rename"
-                >
-                  {title}
-                </h3>
-                {onStartRename && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onStartRename();
-                    }}
-                    className="flex size-5 items-center justify-center rounded text-zinc-500 hover:text-zinc-200 hover:bg-white/10 transition shrink-0 opacity-0 group-hover/title:opacity-100 focus:opacity-100"
-                    title="Rename title"
-                  >
-                    <Edit2 className="size-2.5" />
-                  </button>
-                )}
-              </div>
-              {titleExtra}
-            </div>
-          ) : (
-            <div className="flex items-baseline justify-between gap-1.5">
-              <h3
-                className="min-w-0 truncate text-sm font-semibold tracking-tight text-text-primary"
-                title={title}
-              >
-                {title}
-              </h3>
-              {sceneCode && (
-                <span className="shrink-0 rounded-sm bg-hover px-1 font-mono text-[10px] text-text-muted">
-                  {sceneCode}
-                </span>
-              )}
-            </div>
-          )}
-
-          {sceneLabel && (
+          {!isPrevisNode && sceneLabel && (
             <div className="mt-1 flex min-w-0 items-center justify-end font-mono text-[9px] uppercase tracking-widest text-text-muted">
               <span className="truncate" title={sceneLabel}>{sceneLabel}</span>
             </div>
           )}
-        </div>
 
         {summary && <div className="text-xs text-text-muted">{summary}</div>}
         {body}

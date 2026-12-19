@@ -1,3 +1,4 @@
+import { pathFrames } from './previs/camera.js';
 import { Vector3 } from 'three';
 import { CAMERA_LABELS, type CameraBody } from './cameraPackage.js';
 import { effectiveOptics, planPrevisCamera, resolvePrevisCameraSubjects, verticalFovToFocalLengthMm } from './previs/camera.js';
@@ -47,7 +48,7 @@ export function cameraReport(rehearsal: RehearsalSnapshot | undefined): CameraRe
   const optics = rehearsal.context?.gate && rehearsal.context?.projection
     ? { gate: rehearsal.context.gate, projection: rehearsal.context.projection }
     : effectiveOptics(undefined, rehearsal.camera.cameraBody, aspect, rehearsal.camera.lensFocalLength);
-  const frames = planPrevisCamera(
+  const frames = rehearsal.camera.path?.keys.length ? pathFrames(rehearsal.camera.path, rehearsal.durationSec) : planPrevisCamera(
     rehearsal.blocking,
     parseRehearsalMove(rehearsal.camera.cameraMovement),
     rehearsal.durationSec,
