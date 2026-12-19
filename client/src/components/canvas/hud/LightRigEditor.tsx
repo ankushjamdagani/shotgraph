@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Check, Loader2 } from 'lucide-react';
 import type { LightRig } from '../../../../../server/src/domain/scene';
 import type { FilmProject, VersionNode } from '../../../types';
@@ -21,21 +21,19 @@ const clamp = (value: number, min: number, max: number) => Math.min(max, Math.ma
  * The Scene's light rig, saved on its Previs: one rig lights every shot of the scene. Practical lights are listed
  * in the Scene's Setting, not here.
  */
-export function LightRigEditor({ project, previsNode, onUpdateProject, onPreview }: {
-  onPreview?: (value: LightRig | null | undefined) => void;
+export function LightRigEditor({ project, previsNode, onUpdateProject, sharedDraft, shotCount }: {
+  sharedDraft?: [LightRig | null | undefined, (value: LightRig | null | undefined) => void];
+  shotCount?: number;
   project: FilmProject;
   previsNode: VersionNode;
   onUpdateProject: (project: FilmProject) => void;
 }) {
   const saved = previsNode.lightRig;
-  const [draft, setDraft] = useState<LightRig | undefined | null>(null);
+  const local = useState<LightRig | undefined | null>(null);
+  const [draft, setDraft] = sharedDraft ?? local;
   const [saving, setSaving] = useState(false);
   const rig = draft === null ? saved : draft;
   const dirty = draft !== null && JSON.stringify(draft) !== JSON.stringify(saved);
-  useEffect(() => {
-    onPreview?.(dirty ? draft : null);
-    return () => onPreview?.(null);
-  }, [onPreview, draft, dirty]);
   const patch = (next: Partial<LightRig>) => rig && setDraft({ ...rig, ...next });
   const patchKey = (next: Partial<LightRig['key']>) => rig && setDraft({ ...rig, key: { ...rig.key, ...next } });
 
@@ -64,7 +62,7 @@ export function LightRigEditor({ project, previsNode, onUpdateProject, onPreview
       <div className="flex items-center justify-between gap-2">
         <div>
           <h4 className="text-xs font-semibold">Light rig</h4>
-          <p className="text-[11px] text-text-muted">Lights every shot in this scene. Practicals are listed in the Scene's Setting.</p>
+          <p className="text-[11px] text-text-muted">Scene lighting · {shotCount ?? 'All'} shots</p>
         </div>
         {rig ? (
           <button type="button" onClick={() => setDraft(undefined)} className="text-[11px] text-text-muted hover:text-text-primary">
@@ -155,7 +153,7 @@ export function LightRigEditor({ project, previsNode, onUpdateProject, onPreview
       )}
 
       {dirty && (
-        <div className="flex justify-end gap-1.5">
+        <div className="sticky bottom-0 flex justify-end gap-1.5 border-t border-subtle bg-surface py-2">
           <button type="button" disabled={saving} onClick={() => setDraft(null)}
             className="h-7 rounded-lg border border-subtle px-2.5 text-[11px] text-text-muted hover:text-text-primary disabled:opacity-40">
             Cancel
@@ -163,7 +161,7 @@ export function LightRigEditor({ project, previsNode, onUpdateProject, onPreview
           <button type="button" disabled={saving} onClick={() => void save()}
             className="inline-flex h-7 items-center gap-1 rounded-lg bg-text-primary px-2.5 text-[11px] font-medium text-surface disabled:opacity-40">
             {saving ? <Loader2 className="size-3 animate-spin" /> : <Check className="size-3" />}
-            Save rig
+            {shotCount ? 'Apply to scene' : 'Save rig'}
           </button>
         </div>
       )}

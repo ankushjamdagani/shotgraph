@@ -68,6 +68,14 @@ export function registerShotRoutes(server: FastifyInstance, deps: ShotRouteDeps)
       const rehearsal = fresh.nodes[previsId]?.previsShots?.[planId]?.approvedRehearsal;
       if (rehearsal?.id !== body.rehearsalId) return false;
       rehearsal.frames = frames;
+      // Approval creates the Shot before the browser renders its stills. Keep the
+      // snapshot in sync only if the Shot already adopted this exact rehearsal.
+      const owner = fresh.nodes[previsId];
+      const plan = fresh.nodes[owner.parentId ?? '']?.shotList?.find(item => item.id === planId);
+      const shot = fresh.nodes[plan?.linkedShotId ?? ''];
+      if (shot?.stage === 'shot' && shot.parentId === previsId && shot.sourceRehearsal?.id === rehearsal.id) {
+        shot.sourceRehearsal.frames = structuredClone(frames);
+      }
     }, { historyLabel: 'Captured rehearsal frames' });
     if (updated.nodes[previsId]?.previsShots?.[planId]?.approvedRehearsal?.frames?.startUrl !== startUrl) {
       return reply.code(409).send({ success: false, error: 'The approved rehearsal changed while its frames were uploading.' });

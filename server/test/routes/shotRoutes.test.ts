@@ -46,12 +46,21 @@ describe('shot routes', () => {
       expect(frames.startUrl).toMatch(/^assets\/rehearsal\/previs_1\/rehearsal_1-start-[0-9a-f]{12}\.png$/);
       expect(frames.endUrl).toMatch(/^assets\/rehearsal\/previs_1\/rehearsal_1-end-[0-9a-f]{12}\.png$/);
       await expect(fs.readFile(path.join(root, frames.startUrl))).resolves.toEqual(Buffer.from(PNG_1X1, 'base64'));
+      expect(project.nodes.shot_1.sourceRehearsal?.frames).toEqual(frames);
       expect(project.nodes.previs_1.previsShots!.panel_1.approvedRehearsal?.frames).toMatchObject({ startUrl: frames.startUrl, endUrl: frames.endUrl });
     });
 
     it('uses the start frame for both ends when no end frame is sent', async () => {
       const { frames } = (await post({ rehearsalId: 'rehearsal_1', startBase64: PNG_1X1 })).json();
       expect(frames.endUrl).toBe(frames.startUrl);
+    });
+
+    it('leaves a different adopted rehearsal intact', async () => {
+      const adopted = project.nodes.shot_1.sourceRehearsal!;
+      adopted.id = 'earlier';
+      const previous = structuredClone(adopted.frames);
+      expect((await post({ rehearsalId: 'rehearsal_1', startBase64: PNG_1X1 })).statusCode).toBe(200);
+      expect(project.nodes.shot_1.sourceRehearsal?.frames).toEqual(previous);
     });
 
     it('refuses frames for a rehearsal that is not the approved one, a non-previs node and non-PNG bytes', async () => {
