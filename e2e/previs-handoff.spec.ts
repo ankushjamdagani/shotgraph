@@ -241,6 +241,14 @@ test('virtual camera records a move, edits a key and approves the saved path', a
   await page.keyboard.up('w');
   const keys = viewport.getByRole('button', { name: /Camera key at/ });
   await expect(keys).toHaveCount(11);
+  await viewport.getByLabel('Timeline zoom').selectOption('2');
+  await expect(viewport.getByLabel('Timeline zoom')).toHaveValue('2');
+  await viewport.getByText('Simplify path').click();
+  await viewport.getByRole('button', { name: /Simplify 11 →/ }).click();
+  expect(await keys.count()).toBeLessThan(11);
+  await viewport.getByRole('button', { name: 'Undo camera edit' }).click();
+  await expect(keys).toHaveCount(11);
+  await viewport.getByLabel('Timeline zoom').selectOption('1');
   const camera = viewport.getByRole('group',{ name:'Virtual camera' });
   const height = (await camera.boundingBox())!.height;
   await keys.nth(4).click();
@@ -273,6 +281,15 @@ test('draw a camera move on the set and review lighting in the same workspace', 
   const inspector = page.getByRole('region', { name: 'Selected node inspector' });
   await page.locator('.react-flow__node[data-id="node_previs_1"]').getByRole('button', { name: 'Open in panel', exact: true }).press('Enter');
   await inspector.getByRole('button', { name: 'Open full screen' }).click();
+  await inspector.getByRole('button', { name: 'Hide inspector' }).click();
+  await expect(inspector.getByRole('button', { name: 'Show inspector' })).toHaveAttribute('aria-expanded', 'false');
+  await inspector.getByRole('button', { name: 'Show inspector' }).click();
+  await expect(inspector.getByRole('button', { name: 'Hide inspector' })).toHaveAttribute('aria-expanded', 'true');
+  await inspector.getByRole('button', { name: 'Clean preview' }).click();
+  await expect(inspector.getByRole('button', { name: 'Exit preview' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(inspector.getByRole('button', { name: 'Clean preview' })).toBeVisible();
+  await expect(inspector).toHaveAttribute('data-expanded', 'true');
   await inspector.getByRole('tab', { name: 'Blocking' }).click();
   await inspector.getByRole('button', { name: 'Draw path' }).click();
   const surface = inspector.getByLabel('Draw camera path');
@@ -286,6 +303,11 @@ test('draw a camera move on the set and review lighting in the same workspace', 
   await expect(inspector.getByText(/Custom path ·/)).toBeVisible();
   await inspector.getByRole('tab', { name: 'Lighting' }).click();
   const rig = inspector.getByRole('region', { name: 'Light rig' });
+  await rig.getByRole('button', { name: 'Golden hour' }).click();
+  await expect(rig.getByRole('button', { name: 'Golden hour' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(rig.getByRole('button', { name: 'Apply to scene' })).toBeEnabled();
+  await rig.getByRole('button', { name: 'Discard' }).click();
+  await expect(rig.getByRole('button', { name: 'Golden hour' })).toHaveAttribute('aria-pressed', 'false');
   if (await rig.getByRole('button', { name: 'Customize lighting' }).isVisible()) await rig.getByRole('button', { name: 'Customize lighting' }).click();
   await rig.getByText('Light settings').click();
   await rig.getByLabel('Key color temperature').fill('4000');
@@ -295,6 +317,7 @@ test('draw a camera move on the set and review lighting in the same workspace', 
 });
 
 test('full screen preserves tool and preview, starts at zero and scopes set edits', async ({ page, request, project }) => {
+  await page.setViewportSize({ width: 809, height: 768 });
   const root = `/api/projects/${project.id}`;
   const scene = project.nodes.node_scene_1;
   const plan = { id: 'scope-shot', label: 'Closing two shot', duration: 1.75, action: 'Mara turns.', notes: '', shotType: 'MS' };

@@ -11,6 +11,14 @@ const DEFAULT_LIGHT_RIG: LightRig = {
   keyToFill: 4,
 };
 
+const looks: Record<string,LightRig> = {
+  Daylight: DEFAULT_LIGHT_RIG,
+  'Golden hour': {sun:{azimuthDeg:260,elevationDeg:9},key:{source:'sun',colorK:3400,hardness:'hard'},keyToFill:6},
+  Overcast: {key:{source:'sky',colorK:6700,hardness:'soft'},keyToFill:1.5},
+  Night: {sun:{azimuthDeg:110,elevationDeg:30},key:{source:'moon',colorK:8500,hardness:'hard'},keyToFill:12},
+  Studio: {key:{source:'softbox',colorK:5100,hardness:'soft'},keyToFill:3},
+};
+
 const labelClass = 'mb-1 block text-[11px] text-text-muted';
 const inputClass =
   'h-8 w-full rounded-lg border border-subtle bg-canvas px-2.5 text-xs text-text-primary placeholder:text-text-muted focus:border-text-primary focus:outline-none';
@@ -76,6 +84,11 @@ export function LightRigEditor({ project, previsNode, onUpdateProject, sharedDra
         )}
       </div>
 
+      {shotCount && <div className="flex flex-wrap gap-1.5" role="group" aria-label="Lighting presets">
+        {Object.entries(looks).map(([name,look])=><button type="button" key={name} disabled={saving}
+          className="rounded border border-subtle px-2 py-1 hover:bg-card aria-pressed:border-amber-400"
+          aria-pressed={JSON.stringify(look)===JSON.stringify(rig)} onClick={()=>setDraft(structuredClone(look))}>{name}</button>)}
+      </div>}
       {rig && (
         <div className="grid grid-cols-2 gap-2.5">
           <label>

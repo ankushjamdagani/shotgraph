@@ -107,6 +107,7 @@ export function InspectorPanel({
   };
 
   const pinLabel = pinned ? "Unpin panel" : "Pin panel";
+  const trail = expanded && breadcrumb.at(-1)?.kindLabel === "Previs" ? breadcrumb.slice(-2) : breadcrumb;
   const expandLabel = expanded ? "Exit full screen" : "Open full screen";
 
   useEffect(() => {
@@ -116,6 +117,13 @@ export function InspectorPanel({
       if (event.key !== "Escape" || event.defaultPrevented) return;
       const target = event.target as HTMLElement | null;
       if (target?.closest("input, textarea, select, [contenteditable='true'], [role='listbox'], [role='menu']")) return;
+      const exitPreview = document.querySelector<HTMLButtonElement>("[data-exit-preview]");
+      if (exitPreview) {
+        event.preventDefault();
+        event.stopPropagation();
+        exitPreview.click();
+        return;
+      }
       // First Escape leaves full screen; the canvas's own Escape (close the panel) waits for the next one.
       event.preventDefault();
       onToggleExpanded();
@@ -158,8 +166,8 @@ export function InspectorPanel({
           aria-label="Node path"
           className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden text-xs"
         >
-          {breadcrumb.map((item, index) => {
-            const isLast = index === breadcrumb.length - 1;
+          {trail.map((item, index) => {
+            const isLast = index === trail.length - 1;
             return (
               <React.Fragment key={item.id}>
                 {index > 0 ? (

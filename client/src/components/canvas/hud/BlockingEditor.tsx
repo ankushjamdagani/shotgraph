@@ -41,7 +41,7 @@ export function stageMapLabelled(layout: PrevisLayout) {
 
 /** Square plan extent (centre + half-size in metres) that fits every object and mark. */
 export function stageMapFrame(layout: PrevisLayout) {
-  const points = layout.objects.flatMap(item => [item.position, ...(item.marks ?? []).map(mark => mark.position)]);
+  const points = layout.objects.flatMap(item => [item.position, ...(item.endPosition ? [item.endPosition] : []), ...(item.motion ?? []).map(m=>m.position), ...(item.marks ?? []).map(mark => mark.position)]);
   if (!points.length) return { cx: 0, cz: 0, radius: 4 };
   const xs = points.map(([x]) => x), zs = points.map(([, , z]) => z);
   const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cz = (Math.min(...zs) + Math.max(...zs)) / 2;
@@ -50,7 +50,7 @@ export function stageMapFrame(layout: PrevisLayout) {
 }
 
 export function StageMap({ layout, change, select }: { select?: (index: number) => void; layout: PrevisLayout; change: (layout: PrevisLayout) => void }) {
-  const [drag, setDrag] = useState<{ index: number; frame: ReturnType<typeof stageMapFrame> }>();
+  const [drag, setDrag] = useState<{ index: number; mark?: number; end?: boolean; frame: ReturnType<typeof stageMapFrame> }>();
   const frame = drag?.frame ?? stageMapFrame(layout);
   const { cx, cz, radius } = frame;
   const labelled = stageMapLabelled(layout);
@@ -65,8 +65,16 @@ export function StageMap({ layout, change, select }: { select?: (index: number) 
       if (!drag || !matrix) return;
       const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
       const metres = (value: number, centre: number) => Math.max(-600, Math.min(600, Math.round((value * radius / 150 + centre) * 10) / 10));
-      change({ ...layout, objects: layout.objects.map((item, i) => i !== drag.index ? item :
-        { ...item, position: [metres(point.x, cx), item.position[1], metres(point.y, cz)] }) });
+      const move = (position: PrevisObject['position']): PrevisObject['position'] =>
+        [metres(point.x, cx), position[1], metres(point.y, cz)];
+      change({ ...layout, objects: layout.objects.map((item, i) => {
+        if (i !== drag.index) return item;
+        if (drag.end && item.endPosition) return { ...item, endPosition: move(item.endPosition) };
+        if (drag.mark !== undefined) return { ...item, marks: item.marks?.map((m,j) =>
+          j === drag.mark ? { ...m, position:move(m.position) } : m) };
+        const position = move(item.position);
+        return { ...item, position, ...(item.motion ? { motion:item.motion.map((m,j)=>j===0?{...m,position}:m) } : {}) };
+      }) });
     }}>
     <g transform={`scale(${150 / radius}) translate(${-cx} ${-cz})`}>
       <path d={`M${-600} 0H600 M0 -600V600`} stroke="currentColor" opacity=".2" strokeWidth={radius / 150} />
@@ -74,8 +82,20 @@ export function StageMap({ layout, change, select }: { select?: (index: number) 
       {order.map(index => {
         const item = layout.objects[index];
         return <g key={index}>
-          {item.marks?.map((mark, i) => <circle key={i} cx={mark.position[0]} cy={mark.position[2]} r={radius / 34}
-            fill="none" stroke={item.color} strokeWidth={radius / 90}><title>{mark.label}</title></circle>)}
+          {select && item.endPosition && <>
+            <line x1={item.position[0]} y1={item.position[2]} x2={item.endPosition[0]} y2={item.endPosition[2]} stroke={item.color} strokeWidth={radius/100}/>
+            <circle cx={item.endPosition[0]} cy={item.endPosition[2]} r={radius/12} stroke={item.color} fill="transparent" strokeWidth={radius/70}
+              className="cursor-grab" onPointerDown={event=>{
+                event.currentTarget.setPointerCapture(event.pointerId);
+                select(index);setDrag({index,frame,end:true});
+              }}><title>{item.name} destination</title></circle>
+          </>}
+          {item.marks?.map((mark, i) => <circle onPointerDown={event=>{
+              if (!select) return;
+              event.currentTarget.setPointerCapture(event.pointerId);
+              select(index);setDrag({index,frame,mark:i});
+            }} key={i} cx={mark.position[0]} cy={mark.position[2]} r={radius / 34}
+            fill="transparent" stroke={item.color} strokeWidth={radius / 90}><title>{mark.label}</title></circle>)}
           <g transform={`translate(${item.position[0]} ${item.position[2]}) scale(${radius / 150})`} className="cursor-grab"
             opacity={labelled[index] ? 1 : 0.55}
             onPointerDown={event => {
@@ -139,7 +159,8 @@ export function BlockingEditor({ selected, select, point, blocking, blockingScop
             <option value="">None</option>{options(proxy.name)}
           </select>
         </label>}
-        {scene && <>
+        {scene && <details open={select ? undefined : true} className="space-y-2">
+          <summary className="cursor-pointer">Named positions · {proxy.marks?.length ?? 0}</summary>
           {proxy.marks?.map((mark, m) => <div key={m} className="grid grid-cols-5 gap-1">
             <input aria-label={`Mark ${m + 1} label`} value={mark.label} className="bg-surface"
               onChange={event => patch(index, { marks: proxy.marks?.map((value, j) =>
@@ -150,15 +171,16 @@ export function BlockingEditor({ selected, select, point, blocking, blockingScop
                 position[k] = Number(event.target.value);
                 patch(index, { marks: proxy.marks?.map((value, j) => j === m ? { ...value, position } : value) });
               }} />)}
-            <button type="button" onClick={() => patch(index, { marks: proxy.marks?.filter((_, j) => j !== m) })}>Remove mark</button>
+            <button type="button" onClick={() => patch(index, { marks: proxy.marks?.filter((_, j) => j !== m) })}>{select ? 'Remove position' : 'Remove mark'}</button>
           </div>)}
           <button type="button" disabled={proxy.marks?.length === 40} onClick={() => patch(index, {
             marks: [...(proxy.marks ?? []), { label: proxy.marks?.length ? `Mark ${proxy.marks.length + 1}` : 'Entry', position: proxy.position }],
-          })}>Add mark</button>
-        </>}
+          })}>{select ? 'Add named position' : 'Add mark'}</button>
+        </details>}
         {proxy.motion?.map((mark, markIndex) => (point === undefined || point === markIndex) && (
           <fieldset key={markIndex} className="grid grid-cols-4 gap-2">
             <legend className="text-text-secondary">Position {markIndex + 1} (m)</legend>
+            {markIndex>0 && <p className="col-span-4 text-text-muted">After {(proxy.motion![markIndex-1].at*plannedDuration).toFixed(2)}s · {proxy.motion![markIndex+1]?'before '+(proxy.motion![markIndex+1].at*plannedDuration).toFixed(2)+'s':'up to '+plannedDuration+'s'}</p>}
             {markIndex === 0 ? <span>0.00s</span> : <label className="text-text-muted">Time (s)
               <input type="number" step="0.01" min="0" max={plannedDuration} disabled={markIndex === 0}
                 value={Number((mark.at * plannedDuration).toFixed(2))}
@@ -188,7 +210,9 @@ export function BlockingEditor({ selected, select, point, blocking, blockingScop
             ))}
           </fieldset>
         ))}
-        {!proxy.motion && ([
+        {!proxy.motion && <details open={select ? undefined : true}>
+          <summary className="cursor-pointer">Position coordinates</summary>
+          {([
           ['Start mark', 'position', proxy.position],
           ['End mark', 'endPosition', proxy.endPosition],
         ] as const).map(([label, key, coordinates]) => coordinates && (
@@ -209,6 +233,7 @@ export function BlockingEditor({ selected, select, point, blocking, blockingScop
             ))}
           </fieldset>
         ))}
+        </details>}
         {blockingScope === 'shot' && !proxy.motion && <button type="button" className="rounded border border-subtle px-2 py-1"
           onClick={() => setBlocking({ ...blocking, objects: blocking.objects.map((item, i) => i === index
             ? { ...item, endPosition: item.endPosition ? undefined : [...item.position] }
