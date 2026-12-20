@@ -20,7 +20,13 @@ test('the Shot’s ★ take plays in the film timeline and previews', async ({ p
   const takes = hud.getByRole('region', { name: 'Takes', exact: true });
   await expect(takes).toBeVisible();
   await expect(hud.getByRole('region', { name: 'Direction', exact: true })).toBeVisible();
-  await expect(hud.getByRole('region', { name: 'Keyframes', exact: true })).toBeVisible();
+  await expect(hud.getByRole('region', { name: 'Visual inputs', exact: true })).toBeVisible();
+  await expect(hud.getByRole('button', { name: 'Visual inputs', exact: true })).toHaveAttribute('aria-expanded', 'false');
+  await expect(hud.getByRole('button', { name: 'Start frame', exact: true })).toBeHidden();
+  await expect(hud.getByRole('link', { name: 'Camera' })).toHaveCount(0);
+  await expect(hud.getByRole('link', { name: 'Lighting' })).toHaveCount(0);
+  await expect(hud.getByRole('button', { name: 'Camera' })).toHaveCount(0);
+  await expect(hud.getByRole('button', { name: 'Lighting' })).toHaveCount(0);
 
   await takes.getByRole('button', { name: new RegExp(`^${take.title}`) }).click();
   const mainVideo = takes.locator(`video[aria-label="${take.title}"]`);
@@ -47,7 +53,9 @@ test('the Shot’s ★ take plays in the film timeline and previews', async ({ p
   await expect(takes.getByRole('button', { name: '−1 frame', exact: true })).toHaveCount(0);
   await expect(mainVideo).toBeVisible();
 
-  // Open Frame direction via Start frame, then return via ← Shot with the selected video preserved.
+  // Open Frame direction via Visual inputs -> Start frame, then return via ← Shot with the selected video preserved.
+  await hud.getByRole('button', { name: 'Visual inputs', exact: true }).click();
+  await expect(hud.getByRole('button', { name: 'Visual inputs', exact: true })).toHaveAttribute('aria-expanded', 'true');
   await hud.getByRole('button', { name: 'Start frame', exact: true }).click();
   await expect(hud.getByRole('textbox', { name: 'Frame direction', exact: true })).toBeVisible();
   await expect(mainVideo).toHaveCount(0);

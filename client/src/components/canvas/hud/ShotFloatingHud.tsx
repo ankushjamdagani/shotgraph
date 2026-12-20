@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Camera, Crosshair, Plus, ArrowUpRight, Ellipsis } from 'lucide-react';
+import { Camera, ChevronRight, Crosshair, Plus, ArrowUpRight, Ellipsis } from 'lucide-react';
 import { alignedSourceStart } from '../../../../../server/src/domain/generationTiming';
 import { resolvePlan } from '../../../../../server/src/domain/shotPlan';
 import { shotRehearsalState } from '../../../../../server/src/services/shotRehearsalState';
@@ -59,6 +59,7 @@ export function ShotFloatingHud({
   const [rail, setRail] = useState<HTMLDivElement | null>(null);
   const [actions, setActions] = useState<HTMLDivElement | null>(null);
   const [frame, setFrame] = useState<'start' | 'end'>();
+  const [inputsOpen, setInputsOpen] = useState(false);
   const [frameStatus, setFrameStatus] = useState<KeyframesStatusResponse>();
   const [compare, setCompare] = useState(false);
   const [reference, setReference] = useState<string>();
@@ -76,6 +77,7 @@ export function ShotFloatingHud({
       setFocus({ section: 'takes', seq: tabRequestId ?? 0 });
       setShowArchived(true);
     } else if (initialTab) {
+      setInputsOpen(initialTab === 'frames');
       setCreate(initialTab === 'generate');
       setFrame(initialTab === 'frames' && !node.keyframes?.approval ? 'start' : undefined);
       setReference(undefined);
@@ -257,6 +259,20 @@ export function ShotFloatingHud({
   });
   const creating = !frame && (create || !showVideo);
   const frameFirst = creating && !ready && source === 'ai';
+  const approvePreview =
+    frameFirst &&
+    !needsRehearsal &&
+    !showVideo &&
+    !!selectedStart &&
+    !reference &&
+    node.keyframes?.endFrame !== 'wanted' &&
+    frameStatus?.approval.status === 'none';
+  const inputFrames = [
+    selectedStart,
+    node.keyframes?.endFrame === 'wanted'
+      ? node.keyframes.takes.find((t) => t.id === node.keyframes?.selection?.endFrameId)
+      : undefined,
+  ];
   const videoUrl = (take: VersionNode) => resolveMediaPreviewSrc(project.id, take.artifacts.mediaUrl);
   return (
     <section
@@ -559,23 +575,6 @@ export function ShotFloatingHud({
         </section>
         <div className="flex min-h-0 min-w-0 flex-1 flex-col border-subtle border-l">
           <div data-inspector-scroll className="min-h-0 flex-1 divide-y divide-subtle overflow-y-auto">
-            <ShotSection id="frames" title={frame ? 'Frame options' : 'Keyframes'} focus={focus}>
-              {frame && <h3 className="text-[13px] font-semibold">Frame options</h3>}
-              <ShotFramesPanel
-                project={project}
-                node={node}
-                onUpdateProject={onUpdateProject}
-                active={frame}
-                choose={choose}
-                showResult={showVideo || !!reference}
-                screen={screen}
-                rail={rail}
-                actions={actions}
-                compare={compare}
-                onStatus={setFrameStatus}
-                onReference={setReference}
-              />
-            </ShotSection>
             <div hidden={!!frame}>
               <ShotSection id="prompt" title="Direction" focus={focus}>
                 <ShotGenerationReview
@@ -584,52 +583,85 @@ export function ShotFloatingHud({
                   onUpdateProject={onUpdateProject}
                   onEditing={setEditingBrief}
                 />
-                <button
-                  className="flex w-full items-center justify-between gap-2 py-1 text-text-secondary enabled:hover:text-text-primary"
-                  disabled={!previs || !onOpenPrevis}
-                  onClick={() => previs && onOpenPrevis?.(previs.id, plan?.id, 'spline')}
-                >
-                  <span>Camera</span>
-                  <span>
-                    {[node.sourceRehearsal?.camera?.cameraMovement ?? plan?.movement, plan?.lens]
-                      .filter(Boolean)
-                      .join(' · ') || 'From plan'}{' '}
-                    ↗
-                  </span>
-                </button>
-                {previs?.lightRig && (
-                  <button
-                    className="flex w-full items-center justify-between gap-2 py-1 text-text-secondary enabled:hover:text-text-primary"
-                    onClick={() => onOpenPrevis?.(previs.id, plan?.id, 'lighting')}
-                  >
-                    <span>Lighting</span>
-                    <span>
-                      {previs.lightRig.key.source} · {previs.lightRig.key.hardness} ↗
-                    </span>
-                  </button>
-                )}
               </ShotSection>
             </div>
-            {refs.length > 0 && (
-              <section className="space-y-2 px-4 py-3">
-                <h3 className="text-[13px] font-semibold">Subjects</h3>
-                <div className="flex gap-2 overflow-x-auto">
-                  {refs.map((r) => (
-                    <button
-                      className="shrink-0"
-                      key={r.id}
-                      onClick={() => {
-                        setReference(r.url);
-                        setCompare(false);
-                      }}
-                    >
-                      <img className="h-12 w-16 rounded object-cover" alt="" src={r.url} />
-                      {r.name}
-                    </button>
-                  ))}
-                </div>
-              </section>
-            )}
+            <ShotSection id="frames" title={frame ? 'Frame options' : 'Visual inputs'} focus={focus}>
+              {!frame && (
+                <button
+                  type="button"
+                  aria-expanded={inputsOpen}
+                  aria-controls="shot-inputs"
+                  aria-label="Visual inputs"
+                  className="flex w-full items-center gap-2 text-[13px] font-medium hover:text-text-secondary"
+                  onClick={() => setInputsOpen(!inputsOpen)}
+                >
+                  <ChevronRight aria-hidden className={`size-4 text-text-secondary ${inputsOpen ? 'rotate-90' : ''}`} />
+                  Visual inputs
+                  <span className="ml-auto flex items-center gap-1.5 text-xs text-text-secondary">
+                    {frameStatus &&
+                      ['stale', 'invalid', 'reconfirm', 'incomplete'].includes(frameStatus.approval.status) && (
+                        <span className="text-warning">Review frames</span>
+                      )}
+                    {!inputsOpen &&
+                      inputFrames.map(
+                        (take, i) =>
+                          take?.mediaUrl && (
+                            <img
+                              className="h-6 w-10 rounded object-cover"
+                              key={take.id}
+                              alt={i ? 'End' : 'Start'}
+                              src={resolveMediaPreviewSrc(project.id, take.mediaUrl)}
+                            />
+                          ),
+                      )}
+                    {!inputsOpen && refs.length > 0 && (
+                      <span>
+                        {refs.length} {refs.length === 1 ? 'subject' : 'subjects'}
+                      </span>
+                    )}
+                  </span>
+                </button>
+              )}
+              <div id="shot-inputs" hidden={!frame && !inputsOpen}>
+                {frame && <h3 className="text-[13px] font-semibold">Frame options</h3>}
+                <ShotFramesPanel
+                  project={project}
+                  node={node}
+                  onUpdateProject={onUpdateProject}
+                  active={frame}
+                  choose={choose}
+                  showResult={showVideo || !!reference}
+                  screen={screen}
+                  rail={rail}
+                  approvePreview={approvePreview}
+                  actions={actions}
+                  compare={compare}
+                  onStatus={setFrameStatus}
+                  onReference={setReference}
+                />
+
+                {!frame && refs.length > 0 && (
+                  <section className="space-y-2 pt-3">
+                    <h3 className="text-[13px] font-semibold">Subjects</h3>
+                    <div className="flex gap-2 overflow-x-auto">
+                      {refs.map((r) => (
+                        <button
+                          className="shrink-0"
+                          key={r.id}
+                          onClick={() => {
+                            setReference(r.url);
+                            setCompare(false);
+                          }}
+                        >
+                          <img className="h-12 w-16 rounded object-cover" alt="" src={r.url} />
+                          {r.name}
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                )}
+              </div>
+            </ShotSection>
             <div hidden={!!frame} className="space-y-3 p-4">
               {currentTake?.type === 'source.motion' && <CodeTakeInfo take={currentTake} />}
               {currentTake && <TakeChecks metadata={currentTake.artifacts.metadata} />}
@@ -714,7 +746,7 @@ export function ShotFloatingHud({
                 </details>
               )}
               <details open={initialTab === 'bundle' || undefined}>
-                <summary className="cursor-pointer">What the model receives</summary>
+                <summary className="cursor-pointer">Generation details</summary>
                 <ShotBundlePanel project={project} node={node} onFocusNode={onFocusNode} />
               </details>
               <ComfyGenerationPanel
@@ -788,7 +820,7 @@ export function ShotFloatingHud({
                         Review Previs
                       </Button>
                     )}
-                    {frameFirst && (!needsRehearsal || !previs) && (
+                    {frameFirst && !approvePreview && (!needsRehearsal || !previs) && (
                       <Button
                         size="sm"
                         onClick={() =>

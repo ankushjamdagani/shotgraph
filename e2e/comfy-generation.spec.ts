@@ -156,12 +156,22 @@ test('creates an image, reuses it for a video take, and recovers a queued job', 
     const shotCard = page.locator(`.react-flow__node[data-id="${shot.id}"]`);
     await shotCard.getByRole('button', { name: 'Open in panel', exact: true }).press('Enter');
     const hud = page.getByRole('region', { name: 'Selected node inspector' });
-    // One unified Shot workspace, no tabs: Takes, Direction, Keyframes, Generation settings.
+    // One unified Shot workspace, no tabs: Takes, Direction, Visual inputs, Generation settings.
     await expect(hud.getByRole('tablist')).toHaveCount(0);
-    for (const section of ['Takes', 'Direction', 'Keyframes', 'Generation settings']) await expect(hud.getByRole('region', { name: section, exact: true })).toBeVisible();
+    for (const section of ['Takes', 'Direction', 'Visual inputs', 'Generation settings']) await expect(hud.getByRole('region', { name: section, exact: true })).toBeVisible();
+    await expect(hud.getByRole('link', { name: 'Camera' })).toHaveCount(0);
+    await expect(hud.getByRole('link', { name: 'Lighting' })).toHaveCount(0);
+    await expect(hud.getByRole('button', { name: 'Camera' })).toHaveCount(0);
+    await expect(hud.getByRole('button', { name: 'Lighting' })).toHaveCount(0);
     await expect(shotCard.getByRole('button', { name: 'Next: Generate keyframe' })).toBeVisible();
     await expect(hud.getByRole('status', { name: 'Rehearsal' })).toContainText('Rehearsal approved');
     await expect(hud.getByRole('combobox', { name: 'Creation method', exact: true })).toHaveValue('ai');
+    const visualInputsToggle = hud.getByRole('button', { name: 'Visual inputs', exact: true });
+    await expect(visualInputsToggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(hud.getByRole('button', { name: 'Start frame', exact: true })).toBeHidden();
+    await visualInputsToggle.click();
+    await expect(visualInputsToggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(hud.getByRole('button', { name: 'Start frame', exact: true })).toBeVisible();
     await expect(hud.getByRole('button', { name: 'Create start frame', exact: true })).toBeVisible();
 
     // Video generation needs approved keyframes: import a start frame and approve it so Generate video is active.

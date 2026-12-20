@@ -44,6 +44,7 @@ export interface ShotFramesPanelProps {
   screen: HTMLElement | null;
   rail: HTMLElement | null;
   actions: HTMLElement | null;
+  approvePreview: boolean;
   showResult: boolean;
   compare: boolean;
   onStatus: (status: KeyframesStatusResponse) => void;
@@ -68,6 +69,7 @@ export function ShotFramesPanel({
   screen,
   rail,
   actions,
+  approvePreview,
   showResult,
   compare,
   onStatus,
@@ -720,6 +722,14 @@ export function ShotFramesPanel({
           )}
         </div>
       )}
+      {approvePreview &&
+        actions &&
+        createPortal(
+          <Button size="sm" disabled={approving} onClick={() => void handleApproval(true)}>
+            Approve frame
+          </Button>,
+          actions,
+        )}
       {statusError && <p role="alert">{statusError}</p>}
       {!active && (
         <div className="grid grid-cols-2 gap-2">
@@ -727,6 +737,20 @@ export function ShotFramesPanel({
             const take = which === 'start' ? startWorkingTake : endWorkingTake;
             const src = resolveMediaPreviewSrc(project.id, take?.mediaUrl ?? status?.composition?.[which]);
             const add = which === 'end' && !endWanted;
+            if (add)
+              return (
+                <button
+                  key={which}
+                  className="text-left text-text-secondary hover:text-text-primary"
+                  disabled={togglingEndIntent}
+                  onClick={() => {
+                    onReference();
+                    void handleToggleEndIntent();
+                  }}
+                >
+                  + End frame
+                </button>
+              );
             return (
               <button
                 key={which}
@@ -734,21 +758,14 @@ export function ShotFramesPanel({
                 disabled={togglingEndIntent}
                 onClick={() => {
                   onReference();
-                  if (add) void handleToggleEndIntent();
-                  else choose(which);
+                  choose(which);
                 }}
-                aria-label={add ? '+ End frame' : which === 'start' ? 'Start frame' : 'End frame'}
+                aria-label={which === 'start' ? 'Start frame' : 'End frame'}
                 className="group flex min-w-0 items-center gap-2 rounded-md text-left hover:bg-card focus-visible:outline-focus disabled:opacity-50"
               >
-                <span
-                  className={`grid h-10 w-[34%] max-w-20 shrink-0 place-items-center overflow-hidden rounded border border-subtle bg-card group-hover:border-text-secondary ${add ? 'border-dashed' : ''}`}
-                >
-                  {!add && src ? (
+                <span className="grid h-10 w-[34%] max-w-20 shrink-0 place-items-center overflow-hidden rounded border border-subtle bg-card group-hover:border-text-secondary">
+                  {src ? (
                     <img alt="" className="size-full object-cover" src={src} />
-                  ) : add ? (
-                    <span aria-hidden className="text-base">
-                      +
-                    </span>
                   ) : (
                     <ImageIcon className="size-4 text-text-muted" />
                   )}
@@ -756,7 +773,7 @@ export function ShotFramesPanel({
                 <span className="min-w-0">
                   <span className="block font-medium">{which === 'start' ? 'Start frame' : 'End frame'}</span>
                   <span className="block truncate text-text-secondary">
-                    {add ? 'Optional' : take ? 'Edit frame' : src ? '3D guide' : 'Create'}
+                    {take ? 'Edit frame' : src ? '3D guide' : 'Create'}
                   </span>
                 </span>
               </button>
