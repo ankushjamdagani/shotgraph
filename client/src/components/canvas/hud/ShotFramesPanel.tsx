@@ -1,3 +1,5 @@
+import { PrevisViewport3D, type PrevisViewport3DProps } from '../graph/PrevisViewport3D';
+import { effectiveOptics } from '../../../../../server/src/domain/previs/camera';
 import { createPortal } from 'react-dom';
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { Check, Image as ImageIcon, Loader2, RefreshCw, Sparkles, Upload } from 'lucide-react';
@@ -38,14 +40,14 @@ export interface ShotFramesPanelProps {
   node: VersionNode;
   onUpdateProject: (updated: FilmProject) => void;
   active?: KeyframeEnd;
-  choose: (which?:KeyframeEnd)=>void;
-  screen: HTMLElement|null;
-  rail: HTMLElement|null;
-  actions: HTMLElement|null;
+  choose: (which?: KeyframeEnd) => void;
+  screen: HTMLElement | null;
+  rail: HTMLElement | null;
+  actions: HTMLElement | null;
   showResult: boolean;
   compare: boolean;
-  onStatus: (status:KeyframesStatusResponse)=>void;
-  onReference: (url?:string)=>void;
+  onStatus: (status: KeyframesStatusResponse) => void;
+  onReference: (url?: string) => void;
 }
 
 const APPROVAL_STATUS_LABELS: Record<KeyframesStatusResponse['approval']['status'], string> = {
@@ -61,19 +63,36 @@ export function ShotFramesPanel({
   project,
   node,
   onUpdateProject,
-  active, choose, screen, rail, actions, showResult, compare, onStatus, onReference,
+  active,
+  choose,
+  screen,
+  rail,
+  actions,
+  showResult,
+  compare,
+  onStatus,
+  onReference,
 }: ShotFramesPanelProps) {
   const [status, setStatus] = useState<KeyframesStatusResponse>();
-  type Refinement=NonNullable<StoryboardFrame['refinement']>;
-  const [edits,setEdits]=useState<Record<string,Refinement>>({});
-  const editKey=(which:KeyframeEnd,take?:StoryboardFrame)=>which+':'+(take?.id ?? 'new');
-  const settings=(which:KeyframeEnd,take?:StoryboardFrame)=>edits[editKey(which,take)] ?? take?.refinement ?? {};
-  const choices=Object.values(project.assets ?? {}).flatMap(asset=>asset.variants.flatMap(v=>
-    v.media?.mediaUrl && /\.(png|jpe?g|webp)$/i.test(v.media.mediaUrl) ? [{assetId:asset.id,variantId:v.id,name:asset.name+' · '+v.label,url:v.media.mediaUrl}]:[]));
+  type Refinement = NonNullable<StoryboardFrame['refinement']>;
+  const [edits, setEdits] = useState<Record<string, Refinement>>({});
+  const editKey = (which: KeyframeEnd, take?: StoryboardFrame) => which + ':' + (take?.id ?? 'new');
+  const settings = (which: KeyframeEnd, take?: StoryboardFrame) => edits[editKey(which, take)] ?? take?.refinement ?? {};
+  const choices = Object.values(project.assets ?? {}).flatMap((asset) =>
+    asset.variants.flatMap((v) =>
+      v.media?.mediaUrl && /\.(png|jpe?g|webp)$/i.test(v.media.mediaUrl)
+        ? [{ assetId: asset.id, variantId: v.id, name: asset.name + ' · ' + v.label, url: v.media.mediaUrl }]
+        : [],
+    ),
+  );
 
-  const [reference,setReference]=useState(false);
-  useEffect(()=>{setReference(false);},[active]);
-  useEffect(()=>{if(status) onStatus(status);},[status,onStatus]);
+  const [reference, setReference] = useState(false);
+  useEffect(() => {
+    setReference(false);
+  }, [active]);
+  useEffect(() => {
+    if (status) onStatus(status);
+  }, [status, onStatus]);
   const [statusError, setStatusError] = useState('');
   const [generating, setGenerating] = useState<Partial<Record<KeyframeEnd, boolean>>>({});
   const [importing, setImporting] = useState<Partial<Record<KeyframeEnd, boolean>>>({});
@@ -104,10 +123,10 @@ export function ShotFramesPanel({
     const controller = new AbortController();
     statusAbortRef.current = controller;
     try {
-      const response = await apiFetch(
-        `/api/projects/${project.id}/nodes/${node.id}/keyframes/status`,
-        { signal: controller.signal, errorToast: false },
-      );
+      const response = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}/keyframes/status`, {
+        signal: controller.signal,
+        errorToast: false,
+      });
       if (!response.ok) {
         const body = await response.json().catch(() => ({}));
         throw new Error(body.error || 'Could not load frame status.');
@@ -140,24 +159,19 @@ export function ShotFramesPanel({
   const startTakes = takes.filter((t) => (t.which ?? 'start') === 'start');
   const endTakes = takes.filter((t) => t.which === 'end');
 
-  const startWorkingTake =
-    startTakes.find((t) => t.id === keyframes?.selection?.startFrameId) ?? startTakes.at(-1);
-  const endWorkingTake =
-    endTakes.find((t) => t.id === keyframes?.selection?.endFrameId) ?? endTakes.at(-1);
+  const startWorkingTake = startTakes.find((t) => t.id === keyframes?.selection?.startFrameId) ?? startTakes.at(-1);
+  const endWorkingTake = endTakes.find((t) => t.id === keyframes?.selection?.endFrameId) ?? endTakes.at(-1);
 
   const handleToggleEndIntent = async () => {
     setTogglingEndIntent(true);
     try {
       const nextIntent = endWanted ? 'none' : 'wanted';
-      const response = await apiFetch(
-        `/api/projects/${project.id}/nodes/${node.id}/keyframes/end-intent`,
-        {
-          method: 'POST',
-          errorToast: false,
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ endFrame: nextIntent }),
-        },
-      );
+      const response = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}/keyframes/end-intent`, {
+        method: 'POST',
+        errorToast: false,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ endFrame: nextIntent }),
+      });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.error || 'Could not update end frame setting.');
       choose(endWanted ? undefined : 'end');
@@ -174,10 +188,10 @@ export function ShotFramesPanel({
   const pollKeyframeJob = async (jobId: string) => {
     for (let attempt = 0; attempt < 240; attempt += 1) {
       await new Promise((resolve) => setTimeout(resolve, attempt === 0 ? 300 : 1200));
-      const response = await apiFetch(
-        `/api/projects/${project.id}/nodes/${node.id}/plan-jobs/${jobId}`,
-        { errorToast: false, signal: AbortSignal.timeout(15_000) },
-      );
+      const response = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}/plan-jobs/${jobId}`, {
+        errorToast: false,
+        signal: AbortSignal.timeout(15_000),
+      });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'Could not check frame generation.');
       if (data.job?.status === 'complete') return data;
@@ -204,22 +218,19 @@ export function ShotFramesPanel({
     setLocalErrors((prev) => ({ ...prev, [which]: undefined }));
     try {
       const hasComposition = Boolean(status?.composition?.[which]);
-      const response = await apiFetch(
-        `/api/projects/${project.id}/nodes/${node.id}/keyframes`,
-        {
-          method: 'POST',
-          errorToast: false,
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            which,
-            refinement:settings(which,workingTake),
-            providerId: parsed.providerId,
-            modelId: parsed.modelId,
-            workflowId: parsed.workflowId,
-            ...(hasComposition ? {} : { style: styleFor(which, workingTake) }),
-          }),
-        },
-      );
+      const response = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}/keyframes`, {
+        method: 'POST',
+        errorToast: false,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          which,
+          refinement: settings(which, workingTake),
+          providerId: parsed.providerId,
+          modelId: parsed.modelId,
+          workflowId: parsed.workflowId,
+          ...(hasComposition ? {} : { style: styleFor(which, workingTake) }),
+        }),
+      });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) {
         const message = result.error || `Could not generate ${which} frame.`;
@@ -262,15 +273,12 @@ export function ShotFramesPanel({
         reader.onerror = () => reject(reader.error);
         reader.readAsDataURL(file);
       });
-      const response = await apiFetch(
-        `/api/projects/${project.id}/nodes/${node.id}/keyframes/import`,
-        {
-          method: 'POST',
-          errorToast: false,
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ base64, which }),
-        },
-      );
+      const response = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}/keyframes/import`, {
+        method: 'POST',
+        errorToast: false,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ base64, which }),
+      });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) {
         const message = result.error || `Could not import ${which} frame.`;
@@ -292,15 +300,12 @@ export function ShotFramesPanel({
   const handleSelectTake = async (which: KeyframeEnd, frameId: string) => {
     setSelecting(true);
     try {
-      const response = await apiFetch(
-        `/api/projects/${project.id}/nodes/${node.id}/keyframes/select`,
-        {
-          method: 'POST',
-          errorToast: false,
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ which, frameId }),
-        },
-      );
+      const response = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}/keyframes/select`, {
+        method: 'POST',
+        errorToast: false,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ which, frameId }),
+      });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.error || 'Could not select frame.');
       if (result.project) onUpdateProject(result.project);
@@ -312,16 +317,9 @@ export function ShotFramesPanel({
     }
   };
 
-  const handleApproval = async (
-    approved: boolean,
-    acknowledged?: { startFrameId: string; endFrameId?: string },
-  ) => {
+  const handleApproval = async (approved: boolean, acknowledged?: { startFrameId: string; endFrameId?: string }) => {
     const startFrameId = acknowledged?.startFrameId ?? startWorkingTake?.id;
-    const endFrameId = acknowledged
-      ? acknowledged.endFrameId
-      : endWanted
-        ? endWorkingTake?.id
-        : undefined;
+    const endFrameId = acknowledged ? acknowledged.endFrameId : endWanted ? endWorkingTake?.id : undefined;
 
     if (approved && !startFrameId) {
       toast.error('Generate or import a start frame before approving.');
@@ -330,27 +328,24 @@ export function ShotFramesPanel({
 
     setApproving(true);
     try {
-      const response = await apiFetch(
-        `/api/projects/${project.id}/nodes/${node.id}/keyframe-approval`,
-        {
-          method: 'POST',
-          errorToast: false,
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(
-            approved
-              ? {
-                  startFrameId,
-                  ...(endFrameId ? { endFrameId } : {}),
-                  approved: true,
-                  ...(acknowledged ? { acknowledgeStyleConflict: true } : {}),
-                }
-              : {
-                  startFrameId: keyframes?.approval?.startFrameId ?? startFrameId ?? '',
-                  approved: false,
-                },
-          ),
-        },
-      );
+      const response = await apiFetch(`/api/projects/${project.id}/nodes/${node.id}/keyframe-approval`, {
+        method: 'POST',
+        errorToast: false,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(
+          approved
+            ? {
+                startFrameId,
+                ...(endFrameId ? { endFrameId } : {}),
+                approved: true,
+                ...(acknowledged ? { acknowledgeStyleConflict: true } : {}),
+              }
+            : {
+                startFrameId: keyframes?.approval?.startFrameId ?? startFrameId ?? '',
+                approved: false,
+              },
+        ),
+      });
       const result = await response.json().catch(() => ({}));
       if (response.status === 409 && result.code === 'style_conflict') {
         setStyleConflict({
@@ -388,144 +383,254 @@ export function ShotFramesPanel({
     const currentStyle = styleFor(which, workingTake);
     const errorText = localErrors[which] || keyframes?.errors?.[which];
 
-    const refinement=settings(which,workingTake);
-    const update=(patch:Partial<Refinement>)=>setEdits(old=>({...old,[editKey(which,workingTake)]:{...refinement,...patch}}));
-    const refs=refinement.references ?? [];
-    const showReference=Boolean(previsSrc && (!workingSrc || (active && reference)));
-    const image=showReference ? previsSrc : workingSrc;
+    const refinement = settings(which, workingTake);
+    const update = (patch: Partial<Refinement>) =>
+      setEdits((old) => ({ ...old, [editKey(which, workingTake)]: { ...refinement, ...patch } }));
+    const refs = refinement.references ?? [];
+    const showReference = Boolean(previsSrc && (!workingSrc || (active && reference)));
+    const snapshot = !isEnd ? node.sourceRehearsal : undefined;
+    const camera = snapshot?.camera;
+    const image = showReference ? previsSrc : workingSrc;
     return (
       <div className="space-y-3">
-        {!showResult && screen && createPortal(<div className="relative flex h-full min-h-0 w-full items-center justify-center bg-black">
-          {image ? <img src={image} alt={showReference?'3D camera reference':which+' working frame'} className="size-full min-w-0 flex-1 object-contain"/> :
-            <div className="grid justify-items-center gap-2 text-text-muted"><ImageIcon/><span>Generate or import a {which} frame</span></div>}
-          {compare && workingSrc && previsSrc && <img className="size-full min-w-0 flex-1 border-l border-subtle object-contain" src={showReference?workingSrc:previsSrc} alt="Compare composition"/>}
-          <span className="absolute bottom-2 left-2 rounded bg-black/75 px-2 py-1 text-xs text-white">{showReference?'3D rehearsal':isEnd?'End frame':'Start frame'}</span>
-            {!showReference && workingTake && workingTake.id === approvedId && (
-              <span className="absolute left-1.5 top-1.5 rounded bg-emerald-400 px-1.5 py-0.5 text-[9px] font-mono font-semibold text-black">
-                Approved
-              </span>
-            )}
-            {workingTake && status?.takes?.[workingTake.id] === 'stale' && (
-              <span className="absolute right-1.5 top-1.5 rounded bg-amber-400 px-1.5 py-0.5 text-[9px] font-mono font-semibold text-black">
-                Stale
-              </span>
-            )}
-            {workingTake?.traceId && (
-              <span className="absolute bottom-1 right-1 flex items-center gap-1 rounded bg-surface/90 px-1 py-0.5">
-                <OutputRating
-                  projectId={project.id}
-                  output={{ kind: 'frame', id: workingTake.id, traceId: workingTake.traceId }}
-                  compact
+        {!showResult &&
+          screen &&
+          createPortal(
+            <div className="relative flex h-full min-h-0 w-full items-center justify-center bg-black">
+              {image ? (
+                <img
+                  src={image}
+                  alt={showReference ? '3D camera reference' : which + ' working frame'}
+                  className="size-full min-w-0 flex-1 object-contain"
                 />
-                <TraceLink traceId={workingTake.traceId} projectId={project.id} />
-                <DebugBundleLink
-                  projectId={project.id}
-                  output={{ kind: 'frame', id: workingTake.id }}
-                  compact
+              ) : snapshot && camera ? (
+                <PrevisViewport3D
+                  fill
+                  showOverlay={false}
+                  names="hidden"
+                  viewMode="viewfinder"
+                  blocking={snapshot.blocking}
+                  detailLevel={snapshot.detailLevel}
+                  durationSec={snapshot.durationSec}
+                  path={camera.path}
+                  cameraOffset={camera.cameraOffset}
+                  targetOffset={camera.targetOffset}
+                  moveType={camera.cameraMovement as PrevisViewport3DProps['moveType']}
+                  shotType={camera.shotType}
+                  optics={effectiveOptics(
+                    project.camera,
+                    camera.cameraBody,
+                    snapshot.aspectRatio,
+                    camera.lensFocalLength || '35mm Prime',
+                  )}
+                  aspectRatio={snapshot.aspectRatio}
                 />
+              ) : (
+                <div className="grid justify-items-center gap-2 text-text-muted">
+                  <ImageIcon />
+                  <span>Generate or import a {which} frame</span>
+                </div>
+              )}
+              {compare && workingSrc && previsSrc && (
+                <img
+                  className="size-full min-w-0 flex-1 border-l border-subtle object-contain"
+                  src={showReference ? workingSrc : previsSrc}
+                  alt="Compare composition"
+                />
+              )}
+              <span className="absolute bottom-2 left-2 rounded bg-black/75 px-2 py-1 text-xs text-white">
+                {!image && snapshot
+                  ? '3D preview · no captured guide'
+                  : showReference
+                    ? '3D rehearsal'
+                    : isEnd
+                      ? 'End frame'
+                      : 'Start frame'}
               </span>
-            )}
-            {busy && (
-              <div className="absolute inset-0 flex items-center justify-center bg-black/60">
-                <span className="inline-flex items-center gap-1.5 rounded bg-surface/95 px-2 py-1 text-[10px] font-mono">
-                  <Loader2 className="size-3 animate-spin" />
-                  {importing[which] ? 'Importing…' : 'Generating…'}
+              {!showReference && workingTake && workingTake.id === approvedId && (
+                <span className="absolute left-1.5 top-1.5 rounded bg-emerald-400 px-1.5 py-0.5 text-[9px] font-mono font-semibold text-black">
+                  Approved
                 </span>
+              )}
+              {workingTake && status?.takes?.[workingTake.id] === 'stale' && (
+                <span className="absolute right-1.5 top-1.5 rounded bg-amber-400 px-1.5 py-0.5 text-[9px] font-mono font-semibold text-black">
+                  Stale
+                </span>
+              )}
+              {workingTake?.traceId && (
+                <span className="absolute bottom-1 right-1 flex items-center gap-1 rounded bg-surface/90 px-1 py-0.5">
+                  <OutputRating
+                    projectId={project.id}
+                    output={{ kind: 'frame', id: workingTake.id, traceId: workingTake.traceId }}
+                    compact
+                  />
+                  <TraceLink traceId={workingTake.traceId} projectId={project.id} />
+                  <DebugBundleLink projectId={project.id} output={{ kind: 'frame', id: workingTake.id }} compact />
+                </span>
+              )}
+              {busy && (
+                <div className="absolute inset-0 flex items-center justify-center bg-black/60">
+                  <span className="inline-flex items-center gap-1.5 rounded bg-surface/95 px-2 py-1 text-[10px] font-mono">
+                    <Loader2 className="size-3 animate-spin" />
+                    {importing[which] ? 'Importing…' : 'Generating…'}
+                  </span>
+                </div>
+              )}
+            </div>,
+            screen,
+          )}
+        {active && (
+          <>
+            <div className="flex flex-wrap items-center gap-2">
+              {workingSrc && previsSrc && (
+                <button className="text-text-secondary hover:text-text-primary" onClick={() => setReference(!reference)}>
+                  {reference ? 'Show generated frame' : 'Show 3D reference'}
+                </button>
+              )}
+              {isEnd && (
+                <button disabled={togglingEndIntent} className="ml-auto" onClick={() => void handleToggleEndIntent()}>
+                  Remove end frame
+                </button>
+              )}
+            </div>
+            <label className="grid gap-2 font-medium">
+              Frame direction
+              <textarea
+                className="min-h-20 rounded-md border border-subtle bg-canvas p-2 font-normal"
+                maxLength={1000}
+                value={refinement.direction ?? ''}
+                placeholder="Describe changes for the next variation…"
+                onChange={(e) => update({ direction: e.target.value })}
+              />
+            </label>
+            {!!choices.length && (
+              <div className="space-y-2">
+                <label className="grid gap-1">
+                  Priority references · {refs.length}/2
+                  <select
+                    className="min-w-0 rounded bg-card p-2"
+                    value=""
+                    disabled={refs.length === 2}
+                    onChange={(e) => {
+                      const choice = choices[Number(e.target.value)];
+                      if (choice)
+                        update({ references: [...refs, { assetId: choice.assetId, variantId: choice.variantId }] });
+                    }}
+                  >
+                    <option value="" disabled>
+                      Choose a project image
+                    </option>
+                    {choices.map((c, i) => (
+                      <option
+                        key={i}
+                        value={i}
+                        disabled={refs.some((r) => r.assetId === c.assetId && r.variantId === c.variantId)}
+                      >
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {refs.map((r, i) => {
+                  const asset = choices.find((c) => c.assetId === r.assetId && c.variantId === r.variantId);
+                  return (
+                    <div className="flex items-center gap-2" key={i}>
+                      {asset && (
+                        <button onClick={() => onReference(resolveMediaPreviewSrc(project.id, asset.url))}>
+                          <img
+                            className="size-10 rounded object-cover"
+                            src={resolveMediaPreviewSrc(project.id, asset.url)}
+                            alt={asset.name}
+                          />
+                        </button>
+                      )}
+                      <span className="flex-1 truncate">{asset?.name ?? 'Reference missing'}</span>
+                      <button onClick={() => update({ references: refs.filter((_, j) => i !== j) })}>Remove</button>
+                    </div>
+                  );
+                })}
               </div>
             )}
-        </div>,screen)}
-        {active && <>
-          <div className="flex flex-wrap items-center gap-2">
-            {workingSrc && previsSrc && <button className="text-text-secondary hover:text-text-primary" onClick={()=>setReference(!reference)}>{reference?'Show generated frame':'Show 3D reference'}</button>}
-            {isEnd && <button disabled={togglingEndIntent} className="ml-auto" onClick={()=>void handleToggleEndIntent()}>Remove end frame</button>}
-          </div>
-          <label className="grid gap-2 font-medium">Frame direction
-            <textarea className="min-h-20 rounded-md border border-subtle bg-canvas p-2 font-normal" maxLength={1000}
-              value={refinement.direction??''} placeholder="Describe changes for the next variation…" onChange={e=>update({direction:e.target.value})}/>
-          </label>
-          {!!choices.length && <div className="space-y-2">
-            <label className="grid gap-1">Priority references · {refs.length}/2
-              <select className="min-w-0 rounded bg-card p-2" value="" disabled={refs.length===2} onChange={e=>{
-                const choice=choices[Number(e.target.value)];
-                if(choice)update({references:[...refs,{assetId:choice.assetId,variantId:choice.variantId}]});
-              }}>
-                <option value="" disabled>Choose a project image</option>
-                {choices.map((c,i)=><option key={i} value={i} disabled={refs.some(r=>r.assetId===c.assetId && r.variantId===c.variantId)}>{c.name}</option>)}
-              </select>
-            </label>
-            {refs.map((r,i)=>{
-              const asset=choices.find(c=>c.assetId===r.assetId && c.variantId===r.variantId);
-              return <div className="flex items-center gap-2" key={i}>
-                {asset && <button onClick={()=>onReference(resolveMediaPreviewSrc(project.id,asset.url))}><img className="size-10 rounded object-cover" src={resolveMediaPreviewSrc(project.id,asset.url)} alt={asset.name}/></button>}
-                <span className="flex-1 truncate">{asset?.name??'Reference missing'}</span>
-                <button onClick={()=>update({references:refs.filter((_,j)=>i!==j)})}>Remove</button>
-              </div>;
-            })}
-          </div>}
-          <details><summary className="cursor-pointer">Advanced</summary>
-            <label className="mt-2 grid gap-1">Negative prompt<textarea className="rounded bg-card p-2" maxLength={500} value={refinement.negative??''} onChange={e=>update({negative:e.target.value})}/></label>
-            {workingTake?.prompt && <p className="mt-2 whitespace-pre-wrap break-words text-text-muted">{workingTake.prompt}</p>}
-          </details>
-          {noEndComposition && <p>Capture an end view in Previs or import an image.</p>}
-        </>}
-        {!showResult && actions && active && createPortal(<div className="flex flex-wrap items-center gap-1.5">
-          <AiActionButton
-            className="max-w-full [&_.truncate.font-normal]:hidden"
-            action={isEnd ? endKeyframeAction : startKeyframeAction}
-            label={workingTake ? 'Regenerate' : 'Generate '+which+' frame'}
-            busyLabel="Generating…"
-            busy={Boolean(generating[which])}
-            disabled={generateDisabled}
-            icon={workingTake ? <RefreshCw aria-hidden="true" /> : <Sparkles aria-hidden="true" />}
-            size="sm"
-            onClick={() => void handleGenerate(which)}
-            menuExtra={
-              hasComposition ? (
-                <DropdownMenuItem disabled>
-                  Drawn in the film&apos;s look over the approved previs
-                </DropdownMenuItem>
-              ) : (
-                <DropdownMenuRadioGroup
-                  aria-label="Frame style"
-                  value={currentStyle}
-                  onValueChange={(nextStyle) =>
-                    setFrameStyles((prev) => ({ ...prev, [which]: nextStyle as StoryboardFrameStyle }))
-                  }
-                >
-                  <div className="px-3 py-1 text-[11px] font-medium uppercase tracking-wider text-text-muted">
-                    Frame style
-                  </div>
-                  {FRAME_STYLE_OPTIONS.map(({ id, label }) => (
-                    <DropdownMenuRadioItem key={id} value={id}>
-                      {label}
-                    </DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
-              )
-            }
-          />
-          <label
-            className={cn(
-              'inline-flex h-7 cursor-pointer items-center justify-center gap-1 rounded-md border border-subtle bg-surface px-2 text-xs text-text-secondary hover:bg-canvas',
-              (greyed || busy) && 'pointer-events-none opacity-40',
-            )}
-          >
-            <Upload aria-hidden className="size-3" />
-            <span>Import</span>
-            <input
-              type="file"
-              aria-label={`Import ${which} frame`}
-              accept="image/png,image/jpeg,image/webp"
-              disabled={greyed || busy}
-              className="sr-only"
-              onChange={(event: ChangeEvent<HTMLInputElement>) => {
-                const file = event.target.files?.[0];
-                event.target.value = '';
-                if (file) void handleImport(which, file);
-              }}
-            />
-          </label>
-        </div>,actions)}
+            <details>
+              <summary className="cursor-pointer">Advanced</summary>
+              <label className="mt-2 grid gap-1">
+                Negative prompt
+                <textarea
+                  className="rounded bg-card p-2"
+                  maxLength={500}
+                  value={refinement.negative ?? ''}
+                  onChange={(e) => update({ negative: e.target.value })}
+                />
+              </label>
+              {workingTake?.prompt && (
+                <p className="mt-2 whitespace-pre-wrap break-words text-text-muted">{workingTake.prompt}</p>
+              )}
+            </details>
+            {noEndComposition && <p>Capture an end view in Previs or import an image.</p>}
+          </>
+        )}
+        {!showResult &&
+          actions &&
+          active &&
+          createPortal(
+            <div className="flex flex-wrap items-center gap-1.5">
+              <AiActionButton
+                className="max-w-full [&_.truncate.font-normal]:hidden"
+                action={isEnd ? endKeyframeAction : startKeyframeAction}
+                label={workingTake ? 'Regenerate' : 'Generate ' + which + ' frame'}
+                busyLabel="Generating…"
+                busy={Boolean(generating[which])}
+                disabled={generateDisabled}
+                icon={workingTake ? <RefreshCw aria-hidden="true" /> : <Sparkles aria-hidden="true" />}
+                size="sm"
+                onClick={() => void handleGenerate(which)}
+                menuExtra={
+                  hasComposition ? (
+                    <DropdownMenuItem disabled>Drawn in the film&apos;s look over the approved previs</DropdownMenuItem>
+                  ) : (
+                    <DropdownMenuRadioGroup
+                      aria-label="Frame style"
+                      value={currentStyle}
+                      onValueChange={(nextStyle) =>
+                        setFrameStyles((prev) => ({ ...prev, [which]: nextStyle as StoryboardFrameStyle }))
+                      }
+                    >
+                      <div className="px-3 py-1 text-[11px] font-medium uppercase tracking-wider text-text-muted">
+                        Frame style
+                      </div>
+                      {FRAME_STYLE_OPTIONS.map(({ id, label }) => (
+                        <DropdownMenuRadioItem key={id} value={id}>
+                          {label}
+                        </DropdownMenuRadioItem>
+                      ))}
+                    </DropdownMenuRadioGroup>
+                  )
+                }
+              />
+              <label
+                className={cn(
+                  'inline-flex h-7 cursor-pointer items-center justify-center gap-1 rounded-md border border-subtle bg-surface px-2 text-xs text-text-secondary hover:bg-canvas',
+                  (greyed || busy) && 'pointer-events-none opacity-40',
+                )}
+              >
+                <Upload aria-hidden className="size-3" />
+                <span>Import</span>
+                <input
+                  type="file"
+                  aria-label={`Import ${which} frame`}
+                  accept="image/png,image/jpeg,image/webp"
+                  disabled={greyed || busy}
+                  className="sr-only"
+                  onChange={(event: ChangeEvent<HTMLInputElement>) => {
+                    const file = event.target.files?.[0];
+                    event.target.value = '';
+                    if (file) void handleImport(which, file);
+                  }}
+                />
+              </label>
+            </div>,
+            actions,
+          )}
 
         {errorText && (
           <p role="alert" className="text-xs text-danger break-words">
@@ -534,52 +639,51 @@ export function ShotFramesPanel({
         )}
 
         {/* Horizontal history strip */}
-        {active && rail && columnTakes.length > 0 && createPortal(
-          <div className="flex gap-1.5 overflow-x-auto pb-1" aria-label={`${isEnd ? 'End' : 'Start'} frame history`}>
-            {columnTakes.map((take: StoryboardFrame, index: number) => {
-              const src = resolveMediaPreviewSrc(project.id, take.mediaUrl);
-              const isSelected = workingTake?.id === take.id;
-              const isApproved = approvedId === take.id;
-              const isStale = status?.takes?.[take.id] === 'stale';
-              return (
-                <button
-                  key={take.id}
-                  type="button"
-                  disabled={selecting || greyed}
-                  aria-pressed={isSelected}
-                  title={`Take ${index + 1}${isApproved ? ' · Approved' : ''}${isStale ? ' · Stale' : ''}`}
-                  onClick={() => void handleSelectTake(which, take.id)}
-                  className={cn(
-                    'relative w-16 shrink-0 overflow-hidden rounded border bg-black text-left transition',
-                    isSelected ? 'border-focus ring-1 ring-focus' : 'border-subtle opacity-80 hover:opacity-100',
-                  )}
-                >
-                  <div className="aspect-video w-full">
-                    {src && <img src={src} alt={`Take ${index + 1}`} className="size-full object-cover" />}
-                  </div>
-                  {(isApproved || isStale) && (
-                    <div className="flex flex-wrap gap-0.5 bg-surface/90 px-1 py-0.5">
-                      {isApproved && (
-                        <span className="rounded bg-emerald-400 px-1 text-[8px] font-semibold text-black">
-                          Approved
-                        </span>
-                      )}
-                      {isStale && (
-                        <span className="rounded bg-amber-400 px-1 text-[8px] font-semibold text-black">
-                          Stale
-                        </span>
-                      )}
+        {active &&
+          rail &&
+          columnTakes.length > 0 &&
+          createPortal(
+            <div className="flex gap-1.5 overflow-x-auto pb-1" aria-label={`${isEnd ? 'End' : 'Start'} frame history`}>
+              {columnTakes.map((take: StoryboardFrame, index: number) => {
+                const src = resolveMediaPreviewSrc(project.id, take.mediaUrl);
+                const isSelected = workingTake?.id === take.id;
+                const isApproved = approvedId === take.id;
+                const isStale = status?.takes?.[take.id] === 'stale';
+                return (
+                  <button
+                    key={take.id}
+                    type="button"
+                    disabled={selecting || greyed}
+                    aria-pressed={isSelected}
+                    title={`Take ${index + 1}${isApproved ? ' · Approved' : ''}${isStale ? ' · Stale' : ''}`}
+                    onClick={() => void handleSelectTake(which, take.id)}
+                    className={cn(
+                      'relative w-16 shrink-0 overflow-hidden rounded border bg-black text-left transition',
+                      isSelected ? 'border-focus ring-1 ring-focus' : 'border-subtle opacity-80 hover:opacity-100',
+                    )}
+                  >
+                    <div className="aspect-video w-full">
+                      {src && <img src={src} alt={`Take ${index + 1}`} className="size-full object-cover" />}
                     </div>
-                  )}
-                </button>
-              );
-            })}
-          </div>,rail
-        )}
+                    {(isApproved || isStale) && (
+                      <div className="flex flex-wrap gap-0.5 bg-surface/90 px-1 py-0.5">
+                        {isApproved && (
+                          <span className="rounded bg-emerald-400 px-1 text-[8px] font-semibold text-black">Approved</span>
+                        )}
+                        {isStale && (
+                          <span className="rounded bg-amber-400 px-1 text-[8px] font-semibold text-black">Stale</span>
+                        )}
+                      </div>
+                    )}
+                  </button>
+                );
+              })}
+            </div>,
+            rail,
+          )}
       </div>
     );
   };
-
 
   const approvalStatus = status?.approval.status ?? 'none';
 
@@ -607,48 +711,71 @@ export function ShotFramesPanel({
       )}
 
       {statusError && <p role="alert">{statusError}</p>}
-      {!active && <div className="grid grid-cols-2 gap-2">
-        {(['start','end'] as const).map(which=>{
-          const take=which==='start'?startWorkingTake:endWorkingTake;
-          const src=resolveMediaPreviewSrc(project.id,take?.mediaUrl ?? status?.composition?.[which]);
-          const add=which==='end' && !endWanted;
-          return <button key={which} type="button" disabled={togglingEndIntent} onClick={()=>{onReference();if(add)void handleToggleEndIntent();else choose(which);}}
-            className="relative grid aspect-video place-items-center overflow-hidden rounded-md border border-subtle bg-canvas text-xs hover:border-amber-400">
-            {!add && src && <img alt="" className="absolute size-full object-contain" src={src}/>}
-            <span className={add?'text-text-secondary':'absolute bottom-1 left-1 rounded bg-black/80 px-2 py-1 text-white'}>{add?'+ End frame':which==='start'?'Start frame':'End frame'}</span>
-          </button>;
-        })}
-      </div>}
+      {!active && (
+        <div className="grid grid-cols-2 gap-2">
+          {(['start', 'end'] as const).map((which) => {
+            const take = which === 'start' ? startWorkingTake : endWorkingTake;
+            const src = resolveMediaPreviewSrc(project.id, take?.mediaUrl ?? status?.composition?.[which]);
+            const add = which === 'end' && !endWanted;
+            return (
+              <button
+                key={which}
+                type="button"
+                disabled={togglingEndIntent}
+                onClick={() => {
+                  onReference();
+                  if (add) void handleToggleEndIntent();
+                  else choose(which);
+                }}
+                className="relative grid aspect-video place-items-center overflow-hidden rounded-md border border-subtle bg-canvas text-xs hover:border-amber-400"
+              >
+                {!add && src && <img alt="" className="absolute size-full object-contain" src={src} />}
+                <span
+                  className={
+                    add ? 'text-text-secondary' : 'absolute bottom-1 left-1 rounded bg-black/80 px-2 py-1 text-white'
+                  }
+                >
+                  {add ? '+ End frame' : which === 'start' ? 'Start frame' : 'End frame'}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
       {(active || !showResult) && renderColumn(active ?? 'start')}
       <div className="flex flex-wrap items-center gap-2 text-text-secondary">
         <Badge>{APPROVAL_STATUS_LABELS[approvalStatus]}</Badge>
         {status?.approval.reasons?.length ? <span>{status.approval.reasons.join(' · ')}</span> : null}
-        {active && endWanted && <button onClick={()=>choose(active==='start'?'end':'start')}>Edit {active==='start'?'end':'start'} frame</button>}
-        {active && <>
+        {active && endWanted && (
+          <button onClick={() => choose(active === 'start' ? 'end' : 'start')}>
+            Edit {active === 'start' ? 'end' : 'start'} frame
+          </button>
+        )}
+        {active && (
+          <>
             {keyframes?.approval && (
-              <Button
-                size="sm"
-                variant="quiet"
-                disabled={approving}
-                onClick={() => void handleApproval(false)}
-              >
+              <Button size="sm" variant="quiet" disabled={approving} onClick={() => void handleApproval(false)}>
                 Unapprove
               </Button>
             )}
-            {!showResult && actions && startWorkingTake && (!endWanted || endWorkingTake) && createPortal(<Button
-              size="sm"
-              variant="primary"
-              disabled={
-                approving ||
-                !startWorkingTake ||
-                (endWanted && !endWorkingTake)
-              }
-              onClick={() => void handleApproval(true)}
-            >
-              <Check className="size-3" />
-              <span>Approve frames</span>
-            </Button>,actions)}
-        </>}
+            {!showResult &&
+              actions &&
+              startWorkingTake &&
+              (!endWanted || endWorkingTake) &&
+              createPortal(
+                <Button
+                  size="sm"
+                  variant="primary"
+                  disabled={approving || !startWorkingTake || (endWanted && !endWorkingTake)}
+                  onClick={() => void handleApproval(true)}
+                >
+                  <Check className="size-3" />
+                  <span>Approve frames</span>
+                </Button>,
+                actions,
+              )}
+          </>
+        )}
       </div>
     </div>
   );

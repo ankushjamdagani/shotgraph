@@ -82,7 +82,7 @@ interface CustomVersionNodeProps {
     sceneObjective?: string;
     fps?: number;
     status?: NodeStatus;
-    onOpenInPanel?: (nodeId: string, tab?: string) => void;
+    onOpenInPanel?: (nodeId: string, tab?: string, planId?: string) => void;
     onUseTake?: () => void;
     onChooseTake?: () => void;
     onReuseTake?: () => void;
@@ -482,7 +482,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
           {
             label: "Open workspace",
             icon: Maximize2,
-            run: () => data.onOpenInPanel?.(node.id,"workspace"),
+            run: () => data.onOpenInPanel?.(node.id,"workspace",activePlan),
           },
         ]
       : []),

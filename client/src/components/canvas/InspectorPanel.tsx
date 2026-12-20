@@ -107,7 +107,7 @@ export function InspectorPanel({
   };
 
   const pinLabel = pinned ? "Unpin panel" : "Pin panel";
-  const trail = expanded && breadcrumb.at(-1)?.kindLabel === "Previs" ? breadcrumb.slice(-2) : breadcrumb;
+  const trail = expanded && ["Previs", "Shot"].includes(breadcrumb.at(-1)?.kindLabel ?? "") ? breadcrumb.slice(-2) : breadcrumb;
   const expandLabel = expanded ? "Exit full screen" : "Open full screen";
 
   useEffect(() => {
