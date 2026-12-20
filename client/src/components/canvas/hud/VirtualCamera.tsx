@@ -229,7 +229,7 @@ export function VirtualCamera({ clean, reveal, fps, takeId, onStage, selected, u
         <button disabled={recording} className={button} onClick={() => { setMode('translate'); onPath(undefined); }}>Restore {view.moveType?.replaceAll("_"," ")}</button>
       </>}
     </div>}
-    <div className="relative min-h-0 flex-1 p-2">
+    <div data-camera-surface className="relative min-h-0 flex-1 p-2">
       {map ?? <PrevisViewport3D {...view} path={previewPath} fill aspectRatio={stage ? '16:9' : view.aspectRatio}
         pathHandle={handle ? current?.[handle] : undefined}
         onMoveHandle={point => { if (current && handle) write({ ...current, [handle]: point }); }}
@@ -262,7 +262,7 @@ export function VirtualCamera({ clean, reveal, fps, takeId, onStage, selected, u
         }}
         onPointerUp={release} onPointerCancel={release} />}
       {stage && !unavailable && <div className="pointer-events-none absolute bottom-4 right-4 h-[32%] w-[28%] max-w-56">
-        <PrevisViewport3D {...view} fill onUnavailable={undefined} viewMode="viewfinder" onBlockingChange={undefined} onProgress={undefined}
+        <PrevisViewport3D {...view} fill names={undefined} onUnavailable={undefined} viewMode="viewfinder" onBlockingChange={undefined} onProgress={undefined}
           onEnded={undefined} showOverlay={false} />
       </div>}
     </div>

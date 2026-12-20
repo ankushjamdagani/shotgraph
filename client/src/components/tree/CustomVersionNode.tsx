@@ -1,10 +1,10 @@
-import { schematicUrl } from '../../utils/shotBundleView';
+import { currentGenerationRehearsal } from '../../../../server/src/services/rehearsalContext';
 import type { PrevisShot } from '../../../../server/src/services/projectService';
 import { effectiveOptics } from '../../../../server/src/domain/previs/camera';
 import { previsRenderConfigFor } from '../../utils/three/previsRenderConfigFor';
 import { DEFAULT_PREVIS_DETAIL } from '../../../../server/src/domain/previsDetail';
 import { inCut } from '../../../../server/src/domain/storyboard';
-import { seedPrevisShot, rehearsalPanelAspectRatio, rehearsalPanelIntent, type RehearsalMove } from '../../../../server/src/domain/rehearsalIntent';
+import { seedPrevisShot, rehearsalPanelAspectRatio, type RehearsalMove } from '../../../../server/src/domain/rehearsalIntent';
 import type { FilmProject } from '../../types.js';
 import { rehearsalCameraDefaults, rehearsalDuration } from '../../../../server/src/domain/shotRehearsal';
 import { usableShotTakes, type NodeStatus } from '../canvas/graph/nodeStatus.js';
@@ -14,9 +14,8 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
-  Compass,
+  Maximize2,
   Edit2,
-  Eye,
   Film,
   Layers,
   Pause,
@@ -136,9 +135,6 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
 
   const [scriptSceneOffset, setScriptSceneOffset] = useState(0);
 
-  const [previsViewMode, setPrevisViewMode] = useState<
-    "viewfinder" | "god_view"
-  >("viewfinder");
   const [paused, setPaused] = useState(false);
   const [activePlan, setActivePlan] = useState<string>();
   const cut = data.project?.nodes[node.parentId ?? ""]?.shotList?.filter(inCut);
@@ -258,15 +254,12 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
       const panel = plans.find(plan => plan.id === activePlan) ?? plans[0];
       const next = plans[plans.indexOf(panel) + 1];
       const record: PrevisShot | undefined = panel ? node.previsShots?.[panel.id] ?? seedPrevisShot(panel, board?.artifacts.metadata?.aspectRatio, data.project?.aspectRatio) : undefined;
-      const approvedCount = plans.filter(plan => node.previsShots?.[plan.id]?.approvedRehearsal).length;
+      const approved = new Set(plans.filter(plan=>data.project && currentGenerationRehearsal(data.project,node,plan.id)).map(plan=>plan.id));
+      const approvedCount = approved.size;
       const overrides = record?.camera || {};
       const moveType = (overrides.cameraMovement || "static") as RehearsalMove;
       const ratio = rehearsalPanelAspectRatio(panel, overrides.aspectRatio ?? board?.artifacts.metadata?.aspectRatio, data.projectAspectRatio);
-      const reference = resolveMediaPreviewSrc(data.projectId, record?.approvedRehearsal?.frames?.startUrl ?? (panel && rehearsalPanelIntent(panel, ratio, {
-        boardRatio: board?.artifacts.metadata?.aspectRatio,
-        projectRatio: data.projectAspectRatio,
-        styleTokens: data.project?.styleTokens,
-      }).referenceUrl));
+      const reference = resolveMediaPreviewSrc(data.projectId, panel && data.project ? currentGenerationRehearsal(data.project,node,panel.id)?.frames?.startUrl : undefined);
       const duration = (panel && rehearsalDuration(panel, record)) || 3.5;
       const cameraDefaults = rehearsalCameraDefaults(panel || undefined, overrides);
       const lens = overrides.lensFocalLength || cameraDefaults.lens || "35mm Prime";
@@ -274,7 +267,8 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
 
       return (
         <div className="space-y-2.5">
-          {panel && (activePlan || paused || isPrevisPlaying || (isSelected && !isHudOpen)) ? <PrevisViewport3D
+          <div className="relative grid aspect-video overflow-hidden rounded-md bg-black">
+          {panel && (!reference || activePlan || paused || isPrevisPlaying || isSelected) ? <PrevisViewport3D fill showOverlay={false}
             key={panel.id}
             onEnded={() => {
               if (!next) setIsPrevisPlaying(false);
@@ -289,21 +283,17 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
             moveType={moveType}
             shotType={overrides.shotType}
             durationSec={duration}
-            viewMode={previsViewMode}
+            viewMode="viewfinder"
             isPlaying={isPrevisPlaying}
             optics={effectiveOptics(data.project?.camera, overrides.cameraBody, ratio, lens)}
             lensLabel={lens}
             apertureLabel={aperture}
             aspectRatio={ratio}
           /> : reference ? (
-            <img src={reference} alt={record?.approvedRehearsal?.frames?.startUrl ? "Rehearsal start" : "Sketch reference"} className="aspect-video w-full rounded-md border border-subtle bg-black object-contain" />
-          ) : (
-            panel && board ? (
-              <img className="aspect-video w-full rounded-md bg-black object-contain"
-                alt={`Shot layout · ${panel.label || "Opening shot"}`}
-                src={schematicUrl(data.projectId, board.id, panel.id, ratio, JSON.stringify([panel.shotType, panel.lens, panel.movement, panel.look, panel.lookTarget, panel.travel, panel.subjectAssetIds]))} />
-            ) : <p className="text-xs text-text-secondary">Add shot plans in Scene to rehearse this cut.</p>
-          )}
+            <img src={reference} alt="Rehearsal start" className="absolute size-full object-contain" />
+          ) : <p className="self-center p-3 text-xs text-text-secondary">Add shot plans in Scene to rehearse this cut.</p>}
+          {panel && <span className="pointer-events-none absolute bottom-2 left-2 rounded bg-black/75 px-2 py-1 font-mono text-xs text-white">{String(plans.indexOf(panel)+1).padStart(2,'0')} / {plans.length}</span>}
+          </div>
           <div className="flex justify-between text-xs text-text-secondary">
             <strong>{plans.length} {plans.length === 1 ? "shot" : "shots"}</strong>
             <span>{plans.length ? `${approvedCount}/${plans.length} approved` : node.previsDetailLevel ?? DEFAULT_PREVIS_DETAIL}</span>
@@ -326,7 +316,7 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
                 onClick={event => { event.stopPropagation(); setPaused(false); setActivePlan(plan.id); }}>
                 <span className="font-mono">{String(index + 1).padStart(2, '0')}</span>
                 <span className="col-span-3 row-start-2 truncate">{plan.label || "Untitled shot"}</span>
-                {node.previsShots?.[plan.id]?.approvedRehearsal && <Check aria-label="Approved" className="size-3" />}
+                {approved.has(plan.id) ? <Check aria-label="Approved" className="size-3 text-success" /> : node.previsShots?.[plan.id]?.approvedRehearsal ? <span aria-label="Stale" className="text-warning">!</span> : <span aria-label="Draft" className="text-text-muted">○</span>}
                 <span className="col-start-3 row-start-1 tabular-nums">{rehearsalDuration(plan, node.previsShots?.[plan.id]) ?? 4}s</span>
               </button>
             ))}
@@ -430,7 +420,6 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
     paused,
     activePlan,
     isPrevisPlaying,
-    previsViewMode,
   ]);
 
   const hasVariants = Boolean(data.hasVariants);
@@ -488,14 +477,9 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
             },
           },
           {
-            label: previsViewMode === "viewfinder" ? "God View" : "Viewfinder",
-            icon: previsViewMode === "viewfinder" ? Compass : Eye,
-            run: () => {
-              setActivePlan(activePlan ?? cut[0].id);
-              setPrevisViewMode((prev) =>
-                prev === "viewfinder" ? "god_view" : "viewfinder",
-              );
-            },
+            label: "Open workspace",
+            icon: Maximize2,
+            run: () => data.onOpenInPanel?.(node.id,"workspace"),
           },
         ]
       : []),

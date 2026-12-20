@@ -544,6 +544,11 @@ function PrevisShotWorkspace({
     [node.id,plannedDuration,project.fps,aspectRatio,proposalBlocking,path,moveType,lens,aperture,cameraOffset,targetOffset,shotType]);
   const differences = useMemo(()=>Object.keys(boardDifferences(panel, snapshot)),[panel,snapshot]);
   const [keyPanel,setKeyPanel] = useState<HTMLDivElement|null>(null);
+  const [names,setNames]=useState<'auto'|'all'|'hidden'>('auto');
+  const [hovered,setHovered]=useState<number>();
+  const links=useMemo(()=>Object.values(project.assets ?? {}).map(asset=>({
+    id:asset.id,name:asset.name,image:resolveMediaPreviewSrc(project.id,asset.variants.find(v=>v.media?.mediaUrl)?.media?.mediaUrl)
+  })),[project.id,project.assets]);
   const [actor,setActor] = useState(0);
   const [top,setTop] = useState(false);
   const [failed,setFailed] = useState(false);
@@ -776,7 +781,7 @@ function PrevisShotWorkspace({
             {wide && !stageLayout?.objects.length && <p className="text-text-muted">Preview stand-ins · Add a stand-in or suggest blocking to start.</p>}
             {blocking ? (
               <fieldset disabled={savingBlocking || isGeneratingLayout} className="min-w-0 space-y-3">
-                <BlockingEditor selected={wide?selected:undefined} select={wide?setActor:undefined} point={wide?point:undefined} blocking={blocking} blockingScope={blockingScope} plannedDuration={plannedDuration} onChange={setBlocking} />
+                <BlockingEditor links={links} hover={setHovered} selected={wide?selected:undefined} select={wide?setActor:undefined} point={wide?point:undefined} blocking={blocking} blockingScope={blockingScope} plannedDuration={plannedDuration} onChange={setBlocking} />
                 <div className="sticky bottom-0 flex flex-wrap gap-2 bg-surface py-2 text-xs">
                   <button type="button" onClick={() => void handleGenerate3DLayout()} disabled={isGeneratingLayout}>{isGeneratingLayout ? 'Suggesting…' : blockingScope === 'set' ? 'Suggest set' : 'Suggest from plan'}</button>
                   {(!wide || sharedSet || suggestion || blockingError) && <>
@@ -864,6 +869,12 @@ function PrevisShotWorkspace({
       {wide ? (
         <div className={clean ? "fixed inset-0 z-50 grid bg-canvas" : collapsed || recording ? "grid min-h-0 flex-1 grid-cols-1" : "grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_clamp(285px,29vw,380px)]"}>
           <section aria-label="Previs viewport" className="flex min-h-0 min-w-0 flex-col border-r border-subtle bg-canvas">
+            {!clean && !playing && !recording && <div className="flex items-center justify-between gap-2 px-3 pt-2 text-xs text-text-secondary">
+              <span>{tab==='stage' ? sharedSet ? 'Shared set' : 'This shot · Double-click to focus' : tab==='lighting'?'Scene lighting':'Shot camera'}</span>
+              <label>Names <select aria-label="Names" className="rounded bg-card px-1 py-0.5" value={names} onChange={e=>setNames(e.target.value as typeof names)}>
+                <option value="auto">Auto</option><option value="all">All</option><option value="hidden">Hidden</option>
+              </select></label>
+            </div>}
             {failed && <button className="p-2 text-xs text-amber-400" onClick={()=>{setFailed(false);setRetry(n=>n+1);}}>Enable WebGL, then retry 3D</button>}
             <VirtualCamera key={retry} clean={clean} fps={project.fps || 24} takeId={JSON.stringify([project.id,node.id,planId])}
               selected={Boolean(blocking && standIn)} reveal={()=>setCollapsed(false)} onStage={()=>{setTop(false);setTab('stage');}} unavailable={failed} inspector={keyPanel} tracks={tracks}
@@ -872,6 +883,7 @@ function PrevisShotWorkspace({
               onSeek={seekTo}
               onUndo={history.length ? () => { setPath(history[history.length - 1]); setHistory(history.slice(0,-1)); } : undefined}
               view={{
+                names:clean || recording || playing ? undefined : names, hoveredObject:tab==='stage'?hovered:undefined,
                 onUnavailable:setFailed, selectedObject: tab==='stage' && blocking ? selected : undefined, onSelectObject:selectActor,
                 showOverlay: !clean && guides && tab !== 'stage',
                 path, optics, renderConfig, detailLevel, cameraOffset, targetOffset, shotType,

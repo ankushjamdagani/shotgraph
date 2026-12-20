@@ -37,6 +37,8 @@ export interface PrevisViewport3DProps {
   targetOffset?: [number, number, number];
   apertureLabel?: string;
   onUnavailable?: (value:boolean)=>void;
+  names?: 'auto'|'all'|'hidden';
+  hoveredObject?: number;
   selectedObject?: number;
   onSelectObject?: (index: number) => void;
   showOverlay?: boolean;
@@ -71,7 +73,7 @@ export function PrevisViewport3D({
   cameraOffset,
   targetOffset,
   apertureLabel = 'f/2.8',
-  onUnavailable, selectedObject, onSelectObject, showOverlay = true,
+  names, hoveredObject, onUnavailable, selectedObject, onSelectObject, showOverlay = true,
   showScrubber = false,
   onProgress,
   onBlockingChange,
@@ -114,6 +116,8 @@ export function PrevisViewport3D({
   const [unavailable, setUnavailable] = useState(false);
   useEffect(()=>onUnavailable?.(unavailable),[unavailable,onUnavailable]);
 
+  const captions = useRef<HTMLDivElement>(null);
+  const refreshNames = useRef(()=>{});
   const renderFrame = useCallback(() => {
     const camera = cameraRef.current, scene = sceneRef.current, renderer = rendererRef.current;
     if (!camera || !scene || !renderer) return;
@@ -146,6 +150,7 @@ export function PrevisViewport3D({
     updatePrevisSubjectMarkers(scene, camera);
     if (postRef.current) postRef.current.render(focus);
     else renderer.render(scene, camera);
+    refreshNames.current();
   }, []);
 
   const seek = useCallback((sec: number) => {
@@ -426,6 +431,83 @@ export function PrevisViewport3D({
     if (seekRequest) seek(Math.min(Math.max(seekRequest.sec, 0), frameInputs.current.durationSec));
   }, [seekRequest, seek]);
 
+  // DOM-only annotations keep exported frames and approval captures clean.
+  useEffect(()=>{
+    const layer=captions.current, canvas=canvasRef.current, camera=cameraRef.current, scene=sceneRef.current;
+    const surface=canvas?.closest<HTMLElement>('[data-camera-surface]') ?? canvas;
+    if (!names || names==='hidden' || isPlaying || !blocking || !surface || !canvas || !camera || !scene || !layer) return;
+    const roots=scene.children.filter(o=>blocking.objects.includes(o.userData.previsProxy));
+    const ray=new THREE.Raycaster();
+    let hover=-1;
+    const labels=roots.map(root=>{
+      const index=blocking.objects.indexOf(root.userData.previsProxy);
+      const object=blocking.objects[index];
+      const name=document.createElement('span');
+      name.textContent=object.name;
+      name.className='absolute max-w-[90%] truncate rounded border px-1.5 py-0.5 text-xs shadow';
+      const box=document.createElement('div');
+      box.className='absolute rounded-md border border-amber-400 bg-amber-400/5';
+      layer.append(box,name);
+      return {root,index,object,name,box};
+    });
+    const update=()=>{
+      const w=layer.clientWidth,h=layer.clientHeight;
+      const placed:DOMRect[]=[];
+      const priority=(i:number)=>i===hover || i===hoveredObject ? 2 : i===selectedObject ? 1 : 0;
+      for(const {root,index,object,name,box} of labels.sort((a,b)=>priority(b.index)-priority(a.index))){
+        const active=priority(index)>0;
+        box.hidden=true;
+        name.hidden=true;
+        if(!root.visible || (!active && names==='auto' && (viewMode!=='god_view' || !['actor','prop','bird','vehicle'].includes(object.kind??'')))) continue;
+        const pos=root.getWorldPosition(new THREE.Vector3());
+        const projected=pos.clone().project(camera);
+        if(Math.abs(projected.z)>1 || Math.abs(projected.x)>1 || Math.abs(projected.y)>1) continue;
+        const x=(projected.x+1)*w/2,y=(1-projected.y)*h/2;
+        const scale=h/(2*Math.tan(camera.fov*Math.PI/360)*Math.max(.01,pos.distanceTo(camera.position)));
+        const bw=Math.max(20,object.size[0]*scale+8),bh=Math.max(20,object.size[1]*scale+8);
+        if(active) {
+          box.hidden=false;
+          Object.assign(box.style,{left:x-bw/2+'px',top:y-bh/2+'px',width:bw+'px',height:bh+'px'});
+        }
+        name.hidden=false;
+        name.style.background=active?'#ffb020':'#101010e6';
+        name.style.color=active?'#151515':'white';
+        name.style.borderColor=object.color;
+        const width=name.offsetWidth,height=name.offsetHeight;
+        const left=Math.max(2,Math.min(w-width-2,x-width/2));
+        let top=Math.max(2,Math.min(h-height-2,y-bh/2-height-3));
+        while(placed.some(r=>left<r.right+2 && left+width>r.left-2 && top<r.bottom+2 && top+height>r.top-2)) top+=height+3;
+        if(top+height>h){name.hidden=true;continue;}
+        placed.push(new DOMRect(left,top,width,height));
+        name.style.left=left+'px';name.style.top=top+'px';
+      }
+    };
+    const pick=(ev:MouseEvent)=>{
+      const rect=canvas.getBoundingClientRect();
+      ray.setFromCamera(new THREE.Vector2(2*(ev.clientX-rect.left)/rect.width-1,1-2*(ev.clientY-rect.top)/rect.height),camera);
+      let root:THREE.Object3D|null=ray.intersectObjects(roots,true)[0]?.object ?? null;
+      while(root && !roots.includes(root)) root=root.parent;
+      return root?.visible ? blocking.objects.indexOf(root.userData.previsProxy) : -1;
+    };
+    const move=(e:PointerEvent)=>{if(e.buttons)return;const next=pick(e);if(next!==hover){hover=next;update();}};
+    const leave=()=>{hover=-1;update();};
+    const focus=(e:MouseEvent)=>{
+      const root=labels.find(item=>item.index===pick(e))?.root;
+      const orbit=orbitRef.current;
+      if(!root || !orbit)return;
+      const offset=camera.position.clone().sub(orbit.target).setLength(Math.max(1,Math.max(...root.userData.previsProxy.size)*2));
+      root.getWorldPosition(orbit.target);
+      camera.position.copy(orbit.target).add(offset);orbit.update();
+    };
+    refreshNames.current=update;
+    const observer=new ResizeObserver(update);observer.observe(layer);
+    surface.addEventListener('pointermove',move);
+    surface.addEventListener('pointerleave',leave);
+    canvas.addEventListener('dblclick',focus);
+    update();
+    return ()=>{observer.disconnect();layer.replaceChildren();refreshNames.current=()=>{};
+      surface.removeEventListener('pointermove',move);surface.removeEventListener('pointerleave',leave);canvas.removeEventListener('dblclick',focus);};
+  },[names,hoveredObject,selectedObject,isPlaying,blocking,viewMode,detailLevel,renderConfig]);
   const frame = (
       <div style={fill ? { aspectRatio: viewAspect, width: `min(100cqw, calc(100cqh * ${viewAspect}))` } : { aspectRatio: viewAspect }}
         className={`relative mx-auto overflow-hidden bg-zinc-950 group/viewport shadow-inner ${fill ? 'rounded-lg border border-subtle' : 'w-full max-w-sm rounded-xl border border-amber-500/20'}`}>
@@ -434,6 +516,7 @@ export function PrevisViewport3D({
           className="nodrag w-full h-full block cursor-crosshair"
         />
 
+        <div ref={captions} aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden"/>
         {onDrawPath && <div className="absolute inset-0 touch-none cursor-crosshair" aria-label="Draw camera path"
           onPointerDown={e => {
             e.currentTarget.setPointerCapture(e.pointerId);

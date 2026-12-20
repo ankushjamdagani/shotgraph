@@ -556,6 +556,10 @@ function SpatialDirectorCanvasInner({
   /** The card's "Open in panel" action: opens the node even when the panel is pinned. */
   const handleOpenInPanel = useCallback(
     (id: string, tab?: string) => {
+      if (tab === "workspace") {
+        openHud(id, undefined, () => setExpandedHudId(id));
+        return;
+      }
       if (activeHudId === id && !tab) return;
       openHud(id, undefined, inspectorPinned ? () => setInspectorPinned(false) : undefined, tab);
     },

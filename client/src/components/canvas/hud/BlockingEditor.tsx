@@ -113,7 +113,8 @@ export function StageMap({ layout, change, select }: { select?: (index: number) 
   </svg>;
 }
 
-export function BlockingEditor({ selected, select, point, blocking, blockingScope, plannedDuration, onChange }: {
+export function BlockingEditor({ links=[], hover, selected, select, point, blocking, blockingScope, plannedDuration, onChange }: {
+  links?: {id:string;name:string;image?:string}[]; hover?:(i?:number)=>void;
   selected?: number; select?: (i:number)=>void; point?: number;
   blocking: PrevisLayout; blockingScope: 'shot' | 'set'; plannedDuration: number; onChange: (next: PrevisLayout) => void;
 }) {
@@ -129,7 +130,8 @@ export function BlockingEditor({ selected, select, point, blocking, blockingScop
     {select && <>
       {blocking.objects.length > 6 && <input type="search" className="w-full rounded bg-card p-2" placeholder="Find a stand-in" value={query} onChange={e=>setQuery(e.target.value)} />}
       <div className="max-h-32 overflow-y-auto">{blocking.objects.map((item,i)=> (blocking.objects.length <= 6 || item.name.toLowerCase().includes(query.toLowerCase())) &&
-        <button type="button" key={i} aria-pressed={selected===i} onClick={()=>select(i)} className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-card aria-pressed:bg-amber-500/10 aria-pressed:text-amber-400">
+        <button type="button" key={i} onPointerEnter={()=>hover?.(i)} onPointerLeave={()=>hover?.()} onFocus={()=>hover?.(i)} onBlur={()=>hover?.()} aria-pressed={selected===i} onClick={()=>select(i)} className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-card aria-pressed:bg-amber-500/10 aria-pressed:text-amber-400">
+          {links.find(a=>a.id===item.subjectId)?.image && <img alt="" className="size-6 rounded object-cover" src={links.find(a=>a.id===item.subjectId)?.image}/>}
           <span className="size-2 rounded-full" style={{background:item.color}}/>{item.name || 'Unnamed'}<span className="ml-auto text-text-muted">{item.kind}</span>
         </button>)}</div>
       {removed && <button onClick={()=>{setBlocking(removed);setRemoved(undefined);}}>Undo removal</button>}
@@ -153,6 +155,17 @@ export function BlockingEditor({ selected, select, point, blocking, blockingScop
             onChange={event => setBlocking(renameSubject(blocking, index, event.target.value))} />
           <button type="button" className="text-xs" onClick={() => {setRemoved(blocking); select?.(0); setBlocking(renameSubject(blocking, index));}}>Remove</button>
         </div>
+        {select && <label className="grid gap-1 text-text-secondary">Represents
+          <select className="min-w-0 rounded bg-surface p-1.5" value={links.find(a=>a.id===proxy.subjectId)?.id ?? ''}
+            onChange={event=>{
+              const link=links.find(a=>a.id===event.target.value);
+              const next=link ? renameSubject(blocking,index,link.name) : blocking;
+              setBlocking({...next,objects:next.objects.map((o,i)=>i===index ? {...o,subjectId:link?.id}:o)});
+            }}>
+            <option value="">Unlinked stand-in</option>
+            {links.map(a=><option key={a.id} value={a.id} disabled={blocking.objects.some((o,i)=>i!==index && (o.name===a.name || o.subjectId===a.id))}>{a.name}</option>)}
+          </select>
+        </label>}
         {(!select || (proxy.kind === "actor" && blocking.objects.length > 1)) && <label className="flex items-center gap-2">Look at
           <select value={proxy.lookAt ?? ''} className="min-w-0 flex-1 bg-surface p-1"
             onChange={event => patch(index, { lookAt: event.target.value || undefined, facingDeg: undefined })}>

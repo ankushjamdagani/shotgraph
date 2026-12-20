@@ -207,7 +207,9 @@ test('canvas Play all advances through the cut and stops after the final shot', 
   const closing = card.getByRole('button', { name: /Door closes/ });
   await expect(card.locator('header h3')).toHaveText(project.nodes.node_previs_1.title);
   await expect(card.locator('header').getByRole('button', { name: 'Open in panel' })).toHaveCount(0);
-  await expect.poll(() => card.locator('img').first().evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  await expect(card.getByText(/God View/i)).toHaveCount(0);
+  await expect(card.getByRole('button', { name: 'Open workspace' })).toBeVisible();
+  await expect(card.locator('canvas, img[alt="Rehearsal start"]').first()).toBeVisible();
   const blocks = card.locator('button[aria-pressed]');
   expect(await blocks.evaluateAll(items => new Set(items.map(item => item.getBoundingClientRect().top)).size)).toBe(1);
   await expect(closing).toHaveAttribute('aria-pressed', 'false');
@@ -329,6 +331,13 @@ test('full screen preserves tool and preview, starts at zero and scopes set edit
   const panel = page.getByRole('region', { name: 'Selected node inspector' });
   await page.locator('.react-flow__node[data-id="node_previs_1"]').getByRole('button', { name: 'Open in panel', exact: true }).press('Enter');
   await panel.getByRole('button', { name: 'Open full screen' }).click();
+  const names = panel.getByLabel('Names', { exact: true });
+  await expect(names).toHaveValue('auto');
+  await expect(names.locator('option')).toHaveText(['Auto', 'All', 'Hidden']);
+  await names.selectOption('all');
+  await expect(names).toHaveValue('all');
+  await names.selectOption('hidden');
+  await expect(names).toHaveValue('hidden');
   const button = (name: string) => panel.getByRole('button', { name, exact: true });
   await panel.getByRole('tab', { name: 'Lighting' }).click();
   await expect(button('Record move')).toHaveCount(0);
@@ -347,6 +356,9 @@ test('full screen preserves tool and preview, starts at zero and scopes set edit
   await button('Discard').click();
   await button('This shot').click();
   await button('Add stand-in').click();
+  const represents = panel.getByRole('combobox', { name: 'Represents', exact: true });
+  await expect(represents).toBeVisible();
+  await expect(represents).toHaveValue('');
   await expect.poll(async () => (await read()).previsShots[plan.id]?.blocking?.objects.length).toBe((before.previsBlocking?.objects.length ?? 0)+1);
   expect((await read()).previsBlocking).toEqual(before.previsBlocking);
   expect((await read()).lightRig).toEqual(before.lightRig);
