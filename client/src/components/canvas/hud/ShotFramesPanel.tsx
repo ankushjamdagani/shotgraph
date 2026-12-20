@@ -710,6 +710,16 @@ export function ShotFramesPanel({
         />
       )}
 
+      {!active && (
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-[13px] font-semibold">Keyframes</h3>
+          {status && approvalStatus !== 'none' && (
+            <span className={approvalStatus === 'approved' ? 'text-success' : 'text-warning'}>
+              {APPROVAL_STATUS_LABELS[approvalStatus]}
+            </span>
+          )}
+        </div>
+      )}
       {statusError && <p role="alert">{statusError}</p>}
       {!active && (
         <div className="grid grid-cols-2 gap-2">
@@ -727,15 +737,27 @@ export function ShotFramesPanel({
                   if (add) void handleToggleEndIntent();
                   else choose(which);
                 }}
-                className="relative grid aspect-video place-items-center overflow-hidden rounded-md border border-subtle bg-canvas text-xs hover:border-amber-400"
+                aria-label={add ? '+ End frame' : which === 'start' ? 'Start frame' : 'End frame'}
+                className="group flex min-w-0 items-center gap-2 rounded-md text-left hover:bg-card focus-visible:outline-focus disabled:opacity-50"
               >
-                {!add && src && <img alt="" className="absolute size-full object-contain" src={src} />}
                 <span
-                  className={
-                    add ? 'text-text-secondary' : 'absolute bottom-1 left-1 rounded bg-black/80 px-2 py-1 text-white'
-                  }
+                  className={`grid h-10 w-[34%] max-w-20 shrink-0 place-items-center overflow-hidden rounded border border-subtle bg-card group-hover:border-text-secondary ${add ? 'border-dashed' : ''}`}
                 >
-                  {add ? '+ End frame' : which === 'start' ? 'Start frame' : 'End frame'}
+                  {!add && src ? (
+                    <img alt="" className="size-full object-cover" src={src} />
+                  ) : add ? (
+                    <span aria-hidden className="text-base">
+                      +
+                    </span>
+                  ) : (
+                    <ImageIcon className="size-4 text-text-muted" />
+                  )}
+                </span>
+                <span className="min-w-0">
+                  <span className="block font-medium">{which === 'start' ? 'Start frame' : 'End frame'}</span>
+                  <span className="block truncate text-text-secondary">
+                    {add ? 'Optional' : take ? 'Edit frame' : src ? '3D guide' : 'Create'}
+                  </span>
                 </span>
               </button>
             );
@@ -743,8 +765,8 @@ export function ShotFramesPanel({
         </div>
       )}
       {(active || !showResult) && renderColumn(active ?? 'start')}
-      <div className="flex flex-wrap items-center gap-2 text-text-secondary">
-        <Badge>{APPROVAL_STATUS_LABELS[approvalStatus]}</Badge>
+      <div className="flex flex-wrap items-center gap-2 text-text-secondary empty:hidden">
+        {active && <Badge>{APPROVAL_STATUS_LABELS[approvalStatus]}</Badge>}
         {status?.approval.reasons?.length ? <span>{status.approval.reasons.join(' · ')}</span> : null}
         {active && endWanted && (
           <button onClick={() => choose(active === 'start' ? 'end' : 'start')}>

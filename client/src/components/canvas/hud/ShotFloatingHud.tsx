@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Camera, Crosshair } from 'lucide-react';
+import { Camera, Crosshair, Plus, ArrowUpRight, Ellipsis } from 'lucide-react';
 import { alignedSourceStart } from '../../../../../server/src/domain/generationTiming';
 import { resolvePlan } from '../../../../../server/src/domain/shotPlan';
 import { shotRehearsalState } from '../../../../../server/src/services/shotRehearsalState';
@@ -263,17 +263,16 @@ export function ShotFloatingHud({
       aria-label="Shot"
       className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-surface text-xs text-text-primary"
     >
-      <header className="shrink-0 space-y-2 border-b border-subtle px-4 py-3">
+      <header className="shrink-0 space-y-1 border-b border-subtle px-4 pt-3 pb-2">
         <div className="flex items-center gap-3">
-          <Camera aria-hidden className="size-4 shrink-0 text-accent-primary" />
+          <Camera aria-hidden className="size-4 shrink-0 text-text-secondary" />
           <div className="min-w-0 flex-1">
-            <span className="text-xs text-text-muted">Shot</span>
-            <h2 className="truncate text-sm font-semibold" title={node.title}>
+            <h2 className="truncate text-[15px] leading-5 font-semibold" title={node.title}>
               {node.title}
             </h2>
           </div>
           {plan && (
-            <span className="shrink-0 text-xs tabular-nums text-text-secondary">
+            <span className="max-w-[40%] truncate font-mono text-xs tabular-nums text-text-secondary">
               {[plan.shotType, plan.lens, plan.duration !== undefined ? `${plan.duration}s` : undefined]
                 .filter(Boolean)
                 .join(' · ')}
@@ -301,7 +300,7 @@ export function ShotFloatingHud({
             previs &&
             onOpenPrevis && (
               <Button size="sm" variant="quiet" onClick={openPrevis}>
-                Open Previs ↗
+                Open Previs <ArrowUpRight className="size-3.5" aria-hidden />
               </Button>
             )
           )}
@@ -341,7 +340,7 @@ export function ShotFloatingHud({
           aria-label="Takes"
           className={expanded ? 'flex min-h-0 min-w-0 flex-col bg-canvas' : 'shrink-0 border-b border-subtle bg-canvas'}
         >
-          <div className="flex items-center gap-3 px-4 py-2">
+          <div className="flex min-h-9 items-center gap-3 px-4 py-1">
             {frame || reference ? <button onClick={() => choose()}>← Shot</button> : null}
             <strong className="min-w-0 flex-1 truncate">
               {reference
@@ -371,8 +370,8 @@ export function ShotFloatingHud({
             )}
             {!reference && !frame && currentTake && (
               <details className="relative">
-                <summary aria-label="Version actions" className="cursor-pointer list-none px-2">
-                  •••
+                <summary aria-label="Version actions" className="cursor-pointer list-none rounded p-1 hover:bg-card">
+                  <Ellipsis aria-hidden className="size-4" />
                 </summary>
                 <div className="absolute right-0 z-20 grid w-52 gap-2 rounded-md border border-subtle bg-surface p-3 shadow-lg">
                   {showVideo && !currentTake.videoTakeArchived && node.preferredVideoTakeId !== currentTake.id && (
@@ -428,7 +427,7 @@ export function ShotFloatingHud({
               if (!expanded) onExpand?.();
             }}
             className={
-              expanded ? 'relative flex min-h-0 flex-1 bg-black' : 'relative flex h-[clamp(130px,25vh,300px)] bg-black'
+              expanded ? 'relative flex min-h-0 flex-1 bg-black' : 'relative flex aspect-video max-h-[29vh] w-full bg-black'
             }
           >
             {reference ? (
@@ -498,7 +497,7 @@ export function ShotFloatingHud({
           )}
           <div className="px-3 py-2 empty:hidden" ref={setRail} />
           {!frame && !reference && takes.length > 0 && (
-            <div className="flex min-w-0 items-center gap-2 px-3 pb-2">
+            <div className="flex min-w-0 items-center gap-2 px-4 py-2">
               <ul className="flex min-w-0 flex-1 gap-2 overflow-x-auto" aria-label="Video takes">
                 {visibleTakes.map((take, i) => (
                   <li key={take.id} className="shrink-0">
@@ -517,7 +516,7 @@ export function ShotFloatingHud({
                       onPointerLeave={(e) => e.currentTarget.querySelector('video')?.pause()}
                       onClick={() => pickTake(take.id)}
                       onDoubleClick={() => onExpand?.()}
-                      className="relative grid h-12 w-20 place-items-center overflow-hidden rounded border border-subtle bg-card aria-pressed:border-amber-400"
+                      className="relative grid h-10 w-[68px] place-items-center overflow-hidden rounded border border-subtle bg-card aria-pressed:border-text-primary"
                     >
                       {take.artifacts.mediaUrl && (
                         <video
@@ -541,13 +540,15 @@ export function ShotFloatingHud({
                   {showArchived ? 'Hide archived' : 'Show archived'}
                 </button>
               )}
-              <button
-                className="rounded border border-subtle px-2 py-1.5"
-                aria-label="New version"
-                onClick={() => setCreate(true)}
-              >
-                ＋
-              </button>
+              {!showVideo && !create && (
+                <button
+                  className="rounded p-2 text-text-secondary hover:bg-card"
+                  aria-label="New version"
+                  onClick={() => setCreate(true)}
+                >
+                  <Plus className="size-4" />
+                </button>
+              )}
             </div>
           )}
           {currentTake?.type === 'source.motion' && !showVideo && onOpenCodeTake && (
@@ -556,43 +557,10 @@ export function ShotFloatingHud({
             </Button>
           )}
         </section>
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col border-l border-subtle">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col border-subtle border-l">
           <div data-inspector-scroll className="min-h-0 flex-1 divide-y divide-subtle overflow-y-auto">
-            <div hidden={!!frame}>
-              <ShotSection id="prompt" title="Direction" focus={focus}>
-                <ShotGenerationReview
-                  project={project}
-                  node={node}
-                  onUpdateProject={onUpdateProject}
-                  onEditing={setEditingBrief}
-                />
-                <button
-                  className="flex w-full justify-between gap-2 text-text-secondary"
-                  disabled={!previs || !onOpenPrevis}
-                  onClick={() => previs && onOpenPrevis?.(previs.id, plan?.id, 'spline')}
-                >
-                  <span>Camera</span>
-                  <span>
-                    {[node.sourceRehearsal?.camera?.cameraMovement ?? plan?.movement, plan?.lens]
-                      .filter(Boolean)
-                      .join(' · ') || 'From plan'}{' '}
-                    ↗
-                  </span>
-                </button>
-                {previs?.lightRig && (
-                  <button
-                    className="flex w-full justify-between gap-2 text-text-secondary"
-                    onClick={() => onOpenPrevis?.(previs.id, plan?.id, 'lighting')}
-                  >
-                    <span>Lighting</span>
-                    <span>
-                      {previs.lightRig.key.source} · {previs.lightRig.key.hardness} ↗
-                    </span>
-                  </button>
-                )}
-              </ShotSection>
-            </div>
             <ShotSection id="frames" title={frame ? 'Frame options' : 'Keyframes'} focus={focus}>
+              {frame && <h3 className="text-[13px] font-semibold">Frame options</h3>}
               <ShotFramesPanel
                 project={project}
                 node={node}
@@ -608,9 +576,43 @@ export function ShotFloatingHud({
                 onReference={setReference}
               />
             </ShotSection>
+            <div hidden={!!frame}>
+              <ShotSection id="prompt" title="Direction" focus={focus}>
+                <ShotGenerationReview
+                  project={project}
+                  node={node}
+                  onUpdateProject={onUpdateProject}
+                  onEditing={setEditingBrief}
+                />
+                <button
+                  className="flex w-full items-center justify-between gap-2 py-1 text-text-secondary enabled:hover:text-text-primary"
+                  disabled={!previs || !onOpenPrevis}
+                  onClick={() => previs && onOpenPrevis?.(previs.id, plan?.id, 'spline')}
+                >
+                  <span>Camera</span>
+                  <span>
+                    {[node.sourceRehearsal?.camera?.cameraMovement ?? plan?.movement, plan?.lens]
+                      .filter(Boolean)
+                      .join(' · ') || 'From plan'}{' '}
+                    ↗
+                  </span>
+                </button>
+                {previs?.lightRig && (
+                  <button
+                    className="flex w-full items-center justify-between gap-2 py-1 text-text-secondary enabled:hover:text-text-primary"
+                    onClick={() => onOpenPrevis?.(previs.id, plan?.id, 'lighting')}
+                  >
+                    <span>Lighting</span>
+                    <span>
+                      {previs.lightRig.key.source} · {previs.lightRig.key.hardness} ↗
+                    </span>
+                  </button>
+                )}
+              </ShotSection>
+            </div>
             {refs.length > 0 && (
               <section className="space-y-2 px-4 py-3">
-                <h3>Subjects</h3>
+                <h3 className="text-[13px] font-semibold">Subjects</h3>
                 <div className="flex gap-2 overflow-x-auto">
                   {refs.map((r) => (
                     <button
@@ -741,12 +743,17 @@ export function ShotFloatingHud({
                 {showVideo && !create && currentTake && (
                   <>
                     <button
-                      className="mr-auto"
+                      className={
+                        inTimeline
+                          ? 'inline-flex items-center gap-1.5 rounded-md bg-text-primary px-3 py-2 font-medium text-surface'
+                          : 'mr-auto inline-flex items-center gap-1.5 py-2 hover:underline'
+                      }
                       onClick={() => {
                         setSource('ai');
                         setCreate(true);
                       }}
                     >
+                      <Plus aria-hidden className="size-3.5" />
                       New variation
                     </button>
                     {!inTimeline &&
@@ -874,8 +881,7 @@ function ShotSection({
     if (focus?.section === id) ref.current?.scrollIntoView({ block: 'start' });
   }, [focus, id]);
   return (
-    <section ref={ref} aria-label={title} data-shot-section={id} className="space-y-3 px-4 py-4">
-      <h3 className="text-xs font-semibold uppercase tracking-wide text-text-muted">{title}</h3>
+    <section ref={ref} aria-label={title} data-shot-section={id} className="space-y-2 px-4 py-3">
       {children}
     </section>
   );
