@@ -2221,7 +2221,7 @@ function SpatialDirectorCanvasInner({
       case 'shot':
         return <ShotFloatingHud key={node.id} {...commonProps} onPlaceTake={placeTake} onOpenPrevis={(id, planId) => openHud(id, planId, () => onSelectNode(id))} onFocusNode={jumpToNode} onOpenCodeTake={(id) => { onSelectNode(id); commonProps.onClose(); }} initialTab={focusHudTab?.nodeId === node.id ? (focusHudTab.tab as ShotHudTab) : undefined} tabRequestId={focusHudTab?.nodeId === node.id ? focusHudTab.seq : undefined} focusTakeId={focusedVoiceBeat?.nodeId === node.id ? focusedVoiceBeat.beatId : undefined} />;
       case 'previs':
-        return <PrevisFloatingHud key={node.id} {...commonProps} initialTab={focusHudTab?.nodeId === node.id ? focusHudTab.tab : undefined} tabRequestId={focusHudTab?.nodeId === node.id ? focusHudTab.seq : undefined} layout={expandedHudId === node.id ? 'workspace' : 'panel'} focusPlanId={focusedVoiceBeat?.nodeId === node.id ? focusedVoiceBeat.beatId : undefined} onCreateVariant={() => void startNodeVariant(node.id)} onFocusNode={(id: string, tab?: string) => openHud(id, undefined, () => onSelectNode(id), tab)} />;
+        return <PrevisFloatingHud onExpand={()=>setExpandedHudId(node.id)} key={node.id} {...commonProps} initialTab={focusHudTab?.nodeId === node.id ? focusHudTab.tab : undefined} tabRequestId={focusHudTab?.nodeId === node.id ? focusHudTab.seq : undefined} layout={expandedHudId === node.id ? 'workspace' : 'panel'} focusPlanId={focusedVoiceBeat?.nodeId === node.id ? focusedVoiceBeat.beatId : undefined} onCreateVariant={() => void startNodeVariant(node.id)} onFocusNode={(id: string, tab?: string) => openHud(id, undefined, () => onSelectNode(id), tab)} />;
 
       default:
         return <IdeaFloatingHud key={node.id} {...commonProps} />;

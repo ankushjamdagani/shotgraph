@@ -91,22 +91,28 @@ test('the Previs panel switches shots and approves the one shown', async ({ page
   const inspector = page.getByRole('region', { name: 'Selected node inspector' });
   const shots = inspector.getByTestId('previs-shots');
   await expect(shots.getByRole('button')).toHaveCount(scene.shotList.length + 1);
-  for (const tab of ['Assets', 'Export']) await expect(inspector.getByRole('tab', { name: tab, exact: true })).toHaveCount(0);
+  for (const tab of ['Camera', 'Blocking', 'Lighting', 'Assets', 'Export']) await expect(inspector.getByRole('tab', { name: tab, exact: true })).toHaveCount(0);
   await expect(inspector.getByRole('button', { name: 'Use in timeline' })).toHaveCount(0);
   await shots.getByRole('button', { name: /Key insert/ }).click();
   await expect(shots.getByRole('button', { name: /Key insert/, pressed: true })).toBeVisible();
 
+  await inspector.getByRole('slider', { name: 'Rehearsal playhead' }).fill('0.5');
+  await inspector.getByRole('button', { name: /Open Previs workspace/ }).click();
+  await expect(inspector).toHaveAttribute('data-expanded', 'true');
+  await expect(inspector.getByLabel('Camera playhead')).toHaveValue('0.5');
+
   await inspector.getByRole('tab', { name: 'Blocking', exact: true }).click();
-  await expect(inspector.getByRole('button', { name: 'Edit set' })).toBeVisible();
-  await inspector.getByRole('button', { name: 'Edit shot blocking' }).click();
+  await inspector.getByRole('button', { name: /Shared set ·/ }).click();
   await inspector.getByRole('button', { name: 'Add stand-in' }).click();
   // Unsaved blocking locks the shot picker.
   await expect(shots.getByRole('button', { name: /Key insert/ })).toBeEnabled();
   await expect(shots.getByRole('button').first()).toBeDisabled();
-  await inspector.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await inspector.getByRole('button', { name: 'Discard', exact: true }).click();
 
   await inspector.getByRole('tab', { name: 'Camera', exact: true }).click();
   await expect(inspector.getByRole('combobox', { name: 'Movement', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(inspector).not.toHaveAttribute('data-expanded', 'true');
   const approval = page.waitForResponse(response => response.url().endsWith(`/nodes/${previsId}/shots/${second.id}/approve`));
   await inspector.getByRole('button', { name: 'Approve · create Shot' }).click();
   const response = await approval;

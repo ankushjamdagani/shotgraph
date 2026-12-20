@@ -15,7 +15,7 @@ import { Tabs } from 'radix-ui';
 import { DEFAULT_PREVIS_DETAIL, PREVIS_DETAIL_LEVELS, type PrevisDetailLevel } from '../../../../../server/src/domain/previsDetail';
 import { REHEARSAL_MOVES, rehearsalPanelAspectRatio, rehearsalPanelIntent, seedPrevisShot, storyboardRehearsalCamera } from '../../../../../server/src/domain/rehearsalIntent';
 import { formatStoryboardCamera, inCut, shotViewpointSubject, type ShotPlan } from '../../../../../server/src/domain/storyboard';
-import { lookMeaning, travelMeaning, shotSpecFromPanel, specAperture } from '../../../../../server/src/domain/shotSpec';
+import { shotSpecFromPanel } from '../../../../../server/src/domain/shotSpec';
 import type { PrevisSpecIssue } from '../../../../../server/src/services/previsLayout';
 import { approveRehearsalWithFrames, SpecMismatchError } from '../../../services/rehearsalApproval';
 import { renderRehearsalStills } from '../../../utils/three/previsFrames.js';
@@ -23,7 +23,7 @@ import type { PrevisLayout } from '../../../../../server/src/services/previsLayo
 import { PrevisViewport3D, type PrevisViewport3DProps } from '../graph/PrevisViewport3D';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useHudDraft } from '../graph/HudDraftContext';
-import { markAtPlayhead, ActionMarksEditor } from './ActionMarksEditor';
+import { markAtPlayhead } from './ActionMarksEditor';
 import { sortActionMarks, invalidActionMarks, type ActionMark } from '../../../../../server/src/domain/generationTiming';
 import { apiFetch } from '../../../services/api';
 import { useAppliedDrafts } from '../../../services/useSkillGeneration';
@@ -50,6 +50,7 @@ export interface PrevisFloatingHudProps {
   onCreateVariant?: () => void;
   onFocusNode?: (nodeId: string, tab?: string) => void;
   /** `workspace`: the full-screen layout, a large viewport over the scene's shot strip beside the controls. */
+  onExpand?:()=>void;
   layout?: 'panel' | 'workspace';
 }
 
@@ -189,7 +190,7 @@ function PrevisShotWorkspace({
   node,
   project,
   onUpdateProject,
-  clean, setClean, collapsed, setCollapsed, tool, setTab, sharedDraft,
+  onExpand, clean, setClean, collapsed, setCollapsed, tool, setTab, sharedDraft,
   onCreateVariant,
   onFocusNode,
   scene,
@@ -271,7 +272,7 @@ function PrevisShotWorkspace({
   };
   const [blockingError, setBlockingError] = useState('');
   const [suggestion, setSuggestion] = useState(false);
-  const blockingDirty = Boolean(blocking && (!wide || JSON.stringify(blocking) !== JSON.stringify((blockingScope === 'shot' ? effectiveBlocking : node.previsBlocking) ?? { objects: [] })));
+  const blockingDirty = Boolean(blocking && (JSON.stringify(blocking) !== JSON.stringify((blockingScope === 'shot' ? effectiveBlocking : node.previsBlocking) ?? { objects: [] })));
   const [savingBlocking, setSavingBlocking] = useState(false);
   const [playing, setPlaying] = useState(entry.play);
   const blockingDrafts = useAppliedDrafts();
@@ -311,7 +312,7 @@ function PrevisShotWorkspace({
   };
   useHudDraft(blockingDirty, () => saveBlocking(), {
     reviewOnClose: true,
-    signature: wide && blockingScope === 'shot' && !suggestion && !isGeneratingLayout ? JSON.stringify(blocking) : undefined,
+    signature: blockingScope === 'shot' && !suggestion && !isGeneratingLayout ? JSON.stringify(blocking) : undefined,
   });
 
   const changeStageBlocking = (next: PrevisLayout) => {
@@ -413,7 +414,7 @@ function PrevisShotWorkspace({
       if (dirty && !await savePlan()) throw new Error('Could not save rehearsal changes.');
       const updated = await approveRehearsalWithFrames({
         projectId: project.id, previsId: node.id, planId,
-        existing: wide && isCurrent && !dirty && shot ? { project, shotId: shot.id } : undefined,
+        existing: isCurrent && !dirty && shot ? { project, shotId: shot.id } : undefined,
         apiFetch: async (url, init) => {
           const response = await apiFetch(url, init);
           if (url.endsWith('/approve') && response.ok) {
@@ -501,14 +502,6 @@ function PrevisShotWorkspace({
   };
   const panelSpec = shotSpecFromPanel(panel, { lens: initialOverrides.lensFocalLength, aperture: initialOverrides.aperture,
     viewpointSubject: shotViewpointSubject(project.assets, panel) });
-  const specRows: [string, string][] = [
-    ['Shot size', panelSpec.shotSize ?? 'Not set'],
-    ['Lens', panelSpec.lensMm ? `${panelSpec.lensMm}mm · ${specAperture(panelSpec)}` : 'Not set'],
-    ['Move', panelSpec.movement.replaceAll('_', ' ')],
-    ['Travel', panelSpec.travel ? travelMeaning(panelSpec.travel) : 'Not set'],
-    ['Look target', panelSpec.lookTarget ?? 'Not set'],
-    ['Look', panelSpec.look ? `${panelSpec.look} (${lookMeaning(panelSpec.look)})` : 'Not set'],
-  ];
   const lenses = ['8mm fisheye', '18mm', '24mm', '35mm Prime', '50mm', '85mm', '135mm'];
   const panelFields = [
     ['Action', intent?.action], ['Composition', intent?.composition], ['Look', intent?.look], ['Look target', intent?.lookTarget], ['Travel', intent?.travel],
@@ -593,13 +586,31 @@ function PrevisShotWorkspace({
                 </Select>
               </div>
               <p id={`${detailFieldId}-description`} className="min-w-44 flex-1 text-text-secondary">{detailOptions[detailLevel].description}</p>
-              {!wide && <button type="button" disabled={!dirty || savingPlan || approving || Boolean(blocking)}
-                onClick={() => void savePlan().then(saved => { if (!saved) toast.error('Could not save rehearsal changes.'); }).catch(error => toast.error(error.message))}
-                className="rounded border border-subtle px-2 py-1 disabled:opacity-50">Save rehearsal settings</button>}
             </div></details>;
+  const approvalFooter = <>
+      {isCurrent && !dirty && warnings.map(issue =>
+        <p role="status" key={issue.code} className="px-4 py-2 text-xs text-amber-500">{issue.message}</p>)}
+      {captureError && <p role="alert" className="p-2 text-xs text-danger">{captureError}</p>}
+      {saveError && <p role="alert" className="p-2 text-xs text-danger">{saveError} <button onClick={() => void savePlan()}>Retry</button></p>}
+      {wide && blockingError && tab!=='stage' && <p role="alert" className="p-2 text-xs text-danger">{blockingError} <button onClick={()=>void saveBlocking()}>Retry</button> <button onClick={()=>{setBlocking(undefined);setBlockingError('');}}>Discard</button></p>}
+      {(recording || blockingDirty || sharedSet || lightPreview !== null) ? null :
+      <div className="flex flex-wrap items-center justify-end gap-2 border-t border-subtle px-4 py-3">
+        {specBlocked && <span id={`${detailFieldId}-spec-blocked`} className="mr-auto text-danger">Blocked by the shot plan spec</span>}
+        {shot && complete && (
+          <button type="button" disabled={recording || approving} onClick={() => onFocusNode?.(shot.id, 'frames')}
+            className="inline-flex items-center gap-1 rounded-lg border border-subtle px-2.5 py-1.5 text-xs disabled:opacity-50 data-[primary=true]:bg-amber-400 data-[primary=true]:text-black" data-primary={complete}>
+            Open Shot <ArrowRight className="size-3" />
+          </button>
+        )}
+        {(!complete || !shot) && <button type="button" onClick={() => void approve()} disabled={failed || invalidActionMarks(actionMarks,plannedDuration).length>0 || lightPreview !== null || pending || blockingDirty || specBlocked}
+          aria-describedby={specBlocked ? `${detailFieldId}-spec-blocked` : undefined}
+          className="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-black disabled:opacity-50">
+          {approving ? 'Approving and capturing frames…' : isCurrent && !dirty ? captureError ? 'Retry capture' : 'Capture frames' : approvedRehearsal ? 'Approve new revision' : shot ? 'Approve rehearsal' : 'Approve · create Shot'}
+        </button>}
+      </div>}
+  </>;
   const controls = (
     <>
-      {!wide && tools}
       <Tabs.Content value={tab} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 text-xs">
         {wide && beat && !recording && <section className="space-y-2">
           <div className="flex justify-between"><strong>Beat · {beat.atSec.toFixed(2)}s</strong>
@@ -618,13 +629,6 @@ function PrevisShotWorkspace({
             </figure>}
             {<BoardProposal key={panel.id} project={project} scene={scene} panel={panel} onUpdateProject={onUpdateProject}
               plan={snapshot} />}
-            {!wide && <section aria-label="Shot plan spec" className="space-y-1 rounded-lg border border-subtle p-2.5">
-              <h4 className="font-medium">Scene shot plan</h4>
-              <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
-                {specRows.map(([label, value]) => <div key={label} className="contents"><dt className="text-text-muted">{label}</dt><dd>{value}</dd></div>)}
-              </dl>
-              {panelSpec.unparsed.length > 0 && <p className="text-text-secondary">Could not read: {panelSpec.unparsed.join(', ')}. Fix these on the shot plan.</p>}
-            </section>}
             {wide && panelSpec.unparsed.length>0 && <p>Check scene plan · {panelSpec.unparsed.join(", ")}</p>}
             {specFailure && specBlocked && (
               <div role="alert" className="space-y-1 rounded-lg border border-danger p-2.5 text-danger">
@@ -669,18 +673,9 @@ function PrevisShotWorkspace({
               <p>Gate {report.gate.widthMm.toFixed(2)} × {report.gate.heightMm.toFixed(2)} mm · Distance to lead ({report.lead}) {report.start.distanceM.toFixed(2)} → {report.end.distanceM.toFixed(2)} m</p>
             </section>
             </details>}
-            {!wide && tab === 'spline' && <p className="text-xs leading-5 text-text-secondary">Open full screen to fly the camera, record a move or edit keyframes.</p>}
-            {!wide && <PrevisViewport3D path={path} optics={optics} renderConfig={renderConfig} blocking={blocking ?? effectiveBlocking} detailLevel={detailLevel}
-              moveType={moveType as PrevisViewport3DProps['moveType']} durationSec={Math.max(0.1, plannedDuration || 0.1)}
-              cameraOffset={cameraOffset} targetOffset={targetOffset}
-              aspectRatio={aspectRatio} isPlaying={tab === 'spline' && playing} lensLabel={lens} apertureLabel={aperture} shotType={shotType}
-              viewMode={tab === 'stage' ? 'god_view' : 'viewfinder'}
-              onBlockingChange={tab === 'stage' && !savingBlocking && !isGeneratingLayout ? changeStageBlocking : undefined} showScrubber
-              onProgress={(_, sec) => setPlayheadSec(Math.round(sec * (playing ? 10 : 100)) / (playing ? 10 : 100))} />}
             {tab === 'spline' && (
               <div className="grid gap-3">
                 <div className="grid grid-cols-2 gap-2">
-                  {!wide && durationField}
                   {wide && !path && <label className="grid gap-1">Movement<select className="h-8 min-w-0 rounded border border-subtle bg-canvas px-1" value={moveType} onChange={e=>setMoveType(e.target.value)}>
                     {Object.entries({Still:['static'],Direction:['push_in','pull_out','pan','tilt','crane'],Following:['tracking','orbit','chase'],Effects:['handheld','dolly_zoom','whip_pan','crash_zoom','drone_dive']}).map(([group,moves])=>
                       <optgroup key={group} label={group}>{moves.map(m=><option key={m} value={m}>{m.replaceAll('_',' ')}</option>)}</optgroup>)}
@@ -727,12 +722,6 @@ function PrevisShotWorkspace({
                 </details>}
               </div>
             )}
-            {!wide && tab === 'spline' && <ActionMarksEditor marks={actionMarks} durationSec={plannedDuration} playheadSec={playheadSec}
-              disabled={savingPlan} onChange={setActionMarks} />}
-            {!wide && tab === 'spline' && <div className="flex flex-wrap gap-2">
-              {!wide && <button type="button" onClick={() => setPlaying(value => !value)} className="rounded border border-subtle px-2 py-1">{playing ? 'Pause rehearsal' : 'Play rehearsal'}</button>}
-              <button type="button" disabled={!dirty || savingPlan || Boolean(blocking)} onClick={() => void savePlan().catch(error => toast.error(error.message))} className="rounded border border-subtle px-2 py-1 disabled:opacity-50">Save camera</button>
-            </div>}
           </div>
         )}
 
@@ -767,7 +756,6 @@ function PrevisShotWorkspace({
             )}
         {tab === 'stage' && (
           <div className="space-y-3">
-            {!wide && detailControls}
             {wide && <div className="space-y-2">
               <div className="flex gap-1 rounded-lg bg-canvas p-1" aria-label="Edit scope">
                 {(['shot','set'] as const).map(scope => <button key={scope} type="button" disabled={pending || blockingDirty || dirty}
@@ -813,29 +801,67 @@ function PrevisShotWorkspace({
 
       {wide && (blockingDirty || lightPreview !== null) && !savingBlocking && (sharedSet || lightPreview !== null || suggestion) &&
         <p role="note" className="px-4 py-2 text-xs text-text-secondary">{lightPreview !== null ? 'Apply or discard scene lighting to switch tools.' : 'Apply or discard this preview to continue.'}</p>}
-      {isCurrent && !dirty && warnings.map(issue =>
-        <p role="status" key={issue.code} className="px-4 py-2 text-xs text-amber-500">{issue.message}</p>)}
-      {captureError && <p role="alert" className="p-2 text-xs text-danger">{captureError}</p>}
-      {saveError && <p role="alert" className="p-2 text-xs text-danger">{saveError} <button onClick={() => void savePlan()}>Retry</button></p>}
-      {wide && blockingError && tab!=='stage' && <p role="alert" className="p-2 text-xs text-danger">{blockingError} <button onClick={()=>void saveBlocking()}>Retry</button> <button onClick={()=>{setBlocking(undefined);setBlockingError('');}}>Discard</button></p>}
-      {wide && (recording || blockingDirty || sharedSet || lightPreview !== null) ? null :
-      <div className="flex flex-wrap items-center justify-end gap-2 border-t border-subtle px-4 py-3">
-        {specBlocked && <span id={`${detailFieldId}-spec-blocked`} className="mr-auto text-danger">Blocked by the shot plan spec</span>}
-        {shot && (!wide || complete) && (
-          <button type="button" disabled={recording || approving} onClick={() => onFocusNode?.(shot.id, 'frames')}
-            className="inline-flex items-center gap-1 rounded-lg border border-subtle px-2.5 py-1.5 text-xs disabled:opacity-50 data-[primary=true]:bg-amber-400 data-[primary=true]:text-black" data-primary={wide && complete}>
-            Open Shot <ArrowRight className="size-3" />
-          </button>
-        )}
-        {(!wide || !complete || !shot) && <button type="button" onClick={() => void approve()} disabled={failed || invalidActionMarks(actionMarks,plannedDuration).length>0 || lightPreview !== null || pending || blockingDirty || specBlocked}
-          aria-describedby={specBlocked ? `${detailFieldId}-spec-blocked` : undefined}
-          className="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-black disabled:opacity-50">
-          {approving ? 'Approving and capturing frames…' : isCurrent && !dirty ? wide ? captureError ? 'Retry capture' : 'Capture frames' : 'Approved · recapture frames' : approvedRehearsal ? 'Approve new revision' : shot ? 'Approve rehearsal' : 'Approve · create Shot'}
-        </button>}
-      </div>}
+      {approvalFooter}
     </>
   );
 
+  const previousWide=useRef(wide);
+  useEffect(()=>{
+    if (wide === previousWide.current) return;
+    previousWide.current=wide;
+    seekTo(playheadSec);
+  },[wide,playheadSec]);
+
+  if (!wide) {
+    const approved=cut.filter(p=>previsShotState(project,node,p.id)==='Approved').length;
+    const subjects=(stageLayout?.objects ?? []).filter(o=>o.kind!=='building');
+    return <section aria-label="Previs review" className="flex h-full min-h-0 flex-col bg-surface text-xs text-text-primary">
+      <header className="space-y-1 px-4 py-3">
+        <div className="flex items-center justify-between text-text-muted"><span>Previs · {cut.length} in cut</span><span>{approved} approved</span></div>
+        <h2 className="truncate text-sm font-semibold">{scene.title}</h2>
+      </header>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="h-[clamp(150px,27vh,320px)] bg-black">
+          <PrevisViewport3D key={retry} fill showOverlay={false} names="auto" onUnavailable={setFailed}
+            viewMode="viewfinder" path={path} optics={optics} renderConfig={renderConfig} blocking={stageLayout}
+            detailLevel={detailLevel} moveType={moveType as PrevisViewport3DProps['moveType']} durationSec={plannedDuration}
+            cameraOffset={cameraOffset} targetOffset={targetOffset} shotType={shotType} aspectRatio={aspectRatio}
+            lensLabel={lens} apertureLabel={aperture} isPlaying={playing} seek={seekRequest}
+            onProgress={(_,sec)=>setPlayheadSec(sec)} onEnded={()=>setPlaying(false)} />
+        </div>
+        <div className="flex items-center gap-3 px-4 py-2 tabular-nums">
+          {failed ? <button onClick={()=>setRetry(retry+1)}>Retry 3D</button> :
+          <button onClick={()=>{if(playheadSec>=plannedDuration)seekTo(0);setPlaying(!playing);}}>{playing?'Pause':'Play shot'}</button>}
+          <input className="min-w-0 flex-1 accent-amber-400" type="range" aria-label="Rehearsal playhead" step=".01" min={0} max={plannedDuration} value={playheadSec} onChange={e=>seekTo(e.target.valueAsNumber)}/>
+          <span>{playheadSec.toFixed(2)} / {plannedDuration.toFixed(2)}s</span>
+        </div>
+        <ShotPicker project={project} node={node} plans={plans} planId={planId} locked={locked} onSelect={id=>id===planId?seekTo(0):onSelectPlan(id)} />
+        <div className="space-y-3 px-4 py-3">
+          <div className="flex items-baseline justify-between gap-2"><h3 className="text-sm font-medium">{String(plans.indexOf(panel)+1).padStart(2,'0')} · {panel.label || 'Untitled shot'}</h3><span className="shrink-0 text-text-secondary">{shotState}</span></div>
+          {intent?.action && <p className="leading-5 text-text-secondary">{intent.action}</p>}
+          <p className="text-text-muted">{[panel.shotType,lens,path?'Custom path':moveType.replaceAll('_',' '),aspectRatio].filter(Boolean).join(' · ')}</p>
+          {!!subjects.length && <div className="flex flex-wrap gap-2">{subjects.map(o=>{
+            const asset=links.find(a=>a.id===o.subjectId);
+            return <span key={o.name} className="flex items-center gap-1.5 rounded bg-card px-2 py-1">
+              {asset?.image?<img className="size-5 rounded object-cover" alt="" src={asset.image}/>:<span className="size-2 rounded-full" style={{background:o.color}}/>}
+              {asset?.name || o.name}
+            </span>;
+          })}</div>}
+          <details><summary className="cursor-pointer py-1">Shot brief</summary>
+            {referenceSrc && <img src={referenceSrc} alt="Sketch reference" className="max-h-40 w-full object-contain"/>}
+            {panelFields.slice(1).map(([label,value])=>value && <p key={label} className="mt-2"><span className="text-text-muted">{label} · </span>{value}</p>)}
+          </details>
+          {!!differences.length && <details><summary className="cursor-pointer py-1">Changes from plan · {differences.length}</summary>
+            {Object.entries(boardDifferences(panel,snapshot)).map(([k,v])=><p className="mt-1 capitalize" key={k}>{k} · {String(panel[k as keyof ShotPlan] ?? 'Unset')} → {String(v)}</p>)}
+          </details>}
+          {specBlocked && <p role="alert" className="text-danger">{specFailure?.reasons[0]}</p>}
+          {(blockingDirty || lightPreview!==null) && <p className="text-warning">Return to the workspace to apply or discard your edits.</p>}
+          <button className="w-full rounded-md border border-subtle py-2 hover:bg-card" onClick={onExpand}>Open Previs workspace ↗</button>
+        </div>
+      </div>
+      {approvalFooter}
+    </section>;
+  }
   return (
     <Tabs.Root value={tab} onValueChange={value => {
       if (wide && !blockingDirty) { setBlocking(undefined); setBlockingScope('shot'); }
@@ -861,12 +887,7 @@ function PrevisShotWorkspace({
             {shot && !complete && <button disabled={locked || lightPreview !== null} className="p-2 text-left hover:bg-card" onClick={() => onFocusNode?.(shot.id, 'frames')}>Open Shot</button>}
           </div>
         </details>}
-        {!wide && onCreateVariant && (
-          <button type="button" disabled={recording || Boolean(blocking) || approving || savingPlan} onClick={onCreateVariant}
-            className="rounded border border-subtle px-2 py-1 text-xs disabled:opacity-50">Create variant</button>
-        )}
       </header>
-      {wide ? (
         <div className={clean ? "fixed inset-0 z-50 grid bg-canvas" : collapsed || recording ? "grid min-h-0 flex-1 grid-cols-1" : "grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_clamp(285px,29vw,380px)]"}>
           <section aria-label="Previs viewport" className="flex min-h-0 min-w-0 flex-col border-r border-subtle bg-canvas">
             {!clean && !playing && !recording && <div className="flex items-center justify-between gap-2 px-3 pt-2 text-xs text-text-secondary">
@@ -928,12 +949,6 @@ function PrevisShotWorkspace({
           </section>
           <div className={clean || collapsed || recording ? "hidden" : "flex min-h-0 min-w-0 flex-col"} inert={recording}>{controls}</div>
         </div>
-      ) : (
-        <>
-      <ShotPicker project={project} node={node} plans={plans} planId={planId} locked={locked} onSelect={onSelectPlan} />
-          {controls}
-        </>
-      )}
     </Tabs.Root>
   );
 }
