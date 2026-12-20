@@ -17,7 +17,7 @@ export interface FrameGenerationOptions {
   workflowId?: string;
   style: StoryboardFrameStyle;
   aspectRatio?: string;
-  keyframe?: { shot: VersionNode; which: 'start' | 'end' };
+  keyframe?: { shot: VersionNode; which: 'start' | 'end'; refinement?:StoryboardFrame['refinement'] };
   signal?: AbortSignal;
 }
 
@@ -63,7 +63,7 @@ async function generateFrameForPanelTraced(projectRoot: string, project: FilmPro
   const prompt = await withSpan('prompt.assemble storyboard-frame', 'prompt', {}, async span => {
     const built = buildStoryboardFramePrompt({
       ...framePromptCut(project, node, panel),
-      panel, keyframe: !!shot,
+      panel, keyframe: !!shot, refinement:frameOptions.keyframe?.refinement,
       style: frameOptions.style,
       supportedAspectRatios: provider.capabilities.aspectRatios,
       aspectRatio: panel.aspectRatio ?? frameOptions.aspectRatio,
@@ -124,6 +124,7 @@ async function generateFrameForPanelTraced(projectRoot: string, project: FilmPro
     renderAspectRatio: prompt.renderAspectRatio,
     prompt: prompt.prompt,
     promptHash: prompt.promptHash,
+    refinement:frameOptions.keyframe?.refinement,
     panelSignature: prompt.panelSignature,
     styleHash: prompt.styleHash,
     ...(typeof image.seed === 'number' ? { seed: image.seed } : {}),

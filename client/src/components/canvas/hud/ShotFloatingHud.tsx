@@ -14,11 +14,14 @@ import { Input } from '../../ui/input';
 import { ComfyGenerationPanel } from './ComfyGenerationPanel';
 import { ShotGenerationReview } from './ShotGenerationReview';
 import { ShotBundlePanel } from './ShotBundlePanel';
-import { ShotFramesPanel } from './ShotFramesPanel';
+import { resolveMediaPreviewSrc } from '../../../utils/storyboardPreview';
+import { ShotFramesPanel, type KeyframesStatusResponse } from './ShotFramesPanel';
 
 export type ShotHudTab = 'frames' | 'generate' | 'bundle' | 'takes';
 
 export interface ShotFloatingHudProps {
+  expanded?:boolean;
+  onExpand?:()=>void;
   node: VersionNode;
   project: FilmProject;
   onUpdateProject: (updated: FilmProject) => void;
@@ -38,6 +41,7 @@ export interface ShotFloatingHudProps {
 }
 
 export function ShotFloatingHud({
+  expanded=false,onExpand,
   node,
   project,
   onUpdateProject,
@@ -50,16 +54,27 @@ export function ShotFloatingHud({
   onOpenCodeTake,
   onPlaceTake,
 }: ShotFloatingHudProps) {
+  const [screen,setScreen]=useState<HTMLDivElement|null>(null);
+  const [rail,setRail]=useState<HTMLDivElement|null>(null);
+  const [actions,setActions]=useState<HTMLDivElement|null>(null);
+  const [frame,setFrame]=useState<'start'|'end'>();
+  const [frameStatus,setFrameStatus]=useState<KeyframesStatusResponse>();
+  const [compare,setCompare]=useState(false);
+  const [reference,setReference]=useState<string>();
+  const [create,setCreate]=useState(initialTab==='generate');
   const [focus, setFocus] = useState<{ section: string; seq: number }>();
   const [source, setSource] = useState<'ai' | 'code' | 'import'>('ai');
   const [editingBrief, setEditingBrief] = useState(false);
   const [takeId, setTakeId] = useState<string | undefined>(focusTakeId);
   useEffect(() => {
     if (focusTakeId) {
-      setTakeId(focusTakeId);
+      setTakeId(focusTakeId);setFrame(undefined);setReference(undefined);setCreate(false);
       setFocus({ section: 'takes', seq: tabRequestId ?? 0 });
       setShowArchived(true);
     } else if (initialTab) {
+      setCreate(initialTab==='generate');
+      setFrame(initialTab==='frames' && !node.keyframes?.approval ? 'start':undefined);
+      setReference(undefined);
       setFocus({ section: sectionFor[initialTab], seq: tabRequestId ?? 0 });
     }
   }, [focusTakeId, initialTab, tabRequestId]);
@@ -79,6 +94,25 @@ export function ShotFloatingHud({
     ?? visibleTakes.find(take => take.id === node.preferredVideoTakeId)
     ?? visibleTakes.at(-1);
   const currentTakeWithMarks = currentTake;
+  const previousCount=useRef(takes.length);
+  useEffect(()=>{
+    if(takes.length>previousCount.current){
+      setTakeId(takes.at(-1)?.id);setFrame(undefined);setCreate(false);setReference(undefined);
+    }
+    previousCount.current=takes.length;
+  },[takes.length]);
+  const otherTakes=visibleTakes.filter(t=>t.id!==currentTake?.id && t.artifacts.mediaUrl);
+  const [compareId,setCompareId]=useState('');
+  const other=otherTakes.find(t=>t.id===compareId) ?? otherTakes[0];
+  const secondVideo=useRef<HTMLVideoElement>(null);
+  const showVideo=!!currentTake?.artifacts.mediaUrl && !frame && !reference;
+  const choose=(which?:'start'|'end')=>{setFrame(which);setReference(undefined);setCompare(false);};
+  const pickTake=(id:string)=>{choose();setCreate(false);setTakeId(id);};
+  const step=(frames:number)=>{
+    const el=videoRef.current;
+    if(!el)return;
+    el.pause();el.currentTime=Math.max(0,el.currentTime+frames/(project.fps||24));
+  };
   // Only marks snapshotted at submission carry a generated-time position.
   const takeActionMarks = (currentTakeWithMarks?.actionMarks ?? []).flatMap(mark =>
     mark.atGeneratedSec === undefined ? [] : [{ ...mark, atGeneratedSec: mark.atGeneratedSec }]);
@@ -150,8 +184,23 @@ export function ShotFloatingHud({
 
   const plan = resolvedPlan?.plan;
   const status = rehearsalStatus(rehearsalState.kind);
+  const newer=rehearsalState.kind==='update_available' ? project.nodes[rehearsalState.previsId]?.previsShots?.[rehearsalState.planId]?.approvedRehearsal : undefined;
+  const openPrevis=()=>{ if(previs)onOpenPrevis?.(previs.id,plan?.id); };
+  const selectedStart=node.keyframes?.takes.find(t=>t.id===node.keyframes?.selection?.startFrameId)
+    ?? node.keyframes?.takes.filter(t=>t.which!=='end').at(-1);
+  const ready=frameStatus?.approval.status==='approved' && !!node.keyframes?.approval;
+  const [reviewChange,setReviewChange]=useState(false);
+  const canCompare=showVideo ? !!other : Boolean(frameStatus?.composition?.[frame??'start'] && (frame==='end'?node.keyframes?.selection?.endFrameId:selectedStart));
+  const refs=(plan?.subjectAssetIds??[]).flatMap(id=>{
+    const asset=project.assets?.[id];
+    const url=resolveMediaPreviewSrc(project.id,asset?.variants.find(v=>v.media?.mediaUrl)?.media?.mediaUrl);
+    return asset && url ? [{id,name:asset.name,url}] : [];
+  });
+  const creating= !frame && (create || !showVideo);
+  const frameFirst=creating && !create && !ready && source==='ai';
+  const videoUrl=(take:VersionNode)=>resolveMediaPreviewSrc(project.id,take.artifacts.mediaUrl);
   return (
-    <section aria-label="Shot" className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-surface text-text-primary">
+    <section aria-label="Shot" className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-surface text-xs text-text-primary">
       <header className="shrink-0 space-y-2 border-b border-subtle px-4 py-3">
         <div className="flex items-center gap-3">
           <Camera aria-hidden className="size-4 shrink-0 text-accent-primary" />
@@ -160,94 +209,140 @@ export function ShotFloatingHud({
             <h2 className="truncate text-sm font-semibold" title={node.title}>{node.title}</h2>
           </div>
           {plan && <span className="shrink-0 text-xs tabular-nums text-text-secondary">
-            {[plan.shotType, plan.duration !== undefined ? `${plan.duration}s` : undefined].filter(Boolean).join(' · ')}
+            {[plan.shotType, plan.lens, plan.duration !== undefined ? `${plan.duration}s` : undefined].filter(Boolean).join(' · ')}
           </span>}
         </div>
         <div role="status" aria-label="Rehearsal" className="flex flex-wrap items-center justify-between gap-2 text-xs">
           <span className={`inline-flex items-center gap-1.5 ${status.tone}`}>
             <span aria-hidden className={`size-1.5 rounded-full ${status.dot}`} />{status.label}
           </span>
+          {rehearsalState.kind==='update_available' && <button onClick={()=>setReviewChange(!reviewChange)}>Review changes</button>}
           {rehearsalState.kind === 'update_available'
             ? <Button size="sm" variant="secondary" disabled={takeBusy}
                 onClick={() => void updateTakes('pull', rehearsalState.rehearsalId, rehearsalState.previsId)}>Update Shot from rehearsal</Button>
-            : previs && onOpenPrevis && rehearsalState.kind !== 'adopted' &&
-              <Button size="sm" variant="quiet" onClick={() => onOpenPrevis(previs.id, plan?.id)}>Open Previs</Button>}
+            : previs && onOpenPrevis &&
+              <Button size="sm" variant="quiet" onClick={openPrevis}>Open Previs ↗</Button>}
         </div>
+        {reviewChange && newer && <div className="space-y-2 rounded bg-card p-2">
+          <p>Updating replaces the 3D guide. Your existing frames and videos stay available.</p>
+          <div className="grid grid-cols-2 gap-2">{[node.sourceRehearsal,newer].map((r,i)=><div key={i}>
+            {r?.frames?.startUrl && <img src={resolveMediaPreviewSrc(project.id,r.frames.startUrl)} alt={i?'New guide':'Previous guide'} className="aspect-video w-full object-contain"/>}
+            <p>{i?'New':'Previous'} · {[r?.camera?.cameraMovement,r?.camera?.lensFocalLength,r?.durationSec && r.durationSec+'s'].filter(Boolean).join(' · ')}</p>
+          </div>)}</div>
+        </div>}
       </header>
-      <div data-inspector-scroll className="min-h-0 flex-1 divide-y divide-subtle overflow-y-auto">
-        <ShotSection id="frames" title="Keyframes" focus={focus}>
-          <ShotFramesPanel
-            project={project}
-            node={node}
-            onUpdateProject={onUpdateProject}
-            onUpdateRehearsal={
-              rehearsalState.kind === 'update_available'
-                ? () => updateTakes('pull', rehearsalState.rehearsalId, rehearsalState.previsId)
-                : undefined
-            }
-            updatingRehearsal={takeBusy}
-          />
-        </ShotSection>
-        <ShotSection id="prompt" title="Prompt" focus={focus}>
-          <ShotGenerationReview project={project} node={node} onUpdateProject={onUpdateProject} onEditing={setEditingBrief} />
-          <details className="group text-xs" open={focus?.section === 'prompt' || undefined}>
-            <summary className="cursor-pointer select-none py-1 font-medium text-text-secondary hover:text-text-primary">What the model receives</summary>
-            <div className="pt-2"><ShotBundlePanel project={project} node={node} onFocusNode={onFocusNode} /></div>
-          </details>
-        </ShotSection>
-        <ShotSection id="generate" title="Generate" focus={focus}>
-          <div role="radiogroup" aria-label="Take source" className="inline-flex rounded-md border border-subtle p-0.5 text-xs">
-            {([['ai', 'AI video'], ['code', 'Code'], ['import', 'Import']] as const).map(([id, label]) => (
-              <button key={id} type="button" role="radio" aria-checked={source === id} onClick={() => setSource(id)}
-                className={`rounded px-2.5 py-1 ${source === id ? 'bg-card font-medium text-text-primary' : 'text-text-secondary hover:text-text-primary'}`}>{label}</button>
-            ))}
+
+      <div className={expanded?'grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_clamp(315px,30vw,440px)]':'flex min-h-0 flex-1 flex-col'}>
+        <section aria-label="Takes" className={expanded?'flex min-h-0 min-w-0 flex-col bg-canvas':'shrink-0 border-b border-subtle bg-canvas'}>
+          <div className="flex items-center gap-3 px-4 py-2">
+            {frame || reference ? <button onClick={()=>choose()}>← Shot</button> : null}
+            <strong className="min-w-0 flex-1 truncate">{reference?'Reference':frame?frame==='start'?'Start frame':'End frame':showVideo?currentTake?.title:selectedStart?'Start frame':'Rehearsal'}</strong>
+            {showVideo && inTimeline && <span className="text-success">In cut</span>}
+            {canCompare && !reference && <button aria-pressed={compare} className="aria-pressed:text-amber-400" onClick={()=>{setCompare(!compare);if(!expanded)onExpand?.();}}>Compare</button>}
+            {!reference && !frame && currentTake && <details className="relative"><summary aria-label="Version actions" className="cursor-pointer list-none px-2">•••</summary>
+              <div className="absolute right-0 z-20 grid w-52 gap-2 rounded-md border border-subtle bg-surface p-3 shadow-lg">
+                {showVideo && !currentTake.videoTakeArchived && node.preferredVideoTakeId!==currentTake.id && <Button size="sm" variant="quiet" disabled={takeBusy} onClick={()=>void updateTakes('prefer',currentTake.id)}>Prefer take</Button>}
+                {showVideo && <a className="p-2" download href={videoUrl(currentTake)}>Download</a>}
+            {currentTake.type === 'source.motion' && onOpenCodeTake &&
+              <Button size="sm" variant="secondary" onClick={() => onOpenCodeTake(currentTake.id)}>Edit composition</Button>}
+            <Button size="sm" variant="quiet" disabled={takeBusy} onClick={() => void updateTakes('archive', currentTake.id)}>
+              {currentTake.videoTakeArchived ? 'Restore take' : 'Archive take'}
+            </Button>
+            <span className="ml-auto flex items-center gap-1.5">
+              {typeof currentTake.artifacts.metadata?.lastTraceId === 'string' && (
+                <OutputRating
+                  projectId={project.id}
+                  output={{ kind: 'take', id: currentTake.id, traceId: currentTake.artifacts.metadata.lastTraceId }}
+                  compact
+                />
+              )}
+              <TraceLink traceId={currentTake.artifacts.metadata?.lastTraceId} projectId={project.id} label="Open take trace" />
+              <DebugBundleLink
+                projectId={project.id}
+                output={{ kind: 'take', id: currentTake.id }}
+              />
+            </span>
+
+              </div>
+            </details>}
           </div>
-          {source === 'ai' ? <>
-            {needsRehearsal && <p className="text-xs text-text-secondary">Approve this shot&apos;s rehearsal in the Previs before generating.</p>}
-            <ComfyGenerationPanel node={node} project={project} onUpdateProject={onUpdateProject}
-              embedded expanded blocked={needsRehearsal || editingBrief} />
-          </> : source === 'code' ? (
-            <div className="space-y-2 text-xs">
-              <p className="text-text-secondary">Build the take as a composition (Remotion or Three.js) and render it frame by frame.</p>
-              <Button size="sm" variant="secondary" disabled={takeBusy} onClick={() => void updateTakes('code')}>New code take</Button>
-            </div>
-          ) : (
-            <div className="space-y-2 text-xs">
-              <p className="text-text-secondary">Bring in a take shot or rendered elsewhere.</p>
-              <Button size="sm" variant="secondary" disabled={takeBusy || !onMediaDrop} onClick={() => void updateTakes('add')}>Import take</Button>
-            </div>
-          )}
-        </ShotSection>
-        <ShotSection id="takes" title="Takes" focus={focus}>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs text-text-muted">{visibleTakes.length ? `${visibleTakes.length} ${visibleTakes.length === 1 ? 'take' : 'takes'}` : ''}</span>
-            {takes.some(take => take.videoTakeArchived) && <Button size="sm" variant="quiet" onClick={() => setShowArchived(value => !value)}>{showArchived ? 'Hide archived' : 'Show archived'}</Button>}
-          </div>
-          {visibleTakes.length > 0 ? (
-            <ul className="flex gap-2 overflow-x-auto pb-1" aria-label="Video takes">
-              {visibleTakes.map(take => (
-                <li className="shrink-0" key={take.id}>
-                  <Button size="sm" variant="secondary" aria-pressed={currentTake?.id === take.id}
-                    onClick={() => setTakeId(take.id)}>
-                    {take.title}{take.type === 'source.motion' ? ' · Code' : ''}{take.videoTakeArchived ? ' · Archived' : node.preferredVideoTakeId === take.id ? ' · Preferred' : ''}
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          ) : <p className="text-sm text-text-muted">Generated and imported takes appear here.</p>}
-          {currentTake?.artifacts.mediaUrl && (
-            <div className="space-y-1.5">
+          <div ref={setScreen} onDoubleClick={()=>{if(!expanded)onExpand?.();}} className={expanded?'relative flex min-h-0 flex-1 bg-black':'relative flex h-[clamp(130px,25vh,300px)] bg-black'}>
+            {reference ? <img className="size-full object-contain" src={reference} alt="Selected reference"/> : showVideo && currentTake && <>
               <video
                 ref={videoRef}
                 key={currentTake.id}
                 controls
                 playsInline
                 preload="metadata"
-                className="aspect-video w-full rounded-md bg-black"
+                className="size-full min-w-0 flex-1 bg-black object-contain"
+                onPlay={()=>{if(secondVideo.current)void secondVideo.current.play().catch(()=>{});}}
+                onPause={()=>secondVideo.current?.pause()}
+                onSeeked={e=>{if(secondVideo.current)secondVideo.current.currentTime=e.currentTarget.currentTime;}}
                 aria-label={currentTake.title}
                 src={`/api/projects/${project.id}/media/${currentTake.artifacts.mediaUrl}`}
                 onTimeUpdate={event => setTakePlayheadSec(event.currentTarget.currentTime)}
               />
+
+              {compare && other && <video className="size-full min-w-0 flex-1 border-l border-subtle object-contain" ref={secondVideo} key={other.id} muted playsInline controls src={videoUrl(other)} aria-label={'Compare '+other.title}/>}
+            </>}
+          </div>
+          {expanded && showVideo && <div className="flex items-center justify-center gap-3 py-2">
+            <button onClick={()=>step(-1)}>−1 frame</button><span className="tabular-nums">{takePlayheadSec.toFixed(2)}s</span>
+            <button onClick={()=>step(1)}>+1 frame</button>
+            {compare && other && <select className="max-w-36 bg-card" aria-label="Compare version" value={other.id} onChange={e=>setCompareId(e.target.value)}>
+              {otherTakes.map(t=><option key={t.id} value={t.id}>{t.title}</option>)}
+            </select>}
+          </div>}
+          <div className="px-3 py-2 empty:hidden" ref={setRail}/>
+          {!frame && !reference && takes.length>0 && <div className="flex min-w-0 items-center gap-2 px-3 pb-2">
+            <ul className="flex min-w-0 flex-1 gap-2 overflow-x-auto" aria-label="Video takes">
+              {visibleTakes.map((take,i)=><li key={take.id} className="shrink-0"><button aria-label={take.title+(node.preferredVideoTakeId===take.id?' · Preferred':'')+(take.videoTakeArchived?' · Archived':'')} title={take.title}
+                aria-pressed={currentTake?.id===take.id} onPointerEnter={e=>{const video=e.currentTarget.querySelector('video');if(video)void video.play().catch(()=>{});}}
+                onPointerLeave={e=>e.currentTarget.querySelector('video')?.pause()} onClick={()=>pickTake(take.id)} onDoubleClick={()=>onExpand?.()}
+                className="relative grid h-12 w-20 place-items-center overflow-hidden rounded border border-subtle bg-card aria-pressed:border-amber-400">
+                {take.artifacts.mediaUrl && <video className="pointer-events-none absolute size-full object-cover" preload="metadata" muted playsInline src={videoUrl(take)}
+                  />}
+                <span className="absolute bottom-0 left-0 rounded-tr bg-black/80 px-1.5 py-0.5 text-white">V{i+1}{take.videoTakeArchived?' · archived':take.id===node.preferredVideoTakeId?' ★':''}</span>
+              </button></li>)}
+            </ul>
+            {takes.some(t=>t.videoTakeArchived) && <button onClick={()=>setShowArchived(!showArchived)}>{showArchived?'Hide archived':'Show archived'}</button>}
+            <button className="rounded border border-subtle px-2 py-1.5" aria-label="New version" onClick={()=>setCreate(true)}>＋</button>
+          </div>}
+          {currentTake?.type==='source.motion' && !showVideo && onOpenCodeTake && <Button variant="quiet" size="sm" onClick={()=>onOpenCodeTake(currentTake.id)}>Edit composition</Button>}
+        </section>
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col border-l border-subtle">
+          <div data-inspector-scroll className="min-h-0 flex-1 divide-y divide-subtle overflow-y-auto">
+            <div hidden={!!frame}>
+              <ShotSection id="prompt" title="Direction" focus={focus}>
+                <ShotGenerationReview project={project} node={node} onUpdateProject={onUpdateProject} onEditing={setEditingBrief}/>
+                <button className="flex w-full justify-between gap-2 text-text-secondary" disabled={!previs || !onOpenPrevis} onClick={()=>previs && onOpenPrevis?.(previs.id,plan?.id)}>
+                  <span>Camera</span><span>{[node.sourceRehearsal?.camera?.cameraMovement ?? plan?.movement,plan?.lens].filter(Boolean).join(' · ') || 'From plan'} ↗</span>
+                </button>
+                {previs?.lightRig && <button className="flex w-full justify-between gap-2 text-text-secondary" onClick={()=>onOpenPrevis?.(previs.id,plan?.id)}><span>Lighting</span><span>{previs.lightRig.key.source} · {previs.lightRig.key.hardness} ↗</span></button>}
+              </ShotSection>
+            </div>
+            <ShotSection id="frames" title={frame?'Frame options':'Keyframes'} focus={focus}>
+              <ShotFramesPanel project={project} node={node} onUpdateProject={onUpdateProject} active={frame} choose={choose}
+                showResult={showVideo || !!reference} screen={screen} rail={rail} actions={actions} compare={compare}
+                onStatus={setFrameStatus} onReference={setReference}/>
+            </ShotSection>
+            {refs.length>0 && <section className="space-y-2 px-4 py-3"><h3>Subjects</h3><div className="flex gap-2 overflow-x-auto">
+              {refs.map(r=><button className="shrink-0" key={r.id} onClick={()=>{setReference(r.url);setCompare(false);}}><img className="h-12 w-16 rounded object-cover" alt="" src={r.url}/>{r.name}</button>)}
+            </div></section>}
+            <div hidden={!!frame} className="space-y-3 p-4">
+          {currentTake?.type === 'source.motion' && <CodeTakeInfo take={currentTake} />}
+          {currentTake && <TakeChecks metadata={currentTake.artifacts.metadata} />}
+          {currentTake && currentTake.type !== 'source.motion' && !currentTake.artifacts.mediaUrl && onMediaDrop && (
+            <label className="block text-xs font-medium">
+              Video file for {currentTake.title}
+              <Input type="file" accept="video/*" disabled={currentTake.videoTakeArchived} onChange={event => {
+                const file = event.target.files?.[0];
+                if (file) onMediaDrop(currentTake.id, file);
+              }} />
+            </label>
+          )}
+
+              {showVideo && currentTake && takeActionMarks.length>0 && <details><summary className="cursor-pointer">Timing and beat alignment</summary>
               {takeActionMarks.length > 0 && mediaDurationSec > 0 && (
                 <div className="space-y-1.5 rounded border border-subtle p-2 text-xs">
                   <div className="relative h-4 w-full rounded bg-canvas" aria-label="Take action marks scrubber">
@@ -298,49 +393,39 @@ export function ShotFloatingHud({
                   </div>
                 </div>
               )}
+
+              </details>}
+              <details open={initialTab==='bundle'||undefined}><summary className="cursor-pointer">What the model receives</summary>
+                <ShotBundlePanel project={project} node={node} onFocusNode={onFocusNode}/>
+              </details>
+              <ComfyGenerationPanel node={node} project={project} onUpdateProject={onUpdateProject} expanded embedded
+                actionTarget={creating && !reference && source==='ai' && !frameFirst ? actions : null} blocked={needsRehearsal || editingBrief || !ready}/>
+              {creating && source==='ai' && !frameFirst && (!ready || editingBrief || needsRehearsal) && <p className="text-warning">{needsRehearsal?'Approve this rehearsal in Previs first.':editingBrief?'Save direction before generating.':'Approve your keyframes first.'}</p>}
             </div>
-          )}
-          {currentTake?.type === 'source.motion' && <CodeTakeInfo take={currentTake} />}
-          {currentTake && <TakeChecks metadata={currentTake.artifacts.metadata} />}
-          {currentTake && currentTake.type !== 'source.motion' && !currentTake.artifacts.mediaUrl && onMediaDrop && (
-            <label className="block text-xs font-medium">
-              Video file for {currentTake.title}
-              <Input type="file" accept="video/*" disabled={currentTake.videoTakeArchived} onChange={event => {
-                const file = event.target.files?.[0];
-                if (file) onMediaDrop(currentTake.id, file);
-              }} />
-            </label>
-          )}
-          {currentTake && <div className="flex flex-wrap items-center gap-2">
-            {currentTake.artifacts.mediaUrl && <>
-              {inTimeline ? <span className="text-xs text-text-muted">In timeline</span>
-                : offered ? <span className="text-xs text-text-muted">Update offered in the timeline</span>
-                : cut && !placements.length && onPlaceTake && !currentTake.videoTakeArchived
-                  ? <Button size="sm" disabled={takeBusy} onClick={() => { setTakeBusy(true); void onPlaceTake(currentTake).finally(() => setTakeBusy(false)); }}>Add to timeline</Button> : null}
-              {!currentTake.videoTakeArchived && node.preferredVideoTakeId !== currentTake.id &&
-                <Button size="sm" variant="secondary" disabled={takeBusy} onClick={() => void updateTakes('prefer', currentTake.id)}>Prefer take</Button>}
+          </div>
+          <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-subtle px-3 py-3">
+            {!frame && !reference && <>
+              {showVideo && !create && currentTake && <>
+                <button className="mr-auto" onClick={()=>{setSource('ai');setCreate(true);}}>New variation</button>
+                {!inTimeline && !currentTake.videoTakeArchived && (offered?<span>Update offered in timeline</span>:!placements.length && cut && onPlaceTake?
+                  <Button size="sm" disabled={takeBusy} onClick={()=>{setTakeBusy(true);void onPlaceTake(currentTake).finally(()=>setTakeBusy(false));}}>Use in cut</Button>:
+                  node.preferredVideoTakeId!==currentTake.id && <Button size="sm" onClick={()=>void updateTakes('prefer',currentTake.id)} disabled={takeBusy}>Prefer take</Button>)}
+              </>}
+              {creating && <>
+                {showVideo && <button onClick={()=>setCreate(false)}>Cancel</button>}
+                {frameFirst && needsRehearsal && previs && <Button size="sm" onClick={openPrevis}>Review Previs</Button>}
+                {frameFirst && (!needsRehearsal || !previs) && <Button size="sm" onClick={()=>choose(!selectedStart?'start':node.keyframes?.endFrame==='wanted' && !node.keyframes.selection?.endFrameId?'end':'start')}>{selectedStart?'Review frames':'Create start frame'}</Button>}
+                {source==='code' && <Button size="sm" disabled={takeBusy} onClick={()=>void updateTakes('code')}>New code take</Button>}
+                {source==='import' && <Button size="sm" disabled={takeBusy || !onMediaDrop} onClick={()=>void updateTakes('add')}>Import take</Button>}
+              </>}
             </>}
-            {currentTake.type === 'source.motion' && onOpenCodeTake &&
-              <Button size="sm" variant="secondary" onClick={() => onOpenCodeTake(currentTake.id)}>Edit composition</Button>}
-            <Button size="sm" variant="quiet" disabled={takeBusy} onClick={() => void updateTakes('archive', currentTake.id)}>
-              {currentTake.videoTakeArchived ? 'Restore take' : 'Archive take'}
-            </Button>
-            <span className="ml-auto flex items-center gap-1.5">
-              {typeof currentTake.artifacts.metadata?.lastTraceId === 'string' && (
-                <OutputRating
-                  projectId={project.id}
-                  output={{ kind: 'take', id: currentTake.id, traceId: currentTake.artifacts.metadata.lastTraceId }}
-                  compact
-                />
-              )}
-              <TraceLink traceId={currentTake.artifacts.metadata?.lastTraceId} projectId={project.id} label="Open take trace" />
-              <DebugBundleLink
-                projectId={project.id}
-                output={{ kind: 'take', id: currentTake.id }}
-              />
-            </span>
-          </div>}
-        </ShotSection>
+            <div className="flex min-w-0 flex-wrap items-center gap-2 empty:hidden" ref={setActions}/>
+            {creating && !reference && <select aria-label="Creation method" className="max-w-24 rounded border border-subtle bg-card p-2" value={source} onChange={e=>setSource(e.target.value as typeof source)}>
+              <option value="ai">AI video</option><option value="import">Import</option><option value="code">Code</option>
+            </select>}
+            {reference && <Button size="sm" onClick={()=>setReference(undefined)}>Back to result</Button>}
+          </footer>
+        </div>
       </div>
     </section>
   );

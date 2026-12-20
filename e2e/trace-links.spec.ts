@@ -48,6 +48,7 @@ test('the Shot HUD links the selected take to the trace that generated it', asyn
   await page.locator(`.react-flow__node[data-id="${shot.id}"]`).getByRole('button', { name: 'Open in panel', exact: true }).press('Enter');
   const inspector = page.getByRole('region', { name: 'Selected node inspector' });
   await inspector.getByRole('list', { name: 'Video takes' }).getByRole('button').first().click();
+  await inspector.locator('summary[aria-label="Version actions"]').click();
   await expect(inspector.getByRole('link', { name: 'Open take trace' }))
     .toHaveAttribute('href', `/api/traces/${traceId}/open?projectId=${encodeURIComponent(project.id)}`);
 });

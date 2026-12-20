@@ -49,6 +49,13 @@ export type StoryboardFrameStyle = typeof STORYBOARD_FRAME_STYLES[number];
  * *input* image; this record is the *output* and carries its own provenance so a
  * frame can be reproduced, versioned, or flagged stale.
  */
+export const frameRefinementSchema = z.object({
+  direction: z.string().trim().max(1000).optional(),
+  negative: z.string().trim().max(500).optional(),
+  references: z.array(z.object({assetId:z.string().min(1),variantId:z.string().min(1)}).strict()).max(2).optional(),
+}).strict();
+export type FrameRefinement = z.infer<typeof frameRefinementSchema>;
+
 export const storyboardFrameSchema = z
   .object({
     id: z.string().min(1),
@@ -64,6 +71,7 @@ export const storyboardFrameSchema = z
     renderAspectRatio: z.string().trim().max(40).optional(),
     prompt: z.string().max(12000).optional(),
     promptHash: z.string().max(128).optional(),
+    refinement: frameRefinementSchema.optional(),
     /** Signature of the panel inputs used for this frame; drives the stale badge. */
     panelSignature: z.string().max(160).optional(),
     styleHash: z.string().min(1).optional(),

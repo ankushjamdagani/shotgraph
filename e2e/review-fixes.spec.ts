@@ -47,7 +47,9 @@ test('Export is a project action, not a node: creating an Export node is refused
 test('Shot HUD imports a Video Take owned by its Shot', async ({ page, project }) => {
   await page.goto('/?projectId=' + project.id);
   const hud = await inspect(page, project.nodes.node_shot_01.title, 'node_shot_01');
-  await hud.getByRole('radiogroup', { name: 'Take source' }).getByRole('radio', { name: 'Import' }).click();
+  const newVariation = hud.getByRole('button', { name: 'New variation', exact: true });
+  if (await newVariation.count()) await newVariation.click();
+  await hud.getByRole('combobox', { name: 'Creation method', exact: true }).selectOption('import');
   const created = page.waitForResponse(r => r.url().endsWith(`/api/projects/${project.id}/nodes`) && r.request().method() === 'POST');
   await hud.getByRole('button', { name: 'Import take', exact: true }).click();
   const response = await created;
@@ -125,5 +127,5 @@ test('a Shot’s ★ take plays in every one of its placements', async ({ page, 
   await expect.poll(async () => (await (await request.get(base)).json()).timelines[cutId].sequence
     .filter((clip: { shotId?: string }) => clip.shotId === 'node_shot_01').map((clip: { sourceId?: string }) => clip.sourceId))
     .toEqual([take.id, take.id]);
-  await expect(hud.getByText('In timeline', { exact: true })).toBeVisible();
+  await expect(hud.getByText('In cut', { exact: true })).toBeVisible();
 });

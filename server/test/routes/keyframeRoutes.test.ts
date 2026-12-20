@@ -136,6 +136,24 @@ describe('keyframes', () => {
     expect(call!.negativePrompt ?? '').not.toContain('full-colour painting');
   });
 
+  it('includes request refinement direction and negative in the keyframe prompt, stored frame, and status', async () => {
+    const finished = (await generate({
+      providerId: 'fake',
+      refinement: { direction: '  Warm golden rim light on the coat  ', negative: '  lens flare, modern glasses  ' },
+    })).json();
+    expect(finished.job.status).toBe('complete');
+    expect(provider.calls[0]!.prompt).toContain('Frame direction: Warm golden rim light on the coat');
+    expect(provider.calls[0]!.negativePrompt).toContain('lens flare, modern glasses');
+    const frame = project.nodes.shot_1.keyframes!.takes[0]!;
+    expect(frame.refinement).toEqual({
+      direction: 'Warm golden rim light on the coat',
+      negative: 'lens flare, modern glasses',
+    });
+    const status = await app.inject({ url: `${shotUrl}/keyframes/status` });
+    expect(status.statusCode).toBe(200);
+    expect(status.json()).toMatchObject({ takes: { [frame.id]: 'fresh' } });
+  });
+
   it('draws the end keyframe from the end frame without replacing the start frame', async () => {
     await generate({ providerId: 'fake', style: 'cinematic_frame' });
     const start = project.nodes.shot_1.keyframes!.takes[0];

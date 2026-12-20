@@ -226,7 +226,10 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
       const preview = takes.find(take => take.id === node.preferredVideoTakeId) ?? takes.at(-1);
       const previewSrc = resolveMediaPreviewSrc(data.projectId, preview?.artifacts.mediaUrl);
       const start = node.keyframes?.takes?.find(take => take.id === node.keyframes?.approval?.startFrameId);
-      const reference = resolveMediaPreviewSrc(data.projectId, start?.mediaUrl ?? node.sourceRehearsal?.referenceUrl);
+      const working=node.keyframes?.takes?.find(t=>t.id===node.keyframes?.selection?.startFrameId) ?? node.keyframes?.takes?.filter(t=>t.which!=='end').at(-1);
+      const reference = resolveMediaPreviewSrc(data.projectId, start?.mediaUrl ?? working?.mediaUrl ?? node.sourceRehearsal?.frames?.startUrl ?? node.sourceRehearsal?.referenceUrl);
+      const label=start?'Approved start frame':working?'Review start frame':node.sourceRehearsal?.frames?.startUrl?'3D rehearsal':'Sketch reference';
+      const inCutNow=preview && project?.timelines?.[project.activeWorkingCutId??'']?.sequence.some(clip=>clip.sourceId===preview.id);
       return (
         <div className="space-y-2.5">
           {previewSrc ? (
@@ -234,12 +237,12 @@ const CustomVersionNodeComponent: React.FC<CustomVersionNodeProps> = ({
               preload="metadata" muted playsInline controls aria-label={preview?.title || "Video take"} />
           ) : reference && (
             <figure className="overflow-hidden rounded-md border border-white/10 bg-black">
-              <img src={reference} alt={start ? "Approved keyframe" : "Sketch reference"} className="aspect-video w-full object-contain" />
-              <figcaption className="px-2 py-1 text-xs text-zinc-300">{start ? "Approved start frame" : "Sketch reference"}</figcaption>
+              <img src={reference} alt={label} className="aspect-video w-full object-contain" />
+
             </figure>
           )}
           <div className="flex items-center justify-between text-xs text-text-secondary">
-            <span>{previewSrc ? "Video take" : start ? "Start approved" : "Start frame pending"}</span>
+            <span>{previewSrc ? inCutNow ? "In cut" : preview?.title : reference ? label : "Create start frame"}</span>
             <span className="font-mono">{node.plannedDurationSec != null && `${node.plannedDurationSec}s · `}{takes.length} {takes.length === 1 ? "take" : "takes"}</span>
           </div>
           {node.prompt?.trim() && <p className="line-clamp-2 break-words text-xs leading-relaxed text-zinc-200">{node.prompt}</p>}

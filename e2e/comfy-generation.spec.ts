@@ -15,6 +15,7 @@ test('creates an image, reuses it for a video take, and recovers a queued job', 
   const uploaded = 'shotgraph-reference.png';
   let uploads = 0;
   let usedReference = false;
+  let completeVideo = false;
   const provider = createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
     const json = (value: unknown) => {
@@ -48,7 +49,7 @@ test('creates an image, reuses it for a video take, and recovers a queued job', 
     if (url.pathname.startsWith('/history/')) {
       const id = url.pathname.split('/').at(-1)!;
       const job = jobs.get(id);
-      if (!job || (job.kind === 'video' && job.polls++ === 0)) return json({});
+      if (!job || (job.kind === 'video' && !completeVideo)) return json({});
       const file = job.kind === 'image' ? 'reference.png' : 'take.mp4';
       return json({ [id]: { status: { status_str: 'success', completed: true },
         outputs: { save: { [job.kind === 'image' ? 'images' : 'gifs']: [{ filename: file, subfolder: '', type: 'output' }] } } } });
@@ -155,26 +156,15 @@ test('creates an image, reuses it for a video take, and recovers a queued job', 
     const shotCard = page.locator(`.react-flow__node[data-id="${shot.id}"]`);
     await shotCard.getByRole('button', { name: 'Open in panel', exact: true }).press('Enter');
     const hud = page.getByRole('region', { name: 'Selected node inspector' });
-    // One flow, no tabs: Keyframes, Prompt, Generate, Takes.
+    // One unified Shot workspace, no tabs: Takes, Direction, Keyframes, Generation settings.
     await expect(hud.getByRole('tablist')).toHaveCount(0);
-    for (const section of ['Keyframes', 'Prompt', 'Generate', 'Takes']) await expect(hud.getByRole('region', { name: section, exact: true })).toBeVisible();
+    for (const section of ['Takes', 'Direction', 'Keyframes', 'Generation settings']) await expect(hud.getByRole('region', { name: section, exact: true })).toBeVisible();
     await expect(shotCard.getByRole('button', { name: 'Next: Generate keyframe' })).toBeVisible();
     await expect(hud.getByRole('status', { name: 'Rehearsal' })).toContainText('Rehearsal approved');
-    await hud.getByRole('button', { name: 'Choose model for Review generation inputs' }).click();
-    await page.getByRole('menuitem', { name: /Video fixture/ }).click();
-    await expect.poll(async () => (await (await request.get(api)).json()).aiActionModels?.['take.generate']).toBe(`workflow:${videoWorkflow}`);
-    const brief = hud.getByRole('group', { name: 'Shot prompt' });
-    await expect(brief.getByTestId('prompt-source')).toHaveText('Auto · from shot plan');
-    await brief.getByRole('textbox', { name: 'What happens in this shot' }).fill('Camera follows the lead across the bridge.');
-    await expect(brief.getByTestId('prompt-source')).toHaveText('Edited');
-    await expect(hud.getByRole('button', { name: 'Review generation inputs', exact: true })).toBeDisabled();
-    await brief.getByText(/Dialogue and cues timed into this shot/).click();
-    await brief.getByRole('checkbox', { name: /We made it/ }).check();
-    await brief.getByRole('checkbox', { name: /Hold for a breath/ }).check();
-    await brief.getByRole('button', { name: 'Save prompt' }).click();
-    await expect(brief.getByRole('button', { name: 'Save prompt' })).toHaveCount(0);
-    expect((await (await request.get(api)).json()).nodes[shot.id].prompt).toBe('Camera follows the lead across the bridge.');
-    // Video generation needs approved keyframes: import a start frame and approve it.
+    await expect(hud.getByRole('combobox', { name: 'Creation method', exact: true })).toHaveValue('ai');
+    await expect(hud.getByRole('button', { name: 'Create start frame', exact: true })).toBeVisible();
+
+    // Video generation needs approved keyframes: import a start frame and approve it so Generate video is active.
     const imported = await request.post(`${api}/nodes/${shot.id}/keyframes/import`, {
       multipart: { which: 'start', file: { name: 'start.png', mimeType: 'image/png', buffer: Buffer.from(PNG_1X1, 'base64') } },
     });
@@ -183,6 +173,30 @@ test('creates an image, reuses it for a video take, and recovers a queued job', 
       data: { approved: true, startFrameId: (await imported.json()).frame.id, acknowledgeStyleConflict: true },
     });
     expect(approvedKeys.ok(), await approvedKeys.text()).toBeTruthy();
+    await page.goto(`/?projectId=${projectId}`);
+    await shotCard.getByRole('button', { name: 'Open in panel', exact: true }).press('Enter');
+
+    const newVariation = hud.getByRole('button', { name: 'New variation', exact: true });
+    if (await newVariation.count()) await newVariation.click();
+    await expect(hud.getByRole('combobox', { name: 'Creation method', exact: true })).toHaveValue('ai');
+    await hud.getByRole('button', { name: 'Choose model for Generate video' }).click();
+    await page.getByRole('menuitem', { name: /Video fixture/ }).click();
+    await expect.poll(async () => (await (await request.get(api)).json()).aiActionModels?.['take.generate']).toBe(`workflow:${videoWorkflow}`);
+    const settings = hud.getByRole('region', { name: 'Generation settings', exact: true });
+    await settings.getByText('Generation settings', { exact: true }).click();
+    await expect(settings.getByLabel('Reference image')).toBeVisible();
+
+    const brief = hud.getByRole('group', { name: 'Shot prompt' });
+    await expect(brief.getByTestId('prompt-source')).toHaveText('Auto · from shot plan');
+    await brief.getByRole('textbox', { name: 'What happens in this shot' }).fill('Camera follows the lead across the bridge.');
+    await expect(brief.getByTestId('prompt-source')).toHaveText('Edited');
+    await expect(hud.getByRole('button', { name: 'Generate video', exact: true })).toBeDisabled();
+    await brief.getByText(/Dialogue and cues timed into this shot/).click();
+    await brief.getByRole('checkbox', { name: /We made it/ }).check();
+    await brief.getByRole('checkbox', { name: /Hold for a breath/ }).check();
+    await brief.getByRole('button', { name: 'Save prompt' }).click();
+    await expect(brief.getByRole('button', { name: 'Save prompt' })).toHaveCount(0);
+    expect((await (await request.get(api)).json()).nodes[shot.id].prompt).toBe('Camera follows the lead across the bridge.');
     const input = { nodeId: shot.id, workflowId: videoWorkflow, prompt: 'Camera moves forward', reference: reference.artifacts.mediaUrl };
     const videoRequest = { nodeId: shot.id, modelId: videoWorkflow, prompt: input.prompt, reference: input.reference };
     const review = await request.post(`${api}/shot-video/comfyui/review`, { data: videoRequest });
@@ -201,6 +215,7 @@ test('creates an image, reuses it for a video take, and recovers a queued job', 
     expect(queued.job.phase).toBe('queued');
     const recovered = await (await request.get(`${api}/shot-video/comfyui/nodes/${shot.id}/latest`)).json();
     expect(recovered.job.id).toBe(take.id);
+    completeVideo = true;
     const saved = await attach(take.id, 'shot-video/comfyui');
     expect((await attach(take.id, 'shot-video/comfyui')).id).toBe(saved.id);
     expect(saved.shotId).toBe(shot.id);
@@ -236,8 +251,13 @@ test('creates an image, reuses it for a video take, and recovers a queued job', 
     await expect.poll(() => page.frameLocator('iframe[title="Timeline composition preview"]').locator('video').evaluate((element: HTMLVideoElement) => element.videoWidth)).toBe(160);
 
     await page.locator(`.react-flow__node[data-id="${shot.id}"]`).getByRole('button', { name: 'Open in panel', exact: true }).press('Enter');
-    await expect(hud.getByRole('region', { name: 'Takes', exact: true }).locator('video')).toBeVisible();
-    await expect(hud.getByText('In timeline', { exact: true })).toBeVisible();
+    const takes = hud.getByRole('region', { name: 'Takes', exact: true });
+    await expect(takes.locator(`video[aria-label="${saved.title}"]`)).toBeVisible();
+    await expect(takes.getByText('In cut', { exact: true })).toBeVisible();
+    const newVariationAfterSave = hud.getByRole('button', { name: 'New variation', exact: true });
+    if (await newVariationAfterSave.count()) await newVariationAfterSave.click();
+    await expect(hud.getByRole('combobox', { name: 'Creation method', exact: true })).toHaveValue('ai');
+    await expect(hud.getByRole('button', { name: /^Generate video/ })).toBeVisible();
 
     const planId = shot.artifacts.metadata.planId;
     const beforeRetime = await (await request.get(api)).json();

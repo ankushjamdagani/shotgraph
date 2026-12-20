@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../../ui/dialog';
 import { useEffect, useState } from 'react';
 import type { FilmProject, VersionNode } from '../../../types';
@@ -10,8 +11,9 @@ import { Input, Textarea } from '../../ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select';
 
 type Workflow = { id: string; name: string; kind: 'image' | 'video'; seed: boolean; reference: boolean; bindings?: string[] };
-type Job = { id: string; startedAt: number; status: string; phase?: 'queued' | 'running' | 'unknown'; error?: string; media?: string };
+type Job = { cancellationRequested?:boolean; id: string; startedAt: number; status: string; phase?: 'queued' | 'running' | 'unknown'; error?: string; media?: string };
 const statuses: Record<string, string> = {
+  cancelled:'Generation cancelled',
   preparing: 'Preparing the workflow and reference',
   submitting: 'Submitting to ComfyUI',
   waiting: 'Waiting for ComfyUI to finish',
@@ -19,13 +21,14 @@ const statuses: Record<string, string> = {
   failed: 'Generation failed',
 };
 
-export function ComfyGenerationPanel({ node, project, onUpdateProject, expanded, blocked, embedded }: {
+export function ComfyGenerationPanel({ node, project, onUpdateProject, expanded, blocked, embedded, actionTarget }: {
   node: VersionNode;
   project: FilmProject;
   onUpdateProject: (project: FilmProject) => void;
   expanded?: boolean;
   blocked?: boolean;
   embedded?: boolean;
+  actionTarget?:HTMLElement|null;
 }) {
   const kind = node.stage === 'shot' ? 'video' : 'image';
   const endpoint = `/api/projects/${project.id}/comfy`;
@@ -187,7 +190,26 @@ export function ComfyGenerationPanel({ node, project, onUpdateProject, expanded,
       setSaving(false);
     }
   };
+  const cancelJob=async()=>{
+    if(!job || job.status!=='waiting')return;
+    try {
+      const res=await apiFetch(`/api/projects/${project.id}/jobs/${job.id}/cancel`,{method:'POST',errorToast:false});
+      if(!res.ok)throw new Error((await res.json()).error || 'Unable to cancel generation');
+      setJob(old=>old?.id===job.id?{...old,cancellationRequested:true}:old);
+    }catch(err){setError((err as Error).message);}
+  };
+  const trigger = <div className="flex flex-wrap gap-2">
+      <AiActionButton
+        action={takeAction}
+        label={actionTarget?'Generate video':'Review generation inputs'}
+        busy={submitting}
+        disabled={busy || job?.status === 'submitting' || !prompt.trim() || Boolean(workflow?.reference && !reference)}
+        onClick={() => void reviewGeneration()}
+      />
+    </div>;
   const content = <>
+    <details open={!embedded || undefined} className="space-y-2">
+    <summary className="cursor-pointer text-xs text-text-secondary">Generation settings</summary>
     {!workflows.length && <p className="text-xs text-text-muted">Import a workflow in Settings → AI Providers.</p>}
     {kind === 'image' && <Textarea aria-label="Generation prompt" value={prompt} disabled={busy} onChange={event => setPromptOverride(event.target.value)} />}
     {workflow?.reference && <Select value={reference} disabled={busy} onValueChange={setReference}>
@@ -195,15 +217,8 @@ export function ComfyGenerationPanel({ node, project, onUpdateProject, expanded,
       <SelectContent>{keyframeReference && <SelectItem value={keyframeReference}>Keyframe</SelectItem>}{references.filter((item) => item.url !== keyframeReference).map((item) => <SelectItem key={item.id} value={item.url}>{item.label}</SelectItem>)}</SelectContent>
     </Select>}
     {workflow?.seed && <label className="block text-xs">Seed<Input type="number" min="0" step="1" value={seed} disabled={busy} onChange={(event) => setSeed(Number(event.target.value))} /></label>}
-    <div className="flex flex-wrap gap-2">
-      <AiActionButton
-        action={takeAction}
-        label="Review generation inputs"
-        busy={submitting}
-        disabled={busy || job?.status === 'submitting' || !prompt.trim() || Boolean(workflow?.reference && !reference)}
-        onClick={() => void reviewGeneration()}
-      />
-    </div>
+    </details>
+    {actionTarget ? createPortal(job?.status==='waiting' ? <Button size="sm" disabled={job.cancellationRequested} onClick={()=>void cancelJob()}>{job.cancellationRequested?'Cancelling…':'Cancel generation'}</Button> : trigger,actionTarget) : actionTarget===undefined ? trigger : null}
     {workflow?.bindings && workflow.bindings.length > 0 && (
       <p className="text-[11px] text-text-muted">Workflow bindings: {workflow.bindings.join(', ')}</p>
     )}

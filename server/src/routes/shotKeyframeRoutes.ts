@@ -2,7 +2,7 @@ import { planSignature } from '../domain/shotBundleReadiness.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { nanoid } from 'nanoid';
 import { z } from 'zod';
-import { inCut, type KeyframeEnd, type ShotKeyframes } from '../domain/storyboard.js';
+import { frameRefinementSchema, inCut, type KeyframeEnd, type ShotKeyframes } from '../domain/storyboard.js';
 import { planById, resolvePlan } from '../domain/shotPlan.js';
 import { currentTraceId } from '../observability/trace.js';
 import { shotApprovalState, shotKeyframeFreshness } from '../services/frameFreshness.js';
@@ -21,7 +21,7 @@ import {
 } from './storyboardRoutes.js';
 
 const whichSchema = z.enum(['start', 'end']);
-const generate = frameOptionsSchema.extend({ which: whichSchema, requestId: z.string().min(1).max(120).optional() });
+const generate = frameOptionsSchema.extend({ which: whichSchema, direction:z.string().trim().max(1000).optional(), refinement:frameRefinementSchema.optional(), requestId: z.string().min(1).max(120).optional() });
 const batch = generate.extend({
   scope: z.enum(['default', 'selected', 'all']), planIds: z.array(z.string().min(1)).optional(),
   onlyMissing: z.boolean().default(true), which: z.enum(['start', 'end', 'both']).optional(),
@@ -218,7 +218,7 @@ export function registerShotKeyframeRoutes(server: FastifyInstance, deps: Storyb
         try {
           const frame = await generateFrame({
             projectRoot, project: snapshot, node: planOwner, panel: plan, provider,
-            frameOptions: { ...job.options, keyframe: { shot, which }, signal },
+            frameOptions: { ...job.options, keyframe: { shot, which, refinement:input.refinement ?? (input.direction ? {direction:input.direction}:undefined) }, signal },
           });
           if (signal.aborted) return;
           const { stale } = await updateShotFrame(projectRoot, shot.id, which, { frame, fingerprint });

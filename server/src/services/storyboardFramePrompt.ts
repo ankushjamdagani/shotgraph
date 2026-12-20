@@ -32,6 +32,8 @@ export interface StoryboardFramePromptInput {
   aspectRatio?: string;
   /** Previs render the image must be drawn over: makes this a keyframe prompt. See `resolveShotComposition`. */
   keyframe?: boolean;
+  frameDirection?: string;
+  refinement?: import('../domain/storyboard.js').FrameRefinement;
   composition?: KeyframeComposition;
   /** Provider reference capabilities; when supplied, prompt sections and trace reflect post-cap references. */
   referenceCapabilities?: { imageToImage: boolean; multiReference: boolean };
@@ -277,7 +279,12 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
 
   const candidateFrames = continuityReferenceFrames(project, node, panel, style, keyframe)
     .map((url) => url.replace(/^\.\//, '').replace(/^\/+/, ''));
-  const castReferences = orderReferenceImages(panel.reference, subjectAssets, referencePool)
+  const frameDirection=input.refinement?.direction ?? input.frameDirection;
+  const chosen=(input.refinement?.references ?? []).flatMap(({assetId,variantId})=>{
+    const path=project.assets?.[assetId]?.variants.find(v=>v.id===variantId)?.media?.mediaUrl;
+    return path && isLocalProjectPath(path) ? [path] : [];
+  });
+  const castReferences = [...new Set([...chosen,...orderReferenceImages(panel.reference, subjectAssets, referencePool)])]
     .filter((path) => path !== composition?.path);
   const assetReferences = keyframe
     ? castReferences.slice(0, 2)
@@ -383,6 +390,7 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
     { key: 'framing', text: `Framing: ${formatStoryboardCamera(panel)}${panel.travel ? ` (Travel ${panel.travel})` : ''}${panel.lookTarget ? ` (Look target ${panel.lookTarget})` : ''}${panel.look ? ` (Look ${panel.look})` : ''}.`, source: fromPanel('shotSize,lens,movement,look,lookTarget,travel') },
     { key: 'label', text: !keyframe && panel.label ? `Panel: ${panel.label}.` : '', source: fromPanel('label') },
     { key: 'pov_rule', text: isPointOfViewPanel(keyframe ? { ...panel, label: undefined } : panel) ? POV_RULE : '', source: { stage: 'system', path: 'POV_RULE', nodeId: node.id, note: 'POV viewpoint' } },
+    { key: 'frame_direction', text: keyframe && frameDirection?.trim() ? `Frame direction: ${frameDirection.trim()}` : '', source:{stage:'request',path:'direction'} },
     { key: 'action', text: panel.action ? `Action beat: ${panel.action}.` : '', source: fromPanel('action') },
     { key: 'notes', text: panel.notes ? `Composition notes: ${panel.notes}.` : '', source: fromPanel('notes') },
     { key: 'location', text: environment?.location ? `Location: ${environment.location}.` : '', source: { ...fromScene('artifacts.scriptSceneId'), note: 'Script scene location Asset' } },
@@ -434,7 +442,7 @@ export function buildStoryboardFramePrompt(input: StoryboardFramePromptInput): S
 
   const negativePrompt = [
     'text, watermark, subtitle, speech bubble, split panel, comic grid, collage',
-    keyframe ? undefined : STYLE_NEGATIVES[style],
+    keyframe ? input.refinement?.negative : STYLE_NEGATIVES[style],
     ...(direction.negativeGuards ?? []),
   ]
     .filter(Boolean)

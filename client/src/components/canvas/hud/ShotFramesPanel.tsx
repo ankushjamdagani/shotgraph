@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { Check, Image as ImageIcon, Loader2, RefreshCw, Sparkles, Upload } from 'lucide-react';
 import type { StoryboardFrame, StoryboardFrameStyle } from '../../../../../server/src/domain/storyboard';
@@ -36,8 +37,15 @@ export interface ShotFramesPanelProps {
   project: FilmProject;
   node: VersionNode;
   onUpdateProject: (updated: FilmProject) => void;
-  onUpdateRehearsal?: () => Promise<void>;
-  updatingRehearsal?: boolean;
+  active?: KeyframeEnd;
+  choose: (which?:KeyframeEnd)=>void;
+  screen: HTMLElement|null;
+  rail: HTMLElement|null;
+  actions: HTMLElement|null;
+  showResult: boolean;
+  compare: boolean;
+  onStatus: (status:KeyframesStatusResponse)=>void;
+  onReference: (url?:string)=>void;
 }
 
 const APPROVAL_STATUS_LABELS: Record<KeyframesStatusResponse['approval']['status'], string> = {
@@ -53,10 +61,19 @@ export function ShotFramesPanel({
   project,
   node,
   onUpdateProject,
-  onUpdateRehearsal,
-  updatingRehearsal,
+  active, choose, screen, rail, actions, showResult, compare, onStatus, onReference,
 }: ShotFramesPanelProps) {
   const [status, setStatus] = useState<KeyframesStatusResponse>();
+  type Refinement=NonNullable<StoryboardFrame['refinement']>;
+  const [edits,setEdits]=useState<Record<string,Refinement>>({});
+  const editKey=(which:KeyframeEnd,take?:StoryboardFrame)=>which+':'+(take?.id ?? 'new');
+  const settings=(which:KeyframeEnd,take?:StoryboardFrame)=>edits[editKey(which,take)] ?? take?.refinement ?? {};
+  const choices=Object.values(project.assets ?? {}).flatMap(asset=>asset.variants.flatMap(v=>
+    v.media?.mediaUrl && /\.(png|jpe?g|webp)$/i.test(v.media.mediaUrl) ? [{assetId:asset.id,variantId:v.id,name:asset.name+' · '+v.label,url:v.media.mediaUrl}]:[]));
+
+  const [reference,setReference]=useState(false);
+  useEffect(()=>{setReference(false);},[active]);
+  useEffect(()=>{if(status) onStatus(status);},[status,onStatus]);
   const [statusError, setStatusError] = useState('');
   const [generating, setGenerating] = useState<Partial<Record<KeyframeEnd, boolean>>>({});
   const [importing, setImporting] = useState<Partial<Record<KeyframeEnd, boolean>>>({});
@@ -143,6 +160,7 @@ export function ShotFramesPanel({
       );
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.error || 'Could not update end frame setting.');
+      choose(endWanted ? undefined : 'end');
       if (result.project) onUpdateProject(result.project);
       await fetchStatus();
     } catch (err) {
@@ -194,6 +212,7 @@ export function ShotFramesPanel({
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             which,
+            refinement:settings(which,workingTake),
             providerId: parsed.providerId,
             modelId: parsed.modelId,
             workflowId: parsed.workflowId,
@@ -343,6 +362,7 @@ export function ShotFramesPanel({
         return;
       }
       if (!response.ok) throw new Error(result.error || 'Could not update frame approval.');
+      if (approved) choose();
       if (result.project) onUpdateProject(result.project);
       await fetchStatus();
     } catch (err) {
@@ -368,60 +388,19 @@ export function ShotFramesPanel({
     const currentStyle = styleFor(which, workingTake);
     const errorText = localErrors[which] || keyframes?.errors?.[which];
 
+    const refinement=settings(which,workingTake);
+    const update=(patch:Partial<Refinement>)=>setEdits(old=>({...old,[editKey(which,workingTake)]:{...refinement,...patch}}));
+    const refs=refinement.references ?? [];
+    const showReference=Boolean(previsSrc && (!workingSrc || (active && reference)));
+    const image=showReference ? previsSrc : workingSrc;
     return (
-      <div className={cn('min-w-0 space-y-2.5 rounded-lg border border-subtle bg-card/40 p-2.5', greyed && 'opacity-60')}>
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-semibold">{isEnd ? 'End' : 'Start'}</span>
-          {isEnd && (
-            <button
-              type="button"
-              aria-pressed={endWanted}
-              disabled={togglingEndIntent}
-              onClick={() => void handleToggleEndIntent()}
-              className={cn(
-                'rounded border px-2 py-0.5 text-[11px] transition disabled:opacity-50',
-                endWanted
-                  ? 'border-focus bg-surface text-text-primary'
-                  : 'border-subtle bg-canvas text-text-muted hover:text-text-primary',
-              )}
-            >
-              Want an end frame
-            </button>
-          )}
-        </div>
-
-        {/* Previs still */}
-        <div className="space-y-1">
-          <span className="text-[10px] font-mono uppercase tracking-wider text-text-muted">3D camera view</span>
-          {previsSrc ? (
-            <img
-              src={previsSrc}
-              alt={`${isEnd ? 'End' : 'Start'} previs still`}
-              className="aspect-video w-full rounded border border-subtle bg-black object-contain"
-            />
-          ) : (
-            <div className="rounded px-2 py-1 text-center border border-dashed border-subtle bg-canvas text-[11px] text-text-muted">
-              {isEnd ? "No end view captured" : "No start view captured"}
-            </div>
-          )}
-        </div>
-
-        {/* Working pick large */}
-        <div className="space-y-1">
-          <div className="relative aspect-video w-full overflow-hidden rounded-md border border-subtle bg-black">
-            {workingSrc ? (
-              <img
-                src={workingSrc}
-                alt={`${isEnd ? 'End' : 'Start'} working frame`}
-                className="size-full object-contain"
-              />
-            ) : (
-              <div className="flex size-full flex-col items-center justify-center gap-1 bg-canvas text-text-muted">
-                <ImageIcon className="size-4" />
-                <span className="text-[11px]">No {which} frame</span>
-              </div>
-            )}
-            {workingTake && workingTake.id === approvedId && (
+      <div className="space-y-3">
+        {!showResult && screen && createPortal(<div className="relative flex h-full min-h-0 w-full items-center justify-center bg-black">
+          {image ? <img src={image} alt={showReference?'3D camera reference':which+' working frame'} className="size-full min-w-0 flex-1 object-contain"/> :
+            <div className="grid justify-items-center gap-2 text-text-muted"><ImageIcon/><span>Generate or import a {which} frame</span></div>}
+          {compare && workingSrc && previsSrc && <img className="size-full min-w-0 flex-1 border-l border-subtle object-contain" src={showReference?workingSrc:previsSrc} alt="Compare composition"/>}
+          <span className="absolute bottom-2 left-2 rounded bg-black/75 px-2 py-1 text-xs text-white">{showReference?'3D rehearsal':isEnd?'End frame':'Start frame'}</span>
+            {!showReference && workingTake && workingTake.id === approvedId && (
               <span className="absolute left-1.5 top-1.5 rounded bg-emerald-400 px-1.5 py-0.5 text-[9px] font-mono font-semibold text-black">
                 Approved
               </span>
@@ -454,15 +433,46 @@ export function ShotFramesPanel({
                 </span>
               </div>
             )}
+        </div>,screen)}
+        {active && <>
+          <div className="flex flex-wrap items-center gap-2">
+            {workingSrc && previsSrc && <button className="text-text-secondary hover:text-text-primary" onClick={()=>setReference(!reference)}>{reference?'Show generated frame':'Show 3D reference'}</button>}
+            {isEnd && <button disabled={togglingEndIntent} className="ml-auto" onClick={()=>void handleToggleEndIntent()}>Remove end frame</button>}
           </div>
-        </div>
-
-        {/* Actions: Generate/Regenerate + Import */}
-        <div className="flex flex-wrap items-center gap-1.5">
+          <label className="grid gap-2 font-medium">Frame direction
+            <textarea className="min-h-20 rounded-md border border-subtle bg-canvas p-2 font-normal" maxLength={1000}
+              value={refinement.direction??''} placeholder="Describe changes for the next variation…" onChange={e=>update({direction:e.target.value})}/>
+          </label>
+          {!!choices.length && <div className="space-y-2">
+            <label className="grid gap-1">Priority references · {refs.length}/2
+              <select className="min-w-0 rounded bg-card p-2" value="" disabled={refs.length===2} onChange={e=>{
+                const choice=choices[Number(e.target.value)];
+                if(choice)update({references:[...refs,{assetId:choice.assetId,variantId:choice.variantId}]});
+              }}>
+                <option value="" disabled>Choose a project image</option>
+                {choices.map((c,i)=><option key={i} value={i} disabled={refs.some(r=>r.assetId===c.assetId && r.variantId===c.variantId)}>{c.name}</option>)}
+              </select>
+            </label>
+            {refs.map((r,i)=>{
+              const asset=choices.find(c=>c.assetId===r.assetId && c.variantId===r.variantId);
+              return <div className="flex items-center gap-2" key={i}>
+                {asset && <button onClick={()=>onReference(resolveMediaPreviewSrc(project.id,asset.url))}><img className="size-10 rounded object-cover" src={resolveMediaPreviewSrc(project.id,asset.url)} alt={asset.name}/></button>}
+                <span className="flex-1 truncate">{asset?.name??'Reference missing'}</span>
+                <button onClick={()=>update({references:refs.filter((_,j)=>i!==j)})}>Remove</button>
+              </div>;
+            })}
+          </div>}
+          <details><summary className="cursor-pointer">Advanced</summary>
+            <label className="mt-2 grid gap-1">Negative prompt<textarea className="rounded bg-card p-2" maxLength={500} value={refinement.negative??''} onChange={e=>update({negative:e.target.value})}/></label>
+            {workingTake?.prompt && <p className="mt-2 whitespace-pre-wrap break-words text-text-muted">{workingTake.prompt}</p>}
+          </details>
+          {noEndComposition && <p>Capture an end view in Previs or import an image.</p>}
+        </>}
+        {!showResult && actions && active && createPortal(<div className="flex flex-wrap items-center gap-1.5">
           <AiActionButton
             className="max-w-full [&_.truncate.font-normal]:hidden"
             action={isEnd ? endKeyframeAction : startKeyframeAction}
-            label={workingTake ? 'Regenerate' : 'Generate'}
+            label={workingTake ? 'Regenerate' : 'Generate '+which+' frame'}
             busyLabel="Generating…"
             busy={Boolean(generating[which])}
             disabled={generateDisabled}
@@ -515,7 +525,7 @@ export function ShotFramesPanel({
               }}
             />
           </label>
-        </div>
+        </div>,actions)}
 
         {errorText && (
           <p role="alert" className="text-xs text-danger break-words">
@@ -524,7 +534,7 @@ export function ShotFramesPanel({
         )}
 
         {/* Horizontal history strip */}
-        {columnTakes.length > 0 && (
+        {active && rail && columnTakes.length > 0 && createPortal(
           <div className="flex gap-1.5 overflow-x-auto pb-1" aria-label={`${isEnd ? 'End' : 'Start'} frame history`}>
             {columnTakes.map((take: StoryboardFrame, index: number) => {
               const src = resolveMediaPreviewSrc(project.id, take.mediaUrl);
@@ -564,13 +574,13 @@ export function ShotFramesPanel({
                 </button>
               );
             })}
-          </div>
+          </div>,rail
         )}
       </div>
     );
   };
 
-  const rehearsalKind = status?.rehearsal.kind;
+
   const approvalStatus = status?.approval.status ?? 'none';
 
   return (
@@ -596,49 +606,25 @@ export function ShotFramesPanel({
         />
       )}
 
-      {/* Rehearsal header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-subtle bg-card/50 px-2.5 py-2">
-        <span className="text-text-secondary">
-          {rehearsalKind === 'unrehearsed'
-            ? "Unrehearsed: composition is the model's guess."
-            : rehearsalKind === 'update_available'
-              ? 'A newer rehearsal is approved. Update the Shot to redraw over it.'
-              : rehearsalKind === 'outdated'
-                ? 'The scene changed since the rehearsal was approved. Approve it again in the Previs.'
-                : rehearsalKind === 'adopted'
-                  ? status?.composition?.start
-                    ? 'Approved rehearsal linked'
-                    : 'Rehearsal approved without a start view. In Previs, choose “Approved · recapture frames” to capture it.'
-                  : statusError || 'Checking rehearsal status…'}
-        </span>
-        {rehearsalKind === 'update_available' && onUpdateRehearsal && (
-          <Button
-            size="sm"
-            variant="secondary"
-            disabled={updatingRehearsal}
-            onClick={() => void onUpdateRehearsal()}
-          >
-            Update Shot from rehearsal
-          </Button>
-        )}
-      </div>
-
-      {/* Start and End columns */}
-      <div className="grid grid-cols-2 gap-2.5">
-        {renderColumn('start')}
-        {renderColumn('end')}
-      </div>
-
-      {/* Approve bar */}
-      <div className="space-y-2 rounded-lg border border-subtle bg-card/50 p-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5">
-            <Badge>{APPROVAL_STATUS_LABELS[approvalStatus]}</Badge>
-            {status?.approval.reasons?.length ? (
-              <span className="text-text-muted">{status.approval.reasons.join(' · ')}</span>
-            ) : null}
-          </div>
-          <div className="flex items-center gap-1.5">
+      {statusError && <p role="alert">{statusError}</p>}
+      {!active && <div className="grid grid-cols-2 gap-2">
+        {(['start','end'] as const).map(which=>{
+          const take=which==='start'?startWorkingTake:endWorkingTake;
+          const src=resolveMediaPreviewSrc(project.id,take?.mediaUrl ?? status?.composition?.[which]);
+          const add=which==='end' && !endWanted;
+          return <button key={which} type="button" disabled={togglingEndIntent} onClick={()=>{onReference();if(add)void handleToggleEndIntent();else choose(which);}}
+            className="relative grid aspect-video place-items-center overflow-hidden rounded-md border border-subtle bg-canvas text-xs hover:border-amber-400">
+            {!add && src && <img alt="" className="absolute size-full object-contain" src={src}/>}
+            <span className={add?'text-text-secondary':'absolute bottom-1 left-1 rounded bg-black/80 px-2 py-1 text-white'}>{add?'+ End frame':which==='start'?'Start frame':'End frame'}</span>
+          </button>;
+        })}
+      </div>}
+      {(active || !showResult) && renderColumn(active ?? 'start')}
+      <div className="flex flex-wrap items-center gap-2 text-text-secondary">
+        <Badge>{APPROVAL_STATUS_LABELS[approvalStatus]}</Badge>
+        {status?.approval.reasons?.length ? <span>{status.approval.reasons.join(' · ')}</span> : null}
+        {active && endWanted && <button onClick={()=>choose(active==='start'?'end':'start')}>Edit {active==='start'?'end':'start'} frame</button>}
+        {active && <>
             {keyframes?.approval && (
               <Button
                 size="sm"
@@ -649,7 +635,7 @@ export function ShotFramesPanel({
                 Unapprove
               </Button>
             )}
-            <Button
+            {!showResult && actions && startWorkingTake && (!endWanted || endWorkingTake) && createPortal(<Button
               size="sm"
               variant="primary"
               disabled={
@@ -661,9 +647,8 @@ export function ShotFramesPanel({
             >
               <Check className="size-3" />
               <span>Approve frames</span>
-            </Button>
-          </div>
-        </div>
+            </Button>,actions)}
+        </>}
       </div>
     </div>
   );

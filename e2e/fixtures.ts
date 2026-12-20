@@ -194,5 +194,10 @@ export async function openShotTake(page: import('@playwright/test').Page, shotId
 /** Opens a code take's composition in the Motion editor: Shot panel → Takes → Edit composition. */
 export async function openCodeTake(page: import('@playwright/test').Page, shotId: string, takeTitle: string) {
   const takes = await openShotTake(page, shotId, takeTitle);
-  await takes.getByRole('button', { name: 'Edit composition', exact: true }).click();
+  const edit = takes.getByRole('button', { name: 'Edit composition', exact: true });
+  if (!(await edit.isVisible())) {
+    const actions = takes.locator('summary[aria-label="Version actions"]');
+    if (await actions.isVisible()) await actions.click();
+  }
+  await edit.click();
 }
