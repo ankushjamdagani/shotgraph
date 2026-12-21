@@ -1,7 +1,6 @@
-import { useMemo, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import type { ScreenplayScene } from '../../../../server/src/domain/screenplay';
-import { paginate } from './screenplayLayout';
-import { ArrowDown, ArrowUp, FileText, GripVertical, ListOrdered, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, GripVertical, ListOrdered } from 'lucide-react';
 
 export function ScreenplayTools({
   scenes,
@@ -23,11 +22,8 @@ export function ScreenplayTools({
   const [internalOpen, setInternalOpen] = useState(false);
   const open = scenesOpen ?? internalOpen;
   const setOpen = onScenesOpenChange ?? setInternalOpen;
-  const preview = useRef<HTMLDialogElement>(null);
   const internalTriggerRef = useRef<HTMLButtonElement>(null);
   const scenesTriggerRef = externalTriggerRef ?? internalTriggerRef;
-  const previewTriggerRef = useRef<HTMLButtonElement>(null);
-  const { pages, words, seconds } = useMemo(() => paginate(scenes), [scenes]);
 
   return (
     <>
@@ -41,24 +37,6 @@ export function ScreenplayTools({
         <ListOrdered size={13} aria-hidden="true" />
         <span>Scenes ({scenes.length})</span>
       </button>
-      <button
-        ref={previewTriggerRef}
-        type="button"
-        aria-haspopup="dialog"
-        onClick={() => preview.current?.showModal()}
-        className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-subtle bg-surface px-2.5 py-1 text-xs font-medium text-text-primary transition hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
-      >
-        <FileText size={13} aria-hidden="true" />
-        <span>
-          Preview · {pages.length} {pages.length === 1 ? 'page' : 'pages'}
-        </span>
-      </button>
-      <span
-        className="hidden text-xs tabular-nums text-text-muted md:inline"
-        title="Dialogue at 150 words per minute, action and cues at 180, two seconds per pause"
-      >
-        {words} words · ≈ {Math.floor(seconds / 60)}m {seconds % 60}s
-      </span>
       {scenesOpen === undefined && open && (
         <ScreenplaySceneNavigator
           scenes={scenes}
@@ -73,53 +51,6 @@ export function ScreenplayTools({
           }}
         />
       )}
-      <dialog
-        ref={preview}
-        aria-label="Screenplay pages"
-        onClose={() => previewTriggerRef.current?.focus()}
-        className="m-auto max-h-[90vh] max-w-[95vw] overflow-auto rounded-xl border border-subtle bg-surface text-text-primary shadow-xl backdrop:bg-black/70"
-      >
-        <div className="sticky left-0 top-0 z-10 flex flex-wrap items-center justify-between gap-3 border-b border-subtle bg-surface px-4 py-3">
-          <div className="flex items-center gap-3">
-            <strong className="text-sm font-semibold text-text-primary">
-              US Letter · Courier 12
-            </strong>
-            <span className="text-xs tabular-nums text-text-muted">
-              {pages.length} {pages.length === 1 ? 'page' : 'pages'} · {words} words · ≈{' '}
-              {Math.floor(seconds / 60)}m {seconds % 60}s
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={() => preview.current?.close()}
-            className="inline-flex items-center gap-1.5 rounded-md border border-subtle bg-card px-2.5 py-1 text-xs font-medium text-text-primary transition hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
-          >
-            <X size={13} aria-hidden="true" />
-            <span>Close preview</span>
-          </button>
-        </div>
-        <div className="p-4 sm:p-6">
-          {pages.map((lines, i) => (
-            <div
-              key={i}
-              aria-label={'Page ' + (i + 1)}
-              className="relative mx-auto mb-5 border border-black/15 bg-white text-black shadow-lg last:mb-0"
-              style={{
-                width: '8.5in',
-                height: '11in',
-                padding: '1in 1in 1in 1.5in',
-                font: '12pt/12pt "Courier Prime", "Courier New", Courier, monospace',
-                whiteSpace: 'pre',
-              }}
-            >
-              <span className="absolute right-[1in] top-[0.5in] tabular-nums text-neutral-600">
-                {i + 1}.
-              </span>
-              {lines.join('\n')}
-            </div>
-          ))}
-        </div>
-      </dialog>
     </>
   );
 }

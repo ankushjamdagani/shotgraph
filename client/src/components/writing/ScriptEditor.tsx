@@ -6,8 +6,6 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
-  Maximize2,
-  Minimize2,
   Plus,
   Trash2,
 } from 'lucide-react';
@@ -118,8 +116,9 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   const elementRefs = useRef<Record<string, HTMLTextAreaElement | HTMLInputElement | null>>({});
   const speakerRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const sluglineRefs = useRef<Record<string, HTMLInputElement | null>>({});
-  const focusButtonRef = useRef<HTMLButtonElement | null>(null);
   const scenesTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const editorContainerRef = useRef<HTMLDivElement | null>(null);
+  const [visibleSceneIdx, setVisibleSceneIdx] = useState(0);
 
   const safeIdx = Math.min(Math.max(0, selectedSceneIndex), Math.max(0, scenes.length - 1));
   const activeScene = scenes[safeIdx];
@@ -492,25 +491,44 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     );
   };
 
-  const addScene = () => {
-    const newScene = createEmptyScreenplayScene(scenes.length);
-    setScenes((prev) => [...prev, newScene]);
-    goToScene(scenes.length);
+  const insertSceneAt = (insertIdx: number) => {
+    const newScene = createEmptyScreenplayScene(insertIdx);
+    setScenes((prev) => {
+      const next = [...prev];
+      next.splice(insertIdx, 0, newScene);
+      return next;
+    });
+    goToScene(insertIdx);
     setFocusedElementId(newScene.elements[0]?.id ?? null);
+    requestAnimationFrame(() => {
+      sluglineRefs.current[newScene.id]?.focus();
+    });
+  };
+
+  const addScene = () => insertSceneAt(scenes.length);
+
+  const insertElementAt = (sceneIdx: number, atIndex: number, kind: ScriptBeat['kind']) => {
+    const targetScene = scenes[sceneIdx];
+    if (!targetScene) return;
+    const nextEl = createScreenplayElement(kind);
+    updateScene(sceneIdx, (sc) => {
+      const next = [...sc.elements];
+      next.splice(atIndex, 0, nextEl);
+      return { ...sc, elements: next };
+    });
+    onSelectSceneIndex(sceneIdx);
+    setFocusedElementId(nextEl.id);
+    requestAnimationFrame(() => {
+      if (kind === 'dialogue') {
+        speakerRefs.current[nextEl.id]?.focus();
+      } else {
+        elementRefs.current[nextEl.id]?.focus();
+      }
+    });
   };
 
   const insertElementAfter = (afterIndex: number, kind: ScriptBeat['kind']) => {
-    if (!activeScene) return;
-    const nextEl = createScreenplayElement(kind);
-    updateScene(safeIdx, (sc) => {
-      const next = [...sc.elements];
-      next.splice(afterIndex + 1, 0, nextEl);
-      return { ...sc, elements: next };
-    });
-    setFocusedElementId(nextEl.id);
-    requestAnimationFrame(() => {
-      elementRefs.current[nextEl.id]?.focus();
-    });
+    insertElementAt(safeIdx, afterIndex + 1, kind);
   };
 
   const changeElementTypeRef = useRef<(elementId: string, newKind: ScriptBeat['kind']) => void>(
@@ -558,7 +576,30 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     return () => onRegisterElementTypeHandler(null);
   }, [onRegisterElementTypeHandler]);
 
-  const [quiet, setQuiet] = useState(false);
+  useEffect(() => {
+    const container = editorContainerRef.current;
+    if (!container || scenes.length === 0) return;
+    const nodes = Array.from(container.querySelectorAll<HTMLElement>('[data-scene-index]'));
+    if (nodes.length === 0) return;
+    const visibleSet = new Set<number>();
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          const idx = Number((entry.target as HTMLElement).dataset.sceneIndex);
+          if (Number.isNaN(idx)) continue;
+          if (entry.isIntersecting) visibleSet.add(idx);
+          else visibleSet.delete(idx);
+        }
+        if (visibleSet.size > 0) {
+          setVisibleSceneIdx(Math.min(...visibleSet));
+        }
+      },
+      { threshold: [0.1, 0.4], rootMargin: '-12% 0px -45% 0px' },
+    );
+    for (const node of nodes) observer.observe(node);
+    return () => observer.disconnect();
+  }, [scenes.length]);
+
   const names = Array.from(
     new Set([
       ...Object.values(project.assets ?? {})
@@ -607,11 +648,6 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
       }
       elementRefs.current[validation.elementId]?.focus();
     });
-  };
-
-  const exitQuietMode = () => {
-    setQuiet(false);
-    requestAnimationFrame(() => focusButtonRef.current?.focus());
   };
 
   const handleElementKeyDown = (
@@ -691,22 +727,67 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-transparent text-text-primary">
       {/* Warm Ivory Screenplay Page */}
-      <div
-        className={
-          quiet
-            ? 'fixed inset-0 z-50 overflow-y-auto bg-app px-3 pb-24 pt-4 sm:px-8'
-            : 'px-3 pt-5 pb-12 sm:px-8'
-        }
-        onKeyDown={(e) => {
-          if (e.key === 'Escape' && !actionsOpen && !document.querySelector('dialog[open]')) {
-            if (quiet) exitQuietMode();
-          }
-        }}
-      >
-        <div
-          data-writing-editor="script"
-          className="group/doc relative mx-auto w-full max-w-[820px]"
-        >
+      <div className="px-3 pt-5 pb-12 sm:px-6">
+        <div className="relative mx-auto flex w-full max-w-[1040px] items-start justify-center gap-5">
+          {scenes.length > 0 && (
+            <nav
+              aria-label="Scene blocks"
+              className="sticky top-20 hidden w-40 shrink-0 flex-col gap-2 pt-1 lg:flex"
+            >
+              {scenes.map((sc, i) => {
+                const isVisible = visibleSceneIdx === i;
+                return (
+                  <button
+                    key={sc.id}
+                    type="button"
+                    aria-current={isVisible ? 'true' : undefined}
+                    onClick={() => goToScene(i)}
+                    className={`group/rail flex w-full flex-col gap-1.5 rounded-lg border px-2.5 py-2 text-left transition focus-visible:outline-2 focus-visible:outline-focus ${
+                      isVisible
+                        ? 'border-accent-primary bg-card text-text-primary shadow-md ring-1 ring-accent-primary/30'
+                        : 'border-subtle bg-card/65 text-text-muted hover:border-control hover:bg-card hover:text-text-primary'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        className={`inline-flex size-4 shrink-0 items-center justify-center rounded text-[10px] font-bold tabular-nums ${
+                          isVisible
+                            ? 'bg-text-primary text-surface'
+                            : 'bg-surface text-text-muted group-hover/rail:text-text-primary'
+                        }`}
+                      >
+                        {i + 1}
+                      </span>
+                      <span className="truncate text-[11px] font-medium">
+                        {sc.slugline || `Scene ${i + 1}`}
+                      </span>
+                    </div>
+                    <div className="flex flex-col gap-1 pl-5 opacity-75" aria-hidden="true">
+                      {sc.elements.slice(0, 4).map((beat) => (
+                        <span
+                          key={beat.id}
+                          className={`block h-[3px] rounded-full ${
+                            beat.kind === 'dialogue'
+                              ? 'ml-2 w-7 bg-current'
+                              : beat.kind === 'cue'
+                                ? 'ml-auto w-5 bg-current'
+                                : beat.kind === 'silence'
+                                  ? 'mx-auto w-6 bg-current/60'
+                                  : 'w-full bg-current/70'
+                          }`}
+                        />
+                      ))}
+                    </div>
+                  </button>
+                );
+              })}
+            </nav>
+          )}
+          <div
+            ref={editorContainerRef}
+            data-writing-editor="script"
+            className="group/doc relative w-full max-w-[820px]"
+          >
           {recoveryState.status === 'stale_conflict' && recoveryState.draft && (
             <div
               role="status"
@@ -903,20 +984,6 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                       focused={focusedElementId}
                       onApply={(next) => updateScene(safeIdx, () => next)}
                     />
-                    <button
-                      ref={focusButtonRef}
-                      type="button"
-                      onClick={() => (quiet ? exitQuietMode() : setQuiet(true))}
-                      aria-pressed={quiet}
-                      className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-subtle bg-surface px-2.5 py-1 text-xs font-medium text-text-primary transition hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus aria-pressed:border-control aria-pressed:bg-hover"
-                    >
-                      {quiet ? (
-                        <Minimize2 size={13} aria-hidden="true" />
-                      ) : (
-                        <Maximize2 size={13} aria-hidden="true" />
-                      )}
-                      <span>{quiet ? 'Exit focus' : 'Focus script'}</span>
-                    </button>
                   </>
                 )}
                 <StageActionsMenu
@@ -1085,9 +1152,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                   ))}
                 </div>
                 <small className="hidden text-[11px] text-text-muted sm:inline">
-                  {quiet
-                    ? 'Esc exits focus · Tab cycles formats · Enter adds action'
-                    : 'Tab cycles formats · Enter adds action'}
+                  Tab cycles formats · Enter adds action
                 </small>
               </div>
             )}
@@ -1204,9 +1269,41 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                         validation.sceneIndex === sceneIndex &&
                         validation.elementId === el.id;
 
+                      const renderInsertBar = (position: 'top' | 'bottom') => (
+                        <div
+                          className={`pointer-events-none absolute right-0 z-10 flex items-center gap-0.5 rounded-full border border-[#111111]/15 bg-[#EFE9DC]/95 px-1.5 py-0.5 font-sans text-[10px] font-medium text-[#333333] opacity-0 shadow-sm transition-opacity group-hover/block:pointer-events-auto group-hover/block:opacity-100 group-focus-within/block:pointer-events-auto group-focus-within/block:opacity-100 ${
+                            position === 'top' ? '-top-3.5' : '-bottom-3.5'
+                          }`}
+                        >
+                          <span className="px-1 text-[9px] uppercase tracking-wider text-[#666666]">
+                            {position === 'top' ? '↑ Insert' : '↓ Insert'}
+                          </span>
+                          {ELEMENT_TYPES.map((t) => (
+                            <button
+                              key={t.value}
+                              type="button"
+                              aria-label={`Insert ${t.label.toLowerCase()} ${
+                                position === 'top' ? 'above' : 'below'
+                              } beat ${idx + 1}`}
+                              onClick={() =>
+                                insertElementAt(
+                                  sceneIndex,
+                                  position === 'top' ? idx : idx + 1,
+                                  t.value,
+                                )
+                              }
+                              className="rounded-full px-1.5 py-0.5 transition hover:bg-[#111111] hover:text-[#F7F3E9] focus-visible:outline-2 focus-visible:outline-[#111111]"
+                            >
+                              +{t.label}
+                            </button>
+                          ))}
+                        </div>
+                      );
+
+                      let beatContent: React.ReactNode;
                       if (el.kind === 'action') {
-                        return (
-                          <div key={el.id} className="w-full">
+                        beatContent = (
+                          <div className="w-full">
                             <textarea
                               ref={(node) => {
                                 elementRefs.current[el.id] = node;
@@ -1242,13 +1339,11 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                             />
                           </div>
                         );
-                      }
-
-                      if (el.kind === 'dialogue') {
+                      } else if (el.kind === 'dialogue') {
                         const showDelivery =
                           Boolean(el.delivery?.trim()) || focusedElementId === el.id;
-                        return (
-                          <div key={el.id} className="space-y-0.5 pt-0.5">
+                        beatContent = (
+                          <div className="space-y-0.5 pt-0.5">
                             {/* Character Name: Industry Indent (~37%) */}
                             <input
                               ref={(node) => {
@@ -1363,11 +1458,9 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                             />
                           </div>
                         );
-                      }
-
-                      if (el.kind === 'silence') {
-                        return (
-                          <div key={el.id} className="ml-[10%] w-[82%] sm:ml-[17%] sm:w-[58%]">
+                      } else if (el.kind === 'silence') {
+                        beatContent = (
+                          <div className="ml-[10%] w-[82%] sm:ml-[17%] sm:w-[58%]">
                             <input
                               ref={(node) => {
                                 elementRefs.current[el.id] = node;
@@ -1398,49 +1491,71 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                             />
                           </div>
                         );
+                      } else {
+                        beatContent = (
+                          <div className="ml-[35%] w-[65%] text-right sm:ml-[50%] sm:w-[50%]">
+                            <input
+                              ref={(node) => {
+                                elementRefs.current[el.id] = node;
+                              }}
+                              id={`cue-${el.id}`}
+                              type="text"
+                              value={el.description}
+                              aria-label={`Cue ${idx + 1}`}
+                              aria-invalid={
+                                (isInvalidEl && validation.field === 'description') || undefined
+                              }
+                              data-script-element-id={el.id}
+                              data-script-element-kind={el.kind}
+                              onFocus={() => setFocusedElementId(el.id)}
+                              onKeyDown={(e) => handleElementKeyDown(e, idx, el)}
+                              onChange={(e) =>
+                                updateScene(sceneIndex, (sc) => ({
+                                  ...sc,
+                                  elements: sc.elements.map((item) =>
+                                    item.id === el.id
+                                      ? { ...item, description: e.target.value }
+                                      : item,
+                                  ),
+                                }))
+                              }
+                              placeholder="SFX / CUE:"
+                              className="w-full rounded bg-transparent px-1 text-right text-[15px] font-semibold uppercase tracking-wide text-[#111111] placeholder:text-[#8a8a8a] focus:outline-none focus-visible:bg-black/[0.03]"
+                            />
+                          </div>
+                        );
                       }
 
                       return (
                         <div
                           key={el.id}
-                          className="ml-[35%] w-[65%] text-right sm:ml-[50%] sm:w-[50%]"
+                          className="group/block relative rounded py-1 transition-colors hover:bg-black/[0.02]"
                         >
-                          <input
-                            ref={(node) => {
-                              elementRefs.current[el.id] = node;
-                            }}
-                            id={`cue-${el.id}`}
-                            type="text"
-                            value={el.description}
-                            aria-label={`Cue ${idx + 1}`}
-                            aria-invalid={
-                              (isInvalidEl && validation.field === 'description') || undefined
-                            }
-                            data-script-element-id={el.id}
-                            data-script-element-kind={el.kind}
-                            onFocus={() => setFocusedElementId(el.id)}
-                            onKeyDown={(e) => handleElementKeyDown(e, idx, el)}
-                            onChange={(e) =>
-                              updateScene(sceneIndex, (sc) => ({
-                                ...sc,
-                                elements: sc.elements.map((item) =>
-                                  item.id === el.id
-                                    ? { ...item, description: e.target.value }
-                                    : item,
-                                ),
-                              }))
-                            }
-                            placeholder="SFX / CUE:"
-                            className="w-full rounded bg-transparent px-1 text-right text-[15px] font-semibold uppercase tracking-wide text-[#111111] placeholder:text-[#8a8a8a] focus:outline-none focus-visible:bg-black/[0.03]"
-                          />
+                          {renderInsertBar('top')}
+                          {beatContent}
+                          {renderInsertBar('bottom')}
                         </div>
                       );
                     })}
                   </div>
+                  {sceneIndex < scenes.length - 1 && (
+                    <div className="group/scene-gap relative -mb-3 mt-5 flex h-6 items-center justify-center">
+                      <div className="h-px w-full bg-[#111111]/10 transition-colors group-hover/scene-gap:bg-[#111111]/30" />
+                      <button
+                        type="button"
+                        onClick={() => insertSceneAt(sceneIndex + 1)}
+                        className="absolute inline-flex items-center gap-1 rounded-full border border-[#111111]/20 bg-[#EFE9DC] px-3 py-0.5 font-sans text-[11px] font-medium text-[#222222] opacity-0 shadow-sm transition-opacity hover:bg-[#111111] hover:text-[#F7F3E9] group-hover/scene-gap:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-[#111111]"
+                      >
+                        <Plus size={11} aria-hidden="true" />
+                        <span>Add scene</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
               );
             })
           )}
+          </div>
         </div>
       </div>
       <SceneRemovalDialog
