@@ -1,6 +1,10 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures';
 
+async function openGuidedSetup(page: Page) {
+  await page.getByRole('button', { name: 'Guided setup', exact: true }).click();
+}
+
 async function openMood(page: Page) {
   await page.getByRole('button', { name: 'Skip', exact: true }).click();
   await page.getByRole('button', { name: 'Continue', exact: true }).click();
@@ -30,6 +34,7 @@ test('waits for the background engine after Mood and allows retry', async ({page
     await route.fulfill({json:{success:true,directions:[{title:'A quiet arrival',beats:[{label:'Opening',text:'A train arrives.'}]}]}});
   });
   await page.goto('/projects/new');
+  await openGuidedSetup(page);
   await generateStory(page);
   const status = page.getByRole('status').filter({hasText:'Checking creative engine'});
   await expect(status).toBeVisible();
@@ -49,6 +54,7 @@ test('waits for the background engine after Mood and allows retry', async ({page
 test('direct reload keeps creation visible and exposes compact footer variants', async ({page}) => {
   await page.route('**/api/ai/test-connection', route => route.fulfill({json:{success:true,engine:'antigravity-cli'}}));
   await page.goto('/projects/new');
+  await openGuidedSetup(page);
   await page.getByPlaceholder(/A story, a scene, a character/).fill('Study https://vimeo.com/123456');
   await expect(page.getByRole('list',{name:'Reference links'})).toContainText('vimeo.com');
   for (let i=0;i<3;i++) {
@@ -72,12 +78,14 @@ test('direct reload keeps creation visible and exposes compact footer variants',
 test('closing discards the creation draft and reopening starts fresh', async ({page}) => {
   await page.route('**/api/ai/test-connection', route => route.fulfill({json:{success:true,engine:'antigravity-cli'}}));
   await page.goto('/projects/new');
+  await openGuidedSetup(page);
   await page.getByPlaceholder(/A story, a scene, a character/).fill('Discard https://example.com/reference');
   await openMood(page);
   await page.getByRole('button',{name:'Close create project'}).click();
   await expect(page).toHaveURL('/');
   expect(await page.evaluate(()=>localStorage.getItem('shotgraph_create_project_draft_v1:v8'))).toBeNull();
   await page.getByRole('button',{name:'New Project',exact:true}).first().click();
+  await openGuidedSetup(page);
   await expect(page.getByRole('heading',{name:'Start with an idea.'})).toBeVisible();
   await expect(page.getByLabel('Project title',{exact:true})).toHaveCount(0);
   await expect(page.getByPlaceholder(/A story, a scene, a character/)).toHaveValue('');
@@ -87,6 +95,7 @@ test('closing discards the creation draft and reopening starts fresh', async ({p
   await expect(page).toHaveURL('/');
   expect(await page.evaluate(()=>localStorage.getItem('shotgraph_create_project_draft_v1:v8'))).toBeNull();
   await page.goto('/projects/new');
+  await openGuidedSetup(page);
   await expect(page.getByLabel('Project title',{exact:true})).toHaveCount(0);
 });
 
@@ -103,6 +112,7 @@ test('reload reconnects pending directions and preserves a successful response',
     await route.fulfill({json:{success:true,directions:[{title:'Recovered original',story:'The original successful concept.'}]}}).catch(() => {});
   });
   await page.goto('/projects/new');
+  await openGuidedSetup(page);
   await generateStory(page);
   await expect.poll(() => calls).toBe(1);
   await resumeDraft(page);
@@ -128,6 +138,7 @@ test('failed story generation preserves the brief and allows manual continuation
   });
   await page.route('**/api/ai/suggest-moods', route => route.fulfill({ json: { success: true, moods: [{ key: 'warm', title: 'Warm', desc: 'An intimate celebration.' }] } }));
   await page.goto('/projects/new');
+  await openGuidedSetup(page);
   await page.getByPlaceholder(/A story, a scene, a character/).fill(brief);
   await generateStory(page);
   const failure = page.getByRole('status').filter({ hasText: 'Story generation failed.' });

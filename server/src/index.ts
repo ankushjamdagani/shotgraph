@@ -60,6 +60,7 @@ import { registerSoundRoutes } from './routes/soundRoutes.js';
 import { registerTimelineTimingRoutes } from './routes/timelineTimingRoutes.js';
 import { registerTimelineMusicRoutes } from './routes/timelineMusicRoutes.js';
 import { registerExportRoutes } from './routes/exportRoutes.js';
+import { registerWritingPartnerRoutes } from './routes/writingPartnerRoutes.js';
 import { recordExport } from './services/exportHistory.js';
 import { deliveryProfileSchema, timelineColorSpaceSchema } from './domain/timeline.js';
 import { registerTimelineAngleRoutes } from './routes/timelineAngleRoutes.js';
@@ -3234,6 +3235,7 @@ registerSoundRoutes(server, { resolveProjectRoot });
 registerTimelineTimingRoutes(server, resolveProjectRoot);
 registerTimelineMusicRoutes(server, resolveProjectRoot);
 registerExportRoutes(server, resolveProjectRoot);
+registerWritingPartnerRoutes(server, resolveProjectRoot);
 registerTimelineAngleRoutes(server, resolveProjectRoot);
 registerGenerationRoutes(server, { resolveProjectRoot });
 // Flush queued spans before Langfuse stops so they are not dropped.

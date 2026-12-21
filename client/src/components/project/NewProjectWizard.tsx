@@ -24,7 +24,7 @@ import { getDefaultStartAppearance } from '../ui/page-background';
 import { getPageBackground } from '../ui/page-background';
 import { apiFetch, apiJson, postSse, type ApiRequestInit, type SseStatusEvent } from '../../services/api';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Check, FolderOpen, Loader2 } from 'lucide-react';
+import { Check, Film, FolderOpen, Loader2, X } from 'lucide-react';
 import {
   collectIdeaAnswers,
   EMPTY_IDEA_FIELDS,
@@ -80,7 +80,7 @@ export const WIZARD_WIDTH_CLASSES: Record<WizardWidth, string> = {
 interface NewProjectWizardProps {
   isOpen: boolean;
   onClose: () => void;
-  onProjectCreated: (project: FilmProject) => void;
+  onProjectCreated: (project: FilmProject, options?: { workspace?: 'write' | 'canvas' }) => void;
   addToProject?: {
     projectId: string;
     revision: number;
@@ -151,6 +151,10 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
   initialDraft,
 }) => {
   const isAddMode = Boolean(addToProject);
+  const [guidedMode, setGuidedMode] = useState<boolean>(() =>
+    Boolean(initialDraft?.guidedMode || (initialDraft?.currentStep && initialDraft.currentStep > 1)),
+  );
+  const showGuidedFlow = isAddMode || guidedMode;
   const [draftId] = useState(() => initialDraft?.draftId ?? crypto.randomUUID());
   const wizardHeaders = useCallback((init?: ApiRequestInit) => {
     const headers = new Headers(init?.headers);
@@ -239,7 +243,7 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
     () => ['antigravity-cli', 'claude-cli', 'ollama'].includes(initialDraft?.selectedModel) ? initialDraft.selectedModel : 'antigravity-cli',
   );
   useEffect(() => {
-    if (initialDraft?.selectedModel) return;
+    if (!showGuidedFlow || initialDraft?.selectedModel) return;
     const controller = new AbortController();
     void wizardJson<{ defaults: { Text?: string } }>('/api/ai/providers/preferences', { signal: controller.signal, errorToast: false })
       .then(preferences => {
@@ -247,7 +251,7 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
         if (!controller.signal.aborted && (engine === 'ollama' || engine === 'claude-cli' || engine === 'antigravity-cli')) setSelectedModel(engine);
       }).catch(() => {});
     return () => controller.abort();
-  }, [initialDraft?.selectedModel]);
+  }, [showGuidedFlow, initialDraft?.selectedModel]);
   const [verifiedModel, setVerifiedModel] = useState<ModelEngine | null>(
     () => null,
   );
@@ -417,7 +421,7 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
   const [presetOverrideId, setPresetOverrideId] = useState<string | null>(null);
 
   useEffect(() => {
-    if (isAddMode) return;
+    if (isAddMode || !guidedMode) return;
     const controller = new AbortController();
     wizardFetch('/api/style-presets', { signal: controller.signal, errorToast: false })
       .then(async (res) => {
@@ -431,14 +435,14 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
       })
       .catch(() => {});
     return () => controller.abort();
-  }, []);
+  }, [isAddMode, guidedMode, wizardFetch]);
 
   useEffect(() => {
     setPresetOverrideId(null);
   }, [primaryAesthetic, deriveInputText, selectedMode]);
 
   useEffect(() => {
-    if (isAddMode) return;
+    if (isAddMode || !guidedMode) return;
     const controller = new AbortController();
     setIsResolvingStyle(true);
     setDeriveError('');
@@ -470,7 +474,7 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
         }
       });
     return () => controller.abort();
-  }, [styleRequest, wizardFetch]);
+  }, [isAddMode, guidedMode, styleRequest, wizardFetch]);
 
   const resolvedPresetId =
     presetOverrideId ||
@@ -493,6 +497,7 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
     try {
       const draft = {
         draftId,
+        guidedMode,
         currentStep,
         furthestStep,
         emptySetupFrom,
@@ -529,6 +534,7 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
     } catch {}
   }, [
     draftId,
+    guidedMode,
     currentStep,
     furthestStep,
     emptySetupFrom,
@@ -1004,6 +1010,64 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
     }
   };
 
+  const handleQuickCreate = async (mode: 'write' | 'blank') => {
+    if (isSubmitting) return;
+    setIsSubmitting(true);
+    setErrorMsg('');
+    const ideaText = prompt.trim();
+    const allUrls = [...new Set([...Object.values(stepUrls).flat(), ...extractUrls(ideaText)])];
+    const derivedTitle =
+      projectTitle.trim() ||
+      (ideaText ? ideaText.split(/[\n.!?]/)[0].trim().slice(0, 48) : '') ||
+      'Untitled Video Project';
+
+    try {
+      const res = await wizardFetch('/api/projects/create', {
+        errorToast: false,
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: derivedTitle,
+          path: folderPath.trim() || undefined,
+          aspectRatio: selectedAspect,
+          fps: selectedFps,
+          targetDurationSec: selectedDuration,
+          basePresetId: resolvedPresetId || 'naturalist_doc',
+          emptyDAG: true,
+          ...(mode === 'write'
+            ? {
+                ideaPrompt: ideaText || derivedTitle,
+                ideaArtifacts: {
+                  pitch: ideaText,
+                  logLine: ideaText,
+                },
+                ...(allUrls.length > 0 ? { genesisConfig: { referenceUrls: allUrls } } : {}),
+              }
+            : {}),
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success && data.project) {
+        draftActive.current = false;
+        try {
+          localStorage.removeItem(DRAFT_STORAGE_KEY);
+        } catch {}
+        setIsExiting(true);
+        setTimeout(() => {
+          onProjectCreated(data.project, { workspace: mode === 'write' ? 'write' : 'canvas' });
+        }, 200);
+      } else {
+        setErrorMsg(data.error || 'Failed to create project.');
+        toast.error(data.error || 'Failed to create project.');
+        setIsSubmitting(false);
+      }
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Server connection error.');
+      toast.error(err.message || 'Server connection error.');
+      setIsSubmitting(false);
+    }
+  };
+
   const handleStartProduction = async (emptyDAG = false) => {
     if (isSubmitting) return;
     if (!emptyDAG && !chosenStory) {
@@ -1270,6 +1334,7 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
 
   // Reattach to the same draft request: the server shares running work and persists successes.
   useEffect(() => {
+    if (!showGuidedFlow) return;
     if (initialDraft?.currentStep === 2 && !sharpenQuestions.length && prompt.trim()) {
       void startSharpenQuestions();
     } else if (initialDraft?.currentStep === 5 && !allVariations.length) {
@@ -1321,15 +1386,177 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
           <form className="flex min-h-0 flex-1 flex-col"
                 onSubmit={(event) => {
                   event.preventDefault();
-                  next();
+                  if (!showGuidedFlow) {
+                    void handleQuickCreate('write');
+                  } else {
+                    next();
+                  }
                 }}
                 onKeyDown={(event) => {
                   if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
                     event.preventDefault();
-                    next();
+                    if (!showGuidedFlow) {
+                      void handleQuickCreate('write');
+                    } else {
+                      next();
+                    }
                   }
                 }}
               >
+                {!showGuidedFlow ? (
+                  <div className="relative isolate flex min-h-0 flex-1 flex-col overflow-hidden">
+                    <AsciiArt appearance={getDefaultStartAppearance()} exclusionStyle="soft" />
+
+                    {/* Compact Header matching Guided Setup */}
+                    <header className="relative z-10 shrink-0 px-4 sm:px-8">
+                      <div
+                        data-art-exclusion
+                        className="mx-auto flex min-h-16 w-full max-w-[832px] items-center justify-between gap-3 px-2 sm:px-4"
+                      >
+                        <div className="flex items-center gap-3">
+                          <Film className="size-5" aria-hidden />
+                          <span className="text-sm font-semibold tracking-tight">Shotgraph</span>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={isSubmitting}
+                          onClick={closeAndDiscard}
+                          aria-label="Close new project dialog"
+                          className="flex size-8 items-center justify-center rounded-lg text-text-muted transition hover:bg-white/[0.06] hover:text-text-primary disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-white"
+                        >
+                          <X className="size-4" />
+                        </button>
+                      </div>
+                    </header>
+
+                    {/* Centered Quiet Column */}
+                    <div className="relative z-10 flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-6 sm:px-8 sm:py-10">
+                      <div data-art-exclusion className="mx-auto my-auto w-full max-w-[832px] space-y-6 px-2 sm:px-4">
+                        <div className="space-y-1.5 text-center">
+                          <Primitive.Title className="text-2xl font-semibold tracking-tight text-text-primary sm:text-3xl">
+                            Start with an idea.
+                          </Primitive.Title>
+                          <Primitive.Description id="create-description" className="sr-only">
+                            Jot down your initial idea to open the Write workspace, or begin on a blank canvas.
+                          </Primitive.Description>
+                        </div>
+
+                        {/* Primary Idea Framed Canvas */}
+                        <div className="space-y-3 rounded-dialog border border-subtle bg-surface p-4 sm:p-6">
+                          <Label htmlFor="quick-idea-input" className="sr-only">
+                            Idea
+                          </Label>
+                          <textarea
+                            id="quick-idea-input"
+                            ref={promptInputRef}
+                            rows={4}
+                            value={prompt}
+                            onChange={(e) => handleTextChangeWithUrlExtraction(1, e.target.value, setPrompt)}
+                            placeholder="A story, a scene, a character. What do you have in mind?"
+                            className="block min-h-40 w-full resize-none border-0 bg-transparent p-0 text-xl leading-relaxed text-text-primary placeholder:text-text-muted/60 focus:outline-none sm:min-h-48 sm:text-2xl"
+                          />
+                          <ReferenceLinks urls={stepUrls[1] || []} onRemove={(url) => removeUrl(1, url)} />
+                          <p className="text-xs text-text-muted">
+                            Include reference links, or start with just a thought.
+                          </p>
+                        </div>
+
+                        {/* Optional Title & Location */}
+                        <div className="grid gap-4 sm:grid-cols-2">
+                          <div className="space-y-1.5">
+                            <Label htmlFor="quick-project-title" className="text-xs font-medium text-text-muted">
+                              Project name
+                            </Label>
+                            <Input
+                              id="quick-project-title"
+                              value={titleEdited ? title : ''}
+                              onChange={(e) => {
+                                setTitleEdited(true);
+                                setTitle(e.target.value);
+                              }}
+                              placeholder={
+                                prompt.trim()
+                                  ? prompt.trim().split(/[\n.!?]/)[0].trim().slice(0, 40) || 'Untitled Video Project'
+                                  : 'Untitled Video Project'
+                              }
+                            />
+                          </div>
+
+                          <div className="space-y-1.5">
+                            <Label htmlFor="quick-project-location" className="text-xs font-medium text-text-muted">
+                              Location
+                            </Label>
+                            <div className="flex items-center gap-1.5">
+                              <Input
+                                id="quick-project-location"
+                                value={folderPath}
+                                onChange={(e) => setFolderPath(e.target.value)}
+                                placeholder={displayedLocation}
+                                className="min-w-0 flex-1 text-xs font-mono"
+                              />
+                              <Button
+                                type="button"
+                                variant="secondary"
+                                size="sm"
+                                disabled={isPickingDir || isSubmitting}
+                                onClick={() => void handlePickDirectory()}
+                                title="Choose folder"
+                              >
+                                <FolderOpen className="size-3.5" />
+                              </Button>
+                            </div>
+                          </div>
+                        </div>
+
+                        {errorMsg && (
+                          <p role="alert" className="text-xs text-red-400">
+                            {errorMsg}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Restrained Footer */}
+                    <footer
+                      data-art-exclusion
+                      className="relative z-10 shrink-0 border-t border-subtle bg-app px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:px-10"
+                    >
+                      <div className="mx-auto flex w-full max-w-[832px] flex-wrap items-center justify-between gap-3 px-2 sm:px-4">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            disabled={isSubmitting}
+                            onClick={() => void handleQuickCreate('blank')}
+                          >
+                            Blank Canvas
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="quiet"
+                            disabled={isSubmitting}
+                            onClick={() => setGuidedMode(true)}
+                          >
+                            Guided setup
+                          </Button>
+                        </div>
+                        <Button
+                          type="submit"
+                          disabled={isSubmitting}
+                        >
+                          {isSubmitting ? (
+                            <>
+                              <Loader2 className="mr-1.5 size-3.5 animate-spin" />
+                              Creating…
+                            </>
+                          ) : (
+                            'Start Writing'
+                          )}
+                        </Button>
+                      </div>
+                    </footer>
+                  </div>
+                ) : (
                 <SetupFlow
                   variant={flowVariant}
                   background={<AsciiArt appearance={getDefaultStartAppearance()} exclusionStyle="soft" />}
@@ -1989,9 +2216,10 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
                   </div>
 
                 </SetupFlow>
+                )}
               </form>
 
-          {!isAddMode && emptySetupFrom === undefined && <EmptyProjectAction disabled={isSubmitting} onClick={skipDirectToStudio} />}
+          {!isAddMode && guidedMode && emptySetupFrom === undefined && <EmptyProjectAction disabled={isSubmitting} onClick={skipDirectToStudio} />}
         </Primitive.Content>
       </Primitive.Portal>
     </Primitive.Root></SetupInputContext.Provider>

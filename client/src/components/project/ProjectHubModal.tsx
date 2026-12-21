@@ -52,6 +52,7 @@ import {
   LayoutGrid,
   List,
   ArrowUpRight,
+  PenLine,
 } from 'lucide-react';
 import { ProjectRegistryEntry, FilmProject } from '../../types';
 import { StudioTheme } from '../ui-ux/ThemeCustomizer';
@@ -63,7 +64,7 @@ interface ProjectHubModalProps {
   isOpen: boolean;
   onClose?: () => void;
   currentProjectId?: string;
-  onSelectProject: (project: FilmProject) => void;
+  onSelectProject: (project: FilmProject, options?: { workspace?: 'write' | 'canvas' }) => void;
   isStandalonePage?: boolean;
   currentTheme?: StudioTheme;
   onThemeChange?: (theme: StudioTheme) => void;
@@ -560,7 +561,7 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
     }
   };
 
-  const handleOpenProject = async (idOrPath: string) => {
+  const handleOpenProject = async (idOrPath: string, workspace: 'write' | 'canvas' = 'canvas') => {
     setIsLoading(true);
     setErrorMsg('');
     try {
@@ -571,7 +572,7 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
       if (!res.ok || !project.id) {
         throw new Error(project.error || 'Failed to load project');
       }
-      onSelectProject(project);
+      onSelectProject(project, { workspace });
       onClose?.();
     } catch (err: any) {
       setErrorMsg(err.message || 'Failed to open project');
@@ -811,6 +812,19 @@ export const ProjectHubModal: React.FC<ProjectHubModalProps> = ({
         >
           <Trash2 />
         </IconButton>
+      </Tooltip>
+      <Tooltip label="Open in Write">
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-label={`Write ${p.name}`}
+          onClick={() => {
+            void handleOpenProject(p.id, 'write');
+          }}
+        >
+          <PenLine className="size-3.5" />
+          Write
+        </Button>
       </Tooltip>
       {list && (
         <Button

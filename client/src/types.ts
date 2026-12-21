@@ -238,6 +238,8 @@ export interface VersionNode extends UniversalGraphNode {
     textContent?: string;
     pitch?: string;
     logLine?: string;
+    notes?: string;
+    coverImageUrl?: string;
     dramaticQuestion?: string;
     formatNotes?: string;
     tags?: string[];
@@ -245,6 +247,7 @@ export interface VersionNode extends UniversalGraphNode {
     synopsis?: string;
     payoff?: string;
     structure?: StoryStructure;
+    beats?: Array<{ id: string; act: string; title: string; summary: string; imageUrl?: string }>;
     characters?: StoryCharacter[];
     mediaUrl?: string;
     audioUrl?: string;

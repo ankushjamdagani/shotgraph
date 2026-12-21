@@ -48,6 +48,9 @@ const MediaTrimmerModal = lazy(() =>
 const NewProjectWizard = lazy(() =>
   import('./components/project/NewProjectWizard.js').then((m) => ({ default: m.NewProjectWizard }))
 );
+const WritingWorkspace = lazy(() =>
+  import('./components/writing/WritingWorkspace.js').then((m) => ({ default: m.WritingWorkspace }))
+);
 const GenerationsGallery = lazy(() => import('./components/generations/GenerationsGallery'));
 const ProjectSettingsModal = lazy(() =>
   import('./components/project/ProjectSettingsModal.js').then((m) => ({ default: m.ProjectSettingsModal }))
@@ -56,6 +59,7 @@ import {
   Command as CmdIcon,
   Video,
   LayoutGrid,
+  PenLine,
   Settings,
   Trash2,
 } from 'lucide-react';
@@ -165,6 +169,7 @@ function App() {
   useEffect(() => { const open = () => setIsProjectSettingsOpen(true); window.addEventListener('studio:open-settings', open); return () => window.removeEventListener('studio:open-settings', open); }, []);
   const [isExportOpen, setIsExportOpen] = useState(false);
   const [isReadinessOpen, setIsReadinessOpen] = useState(false);
+  const [activeWorkspace, setActiveWorkspace] = useState<'write' | 'canvas'>('canvas');
   const [workspaceFocus, setWorkspaceFocus] = useState<WorkspaceFocusMode>('all');
   const [isCmdPaletteOpen, setIsCmdPaletteOpen] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
@@ -428,11 +433,12 @@ function App() {
   }, [project?.id]);
   const updateProject = useCallback((updated: FilmProject) => setProject(prev => prev?.id === updated.id && (prev?.revision||0) > (updated.revision||0) ? prev : updated), []);
 
-  const handleSelectProject = (newProject: FilmProject) => {
+  const handleSelectProject = (newProject: FilmProject, options?: { workspace?: 'write' | 'canvas' }) => {
     void requestNavigation(() => {
     ++loadSequence.current;
     projectRef.current = newProject;
     setProject(newProject);
+    setActiveWorkspace(options?.workspace ?? 'canvas');
     const firstNode = Object.keys(newProject.nodes)[0] || null;
     setSelectedNodeId(firstNode);
     setIsNewProjectOpen(false);
@@ -545,9 +551,9 @@ function App() {
             <NewProjectWizard
               isOpen={isNewProjectOpen}
               onClose={handleCloseNewProject}
-              onProjectCreated={(newProj) => {
+              onProjectCreated={(newProj, options) => {
                 setAutoArrangeProjectId(newProj.id);
-                handleSelectProject(newProj);
+                handleSelectProject(newProj, options);
                 setIsNewProjectOpen(false);
               }}
             />
@@ -567,6 +573,48 @@ function App() {
   };
   return (
     <ProjectEditingContext.Provider value={editor}>
+    {activeWorkspace === 'write' ? (
+      <div inert={historyBusy || undefined} className={`flex flex-col h-screen w-screen bg-[#0a0a0a] text-[#f5f5f5] overflow-hidden theme-${theme}`}>
+        <Suspense fallback={null}>
+          <WritingWorkspace
+            project={project}
+            saveState={saveState}
+            onUpdateProject={updateProject}
+            onSwitchWorkspace={(tab) => {
+              if (tab === 'canvas') {
+                setActiveWorkspace('canvas');
+              } else if (tab === 'edit') {
+                setActiveWorkspace('canvas');
+                setWorkspaceFocus('edit');
+              }
+            }}
+            onExitToProjects={() => void requestNavigation(handleExitToProjects)}
+            onSelectProject={(newProj) => handleSelectProject(newProj, { workspace: 'write' })}
+            onSaveAs={() => setSaveAsOpen(true)}
+            onOpenProjectSettings={() => setIsProjectSettingsOpen(true)}
+            onOpenExport={() => setIsExportOpen(true)}
+            onDeleteProject={() => setIsDeleteModalOpen(true)}
+            onOpenNewProject={() => {
+              void requestNavigation(() => { navigateToCreateProject(); setIsNewProjectOpen(true); });
+            }}
+            historyOpen={historyOpen}
+            onHistoryChange={(open) => { if (!historyBusy) setHistoryOpen(open); }}
+            historyContent={
+              <ProjectHistoryPanel
+                key={project.id}
+                projectId={project.id}
+                revision={project.revision ?? 0}
+                busy={historyBusy}
+                onClose={() => { if (!historyBusy) setHistoryOpen(false); }}
+                onRestore={(id) => applyHistory(id, 'restore')}
+                onCopy={(id) => applyHistory(id, 'copy')}
+              />
+            }
+            onSaveProject={saveProject}
+          />
+        </Suspense>
+      </div>
+    ) : (
     <div inert={historyBusy || undefined} className={`flex flex-col h-screen w-screen bg-app text-text-primary overflow-hidden theme-${theme}`}>
 
       {/* Top Studio Navbar */}
@@ -616,6 +664,16 @@ function App() {
 
         {/* Center / Right Control Strip */}
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void requestNavigation(() => setActiveWorkspace('write'))}
+            className="flex items-center gap-1.5 px-2.5 h-7 rounded text-xs font-medium bg-card border border-subtle hover:bg-subtle text-text-primary transition active:scale-[0.98]"
+            title="Switch to Write workspace"
+          >
+            <PenLine className="w-3.5 h-3.5 text-text-muted" />
+            <span>Write</span>
+          </button>
+
           <div role="group" aria-label="Workspace focus" className="hidden md:flex items-center rounded border border-subtle bg-card p-0.5 text-[11px]">
             {(
               [
@@ -722,9 +780,11 @@ function App() {
         historyContent={<ProjectHistoryPanel key={project.id} projectId={project.id} revision={project.revision ?? 0} busy={historyBusy} onClose={() => { if (!historyBusy) setHistoryOpen(false); }}
           onRestore={id => applyHistory(id, 'restore')} onCopy={id => applyHistory(id, 'copy')} />}
         onReviewLatest={() => setReviewLatest(true)} onRetry={() => { void saveProject(); }} />
+    </div>
+    )}
+
       {saveAsOpen && <SaveProjectAsDialog project={project} saveProject={saveProject} onClose={() => setSaveAsOpen(false)}
         onSaved={copy => { setSaveAsOpen(false); handleSelectProject(copy); }} />}
-
 
       {/* Lazy Suspense Boundary for On-Demand Modals */}
       <Suspense fallback={null}>
@@ -733,9 +793,9 @@ function App() {
           <NewProjectWizard
             isOpen={isNewProjectOpen}
             onClose={handleCloseNewProject}
-            onProjectCreated={(newProj) => {
+            onProjectCreated={(newProj, options) => {
               setAutoArrangeProjectId(newProj.id);
-              handleSelectProject(newProj);
+              handleSelectProject(newProj, options);
               setIsNewProjectOpen(false);
             }}
           />
@@ -899,8 +959,6 @@ function App() {
           </div>
         </div>
       )}
-
-    </div>
     </ProjectEditingContext.Provider>
   );
 }

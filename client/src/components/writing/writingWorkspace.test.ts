@@ -1,0 +1,134 @@
+import { describe, expect, it } from 'vitest';
+import type { FilmProject, VersionNode } from '../../types';
+import {
+  createEmptyScreenplayScene,
+  createScreenplayElement,
+  hasScriptContent,
+  hasStoryContent,
+  readStoryBeats,
+  reorderStoryBeats,
+  resolveWritingChain,
+} from './writingUtils';
+
+function makeNode(overrides: Partial<VersionNode> & Pick<VersionNode, 'id' | 'stage'>): VersionNode {
+  return {
+    parentId: null,
+    title: overrides.id,
+    versionLabel: 'v1.0',
+    prompt: '',
+    modelEngine: 'antigravity-cli',
+    position: { x: 0, y: 0 },
+    artifacts: {},
+    metadata: { createdAt: '2026-12-21T00:00:00.000Z', status: 'ready' },
+    ...overrides,
+  };
+}
+
+function makeProject(nodes: VersionNode[], extras: Partial<FilmProject> = {}): FilmProject {
+  return {
+    id: 'proj_test',
+    name: 'Test Film',
+    projectRoot: '/tmp/test-film',
+    targetDurationSec: 60,
+    aspectRatio: '16:9',
+    fps: 24,
+    scenes: [],
+    timelines: {},
+    nodes: Object.fromEntries(nodes.map((n) => [n.id, n])),
+    styleMarkdown: '',
+    styleTokens: {},
+    ...extras,
+  };
+}
+
+describe('writingUtils', () => {
+  it('resolves linked Idea -> Story -> Script -> Treatment chain and respects active variants', () => {
+    const idea1 = makeNode({ id: 'idea_1', stage: 'ideation' });
+    const idea2 = makeNode({ id: 'idea_2', stage: 'ideation' });
+    const story1 = makeNode({ id: 'story_1', stage: 'story', parentId: 'idea_1' });
+    const story2 = makeNode({ id: 'story_2', stage: 'story', parentId: 'idea_1' });
+    const storyOther = makeNode({ id: 'story_other', stage: 'story', parentId: 'idea_2' });
+    const script1 = makeNode({ id: 'script_1', stage: 'script', parentId: 'story_2' });
+    const script2 = makeNode({ id: 'script_2', stage: 'script', parentId: 'story_2' });
+    const treatment = makeNode({ id: 'treat_1', stage: 'treatment' });
+
+    const project = makeProject(
+      [idea1, idea2, story1, story2, storyOther, script1, script2, treatment],
+      {
+        activeStoryId: 'story_2',
+        activeScriptId: 'script_2',
+        edges: {
+          e1: {
+            id: 'e1',
+            sourceNodeId: 'treat_1',
+            sourcePortId: 'out',
+            targetNodeId: 'story_2',
+            targetPortId: 'in',
+            type: 'treatment',
+          },
+        },
+      },
+    );
+
+    const chain = resolveWritingChain(project, 'idea_1');
+    expect(chain.activeIdea?.id).toBe('idea_1');
+    expect(chain.stories.map((s) => s.id)).toEqual(['story_2', 'story_1']);
+    expect(chain.activeStory?.id).toBe('story_2');
+    expect(chain.activeScript?.id).toBe('script_2');
+    expect(chain.treatment?.id).toBe('treat_1');
+
+    const branch2 = resolveWritingChain(project, 'idea_2');
+    expect(branch2.stories.map((s) => s.id)).toEqual(['story_other']);
+    expect(branch2.activeStory?.id).toBe('story_other');
+  });
+
+  it('reads and reorders story beat cards safely', () => {
+    const story = makeNode({
+      id: 'story_1',
+      stage: 'story',
+      artifacts: {
+        beats: [
+          { id: 'b1', act: 'Act I — Setup', title: 'Opening', summary: 'Rain on glass.' },
+          { id: 'b2', act: 'Act I — Setup', title: 'Inciting', summary: 'Phone rings.' },
+          { id: 'b3', act: 'Act II — Confrontation', title: 'Chase', summary: 'Subway stairs.' },
+        ],
+      },
+    });
+
+    const beats = readStoryBeats(story);
+    expect(beats).toHaveLength(3);
+    expect(beats[0].title).toBe('Opening');
+
+    const reordered = reorderStoryBeats(beats, 0, 2);
+    expect(reordered.map((b) => b.id)).toEqual(['b2', 'b3', 'b1']);
+
+    // Out-of-bounds indices are a no-op
+    expect(reorderStoryBeats(beats, -1, 1)).toEqual(beats);
+    expect(reorderStoryBeats(beats, 0, 99)).toEqual(beats);
+  });
+
+  it('creates screenplay elements and scenes and detects existing content', () => {
+    const action = createScreenplayElement('action');
+    expect(action.kind).toBe('action');
+
+    const dialogue = createScreenplayElement('dialogue', { id: 'char_1', name: 'MARA' });
+    expect(dialogue.kind).toBe('dialogue');
+    if (dialogue.kind === 'dialogue') {
+      expect(dialogue.speaker).toBe('MARA');
+    }
+
+    const scene = createEmptyScreenplayScene(0);
+    expect(scene.slugline).toBe('INT. LOCATION 1 - DAY');
+    expect(scene.elements).toHaveLength(1);
+
+    const emptyStory = makeNode({ id: 's0', stage: 'story' });
+    const filledStory = makeNode({ id: 's1', stage: 'story', artifacts: { synopsis: 'A quiet vigil.' } });
+    expect(hasStoryContent(emptyStory)).toBe(false);
+    expect(hasStoryContent(filledStory)).toBe(true);
+
+    const emptyScript = makeNode({ id: 'sc0', stage: 'script' });
+    const filledScript = makeNode({ id: 'sc1', stage: 'script', artifacts: { scenes: [scene] } });
+    expect(hasScriptContent(emptyScript)).toBe(false);
+    expect(hasScriptContent(filledScript)).toBe(true);
+  });
+});

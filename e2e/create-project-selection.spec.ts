@@ -13,9 +13,11 @@ test('creation keeps exactly one story through look, review and submission, and 
     await route.fulfill({ status: 400, json: { error: 'Test stops before writing a project.' } });
   });
   await page.goto('/projects/new');
+  await page.getByRole('button', { name: 'Guided setup', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Start with an idea.' })).toBeVisible();
   await page.getByRole('button', { name: 'Close create project' }).click();
   await page.getByRole('button', { name: 'New Project', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Guided setup', exact: true }).click();
   await page.getByRole('button', { name: 'Skip', exact: true }).click();
   await page.getByRole('button', { name: 'Continue', exact: true }).click();
   await page.getByRole('button', { name: 'Generate Story', exact: true }).click();
@@ -58,6 +60,7 @@ test('approved creation defaults retain input and report a duplicate folder in a
   await page.route('**/api/ai/test-connection', route => route.fulfill({ json: { success: true, engine: 'antigravity-cli' } }));
   await page.route('**/api/projects/create', route => route.fulfill({ status: 409, json: { error: 'A project already exists in the folder. Choose another folder.' } }));
   await page.goto('/projects/new');
+  await page.getByRole('button', { name: 'Guided setup', exact: true }).click();
   await expect(page.locator('[data-flow-layout]')).toHaveAttribute('data-flow-layout', 'Quiet focus');
   await expect(page.getByLabel('Project setup progress')).toHaveCount(0);
   await expect(page.locator('header').getByText('Shotgraph', { exact: true })).toBeVisible();
@@ -80,7 +83,7 @@ test('a manually edited review title survives changing stories and reloading', a
     if (sessionStorage.getItem('review-title-seeded')) return;
     sessionStorage.setItem('review-title-seeded', 'true');
     localStorage.setItem('shotgraph_create_project_draft_v1:v8', JSON.stringify({
-      currentStep: 7, furthestStep: 7, selectedCards: [1], titleEdited: false,
+      guidedMode: true, currentStep: 7, furthestStep: 7, selectedCards: [1], titleEdited: false,
       initialVariations: [1, 2].map(id => ({ id, title: `Story ${id}`, story: 'An unexpected encounter.', beats: [] })),
     }));
   });

@@ -1,0 +1,85 @@
+import { useCallback, useEffect, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
+
+export interface SyncedDraftMeta<T> {
+  draftRef: MutableRefObject<T>;
+  draftSignature: string;
+  savedSignature: string;
+  isDirty: boolean;
+  acceptSavedValue: (
+    savedNodeId: string | undefined,
+    nextStored: T,
+    savingSignature: string,
+  ) => void;
+}
+
+/**
+ * Keeps a local editor draft synchronized with server-backed node state without
+ * clobbering in-progress user edits during lazy first-node creation (`undefined -> id`)
+ * or ignoring external updates (such as Writing Partner insertions) when the local
+ * draft still matches the previous saved snapshot.
+ */
+export function useSyncedDraft<T>(
+  nodeId: string | undefined,
+  storedValue: T,
+  projectId?: string,
+): [T, Dispatch<SetStateAction<T>>, SyncedDraftMeta<T>] {
+  const [draft, setDraft] = useState<T>(() => storedValue);
+  const draftRef = useRef<T>(draft);
+  draftRef.current = draft;
+
+  const savedSignature = JSON.stringify(storedValue);
+  const draftSignature = JSON.stringify(draft);
+  const isDirty = draftSignature !== savedSignature;
+
+  const prevProjectIdRef = useRef<string | undefined>(projectId);
+  const prevNodeIdRef = useRef<string | undefined>(nodeId);
+  const prevSavedSignatureRef = useRef<string>(savedSignature);
+
+  useEffect(() => {
+    const projectChanged = prevProjectIdRef.current !== projectId;
+    const nodeChanged = prevNodeIdRef.current !== nodeId;
+    const storedChanged =
+      projectChanged || nodeChanged || savedSignature !== prevSavedSignatureRef.current;
+    if (!storedChanged) return;
+
+    const isFirstNodeAssignment =
+      !projectChanged && prevNodeIdRef.current === undefined && nodeId !== undefined;
+    const switchingActualNodes = projectChanged || (nodeChanged && !isFirstNodeAssignment);
+    const localMatchesPrevSaved =
+      JSON.stringify(draftRef.current) === prevSavedSignatureRef.current;
+
+    prevProjectIdRef.current = projectId;
+    prevNodeIdRef.current = nodeId;
+    prevSavedSignatureRef.current = savedSignature;
+
+    if (switchingActualNodes || localMatchesPrevSaved) {
+      draftRef.current = storedValue;
+      setDraft(storedValue);
+    }
+  }, [projectId, nodeId, savedSignature, storedValue]);
+
+  const acceptSavedValue = useCallback(
+    (savedNodeId: string | undefined, nextStored: T, savingSignature: string) => {
+      const nextSignature = JSON.stringify(nextStored);
+      prevNodeIdRef.current = savedNodeId;
+      prevSavedSignatureRef.current = nextSignature;
+      if (JSON.stringify(draftRef.current) === savingSignature) {
+        draftRef.current = nextStored;
+        setDraft(nextStored);
+      }
+    },
+    [],
+  );
+
+  return [
+    draft,
+    setDraft,
+    {
+      draftRef,
+      draftSignature,
+      savedSignature,
+      isDirty,
+      acceptSavedValue,
+    },
+  ];
+}

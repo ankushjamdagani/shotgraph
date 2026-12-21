@@ -53,6 +53,7 @@ export interface MoodPickerProps {
   customMood?: string;
   onChange: (title: string, description: string) => void;
   onCustomMoodChange?: (text: string) => void;
+  onCustomMoodCommit?: (text: string) => void;
   suggestion?: { title: string; desc: string };
   loading?: boolean;
   error?: boolean;
@@ -68,6 +69,7 @@ export function MoodPicker({
   customMood = '',
   onChange,
   onCustomMoodChange,
+  onCustomMoodCommit,
   suggestion,
   loading,
   error,
@@ -138,7 +140,9 @@ export function MoodPicker({
 
   const handleCustomTextChange = (text: string) => {
     onCustomMoodChange?.(text);
-    onChange(text.trim() ? 'Custom prompt' : '', text);
+    if (!onCustomMoodCommit) {
+      onChange(text.trim() ? 'Custom prompt' : '', text);
+    }
   };
 
   return (
@@ -204,7 +208,11 @@ export function MoodPicker({
               variant="secondary"
               disabled={!customMood.trim()}
               onClick={() => {
-                onChange('Custom prompt', customMood);
+                if (onCustomMoodCommit) {
+                  onCustomMoodCommit(customMood);
+                } else {
+                  onChange('Custom prompt', customMood);
+                }
                 setWriting(false);
               }}
             >
