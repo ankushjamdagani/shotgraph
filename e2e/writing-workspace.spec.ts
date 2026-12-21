@@ -386,12 +386,9 @@ test('in-place selection toolbar, keyboard dismissal, formatting autosave, Ask A
   await expect(page.getByLabel('Synopsis', { exact: true })).toHaveValue('A train arrives, then disappears.');
   await expect(storyBrief).toContainText('Comedy');
 
-  // Script actions popover
+  // Start screenplay and add first scene
   await page.getByRole('button', { name: 'Start screenplay', exact: true }).click();
-  await page.getByRole('button', { name: 'Script actions', exact: true }).click();
-  const scriptDialog = page.getByRole('dialog', { name: 'Script actions' });
-  await expect(scriptDialog).toBeVisible();
-  await scriptDialog.getByRole('button', { name: 'Scene', exact: true }).click();
+  await page.getByRole('button', { name: 'Add first scene', exact: true }).click();
   await expect(page.getByLabel('Scene heading', { exact: true })).toBeVisible();
 });
 

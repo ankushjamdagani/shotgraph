@@ -5,8 +5,6 @@ import {
   ArrowDown,
   ArrowUp,
   Check,
-  ChevronLeft,
-  ChevronRight,
   Plus,
   Trash2,
 } from 'lucide-react';
@@ -41,7 +39,6 @@ import {
   validateScriptDraft,
 } from './scriptDraftValidation';
 import { createEmptyScreenplayScene, createScreenplayElement, makeWritingId } from './writingUtils';
-import { StageActionsMenu } from './StageActionsMenu';
 
 interface ScriptEditorProps {
   story?: VersionNode;
@@ -95,7 +92,6 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   scriptNodeRef.current = scriptNode;
 
   const [focusedElementId, setFocusedElementId] = useState<string | null>(null);
-  const [actionsOpen, setActionsOpen] = useState(false);
   const [recoveryState, setRecoveryState] = useState<DraftRecoveryResolution>({
     status: 'none',
     draft: null,
@@ -638,7 +634,6 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     });
   };
   const focusedElement = activeScene?.elements.find((e) => e.id === focusedElementId);
-  const currentElementKind: ScriptBeat['kind'] = focusedElement?.kind ?? 'action';
 
   const jumpToValidationIssue = () => {
     if (validation.valid || validation.sceneIndex === undefined) return;
@@ -907,161 +902,23 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
               <option key={name} value={name} />
             ))}
           </datalist>
-          <div className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-2 rounded-t-lg border border-subtle bg-card/95 px-3 py-2 text-xs shadow-sm backdrop-blur-sm">
-            <div className="flex items-center gap-2">
-              {activeScene && (
-                <span
-                  aria-live="polite"
-                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${
-                    inlineDraftBadge.tone === 'warning'
-                      ? 'border-amber-500/40 bg-amber-500/10 text-amber-200'
-                      : inlineDraftBadge.tone === 'ok'
-                        ? 'border-subtle bg-surface text-text-muted'
-                        : 'border-subtle bg-surface text-text-primary'
-                  }`}
-                >
-                  {inlineDraftBadge.tone === 'ok' && <Check size={11} aria-hidden="true" />}
-                  {inlineDraftBadge.label}
-                </span>
-              )}
-            </div>
-            <div className="flex shrink-0 items-center gap-1.5">
-              {activeScene && (
-                <ScreenplayAssistant
-                  key={activeScene.id}
-                  project={project}
-                  story={story}
-                  scenes={scenes}
-                  index={safeIdx}
-                  focused={focusedElementId}
-                  onApply={(next) => updateScene(safeIdx, () => next)}
-                />
-              )}
-              <StageActionsMenu
-                label="Script actions"
-                open={actionsOpen}
-                onOpenChange={setActionsOpen}
+          {activeScene && (
+            <div className="sticky top-0 z-20 flex items-center justify-between gap-2 rounded-t-lg border border-subtle bg-card/95 px-3 py-1.5 text-xs shadow-sm backdrop-blur-sm">
+              <span
+                aria-live="polite"
+                className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${
+                  inlineDraftBadge.tone === 'warning'
+                    ? 'border-amber-500/40 bg-amber-500/10 text-amber-200'
+                    : inlineDraftBadge.tone === 'ok'
+                      ? 'border-subtle bg-surface text-text-muted'
+                      : 'border-subtle bg-surface text-text-primary'
+                }`}
               >
-                <div className="space-y-3">
-                  <div className="space-y-1">
-                    <span className="block px-1 text-[11px] font-medium text-text-muted">
-                      Scene navigation
-                    </span>
-                    <div className="flex items-center gap-1 rounded-xl border border-subtle bg-card p-1">
-                      <button
-                        type="button"
-                        disabled={safeIdx <= 0}
-                        onClick={() => goToScene(Math.max(0, safeIdx - 1))}
-                        aria-label="Previous scene"
-                        className="flex size-7 shrink-0 items-center justify-center rounded-lg text-text-muted transition hover:bg-surface hover:text-text-primary disabled:opacity-30 focus-visible:outline-2 focus-visible:outline-focus"
-                      >
-                        <ChevronLeft className="size-3.5" aria-hidden="true" />
-                      </button>
-                      <label htmlFor="write-script-scene-nav" className="sr-only">
-                        Select scene
-                      </label>
-                      <select
-                        id="write-script-scene-nav"
-                        value={scenes.length > 0 ? String(safeIdx) : ''}
-                        onChange={(e) => goToScene(Number(e.target.value))}
-                        disabled={scenes.length === 0}
-                        className="h-7 min-w-0 flex-1 bg-transparent px-1 text-xs text-text-primary focus:outline-none"
-                      >
-                        {scenes.length === 0 ? (
-                          <option value="" className="bg-surface">
-                            No scenes
-                          </option>
-                        ) : (
-                          scenes.map((sc, i) => (
-                            <option
-                              key={sc.id}
-                              value={String(i)}
-                              className="bg-surface text-text-primary"
-                            >
-                              {i + 1}. {sc.slugline || `Scene ${i + 1}`}
-                            </option>
-                          ))
-                        )}
-                      </select>
-                      <button
-                        type="button"
-                        disabled={safeIdx >= scenes.length - 1}
-                        onClick={() => goToScene(Math.min(scenes.length - 1, safeIdx + 1))}
-                        aria-label="Next scene"
-                        className="flex size-7 shrink-0 items-center justify-center rounded-lg text-text-muted transition hover:bg-surface hover:text-text-primary disabled:opacity-30 focus-visible:outline-2 focus-visible:outline-focus"
-                      >
-                        <ChevronRight className="size-3.5" aria-hidden="true" />
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="space-y-1">
-                    <label
-                      htmlFor="write-script-element-type"
-                      className="block px-1 text-[11px] font-medium text-text-muted"
-                    >
-                      Element type
-                    </label>
-                    <select
-                      id="write-script-element-type"
-                      aria-label="Screenplay element type"
-                      value={currentElementKind}
-                      disabled={!activeScene}
-                      onChange={(e) => {
-                        const kind = e.target.value as ScriptBeat['kind'];
-                        if (focusedElement) {
-                          changeElementType(focusedElement.id, kind);
-                        } else if (activeScene) {
-                          insertElementAfter(activeScene.elements.length - 1, kind);
-                        }
-                      }}
-                      className="h-8 w-full rounded-xl border border-subtle bg-card px-2.5 text-xs text-text-primary transition hover:bg-surface focus:outline-none focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-40"
-                    >
-                      {ELEMENT_TYPES.map((t) => (
-                        <option
-                          key={t.value}
-                          value={t.value}
-                          className="bg-surface text-text-primary"
-                        >
-                          {t.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        addScene();
-                        setActionsOpen(false);
-                      }}
-                      className="inline-flex h-8 items-center justify-center gap-1 rounded-xl border border-subtle bg-card px-2.5 text-xs font-medium text-text-primary transition hover:bg-surface focus-visible:outline-2 focus-visible:outline-focus"
-                    >
-                      <Plus className="size-3.5" aria-hidden="true" />
-                      <span>Scene</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={!activeScene}
-                      onClick={() => {
-                        if (!activeScene) return;
-                        insertElementAfter(activeScene.elements.length - 1, currentElementKind);
-                        setActionsOpen(false);
-                      }}
-                      className="inline-flex h-8 items-center justify-center gap-1 rounded-xl border border-subtle bg-card px-2.5 text-xs font-medium text-text-primary transition hover:bg-surface disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-focus"
-                    >
-                      <Plus className="size-3.5" aria-hidden="true" />
-                      <span>Element</span>
-                    </button>
-                  </div>
-
-                  <div className="px-1 text-[11px] text-text-muted/75">Enter: next element</div>
-                </div>
-              </StageActionsMenu>
+                {inlineDraftBadge.tone === 'ok' && <Check size={11} aria-hidden="true" />}
+                {inlineDraftBadge.label}
+              </span>
             </div>
-          </div>
+          )}
 
           {!activeScene ? (
             <div
@@ -1098,10 +955,20 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                   onPointerDownCapture={() => onSelectSceneIndex(sceneIndex)}
                   data-art-exclusion
                   style={{ fontFamily: '"Courier Prime", "Courier New", Courier, monospace' }}
-                  className="group/scene mx-auto w-full max-w-[820px] scroll-mt-40 border-x border-black/10 bg-[#F7F3E9] px-5 pb-6 pt-7 text-[#111111] shadow-xl first-of-type:pt-8 last:rounded-b-sm last:border-b last:pb-16 sm:px-14 [&+[data-scene-index]]:border-t [&+[data-scene-index]]:border-t-[#111111]/10"
+                  className="group/scene relative mx-auto w-full max-w-[820px] scroll-mt-40 border-x border-b border-black/10 border-b-[#111111]/12 bg-[#F7F3E9] px-5 pb-9 pt-7 text-[#111111] shadow-xl first-of-type:pt-8 last:rounded-b-sm last:pb-12 sm:px-14"
                 >
-                  {/* Screenplay Scene Number & Hover Reorder Controls */}
-                  <div className="mb-4 flex items-center justify-end gap-1.5">
+                  {/* Screenplay Scene Number, Scene AI & Hover Reorder Controls */}
+                  <div className="mb-4 flex items-center justify-end gap-2">
+                    <ScreenplayAssistant
+                      key={activeScene.id}
+                      project={project}
+                      story={story}
+                      scenes={scenes}
+                      index={sceneIndex}
+                      focused={safeIdx === sceneIndex ? focusedElementId : null}
+                      onApply={(next) => updateScene(sceneIndex, () => next)}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#111111]/15 bg-[#EFE9DC]/85 px-2.5 py-0.5 font-sans text-[11px] font-medium text-[#222222] transition hover:bg-[#111111] hover:text-[#F7F3E9] focus-visible:outline-2 focus-visible:outline-[#111111]"
+                    />
                     {scenes.length > 1 && (
                       <div className="flex items-center gap-0.5 opacity-0 transition-opacity group-hover/scene:opacity-100 group-focus-within/scene:opacity-100">
                         <button
@@ -1482,12 +1349,11 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                       );
                     })()}
                   </div>
-                  <div className="group/scene-gap relative -mb-3 mt-5 flex h-6 items-center justify-center">
-                    <div className="h-px w-full bg-[#111111]/10 transition-colors group-hover/scene-gap:bg-[#111111]/30" />
+                  <div className="group/scene-gap absolute inset-x-0 -bottom-3 z-10 flex h-6 items-center justify-center">
                     <button
                       type="button"
                       onClick={() => insertSceneAt(sceneIndex + 1)}
-                      className="absolute inline-flex items-center gap-1 rounded-full border border-[#111111]/20 bg-[#EFE9DC] px-3 py-0.5 font-sans text-[11px] font-medium text-[#222222] opacity-0 shadow-sm transition-opacity hover:bg-[#111111] hover:text-[#F7F3E9] group-hover/scene-gap:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-[#111111]"
+                      className="inline-flex items-center gap-1 rounded-full border border-[#111111]/20 bg-[#EFE9DC] px-3 py-0.5 font-sans text-[11px] font-medium text-[#222222] opacity-0 shadow-sm transition-opacity hover:bg-[#111111] hover:text-[#F7F3E9] group-hover/scene-gap:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-[#111111]"
                     >
                       <Plus size={11} aria-hidden="true" />
                       <span>Add scene</span>

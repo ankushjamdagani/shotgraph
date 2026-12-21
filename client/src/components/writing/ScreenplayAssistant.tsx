@@ -13,6 +13,7 @@ export function ScreenplayAssistant({
   index,
   focused,
   onApply,
+  className,
 }: {
   project: FilmProject;
   story?: VersionNode;
@@ -20,6 +21,7 @@ export function ScreenplayAssistant({
   index: number;
   focused: string | null;
   onApply: (scene: ScreenplayScene) => void;
+  className?: string;
 }) {
   const action = useAiAction(project, 'script.refine');
   const dialog = useRef<HTMLDialogElement>(null);
@@ -110,7 +112,10 @@ export function ScreenplayAssistant({
         type="button"
         aria-haspopup="dialog"
         onClick={() => dialog.current?.showModal()}
-        className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-subtle bg-surface px-2.5 py-1 text-xs font-medium text-text-primary transition hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
+        className={
+          className ??
+          'inline-flex shrink-0 items-center gap-1.5 rounded-md border border-subtle bg-surface px-2.5 py-1 text-xs font-medium text-text-primary transition hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus'
+        }
       >
         <Sparkles size={13} aria-hidden="true" />
         <span>Scene AI</span>
