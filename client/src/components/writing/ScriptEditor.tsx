@@ -1262,45 +1262,40 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                   </div>
 
                   {/* Screenplay Elements with Industry Indents (17px Courier) */}
-                  <div className="space-y-4 text-[17px] leading-[1.55]">
-                    {activeScene.elements.map((el, idx) => {
-                      const isInvalidEl =
-                        !validation.valid &&
-                        validation.sceneIndex === sceneIndex &&
-                        validation.elementId === el.id;
-
-                      const renderInsertBar = (position: 'top' | 'bottom') => (
+                  <div className="space-y-1 text-[17px] leading-[1.55]">
+                    {(() => {
+                      const renderInsertGap = (insertAtIndex: number) => (
                         <div
-                          className={`pointer-events-none absolute right-0 z-10 flex items-center gap-0.5 rounded-full border border-[#111111]/15 bg-[#EFE9DC]/95 px-1.5 py-0.5 font-sans text-[10px] font-medium text-[#333333] opacity-0 shadow-sm transition-opacity group-hover/block:pointer-events-auto group-hover/block:opacity-100 group-focus-within/block:pointer-events-auto group-focus-within/block:opacity-100 ${
-                            position === 'top' ? '-top-3.5' : '-bottom-3.5'
-                          }`}
+                          key={`gap-${activeScene.id}-${insertAtIndex}`}
+                          className="group/gap relative z-10 flex h-4 items-center justify-center"
                         >
-                          <span className="px-1 text-[9px] uppercase tracking-wider text-[#666666]">
-                            {position === 'top' ? '↑ Insert' : '↓ Insert'}
-                          </span>
-                          {ELEMENT_TYPES.map((t) => (
-                            <button
-                              key={t.value}
-                              type="button"
-                              aria-label={`Insert ${t.label.toLowerCase()} ${
-                                position === 'top' ? 'above' : 'below'
-                              } beat ${idx + 1}`}
-                              onClick={() =>
-                                insertElementAt(
-                                  sceneIndex,
-                                  position === 'top' ? idx : idx + 1,
-                                  t.value,
-                                )
-                              }
-                              className="rounded-full px-1.5 py-0.5 transition hover:bg-[#111111] hover:text-[#F7F3E9] focus-visible:outline-2 focus-visible:outline-[#111111]"
-                            >
-                              +{t.label}
-                            </button>
-                          ))}
+                          <div className="h-px w-full bg-[#111111]/12 opacity-0 transition-opacity group-hover/gap:opacity-100 group-focus-within/gap:opacity-100" />
+                          <div className="pointer-events-none absolute flex items-center gap-0.5 rounded-full border border-[#111111]/15 bg-[#EFE9DC]/95 px-2 py-0.5 font-sans text-[10px] font-medium text-[#333333] opacity-0 shadow-sm transition-opacity group-hover/gap:pointer-events-auto group-hover/gap:opacity-100 group-focus-within/gap:pointer-events-auto group-focus-within/gap:opacity-100">
+                            {ELEMENT_TYPES.map((t) => (
+                              <button
+                                key={t.value}
+                                type="button"
+                                aria-label={`Insert ${t.label.toLowerCase()} at position ${insertAtIndex + 1}`}
+                                onClick={() => insertElementAt(sceneIndex, insertAtIndex, t.value)}
+                                className="rounded-full px-1.5 py-0.5 transition hover:bg-[#111111] hover:text-[#F7F3E9] focus-visible:outline-2 focus-visible:outline-[#111111]"
+                              >
+                                +{t.label}
+                              </button>
+                            ))}
+                          </div>
                         </div>
                       );
 
-                      let beatContent: React.ReactNode;
+                      return (
+                        <>
+                          {renderInsertGap(0)}
+                          {activeScene.elements.map((el, idx) => {
+                            const isInvalidEl =
+                              !validation.valid &&
+                              validation.sceneIndex === sceneIndex &&
+                              validation.elementId === el.id;
+
+                            let beatContent: React.ReactNode;
                       if (el.kind === 'action') {
                         beatContent = (
                           <div className="w-full">
@@ -1526,17 +1521,18 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                         );
                       }
 
-                      return (
-                        <div
-                          key={el.id}
-                          className="group/block relative rounded py-1 transition-colors hover:bg-black/[0.02]"
-                        >
-                          {renderInsertBar('top')}
-                          {beatContent}
-                          {renderInsertBar('bottom')}
-                        </div>
+                            return (
+                              <React.Fragment key={el.id}>
+                                <div className="rounded py-0.5 transition-colors hover:bg-black/[0.015]">
+                                  {beatContent}
+                                </div>
+                                {renderInsertGap(idx + 1)}
+                              </React.Fragment>
+                            );
+                          })}
+                        </>
                       );
-                    })}
+                    })()}
                   </div>
                   {sceneIndex < scenes.length - 1 && (
                     <div className="group/scene-gap relative -mb-3 mt-5 flex h-6 items-center justify-center">
