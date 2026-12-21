@@ -51,6 +51,11 @@ const NewProjectWizard = lazy(() =>
 const WritingWorkspace = lazy(() =>
   import('./components/writing/WritingWorkspace.js').then((m) => ({ default: m.WritingWorkspace }))
 );
+const ScrollPipelineWorkspace = lazy(() =>
+  import('./components/scroll/ScrollPipelineWorkspace.js').then((m) => ({
+    default: m.ScrollPipelineWorkspace,
+  }))
+);
 const GenerationsGallery = lazy(() => import('./components/generations/GenerationsGallery'));
 const ProjectSettingsModal = lazy(() =>
   import('./components/project/ProjectSettingsModal.js').then((m) => ({ default: m.ProjectSettingsModal }))
@@ -60,6 +65,7 @@ import {
   Video,
   LayoutGrid,
   PenLine,
+  Rows3,
   Settings,
   Trash2,
 } from 'lucide-react';
@@ -169,7 +175,7 @@ function App() {
   useEffect(() => { const open = () => setIsProjectSettingsOpen(true); window.addEventListener('studio:open-settings', open); return () => window.removeEventListener('studio:open-settings', open); }, []);
   const [isExportOpen, setIsExportOpen] = useState(false);
   const [isReadinessOpen, setIsReadinessOpen] = useState(false);
-  const [activeWorkspace, setActiveWorkspace] = useState<'write' | 'canvas'>('canvas');
+  const [activeWorkspace, setActiveWorkspace] = useState<'write' | 'scroll' | 'canvas'>('canvas');
   const [workspaceFocus, setWorkspaceFocus] = useState<WorkspaceFocusMode>('all');
   const [isCmdPaletteOpen, setIsCmdPaletteOpen] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
@@ -582,7 +588,9 @@ function App() {
             saveState={saveState}
             onUpdateProject={updateProject}
             onSwitchWorkspace={(tab) => {
-              if (tab === 'canvas') {
+              if (tab === 'scroll') {
+                setActiveWorkspace('scroll');
+              } else if (tab === 'canvas') {
                 setActiveWorkspace('canvas');
               } else if (tab === 'edit') {
                 setActiveWorkspace('canvas');
@@ -612,6 +620,56 @@ function App() {
               />
             }
             onSaveProject={saveProject}
+          />
+        </Suspense>
+      </div>
+    ) : activeWorkspace === 'scroll' ? (
+      <div inert={historyBusy || undefined} className={`flex flex-col h-screen w-screen bg-[#0a0a0a] text-[#f5f5f5] overflow-hidden theme-${theme}`}>
+        <Suspense fallback={null}>
+          <ScrollPipelineWorkspace
+            key={project.id}
+            project={project}
+            saveState={saveState}
+            projectJobs={projectJobs}
+            onUpdateProject={updateProject}
+            onSwitchWorkspace={(tab) => {
+              if (tab === 'write') {
+                setActiveWorkspace('write');
+              } else if (tab === 'canvas') {
+                setActiveWorkspace('canvas');
+              } else if (tab === 'edit') {
+                setActiveWorkspace('canvas');
+                setWorkspaceFocus('edit');
+              }
+            }}
+            onOpenNodeInCanvas={(nodeId) => {
+              setSelectedNodeId(nodeId);
+              setFocusNodeRequest({ projectId: project.id, nodeId, seq: Date.now() });
+              setActiveWorkspace('canvas');
+            }}
+            onExitToProjects={() => void requestNavigation(handleExitToProjects)}
+            onSelectProject={(newProj) => handleSelectProject(newProj)}
+            onSaveAs={() => setSaveAsOpen(true)}
+            onOpenProjectSettings={() => setIsProjectSettingsOpen(true)}
+            onOpenExport={() => setIsExportOpen(true)}
+            onDeleteProject={() => setIsDeleteModalOpen(true)}
+            onOpenNewProject={() => {
+              void requestNavigation(() => { navigateToCreateProject(); setIsNewProjectOpen(true); });
+            }}
+            historyOpen={historyOpen}
+            onHistoryChange={(open) => { if (!historyBusy) setHistoryOpen(open); }}
+            historyContent={
+              <ProjectHistoryPanel
+                key={project.id}
+                projectId={project.id}
+                revision={project.revision ?? 0}
+                busy={historyBusy}
+                onClose={() => { if (!historyBusy) setHistoryOpen(false); }}
+                onRestore={(id) => applyHistory(id, 'restore')}
+                onCopy={(id) => applyHistory(id, 'copy')}
+              />
+            }
+            onRetrySave={() => void saveProject()}
           />
         </Suspense>
       </div>
@@ -673,6 +731,16 @@ function App() {
           >
             <PenLine className="w-3.5 h-3.5 text-text-muted" />
             <span>Write</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void requestNavigation(() => setActiveWorkspace('scroll'))}
+            className="flex items-center gap-1.5 px-2.5 h-7 rounded text-xs font-medium bg-card border border-subtle hover:bg-subtle text-text-primary transition active:scale-[0.98]"
+            title="Switch to Scroll pipeline view"
+          >
+            <Rows3 className="w-3.5 h-3.5 text-text-muted" />
+            <span>Scroll</span>
           </button>
 
           <div role="group" aria-label="Workspace focus" className="hidden md:flex items-center rounded border border-subtle bg-card p-0.5 text-[11px]">

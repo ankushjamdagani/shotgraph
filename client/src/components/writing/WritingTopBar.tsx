@@ -5,7 +5,7 @@ import type { ProjectSaveSnapshot } from '../../services/projectSaveState';
 import { ProjectNameMenu } from '../project/ProjectNameMenu';
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
 
-export type TopWorkspaceTab = 'write' | 'canvas' | 'edit';
+export type TopWorkspaceTab = 'write' | 'scroll' | 'canvas' | 'edit';
 
 export interface ScriptDraftNoticeAction {
   label: string;
@@ -116,11 +116,12 @@ export const WritingTopBar: React.FC<WritingTopBarProps> = ({
         </div>
       </div>
 
-      {/* Center: Write (active underline) | Canvas | Edit */}
+      {/* Center: Write | Scroll | Canvas | Edit */}
       <nav aria-label="Primary workspaces" className="flex h-full items-stretch gap-1 sm:gap-2">
         {(
           [
             { id: 'write', label: 'Write' },
+            { id: 'scroll', label: 'Scroll' },
             { id: 'canvas', label: 'Canvas' },
             { id: 'edit', label: 'Edit' },
           ] as const
