@@ -922,7 +922,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       style={getPageBackground()}
       className="relative isolate flex h-screen w-screen flex-col overflow-hidden text-text-primary"
     >
-      <AsciiArt appearance={getDefaultStartAppearance()} exclusionStyle="soft" />
+      {!focus && <AsciiArt appearance={getDefaultStartAppearance()} exclusionStyle="soft" />}
 
       <WritingTopBar
         project={project}
@@ -975,7 +975,9 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
           </div>
         )}
         <button
-          className="flex w-24 items-center justify-end gap-2 text-xs text-text-muted hover:text-text-primary"
+          type="button"
+          aria-pressed={!!focus}
+          className="inline-flex h-8 w-24 items-center justify-end gap-1.5 rounded-lg px-2 text-xs font-medium text-text-muted transition hover:text-text-primary focus-visible:outline-2 focus-visible:outline-focus"
           onClick={() => {
             setFocus(focus ? null : activeSection);
             requestAnimationFrame(() =>
@@ -983,7 +985,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
             );
           }}
         >
-          {focus ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+          {focus ? <Minimize2 size={15} aria-hidden="true" /> : <Maximize2 size={15} aria-hidden="true" />}
           {focus ? 'Show all' : 'Focus'}
         </button>
       </div>
@@ -996,7 +998,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       <main
         ref={scroll}
         aria-label="Writing document"
-        className="relative mb-[82px] min-h-0 flex-1 overflow-y-auto pb-24"
+        className={`relative min-h-0 flex-1 overflow-y-auto ${focus ? 'pb-16' : 'mb-[82px] pb-24'}`}
         onScroll={(e) => {
           const root = e.currentTarget;
           const line = root.getBoundingClientRect().top + root.clientHeight * 0.4;
@@ -1102,20 +1104,22 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
           onFocusCapture={() => setActiveSection('script')}
           onPointerDownCapture={() => setActiveSection('script')}
         >
-          <SectionHeader
-            title="Screenplay"
-            started={!!chain.activeScript || opened.script}
-            onStart={() => jump('script')}
-            busy={draftingScript}
-            onGenerate={
-              hasStoryContent(chain.activeStory)
-                ? async () => {
-                    if (await flushBeforeSwitch()) await handleDraftScript(chain.activeStory!.id);
-                  }
-                : undefined
-            }
-          />
-          {storyCard && scriptCard && (
+          {focus !== 'script' && (
+            <SectionHeader
+              title="Screenplay"
+              started={!!chain.activeScript || opened.script}
+              onStart={() => jump('script')}
+              busy={draftingScript}
+              onGenerate={
+                hasStoryContent(chain.activeStory)
+                  ? async () => {
+                      if (await flushBeforeSwitch()) await handleDraftScript(chain.activeStory!.id);
+                    }
+                  : undefined
+              }
+            />
+          )}
+          {focus !== 'script' && storyCard && scriptCard && (
             <VariantCards
               stage="script"
               project={project}
@@ -1190,19 +1194,21 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         }}
       />
 
-      <WritingPartnerPanel
-        project={project}
-        expanded={partnerExpanded}
-        onExpandedChange={setPartnerExpanded}
-        activeSection={activeSection}
-        activeNodeId={activeNodeId}
-        scopeKey={partnerScopeKey}
-        contextSummary={contextSummary}
-        sceneSpeakers={activeSceneSpeakers}
-        onUpdateProject={commitProjectUpdate}
-        onInsertSuggestion={handleInsertSuggestion}
-        prefillRequest={partnerPrefill}
-      />
+      {(!focus || partnerExpanded) && (
+        <WritingPartnerPanel
+          project={project}
+          expanded={partnerExpanded}
+          onExpandedChange={setPartnerExpanded}
+          activeSection={activeSection}
+          activeNodeId={activeNodeId}
+          scopeKey={partnerScopeKey}
+          contextSummary={contextSummary}
+          sceneSpeakers={activeSceneSpeakers}
+          onUpdateProject={commitProjectUpdate}
+          onInsertSuggestion={handleInsertSuggestion}
+          prefillRequest={partnerPrefill}
+        />
+      )}
     </div>
   );
 };

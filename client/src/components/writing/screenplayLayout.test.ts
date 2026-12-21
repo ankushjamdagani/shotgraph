@@ -46,4 +46,33 @@ describe('screenplay layout and revision', () => {
     expect(scene.elements[0]).toMatchObject({ line: 'Come back.' });
     expect(() => revise(scene, [{ index: 1, text: 'wrong' }])).toThrow();
   });
+
+  it('prevents orphaned scene headings and orphaned dialogue speakers at page bottom', () => {
+    const fillerAction = Array.from({ length: 16 }, (_, i) => ({
+      id: `act-${i}`,
+      kind: 'action' as const,
+      description: 'Line one.\nLine two.',
+    }));
+    const nextScene = {
+      ...createEmptyScreenplayScene(1),
+      slugline: 'EXT. ROOFTOP - NIGHT',
+      elements: [
+        {
+          id: 'd1',
+          kind: 'dialogue' as const,
+          speaker: 'KAI',
+          speakerId: 'kai',
+          delivery: 'O.S.',
+          line: 'Wait for me.',
+          channel: 'on_screen' as const,
+        },
+      ],
+    };
+    const { pages } = paginate([{ ...scene, elements: fillerAction }, nextScene]);
+    expect(pages.length).toBeGreaterThan(1);
+    const lastLinePage1 = pages[0][pages[0].length - 1];
+    expect(lastLinePage1).not.toContain('EXT. ROOFTOP - NIGHT');
+    expect(lastLinePage1.trim()).not.toBe('KAI');
+    expect(pages[1].join('\n')).toContain('(O.S.)');
+  });
 });

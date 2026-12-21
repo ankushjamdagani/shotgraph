@@ -1,7 +1,16 @@
-import { ScreenplayTools } from './ScreenplayTools';
+import { ScreenplaySceneNavigator, ScreenplayTools } from './ScreenplayTools';
 import { ScreenplayAssistant } from './ScreenplayAssistant';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Plus, Trash2 } from 'lucide-react';
+import {
+  AlertCircle,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Maximize2,
+  Minimize2,
+  Plus,
+  Trash2,
+} from 'lucide-react';
 import type {
   DialogueChannel,
   ScreenplayScene,
@@ -87,6 +96,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   scriptNodeRef.current = scriptNode;
 
   const [focusedElementId, setFocusedElementId] = useState<string | null>(null);
+  const [scenesOpen, setScenesOpen] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
   const [recoveryState, setRecoveryState] = useState<DraftRecoveryResolution>({
     status: 'none',
@@ -106,6 +116,10 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     savedSignature: '',
   });
   const elementRefs = useRef<Record<string, HTMLTextAreaElement | HTMLInputElement | null>>({});
+  const speakerRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const sluglineRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const focusButtonRef = useRef<HTMLButtonElement | null>(null);
+  const scenesTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   const safeIdx = Math.min(Math.max(0, selectedSceneIndex), Math.max(0, scenes.length - 1));
   const activeScene = scenes[safeIdx];
@@ -567,13 +581,38 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     }
     changeElementType(focusedElement.id, kind);
     requestAnimationFrame(() => {
-      const field = elementRefs.current[focusedElement.id];
-      if (kind === 'dialogue') field?.parentElement?.querySelector('input')?.focus();
-      else field?.focus();
+      if (kind === 'dialogue') {
+        speakerRefs.current[focusedElement.id]?.focus();
+      } else {
+        elementRefs.current[focusedElement.id]?.focus();
+      }
     });
   };
   const focusedElement = activeScene?.elements.find((e) => e.id === focusedElementId);
   const currentElementKind: ScriptBeat['kind'] = focusedElement?.kind ?? 'action';
+
+  const jumpToValidationIssue = () => {
+    if (validation.valid || validation.sceneIndex === undefined) return;
+    const targetScene = scenes[validation.sceneIndex];
+    if (!targetScene) return;
+    goToScene(validation.sceneIndex);
+    requestAnimationFrame(() => {
+      if (validation.field === 'slugline' || !validation.elementId) {
+        sluglineRefs.current[targetScene.id]?.focus();
+        return;
+      }
+      if (validation.field === 'speaker') {
+        speakerRefs.current[validation.elementId]?.focus();
+        return;
+      }
+      elementRefs.current[validation.elementId]?.focus();
+    });
+  };
+
+  const exitQuietMode = () => {
+    setQuiet(false);
+    requestAnimationFrame(() => focusButtonRef.current?.focus());
+  };
 
   const handleElementKeyDown = (
     e: React.KeyboardEvent<HTMLTextAreaElement | HTMLInputElement>,
@@ -589,6 +628,22 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
           (position + (e.shiftKey ? -1 : 1) + ELEMENT_TYPES.length) % ELEMENT_TYPES.length
         ].value,
       );
+      return;
+    }
+    if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && activeScene) {
+      e.preventDefault();
+      const targetIdx = e.key === 'ArrowUp' ? idx - 1 : idx + 1;
+      const target = activeScene.elements[targetIdx];
+      if (target) {
+        setFocusedElementId(target.id);
+        requestAnimationFrame(() => {
+          if (target.kind === 'dialogue' && e.key === 'ArrowDown') {
+            speakerRefs.current[target.id]?.focus();
+          } else {
+            elementRefs.current[target.id]?.focus();
+          }
+        });
+      }
       return;
     }
     if (e.key === 'Escape') {
@@ -622,18 +677,30 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     }
   };
 
+  const inlineDraftBadge =
+    recoveryState.status === 'stale_conflict' || serverChangedDuringEdit
+      ? { label: 'Sync conflict', tone: 'warning' as const }
+      : recoveryState.status === 'recovered'
+        ? { label: 'Local recovery', tone: 'warning' as const }
+        : !validation.valid && activeScene
+          ? { label: 'Needs review', tone: 'warning' as const }
+          : isDirty
+            ? { label: 'Unsaved draft', tone: 'muted' as const }
+            : { label: 'Saved', tone: 'ok' as const };
+
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-transparent text-text-primary">
       {/* Warm Ivory Screenplay Page */}
       <div
         className={
           quiet
-            ? 'fixed inset-0 z-50 overflow-y-auto bg-surface px-3 pb-24'
+            ? 'fixed inset-0 z-50 overflow-y-auto bg-app px-3 pb-24 pt-4 sm:px-8'
             : 'px-3 pt-5 pb-12 sm:px-8'
         }
         onKeyDown={(e) => {
-          if (e.key === 'Escape' && !actionsOpen && !document.querySelector('dialog[open]'))
-            setQuiet(false);
+          if (e.key === 'Escape' && !actionsOpen && !document.querySelector('dialog[open]')) {
+            if (quiet) exitQuietMode();
+          }
         }}
       >
         <div
@@ -711,7 +778,8 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                 className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-subtle bg-card/90 px-3.5 py-2 text-xs text-text-primary"
               >
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-200">
+                  <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-200">
+                    <AlertCircle size={12} aria-hidden="true" />
                     {recoveryState.status === 'recovered'
                       ? 'Local recovery — not saved to project'
                       : 'Local draft — not saved to project'}
@@ -729,16 +797,25 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                   ) : (
                     !validation.valid &&
                     validation.reason && (
-                      <span className="text-text-muted">{validation.reason}</span>
+                      <span className="text-text-secondary">{validation.reason}</span>
                     )
                   )}
                 </div>
                 <div className="flex items-center gap-2">
+                  {!needsAssetConfirmation && !validation.valid && validation.sceneIndex !== undefined && (
+                    <button
+                      type="button"
+                      onClick={jumpToValidationIssue}
+                      className="rounded-md border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 font-medium text-amber-100 transition hover:bg-amber-500/25 focus-visible:outline-2 focus-visible:outline-focus"
+                    >
+                      Jump to issue
+                    </button>
+                  )}
                   {needsAssetConfirmation && validation.valid && (
                     <button
                       type="button"
                       onClick={() => void handleConfirmAssetsAndSave()}
-                      className="rounded-md border border-emerald-500/40 bg-emerald-500/20 px-2.5 py-1 font-medium text-emerald-100 transition hover:bg-emerald-500/30"
+                      className="rounded-md border border-emerald-500/40 bg-emerald-500/20 px-2.5 py-1 font-medium text-emerald-100 transition hover:bg-emerald-500/30 focus-visible:outline-2 focus-visible:outline-focus"
                     >
                       Create &amp; save
                     </button>
@@ -746,7 +823,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                   <button
                     type="button"
                     onClick={handleDiscardLocalDraft}
-                    className="rounded-md border border-subtle px-2.5 py-1 font-medium text-text-muted transition hover:bg-surface hover:text-text-primary"
+                    className="rounded-md border border-subtle px-2.5 py-1 font-medium text-text-muted transition hover:bg-surface hover:text-text-primary focus-visible:outline-2 focus-visible:outline-focus"
                   >
                     Discard
                   </button>
@@ -755,7 +832,10 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
             )}
 
           {storageFailed && isDirty && (
-            <p role="alert">
+            <p
+              role="alert"
+              className="mb-3 rounded-lg border border-danger/40 bg-danger/10 px-3.5 py-2 text-xs text-danger"
+            >
               Local storage is unavailable. Keep this window open until the screenplay saves to the
               project.
             </p>
@@ -765,65 +845,85 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
               <option key={name} value={name} />
             ))}
           </datalist>
-          <div className="sticky top-0 z-20 flex flex-wrap items-center gap-x-4 gap-y-2 [&>button]:rounded [&>button]:py-1 [&>button:hover]:underline rounded-t-lg border border-subtle bg-card px-3 py-2 text-xs shadow-sm [&_button:disabled]:opacity-40">
-            {activeScene && (
-              <>
-                <ScreenplayTools
-                  scenes={scenes}
-                  index={safeIdx}
-                  jump={goToScene}
-                  move={(from, to) => {
-                    if (from === to) return;
-                    const reordered = [...scenes];
-                    reordered.splice(to, 0, ...reordered.splice(from, 1));
-                    setScenes(reordered);
-                    onSelectSceneIndex(to);
-                    setFocusedElementId(null);
-                  }}
-                />
-                <button type="button" onClick={addScene}>
-                  + Scene
-                </button>
-                <ScreenplayAssistant
-                  key={activeScene.id}
-                  project={project}
-                  story={story}
-                  scenes={scenes}
-                  index={safeIdx}
-                  focused={focusedElementId}
-                  onApply={(next) => updateScene(safeIdx, () => next)}
-                />
-                <button type="button" onClick={() => setQuiet(!quiet)}>
-                  {quiet ? 'Exit focus' : 'Focus script'}
-                </button>
-                <div
-                  className="order-last flex w-full flex-wrap items-center gap-1 border-t border-subtle pt-2"
-                  role="group"
-                  aria-label="Line format"
-                >
-                  {ELEMENT_TYPES.map((t) => (
+          <div className="sticky top-0 z-20 flex flex-col gap-2 rounded-t-lg border border-subtle bg-card/95 px-3 py-2 text-xs shadow-sm backdrop-blur-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {activeScene && (
+                  <>
+                    <ScreenplayTools
+                      scenes={scenes}
+                      index={safeIdx}
+                      jump={goToScene}
+                      move={(from, to) => {
+                        if (from === to) return;
+                        const reordered = [...scenes];
+                        reordered.splice(to, 0, ...reordered.splice(from, 1));
+                        setScenes(reordered);
+                        onSelectSceneIndex(to);
+                        setFocusedElementId(null);
+                      }}
+                      scenesOpen={scenesOpen}
+                      onScenesOpenChange={setScenesOpen}
+                      scenesTriggerRef={scenesTriggerRef}
+                    />
                     <button
                       type="button"
-                      key={t.value}
-                      aria-pressed={focusedElement?.kind === t.value}
-                      onClick={() => format(t.value)}
-                      className="rounded-md px-2 py-1 hover:bg-surface aria-pressed:bg-text-primary aria-pressed:text-surface"
+                      onClick={addScene}
+                      aria-label="+ Scene"
+                      className="inline-flex shrink-0 items-center gap-1 rounded-md border border-subtle bg-surface px-2.5 py-1 text-xs font-medium text-text-primary transition hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
                     >
-                      {t.label}
+                      <Plus size={13} aria-hidden="true" />
+                      <span>Scene</span>
                     </button>
-                  ))}
-                  <small className="ml-2 text-text-muted">
-                    Tab cycles formats · Enter adds action
-                  </small>
-                </div>
-              </>
-            )}
-            <div className="ml-auto">
-              <StageActionsMenu
-                label="Script actions"
-                open={actionsOpen}
-                onOpenChange={setActionsOpen}
-              >
+                  </>
+                )}
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                {activeScene && (
+                  <>
+                    <span
+                      aria-live="polite"
+                      className={`hidden items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium sm:inline-flex ${
+                        inlineDraftBadge.tone === 'warning'
+                          ? 'border-amber-500/40 bg-amber-500/10 text-amber-200'
+                          : inlineDraftBadge.tone === 'ok'
+                            ? 'border-subtle bg-surface text-text-muted'
+                            : 'border-subtle bg-surface text-text-primary'
+                      }`}
+                    >
+                      {inlineDraftBadge.tone === 'ok' && <Check size={11} aria-hidden="true" />}
+                      {inlineDraftBadge.label}
+                    </span>
+                    <ScreenplayAssistant
+                      key={activeScene.id}
+                      project={project}
+                      story={story}
+                      scenes={scenes}
+                      index={safeIdx}
+                      focused={focusedElementId}
+                      onApply={(next) => updateScene(safeIdx, () => next)}
+                    />
+                    <button
+                      ref={focusButtonRef}
+                      type="button"
+                      onClick={() => (quiet ? exitQuietMode() : setQuiet(true))}
+                      aria-pressed={quiet}
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-subtle bg-surface px-2.5 py-1 text-xs font-medium text-text-primary transition hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus aria-pressed:border-control aria-pressed:bg-hover"
+                    >
+                      {quiet ? (
+                        <Minimize2 size={13} aria-hidden="true" />
+                      ) : (
+                        <Maximize2 size={13} aria-hidden="true" />
+                      )}
+                      <span>{quiet ? 'Exit focus' : 'Focus script'}</span>
+                    </button>
+                  </>
+                )}
+                <StageActionsMenu
+                  label="Script actions"
+                  open={actionsOpen}
+                  onOpenChange={setActionsOpen}
+                >
                 <div className="space-y-3">
                   <div className="space-y-1">
                     <span className="block px-1 text-[11px] font-medium text-text-muted">
@@ -942,13 +1042,61 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                   <div className="px-1 text-[11px] text-text-muted/75">Enter: next element</div>
                 </div>
               </StageActionsMenu>
+              </div>
             </div>
+            {activeScene && scenesOpen && (
+              <ScreenplaySceneNavigator
+                scenes={scenes}
+                index={safeIdx}
+                jump={goToScene}
+                move={(from, to) => {
+                  if (from === to) return;
+                  const reordered = [...scenes];
+                  reordered.splice(to, 0, ...reordered.splice(from, 1));
+                  setScenes(reordered);
+                  onSelectSceneIndex(to);
+                  setFocusedElementId(null);
+                }}
+                onClose={(restoreFocus) => {
+                  setScenesOpen(false);
+                  if (restoreFocus) {
+                    requestAnimationFrame(() => scenesTriggerRef.current?.focus());
+                  }
+                }}
+              />
+            )}
+            {activeScene && (
+              <div
+                className="flex flex-wrap items-center justify-between gap-2 border-t border-subtle pt-2"
+                role="group"
+                aria-label="Line format"
+              >
+                <div className="flex flex-wrap items-center gap-1">
+                  {ELEMENT_TYPES.map((t) => (
+                    <button
+                      type="button"
+                      key={t.value}
+                      aria-pressed={focusedElement?.kind === t.value}
+                      onClick={() => format(t.value)}
+                      className="rounded-md px-2.5 py-1 text-xs font-medium text-text-secondary transition hover:bg-surface hover:text-text-primary focus-visible:outline-2 focus-visible:outline-focus aria-pressed:bg-text-primary aria-pressed:text-surface"
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+                <small className="hidden text-[11px] text-text-muted sm:inline">
+                  {quiet
+                    ? 'Esc exits focus · Tab cycles formats · Enter adds action'
+                    : 'Tab cycles formats · Enter adds action'}
+                </small>
+              </div>
+            )}
           </div>
 
           {!activeScene ? (
             <div
               data-art-exclusion
-              className="mx-auto flex max-w-[820px] flex-col items-center justify-center rounded-sm bg-[#F7F3E9] px-12 py-24 text-center text-[#111111] shadow-2xl"
+              className="mx-auto flex max-w-[820px] flex-col items-center justify-center rounded-b-sm border border-t-0 border-black/10 bg-[#F7F3E9] px-12 py-24 text-center text-[#111111] shadow-2xl"
             >
               <p
                 style={{ fontFamily: '"Courier Prime", "Courier New", Courier, monospace' }}
@@ -966,90 +1114,308 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
               </button>
             </div>
           ) : (
-            scenes.map((activeScene, sceneIndex) => (
-              <div
-                key={activeScene.id}
-                data-scene-index={sceneIndex}
-                onFocusCapture={() => onSelectSceneIndex(sceneIndex)}
-                onPointerDownCapture={() => onSelectSceneIndex(sceneIndex)}
-                data-art-exclusion
-                style={{ fontFamily: '"Courier Prime", "Courier New", Courier, monospace' }}
-                className="mx-auto scroll-mt-40 w-full max-w-[820px] bg-[#F7F3E9] px-5 pb-5 pt-7 text-[#111111] last:pb-24 sm:px-14"
-              >
-                {/* Screenplay Page Number */}
-                <div className="mb-5 flex justify-end pr-10">
-                  <span
-                    aria-label={`Scene number ${sceneIndex + 1}`}
-                    className="text-xs font-medium tabular-nums text-[#525252]"
-                  >
-                    SCENE {sceneIndex + 1}
-                  </span>
-                </div>
+            scenes.map((activeScene, sceneIndex) => {
+              const sceneHasInvalidSlugline =
+                !validation.valid &&
+                validation.sceneIndex === sceneIndex &&
+                validation.field === 'slugline';
 
-                {/* Scene Heading (Slugline) */}
-                <div className="mb-7 border-b border-[#111111]/15 pb-3.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <label htmlFor={`slugline-${activeScene.id}`} className="sr-only">
-                      Scene heading
+              return (
+                <div
+                  key={activeScene.id}
+                  data-scene-index={sceneIndex}
+                  onFocusCapture={() => onSelectSceneIndex(sceneIndex)}
+                  onPointerDownCapture={() => onSelectSceneIndex(sceneIndex)}
+                  data-art-exclusion
+                  style={{ fontFamily: '"Courier Prime", "Courier New", Courier, monospace' }}
+                  className="mx-auto w-full max-w-[820px] scroll-mt-40 border-x border-black/10 bg-[#F7F3E9] px-5 pb-6 pt-7 text-[#111111] shadow-xl first-of-type:pt-8 last:rounded-b-sm last:border-b last:pb-24 sm:px-14 [&+[data-scene-index]]:border-t [&+[data-scene-index]]:border-t-[#111111]/10"
+                >
+                  {/* Screenplay Scene Number */}
+                  <div className="mb-4 flex items-center justify-end gap-2">
+                    <span
+                      aria-label={`Scene number ${sceneIndex + 1}`}
+                      className="text-[11px] font-medium tracking-wider tabular-nums text-[#525252]"
+                    >
+                      SCENE {sceneIndex + 1}
+                    </span>
+                  </div>
+
+                  {/* Scene Heading (Slugline) */}
+                  <div className="mb-6 border-b border-[#111111]/15 pb-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <label htmlFor={`slugline-${activeScene.id}`} className="sr-only">
+                        Scene heading
+                      </label>
+                      <input
+                        ref={(node) => {
+                          sluglineRefs.current[activeScene.id] = node;
+                        }}
+                        id={`slugline-${activeScene.id}`}
+                        type="text"
+                        aria-invalid={sceneHasInvalidSlugline || undefined}
+                        value={activeScene.slugline}
+                        onChange={(e) =>
+                          updateScene(sceneIndex, (sc) => ({
+                            ...sc,
+                            slugline: e.target.value.toUpperCase(),
+                            locationId: '',
+                          }))
+                        }
+                        placeholder="INT. LOCATION - DAY"
+                        className={`w-full rounded bg-transparent px-1 text-[17px] font-bold uppercase leading-[1.5] tracking-[0.03em] text-[#111111] placeholder:text-[#737373] focus:outline-none focus-visible:bg-black/[0.03] ${
+                          sceneHasInvalidSlugline ? 'underline decoration-amber-600 decoration-wavy' : ''
+                        }`}
+                      />
+                      {scenes.length > 1 && (
+                        <button
+                          type="button"
+                          aria-label="Delete scene"
+                          onClick={() => {
+                            preRemovalScenesRef.current = scenesRef.current;
+                            setScenes((prev) => prev.filter((_, i) => i !== sceneIndex));
+                            goToScene(Math.max(0, sceneIndex - 1));
+                          }}
+                          className="rounded p-1 text-[#525252] transition hover:bg-black/10 hover:text-[#111111] focus-visible:outline-2 focus-visible:outline-[#111111]"
+                        >
+                          <Trash2 className="size-3.5" />
+                        </button>
+                      )}
+                    </div>
+                    <label htmlFor={`objective-${activeScene.id}`} className="sr-only">
+                      Scene objective
                     </label>
                     <input
-                      id={`slugline-${activeScene.id}`}
+                      id={`objective-${activeScene.id}`}
                       type="text"
-                      value={activeScene.slugline}
+                      value={activeScene.objective}
                       onChange={(e) =>
-                        updateScene(sceneIndex, (sc) => ({
-                          ...sc,
-                          slugline: e.target.value.toUpperCase(),
-                          locationId: '',
-                        }))
+                        updateScene(sceneIndex, (sc) => ({ ...sc, objective: e.target.value }))
                       }
-                      placeholder="INT. LOCATION - DAY"
-                      className="w-full bg-transparent text-[17px] font-bold uppercase tracking-wide text-[#111111] placeholder:text-[#737373] focus:outline-none focus-visible:ring-1 focus-visible:ring-[#111111]/40"
+                      placeholder="Scene objective (optional note)…"
+                      className="mt-1.5 w-full rounded bg-transparent px-1 text-xs italic text-[#525252] placeholder:text-transparent focus:placeholder:text-[#737373] focus:outline-none focus-visible:bg-black/[0.03]"
                     />
-                    {scenes.length > 1 && (
-                      <button
-                        type="button"
-                        aria-label="Delete scene"
-                        onClick={() => {
-                          preRemovalScenesRef.current = scenesRef.current;
-                          setScenes((prev) => prev.filter((_, i) => i !== sceneIndex));
-                          goToScene(Math.max(0, sceneIndex - 1));
-                        }}
-                        className="rounded p-1 text-[#525252] hover:bg-black/10 hover:text-[#111111] focus-visible:outline-2 focus-visible:outline-[#111111]"
-                      >
-                        <Trash2 className="size-3.5" />
-                      </button>
-                    )}
                   </div>
-                  <label htmlFor={`objective-${activeScene.id}`} className="sr-only">
-                    Scene objective
-                  </label>
-                  <input
-                    id={`objective-${activeScene.id}`}
-                    type="text"
-                    value={activeScene.objective}
-                    onChange={(e) =>
-                      updateScene(sceneIndex, (sc) => ({ ...sc, objective: e.target.value }))
-                    }
-                    placeholder="Scene objective (optional note)…"
-                    className="mt-1.5 w-full bg-transparent text-xs italic text-[#525252] placeholder:text-transparent focus:placeholder:text-[#737373] focus:outline-none"
-                  />
-                </div>
 
-                {/* Screenplay Elements with Industry Indents (17px Courier) */}
-                <div className="space-y-5 text-[17px] leading-[1.55]">
-                  {activeScene.elements.map((el, idx) => {
-                    if (el.kind === 'action') {
+                  {/* Screenplay Elements with Industry Indents (17px Courier) */}
+                  <div className="space-y-4 text-[17px] leading-[1.55]">
+                    {activeScene.elements.map((el, idx) => {
+                      const isInvalidEl =
+                        !validation.valid &&
+                        validation.sceneIndex === sceneIndex &&
+                        validation.elementId === el.id;
+
+                      if (el.kind === 'action') {
+                        return (
+                          <div key={el.id} className="w-full">
+                            <textarea
+                              ref={(node) => {
+                                elementRefs.current[el.id] = node;
+                              }}
+                              id={`action-${el.id}`}
+                              rows={1}
+                              style={{ fieldSizing: 'content' } as React.CSSProperties}
+                              value={el.description}
+                              aria-label={`Action line ${idx + 1}`}
+                              aria-invalid={
+                                (isInvalidEl && validation.field === 'description') || undefined
+                              }
+                              data-script-element-id={el.id}
+                              data-script-element-kind={el.kind}
+                              onFocus={() => setFocusedElementId(el.id)}
+                              onKeyDown={(e) => handleElementKeyDown(e, idx, el)}
+                              onChange={(e) =>
+                                updateScene(sceneIndex, (sc) => ({
+                                  ...sc,
+                                  elements: sc.elements.map((item) =>
+                                    item.id === el.id
+                                      ? { ...item, description: e.target.value }
+                                      : item,
+                                  ),
+                                }))
+                              }
+                              placeholder="Action description…"
+                              className={`w-full resize-none rounded bg-transparent px-1 text-[#111111] placeholder:text-[#666666] focus:outline-none focus-visible:bg-black/[0.03] ${
+                                isInvalidEl && validation.field === 'description'
+                                  ? 'underline decoration-amber-600 decoration-wavy'
+                                  : ''
+                              }`}
+                            />
+                          </div>
+                        );
+                      }
+
+                      if (el.kind === 'dialogue') {
+                        const showDelivery =
+                          Boolean(el.delivery?.trim()) || focusedElementId === el.id;
+                        return (
+                          <div key={el.id} className="space-y-0.5 pt-0.5">
+                            {/* Character Name: Industry Indent (~37%) */}
+                            <input
+                              ref={(node) => {
+                                speakerRefs.current[el.id] = node;
+                              }}
+                              id={`speaker-${el.id}`}
+                              type="text"
+                              list="screenplay-characters"
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                                  e.preventDefault();
+                                  elementRefs.current[el.id]?.focus();
+                                  return;
+                                }
+                                if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+                                  handleElementKeyDown(e, idx, el);
+                                }
+                              }}
+                              value={el.speaker}
+                              aria-label={`Character name ${idx + 1}`}
+                              aria-invalid={
+                                (isInvalidEl && validation.field === 'speaker') || undefined
+                              }
+                              data-script-element-id={el.id}
+                              data-script-element-kind={el.kind}
+                              onFocus={() => setFocusedElementId(el.id)}
+                              onChange={(e) =>
+                                updateScene(sceneIndex, (sc) => ({
+                                  ...sc,
+                                  elements: sc.elements.map((item) =>
+                                    item.id === el.id
+                                      ? {
+                                          ...item,
+                                          speaker: e.target.value.toUpperCase(),
+                                          speakerId: '',
+                                        }
+                                      : item,
+                                  ),
+                                }))
+                              }
+                              placeholder="CHARACTER"
+                              className={`ml-[22%] w-[70%] rounded bg-transparent px-1 text-[17px] font-bold uppercase tracking-[0.02em] text-[#111111] placeholder:text-[#8a8a8a] focus:outline-none focus-visible:bg-black/[0.03] sm:ml-[37%] sm:w-[45%] ${
+                                isInvalidEl && validation.field === 'speaker'
+                                  ? 'underline decoration-amber-600 decoration-wavy'
+                                  : ''
+                              }`}
+                            />
+                            {/* Parenthetical: collapsed when empty and unfocused */}
+                            {showDelivery && (
+                              <input
+                                id={`delivery-${el.id}`}
+                                type="text"
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    elementRefs.current[el.id]?.focus();
+                                  }
+                                }}
+                                value={el.delivery ?? ''}
+                                aria-label={`Parenthetical ${idx + 1}`}
+                                aria-invalid={
+                                  (isInvalidEl && validation.field === 'delivery') || undefined
+                                }
+                                data-script-element-id={el.id}
+                                data-script-element-kind={el.kind}
+                                onFocus={() => setFocusedElementId(el.id)}
+                                onChange={(e) =>
+                                  updateScene(sceneIndex, (sc) => ({
+                                    ...sc,
+                                    elements: sc.elements.map((item) =>
+                                      item.id === el.id
+                                        ? { ...item, delivery: e.target.value }
+                                        : item,
+                                    ),
+                                  }))
+                                }
+                                placeholder="(beat / delivery)"
+                                className="ml-[16%] w-[72%] rounded bg-transparent px-1 text-[15px] italic leading-[1.4] text-[#3d3d3d] placeholder:text-[#737373]/70 focus:outline-none focus-visible:bg-black/[0.03] sm:ml-[27%] sm:w-[42%]"
+                              />
+                            )}
+                            {/* Dialogue Block: Industry Indent (~17% left, ~58% width) */}
+                            <textarea
+                              ref={(node) => {
+                                elementRefs.current[el.id] = node;
+                              }}
+                              id={`dialogue-${el.id}`}
+                              rows={1}
+                              style={{ fieldSizing: 'content' } as React.CSSProperties}
+                              value={el.line}
+                              aria-label={`Dialogue line ${idx + 1}`}
+                              aria-invalid={
+                                (isInvalidEl && validation.field === 'line') || undefined
+                              }
+                              data-script-element-id={el.id}
+                              data-script-element-kind={el.kind}
+                              onFocus={() => setFocusedElementId(el.id)}
+                              onKeyDown={(e) => handleElementKeyDown(e, idx, el)}
+                              onChange={(e) =>
+                                updateScene(sceneIndex, (sc) => ({
+                                  ...sc,
+                                  elements: sc.elements.map((item) =>
+                                    item.id === el.id ? { ...item, line: e.target.value } : item,
+                                  ),
+                                }))
+                              }
+                              placeholder="Dialogue…"
+                              className={`ml-[10%] w-[82%] resize-none rounded bg-transparent px-1 text-[#111111] placeholder:text-[#8a8a8a] focus:outline-none focus-visible:bg-black/[0.03] sm:ml-[17%] sm:w-[58%] ${
+                                isInvalidEl && validation.field === 'line'
+                                  ? 'underline decoration-amber-600 decoration-wavy'
+                                  : ''
+                              }`}
+                            />
+                          </div>
+                        );
+                      }
+
+                      if (el.kind === 'silence') {
+                        return (
+                          <div key={el.id} className="ml-[10%] w-[82%] sm:ml-[17%] sm:w-[58%]">
+                            <input
+                              ref={(node) => {
+                                elementRefs.current[el.id] = node;
+                              }}
+                              id={`silence-${el.id}`}
+                              type="text"
+                              value={el.beatNote}
+                              aria-label={`Silence beat ${idx + 1}`}
+                              aria-invalid={
+                                (isInvalidEl && validation.field === 'beatNote') || undefined
+                              }
+                              data-script-element-id={el.id}
+                              data-script-element-kind={el.kind}
+                              onFocus={() => setFocusedElementId(el.id)}
+                              onKeyDown={(e) => handleElementKeyDown(e, idx, el)}
+                              onChange={(e) =>
+                                updateScene(sceneIndex, (sc) => ({
+                                  ...sc,
+                                  elements: sc.elements.map((item) =>
+                                    item.id === el.id
+                                      ? { ...item, beatNote: e.target.value }
+                                      : item,
+                                  ),
+                                }))
+                              }
+                              placeholder="(Silence / pause…)"
+                              className="w-full rounded bg-transparent px-1 italic text-[#404040] placeholder:text-[#8a8a8a] focus:outline-none focus-visible:bg-black/[0.03]"
+                            />
+                          </div>
+                        );
+                      }
+
                       return (
-                        <div key={el.id} className="w-full">
-                          <textarea
+                        <div
+                          key={el.id}
+                          className="ml-[35%] w-[65%] text-right sm:ml-[50%] sm:w-[50%]"
+                        >
+                          <input
                             ref={(node) => {
                               elementRefs.current[el.id] = node;
                             }}
-                            rows={1}
-                            style={{ fieldSizing: 'content' } as React.CSSProperties}
+                            id={`cue-${el.id}`}
+                            type="text"
                             value={el.description}
-                            aria-label={`Action line ${idx + 1}`}
+                            aria-label={`Cue ${idx + 1}`}
+                            aria-invalid={
+                              (isInvalidEl && validation.field === 'description') || undefined
+                            }
                             data-script-element-id={el.id}
                             data-script-element-kind={el.kind}
                             onFocus={() => setFocusedElementId(el.id)}
@@ -1064,160 +1430,16 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                                 ),
                               }))
                             }
-                            placeholder="Action description…"
-                            className="w-full resize-none bg-transparent text-[#111111] placeholder:text-[#666666] focus:outline-none focus-visible:bg-black/[0.03] rounded px-1"
+                            placeholder="SFX / CUE:"
+                            className="w-full rounded bg-transparent px-1 text-right text-[15px] font-semibold uppercase tracking-wide text-[#111111] placeholder:text-[#8a8a8a] focus:outline-none focus-visible:bg-black/[0.03]"
                           />
                         </div>
                       );
-                    }
-
-                    if (el.kind === 'dialogue') {
-                      return (
-                        <div key={el.id} className="space-y-1">
-                          {/* Character Name: Industry Indent (~35%) */}
-                          <input
-                            type="text"
-                            list="screenplay-characters"
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                                e.preventDefault();
-                                elementRefs.current[el.id]?.focus();
-                              }
-                            }}
-                            value={el.speaker}
-                            aria-label={`Character name ${idx + 1}`}
-                            data-script-element-id={el.id}
-                            data-script-element-kind={el.kind}
-                            onFocus={() => setFocusedElementId(el.id)}
-                            onChange={(e) =>
-                              updateScene(sceneIndex, (sc) => ({
-                                ...sc,
-                                elements: sc.elements.map((item) =>
-                                  item.id === el.id
-                                    ? {
-                                        ...item,
-                                        speaker: e.target.value.toUpperCase(),
-                                        speakerId: '',
-                                      }
-                                    : item,
-                                ),
-                              }))
-                            }
-                            placeholder="CHARACTER"
-                            className="ml-[35%] w-[45%] bg-transparent text-[17px] font-bold uppercase text-[#111111] placeholder:text-[#8a8a8a] focus:outline-none focus-visible:bg-black/[0.03] rounded px-1"
-                          />
-                          {/* Parenthetical: Industry Indent (~26%) */}
-                          <input
-                            type="text"
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') {
-                                e.preventDefault();
-                                elementRefs.current[el.id]?.focus();
-                              }
-                            }}
-                            value={el.delivery ?? ''}
-                            aria-label={`Parenthetical ${idx + 1}`}
-                            data-script-element-id={el.id}
-                            data-script-element-kind={el.kind}
-                            onFocus={() => setFocusedElementId(el.id)}
-                            onChange={(e) =>
-                              updateScene(sceneIndex, (sc) => ({
-                                ...sc,
-                                elements: sc.elements.map((item) =>
-                                  item.id === el.id ? { ...item, delivery: e.target.value } : item,
-                                ),
-                              }))
-                            }
-                            placeholder="(beat / delivery)"
-                            className="ml-[26%] w-[48%] bg-transparent text-[15px] text-[#333333] placeholder:text-transparent focus:placeholder:text-[#737373] focus:outline-none focus-visible:bg-black/[0.03] rounded px-1"
-                          />
-                          {/* Dialogue Block: Industry Indent (~17% margins) */}
-                          <textarea
-                            ref={(node) => {
-                              elementRefs.current[el.id] = node;
-                            }}
-                            rows={1}
-                            style={{ fieldSizing: 'content' } as React.CSSProperties}
-                            value={el.line}
-                            aria-label={`Dialogue line ${idx + 1}`}
-                            data-script-element-id={el.id}
-                            data-script-element-kind={el.kind}
-                            onFocus={() => setFocusedElementId(el.id)}
-                            onKeyDown={(e) => handleElementKeyDown(e, idx, el)}
-                            onChange={(e) =>
-                              updateScene(sceneIndex, (sc) => ({
-                                ...sc,
-                                elements: sc.elements.map((item) =>
-                                  item.id === el.id ? { ...item, line: e.target.value } : item,
-                                ),
-                              }))
-                            }
-                            placeholder="Dialogue…"
-                            className="ml-[17%] w-[66%] resize-none bg-transparent text-[#111111] placeholder:text-[#8a8a8a] focus:outline-none focus-visible:bg-black/[0.03] rounded px-1"
-                          />
-                        </div>
-                      );
-                    }
-
-                    if (el.kind === 'silence') {
-                      return (
-                        <div key={el.id} className="ml-[12%] w-[76%]">
-                          <input
-                            ref={(node) => {
-                              elementRefs.current[el.id] = node;
-                            }}
-                            type="text"
-                            value={el.beatNote}
-                            aria-label={`Silence beat ${idx + 1}`}
-                            data-script-element-id={el.id}
-                            data-script-element-kind={el.kind}
-                            onFocus={() => setFocusedElementId(el.id)}
-                            onKeyDown={(e) => handleElementKeyDown(e, idx, el)}
-                            onChange={(e) =>
-                              updateScene(sceneIndex, (sc) => ({
-                                ...sc,
-                                elements: sc.elements.map((item) =>
-                                  item.id === el.id ? { ...item, beatNote: e.target.value } : item,
-                                ),
-                              }))
-                            }
-                            placeholder="(Silence / pause…)"
-                            className="w-full bg-transparent italic text-[#333333] placeholder:text-[#8a8a8a] focus:outline-none focus-visible:bg-black/[0.03] rounded px-1"
-                          />
-                        </div>
-                      );
-                    }
-
-                    return (
-                      <div key={el.id} className="ml-[45%] w-[55%] text-right">
-                        <input
-                          ref={(node) => {
-                            elementRefs.current[el.id] = node;
-                          }}
-                          type="text"
-                          value={el.description}
-                          aria-label={`Cue ${idx + 1}`}
-                          data-script-element-id={el.id}
-                          data-script-element-kind={el.kind}
-                          onFocus={() => setFocusedElementId(el.id)}
-                          onKeyDown={(e) => handleElementKeyDown(e, idx, el)}
-                          onChange={(e) =>
-                            updateScene(sceneIndex, (sc) => ({
-                              ...sc,
-                              elements: sc.elements.map((item) =>
-                                item.id === el.id ? { ...item, description: e.target.value } : item,
-                              ),
-                            }))
-                          }
-                          placeholder="SFX / CUE:"
-                          className="w-full bg-transparent text-right text-[15px] font-semibold uppercase text-[#111111] placeholder:text-[#8a8a8a] focus:outline-none focus-visible:bg-black/[0.03] rounded px-1"
-                        />
-                      </div>
-                    );
-                  })}
+                    })}
+                  </div>
                 </div>
-              </div>
-            ))
+              );
+            })
           )}
         </div>
       </div>

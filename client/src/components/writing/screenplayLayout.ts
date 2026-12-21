@@ -46,6 +46,51 @@ function wrap(text: string, width: number) {
   });
 }
 
+function formatDelivery(delivery: string) {
+  const trimmed = delivery.trim();
+  if (!trimmed) return '';
+  return trimmed.startsWith('(') && trimmed.endsWith(')') ? trimmed : `(${trimmed})`;
+}
+
+function formatBeatLines(beat: ScriptBeat): {
+  lines: string[];
+  speaker: string;
+  headerCount: number;
+} {
+  const text = beatText(beat);
+  if (beat.kind === 'dialogue') {
+    const name = beat.speaker.toUpperCase();
+    const speakerLines = wrap(name, 38).map((s) => ' '.repeat(22) + s);
+    const delivery = beat.delivery ? formatDelivery(beat.delivery) : '';
+    const deliveryLines = delivery ? wrap(delivery, 24).map((s) => ' '.repeat(16) + s) : [];
+    const dialogueLines = wrap(text, 35).map((s) => ' '.repeat(10) + s);
+    return {
+      lines: [...speakerLines, ...deliveryLines, ...dialogueLines],
+      speaker: name,
+      headerCount: speakerLines.length + deliveryLines.length,
+    };
+  }
+  if (beat.kind === 'silence') {
+    return {
+      lines: wrap(text, 36).map((s) => ' '.repeat(12) + s),
+      speaker: '',
+      headerCount: 0,
+    };
+  }
+  if (beat.kind === 'cue') {
+    return {
+      lines: wrap(text.toUpperCase(), 20).map((s) => ' '.repeat(40) + s),
+      speaker: '',
+      headerCount: 0,
+    };
+  }
+  return {
+    lines: wrap(text, 60),
+    speaker: '',
+    headerCount: 0,
+  };
+}
+
 // US Letter, Courier 12 at 10 characters and 6 lines per inch, one-inch vertical margins.
 export function paginate(scenes: ScreenplayScene[]) {
   const pages: string[][] = [];
@@ -54,43 +99,46 @@ export function paginate(scenes: ScreenplayScene[]) {
     page = [];
     pages.push(page);
   };
-  const block = (lines: string[], keep = 0, speaker = '') => {
+  const block = (lines: string[], keep = 0, speaker = '', headerCount = 0) => {
+    const minVisible = speaker ? Math.min(lines.length, headerCount + 1) : Math.min(lines.length, 2);
     if (
       !pages.length ||
-      (page.length && page.length + 1 + Math.min(lines.length, speaker ? 4 : 2) + keep > 54)
-    )
+      (page.length && page.length + 1 + minVisible + keep > 54)
+    ) {
       newPage();
+    }
     if (page.length) page.push('');
     for (let i = 0; i < lines.length; i++) {
-      if (speaker && page.length === 53 && i < lines.length - 1) {
+      if (speaker && i >= headerCount && page.length === 53 && i < lines.length - 1) {
         page.push(' '.repeat(22) + '(MORE)');
         newPage();
         page.push(' '.repeat(22) + speaker.slice(0, 28) + " (CONT'D)");
-      } else if (page.length === 54) newPage();
+      } else if (page.length === 54) {
+        newPage();
+      }
       page.push(lines[i]);
     }
   };
   let words = 0,
     seconds = 0;
   for (const scene of scenes) {
-    block(wrap(scene.slugline.toUpperCase(), 60), 5);
-    for (const beat of scene.elements) {
-      const text = beatText(beat);
+    const formatted = scene.elements.map((beat) => ({ beat, ...formatBeatLines(beat) }));
+    const first = formatted[0];
+    const headingKeep = first
+      ? 1 + (first.speaker ? Math.min(first.lines.length, first.headerCount + 1) : Math.min(first.lines.length, 2))
+      : 2;
+    block(wrap(scene.slugline.toUpperCase(), 60), headingKeep);
+    for (const item of formatted) {
+      const text = beatText(item.beat);
       const count = text.trim().split(/\s+/).filter(Boolean).length;
       words += count;
-      seconds += beat.kind === 'silence' ? 2 : beat.kind === 'dialogue' ? count / 2.5 : count / 3;
-      if (beat.kind === 'dialogue') {
-        const name = beat.speaker.toUpperCase();
-        block(
-          [
-            ...wrap(name, 38).map((s) => ' '.repeat(22) + s),
-            ...(beat.delivery ? wrap(beat.delivery, 24).map((s) => ' '.repeat(16) + s) : []),
-            ...wrap(text, 35).map((s) => ' '.repeat(10) + s),
-          ],
-          0,
-          name,
-        );
-      } else block(wrap(text, 60));
+      seconds +=
+        item.beat.kind === 'silence'
+          ? 2
+          : item.beat.kind === 'dialogue'
+            ? count / 2.5
+            : count / 3;
+      block(item.lines, 0, item.speaker, item.headerCount);
     }
   }
   return { pages, words, seconds: Math.round(seconds) };

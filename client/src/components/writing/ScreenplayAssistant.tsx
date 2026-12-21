@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { Sparkles, X } from 'lucide-react';
 import type { ScreenplayScene } from '../../../../server/src/domain/screenplay';
 import type { FilmProject, VersionNode } from '../../types';
 import { apiJson } from '../../services/api';
@@ -22,6 +23,7 @@ export function ScreenplayAssistant({
 }) {
   const action = useAiAction(project, 'script.refine');
   const dialog = useRef<HTMLDialogElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [report, setReport] = useState('');
@@ -103,22 +105,36 @@ export function ScreenplayAssistant({
   }
   return (
     <>
-      <button type="button" onClick={() => dialog.current?.showModal()}>
-        Scene AI
+      <button
+        ref={triggerRef}
+        type="button"
+        aria-haspopup="dialog"
+        onClick={() => dialog.current?.showModal()}
+        className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-subtle bg-surface px-2.5 py-1 text-xs font-medium text-text-primary transition hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
+      >
+        <Sparkles size={13} aria-hidden="true" />
+        <span>Scene AI</span>
       </button>
       <dialog
         ref={dialog}
-        className="m-auto max-h-[80vh] w-[640px] max-w-[94vw] rounded-xl border border-subtle bg-card p-5 text-left text-sm text-text-primary shadow-xl backdrop:bg-black/50"
+        aria-label="Scene AI assistant"
+        className="m-auto max-h-[80vh] w-[640px] max-w-[94vw] rounded-xl border border-subtle bg-card p-5 text-left text-sm text-text-primary shadow-xl backdrop:bg-black/60"
         onClose={() => {
           setPreview(undefined);
           setReport('');
           setError('');
+          triggerRef.current?.focus();
         }}
       >
-        <header className="mb-4 flex justify-between">
-          <strong>{scene.slugline}</strong>
-          <button type="button" onClick={() => dialog.current?.close()}>
-            Close
+        <header className="mb-4 flex items-center justify-between gap-2">
+          <strong className="truncate">{scene.slugline || `Scene ${index + 1}`}</strong>
+          <button
+            type="button"
+            onClick={() => dialog.current?.close()}
+            className="inline-flex items-center gap-1 rounded-md border border-subtle bg-surface px-2.5 py-1 text-xs font-medium text-text-primary transition hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
+          >
+            <X size={13} aria-hidden="true" />
+            <span>Close</span>
           </button>
         </header>
         <div className="flex flex-wrap gap-2">
