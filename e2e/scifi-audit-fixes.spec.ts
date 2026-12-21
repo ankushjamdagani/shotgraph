@@ -37,7 +37,7 @@ test('Story failure preserves the selected draft and retry uses the dedicated ar
 });
 
 test('Script failure preserves text and displays configured budget diagnostics', async ({ page, request, project }) => {
-  await request.patch(`/api/projects/${project.id}/nodes/node_story_01`, { data: { prompt: 'A kid and his dog run down a sci-fi street.' } });
+  await request.patch(`/api/projects/${project.id}/nodes/node_story_01`, { data: { prompt: 'A kid and his dog run down a sci-fi street.', artifacts: { synopsis: 'A kid and his dog run down a sci-fi street.' } } });
   await request.patch(`/api/projects/${project.id}/nodes/node_scene_01_v1`, { data: { modelEngine: 'antigravity-cli' } });
   expect((await replaceScriptScenes(request, project, project.nodes.node_scene_01_v1, [])).ok()).toBeTruthy();
   await page.route('**/api/skills/execute', route => route.fulfill({ status: 504, json: { success: false, error: 'Script exceeded its configured budget.', diagnostics: { code: 'TIMEOUT', requestId: 'script-timeout', timeoutMs: 300000 } } }));

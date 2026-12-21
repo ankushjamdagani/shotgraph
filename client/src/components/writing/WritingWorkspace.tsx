@@ -996,7 +996,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       <main
         ref={scroll}
         aria-label="Writing document"
-        className="relative z-10 mb-[82px] min-h-0 flex-1 overflow-y-auto pb-24"
+        className="relative mb-[82px] min-h-0 flex-1 overflow-y-auto pb-24"
         onScroll={(e) => {
           const root = e.currentTarget;
           const line = root.getBoundingClientRect().top + root.clientHeight * 0.4;
