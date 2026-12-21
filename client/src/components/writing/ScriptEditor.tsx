@@ -538,7 +538,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
               style={{ fontFamily: '"Courier Prime", "Courier New", Courier, monospace' }}
               className="mb-5 text-[17px] text-[#333333]"
             >
-              No scenes in this script yet.
+              Where does the first scene take place?
             </p>
             <button
               type="button"

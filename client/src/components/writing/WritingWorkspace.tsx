@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { DraftPicker } from './DraftPicker';
 import { draftSections, listWritingDrafts, type WritingDraft } from './writingBranches';
 import { writingIdea } from '../../../../server/src/domain/writing';
-import { PanelLeftOpen, Maximize2, Minimize2, Plus } from 'lucide-react';
+import { PanelLeftOpen, Maximize2, Minimize2, Plus, Sparkles } from 'lucide-react';
 import type { FilmProject, VersionNode } from '../../types';
 import type { ProjectSaveSnapshot } from '../../services/projectSaveState';
 import { projectSaveState } from '../../services/projectSaveState';
@@ -18,13 +18,14 @@ import { PassageAlternatives } from './PassageAlternatives';
 import type { PassageEdit } from '../../../../server/src/domain/writing';
 import { WritingSelectionToolbar, type SelectionState } from './WritingSelectionToolbar';
 import { IdeaEditor } from './IdeaEditor';
-import { StoryEditor, type StoryViewMode } from './StoryEditor';
+import { StoryEditor } from './StoryEditor';
 import { ScriptEditor } from './ScriptEditor';
 import {
   DEFAULT_STORY_ACTS,
   makeWritingId,
   readStoryBeats,
   resolveWritingChain,
+  hasStoryContent,
   type WritingSection,
 } from './writingUtils';
 import type { WritingPartnerSuggestion } from '../../../../server/src/routes/writingPartnerRoutes';
@@ -119,7 +120,6 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
   }, []);
 
   const [ideaScrollTarget, setIdeaScrollTarget] = useState<string | null>(null);
-  const [storyViewMode, setStoryViewMode] = useState<StoryViewMode>('beats');
   const [storyScrollAct, setStoryScrollAct] = useState<string | null>(null);
   const [scriptSceneIdx, setScriptSceneIdx] = useState(0);
 
@@ -435,10 +435,6 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
             }),
           });
           if (gen.project) commitProjectUpdate(gen.project);
-          const updatedStory = gen.project?.nodes?.[storyNode.id];
-          if (gen.result?.synopsis?.trim() || updatedStory?.artifacts?.synopsis?.trim()) {
-            setStoryViewMode('document');
-          }
         } catch (err) {
           toast.error(err instanceof Error ? err.message : 'Could not develop story');
         }
@@ -783,7 +779,6 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       id: 'act' + i,
       label: act,
       onSelect: () => {
-        setStoryViewMode('beats');
         jump('story');
         setStoryScrollAct(null);
         requestAnimationFrame(() => setStoryScrollAct(act));
@@ -1009,6 +1004,14 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
             title="Story"
             started={!!chain.activeStory || opened.story}
             onStart={() => jump('story')}
+            busy={developingStory}
+            onGenerate={
+              chain.activeIdea?.artifacts.pitch?.trim()
+                ? async () => {
+                    if (await flushBeforeSwitch()) await handleDevelopStory(chain.activeIdea!.id);
+                  }
+                : undefined
+            }
           />
           {(chain.activeStory || opened.story) && (
             <StoryEditor
@@ -1026,8 +1029,6 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
               }
               onDraftScript={handleDraftScript}
               draftingScript={draftingScript}
-              viewMode={storyViewMode}
-              onViewModeChange={setStoryViewMode}
               scrollAct={storyScrollAct}
             />
           )}
@@ -1035,7 +1036,11 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         <section
           data-section="script"
           aria-label="Screenplay"
-          hidden={!!focus && focus !== 'script'}
+          hidden={
+            focus
+              ? focus !== 'script'
+              : !(chain.activeStory || opened.story || chain.activeScript || opened.script)
+          }
           onFocusCapture={() => setActiveSection('script')}
           onPointerDownCapture={() => setActiveSection('script')}
         >
@@ -1043,6 +1048,14 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
             title="Screenplay"
             started={!!chain.activeScript || opened.script}
             onStart={() => jump('script')}
+            busy={draftingScript}
+            onGenerate={
+              hasStoryContent(chain.activeStory)
+                ? async () => {
+                    if (await flushBeforeSwitch()) await handleDraftScript(chain.activeStory!.id);
+                  }
+                : undefined
+            }
           />
           {chain.activeScript?.isStale && (
             <div className="mx-auto flex max-w-[840px] flex-wrap items-center gap-4 px-6 py-4 text-sm">
@@ -1137,25 +1150,49 @@ function SectionHeader({
   title,
   started,
   onStart,
+  busy,
+  onGenerate,
 }: {
   title: string;
   started: boolean;
   onStart: () => void;
+  busy: boolean;
+  onGenerate?: () => Promise<void>;
 }) {
+  const story = title === 'Story';
+  const card =
+    'rounded-xl border border-subtle bg-card px-5 py-4 text-left hover:border-control hover:bg-hover disabled:opacity-60 focus-visible:outline-focus';
   return (
-    <div
-      data-art-exclusion
-      className="mx-auto flex max-w-[840px] items-center justify-between border-t border-subtle py-5 max-[900px]:mx-6"
-    >
+    <div data-art-exclusion className="mx-auto max-w-[840px] border-t border-subtle py-5 max-[900px]:mx-6">
       <h2 className="text-xl font-semibold tracking-tight">{title}</h2>
       {!started && (
-        <button
-          onClick={onStart}
-          className="flex items-center gap-2 rounded-full bg-card px-4 py-2 text-sm hover:bg-hover"
-        >
-          <Plus size={15} />
-          Start {title.toLowerCase()}
-        </button>
+        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          <button
+            aria-label={'Start ' + title.toLowerCase()}
+            onClick={onStart}
+            disabled={busy}
+            className={card}
+          >
+            <span className="flex items-center gap-2 text-sm font-medium">
+              <Plus size={15} />
+              Start {title.toLowerCase()}
+            </span>
+            <span className="mt-2 block text-sm text-text-muted">
+              {story ? 'Write a synopsis or outline key moments.' : 'Open a blank page for your first scene.'}
+            </span>
+          </button>
+          {onGenerate && (
+            <button onClick={onGenerate} disabled={busy} className={card}>
+              <span className="flex items-center gap-2 text-sm font-medium">
+                <Sparkles size={15} />
+                {busy ? 'Drafting…' : 'Draft with AI'}
+              </span>
+              <span className="mt-2 block text-sm text-text-muted">
+                {story ? 'Develop your idea into a story.' : 'Turn your story into scenes and dialogue.'}
+              </span>
+            </button>
+          )}
+        </div>
       )}
     </div>
   );

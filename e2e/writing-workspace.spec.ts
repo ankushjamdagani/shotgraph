@@ -73,6 +73,9 @@ test('quick create opens Write, autosaves Idea/Story/Script, and persists across
   );
 
   // 2. Manual editing in Idea + autosave
+  const loglinePrompt = page.getByRole('button', { name: 'Add Logline' });
+  if (await loglinePrompt.isVisible()) await loglinePrompt.click();
+  await page.getByRole('button', { name: 'Add Notes' }).click();
   await page
     .getByLabel('Logline', { exact: true })
     .fill('A horologist races to stop a timepiece from erasing her memory.');
@@ -197,7 +200,8 @@ test('in-place selection toolbar, keyboard dismissal, formatting autosave, Ask A
   // 1. Select text via keyboard (Shift+ArrowLeft) in Idea Premise -> toolbar appears, Escape dismisses
   const premise = page.getByLabel('Premise', { exact: true });
   await premise.click();
-  await page.keyboard.press('End');
+  await premise.press('ControlOrMeta+a');
+  await premise.press('ArrowRight');
   for (let i = 0; i < 7; i += 1) {
     await page.keyboard.press('Shift+ArrowLeft');
   }
@@ -207,8 +211,9 @@ test('in-place selection toolbar, keyboard dismissal, formatting autosave, Ask A
   await page.keyboard.press('Escape');
   await expect(toolbar).toBeHidden();
 
-  // 2. Collapse selection to End, re-select 7 chars via keyboard, apply Bold formatting, and verify autosave persists
-  await page.keyboard.press('End');
+  // 2. Collapse selection to the end, re-select 7 chars via keyboard, apply Bold formatting, and verify autosave persists
+  await premise.press('ControlOrMeta+a');
+  await premise.press('ArrowRight');
   for (let i = 0; i < 7; i += 1) {
     await page.keyboard.press('Shift+ArrowLeft');
   }
@@ -229,7 +234,8 @@ test('in-place selection toolbar, keyboard dismissal, formatting autosave, Ask A
 
   // 3. Ask AI opens Writing Partner composer prefilled with selected passage and focused without sending
   await premise.click();
-  await page.keyboard.press('End');
+  await premise.press('ControlOrMeta+a');
+  await premise.press('ArrowRight');
   for (let i = 0; i < 11; i += 1) {
     await page.keyboard.press('Shift+ArrowLeft');
   }
@@ -248,15 +254,26 @@ test('in-place selection toolbar, keyboard dismissal, formatting autosave, Ask A
   await page.getByRole('button', { name: 'Idea actions', exact: true }).click();
   const ideaDialog = page.getByRole('dialog', { name: 'Idea actions' });
   await expect(ideaDialog).toBeVisible();
-  await ideaDialog.getByRole('button', { name: 'Format & Mood', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Format & Mood', exact: true })).toBeVisible();
+  await expect(ideaDialog.getByText('Format & Mood')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  const format = page.getByRole('button', { name: 'Format & Mood', exact: true });
+  await expect(format).toHaveAttribute('aria-expanded', 'true');
+  await format.click();
+  await expect(page.getByLabel('Aspect Ratio')).toBeHidden();
+  await expect(format).toContainText(/\d+:\d+/);
+  await expect(page.locator('#write-idea-payoff')).toBeVisible();
+  await expect(page.locator('#write-idea-format-notes')).toBeVisible();
+  await format.click();
+  await expect(page.getByLabel('Aspect Ratio')).toBeVisible();
 
   // Story actions popover
   await page.getByRole('button', { name: 'Start story', exact: true }).click();
   await page.getByRole('button', { name: 'Story actions', exact: true }).click();
   const storyDialog = page.getByRole('dialog', { name: 'Story actions' });
   await expect(storyDialog).toBeVisible();
-  await storyDialog.getByRole('tab', { name: 'Document', exact: true }).click();
+  await expect(storyDialog.getByRole('tab')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('heading', {name:'Story beats'})).toBeVisible();
   await expect(page.getByLabel('Synopsis', { exact: true })).toBeVisible();
 
   // Script actions popover
