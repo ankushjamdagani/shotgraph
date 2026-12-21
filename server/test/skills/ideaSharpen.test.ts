@@ -7,6 +7,15 @@ import {
 } from '../../src/skills/ideation/skillIdeaSharpen.js';
 
 describe('skill-idea-sharpen sequential mode', () => {
+  it('accepts a Write premise without a second pitch field', () => {
+    const input = IdeaSharpenInputSchema.parse({
+      mode: 'synthesize', premiseOnly: true, rawIdea: 'A keeper hears a voice.',
+    });
+    expect(input.premiseOnly).toBe(true);
+    const idea = { pitch: input.rawIdea, dramaticQuestion: 'What if it is her own voice?' };
+    expect(IdeaSharpenOutputSchema.parse({ idea })).toEqual({ idea });
+  });
+
   it('accepts next_question input with prior answers, skipped items, and genre', () => {
     const parsed = IdeaSharpenInputSchema.parse({
       mode: 'next_question',

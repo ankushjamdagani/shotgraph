@@ -34,6 +34,7 @@ export type IdeaRefineField = z.infer<typeof IdeaRefineFieldSchema>;
 
 export const IdeaSharpenInputSchema = z.object({
   mode: z.enum(['next_question', 'synthesize', 'refine']),
+  premiseOnly: z.boolean().optional(),
   rawIdea: z.string().trim().min(1),
   genre: z.string().trim().optional(),
   targetDurationSec: z.number().positive().optional(),
@@ -50,7 +51,7 @@ export const IdeaSharpenOutputSchema = z.object({
   done: z.boolean().optional(),
   idea: z.object({
     pitch: z.string().optional(),
-    logLine: z.string().min(1),
+    logLine: z.string().min(1).optional(),
     dramaticQuestion: z.string(),
     payoff: z.string().optional(),
   }).optional(),
@@ -278,6 +279,17 @@ Return JSON only with this exact structure:
       .filter((a) => !a.skipped && a.answer.trim() && a.answer !== '(Skipped)')
       .map((a, i) => `${i + 1}. ${a.question}\n   Answer: ${a.answer}`)
       .join('\n');
+
+    if (input.premiseOnly) {
+      const raw = await runModelJson<unknown>([
+        'Refine the film premise using the creator’s answers. Keep their voice and language. Express the central conflict and stakes in one to three sentences.',
+        'Return only JSON {"pitch":"...","dramaticQuestion":"What if ...?"}.',
+        JSON.stringify({ premise: input.rawIdea, genre: input.genre, answers: answersBlock }),
+      ].join('\n'), context.modelEngine, {
+        ...context, cwd: context.projectRoot, model: context.modelName,
+      });
+      return { idea: z.object({ pitch: z.string().trim().min(1), dramaticQuestion: z.string().default('') }).parse(raw) };
+    }
 
     const prompt = `You are a seasoned filmmaker and story development executive.
 Synthesize the creator's raw pitch and their Q&A answers into sharp, concise Idea fields.

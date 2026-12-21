@@ -18,7 +18,7 @@ const MAX_PROMPT_LENGTH = 4000;
 const MAX_PREVIEW_LENGTH = 4000;
 
 const ALLOWED_FIELDS_BY_STAGE: Record<WritingSection, readonly WritingPartnerSuggestion['targetField'][]> = {
-  idea: ['pitch', 'logLine', 'dramaticQuestion', 'payoff', 'notes'],
+  idea: ['pitch', 'dramaticQuestion', 'notes'],
   story: ['angle', 'synopsis', 'payoff', 'beat'],
   script: ['action', 'dialogue'],
 };

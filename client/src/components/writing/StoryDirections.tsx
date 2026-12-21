@@ -71,7 +71,6 @@ export const StoryDirections: React.FC<StoryDirectionsProps> = ({ project, story
     const ideaArtifacts = activeIdea?.artifacts;
     const ideaFields = {
       pitch: typeof ideaArtifacts?.pitch === 'string' ? ideaArtifacts.pitch : '',
-      logLine: typeof ideaArtifacts?.logLine === 'string' ? ideaArtifacts.logLine : '',
       dramaticQuestion:
         typeof ideaArtifacts?.dramaticQuestion === 'string'
           ? ideaArtifacts.dramaticQuestion
@@ -83,7 +82,6 @@ export const StoryDirections: React.FC<StoryDirectionsProps> = ({ project, story
     };
     const hasIdeaFields = Boolean(
       ideaFields.pitch.trim() ||
-        ideaFields.logLine.trim() ||
         ideaFields.dramaticQuestion.trim() ||
         ideaFields.payoff.trim() ||
         ideaFields.formatNotes.trim() ||
@@ -92,7 +90,6 @@ export const StoryDirections: React.FC<StoryDirectionsProps> = ({ project, story
 
     const textBrief =
       ideaFields.pitch.trim() ||
-      ideaFields.logLine.trim() ||
       activeIdea?.prompt?.trim() ||
       project.name?.trim() ||
       'A cinematic film concept';

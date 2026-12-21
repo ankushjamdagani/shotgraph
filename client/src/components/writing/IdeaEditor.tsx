@@ -39,7 +39,6 @@ interface IdeaEditorProps {
 interface IdeaDraftState {
   title: string;
   pitch: string;
-  logLine: string;
   dramaticQuestion: string;
   notes: string;
   payoff: string;
@@ -51,7 +50,6 @@ function readIdeaDraft(project: FilmProject, node?: VersionNode): IdeaDraftState
   return {
     title: project.name || node?.title || '',
     pitch: a.pitch ?? node?.prompt ?? '',
-    logLine: a.logLine === (a.pitch ?? node?.prompt) ? '' : (a.logLine ?? ''),
     dramaticQuestion: a.dramaticQuestion ?? '',
     notes: a.notes ?? '',
     payoff: a.payoff ?? '',
@@ -126,13 +124,11 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
   const [showSharpen, setShowSharpen] = useState(false);
   const [formatOpen, setFormatOpen] = useState(true);
   const [showContext, setShowContext] = useState(false);
-  const [showLogline, setShowLogline] = useState(false);
   const [custom, setCustom] = useState<string | null>(null);
 
   useEffect(() => {
     setCustom(null);
     setShowContext(false);
-    setShowLogline(false);
   }, [privateStoryId, ideaNode?.id]);
   const context = JSON.stringify({
     draft: Object.fromEntries(
@@ -186,7 +182,6 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
   const [sharpenError, setSharpenError] = useState('');
   const [sharpenPreview, setSharpenPreview] = useState<{
     pitch?: string;
-    logLine?: string;
     dramaticQuestion?: string;
     payoff?: string;
   } | null>(null);
@@ -268,7 +263,6 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
             artifacts: {
               ...(targetNode.artifacts ?? {}),
               pitch: snapshot.pitch,
-              logLine: snapshot.logLine,
               dramaticQuestion: snapshot.dramaticQuestion,
               notes: snapshot.notes,
               payoff: snapshot.payoff,
@@ -367,7 +361,7 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
       toast.error(sharpenAction.unavailableReason || 'Choose a text model first.');
       return;
     }
-    const rawIdea = draft.pitch.trim() || draft.logLine.trim() || draft.notes.trim() || draft.title.trim();
+    const rawIdea = draft.pitch.trim() || draft.notes.trim() || draft.title.trim();
     if (!rawIdea) {
       toast.error('Write a brief premise first.');
       return;
@@ -421,7 +415,7 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
     fromIndex: number,
   ): Promise<'next' | 'done' | 'error'> => {
     if (!activeEngine) return 'error';
-    const rawIdea = draft.pitch.trim() || draft.logLine.trim() || draft.notes.trim() || draft.title.trim();
+    const rawIdea = draft.pitch.trim() || draft.notes.trim() || draft.title.trim();
     setLoadingNextQuestion(true);
     setSharpenError('');
     try {
@@ -459,7 +453,7 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
 
   const synthesizeSharpen = async (answers: IdeaAnswer[]) => {
     if (!activeEngine) return;
-    const rawIdea = draft.pitch.trim() || draft.logLine.trim() || draft.notes.trim() || draft.title.trim();
+    const rawIdea = draft.pitch.trim() || draft.notes.trim() || draft.title.trim();
     setSynthesizing(true);
     setSharpenError('');
     try {
@@ -468,7 +462,6 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
         result?: {
           idea?: {
             pitch?: string;
-            logLine?: string;
             dramaticQuestion?: string;
             payoff?: string;
           };
@@ -484,6 +477,7 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
           modelName: sharpenAction.model?.modelName,
           input: {
             mode: 'synthesize',
+            premiseOnly: true,
             rawIdea,
             genre: project.projectIntent?.genre,
             targetDurationSec: project.targetDurationSec,
@@ -800,43 +794,6 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
                   Add context
                 </button>
               )}
-              {(showLogline || draft.logLine) && (
-                <div>
-                  <label htmlFor="write-idea-logline" className="text-sm text-text-muted">
-                    Logline
-                  </label>
-                  <AutoGrowTextarea
-                    rows={1}
-                    id="write-idea-logline"
-                    data-selection-prose="true"
-                    value={draft.logLine}
-                    className="mt-2 w-full bg-transparent text-lg focus:outline-none"
-                    placeholder="Pitch the film in a sentence…"
-                    onFocus={() => setShowLogline(true)}
-                    onChange={(e) => setDraft((prev) => ({ ...prev, logLine: e.target.value }))}
-                  />
-                </div>
-              )}
-              {!showLogline && !draft.logLine && (
-                <button
-                  className="ml-5 text-sm text-text-muted hover:text-text-primary"
-                  onClick={() => {
-                    setShowLogline(true);
-                    requestAnimationFrame(() => document.getElementById('write-idea-logline')?.focus());
-                  }}
-                >
-                  Write a logline
-                </button>
-              )}
-              {draft.pitch.trim() && (
-                <WritingChoices
-                  project={project}
-                  field="logLine"
-                  context={context}
-                  label="Generate logline"
-                  onChoose={(value) => setDraft((prev) => ({ ...prev, logLine: value }))}
-                />
-              )}
             </div>
           </div>
 
@@ -930,12 +887,6 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
                           {sharpenPreview.pitch}
                         </p>
                       )}
-                      {sharpenPreview.logLine && (
-                        <p className="text-xs text-text-muted">
-                          <span className="font-medium text-text-primary">Logline: </span>
-                          {sharpenPreview.logLine}
-                        </p>
-                      )}
                       {sharpenPreview.dramaticQuestion && (
                         <p className="text-xs text-text-muted">
                           <span className="font-medium text-text-primary">What if: </span>
@@ -956,7 +907,6 @@ export const IdeaEditor: React.FC<IdeaEditorProps> = ({
                             setDraft((prev) => ({
                               ...prev,
                               ...(sharpenPreview.pitch ? { pitch: sharpenPreview.pitch } : {}),
-                              ...(sharpenPreview.logLine ? { logLine: sharpenPreview.logLine } : {}),
                               ...(sharpenPreview.dramaticQuestion
                                 ? { dramaticQuestion: sharpenPreview.dramaticQuestion }
                                 : {}),

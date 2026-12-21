@@ -88,15 +88,14 @@ test('quick create opens Write, autosaves Idea/Story/Script, and persists across
   await page.getByRole('button', { name: 'Write my own' }).click();
   await page.getByLabel('Your possibility').fill('The hands disappear.');
   await page.getByRole('button', { name: 'Add to premise', exact: true }).click();
-  await page.getByRole('button', { name: 'Generate logline' }).click();
-  await page.getByRole('button', { name: choices[0] }).click();
-  expect(contexts[1].field).toBe('logLine');
-  expect(JSON.parse(contexts[1].context).draft.pitch).toContain('The hands disappear.');
-  await expect(page.getByLabel('Logline', { exact: true })).toHaveValue(choices[0]);
+  await expect(page.getByRole('button', { name: /logline/i })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Explore possibilities' }).click();
+  await expect(page.getByRole('button', { name: choices[0] })).toBeVisible();
+  expect(contexts[1].field).toBe('dramaticQuestion');
+  const ideaContext = JSON.parse(contexts[1].context).draft;
+  expect(ideaContext.pitch).toContain('The hands disappear.');
+  expect(ideaContext).not.toHaveProperty('logLine');
   await page.getByRole('button', { name: 'Add context' }).click();
-  await page
-    .getByLabel('Logline', { exact: true })
-    .fill('A horologist races to stop a timepiece from erasing her memory.');
   await page.getByLabel('Additional context', { exact: true }).fill('Ticking motif; warm tungsten workshop.');
 
   // Wait for 750ms debounce autosave to complete
@@ -169,9 +168,8 @@ test('quick create opens Write, autosaves Idea/Story/Script, and persists across
   const storyNode = nodes.find((n) => n.stage === 'story');
   const scriptNode = nodes.find((n) => n.stage === 'script');
 
-  expect(ideaNode?.artifacts?.logLine).toBe(
-    'A horologist races to stop a timepiece from erasing her memory.',
-  );
+  expect(ideaNode?.artifacts?.pitch).toContain('The hands disappear.');
+  expect(ideaNode?.artifacts).not.toHaveProperty('logLine');
   expect(ideaNode?.artifacts?.notes).toContain('Ticking motif; warm tungsten workshop.');
   expect(ideaNode?.artifacts?.notes).toContain('She checks the locked drawer before leaving.');
   expect(storyNode?.artifacts?.payoff).toBe(choices[2]);

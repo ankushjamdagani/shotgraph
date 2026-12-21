@@ -526,7 +526,7 @@ export class ProjectService {
         prompt: ideaPrompt,
         position: { x: 120, y: 120 },
         artifacts: {
-          logLine: options?.ideaArtifacts?.logLine || ideaPrompt,
+          pitch: ideaPrompt,
           ...(options?.ideaArtifacts ?? {}),
           metadata: { genesisConfig: options?.genesisConfig },
         },

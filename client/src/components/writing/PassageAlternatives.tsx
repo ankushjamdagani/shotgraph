@@ -9,7 +9,6 @@ import type { SelectionState } from './WritingSelectionToolbar';
 
 const fields: Record<string, PassageEdit['field']> = {
   'write-idea-premise': 'pitch',
-  'write-idea-logline': 'logLine',
   'write-idea-whatif': 'dramaticQuestion',
   'write-idea-notes': 'notes',
   'write-idea-payoff': 'payoff',

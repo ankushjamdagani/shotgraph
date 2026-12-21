@@ -13,7 +13,7 @@ export function WritingChoices({
 }: {
   project: FilmProject;
   context: string;
-  field: 'dramaticQuestion' | 'logLine' | 'payoff';
+  field: 'dramaticQuestion' | 'payoff';
   label: string;
   onChoose: (text: string) => void;
 }) {
@@ -99,11 +99,7 @@ export function WritingChoices({
             >
               {value}
               <span className="text-xs text-text-muted">
-                {field === 'dramaticQuestion'
-                  ? 'Add to premise'
-                  : field === 'payoff'
-                    ? 'Use ending'
-                    : 'Use logline'}
+                {field === 'dramaticQuestion' ? 'Add to premise' : 'Use ending'}
               </span>
             </button>
           ))}

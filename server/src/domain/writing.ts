@@ -1,14 +1,13 @@
 import { z } from 'zod';
 import type { IdeaFields } from './idea.js';
 
-export type WritingIdea = IdeaFields & { notes?: string };
+export type WritingIdea = Omit<IdeaFields, 'logLine'> & { notes?: string };
 
 /** Only narrative text branches. The title, cover and project settings stay shared. */
 export function writingIdea(node: { prompt?: string; artifacts: WritingIdea }): WritingIdea {
   const a = node.artifacts;
   return {
     pitch: a.pitch ?? node.prompt ?? '',
-    logLine: a.logLine ?? '',
     dramaticQuestion: a.dramaticQuestion ?? '',
     payoff: a.payoff ?? '',
     formatNotes: a.formatNotes ?? '',
@@ -20,7 +19,6 @@ export function writingIdea(node: { prompt?: string; artifacts: WritingIdea }): 
 export const passageEditSchema = z.object({
   field: z.enum([
     'pitch',
-    'logLine',
     'dramaticQuestion',
     'notes',
     'payoff',

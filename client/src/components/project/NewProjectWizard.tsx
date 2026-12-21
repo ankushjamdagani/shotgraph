@@ -1039,7 +1039,6 @@ const ProjectWizardForm: React.FC<NewProjectWizardProps & { initialDraft: Return
                 ideaPrompt: ideaText || derivedTitle,
                 ideaArtifacts: {
                   pitch: ideaText,
-                  logLine: ideaText,
                 },
                 ...(allUrls.length > 0 ? { genesisConfig: { referenceUrls: allUrls } } : {}),
               }

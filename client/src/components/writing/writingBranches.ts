@@ -59,7 +59,6 @@ export function draftSections(project: FilmProject, draft: WritingDraft) {
   return [
     [
       idea?.pitch,
-      idea?.logLine === idea?.pitch ? undefined : idea?.logLine,
       idea?.dramaticQuestion,
       idea?.notes,
       idea?.formatNotes,

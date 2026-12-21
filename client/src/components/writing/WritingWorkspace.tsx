@@ -389,18 +389,17 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
 
       const a = latestIdea.artifacts ?? {};
       const pitch = (a.pitch ?? latestIdea.prompt ?? '').trim();
-      const logLine = typeof a.logLine === 'string' ? a.logLine.trim() : '';
       const dramaticQuestion = typeof a.dramaticQuestion === 'string' ? a.dramaticQuestion.trim() : '';
       const payoff = typeof a.payoff === 'string' ? a.payoff.trim() : '';
       const formatNotes = [a.notes, a.formatNotes].filter(Boolean).join('\n\n');
       const tags = Array.isArray(a.tags) ? a.tags : [];
-      const hasIdeaInput = Boolean(pitch || logLine || dramaticQuestion || payoff);
+      const hasIdeaInput = Boolean(pitch);
 
       const engine = textModelEngine(storyAction.model?.id);
       if (!storyAction.ready || !engine) {
         toast.warning(storyAction.unavailableReason || 'Choose a text model to develop story.');
       } else if (!hasIdeaInput) {
-        toast.warning('Add a premise or logline to auto-develop the story.');
+        toast.warning('Add a premise to auto-develop the story.');
       } else {
         try {
           const gen = await apiJson<{
@@ -425,7 +424,6 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                 targetField: 'all',
                 idea: {
                   pitch,
-                  logLine,
                   dramaticQuestion,
                   payoff,
                   formatNotes,
@@ -560,7 +558,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     }
 
     const allowedFields: Record<WritingSection, readonly string[]> = {
-      idea: ['pitch', 'logLine', 'dramaticQuestion', 'notes'],
+      idea: ['pitch', 'dramaticQuestion', 'notes'],
       story: ['angle', 'synopsis', 'payoff', 'beat'],
       script: ['action', 'dialogue'],
     };
@@ -586,7 +584,6 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
         const a = freshTarget.artifacts ?? {};
         const patchArtifacts: Record<string, unknown> = { ...a };
         if (suggestion.targetField === 'pitch') patchArtifacts.pitch = previewText;
-        else if (suggestion.targetField === 'logLine') patchArtifacts.logLine = previewText;
         else if (suggestion.targetField === 'dramaticQuestion') patchArtifacts.dramaticQuestion = previewText;
         else if (suggestion.targetField === 'payoff') patchArtifacts.payoff = previewText;
         else patchArtifacts.notes = [a.notes, previewText].filter(Boolean).join('\n\n');
@@ -820,7 +817,6 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
       const a = chain.activeIdea?.artifacts ?? {};
       return [
         `Premise: ${a.pitch ?? chain.activeIdea?.prompt ?? ''}`,
-        a.logLine ? `Logline: ${a.logLine}` : '',
         a.dramaticQuestion ? `Dramatic question: ${a.dramaticQuestion}` : '',
         [a.notes, a.formatNotes].filter(Boolean).join('\n\n'),
       ]

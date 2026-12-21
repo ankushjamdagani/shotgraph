@@ -15,7 +15,7 @@ const WRITING_PARTNER_MAX_TITLE = 120;
 const WRITING_PARTNER_MAX_SPEAKER = 120;
 
 const ALLOWED_TARGET_FIELDS_BY_STAGE = {
-  idea: ['pitch', 'logLine', 'dramaticQuestion', 'notes'],
+  idea: ['pitch', 'dramaticQuestion', 'notes'],
   story: ['angle', 'synopsis', 'payoff', 'beat'],
   script: ['action', 'dialogue'],
 } as const;
@@ -32,16 +32,7 @@ const writingPartnerRequestSchema = z.object({
 export interface WritingPartnerSuggestion {
   title: string;
   targetField:
-    | 'pitch'
-    | 'logLine'
-    | 'dramaticQuestion'
-    | 'payoff'
-    | 'notes'
-    | 'synopsis'
-    | 'angle'
-    | 'beat'
-    | 'action'
-    | 'dialogue';
+    'pitch' | 'dramaticQuestion' | 'payoff' | 'notes' | 'synopsis' | 'angle' | 'beat' | 'action' | 'dialogue';
   previewText: string;
   speaker?: string;
 }
@@ -100,12 +91,15 @@ function buildWritingPartnerPrompt(params: {
   const { project, stage, nodeId, userPrompt, contextSummary } = params;
   const node = nodeId ? project.nodes[nodeId] : undefined;
   const nodeSnapshot = node
-    ? JSON.stringify({
-        id: node.id,
-        title: node.title,
-        stage: node.stage,
-        artifacts: node.artifacts,
-      }).slice(0, 5000)
+    ? JSON.stringify(
+        {
+          id: node.id,
+          title: node.title,
+          stage: node.stage,
+          artifacts: node.artifacts,
+        },
+        (key, value) => (key === 'logLine' ? undefined : value),
+      ).slice(0, 5000)
     : '';
 
   const allowedFields = ALLOWED_TARGET_FIELDS_BY_STAGE[stage].join(', ');
@@ -130,7 +124,7 @@ function buildWritingPartnerPrompt(params: {
     '{',
     '  "reply": "1-3 concise sentences of direct creative feedback or answer",',
     '  "suggestion": {',
-    "    \"title\": \"Short label for the proposed text (e.g. 'Sharper logline', 'Opening beat', 'Scene action')\",",
+    "    \"title\": \"Short label for the proposed text (e.g. 'Sharper premise', 'Opening beat', 'Scene action')\",",
     `    "targetField": "one of: ${allowedFields}",`,
     '    "previewText": "Ready-to-insert prose, beat summary, or screenplay line (max 4000 chars)",',
     ...(stage === 'script'
@@ -249,7 +243,7 @@ export function registerWritingPartnerRoutes(
   server.patch('/api/projects/:id/writing/drafts/:storyId/idea', async (req, reply) => {
     const { id, storyId } = req.params as { id: string; storyId: string };
     const body = z
-      .object({ idea: ideaFieldsSchema.extend({ notes: z.string().optional() }) })
+      .object({ idea: ideaFieldsSchema.omit({ logLine: true }).extend({ notes: z.string().optional() }) })
       .parse(req.body);
     const { project } = await resolveProjectRoot(id);
     const story = project?.nodes[storyId];
@@ -269,15 +263,13 @@ export function registerWritingPartnerRoutes(
     if (!project) return reply.code(404).send({ error: 'Project not found.' });
     const body = z
       .object({
-        field: z.enum(['logLine', 'dramaticQuestion', 'payoff', 'notes']),
+        field: z.enum(['dramaticQuestion', 'payoff', 'notes']),
         context: z.string().trim().min(1).max(24000),
         modelEngine: writingPartnerRequestSchema.shape.modelEngine,
         modelName: writingPartnerRequestSchema.shape.modelName,
       })
       .parse(req.body);
     const instructions = {
-      logLine:
-        'Write one film logline per option. Name the protagonist, goal, obstacle and stakes in one sentence.',
       dramaticQuestion:
         'Write a single compelling what-if question per option. Each introduces a different dilemma without giving away the ending.',
       payoff:
