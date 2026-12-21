@@ -1,12 +1,11 @@
 import { StoryDirections, type StoryDirectionsProps } from './StoryDirections';
-import { StageActionsMenu } from './StageActionsMenu';
 import { BriefFields } from './CreativeBriefEditor';
 import { readBrief, type CreativeBrief } from '../../../../server/src/domain/creativeBrief';
 import { resolveWritingChain } from './writingUtils';
 import { useEffect, useRef, useState } from 'react';
-import { Check, Plus, Columns2, Compass, Copy, FilePenLine, ArrowLeft, X } from 'lucide-react';
+import { ArrowLeft, Check, ChevronDown, Compass, Copy, FilePenLine, Plus, X } from 'lucide-react';
 import type { FilmProject } from '../../types';
-import { draftSections, type WritingVariant } from './writingBranches';
+import { type WritingVariant } from './writingBranches';
 import { toast } from '../../services/toastService';
 
 export function VariantCards({
@@ -20,6 +19,7 @@ export function VariantCards({
   directions,
   onActivate,
   onFlush,
+  compact = false,
 }: {
   stage: 'story' | 'script';
   onCreate: (name: string) => Promise<void>;
@@ -31,17 +31,34 @@ export function VariantCards({
   onBranch?: (name: string, brief: CreativeBrief) => Promise<unknown>;
   onActivate: () => Promise<void>;
   onFlush: () => Promise<boolean>;
+  compact?: boolean;
 }) {
-  const [menuOpen, setMenuOpen] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
-  const [mode, setMode] = useState<'choose' | 'directions' | 'create' | 'branch' | 'compare'>('choose');
-  const [otherId, setOther] = useState('');
+  const [mode, setMode] = useState<'choose' | 'directions' | 'create' | 'branch'>('choose');
   const [name, setName] = useState('');
   const [brief, setBrief] = useState<CreativeBrief>({});
   const [busy, setBusy] = useState(false);
-  const others = drafts.filter((d) => d.id !== current?.id);
-  const other = others.find((d) => d.id === otherId) ?? others[0];
   const duplicate = drafts.some((d) => d.name.toLowerCase() === name.trim().toLowerCase());
+
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (!menuRef.current?.contains(e.target as Node)) setMenuOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [menuOpen]);
+
   const run = async (task: () => Promise<unknown>) => {
     setBusy(true);
     try {
@@ -53,133 +70,251 @@ export function VariantCards({
       setBusy(false);
     }
   };
+
   const row =
     'flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left hover:bg-hover disabled:opacity-40';
   const story = stage === 'story';
   const kind = story ? 'story' : 'screenplay';
-  const selected = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    const card = selected.current;
-    const strip = card?.parentElement;
-    if (!strip || !card) return;
-    const x = card.offsetLeft;
-    if (x < strip.scrollLeft || x + card.offsetWidth > strip.scrollLeft + strip.clientWidth)
-      strip.scrollLeft = Math.max(0, x - 8);
-  }, [current?.id]);
+
   const show = async (next: typeof mode) => {
-    setMenuOpen(false);
     if (!dialog.current?.open && !(await onFlush())) return;
     if (next === 'branch' && current) {
       const source = project.nodes[current.id];
-      const {treatment} = resolveWritingChain(project, undefined, current.id);
+      const { treatment } = resolveWritingChain(project, undefined, current.id);
       setBrief(readBrief(project, source, treatment?.treatment));
     }
     setMode(next);
     setName('');
-    setOther('');
     if (!dialog.current?.open) dialog.current?.showModal();
   };
-  const action =
-    'inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs text-text-muted hover:bg-hover hover:text-text-primary disabled:opacity-50';
+
   return (
-    <div data-art-exclusion className="mx-auto mb-3 max-w-[840px] space-y-2 max-[900px]:mx-6">
-      <div
-        role="group"
-        aria-label={story ? 'Story variants' : 'Screenplay variants'}
-        className="flex gap-2"
-      >
-        <button
-          className="flex w-[clamp(76px,20%,144px)] shrink-0 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-control p-2 text-sm font-medium text-text-muted hover:bg-card hover:text-text-primary"
-          onClick={() => void show(story ? 'choose' : 'create')}
-          disabled={busy}
+    <div data-art-exclusion className={compact ? 'relative flex flex-col gap-2' : 'relative flex items-center gap-2'}>
+      {compact ? (
+        <div
+          role="group"
+          aria-label={story ? 'Story variants' : 'Screenplay variants'}
+          className="flex flex-col gap-1.5"
         >
-          <Plus size={18} />
-          New {kind}
-        </button>
-        <div className="relative flex min-w-0 flex-1 snap-x gap-3 overflow-x-auto">
-          {drafts.map((item) => {
-            const chosen = item.id === current?.id;
-            return (
+          <div className="max-h-56 space-y-0.5 overflow-y-auto">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void show(story ? 'choose' : 'create')}
+              className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs font-medium text-text-muted transition-colors duration-fast ease-studio hover:bg-row-hover hover:text-text-primary disabled:opacity-50 focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-focus"
+            >
+              <Plus size={13} aria-hidden="true" className="shrink-0" />
+              <span>New {kind}</span>
+            </button>
+            {drafts.map((item) => {
+              const chosen = item.id === current?.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-pressed={chosen}
+                  aria-label={'Open ' + kind + ' ' + item.name}
+                  disabled={busy}
+                  onClick={() => {
+                    if (!chosen) onPick(item);
+                  }}
+                  className={
+                    'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors duration-fast ease-studio focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-focus ' +
+                    (chosen
+                      ? 'bg-card font-medium text-text-primary'
+                      : 'text-text-muted hover:bg-row-hover hover:text-text-primary')
+                  }
+                >
+                  <span className="flex w-3 shrink-0 items-center justify-center">
+                    {item.active ? (
+                      <span
+                        className="size-1.5 rounded-full bg-success"
+                        title="Active"
+                        aria-hidden="true"
+                      />
+                    ) : chosen ? (
+                      <Check size={12} className="text-text-primary" aria-hidden="true" />
+                    ) : null}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate">{item.name}</span>
+                  {item.detail && (
+                    <span className="shrink-0 font-mono tabular-nums text-[11px] font-normal text-text-muted">
+                      {item.detail}
+                    </span>
+                  )}
+                  {chosen && !item.active && (
+                    <span className="shrink-0 rounded bg-hover px-1.5 py-0.5 text-[10px] font-medium text-text-primary">
+                      Preview
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          {current && !current.active && (
+            <button
+              type="button"
+              className="h-control-sm w-full rounded-md border border-success/30 bg-success/12 px-2.5 text-center text-xs font-medium text-success transition-colors duration-fast ease-studio hover:bg-success/20 disabled:opacity-50 focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-focus"
+              disabled={busy}
+              onClick={() =>
+                void run(async () => {
+                  if (await onFlush()) await onActivate();
+                })
+              }
+            >
+              {story && current.scriptId ? 'Activate story & screenplay' : 'Make active'}
+            </button>
+          )}
+        </div>
+      ) : (
+        <div
+          ref={menuRef}
+          role="group"
+          aria-label={story ? 'Story variants' : 'Screenplay variants'}
+          className="relative flex items-center gap-1.5"
+        >
+          <button
+            type="button"
+            aria-expanded={menuOpen}
+            aria-haspopup="menu"
+            disabled={busy}
+            onClick={() => setMenuOpen((v) => !v)}
+            className="inline-flex max-w-[260px] items-center gap-2 rounded-full border border-control bg-card/80 px-3 py-1.5 text-xs font-medium text-text-primary transition hover:border-text-primary/40 hover:bg-hover disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-focus"
+          >
+            <span className="flex min-w-0 items-center gap-1.5">
+              {current?.active ? (
+                <span
+                  className="size-1.5 shrink-0 rounded-full bg-success"
+                  title="Active"
+                  aria-hidden="true"
+                />
+              ) : (
+                <span className="shrink-0 rounded bg-hover px-1.5 py-0.5 text-[10px] font-medium text-text-primary">
+                  Preview
+                </span>
+              )}
+              <span className="truncate">{current?.name ?? (story ? 'Story' : 'Screenplay')}</span>
+            </span>
+            <span className="flex shrink-0 items-center gap-1.5">
+              {current?.detail && (
+                <span className="font-mono tabular-nums text-[11px] font-normal text-text-muted">
+                  {current.detail}
+                </span>
+              )}
+              <ChevronDown size={13} aria-hidden="true" className="text-text-muted" />
+            </span>
+          </button>
+
+          {current && !current.active && (
+            <button
+              type="button"
+              className="shrink-0 rounded-full border border-success/30 bg-success/12 px-2.5 py-1.5 text-xs font-medium text-success transition hover:bg-success/20 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-focus"
+              disabled={busy}
+              onClick={() =>
+                void run(async () => {
+                  if (await onFlush()) await onActivate();
+                })
+              }
+            >
+              {story && current.scriptId ? 'Activate story & screenplay' : 'Make active'}
+            </button>
+          )}
+
+          {menuOpen && (
+            <div
+              role="menu"
+              aria-label={story ? 'Story drafts' : 'Screenplay drafts'}
+              className="absolute right-0 top-full z-30 mt-2 w-72 rounded-lg border border-subtle bg-surface p-1.5 text-xs shadow-dialog"
+            >
               <button
-                key={item.id}
-                ref={chosen ? selected : undefined}
-                aria-label={'Open ' + kind + ' ' + item.name}
-                aria-pressed={chosen}
+                type="button"
+                role="menuitem"
                 disabled={busy}
                 onClick={() => {
-                  if (!chosen) onPick(item);
+                  setMenuOpen(false);
+                  void show(story ? 'choose' : 'create');
                 }}
-                className={
-                  'flex w-[min(78%,272px)] grow shrink-0 snap-start flex-col gap-2 rounded-xl border p-4 text-left transition focus-visible:outline-offset-[-3px] ' +
-                  (chosen ? 'border-text-primary/60 bg-card' : 'border-subtle hover:bg-card')
-                }
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-text-muted transition hover:bg-hover hover:text-text-primary focus-visible:outline-2 focus-visible:outline-focus"
               >
-                <span className="flex w-full items-center justify-between gap-2 text-sm font-semibold">
-                  <span className="truncate">{item.name}</span>
-                  {chosen && <Check size={15} />}
-                </span>
-                <span className="line-clamp-2 [overflow-wrap:anywhere] text-sm leading-5 text-text-muted">
-                  {item.summary}
-                </span>
-                <span className="mt-auto flex w-full items-center justify-between pt-1 text-xs text-text-muted">
-                  {item.detail}
-                  {(item.active || chosen) && (
-                    <span className="font-medium text-text-primary">{item.active ? 'Active' : 'Preview'}</span>
-                  )}
-                </span>
+                <Plus size={13} aria-hidden="true" />
+                <span>New {kind}</span>
               </button>
-            );
-          })}
+              <div className="my-1 border-t border-subtle" />
+              <div className="max-h-64 space-y-0.5 overflow-y-auto">
+                {drafts.map((item) => {
+                  const chosen = item.id === current?.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={chosen}
+                      aria-label={'Open ' + kind + ' ' + item.name}
+                      disabled={busy}
+                      onClick={() => {
+                        setMenuOpen(false);
+                        if (!chosen) onPick(item);
+                      }}
+                      className={
+                        'flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left transition focus-visible:outline-2 focus-visible:outline-focus ' +
+                        (chosen
+                          ? 'bg-card font-medium text-text-primary'
+                          : 'text-text-muted hover:bg-hover hover:text-text-primary')
+                      }
+                    >
+                      <span className="flex w-3.5 shrink-0 items-center justify-center">
+                        {item.active ? (
+                          <span
+                            className="size-1.5 rounded-full bg-success"
+                            title="Active"
+                            aria-hidden="true"
+                          />
+                        ) : chosen ? (
+                          <Check size={12} className="text-text-primary" aria-hidden="true" />
+                        ) : null}
+                      </span>
+                      <span className="min-w-0 flex-1 truncate">{item.name}</span>
+                      {item.detail && (
+                        <span className="shrink-0 font-mono tabular-nums text-[11px] font-normal text-text-muted">
+                          {item.detail}
+                        </span>
+                      )}
+                      {chosen && !item.active && (
+                        <span className="shrink-0 rounded bg-hover px-1.5 py-0.5 text-[10px] font-medium text-text-primary">
+                          Preview
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
-        {current && drafts.length > 1 && (
-          <div className="flex items-start [&_button]:opacity-100">
-            <StageActionsMenu label={'Selected ' + kind + ' actions'} open={menuOpen} onOpenChange={setMenuOpen}>
-              <p className="truncate px-3 py-2 text-xs text-text-muted">{current.name}</p>
-              <button className={row} onClick={() => void show('compare')}>
-                <Columns2 size={14} />
-                {story ? 'Compare stories' : 'Compare screenplays'}
-              </button>
-            </StageActionsMenu>
-          </div>
-        )}
-      </div>
-      <div className="flex flex-wrap items-center gap-1 empty:hidden">
-        {current && !current.active && (
-          <button
-            className={action + ' ml-auto border border-control'}
-            disabled={busy}
-            onClick={() =>
-              void run(async () => {
-                if (await onFlush()) await onActivate();
-              })
-            }
-          >
-            {story && current.scriptId ? 'Activate story & screenplay' : 'Make active'}
-          </button>
-        )}
-      </div>
+      )}
+
       <dialog
         ref={dialog}
-        aria-label={mode === 'compare' ? 'Compare variants' : mode === 'choose' ? 'New story' : mode === 'directions' ? 'Explore story directions' : 'Name variant'}
+        aria-label={mode === 'choose' ? 'New story' : mode === 'directions' ? 'Explore story directions' : 'Name variant'}
         onClose={() => setMode('choose')}
         onCancel={(e) => {
           if (busy) e.preventDefault();
         }}
         className={
           'm-auto max-h-[85vh] rounded-dialog border border-subtle bg-surface p-5 text-sm text-text-primary backdrop:bg-black/60 ' +
-          (mode === 'compare' ? 'w-[1040px]' : mode === 'branch' || mode === 'directions' ? 'w-[min(92vw,680px)]' : 'w-[430px]')
+          (mode === 'branch' || mode === 'directions' ? 'w-[min(92vw,680px)]' : 'w-[430px]')
         }
       >
         <div className="mb-4 flex items-center justify-between">
           <div className="flex items-center gap-2">
-            {story && mode !== 'choose' && mode !== 'compare' && (
+            {story && mode !== 'choose' && (
               <button aria-label="Back to new story" disabled={busy} onClick={() => setMode('choose')} className="rounded p-1 hover:bg-hover">
                 <ArrowLeft size={16} />
               </button>
             )}
             <h2 className="text-lg font-semibold">
-              {mode === 'compare' ? 'Compare ' + (story ? 'stories' : 'screenplays')
-                : mode === 'directions' ? 'Explore story directions'
+              {mode === 'directions' ? 'Explore story directions'
                 : mode === 'branch' ? 'Duplicate current story'
                 : mode === 'create' && story ? 'Write from scratch' : 'New ' + kind}
             </h2>
@@ -252,7 +387,7 @@ export function VariantCards({
                   placeholder="A different ending"
                 />
               </label>
-              {mode === 'branch' && <BriefFields value={brief} change={setBrief}/>}
+              {mode === 'branch' && <BriefFields value={brief} change={setBrief} />}
               {duplicate && <p role="alert">Choose a different name.</p>}
               <button
                 disabled={!name.trim() || duplicate}
@@ -261,48 +396,6 @@ export function VariantCards({
                 {mode === 'branch' ? 'Save variation' : 'Create ' + kind}
               </button>
             </form>
-          )}
-          {mode === 'compare' && current && other && (
-            <>
-              <div className="mb-4 grid grid-cols-2 items-center gap-6">
-                <strong className="truncate">{current.name}</strong>
-                <select
-                  aria-label="Compare with"
-                  value={other.id}
-                  onChange={(e) => setOther(e.target.value)}
-                  className="rounded-lg bg-card p-2"
-                >
-                  {others.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="max-h-[55vh] overflow-auto">
-                {draftSections(project, current).map((left, i) => {
-                  if (!story && i !== 2) return null;
-                  const right = draftSections(project, other)[i];
-                  return (
-                    <section key={i} className="border-t border-subtle py-5">
-                      <h3 className="mb-3 font-semibold">
-                        {['Idea', 'Story', 'Screenplay'][i]}{' '}
-                        <span className="ml-2 text-xs font-normal text-text-muted">
-                          {left === right ? 'Unchanged' : 'Different'}
-                        </span>
-                      </h3>
-                      <div className="grid grid-cols-2 gap-6 whitespace-pre-wrap leading-6 [overflow-wrap:anywhere]">
-                        <div>{left || '—'}</div>
-                        <div>{right || '—'}</div>
-                      </div>
-                    </section>
-                  );
-                })}
-              </div>
-              <button className={row} onClick={() => void run(async () => onPick(other))}>
-                Open {other.name}
-              </button>
-            </>
           )}
         </fieldset>
       </dialog>

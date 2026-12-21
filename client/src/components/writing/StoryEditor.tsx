@@ -1,11 +1,6 @@
-import { DraftReminder } from './DraftReminder';
 import { CreativeBriefEditor } from './CreativeBriefEditor';
 import { readBrief } from '../../../../server/src/domain/creativeBrief';
-import React, { useRef, useState } from 'react';
-import {
-  ArrowRight,
-  Loader2,
-} from 'lucide-react';
+import React, { useRef } from 'react';
 import type { FilmProject, VersionNode } from '../../types';
 import { apiJson } from '../../services/api';
 import { toast } from '../../services/toastService';
@@ -21,9 +16,6 @@ interface StoryEditorProps {
   onUpdateProject: (updated: FilmProject) => void;
   onEnsureStoryNode: () => Promise<VersionNode | undefined>;
   onFlushSave: () => Promise<boolean>;
-  onReview: () => void;
-  onDraftScript: (storyNodeId: string) => Promise<void>;
-  draftingScript?: boolean;
 }
 
 interface StoryDraftState {
@@ -51,9 +43,6 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
   onUpdateProject,
   onEnsureStoryNode,
   onFlushSave,
-  onReview,
-  onDraftScript,
-  draftingScript = false,
 }) => {
   const [draft, setDraft, { draftRef, draftSignature, isDirty, acceptSavedValue }] = useSyncedDraft(
     storyNode?.id,
@@ -67,7 +56,6 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
   const storyNodeRef = useRef(storyNode);
   storyNodeRef.current = storyNode;
 
-  const [keepingStale, setKeepingStale] = useState(false);
   const saveDraft = async (): Promise<boolean> => {
     const snapshot = draftRef.current;
     const savingSignature = JSON.stringify(snapshot);
@@ -108,26 +96,6 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
 
   useHudDraft(isDirty, saveDraft, { signature: draftSignature });
 
-  const handleKeepStale = async () => {
-    if (!storyNode || !(await onFlushSave())) return;
-    setKeepingStale(true);
-    try {
-      const res = await apiJson<{ success: boolean; project: FilmProject }>(
-        `/api/projects/${project.id}/nodes/${storyNode.id}`,
-        {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ isStale: false, staleReason: null }),
-        },
-      );
-      if (res.project) onUpdateProject(res.project);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not clear stale marker');
-    } finally {
-      setKeepingStale(false);
-    }
-  };
-
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-transparent text-text-primary">
       {/* Main Content */}
@@ -137,17 +105,6 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
           data-writing-editor="story"
           className="group/doc relative mx-auto w-full max-w-[840px] space-y-8"
         >
-          {/* Upstream Stale Banner (never overwrites automatically) */}
-          {storyNode?.isStale && (
-            <DraftReminder
-              source="Idea"
-              draft="story"
-              onReview={onReview}
-              onDismiss={handleKeepStale}
-              busy={keepingStale}
-            />
-          )}
-
           {/* Story Title */}
           <div className="flex items-center gap-3">
             <label htmlFor="write-story-title" className="sr-only">
@@ -161,29 +118,6 @@ export const StoryEditor: React.FC<StoryEditorProps> = ({
               placeholder="Untitled Story"
               className="min-w-0 flex-1 bg-transparent text-3xl font-semibold tracking-tight text-text-primary placeholder:text-text-muted/50 focus:outline-none sm:text-4xl"
             />
-            <button
-              type="button"
-              disabled={draftingScript || !draft.synopsis.trim()}
-              onClick={async () => {
-                const ok = await onFlushSave();
-                if (!ok) return;
-                const ensured = storyNodeRef.current ?? (await onEnsureStoryNode());
-                if (ensured) await onDraftScript(ensured.id);
-              }}
-              className="flex shrink-0 items-center gap-2 rounded-xl bg-text-primary px-3 py-2 text-xs font-semibold text-[var(--bg-app)] transition hover:opacity-90 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-focus"
-            >
-              {draftingScript ? (
-                <>
-                  <span>Drafting…</span>
-                  <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-                </>
-              ) : (
-                <>
-                  <span>Draft script</span>
-                  <ArrowRight className="size-3.5" aria-hidden="true" />
-                </>
-              )}
-            </button>
           </div>
 
           <CreativeBriefEditor project={project} structure={structure} brief={brief} ensure={onEnsureStoryNode} flush={onFlushSave} update={onUpdateProject}/>

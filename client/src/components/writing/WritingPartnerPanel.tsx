@@ -273,15 +273,29 @@ export const WritingPartnerPanel: React.FC<WritingPartnerPanelProps> = ({
   return (
     <aside
       aria-label="Writing partner"
-      className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex justify-center px-4 pb-4 sm:pb-5"
+      className="pointer-events-none fixed bottom-4 right-4 z-30 flex justify-end sm:bottom-6 sm:right-6"
     >
+      {!expanded ? (
+        <button
+          type="button"
+          data-art-exclusion
+          onClick={() => {
+            onExpandedChange(true);
+            requestAnimationFrame(() => composerRef.current?.focus());
+          }}
+          aria-label="Ask AI"
+          className="pointer-events-auto inline-flex items-center gap-2 rounded-full border border-subtle bg-surface/95 px-4 py-2.5 text-xs font-medium text-text-primary shadow-xl backdrop-blur-md transition-all duration-200 hover:scale-[1.02] hover:border-control hover:bg-card focus-visible:outline-2 focus-visible:outline-white"
+        >
+          <Sparkles className="size-3.5 text-text-primary" aria-hidden="true" />
+          <span>Ask AI</span>
+        </button>
+      ) : (
       <div
         data-art-exclusion
-        className="pointer-events-auto flex w-full max-w-[700px] flex-col overflow-hidden rounded-2xl border border-subtle bg-surface text-text-primary shadow-2xl transition-all duration-200"
+        className="pointer-events-auto flex w-[min(420px,calc(100vw-2rem))] flex-col overflow-hidden rounded-3xl border border-subtle bg-surface/95 text-text-primary shadow-2xl backdrop-blur-md transition-all duration-200"
       >
         {/* Expanded Conversation Sheet */}
-        {expanded && (
-          <div className="flex max-h-[52vh] flex-col border-b border-subtle">
+        <div className="flex max-h-[52vh] flex-col border-b border-subtle">
             <div className="flex items-center justify-between px-4 py-2.5 border-b border-subtle">
               <div className="flex items-center gap-2">
                 <Sparkles className="size-3.5 text-text-muted" aria-hidden="true" />
@@ -487,9 +501,8 @@ export const WritingPartnerPanel: React.FC<WritingPartnerPanelProps> = ({
               <div ref={threadEndRef} />
             </div>
           </div>
-        )}
 
-        {/* Always-visible Floating Composer */}
+        {/* Floating Composer */}
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -528,6 +541,7 @@ export const WritingPartnerPanel: React.FC<WritingPartnerPanelProps> = ({
           </button>
         </form>
       </div>
+      )}
     </aside>
   );
 };

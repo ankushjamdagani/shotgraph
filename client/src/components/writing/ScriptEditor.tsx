@@ -1,4 +1,5 @@
 import { ScreenplayAssistant } from './ScreenplayAssistant';
+import type { ScriptDraftNoticeSummary } from './WritingTopBar';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
@@ -30,12 +31,14 @@ import {
 } from './scriptDraftStorage';
 import {
   canAutoCreateFirstSceneLocation,
+  collectScriptDraftIssues,
   collectUnresolvedAssets,
   findAssetByName,
   parseSluglineParts,
   reconcileConcurrentDraft,
   restoreRemovedScenes,
   validateScriptDraft,
+  type ScriptValidationResult,
 } from './scriptDraftValidation';
 import { createEmptyScreenplayScene, createScreenplayElement, makeWritingId } from './writingUtils';
 
@@ -50,6 +53,7 @@ interface ScriptEditorProps {
   onRegisterElementTypeHandler?: (
     handler: ((elementId: string, kind: ScriptBeat['kind']) => void) | null,
   ) => void;
+  onDraftNoticeChange?: (notice: ScriptDraftNoticeSummary | null) => void;
 }
 
 const ELEMENT_TYPES: Array<{ value: ScriptBeat['kind']; label: string }> = [
@@ -68,6 +72,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   selectedSceneIndex,
   onSelectSceneIndex,
   onRegisterElementTypeHandler,
+  onDraftNoticeChange,
 }) => {
   const initialScenes = useMemo<ScreenplayScene[]>(
     () => (Array.isArray(scriptNode?.artifacts?.scenes) ? scriptNode.artifacts.scenes : []),
@@ -121,7 +126,11 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   const storageId = scriptNode?.id ?? initialKey;
   const [storageFailed, setStorageFailed] = useState(false);
   const [loadedId, setLoadedId] = useState('');
-  const validation = useMemo(() => validateScriptDraft(scenes), [scenes]);
+  const validationIssues = useMemo(() => collectScriptDraftIssues(scenes), [scenes]);
+  const validation: ScriptValidationResult = useMemo(
+    () => (validationIssues[0] ? { valid: false, ...validationIssues[0] } : { valid: true }),
+    [validationIssues],
+  );
   const unresolvedAssets = useMemo(
     () => collectUnresolvedAssets(scenes, project.assets),
     [scenes, project.assets],
@@ -688,16 +697,117 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     }
   };
 
+  const alertHandlersRef = useRef({
+    jumpToIssue: () => {},
+    confirmAssetsAndSave: () => {},
+    discardLocalDraft: () => {},
+    restoreLocal: () => {},
+    keepMine: () => {},
+  });
+  alertHandlersRef.current = {
+    jumpToIssue: jumpToValidationIssue,
+    confirmAssetsAndSave: () => void handleConfirmAssetsAndSave(),
+    discardLocalDraft: handleDiscardLocalDraft,
+    restoreLocal: () => {
+      if (!recoveryState.draft) return;
+      setScenes(recoveryState.draft.scenes);
+      setRecoveryState({ status: 'recovered', draft: recoveryState.draft });
+    },
+    keepMine: () => setServerChangedDuringEdit(false),
+  };
+
+  const hasSceneValidationIssue =
+    !needsAssetConfirmation && !validation.valid && validation.sceneIndex !== undefined;
+  const showRecoveryOrLocalAlert =
+    storageFailed && isDirty
+      ? {
+          statusKey: 'storage-unavailable',
+          detail: 'Keep window open until saved.',
+          actions: [] as { label: string; primary?: boolean; onClick: () => void }[],
+        }
+      : recoveryState.status === 'stale_conflict' && recoveryState.draft
+        ? {
+            statusKey: 'stale-conflict',
+            detail: 'Local draft differs from server.',
+            actions: [
+              { label: 'Restore local', primary: true, onClick: () => alertHandlersRef.current.restoreLocal() },
+              { label: 'Discard', onClick: () => alertHandlersRef.current.discardLocalDraft() },
+            ],
+          }
+        : serverChangedDuringEdit
+          ? {
+              statusKey: 'server-changed',
+              detail: 'Server script changed.',
+              actions: [
+                { label: 'Keep mine & save', primary: true, onClick: () => alertHandlersRef.current.keepMine() },
+                { label: 'Discard', onClick: () => alertHandlersRef.current.discardLocalDraft() },
+              ],
+            }
+          : recoveryState.status === 'recovered' || (isDirty && !canPersistToServer)
+            ? {
+                statusKey: recoveryState.status === 'recovered' ? 'local-recovery' : 'local-draft',
+                detail: needsAssetConfirmation
+                  ? `Confirm new ${unconfirmedAssets
+                      .map((a) => `${a.category === 'character' ? 'character' : 'location'} "${a.name}"`)
+                      .join(', ')}`
+                  : !validation.valid && validation.reason
+                    ? validation.reason
+                    : 'Not saved to project yet.',
+                actions: [
+                  ...(hasSceneValidationIssue
+                    ? [{ label: 'Jump to issue', primary: true, onClick: () => alertHandlersRef.current.jumpToIssue() }]
+                    : []),
+                  ...(needsAssetConfirmation && validation.valid
+                    ? [{ label: 'Create & save', primary: true, onClick: () => alertHandlersRef.current.confirmAssetsAndSave() }]
+                    : []),
+                  { label: 'Discard', onClick: () => alertHandlersRef.current.discardLocalDraft() },
+                ],
+              }
+            : null;
+
   const inlineDraftBadge =
-    recoveryState.status === 'stale_conflict' || serverChangedDuringEdit
-      ? { label: 'Sync conflict', tone: 'warning' as const }
-      : recoveryState.status === 'recovered'
-        ? { label: 'Local recovery', tone: 'warning' as const }
-        : !validation.valid && activeScene
-          ? { label: 'Needs review', tone: 'warning' as const }
-          : isDirty
-            ? { label: 'Unsaved draft', tone: 'muted' as const }
-            : { label: 'Saved', tone: 'ok' as const };
+    storageFailed && isDirty
+      ? { label: 'Storage unavailable', tone: 'warning' as const }
+      : recoveryState.status === 'stale_conflict' || serverChangedDuringEdit
+        ? { label: 'Sync conflict', tone: 'warning' as const }
+        : recoveryState.status === 'recovered'
+          ? { label: 'Local recovery', tone: 'warning' as const }
+          : !validation.valid && activeScene
+            ? { label: 'Needs review', tone: 'warning' as const }
+            : isDirty
+              ? { label: 'Local draft', tone: 'muted' as const }
+              : { label: 'Saved', tone: 'ok' as const };
+
+  const alertDetail = showRecoveryOrLocalAlert?.detail;
+  const alertStatusKey = showRecoveryOrLocalAlert?.statusKey;
+  const alertActionsCount = showRecoveryOrLocalAlert?.actions.length ?? 0;
+
+  const alertCount =
+    storageFailed && isDirty
+      ? 1
+      : recoveryState.status === 'stale_conflict' || serverChangedDuringEdit
+        ? 1
+        : validationIssues.length > 0
+          ? validationIssues.length
+          : 1;
+
+  useEffect(() => {
+    if (!onDraftNoticeChange) return;
+    onDraftNoticeChange(
+      inlineDraftBadge.tone === 'ok'
+        ? null
+        : {
+            label: inlineDraftBadge.label,
+            tone: inlineDraftBadge.tone,
+            count: alertCount,
+            statusKey: alertStatusKey,
+            detail: alertDetail,
+            actions: showRecoveryOrLocalAlert?.actions,
+          },
+    );
+    return () => onDraftNoticeChange(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inlineDraftBadge.label, inlineDraftBadge.tone, alertCount, alertStatusKey, alertDetail, alertActionsCount, onDraftNoticeChange]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-transparent text-text-primary">
@@ -708,158 +818,11 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
             data-writing-editor="script"
             className="group/doc relative w-full"
           >
-          {recoveryState.status === 'stale_conflict' && recoveryState.draft && (
-            <div
-              role="status"
-              data-script-draft-status="stale-conflict"
-              className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-950/50 px-3.5 py-2 text-xs text-amber-100"
-            >
-              <span>
-                Recovered local draft found, but the project script changed on the server.
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!recoveryState.draft) return;
-                    setScenes(recoveryState.draft.scenes);
-                    setRecoveryState({ status: 'recovered', draft: recoveryState.draft });
-                  }}
-                  className="rounded-md border border-amber-400/40 bg-amber-500/20 px-2.5 py-1 font-medium text-amber-50 transition hover:bg-amber-500/30"
-                >
-                  Restore local draft
-                </button>
-                <button
-                  type="button"
-                  onClick={handleDiscardLocalDraft}
-                  className="rounded-md border border-white/15 px-2.5 py-1 font-medium text-text-muted transition hover:bg-white/10 hover:text-text-primary"
-                >
-                  Discard local draft
-                </button>
-              </div>
-            </div>
-          )}
-
-          {serverChangedDuringEdit && (
-            <div
-              role="status"
-              data-script-draft-status="server-changed"
-              className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-950/50 px-3.5 py-2 text-xs text-amber-100"
-            >
-              <span>The project script changed on the server while you had local edits.</span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setServerChangedDuringEdit(false);
-                  }}
-                  className="rounded-md border border-amber-400/40 bg-amber-500/20 px-2.5 py-1 font-medium text-amber-50 transition hover:bg-amber-500/30"
-                >
-                  Keep my draft &amp; save
-                </button>
-                <button
-                  type="button"
-                  onClick={handleDiscardLocalDraft}
-                  className="rounded-md border border-white/15 px-2.5 py-1 font-medium text-text-muted transition hover:bg-white/10 hover:text-text-primary"
-                >
-                  Discard local changes
-                </button>
-              </div>
-            </div>
-          )}
-
-          {recoveryState.status !== 'stale_conflict' &&
-            !serverChangedDuringEdit &&
-            (recoveryState.status === 'recovered' || (isDirty && !canPersistToServer)) && (
-              <div
-                role="status"
-                data-script-draft-status={
-                  recoveryState.status === 'recovered' ? 'local-recovery' : 'local-draft'
-                }
-                className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-subtle bg-card/90 px-3.5 py-2 text-xs text-text-primary"
-              >
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-200">
-                    <AlertCircle size={12} aria-hidden="true" />
-                    {recoveryState.status === 'recovered'
-                      ? 'Local recovery — not saved to project'
-                      : 'Local draft — not saved to project'}
-                  </span>
-                  {needsAssetConfirmation ? (
-                    <span className="text-text-muted">
-                      Confirm new{' '}
-                      {unconfirmedAssets
-                        .map(
-                          (a) =>
-                            `${a.category === 'character' ? 'character' : 'location'} "${a.name}"`,
-                        )
-                        .join(', ')}
-                    </span>
-                  ) : (
-                    !validation.valid &&
-                    validation.reason && (
-                      <span className="text-text-secondary">{validation.reason}</span>
-                    )
-                  )}
-                </div>
-                <div className="flex items-center gap-2">
-                  {!needsAssetConfirmation && !validation.valid && validation.sceneIndex !== undefined && (
-                    <button
-                      type="button"
-                      onClick={jumpToValidationIssue}
-                      className="rounded-md border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 font-medium text-amber-100 transition hover:bg-amber-500/25 focus-visible:outline-2 focus-visible:outline-focus"
-                    >
-                      Jump to issue
-                    </button>
-                  )}
-                  {needsAssetConfirmation && validation.valid && (
-                    <button
-                      type="button"
-                      onClick={() => void handleConfirmAssetsAndSave()}
-                      className="rounded-md border border-emerald-500/40 bg-emerald-500/20 px-2.5 py-1 font-medium text-emerald-100 transition hover:bg-emerald-500/30 focus-visible:outline-2 focus-visible:outline-focus"
-                    >
-                      Create &amp; save
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={handleDiscardLocalDraft}
-                    className="rounded-md border border-subtle px-2.5 py-1 font-medium text-text-muted transition hover:bg-surface hover:text-text-primary focus-visible:outline-2 focus-visible:outline-focus"
-                  >
-                    Discard
-                  </button>
-                </div>
-              </div>
-            )}
-
-          {storageFailed && isDirty && (
-            <p
-              role="alert"
-              className="mb-3 rounded-lg border border-danger/40 bg-danger/10 px-3.5 py-2 text-xs text-danger"
-            >
-              Local storage is unavailable. Keep this window open until the screenplay saves to the
-              project.
-            </p>
-          )}
           <datalist id="screenplay-characters">
             {names.map((name) => (
               <option key={name} value={name} />
             ))}
           </datalist>
-          {activeScene && inlineDraftBadge.tone !== 'ok' && (
-            <div className="sticky top-0 z-20 mb-2 flex items-center justify-between gap-2 rounded-lg border border-subtle bg-card/95 px-3 py-1.5 text-xs shadow-sm backdrop-blur-sm">
-              <span
-                aria-live="polite"
-                className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${
-                  inlineDraftBadge.tone === 'warning'
-                    ? 'border-amber-500/40 bg-amber-500/10 text-amber-200'
-                    : 'border-subtle bg-surface text-text-primary'
-                }`}
-              >
-                {inlineDraftBadge.label}
-              </span>
-            </div>
-          )}
 
           {!activeScene ? (
             <div
@@ -913,10 +876,15 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
               </nav>
               <div className="min-w-0 flex-1">
                 {scenes.map((activeScene, sceneIndex) => {
-              const sceneHasInvalidSlugline =
-                !validation.valid &&
-                validation.sceneIndex === sceneIndex &&
-                validation.field === 'slugline';
+              const sluglineIssue = validationIssues.find(
+                (issue) => issue.sceneIndex === sceneIndex && issue.field === 'slugline',
+              );
+              const sceneHasInvalidSlugline = Boolean(sluglineIssue);
+              const elementIssuesById = new Map(
+                validationIssues
+                  .filter((issue) => issue.sceneIndex === sceneIndex && issue.elementId)
+                  .map((issue) => [issue.elementId!, issue]),
+              );
 
               return (
                 <div
@@ -929,7 +897,18 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                 >
                   {/* Scene Heading (Slugline) */}
                   <div className="mb-6 border-b border-subtle pb-3">
-                    <div className="flex items-center justify-between gap-2">
+                    <div
+                      className={`rounded-md ${
+                        sceneHasInvalidSlugline
+                          ? '-mx-2 bg-warning/12 ring-1 ring-inset ring-warning/35'
+                          : ''
+                      }`}
+                    >
+                      <div
+                        className={`flex items-center justify-between gap-2 ${
+                          sceneHasInvalidSlugline ? 'px-2 pt-1.5 pb-1' : ''
+                        }`}
+                      >
                       <label htmlFor={`slugline-${activeScene.id}`} className="sr-only">
                         Scene heading
                       </label>
@@ -1000,6 +979,16 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                         )}
                       </div>
                     </div>
+                    {sluglineIssue && (
+                      <div
+                        role="alert"
+                        className="flex items-center gap-1.5 border-t border-warning/25 bg-warning/15 px-2.5 py-1 font-sans text-xs font-medium text-warning"
+                      >
+                        <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
+                        <span>{sluglineIssue.reason}</span>
+                      </div>
+                    )}
+                    </div>
                     <label htmlFor={`objective-${activeScene.id}`} className="sr-only">
                       Scene objective
                     </label>
@@ -1013,6 +1002,24 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                       placeholder="Scene objective (optional note)…"
                       className="mt-1.5 w-full rounded bg-transparent px-1 text-xs italic text-text-muted placeholder:text-transparent focus:placeholder:text-text-muted/60 focus:outline-none focus-visible:bg-white/[0.04]"
                     />
+                    {!needsAssetConfirmation &&
+                      !validation.valid &&
+                      validation.sceneIndex === sceneIndex &&
+                      recoveryState.status !== 'recovered' && (
+                        <div
+                          data-script-draft-status="local-draft"
+                          className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 font-sans text-xs text-amber-100"
+                        >
+                          <span>{validation.reason}</span>
+                          <button
+                            type="button"
+                            onClick={jumpToValidationIssue}
+                            className="rounded-md border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 font-medium text-amber-50 transition hover:bg-amber-500/25 focus-visible:outline-2 focus-visible:outline-focus"
+                          >
+                            Jump to issue
+                          </button>
+                        </div>
+                      )}
                   </div>
 
                   {/* Screenplay Elements with Industry Indents (17px Courier) */}
@@ -1044,10 +1051,8 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                         <>
                           {renderInsertGap(0)}
                           {activeScene.elements.map((el, idx) => {
-                            const isInvalidEl =
-                              !validation.valid &&
-                              validation.sceneIndex === sceneIndex &&
-                              validation.elementId === el.id;
+                            const elIssue = elementIssuesById.get(el.id);
+                            const isInvalidEl = Boolean(elIssue);
 
                             let beatContent: React.ReactNode;
                       if (el.kind === 'action') {
@@ -1279,28 +1284,45 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
 
                             return (
                               <React.Fragment key={el.id}>
-                                <div className="group/block relative rounded py-0.5 pr-7 transition-colors hover:bg-white/[0.025]">
-                                  {beatContent}
-                                  {activeScene.elements.length > 1 && (
-                                    <button
-                                      type="button"
-                                      aria-label={`Delete beat ${idx + 1}`}
-                                      onClick={() => {
-                                        const fallback =
-                                          activeScene.elements[idx - 1] ??
-                                          activeScene.elements[idx + 1];
-                                        updateScene(sceneIndex, (sc) => ({
-                                          ...sc,
-                                          elements: sc.elements.filter((item) => item.id !== el.id),
-                                        }));
-                                        if (focusedElementId === el.id) {
-                                          setFocusedElementId(fallback?.id ?? null);
-                                        }
-                                      }}
-                                      className="absolute right-0.5 top-1/2 -translate-y-1/2 rounded p-1 text-text-muted opacity-0 transition hover:bg-hover hover:text-text-primary group-hover/block:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-focus"
+                                <div
+                                  className={`group/block relative rounded-md transition-colors ${
+                                    isInvalidEl
+                                      ? '-mx-2 bg-warning/12 ring-1 ring-inset ring-warning/35'
+                                      : 'py-0.5 pr-7 hover:bg-row-hover'
+                                  }`}
+                                >
+                                  <div className={isInvalidEl ? 'relative px-2 py-1 pr-7' : ''}>
+                                    {beatContent}
+                                    {activeScene.elements.length > 1 && (
+                                      <button
+                                        type="button"
+                                        aria-label={`Delete beat ${idx + 1}`}
+                                        onClick={() => {
+                                          const fallback =
+                                            activeScene.elements[idx - 1] ??
+                                            activeScene.elements[idx + 1];
+                                          updateScene(sceneIndex, (sc) => ({
+                                            ...sc,
+                                            elements: sc.elements.filter((item) => item.id !== el.id),
+                                          }));
+                                          if (focusedElementId === el.id) {
+                                            setFocusedElementId(fallback?.id ?? null);
+                                          }
+                                        }}
+                                        className="absolute right-0.5 top-1/2 -translate-y-1/2 rounded p-1 text-text-muted opacity-0 transition hover:bg-hover hover:text-text-primary group-hover/block:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-focus"
+                                      >
+                                        <Trash2 className="size-3.5" aria-hidden="true" />
+                                      </button>
+                                    )}
+                                  </div>
+                                  {elIssue && (
+                                    <div
+                                      role="alert"
+                                      className="flex items-center gap-1.5 border-t border-warning/25 bg-warning/15 px-2.5 py-1 font-sans text-xs font-medium text-warning"
                                     >
-                                      <Trash2 className="size-3.5" aria-hidden="true" />
-                                    </button>
+                                      <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
+                                      <span>{elIssue.reason}</span>
+                                    </div>
                                   )}
                                 </div>
                                 {renderInsertGap(idx + 1)}

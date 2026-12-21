@@ -18,12 +18,15 @@ export interface PendingAssetConfirmation {
   name: string;
 }
 
-export interface ScriptValidationResult {
-  valid: boolean;
-  reason?: string;
+export interface ScriptValidationIssue {
+  reason: string;
   sceneIndex?: number;
   elementId?: string;
   field?: 'slugline' | 'speaker' | 'line' | 'delivery' | 'description' | 'beatNote';
+}
+
+export interface ScriptValidationResult extends Partial<ScriptValidationIssue> {
+  valid: boolean;
 }
 
 export function assetConfirmationKey(category: 'environment' | 'character', name: string): string {
@@ -114,7 +117,8 @@ export function isScriptElementValid(el: ScriptBeat): boolean {
   return false;
 }
 
-export function validateScriptDraft(scenes: ScreenplayScene[]): ScriptValidationResult {
+export function collectScriptDraftIssues(scenes: ScreenplayScene[]): ScriptValidationIssue[] {
+  const issues: ScriptValidationIssue[] = [];
   const sceneIds = new Set<string>();
   const elementIds = new Set<string>();
 
@@ -122,106 +126,108 @@ export function validateScriptDraft(scenes: ScreenplayScene[]): ScriptValidation
     const scene = scenes[i];
     const sceneLabel = `Scene ${i + 1}`;
     if (!scene.id || sceneIds.has(scene.id)) {
-      return { valid: false, reason: `${sceneLabel} has a missing or duplicate id.` };
+      issues.push({ reason: `${sceneLabel} has a missing or duplicate id.`, sceneIndex: i });
+    } else {
+      sceneIds.add(scene.id);
     }
-    sceneIds.add(scene.id);
 
     const slug = scene.slugline.trim();
     if (!slug || slug.length > 240) {
-      return {
-        valid: false,
+      issues.push({
         reason: `Enter a scene heading for ${sceneLabel}.`,
         sceneIndex: i,
         field: 'slugline',
-      };
+      });
+    } else {
+      const parts = parseSluglineParts(slug);
+      if (
+        scene.objective.length > 1000 ||
+        parts.timeOfDay.length > 40 ||
+        parts.locationName.length > 80
+      ) {
+        issues.push({
+          reason: sceneLabel + ' exceeds the location, time or objective length limit.',
+          sceneIndex: i,
+          field: 'slugline',
+        });
+      } else if (!parts.locationName || isPlaceholderLocationName(parts.locationName)) {
+        issues.push({
+          reason: `Replace the placeholder location in ${sceneLabel}.`,
+          sceneIndex: i,
+          field: 'slugline',
+        });
+      }
     }
-    const parts = parseSluglineParts(slug);
-    if (
-      scene.objective.length > 1000 ||
-      parts.timeOfDay.length > 40 ||
-      parts.locationName.length > 80
-    )
-      return {
-        valid: false,
-        reason: sceneLabel + ' exceeds the location, time or objective length limit.',
-        sceneIndex: i,
-        field: 'slugline',
-      };
-    if (!parts.locationName || isPlaceholderLocationName(parts.locationName)) {
-      return {
-        valid: false,
-        reason: `Replace the placeholder location in ${sceneLabel}.`,
-        sceneIndex: i,
-        field: 'slugline',
-      };
-    }
+
     if (!Array.isArray(scene.elements) || scene.elements.length === 0) {
-      return { valid: false, reason: `${sceneLabel} needs at least one beat.`, sceneIndex: i };
+      issues.push({ reason: `${sceneLabel} needs at least one beat.`, sceneIndex: i });
+      continue;
     }
+
     for (const el of scene.elements) {
       if (!el.id || elementIds.has(el.id)) {
-        return { valid: false, reason: `${sceneLabel} has a duplicate beat id.`, sceneIndex: i };
+        issues.push({ reason: `${sceneLabel} has a duplicate beat id.`, sceneIndex: i });
+        continue;
       }
       elementIds.add(el.id);
       if (!isScriptElementValid(el)) {
         if (el.kind === 'dialogue') {
           const speaker = el.speaker.trim();
           if (!speaker || speaker.length > 80 || isPlaceholderSpeakerName(speaker)) {
-            return {
-              valid: false,
+            issues.push({
               reason: `Enter a character name in ${sceneLabel}.`,
               sceneIndex: i,
               elementId: el.id,
               field: 'speaker',
-            };
-          }
-          if ((el.delivery?.trim().length ?? 0) > 300) {
-            return {
-              valid: false,
+            });
+          } else if ((el.delivery?.trim().length ?? 0) > 300) {
+            issues.push({
               reason: `Shorten the parenthetical in ${sceneLabel}.`,
               sceneIndex: i,
               elementId: el.id,
               field: 'delivery',
-            };
+            });
+          } else {
+            issues.push({
+              reason: `Enter dialogue text in ${sceneLabel}.`,
+              sceneIndex: i,
+              elementId: el.id,
+              field: 'line',
+            });
           }
-          return {
-            valid: false,
-            reason: `Enter dialogue text in ${sceneLabel}.`,
-            sceneIndex: i,
-            elementId: el.id,
-            field: 'line',
-          };
-        }
-        if (el.kind === 'silence') {
-          return {
-            valid: false,
+        } else if (el.kind === 'silence') {
+          issues.push({
             reason: `Complete or remove the empty silence beat in ${sceneLabel}.`,
             sceneIndex: i,
             elementId: el.id,
             field: 'beatNote',
-          };
-        }
-        if (el.kind === 'cue') {
-          return {
-            valid: false,
+          });
+        } else if (el.kind === 'cue') {
+          issues.push({
             reason: `Complete or remove the empty cue in ${sceneLabel}.`,
             sceneIndex: i,
             elementId: el.id,
             field: 'description',
-          };
+          });
+        } else {
+          issues.push({
+            reason: `Complete or remove the empty action line in ${sceneLabel}.`,
+            sceneIndex: i,
+            elementId: el.id,
+            field: 'description',
+          });
         }
-        return {
-          valid: false,
-          reason: `Complete or remove the empty action line in ${sceneLabel}.`,
-          sceneIndex: i,
-          elementId: el.id,
-          field: 'description',
-        };
       }
     }
   }
 
-  return { valid: true };
+  return issues;
+}
+
+export function validateScriptDraft(scenes: ScreenplayScene[]): ScriptValidationResult {
+  const issues = collectScriptDraftIssues(scenes);
+  if (issues.length === 0) return { valid: true };
+  return { valid: false, ...issues[0] };
 }
 
 export function findAssetByName(

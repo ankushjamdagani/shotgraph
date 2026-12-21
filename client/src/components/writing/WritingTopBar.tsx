@@ -7,9 +7,26 @@ import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
 
 export type TopWorkspaceTab = 'write' | 'canvas' | 'edit';
 
+export interface ScriptDraftNoticeAction {
+  label: string;
+  primary?: boolean;
+  onClick: () => void;
+}
+
+export interface ScriptDraftNoticeSummary {
+  label: string;
+  tone: 'warning' | 'muted';
+  count?: number;
+  statusKey?: string;
+  detail?: string;
+  actions?: ScriptDraftNoticeAction[];
+}
+
 interface WritingTopBarProps {
   project: FilmProject;
   saveState: ProjectSaveSnapshot;
+  scriptDraftNotice?: ScriptDraftNoticeSummary | null;
+  onJumpToScriptNotice?: () => void;
   activeTab: TopWorkspaceTab;
   onSwitchWorkspace: (tab: TopWorkspaceTab) => void;
   onExitToProjects: () => void;
@@ -38,6 +55,8 @@ const SAVE_LABELS: Record<ProjectSaveSnapshot['status'], string> = {
 export const WritingTopBar: React.FC<WritingTopBarProps> = ({
   project,
   saveState,
+  scriptDraftNotice,
+  onJumpToScriptNotice,
   activeTab,
   onSwitchWorkspace,
   onExitToProjects,
@@ -133,24 +152,42 @@ export const WritingTopBar: React.FC<WritingTopBarProps> = ({
 
       {/* Right: Saved status + History */}
       <div className="flex items-center gap-2.5">
-        <div className="flex items-center gap-1.5 text-xs text-text-muted" role="status" aria-live="polite">
-          <StatusIcon
-            aria-hidden="true"
-            className={`size-3.5 shrink-0 ${
-              saveState.status === 'saving' ? 'animate-spin motion-reduce:animate-none' : ''
+        {scriptDraftNotice && saveState.status === 'saved' ? (
+          <button
+            type="button"
+            onClick={onJumpToScriptNotice}
+            title="Jump to screenplay draft notice"
+            role="status"
+            aria-live="polite"
+            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-white ${
+              scriptDraftNotice.tone === 'warning'
+                ? 'border-amber-500/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+                : 'border-subtle bg-white/[0.04] text-text-muted hover:text-text-primary'
             }`}
-          />
-          <span className="hidden sm:inline">{SAVE_LABELS[saveState.status]}</span>
-          {saveState.status === 'error' && saveState.retryable && (
-            <button
-              type="button"
-              onClick={onRetrySave}
-              className="ml-1 underline underline-offset-2 text-text-primary focus-visible:outline-2 focus-visible:outline-white"
-            >
-              Retry
-            </button>
-          )}
-        </div>
+          >
+            <AlertCircle aria-hidden="true" className="size-3.5 shrink-0" />
+            <span className="hidden sm:inline">{scriptDraftNotice.label}</span>
+          </button>
+        ) : (
+          <div className="flex items-center gap-1.5 text-xs text-text-muted" role="status" aria-live="polite">
+            <StatusIcon
+              aria-hidden="true"
+              className={`size-3.5 shrink-0 ${
+                saveState.status === 'saving' ? 'animate-spin motion-reduce:animate-none' : ''
+              }`}
+            />
+            <span className="hidden sm:inline">{SAVE_LABELS[saveState.status]}</span>
+            {saveState.status === 'error' && saveState.retryable && (
+              <button
+                type="button"
+                onClick={onRetrySave}
+                className="ml-1 underline underline-offset-2 text-text-primary focus-visible:outline-2 focus-visible:outline-white"
+              >
+                Retry
+              </button>
+            )}
+          </div>
+        )}
 
         <Popover open={historyOpen} onOpenChange={onHistoryChange}>
           <PopoverTrigger asChild>
