@@ -645,8 +645,7 @@ test('screenplay keeps unfinished lines, previews AI changes and reorders scenes
     .poll(async () => (await saved())[0].elements[0].description)
     .toBe('A train whistles.');
   await first.press('End');
-  await first.press('Enter');
-  await page.getByLabel('Action line 2').press('Tab');
+  await page.getByRole('button', { name: 'Insert dialogue at position 2' }).click({ force: true });
   await page.getByLabel('Character name 2').fill('MAYA');
   await expect(page.locator('[data-script-draft-status]')).toBeVisible();
   await page.reload();

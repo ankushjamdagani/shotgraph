@@ -617,23 +617,6 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
       ),
     ]),
   );
-  const format = (kind: ScriptBeat['kind']) => {
-    if (!activeScene) return;
-    if (!focusedElement) {
-      insertElementAfter(activeScene.elements.length - 1, kind);
-      return;
-    }
-    changeElementType(focusedElement.id, kind);
-    requestAnimationFrame(() => {
-      if (kind === 'dialogue') {
-        speakerRefs.current[focusedElement.id]?.focus();
-      } else {
-        elementRefs.current[focusedElement.id]?.focus();
-      }
-    });
-  };
-  const focusedElement = activeScene?.elements.find((e) => e.id === focusedElementId);
-
   const jumpToValidationIssue = () => {
     if (validation.valid || validation.sceneIndex === undefined) return;
     const targetScene = scenes[validation.sceneIndex];
@@ -658,16 +641,6 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     el: ScriptBeat,
   ) => {
     if (e.nativeEvent.isComposing) return;
-    if (e.key === 'Tab' && !e.ctrlKey && !e.altKey && !e.metaKey) {
-      e.preventDefault();
-      const position = ELEMENT_TYPES.findIndex((t) => t.value === el.kind);
-      format(
-        ELEMENT_TYPES[
-          (position + (e.shiftKey ? -1 : 1) + ELEMENT_TYPES.length) % ELEMENT_TYPES.length
-        ].value,
-      );
-      return;
-    }
     if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && activeScene) {
       e.preventDefault();
       const targetIdx = e.key === 'ArrowUp' ? idx - 1 : idx + 1;
@@ -728,40 +701,12 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-transparent text-text-primary">
-      {/* Warm Ivory Screenplay Page */}
-      <div className="px-3 pt-5 pb-12 sm:px-6">
-        <div className="relative mx-auto flex w-full max-w-[920px] items-start justify-center gap-4">
-          {scenes.length > 0 && (
-            <nav
-              aria-label="Scene blocks"
-              className="sticky top-20 hidden w-8 shrink-0 flex-col items-center gap-2.5 pt-3 lg:flex"
-            >
-              {scenes.map((sc, i) => {
-                const isVisible = visibleSceneIdx === i;
-                return (
-                  <button
-                    key={sc.id}
-                    type="button"
-                    aria-current={isVisible ? 'true' : undefined}
-                    aria-label={`Scene ${i + 1}: ${sc.slugline || 'Untitled'}`}
-                    title={sc.slugline || `Scene ${i + 1}`}
-                    onClick={() => goToScene(i)}
-                    className={`flex items-center justify-center rounded-full transition-all focus-visible:outline-2 focus-visible:outline-focus ${
-                      isVisible
-                        ? 'size-6 bg-text-primary text-[11px] font-bold tabular-nums text-surface shadow-md ring-2 ring-accent-primary/40'
-                        : 'size-2.5 bg-text-muted/45 hover:size-3.5 hover:bg-text-primary/80'
-                    }`}
-                  >
-                    {isVisible ? i + 1 : null}
-                  </button>
-                );
-              })}
-            </nav>
-          )}
+      <div className="px-3 pt-5 pb-28 sm:px-6">
+        <div className="relative mx-auto w-full max-w-[820px]">
           <div
             ref={editorContainerRef}
             data-writing-editor="script"
-            className="group/doc relative w-full max-w-[820px]"
+            className="group/doc relative w-full"
           >
           {recoveryState.status === 'stale_conflict' && recoveryState.draft && (
             <div
@@ -937,7 +882,37 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
               </button>
             </div>
           ) : (
-            scenes.map((activeScene, sceneIndex) => {
+            <div
+              data-art-exclusion
+              className="relative flex rounded-xl border border-subtle bg-surface/95 shadow-xl"
+            >
+              <nav
+                aria-label="Scene blocks"
+                className="sticky top-20 hidden w-12 shrink-0 flex-col items-center gap-2 self-start py-7 sm:flex"
+              >
+                {scenes.map((sc, i) => {
+                  const isVisible = visibleSceneIdx === i;
+                  return (
+                    <button
+                      key={sc.id}
+                      type="button"
+                      aria-current={isVisible ? 'true' : undefined}
+                      aria-label={`Scene ${i + 1}: ${sc.slugline || 'Untitled'}`}
+                      title={sc.slugline || `Scene ${i + 1}`}
+                      onClick={() => goToScene(i)}
+                      className={`flex items-center justify-center rounded-full font-sans transition-all focus-visible:outline-2 focus-visible:outline-focus ${
+                        isVisible
+                          ? 'size-6 bg-text-primary text-[11px] font-bold tabular-nums text-surface shadow-sm ring-2 ring-accent-primary/35'
+                          : 'size-5 border border-subtle bg-card text-[10px] font-medium tabular-nums text-text-muted hover:border-control hover:text-text-primary'
+                      }`}
+                    >
+                      {i + 1}
+                    </button>
+                  );
+                })}
+              </nav>
+              <div className="min-w-0 flex-1">
+                {scenes.map((activeScene, sceneIndex) => {
               const sceneHasInvalidSlugline =
                 !validation.valid &&
                 validation.sceneIndex === sceneIndex &&
@@ -949,9 +924,8 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                   data-scene-index={sceneIndex}
                   onFocusCapture={() => onSelectSceneIndex(sceneIndex)}
                   onPointerDownCapture={() => onSelectSceneIndex(sceneIndex)}
-                  data-art-exclusion
                   style={{ fontFamily: '"Courier Prime", "Courier New", Courier, monospace' }}
-                  className="group/scene relative mx-auto w-full max-w-[820px] scroll-mt-40 border-x border-b border-subtle bg-surface/95 px-5 pb-9 pt-7 text-text-primary shadow-xl first-of-type:rounded-t-xl first-of-type:border-t first-of-type:pt-8 last:rounded-b-xl last:pb-12 sm:px-14"
+                  className="group/scene relative w-full scroll-mt-40 border-b border-subtle px-5 pb-9 pt-7 text-text-primary last:border-b-0 last:pb-12 sm:pl-4 sm:pr-12"
                 >
                   {/* Screenplay Scene Number, Scene AI & Hover Reorder Controls */}
                   <div className="mb-4 flex items-center justify-end gap-2">
@@ -1280,6 +1254,9 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                       } else {
                         beatContent = (
                           <div className="ml-[35%] w-[65%] text-right sm:ml-[50%] sm:w-[50%]">
+                            <span className="mb-0.5 block font-sans text-[10px] font-medium uppercase tracking-widest text-text-muted/80">
+                              CUE
+                            </span>
                             <textarea
                               ref={(node) => {
                                 elementRefs.current[el.id] = node;
@@ -1307,15 +1284,25 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                                 }))
                               }
                               placeholder="SFX / CUE:"
-                              className="w-full resize-none rounded bg-transparent px-1 text-right text-[15px] font-semibold uppercase tracking-wide text-text-primary placeholder:text-text-muted/60 focus:outline-none focus-visible:bg-white/[0.04]"
+                              className="w-full resize-none rounded bg-transparent px-1 text-right text-[14px] font-semibold uppercase tracking-wider text-text-secondary placeholder:text-text-muted/60 focus:outline-none focus-visible:bg-white/[0.04]"
                             />
                           </div>
                         );
                       }
 
+                            const isBeatFocused = focusedElementId === el.id;
+
                             return (
                               <React.Fragment key={el.id}>
                                 <div className="group/block relative rounded py-0.5 pr-7 transition-colors hover:bg-white/[0.025]">
+                                  {isBeatFocused && el.kind !== 'cue' && (
+                                    <span
+                                      aria-hidden="true"
+                                      className="pointer-events-none absolute -top-2.5 left-1 font-sans text-[9px] font-medium uppercase tracking-widest text-text-muted/75"
+                                    >
+                                      {el.kind}
+                                    </span>
+                                  )}
                                   {beatContent}
                                   {activeScene.elements.length > 1 && (
                                     <button
@@ -1359,7 +1346,9 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                   </div>
                 </div>
               );
-            })
+            })}
+              </div>
+            </div>
           )}
           </div>
         </div>
